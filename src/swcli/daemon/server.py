@@ -514,6 +514,12 @@ def _worker_main(
                             documents=documents, session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
                             document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"))
+                    if request["operation"] == "assembly.mates.list":
+                        from .assembly_mate_operations import prepare_request as prepare_mate_request
+                        prepare_mate_request(app, dict(request["parameters"]), documents=documents,
+                            session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
+                            document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
+                            lease_id=request.get("lease_id"))
                     with native_api_sequence(app, enabled=owned_by_daemon), \
                             step_host_scope(app, isolated=owned_by_daemon and not visible), \
                             open_modes_host_scope(owned_by_daemon):
@@ -553,7 +559,7 @@ def _worker_main(
             except Exception as exc:
                 command_state_failed = command_state_failed or isinstance(exc, NativeCommandRestoreFailed)
                 code = type(exc).__name__
-                if request["operation"] in ("assembly.targets.list", "assembly.targets.validate"):
+                if request["operation"] in ("assembly.targets.list", "assembly.targets.validate", "assembly.mates.list"):
                     from .assembly_target_operations import error_code
                     code = error_code(exc)
                 response = _error_response(

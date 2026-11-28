@@ -176,3 +176,8 @@ requires a live lease and compares the full census, even for a selected subset.
 The result grants no write authority and excludes the mate tree. See
 [the assembly target contract](assembly-targets.md) for scope, lifetime and the
 independent public native acceptance boundary.
+
+`client.assembly.mates.list(document_id=..., expected_update_stamp=..., lease_id=...)`
+reads one complete supported mate inventory for the active readonly assembly.
+See [the assembly mate contract](assembly-mates.md) for supported mates,
+document state and snapshot identifiers.

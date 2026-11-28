@@ -3955,4 +3955,61 @@ class AssemblyTargetsValidateResult(_AssemblyTargetsValidateResultRequired, tota
     unchanged: Literal[True]
 
 
+class AssemblyMatesListParameters(TypedDict):
+    pass
+
+
+class AssemblyMatesListResultMatesItemEndpointsItem(TypedDict):
+    component_name: str
+    face_index: int
+    surface_kind: Literal['plane', 'cylinder']
+
+
+class AssemblyMatesListResultMatesItem(TypedDict):
+    mate_id: str
+    name: str
+    kind: Literal['coincident', 'concentric']
+    alignment: Literal['aligned']
+    endpoints: List[AssemblyMatesListResultMatesItemEndpointsItem]
+
+
+class AssemblyMatesListResultReadGateAssembly(TypedDict):
+    path: str
+    configuration: str
+    update_stamp: int
+    readonly: Literal[True]
+    modified: Literal[False]
+    view_only: Literal[False]
+
+
+class AssemblyMatesListResultReadGateSourcesItem(TypedDict):
+    component_name: str
+    document: AssemblyMatesListResultReadGateAssembly
+
+
+class AssemblyMatesListResultReadGate(TypedDict):
+    identity: Literal['assembly-mate-group']
+    component_relationships_verified: Literal[True]
+    write_authorized: Literal[False]
+    assembly: AssemblyMatesListResultReadGateAssembly
+    sources: List[AssemblyMatesListResultReadGateSourcesItem]
+
+
+class _AssemblyMatesListResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.mates.list']
+
+
+class AssemblyMatesListResult(_AssemblyMatesListResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['active-assembly-readonly-mates-v1']
+    configuration: str
+    update_stamp: int
+    mates: List[AssemblyMatesListResultMatesItem]
+    read_gate: AssemblyMatesListResultReadGate
+
+
 DocumentAnnotationFontResultFont = DocumentFontScopesResultFontsDimensions

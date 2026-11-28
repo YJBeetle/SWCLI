@@ -1656,6 +1656,8 @@ _RESULT_FIELDS["dimension.set"] = (
 _RESULT_FIELDS.update(entity_result_fields())
 from .assembly_target_contracts import result_fields as assembly_target_result_fields
 _RESULT_FIELDS.update(assembly_target_result_fields())
+from .assembly_mate_contracts import OPERATION as ASSEMBLY_MATE_LIST, result_fields as assembly_mate_result_fields
+_RESULT_FIELDS[ASSEMBLY_MATE_LIST] = assembly_mate_result_fields()
 from .topology_references import reference_result_fields
 from .entity_contracts import _ENTITY, _OBSERVATION
 _RESULT_FIELDS.update(reference_result_fields(_ENTITY, _OBSERVATION))
@@ -3337,6 +3339,12 @@ def validate_operation_result(name: str, result: Any) -> None:
         from .assembly_target_contracts import validate_result
         try:
             validate_result(name, result)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name == ASSEMBLY_MATE_LIST:
+        from .assembly_mate_contracts import validate_result
+        try:
+            validate_result(result)
         except (ValueError, KeyError, TypeError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in ("entity.list", "entity.inspect"):

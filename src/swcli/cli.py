@@ -824,6 +824,14 @@ def build_parser() -> argparse.ArgumentParser:
         add_lease_token(target_parser, required=target_parser is targets_validate)
         target_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    mates = assembly_commands.add_parser("mates", help="list mates of an already-active clean readonly assembly")
+    mates_commands = mates.add_subparsers(dest="mates_command", required=True)
+    mates_list = mates_commands.add_parser("list", help="read the complete supported MateGroup")
+    mates_list.add_argument("--document", dest="document_id", required=True, help="exact d-... assembly document ID")
+    mates_list.add_argument("--if-update-stamp", type=int, dest="expected_update_stamp", required=True)
+    add_lease_token(mates_list)
+    mates_list.add_argument("--json", action="store_true", dest="as_json")
+
     part_parser = subcommands.add_parser("part", help="create and modify part models")
     part_commands = part_parser.add_subparsers(dest="part_command", required=True)
     box_parser = part_commands.add_parser(
@@ -1486,6 +1494,9 @@ def _typed_operation(
             args.lease_id,
         )
     if args.command == "assembly":
+        if args.assembly_command == "mates":
+            return ("assembly.mates.list", {}, args.as_json,
+                    args.document_id, args.expected_update_stamp, args.lease_id)
         if args.assembly_command == "targets":
             parameters = ({"components": args.components} if args.targets_command == "list"
                           else {"snapshot_id": args.snapshot_id, "target_ids": args.target_ids})

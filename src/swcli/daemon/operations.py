@@ -1184,6 +1184,12 @@ def assembly_targets_validate(context: OperationContext, values: Dict[str, Any])
 
 
 @_register_handler
+def assembly_mates_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .assembly_mate_operations import run
+    return run(context, values)
+
+
+@_register_handler
 def entity_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     kind = values.get("kind", "face")
     result, bindings = _observe_entities(context, kind, values.get(f"max_{kind}s", 64))
@@ -1813,7 +1819,7 @@ def execute_operation(
         app, operation, documents, session_id, document_id, lease_id,
         expected_update_stamp=expected_update_stamp
     )
-    if operation in ("assembly.targets.list", "assembly.targets.validate"):
+    if operation in ("assembly.targets.list", "assembly.targets.validate", "assembly.mates.list"):
         return _HANDLERS[spec.handler](context, values)
     if spec.selected_document and documents is not None:
         context.entry = documents.resolve(document_id, session_id=session_id)

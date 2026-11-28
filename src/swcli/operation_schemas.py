@@ -738,6 +738,10 @@ OPERATION_CATALOG.update({
         required=("snapshot_id", "target_ids"), document_id="required", expected_update_stamp="required", lease_id="required",
         description="Readonly complete-census compare of old session/document/worker typed handles. Requires already-active clean READONLY ASM/sources and a live lease. No replacement tokens; excludes mate tree and grants no write authority.",
     ),
+    "assembly.mates.list": _operation(
+        "assembly.mates.list", {}, document_id="required", expected_update_stamp="required", lease_id="optional",
+        description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active clean readonly ASM with one or two resolved top-level parts in a single configuration. Supports aligned plane coincidences, aligned unlocked cylindrical concentrics and empty inventories.",
+    ),
 })
 
 OPERATION_SCHEMAS = {name: spec.parameters for name, spec in OPERATION_CATALOG.items()}
@@ -911,6 +915,14 @@ def validate_operation_request(
         array = parameters.get("components", parameters.get("target_ids", []))
         if len(set(array)) != len(array):
             raise ValueError("assembly target names/handles must be unique")
+    if operation == "assembly.mates.list":
+        import re
+        if type(document_id) is not str or re.fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
+            raise ValueError("assembly mates require an explicit d-... document_id")
+        if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+            raise ValueError("assembly mates require a nonnegative integer expected_update_stamp")
+        if lease_id is not None and (type(lease_id) is not str or re.fullmatch(r"l-[a-z0-9]{12}", lease_id) is None):
+            raise ValueError("assembly mates require an exact l-... lease token")
     if operation == "entity.reference-resolve":
         decode_reference(parameters["reference"])
     if operation == "entity.list":

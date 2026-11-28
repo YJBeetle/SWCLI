@@ -1,0 +1,239 @@
+"""Public read-only mate enumeration across the CLI, worker, SDK and MCP contracts."""
+from copy import deepcopy
+import contextlib
+import io
+import json
+from types import SimpleNamespace as NS
+import unittest
+from unittest import mock
+
+from swcli import cli, mcp
+from swcli.assembly_mate_contracts import OPERATION
+from swcli.daemon import assembly_mate_operations as gate, server
+from swcli.daemon.documents import DocumentRegistry
+from swcli.daemon.operations import DocumentUpdateConflict, execute_operation
+from swcli.hosts.windows_assembly_target_observation import AssemblyTargetObservationError
+from swcli.result_schemas import OperationResultInvalid, validate_operation_result
+from swcli.sdk import Client
+
+import test_active_assembly_target_observation as target_fixture
+import test_native_sequence as worker_fixture
+
+
+class ComError(Exception):
+    def __init__(self, hresult):
+        self.hresult = hresult
+        super().__init__(f"COM error {hresult}")
+
+
+class MateListTests(unittest.TestCase):
+    def setUp(self):
+        self.f = target_fixture.ActiveAssemblyTargetsTests()
+        self.f.setUp()
+        self.addCleanup(self.f.doCleanups)
+        self.app, self.asm, self.part = self.f.app, self.f.assembly, self.f.source
+        self.app.GetProcessID = lambda: 100
+        self.app.GetDocuments = lambda: (self.asm, self.part)
+        self.app.CommandInProgress = False
+        self.asm.GetTitle, self.part.GetTitle = "assembly", "source"
+        self.asm.SelectionManager = NS(GetSelectedObjectCount2=lambda _: 0)
+        self.f.extension.NeedsRebuild2 = 0
+        self.asm.Save3 = mock.Mock(side_effect=AssertionError("unexpected save"))
+        self.asm.CreateMateData = mock.Mock(side_effect=AssertionError("unexpected mate write"))
+        self.documents = DocumentRegistry(self.app)
+        self.entry = self.documents.register(self.asm)
+        self.context = dict(document_id=self.entry.document_id, expected_update_stamp=7, session_id="mates")
+        self.patch(gate, "require_native_windows", return_value=None)
+        self.patch(gate.native, "OfficialInterfaces", return_value=self.f.binder)
+        self.f.binder.info = lambda name: NS(GetTypeAttr=lambda: NS(iid=name))
+        import pythoncom
+        pythoncom.VT_EMPTY, pythoncom.VT_BOOL = 0, 11
+        patches = mock.patch.dict("sys.modules", {"pywintypes": NS(com_error=ComError)})
+        patches.start()
+        self.addCleanup(patches.stop)
+
+        self.features, self.returned, self.owners = [], [[], []], []
+        for kind, native_type in (("MateCoincident", 0), ("MateConcentric", 1)):
+            refs = [NS(ReferenceComponent=c, Reference=self.f.resolved[i*2+native_type])
+                    for i, c in enumerate(self.f.components)]
+            tree_mate = NS(Type=native_type, Alignment=0, GetMateEntityCount=2, MateEntity=lambda i, r=refs:r[i])
+            feature = NS(GetTypeName2=kind, Name="Example " + kind,
+                         IsSuppressed2=lambda option, names:(False,), GetErrorCode2=lambda warning:0,
+                         GetDefinition=NS(LockRotation=False), GetSpecificFeature2=tree_mate,
+                         persist=f"feature-{native_type}".encode())
+            self.features.append(feature)
+            for rows in self.returned:
+                actual = []
+                for i, component in reversed(list(enumerate(self.f.components))):
+                    receiver = mock.Mock(spec=lambda:None, return_value=component)
+                    self.owners.append(receiver)
+                    actual.append(NS(ReferenceComponent=component,
+                                     Reference=NS(native_token=(i, native_type), GetComponent=receiver)))
+                def query(*_):
+                    raise ComError(-2147467262)
+                rows.append(NS(Type=native_type, Alignment=0, GetMateEntityCount=2, refs=actual,
+                               MateEntity=mock.Mock(side_effect=lambda i, r=actual:r[i]),
+                               _oleobj_=NS(QueryInterface=query)))
+        self.features[0].GetNextSubFeature = lambda: self.features[1]
+        self.features[1].GetNextSubFeature = None
+        self.group = NS(GetTypeName2="MateGroup", GetFirstSubFeature=lambda: self.features[0])
+        self.top = [NS(GetTypeName2="RefPlane"), self.group]
+        self.all_features = self.top + self.features
+        self.asm.FeatureManager = NS(GetFeatureCount=lambda top:len(self.top if top else self.all_features),
+                                     GetFeatures=lambda top:tuple(self.top if top else self.all_features))
+        for component, rows in zip(self.f.components, self.returned):
+            component.GetMates = mock.Mock(spec=lambda:None, return_value=tuple(rows))
+        extension = self.f.extension
+        raw, resolve = extension.GetPersistReference3.side_effect, extension.GetObjectByPersistReference3.side_effect
+        extension.GetPersistReference3.side_effect = lambda item: item.persist if hasattr(item, "persist") else raw(item)
+        extension.GetObjectByPersistReference3.side_effect = (
+            lambda ref, status: (next(f for f in self.features if f.persist == ref.value), 0)
+            if ref.value.startswith(b"feature-") else resolve(ref, status)
+        )
+
+    def patch(self, module, name, **kwargs):
+        patch = mock.patch.object(module, name, **kwargs)
+        value = patch.start()
+        self.addCleanup(patch.stop)
+        return value
+
+    def call(self, **context):
+        return execute_operation(self.app, OPERATION, {}, documents=self.documents, **{**self.context, **context})
+
+    def expect_native_failure(self, message):
+        with self.assertRaisesRegex(AssemblyTargetObservationError, message):
+            self.call()
+        self.app.ActivateDoc3.assert_not_called()
+        self.asm.Save3.assert_not_called()
+        self.asm.CreateMateData.assert_not_called()
+
+    def test_two_endpoint_sources_can_reorder_without_redefining_authoritative_identity(self):
+        self.f.components[1].GetMates.return_value = tuple(reversed(self.returned[1]))
+        result = self.call()
+        validate_operation_result(OPERATION, result)
+        self.assertEqual([mate["kind"] for mate in result["mates"]], ["coincident", "concentric"])
+        self.assertEqual(len({m["mate_id"] for m in result["mates"]}), 2)
+        self.assertEqual([row["component_name"] for row in result["read_gate"]["sources"]], self.f.names)
+        for state in [result["read_gate"]["assembly"], *(row["document"] for row in result["read_gate"]["sources"])]:
+            self.assertIs(state["readonly"], True)
+            self.assertIs(state["modified"], False)
+            self.assertIs(state["view_only"], False)
+        self.assertEqual(result["update_stamp"], self.context["expected_update_stamp"])
+        for component in self.f.components:
+            component.GetMates.assert_called_once_with()
+        for receiver in self.f.owners + self.owners:
+            receiver.assert_called_once_with()
+        self.assertFalse(self.entry.assembly_targets.issued_ids)
+        self.assertEqual([m["mate_id"] for m in self.call()["mates"]], [m["mate_id"] for m in result["mates"]])
+        self.app.ActivateDoc3.assert_not_called()
+        self.asm.Save3.assert_not_called()
+        changed = deepcopy(result)
+        changed["mates"][1]["mate_id"] = changed["mates"][0]["mate_id"]
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OPERATION, changed)
+
+    def test_independent_empty_one_part_accepts_native_null_without_face_probing(self):
+        self.asm.GetComponents.side_effect = lambda _: (self.f.components[0],)
+        self.asm.GetComponentCount = lambda _: 1
+        self.all_features = self.top
+        self.group.GetFirstSubFeature = None
+        self.f.components[0].GetMates.return_value = None
+        result = self.call()
+        self.assertEqual(result["mates"], [])
+        self.assertEqual(len(result["read_gate"]["sources"]), 1)
+        self.f.components[0].GetMates.assert_called_once_with()
+        self.f.components[1].GetMates.assert_not_called()
+        for owner in self.f.owners + self.owners:
+            owner.assert_not_called()
+        self.f.components[0].GetMates.return_value = (self.returned[0][0],)
+        self.expect_native_failure("count differs")
+
+    def test_false_readonly_and_unknown_tree_reject_before_component_reads(self):
+        self.asm.IsOpenedReadOnly = False
+        self.expect_native_failure("requires clean readonly")
+        self.asm.IsOpenedReadOnly = True
+        self.features[0].GetTypeName2 = "MateUnknown"
+        self.expect_native_failure("unsupported mate feature")
+        for component in self.f.components:
+            component.GetMates.assert_not_called()
+        for owner in self.f.owners + self.owners:
+            owner.assert_not_called()
+
+    def test_nonunique_tree_readback_fails_before_component_relationships(self):
+        original = self.f.extension.GetObjectByPersistReference3.side_effect
+        self.f.extension.GetObjectByPersistReference3.side_effect = (
+            lambda ref, seed:(self.features[1], 0) if ref.value.startswith(b"feature-") else original(ref, seed)
+        )
+        self.expect_native_failure("returned a different MateGroup feature")
+        for component in self.f.components:
+            component.GetMates.assert_not_called()
+
+    def test_first_endpoint_failure_and_multiplicity_stop_before_second_instance(self):
+        first, second = self.returned[0]
+        original = first.refs[0].Reference.GetComponent.return_value
+        first.refs[0].Reference.GetComponent.return_value = None
+        self.expect_native_failure("exact assembly-context owner")
+        second.MateEntity.assert_not_called()
+        self.f.components[1].GetMates.assert_not_called()
+        first.refs[0].Reference.GetComponent.return_value = original
+        self.f.components[0].GetMates.return_value = (first, first)
+        self.expect_native_failure("unexpected or repeated")
+        self.f.components[1].GetMates.assert_not_called()
+
+    def test_component_context_drift_prevents_next_inventory_and_wrong_stamp_fails_early(self):
+        with self.assertRaises(DocumentUpdateConflict):
+            self.call(expected_update_stamp=8)
+        self.f.components[0].GetMates.assert_not_called()
+        def drift():
+            self.f.components[0].GetSuppression2 = 1
+            return tuple(self.returned[0])
+        self.f.components[0].GetMates.side_effect = drift
+        self.expect_native_failure("resolved nonvirtual")
+        self.f.components[1].GetMates.assert_not_called()
+
+    def test_cli_to_real_worker_rejects_background_without_activating_or_drifting(self):
+        old = self.call()
+        self.app.ActiveDoc = self.part
+        issued = set(self.entry.assembly_targets.issued_ids)
+        self.asm.FeatureManager.GetFeatures = mock.Mock(side_effect=AssertionError("background traversal"))
+
+        def wire(operation, parameters, **context):
+            request = dict(operation=operation, parameters=parameters,
+                           **{key:context[key] for key in ("request_id", "session_id", "document_id", "expected_update_stamp")})
+            with mock.patch.object(server, "DocumentRegistry", return_value=self.documents), \
+                 mock.patch.object(server, "native_api_sequence") as sequence:
+                responses, _, _ = worker_fixture.NativeSequenceTests().run_worker(self.app, True, execute_operation, [request, None])
+            sequence.assert_not_called()
+            return responses.put.call_args.args[0]
+
+        out = io.StringIO()
+        with mock.patch.object(cli, "call_daemon", side_effect=wire) as send, contextlib.redirect_stdout(out):
+            code = cli.main(["--session", "mates", "--request-id", "background", "assembly", "mates", "list",
+                             "--document", self.entry.document_id, "--if-update-stamp", "7", "--json"])
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out.getvalue())["error"]["type"], "AssemblyNotActive")
+        self.assertIs(self.app.ActiveDoc, self.part)
+        self.assertFalse(self.app.CommandInProgress)
+        self.assertEqual(self.entry.assembly_targets.issued_ids, issued)
+        self.assertEqual(self.entry.document_id, old["document"]["document_id"])
+        self.app.ActivateDoc3.assert_not_called()
+        self.asm.FeatureManager.GetFeatures.assert_not_called()
+        send.assert_called_once()
+
+    def test_sdk_and_mcp_route_single_strict_complete_read(self):
+        result = self.call()
+        reply = dict(api_version="swcli/v1", request_id="mates-pub", success=True, duration_ms=1, result=result)
+        context = dict(document_id=self.entry.document_id, expected_update_stamp=7, request_id="mates-pub")
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=reply) as wire:
+            self.assertTrue(Client(session_id="mates").assembly.mates.list(**context).success)
+            self.assertEqual(wire.call_args.args, (OPERATION, {}))
+        with mock.patch.object(mcp, "call_daemon", return_value=reply) as wire:
+            bridge = mcp.DaemonBridge(session_id="mates")
+            response = bridge.call("execute", dict(operation=OPERATION, parameters={}, **context))
+            self.assertTrue(response["success"])
+            self.assertEqual(wire.call_args.args, (OPERATION, {}))
+            self.assertEqual(wire.call_args.kwargs["expected_update_stamp"], 7)
+
+
+if __name__ == "__main__":
+    unittest.main()

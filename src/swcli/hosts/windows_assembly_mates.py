@@ -1,0 +1,304 @@
+"""Complete read-only mate inventory for the bounded SOLIDWORKS 2025 SP5 scope."""
+from collections import Counter
+from dataclasses import dataclass
+import hashlib
+from pathlib import Path
+from typing import Callable
+
+from ..assembly_mate_contracts import MAX_MATES
+from .native_trace import native_call
+from .windows import _com_value
+from .windows_assembly_target_observation import (
+    OfficialInterfaces, _resolve, document_state, integer, observe_readonly_active_targets,
+    require as native_require, require_active_assembly, require_clean_readonly, sequence, text, transform,
+)
+from .windows_entity_references import _reference_bytes
+
+STAGE = "assembly-mates"
+KINDS = {"MateCoincident": (0, "coincident", "plane"), "MateConcentric": (1, "concentric", "cylinder")}
+MAX_FEATURES = 128
+
+
+def require(condition, message, code="MateTreeIncomplete"):
+    native_require(condition, message, code)
+
+
+def read(obj, name, *args):
+    return native_call(STAGE, name, lambda: getattr(obj, name)(*args) if args else _com_value(obj, name))
+
+
+def same(app, left, right):
+    forward = native_call(STAGE, "IsSame", lambda: app.IsSame(left, right))
+    require(type(forward) is int and forward in (0, 1), "mate identity is unavailable")
+    reverse = native_call(STAGE, "IsSame", lambda: app.IsSame(right, left))
+    require(type(reverse) is int and reverse == forward, "mate identity comparison is asymmetric")
+    return forward == 1
+
+
+def unique_index(app, native, anchors, label):
+    matches = [index for index, anchor in enumerate(anchors) if same(app, native, anchor)]
+    require(len(matches) == 1, label + " has no unique native identity")
+    return matches[0]
+
+
+def _mate_features(app, document, check_active):
+    manager = read(document, "FeatureManager")
+    require(manager is not None, "assembly FeatureManager is unavailable")
+
+    def inventory(top_only):
+        check_active()
+        count = integer(read(manager, "GetFeatureCount", top_only), "feature count")
+        features = sequence(read(manager, "GetFeatures", top_only), "feature inventory", MAX_FEATURES)
+        require(0 < count == len(features), "feature inventory count differs")
+        rows = []
+        for feature in features:
+            check_active()
+            kind = text(read(feature, "GetTypeName2"), "feature type")
+            if kind.startswith("Mate") and kind != "MateGroup":
+                require(not top_only, "mate feature outside the top-level MateGroup")
+                require(kind in KINDS, "unsupported mate feature type: " + kind)
+            rows.append((kind, feature))
+        return rows
+
+    top, all_features = inventory(True), inventory(False)
+    groups = [item for kind, item in top if kind == "MateGroup"]
+    all_groups = [item for kind, item in all_features if kind == "MateGroup"]
+    require(len(groups) == len(all_groups) == 1 and same(app, groups[0], all_groups[0]),
+            "one consistent native MateGroup is required")
+    expected = [(kind, item) for kind, item in all_features if kind.startswith("Mate") and kind != "MateGroup"]
+    require(len(expected) <= MAX_MATES, "mate inventory exceeds the public limit")
+    rows, seen = [], set()
+    current = read(groups[0], "GetFirstSubFeature")
+    while current is not None:
+        check_active()
+        index = unique_index(app, current, [item for _, item in expected], "MateGroup member")
+        require(index not in seen, "MateGroup repeats a native feature")
+        seen.add(index)
+        kind = text(read(current, "GetTypeName2"), "mate feature type")
+        require(kind == expected[index][0], "MateGroup member type differs from the feature inventory")
+        rows.append((kind, current))
+        current = read(current, "GetNextSubFeature")
+    require(len(rows) == len(expected), "MateGroup omits a feature")
+    return rows
+
+
+def _healthy_feature(feature, kind, interfaces):
+    import pythoncom
+    from win32com.client import VARIANT
+
+    suppressed = sequence(read(feature, "IsSuppressed2", 1, VARIANT(pythoncom.VT_EMPTY, None)),
+                          "mate suppression", 1)
+    require(suppressed == (False,) and suppressed[0] is False, "mate feature is suppressed or unknown")
+    warning = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BOOL, True)
+    require(integer(read(feature, "GetErrorCode2", warning), "mate feature error code") == 0,
+            "mate feature has a native error or warning")
+    if kind == "concentric":
+        definition = read(feature, "GetDefinition")
+        require(definition is not None, "concentric definition is unavailable")
+        options = interfaces.bind(definition, "IConcentricMateFeatureData")
+        require(read(options, "LockRotation") is False, "only unlocked concentric mates are supported")
+
+
+def _component_mate(obj, interfaces):
+    import pythoncom
+    import pywintypes
+
+    info = interfaces.info("IMateInPlace")
+    try:
+        native_call(STAGE, "GetMates.QueryInterface.IMateInPlace",
+                    lambda: obj._oleobj_.QueryInterface(info.GetTypeAttr().iid, pythoncom.IID_IDispatch))
+    except pywintypes.com_error as error:
+        if error.hresult != -2147467262:  # E_NOINTERFACE
+            raise
+    else:
+        require(False, "in-place mates are unsupported")
+    return interfaces.bind(obj, "IMate2")
+
+
+def _endpoints(app, mate, components, faces, surface, interfaces, check_active, *, check_returned_owner):
+    require(integer(read(mate, "Alignment"), "mate alignment") == 0, "only aligned mates are supported")
+    require(integer(read(mate, "GetMateEntityCount"), "mate endpoint count") == 2,
+            "mate must have exactly two endpoints")
+    ends = []
+    for index in range(2):
+        check_active()
+        native = read(mate, "MateEntity", index)
+        require(native is not None, "mate endpoint is missing")
+        entity = interfaces.bind(native, "IMateEntity2")
+        component = read(entity, "ReferenceComponent")
+        require(component is not None, "mate endpoint has no reference component")
+        owner_index = unique_index(app, component, components, "mate reference component")
+        reference = read(entity, "Reference")
+        require(reference is not None, "mate endpoint has no reference")
+        face = faces[unique_index(app, reference, [item[3] for item in faces], "mate face")]
+        require(face[0] == owner_index and face[2] == surface, "mate reference has a different owner or surface")
+        if check_returned_owner:
+            check_active()
+            owner = read(interfaces.bind(reference, "IEntity"), "GetComponent")
+            require(owner is not None and unique_index(app, owner, components, "mate endpoint owner") == owner_index,
+                    "mate endpoint lacks the exact assembly-context owner")
+        ends.append((owner_index, face[1], face[2]))
+    require({end[0] for end in ends} == {0, 1}, "mate does not join both planned instances")
+    check_active()
+    return tuple(sorted(ends))
+
+
+@dataclass(frozen=True)
+class Component:
+    native: object
+    source: object
+    facts: dict
+
+
+def _component(component):
+    source = read(component, "GetModelDoc2")
+    require(source is not None and read(source, "GetType") == 1, "resolved top-level part required")
+    state = require_clean_readonly(source)
+    path = text(read(component, "GetPathName"), "component path")
+    require(Path(path).suffix.casefold() == ".sldprt" and Path(path).is_file()
+            and path.casefold() == state["path"].casefold(), "saved external part required")
+    name = text(read(component, "Name2"), "component name")
+    suppression = integer(read(component, "GetSuppression2"), "component suppression")
+    fixed, virtual = read(component, "IsFixed"), read(component, "IsVirtual")
+    require(suppression in (2, 3) and type(fixed) is bool and virtual is False,
+            "resolved nonvirtual component required")
+    require(read(component, "ReferencedConfiguration") == state["configuration"], "component configuration differs")
+    return Component(component, source, dict(name=name, state=state, pose=transform(component),
+                                             suppression=suppression, fixed=fixed, path=path))
+
+
+def _catalog(document):
+    components = sequence(read(document, "GetComponents", True), "top-level components", 2)
+    require(1 <= len(components) == integer(read(document, "GetComponentCount", True), "component count") <= 2,
+            "one or two complete top-level parts required")
+    return components
+
+
+def _require_idle_edit(app, document):
+    require(same(app, read(document, "GetEditTarget"), document), "assembly is not its edit target")
+    edit = read(document, "GetEditTargetComponent")
+    require(edit is None or read(edit, "IsRoot") is True, "component editing is in progress")
+    selection, extension = read(document, "SelectionManager"), read(document, "Extension")
+    require(selection is not None and extension is not None, "assembly edit state is unavailable")
+    require(integer(read(selection, "GetSelectedObjectCount2", -1), "selection count") == 0
+            and integer(read(extension, "NeedsRebuild2"), "needs rebuild") == 0,
+            "empty selection and fully rebuilt assembly required")
+
+
+@dataclass(frozen=True)
+class Inventory:
+    assembly: dict
+    sources: list
+    mates: list
+    verify_context: Callable[[], None]
+
+
+def observe(app, document, *, document_id, expected_update_stamp):
+    require_active_assembly(app, document, stage=STAGE)
+    require(read(app, "RevisionNumber") == "33.5.0", "only SOLIDWORKS 2025 SP5 is supported",
+            "UnsupportedAssemblyMateScope")
+    state = require_clean_readonly(document)
+    require(state["update_stamp"] == expected_update_stamp,
+            "assembly update stamp changed before enumeration", "DocumentUpdateConflict")
+    path = Path(state["path"])
+    require(path.suffix.casefold() == ".sldasm" and path.is_file(), "saved assembly required")
+
+    def check_active():
+        require_active_assembly(app, document, stage=STAGE)
+        require(document_state(document) == state, "assembly state changed during mate enumeration", "AssemblyMateStale")
+
+    _require_idle_edit(app, document)
+    planned = sorted((_component(item) for item in _catalog(document)),
+                     key=lambda item: (not item.facts["fixed"], item.facts["name"]))
+    require(len({item.facts["name"] for item in planned}) == len(planned), "component names are ambiguous")
+    if len(planned) == 2:
+        require(not same(app, planned[0].native, planned[1].native)
+                and [item.facts["fixed"] for item in planned] == [True, False],
+                "a distinct fixed and floating pair is required")
+
+    def check_context():
+        check_active()
+        _require_idle_edit(app, document)
+        require(read(read(document, "SketchManager"), "ActiveSketch") is None, "assembly sketch editing is in progress")
+        current = _catalog(document)
+        require(len(current) == len(planned), "top-level assembly catalog changed", "AssemblyMateStale")
+        for item in planned:
+            observed = _component(current[unique_index(app, item.native, current, "top-level component")])
+            require(same(app, item.source, observed.source) and observed.facts == item.facts,
+                    "component or source state changed during mate enumeration", "AssemblyMateStale")
+        check_active()
+
+    features = _mate_features(app, document, check_active)
+    rows, expected = [], Counter()
+    by_type = {native: surface for native, _, surface in KINDS.values()}
+    anchors = [item.native for item in planned]
+    faces = []
+    interfaces = None
+    if features:
+        require(len(planned) == 2, "one-part fixtures must have an empty MateGroup")
+        names = [item.facts["name"] for item in planned]
+        census = observe_readonly_active_targets(app=app, document=document, components=names)
+        offset = 0
+        require(census.value["assembly"] == state, "face census assembly changed", "AssemblyMateStale")
+        for index, (item, component) in enumerate(zip(planned, census.value["components"])):
+            require(component["name"] == item.facts["name"] and component["source_state"] == item.facts["state"],
+                    "face census component or source changed", "AssemblyMateStale")
+            for face in component["faces"]:
+                binding = census.bindings[offset]
+                require(same(app, binding.component, item.native), "face census component identity changed", "AssemblyMateStale")
+                faces.append((index, face["index"], face["geometry"]["surface_kind"], binding.resolved))
+                offset += 1
+        require(offset == len(census.bindings), "face binding inventory differs")
+        check_context()
+        interfaces = OfficialInterfaces(app)
+        interfaces.check_resolver()
+        extension = interfaces.bind(read(document, "Extension"), "IModelDocExtension")
+        tree = [interfaces.bind(feature, "IFeature") for _, feature in features]
+        identities = set()
+        for index, feature in enumerate(tree):
+            check_active()
+            require(same(app, features[index][1], feature), "official binding changed the authoritative feature identity")
+            native_type, kind, surface = KINDS[features[index][0]]
+            _healthy_feature(feature, kind, interfaces)
+            ref = _reference_bytes(read(extension, "GetPersistReference3", feature))
+            resolved = interfaces.bind(_resolve(extension, ref, stage=STAGE), "IFeature")
+            require(unique_index(app, resolved, tree, "same-document mate feature readback") == index,
+                    "same-document reference returned a different MateGroup feature")
+            identity = "am-" + hashlib.sha256(
+                f"{document_id}\0{state['configuration']}\0{expected_update_stamp}\0".encode() + ref).hexdigest()
+            require(identity not in identities, "mate feature IDs collide")
+            identities.add(identity)
+            specific = read(feature, "GetSpecificFeature2")
+            require(specific is not None, "mate feature has no native definition")
+            mate = interfaces.bind(specific, "IMate2")
+            require(integer(read(mate, "Type"), "tree mate type") == native_type, "tree mate type differs from feature")
+            endpoints = _endpoints(app, mate, anchors, faces, surface, interfaces, check_active,
+                                   check_returned_owner=False)
+            relation = (native_type, endpoints)
+            require(expected[relation] == 0, "authoritative mates have a repeated endpoint relationship")
+            expected[relation] += 1
+            rows.append(dict(mate_id=identity, name=text(read(feature, "Name"), "mate name"), kind=kind,
+                             alignment="aligned", endpoints=[
+                                 dict(component_name=names[owner], face_index=face, surface_kind=geometry)
+                                 for owner, face, geometry in endpoints]))
+
+    for item in planned:
+        check_context()
+        refs = sequence(read(item.native, "GetMates"), "component mates", MAX_MATES)
+        require(len(refs) == len(rows), "component mate count differs from MateGroup")
+        actual = Counter()
+        for obj in refs:
+            check_active()
+            require(interfaces is not None, "component mate lacks an authoritative feature")
+            mate = _component_mate(obj, interfaces)
+            native_type = integer(read(mate, "Type"), "component mate type")
+            require(native_type in by_type, "unsupported component mate type")
+            endpoints = _endpoints(app, mate, anchors, faces, by_type[native_type], interfaces, check_active,
+                                   check_returned_owner=True)
+            relation = (native_type, endpoints)
+            actual[relation] += 1
+            require(actual[relation] <= expected[relation], "component mate relationship is unexpected or repeated")
+        require(actual == expected, "component mate relationships differ from MateGroup")
+        check_context()
+    sources = [dict(component_name=item.facts["name"], document=item.facts["state"]) for item in planned]
+    return Inventory(state, sources, rows, check_context)
