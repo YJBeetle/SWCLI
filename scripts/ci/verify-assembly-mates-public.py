@@ -239,6 +239,16 @@ class Run:
         require(value["closed"] is True and value["discard"] is False
                 and value["document"]["document_id"] == doc["document_id"], "exact clean close differs")
 
+    def capture_owned_host(self, launched):
+        host = self.cli("host-identity", ["daemon", "status"])["result"]["host"]
+        require(type(host["process_id"]) is int and host["process_id"] > 0
+                and host["owned_by_daemon"] is True and host["platform"] == "windows", "expected owned native host")
+        return owned.capture(
+            host["process_id"], launched, os.fspath(self.args.expected_image),
+            terminate_right=False,
+            observe=lambda value: durable(self.output/"cad-os-identity.json", value),
+        )
+
     def execute(self):
         import win32event
         import win32process
@@ -268,11 +278,7 @@ class Run:
                     require(daemon.poll() is None and time.monotonic()-began < 180, "single owned daemon startup failed")
                     self.remaining()
                     time.sleep(.2)
-                host = self.cli("host-identity",["daemon","status"])["result"]["host"]
-                require(type(host["process_id"]) is int and host["process_id"] > 0
-                        and host["owned_by_daemon"] is True and host["platform"] == "windows", "expected owned native host")
-                handle, identity = owned.capture(host["process_id"],launched,self.args.expected_image,terminate_right=False,
-                                                 observe=lambda value: durable(self.output/"cad-os-identity.json",value))
+                handle, identity = self.capture_owned_host(launched)
                 self.report["host"] = identity
                 self.proxy = WireProxy(("127.0.0.1",port),self.output/"wire",authorize=self.authorize)
                 self.proxy.start()

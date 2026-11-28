@@ -39,6 +39,28 @@ class PacketTests(unittest.TestCase):
                                     sources=[dict(component_name=name,document=state(source)) for name in names]))
         return value,assembly,source
 
+    def test_owned_host_capture_persists_path_as_json_string(self):
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp)
+            image = output/"SLDWORKS.exe"
+            args = SimpleNamespace(case="two-mates", packet_sha="a"*64, expected_image=image)
+            run = gate.Run(output, {"source_commit": "b"*40}, args)
+            host = {"process_id": 123, "owned_by_daemon": True, "platform": "windows"}
+            handle = object()
+            identity = {"pid": host["process_id"]}
+
+            def capture(pid, launched, expected_image, *, terminate_right, observe):
+                self.assertEqual((pid, launched), (host["process_id"], 10.0))
+                self.assertIs(terminate_right, False)
+                observe({"expected_image": expected_image, "observed_identity": identity})
+                return handle, identity
+
+            with mock.patch.object(run, "cli", return_value={"result": {"host": host}}), \
+                 mock.patch.object(gate.owned, "capture", side_effect=capture):
+                self.assertEqual(run.capture_owned_host(10.0), (handle, identity))
+            self.assertEqual(gate.read(output/"cad-os-identity.json"),
+                             {"expected_image": str(image), "observed_identity": identity})
+
     def test_distinct_frozen_configuration_names_and_native_state(self):
         for case, configuration in (("two-mates","Default"),("zero-mates","默认")):
             with self.subTest(case=case):
