@@ -95,10 +95,11 @@ class PacketTests(unittest.TestCase):
     def test_admission_rejects_unbound_packet_mode_pid_and_console_before_pipe(self):
         with TemporaryDirectory() as tmp:
             args=SimpleNamespace(packet_sha="a"*64,output=Path(tmp))
-            data=dict(ticket="once",admission_only=True,python=dict(sha256=gate.digest(sys.executable)))
+            executable,_=gate.worker_python()
+            data=dict(ticket="once",admission_only=True,python=dict(sha256=gate.digest(executable)))
             base=dict(packet_sha=args.packet_sha,ticket="once",admission_only=True,
                       child_pid=os.getpid(),parent_pid=os.getppid(),session=1,
-                      parent_prefix=sys.prefix,launch_executable=sys.executable)
+                      parent_prefix=sys.prefix,launch_executable=executable)
             with mock.patch.object(gate,"console_session",return_value=1), \
                  mock.patch.object(sys,"flags",SimpleNamespace(isolated=1)):
                 for field, wrong in (("packet_sha","wrong"),("ticket","reused"),("admission_only",False),
