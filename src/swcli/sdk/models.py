@@ -777,6 +777,7 @@ class DocumentPropertyDeleteResult(_DocumentPropertyDeleteResultRequired, total=
 
 class DocumentFontScopesParameters(TypedDict, total=False):
     include_linear: bool
+    include_general_table: bool
 
 
 class DocumentFontScopesResultFontsDimensions(TypedDict):
@@ -818,6 +819,7 @@ class DocumentFontScopesResult(_DocumentFontScopesResultRequired, total=False):
     error: DocumentCreateResultError
     fonts: DocumentFontScopesResultFonts
     linear: DocumentFontScopesResultFontsDimensions
+    general_table: DocumentFontScopesResultFontsDimensions
 
 
 class DocumentFontScopeSetParameters(TypedDict):

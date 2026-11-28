@@ -93,6 +93,18 @@ class GeneratedSDKTests(unittest.TestCase):
             self.assertEqual(wire.call_args.args, ("document.font-scopes", {"include_linear": True}))
             self.assertEqual(wire.call_args.kwargs["expected_update_stamp"], 0)
 
+    def test_general_table_optional_sdk_argument_does_not_change_old_request(self):
+        client = Client(session_id="font-read")
+        def call(operation, parameters, **kw):
+            return envelope({"ok": True}, request_id=kw["request_id"])
+        with patch("swcli.sdk.client.call_daemon", side_effect=call) as wire, \
+                patch("swcli.sdk.client.validate_operation_result"):
+            client.document.font_scopes(include_linear=True)
+            self.assertEqual(wire.call_args.args, ("document.font-scopes", {"include_linear": True}))
+            client.document.font_scopes(include_general_table=True, document_id="d-ab12cd", expected_update_stamp=0)
+            self.assertEqual(wire.call_args.args, ("document.font-scopes", {"include_general_table": True}))
+            self.assertEqual(wire.call_args.kwargs["expected_update_stamp"], 0)
+
     def test_bad_bounds_context_unknown_fields_and_nonfinite_values_fail_before_io(self):
         client = Client()
         calls = [lambda: client.document.units_set(decimal_places=-1),
