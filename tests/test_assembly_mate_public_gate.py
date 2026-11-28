@@ -1,9 +1,14 @@
 """Offline controls for the installed-wheel acceptance packet."""
 import importlib.util
+import io
 import json
+import os
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 
 RUNNER = Path(__file__).resolve().parents[1]/"scripts/ci/verify-assembly-mates-public.py"
@@ -86,3 +91,53 @@ class PacketTests(unittest.TestCase):
             self.assertEqual(result["first_error"],dict(message="native first"))
             self.assertEqual(list(result["real_exits"].values()),[1,1,1,None,None])
             self.assertEqual(len(result["original_sha256"]),3)
+
+    def test_admission_rejects_unbound_packet_mode_pid_and_console_before_pipe(self):
+        with TemporaryDirectory() as tmp:
+            args=SimpleNamespace(packet_sha="a"*64,output=Path(tmp))
+            data=dict(ticket="once",admission_only=True,python=dict(sha256=gate.digest(sys.executable)))
+            base=dict(packet_sha=args.packet_sha,ticket="once",admission_only=True,
+                      child_pid=os.getpid(),parent_pid=os.getppid(),session=1,
+                      parent_prefix=sys.prefix,launch_executable=sys.executable)
+            with mock.patch.object(gate,"console_session",return_value=1), \
+                 mock.patch.object(sys,"flags",SimpleNamespace(isolated=1)):
+                for field, wrong in (("packet_sha","wrong"),("ticket","reused"),("admission_only",False),
+                                     ("child_pid",os.getpid()+1),("session",2),("parent_pid",os.getppid()+1)):
+                    with self.subTest(field=field):
+                        stream=io.BytesIO(f"{os.getpid()}\n".encode())
+                        with self.assertRaises(RuntimeError):
+                            gate.admit_child(dict(base,**{field:wrong}),args,data,stream)
+                with self.assertRaisesRegex(RuntimeError,"launch pipe"):
+                    gate.admit_child(base,args,data,io.BytesIO(b"wrong\n"))
+                stream=io.BytesIO(f"{os.getpid()}\n".encode())
+                self.assertEqual(gate.admit_child(base,args,data,stream)["worker_pid"],os.getpid())
+                (args.output/"supervisor-stop.json").touch()
+                with self.assertRaisesRegex(RuntimeError,"withdrew admission"):
+                    gate.admit_child(base,args,data,io.BytesIO(f"{os.getpid()}\n".encode()))
+
+    def test_parent_nonzero_keeps_admission_first_error_without_native_report(self):
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"parent").mkdir()
+            stderr=root/"parent.stderr"
+            stderr.write_text("RuntimeError: inside original child")
+            report=gate.child_first_error(root,7)
+            self.assertEqual(report["message"],"parent exited 7")
+            self.assertIn("inside original child",report["stderr_tail"])
+            path=root/"parent/admission-error.json"
+            path.write_text("{")
+            self.assertEqual(gate.child_first_error(root,7),report)
+            first=dict(type="RuntimeError",message="original admission failure")
+            path.write_text(json.dumps(dict(first_error=first)))
+            self.assertEqual(gate.child_first_error(root,7),first)
+
+    def test_qualification_grant_cannot_authorize_cad_or_another_packet(self):
+        data=dict(case="two-mates",source_commit="a"*40,admission_only=True)
+        sha="b"*64
+        grant=dict(authorized=True,write_authorized=False,case=data["case"],
+                   source_commit=data["source_commit"],admission_only=True,packet_sha=sha)
+        gate.require_grant(grant,data,sha)
+        for item in (dict(grant,admission_only=False),dict(grant,authorized=1),
+                     dict(grant,write_authorized=True),dict(grant,packet_sha="wrong")):
+            with self.assertRaisesRegex(RuntimeError,"exact packet"):
+                gate.require_grant(item,data,sha)

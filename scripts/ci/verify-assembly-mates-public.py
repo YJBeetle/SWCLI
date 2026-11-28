@@ -1,5 +1,7 @@
 """Run or audit one exact installed-wheel read-only assembly mate case."""
 import argparse
+import ctypes
+from ctypes import wintypes
 from datetime import datetime, timezone
 import json
 import os
@@ -15,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gate_support.assembly_target_public_evidence import WireProxy, trace_budget
 from gate_support.assembly_target_public_plan import digest, durable, require
 from gate_support import unit_owned_native as owned
+from gate_support.step_periodic_launch import verify_worker_identity, verify_worker_receipt, worker_python
 
 CASES = {
     "two-mates": ("coincident-aligned.SLDASM", "coincident-aligned-component.SLDPRT",
@@ -31,6 +34,15 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+def require_grant(grant, data, packet_sha):
+    expected = dict(authorized=True, write_authorized=False, case=data["case"],
+                    packet_sha=packet_sha, source_commit=data["source_commit"],
+                    admission_only=data["admission_only"])
+    require(grant == expected and all(grant[field] is expected[field]
+            for field in ("authorized","write_authorized","admission_only")),
+            "coordinator did not authorize this exact packet")
+
+
 def plan(args):
     package = args.packet.resolve()
     manifest = package/"packet.json"
@@ -38,6 +50,7 @@ def plan(args):
     data = read(manifest)
     require(data["case"] == args.case and tuple(data["fixtures"]) == CASES[args.case]
             and data["configuration"] == CONFIGURATIONS[args.case]
+            and type(data["admission_only"]) is bool
             and data["budgets_seconds"] == {"native": 600, "group": 1800, "outer": 1840}
             and data["write_authorized"] is False, "packet scope differs")
     for name, expected in data["files"].items():
@@ -45,6 +58,20 @@ def plan(args):
         require(path.resolve().is_relative_to(package) and not path.is_symlink()
                 and digest(path) == expected, "packet bytes differ: "+name)
     return data
+
+
+def console_session(pid):
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_session = kernel.ProcessIdToSessionId
+    get_session.argtypes = (wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
+    get_session.restype = wintypes.BOOL
+    active = kernel.WTSGetActiveConsoleSessionId
+    active.argtypes = ()
+    active.restype = wintypes.DWORD
+    session = wintypes.DWORD()
+    require(get_session(pid, ctypes.byref(session)) and session.value == active() == 1,
+            "process is outside active Console 1")
+    return session.value
 
 
 def check_fixture(directory, data, *, attributes=True):
@@ -341,6 +368,7 @@ def audit(output,data):
     require(not report["cleanup_errors"] and report["first_error"] is None
             and report["files_before"] == report["files_after"] == data["fixtures"]
             and report["native_before"] == report["native_after"] == [], "fixed fixture or resource result differs")
+    receipt=admission_evidence(output,data)
     def result(label):
         value = read(parent/label/"stdout.bin")
         code = read(parent/label/"exit.json")
@@ -382,7 +410,7 @@ def audit(output,data):
               if file.is_file() and file.name != "offline-audit.json"}
     return dict(status="public-diagnostic-pass",case=data["case"],source_commit=data["source_commit"],
                 real_exits=dict(parent=supervisor["parent_exit"],daemon=report["daemon_exit"],held_cad=report["held_cad_exit"]),
-                read=report["mate_read"], trace=audit_trace(parent,report), original_sha256=hashes)
+                admission=receipt,read=report["mate_read"], trace=audit_trace(parent,report), original_sha256=hashes)
 
 
 def audit_ticket(root, data, packet_sha):
@@ -392,12 +420,13 @@ def audit_ticket(root, data, packet_sha):
     bootstrap = optional(root/"bootstrap-exit.json")
     supervisor = optional(root/"output/supervisor-report.json")
     parent = optional(root/"output/parent/parent-report.json")
+    audit_error = optional(root/"output/supervisor-audit-error.json")
     for receipt in (bootstrap,supervisor,parent):
         if receipt:
             require(receipt["packet_sha"] == packet_sha and receipt["case"] == data["case"],
                     "original exit receipt belongs to another ticket")
     if bootstrap.get("exit") == bootstrap.get("supervisor_exit") == 0:
-        receipt = audit(root/"output",data)
+        receipt = audit_admission(root/"output",data) if data.get("admission_only") else audit(root/"output",data)
         receipt["real_exits"].update(bootstrap=bootstrap["exit"],supervisor=bootstrap["supervisor_exit"])
         receipt["bootstrap_receipt_sha256"] = digest(root/"bootstrap-exit.json")
         return 0,receipt
@@ -406,7 +435,8 @@ def audit_ticket(root, data, packet_sha):
     return 1 if bootstrap else 2,dict(
         status="recorded-failure" if bootstrap else "incomplete-originals",
         source_commit=data["source_commit"],case=data["case"],
-        first_error=parent.get("first_error") or supervisor.get("first_error") or bootstrap.get("first_error"),
+        first_error=(parent.get("first_error") or supervisor.get("first_error")
+                     or audit_error.get("first_error") or bootstrap.get("first_error")),
         real_exits=dict(bootstrap=bootstrap.get("exit"),supervisor=bootstrap.get("supervisor_exit"),
                         parent=supervisor.get("parent_exit"),daemon=parent.get("daemon_exit"),
                         held_cad=parent.get("held_cad_exit")),
@@ -414,43 +444,144 @@ def audit_ticket(root, data, packet_sha):
     )
 
 
+def child_first_error(root, exit_code):
+    for name in ("admission-error.json", "parent-report.json"):
+        path = root/"parent"/name
+        if path.is_file():
+            try:
+                failure = read(path).get("first_error")
+            except (ValueError, AttributeError):
+                continue  # The original partial record remains beside the raw stderr.
+            if failure:
+                return failure
+    stderr = (root/"parent.stderr").read_bytes()
+    return dict(type="ParentExit", message=f"parent exited {exit_code}",
+                stderr_tail=stderr[-4096:].decode("utf-8", errors="replace"))
+
+
+def admission_evidence(root, data):
+    report = read(root/"supervisor-report.json")
+    receipt = read(root/"parent/admission-receipt.json")
+    admitted = read(root/"admitted-parent.json")
+    observed = read(root/"parent-os-identity.json")
+    require(report["success"] is True and report["parent_exit"] == 0
+            and report["admission"] == receipt
+            and receipt["packet_sha"] == admitted["packet_sha"] == report["packet_sha"]
+            and receipt["worker_pid"] == admitted["child_pid"] == receipt["spawned_pid"] == observed["observed_identity"]["pid"]
+            and receipt["parent_pid"] == admitted["parent_pid"]
+            and receipt["session"] == admitted["session"] == 1
+            and receipt["process_image_sha256"] == data["python"]["sha256"]
+            and admitted["ticket"] == data["ticket"] and admitted["admission_only"] is data["admission_only"]
+            and observed["image_path_identity"]["samefile"] is True
+            and observed["image_path_identity"]["recorded_file_ids_match"] is True,
+            "direct installed-worker admission evidence differs")
+    return receipt
+
+
+def audit_admission(root, data):
+    receipt = admission_evidence(root,data)
+    report = read(root/"supervisor-report.json")
+    result = read(root/"parent/no-cad-result.json")
+    require(data["admission_only"] is True and result == dict(success=True, cad_calls=0, com_calls=0)
+            and not (root/"parent/daemon-intent.json").exists(), "zero-CAD admission evidence differs")
+    return dict(status="no-cad-admission-pass",case=data["case"],source_commit=data["source_commit"],
+                real_exits=dict(parent=report["parent_exit"],daemon=None,held_cad=None),
+                admission=receipt,result=result)
+
+
 def supervise(args,data):
     root=args.output
     root.mkdir(parents=True,exist_ok=False)
     report=dict(success=False,parent_exit=None,first_error=None,packet_sha=args.packet_sha,case=args.case)
     started=time.monotonic()
+    executable,environment=worker_python()
+    require(os.path.samefile(executable,data["python"]["path"]) and digest(executable)==data["python"]["sha256"],
+            "direct worker executable differs from the pinned base Python")
+    session=console_session(os.getpid())
     command=[sys.executable,"-I","-B",str(Path(__file__).resolve()),"parent",*args.forward]
-    durable(root/"supervisor-intent.json",dict(argv=command,packet_sha=args.packet_sha))
+    durable(root/"supervisor-intent.json",dict(argv=command,packet_sha=args.packet_sha,
+            launch_executable=executable,parent_pid=os.getpid(),parent_prefix=sys.prefix,session=session))
     with (root/"parent.stdout").open("xb") as stdout,(root/"parent.stderr").open("xb") as stderr:
-        process=subprocess.Popen(command,stdout=stdout,stderr=stderr)
+        launched=datetime.now(timezone.utc).timestamp()
+        process=subprocess.Popen(command,executable=executable,env=environment,stdin=subprocess.PIPE,
+                                 stdout=stdout,stderr=stderr)
+        handle=identity=None
         try:
-            durable(root/"admitted-parent.json",dict(pid=process.pid,packet_sha=args.packet_sha))
+            handle,identity=owned.capture(process.pid,launched,executable,terminate_right=True,
+                                          observe=lambda facts: durable(root/"parent-os-identity.json",facts))
+            require(console_session(process.pid)==session,"direct worker session differs")
+            admission=dict(parent_pid=os.getpid(),parent_prefix=sys.prefix,launch_executable=executable,
+                           child_pid=process.pid,session=session,packet_sha=args.packet_sha,
+                           ticket=data["ticket"],admission_only=data["admission_only"])
+            pending=root/"admitted-parent.pending"
+            durable(pending,admission)
+            pending.rename(root/"admitted-parent.json")
+            process.stdin.write(f"{process.pid}\n".encode("ascii"))
+            process.stdin.close()
             while process.poll() is None:
                 require(time.monotonic() < min(started+1800,args.outer_stop), "one-group deadline exceeded")
                 trace_budget([path for path in (root/"parent/daemon.stderr",) if path.exists()], group_started=started)
                 time.sleep(.2)
             report["parent_exit"]=process.returncode
-            final=read(root/"parent/parent-report.json")
-            require(not trace_budget([root/"parent/daemon.stderr"], group_started=started)["pending"],
-                    "worker native trace still pending at exit")
-            require(process.returncode == 0 and final["success"] is True, "native parent did not pass")
+            if process.returncode != 0:
+                report["first_error"]=child_first_error(root,process.returncode)
+                raise RuntimeError("direct worker did not pass")
+            receipt=read(root/"parent/admission-receipt.json")
+            verify_worker_receipt(receipt,admission,process.pid)
+            require(receipt["packet_sha"] == args.packet_sha and receipt["session"] == session
+                    and receipt["process_image_sha256"] == data["python"]["sha256"],
+                    "admitted worker receipt differs")
+            report["admission"]=receipt
+            if not data["admission_only"]:
+                final=read(root/"parent/parent-report.json")
+                require(not trace_budget([root/"parent/daemon.stderr"], group_started=started)["pending"],
+                        "worker native trace still pending at exit")
+                require(final["success"] is True, "native parent did not pass")
             report["success"]=True
         except BaseException as first:
-            report["first_error"]=dict(type=type(first).__name__,message=str(first))
+            rc=process.poll()
+            report["first_error"]=report["first_error"] or (
+                child_first_error(root,rc) if rc not in (None,0)
+                else dict(type=type(first).__name__,message=str(first)))
             try:
                 durable(root/"supervisor-stop.json",report)
             finally:
-                if process.poll() is None:
-                    process.terminate()  # Only the Python child returned by Popen.
+                if not process.stdin.closed:
+                    process.stdin.close()
+                if process.poll() is None and handle is not None:
+                    owned.terminate(handle,identity)
                 try:
                     report["parent_exit"]=process.wait(timeout=20)
                 except subprocess.TimeoutExpired:
                     report["parent_exit"]=None
         finally:
+            if handle is not None:
+                handle.Close()
             durable(root/"supervisor-report.json",report)
     if report["success"]:
-        durable(root/"offline-audit.json",audit(root,data))
+        try:
+            evidence=audit_admission(root,data) if data["admission_only"] else audit(root,data)
+            durable(root/"offline-audit.json",evidence)
+        except BaseException as error:
+            durable(root/"supervisor-audit-error.json",dict(first_error=dict(type=type(error).__name__,message=str(error))))
+            return 1
     return 0 if report["success"] else 1
+
+
+def admit_child(admission, args, data, stream):
+    require(admission["packet_sha"] == args.packet_sha and admission["ticket"] == data["ticket"]
+            and admission["admission_only"] is data["admission_only"]
+            and type(admission["child_pid"]) is int and admission["child_pid"] == os.getpid(),
+            "admission belongs to another packet, mode or process")
+    require(console_session(os.getpid()) == admission["session"] == console_session(admission["parent_pid"]),
+            "worker and supervisor Console identity differs")
+    receipt=verify_worker_identity(admission,stream)
+    image=receipt["process_image"] or receipt["executable"]
+    image_sha=digest(image)
+    require(image_sha==data["python"]["sha256"],"worker executable digest differs")
+    require(not (args.output/"supervisor-stop.json").exists(), "supervisor withdrew admission")
+    receipt.update(packet_sha=args.packet_sha,session=admission["session"],process_image_sha256=image_sha)
+    return receipt
 
 
 def main():
@@ -478,9 +609,7 @@ def main():
     require(args.fixtures and args.expected_image and args.grant, "exact Windows runtime inputs required")
     require(args.outer_stop is not None and 0 < args.outer_stop-time.monotonic() <= 1810,
             "exact outer deadline required")
-    require(read(args.grant) == dict(authorized=True,write_authorized=False,case=args.case,
-                                   packet_sha=args.packet_sha,source_commit=data["source_commit"]),
-            "coordinator did not authorize this exact packet")
+    require_grant(read(args.grant),data,args.packet_sha)
     if args.role == "run":
         require(args.output.resolve() == Path(data["run_root"]).resolve()/"output",
                 "fresh exact ticket output path required")
@@ -489,13 +618,24 @@ def main():
         return supervise(args,data)
     output=args.output/"parent"
     output.mkdir()
-    admission = args.output/"admitted-parent.json"
-    started = time.monotonic()
-    while not admission.exists():
-        require(time.monotonic()-started < 15 and not (args.output/"supervisor-stop.json").exists(),
-                "exact child was not admitted before CAD")
-        time.sleep(.05)
-    require(read(admission) == dict(pid=os.getpid(),packet_sha=args.packet_sha), "child admission identity differs")
+    try:
+        gate=args.output/"admitted-parent.json"
+        started=time.monotonic()
+        while not gate.exists():
+            require(time.monotonic()-started < 15 and not (args.output/"supervisor-stop.json").exists(),
+                    "exact child was not admitted before CAD")
+            time.sleep(.05)
+        admission=read(gate)
+        receipt=admit_child(admission,args,data,sys.stdin.buffer)
+        durable(output/"admission-receipt.json",receipt)
+    except BaseException as error:
+        durable(output/"admission-error.json",dict(first_error=dict(type=type(error).__name__, message=str(error)),
+                packet_sha=args.packet_sha,case=args.case,pid=os.getpid(),ppid=os.getppid()))
+        raise
+    if data["admission_only"]:
+        check_installation(args,data)
+        durable(output/"no-cad-result.json",dict(success=True,cad_calls=0,com_calls=0))
+        return 0
     Run(output,data,args).execute()
     return 0
 

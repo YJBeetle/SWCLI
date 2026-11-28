@@ -38,9 +38,13 @@ def main():
     metadata = packet/"packet.json"
     require(digest(metadata) == args.packet_sha, "packet digest differs")
     data = json.loads(metadata.read_bytes())
+    require(type(data["admission_only"]) is bool, "exact admission mode is required")
     grant = dict(authorized=True,write_authorized=False,case=data["case"],
-                 packet_sha=args.packet_sha,source_commit=data["source_commit"])
-    require(json.loads(args.grant.read_bytes()) == grant, "exact coordinator grant absent")
+                 packet_sha=args.packet_sha,source_commit=data["source_commit"],
+                 admission_only=data["admission_only"])
+    actual = json.loads(args.grant.read_bytes())
+    require(actual == grant and all(actual[field] is grant[field]
+            for field in ("authorized","write_authorized","admission_only")), "exact coordinator grant absent")
     require(sys.platform == "win32" and sys.flags.isolated == 1, "pinned Windows Python -I required")
     require(os.path.samefile(sys.executable,data["python"]["path"])
             and digest(sys.executable) == data["python"]["sha256"]
