@@ -168,6 +168,43 @@ class MateListTests(unittest.TestCase):
         for component in self.f.components:
             component.GetMates.assert_not_called()
 
+    def test_feature_health_uses_original_dispatch_and_stops_on_native_error(self):
+        original, second = self.features
+        original.native_token = "first mate"
+        typed_health = mock.Mock(side_effect=TypeError("int() cannot convert VARIANT"))
+        typed = NS(**{**vars(original), "GetErrorCode2": typed_health})
+
+        def raw_health(warning):
+            self.assertEqual(warning.varianttype, 16384 | 11)
+            self.assertIs(warning.value, True)
+            return 0
+
+        original.GetErrorCode2 = mock.Mock(side_effect=raw_health)
+        second.GetErrorCode2 = mock.Mock(return_value=0)
+        self.f.binder.bind.side_effect = (
+            lambda obj, interface: typed if obj is original and interface == "IFeature" else obj
+        )
+
+        self.assertEqual(len(self.call()["mates"]), 2)
+        original.GetErrorCode2.assert_called_once()
+        typed_health.assert_not_called()
+        self.assertTrue(any(call.args[0] is typed
+                            for call in self.f.extension.GetPersistReference3.call_args_list))
+
+        for component in self.f.components:
+            component.GetMates.reset_mock()
+        for code, message in ((1, "native error or warning"), (True, "mate feature error code")):
+            with self.subTest(code=code):
+                original.GetErrorCode2.reset_mock(side_effect=True)
+                original.GetErrorCode2.return_value = code
+                second.GetErrorCode2.reset_mock()
+                self.expect_native_failure(message)
+                original.GetErrorCode2.assert_called_once()
+                typed_health.assert_not_called()
+                second.GetErrorCode2.assert_not_called()
+                for component in self.f.components:
+                    component.GetMates.assert_not_called()
+
     def test_first_endpoint_failure_and_multiplicity_stop_before_second_instance(self):
         first, second = self.returned[0]
         original = first.refs[0].Reference.GetComponent.return_value

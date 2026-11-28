@@ -82,15 +82,17 @@ def _mate_features(app, document, check_active):
     return rows
 
 
-def _healthy_feature(feature, kind, interfaces):
+def _healthy_feature(feature, kind, interfaces, *, native_feature):
     import pythoncom
     from win32com.client import VARIANT
 
     suppressed = sequence(read(feature, "IsSuppressed2", 1, VARIANT(pythoncom.VT_EMPTY, None)),
                           "mate suppression", 1)
     require(suppressed == (False,) and suppressed[0] is False, "mate feature is suppressed or unknown")
+    # The original tree dispatch accepts the by-reference warning VARIANT.
+    # The explicitly typed IFeature wrapper rejects that VARIANT.
     warning = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BOOL, True)
-    require(integer(read(feature, "GetErrorCode2", warning), "mate feature error code") == 0,
+    require(integer(read(native_feature, "GetErrorCode2", warning), "mate feature error code") == 0,
             "mate feature has a native error or warning")
     if kind == "concentric":
         definition = read(feature, "GetDefinition")
@@ -257,9 +259,10 @@ def observe(app, document, *, document_id, expected_update_stamp):
         identities = set()
         for index, feature in enumerate(tree):
             check_active()
-            require(same(app, features[index][1], feature), "official binding changed the authoritative feature identity")
-            native_type, kind, surface = KINDS[features[index][0]]
-            _healthy_feature(feature, kind, interfaces)
+            feature_type, native_feature = features[index]
+            require(same(app, native_feature, feature), "official binding changed the authoritative feature identity")
+            native_type, kind, surface = KINDS[feature_type]
+            _healthy_feature(feature, kind, interfaces, native_feature=native_feature)
             ref = _reference_bytes(read(extension, "GetPersistReference3", feature))
             resolved = interfaces.bind(_resolve(extension, ref, stage=STAGE), "IFeature")
             require(unique_index(app, resolved, tree, "same-document mate feature readback") == index,
