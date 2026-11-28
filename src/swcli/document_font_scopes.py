@@ -9,6 +9,7 @@ FONT_SCOPES = {
     "annotations": ("swDetailingAnnotationTextFormat", "swDetailingNoOptionSpecified"),
 }
 LINEAR_FONT_SCOPE = ("swDetailingDimensionTextFormat", "swDetailingLinearDimension")
+GENERAL_TABLE_FONT_SCOPE = ("swDetailingGeneralTableTextFormat", "swDetailingNoOptionSpecified")
 WRITABLE_FONT_SCOPES = ("dimensions", "notes", "tables")
 
 # Internal native evidence is audited independently from public CLI acceptance.

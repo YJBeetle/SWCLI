@@ -601,7 +601,8 @@ _RESULT_FIELDS = {
     "document.property-set": PROPERTY_EDIT_RESULT,
     "document.property-delete": PROPERTY_EDIT_RESULT,
     "document.font-scopes": (
-        {"fonts": font_scopes_schema(), "linear": font_schema()}, ("session_id", "document", "fonts"),
+        {"fonts": font_scopes_schema(), "linear": font_schema(), "general_table": font_schema()},
+        ("session_id", "document", "fonts"),
     ),
     "document.font-scope-set": (
         {"scope": {"enum": ["dimensions", "notes", "tables"]}, "field": {"enum": list(FONT_WRITABLE_FIELDS)},
@@ -3135,11 +3136,13 @@ def validate_operation_result(name: str, result: Any) -> None:
                     validate_font_scopes(result[key])
                 except ValueError as exc:
                     raise OperationResultInvalid(str(exc)) from exc
-    if name == "document.font-scopes" and "linear" in result:
-        try:
-            validate_font_snapshot(result["linear"])
-        except ValueError as exc:
-            raise OperationResultInvalid(str(exc)) from exc
+    if name == "document.font-scopes":
+        for key in ("linear", "general_table"):
+            if key in result:
+                try:
+                    validate_font_snapshot(result[key])
+                except ValueError as exc:
+                    raise OperationResultInvalid(str(exc)) from exc
     if name == "document.font-scope-set" and result["ok"] is True:
         before, after = result["before"], result["fonts"]
         scope, field = result["scope"], result["field"]

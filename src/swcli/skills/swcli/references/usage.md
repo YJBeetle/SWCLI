@@ -810,7 +810,12 @@ On native Windows with SOLIDWORKS 33.5.0, add `--include-linear` for a drawing
 to read its independent Linear dimension default in the top-level `linear`
 field. It has the same 17 fields as the other defaults. The four entries in
 `fonts` keep their existing meanings and are the complete write CAS payload.
-Linear has no public write profile.
+Add `--include-general-table` for a standard drawing in that same runtime to
+read the document's General table default in the top-level `general_table`
+field. Read-only drawings are supported. View-only and Detailing mode are
+excluded. Both flags can be combined. `fonts.tables` still reports the total
+table default, and `fonts` remains the four-scope CAS payload. These opt-in
+fields report document defaults. The General table field has no public setter.
 
 `document.font-scope-set` requires explicit document, lease, update stamp and
 `expected_fonts` containing all four complete snapshots (`--if-fonts` in CLI).

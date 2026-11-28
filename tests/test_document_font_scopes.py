@@ -169,6 +169,93 @@ class FontScopeTests(unittest.TestCase):
             validate_font_scopes({**plain["fonts"], "linear": explicit["linear"]})
         self.assert_no_mutation()
 
+    def prepare_general_drawing(self):
+        self.prepare_linear_drawing()
+        self.document.IsOpenedReadOnly = lambda: True
+        self.document.IsDetailingMode = lambda: False
+        self.constants["swDetailingGeneralTableTextFormat"] = 998
+        binding = (998, self.constants["swDetailingNoOptionSpecified"])
+        self.pairs[binding] = "general_table"
+        self.native["general_table"] = {**self.native["tables"], "TypeFaceName": "Courier New"}
+        return binding
+
+    def test_general_table_is_independent_opt_in_and_retains_four_scope_cas(self):
+        binding = self.prepare_general_drawing()
+        with patch.object(adapter, "_native_windows_runtime", return_value=True), \
+                patch.object(adapter, "_installed_constants", return_value=self.constants) as constants:
+            plain = self.operation("document.font-scopes", {"include_general_table": False}, stamp=7)
+            constants.assert_called_once_with()
+            self.assertNotIn(binding, [item.args for item in self.extension.GetUserPreferenceTextFormat.call_args_list])
+            self.extension.GetUserPreferenceTextFormat.reset_mock()
+            general = self.operation("document.font-scopes", {"include_general_table": True}, stamp=7)
+            constants.assert_called_with(include_general_table=True)
+            self.assertEqual(binding, self.extension.GetUserPreferenceTextFormat.call_args.args)
+            combined = self.operation("document.font-scopes", {"include_general_table": True, "include_linear": True}, stamp=7)
+            constants.assert_called_with(include_general_table=True, include_linear=True)
+        for row in (plain, general, combined):
+            validate_operation_result("document.font-scopes", row)
+            self.assertTrue(row["ok"], row)
+            self.assertEqual(row["fonts"], plain["fonts"])
+            self.assertEqual(row["document"], plain["document"])
+        self.assertEqual(set(general), set(plain) | {"general_table"})
+        self.assertEqual(set(combined), set(plain) | {"linear", "general_table"})
+        self.assertEqual(general["general_table"], font_snapshot(self.native["general_table"]))
+        self.assertNotEqual(general["general_table"], general["fonts"]["tables"])
+        malformed = deepcopy(general)
+        del malformed["general_table"]["vertical"]
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("document.font-scopes", malformed)
+        with self.assertRaisesRegex(ValueError, "scope"):
+            validate_operation_request("document.font-scope-set", dict(
+                scope="general_table", field="typeface", value="Arial", expected_fonts=plain["fonts"]))
+        with self.assertRaises(ValueError):
+            validate_operation_request("document.font-scope-set", dict(scope="notes", field="bold", value=True,
+                expected_fonts={**plain["fonts"], "general_table": general["general_table"]}))
+        self.assertEqual(set(OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"]), {"notes"})
+        self.assert_no_mutation()
+
+    def test_general_table_rejects_invalid_access_and_nonqualified_host(self):
+        for attribute, value, native in (("IsOpenedViewOnly", True, True), ("IsDetailingMode", True, True),
+                                         ("IsDetailingMode", 0, True), ("IsOpenedReadOnly", None, True),
+                                         ("GetType", 1, True), ("RevisionNumber", "34.0.0", True),
+                                         ("IsDetailingMode", False, False)):
+            with self.subTest(attribute=attribute, value=value, native=native):
+                self.prepare_general_drawing()
+                target = self.app if attribute == "RevisionNumber" else self.document
+                old = getattr(target, attribute)
+                setattr(target, attribute, lambda: value)
+                try:
+                    with patch.object(adapter, "_native_windows_runtime", return_value=native):
+                        denied = self.operation("document.font-scopes", {"include_general_table": True})
+                    self.assertFalse(denied["ok"])
+                    self.assertEqual(denied["error"]["type"], "DocumentFontScopeNotCalibrated")
+                    self.extension.GetUserPreferenceTextFormat.assert_not_called()
+                finally:
+                    setattr(target, attribute, old)
+        self.assert_no_mutation()
+
+    def test_general_table_rejects_access_drift_during_getter(self):
+        self.prepare_general_drawing()
+        def changed(preference, option):
+            self.document.IsOpenedReadOnly = lambda: False
+            return self.get_font(preference, option)
+        self.extension.GetUserPreferenceTextFormat.side_effect = changed
+        with patch.object(adapter, "_native_windows_runtime", return_value=True), \
+                patch.object(adapter, "_installed_constants", return_value=self.constants):
+            result = self.operation("document.font-scopes", {"include_general_table": True})
+        self.assertFalse(result["ok"])
+        self.assertIn("access changed", result["error"]["message"])
+        self.assertNotIn("general_table", result)
+        self.assert_no_mutation()
+
+    def test_general_table_cli_requires_explicit_opt_in(self):
+        parser = build_parser()
+        command = ["document", "font-scopes", "--document", self.entry.document_id, "--json"]
+        args = parser.parse_args(command + ["--include-general-table", "--include-linear"])
+        self.assertEqual(_typed_operation(args)[1], {"include_linear": True, "include_general_table": True})
+        with self.assertRaises(ValueError):
+            validate_operation_request("document.font-scopes", {"include_general_table": "true"})
+
     def test_candidate_diagnostic_uses_real_dispatcher_and_lease_guards(self):
         self.prepare_linear_drawing()
         self.app.ActiveDoc = self.document
