@@ -46,6 +46,7 @@ class AssemblyTargetRegistry:
         self.snapshots = {}
         self.stale = set()
         self.closed = False
+        self.mate_create_generation = 0
 
     def live(self):
         if threading.get_ident() != self.thread_id:
@@ -73,6 +74,11 @@ class AssemblyTargetRegistry:
         self.live()
         for session in tuple(self.snapshots):
             self.retire(session)
+
+    def consume_mate_create_snapshot(self):
+        self.live()
+        self.invalidate_all()
+        self.mate_create_generation += 1
 
     def invalidate_after_failure(self):
         """Retire without replacing the original exception or touching CAD."""

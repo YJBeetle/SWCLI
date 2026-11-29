@@ -25,6 +25,7 @@ from ..hosts.com_errors import (
     DISCONNECTED_COM_HRESULTS,
     com_hresult as _com_hresult,
 )
+from ..assembly_mate_contracts import CREATE as ASSEMBLY_MATE_CREATE, OPERATIONS as ASSEMBLY_MATE_OPERATIONS
 from ..operation_schemas import OPERATION_CATALOG, validate_operation_request
 from ..result_schemas import validate_operation_result
 from ..hosts.windows_documents import supported_export_formats
@@ -174,6 +175,30 @@ def _preserve_table_receipt(response, operation, result, error):
         partial = {"ok": False, "action": operation, "mutation": dict(mutation), "error": partial["error"]}
     response["result"] = partial
     return response
+
+
+def _preserve_mate_create_receipt(response, result, error):
+    from .assembly_mate_operations import new_mutation
+
+    mutation = new_mutation()
+    first = None
+    if isinstance(result, dict):
+        recorded = result.get("mutation")
+        if (isinstance(recorded, dict) and set(recorded) == set(mutation)
+                and all(type(value) is bool for value in recorded.values())
+                and recorded["attempted"] is recorded["may_have_changed"]
+                and (not recorded["creation_returned"] or recorded["attempted"])):
+            mutation = dict(recorded)
+        else:
+            # A returned result with a malformed boundary cannot prove no edit.
+            mutation.update(attempted=True, may_have_changed=True)
+        recorded_error = result.get("error")
+        if (isinstance(recorded_error, dict) and isinstance(recorded_error.get("type"), str)
+                and isinstance(recorded_error.get("message"), str)):
+            first = {key: _safe_error_text(recorded_error[key]) for key in ("type", "message")}
+    late = {"type": response["error"]["code"], "message": _safe_error_text(error)}
+    detail = dict(first, worker_error=late) if first is not None else late
+    response["result"] = dict(ok=False, action=ASSEMBLY_MATE_CREATE, mutation=mutation, error=detail)
 
 
 
@@ -514,12 +539,12 @@ def _worker_main(
                             documents=documents, session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
                             document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"))
-                    if request["operation"] == "assembly.mates.list":
+                    if request["operation"] in ASSEMBLY_MATE_OPERATIONS:
                         from .assembly_mate_operations import prepare_request as prepare_mate_request
                         prepare_mate_request(app, dict(request["parameters"]), documents=documents,
                             session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
                             document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
-                            lease_id=request.get("lease_id"))
+                            lease_id=request.get("lease_id"), operation=request["operation"])
                     with native_api_sequence(app, enabled=owned_by_daemon), \
                             step_host_scope(app, isolated=owned_by_daemon and not visible), \
                             open_modes_host_scope(owned_by_daemon):
@@ -559,7 +584,7 @@ def _worker_main(
             except Exception as exc:
                 command_state_failed = command_state_failed or isinstance(exc, NativeCommandRestoreFailed)
                 code = type(exc).__name__
-                if request["operation"] in ("assembly.targets.list", "assembly.targets.validate", "assembly.mates.list"):
+                if request["operation"] in ("assembly.targets.list", "assembly.targets.validate", *ASSEMBLY_MATE_OPERATIONS):
                     from .assembly_target_operations import error_code
                     code = error_code(exc)
                 response = _error_response(
@@ -572,6 +597,8 @@ def _worker_main(
                 response = _preserve_option_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_preference_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_table_receipt(response, str(request["operation"]), result, exc)
+                if request["operation"] == ASSEMBLY_MATE_CREATE:
+                    _preserve_mate_create_receipt(response, result, exc)
                 if (request["operation"] == "document.font-scope-set"
                         and isinstance(result, dict)
                         and isinstance(result.get("mutation"), dict)

@@ -824,13 +824,20 @@ def build_parser() -> argparse.ArgumentParser:
         add_lease_token(target_parser, required=target_parser is targets_validate)
         target_parser.add_argument("--json", action="store_true", dest="as_json")
 
-    mates = assembly_commands.add_parser("mates", help="list mates of an already-active clean readonly assembly")
+    mates = assembly_commands.add_parser("mates", help="list or create mates in an already-active assembly")
     mates_commands = mates.add_subparsers(dest="mates_command", required=True)
     mates_list = mates_commands.add_parser("list", help="read the complete supported MateGroup")
-    mates_list.add_argument("--document", dest="document_id", required=True, help="exact d-... assembly document ID")
-    mates_list.add_argument("--if-update-stamp", type=int, dest="expected_update_stamp", required=True)
-    add_lease_token(mates_list)
-    mates_list.add_argument("--json", action="store_true", dest="as_json")
+    mates_targets = mates_commands.add_parser("targets", help="read writable fixed/floating face targets")
+    mates_create = mates_commands.add_parser("create", help="create one aligned standard mate without saving")
+    mates_create.add_argument("kind", choices=("coincident", "concentric"))
+    mates_create.add_argument("--snapshot-id", required=True)
+    mates_create.add_argument("--fixed-face-index", required=True, type=int)
+    mates_create.add_argument("--floating-face-index", required=True, type=int)
+    for mate_parser in (mates_list, mates_targets, mates_create):
+        mate_parser.add_argument("--document", dest="document_id", required=True, help="exact d-... assembly document ID")
+        mate_parser.add_argument("--if-update-stamp", type=int, dest="expected_update_stamp", required=True)
+        add_lease_token(mate_parser, required=mate_parser is not mates_list)
+        mate_parser.add_argument("--json", action="store_true", dest="as_json")
 
     part_parser = subcommands.add_parser("part", help="create and modify part models")
     part_commands = part_parser.add_subparsers(dest="part_command", required=True)
@@ -1495,7 +1502,11 @@ def _typed_operation(
         )
     if args.command == "assembly":
         if args.assembly_command == "mates":
-            return ("assembly.mates.list", {}, args.as_json,
+            parameters = {}
+            if args.mates_command == "create":
+                parameters = dict(kind=args.kind, snapshot_id=args.snapshot_id,
+                    fixed_face_index=args.fixed_face_index, floating_face_index=args.floating_face_index)
+            return (f"assembly.mates.{args.mates_command}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, args.lease_id)
         if args.assembly_command == "targets":
             parameters = ({"components": args.components} if args.targets_command == "list"
@@ -1902,3 +1913,5 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         print(f"Open mode: {mode['actual']} (requested: {mode['requested']})")
     if payload.get("error"):
         print(f"{payload['error']['type']}: {payload['error']['message']}")
+        if payload["action"] == "assembly.mates.create" and payload.get("mutation", {}).get("may_have_changed"):
+            print("SOLIDWORKS may have modified the open assembly.")

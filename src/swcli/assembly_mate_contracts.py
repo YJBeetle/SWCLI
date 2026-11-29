@@ -1,8 +1,17 @@
-"""Read-only assembly mate inventory contract."""
+"""Assembly mate inventory and bounded mate creation contracts."""
+from copy import deepcopy
+
+from .assembly_target_contracts import CENSUS
 from .entity_contracts import _object
 
 OPERATION = "assembly.mates.list"
+TARGETS = "assembly.mates.targets"
+CREATE = "assembly.mates.create"
+OPERATIONS = (OPERATION, TARGETS, CREATE)
 SCOPE = "active-assembly-readonly-mates-v1"
+CREATE_SCOPE = "active-assembly-standard-mate-create-v1"
+CREATE_SNAPSHOT = {"type": "string", "pattern": r"^mc-[0-9a-f]{64}$(?![\s\S])",
+                   "minLength": 67, "maxLength": 67}
 MAX_MATES = 16
 _KINDS = {"coincident": "plane", "concentric": "cylinder"}
 _TEXT = {"type": "string", "minLength": 1, "pattern": r"\S"}
@@ -42,6 +51,43 @@ _FIELDS = {
 
 def result_fields():
     return _FIELDS, ("document", "session_id", *_FIELDS)
+
+
+def creation_result_fields():
+    assembly = deepcopy(CENSUS["properties"]["assembly"])
+    assembly["properties"]["readonly"] = {"const": False}
+    writable_census = dict(CENSUS, properties=dict(CENSUS["properties"], assembly=assembly))
+    fields = {"scope": {"const": CREATE_SCOPE}, "census": writable_census,
+              "snapshot_id": CREATE_SNAPSHOT, "mates": _FIELDS["mates"]}
+    creation = {"scope": {"const": CREATE_SCOPE}, "update_stamp": _STAMP, "mate": _MATE,
+                "mutation": _object({name: {"type": "boolean"}
+                                     for name in ("attempted", "creation_returned", "may_have_changed")})}
+    return {TARGETS: (fields, ("document", "session_id", *fields)),
+            CREATE: (creation, ("document", "session_id", *creation))}
+
+
+def validate_creation_result(operation, result):
+    if operation == CREATE:
+        mutation = result["mutation"]
+        if (mutation["attempted"] is not mutation["may_have_changed"]
+                or mutation["creation_returned"] and not mutation["attempted"]):
+            raise ValueError("inconsistent mate mutation boundary")
+        if result["ok"] and (not mutation["creation_returned"]
+                or result["document"]["modified"] is not True
+                or result["update_stamp"] != result["document"]["update_stamp"]):
+            raise ValueError("verified mate creation requires a dirty assembly and matching post-create stamp")
+        if not result["ok"] and any(key in result for key in ("mate", "update_stamp")):
+            raise ValueError("failed mate creation cannot publish a verified mate")
+    elif result["ok"]:
+        census = result["census"]
+        if ([row["fixed"] for row in census["components"]] != [True, False]
+                or len({row["name"] for row in census["components"]}) != 2
+                or census["assembly"]["update_stamp"] != result["document"]["update_stamp"]
+                or census["assembly"]["path"] != result["document"]["path"]
+                or result["document"]["modified"] is not False):
+            raise ValueError("mate target census differs from its fixed/floating assembly")
+    if result["ok"] and (result["document"]["type"] != 2 or result["document"]["active"] is not True):
+        raise ValueError("mate creation requires an active assembly")
 
 
 def validate_result(result):

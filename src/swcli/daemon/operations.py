@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from ..revolve_geometry import public_revolve_intent_supported
+from ..assembly_mate_contracts import OPERATIONS as ASSEMBLY_MATE_OPERATIONS
 from ..operation_schemas import (
     OPERATIONS,
     OPERATION_SCHEMAS,
@@ -1190,6 +1191,18 @@ def assembly_mates_list(context: OperationContext, values: Dict[str, Any]) -> Di
 
 
 @_register_handler
+def assembly_mates_targets(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .assembly_mate_operations import run_write
+    return run_write(context, values)
+
+
+@_register_handler
+def assembly_mates_create(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .assembly_mate_operations import run_write
+    return run_write(context, values)
+
+
+@_register_handler
 def entity_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     kind = values.get("kind", "face")
     result, bindings = _observe_entities(context, kind, values.get(f"max_{kind}s", 64))
@@ -1819,7 +1832,7 @@ def execute_operation(
         app, operation, documents, session_id, document_id, lease_id,
         expected_update_stamp=expected_update_stamp
     )
-    if operation in ("assembly.targets.list", "assembly.targets.validate", "assembly.mates.list"):
+    if operation in ("assembly.targets.list", "assembly.targets.validate", *ASSEMBLY_MATE_OPERATIONS):
         return _HANDLERS[spec.handler](context, values)
     if spec.selected_document and documents is not None:
         context.entry = documents.resolve(document_id, session_id=session_id)

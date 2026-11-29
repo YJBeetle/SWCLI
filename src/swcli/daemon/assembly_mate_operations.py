@@ -1,15 +1,20 @@
-"""Read-only active assembly dispatch, before generic document activation."""
-from ..assembly_mate_contracts import OPERATION, SCOPE
+"""Active assembly mate dispatch, before generic document activation."""
+import hashlib
+
+from ..assembly_mate_contracts import CREATE, CREATE_SCOPE, OPERATION, SCOPE, TARGETS
+from ..assembly_target_contracts import canonical
+from ..hosts import windows_assembly_mate_create as creation
 from ..hosts import windows_assembly_mates as native
 from ..hosts.windows_assembly_target_observation import AssemblyTargetObservationError
 from ..hosts.windows_document_preferences_guard import require_native_windows
 
 
-def prepare_request(app, parameters, *, documents, session_id, document_id, expected_update_stamp, lease_id):
+def prepare_request(app, parameters, *, documents, session_id, document_id, expected_update_stamp, lease_id,
+                    operation=OPERATION):
     from ..operation_schemas import validate_operation_request
     from .operations import DocumentUpdateConflict, DocumentUpdateStampUnavailable
 
-    validate_operation_request(OPERATION, parameters, document_id=document_id,
+    validate_operation_request(operation, parameters, document_id=document_id,
                                expected_update_stamp=expected_update_stamp, lease_id=lease_id)
     if documents is None:
         raise RuntimeError("document registry is unavailable")
@@ -24,13 +29,80 @@ def prepare_request(app, parameters, *, documents, session_id, document_id, expe
         require_native_windows()
     except ValueError as error:
         raise AssemblyTargetObservationError(
-            "mate listing requires a proven native Windows host", "UnsupportedAssemblyMateScope") from error
+            "assembly mates require a proven native Windows host", "UnsupportedAssemblyMateScope") from error
     stamp = native.read(entry.document, "GetUpdateStamp")
     if type(stamp) is not int or stamp < 0:
         raise DocumentUpdateStampUnavailable("assembly update stamp is not a native integer")
     if stamp != expected_update_stamp:
         raise DocumentUpdateConflict("assembly update stamp differs from expected_update_stamp")
     return entry
+
+
+def new_mutation():
+    return dict(attempted=False, creation_returned=False, may_have_changed=False)
+
+
+def run_write(context, values):
+    from ..result_schemas import validate_operation_result
+    from .operations import _with_document
+
+    operation, app = context.operation, context.app
+    documents, session, lease = context.documents, context.session_id, context.lease_id
+    receipt = dict(ok=False, action=operation, mutation=new_mutation())
+    try:
+        entry = prepare_request(app, values, documents=documents, session_id=session,
+                                document_id=context.document_id, expected_update_stamp=context.expected_update_stamp,
+                                lease_id=lease, operation=operation)
+        document = entry.document
+        registry = entry.assembly_targets
+
+        def require_lease():
+            native.require(documents.require_lease(entry, session_id=session, lease_id=lease) is not None,
+                           "a live exclusive mate write lease is required", "DocumentLeaseNotFound")
+
+        def inspect(stamp=None):
+            return native.observe(app, document, document_id=entry.document_id, writable=True,
+                                  allow_modified=stamp is not None,
+                                  expected_update_stamp=context.expected_update_stamp if stamp is None else stamp)
+
+        def snapshot_id(inventory):
+            binding = [session, entry.document_id, lease, registry.mate_create_generation,
+                       creation.census_value(inventory), inventory.mates]
+            return "mc-" + hashlib.sha256(canonical(binding).encode()).hexdigest()
+
+        inventory = inspect()
+        snapshot = snapshot_id(inventory)
+        if operation == TARGETS:
+            result = dict(ok=True, action=operation, scope=CREATE_SCOPE, snapshot_id=snapshot,
+                          census=creation.census_value(inventory), mates=inventory.mates)
+        else:
+            native.require(values["snapshot_id"] == snapshot, "mate target snapshot changed", "AssemblyMateStale")
+
+            def inspect_again(stamp=None):
+                current = inspect(stamp)
+                if stamp is None:
+                    native.require(snapshot_id(current) == snapshot, "mate target snapshot changed during staging",
+                                   "AssemblyMateStale")
+                return current
+
+            def commit():
+                require_lease()
+                registry.consume_mate_create_snapshot()
+
+            inventory, mate = creation.create(app, document, inventory, kind=values["kind"],
+                indices=(values["fixed_face_index"], values["floating_face_index"]),
+                inspect_again=inspect_again, commit=commit, mutation=receipt["mutation"])
+            result = dict(receipt, ok=True, scope=CREATE_SCOPE, mate=mate,
+                          update_stamp=inventory.assembly["update_stamp"])
+        result = _with_document(result, documents, entry, session_id=session)
+        validate_operation_result(operation, result)
+        inventory.verify_context()
+        require_lease()
+        return result
+    except Exception as error:
+        if operation != CREATE:
+            raise
+        return dict(receipt, error=dict(type=getattr(error, "code", type(error).__name__), message=str(error)))
 
 
 def run(context, values):

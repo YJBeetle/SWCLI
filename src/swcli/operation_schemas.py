@@ -722,6 +722,8 @@ OPERATION_CATALOG["feature.revolve"].parameters["title"] = (
 OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"] = deepcopy(NATIVE_FONT_WRITE_PROFILES)
 
 # Append new operations so generated existing SDK model names stay stable.
+from .assembly_mate_contracts import CREATE, CREATE_SNAPSHOT, OPERATIONS as ASSEMBLY_MATE_OPERATIONS, TARGETS
+
 OPERATION_CATALOG.update({
     "assembly.targets.list": _operation(
         "assembly.targets.list",
@@ -741,6 +743,18 @@ OPERATION_CATALOG.update({
     "assembly.mates.list": _operation(
         "assembly.mates.list", {}, document_id="required", expected_update_stamp="required", lease_id="optional",
         description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active clean readonly ASM with one or two resolved top-level parts in a single configuration. Supports aligned plane coincidences, aligned unlocked cylindrical concentrics and empty inventories.",
+    ),
+    TARGETS: _operation(
+        TARGETS, {}, document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Read fixed/floating face targets for mate creation in an active saved clean writable assembly with readonly sources.",
+    ),
+    CREATE: _operation(
+        CREATE, {"snapshot_id": CREATE_SNAPSHOT, "kind": _string(enum=["coincident", "concentric"]),
+                 "fixed_face_index": _integer(minimum=0, maximum=63),
+                 "floating_face_index": _integer(minimum=0, maximum=63)},
+        required=("snapshot_id", "kind", "fixed_face_index", "floating_face_index"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Create one aligned plane coincident or unlocked cylinder concentric mate in the active writable assembly. Uses a live lease and writable target snapshot. Leaves the verified assembly dirty for explicit save.",
     ),
 })
 
@@ -915,7 +929,7 @@ def validate_operation_request(
         array = parameters.get("components", parameters.get("target_ids", []))
         if len(set(array)) != len(array):
             raise ValueError("assembly target names/handles must be unique")
-    if operation == "assembly.mates.list":
+    if operation in ASSEMBLY_MATE_OPERATIONS:
         import re
         if type(document_id) is not str or re.fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError("assembly mates require an explicit d-... document_id")

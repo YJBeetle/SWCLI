@@ -1079,7 +1079,7 @@ def save_active_windows_document(
         warnings = win32com.client.VARIANT(
             pythoncom.VT_BYREF | pythoncom.VT_I4, 0
         )
-        saved = bool(document.Save3(1, errors, warnings))
+        saved = bool(native_call("document-save", "ModelDoc2.Save3", lambda: document.Save3(1, errors, warnings)))
         result["api_saved"] = saved
         error_code = int(errors.value)
         warning_code = int(warnings.value)

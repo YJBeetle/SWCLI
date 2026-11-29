@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gate_support.assembly_target_public_evidence import WireProxy, trace_budget
 from gate_support.assembly_target_public_plan import digest, durable, require
 from gate_support import unit_owned_native as owned
+from gate_support import assembly_mate_creation_public as creation
 from gate_support.step_periodic_launch import verify_worker_identity, verify_worker_receipt, worker_python
 
 CASES = {
@@ -24,7 +25,8 @@ CASES = {
                   "concentric-aligned-component.SLDPRT"),
     "zero-mates": ("generated.SLDASM", "component.SLDPRT"),
 }
-CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认"}
+CASES.update({case: (creation.SOURCE,) for case in creation.CASES})
+CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default")}
 OPERATION = "assembly.mates.list"
 PROHIBITED = ("CreateMate", "AddMate", "EditMate", "ModifyDefinition", "Save3", "SaveAs",
               "SaveSilent", "SetSaveFlag", "SetSuppression", "EntitiesToMate")
@@ -35,7 +37,7 @@ def read(path):
 
 
 def require_grant(grant, data, packet_sha):
-    expected = dict(authorized=True, write_authorized=False, case=data["case"],
+    expected = dict(authorized=True, write_authorized=data.get("write_authorized", False), case=data["case"],
                     packet_sha=packet_sha, source_commit=data["source_commit"],
                     admission_only=data["admission_only"])
     require(grant == expected and all(grant[field] is expected[field]
@@ -52,7 +54,8 @@ def plan(args):
             and data["configuration"] == CONFIGURATIONS[args.case]
             and type(data["admission_only"]) is bool
             and data["budgets_seconds"] == {"native": 600, "group": 1800, "outer": 1840}
-            and data["write_authorized"] is False, "packet scope differs")
+            and data["write_authorized"] is (args.case in creation.CASES)
+            and not (data["write_authorized"] and data["admission_only"]), "packet scope differs")
     for name, expected in data["files"].items():
         path = package/name
         require(path.resolve().is_relative_to(package) and not path.is_symlink()
@@ -166,7 +169,7 @@ class Run:
         self.started = time.monotonic()
         self.report = dict(success=False, first_error=None, cleanup_errors=[], requests={}, case=args.case,
                            packet_sha=args.packet_sha, source_commit=data["source_commit"],
-                           assembly_write_authorized=False)
+                           assembly_write_authorized=data.get("write_authorized", False))
         self.endpoint = None
         self.proxy = None
         self.planned = {}
@@ -177,12 +180,12 @@ class Run:
         require(seconds > 0 and not (self.output.parent/"supervisor-stop.json").exists(), "group stopped or expired")
         return seconds
 
-    def cli(self,label, argv, *, expected=0, operation=None):
+    def cli(self,label, argv, *, expected=0, operation=None, wire=None):
         directory = self.output/label
         directory.mkdir()
         request_id = str(uuid.uuid4())
         if operation is not None:
-            self.planned[request_id] = operation
+            self.planned[request_id] = (operation, wire)
         endpoint = self.proxy.endpoint if operation is not None else self.endpoint
         command = [sys.executable, "-I", "-m", "swcli", "--endpoint", endpoint,
                    "--session", "assembly-mate-public", "--request-id", request_id,
@@ -203,6 +206,8 @@ class Run:
         if done.returncode != expected:
             fault = value.get("error", {})
             self.report["first_error"] = dict(label=label, cli_exit=done.returncode, native_error=fault)
+            if isinstance(value.get("mutation"), dict):
+                self.report["first_error"]["mutation"] = value["mutation"]
             raise RuntimeError(f"{label} returned {fault!r} with exit {done.returncode}")
         if operation is not None:
             require(value.get("action") == operation and value.get("request_id") == request_id
@@ -210,11 +215,13 @@ class Run:
         return value
 
     def authorize(self, request):
-        operation = self.planned.pop(request.get("request_id"), None)
+        operation, wire = self.planned.pop(request.get("request_id"), (None, None))
         require(operation is not None and request.get("operation") == operation
                 and request.get("session_id") == "assembly-mate-public"
                 and type(request.get("timeout_ms")) is int and 0 < request["timeout_ms"] <= 600000,
                 "undeclared or mismatched public wire request")
+        require(wire is None or all(request.get(key) == value for key, value in wire.items()),
+                "public write parameters or context differ from the fixed fixture intent")
 
     def open(self,label,path,kind):
         args = ["document","open",str(path),"--read-only"]
@@ -249,6 +256,32 @@ class Run:
             observe=lambda value: durable(self.output/"cad-os-identity.json", value),
         )
 
+    def read_case(self, fixture):
+        asm, prt, *peer_name = CASES[self.args.case]
+        source = self.open("open-source",fixture/prt,1)
+        assembly = self.open("open-assembly",fixture/asm,2)
+        self.report["mate_read"] = verify_mates(self.list_mates("list-mates",assembly),assembly,source,case=self.args.case)
+        bad_stamp = self.list_mates("wrong-stamp",assembly,stamp=assembly["update_stamp"]+1,expected=1)
+        require(bad_stamp["error"]["type"] == "DocumentUpdateConflict" and "mates" not in bad_stamp,
+                "wrong-stamp request did not reject before list")
+        if peer_name:
+            peer = self.open("open-peer",fixture/peer_name[0],1)
+            opened = (source,assembly,peer)
+            observed = self.catalog("before-background",opened)
+            require(observed[peer["document_id"]]["active"] is True
+                    and observed[assembly["document_id"]]["active"] is False, "background negative control unavailable")
+            result = self.list_mates("background",assembly,expected=1)
+            require(result["error"]["type"] == "AssemblyNotActive" and "mates" not in result,
+                    "background request did not reject before list")
+            require(self.catalog("after-background",opened) == observed, "background request changed document bindings")
+        self.close("close-assembly",assembly)
+        if peer_name:
+            self.close("close-peer",peer)
+        remaining = self.cli("after-close",["document","list"],operation="document.list")
+        if remaining["count"]:
+            exact_docs(remaining,{source["document_id"]:source})
+            self.close("close-source",source)
+
     def execute(self):
         import win32event
         import win32process
@@ -282,30 +315,10 @@ class Run:
                 self.report["host"] = identity
                 self.proxy = WireProxy(("127.0.0.1",port),self.output/"wire",authorize=self.authorize)
                 self.proxy.start()
-                asm, prt, *peer_name = CASES[self.args.case]
-                source = self.open("open-source",fixture/prt,1)
-                assembly = self.open("open-assembly",fixture/asm,2)
-                self.report["mate_read"] = verify_mates(self.list_mates("list-mates",assembly),assembly,source,case=self.args.case)
-                bad_stamp = self.list_mates("wrong-stamp",assembly,stamp=assembly["update_stamp"]+1,expected=1)
-                require(bad_stamp["error"]["type"] == "DocumentUpdateConflict" and "mates" not in bad_stamp,
-                        "wrong-stamp request did not reject before list")
-                if peer_name:
-                    peer = self.open("open-peer",fixture/peer_name[0],1)
-                    opened = (source,assembly,peer)
-                    observed = self.catalog("before-background",opened)
-                    require(observed[peer["document_id"]]["active"] is True
-                            and observed[assembly["document_id"]]["active"] is False, "background negative control unavailable")
-                    result = self.list_mates("background",assembly,expected=1)
-                    require(result["error"]["type"] == "AssemblyNotActive" and "mates" not in result,
-                            "background request did not reject before list")
-                    require(self.catalog("after-background",opened) == observed, "background request changed document bindings")
-                self.close("close-assembly",assembly)
-                if peer_name:
-                    self.close("close-peer",peer)
-                remaining = self.cli("after-close",["document","list"],operation="document.list")
-                if remaining["count"]:
-                    exact_docs(remaining,{source["document_id"]:source})
-                    self.close("close-source",source)
+                if self.data["write_authorized"]:
+                    self.report["creation"] = creation.run(self, fixture)
+                else:
+                    self.read_case(fixture)
                 self.catalog("closed-catalog",())
                 stop = self.cli("daemon-stop",["daemon","stop"])
                 require(stop["success"] is True and stop["result"]["stopping"] is True, "daemon stop receipt differs")
@@ -320,7 +333,10 @@ class Run:
                 require(not self.proxy.errors and not self.planned, "wire capture has incomplete requests")
             self.report["files_after"] = check_fixture(fixture,self.data)
             require(self.report["files_before"] == self.report["files_after"], "fixture checksum changed")
-            audit_trace(self.output,self.report)
+            if self.data["write_authorized"]:
+                creation.audit_trace(self.output, self.report)
+            else:
+                audit_trace(self.output,self.report)
             self.report["success"] = True
         except BaseException as error:
             first = error
@@ -378,7 +394,7 @@ def audit(output,data):
     def result(label):
         value = read(parent/label/"stdout.bin")
         code = read(parent/label/"exit.json")
-        expected = 1 if label in ("wrong-stamp","background") else 0
+        expected = 1 if label in ("wrong-stamp","background","stale-snapshot") else 0
         require(code == dict(exit=expected,unknown=False), "CLI exit differs: "+label)
         request_id = report["requests"][label]
         wire = parent/"wire"/request_id
@@ -394,6 +410,19 @@ def audit(output,data):
         else:
             require(response["error"]["code"] == value["error"]["type"], "CLI failure differs from daemon")
         return value
+    if data["write_authorized"]:
+        facts = creation.audit(parent, report, data, result)
+        facts["trace"] = creation.audit_trace(parent, report)
+    else:
+        facts = audit_readonly(parent, report, data, result)
+    hashes = {file.relative_to(output).as_posix():digest(file) for file in sorted(output.rglob("*"))
+              if file.is_file() and file.name != "offline-audit.json"}
+    return dict(status="public-diagnostic-pass",case=data["case"],source_commit=data["source_commit"],
+                real_exits=dict(parent=supervisor["parent_exit"],daemon=report["daemon_exit"],held_cad=report["held_cad_exit"]),
+                admission=receipt, original_sha256=hashes, **facts)
+
+
+def audit_readonly(parent, report, data, result):
     assembly, source = result("open-assembly")["document"], result("open-source")["document"]
     require(verify_mates(result("list-mates"), assembly, source, case=data["case"]) == report["mate_read"],
             "mirrored raw list receipt differs")
@@ -412,11 +441,7 @@ def audit(output,data):
         require(result("background")["error"]["type"] == "AssemblyNotActive"
                 and result("before-background")["documents"] == result("after-background")["documents"],
                 "background control differs")
-    hashes = {file.relative_to(output).as_posix():digest(file) for file in sorted(output.rglob("*"))
-              if file.is_file() and file.name != "offline-audit.json"}
-    return dict(status="public-diagnostic-pass",case=data["case"],source_commit=data["source_commit"],
-                real_exits=dict(parent=supervisor["parent_exit"],daemon=report["daemon_exit"],held_cad=report["held_cad_exit"]),
-                admission=receipt,read=report["mate_read"], trace=audit_trace(parent,report), original_sha256=hashes)
+    return dict(read=report["mate_read"], trace=audit_trace(parent,report))
 
 
 def audit_ticket(root, data, packet_sha):

@@ -4012,4 +4012,63 @@ class AssemblyMatesListResult(_AssemblyMatesListResultRequired, total=False):
     read_gate: AssemblyMatesListResultReadGate
 
 
+class AssemblyMatesTargetsParameters(TypedDict):
+    pass
+
+
+class AssemblyMatesTargetsResultCensusAssembly(TypedDict):
+    configuration: str
+    update_stamp: int
+    path: str
+    modified: Literal[False]
+    readonly: Literal[False]
+    view_only: Literal[False]
+
+
+class AssemblyMatesTargetsResultCensus(TypedDict):
+    assembly: AssemblyMatesTargetsResultCensusAssembly
+    components: List[AssemblyTargetsListResultCensusComponentsItem]
+    face_count: int
+    all_faces_observed: Literal[True]
+
+
+class _AssemblyMatesTargetsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.mates.targets']
+
+
+class AssemblyMatesTargetsResult(_AssemblyMatesTargetsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['active-assembly-standard-mate-create-v1']
+    census: AssemblyMatesTargetsResultCensus
+    snapshot_id: str
+    mates: List[AssemblyMatesListResultMatesItem]
+
+
+class AssemblyMatesCreateParameters(TypedDict):
+    snapshot_id: str
+    kind: Literal['coincident', 'concentric']
+    fixed_face_index: int
+    floating_face_index: int
+
+
+class _AssemblyMatesCreateResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.mates.create']
+    mutation: FeatureRevolveResultMutation
+
+
+class AssemblyMatesCreateResult(_AssemblyMatesCreateResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['active-assembly-standard-mate-create-v1']
+    update_stamp: int
+    mate: AssemblyMatesListResultMatesItem
+
+
 DocumentAnnotationFontResultFont = DocumentFontScopesResultFontsDimensions

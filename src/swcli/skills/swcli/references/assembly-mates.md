@@ -30,3 +30,43 @@ their native endpoint relationships corroborate the complete result.
 fresh list after reopening the document. `read_gate` records the observed
 native open states of the assembly and referenced parts and reports
 `write_authorized=false`.
+
+## Create a standard mate
+
+On native Windows SOLIDWORKS 2025 SP5, start with an already-active, saved,
+clean, writable assembly in a single configuration. It must contain exactly two
+resolved top-level parts, one fixed and one floating. Keep the referenced part
+documents clean, saved and opened read-only. Finish sketch or in-context
+editing, clear selections, and finish any SOLIDWORKS UI command.
+
+Acquire an exclusive document lease in the same session. Get the complete
+creation targets under the current document ID and stamp. The two component
+rows are ordered fixed then floating. Use the face indices and analytic geometry
+from those rows.
+
+```shell
+swcli --session SESSION assembly mates targets --document DOC --if-update-stamp STAMP --lease LEASE --json
+swcli --session SESSION assembly mates create coincident --snapshot-id SNAPSHOT \
+    --fixed-face-index FIXED --floating-face-index FLOATING \
+    --document DOC --if-update-stamp STAMP --lease LEASE --json
+swcli --session SESSION document save --document DOC --if-update-stamp NEW_STAMP --lease LEASE --json
+```
+
+Use `coincident` for two planes or `concentric` for two cylinders. Both use
+aligned orientation, with concentric rotation unlocked. This scope supports a
+first mate or adding a concentric mate after saving one aligned coincident mate.
+After saving, close the assembly and reopen it read-only to check the persisted
+mate type and endpoints with `assembly mates list`.
+
+Use `client.assembly.mates.targets()` then `client.assembly.mates.create()` in the SDK,
+or `assembly.mates.targets` and `assembly.mates.create` through MCP `execute`.
+Pass `document_id`, `expected_update_stamp` and `lease_id` with both requests.
+Creation also takes `kind`, `snapshot_id`, `fixed_face_index` and `floating_face_index`.
+The creation snapshot belongs to the current document, session and lease.
+Calling the native create method consumes it, including when SOLIDWORKS
+returns an error.
+
+A successful create returns the exact mate and a new in-memory stamp. When
+`mutation.may_have_changed` is true on failure, inspect the assembly before
+saving or making another request. A successful create leaves the assembly dirty
+for an explicit save.

@@ -38,8 +38,9 @@ def main():
     metadata = packet/"packet.json"
     require(digest(metadata) == args.packet_sha, "packet digest differs")
     data = json.loads(metadata.read_bytes())
-    require(type(data["admission_only"]) is bool, "exact admission mode is required")
-    grant = dict(authorized=True,write_authorized=False,case=data["case"],
+    require(type(data["admission_only"]) is bool and type(data["write_authorized"]) is bool
+            and not (data["admission_only"] and data["write_authorized"]), "exact admission/write mode is required")
+    grant = dict(authorized=True,write_authorized=data["write_authorized"],case=data["case"],
                  packet_sha=args.packet_sha,source_commit=data["source_commit"],
                  admission_only=data["admission_only"])
     actual = json.loads(args.grant.read_bytes())

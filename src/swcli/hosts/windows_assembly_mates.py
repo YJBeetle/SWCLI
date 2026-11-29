@@ -3,14 +3,15 @@ from collections import Counter
 from dataclasses import dataclass
 import hashlib
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
 from ..assembly_mate_contracts import MAX_MATES
 from .native_trace import native_call
 from .windows import _com_value
 from .windows_assembly_target_observation import (
-    OfficialInterfaces, _resolve, document_state, integer, observe_readonly_active_targets,
-    require as native_require, require_active_assembly, require_clean_readonly, sequence, text, transform,
+    AssemblyTargetCensus, OfficialInterfaces, _resolve, document_state, integer, observe_readonly_active_targets,
+    observe_writable_active_targets, require as native_require, require_active_assembly, require_clean_readonly,
+    require_writable_assembly, sequence, text, transform,
 )
 from .windows_entity_references import _reference_bytes
 
@@ -193,13 +194,17 @@ class Inventory:
     sources: list
     mates: list
     verify_context: Callable[[], None]
+    census: Optional[AssemblyTargetCensus]
+    components: tuple
+    tree: tuple
 
 
-def observe(app, document, *, document_id, expected_update_stamp):
+def observe(app, document, *, document_id, expected_update_stamp, writable=False, allow_modified=False):
     require_active_assembly(app, document, stage=STAGE)
     require(read(app, "RevisionNumber") == "33.5.0", "only SOLIDWORKS 2025 SP5 is supported",
             "UnsupportedAssemblyMateScope")
-    state = require_clean_readonly(document)
+    state = (require_writable_assembly(document, allow_modified=allow_modified)
+             if writable else require_clean_readonly(document))
     require(state["update_stamp"] == expected_update_stamp,
             "assembly update stamp changed before enumeration", "DocumentUpdateConflict")
     path = Path(state["path"])
@@ -217,6 +222,7 @@ def observe(app, document, *, document_id, expected_update_stamp):
         require(not same(app, planned[0].native, planned[1].native)
                 and [item.facts["fixed"] for item in planned] == [True, False],
                 "a distinct fixed and floating pair is required")
+    require(not writable or len(planned) == 2, "mate creation requires two resolved parts", "UnsupportedAssemblyMateScope")
 
     def check_context():
         check_active()
@@ -236,10 +242,13 @@ def observe(app, document, *, document_id, expected_update_stamp):
     anchors = [item.native for item in planned]
     faces = []
     interfaces = None
-    if features:
+    census = None
+    if features or writable:
         require(len(planned) == 2, "one-part fixtures must have an empty MateGroup")
         names = [item.facts["name"] for item in planned]
-        census = observe_readonly_active_targets(app=app, document=document, components=names)
+        census = (observe_writable_active_targets(app=app, document=document, components=names,
+                                                  allow_modified=allow_modified) if writable else
+                  observe_readonly_active_targets(app=app, document=document, components=names))
         offset = 0
         require(census.value["assembly"] == state, "face census assembly changed", "AssemblyMateStale")
         for index, (item, component) in enumerate(zip(planned, census.value["components"])):
@@ -252,6 +261,7 @@ def observe(app, document, *, document_id, expected_update_stamp):
                 offset += 1
         require(offset == len(census.bindings), "face binding inventory differs")
         check_context()
+    if features:
         interfaces = OfficialInterfaces(app)
         interfaces.check_resolver()
         extension = interfaces.bind(read(document, "Extension"), "IModelDocExtension")
@@ -304,4 +314,5 @@ def observe(app, document, *, document_id, expected_update_stamp):
         require(actual == expected, "component mate relationships differ from MateGroup")
         check_context()
     sources = [dict(component_name=item.facts["name"], document=item.facts["state"]) for item in planned]
-    return Inventory(state, sources, rows, check_context)
+    return Inventory(state, sources, rows, check_context, census, tuple(planned),
+                     tuple(feature for _, feature in features))

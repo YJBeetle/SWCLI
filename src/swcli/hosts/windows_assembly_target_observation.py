@@ -110,6 +110,16 @@ def require_clean_readonly(document):
     return state
 
 
+def require_writable_assembly(document, *, allow_modified=False):
+    state = document_state(document)
+    require(state['readonly'] is False and state['view_only'] is False
+            and (allow_modified or state['modified'] is False),
+            'mate creation requires a saved writable non-view-only assembly in the expected save state',
+            'UnsupportedAssemblyMateScope')
+    require(value(value(document, 'SketchManager'), 'ActiveSketch') is None, 'finish sketch editing first')
+    return state
+
+
 def _saved_part(path):
     source = Path(path)
     return source.suffix.casefold() == '.sldprt' and source.is_file() and source.stat().st_size > 0
@@ -158,6 +168,12 @@ class OfficialInterfaces:
         return self.interfaces[interface]
 
     def bind(self, native, interface):
+        wrapped = self.bind_dispatch(native, interface)
+        require(_same(self.app, native, wrapped), 'official interface changed native identity')
+        return wrapped
+
+    def bind_dispatch(self, native, interface):
+        """Retain the queried pointer, including for detached mate definition data."""
         import pythoncom
         from win32com.client.dynamic import Dispatch
         info = self.info(interface)
@@ -165,7 +181,6 @@ class OfficialInterfaces:
                               lambda: native._oleobj_.QueryInterface(info.GetTypeAttr().iid, pythoncom.IID_IDispatch))
         wrapped = native_call('assembly-targets', 'BindOfficialTypeInfo.' + interface, lambda: Dispatch(queried, typeinfo=info))
         require(wrapped._oleobj_ is queried, 'official factory replaced queried pointer')
-        require(_same(self.app, native, wrapped), 'official interface changed native identity')
         return wrapped
 
     def check_resolver(self):
@@ -249,18 +264,24 @@ def _component_inputs(app, component, name, max_faces):
 
 
 def observe_readonly_active_targets(*, app, document, components, max_faces=MAX_FACES):
-    """All faces of both planned components or an exception; no partial bindings.
+    """Complete census for the existing clean readonly targets contract."""
+    return _observe_active_targets(app, document, components, max_faces, require_clean_readonly)
 
-    This private Phase A entry deliberately supports clean readonly saved ASM
-    only. Public writable snapshots/typed handles/CAS are later independent gates.
-    """
+
+def observe_writable_active_targets(*, app, document, components, allow_modified=False):
+    """Use the same face identity proof with a separately checked writable ASM."""
+    return _observe_active_targets(app, document, components, MAX_FACES,
+        lambda item: require_writable_assembly(item, allow_modified=allow_modified))
+
+
+def _observe_active_targets(app, document, components, max_faces, assembly_guard):
     require_active_assembly(app, document)  # Before owner, references, binding or any write setup.
     require(type(max_faces) is int and 1 <= max_faces <= MAX_FACES, 'invalid face limit')
     require(isinstance(components, (tuple, list)) and len(components) == 2
             and all(type(name) is str and name.strip() for name in components) and len(set(components)) == 2,
             'two distinct planned component names required')
     require(value(app, 'RevisionNumber') == '33.5.0', 'unreviewed native revision')
-    state = require_clean_readonly(document)
+    state = assembly_guard(document)
     require(_same(app, value(document, 'GetEditTarget'), document), 'in-context edit target unsupported')
     edit_component = value(document, 'GetEditTargetComponent')
     require(edit_component is None or value(edit_component, 'IsRoot') is True, 'finish component editing first')
