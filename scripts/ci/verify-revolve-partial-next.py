@@ -16,6 +16,7 @@ sys.path.insert(0,str(CI))
 from gate_support.revolve_direction import PLANES, Evidence, durable, plane_plan, require, run_direction
 
 NEXT_REF = "refs/heads/codex/swcli-revolve-feature-next"
+PLANE_OBSERVATION_REF = "refs/heads/codex/revolve-front120-public-current-20261129"
 
 
 def require_ci_route(expected_head):
@@ -71,7 +72,7 @@ def verify_local_wheel(root, head, installed, wheel_path, wheel_sha256):
                 package_files_verified=len(members), installed_version=dist.version)
 
 
-def exact_source(expected_head, *, local_wheel=None, wheel_sha256=None):
+def exact_source(expected_head, *, local_wheel=None, wheel_sha256=None, local_ref=NEXT_REF):
     if local_wheel is None:
         require_ci_route(expected_head)
     else:
@@ -80,7 +81,7 @@ def exact_source(expected_head, *, local_wheel=None, wheel_sha256=None):
     checked=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
     require(checked==expected_head,"checkout head differs from declared source")
     if local_wheel is not None:
-        branch_head = subprocess.check_output(["git", "rev-parse", "--verify", NEXT_REF], cwd=root, text=True).strip()
+        branch_head = subprocess.check_output(["git", "rev-parse", "--verify", local_ref], cwd=root, text=True).strip()
         require(branch_head == expected_head, "local next branch differs from the declared source")
     dirty=subprocess.check_output(["git","status","--porcelain","--untracked-files=all","--","src","scripts",".github/workflows"],cwd=root,text=True)
     require(not dirty.strip(),"native source/harness worktree is not clean")
@@ -189,7 +190,7 @@ def stop_owned_after_timeout(output, *, expected_image=None):
         if handle is not None:handle.Close()
 
 
-def supervise(command, output, *, expected_image=None, matrix_plane=None, controls=False):
+def supervise(command, output, *, expected_image=None, matrix_plane=None, controls=False, observe_plane=False):
     capture_options = {"expected_image": expected_image} if expected_image is not None else {}
     with (output/"stdout.log").open("wb") as stdout,(output/"stderr.log").open("wb") as stderr:
         child=subprocess.Popen(command,stdout=stdout,stderr=stderr,env={**os.environ,"SWCLI_TRACE_NATIVE_CALLS":"1"})
@@ -231,6 +232,9 @@ def supervise(command, output, *, expected_image=None, matrix_plane=None, contro
                         and all(row.get("success") is True for row in rows),
                         "worker exited zero without all scheduled refusal and partial controls")
                 verify_control_trace(output / "stderr.log")
+            if observe_plane:
+                from gate_support.revolve_plane_observation import verify_observation_artifacts
+                verify_observation_artifacts(output, report)
         if code != 0 and not report.get("owned_cleanup_completed"):
             # A 600s os._exit watchdog bypasses worker finally; retain its first
             # report and clean only a separately reverified recorded process.
@@ -251,6 +255,8 @@ def main(argv=None):
     profiles = parser.add_mutually_exclusive_group()
     profiles.add_argument("--matrix-plane", choices=tuple(PLANES), help="run the four fixed angles on one local plane")
     profiles.add_argument("--controls", action="store_true", help="run the fixed local refusal and partial controls")
+    profiles.add_argument("--observe-front-plane-reference", action="store_true",
+                          help="observe the built-in front and coincident custom plane on a scratch part")
     parser.add_argument("--wheel", type=Path, help="original wheel used to install SWCLI in local mode")
     parser.add_argument("--wheel-sha256", help="SHA256 of the prepared wheel in local mode")
     parser.add_argument("--worker",action="store_true",help=argparse.SUPPRESS)
@@ -258,8 +264,8 @@ def main(argv=None):
     if re.fullmatch(r"[0-9a-f]{40}",args.expected_head) is None:parser.error("full lowercase commit SHA required")
     local_args = []
     installation = None
-    if (args.matrix_plane is not None or args.controls) and not args.local_windows:
-        parser.error("matrix and controls profiles require --local-windows")
+    if (args.matrix_plane is not None or args.controls or args.observe_front_plane_reference) and not args.local_windows:
+        parser.error("matrix, controls and plane observations require --local-windows")
     if args.local_windows:
         if args.wheel is None or re.fullmatch(r"[0-9a-fA-F]{64}", args.wheel_sha256 or "") is None:
             parser.error("--local-windows requires --wheel and its full SHA256 in --wheel-sha256")
@@ -270,7 +276,12 @@ def main(argv=None):
             local_args.extend(("--matrix-plane", args.matrix_plane))
         if args.controls:
             local_args.append("--controls")
-        proof = exact_source(args.expected_head, local_wheel=args.wheel, wheel_sha256=args.wheel_sha256)
+        source_options = {}
+        if args.observe_front_plane_reference:
+            local_args.append("--observe-front-plane-reference")
+            source_options["local_ref"] = PLANE_OBSERVATION_REF
+        proof = exact_source(args.expected_head, local_wheel=args.wheel, wheel_sha256=args.wheel_sha256,
+                             **source_options)
     else:
         if args.wheel is not None or args.wheel_sha256 is not None:
             parser.error("wheel arguments require --local-windows")
@@ -282,6 +293,9 @@ def main(argv=None):
             proof["matrix_plane"] = args.matrix_plane
         if args.controls:
             proof["controls"] = True
+        if args.observe_front_plane_reference:
+            from gate_support.revolve_plane_observation import CASES, PROFILE
+            proof.update(profile=PROFILE, planned_cases=list(CASES))
         swconst, sldworks = (Path(installation["libraries"][name]["path"])
                              for name in ("swconst.tlb", "sldworks.tlb"))
     else:
@@ -294,7 +308,11 @@ def main(argv=None):
         require(proof == parent_proof, "worker provenance differs from the supervisor preflight")
         durable(args.output_dir/"source-proof.json",proof)
         evidence = Evidence(args.output_dir)
-        if args.controls:
+        if args.observe_front_plane_reference:
+            from gate_support.revolve_plane_observation import PlaneObservationBackend, run_observation
+            backend = PlaneObservationBackend(args.output_dir, swconst, sldworks, installation=installation)
+            report = run_observation(backend, evidence, args.expected_head)
+        elif args.controls:
             from gate_support.revolve_controls import run_controls
             from gate_support.revolve_controls_native import NativeControlsBackend
             backend = NativeControlsBackend(args.output_dir, swconst, sldworks, installation=installation)
@@ -317,6 +335,8 @@ def main(argv=None):
     supervisor_options = {"matrix_plane": args.matrix_plane} if args.matrix_plane is not None else {}
     if args.controls:
         supervisor_options["controls"] = True
+    if args.observe_front_plane_reference:
+        supervisor_options["observe_plane"] = True
     return supervise(command, output, expected_image=installation["executable"] if installation else None,
                      **supervisor_options)
 

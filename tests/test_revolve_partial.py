@@ -1,6 +1,8 @@
 """Portable partial-angle candidate evidence; no native acceptance claim."""
 
 from copy import deepcopy
+import sys
+from types import SimpleNamespace
 import math
 import unittest
 from unittest import mock
@@ -69,7 +71,8 @@ class PublicPartialGateTests(unittest.TestCase):
     def test_unevidenced_partial_requests_refuse_before_native_version_or_selection(self):
         intent = [dict(VALUES, angle_deg=angle)
                   for angle in (1e-10, 60, 123.456, math.nextafter(360,0))]
-        intent.append(dict(VALUES, angle_deg=90, expected_profile_mm=[0,-5,11,15]))
+        intent.extend(dict(VALUES, angle_deg=angle, expected_profile_mm=[0,-5,11,15])
+                      for angle in (90,120))
         for values in intent:
             validate_operation_request('feature.revolve', values, document_id='d-ab12cd', expected_update_stamp=1)
             with mock.patch.object(worker,'_native_constants',side_effect=AssertionError('COM platform read')), \
@@ -105,6 +108,27 @@ class PublicPartialGateTests(unittest.TestCase):
                 confirmed['definition'].update(angle_rad=math.radians(angle),
                                                axis_points_mm=[[0,-5,0],[0,15,0]])
                 validate_operation_result('feature.revolve',confirmed)
+        from jsonschema import Draft202012Validator
+        from swcli.result_schemas import operation_result_schema
+        shape = Draft202012Validator(operation_result_schema('feature.revolve'))
+        exact_front = deepcopy(confirmed)
+        exact_front.update(angle_deg=120,model_to_sketch_transform=IDENTITY,standard_front_plane_verified=True)
+        exact_front['definition']['angle_rad']=math.radians(120)
+        geometry=sector_expectation(VALUES['expected_profile_mm'],IDENTITY,120,rotation_sign=-1)
+        exact_front.update(metrics=deepcopy(geometry),expected_metrics=geometry)
+        validate_operation_result('feature.revolve',exact_front)
+        self.assertTrue(shape.is_valid(exact_front))
+        for frame in CALIBRATED_REVOLVE_FRAMES[1:]:
+            nonfront=dict(exact_front,model_to_sketch_transform=list(frame))
+            self.assertFalse(shape.is_valid(nonfront))
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result('feature.revolve',nonfront)
+        missing=deepcopy(exact_front)
+        missing.pop('standard_front_plane_verified')
+        self.assertFalse(shape.is_valid(missing))
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result('feature.revolve',missing)
+
         for break_evidence in (
                 lambda r: r.update(angle_deg=60),
                 lambda r: r.update(expected_profile_mm=[0,-5,11,15]),
@@ -161,6 +185,74 @@ class PartialCandidateTests(unittest.TestCase):
             self.assertEqual(result['definition']['axis_points_mm'],[(0,-5,0),(0,15,0)])
             self.assertEqual(result['candidate']['axis_direction'],1)
             self.assertEqual(self.selected,[])
+
+    def test_front_120_rechecks_native_plane_identity_and_zero_mutation_on_mismatch(self):
+        self.document.GetBodies2.return_value=()
+        self.prepare(angle=120,sign=-1)
+        front=object()
+        kwargs=dict(app=self.app,document=self.document,sketch_feature=self.sketch_feature,
+                    expected_profile_mm=VALUES["expected_profile_mm"],axis_mm=VALUES["axis_mm"])
+        with mock.patch.object(worker,'_native_constants',return_value=base.CONSTANTS), \
+             mock.patch.object(worker,'_standard_plane',return_value=front) as standard, \
+             mock.patch.object(worker,'_sketch_has_plane',side_effect=(True,False,True)) as plane:
+            self.assertIsNone(worker.preflight_front_revolve_windows(**kwargs))
+            refused,feature=worker.create_revolve_windows_with_handle(**kwargs,angle_deg=120)
+            self.assertEqual(refused["error"]["type"],"UnsupportedRevolvePlane")
+            self.assertFalse(any(refused["mutation"].values()))
+            self.assertIsNone(feature)
+            self.create.assert_not_called()
+            result,feature=worker.create_revolve_windows_with_handle(**kwargs,angle_deg=120)
+        self.assertTrue(result['ok'],result)
+        self.assertTrue(result['standard_front_plane_verified'])
+        self.assertIs(feature,self.feature)
+        self.assertEqual(self.create.call_args.args[8],math.radians(120))
+        self.create.assert_called_once()
+        self.assertEqual(plane.call_count,3)
+        standard.assert_called_with(self.document,"front",primary_only=True)
+
+    def test_native_reference_compares_as_ref_plane_in_both_directions(self):
+        standard, custom = object(),object()
+        requested_iid, dispatch_iid = object(),object()
+        returned = SimpleNamespace(_oleobj_=SimpleNamespace(QueryInterface=mock.Mock()))
+        standard_ref = SimpleNamespace(_oleobj_=SimpleNamespace(QueryInterface=mock.Mock(return_value=standard)))
+        standard_feature = SimpleNamespace(GetSpecificFeature2=standard_ref)
+        for returned_kind, normalized in ((4,standard),(4,custom),(2,standard),(-1,standard)):
+            with self.subTest(returned_kind=returned_kind,normalized=normalized):
+                value=SimpleNamespace(value=-1)
+                returned._oleobj_.QueryInterface.reset_mock()
+                standard_ref._oleobj_.QueryInterface.reset_mock()
+                returned._oleobj_.QueryInterface.return_value=normalized
+
+                def native_reference(output):
+                    self.assertIs(output,value)
+                    self.assertEqual(output.value,-1)
+                    output.value=returned_kind
+                    return returned
+
+                native=SimpleNamespace(_FlagAsMethod=mock.Mock(),GetReferenceEntity=native_reference)
+                variant=mock.Mock(return_value=value)
+                bind=mock.Mock(side_effect=lambda object_: native if object_ is self.sketch else object_)
+                iid=mock.Mock(return_value=requested_iid)
+                probes={
+                    'pythoncom':SimpleNamespace(VT_BYREF=16384,VT_I4=3,IID_IDispatch=dispatch_iid),
+                    'pywintypes':SimpleNamespace(IID=iid),
+                    'win32com.client':SimpleNamespace(VARIANT=variant),
+                    'win32com.client.dynamic':SimpleNamespace(DumbDispatch=bind),
+                }
+                with mock.patch.dict(sys.modules,probes),mock.patch.object(
+                        worker,'_same',side_effect=lambda app,a,b:a is b) as identities:
+                    self.assertEqual(worker._sketch_has_plane(self.app,self.sketch,standard_feature),
+                                     returned_kind==4 and normalized is standard)
+                variant.assert_called_once_with(16387,-1)
+                native._FlagAsMethod.assert_called_once_with("GetReferenceEntity")
+                if returned_kind==4:
+                    iid.assert_called_once_with(worker._REF_PLANE_IID)
+                    returned._oleobj_.QueryInterface.assert_called_once_with(requested_iid,dispatch_iid)
+                    standard_ref._oleobj_.QueryInterface.assert_called_once_with(requested_iid,dispatch_iid)
+                    self.assertEqual(identities.call_args_list,
+                                     [mock.call(self.app,normalized,standard),mock.call(self.app,standard,normalized)])
+                else:
+                    identities.assert_not_called()
 
     def test_missing_hypothesis_unsupported_angle_and_axis_direction_refuse_before_creation(self):
         for params in (dict(angle_deg=90),dict(angle_deg=90,rotation_sign=1),

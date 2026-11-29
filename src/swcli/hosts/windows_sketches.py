@@ -52,13 +52,16 @@ def _features(document: Any, context: Optional[Dict[str, str]] = None):
 
 
 def _standard_plane(
-    document: Any, plane: str, context: Optional[Dict[str, str]] = None
+    document: Any, plane: str, context: Optional[Dict[str, str]] = None, *, primary_only: bool = False
 ) -> Any:
-    """Find the first origin plane with the requested world-axis normal."""
+    """Find an aligned origin plane, optionally within the primary-plane prelude."""
 
     axis = STANDARD_PLANES[plane]
     for feature in _features(document, context):
-        if _observe(feature, "GetTypeName2", context) != "RefPlane":
+        kind = _observe(feature, "GetTypeName2", context)
+        if primary_only and kind == "OriginProfileFeature":
+            return None
+        if kind != "RefPlane":
             continue
         reference = _observe(feature, "GetSpecificFeature2", context)
         transform = _observe(reference, "Transform", context)

@@ -1,0 +1,55 @@
+{
+  "source_commit": "ffe5e1c3c828f9db980c418459467ea46fe9093d",
+  "scope": "internal-revolve-front-120-v1",
+  "public_acceptance": false,
+  "exits": {
+    "before": 0,
+    "prepare": 0,
+    "run": 0,
+    "after": 0,
+    "collect": 0,
+    "runner": 0,
+    "driver": 0
+  },
+  "original_count": 25,
+  "host_revision": "33.5.0",
+  "host_pid": 7440,
+  "native_create_calls": 1,
+  "owned_cleanup_completed": true,
+  "save": {
+    "save_attempted": true,
+    "api_saved": true,
+    "save_errors": 0,
+    "save_warnings": 0
+  },
+  "reopened_model_sha256": "468bb9a73aaf1bb5a95be28761d71ce14ef8b86879a8578f8a4bc0f859a2bdc8",
+  "reopened_metrics": {
+    "solid_body_count": 1,
+    "volume_mm3": 2094.3951023931945,
+    "surface_area_mm2": 1028.318530717958,
+    "centroid_mm": {
+      "x": 2.7566444771089613,
+      "y": 5.000000000000001,
+      "z": -4.774648292756859
+    }
+  },
+  "independent_audit_sha256": "80fa9840a7324eda476b30477da486b4a9e51075f0247d081065ad1f160ea7c8",
+  "fixture": {
+    "plane": "front",
+    "angle_deg": 120,
+    "bounds_mm": [
+      0,
+      -5,
+      10,
+      15
+    ],
+    "axis_mm": [
+      0,
+      -5,
+      0,
+      15
+    ],
+    "axis_direction": 1,
+    "rotation_sign": -1
+  }
+}

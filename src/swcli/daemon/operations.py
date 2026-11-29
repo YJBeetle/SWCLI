@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from ..revolve_geometry import public_revolve_intent_supported
+from ..revolve_geometry import FRONT_ONLY_REVOLVE_ANGLE, public_revolve_intent_supported
 from ..assembly_mate_contracts import OPERATIONS as ASSEMBLY_MATE_OPERATIONS
 from ..operation_schemas import (
     OPERATIONS,
@@ -1855,6 +1855,7 @@ def execute_operation(
     )
     if operation in ("assembly.targets.list", "assembly.targets.validate", *ASSEMBLY_MATE_OPERATIONS):
         return _HANDLERS[spec.handler](context, values)
+    registered_sketch = None
     if spec.selected_document and documents is not None:
         context.entry = documents.resolve(document_id, session_id=session_id)
         if expected_update_stamp is not None:
@@ -1877,7 +1878,7 @@ def execute_operation(
         # Reject unknown document-local references before temporary activation.
         # A malformed target must not touch even the foreground selection.
         if "sketch_id" in values:
-            documents.resolve_sketch(context.entry, values["sketch_id"])
+            registered_sketch = documents.resolve_sketch(context.entry, values["sketch_id"])
         if "feature_id" in values:
             documents.resolve_feature(context.entry, values["feature_id"])
         if operation == "drawing.standard-views":
@@ -1909,16 +1910,22 @@ def execute_operation(
                 raise UnsupportedDimensionKind(
                     "unsupported native dimension/profile binding"
                 )
-    if operation == "feature.revolve" and not public_revolve_intent_supported(
-        values["expected_profile_mm"], values["angle_deg"]
-    ):
-        from ..hosts.windows_revolves import partial_revolve_refusal
+    if operation == "feature.revolve":
+        from ..hosts.windows_revolves import partial_revolve_refusal, preflight_front_revolve_windows
 
-        result = partial_revolve_refusal(values["expected_profile_mm"], values["axis_mm"], values["angle_deg"])
-        result["sketch_id"] = values["sketch_id"]
-        if documents is not None and context.entry is not None:
-            return _with_document(result, documents, context.entry, session_id=session_id)
-        return result
+        bounds, axis, angle = (values[key] for key in ("expected_profile_mm", "axis_mm", "angle_deg"))
+        refusal = None
+        if not public_revolve_intent_supported(bounds, angle):
+            refusal = partial_revolve_refusal(bounds, axis, angle)
+        elif angle == FRONT_ONLY_REVOLVE_ANGLE and context.entry is not None:
+            refusal = preflight_front_revolve_windows(
+                app=app, document=context.entry.document, sketch_feature=registered_sketch,
+                expected_profile_mm=bounds, axis_mm=axis)
+        if refusal is not None:
+            refusal["sketch_id"] = values["sketch_id"]
+            if documents is not None and context.entry is not None:
+                return _with_document(refusal, documents, context.entry, session_id=session_id)
+            return refusal
     activation = (
         documents.temporarily_activate(context.entry)
         if spec.temporary_activation

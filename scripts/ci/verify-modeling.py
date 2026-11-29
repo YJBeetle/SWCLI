@@ -181,6 +181,7 @@ class ModelingSmoke(PolygonCases, ThroughAllCases, NativeModelCases, FeatureDept
         expected_error=None,
         allowed_error=None,
         timeout_seconds=None,
+        request_id=None,
     ):
         session = session or self.session
         seconds = (
@@ -196,8 +197,10 @@ class ModelingSmoke(PolygonCases, ThroughAllCases, NativeModelCases, FeatureDept
             session,
             "--request-timeout",
             str(seconds),
-            *map(str, arguments),
         ]
+        if request_id is not None:
+            command.extend(["--request-id", request_id])
+        command.extend(map(str, arguments))
         if document is not None:
             command.extend(["--document", document])
         if lease is not None:
@@ -325,7 +328,7 @@ class ModelingSmoke(PolygonCases, ThroughAllCases, NativeModelCases, FeatureDept
         return lease
 
     def write(self, *arguments, document, expected_error=None, allowed_error=None,
-              timeout_seconds=None):
+              timeout_seconds=None, request_id=None):
         seconds = self.request_timeout_seconds if timeout_seconds is None else request_timeout(timeout_seconds)
         lease = self.leases.get(document)
         if lease and self.lease_deadlines.get(document, 0) <= time.monotonic() + seconds + CLI_TIMEOUT_GRACE_SECONDS:
@@ -337,6 +340,7 @@ class ModelingSmoke(PolygonCases, ThroughAllCases, NativeModelCases, FeatureDept
             expected_error=expected_error,
             allowed_error=allowed_error,
             timeout_seconds=timeout_seconds,
+            **({"request_id": request_id} if request_id is not None else {}),
         )
 
     def create(self):

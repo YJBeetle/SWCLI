@@ -18,7 +18,8 @@ import sys
 from types import SimpleNamespace
 
 from swcli.revolve_geometry import (
-    PARTIAL_REVOLVE_ANGLES, PARTIAL_REVOLVE_BOUNDS_MM, PARTIAL_REVOLVE_ROTATION_SIGN,
+    FRONT_ONLY_REVOLVE_ANGLE, FRONT_REVOLVE_FRAME, PARTIAL_REVOLVE_ANGLES,
+    PARTIAL_REVOLVE_BOUNDS_MM, PARTIAL_REVOLVE_ROTATION_SIGN,
     cylinder_expectation, sector_expectation, verify_cylinder_metrics, verify_sector_metrics,
 )
 from swcli.result_schemas import validate_operation_result
@@ -33,6 +34,29 @@ def load(name, filename):
 
 modeling = load('_revolve_public_modeling', 'verify-modeling.py')
 require = modeling.require
+
+FRONT_120_PUBLIC_REF = 'refs/heads/codex/revolve-front120-public-current-20261129'
+FRONT_120_PROFILE = 'front-120-revolve-public'
+FRONT_120_NEGATIVES = {
+    'foreign-document': 'SketchNotFound',
+    'lease': 'DocumentLeaseConflict',
+    'stamp': 'DocumentUpdateConflict',
+    'unknown-angle': 'RevolveNotCalibrated',
+    'outside-bounds': 'RevolveNotCalibrated',
+    'top-plane': 'UnsupportedRevolvePlane',
+    'right-plane': 'UnsupportedRevolvePlane',
+    'profile-cas': 'RevolveProfileConflict',
+    'read-only': 'DocumentReadOnly',
+}
+FRONT_120_POSITIVE = 'front120-create'
+FRONT_120_SAVE = 'front120-save'
+FRONT_120_REOPEN = 'front120-reopen'
+FRONT_120_FIXTURE_SAVE = 'front120-read-only-fixture-save'
+FRONT_120_FIXTURE_REOPEN = 'front120-read-only-fixture-reopen'
+
+
+def tagged_front_120(front_120, name):
+    return {'request_id': 'front120-' + name} if front_120 else {}
 
 
 def arguments(sketch, bounds, stamp, *, axis=None, angle=360):
@@ -104,8 +128,13 @@ def verify_saved_profile(observed, bounds, transform, *, directed_axis=None):
                 zip(observed['model_to_sketch_transform'],transform)), 'saved sketch plane transform changed')
 
 
-def run(gate, *, partial_plane=None, source_commit=None):
-    if partial_plane is None:
+def run(gate, *, partial_plane=None, front_120=False, source_commit=None):
+    if front_120:
+        require(partial_plane is None, 'front-only acceptance cannot be combined with the old matrix')
+        profile = FRONT_120_PROFILE
+        partial_frame = list(FRONT_REVOLVE_FRAME)
+        plan = [('front',list(PARTIAL_REVOLVE_BOUNDS_MM),FRONT_ONLY_REVOLVE_ANGLE)]
+    elif partial_plane is None:
         profile = 'bounded-revolve-public'
         plan = [(plane, bounds, 360) for plane,bounds in (
             ('front',[0,-5,10,15]), ('top',[0,3,7,21]), ('right',[0,-14,4,10]))]
@@ -115,17 +144,22 @@ def run(gate, *, partial_plane=None, source_commit=None):
         partial_frame = list(PLANES[partial_plane])
         plan = [(partial_plane, list(PARTIAL_REVOLVE_BOUNDS_MM), angle)
                 for angle in (90, *(angle for angle in PARTIAL_REVOLVE_ANGLES if angle != 90))]
+    partial = front_120 or partial_plane is not None
     gate.record.update(profile=profile,success=False,public_acceptance=False,
                        source_commit=source_commit or os.environ.get('GITHUB_SHA'),revolve_cases=[],
                        planned_cases=[dict(plane=plane,bounds_mm=bounds,angle_deg=angle)
                                       for plane,bounds,angle in plan])
+    if front_120:
+        gate.record.update(planned_refusals=FRONT_120_NEGATIVES,refusals={})
     gate.checkpoint('revolve-public-plan')
     host=gate.record['host']=gate.health()['host']
     require(host['owned_by_daemon'] is True and host['shared_interactive'] is False and host['visible'] is False,
             'revolve public gate requires an exclusive hidden daemon-owned host')
-    if partial_plane is not None:
+    if partial:
         require(host.get('revision') == '33.5.0', 'partial revolve requires SOLIDWORKS 33.5.0')
     gate.require_empty()
+    if front_120:
+        verify_front_120_refusals(gate)
     for plane,bounds,angle in plan:
         verify_metrics = verify_cylinder_metrics if angle == 360 else verify_sector_metrics
         case=dict(plane=plane,bounds_mm=bounds,angle_deg=angle,success=False)
@@ -142,38 +176,48 @@ def run(gate, *, partial_plane=None, source_commit=None):
         stamp=before['update_stamp']
         foreground_stamp=gate.command('document','inspect',document=foreground)['document']['update_stamp']
         case['foreign_document_refusal']=gate.command(*arguments(sketch,bounds,foreground_stamp,angle=angle),document=foreground,
-                                                       expected_error='SketchNotFound')
+                                                       expected_error='SketchNotFound',
+                                                       **tagged_front_120(front_120,'foreign-document'))
         case['lease_refusal']=gate.command(*arguments(sketch,bounds,stamp,angle=angle),document=document,
-                                            session=gate.session+'-contender',expected_error='DocumentLeaseConflict')
+                                            session=gate.session+'-contender',expected_error='DocumentLeaseConflict',
+                                            **tagged_front_120(front_120,'lease'))
         case['stamp_refusal']=gate.write(*arguments(sketch,bounds,stamp+1,angle=angle),document=document,
-                                          expected_error='DocumentUpdateConflict')
+                                          expected_error='DocumentUpdateConflict',
+                                          **tagged_front_120(front_120,'stamp'))
         require(gate.command('document','inspect',document=document)['document']==before,
                 'identity/lease/stamp refusal changed target state')
         wrong=list(bounds);wrong[2]+=1
-        if partial_plane is not None:
-            if angle == 90:
-                for key,refused_bounds,refused_angle in (
-                        ('unevidenced_angle',bounds,60), ('unevidenced_bounds',wrong,angle)):
+        if partial:
+            if angle == 90 or front_120:
+                for key,tag,refused_bounds,refused_angle in (
+                        ('unevidenced_angle','unknown-angle',bounds,60),
+                        ('unevidenced_bounds','outside-bounds',wrong,angle)):
                     case[key+'_refusal'] = gate.write(*arguments(sketch,refused_bounds,stamp,angle=refused_angle),
-                        document=document,expected_error='RevolveNotCalibrated')
+                        document=document,expected_error='RevolveNotCalibrated',**tagged_front_120(front_120,tag))
                     unchanged(gate,document,before,case[key+'_refusal'])
-        else:
+        if front_120:
+            for name,key in (
+                    ('foreign-document','foreign_document'),('lease','lease'),('stamp','stamp'),
+                    ('unknown-angle','unevidenced_angle'),('outside-bounds','unevidenced_bounds')):
+                gate.record['refusals'][name] = case[key+'_refusal']
+        elif not partial:
             case['profile_cas_refusal']=gate.write(*arguments(sketch,wrong,stamp),document=document,
                                                    expected_error='RevolveProfileConflict')
             unchanged(gate,document,before,case['profile_cas_refusal'])
         transform = made['model_to_sketch_transform']
-        if partial_plane is not None:
+        if partial:
             require(len(transform) == 16 and all(math.isclose(a,b,rel_tol=0,abs_tol=1e-12)
                     for a,b in zip(transform,partial_frame)), 'created sketch is outside the planned origin plane')
             transform = partial_frame
-        case['creation']=gate.write(*arguments(sketch,bounds,stamp,angle=angle),document=document)
+        case['creation']=gate.write(*arguments(sketch,bounds,stamp,angle=angle),document=document,
+                                     **tagged_front_120(front_120,'create'))
         gate.background(case['creation'],document)
         expected=verify_creation(case['creation'],bounds,transform,angle)
         case['measured']=gate.measure(document)['metrics']
         verify_metrics(case['measured'],expected)
         path=gate.directory/(label+'-public.SLDPRT')
-        case['save']=gate.write('document','save-as',str(path),document=document)
-        if partial_plane is not None:
+        case['save']=gate.write('document','save-as',str(path),document=document,**tagged_front_120(front_120,'save'))
+        if partial:
             require(case['save'].get('save_attempted') is True and case['save'].get('api_saved') is True
                     and all(type(case['save'].get(key)) is int for key in ('save_errors','save_warnings')),
                     'public save lacks the actual SaveAs3 status and integer error/warning receipts')
@@ -183,7 +227,12 @@ def run(gate, *, partial_plane=None, source_commit=None):
                 'public revolve native output did not save cleanly')
         digest=case['file_sha256']=hashlib.sha256(path.read_bytes()).hexdigest()
         gate.close(document)
-        opened=case['reopen']=gate.command('document','open',str(path),'--read-only')
+        if front_120:
+            opened=case['reopen']=gate.command('document','open',str(path),'--read-only','--mode','resolved',
+                                               request_id=FRONT_120_REOPEN)
+            verify_native_read_only(opened)
+        else:
+            opened=case['reopen']=gate.command('document','open',str(path),'--read-only')
         fresh=opened['document']['document_id']
         require(fresh!=document and opened['read_only'] is True
                 and opened['api_errors']==opened['api_warnings']==0 and opened['document']['modified'] is False,
@@ -213,8 +262,9 @@ def run(gate, *, partial_plane=None, source_commit=None):
         gate.require_empty(after_case='revolve-'+label)
         case['success']=True
         gate.checkpoint('revolve-'+label+'-verified')
-    if partial_plane is not None:
-        verify_partial_refusals(gate, partial_plane)
+    if partial:
+        if not front_120:
+            verify_partial_refusals(gate, partial_plane)
         finish_cases(gate, host)
         return
     # A saved unabsorbed profile is necessary to exercise the read-only guard
@@ -273,6 +323,66 @@ def verify_partial_refusals(gate, plane):
     gate.close(foreground)
 
 
+def verify_native_read_only(opened):
+    mode = opened.get('open_mode') or {}
+    require(mode.get('actual_read_only') is True and mode.get('actual')=='resolved'
+            and mode.get('view_only') is False and 'observation_error' not in mode,
+            'SOLIDWORKS did not confirm the actual resolved read-only state')
+    require(opened.get('read_only') is True and opened['document']['modified'] is False
+            and all(type(opened.get(k)) is int and opened[k]==0 for k in ('api_errors','api_warnings')),
+            'public read-only reopen did not return clean integer error/warning receipts')
+
+
+def verify_front_120_refusals(gate):
+    bounds = list(PARTIAL_REVOLVE_BOUNDS_MM)
+    outcomes = gate.record['refusals']
+
+    def refuse(name, document, sketch, foreground):
+        before = gate.command('document','inspect',document=document)['document']
+        foreground_before = gate.command('document','inspect',document=foreground)['document']
+        require(before['active'] is False and foreground_before['active'] is True,
+                f'{name} needs a separate active foreground part')
+        result = outcomes[name] = gate.write(
+            *arguments(sketch,bounds,before['update_stamp'],angle=FRONT_ONLY_REVOLVE_ANGLE),
+            document=document,expected_error=FRONT_120_NEGATIVES[name],**tagged_front_120(True,name))
+        unchanged(gate,document,before,result)
+        require(gate.command('document','inspect',document=foreground)['document']==foreground_before,
+                f'{name} changed the separate foreground')
+        gate.checkpoint('front120-'+name+'-refused')
+
+    for name,plane,width in (('top-plane','top',10),('right-plane','right',10),('profile-cas','front',11)):
+        target = gate.create()
+        foreground = gate.create()
+        made = gate.rectangle(target,plane=plane,width=width,height=20,x=width/2,y=5)
+        gate.background(made,target)
+        refuse(name,target,made['sketch']['sketch_id'],foreground)
+        gate.close(target)
+        gate.close(foreground)
+
+    target = gate.create()
+    gate.rectangle(target,plane='front',width=10,height=20,x=5,y=5)
+    fixture = gate.directory/'front120-read-only-profile.SLDPRT'
+    saved = gate.record['read_only_fixture_save'] = gate.write(
+        'document','save-as',str(fixture),document=target,request_id=FRONT_120_FIXTURE_SAVE)
+    require(saved.get('save_attempted') is True and saved.get('api_saved') is True
+            and all(type(saved.get(k)) is int and saved[k]==0 for k in ('save_errors','save_warnings')),
+            'native read-only control fixture did not save cleanly')
+    digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+    gate.close(target)
+    opened = gate.record['read_only_fixture_reopen'] = gate.command(
+        'document','open',str(fixture),'--read-only','--mode','resolved',request_id=FRONT_120_FIXTURE_REOPEN)
+    verify_native_read_only(opened)
+    target = opened['document']['document_id']
+    sketches = gate.command('sketch','list',document=target)['sketches']
+    require(len(sketches)==1 and not sketches[0]['absorbed'],'control fixture needs the unabsorbed profile')
+    foreground = gate.create()
+    refuse('read-only',target,sketches[0]['sketch_id'],foreground)
+    require(hashlib.sha256(fixture.read_bytes()).hexdigest()==digest,'read-only refusal modified native bytes')
+    gate.record['read_only_fixture_sha256'] = digest
+    gate.close(target)
+    gate.close(foreground)
+
+
 def finish_cases(gate, host):
     gate.require_empty(after_case='revolve-negative-cases')
     gate.record['host_after']=gate.health()['host']
@@ -298,10 +408,95 @@ def verify_partial_trace(path):
     return request_order
 
 
-def worker(output, *, partial_plane=None, source_commit=None):
+def verify_front_120_trace(path):
+    requests = {}
+    for line in path.read_text(encoding='utf-8',errors='replace').splitlines():
+        if '"event": "swcli.native-call"' in line:
+            event = json.loads(line)
+            requests.setdefault(event['request_id'],[]).append(event)
+
+    def require_request(request, operation):
+        events = requests.get(request, [])
+        lifecycle = [row['phase'] for row in events if row['stage']=='operation']
+        require(lifecycle in (['begin','end'],['begin','error']) and all(row['operation']==operation for row in events),
+                f'{request} has no complete {operation} trace')
+        return events
+
+    activation = 'SldWorks.ActivateDoc3'
+    selection = ('Sketch.Select2','Axis.Select4','FeatureRevolve2','read-definition')
+    guarded = {FRONT_120_POSITIVE, *('front120-'+name for name in FRONT_120_NEGATIVES)}
+    revolve_requests = {key for key,events in requests.items() if events[0]['operation']=='feature.revolve'}
+    require(revolve_requests==guarded,'expected exactly the planned front 120 public revolve requests')
+    for name in FRONT_120_NEGATIVES:
+        request = 'front120-'+name
+        events = require_request(request,'feature.revolve')
+        require(not any(row['call'].split('.')[-1] in ('Select2','Select4','FeatureRevolve2','read-definition')
+                        for row in events), f'{request} crossed the native revolve selection or write boundary')
+        if name not in ('read-only','profile-cas'):
+            # CommandInProgress enter/restore belongs to the common worker
+            # wrapper. It does not activate or change the selected document.
+            require(not any(row['call'].split('.')[-1] in ('ActivateDoc','ActivateDoc2','ActivateDoc3')
+                            for row in events), f'{request} activated a document during read-only refusal')
+    events = require_request(FRONT_120_POSITIVE,'feature.revolve')
+    relevant = [activation,'ISketch.GetReferenceEntity',*selection]
+    observed = [(row['stage'],row['call'],row['phase']) for row in events if row['call'] in relevant]
+    expected_calls = [('revolve','ISketch.GetReferenceEntity'),('document-activate',activation),
+                      ('revolve','ISketch.GetReferenceEntity'),*(('revolve',call) for call in selection),
+                      ('document-restore',activation)]
+    require(observed==[(stage,call,phase) for stage,call in expected_calls for phase in ('begin','end')],
+            'positive front 120 trace must show both native plane reads, one activation/restore and only one create')
+    for request,operation,method in (
+            (FRONT_120_SAVE,'document.save-as','IModelDocExtension.SaveAs3'),
+            (FRONT_120_REOPEN,'document.open','SldWorks.OpenDoc7'),
+            (FRONT_120_FIXTURE_SAVE,'document.save-as','IModelDocExtension.SaveAs3'),
+            (FRONT_120_FIXTURE_REOPEN,'document.open','SldWorks.OpenDoc7')):
+        events = require_request(request,operation)
+        family = ('OpenDoc6','OpenDoc7') if operation=='document.open' else ('SaveAs','SaveAs2','SaveAs3')
+        calls = [(row['call'],row['phase']) for row in events if row['call'].split('.')[-1] in family]
+        require(calls==[(method,'begin'),(method,'end')],
+                f'{request} did not capture exactly one successful {method}')
+    return [FRONT_120_POSITIVE]
+
+
+def verify_front_120_terminal(output, expected_head):
+    report = json.loads((output/'revolve-public.json').read_text(encoding='utf-8'))
+    run = json.loads((output/'runtime-sets.json').read_text(encoding='utf-8'))
+    proof = json.loads((output/'source-proof.json').read_text(encoding='utf-8'))
+    parent = json.loads((output/'source-proof-parent.json').read_text(encoding='utf-8'))
+    require(proof==parent and proof['profile']==report['profile']==FRONT_120_PROFILE
+            and proof['source_commit']==report['source_commit']==expected_head,
+            'front 120 worker provenance or profile differs')
+    require(report['success'] is True and report['public_acceptance'] is True
+            and run['success'] is True and run['completed'] is True
+            and not report['cleanup_errors'] and not run['cleanup_errors'],
+            'front 120 worker exited zero without complete public acceptance')
+    owned, = run['sets']
+    require(owned['host']==report['host']==report['host_after']
+            and type(owned['server_exit_code']) is int and owned['server_exit_code']==0
+            and all(owned[stage]['verified'] is True and owned[stage]['native_process_ids']==[]
+                    for stage in ('before_start','after_stop')),
+            'front 120 public acceptance lacks intact daemon identity or owned host exit')
+    require(report['planned_refusals']==FRONT_120_NEGATIVES and report['refusals'].keys()==FRONT_120_NEGATIVES.keys()
+            and all(result['ok'] is False and result['error']['type']==FRONT_120_NEGATIVES[name]
+                    for name,result in report['refusals'].items()),
+            'front 120 public acceptance did not preserve every refusal')
+    case, = report['revolve_cases']
+    require(case['success'] is True and case['plane']=='front' and case['angle_deg']==FRONT_ONLY_REVOLVE_ANGLE,
+            'front 120 public acceptance lacks the exact positive case')
+    verify_native_read_only(case['reopen'])
+    verify_native_read_only(report['read_only_fixture_reopen'])
+    for filename, digest in (('front-120-public.SLDPRT',case['file_sha256']),
+                             ('front120-read-only-profile.SLDPRT',report['read_only_fixture_sha256'])):
+        require(hashlib.sha256((output/filename).read_bytes()).hexdigest()==digest,
+                f'front 120 public file differs from the read-only hash: {filename}')
+    require(verify_front_120_trace(output/'daemon.log')==report['native_creation_requests'],
+            'front 120 public supervisor and worker trace differ')
+
+
+def worker(output, *, partial_plane=None, front_120=False, source_commit=None):
     runtime=load('_revolve_public_runtime','verify-runtime-sets.py')
     endpoint = '127.0.0.1:18597'
-    if partial_plane is not None:
+    if partial_plane is not None or front_120:
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
             endpoint = f'127.0.0.1:{listener.getsockname()[1]}'
@@ -310,6 +505,8 @@ def worker(output, *, partial_plane=None, source_commit=None):
                          cli_command=None,daemon_log=output/'daemon.log')
     runner=runtime.Runner(args)
     profile = 'bounded-revolve-public' if partial_plane is None else 'discrete-partial-revolve-public'
+    if front_120:
+        profile = FRONT_120_PROFILE
     item=dict(name=profile)
     runner.record.update(expected_sets=[profile],coverage_scope=profile,sets=[item])
     gate=None
@@ -320,7 +517,10 @@ def worker(output, *, partial_plane=None, source_commit=None):
                                      request_timeout_seconds=600,depth_request_timeout_seconds=600)
         gate.record_path=output/'revolve-public.json'
         gate.record_path.write_text('{}\n')
-        if partial_plane is None:
+        if front_120:
+            run(gate,front_120=True,source_commit=source_commit)
+            gate.record['native_creation_requests'] = verify_front_120_trace(args.daemon_log)
+        elif partial_plane is None:
             run(gate)
         else:
             run(gate,partial_plane=partial_plane,source_commit=source_commit)
@@ -354,40 +554,76 @@ def worker(output, *, partial_plane=None, source_commit=None):
         raise gate.checkpoint_error
 
 
+def verified_plane_control(folder, head, wheel_sha256):
+    from gate_support.revolve_plane_observation import verify_observation_artifacts
+
+    report_path = folder/'report.json'
+    report = json.loads(report_path.read_text(encoding='utf-8'))
+    child = json.loads((folder/'source-proof.json').read_text(encoding='utf-8'))
+    parent = json.loads((folder/'source-proof-parent.json').read_text(encoding='utf-8'))
+    require(child==parent and child['source_commit']==report['source_commit']==head
+            and child['wheel_sha256']==wheel_sha256 and report['success'] is True
+            and report['owned_cleanup_completed'] is True and report['public_acceptance'] is False
+            and report['host']['revision']=='33.5.0' and report['host']['owned'] is True
+            and not report['host']['prior_pids'] and not report['cleanup_errors'] and not report['evidence_errors'],
+            'coincident-plane control is not a completed run from the same installation')
+    verify_observation_artifacts(folder,report)
+    return {'report_sha256': hashlib.sha256(report_path.read_bytes()).hexdigest(),
+            'trace_sha256': hashlib.sha256((folder/'stderr.log').read_bytes()).hexdigest(),
+            'owned_host_exit': True}
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir',type=Path,required=True)
-    parser.add_argument('--partial-plane',choices=('front','top','right'),
+    routes = parser.add_mutually_exclusive_group()
+    routes.add_argument('--partial-plane',choices=('front','top','right'),
                         help='verify the four evidenced partial angles on one local Windows plane')
+    routes.add_argument('--front-120',action='store_true',
+                        help='verify the standard-front-only 120-degree release candidate on local Windows')
     parser.add_argument('--expected-head')
     parser.add_argument('--wheel',type=Path)
     parser.add_argument('--wheel-sha256')
+    parser.add_argument('--plane-control-dir',type=Path,
+                        help='completed same-wheel coincident-plane control evidence for --front-120')
     parser.add_argument('--worker',action='store_true',help=argparse.SUPPRESS)
     args=parser.parse_args(argv)
     output=args.output_dir.resolve()
     local_args = []
-    if args.partial_plane is not None:
+    if args.front_120 != (args.plane_control_dir is not None):
+        parser.error('--front-120 and --plane-control-dir must be supplied together')
+    local = args.partial_plane is not None or args.front_120
+    if local:
         if (args.wheel is None or re.fullmatch(r'[0-9a-f]{40}',args.expected_head or '') is None
                 or re.fullmatch(r'[0-9a-fA-F]{64}',args.wheel_sha256 or '') is None):
-            parser.error('--partial-plane requires --expected-head, --wheel and --wheel-sha256')
+            parser.error('a local partial route requires --expected-head, --wheel and --wheel-sha256')
         entry = load('_revolve_local_source','verify-revolve-partial-next.py')
         args.wheel = args.wheel.resolve()
         args.wheel_sha256 = args.wheel_sha256.lower()
-        proof = entry.exact_source(args.expected_head,local_wheel=args.wheel,wheel_sha256=args.wheel_sha256)
-        proof.update(partial_plane=args.partial_plane,installation=entry.require_local_installation(None,None))
+        source_options = {'local_ref': FRONT_120_PUBLIC_REF} if args.front_120 else {}
+        proof = entry.exact_source(args.expected_head,local_wheel=args.wheel,wheel_sha256=args.wheel_sha256,
+                                   **source_options)
+        proof.update(installation=entry.require_local_installation(None,None))
+        if args.front_120:
+            args.plane_control_dir = args.plane_control_dir.resolve()
+            proof.update(profile=FRONT_120_PROFILE,coincident_plane_control=verified_plane_control(
+                args.plane_control_dir,args.expected_head,args.wheel_sha256))
+        else:
+            proof.update(partial_plane=args.partial_plane)
         if args.worker:
             require(proof == json.loads((output/'source-proof-parent.json').read_text(encoding='utf-8')),
                     'worker provenance differs from supervisor preflight')
             entry.durable(output/'source-proof.json',proof)
-            return worker(output,partial_plane=args.partial_plane,source_commit=args.expected_head)
-        local_args = ['--partial-plane',args.partial_plane,'--expected-head',args.expected_head,
-                      '--wheel',str(args.wheel),'--wheel-sha256',args.wheel_sha256]
+            return worker(output,partial_plane=args.partial_plane,front_120=args.front_120,source_commit=args.expected_head)
+        local_args = (['--front-120','--plane-control-dir',str(args.plane_control_dir)] if args.front_120
+                      else ['--partial-plane',args.partial_plane])
+        local_args.extend(['--expected-head',args.expected_head,'--wheel',str(args.wheel),'--wheel-sha256',args.wheel_sha256])
     elif any((args.expected_head,args.wheel,args.wheel_sha256)):
-        parser.error('source and wheel arguments require --partial-plane')
+        parser.error('source and wheel arguments require --partial-plane or --front-120')
     elif args.worker:
         return worker(output)
     output.mkdir()
-    if args.partial_plane is not None:
+    if local:
         entry.durable(output/'source-proof-parent.json',proof)
         with (output/'verify-installed.log').open('wb') as receipt:
             subprocess.run([sys.executable,'-I',str(Path(__file__).with_name('verify-installed.py'))],
@@ -396,11 +632,14 @@ def main(argv=None):
         child=subprocess.Popen([sys.executable,'-I',str(Path(__file__).resolve()),'--worker','--output-dir',str(output),*local_args],
                                stdout=stdout,stderr=stderr)
         try:
-            return child.wait(timeout=1800)
+            code = child.wait(timeout=1800)
+            if code == 0 and args.front_120:
+                verify_front_120_terminal(output, args.expected_head)
+            return code
         except subprocess.TimeoutExpired:
             child.kill();child.wait()
             timeout = dict(seconds=1800)
-            if args.partial_plane is not None:
+            if local:
                 # The public runner cannot safely stop an unidentified process
                 # after the worker is killed. Preserve observed PIDs for coordination.
                 from gate_support.host_processes import solidworks_process_ids

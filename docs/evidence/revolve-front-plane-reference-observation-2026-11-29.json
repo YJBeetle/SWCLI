@@ -1,0 +1,210 @@
+{
+  "source_commit": "baaccdb5fd0ade7f9520513ecbe37f6e30146f0e",
+  "success": true,
+  "public_acceptance": false,
+  "exits": {
+    "before": 0,
+    "prepare": 0,
+    "run": 0,
+    "after": 0,
+    "collect": 0,
+    "driver": 0,
+    "runner": 0
+  },
+  "host_pid": 6712,
+  "host_revision": "33.5.0",
+  "owned_cleanup_completed": true,
+  "pause_idle_restored": "on",
+  "installed_plane_contract": {
+    "prototype": {
+      "names": [
+        "GetReferenceEntity",
+        "LEntityType"
+      ],
+      "raw_descriptor": "(52, (), (((26, 3), 3, None),), 4, 1, 4, 0, 472, (9, 0, None), 0)",
+      "projected_descriptor": "(52, (), ((16387, 3, None, None),), 4, 1, 4, 0, 472, (9, 0, None, None), 0)",
+      "invoke_types": [
+        52,
+        0,
+        1,
+        [
+          9,
+          0
+        ],
+        [
+          [
+            16387,
+            3
+          ]
+        ]
+      ],
+      "invoke_supported": true
+    },
+    "interfaces": {
+      "ISketch": "{83A33D51-27C5-11CE-BFD4-00400513BB57}",
+      "IFeature": "{83A33D38-27C5-11CE-BFD4-00400513BB57}",
+      "IRefPlane": "{83A33D84-27C5-11CE-BFD4-00400513BB57}"
+    },
+    "installed_enums": {
+      "swSelDATUMPLANES": 4,
+      "swRefPlaneReferenceConstraint_Parallel": 1,
+      "swRefPlaneReferenceConstraint_Coincident": 4
+    }
+  },
+  "observations": {
+    "built-in-front": {
+      "frame": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explicit_byref": {
+        "initial": -1,
+        "observed": 4,
+        "type": "int"
+      },
+      "typed_status": 4,
+      "raw_versus_standard": {
+        "forward": {
+          "ok": true,
+          "value": 0
+        },
+        "reverse": {
+          "ok": true,
+          "value": 0
+        }
+      },
+      "as_feature_versus_standard": {
+        "forward": {
+          "ok": true,
+          "value": 0
+        },
+        "reverse": {
+          "ok": true,
+          "value": 0
+        }
+      },
+      "as_ref_plane_versus_standard": {
+        "forward": {
+          "ok": true,
+          "value": 1
+        },
+        "reverse": {
+          "ok": true,
+          "value": 1
+        }
+      },
+      "as_ref_plane_versus_selected": {
+        "forward": {
+          "ok": true,
+          "value": 1
+        },
+        "reverse": {
+          "ok": true,
+          "value": 1
+        }
+      },
+      "parent_versus_standard": {
+        "forward": {
+          "ok": true,
+          "value": 1
+        },
+        "reverse": {
+          "ok": true,
+          "value": 1
+        }
+      }
+    },
+    "coincident-user-plane": {
+      "frame": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explicit_byref": {
+        "initial": -1,
+        "observed": 4,
+        "type": "int"
+      },
+      "typed_status": 4,
+      "raw_versus_standard": {
+        "forward": {
+          "ok": true,
+          "value": 0
+        },
+        "reverse": {
+          "ok": true,
+          "value": 0
+        }
+      },
+      "as_feature_versus_standard": {
+        "forward": {
+          "ok": true,
+          "value": 0
+        },
+        "reverse": {
+          "ok": true,
+          "value": 0
+        }
+      },
+      "as_ref_plane_versus_standard": {
+        "forward": {
+          "ok": true,
+          "value": 0
+        },
+        "reverse": {
+          "ok": true,
+          "value": 0
+        }
+      },
+      "as_ref_plane_versus_selected": {
+        "forward": {
+          "ok": true,
+          "value": 1
+        },
+        "reverse": {
+          "ok": true,
+          "value": 1
+        }
+      },
+      "parent_versus_standard": {
+        "forward": {
+          "ok": true,
+          "value": 0
+        },
+        "reverse": {
+          "ok": true,
+          "value": 0
+        }
+      }
+    }
+  },
+  "independent_audit_sha256": "09d282070ef2c2a27e8767f3ca525fd64092464866932791a4e143971e64b766",
+  "original_count": 24
+}

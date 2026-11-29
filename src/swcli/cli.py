@@ -768,7 +768,7 @@ def build_parser() -> argparse.ArgumentParser:
     revolve_parser.add_argument("--axis-mm", type=float, nargs=4, required=True,
                                 metavar=("X1", "Y1", "X2", "Y2"))
     revolve_parser.add_argument("--angle-deg", type=float, required=True,
-                               help="360, or 45/90/180/270 for exact profile bounds [0, -5, 10, 15] mm")
+                               help="360; 45/90/180/270 or standard-front 120 for exact bounds [0, -5, 10, 15] mm")
     add_document_selector(revolve_parser)
     add_lease_token(revolve_parser)
     revolve_parser.add_argument("--json", action="store_true", dest="as_json")

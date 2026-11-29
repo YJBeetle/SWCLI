@@ -76,15 +76,18 @@ class ContractTests(unittest.TestCase):
         validate_operation_request('feature.revolve',changed,document_id='d-ab12cd',expected_update_stamp=1)
 
     def test_cli_and_sdk_forward_all_intent_and_context(self):
-        args=build_parser().parse_args(['feature','revolve','s-ab12cd','--expected-profile-mm','0','-5','10','15',
-            '--axis-mm','0','-5','0','15','--angle-deg','360','--document','d-ab12cd','--if-update-stamp','12','--lease','l-abcdefghjkmn','--json'])
-        operation,values,as_json,document,stamp,lease=_typed_operation(args)
-        self.assertEqual((operation,values,as_json,document,stamp,lease),('feature.revolve',VALUES,True,'d-ab12cd',12,'l-abcdefghjkmn'))
-        client=Client(endpoint='127.0.0.1:18495',session_id='revolve')
-        with mock.patch.object(client,'_execute',return_value={'ok':False}) as execute:
-            client.feature.revolve(**VALUES,document_id='d-ab12cd',expected_update_stamp=12,lease_id='l-abcdefghjkmn')
-        self.assertEqual(execute.call_args.args,('feature.revolve',VALUES))
-        self.assertEqual(execute.call_args.kwargs['expected_update_stamp'],12)
+        for angle in (360,120):
+            requested=dict(VALUES,angle_deg=angle)
+            args=build_parser().parse_args(['feature','revolve','s-ab12cd','--expected-profile-mm','0','-5','10','15',
+                '--axis-mm','0','-5','0','15','--angle-deg',str(angle),'--document','d-ab12cd','--if-update-stamp','12','--lease','l-abcdefghjkmn','--json'])
+            operation,values,as_json,document,stamp,lease=_typed_operation(args)
+            self.assertEqual((operation,values,as_json,document,stamp,lease),
+                             ('feature.revolve',requested,True,'d-ab12cd',12,'l-abcdefghjkmn'))
+            client=Client(endpoint='127.0.0.1:18495',session_id='revolve')
+            with mock.patch.object(client,'_execute',return_value={'ok':False}) as execute:
+                client.feature.revolve(**requested,document_id='d-ab12cd',expected_update_stamp=12,lease_id='l-abcdefghjkmn')
+            self.assertEqual(execute.call_args.args,('feature.revolve',requested))
+            self.assertEqual(execute.call_args.kwargs['expected_update_stamp'],12)
 
     def test_unknown_native_scope_does_not_observe_or_mutate_com_or_fake_success(self):
         result,feature=worker.create_revolve_windows_with_handle(app=object(),document=object(),sketch_feature=object(),
@@ -107,14 +110,15 @@ class ContractTests(unittest.TestCase):
         self.assertIn('parameters',schema['properties'])
         from swcli.mcp import DaemonBridge
         from swcli import PROTOCOL_VERSION
+        requested=dict(VALUES,angle_deg=120)
         response=dict(api_version=PROTOCOL_VERSION,request_id='revolve-request',success=False,
                       duration_ms=1,error=dict(code='RevolveNotCalibrated',message='gate closed'))
         with mock.patch('swcli.mcp.call_daemon',return_value=response) as call:
             bridge=DaemonBridge(session_id='revolve-test')
-            observed=bridge.call('execute',dict(operation='feature.revolve',parameters=VALUES,
+            observed=bridge.call('execute',dict(operation='feature.revolve',parameters=requested,
                 document_id='d-ab12cd',expected_update_stamp=12,lease_id='l-abcdefghjkmn',request_id='revolve-request'))
         self.assertEqual(observed,response)
-        self.assertEqual(call.call_args.args,('feature.revolve',VALUES))
+        self.assertEqual(call.call_args.args,('feature.revolve',requested))
         self.assertEqual(call.call_args.kwargs['expected_update_stamp'],12)
         self.assertEqual(call.call_args.kwargs['document_id'],'d-ab12cd')
         for key in ('document_id','expected_update_stamp','lease_id'):
@@ -330,6 +334,69 @@ class DaemonGuardTests(unittest.TestCase):
         retire.assert_not_called()
         self.assertIs(self.app.ActiveDoc, self.foreground)
         self.resolve.assert_called()
+
+    def test_front_120_preflight_rejects_before_activation_and_preserves_guard_order(self):
+        from swcli.daemon.operations import DocumentUpdateConflict
+        from swcli.daemon.documents import DocumentLeaseConflict
+        from swcli.revolve_geometry import CALIBRATED_REVOLVE_FRAMES
+
+        values = dict(VALUES, angle_deg=120)
+        sketch = NS(Is3D=False, ModelToSketchTransform=NS(ArrayData=CALIBRATED_REVOLVE_FRAMES[1]))
+        self.resolve.return_value = NS(GetSpecificFeature2=sketch)
+        with mock.patch.object(worker, '_native_constants', return_value=CONSTANTS) as platform, \
+             mock.patch.object(worker, '_unabsorbed_profile', return_value=self.resolve.return_value), \
+             mock.patch.object(worker, '_sketch_has_plane') as reference, \
+             mock.patch.object(worker, 'create_revolve_windows_with_handle') as adapter:
+            with self.assertRaises(DocumentUpdateConflict):
+                self.call(values=values, expected_update_stamp=13)
+            self.resolve.side_effect = ValueError('unknown sketch')
+            with self.assertRaisesRegex(ValueError, 'unknown sketch'):
+                self.call(values=values)
+            self.resolve.side_effect = None
+            other = self.registry.acquire_lease(self.entry,session_id='other',ttl_seconds=60)
+            with self.assertRaises(DocumentLeaseConflict):
+                self.call(values=values)
+            self.registry.release_lease(other['lease_id'],session_id='other')
+            platform.assert_not_called()
+            for wrong_frame in CALIBRATED_REVOLVE_FRAMES[1:]:
+                sketch.ModelToSketchTransform.ArrayData = wrong_frame
+                result = self.call(values=values)
+                self.assertEqual(result['error']['type'], 'UnsupportedRevolvePlane')
+                self.assertFalse(any(result['mutation'].values()))
+                validate_operation_result('feature.revolve',result)
+            reference.assert_not_called()
+            adapter.assert_not_called()
+        self.activate.assert_not_called()
+        self.app.ActivateDoc3.assert_not_called()
+        self.assertIs(self.app.ActiveDoc, self.foreground)
+
+    def test_admitted_front_120_keeps_prior_foreground_with_exact_handler_context(self):
+        intent = dict(VALUES, angle_deg=120)
+        receipt = dict(ok=False,action='feature.revolve',cleanup_errors=[],
+            mutation=dict(attempted=True,creation_returned=True,may_have_changed=True),
+            error=dict(type='FirstNativeFailure',message='original native measurement failure'))
+
+        def observe(**kwargs):
+            self.assertIs(self.app.ActiveDoc,self.foreground)
+            self.assertIs(kwargs['sketch_feature'],self.feature)
+            self.assertEqual(kwargs['expected_profile_mm'],intent['expected_profile_mm'])
+            return None
+
+        def create(**kwargs):
+            self.assertIs(self.app.ActiveDoc,self.target)
+            self.assertIs(kwargs['sketch_feature'],self.feature)
+            self.assertEqual(kwargs['angle_deg'],120)
+            return receipt,None
+
+        with mock.patch.object(worker,'preflight_front_revolve_windows',side_effect=observe) as preflight, \
+             mock.patch.object(worker,'create_revolve_windows_with_handle',side_effect=create) as adapter:
+            result=self.call(values=intent)
+        self.assertEqual(result['error']['type'],'FirstNativeFailure')
+        self.assertTrue(all(result['mutation'].values()))
+        preflight.assert_called_once()
+        adapter.assert_called_once()
+        self.activate.assert_called_once()
+        self.assertIs(self.app.ActiveDoc,self.foreground)
 
     def test_partial_refusal_preserves_lease_stamp_and_reference_guards(self):
         from swcli.daemon.operations import DocumentUpdateConflict

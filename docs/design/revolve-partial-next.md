@@ -151,3 +151,43 @@ Windows 包使用独立的 `C:\Workspace\revolve-controls-v025`，按包内 `WIN
 未知角度、未校准尺寸及实际草图 CAS，随后核原生定义、轴端点、质量属性、保存、只读重开、可编辑特征、
 吸收草图和哈希。每组要求恰好四次原生创建和空的退出进程清单。组内首错停止。
 公开 CLI Windows 验收尚待统筹排程，既有 12 例和十项对照分别保留各自的原生来源。
+
+## 2026-11-29 前视 120° 公开候选
+
+内部候选 `ffe5e1c` 已在原生 Windows SOLIDWORKS 33.5.0 单次通过。
+[内部样件、保存重开和宿主退出摘要](../evidence/revolve-front-120-internal-vm-2026-11-29.json)
+
+公开候选在文档、stamp、lease 和草图句柄校验通过后，先读取实际草图坐标系与原生参考实体。
+120° 要求以 +Y 左边轴旋转同样的 10 × 20 mm 中心矩形，且草图确实引用内建前视原点平面。
+坐标系或参考实体不符合时在激活前拒绝。激活后的原生写入路径重新核对相同谓词。
+成功回执必须含前视参考已验证的标记、前视坐标系、原生定义、轴顺序和解析物性。
+`45/90/180/270°` 三平面共同矩阵和 360° 路径继续适用。
+
+单独使用 `verify-revolve-public.py --front-120`，由安装 wheel 的普通 CLI 经 daemon 执行。
+负例覆盖上视、右视、范围之外的尺寸和角度、临时激活前的文档/stamp/lease 守卫、实际轮廓 CAS 和只读文件。
+上视和右视各有独立活动前台；逐请求 trace 要求没有激活、选择或创建。
+正例要求两次前视身份读取、一次前台激活与恢复、一次真实创建、SaveAs3 和只读 OpenDoc7。
+正例和只读负例均显式使用 resolved 模式，要求原生读回实际只读且非快速查看。
+对真实保存文件核特征、吸收草图、端点顺序、健康诊断、独立几何和 SHA256。
+该公开候选的原生组待独占 Windows 排程。
+
+### 首次公开运行和前视参考观察
+
+`abd8613` 首轮 Windows 运行中，上视和右视均在激活、选择和创建前拒绝。
+随后前视轮廓 CAS 负例在实际前视参考身份守卫返回 `UnsupportedRevolvePlane`，三项 mutation 均为 false。
+原件的 `GetReferenceEntity` 调用有 begin/end。首轮未完成正例、SaveAs3 或只读重开。
+Windows 原始 `runtime-sets.json` 保留其原始字节，其 JSON writer 现在显式使用 UTF‑8。
+[公开组首次失败摘要](../evidence/revolve-front-120-public-first-native-2026-11-29.json)
+
+待排的 `--observe-front-plane-reference` 仅在一个独占宿主的新建临时零件里取两例。
+先观察内建前视，再观察以平行前视和经过原点约束生成的独立基准面上的同框架草图。
+保留安装类型库原型、显式 BYREF 初值与返回值、按安装类型库签名的 InvokeTypes 实值、返回接口文档、
+同接口双向 IsSame、草图 GetParents 的特征依赖，以及失败和退出回执。无保存、打开文件或旋转写入。
+基准面的坐标和显示名称用于记录夹具实况。
+`baaccdb` 两例均已原生观察成功，BYREF 整数 4 与 InvokeTypes 返回值一致。
+在前视与同框架自建面上，只有内建前视与标准面经 IRefPlane 同接口双向匹配。
+[两例原生观察摘要](../evidence/revolve-front-plane-reference-observation-2026-11-29.json)
+
+当前公开候选基于 `2b4757b`。保留已实证的 BYREF 读取，将返回实体和标准前视特征的专用对象
+统一绑定为 IRefPlane，双向核原生身份。完整验收先由无保存夹具真实调用相同生产预检，
+要求同框架自建面在独立前台下被拒绝且 trace 无激活、选择或旋转。该组正常退出后才能执行公开 CLI 组。

@@ -89,7 +89,7 @@ class Runner:
 
     def checkpoint(self):
         scratch = self.record_path.with_suffix(".tmp")
-        scratch.write_text(json.dumps(self.record, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
+        scratch.write_text(json.dumps(self.record, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
         scratch.replace(self.record_path)
 
     def command(self, args, *, timeout, label, json_result=False):

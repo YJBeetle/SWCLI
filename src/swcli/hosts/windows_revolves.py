@@ -9,7 +9,8 @@ import math
 from ..revolve_geometry import (validate_revolve_intent, cylinder_expectation,
                                 verify_cylinder_metrics, sector_expectation, verify_sector_metrics,
                                 PARTIAL_REVOLVE_ANGLES, PARTIAL_REVOLVE_AXIS_DIRECTION,
-                                PARTIAL_REVOLVE_ROTATION_SIGN, calibrated_revolve_frame,
+                                PARTIAL_REVOLVE_ROTATION_SIGN, FRONT_ONLY_REVOLVE_ANGLE,
+                                calibrated_revolve_frame, front_revolve_frame,
                                 public_revolve_intent_supported)
 from .native_trace import native_call
 from .windows import _com_value, _error
@@ -19,13 +20,15 @@ from .windows_feature_inspection import _state, _same, _FeatureError
 from .windows_feature_selections import _null_dispatch
 from .windows_measurements import measure_part_windows
 from .windows_rectangle_profiles import observe_rectangle_profile, _point_mm
-from .windows_sketches import _unabsorbed_profile
+from .windows_sketches import _standard_plane, _unabsorbed_profile
 
 
 
 # Official SW2025 SP5 TLB + native save/reopen calibration:
 # head 32812cb, run 42262911836, artifact 13526809695,
 # sha256:69aca5b8480ed3f14547ba36e85a23730b042068c32854b6e87541fa1eeb3ac1.
+# Installed SW 33.5.0 IRefPlane identity observed in both plane controls.
+_REF_PLANE_IID = "{83A33D84-27C5-11CE-BFD4-00400513BB57}"
 _CALIBRATED_CONSTANTS = {"swEndCondBlind": 0, "swThinWallOneDirection": 0,
                          "swRevolveTypeOneDirection": 0, "swSelSKETCHSEGS": 10}
 
@@ -108,14 +111,80 @@ def observe_revolve_definition(app, document, feature, axis, constants, evidence
     return result
 
 
+def _revolve_receipt(expected_profile_mm, axis_mm, angle_deg):
+    return dict(ok=False, action="feature.revolve", expected_profile_mm=list(expected_profile_mm),
+                axis_mm=list(axis_mm), angle_deg=angle_deg,
+                mutation=dict(attempted=False, creation_returned=False, may_have_changed=False), cleanup_errors=[])
+
+
 def partial_revolve_refusal(expected_profile_mm, axis_mm, angle_deg):
     """Refusal receipt for an unevidenced public intent, before foreground activation."""
     validate_revolve_intent(expected_profile_mm, axis_mm, angle_deg)
-    return dict(ok=False, action="feature.revolve", expected_profile_mm=list(expected_profile_mm),
-        axis_mm=list(axis_mm), angle_deg=angle_deg,
-        mutation=dict(attempted=False, creation_returned=False, may_have_changed=False),
-        cleanup_errors=[], error=dict(type="RevolveNotCalibrated",
-        message="partial revolve requires 45, 90, 180 or 270 degrees and bounds [0, -5, 10, 15] mm"))
+    return dict(_revolve_receipt(expected_profile_mm, axis_mm, angle_deg), error=dict(
+        type="RevolveNotCalibrated",
+        message="partial revolve requires bounds [0, -5, 10, 15] mm and 45, 90, 180, 270 or standard front 120 degrees"))
+
+
+def _require_standard_front(app, document, sketch, transform):
+    _require(front_revolve_frame(transform), "UnsupportedRevolvePlane",
+             "120-degree revolve requires the calibrated standard front origin plane")
+    front = _standard_plane(document, "front", primary_only=True)
+    _require(front is not None and _sketch_has_plane(app, sketch, front), "UnsupportedRevolvePlane",
+             "120-degree revolve requires the exact standard front reference, including for coincident planes")
+
+
+def _sketch_has_plane(app, sketch, plane):
+    import pythoncom
+    from win32com.client import VARIANT
+    from win32com.client.dynamic import DumbDispatch
+
+    # ISketch.GetReferenceEntity writes swSelectType_e (swSelDATUMPLANES = 4)
+    # and returns the reference Feature for a datum plane.
+    entity_type = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, -1)
+    native = DumbDispatch(sketch)
+    native._FlagAsMethod("GetReferenceEntity")
+    reference = native_call("revolve", "ISketch.GetReferenceEntity",
+                            lambda: native.GetReferenceEntity(entity_type))
+    if type(entity_type.value) is not int or entity_type.value != 4 or reference is None:
+        return False
+    # The returned datum dispatch and the standard IFeature are different
+    # interfaces. Compare native IRefPlane with IRefPlane in both directions.
+    from pywintypes import IID
+
+    plane_iid = IID(_REF_PLANE_IID)
+
+    def as_plane(entity):
+        raw = DumbDispatch(entity)._oleobj_
+        queried = raw.QueryInterface(plane_iid, pythoncom.IID_IDispatch)
+        return DumbDispatch(queried)
+
+    actual = as_plane(reference)
+    expected = as_plane(_com_value(plane, "GetSpecificFeature2"))
+    forward = native_call("revolve", "IRefPlane.IsSame.forward", lambda: _same(app, actual, expected))
+    reverse = native_call("revolve", "IRefPlane.IsSame.reverse", lambda: _same(app, expected, actual))
+    return forward and reverse
+
+
+def _sketch_transform(sketch):
+    return list(_com_value(_com_value(sketch, "ModelToSketchTransform"), "ArrayData"))
+
+
+def preflight_front_revolve_windows(*, app, document, sketch_feature, expected_profile_mm, axis_mm):
+    """Read the live, registered sketch plane before temporary activation."""
+    result = _revolve_receipt(expected_profile_mm, axis_mm, FRONT_ONLY_REVOLVE_ANGLE)
+    try:
+        _require(_native_constants(app) is not None, "RevolveNotCalibrated",
+                 "bounded revolve is calibrated only for native Windows SOLIDWORKS revision 33.5.0")
+        _require(_unabsorbed_profile(app, document, sketch_feature) is not None,
+                 "SketchUnavailable", "exact unabsorbed sketch is unavailable")
+        sketch = _com_value(sketch_feature, "GetSpecificFeature2")
+        _require(sketch is not None and _com_value(sketch, "Is3D") is False,
+                 "UnsupportedRevolveProfile", "120-degree revolve requires a readable 2D sketch")
+        _require_standard_front(app, document, sketch, _sketch_transform(sketch))
+    except Exception as exc:
+        _failure(result, exc)
+        return result
+    return None
 
 
 def create_revolve_windows_with_handle(*, app, document, sketch_feature,
@@ -144,10 +213,8 @@ def create_revolve_windows_with_handle(*, app, document, sketch_feature,
 
 def _calibrate_revolve_windows_with_handle(*, app, document, sketch_feature,
         expected_profile_mm, axis_mm, angle_deg, constants, rotation_sign=None, axis_direction=None):
-    """Private full-turn primitive and unaccepted discrete partial candidates."""
-    result = dict(ok=False, action="feature.revolve", expected_profile_mm=list(expected_profile_mm),
-                  axis_mm=list(axis_mm), angle_deg=angle_deg,
-                  mutation=dict(attempted=False, creation_returned=False, may_have_changed=False), cleanup_errors=[])
+    """Native primitive shared by public writes and internal calibration."""
+    result = _revolve_receipt(expected_profile_mm, axis_mm, angle_deg)
     feature = before = None
     selected = False
 
@@ -163,11 +230,16 @@ def _calibrate_revolve_windows_with_handle(*, app, document, sketch_feature,
     try:
         validate_revolve_intent(expected_profile_mm, axis_mm, angle_deg)
         if angle_deg != 360:
-            _require(angle_deg in PARTIAL_REVOLVE_ANGLES and
+            _require(angle_deg in (*PARTIAL_REVOLVE_ANGLES, FRONT_ONLY_REVOLVE_ANGLE) and
                      type(rotation_sign) is int and rotation_sign in (-1, 1) and
                      type(axis_direction) is int and axis_direction in (-1, 1),
                      "UnsupportedRevolveCalibration",
                      "private partial candidate requires a discrete angle and preregistered rotation/axis signs")
+            if angle_deg == FRONT_ONLY_REVOLVE_ANGLE:
+                _require(public_revolve_intent_supported(expected_profile_mm, angle_deg)
+                         and rotation_sign == PARTIAL_REVOLVE_ROTATION_SIGN
+                         and axis_direction == PARTIAL_REVOLVE_AXIS_DIRECTION,
+                         "UnsupportedRevolveCalibration", "120-degree revolve requires the fixed bounds and direction")
             result["candidate"] = dict(rotation_sign=rotation_sign, axis_direction=axis_direction)
         _require(type(_com_value(document, "GetType")) is int and _com_value(document, "GetType") == 1,
                  "UnsupportedDocumentType", "revolve requires a part")
@@ -209,9 +281,13 @@ def _calibrate_revolve_windows_with_handle(*, app, document, sketch_feature,
             result["candidate"]["axis_points_mm"] = observed_axis
             _require((observed_axis[1][1] - observed_axis[0][1]) * axis_direction > 0,
                      "RevolveAxisMismatch", "ordered axis disagrees with preregistered direction")
-        transform = list(_com_value(_com_value(sketch, "ModelToSketchTransform"), "ArrayData"))
-        _require(calibrated_revolve_frame(transform),
-                 "UnsupportedRevolvePlane", "only the three calibrated origin-plane frames are supported")
+        transform = _sketch_transform(sketch)
+        if angle_deg == FRONT_ONLY_REVOLVE_ANGLE:
+            _require_standard_front(app, document, sketch, transform)
+            result["standard_front_plane_verified"] = True
+        else:
+            _require(calibrated_revolve_frame(transform),
+                     "UnsupportedRevolvePlane", "only the three calibrated origin-plane frames are supported")
         expected = (cylinder_expectation(expected_profile_mm, transform) if angle_deg == 360 else
                     sector_expectation(expected_profile_mm, transform, angle_deg, rotation_sign=rotation_sign))
         result.update(model_to_sketch_transform=transform, expected_metrics=expected)

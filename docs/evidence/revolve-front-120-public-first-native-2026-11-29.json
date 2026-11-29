@@ -1,0 +1,46 @@
+{
+  "source_commit": "abd86137880510df427fc0abbfffbbfa711e9642",
+  "profile": "front-120-revolve-public",
+  "public_acceptance": false,
+  "host_revision": "33.5.0",
+  "host_pid": 3640,
+  "exits": {
+    "before": 0,
+    "prepare": 0,
+    "after": 0,
+    "collect": 0,
+    "run": 1,
+    "runner": 1,
+    "driver": 1,
+    "restore": 0
+  },
+  "passed_wrong_plane_controls": [
+    "top-plane",
+    "right-plane"
+  ],
+  "native_create_calls": 0,
+  "first_failure": {
+    "request_id": "front120-profile-cas",
+    "expected": "RevolveProfileConflict",
+    "error": {
+      "message": "120-degree revolve requires the exact standard front reference, including for coincident planes",
+      "type": "UnsupportedRevolvePlane"
+    },
+    "mutation": {
+      "attempted": false,
+      "creation_returned": false,
+      "may_have_changed": false
+    }
+  },
+  "first_phase_not_executed": [
+    "read-only control",
+    "front 120 creation",
+    "SaveAs3",
+    "OpenDoc7"
+  ],
+  "pause_idle_restored": true,
+  "guest_inventory_empty": true,
+  "original_count": 30,
+  "runtime_sets_encoding": "Windows code page; GB18030 decodes original",
+  "independent_audit_sha256": "addf9e22714bae08ce10ab9f0dd8d575a1bb63ad769e37952bb0e33c6ad502ab"
+}

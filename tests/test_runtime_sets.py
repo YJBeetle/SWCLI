@@ -43,6 +43,14 @@ class RuntimeSetsTests(unittest.TestCase):
                 "host": {"process_id": pid, "visible": self.args.mode == "visible",
                          "owned_by_daemon": True, "shared_interactive": False}}
 
+    def test_checkpoint_round_trips_native_names_as_utf8(self):
+        runner = gate.Runner(self.args)
+        title = "零件中文🧭"
+        runner.record["native_readback"] = title
+        runner.checkpoint()
+        self.assertIn(title.encode("utf-8"),runner.record_path.read_bytes())
+        self.assertEqual(json.loads(runner.record_path.read_text(encoding="utf-8"))["native_readback"],title)
+
     def test_plan_is_identical_for_platforms_and_core_is_not_silent_full(self):
         core, full = gate.runtime_plan("core"), gate.runtime_plan("full")
         self.assertEqual(len(core), 11)
