@@ -87,12 +87,17 @@ class AssemblyMateMutationGateTests(unittest.TestCase):
             put("assembly-mates","CreateMateData",*baseline)
             put("assembly-mates","CreateMate",*baseline)
             put("assembly-mate-mutation","IFeature.Select2","mutate")
+            put("assembly-mate-mutation","Assembly.ActiveDoc-IsSame(target)","mutate")
             put("assembly-mate-mutation","IModelDocExtension.DeleteSelection2","mutate")
             put("assembly-mates","EditRebuild3",*baseline,"mutate")
             put("document-save","ModelDoc2.Save3","baseline-save-coincident","baseline-save-concentric","save-mutation")
             trace=root/"daemon.stderr"
             trace.write_text("".join(json.dumps(row)+"\n" for row in calls))
             self.assertEqual(mutation.audit_trace(root,report)["mutation_calls"],1)
+            trace.write_text("".join(json.dumps(row)+"\n" for row in calls
+                                     if row["call"]!="Assembly.ActiveDoc-IsSame(target)"))
+            with self.assertRaisesRegex(RuntimeError,"active identity"):
+                mutation.audit_trace(root,report)
             for row in calls:
                 if row["call"]=="IModelDocExtension.DeleteSelection2":
                     row["request_id"]="wrong-mate"

@@ -245,6 +245,9 @@ def audit_trace(parent, report):
     else:
         operations["assembly-mate-mutation","IFeature.Select2"] = ("mutate",)
         operations["assembly-mate-mutation","IModelDocExtension.DeleteSelection2"] = ("mutate",)
+    active_check = "Assembly.ActiveDoc-IsSame(target)"
+    clear = "IModelDoc2.ClearSelection2"
+    ancillary = Counter()
     counts = Counter()
     tracked = set(report["requests"][label] for label in
                   ("wrong-mate","wrong-stamp","stale-snapshot","mutate","mutation-targets","list-reopened"))
@@ -261,9 +264,10 @@ def audit_trace(parent, report):
             if phase == "begin":
                 order.append((key,request))
         elif stage == "assembly-mate-mutation":
-            require(action=="delete" and call=="IModelDoc2.ClearSelection2"
+            require(action=="delete" and call in (active_check, clear)
                     and request==report["requests"]["mutate"] and phase in ("begin","end"),
                     "unexpected edit/delete side effect: "+call)
+            ancillary[call,phase] += 1
         if request in tracked:
             require("ActivateDoc" not in call and not call.startswith(("AddMate","EditMate")),
                     "mate request activated a document or called an unplanned mate API")
@@ -271,6 +275,11 @@ def audit_trace(parent, report):
         for label in labels:
             request = report["requests"][label]
             require(counts[key,request,"begin"]==counts[key,request,"end"]==1, "missing or repeated native call: "+key[1])
+    if action == "delete":
+        cleanup_count = ancillary[clear,"begin"]
+        require(cleanup_count == ancillary[clear,"end"] and cleanup_count in (0,1)
+                and ancillary[active_check,"begin"] == ancillary[active_check,"end"] == 1 + cleanup_count,
+                "delete native active identity or owned selection cleanup trace differs")
     call = "IFeature.ModifyDefinition" if action=="edit" else "IModelDocExtension.DeleteSelection2"
     require(order.index((("assembly-mate-mutation",call),report["requests"]["mutate"])) <
             order.index((("document-save","ModelDoc2.Save3"),report["requests"]["save-mutation"])),
