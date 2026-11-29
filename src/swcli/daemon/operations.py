@@ -499,7 +499,16 @@ def document_font_scopes(context: OperationContext, values: Dict[str, Any]) -> D
 def document_font_scope_set(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
-    result = set_document_font_scope_windows(app=context.app, document=context.entry.document, **values)
+    binding = {}
+    if values["scope"] == "general_table":
+        def check_binding():
+            entry = context.documents.resolve(context.document_id, session_id=context.session_id)
+            if entry is not context.entry or context.documents.require_lease(
+                    entry, session_id=context.session_id, lease_id=context.lease_id) is None:
+                raise DocumentUpdateConflict("General table document or writer lease changed")
+
+        binding = dict(expected_update_stamp=context.expected_update_stamp, check_binding=check_binding)
+    result = set_document_font_scope_windows(app=context.app, document=context.entry.document, **values, **binding)
     try:
         return _with_document(result, context.documents, context.entry, session_id=context.session_id)
     except Exception as exc:

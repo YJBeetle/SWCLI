@@ -815,18 +815,31 @@ read the document's General table default in the top-level `general_table`
 field. Read-only drawings are supported. View-only and Detailing mode are
 excluded. Both flags can be combined. `fonts.tables` still reports the total
 table default, and `fonts` remains the four-scope CAS payload. These opt-in
-fields report document defaults. The General table field has no public setter.
+fields report document defaults.
 
 `document.font-scope-set` requires explicit document, lease, update stamp and
 `expected_fonts` containing all four complete snapshots (`--if-fonts` in CLI).
-The finite write profile currently permits `notes` only on native Windows,
-SOLIDWORKS revision `33.5.0`, for part/assembly/drawing documents. Wine, unknown
-runtimes, other revisions and `dimensions`/`tables` writes return
-`DocumentFontScopeNotCalibrated` without mutation. Query the operation schema's
-`x-swcli-font-write-profiles` for the exact range and internal native evidence.
-Public CLI/Notes-object inheritance acceptance remains pending its dedicated
-gate. Never infer subtype inheritance, table-template behavior or persistence
-from portable tests alone. Saving remains a separate explicitly authorized step.
+The Notes profile applies to part, assembly and drawing documents on native
+Windows SOLIDWORKS 33.5.0. General table writes support the `general_table`
+scope and `typeface` only. Supply the complete, separate 17-field
+`expected_general_table` snapshot from `font-scopes --include-general-table`,
+using `--if-general-table` in the CLI. The original four keys still go in
+`--if-fonts`. The receipt includes `before_general_table` and `general_table`,
+while `before` and `fonts` preserve the original four scopes.
+
+The General profile requires an active, saved, writable single-sheet drawing
+with no model views and one General table of one row and two columns. The
+table and left cell inherit the 3.5 mm standard format. The right cell uses
+a Courier New 20 pt standard local override. The changed write requires a
+clean Century Gothic drawing and requests Arial. Supported same-value
+requests perform zero writes. The writer compares the table, cells and
+other defaults and records possible partial mutation from the first native
+assignment. On failure, inspect the receipt before saving or retrying.
+
+Wine, unknown runtimes, other revisions and writes to the total `tables` or
+`dimensions` defaults remain outside the calibrated profile. The operation
+schema advertises the native profiles through `x-swcli-font-write-profiles`.
+Use an explicit save operation to persist a successful edit.
 
 
 ## Part image quality and GLB

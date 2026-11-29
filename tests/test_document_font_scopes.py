@@ -3,6 +3,7 @@ from copy import deepcopy
 from contextlib import nullcontext, redirect_stderr
 import json
 import os
+import sys
 from io import StringIO
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -13,7 +14,9 @@ from unittest.mock import Mock, patch
 from swcli.cli import build_parser, _typed_operation
 from swcli.daemon.documents import DocumentRegistry, DocumentLeaseConflict
 from swcli.daemon import operations
-from swcli.document_font_scopes import FONT_SCOPES, font_scopes_schema, validate_font_scopes
+from swcli.document_font_scopes import (
+    FONT_SCOPES, GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_RELATED_PREFERENCES, font_scopes_schema, validate_font_scopes,
+)
 from swcli.font_snapshot import FONT_MEMBERS, font_snapshot
 from swcli.hosts import windows_document_font_scopes as adapter
 from swcli.hosts.native_trace import trace_native_request
@@ -205,14 +208,209 @@ class FontScopeTests(unittest.TestCase):
         del malformed["general_table"]["vertical"]
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result("document.font-scopes", malformed)
-        with self.assertRaisesRegex(ValueError, "scope"):
+        with self.assertRaisesRegex(ValueError, "expected_general_table"):
             validate_operation_request("document.font-scope-set", dict(
                 scope="general_table", field="typeface", value="Arial", expected_fonts=plain["fonts"]))
         with self.assertRaises(ValueError):
             validate_operation_request("document.font-scope-set", dict(scope="notes", field="bold", value=True,
                 expected_fonts={**plain["fonts"], "general_table": general["general_table"]}))
-        self.assertEqual(set(OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"]), {"notes"})
+        self.assertEqual(set(OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"]), {"notes", "general_table"})
         self.assert_no_mutation()
+
+
+    def prepare_general_write(self):
+        self.prepare_general_drawing()
+        self.document.IsOpenedReadOnly = lambda: False
+        self.document.GetSheetCount = lambda: 1
+        sheet = self.document.GetCurrentSheet()
+        view = self.document.GetFirstView()
+        sketch = object()
+        view.GetSketch = lambda: sketch
+        view.GetNextView = lambda: None
+        self.document.SketchManager.ActiveSketch = sketch
+        sheet.GetTemplateSketch = lambda: None
+        self.app.ActiveDoc = self.document
+        self.registry.set_current(self.entry, session_id="writer")
+        self.lease = self.registry.acquire_lease(self.entry, session_id="writer", ttl_seconds=60)
+        self.constants.update(swDetailingGeneralTableTextFormat=7, swDetailingNoOptionSpecified=0,
+                              swTableAnnotation_General=0)
+        bindings = {**FONT_SCOPES, "general_table": GENERAL_TABLE_FONT_SCOPE}
+        for preference, code in zip(GENERAL_TABLE_RELATED_PREFERENCES, (11, 12, 13, 20)):
+            self.constants[preference] = code
+            self.native[preference] = dict(self.native["tables"])
+            bindings[preference] = (preference, "swDetailingNoOptionSpecified")
+        self.pairs = {tuple(self.constants[n] for n in pair): scope for scope, pair in bindings.items()}
+        self.native["general_table"] = dict(self.native["tables"], TypeFaceName="Century Gothic",
+                                          CharHeight=0.0035, CharHeightInPts=13, LineSpacing=0.0)
+        self.local = dict(self.native["general_table"], TypeFaceName="Courier New", CharHeightInPts=20,
+                          CharHeight=0.004323594835069444, IsHeightSpecifiedInPts=True)
+        self.table_format = dict(self.native["general_table"])
+        self.left_format = dict(self.native["general_table"])
+        self.table = SimpleNamespace(
+            GetNext=lambda: None, Type=0, RowCount=1, ColumnCount=2,
+            GetAnnotation=lambda: SimpleNamespace(GetName=lambda: "User table"),
+            GetUseDocTextFormat=lambda: True, GetTextFormat=lambda: Format(self.table_format),
+            GetCellUseDocTextFormat=lambda row, col: col == 0,
+            GetCellTextFormat=lambda row, col: Format(self.left_format if col == 0 else self.local),
+            _oleobj_=SimpleNamespace(GetIDsOfNames=lambda name: 102,
+                                    Invoke=lambda member, lcid, flag, result, row, col, formatted: f"Cell {col}"),
+        )
+        view.GetFirstTableAnnotation2 = lambda: self.table
+        self.addCleanup(setattr, self.app, "ActiveDoc", self.front)
+        for control in (patch.object(adapter, "_native_windows_runtime", return_value=True),
+                        patch.object(adapter, "_installed_constants", return_value=self.constants),
+                        patch.dict(sys.modules, {"pythoncom": SimpleNamespace(DISPATCH_PROPERTYGET=2)})):
+            control.start()
+            self.addCleanup(control.stop)
+        original_get = self.get_font
+
+        def buffered(preference, option):
+            obj = original_get(preference, option)
+            if (preference, option) == (7, 0):
+                obj.__dict__["changed"] = lambda value: value.native.update(CharHeightInPts=14)
+            return obj
+
+        self.extension.GetUserPreferenceTextFormat.side_effect = buffered
+        self.extension.SetUserPreferenceTextFormat.side_effect = self.commit_general
+        return {key: font_snapshot(self.native[key]) for key in FONT_SCOPES}
+
+    def commit_general(self, preference, option, obj):
+        self.assertEqual((preference, option), (7, 0))
+        self.native["general_table"] = dict(obj.native)
+        self.table_format = dict(obj.native)
+        self.left_format = dict(obj.native)
+        return True
+
+    def general_request(self, before, **overrides):
+        return dict(dict(scope="general_table", field="typeface", value="Arial", expected_fonts=before,
+                         expected_general_table=font_snapshot(self.native["general_table"])), **overrides)
+
+    def test_general_write_via_dispatcher_and_cli_keeps_legacy_receipt_separate(self):
+        before = self.prepare_general_write()
+        original_local = deepcopy(self.local)
+        params = self.general_request(before)
+        args = build_parser().parse_args([
+            "document", "font-scope-set", "general_table", "typeface", '"Arial"',
+            "--if-fonts", json.dumps(before), "--if-general-table", json.dumps(params["expected_general_table"]),
+            "--document", self.entry.document_id, "--if-update-stamp", "7", "--lease", self.lease["lease_id"], "--json",
+        ])
+        self.assertEqual(_typed_operation(args)[1], params)
+        noop = self.operation("document.font-scope-set", dict(params, value="Century Gothic"))
+        self.assertTrue(noop["ok"], noop)
+        self.assertFalse(noop["changed"])
+        validate_operation_result("document.font-scope-set", noop)
+        self.assert_no_mutation()
+        result = self.operation("document.font-scope-set", params)
+        self.assertTrue(result["ok"], result)
+        validate_operation_result("document.font-scope-set", result)
+        self.assertEqual(result["fonts"], result["before"])
+        self.assertEqual(result["general_table"]["typeface"], "Arial")
+        self.assertEqual(result["general_table"]["height_points"], 14)
+        self.assertEqual(self.local, original_local)
+        self.assertTrue(result["changed"] and result["document"]["modified"])
+        self.assertEqual(result["document"]["update_stamp"], 7)
+        self.extension.SetUserPreferenceTextFormat.assert_called_once()
+        self.document.SetSaveFlag.assert_called_once()
+        self.app.ActivateDoc3.assert_not_called()
+        forged = deepcopy(result)
+        forged["general_table"]["height_points"] = forged["observed_general_table"]["height_points"] = 15
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("document.font-scope-set", forged)
+
+    def test_general_independent_cas_refusals_do_not_assign_or_set(self):
+        before = self.prepare_general_write()
+        changed = deepcopy(before)
+        changed["tables"]["bold"] = True
+        general = font_snapshot(self.native["general_table"])
+        for params in (self.general_request(changed),
+                       self.general_request(before, expected_general_table=dict(general, bold=True))):
+            with self.subTest(params=params.keys()):
+                result = self.operation("document.font-scope-set", params)
+                self.assertEqual(result["error"]["type"], "DocumentFontScopeConflict", result)
+                self.assertEqual(result["mutation"], dict(attempted=False, may_have_changed=False))
+                validate_operation_result("document.font-scope-set", result)
+                self.assert_no_mutation()
+
+    def test_general_rejects_bad_context_geometry_and_unsupported_profile_early(self):
+        before = self.prepare_general_write()
+        params = self.general_request(before)
+        for target, name, unavailable in (
+            (self.app, "ActiveDoc", self.front), (self.document, "IsOpenedReadOnly", lambda: True),
+            (self.document, "IsDetailingMode", lambda: True), (self.document, "GetSheetCount", lambda: 2),
+            (self.table, "ColumnCount", 3),
+        ):
+            with self.subTest(name=name), patch.object(target, name, unavailable):
+                result = self.operation("document.font-scope-set", params)
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(result["mutation"], dict(attempted=False, may_have_changed=False))
+        ctx = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
+        for invalid in (dict(params, field="bold", value=True), dict(params, value="Courier New"),
+                        dict(params, scope="notes")):
+            with self.assertRaises(ValueError):
+                validate_operation_request("document.font-scope-set", invalid, **ctx)
+        with self.assertRaisesRegex(ValueError, "explicit"):
+            validate_operation_request("document.font-scope-set", params, **dict(ctx, document_id="active"))
+        self.assert_no_mutation()
+
+
+    def test_general_write_sdk_and_mcp_forward_distinct_cas(self):
+        from swcli.mcp import DaemonBridge
+        from swcli.sdk import Client
+
+        before = self.prepare_general_write()
+        params = self.general_request(before)
+        context = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
+        wire_reply = dict(api_version="swcli/v1", duration_ms=0.0, result={"ok": True}, success=True)
+        def wire(operation, parameters, **kwargs):
+            return dict(wire_reply, request_id=kwargs["request_id"])
+        with patch("swcli.sdk.client.call_daemon", side_effect=wire) as transport,                 patch("swcli.sdk.client.validate_operation_result"):
+            Client(session_id="writer").document.font_scope_set(**params, **context)
+            self.assertEqual(transport.call_args.args, ("document.font-scope-set", params))
+            notes = dict(scope="notes", field="bold", value=True, expected_fonts=before)
+            Client(session_id="writer").document.font_scope_set(**notes, **context)
+            self.assertEqual(transport.call_args.args, ("document.font-scope-set", notes))
+        with patch("swcli.mcp.call_daemon", side_effect=wire) as transport:
+            bridge = DaemonBridge(endpoint="127.0.0.1:18495")
+            reply = bridge.call("execute", dict(operation="document.font-scope-set", parameters=params,
+                                                session_id="writer", **context))
+            self.assertTrue(reply["success"], reply)
+            self.assertEqual(transport.call_args.args, ("document.font-scope-set", params))
+
+    def test_general_partial_mutation_preserves_native_first_error(self):
+        before = self.prepare_general_write()
+        self.extension.SetUserPreferenceTextFormat.side_effect = RuntimeError("setter first failure")
+        result = self.operation("document.font-scope-set", self.general_request(before))
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error"]["message"], "setter first failure")
+        self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True))
+        self.document.SetSaveFlag.assert_not_called()
+        validate_operation_result("document.font-scope-set", result)
+
+
+    def test_general_post_write_override_drift_keeps_first_error_if_descriptor_fails(self):
+        before = self.prepare_general_write()
+        original_describe = self.registry.describe
+
+        def commit(*args):
+            self.commit_general(*args)
+            self.local["Bold"] = True
+            return True
+
+        def describe(*args, **kwargs):
+            if self.extension.SetUserPreferenceTextFormat.called:
+                raise RuntimeError("late descriptor failure")
+            return original_describe(*args, **kwargs)
+
+        self.extension.SetUserPreferenceTextFormat.side_effect = commit
+        with patch.object(self.registry, "describe", side_effect=describe):
+            result = self.operation("document.font-scope-set", self.general_request(before))
+        self.assertFalse(result["ok"], result)
+        self.assertIn("local font", result["error"]["message"])
+        self.assertEqual(result["observed_general_table"]["typeface"], "Arial")
+        self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True))
+        self.assertEqual(result["warnings"][0]["message"], "late descriptor failure")
+        self.document.SetSaveFlag.assert_not_called()
+        validate_operation_result("document.font-scope-set", result)
 
     def test_general_table_rejects_invalid_access_and_nonqualified_host(self):
         for attribute, value, native in (("IsOpenedViewOnly", True, True), ("IsDetailingMode", True, True),
@@ -416,7 +614,7 @@ class FontScopeTests(unittest.TestCase):
         validate_operation_result("document.font-scope-set", result)
         self.extension.SetUserPreferenceTextFormat.assert_called_once()
         profiles = OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"]
-        self.assertEqual(set(profiles), {"notes"})
+        self.assertEqual(set(profiles), {"notes", "general_table"})
         self.assertEqual(profiles["notes"]["solidworks_revision"], "33.5.0")
         self.assertEqual(profiles["notes"]["document_types"], [1, 2, 3])
 

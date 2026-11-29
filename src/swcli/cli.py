@@ -23,7 +23,7 @@ from .hosts.windows_document_summary import EDITABLE_SUMMARY_FIELDS
 from .document_dimension_format import DIMENSION_FORMAT_FIELDS
 from .hosts.windows_document_units import LENGTH_UNITS
 from .document_tolerances import TOLERANCE_FIELDS
-from .document_font_scopes import WRITABLE_FONT_SCOPES
+from .document_font_scopes import FONT_WRITE_SCOPES
 from .font_snapshot import FONT_WRITABLE_FIELDS
 from .document_line_font import LINE_FONT_FIELDS
 from .document_image_quality import IMAGE_QUALITY_FIELDS, validate_quality, validate_value
@@ -334,13 +334,15 @@ def build_parser() -> argparse.ArgumentParser:
     font_scopes.add_argument("--include-general-table", action="store_true",
                              help="include the separate General table default on standard native Windows 33.5.0 drawings")
     font_scopes.add_argument("--json", action="store_true", dest="as_json")
-    font_editor = document_commands.add_parser("font-scope-set", help="edit audited native Windows 33.5.0 Notes defaults; other scopes remain closed")
+    font_editor = document_commands.add_parser("font-scope-set", help="edit audited native Windows 33.5.0 Notes and General table defaults")
     add_document_selector(font_editor)
     add_lease_token(font_editor)
-    font_editor.add_argument("scope", choices=WRITABLE_FONT_SCOPES)
+    font_editor.add_argument("scope", choices=FONT_WRITE_SCOPES)
     font_editor.add_argument("field", choices=FONT_WRITABLE_FIELDS)
     font_editor.add_argument("value", help="JSON scalar, e.g. true, 12, or a quoted font name")
     font_editor.add_argument("--if-fonts", required=True, dest="expected_fonts", help="complete four-scope JSON snapshot")
+    font_editor.add_argument("--if-general-table", dest="expected_general_table",
+                             help="complete General table JSON snapshot (required for general_table)")
     font_editor.add_argument("--json", action="store_true", dest="as_json")
     line_reader = document_commands.add_parser("line-font", help="read four drawing Line Font defaults")
     add_document_selector(line_reader)
@@ -1632,9 +1634,12 @@ def _typed_operation(
             return ("document.font-scopes", parameters, args.as_json, args.document_id,
                     args.expected_update_stamp, None)
         if command == "font-scope-set":
-            return ("document.font-scope-set", {"scope": args.scope, "field": args.field,
-                    "value": json.loads(args.value), "expected_fonts": json.loads(args.expected_fonts)},
-                    args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
+            parameters = {"scope": args.scope, "field": args.field, "value": json.loads(args.value),
+                          "expected_fonts": json.loads(args.expected_fonts)}
+            if args.expected_general_table is not None:
+                parameters["expected_general_table"] = json.loads(args.expected_general_table)
+            return ("document.font-scope-set", parameters, args.as_json, args.document_id,
+                    args.expected_update_stamp, args.lease_id)
         if command == "line-font":
             return ("document.line-font", {}, args.as_json, args.document_id, args.expected_update_stamp, None)
         if command == "line-font-set":

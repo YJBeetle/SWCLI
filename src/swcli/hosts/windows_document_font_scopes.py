@@ -1,15 +1,12 @@
-"""Four scoped defaults, strict CAS, and a finite native Notes write profile.
-
-Only the audited native Notes profile is writable. Other runtimes, revisions
-and scopes fail closed. No environment or protocol calibration toggle exists.
-"""
+"""Four scoped defaults and finite native Notes and General typeface writes."""
 
 import ctypes
 import sys
 from functools import lru_cache
 from pathlib import Path
 
-from ..document_font_scopes import (FONT_SCOPES, GENERAL_TABLE_FONT_SCOPE, LINEAR_FONT_SCOPE,
+from ..document_font_scopes import (FONT_SCOPES, GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_SCOPE,
+                                   GENERAL_TABLE_RELATED_PREFERENCES, LINEAR_FONT_SCOPE,
                                    NATIVE_FONT_WRITE_PROFILES,
                                    validate_font_scopes, validate_font_edit)
 from ..font_snapshot import (FONT_MEMBERS, font_snapshot, font_requested_value_matches,
@@ -29,13 +26,16 @@ class DocumentFontScopeNotCalibrated(RuntimeError):
     """The selected scope/runtime/revision is outside the audited native profile."""
 
 
-def read_font_constants(pythoncom, path, *, include_linear=False, include_general_table=False):
+def read_font_constants(pythoncom, path, *, include_linear=False, include_general_table=False, general_table_write=False):
     """Resolve symbolic IDs from the official swconst type library, never guess."""
     wanted = {name for pair in FONT_SCOPES.values() for name in pair}
     if include_linear:
         wanted.update(LINEAR_FONT_SCOPE)
-    if include_general_table:
+    if include_general_table or general_table_write:
         wanted.update(GENERAL_TABLE_FONT_SCOPE)
+    if general_table_write:
+        wanted.update(GENERAL_TABLE_RELATED_PREFERENCES)
+        wanted.add("swTableAnnotation_General")
     found = {}
     library = pythoncom.LoadTypeLib(str(path))
     for index in range(library.GetTypeInfoCount()):
@@ -55,8 +55,8 @@ def read_font_constants(pythoncom, path, *, include_linear=False, include_genera
     return found
 
 
-@lru_cache(maxsize=4)
-def _installed_constants(*, include_linear=False, include_general_table=False):
+@lru_cache(maxsize=5)
+def _installed_constants(*, include_linear=False, include_general_table=False, general_table_write=False):
     import pythoncom
     import winreg
     registration = _discover_com_registration(winreg)
@@ -67,7 +67,7 @@ def _installed_constants(*, include_linear=False, include_general_table=False):
     if not library.is_file():
         raise RuntimeError("registered SOLIDWORKS swconst.tlb is unavailable")
     return read_font_constants(pythoncom, library, include_linear=include_linear,
-                               include_general_table=include_general_table)
+                               include_general_table=include_general_table, general_table_write=general_table_write)
 
 
 def _read_member(font, member):
@@ -194,16 +194,23 @@ def _profile_supported(app, document, scope, field):
             and type(kind) is int and kind in profile["document_types"])
 
 
-def set_document_font_scope_windows(*, app, document, scope, field, value, expected_fonts):
+def set_document_font_scope_windows(*, app, document, scope, field, value, expected_fonts,
+                                    expected_general_table=None, expected_update_stamp=None, check_binding=None):
     """Write only the finite, audited native profile; preserve all normal guards."""
     result = {"ok": False, "action": "document.font-scope-set",
               "mutation": {"attempted": False, "may_have_changed": False}}
     try:
-        validate_font_edit(scope, field, value, expected_fonts)
+        validate_font_edit(scope, field, value, expected_fonts, expected_general_table)
+        if scope == GENERAL_TABLE_SCOPE:
+            result.update(scope=scope, field=field)
         _require_writable(document)
         if not _profile_supported(app, document, scope, field):
             raise DocumentFontScopeNotCalibrated(
                 "font scope/field is not calibrated for this runtime, SOLIDWORKS revision and document type")
+        if scope == GENERAL_TABLE_SCOPE:
+            from .windows_general_table_font import apply_general_table_typeface
+            return apply_general_table_typeface(app, document, value, expected_fonts, expected_general_table,
+                                                expected_update_stamp, check_binding, result)
         return _apply_document_font_scope(app=app, document=document, scope=scope, field=field,
                                          value=value, expected_fonts=expected_fonts)
     except Exception as exc:

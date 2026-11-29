@@ -12,7 +12,10 @@ from .artifact_content import MAX_ARTIFACT_BYTES, MAX_BASE64_CHARS
 from .protocol import load_schema
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES
 from .document_tolerances import TOLERANCE_FIELDS
-from .document_font_scopes import FONT_SCOPES, font_schema, font_scopes_schema, validate_font_scopes
+from .document_font_scopes import (
+    FONT_SCOPES, GENERAL_TABLE_SCOPE, GENERAL_TABLE_TYPEFACES, FONT_WRITE_SCOPES,
+    font_schema, font_scopes_schema, validate_font_scopes,
+)
 from .font_snapshot import FONT_WRITABLE_FIELDS, font_unrequested_fields_match, validate_font_snapshot
 from .document_line_font import LINE_FONT_FIELDS, LINE_FONT_SNAPSHOT
 from .document_dimension_format import DIMENSION_FORMAT_FIELDS, format_schema
@@ -605,9 +608,10 @@ _RESULT_FIELDS = {
         ("session_id", "document", "fonts"),
     ),
     "document.font-scope-set": (
-        {"scope": {"enum": ["dimensions", "notes", "tables"]}, "field": {"enum": list(FONT_WRITABLE_FIELDS)},
-         "before": font_scopes_schema(), "fonts": font_scopes_schema(),
-         "observed_fonts": font_scopes_schema(), "changed": BOOL, "mutation": METADATA_MUTATION},
+        {"scope": {"enum": list(FONT_WRITE_SCOPES)}, "field": {"enum": list(FONT_WRITABLE_FIELDS)},
+         "before": font_scopes_schema(), "fonts": font_scopes_schema(), "observed_fonts": font_scopes_schema(),
+         "before_general_table": font_schema(), "general_table": font_schema(), "observed_general_table": font_schema(),
+         "changed": BOOL, "mutation": METADATA_MUTATION},
         ("session_id", "document", "scope", "field", "before", "fonts", "changed", "mutation"),
     ),
     "document.line-font": ({"options": LINE_FONT_SNAPSHOT}, ("session_id", "document", "options")),
@@ -1819,6 +1823,13 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                 "expected_profile_mm": {"const": list(PARTIAL_REVOLVE_BOUNDS_MM)},
                 "definition": {"required": ["axis_points_mm"]},
             }},
+        }]
+    if name == "document.font-scope-set":
+        schema["then"]["allOf"] = [{
+            "if": {"properties": {"scope": {"const": GENERAL_TABLE_SCOPE}}},
+            "then": {"required": ["before_general_table", "general_table"], "properties": {"field": {"const": "typeface"}}},
+            "else": {"not": {"anyOf": [{"required": [key]} for key in
+                                     ("before_general_table", "general_table", "observed_general_table")]}},
         }]
     if name in ("entity.reference-create", "entity.reference-resolve"):
         schema["then"]["properties"] = {
@@ -3149,8 +3160,13 @@ def validate_operation_result(name: str, result: Any) -> None:
                     validate_font_scopes(result[key])
                 except ValueError as exc:
                     raise OperationResultInvalid(str(exc)) from exc
-    if name == "document.font-scopes":
-        for key in ("linear", "general_table"):
+    if name in ("document.font-scopes", "document.font-scope-set"):
+        optional = ("linear", "general_table") if name == "document.font-scopes" else (
+            "before_general_table", "general_table", "observed_general_table")
+        if name == "document.font-scope-set" and result.get("scope") != GENERAL_TABLE_SCOPE and any(
+                key in result for key in optional):
+            raise OperationResultInvalid(name + ": General snapshots require the general_table scope")
+        for key in optional:
             if key in result:
                 try:
                     validate_font_snapshot(result[key])
@@ -3159,11 +3175,24 @@ def validate_operation_result(name: str, result: Any) -> None:
     if name == "document.font-scope-set" and result["ok"] is True:
         before, after = result["before"], result["fonts"]
         scope, field = result["scope"], result["field"]
-        changed = before != after
-        if (result["changed"] is not changed
+        if scope == GENERAL_TABLE_SCOPE:
+            old = result["before_general_table"]
+            new = result["general_table"]
+            changed = old["typeface"] != new["typeface"]
+            coherent = (before == after and old["typeface"] in GENERAL_TABLE_TYPEFACES
+                        and new["typeface"] in GENERAL_TABLE_TYPEFACES
+                        and (not changed and old == new and "observed_general_table" not in result
+                             or changed and (old["typeface"], new["typeface"]) == GENERAL_TABLE_TYPEFACES
+                             and (old["height_points"], new["height_points"]) == (13, 14)
+                             and new == result.get("observed_general_table") and after == result.get("observed_fonts"))
+                        and old["height_mode"] == "millimeters" and old["height_mm"] == 3.5
+                        and font_unrequested_fields_match(old, new, field))
+        else:
+            changed = before != after
+            coherent = (all(before[key] == after[key] for key in FONT_SCOPES if key != scope)
+                        and font_unrequested_fields_match(before[scope], after[scope], field))
+        if (result["changed"] is not changed or not coherent
                 or result["mutation"] != {"attempted": changed, "may_have_changed": changed}
-                or any(before[key] != after[key] for key in FONT_SCOPES if key != scope)
-                or not font_unrequested_fields_match(before[scope], after[scope], field)
                 or (changed and result["document"]["modified"] is not True)):
             raise OperationResultInvalid(name + ": inconsistent scoped font mutation evidence")
     if name == "document.line-font-set" and result["ok"] is True:

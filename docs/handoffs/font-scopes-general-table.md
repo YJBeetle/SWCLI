@@ -1,4 +1,4 @@
-# General 表格字体只读候选
+# General 表格字体
 
 `document.font-scopes` 新增可选布尔参数 `include_general_table`。CLI 为
 `swcli document font-scopes --include-general-table --document d-xxxxxx --json`。
@@ -7,7 +7,7 @@ MCP 的 `execute` 使用同名参数。结果的顶层 `general_table` 是完整
 17 字段字体快照。该选项和 `include_linear` 可以独立或同时使用。
 
 四个既有 `fonts` 键和值保持原语义。尤其 `fonts.tables` 继续读总表格
-默认。Notes 写入 CAS 仍只接受四个精确范围。没有 General 表格公开 setter。
+默认。Notes 写入 CAS 仍只接受四个精确范围。
 
 General 显式读回限定原生 Windows SOLIDWORKS 33.5.0 的常规工程图，支持
 实际只读打开，排除仅查看和 Detailing mode。读取绑定安装类型库的
@@ -42,3 +42,26 @@ SHA-256 为
 主线集成沿用同一公开只读路径和宿主边界，保留主线现有的 Notes 写入范围。
 上述原生结果绑定旧候选 wheel。集成 wheel 的验收使用同一固定样件和四组请求，
 再次核对真实只读打开、文档身份、更新戳、文件摘要及自有宿主退出。
+
+## General typeface 写入
+
+`document.font-scope-set general_table typeface` 要求显式文档 ID、活动租约、
+更新戳、原四键 `--if-fonts`，以及 `--include-general-table` 读回的独立
+`--if-general-table`（SDK/MCP 为 `expected_general_table`）。成功回执
+的 General 前后值分别是 `before_general_table`、`general_table`。原
+`before` 与 `fonts` 四键严格保持。
+
+范围是原生 Windows 33.5.0、前台实际可写的常规独立工程图，单页无模型视图、
+仅一张 General 1×2 表，整表及左格继承 3.5 mm 标准字体，右格为 Courier New
+20 pt 标准局部覆盖。变更仅允许在干净文件上从 Century Gothic 切换到 Arial，
+要求非活动点数 13→14，保持活动字号、单位、所有其它原始格式和表格内容。
+支持上述已验证状态的同值零写。只写安装类型库解析的 General (7,0)，四范围、
+BOM/孔表/修订/标题块默认以及右格须保持。严格检查上下文和原始读回，首赋值
+前记录可能的部分变更。成功变更后标记可保存，由用户显式选择保存操作。
+
+隔离原生验证来自 `4234464ff316f03650124367bacfffe564dcb902`，
+原始 Windows 归档 SHA-256 为
+`91fb729cfec76f1cbc05af50393e07c55b5f1db7dd9a0248dfa0e78ae83d2138`。
+公开候选须以同一固定合成源图，使用对应 wheel 通过真实 CLI/daemon、单次
+SaveAs3 和独立 owned COM 只读重开。生产路径以可观察的图纸与格式判定范围，
+无需匹配合成源图的文件摘要。
