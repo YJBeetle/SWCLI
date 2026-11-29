@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from ..revolve_geometry import FRONT_ONLY_REVOLVE_ANGLE, public_revolve_intent_supported
+from ..revolve_geometry import STANDARD_PLANE_REVOLVE_ANGLE, public_revolve_intent_supported
 from ..assembly_mate_contracts import OPERATIONS as ASSEMBLY_MATE_OPERATIONS
 from ..operation_schemas import (
     OPERATIONS,
@@ -184,6 +184,7 @@ class OperationContext:
     lease_id: Optional[str]
     entry: Optional[DocumentEntry] = None
     expected_update_stamp: Optional[int] = None
+    revolve_preflight_plane: Optional[str] = None
 
 
 _HANDLERS = {}
@@ -1712,7 +1713,7 @@ def feature_revolve(context: OperationContext, values: Dict[str, Any]) -> Dict[s
         result, feature = create_revolve_windows_with_handle(
             app=context.app, document=context.entry.document, sketch_feature=sketch,
             expected_profile_mm=values["expected_profile_mm"], axis_mm=values["axis_mm"],
-            angle_deg=values["angle_deg"])
+            angle_deg=values["angle_deg"], preflight_plane=context.revolve_preflight_plane)
     except Exception:
         # An unexpected adapter exception has no trustworthy write boundary.
         if context.entry.entities is not None:
@@ -1911,14 +1912,14 @@ def execute_operation(
                     "unsupported native dimension/profile binding"
                 )
     if operation == "feature.revolve":
-        from ..hosts.windows_revolves import partial_revolve_refusal, preflight_front_revolve_windows
+        from ..hosts.windows_revolves import partial_revolve_refusal, preflight_120_revolve_windows
 
         bounds, axis, angle = (values[key] for key in ("expected_profile_mm", "axis_mm", "angle_deg"))
         refusal = None
         if not public_revolve_intent_supported(bounds, angle):
             refusal = partial_revolve_refusal(bounds, axis, angle)
-        elif angle == FRONT_ONLY_REVOLVE_ANGLE and context.entry is not None:
-            refusal = preflight_front_revolve_windows(
+        elif angle == STANDARD_PLANE_REVOLVE_ANGLE and context.entry is not None:
+            context.revolve_preflight_plane, refusal = preflight_120_revolve_windows(
                 app=app, document=context.entry.document, sketch_feature=registered_sketch,
                 expected_profile_mm=bounds, axis_mm=axis)
         if refusal is not None:

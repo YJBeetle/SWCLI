@@ -3,12 +3,20 @@
 import json
 from unittest import mock
 
+from swcli.revolve_geometry import calibrated_revolve_plane
+
 from .revolve_direction import CASE, finish_run, require, require_native_ok
 from .revolve_direction_native import NativeBackend
 
-PROFILE = "internal-revolve-front-plane-reference-observation"
-CASES = ("built-in-front", "coincident-user-plane")
-PRECHECK_OPERATION = "revolve.front-plane-production-preflight"
+PRECHECK_OPERATION = "revolve.120-plane-production-preflight"
+
+
+def profile(plane):
+    return f"internal-revolve-{plane}-plane-reference-observation"
+
+
+def case_names(plane):
+    return (f"built-in-{plane}", "coincident-user-plane")
 
 
 def describe_error(exc):
@@ -29,13 +37,15 @@ def same_both(app, left, right):
                 reverse=probe(lambda: app.IsSame(right, left)))
 
 
-def verify_observation_artifacts(output, report):
-    require(report.get("profile")==PROFILE and report.get("planned_cases")==list(CASES)
-            and [row.get("name") for row in report.get("cases",())]==list(CASES),
+def verify_observation_artifacts(output, report, plane):
+    names = case_names(plane)
+    require(report.get("profile")==profile(plane) and report.get("plane")==plane
+            and report.get("planned_cases")==list(names)
+            and [row.get("name") for row in report.get("cases",())]==list(names),
             "worker did not report the planned plane-reference pair")
     for index,row in enumerate(report["cases"]):
         expected_same = int(index==0)
-        require(row["frame_matches_front"] is True and row["scratch"]==dict(path="",bodies=0)
+        require(calibrated_revolve_plane(row["sketch_frame"])==plane and row["scratch"]==dict(path="",bodies=0)
                 and row["selected_vs_standard"]==dict(forward=dict(ok=True,value=expected_same),
                                                        reverse=dict(ok=True,value=expected_same)),
                 "plane fixture did not distinguish exact identity within the same frame")
@@ -50,16 +60,16 @@ def verify_observation_artifacts(output, report):
                 "production preflight changed the target or separate foreground")
         receipt = preflight["receipt"]
         if expected_same:
-            require(receipt is None,"production preflight refused the built-in front")
+            require(receipt is None and preflight["plane"]==plane, "production preflight refused the built-in reference")
         else:
-            require(receipt["error"]["type"]=="UnsupportedRevolvePlane"
+            require(preflight["plane"] is None and receipt["error"]["type"]=="UnsupportedRevolvePlane"
                     and not any(receipt["mutation"].values()),
                     "production preflight did not refuse the coincident reference before write")
     require(not list(output.glob("*.SLDPRT")), "plane observation produced an unexpected model file")
-    require_clean_trace(output/"stderr.log")
+    require_clean_trace(output/"stderr.log",names)
 
 
-def require_clean_trace(path):
+def require_clean_trace(path,names):
     forbidden = {"FeatureRevolve2", "SaveAs", "SaveAs2", "SaveAs3", "Save3", "OpenDoc6", "OpenDoc7"}
     preflight = {}
     methods = (PRECHECK_OPERATION,"ISketch.GetReferenceEntity","IRefPlane.IsSame.forward","IRefPlane.IsSame.reverse")
@@ -76,13 +86,14 @@ def require_clean_trace(path):
     expected = [(methods[0],"begin")]
     expected.extend((call,phase) for call in methods[1:] for phase in ("begin","end"))
     expected.append((methods[0],"end"))
-    require(preflight.keys()=={f"{name}-preflight" for name in CASES}
+    require(preflight.keys()=={f"{name}-preflight" for name in names}
             and all(events==expected for events in preflight.values()),
             "production preflight lacks both unactivated IRefPlane traces")
 
 
-def run_observation(backend, evidence, source_commit):
-    report = dict(profile=PROFILE, source_commit=source_commit, planned_cases=list(CASES), cases=[],
+def run_observation(backend, evidence, source_commit, plane):
+    names = case_names(plane)
+    report = dict(profile=profile(plane), plane=plane, source_commit=source_commit, planned_cases=list(names), cases=[],
                   scratch_fixture=True, public_acceptance=False, full_acceptance_eligible=False,
                   matrix_enabled=False, success=False, cleanup_errors=[], evidence_errors=[])
     backend.call = evidence.call
@@ -92,23 +103,23 @@ def run_observation(backend, evidence, source_commit):
         report["installed_plane_contract"] = evidence.call("installed-plane-contract", backend.read_contract)
         evidence.save(report)
 
-        standard = evidence.call("built-in-fixture", backend.prepare_front)
-        row = dict(name=CASES[0], fixture=standard)
+        standard = evidence.call("built-in-fixture", lambda: backend.prepare_standard(plane))
+        row = dict(name=names[0], fixture=standard)
         report["cases"].append(row)
         evidence.save(report)
-        evidence.call(CASES[0], lambda: backend.observe(row))
+        evidence.call(names[0], lambda: backend.observe(row))
         evidence.save(report)
-        evidence.call(CASES[0]+"-production-preflight", lambda: backend.check_production(row))
+        evidence.call(names[0]+"-production-preflight", lambda: backend.check_production(row))
         evidence.save(report)
 
-        row = dict(name=CASES[1], fixture={})
+        row = dict(name=names[1], fixture={})
         report["cases"].append(row)
         evidence.save(report)
         evidence.call("coincident-fixture", lambda: backend.prepare_coincident(row["fixture"]))
         evidence.save(report)
-        evidence.call(CASES[1], lambda: backend.observe(row))
+        evidence.call(names[1], lambda: backend.observe(row))
         evidence.save(report)
-        evidence.call(CASES[1]+"-production-preflight", lambda: backend.check_production(row))
+        evidence.call(names[1]+"-production-preflight", lambda: backend.check_production(row))
         evidence.save(report)
         evidence.call("close-unsaved", backend.close)
         report["success"] = True
@@ -163,12 +174,13 @@ class PlaneObservationBackend(NativeBackend):
                     interfaces={key:str(info.GetTypeAttr().iid) for key,info in self.interfaces.items()},
                     installed_enums=self.enums)
 
-    def prepare_front(self):
+    def prepare_standard(self, plane):
         from swcli.hosts.windows_sketches import _standard_plane
-        result = self.fixture(CASE)
-        self.front = _standard_plane(self.document, "front", primary_only=True)
-        require(self.front is not None, "owned scratch part lacks the built-in front plane")
-        self.selected_plane = self.front
+        self.plane = plane
+        result = self.fixture(dict(CASE, plane=plane))
+        self.standard = _standard_plane(self.document, plane, primary_only=True)
+        require(self.standard is not None, f"owned scratch part lacks the built-in {plane} plane")
+        self.selected_plane = self.standard
         self.coincident = None
         return result
 
@@ -178,7 +190,7 @@ class PlaneObservationBackend(NativeBackend):
         from swcli.hosts.windows_feature_inspection import _same
         from swcli.hosts.native_trace import native_call
 
-        # A datum parallel to the front plane and coincident with a point
+        # A datum parallel to the selected standard plane and coincident with a point
         # at model origin. A different candidate/frame stops the single run.
         points = []
 
@@ -188,7 +200,7 @@ class PlaneObservationBackend(NativeBackend):
             return (point,) if point is not None else ()
 
         origin, handle = _create_profile_sketch_windows_with_handle(
-            app=self.app, document=self.document, plane="front", action="internal-origin-point",
+            app=self.app, document=self.document, plane=self.plane, action="internal-origin-point",
             dimensions={}, create_segments=add_origin, verify_sketch=lambda _: {"passed": True})
         fixture["point_sketch"] = origin
         require_native_ok(origin, "origin point fixture")
@@ -205,7 +217,7 @@ class PlaneObservationBackend(NativeBackend):
         require(coordinates == [0.0,0.0,0.0], "point fixture is outside the origin")
         old = [feature for feature in _features(self.document) if self.value(feature,"GetTypeName2")=="RefPlane"]
         self.document.ClearSelection2(True)
-        require(self.front.Select2(False,0) is True, "primary front selection failed")
+        require(self.standard.Select2(False,0) is True, "primary standard plane selection failed")
         selection = self.value(self.document,"SelectionManager")
         data = self.value(selection,"CreateSelectData")
         data.Mark = 1
@@ -227,7 +239,7 @@ class PlaneObservationBackend(NativeBackend):
         from swcli.hosts.windows_sketches import create_rectangle_sketch_windows_with_handle
         with mock.patch.object(windows_sketches,"_standard_plane",return_value=self.coincident):
             result,self.sketch = create_rectangle_sketch_windows_with_handle(
-                app=self.app,document=self.document,plane="front",width_mm=10,height_mm=20,center_x_mm=5,center_y_mm=5)
+                app=self.app,document=self.document,plane=self.plane,width_mm=10,height_mm=20,center_x_mm=5,center_y_mm=5)
         fixture["rectangle"] = result
         require_native_ok(result,"rectangle on coincident datum")
         require(self.sketch is not None,"coincident rectangle did not retain its native sketch")
@@ -245,20 +257,19 @@ class PlaneObservationBackend(NativeBackend):
     def observe(self, row):
         from win32com.client import VARIANT
         from swcli.hosts.native_trace import trace_native_request, native_call
-        from swcli.revolve_geometry import front_revolve_frame
 
         sketch = self.value(self.sketch,"GetSpecificFeature2")
         row["sketch_frame"] = list(self.value(self.value(sketch,"ModelToSketchTransform"),"ArrayData"))
-        row["frame_matches_front"] = front_revolve_frame(row["sketch_frame"])
         row["scratch"] = dict(path=self.value(self.document,"GetPathName"),
                               bodies=len(tuple(self.document.GetBodies2(-1,False) or ())))
-        row["standard_plane"] = self.describe_reference(self.front)
+        row["standard_plane"] = self.describe_reference(self.standard)
         row["selected_plane"] = self.describe_reference(self.selected_plane)
-        row["selected_vs_standard"] = same_both(self.app,self.selected_plane,self.front)
-        require(row["frame_matches_front"],"fixture sketch model-to-sketch frame is not the calibrated front frame")
+        row["selected_vs_standard"] = same_both(self.app,self.selected_plane,self.standard)
+        require(calibrated_revolve_plane(row["sketch_frame"])==self.plane,
+                "fixture sketch model-to-sketch frame does not match the chosen standard plane")
         require(row["scratch"]==dict(path="",bodies=0),"scratch probe must have no saved path or bodies")
 
-        with trace_native_request(row["name"],"revolve.front-plane-observation"):
+        with trace_native_request(row["name"],"revolve.120-plane-observation"):
             dynamic = self.wrap(sketch)
             dynamic._FlagAsMethod("GetReferenceEntity")
             entity_type = VARIANT(self.pythoncom.VT_BYREF | self.pythoncom.VT_I4,-1)
@@ -292,7 +303,7 @@ class PlaneObservationBackend(NativeBackend):
                 row["parent_return_type"] = type(parents).__name__
                 row["parents"] = [
                     dict(description=probe(lambda:self.describe_reference(parent)),
-                         standard=same_both(self.app,parent,self.front),
+                         standard=same_both(self.app,parent,self.standard),
                          selected=same_both(self.app,parent,self.selected_plane))
                     for parent in parents or ()
                 ]
@@ -305,7 +316,7 @@ class PlaneObservationBackend(NativeBackend):
         from swcli.hosts.native_trace import trace_native_request
         from swcli.hosts.windows_feature_inspection import _same
         from swcli.hosts.windows_parts import create_part_windows_with_handle
-        from swcli.hosts.windows_revolves import preflight_front_revolve_windows
+        from swcli.hosts.windows_revolves import preflight_120_revolve_windows
 
         result, foreground = create_part_windows_with_handle(app=self.app)
         require_native_ok(result,"separate scratch foreground")
@@ -327,14 +338,14 @@ class PlaneObservationBackend(NativeBackend):
             exact_sketch = registry.resolve_sketch(entry,token)
             data["before"] = snapshot()
             with trace_native_request(row["name"]+"-preflight",PRECHECK_OPERATION):
-                data["receipt"] = preflight_front_revolve_windows(app=self.app,document=self.document,
+                data["plane"], data["receipt"] = preflight_120_revolve_windows(app=self.app,document=self.document,
                     sketch_feature=exact_sketch,expected_profile_mm=CASE["bounds_mm"],axis_mm=CASE["axis_mm"])
             data["after"] = snapshot()
-            if row["name"]==CASES[0]:
-                require(data["receipt"] is None,"built-in production preflight did not admit the known reference")
+            if row["name"]==case_names(self.plane)[0]:
+                require(data["receipt"] is None and data["plane"]==self.plane,"built-in production preflight did not admit the known reference")
             else:
                 receipt = data["receipt"]
-                require(receipt is not None and receipt["error"]["type"]=="UnsupportedRevolvePlane"
+                require(data["plane"] is None and receipt is not None and receipt["error"]["type"]=="UnsupportedRevolvePlane"
                         and not any(receipt["mutation"].values()),
                         "coincident reference was not refused by production preflight")
         finally:
@@ -365,7 +376,7 @@ class PlaneObservationBackend(NativeBackend):
                     has_plane_transform=probe(lambda:len(self.value(self.value(item,"Transform"),"ArrayData"))==16))
 
     def compare_reference(self, reference):
-        candidates = {"standard":self.front,"selected":self.selected_plane}
+        candidates = {"standard":self.standard,"selected":self.selected_plane}
         return {role:dict(raw=same_both(self.app,self.wrap(reference),plane),
             as_feature=probe(lambda:same_both(self.app,self.bind(reference,"IFeature"),self.bind(plane,"IFeature"))),
             as_ref_plane=probe(lambda:same_both(self.app,self.bind(reference,"IRefPlane"),

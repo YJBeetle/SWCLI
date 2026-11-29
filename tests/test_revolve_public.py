@@ -68,7 +68,7 @@ class SavedProfileOracleTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     gate.verify_partial_trace(trace)
 
-    def test_front_120_trace_separates_common_worker_mode_from_activation_and_writes(self):
+    def test_120_trace_separates_common_worker_mode_from_activation_and_writes(self):
         def row(request, operation, stage, call, phase):
             return dict(event='swcli.native-call',request_id=request,operation=operation,
                         stage=stage,call=call,phase=phase)
@@ -83,33 +83,35 @@ class SavedProfileOracleTests(unittest.TestCase):
                  ('command-mode','SldWorks.CommandInProgress.restore')]
         active=('document-activate','SldWorks.ActivateDoc3')
         restore=('document-restore','SldWorks.ActivateDoc3')
-        proof=('revolve','ISketch.GetReferenceEntity')
+        plane='right'
+        tag=lambda name: gate.request_120(plane,name)
+        proof=[('revolve',name) for name in ('ISketch.GetReferenceEntity','IRefPlane.IsSame.forward','IRefPlane.IsSame.reverse')]
         native_calls=[('revolve',name) for name in ('Sketch.Select2','Axis.Select4','FeatureRevolve2','read-definition')]
         events=[]
-        for name in gate.FRONT_120_NEGATIVES:
+        for name in gate.STANDARD_120_NEGATIVES:
             calls = [*wrapper]
             if name in ('read-only','profile-cas'):
                 calls.extend((active,restore))
-            events.extend(request(f'front120-{name}','feature.revolve',calls))
-        events.extend(request(gate.FRONT_120_POSITIVE,'feature.revolve',[proof,active,proof,*native_calls,restore]))
-        events.extend(request(gate.FRONT_120_SAVE,'document.save-as',[('save','IModelDocExtension.SaveAs3')]))
-        events.extend(request(gate.FRONT_120_REOPEN,'document.open',[('open','SldWorks.OpenDoc7')]))
-        events.extend(request(gate.FRONT_120_FIXTURE_SAVE,'document.save-as',[('save','IModelDocExtension.SaveAs3')]))
-        events.extend(request(gate.FRONT_120_FIXTURE_REOPEN,'document.open',[('open','SldWorks.OpenDoc7')]))
+            events.extend(request(tag(name),'feature.revolve',calls))
+        events.extend(request(tag('create'),'feature.revolve',[*proof,active,*proof,*native_calls,restore]))
+        events.extend(request(tag('save'),'document.save-as',[('save','IModelDocExtension.SaveAs3')]))
+        events.extend(request(tag('reopen'),'document.open',[('open','SldWorks.OpenDoc7')]))
+        events.extend(request(tag('read-only-fixture-save'),'document.save-as',[('save','IModelDocExtension.SaveAs3')]))
+        events.extend(request(tag('read-only-fixture-reopen'),'document.open',[('open','SldWorks.OpenDoc7')]))
 
         with tempfile.TemporaryDirectory() as directory:
             trace=Path(directory)/'daemon.log'
 
             def check(rows):
                 trace.write_text(''.join(json.dumps(event)+'\n' for event in rows))
-                return gate.verify_front_120_trace(trace)
+                return gate.verify_120_trace(trace,plane)
 
-            self.assertEqual(check(events),[gate.FRONT_120_POSITIVE])
+            self.assertEqual(check(events),[tag('create')])
             for method in ('ActivateDoc3','Sketch.Select2','Axis.Select4','FeatureRevolve2'):
-                intruder=row('front120-top-plane','feature.revolve','revolve',method,'begin')
+                intruder=row(tag('outside-bounds'),'feature.revolve','revolve',method,'begin')
                 with self.subTest(method=method),self.assertRaises(RuntimeError):
                     check([*events,intruder])
-            for missing in ('ISketch.GetReferenceEntity','IModelDocExtension.SaveAs3','SldWorks.OpenDoc7'):
+            for missing in ('ISketch.GetReferenceEntity','IRefPlane.IsSame.reverse','IModelDocExtension.SaveAs3','SldWorks.OpenDoc7'):
                 with self.subTest(missing=missing),self.assertRaises(RuntimeError):
                     check([event for event in events if event['call']!=missing])
 
@@ -125,7 +127,7 @@ class SavedProfileOracleTests(unittest.TestCase):
             with self.subTest(update=update),self.assertRaises(RuntimeError):
                 gate.verify_native_read_only(dict(observed,**update))
 
-    def test_front_120_route_binds_exact_branch_and_does_not_share_partial_matrix(self):
+    def test_120_route_binds_exact_branch_and_does_not_share_partial_matrix(self):
         with tempfile.TemporaryDirectory() as directory:
             output=Path(directory).resolve()/'run'
             wheel=output.parent/'swcli.whl'
@@ -134,21 +136,22 @@ class SavedProfileOracleTests(unittest.TestCase):
                                   require_local_installation=mock.Mock(return_value={'executable':'SLDWORKS.exe'}),
                                   durable=mock.Mock())
             control=output.parent/'plane-control'
-            args=['--front-120','--plane-control-dir',str(control),'--output-dir',str(output),'--expected-head',head,
+            args=['--angle-120-plane','right','--plane-control-dir',str(control),'--output-dir',str(output),'--expected-head',head,
                   '--wheel',str(wheel),'--wheel-sha256',digest]
             with mock.patch.object(gate,'load',return_value=entry),mock.patch.object(gate.subprocess,'run'), \
-                 mock.patch.object(gate.subprocess,'Popen') as popen,mock.patch.object(gate,'verify_front_120_terminal') as terminal, \
+                 mock.patch.object(gate.subprocess,'Popen') as popen,mock.patch.object(gate,'verify_120_terminal') as terminal, \
                  mock.patch.object(gate,'verified_plane_control') as verified_control:
                 with self.assertRaises(SystemExit),mock.patch.object(gate.sys,'stderr'):
                     gate.main([*args,'--partial-plane','front'])
                 popen.return_value.wait.return_value=0
                 self.assertEqual(gate.main(args),0)
             entry.exact_source.assert_called_once_with(head,local_wheel=wheel,wheel_sha256=digest,
-                                                       local_ref=gate.FRONT_120_PUBLIC_REF)
-            self.assertIn('--front-120',popen.call_args.args[0])
+                                                       local_ref=gate.STANDARD_120_PUBLIC_REF)
+            self.assertIn('--angle-120-plane',popen.call_args.args[0])
+            self.assertIn('right',popen.call_args.args[0])
             self.assertNotIn('--partial-plane',popen.call_args.args[0])
-            terminal.assert_called_once_with(output,head)
-            verified_control.assert_called_once_with(control,head,digest)
+            terminal.assert_called_once_with(output,head,"right")
+            verified_control.assert_called_once_with(control,head,digest,"right",{"executable":"SLDWORKS.exe"})
 
     def test_shutdown_failure_preserves_the_first_group_error(self):
         first=RuntimeError('first startup failure')

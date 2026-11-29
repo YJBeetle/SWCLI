@@ -2962,6 +2962,7 @@ class FeatureRevolveResult(_FeatureRevolveResultRequired, total=False):
     angle_deg: float
     feature: FeatureRevolveResultFeature
     standard_front_plane_verified: bool
+    standard_origin_plane: Literal['top', 'right']
     definition: FeatureRevolveResultDefinition
     model_to_sketch_transform: List[float]
     expected_metrics: FeatureSetDepthResultMeasurementBefore

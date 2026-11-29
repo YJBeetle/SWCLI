@@ -9,8 +9,8 @@ import math
 from ..revolve_geometry import (validate_revolve_intent, cylinder_expectation,
                                 verify_cylinder_metrics, sector_expectation, verify_sector_metrics,
                                 PARTIAL_REVOLVE_ANGLES, PARTIAL_REVOLVE_AXIS_DIRECTION,
-                                PARTIAL_REVOLVE_ROTATION_SIGN, FRONT_ONLY_REVOLVE_ANGLE,
-                                calibrated_revolve_frame, front_revolve_frame,
+                                PARTIAL_REVOLVE_ROTATION_SIGN, STANDARD_PLANE_REVOLVE_ANGLE,
+                                calibrated_revolve_frame, calibrated_revolve_plane,
                                 public_revolve_intent_supported)
 from .native_trace import native_call
 from .windows import _com_value, _error
@@ -122,15 +122,17 @@ def partial_revolve_refusal(expected_profile_mm, axis_mm, angle_deg):
     validate_revolve_intent(expected_profile_mm, axis_mm, angle_deg)
     return dict(_revolve_receipt(expected_profile_mm, axis_mm, angle_deg), error=dict(
         type="RevolveNotCalibrated",
-        message="partial revolve requires bounds [0, -5, 10, 15] mm and 45, 90, 180, 270 or standard front 120 degrees"))
+        message="partial revolve requires bounds [0, -5, 10, 15] mm and 45, 90, 120, 180 or 270 degrees on a calibrated standard origin plane"))
 
 
-def _require_standard_front(app, document, sketch, transform):
-    _require(front_revolve_frame(transform), "UnsupportedRevolvePlane",
-             "120-degree revolve requires the calibrated standard front origin plane")
-    front = _standard_plane(document, "front", primary_only=True)
-    _require(front is not None and _sketch_has_plane(app, sketch, front), "UnsupportedRevolvePlane",
-             "120-degree revolve requires the exact standard front reference, including for coincident planes")
+def _require_standard_origin_plane(app, document, sketch, transform):
+    plane = calibrated_revolve_plane(transform)
+    _require(plane is not None, "UnsupportedRevolvePlane",
+             "120-degree revolve requires a calibrated standard origin-plane frame")
+    standard = _standard_plane(document, plane, primary_only=True)
+    _require(standard is not None and _sketch_has_plane(app, sketch, standard), "UnsupportedRevolvePlane",
+             f"120-degree revolve requires the exact standard {plane} plane reference")
+    return plane
 
 
 def _sketch_has_plane(app, sketch, plane):
@@ -169,9 +171,9 @@ def _sketch_transform(sketch):
     return list(_com_value(_com_value(sketch, "ModelToSketchTransform"), "ArrayData"))
 
 
-def preflight_front_revolve_windows(*, app, document, sketch_feature, expected_profile_mm, axis_mm):
+def preflight_120_revolve_windows(*, app, document, sketch_feature, expected_profile_mm, axis_mm):
     """Read the live, registered sketch plane before temporary activation."""
-    result = _revolve_receipt(expected_profile_mm, axis_mm, FRONT_ONLY_REVOLVE_ANGLE)
+    result = _revolve_receipt(expected_profile_mm, axis_mm, STANDARD_PLANE_REVOLVE_ANGLE)
     try:
         _require(_native_constants(app) is not None, "RevolveNotCalibrated",
                  "bounded revolve is calibrated only for native Windows SOLIDWORKS revision 33.5.0")
@@ -180,19 +182,21 @@ def preflight_front_revolve_windows(*, app, document, sketch_feature, expected_p
         sketch = _com_value(sketch_feature, "GetSpecificFeature2")
         _require(sketch is not None and _com_value(sketch, "Is3D") is False,
                  "UnsupportedRevolveProfile", "120-degree revolve requires a readable 2D sketch")
-        _require_standard_front(app, document, sketch, _sketch_transform(sketch))
+        return _require_standard_origin_plane(app, document, sketch, _sketch_transform(sketch)), None
     except Exception as exc:
         _failure(result, exc)
-        return result
-    return None
+        return None, result
 
 
 def create_revolve_windows_with_handle(*, app, document, sketch_feature,
-        expected_profile_mm, axis_mm, angle_deg):
+        expected_profile_mm, axis_mm, angle_deg, preflight_plane=None):
     """Use only the version/platform and profile proven by native calibration."""
     validate_revolve_intent(expected_profile_mm, axis_mm, angle_deg)
     if not public_revolve_intent_supported(expected_profile_mm, angle_deg):
         return partial_revolve_refusal(expected_profile_mm, axis_mm, angle_deg), None
+    if angle_deg == STANDARD_PLANE_REVOLVE_ANGLE and preflight_plane is None:
+        return dict(_revolve_receipt(expected_profile_mm, axis_mm, angle_deg), error=dict(
+            type="UnsupportedRevolvePlane", message="120-degree revolve requires the pre-activation plane proof")), None
     constants = _native_constants(app)
     if constants is None:
         return (dict(ok=False, action="feature.revolve",
@@ -203,7 +207,7 @@ def create_revolve_windows_with_handle(*, app, document, sketch_feature,
         app=app, document=document, sketch_feature=sketch_feature,
         expected_profile_mm=expected_profile_mm, axis_mm=axis_mm, angle_deg=angle_deg,
         constants=constants, rotation_sign=PARTIAL_REVOLVE_ROTATION_SIGN,
-        axis_direction=PARTIAL_REVOLVE_AXIS_DIRECTION)
+        axis_direction=PARTIAL_REVOLVE_AXIS_DIRECTION, preflight_plane=preflight_plane)
     result.pop("candidate", None)
     points = result.get("definition", {}).get("axis_points_mm")
     if points is not None:
@@ -212,7 +216,8 @@ def create_revolve_windows_with_handle(*, app, document, sketch_feature,
 
 
 def _calibrate_revolve_windows_with_handle(*, app, document, sketch_feature,
-        expected_profile_mm, axis_mm, angle_deg, constants, rotation_sign=None, axis_direction=None):
+        expected_profile_mm, axis_mm, angle_deg, constants, rotation_sign=None, axis_direction=None,
+        preflight_plane=None):
     """Native primitive shared by public writes and internal calibration."""
     result = _revolve_receipt(expected_profile_mm, axis_mm, angle_deg)
     feature = before = None
@@ -230,12 +235,12 @@ def _calibrate_revolve_windows_with_handle(*, app, document, sketch_feature,
     try:
         validate_revolve_intent(expected_profile_mm, axis_mm, angle_deg)
         if angle_deg != 360:
-            _require(angle_deg in (*PARTIAL_REVOLVE_ANGLES, FRONT_ONLY_REVOLVE_ANGLE) and
+            _require(angle_deg in (*PARTIAL_REVOLVE_ANGLES, STANDARD_PLANE_REVOLVE_ANGLE) and
                      type(rotation_sign) is int and rotation_sign in (-1, 1) and
                      type(axis_direction) is int and axis_direction in (-1, 1),
                      "UnsupportedRevolveCalibration",
                      "private partial candidate requires a discrete angle and preregistered rotation/axis signs")
-            if angle_deg == FRONT_ONLY_REVOLVE_ANGLE:
+            if angle_deg == STANDARD_PLANE_REVOLVE_ANGLE:
                 _require(public_revolve_intent_supported(expected_profile_mm, angle_deg)
                          and rotation_sign == PARTIAL_REVOLVE_ROTATION_SIGN
                          and axis_direction == PARTIAL_REVOLVE_AXIS_DIRECTION,
@@ -282,9 +287,14 @@ def _calibrate_revolve_windows_with_handle(*, app, document, sketch_feature,
             _require((observed_axis[1][1] - observed_axis[0][1]) * axis_direction > 0,
                      "RevolveAxisMismatch", "ordered axis disagrees with preregistered direction")
         transform = _sketch_transform(sketch)
-        if angle_deg == FRONT_ONLY_REVOLVE_ANGLE:
-            _require_standard_front(app, document, sketch, transform)
-            result["standard_front_plane_verified"] = True
+        if angle_deg == STANDARD_PLANE_REVOLVE_ANGLE:
+            plane = _require_standard_origin_plane(app, document, sketch, transform)
+            _require(preflight_plane is None or plane == preflight_plane, "UnsupportedRevolvePlane",
+                     "registered sketch changed its standard origin plane during activation")
+            if plane == "front":
+                result["standard_front_plane_verified"] = True
+            else:
+                result["standard_origin_plane"] = plane
         else:
             _require(calibrated_revolve_frame(transform),
                      "UnsupportedRevolvePlane", "only the three calibrated origin-plane frames are supported")

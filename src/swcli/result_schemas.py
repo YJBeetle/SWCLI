@@ -6,7 +6,7 @@ import json
 from math import isclose, dist, radians
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .revolve_geometry import (
-    FRONT_ONLY_REVOLVE_ANGLE, FRONT_REVOLVE_FRAME, PARTIAL_REVOLVE_ANGLES,
+    STANDARD_PLANE_REVOLVE_ANGLE, STANDARD_REVOLVE_FRAMES, PARTIAL_REVOLVE_ANGLES,
     PARTIAL_REVOLVE_BOUNDS_MM, REVOLVE_FRAME_TOLERANCE,
 )
 from typing import Any, Dict
@@ -1722,6 +1722,7 @@ _RESULT_FIELDS["feature.revolve"] = (
         # Null native readbacks are failure evidence, not a reason to discard
         # the first error/partial mutation. Success constraints remain strict.
         "standard_front_plane_verified": BOOL,
+        "standard_origin_plane": {"enum": ["top", "right"]},
         "definition": _object({"cleanup_errors": _REVOLVE_CLEANUP,
             "axis_points_mm": {"type": "array", "minItems": 2, "maxItems": 2, "items": {
                 "type": "array", "minItems": 3, "maxItems": 3, "items": NUMBER}},
@@ -1807,7 +1808,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
     if name == "feature.revolve":
         schema["required"].extend(["sketch_id", "mutation", "cleanup_errors"])
         schema["then"]["properties"] = {
-            "angle_deg": {"enum": [*PARTIAL_REVOLVE_ANGLES, FRONT_ONLY_REVOLVE_ANGLE, 360]},
+            "angle_deg": {"enum": [*PARTIAL_REVOLVE_ANGLES, STANDARD_PLANE_REVOLVE_ANGLE, 360]},
             "feature": {"required": ["name", "type", "feature_id"], "properties": {"type": {"const": "Revolution"}}},
             "verified": {"const": True}, "cleanup_errors": {"maxItems": 0},
             "mutation": {"properties": {key: {"const": True} for key in
@@ -1822,20 +1823,28 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                                             "issue_count": {"const": 0}, "issues": {"maxItems": 0}}},
         }
         schema["then"]["allOf"] = [{
-            "if": {"properties": {"angle_deg": {"enum": [*PARTIAL_REVOLVE_ANGLES, FRONT_ONLY_REVOLVE_ANGLE]}}},
+            "if": {"properties": {"angle_deg": {"enum": [*PARTIAL_REVOLVE_ANGLES, STANDARD_PLANE_REVOLVE_ANGLE]}}},
             "then": {"properties": {
                 "expected_profile_mm": {"const": list(PARTIAL_REVOLVE_BOUNDS_MM)},
                 "definition": {"required": ["axis_points_mm"]},
             }},
         }, {
-            "if": {"properties": {"angle_deg": {"const": FRONT_ONLY_REVOLVE_ANGLE}}},
-            "then": {"required": ["standard_front_plane_verified"], "properties": {
-                "standard_front_plane_verified": {"const": True},
-                "model_to_sketch_transform": {"prefixItems": [
-                    {"minimum": value - REVOLVE_FRAME_TOLERANCE,
-                     "maximum": value + REVOLVE_FRAME_TOLERANCE} for value in FRONT_REVOLVE_FRAME
-                ]},
-            }},
+            "if": {"properties": {"angle_deg": {"const": STANDARD_PLANE_REVOLVE_ANGLE}}},
+            "then": {"oneOf": [
+                {
+                    "required": ["standard_front_plane_verified" if plane == "front" else "standard_origin_plane"],
+                    "not": {"required": ["standard_origin_plane" if plane == "front" else "standard_front_plane_verified"]},
+                    "properties": {
+                        **({"standard_front_plane_verified": {"const": True}} if plane == "front"
+                           else {"standard_origin_plane": {"const": plane}}),
+                        "model_to_sketch_transform": {"prefixItems": [
+                            {"minimum": value - REVOLVE_FRAME_TOLERANCE,
+                             "maximum": value + REVOLVE_FRAME_TOLERANCE} for value in frame
+                        ]},
+                    },
+                } for plane, frame in STANDARD_REVOLVE_FRAMES.items()
+            ]},
+            "else": {"not": {"required": ["standard_origin_plane"]}},
         }]
     if name == "document.font-scope-set":
         schema["then"]["allOf"] = [{
@@ -3357,7 +3366,7 @@ def validate_operation_result(name: str, result: Any) -> None:
     if name == "feature.revolve" and result["ok"] is True:
         from .revolve_geometry import (
             validate_revolve_intent, cylinder_expectation, verify_cylinder_metrics,
-            calibrated_revolve_frame, front_revolve_frame, PARTIAL_REVOLVE_ROTATION_SIGN, sector_expectation,
+            calibrated_revolve_plane, PARTIAL_REVOLVE_ROTATION_SIGN, sector_expectation,
             verify_sector_metrics,
         )
         try:
@@ -3369,11 +3378,13 @@ def validate_operation_result(name: str, result: Any) -> None:
                 expected = cylinder_expectation(bounds, transform)
                 verify_metrics = verify_cylinder_metrics
             else:
-                if angle == FRONT_ONLY_REVOLVE_ANGLE:
-                    if not front_revolve_frame(transform):
-                        raise ValueError("120-degree revolve requires the calibrated front frame")
-                elif not calibrated_revolve_frame(transform):
+                plane = calibrated_revolve_plane(transform)
+                if plane is None:
                     raise ValueError("partial revolve requires a calibrated origin-plane frame")
+                if angle == STANDARD_PLANE_REVOLVE_ANGLE:
+                    verified_plane = "front" if result.get("standard_front_plane_verified") is True else result.get("standard_origin_plane")
+                    if verified_plane != plane:
+                        raise ValueError("120-degree standard-plane evidence does not match the calibrated frame")
                 wanted = ((axis[0], axis[1], 0), (axis[2], axis[3], 0))
                 if not all(isclose(a, b, rel_tol=0, abs_tol=TOLERANCE_MM)
                            for point, target in zip(definition["axis_points_mm"], wanted)

@@ -4,23 +4,24 @@ import math
 
 TOLERANCE_MM = 1e-6
 PARTIAL_REVOLVE_ANGLES = (45, 90, 180, 270)
-FRONT_ONLY_REVOLVE_ANGLE = 120
+STANDARD_PLANE_REVOLVE_ANGLE = 120
 REVOLVE_FRAME_TOLERANCE = 1e-12
 FRONT_REVOLVE_FRAME = (1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0)
 PARTIAL_REVOLVE_BOUNDS_MM = (0, -5, 10, 15)
 PARTIAL_REVOLVE_AXIS_DIRECTION = 1
 PARTIAL_REVOLVE_ROTATION_SIGN = -1
-CALIBRATED_REVOLVE_FRAMES = (
-    FRONT_REVOLVE_FRAME,
-    (1,0,0,0,0,1,0,-1,0,0,0,0,1,0,0,0),
-    (0,0,1,0,1,0,-1,0,0,0,0,0,1,0,0,0),
-)
+STANDARD_REVOLVE_FRAMES = {
+    "front": FRONT_REVOLVE_FRAME,
+    "top": (1,0,0,0,0,1,0,-1,0,0,0,0,1,0,0,0),
+    "right": (0,0,1,0,1,0,-1,0,0,0,0,0,1,0,0,0),
+}
+CALIBRATED_REVOLVE_FRAMES = tuple(STANDARD_REVOLVE_FRAMES.values())
 
 
 def public_revolve_intent_supported(bounds_mm, angle_deg):
     """Supported subset of already validated requests."""
     return angle_deg == 360 or (
-        angle_deg in (*PARTIAL_REVOLVE_ANGLES, FRONT_ONLY_REVOLVE_ANGLE)
+        angle_deg in (*PARTIAL_REVOLVE_ANGLES, STANDARD_PLANE_REVOLVE_ANGLE)
         and tuple(bounds_mm) == PARTIAL_REVOLVE_BOUNDS_MM
     )
 
@@ -32,12 +33,13 @@ def _matches_frame(transform, frame):
     )
 
 
-def front_revolve_frame(transform):
-    return _matches_frame(transform, FRONT_REVOLVE_FRAME)
+def calibrated_revolve_plane(transform):
+    return next((plane for plane, frame in STANDARD_REVOLVE_FRAMES.items()
+                 if _matches_frame(transform, frame)), None)
 
 
 def calibrated_revolve_frame(transform):
-    return any(_matches_frame(transform, frame) for frame in CALIBRATED_REVOLVE_FRAMES)
+    return calibrated_revolve_plane(transform) is not None
 
 
 def validate_revolve_intent(expected_profile_mm, axis_mm, angle_deg):

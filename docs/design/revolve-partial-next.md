@@ -191,3 +191,18 @@ Windows 原始 `runtime-sets.json` 保留其原始字节，其 JSON writer 现�
 当前公开候选基于 `2b4757b`。保留已实证的 BYREF 读取，将返回实体和标准前视特征的专用对象
 统一绑定为 IRefPlane，双向核原生身份。完整验收先由无保存夹具真实调用相同生产预检，
 要求同框架自建面在独立前台下被拒绝且 trace 无激活、选择或旋转。该组正常退出后才能执行公开 CLI 组。
+
+### 120° 上视和右视扩展
+
+以前视公开原生实证的 `bed67c7` 为基线。120° 候选使用完整原生变换识别前视、上视或右视，
+并分别以安装态 `IRefPlane` 双向确认草图引用的是该文档的标准原点平面。
+激活前确认的平面随 worker 内部操作上下文传递，创建前在同一已注册草图上再次核对。
+同框架自建面、激活期间改绑到其他标准面、以及变换不符的草图均在选择和创建前拒绝。
+前视成功回执保留 `standard_front_plane_verified: true`；上视和右视使用
+`standard_origin_plane`，并在结果校验中绑定各自的 16 项变换。
+
+每个平面分别运行本地 `--observe-120-plane-reference PLANE` 和
+`--angle-120-plane PLANE --plane-control-dir PATH`。内部组对照实际标准引用与同框架自建参考，
+无保存、重开或旋转。公开组使用同一安装 wheel，通过 CLI 和 daemon 完成七项拒绝、一次创建、
+实际 SaveAs3 0/0 与 OpenDoc7 resolved 只读重开。三个平面各有独立体积、面积和模型坐标质心断言。
+`--partial-plane` 继续验证三平面共同的 45/90/180/270° 范围。

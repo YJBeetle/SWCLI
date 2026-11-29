@@ -118,11 +118,22 @@ class PublicPartialGateTests(unittest.TestCase):
         exact_front.update(metrics=deepcopy(geometry),expected_metrics=geometry)
         validate_operation_result('feature.revolve',exact_front)
         self.assertTrue(shape.is_valid(exact_front))
-        for frame in CALIBRATED_REVOLVE_FRAMES[1:]:
-            nonfront=dict(exact_front,model_to_sketch_transform=list(frame))
+        for plane, frame in zip(("top","right"), CALIBRATED_REVOLVE_FRAMES[1:]):
+            nonfront = dict(exact_front,model_to_sketch_transform=list(frame))
             self.assertFalse(shape.is_valid(nonfront))
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result('feature.revolve',nonfront)
+            nonfront.pop('standard_front_plane_verified')
+            geometry = sector_expectation(VALUES['expected_profile_mm'],frame,120,rotation_sign=-1)
+            nonfront.update(standard_origin_plane=plane,metrics=deepcopy(geometry),expected_metrics=geometry)
+            validate_operation_result('feature.revolve',nonfront)
+            self.assertTrue(shape.is_valid(nonfront))
+            for broken in (dict(nonfront,standard_origin_plane="right" if plane=="top" else "top"),
+                           dict(nonfront,standard_front_plane_verified=False),
+                           dict(nonfront,angle_deg=90)):
+                self.assertFalse(shape.is_valid(broken))
+                with self.assertRaises(OperationResultInvalid):
+                    validate_operation_result('feature.revolve',broken)
         missing=deepcopy(exact_front)
         missing.pop('standard_front_plane_verified')
         self.assertFalse(shape.is_valid(missing))
@@ -186,29 +197,54 @@ class PartialCandidateTests(unittest.TestCase):
             self.assertEqual(result['candidate']['axis_direction'],1)
             self.assertEqual(self.selected,[])
 
-    def test_front_120_rechecks_native_plane_identity_and_zero_mutation_on_mismatch(self):
-        self.document.GetBodies2.return_value=()
-        self.prepare(angle=120,sign=-1)
-        front=object()
-        kwargs=dict(app=self.app,document=self.document,sketch_feature=self.sketch_feature,
-                    expected_profile_mm=VALUES["expected_profile_mm"],axis_mm=VALUES["axis_mm"])
+    def test_120_rechecks_native_plane_identity_and_pre_activation_binding(self):
+        from swcli.revolve_geometry import STANDARD_REVOLVE_FRAMES
+
+        front = object()
+        kwargs = dict(app=self.app,document=self.document,sketch_feature=self.sketch_feature,
+                      expected_profile_mm=VALUES["expected_profile_mm"],axis_mm=VALUES["axis_mm"])
+        sketch = self.sketch_feature.GetSpecificFeature2
         with mock.patch.object(worker,'_native_constants',return_value=base.CONSTANTS), \
              mock.patch.object(worker,'_standard_plane',return_value=front) as standard, \
-             mock.patch.object(worker,'_sketch_has_plane',side_effect=(True,False,True)) as plane:
-            self.assertIsNone(worker.preflight_front_revolve_windows(**kwargs))
-            refused,feature=worker.create_revolve_windows_with_handle(**kwargs,angle_deg=120)
-            self.assertEqual(refused["error"]["type"],"UnsupportedRevolvePlane")
-            self.assertFalse(any(refused["mutation"].values()))
-            self.assertIsNone(feature)
-            self.create.assert_not_called()
-            result,feature=worker.create_revolve_windows_with_handle(**kwargs,angle_deg=120)
-        self.assertTrue(result['ok'],result)
-        self.assertTrue(result['standard_front_plane_verified'])
-        self.assertIs(feature,self.feature)
-        self.assertEqual(self.create.call_args.args[8],math.radians(120))
-        self.create.assert_called_once()
-        self.assertEqual(plane.call_count,3)
-        standard.assert_called_with(self.document,"front",primary_only=True)
+             mock.patch.object(worker,'_sketch_has_plane',return_value=True) as reference:
+            self.assertEqual(worker.preflight_120_revolve_windows(**kwargs), ("front", None))
+            for plane, frame in STANDARD_REVOLVE_FRAMES.items():
+                with self.subTest(plane=plane):
+                    self.document.GetBodies2.return_value=()
+                    sketch.ModelToSketchTransform.ArrayData=frame
+                    reference.return_value=False
+                    refused,feature=worker.create_revolve_windows_with_handle(
+                        **kwargs,angle_deg=120,preflight_plane=plane)
+                    self.assertEqual(refused["error"]["type"],"UnsupportedRevolvePlane")
+                    self.assertFalse(any(refused["mutation"].values()))
+                    self.assertIsNone(feature)
+                    if plane != 'front':
+                        reference.return_value=True
+                        before=self.create.call_count
+                        refused,feature=worker.create_revolve_windows_with_handle(
+                            **kwargs,angle_deg=120,preflight_plane='front')
+                        self.assertEqual(refused["error"]["type"],"UnsupportedRevolvePlane")
+                        self.assertFalse(any(refused["mutation"].values()))
+                        self.assertIsNone(feature)
+                        self.assertEqual(self.create.call_count,before)
+                    reference.return_value=True
+                    self.assertEqual(worker.preflight_120_revolve_windows(**kwargs),(plane,None))
+                    self.prepare(angle=120,sign=-1)
+                    worker.measure_part_windows.return_value=dict(ok=True,metrics=sector_expectation(
+                        VALUES["expected_profile_mm"],frame,120,rotation_sign=-1))
+                    result,feature=worker.create_revolve_windows_with_handle(
+                        **kwargs,angle_deg=120,preflight_plane=plane)
+                    self.assertTrue(result['ok'],result)
+                    if plane == 'front':
+                        self.assertIs(result['standard_front_plane_verified'],True)
+                        self.assertNotIn('standard_origin_plane',result)
+                    else:
+                        self.assertEqual(result['standard_origin_plane'],plane)
+                        self.assertNotIn('standard_front_plane_verified',result)
+                    self.assertIs(feature,self.feature)
+                    self.assertEqual(self.create.call_args.args[8],math.radians(120))
+                    standard.assert_called_with(self.document,plane,primary_only=True)
+        self.assertEqual(self.create.call_count,3)
 
     def test_native_reference_compares_as_ref_plane_in_both_directions(self):
         standard, custom = object(),object()

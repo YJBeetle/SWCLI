@@ -661,7 +661,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "axis_mm": {"type": "array", "minItems": 4, "maxItems": 4,
                         "items": _number(minimum=-1e6, maximum=1e6)},
             "angle_deg": {**_number(exclusiveMinimum=0, maximum=360),
-                          "description": "360; 45, 90, 180 or 270 for fixed bounds; 120 only on the standard front plane with fixed bounds."},
+                          "description": "360; 45, 90, 180 or 270 for fixed bounds; 120 for fixed bounds on the exact standard front, top or right origin plane."},
         },
         required=("sketch_id", "expected_profile_mm", "axis_mm", "angle_deg"),
         temporary_activation=True,
@@ -727,7 +727,7 @@ for _name, (_properties, _required) in workspace_definitions().items():
 
 OPERATION_CATALOG["feature.revolve"].parameters["title"] = (
     "SWCLI feature.revolve parameters (native Windows SW 33.5.0; rectangle left-edge axis; "
-    "360 degrees; 45/90/180/270 or standard-front 120 degrees for bounds [0, -5, 10, 15] mm)"
+    "360 degrees; 45/90/180/270 or standard-plane 120 degrees for bounds [0, -5, 10, 15] mm)"
 )
 OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"] = deepcopy(NATIVE_FONT_WRITE_PROFILES)
 

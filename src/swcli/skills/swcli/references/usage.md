@@ -772,9 +772,9 @@ Use an empty single-configuration part with a registered unabsorbed center
 rectangle on a standard origin plane. Supply complete expected bounds
 `[0,min_y,radius,max_y]`, explicit left-edge axis `[0,min_y,0,max_y]`,
 a document ID and expected update stamp. The 360° full turn uses these bounds.
-Partial angles 45°, 90°, 180° and 270° support front, top and right with fixed
-bounds `[0,-5,10,15]` mm. The 120° partial angle uses those same bounds and
-requires the sketch to reference the built-in front origin plane. Partial
+Partial angles 45°, 90°, 120°, 180° and 270° support front, top and right with
+fixed bounds `[0,-5,10,15]` mm. The 120° angle verifies the sketch references
+the actual built-in origin plane in its native coordinate frame. Partial
 revolves use the left axis ordered in local +Y and sweep toward local −Z.
 Writes obey document leases, verify the native definition, axis and analytic
 mass properties, preserve

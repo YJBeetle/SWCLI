@@ -335,17 +335,18 @@ class DaemonGuardTests(unittest.TestCase):
         self.assertIs(self.app.ActiveDoc, self.foreground)
         self.resolve.assert_called()
 
-    def test_front_120_preflight_rejects_before_activation_and_preserves_guard_order(self):
+    def test_120_preflight_rejects_before_activation_and_preserves_guard_order(self):
         from swcli.daemon.operations import DocumentUpdateConflict
         from swcli.daemon.documents import DocumentLeaseConflict
-        from swcli.revolve_geometry import CALIBRATED_REVOLVE_FRAMES
+        from swcli.revolve_geometry import STANDARD_REVOLVE_FRAMES
 
         values = dict(VALUES, angle_deg=120)
-        sketch = NS(Is3D=False, ModelToSketchTransform=NS(ArrayData=CALIBRATED_REVOLVE_FRAMES[1]))
+        sketch = NS(Is3D=False, ModelToSketchTransform=NS(ArrayData=STANDARD_REVOLVE_FRAMES["top"]))
         self.resolve.return_value = NS(GetSpecificFeature2=sketch)
         with mock.patch.object(worker, '_native_constants', return_value=CONSTANTS) as platform, \
              mock.patch.object(worker, '_unabsorbed_profile', return_value=self.resolve.return_value), \
-             mock.patch.object(worker, '_sketch_has_plane') as reference, \
+             mock.patch.object(worker, '_standard_plane', return_value=object()) as standard, \
+             mock.patch.object(worker, '_sketch_has_plane', return_value=False) as reference, \
              mock.patch.object(worker, 'create_revolve_windows_with_handle') as adapter:
             with self.assertRaises(DocumentUpdateConflict):
                 self.call(values=values, expected_update_stamp=13)
@@ -358,13 +359,21 @@ class DaemonGuardTests(unittest.TestCase):
                 self.call(values=values)
             self.registry.release_lease(other['lease_id'],session_id='other')
             platform.assert_not_called()
-            for wrong_frame in CALIBRATED_REVOLVE_FRAMES[1:]:
-                sketch.ModelToSketchTransform.ArrayData = wrong_frame
+            translated = list(STANDARD_REVOLVE_FRAMES["front"])
+            translated[9] = .01
+            sketch.ModelToSketchTransform.ArrayData = translated
+            off_origin = self.call(values=values)
+            self.assertEqual(off_origin['error']['type'], 'UnsupportedRevolvePlane')
+            self.assertFalse(any(off_origin['mutation'].values()))
+            reference.assert_not_called()
+            for plane, frame in STANDARD_REVOLVE_FRAMES.items():
+                sketch.ModelToSketchTransform.ArrayData = frame
                 result = self.call(values=values)
                 self.assertEqual(result['error']['type'], 'UnsupportedRevolvePlane')
                 self.assertFalse(any(result['mutation'].values()))
                 validate_operation_result('feature.revolve',result)
-            reference.assert_not_called()
+                standard.assert_called_with(self.target,plane,primary_only=True)
+            self.assertEqual(reference.call_count,3)
             adapter.assert_not_called()
         self.activate.assert_not_called()
         self.app.ActivateDoc3.assert_not_called()
@@ -380,15 +389,16 @@ class DaemonGuardTests(unittest.TestCase):
             self.assertIs(self.app.ActiveDoc,self.foreground)
             self.assertIs(kwargs['sketch_feature'],self.feature)
             self.assertEqual(kwargs['expected_profile_mm'],intent['expected_profile_mm'])
-            return None
+            return 'front', None
 
         def create(**kwargs):
             self.assertIs(self.app.ActiveDoc,self.target)
             self.assertIs(kwargs['sketch_feature'],self.feature)
             self.assertEqual(kwargs['angle_deg'],120)
+            self.assertEqual(kwargs['preflight_plane'],'front')
             return receipt,None
 
-        with mock.patch.object(worker,'preflight_front_revolve_windows',side_effect=observe) as preflight, \
+        with mock.patch.object(worker,'preflight_120_revolve_windows',side_effect=observe) as preflight, \
              mock.patch.object(worker,'create_revolve_windows_with_handle',side_effect=create) as adapter:
             result=self.call(values=intent)
         self.assertEqual(result['error']['type'],'FirstNativeFailure')
