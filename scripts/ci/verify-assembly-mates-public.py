@@ -18,6 +18,7 @@ from gate_support.assembly_target_public_evidence import WireProxy, trace_budget
 from gate_support.assembly_target_public_plan import digest, durable, require
 from gate_support import unit_owned_native as owned
 from gate_support import assembly_mate_creation_public as creation
+from gate_support import assembly_mate_mutation_public as mutation
 from gate_support.step_periodic_launch import verify_worker_identity, verify_worker_receipt, worker_python
 
 CASES = {
@@ -26,7 +27,9 @@ CASES = {
     "zero-mates": ("generated.SLDASM", "component.SLDPRT"),
 }
 CASES.update({case: (creation.SOURCE,) for case in creation.CASES})
-CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default")}
+CASES.update(dict.fromkeys(mutation.CASES, ()))
+CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default"),
+                  **dict.fromkeys(mutation.CASES, "generated")}
 OPERATION = "assembly.mates.list"
 PROHIBITED = ("CreateMate", "AddMate", "EditMate", "ModifyDefinition", "Save3", "SaveAs",
               "SaveSilent", "SetSaveFlag", "SetSuppression", "EntitiesToMate")
@@ -54,8 +57,10 @@ def plan(args):
             and data["configuration"] == CONFIGURATIONS[args.case]
             and type(data["admission_only"]) is bool
             and data["budgets_seconds"] == {"native": 600, "group": 1800, "outer": 1840}
-            and data["write_authorized"] is (args.case in creation.CASES)
+            and data["write_authorized"] is (args.case in creation.CASES or args.case in mutation.CASES)
             and not (data["write_authorized"] and data["admission_only"]), "packet scope differs")
+    if args.case in mutation.CASES:
+        require(data["fixture_recipe"] == mutation.RECIPE, "synthetic mate recipe differs")
     for name, expected in data["files"].items():
         path = package/name
         require(path.resolve().is_relative_to(package) and not path.is_symlink()
@@ -315,7 +320,9 @@ class Run:
                 self.report["host"] = identity
                 self.proxy = WireProxy(("127.0.0.1",port),self.output/"wire",authorize=self.authorize)
                 self.proxy.start()
-                if self.data["write_authorized"]:
+                if self.args.case in mutation.CASES:
+                    self.report["mutation_evidence"] = mutation.run(self, fixture)
+                elif self.data["write_authorized"]:
                     self.report["creation"] = creation.run(self, fixture)
                 else:
                     self.read_case(fixture)
@@ -333,7 +340,9 @@ class Run:
                 require(not self.proxy.errors and not self.planned, "wire capture has incomplete requests")
             self.report["files_after"] = check_fixture(fixture,self.data)
             require(self.report["files_before"] == self.report["files_after"], "fixture checksum changed")
-            if self.data["write_authorized"]:
+            if self.args.case in mutation.CASES:
+                mutation.audit_trace(self.output, self.report)
+            elif self.data["write_authorized"]:
                 creation.audit_trace(self.output, self.report)
             else:
                 audit_trace(self.output,self.report)
@@ -394,7 +403,7 @@ def audit(output,data):
     def result(label):
         value = read(parent/label/"stdout.bin")
         code = read(parent/label/"exit.json")
-        expected = 1 if label in ("wrong-stamp","background","stale-snapshot") else 0
+        expected = 1 if label in ("wrong-stamp","background","stale-snapshot","wrong-mate") else 0
         require(code == dict(exit=expected,unknown=False), "CLI exit differs: "+label)
         request_id = report["requests"][label]
         wire = parent/"wire"/request_id
@@ -410,7 +419,10 @@ def audit(output,data):
         else:
             require(response["error"]["code"] == value["error"]["type"], "CLI failure differs from daemon")
         return value
-    if data["write_authorized"]:
+    if data["case"] in mutation.CASES:
+        facts = mutation.audit(parent, report, data, result)
+        facts["trace"] = mutation.audit_trace(parent, report)
+    elif data["write_authorized"]:
         facts = creation.audit(parent, report, data, result)
         facts["trace"] = creation.audit_trace(parent, report)
     else:

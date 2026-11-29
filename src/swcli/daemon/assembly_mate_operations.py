@@ -1,10 +1,11 @@
 """Active assembly mate dispatch, before generic document activation."""
 import hashlib
 
-from ..assembly_mate_contracts import CREATE, CREATE_SCOPE, OPERATION, SCOPE, TARGETS
+from ..assembly_mate_contracts import CREATE, CREATE_SCOPE, DELETE, EDIT, EDIT_SCOPE, OPERATION, SCOPE, TARGETS
 from ..assembly_target_contracts import canonical
 from ..hosts import windows_assembly_mate_create as creation
 from ..hosts import windows_assembly_mates as native
+from ..hosts import windows_assembly_mate_mutation as changes
 from ..hosts.windows_assembly_target_observation import AssemblyTargetObservationError
 from ..hosts.windows_document_preferences_guard import require_native_windows
 
@@ -38,8 +39,9 @@ def prepare_request(app, parameters, *, documents, session_id, document_id, expe
     return entry
 
 
-def new_mutation():
-    return dict(attempted=False, creation_returned=False, may_have_changed=False)
+def new_mutation(operation=CREATE):
+    returned = "creation_returned" if operation == CREATE else "native_succeeded"
+    return dict(attempted=False, may_have_changed=False, **{returned: False})
 
 
 def run_write(context, values):
@@ -48,7 +50,9 @@ def run_write(context, values):
 
     operation, app = context.operation, context.app
     documents, session, lease = context.documents, context.session_id, context.lease_id
-    receipt = dict(ok=False, action=operation, mutation=new_mutation())
+    receipt = dict(ok=False, action=operation, mutation=new_mutation(operation))
+    if operation in (EDIT, DELETE):
+        receipt["cleanup_errors"] = []
     try:
         entry = prepare_request(app, values, documents=documents, session_id=session,
                                 document_id=context.document_id, expected_update_stamp=context.expected_update_stamp,
@@ -66,7 +70,7 @@ def run_write(context, values):
                                   expected_update_stamp=context.expected_update_stamp if stamp is None else stamp)
 
         def snapshot_id(inventory):
-            binding = [session, entry.document_id, lease, registry.mate_create_generation,
+            binding = [session, entry.document_id, lease, registry.mate_mutation_generation,
                        creation.census_value(inventory), inventory.mates]
             return "mc-" + hashlib.sha256(canonical(binding).encode()).hexdigest()
 
@@ -87,20 +91,37 @@ def run_write(context, values):
 
             def commit():
                 require_lease()
-                registry.consume_mate_create_snapshot()
+                registry.consume_mate_mutation_snapshot()
 
-            inventory, mate = creation.create(app, document, inventory, kind=values["kind"],
-                indices=(values["fixed_face_index"], values["floating_face_index"]),
-                inspect_again=inspect_again, commit=commit, mutation=receipt["mutation"])
-            result = dict(receipt, ok=True, scope=CREATE_SCOPE, mate=mate,
-                          update_stamp=inventory.assembly["update_stamp"])
+            args = dict(inspect_again=inspect_again, commit=commit, mutation=receipt["mutation"])
+            if operation == CREATE:
+                inventory, mate = creation.create(app, document, inventory, kind=values["kind"],
+                    indices=(values["fixed_face_index"], values["floating_face_index"]), **args)
+                result = dict(receipt, ok=True, scope=CREATE_SCOPE, mate=mate,
+                              update_stamp=inventory.assembly["update_stamp"])
+            else:
+                mate_id = values["mate_id"]
+                rows = [row for row in inventory.mates if row["mate_id"] == mate_id]
+                native.require(len(rows) == 1, "mate ID does not uniquely identify this writable snapshot",
+                               "AssemblyMateNotFound")
+                previous, = rows
+                if operation == EDIT:
+                    inventory, mate = changes.edit(app, document, inventory, mate_id=mate_id,
+                        indices=(values["fixed_face_index"], values["floating_face_index"]), **args)
+                    change = {"mate": mate}
+                else:
+                    inventory, _ = changes.delete(app, document, inventory, mate_id=mate_id,
+                                                  cleanup_errors=receipt["cleanup_errors"], **args)
+                    change = {"deleted": True}
+                result = dict(receipt, ok=True, scope=EDIT_SCOPE, previous_mate=previous,
+                              update_stamp=inventory.assembly["update_stamp"], **change)
         result = _with_document(result, documents, entry, session_id=session)
         validate_operation_result(operation, result)
         inventory.verify_context()
         require_lease()
         return result
     except Exception as error:
-        if operation != CREATE:
+        if operation == TARGETS:
             raise
         return dict(receipt, error=dict(type=getattr(error, "code", type(error).__name__), message=str(error)))
 

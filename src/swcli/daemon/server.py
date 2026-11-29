@@ -25,7 +25,9 @@ from ..hosts.com_errors import (
     DISCONNECTED_COM_HRESULTS,
     com_hresult as _com_hresult,
 )
-from ..assembly_mate_contracts import CREATE as ASSEMBLY_MATE_CREATE, OPERATIONS as ASSEMBLY_MATE_OPERATIONS
+from ..assembly_mate_contracts import (
+    CREATE as ASSEMBLY_MATE_CREATE, MUTATIONS as ASSEMBLY_MATE_MUTATIONS, OPERATIONS as ASSEMBLY_MATE_OPERATIONS,
+)
 from ..operation_schemas import OPERATION_CATALOG, validate_operation_request
 from ..result_schemas import validate_operation_result
 from ..hosts.windows_documents import supported_export_formats
@@ -177,17 +179,18 @@ def _preserve_table_receipt(response, operation, result, error):
     return response
 
 
-def _preserve_mate_create_receipt(response, result, error):
+def _preserve_mate_mutation_receipt(response, operation, result, error):
     from .assembly_mate_operations import new_mutation
 
-    mutation = new_mutation()
+    mutation = new_mutation(operation)
+    success_field = "creation_returned" if operation == ASSEMBLY_MATE_CREATE else "native_succeeded"
     first = None
     if isinstance(result, dict):
         recorded = result.get("mutation")
         if (isinstance(recorded, dict) and set(recorded) == set(mutation)
                 and all(type(value) is bool for value in recorded.values())
                 and recorded["attempted"] is recorded["may_have_changed"]
-                and (not recorded["creation_returned"] or recorded["attempted"])):
+                and (not recorded[success_field] or recorded["attempted"])):
             mutation = dict(recorded)
         else:
             # A returned result with a malformed boundary cannot prove no edit.
@@ -198,7 +201,15 @@ def _preserve_mate_create_receipt(response, result, error):
             first = {key: _safe_error_text(recorded_error[key]) for key in ("type", "message")}
     late = {"type": response["error"]["code"], "message": _safe_error_text(error)}
     detail = dict(first, worker_error=late) if first is not None else late
-    response["result"] = dict(ok=False, action=ASSEMBLY_MATE_CREATE, mutation=mutation, error=detail)
+    partial = dict(ok=False, action=operation, mutation=mutation, error=detail)
+    if operation != ASSEMBLY_MATE_CREATE:
+        cleanup = result.get("cleanup_errors") if isinstance(result, dict) else None
+        partial["cleanup_errors"] = [
+            {key: _safe_error_text(row[key]) for key in ("type", "message")}
+            for row in cleanup if isinstance(row, dict)
+            and all(isinstance(row.get(key), str) for key in ("type", "message"))
+        ] if isinstance(cleanup, list) else []
+    response["result"] = partial
 
 
 
@@ -597,8 +608,8 @@ def _worker_main(
                 response = _preserve_option_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_preference_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_table_receipt(response, str(request["operation"]), result, exc)
-                if request["operation"] == ASSEMBLY_MATE_CREATE:
-                    _preserve_mate_create_receipt(response, result, exc)
+                if request["operation"] in ASSEMBLY_MATE_MUTATIONS:
+                    _preserve_mate_mutation_receipt(response, request["operation"], result, exc)
                 if (request["operation"] == "document.font-scope-set"
                         and isinstance(result, dict)
                         and isinstance(result.get("mutation"), dict)

@@ -4071,4 +4071,63 @@ class AssemblyMatesCreateResult(_AssemblyMatesCreateResultRequired, total=False)
     mate: AssemblyMatesListResultMatesItem
 
 
+class AssemblyMatesEditParameters(TypedDict):
+    snapshot_id: str
+    mate_id: str
+    fixed_face_index: int
+    floating_face_index: int
+
+
+class AssemblyMatesEditResultMutation(TypedDict):
+    attempted: bool
+    native_succeeded: bool
+    may_have_changed: bool
+
+
+class AssemblyMatesEditResultCleanupErrorsItem(TypedDict):
+    type: str
+    message: str
+
+
+class _AssemblyMatesEditResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.mates.edit']
+    mutation: AssemblyMatesEditResultMutation
+    cleanup_errors: List[AssemblyMatesEditResultCleanupErrorsItem]
+
+
+class AssemblyMatesEditResult(_AssemblyMatesEditResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['active-assembly-standard-mate-edit-delete-v1']
+    update_stamp: int
+    previous_mate: AssemblyMatesListResultMatesItem
+    mate: AssemblyMatesListResultMatesItem
+
+
+class AssemblyMatesDeleteParameters(TypedDict):
+    snapshot_id: str
+    mate_id: str
+
+
+class _AssemblyMatesDeleteResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.mates.delete']
+    mutation: AssemblyMatesEditResultMutation
+    cleanup_errors: List[AssemblyMatesEditResultCleanupErrorsItem]
+
+
+class AssemblyMatesDeleteResult(_AssemblyMatesDeleteResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['active-assembly-standard-mate-edit-delete-v1']
+    update_stamp: int
+    previous_mate: AssemblyMatesListResultMatesItem
+    deleted: Literal[True]
+
+
 DocumentAnnotationFontResultFont = DocumentFontScopesResultFontsDimensions

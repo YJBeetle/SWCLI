@@ -205,7 +205,7 @@ class AssemblyMateCreationTests(unittest.TestCase):
         self.doc.CreateMate.return_value = None
         result = self.call(CREATE, values)
         response = server._error_response("late", "NativeCommandRestoreFailed", "restore failed")
-        server._preserve_mate_create_receipt(response, result, RuntimeError("restore failed"))
+        server._preserve_mate_mutation_receipt(response, CREATE, result, RuntimeError("restore failed"))
         self.assertEqual(response["error"]["code"], "NativeCommandRestoreFailed")
         self.assertEqual(cli._typed_payload(CREATE, response)["error"]["type"], "MateCreationFailed")
         self.assertEqual(response["result"]["mutation"], result["mutation"])

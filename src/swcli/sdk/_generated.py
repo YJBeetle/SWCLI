@@ -36,6 +36,24 @@ class AssemblyMatesOperations:
         return cast("Response[models.AssemblyMatesCreateResult]", self._client._execute('assembly.mates.create', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def edit(self, *, snapshot_id: str, mate_id: str, fixed_face_index: int, floating_face_index: int, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyMatesEditResult]:
+        """assembly.mates.edit; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['snapshot_id'] = snapshot_id
+        parameters['mate_id'] = mate_id
+        parameters['fixed_face_index'] = fixed_face_index
+        parameters['floating_face_index'] = floating_face_index
+        return cast("Response[models.AssemblyMatesEditResult]", self._client._execute('assembly.mates.edit', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def delete(self, *, snapshot_id: str, mate_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyMatesDeleteResult]:
+        """assembly.mates.delete; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['snapshot_id'] = snapshot_id
+        parameters['mate_id'] = mate_id
+        return cast("Response[models.AssemblyMatesDeleteResult]", self._client._execute('assembly.mates.delete', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class AssemblyTargetsOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client

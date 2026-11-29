@@ -49,25 +49,33 @@ def _root_health(document):
 
 
 def _stage(app, document, kind, faces):
-    import pythoncom
-    from win32com.client import VARIANT
-
     code, _, interface = TYPES[kind]
     data = native.read(document, "CreateMateData", code)
     native.require(data is not None, "CreateMateData returned no definition", "MateCreationFailed")
     data = native.OfficialInterfaces(app).bind_dispatch(data, interface)
-    entities = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, faces)
-    native_call(STAGE, "MateFeatureData.EntitiesToMate.set", lambda: setattr(data, "EntitiesToMate", entities))
+    stage_entities(data, faces, stage=STAGE)
     native_call(STAGE, "MateFeatureData.MateAlignment.set", lambda: setattr(data, "MateAlignment", 0))
     if kind == "concentric":
         native_call(STAGE, "ConcentricMateFeatureData.LockRotation.set", lambda: setattr(data, "LockRotation", False))
         native.require(native.read(data, "LockRotation") is False, "staged rotation lock differs")
     native.require(native.integer(native.read(data, "MateAlignment"), "staged mate alignment") == 0,
                    "staged alignment differs")
+    verify_staged_entities(app, data, faces)
+    return data
+
+
+def stage_entities(data, faces, *, stage):
+    import pythoncom
+    from win32com.client import VARIANT
+
+    entities = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, faces)
+    native_call(stage, "MateFeatureData.EntitiesToMate.set", lambda: setattr(data, "EntitiesToMate", entities))
+
+
+def verify_staged_entities(app, data, faces):
     staged = native.sequence(native.read(data, "EntitiesToMate"), "staged mate faces", 2)
     native.require(len(staged) == 2 and all(native.same(app, a, b) for a, b in zip(staged, faces)),
                    "staged faces differ from the assembly-context endpoints")
-    return data
 
 
 def _bindings(inventory, indices, surface):
@@ -82,7 +90,7 @@ def _bindings(inventory, indices, surface):
     return tuple(selected)
 
 
-def _verify_create(app, before, after, created, kind, indices):
+def verify_assembly_change(app, before, after):
     native.require(after.assembly["modified"] is True and
                    after.assembly["update_stamp"] != before.assembly["update_stamp"] and
                    all(after.assembly[key] == before.assembly[key] for key in ("path", "configuration")),
@@ -101,6 +109,10 @@ def _verify_create(app, before, after, created, kind, indices):
         native.require([row["geometry"] for row in old["faces"]] == [row["geometry"] for row in new["faces"]],
                        "source face geometry changed during solve", "MateVerificationFailed")
 
+
+
+def _verify_create(app, before, after, created, kind, indices):
+    verify_assembly_change(app, before, after)
     native.require(len(after.tree) == len(before.tree) + 1, "MateGroup did not gain exactly one feature", "MateVerificationFailed")
     inserted = native.unique_index(app, created, after.tree, "returned mate feature")
     occupied = {inserted}

@@ -722,7 +722,9 @@ OPERATION_CATALOG["feature.revolve"].parameters["title"] = (
 OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"] = deepcopy(NATIVE_FONT_WRITE_PROFILES)
 
 # Append new operations so generated existing SDK model names stay stable.
-from .assembly_mate_contracts import CREATE, CREATE_SNAPSHOT, OPERATIONS as ASSEMBLY_MATE_OPERATIONS, TARGETS
+from .assembly_mate_contracts import (
+    CREATE, CREATE_SNAPSHOT, DELETE, EDIT, EDIT_MATE_ID, OPERATIONS as ASSEMBLY_MATE_OPERATIONS, TARGETS,
+)
 
 OPERATION_CATALOG.update({
     "assembly.targets.list": _operation(
@@ -755,6 +757,19 @@ OPERATION_CATALOG.update({
         required=("snapshot_id", "kind", "fixed_face_index", "floating_face_index"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description="Create one aligned plane coincident or unlocked cylinder concentric mate in the active writable assembly. Uses a live lease and writable target snapshot. Leaves the verified assembly dirty for explicit save.",
+    ),
+    EDIT: _operation(
+        EDIT, {"snapshot_id": CREATE_SNAPSHOT, "mate_id": EDIT_MATE_ID,
+               "fixed_face_index": _integer(minimum=0, maximum=63),
+               "floating_face_index": _integer(minimum=0, maximum=63)},
+        required=("snapshot_id", "mate_id", "fixed_face_index", "floating_face_index"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Replace analytic face endpoints of one aligned standard mate in an active writable assembly.",
+    ),
+    DELETE: _operation(
+        DELETE, {"snapshot_id": CREATE_SNAPSHOT, "mate_id": EDIT_MATE_ID}, required=("snapshot_id", "mate_id"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Delete only the exact mate feature selected from an active writable assembly snapshot.",
     ),
 })
 

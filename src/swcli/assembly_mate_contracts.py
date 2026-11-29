@@ -7,7 +7,13 @@ from .entity_contracts import _object
 OPERATION = "assembly.mates.list"
 TARGETS = "assembly.mates.targets"
 CREATE = "assembly.mates.create"
-OPERATIONS = (OPERATION, TARGETS, CREATE)
+EDIT = "assembly.mates.edit"
+DELETE = "assembly.mates.delete"
+MUTATIONS = (CREATE, EDIT, DELETE)
+OPERATIONS = (OPERATION, TARGETS, *MUTATIONS)
+EDIT_SCOPE = "active-assembly-standard-mate-edit-delete-v1"
+EDIT_MATE_ID = {"type": "string", "pattern": r"^am-[0-9a-f]{64}$(?![\s\S])",
+                "minLength": 67, "maxLength": 67}
 SCOPE = "active-assembly-readonly-mates-v1"
 CREATE_SCOPE = "active-assembly-standard-mate-create-v1"
 CREATE_SNAPSHOT = {"type": "string", "pattern": r"^mc-[0-9a-f]{64}$(?![\s\S])",
@@ -64,6 +70,40 @@ def creation_result_fields():
                                      for name in ("attempted", "creation_returned", "may_have_changed")})}
     return {TARGETS: (fields, ("document", "session_id", *fields)),
             CREATE: (creation, ("document", "session_id", *creation))}
+
+
+def edit_delete_result_fields():
+    common = {"scope": {"const": EDIT_SCOPE}, "update_stamp": _STAMP, "previous_mate": _MATE,
+              "mutation": _object({name: {"type": "boolean"}
+                                   for name in ("attempted", "native_succeeded", "may_have_changed")}),
+              "cleanup_errors": {"type": "array", "items": _object({"type": _TEXT, "message": {"type": "string"}})}}
+    edit = {**common, "mate": _MATE}
+    delete = {**common, "deleted": {"const": True}}
+    return {EDIT: (edit, ("document", "session_id", *edit)),
+            DELETE: (delete, ("document", "session_id", *delete))}
+
+
+def validate_edit_delete_result(operation, result):
+    mutation = result["mutation"]
+    if (mutation["attempted"] is not mutation["may_have_changed"]
+            or mutation["native_succeeded"] and not mutation["attempted"]):
+        raise ValueError("inconsistent mate mutation boundary")
+    if not result["ok"]:
+        if {"previous_mate", "mate", "deleted", "update_stamp"} & result.keys():
+            raise ValueError("failed mate mutation published a verified result")
+        return
+    document = result["document"]
+    if (not mutation["native_succeeded"] or result["cleanup_errors"] or document["type"] != 2
+            or document["active"] is not True or document["modified"] is not True
+            or result["update_stamp"] != document["update_stamp"]):
+        raise ValueError("verified mate mutation requires an active dirty assembly and matching stamp")
+    if operation == EDIT:
+        old, new = result["previous_mate"], result["mate"]
+        if (any(old[key] != new[key] for key in ("kind", "alignment", "name"))
+                or old["endpoints"] == new["endpoints"]
+                or any((a["component_name"], a["surface_kind"]) != (b["component_name"], b["surface_kind"])
+                       for a, b in zip(old["endpoints"], new["endpoints"]))):
+            raise ValueError("mate edit may change only the face indices")
 
 
 def validate_creation_result(operation, result):

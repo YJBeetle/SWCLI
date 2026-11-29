@@ -824,16 +824,22 @@ def build_parser() -> argparse.ArgumentParser:
         add_lease_token(target_parser, required=target_parser is targets_validate)
         target_parser.add_argument("--json", action="store_true", dest="as_json")
 
-    mates = assembly_commands.add_parser("mates", help="list or create mates in an already-active assembly")
+    mates = assembly_commands.add_parser("mates", help="list, create, edit or delete mates in an already-active assembly")
     mates_commands = mates.add_subparsers(dest="mates_command", required=True)
     mates_list = mates_commands.add_parser("list", help="read the complete supported MateGroup")
     mates_targets = mates_commands.add_parser("targets", help="read writable fixed/floating face targets")
     mates_create = mates_commands.add_parser("create", help="create one aligned standard mate without saving")
     mates_create.add_argument("kind", choices=("coincident", "concentric"))
-    mates_create.add_argument("--snapshot-id", required=True)
-    mates_create.add_argument("--fixed-face-index", required=True, type=int)
-    mates_create.add_argument("--floating-face-index", required=True, type=int)
-    for mate_parser in (mates_list, mates_targets, mates_create):
+    mates_edit = mates_commands.add_parser("edit", help="replace the exact analytic face endpoints without saving")
+    mates_delete = mates_commands.add_parser("delete", help="delete the exact native mate without saving")
+    for command in (mates_create, mates_edit, mates_delete):
+        command.add_argument("--snapshot-id", required=True)
+    for command in (mates_edit, mates_delete):
+        command.add_argument("mate_id")
+    for command in (mates_create, mates_edit):
+        command.add_argument("--fixed-face-index", required=True, type=int)
+        command.add_argument("--floating-face-index", required=True, type=int)
+    for mate_parser in (mates_list, mates_targets, mates_create, mates_edit, mates_delete):
         mate_parser.add_argument("--document", dest="document_id", required=True, help="exact d-... assembly document ID")
         mate_parser.add_argument("--if-update-stamp", type=int, dest="expected_update_stamp", required=True)
         add_lease_token(mate_parser, required=mate_parser is not mates_list)
@@ -1503,9 +1509,14 @@ def _typed_operation(
     if args.command == "assembly":
         if args.assembly_command == "mates":
             parameters = {}
+            if args.mates_command in ("create", "edit", "delete"):
+                parameters["snapshot_id"] = args.snapshot_id
+            if args.mates_command in ("edit", "delete"):
+                parameters["mate_id"] = args.mate_id
+            if args.mates_command in ("create", "edit"):
+                parameters.update(fixed_face_index=args.fixed_face_index, floating_face_index=args.floating_face_index)
             if args.mates_command == "create":
-                parameters = dict(kind=args.kind, snapshot_id=args.snapshot_id,
-                    fixed_face_index=args.fixed_face_index, floating_face_index=args.floating_face_index)
+                parameters["kind"] = args.kind
             return (f"assembly.mates.{args.mates_command}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, args.lease_id)
         if args.assembly_command == "targets":
@@ -1913,5 +1924,6 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         print(f"Open mode: {mode['actual']} (requested: {mode['requested']})")
     if payload.get("error"):
         print(f"{payload['error']['type']}: {payload['error']['message']}")
-        if payload["action"] == "assembly.mates.create" and payload.get("mutation", {}).get("may_have_changed"):
+        if (payload["action"] in ("assembly.mates.create", "assembly.mates.edit", "assembly.mates.delete")
+                and payload.get("mutation", {}).get("may_have_changed")):
             print("SOLIDWORKS may have modified the open assembly.")

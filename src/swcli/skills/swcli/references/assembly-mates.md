@@ -70,3 +70,32 @@ A successful create returns the exact mate and a new in-memory stamp. When
 `mutation.may_have_changed` is true on failure, inspect the assembly before
 saving or making another request. A successful create leaves the assembly dirty
 for an explicit save.
+
+## Edit or delete a standard mate
+
+Use the same active, saved, clean, writable assembly and exclusive lease as for
+create. Get `snapshot_id` and the exact `mate_id` from the same
+`assembly mates targets` response. Mate IDs from a readonly listing belong to
+that listing.
+
+```shell
+swcli --session SESSION assembly mates edit MATE_ID --snapshot-id SNAPSHOT \
+    --fixed-face-index FIXED --floating-face-index FLOATING \
+    --document DOC --if-update-stamp STAMP --lease LEASE --json
+swcli --session SESSION assembly mates delete MATE_ID --snapshot-id SNAPSHOT \
+    --document DOC --if-update-stamp STAMP --lease LEASE --json
+```
+
+Edit changes at least one face index on the existing fixed/floating instances.
+Choose planes for an aligned coincident or cylinders for an aligned unlocked
+concentric. The mate feature and its name are retained. Delete requires a mate
+with no dependent or absorbed features and an initially empty selection.
+
+Complete native calls consume the snapshot, including failed attempts.
+`mutation.may_have_changed` identifies failures that need inspection before
+any further file operation. `cleanup_errors` preserves selection cleanup
+details separately from the operation error. Use the new stamp for an explicit
+save after a verified edit or delete.
+
+SDK calls use `client.assembly.mates.edit()` or `client.assembly.mates.delete()`.
+The same operations are available through MCP `execute`.

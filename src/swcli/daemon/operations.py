@@ -1203,6 +1203,18 @@ def assembly_mates_create(context: OperationContext, values: Dict[str, Any]) -> 
 
 
 @_register_handler
+def assembly_mates_edit(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .assembly_mate_operations import run_write
+    return run_write(context, values)
+
+
+@_register_handler
+def assembly_mates_delete(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .assembly_mate_operations import run_write
+    return run_write(context, values)
+
+
+@_register_handler
 def entity_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     kind = values.get("kind", "face")
     result, bindings = _observe_entities(context, kind, values.get(f"max_{kind}s", 64))

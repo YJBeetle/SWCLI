@@ -80,7 +80,7 @@ def _mate_features(app, document, check_active):
         rows.append((kind, current))
         current = read(current, "GetNextSubFeature")
     require(len(rows) == len(expected), "MateGroup omits a feature")
-    return rows
+    return rows, all_features
 
 
 def _healthy_feature(feature, kind, interfaces, *, native_feature):
@@ -197,6 +197,7 @@ class Inventory:
     census: Optional[AssemblyTargetCensus]
     components: tuple
     tree: tuple
+    features: tuple
 
 
 def observe(app, document, *, document_id, expected_update_stamp, writable=False, allow_modified=False):
@@ -236,7 +237,7 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
                     "component or source state changed during mate enumeration", "AssemblyMateStale")
         check_active()
 
-    features = _mate_features(app, document, check_active)
+    features, all_features = _mate_features(app, document, check_active)
     rows, expected = [], Counter()
     by_type = {native: surface for native, _, surface in KINDS.values()}
     anchors = [item.native for item in planned]
@@ -315,4 +316,4 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
         check_context()
     sources = [dict(component_name=item.facts["name"], document=item.facts["state"]) for item in planned]
     return Inventory(state, sources, rows, check_context, census, tuple(planned),
-                     tuple(feature for _, feature in features))
+                     tuple(feature for _, feature in features), tuple(all_features))
