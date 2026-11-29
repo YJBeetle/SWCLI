@@ -66,9 +66,11 @@ publication unless traced to shared SWCLI code.
 ### GLB export
 
 Use the native SOLIDWORKS GLB exporter and retain content validation. GLB
-acceptance covers assembly fixtures. SOLIDWORKS 2025 SP5 exported a standalone
-part GLB with a nonzero buffer declaration and an empty BIN chunk. Revisit part
-coverage when a newer SOLIDWORKS version has evidence of a valid native export.
+acceptance covers assembly fixtures. In one SOLIDWORKS 2025 SP5 cylinder
+reproduction, both the installed CLI and the SOLIDWORKS Save As dialog produced
+a GLB declaring a 9,360-byte buffer with an empty BIN chunk. Content validation
+rejects the incomplete file and preserves any existing destination. Revisit
+part coverage when native SOLIDWORKS produces a valid part GLB.
 
 Keep `.gltf` plus its external `.bin` as a fallback design option. For one
 reproduced part, the external buffer contained the full mesh and repacking it

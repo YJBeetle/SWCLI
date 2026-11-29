@@ -152,7 +152,7 @@ Windows 包使用独立的 `C:\Workspace\revolve-controls-v025`，按包内 `WIN
 吸收草图和哈希。每组要求恰好四次原生创建和空的退出进程清单。组内首错停止。
 公开 CLI Windows 验收尚待统筹排程，既有 12 例和十项对照分别保留各自的原生来源。
 
-## 2026-11-29 前视 120° 公开候选
+## 2026-11-29 前视 120° 公开候选（历史入口）
 
 内部候选 `ffe5e1c` 已在原生 Windows SOLIDWORKS 33.5.0 单次通过。
 [内部样件、保存重开和宿主退出摘要](../evidence/revolve-front-120-internal-vm-2026-11-29.json)
@@ -169,7 +169,7 @@ Windows 包使用独立的 `C:\Workspace\revolve-controls-v025`，按包内 `WIN
 正例要求两次前视身份读取、一次前台激活与恢复、一次真实创建、SaveAs3 和只读 OpenDoc7。
 正例和只读负例均显式使用 resolved 模式，要求原生读回实际只读且非快速查看。
 对真实保存文件核特征、吸收草图、端点顺序、健康诊断、独立几何和 SHA256。
-该公开候选的原生组待独占 Windows 排程。
+该候选随后完成下述首轮运行及修订复验。
 
 ### 首次公开运行和前视参考观察
 
@@ -206,3 +206,13 @@ Windows 原始 `runtime-sets.json` 保留其原始字节，其 JSON writer 现�
 无保存、重开或旋转。公开组使用同一安装 wheel，通过 CLI 和 daemon 完成七项拒绝、一次创建、
 实际 SaveAs3 0/0 与 OpenDoc7 resolved 只读重开。三个平面各有独立体积、面积和模型坐标质心断言。
 `--partial-plane` 继续验证三平面共同的 45/90/180/270° 范围。
+
+### 三平面 Windows 验收结果
+
+`3967fefc0a30c761512d3b533d8559149c0d067b` 在 SOLIDWORKS 33.5.0 上按上视、
+右视、前视顺序通过公开验收。每组各创建一次，SaveAs3 零错误零警告，
+以 resolved 模式实际只读重开后均为一个健康实体。三个质心分别与对应原点
+平面的解析坐标相符。同框架自建面在激活、选择和旋转前拒绝。
+验收核对 112 份原件，独立审计 SHA-256 为
+`0baf80cbdb7c1ae74328109f4915749e9179603542b2db9bdbfdd396719b6094`。
+[该提交的主线 CI](https://github.com/YJBeetle/SWCLI/actions/runs/46284508371)

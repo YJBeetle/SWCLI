@@ -1,4 +1,4 @@
-# Linear 尺寸字体读回
+# Linear 尺寸字体读写
 
 `swcli document font-scopes --include-linear --document d-xxxxxx --json`
 在原生 Windows SOLIDWORKS 33.5.0 工程图上附加顶层 `linear` 观测值。
@@ -25,13 +25,22 @@
 八项实际命令和两个进程的终态检查均通过。验收原始 ZIP 的 SHA-256 为
 `0334650ab4c1b1da0f3367639478fff6e7388e0fcf8f968fcf441297b3f5fae4`。
 
-## 写入边界
+## 公开写入与验收
 
-公开 `document.font-scope-set` 仍只支持既有 Notes 写入配置，Linear 既不在
-写入枚举内，也不进入既有四范围 CAS。已验证的对照仅支持固定 GB 样件的
-水平尺寸。公开接口还没有经过原生验证、能可靠确认普通工程图全部受影响尺寸及
-局部覆盖的资格检查，因此暂无 Linear 公开写入配置。
+`swcli document font-scope-set linear typeface` 使用 `--if-linear` 传入完整的
+17 字段 Linear 快照，另用 `--if-fonts` 传入原四组完整快照。请求同时绑定显式
+文档、租约和更新戳。写入回执使用 `before_linear`、`linear` 和
+`observed_linear`，四组原有字体仍由 `before` 和 `fonts` 表示。
 
-候选包附带可运行的固定源图对照，使用独立证据目录和 owned 宿主。按照包内说明
-以候选原生运行一次，先验收公开读回与拒写，再对固定副本执行仅限 typeface 的内部
-对照。操作结束后保留首错、保存产物和清理回执，以独立审计核对。
+公开写入适用于原生 Windows SOLIDWORKS 33.5.0 上符合条件的活动、可写、无待重建
+单页工程图。图纸没有模型视图，同一纸面草图上有两个被验证为水平的尺寸，分别继承
+Linear 和使用 Courier New 20 pt 局部格式。已验收的非同值写入是 Century Gothic
+到 Arial，活动字号保持 3.5 mm。符合条件的同值请求不写入。
+
+提交 `06afc7de39a58a465369ce30eddfc262364bb5be` 的安装态 CLI 验收覆盖实际只读、
+两个独立快照冲突、过期更新戳、错误租约和会话、同值请求及一次实际写入。写入显式
+标脏，另存返回 true、错误和警告均为 0。独立 SOLIDWORKS 进程实际只读重开后，
+继承尺寸的注解和显示均为 Arial，局部覆盖的完整格式及其他字体默认值保持。原始
+ZIP SHA-256 为 `f48778f6f98f6d2ef30e58c8653a61cc3828c465691178ccb10bd537fe926a71`，
+另存件 SHA-256 为 `b7431d31ca5724eb1facc18566d2b35b772ca86d01291884a85bea826a771240`。
+[该提交的主线 CI](https://github.com/YJBeetle/SWCLI/actions/runs/46285022095)
