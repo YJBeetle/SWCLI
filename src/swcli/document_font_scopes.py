@@ -16,6 +16,11 @@ GENERAL_TABLE_RELATED_PREFERENCES = (
     "swDetailingRevisionTableTextFormat", "swDetailingTitleBlockTableTextFormat",
 )
 GENERAL_TABLE_TYPEFACES = ("Century Gothic", "Arial")
+GENERAL_TABLE_STANDARD_STYLE = {
+    "bold": False, "italic": False, "underline": False, "strikeout": False, "backwards": False,
+    "upside_down": False, "vertical": False, "width_factor": 1.0, "char_spacing_factor": 1.0,
+    "escapement": 0.0, "line_spacing": 0.0, "line_length": 0.0, "oblique_angle": 0.0,
+}
 WRITABLE_FONT_SCOPES = ("dimensions", "notes", "tables")
 FONT_WRITE_SCOPES = (*WRITABLE_FONT_SCOPES, GENERAL_TABLE_SCOPE)
 
@@ -58,6 +63,15 @@ def validate_font_edit(scope, field, value, expected_fonts, expected_general_tab
         validate_font_snapshot(expected_general_table)
     elif expected_general_table is not None:
         raise ValueError("expected_general_table is only valid for the general_table scope")
+
+
+def general_table_typeface_snapshot_supported(font):
+    """Check a validated 17-field General snapshot against the calibrated profile."""
+    face = font["typeface"]
+    return (face in GENERAL_TABLE_TYPEFACES
+            and font["height_mode"] == "millimeters" and font["height_mm"] == 3.5
+            and font["height_points"] == (13 if face == GENERAL_TABLE_TYPEFACES[0] else 14)
+            and all(font[field] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()))
 
 
 def font_schema():

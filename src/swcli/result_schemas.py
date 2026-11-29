@@ -14,7 +14,7 @@ from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES
 from .document_tolerances import TOLERANCE_FIELDS
 from .document_font_scopes import (
     FONT_SCOPES, GENERAL_TABLE_SCOPE, GENERAL_TABLE_TYPEFACES, FONT_WRITE_SCOPES,
-    font_schema, font_scopes_schema, validate_font_scopes,
+    font_schema, font_scopes_schema, general_table_typeface_snapshot_supported, validate_font_scopes,
 )
 from .font_snapshot import FONT_WRITABLE_FIELDS, font_unrequested_fields_match, validate_font_snapshot
 from .document_line_font import LINE_FONT_FIELDS, LINE_FONT_SNAPSHOT
@@ -1827,7 +1827,15 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
     if name == "document.font-scope-set":
         schema["then"]["allOf"] = [{
             "if": {"properties": {"scope": {"const": GENERAL_TABLE_SCOPE}}},
-            "then": {"required": ["before_general_table", "general_table"], "properties": {"field": {"const": "typeface"}}},
+            "then": {
+                "required": ["before_general_table", "general_table"],
+                "properties": {"field": {"const": "typeface"}, "document": {"properties": {"type": {"const": 3}}}},
+                "allOf": [{
+                    "if": {"properties": {"changed": {"const": True}}},
+                    "then": {"required": ["observed_fonts", "observed_general_table"]},
+                    "else": {"not": {"anyOf": [{"required": [key]} for key in ("observed_fonts", "observed_general_table")]}},
+                }],
+            },
             "else": {"not": {"anyOf": [{"required": [key]} for key in
                                      ("before_general_table", "general_table", "observed_general_table")]}},
         }]
@@ -3179,13 +3187,13 @@ def validate_operation_result(name: str, result: Any) -> None:
             old = result["before_general_table"]
             new = result["general_table"]
             changed = old["typeface"] != new["typeface"]
-            coherent = (before == after and old["typeface"] in GENERAL_TABLE_TYPEFACES
-                        and new["typeface"] in GENERAL_TABLE_TYPEFACES
-                        and (not changed and old == new and "observed_general_table" not in result
+            coherent = (result["document"]["type"] == 3 and before == after
+                        and general_table_typeface_snapshot_supported(old)
+                        and general_table_typeface_snapshot_supported(new)
+                        and (not changed and old == new
+                             and "observed_general_table" not in result and "observed_fonts" not in result
                              or changed and (old["typeface"], new["typeface"]) == GENERAL_TABLE_TYPEFACES
-                             and (old["height_points"], new["height_points"]) == (13, 14)
                              and new == result.get("observed_general_table") and after == result.get("observed_fonts"))
-                        and old["height_mode"] == "millimeters" and old["height_mm"] == 3.5
                         and font_unrequested_fields_match(old, new, field))
         else:
             changed = before != after

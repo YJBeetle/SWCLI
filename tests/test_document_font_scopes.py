@@ -299,6 +299,16 @@ class FontScopeTests(unittest.TestCase):
         self.assertTrue(noop["ok"], noop)
         self.assertFalse(noop["changed"])
         validate_operation_result("document.font-scope-set", noop)
+        for invalid in (dict(noop, document={**noop["document"], "type": 1}),
+                        dict(noop, observed_fonts=noop["fonts"]),
+                        dict(noop, observed_general_table=noop["general_table"])):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("document.font-scope-set", invalid)
+        for profile in ({"height_points": 14}, {"height_mm": 4.0}, {"bold": True}):
+            invented_font = {**noop["general_table"], **profile}
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("document.font-scope-set", dict(
+                    noop, before_general_table=invented_font, general_table=invented_font))
         self.assert_no_mutation()
         result = self.operation("document.font-scope-set", params)
         self.assertTrue(result["ok"], result)

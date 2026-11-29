@@ -1,6 +1,7 @@
 """The measured native General typeface transition and its table witness."""
 from ..document_font_scopes import (
-    GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_RELATED_PREFERENCES, GENERAL_TABLE_TYPEFACES,
+    GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_RELATED_PREFERENCES, GENERAL_TABLE_STANDARD_STYLE,
+    GENERAL_TABLE_TYPEFACES, general_table_typeface_snapshot_supported,
 )
 from ..font_snapshot import FONT_MEMBERS, font_native_normalizations, font_snapshot
 from . import windows_document_font_scopes as fonts
@@ -9,11 +10,7 @@ from .windows import _com_value as get
 
 
 SOURCE_FACE, TARGET_FACE = GENERAL_TABLE_TYPEFACES
-STANDARD_STYLE = {
-    "Bold": False, "Italic": False, "Underline": False, "Strikeout": False, "BackWards": False,
-    "UpsideDown": False, "Vertical": False, "WidthFactor": 1.0, "CharSpacingFactor": 1.0,
-    "Escapement": 0.0, "LineSpacing": 0.0, "LineLength": 0.0, "ObliqueAngle": 0.0,
-}
+
 
 
 def _require(condition, message):
@@ -69,16 +66,12 @@ def _observe(document, constants):
 def _qualified(observation):
     general = observation["raw_general"]
     witness = observation["witness"]
-    face = general["TypeFaceName"]
     local = witness["local"]
-    _require(face in GENERAL_TABLE_TYPEFACES
-             and general["IsHeightSpecifiedInPts"] is False and general["CharHeight"] == 0.0035
-             and general["CharHeightInPts"] == (13 if face == SOURCE_FACE else 14)
-             and all(general[member] == value for member, value in STANDARD_STYLE.items())
+    _require(general_table_typeface_snapshot_supported(observation["general"])
              and witness["table"] == witness["inherited"] == general
              and local["TypeFaceName"] == "Courier New" and local["IsHeightSpecifiedInPts"] is True
              and local["CharHeightInPts"] == 20
-             and all(local[member] == value for member, value in STANDARD_STYLE.items()),
+             and all(local[FONT_MEMBERS[field]] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()),
              "General table or local cell format is outside the measured typeface profile")
 
 
