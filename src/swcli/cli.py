@@ -334,7 +334,7 @@ def build_parser() -> argparse.ArgumentParser:
     font_scopes.add_argument("--include-general-table", action="store_true",
                              help="include the separate General table default on standard native Windows 33.5.0 drawings")
     font_scopes.add_argument("--json", action="store_true", dest="as_json")
-    font_editor = document_commands.add_parser("font-scope-set", help="edit audited native Windows 33.5.0 Notes and General table defaults")
+    font_editor = document_commands.add_parser("font-scope-set", help="edit audited native Windows 33.5.0 Notes, General table and Linear defaults")
     add_document_selector(font_editor)
     add_lease_token(font_editor)
     font_editor.add_argument("scope", choices=FONT_WRITE_SCOPES)
@@ -343,6 +343,8 @@ def build_parser() -> argparse.ArgumentParser:
     font_editor.add_argument("--if-fonts", required=True, dest="expected_fonts", help="complete four-scope JSON snapshot")
     font_editor.add_argument("--if-general-table", dest="expected_general_table",
                              help="complete General table JSON snapshot (required for general_table)")
+    font_editor.add_argument("--if-linear", dest="expected_linear",
+                             help="complete Linear JSON snapshot (required for linear)")
     font_editor.add_argument("--json", action="store_true", dest="as_json")
     line_reader = document_commands.add_parser("line-font", help="read four drawing Line Font defaults")
     add_document_selector(line_reader)
@@ -1636,8 +1638,10 @@ def _typed_operation(
         if command == "font-scope-set":
             parameters = {"scope": args.scope, "field": args.field, "value": json.loads(args.value),
                           "expected_fonts": json.loads(args.expected_fonts)}
-            if args.expected_general_table is not None:
-                parameters["expected_general_table"] = json.loads(args.expected_general_table)
+            for key in ("expected_general_table", "expected_linear"):
+                snapshot = getattr(args, key)
+                if snapshot is not None:
+                    parameters[key] = json.loads(snapshot)
             return ("document.font-scope-set", parameters, args.as_json, args.document_id,
                     args.expected_update_stamp, args.lease_id)
         if command == "line-font":

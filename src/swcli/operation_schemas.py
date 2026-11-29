@@ -15,7 +15,7 @@ from .hosts.windows_document_summary import EDITABLE_SUMMARY_FIELDS
 from .hosts.windows_document_units import LENGTH_UNITS, DECIMAL_PLACES_MIN, DECIMAL_PLACES_MAX
 from .document_tolerances import TOLERANCE_FIELDS, value_schema, snapshot_schema, validate_value
 from .document_font_scopes import (
-    GENERAL_TABLE_SCOPE, GENERAL_TABLE_TYPEFACES, NATIVE_FONT_WRITE_PROFILES, FONT_WRITE_SCOPES,
+    DRAWING_TYPEFACE_CAS, GENERAL_TABLE_TYPEFACES, NATIVE_FONT_WRITE_PROFILES, FONT_WRITE_SCOPES,
     font_schema, font_scopes_schema, font_value_schema, validate_font_edit,
 )
 from .font_snapshot import FONT_WRITABLE_FIELDS
@@ -278,18 +278,18 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {"scope": _string(enum=list(FONT_WRITE_SCOPES)),
          "field": _string(enum=list(FONT_WRITABLE_FIELDS)),
          "value": {"anyOf": [_string(), _boolean(), _number()]},
-         "expected_fonts": font_scopes_schema(), "expected_general_table": font_schema()},
+         "expected_fonts": font_scopes_schema(), **{key: font_schema() for key in DRAWING_TYPEFACE_CAS.values()}},
         required=("scope", "field", "value", "expected_fonts"),
         parameter_conditions=[{
             "if": {"properties": {"field": {"const": field}}},
             "then": {"properties": {"value": font_value_schema(field)}},
         } for field in FONT_WRITABLE_FIELDS] + [{
-            "if": {"properties": {"scope": {"const": GENERAL_TABLE_SCOPE}}},
-            "then": {"required": ["expected_general_table"], "properties": {
+            "if": {"properties": {"scope": {"const": scope}}},
+            "then": {"required": [key], "properties": {
                 "field": {"const": "typeface"}, "value": {"enum": list(GENERAL_TABLE_TYPEFACES)},
             }},
-            "else": {"not": {"required": ["expected_general_table"]}},
-        }],
+            "else": {"not": {"required": [key]}},
+        } for scope, key in DRAWING_TYPEFACE_CAS.items()],
         document_id="required", expected_update_stamp="required", lease_id="required",
     ),
     "document.line-font": _operation("document.line-font", **_DOCUMENT_READ_CONTEXT),
@@ -900,15 +900,17 @@ def validate_operation_request(
         validate_value(parameters["field"], parameters["value"])
     if operation == "document.font-scope-set":
         validate_font_edit(parameters["scope"], parameters["field"], parameters["value"],
-                           parameters["expected_fonts"], parameters.get("expected_general_table"))
-        if parameters["scope"] == GENERAL_TABLE_SCOPE:
+                           parameters["expected_fonts"], parameters.get("expected_general_table"),
+                           expected_linear=parameters.get("expected_linear"))
+        if parameters["scope"] in DRAWING_TYPEFACE_CAS:
             import re
+            label = "General table" if parameters["scope"] == "general_table" else "Linear"
             if type(document_id) is not str or re.fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
-                raise ValueError("General table requires an explicit d-... document_id")
+                raise ValueError(f"{label} requires an explicit d-... document_id")
             if type(expected_update_stamp) is not int or expected_update_stamp < 0:
-                raise ValueError("General table requires a nonnegative integer expected_update_stamp")
+                raise ValueError(f"{label} requires a nonnegative integer expected_update_stamp")
             if type(lease_id) is not str or re.fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
-                raise ValueError("General table requires an exact l-... lease token")
+                raise ValueError(f"{label} requires an exact l-... lease token")
     if operation == "document.export" and "stl_options" in parameters:
         if not isinstance(parameters.get("output"), str) or not parameters["output"].lower().endswith(".stl"):
             raise ValueError("stl_options require .stl output")

@@ -197,6 +197,20 @@
                   "native_evidence_head": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
                   "native_artifact_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
                 }
+              },
+              "linear": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["runtime", "solidworks_revision", "document_types", "fields",
+                             "native_evidence_head", "native_artifact_sha256"],
+                "properties": {
+                  "runtime": {"const": "native-windows"},
+                  "solidworks_revision": {"const": "33.5.0"},
+                  "document_types": {"const": [3]},
+                  "fields": {"const": ["typeface"]},
+                  "native_evidence_head": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+                  "native_artifact_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                }
               }
             }
           },

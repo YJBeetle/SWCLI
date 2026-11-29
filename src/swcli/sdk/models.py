@@ -823,7 +823,7 @@ class DocumentFontScopesResult(_DocumentFontScopesResultRequired, total=False):
 
 
 class _DocumentFontScopeSetParametersRequired(TypedDict):
-    scope: Literal['dimensions', 'notes', 'tables', 'general_table']
+    scope: Literal['dimensions', 'notes', 'tables', 'general_table', 'linear']
     field: Literal['typeface', 'height_mm', 'height_points', 'bold', 'italic', 'underline', 'strikeout']
     value: Union[str, bool, float]
     expected_fonts: DocumentFontScopesResultFonts
@@ -831,6 +831,7 @@ class _DocumentFontScopeSetParametersRequired(TypedDict):
 
 class DocumentFontScopeSetParameters(_DocumentFontScopeSetParametersRequired, total=False):
     expected_general_table: DocumentFontScopesResultFontsDimensions
+    expected_linear: DocumentFontScopesResultFontsDimensions
 
 
 class _DocumentFontScopeSetResultRequired(TypedDict):
@@ -843,7 +844,7 @@ class DocumentFontScopeSetResult(_DocumentFontScopeSetResultRequired, total=Fals
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['dimensions', 'notes', 'tables', 'general_table']
+    scope: Literal['dimensions', 'notes', 'tables', 'general_table', 'linear']
     field: Literal['typeface', 'height_mm', 'height_points', 'bold', 'italic', 'underline', 'strikeout']
     before: DocumentFontScopesResultFonts
     fonts: DocumentFontScopesResultFonts
@@ -851,6 +852,9 @@ class DocumentFontScopeSetResult(_DocumentFontScopeSetResultRequired, total=Fals
     before_general_table: DocumentFontScopesResultFontsDimensions
     general_table: DocumentFontScopesResultFontsDimensions
     observed_general_table: DocumentFontScopesResultFontsDimensions
+    before_linear: DocumentFontScopesResultFontsDimensions
+    linear: DocumentFontScopesResultFontsDimensions
+    observed_linear: DocumentFontScopesResultFontsDimensions
     changed: bool
     mutation: DrawingStandardViewsResultMutation
 

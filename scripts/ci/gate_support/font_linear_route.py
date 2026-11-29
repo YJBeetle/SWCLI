@@ -83,7 +83,7 @@ class LinearRoute:
         parameters = dict(scope="linear", field="typeface", value="Arial", expected_fonts=fonts)
         controls["linear_public_write"] = refusal(
             lambda: self.dispatch("document.font-scope-set", parameters, stamp, lease=self.lease_id),
-            ValueError, "scope")
+            ValueError, "expected_linear")
         parameters["scope"] = "dimensions"
         result = self.dispatch("document.font-scope-set", parameters, stamp, lease=self.lease_id)
         require(result["ok"] is False and result["error"]["type"] == "DocumentFontScopeNotCalibrated"

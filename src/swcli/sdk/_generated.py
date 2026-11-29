@@ -312,7 +312,7 @@ class DocumentOperations:
         return cast("Response[models.DocumentFontScopesResult]", self._client._execute('document.font-scopes', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def font_scope_set(self, *, scope: Literal['dimensions', 'notes', 'tables', 'general_table'], field: Literal['typeface', 'height_mm', 'height_points', 'bold', 'italic', 'underline', 'strikeout'], value: Union[str, bool, float], expected_fonts: models.DocumentFontScopesResultFonts, expected_general_table: Union[models.DocumentFontScopesResultFontsDimensions, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentFontScopeSetResult]:
+    def font_scope_set(self, *, scope: Literal['dimensions', 'notes', 'tables', 'general_table', 'linear'], field: Literal['typeface', 'height_mm', 'height_points', 'bold', 'italic', 'underline', 'strikeout'], value: Union[str, bool, float], expected_fonts: models.DocumentFontScopesResultFonts, expected_general_table: Union[models.DocumentFontScopesResultFontsDimensions, Unset] = UNSET, expected_linear: Union[models.DocumentFontScopesResultFontsDimensions, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentFontScopeSetResult]:
         """document.font-scope-set; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['scope'] = scope
@@ -321,6 +321,8 @@ class DocumentOperations:
         parameters['expected_fonts'] = expected_fonts
         if expected_general_table is not UNSET:
             parameters['expected_general_table'] = expected_general_table
+        if expected_linear is not UNSET:
+            parameters['expected_linear'] = expected_linear
         return cast("Response[models.DocumentFontScopeSetResult]", self._client._execute('document.font-scope-set', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

@@ -841,6 +841,22 @@ requests perform zero writes. The writer compares the table, cells and
 other defaults and records possible partial mutation from the first native
 assignment. On failure, inspect the receipt before saving or retrying.
 
+The `linear` scope accepts `typeface` on native Windows SOLIDWORKS 33.5.0.
+Pass the complete `expected_linear` snapshot from `font-scopes --include-linear`
+as `--if-linear`, together with the four snapshots in `--if-fonts`. The write
+receipt carries `before_linear` and `linear`, with `observed_linear` once the
+native post-write read returns. General and Linear snapshot arguments are
+exclusive to their own scope.
+
+The Linear profile requires a saved, active, writable single-sheet drawing
+with no model views or pending rebuild. It checks exactly two horizontal dimensions on the same
+sheet sketch. One inherits the standard 3.5 mm Linear default, and the other
+has a Courier New 20 pt local override. A clean Century Gothic drawing can be
+changed to Arial. The inactive points value changes from 13 to 14. A supported
+same-value request performs zero writes. The operation verifies annotation and
+display text format, preserves the local override and other defaults, and
+reports possible partial mutation starting with the first native assignment.
+
 Wine, unknown runtimes, other revisions and writes to the total `tables` or
 `dimensions` defaults remain outside the calibrated profile. The operation
 schema advertises the native profiles through `x-swcli-font-write-profiles`.

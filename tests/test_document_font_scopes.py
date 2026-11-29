@@ -15,7 +15,8 @@ from swcli.cli import build_parser, _typed_operation
 from swcli.daemon.documents import DocumentRegistry, DocumentLeaseConflict
 from swcli.daemon import operations
 from swcli.document_font_scopes import (
-    FONT_SCOPES, GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_RELATED_PREFERENCES, font_scopes_schema, validate_font_scopes,
+    FONT_SCOPES, GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_RELATED_PREFERENCES, LINEAR_FONT_SCOPE,
+    font_scopes_schema, validate_font_scopes,
 )
 from swcli.font_snapshot import FONT_MEMBERS, font_snapshot
 from swcli.hosts import windows_document_font_scopes as adapter
@@ -125,9 +126,9 @@ class FontScopeTests(unittest.TestCase):
         self.assertFalse(result["document"]["active"])
         self.assert_no_mutation()
 
-    def prepare_linear_drawing(self):
+    def prepare_linear_drawing(self, path="fixture.SLDDRW"):
         self.document.GetType = lambda: 3
-        self.document.GetPathName = lambda: "fixture.SLDDRW"
+        self.document.GetPathName = lambda: path
         sheet = SimpleNamespace(GetName=lambda: "Sheet1", GetTemplateSketch=lambda: None)
         view = SimpleNamespace(GetName2=lambda: "Sheet1", GetSketch=lambda: None, GetReferencedModelName=lambda: "")
         self.document.GetCurrentSheet = lambda: sheet
@@ -165,15 +166,15 @@ class FontScopeTests(unittest.TestCase):
         del invalid["linear"]["vertical"]
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result("document.font-scopes", invalid)
-        with self.assertRaisesRegex(ValueError, "scope"):
+        with self.assertRaisesRegex(ValueError, "expected_linear"):
             validate_operation_request("document.font-scope-set", dict(
                 scope="linear", field="typeface", value="Arial", expected_fonts=plain["fonts"]))
         with self.assertRaisesRegex(ValueError, "complete scope snapshots"):
             validate_font_scopes({**plain["fonts"], "linear": explicit["linear"]})
         self.assert_no_mutation()
 
-    def prepare_general_drawing(self):
-        self.prepare_linear_drawing()
+    def prepare_general_drawing(self, path="fixture.SLDDRW"):
+        self.prepare_linear_drawing(path)
         self.document.IsOpenedReadOnly = lambda: True
         self.document.IsDetailingMode = lambda: False
         self.constants["swDetailingGeneralTableTextFormat"] = 998
@@ -214,12 +215,12 @@ class FontScopeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_operation_request("document.font-scope-set", dict(scope="notes", field="bold", value=True,
                 expected_fonts={**plain["fonts"], "general_table": general["general_table"]}))
-        self.assertEqual(set(OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"]), {"notes", "general_table"})
+        self.assertEqual(set(OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"]), {"notes", "general_table", "linear"})
         self.assert_no_mutation()
 
 
-    def prepare_general_write(self):
-        self.prepare_general_drawing()
+    def prepare_general_write(self, path="fixture.SLDDRW"):
+        self.prepare_general_drawing(path)
         self.document.IsOpenedReadOnly = lambda: False
         self.document.GetSheetCount = lambda: 1
         sheet = self.document.GetCurrentSheet()
@@ -284,6 +285,194 @@ class FontScopeTests(unittest.TestCase):
     def general_request(self, before, **overrides):
         return dict(dict(scope="general_table", field="typeface", value="Arial", expected_fonts=before,
                          expected_general_table=font_snapshot(self.native["general_table"])), **overrides)
+
+    def prepare_linear_write(self):
+        before = self.prepare_general_write("fixture@draw.SLDDRW")
+        self.constants.update(swDetailingDimensionTextFormat=1, swDetailingDimension=200,
+                              swDetailingLinearDimension=206, swDisplayDimension=4, swHorLinearDimension=11)
+        self.pairs = {tuple(self.constants[n] for n in pair): scope
+                      for scope, pair in {**FONT_SCOPES, "linear": LINEAR_FONT_SCOPE,
+                                          "general_table": GENERAL_TABLE_FONT_SCOPE}.items()}
+        self.native["linear"] = deepcopy(self.native["general_table"])
+        self.extension.NeedsRebuild2 = 0
+        self.inherited = deepcopy(self.native["linear"])
+        self.inherited_display = SimpleNamespace(face="Century Gothic", height=0.0035)
+        self.local_display = SimpleNamespace(face="Courier New", height=0.005291666666666666)
+        annotations = []
+        for name, role in (("Horizontal A", True), ("Horizontal B", False)):
+            text = self.inherited_display if role else self.local_display
+            annotation = SimpleNamespace(
+                GetType=lambda: 4, GetName=lambda name=name: name, GetTextFormatCount=lambda: 1,
+                GetUseDocTextFormat=lambda slot, role=role: role,
+                GetTextFormat=lambda slot, role=role: Format(self.inherited if role else self.local),
+                GetNext3=lambda: None,
+            )
+            display = SimpleNamespace(
+                Type2=11, GetAnnotation=lambda annotation=annotation: annotation,
+                GetDimension2=lambda slot, name=name: SimpleNamespace(
+                    FullName=name + "@UserSketch@fixture@draw.Drawing", GetType=lambda: 0),
+                GetDisplayData=lambda text=text: SimpleNamespace(
+                    GetTextCount=lambda: 1, GetTextAtIndex=lambda slot: " 5.0 ",
+                    GetTextFontAtIndex=lambda slot: text.face, GetTextHeightAtIndex=lambda slot: text.height),
+            )
+            annotation.GetSpecificAnnotation = lambda display=display: display
+            annotations.append(annotation)
+        self.inheriting_annotation, self.local_annotation = annotations
+        self.inheriting_annotation.GetNext3 = lambda: self.local_annotation
+        self.document.GetFirstView().GetFirstAnnotation3 = lambda: self.inheriting_annotation
+
+        def buffered(preference, option):
+            obj = self.get_font(preference, option)
+            if (preference, option) == (1, 206):
+                obj.__dict__["changed"] = lambda value: value.native.update(CharHeightInPts=14)
+            return obj
+
+        def commit(preference, option, obj):
+            self.assertEqual((preference, option), (1, 206))
+            self.native["linear"] = dict(obj.native)
+            self.inherited = dict(obj.native)
+            self.inherited_display.face = obj.native["TypeFaceName"]
+            return True
+
+        self.extension.GetUserPreferenceTextFormat.side_effect = buffered
+        self.extension.SetUserPreferenceTextFormat.side_effect = commit
+        return dict(scope="linear", field="typeface", value="Arial", expected_fonts=before,
+                    expected_linear=font_snapshot(self.native["linear"]))
+
+    def test_linear_switch_single_setter_and_result_contract(self):
+        params = self.prepare_linear_write()
+        args = build_parser().parse_args([
+            "document", "font-scope-set", "linear", "typeface", '"Arial"',
+            "--if-fonts", json.dumps(params["expected_fonts"]), "--if-linear", json.dumps(params["expected_linear"]),
+            "--document", self.entry.document_id, "--if-update-stamp", "7", "--lease", self.lease["lease_id"], "--json",
+        ])
+        self.assertEqual(_typed_operation(args)[1], params)
+        no_op = self.operation("document.font-scope-set", dict(params, value="Century Gothic"))
+        self.assertTrue(no_op["ok"], no_op)
+        validate_operation_result("document.font-scope-set", no_op)
+        self.assertFalse(no_op["changed"])
+        self.assert_no_mutation()
+        result = self.operation("document.font-scope-set", params)
+        self.assertTrue(result["ok"], result)
+        validate_operation_result("document.font-scope-set", result)
+        self.assertEqual(result["before"], result["fonts"])
+        self.assertEqual(result["linear"], {**params["expected_linear"], "typeface": "Arial", "height_points": 14})
+        self.assertEqual(result["linear"], result["observed_linear"])
+        self.assertEqual(result["document"]["update_stamp"], 7)
+        self.assertTrue(result["document"]["modified"])
+        self.document.SetSaveFlag.assert_called_once()
+        self.extension.SetUserPreferenceTextFormat.assert_called_once()
+        self.app.ActivateDoc3.assert_not_called()
+        for invalid in (dict(no_op, observed_linear=no_op["linear"]), dict(no_op, observed_fonts=no_op["fonts"]),
+                        dict(result, document={**result["document"], "type": 1}),
+                        dict(result, general_table=result["linear"]),
+                        dict(result, linear={**result["linear"], "height_points": 15}),
+                        dict(result, observed_linear=result["before_linear"])):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("document.font-scope-set", invalid)
+
+    def test_linear_refusals_before_any_assignment(self):
+        params = self.prepare_linear_write()
+        changed = deepcopy(params["expected_fonts"])
+        changed["dimensions"]["bold"] = True
+        for invalid in (dict(params, expected_fonts=changed),
+                        dict(params, expected_linear={**params["expected_linear"], "bold": True})):
+            result = self.operation("document.font-scope-set", invalid)
+            self.assertEqual(result["error"]["type"], "DocumentFontScopeConflict", result)
+            validate_operation_result("document.font-scope-set", result)
+        for target, member, value in (
+            (self.document, "IsOpenedReadOnly", lambda: True),
+            (self.document, "IsDetailingMode", lambda: True),
+            (self.app, "ActiveDoc", self.front),
+            (self.inheriting_annotation.GetSpecificAnnotation(), "Type2", 12),
+            (self.local_annotation, "GetUseDocTextFormat", lambda slot: True),
+            (self.local_annotation.GetSpecificAnnotation(), "GetAnnotation", lambda: self.inheriting_annotation),
+            (self.extension, "NeedsRebuild2", 1),
+            (self.inherited_display, "height", 0.004),
+            (self, "modified", True),
+        ):
+            with self.subTest(member=member), patch.object(target, member, value):
+                result = self.operation("document.font-scope-set", params)
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(result["mutation"], dict(attempted=False, may_have_changed=False))
+        self.assert_no_mutation()
+
+    def test_linear_rejects_boolean_native_counts_and_dimension_type(self):
+        params = self.prepare_linear_write()
+        annotation = self.inheriting_annotation
+        display = annotation.GetSpecificAnnotation()
+        for target, member, value in (
+            (self.document, "GetSheetCount", lambda: True),
+            (annotation, "GetTextFormatCount", lambda: True),
+            (display, "GetDisplayData", lambda: SimpleNamespace(GetTextCount=lambda: True)),
+            (display, "GetDimension2", lambda slot: SimpleNamespace(GetType=lambda: False)),
+        ):
+            with self.subTest(member=member), patch.object(target, member, value):
+                result = self.operation("document.font-scope-set", params)
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(result["error"]["type"], "DocumentFontScopeNotCalibrated")
+                self.assertEqual(result["mutation"], dict(attempted=False, may_have_changed=False))
+        self.assert_no_mutation()
+
+    def test_linear_first_error_survives_post_setter_display_and_local_drift(self):
+        params = self.prepare_linear_write()
+        native_setter = self.extension.SetUserPreferenceTextFormat.side_effect
+
+        def commit(*args):
+            native_setter(*args)
+            self.local["CharHeight"] += 1e-7
+            return True
+
+        self.extension.SetUserPreferenceTextFormat.side_effect = commit
+        result = self.operation("document.font-scope-set", params)
+        self.assertFalse(result["ok"], result)
+        self.assertIn("local dimension override", result["error"]["message"])
+        self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True))
+        self.assertEqual(result["observed_linear"]["typeface"], "Arial")
+        self.document.SetSaveFlag.assert_not_called()
+        validate_operation_result("document.font-scope-set", result)
+
+    def test_linear_rebuild_requested_by_setter_is_a_partial_failure(self):
+        params = self.prepare_linear_write()
+        native_setter = self.extension.SetUserPreferenceTextFormat.side_effect
+
+        def commit(*args):
+            native_setter(*args)
+            self.extension.NeedsRebuild2 = 1
+            return True
+
+        self.extension.SetUserPreferenceTextFormat.side_effect = commit
+        result = self.operation("document.font-scope-set", params)
+        self.assertFalse(result["ok"], result)
+        self.assertIn("pending rebuild", result["error"]["message"])
+        self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True))
+        self.document.SetSaveFlag.assert_not_called()
+        validate_operation_result("document.font-scope-set", result)
+
+    def test_linear_sdk_and_mcp_forward_only_the_linear_cas(self):
+        from swcli.mcp import DaemonBridge
+        from swcli.sdk import Client
+
+        params = self.prepare_linear_write()
+        context = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
+        for invalid in (dict(params, expected_general_table=params["expected_linear"]),
+                        dict(params, scope="notes"), dict(params, field="height_mm", value=3.5)):
+            with self.assertRaises(ValueError):
+                validate_operation_request("document.font-scope-set", invalid, **context)
+
+        def wire(operation, parameters, **kwargs):
+            return dict(api_version="swcli/v1", duration_ms=0.0, result={"ok": True}, success=True,
+                        request_id=kwargs["request_id"])
+
+        with patch("swcli.sdk.client.call_daemon", side_effect=wire) as transport, \
+                patch("swcli.sdk.client.validate_operation_result"):
+            Client(session_id="writer").document.font_scope_set(**params, **context)
+            self.assertEqual(transport.call_args.args, ("document.font-scope-set", params))
+        with patch("swcli.mcp.call_daemon", side_effect=wire) as transport:
+            reply = DaemonBridge(endpoint="127.0.0.1:18495").call("execute", dict(
+                operation="document.font-scope-set", parameters=params, session_id="writer", **context))
+            self.assertTrue(reply["success"], reply)
+            self.assertEqual(transport.call_args.args, ("document.font-scope-set", params))
 
     def test_general_write_via_dispatcher_and_cli_keeps_legacy_receipt_separate(self):
         before = self.prepare_general_write()
@@ -624,7 +813,7 @@ class FontScopeTests(unittest.TestCase):
         validate_operation_result("document.font-scope-set", result)
         self.extension.SetUserPreferenceTextFormat.assert_called_once()
         profiles = OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"]
-        self.assertEqual(set(profiles), {"notes", "general_table"})
+        self.assertEqual(set(profiles), {"notes", "general_table", "linear"})
         self.assertEqual(profiles["notes"]["solidworks_revision"], "33.5.0")
         self.assertEqual(profiles["notes"]["document_types"], [1, 2, 3])
 

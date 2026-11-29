@@ -11,6 +11,7 @@ FONT_SCOPES = {
 LINEAR_FONT_SCOPE = ("swDetailingDimensionTextFormat", "swDetailingLinearDimension")
 GENERAL_TABLE_FONT_SCOPE = ("swDetailingGeneralTableTextFormat", "swDetailingNoOptionSpecified")
 GENERAL_TABLE_SCOPE = "general_table"
+LINEAR_SCOPE = "linear"
 GENERAL_TABLE_RELATED_PREFERENCES = (
     "swDetailingBillOfMaterialTextFormat", "swDetailingHoleTableTextFormat",
     "swDetailingRevisionTableTextFormat", "swDetailingTitleBlockTableTextFormat",
@@ -22,7 +23,8 @@ GENERAL_TABLE_STANDARD_STYLE = {
     "escapement": 0.0, "line_spacing": 0.0, "line_length": 0.0, "oblique_angle": 0.0,
 }
 WRITABLE_FONT_SCOPES = ("dimensions", "notes", "tables")
-FONT_WRITE_SCOPES = (*WRITABLE_FONT_SCOPES, GENERAL_TABLE_SCOPE)
+DRAWING_TYPEFACE_CAS = {GENERAL_TABLE_SCOPE: "expected_general_table", LINEAR_SCOPE: "expected_linear"}
+FONT_WRITE_SCOPES = (*WRITABLE_FONT_SCOPES, *DRAWING_TYPEFACE_CAS)
 
 # Internal native evidence is audited independently from public CLI acceptance.
 NATIVE_FONT_WRITE_PROFILES = {
@@ -39,6 +41,12 @@ NATIVE_FONT_WRITE_PROFILES = {
         "native_evidence_head": "4234464ff316f03650124367bacfffe564dcb902",
         "native_artifact_sha256": "91fb729cfec76f1cbc05af50393e07c55b5f1db7dd9a0248dfa0e78ae83d2138",
     },
+    LINEAR_SCOPE: {
+        "runtime": "native-windows", "solidworks_revision": "33.5.0",
+        "document_types": [3], "fields": ["typeface"],
+        "native_evidence_head": "e7d8c1b67b77e21b0330219fc0a727df8244b2c0",
+        "native_artifact_sha256": "1d76794c883bcec8c058b9c97ff0271eed81df62953fcdfb0b4111a2116668da",
+    },
 }
 
 
@@ -50,28 +58,34 @@ def validate_font_scopes(snapshot):
     return snapshot
 
 
-def validate_font_edit(scope, field, value, expected_fonts, expected_general_table=None):
+def validate_font_edit(scope, field, value, expected_fonts, expected_general_table=None, *, expected_linear=None):
     if type(scope) is not str or scope not in FONT_WRITE_SCOPES:
         raise ValueError("unsupported document font scope")
     validate_font_value(field, value)
     validate_font_scopes(expected_fonts)
-    if scope == GENERAL_TABLE_SCOPE:
-        if field != "typeface" or value not in GENERAL_TABLE_TYPEFACES:
-            raise ValueError("General table supports only the calibrated typeface values")
-        if expected_general_table is None:
-            raise ValueError("General table requires expected_general_table")
-        validate_font_snapshot(expected_general_table)
-    elif expected_general_table is not None:
-        raise ValueError("expected_general_table is only valid for the general_table scope")
+    for drawing_scope, snapshot in ((GENERAL_TABLE_SCOPE, expected_general_table), (LINEAR_SCOPE, expected_linear)):
+        key = DRAWING_TYPEFACE_CAS[drawing_scope]
+        if scope == drawing_scope:
+            label = "General table" if drawing_scope == GENERAL_TABLE_SCOPE else "Linear"
+            if field != "typeface" or value not in GENERAL_TABLE_TYPEFACES:
+                raise ValueError(f"{label} supports only the calibrated typeface values")
+            if snapshot is None:
+                raise ValueError(f"{label} requires {key}")
+            validate_font_snapshot(snapshot)
+        elif snapshot is not None:
+            raise ValueError(f"{key} is only valid for the {drawing_scope} scope")
 
 
-def general_table_typeface_snapshot_supported(font):
-    """Check a validated 17-field General snapshot against the calibrated profile."""
+def drawing_typeface_snapshot_supported(font):
+    """Check the common format profile measured for General table and Linear writes."""
     face = font["typeface"]
     return (face in GENERAL_TABLE_TYPEFACES
             and font["height_mode"] == "millimeters" and font["height_mm"] == 3.5
             and font["height_points"] == (13 if face == GENERAL_TABLE_TYPEFACES[0] else 14)
             and all(font[field] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()))
+
+
+general_table_typeface_snapshot_supported = drawing_typeface_snapshot_supported
 
 
 def font_schema():
