@@ -23,6 +23,17 @@ def _same(app, left, right):
     return left is not None and right is not None and _call(app, "IsSame", left, right) == 1
 
 
+def _require_sheet_sketch(app, document, manager):
+    active = _get(manager, "ActiveSketch")
+    if active is None:
+        return
+    # While the sheet is active, SOLIDWORKS can expose its own drawing sketch.
+    sheet_view = _get(document, "GetFirstView")
+    require(_get(sheet_view, "Type") == 1
+            and _same(app, active, _get(sheet_view, "GetSketch")),
+            "active sketch does not match the current drawing sheet sketch")
+
+
 def _path(path):
     return ntpath.normcase(ntpath.normpath(path))
 
@@ -103,7 +114,7 @@ def drawing_detail_windows(*, app, document, sheet, parent_view, source_path, co
             require(_call(_get(document, "SelectionManager"), "GetSelectedObjectCount2", -1) == 0,
                     "drawing selection must be empty")
             manager = _get(document, "SketchManager")
-            require(_get(manager, "ActiveSketch") is None, "finish active sketch editing")
+            _require_sheet_sketch(app, document, manager)
             standard_layout(result, result["sheet"]["projection"])
             source = _get(parent, "ReferencedDocument")
             require(source is not None, "parent model must be resolved")

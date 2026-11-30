@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from swcli.cli import _typed_operation, build_parser
-from swcli.hosts.windows_drawing_details import _target, drawing_detail_windows
+from swcli.hosts.windows_drawing_details import _require_sheet_sketch, _target, drawing_detail_windows
 from swcli.hosts.windows_open_modes import open_explicit_document
 from swcli.operation_schemas import OPERATION_CATALOG, validate_operation_request
 from swcli.result_schemas import validate_operation_result
@@ -125,6 +125,16 @@ class DrawingDetailTests(unittest.TestCase):
             front["transform"][0] = -1
             with self.assertRaisesRegex(RuntimeError, "standard front orientation"):
                 _target(document, {}, **selectors)
+
+    def test_drawing_accepts_only_the_active_sheet_sketch(self):
+        sheet_sketch = object()
+        document = SimpleNamespace(GetFirstView=SimpleNamespace(Type=1, GetSketch=sheet_sketch))
+        manager = SimpleNamespace(ActiveSketch=sheet_sketch)
+        app = SimpleNamespace(IsSame=lambda first, second: int(first is second))
+        _require_sheet_sketch(app, document, manager)
+        manager.ActiveSketch = object()
+        with self.assertRaisesRegex(RuntimeError, "does not match"):
+            _require_sheet_sketch(app, document, manager)
 
     def test_circle_failure_preserves_partial_receipt_and_first_error(self):
         source = object()
