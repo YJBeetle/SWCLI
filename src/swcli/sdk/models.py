@@ -1201,6 +1201,33 @@ class DocumentDetailingPartSlotOptionSetResult(_DocumentDetailingPartSlotOptionS
     native_return: Union[bool, None]
 
 
+class DocumentDetailingAssemblyOptionSetParameters(TypedDict):
+    field: Literal['auto_center_marks.assembly_holes', 'auto_center_marks.assembly_fillets', 'auto_center_marks.assembly_slots']
+    value: bool
+    expected_options: Dict[str, JSONValue]
+
+
+class _DocumentDetailingAssemblyOptionSetResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.detailing-assembly-option-set']
+
+
+class DocumentDetailingAssemblyOptionSetResult(_DocumentDetailingAssemblyOptionSetResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    field: Literal['auto_center_marks.assembly_holes', 'auto_center_marks.assembly_fillets', 'auto_center_marks.assembly_slots']
+    before: Dict[str, JSONValue]
+    options: Dict[str, JSONValue]
+    after_set: Dict[str, JSONValue]
+    after_dirty: Dict[str, JSONValue]
+    changed: bool
+    mutation: DrawingStandardViewsResultMutation
+    write_enabled: bool
+    native_return: Union[bool, None]
+
+
 DocumentTolerancesParameters = DocumentLineFontParameters
 
 

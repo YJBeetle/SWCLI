@@ -30,6 +30,10 @@ def part_slot_options_schema():
 def validate_part_slot_edit(field, value, expected_options):
     if field != PART_SLOT_FIELD or type(value) is not bool:
         raise ValueError("only the boolean part-slot drawing default is writable")
+    validate_slot_snapshot(expected_options)
+
+
+def validate_slot_snapshot(expected_options):
     if (type(expected_options) is not dict or set(expected_options) != set(PART_SLOT_SNAPSHOT_FIELDS)
             or any(type(item) is not bool for item in expected_options.values())):
         raise ValueError("expected_options must contain all eight boolean drawing defaults")

@@ -132,6 +132,7 @@ def _preserve_preference_receipt(response, operation, result, error):
     if (operation not in (
             'document.annotation-font-set', 'document.display-option-set', 'document.drafting-standard-set',
             'document.detailing-line-option-set', 'document.detailing-part-slot-option-set',
+            'document.detailing-assembly-option-set',
     )
             or not isinstance(result, dict) or result.get('action') != operation):
         return response

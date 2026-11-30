@@ -168,3 +168,19 @@ swcli document detailing-part-slot-option-set auto_center_marks.part_slots true 
 孔夹具由半径 3 mm 的圆草图贯穿切除形成。原生参数跨度、端点和修剪长度确认两孔缘为整圆。圆角夹具在 10 mm 厚度边创建真实 2 mm 恒定半径 `Fillet`，两端各有一条与前视对齐的四分之一圆弧。两项开组的标记均为非悬空，且通过组件实体对应、所有者核查和视图实体对应，分别绑定至 `through-hole-1` 的上孔缘和 `corner-edge-fillet-1` 的上圆角边。四份图纸的 `SaveAs3` 均返回 `True/0/0`。保存返回是首次观测到标记的时点，SOLIDWORKS 内部生成时点未确定。
 
 孔执行提交 `7f6d829f2380aab41d1f6a124bd3880e7cfde6a0`。圆角首轮已经观测到相同开关结果，但验签将外层校准与底层 COM 的同一次 `ReleaseSelectionAccess` 计了两次。修正追踪标签后，`eb465ffbc42c4c3125051f30d9290f92ceed18dc` 复验通过。原件、首错和采样范围见 [装配孔和圆角原生证据](../evidence/detailing-assembly-hole-fillet-autoinsert-20261130.json)。
+
+## 公开装配中心标记默认值
+
+`document.detailing-assembly-option-set` 支持 `auto_center_marks.assembly_holes`（447）、`auto_center_marks.assembly_fillets`（448）和 `auto_center_marks.assembly_slots`（449）。这些字段对应 SOLIDWORKS 的工程图文档默认值。 [SOLIDWORKS 出详图选项](https://help.solidworks.com/2025/English/SolidWorks/sldworks/HIDD_OPTIONS_DETAILING_NEW.htm)
+
+用 `document detailing-part-slot-options` 读取八值快照和绘图更新戳。返回的 `write_enabled` 表示零件槽操作资格。装配写入要求本机 Windows SOLIDWORKS 33.5.0、前台为零件、明确指定后台普通 GB A4 第一角单页空白图纸。每次只变更一个装配字段。私有验收分别要求其他两个装配字段为关，零件圆角、零件槽、中心线为关，零件孔和孔阵列连接线为开。 [六条私有写入实证](../evidence/detailing-assembly-defaults-private-write-20261130.json)
+
+```sh
+sw-cli document detailing-assembly-option-set auto_center_marks.assembly_holes true \
+  --document "$drawing_id" --lease "$lease_id" --if-update-stamp "$update_stamp" \
+  --if-options "$observed_eight_options" --json
+```
+
+使用 `document save-as` 另存结果。公开门禁入口为 `scripts/ci/run-detailing-assembly-public.py`，授权旗标为 `--execute-owned-assembly-public`，其余参数与公开零件槽门禁一致。门禁从共同源图派生独立工作副本，依次验证三个字段的关→开、开→关。每条边验证完整八值、同值零写、陈旧快照和印戳、失效租约、实际只读和保存后的真实重开。开启边额外核验另一装配字段在当前校准范围下被拒绝。
+
+原件包括 `public/public-detailing-assembly.json`、`public/trace.jsonl`、daemon 启停回执、共同源图、六份新 SLDDRW 与六份独立工作副本。门禁尚待统一 Windows 窗口运行。

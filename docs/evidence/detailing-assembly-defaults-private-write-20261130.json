@@ -1,0 +1,293 @@
+{
+  "schema_version": 1,
+  "baseline": "30ea9f204baaafaf8403d706b9c7b83c6f6ff131",
+  "verified_commit": "f0f33a3805c784ee36c4ffea97b70eb320332826",
+  "revision": "33.5.0",
+  "scope": "private native Windows write and persistence; GB A4 first-angle empty drawing",
+  "entry": "scripts/ci/run-detailing-assembly-defaults-write.py",
+  "portable": {
+    "python": "3.9.6",
+    "tests_passed": 63
+  },
+  "source_package_sha256": "07c421c8d572b4982e735e423dc2422664d160d9b7fc84e725606e9f40e3c6a1",
+  "installed_wheel_sha256": "04cbb9f04d517320293f470bb1d6ff101105e0f5c2f3199521b2cda33cfdbb39",
+  "installed_type_library_sha256": "95e36f79890b9dcfb6048218af1f46e2244df60e689a7fba62091e37d47005d6",
+  "gb_a4_template_sha256": "8662d4f8719a39fb18ebdc9e1cf363a71162c1c0c6d660db5ce04fe118d25783",
+  "source_cad": {
+    "name": "assembly-defaults-source.SLDDRW",
+    "sha256": "c6593b954b0c96105777253ed161645f28b36b932a293718d26bcd4518793dbf",
+    "size": 24971
+  },
+  "source_options": {
+    "auto_center_marks.part_holes": true,
+    "auto_center_marks.part_fillets": false,
+    "auto_center_lines.enabled": false,
+    "auto_center_marks.hole_pattern_connection_lines": true,
+    "auto_center_marks.part_slots": false,
+    "auto_center_marks.assembly_slots": false,
+    "auto_center_marks.assembly_holes": false,
+    "auto_center_marks.assembly_fillets": false
+  },
+  "native_calls": {
+    "IModelDocExtension.SetUserPreferenceToggle": 6,
+    "IModelDocExtension.SaveAs3": 7,
+    "SldWorks.OpenDoc7": 12,
+    "SldWorks.CloseDoc": 13
+  },
+  "zero_write_controls": {
+    "same": 6,
+    "snapshot": 6,
+    "stamp": 6,
+    "lease": 6,
+    "readonly": 6
+  },
+  "cases": [
+    {
+      "field": "auto_center_marks.assembly_holes",
+      "native_toggle": {
+        "enum": 447,
+        "option": 0,
+        "value": true
+      },
+      "from": false,
+      "immediate": true,
+      "after_dirty": true,
+      "reopened": true,
+      "other_seven_equal_retained_baseline": true,
+      "native_setter_return": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "document_view_only": false,
+      "document_detailing_mode": false,
+      "raw_model_view_mode": "unknown",
+      "output": {
+        "name": "assembly-hole-enabled.SLDDRW",
+        "sha256": "db832e64d13e8c8acf05a64a60151fb56ebb001e0f14d54a205e2b963f554a84",
+        "size": 26602
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-hole-enabled-working-copy.SLDDRW",
+        "sha256": "c6593b954b0c96105777253ed161645f28b36b932a293718d26bcd4518793dbf",
+        "size": 24971
+      },
+      "source_artifact": "assembly-defaults-source.SLDDRW"
+    },
+    {
+      "field": "auto_center_marks.assembly_holes",
+      "native_toggle": {
+        "enum": 447,
+        "option": 0,
+        "value": false
+      },
+      "from": true,
+      "immediate": false,
+      "after_dirty": false,
+      "reopened": false,
+      "other_seven_equal_retained_baseline": true,
+      "native_setter_return": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "document_view_only": false,
+      "document_detailing_mode": false,
+      "raw_model_view_mode": "unknown",
+      "output": {
+        "name": "assembly-hole-disabled.SLDDRW",
+        "sha256": "04be467c001d4b50db8ae60b027fd22f2ce2c8d07da1089a5ddbe780171a27f7",
+        "size": 26493
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-hole-disabled-working-copy.SLDDRW",
+        "sha256": "db832e64d13e8c8acf05a64a60151fb56ebb001e0f14d54a205e2b963f554a84",
+        "size": 26602
+      },
+      "source_artifact": "assembly-hole-enabled.SLDDRW"
+    },
+    {
+      "field": "auto_center_marks.assembly_fillets",
+      "native_toggle": {
+        "enum": 448,
+        "option": 0,
+        "value": true
+      },
+      "from": false,
+      "immediate": true,
+      "after_dirty": true,
+      "reopened": true,
+      "other_seven_equal_retained_baseline": true,
+      "native_setter_return": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "document_view_only": false,
+      "document_detailing_mode": false,
+      "raw_model_view_mode": "unknown",
+      "output": {
+        "name": "assembly-fillet-enabled.SLDDRW",
+        "sha256": "d5652478d855541cd41041511f1034555a6a503b4222d5085770d2c72483252f",
+        "size": 25917
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-fillet-enabled-working-copy.SLDDRW",
+        "sha256": "c6593b954b0c96105777253ed161645f28b36b932a293718d26bcd4518793dbf",
+        "size": 24971
+      },
+      "source_artifact": "assembly-defaults-source.SLDDRW"
+    },
+    {
+      "field": "auto_center_marks.assembly_fillets",
+      "native_toggle": {
+        "enum": 448,
+        "option": 0,
+        "value": false
+      },
+      "from": true,
+      "immediate": false,
+      "after_dirty": false,
+      "reopened": false,
+      "other_seven_equal_retained_baseline": true,
+      "native_setter_return": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "document_view_only": false,
+      "document_detailing_mode": false,
+      "raw_model_view_mode": "unknown",
+      "output": {
+        "name": "assembly-fillet-disabled.SLDDRW",
+        "sha256": "0ab3c160f88afed9fa02a00ae10a952aec222078e7503905c88613c97ed87466",
+        "size": 26021
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-fillet-disabled-working-copy.SLDDRW",
+        "sha256": "d5652478d855541cd41041511f1034555a6a503b4222d5085770d2c72483252f",
+        "size": 25917
+      },
+      "source_artifact": "assembly-fillet-enabled.SLDDRW"
+    },
+    {
+      "field": "auto_center_marks.assembly_slots",
+      "native_toggle": {
+        "enum": 449,
+        "option": 0,
+        "value": true
+      },
+      "from": false,
+      "immediate": true,
+      "after_dirty": true,
+      "reopened": true,
+      "other_seven_equal_retained_baseline": true,
+      "native_setter_return": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "document_view_only": false,
+      "document_detailing_mode": false,
+      "raw_model_view_mode": "unknown",
+      "output": {
+        "name": "assembly-slot-enabled.SLDDRW",
+        "sha256": "66f35bb9b3bfcac757973f347a986f5d037e8d4ac2b17e1c3426b3a00f8579e4",
+        "size": 26742
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-slot-enabled-working-copy.SLDDRW",
+        "sha256": "c6593b954b0c96105777253ed161645f28b36b932a293718d26bcd4518793dbf",
+        "size": 24971
+      },
+      "source_artifact": "assembly-defaults-source.SLDDRW"
+    },
+    {
+      "field": "auto_center_marks.assembly_slots",
+      "native_toggle": {
+        "enum": 449,
+        "option": 0,
+        "value": false
+      },
+      "from": true,
+      "immediate": false,
+      "after_dirty": false,
+      "reopened": false,
+      "other_seven_equal_retained_baseline": true,
+      "native_setter_return": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "document_view_only": false,
+      "document_detailing_mode": false,
+      "raw_model_view_mode": "unknown",
+      "output": {
+        "name": "assembly-slot-disabled.SLDDRW",
+        "sha256": "672cd4450b4ee2a1eaa68ec230b2b4356a3af1fe4e967e87b255a2d2288cbf48",
+        "size": 26890
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-slot-disabled-working-copy.SLDDRW",
+        "sha256": "66f35bb9b3bfcac757973f347a986f5d037e8d4ac2b17e1c3426b3a00f8579e4",
+        "size": 26742
+      },
+      "source_artifact": "assembly-slot-enabled.SLDDRW"
+    }
+  ],
+  "native_archive_sha256": "77ff8d00b348c0724174014f5ae0b2b06d639574bd04df157c5357e073277f42",
+  "report_sha256": "9e32c24ccc87451a543ca4746a7cc8c677cfb1e4dfe33048385a1a2e774384d1",
+  "native_trace_sha256": "6f880717c7d2e767051399a40be640dd3511a70a2838ead1a033c6849ed63050",
+  "watchdog_sha256": "542b73dd9ad354c9ded28731754650789a84654621ea9f0b56661eb899e79c20",
+  "owned_exit_confirmed": true,
+  "catalog_after": 0,
+  "private_write_accepted": true,
+  "first_attempt": {
+    "commit": "352ae2019aab8277f26fb527acc9929348680bf6",
+    "failure": "OpenDoc7 did not confirm actual access and resolved normal drawing mode",
+    "zero_native_setters": true,
+    "working_copy_mode_receipt": {
+      "requested": "resolved",
+      "actual": "unknown",
+      "matches_request": null,
+      "options": {},
+      "view_only": false,
+      "actual_read_only": false,
+      "detailing_mode": false,
+      "lightweight_count": 0,
+      "resolved_count": 0,
+      "unloaded_count": 0
+    },
+    "archive_sha256": "30b621bbaf7de23315d35de177f1d7280c9fe71d741bb47a700f4321d5402de5",
+    "report_sha256": "784a87ff80297cf129ac7bd02294521a2df44ba68e411e9cf49f9c103054ff1e",
+    "native_trace_sha256": "1e791c30b1ada9c2eb46826f9dc7890ee799d2211d60b9201d294d99d6bb332a",
+    "preserved_source": {
+      "name": "assembly-defaults-source.SLDDRW",
+      "sha256": "ba756f5915198f9f9b89bbb49c9ccbf36980072f2348694b767db8e83ea13106",
+      "size": 24958
+    },
+    "owned_exit_confirmed": true
+  },
+  "vm_restoration": {
+    "state_before_and_after": "stopped",
+    "pause_idle_before_and_after": "on",
+    "normal_shutdown": true,
+    "final_guest_memory_mib": 5140,
+    "final_guest_c_free_mib": 78774,
+    "final_host_memory_free_percent": 50,
+    "guest_postflight_sha256": "3b886ef5f7ce5107b7f019aafeb973b043d73abe408f1b5e94d27165524af69b",
+    "host_postflight_sha256": "39cc9e6c2f39c859e563a61d5fb2206b65de2cf3aa09846bb05c0838c99d4bfb"
+  }
+}

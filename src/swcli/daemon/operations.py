@@ -37,7 +37,9 @@ from ..hosts.windows_document_detailing import (
 from ..hosts.windows_document_detailing_lines import (
     read_document_detailing_line_options_windows, set_document_detailing_line_option_windows,
 )
-from ..hosts.windows_document_detailing_part_slot import read_part_slot_options_windows, set_part_slot_option_windows
+from ..hosts.windows_document_detailing_part_slot import (
+    read_part_slot_options_windows, set_assembly_option_windows, set_part_slot_option_windows,
+)
 from ..hosts.windows_document_line_font import read_document_line_font_windows, set_document_line_font_windows
 from ..hosts.windows_dimension_format import read_dimension_format_windows, set_dimension_format_windows
 from ..hosts.windows_document_image_quality import read_document_image_quality_windows, set_document_image_quality_windows
@@ -771,6 +773,14 @@ def document_detailing_part_slot_option_set(context: OperationContext, values: D
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
     result = set_part_slot_option_windows(app=context.app, document=context.entry.document, **values)
+    return _with_preference_receipt(result, context)
+
+
+@_register_handler
+def document_detailing_assembly_option_set(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result = set_assembly_option_windows(app=context.app, document=context.entry.document, **values)
     return _with_preference_receipt(result, context)
 
 

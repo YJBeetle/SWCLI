@@ -1,7 +1,8 @@
-"""Storage of the native GB A4 part-slot default; does not insert annotations."""
+"""Storage of bounded native GB A4 center-mark defaults."""
 
 from math import isclose
 
+from ..document_detailing_assembly import assembly_center_mark_guards, validate_assembly_center_mark_edit
 from ..document_detailing_part_slot import (
     PART_SLOT_FIELD, PART_SLOT_GUARDS, PART_SLOT_SNAPSHOT_FIELDS, validate_part_slot_edit,
 )
@@ -13,6 +14,7 @@ from .windows_feature_inspection import _same
 
 READ = "document.detailing-part-slot-options"
 SET = "document.detailing-part-slot-option-set"
+ASSEMBLY_SET = "document.detailing-assembly-option-set"
 REVISION = "33.5.0"
 STANDARD = "swDetailingDimensionStandard"
 GB = "swDetailingStandardGB"
@@ -75,8 +77,8 @@ def _options(document, constants):
     return detailing._read_options(document, constants, fields=PART_SLOT_SNAPSHOT_FIELDS)
 
 
-def _guards_match(options):
-    return all(options[key] is value for key, value in PART_SLOT_GUARDS.items())
+def _guards_match(options, guards=PART_SLOT_GUARDS):
+    return all(options[key] is value for key, value in guards.items())
 
 
 def read_part_slot_options_windows(*, app, document):
@@ -96,23 +98,37 @@ def read_part_slot_options_windows(*, app, document):
 
 
 def set_part_slot_option_windows(*, app, document, field, value, expected_options):
-    result = dict(ok=False, action=SET, write_enabled=False,
+    return _set_option(
+        app, document, field, value, expected_options, action=SET, label="part-slot",
+        validate=validate_part_slot_edit, guards=PART_SLOT_GUARDS,
+    )
+
+
+def set_assembly_option_windows(*, app, document, field, value, expected_options):
+    return _set_option(
+        app, document, field, value, expected_options, action=ASSEMBLY_SET, label="assembly center-mark",
+        validate=validate_assembly_center_mark_edit, guards=assembly_center_mark_guards(field),
+    )
+
+
+def _set_option(app, document, field, value, expected_options, *, action, label, validate, guards):
+    result = dict(ok=False, action=action, write_enabled=False,
                   mutation=dict(attempted=False, may_have_changed=False))
     try:
-        validate_part_slot_edit(field, value, expected_options)
+        validate(field, value, expected_options)
         constants = _constants(app)
         _require_writable(document)
         state = detailing._snapshot(app, document)
         layout = _layout(app, document, state, constants)
         if layout is None:
-            raise ValueError("part-slot writes require an empty first-angle GB A4 drawing behind a part")
+            raise ValueError(f"{label} writes require an empty first-angle GB A4 drawing behind a part")
         before = _options(document, constants)
         result.update(field=field, before=before)
-        if not _guards_match(before):
-            raise ValueError("the other seven drawing defaults must match the calibrated part-slot guards")
+        if not _guards_match(before, guards):
+            raise ValueError(f"the other seven drawing defaults must match the calibrated {label} guards")
         result["write_enabled"] = True
         if before != expected_options:
-            raise ValueError("part-slot defaults no longer match the complete expected_options snapshot")
+            raise ValueError(f"{label} defaults no longer match the complete expected_options snapshot")
         detailing._verify(app, document, state)
         if before[field] is value:
             result.update(ok=True, options=before, changed=False)
@@ -121,22 +137,22 @@ def set_part_slot_option_windows(*, app, document, field, value, expected_option
         desired = {**before, field: value}
         extension = _com_value(document, "Extension")
         result["mutation"] = dict(attempted=True, may_have_changed=True)
-        returned = native_call("part-slot-write", "IModelDocExtension.SetUserPreferenceToggle",
+        returned = native_call(label.replace(" ", "-") + "-write", "IModelDocExtension.SetUserPreferenceToggle",
                                lambda: extension.SetUserPreferenceToggle(
                                    constants[PART_SLOT_SNAPSHOT_FIELDS[field]], constants["swDetailingNoOptionSpecified"], value))
         result["native_return"] = returned if type(returned) is bool else None
         if returned is not True:
-            raise RuntimeError("native part-slot setter did not return strict True")
+            raise RuntimeError(f"native {label} setter did not return strict True")
         observed = detailing._snapshot(app, document)
         result["after_set"] = _options(document, constants)
         detailing._verify(app, document, observed)
         if result["after_set"] != desired or _layout(app, document, observed, constants) != layout:
-            raise RuntimeError("native part-slot setter failed readback or changed a guard or drawing layout")
+            raise RuntimeError(f"native {label} setter failed readback or changed a guard or drawing layout")
         detailing._verify(app, document, state, changed=True)
         final = detailing._snapshot(app, document)
         result["after_dirty"] = _options(document, constants)
         if result["after_dirty"] != desired or _layout(app, document, final, constants) != layout:
-            raise RuntimeError("part-slot defaults or drawing layout changed while marking for saving")
+            raise RuntimeError(f"{label} defaults or drawing layout changed while marking for saving")
         detailing._verify(app, document, (final[0], *state[1:]))
         result.update(ok=True, options=result["after_dirty"], changed=True)
     except Exception as exc:

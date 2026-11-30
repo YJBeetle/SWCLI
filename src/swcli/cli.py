@@ -32,6 +32,7 @@ from .document_annotations import ANNOTATION_FIELDS
 from .document_detailing import DETAILING_FIELDS
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES
 from .document_detailing_lines import DETAILING_LINE_FIELDS
+from .document_detailing_assembly import ASSEMBLY_CENTER_MARK_FIELDS
 from .document_detailing_part_slot import PART_SLOT_FIELD
 from .document_annotation_fonts import ANNOTATION_FONT_WRITABLE_FIELDS
 from .document_display_options import DISPLAY_FIELDS
@@ -473,6 +474,16 @@ def build_parser() -> argparse.ArgumentParser:
     part_slot_writer.add_argument("--if-options", required=True, type=_document_preference_json,
                                   help="complete eight-boolean observed options JSON")
     part_slot_writer.add_argument("--json", action="store_true", dest="as_json")
+    assembly_detailing_writer = document_commands.add_parser(
+        "detailing-assembly-option-set", help="edit a calibrated assembly center-mark drawing default")
+    assembly_detailing_writer.add_argument("--document", dest="document_id", required=True, help="exact d- document ID")
+    assembly_detailing_writer.add_argument("--if-update-stamp", dest="expected_update_stamp", required=True, type=int)
+    add_lease_token(assembly_detailing_writer, required=True)
+    assembly_detailing_writer.add_argument("field", choices=ASSEMBLY_CENTER_MARK_FIELDS)
+    assembly_detailing_writer.add_argument("value", choices=("true", "false"))
+    assembly_detailing_writer.add_argument("--if-options", required=True, type=_document_preference_json,
+                                           help="complete eight-boolean observed options JSON")
+    assembly_detailing_writer.add_argument("--json", action="store_true", dest="as_json")
     units_parser = document_commands.add_parser("units", help="read document length display units")
     add_document_selector(units_parser)
     units_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -1773,8 +1784,8 @@ def _typed_operation(
         if command == "detailing-part-slot-options":
             return ("document.detailing-part-slot-options", {}, args.as_json, args.document_id,
                     args.expected_update_stamp, None)
-        if command == "detailing-part-slot-option-set":
-            return ("document.detailing-part-slot-option-set", {"field": args.field, "value": args.value == "true",
+        if command in ("detailing-part-slot-option-set", "detailing-assembly-option-set"):
+            return ("document." + command, {"field": args.field, "value": args.value == "true",
                     "expected_options": args.if_options}, args.as_json, args.document_id,
                     args.expected_update_stamp, args.lease_id)
         if command == "units":

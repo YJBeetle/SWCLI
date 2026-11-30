@@ -75,36 +75,39 @@ def read(gate, trace, document, expected, *, read_only=False):
     result = gate.command("document", "detailing-part-slot-options", document=document)
     validate_operation_result(READ, result)
     gate.background(result, document)
-    verify_layout_trace(trace.cli(gate, getters=WIDTH, setters=0), 0 if read_only else 1)
-    require(result["options"] == expected and result["write_enabled"] is not read_only,
+    part_slot_eligible = not read_only and all(expected[key] is value for key, value in PART_SLOT_GUARDS.items())
+    verify_layout_trace(trace.cli(gate, getters=WIDTH, setters=0), int(part_slot_eligible))
+    require(result["options"] == expected and result["write_enabled"] is part_slot_eligible,
             "eight-value read or bounded write eligibility differs")
     return result
 
 
-def edit(gate, trace, document, before, value, *, error=None, options=None, stamp=None, lease=None, readonly=False):
+def edit(gate, trace, document, before, value, *, error=None, options=None, stamp=None, lease=None,
+         readonly=False, field=PART_SLOT_FIELD, operation=SET, refusal_reason=None):
     expected = before["options"] if options is None else options
     stamp = before["document"]["update_stamp"] if stamp is None else stamp
     lease = gate.leases[document] if lease is None else lease
-    result = gate.command("document", "detailing-part-slot-option-set", PART_SLOT_FIELD, str(value).lower(),
+    result = gate.command("document", operation.split(".", 1)[1], field, str(value).lower(),
                           "--if-options", json.dumps(expected), "--if-update-stamp", stamp, document=document,
                           lease=lease, expected_error=error)
     transport_error = error in ("DocumentLeaseConflict", "DocumentUpdateConflict")
-    changed = error is None and before["options"][PART_SLOT_FIELD] is not value
+    changed = error is None and before["options"][field] is not value
     blocked = transport_error or readonly
     proof = trace.cli(gate, getters=0 if blocked else WIDTH * (3 if changed else 1), setters=int(changed))
     verify_layout_trace(proof, 0 if blocked else 3 if changed else 1)
     if transport_error:
         return result
-    validate_operation_result(SET, result)
+    validate_operation_result(operation, result)
     gate.background(result, document)
     require(result["mutation"] == dict(attempted=changed, may_have_changed=changed),
             "CLI mutation boundary differs from the native calls")
     if error is not None:
         detail = result["error"]["message"]
-        require(("not writable" if readonly else "complete expected_options") in detail,
+        reason = refusal_reason or ("not writable" if readonly else "complete expected_options")
+        require(reason in detail,
                 "CLI refusal reached an unexpected guard")
     else:
-        require(result["before"] == before["options"] and result["options"] == {**expected, PART_SLOT_FIELD: value}
+        require(result["before"] == before["options"] and result["options"] == {**expected, field: value}
                 and result["changed"] is changed, "CLI writer did not preserve its seven guards")
         if not changed:
             require(result["document"] == before["document"], "same-value CLI call changed the drawing")
@@ -140,10 +143,11 @@ def close_pair(gate, document, foreground):
     return retired
 
 
-def contracts(gate, trace, document, before):
+def contracts(gate, trace, document, before, *, field=PART_SLOT_FIELD, operation=SET,
+              writable=(PART_SLOT_FIELD,), sdk_set="detailing_part_slot_option_set"):
     context = dict(document_id=document, expected_update_stamp=before["document"]["update_stamp"])
     expected = before["options"]
-    parameters = dict(field=PART_SLOT_FIELD, value=expected[PART_SLOT_FIELD], expected_options=expected)
+    parameters = dict(field=field, value=expected[field], expected_options=expected)
     client = Client(endpoint=gate.endpoint, session_id=gate.session, timeout_seconds=600)
     bridge = DaemonBridge(endpoint=gate.endpoint, session_id=gate.session, timeout_seconds=600)
     evidence = gate.record["contracts"] = {}
@@ -154,25 +158,25 @@ def contracts(gate, trace, document, before):
         verify_layout_trace(trace.verify(reply.request_id, READ, getters=WIDTH, setters=0), 1)
     context["lease_id"] = gate.leases[document]
     with gate.boundary("sdk.same-value"):
-        reply = client.document.detailing_part_slot_option_set(**context, **parameters)
+        reply = getattr(client.document, sdk_set)(**context, **parameters)
         evidence["sdk_noop"] = dict(reply.raw)
         result = reply.require_result()
         require(result["changed"] is False and result["options"] == expected
                 and result["document"] == before["document"], "typed SDK same-value call changed the drawing")
-        verify_layout_trace(trace.verify(reply.request_id, SET, getters=WIDTH, setters=0), 1)
+        verify_layout_trace(trace.verify(reply.request_id, operation, getters=WIDTH, setters=0), 1)
     with gate.boundary("mcp.capability"):
-        capability = bridge.call("capabilities", {"operation": SET})
+        capability = bridge.call("capabilities", {"operation": operation})
         evidence["mcp_capability"] = capability
-        schema = capability["result"]["operation_schemas"][SET]
+        schema = capability["result"]["operation_schemas"][operation]
         require(capability["success"] and schema["x-swcli-context"] == dict.fromkeys(context, "required")
-                and schema["properties"]["field"]["enum"] == [PART_SLOT_FIELD]
+                and schema["properties"]["field"]["enum"] == list(writable)
                 and set(schema["properties"]["expected_options"]["required"]) == set(PART_SLOT_SNAPSHOT_FIELDS),
-                "MCP misstated the part-slot write guards")
+                "MCP misstated the detailing write guards")
     with gate.boundary("mcp.same-value"):
-        reply = bridge.call("execute", {"operation": SET, "parameters": parameters, **context})
+        reply = bridge.call("execute", {"operation": operation, "parameters": parameters, **context})
         evidence["mcp_noop"] = reply
         require(reply["success"] and reply["result"] == result, "MCP same-value call differs from typed SDK")
-        verify_layout_trace(trace.verify(reply["request_id"], SET, getters=WIDTH, setters=0), 1)
+        verify_layout_trace(trace.verify(reply["request_id"], operation, getters=WIDTH, setters=0), 1)
 
 
 def verify_legacy_reads(gate, document, expected):
@@ -188,7 +192,7 @@ def acquire(gate, document):
     return gate.command("document", "lease", "acquire", "--ttl-seconds", 1800, document=document)["lease"]["lease_id"]
 
 
-def run(gate, trace, template):
+def prepare_host(gate):
     health = gate.health()
     host = gate.record["host"] = health["host"]
     require(health["server_version"] == __version__ and host["owned_by_daemon"] is True
@@ -199,6 +203,11 @@ def run(gate, trace, template):
     gate.record["native_during"] = solidworks_process_ids()
     require(gate.record["native_during"] == [pid], "native host count or identity differs")
     gate.require_empty()
+    return host
+
+
+def run(gate, trace, template):
+    host = prepare_host(gate)
     made = gate.command("document", "create", "--type", "drawing", "--template", template, "--projection", "first-angle")
     require(made["created"] is True and made["document"]["type"] == 3 and made["views"] == []
             and made["sheet"]["projection"] == "first-angle", "CLI did not create the required empty drawing")
@@ -266,11 +275,11 @@ def run(gate, trace, template):
     gate.record.update(state="completed", success=True, elapsed_seconds=time.monotonic() - gate.group_started)
 
 
-def verify_report(output, watchdog, args):
-    path = output / "public-detailing-part-slot.json"
+def verify_run(output, watchdog, args, *, profile, report_name):
+    path = output / report_name
     report = json.loads(path.read_text(encoding="utf-8"))
     inputs = check_inputs(args)
-    require(report["success"] is True and report["profile"] == PROFILE and report["source_commit"] == args.source_head
+    require(report["success"] is True and report["profile"] == profile and report["source_commit"] == args.source_head
             and report["full_acceptance_eligible"] is False and report["inputs_before"] == report["inputs_after"] == inputs
             and report["runtime"]["mode"] == "wheel" and report["runtime"]["wheel_sha256"] == args.wheel_sha256
             and report["runtime"]["installed_files"] and report["supervision"]["worker_pid"] == watchdog["process_id"]
@@ -284,6 +293,12 @@ def verify_report(output, watchdog, args):
     prefix = report["trace_prefix"]
     require(hashlib.sha256(trace[:prefix["size_bytes"]]).hexdigest() == prefix["sha256"], "native trace changed after the group completed")
     rows = native_trace(trace_path)
+    return path, report, trace_path, rows
+
+
+def verify_report(output, watchdog, args):
+    path, report, trace_path, rows = verify_run(
+        output, watchdog, args, profile=PROFILE, report_name="public-detailing-part-slot.json")
     setters = [row for row in rows if row["phase"] == "begin" and row["call"] == private.gate.SETTER
                and row["operation"] == SET]
     require(len(setters) == 2 and len({row["worker_pid"] for row in setters}) == 1
@@ -311,9 +326,9 @@ def verify_report(output, watchdog, args):
     return report
 
 
-def main(argv=None):
+def supervised_main(argv, *, description, profile, report_name, run_gate):
     args, output, supervision = lines.internal.supervised_worker(
-        __doc__, argv, require_wheel=True, configure_parser=private.readonly.bound_inputs)
+        description, argv, require_wheel=True, configure_parser=private.readonly.bound_inputs)
     require(not args.supervision_probe and _native_windows(), "requires explicitly supervised public native Windows")
     head, runtime, inputs = private.readonly.runtime_inputs(args, check=check_inputs)
     native_before = solidworks_process_ids()
@@ -323,8 +338,8 @@ def main(argv=None):
         sock.bind(("127.0.0.1", 0))
         endpoint = f"127.0.0.1:{sock.getsockname()[1]}"
     gate = lines.PublicGate(directory=output, host_directory=str(output), endpoint=endpoint)
-    gate.record_path = output / "public-detailing-part-slot.json"
-    gate.record.update(profile=PROFILE, source_commit=head, runtime=runtime, supervision=supervision,
+    gate.record_path = output / report_name
+    gate.record.update(profile=profile, source_commit=head, runtime=runtime, supervision=supervision,
                        inputs_before=inputs, native_before=native_before, writes=[],
                        evidence_kind="installed-public-cli-daemon-gate", full_acceptance_eligible=False)
     gate.capture_process, gate.host_handle = lifecycle.capture_process, None
@@ -342,8 +357,13 @@ def main(argv=None):
         finally:
             gate.host_handle.Close()
 
-    return legacy.run_owned_public(gate, str(args.drawing_template), run_gate=run,
+    return legacy.run_owned_public(gate, str(args.drawing_template), run_gate=run_gate,
                                    snapshot_width=WIDTH, confirm_exit=confirm_exit, auxiliary_getters=(LAYOUT_GETTER,))
+
+
+def main(argv=None):
+    return supervised_main(argv, description=__doc__, profile=PROFILE,
+                           report_name="public-detailing-part-slot.json", run_gate=run)
 
 
 if __name__ == "__main__":

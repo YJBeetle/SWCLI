@@ -440,6 +440,15 @@ class DocumentOperations:
         return cast("Response[models.DocumentDetailingPartSlotOptionSetResult]", self._client._execute('document.detailing-part-slot-option-set', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def detailing_assembly_option_set(self, *, field: Literal['auto_center_marks.assembly_holes', 'auto_center_marks.assembly_fillets', 'auto_center_marks.assembly_slots'], value: bool, expected_options: Dict[str, JSONValue], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentDetailingAssemblyOptionSetResult]:
+        """document.detailing-assembly-option-set; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['field'] = field
+        parameters['value'] = value
+        parameters['expected_options'] = expected_options
+        return cast("Response[models.DocumentDetailingAssemblyOptionSetResult]", self._client._execute('document.detailing-assembly-option-set', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def tolerances(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentTolerancesResult]:
         """document.tolerances; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
