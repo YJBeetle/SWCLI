@@ -221,10 +221,6 @@ def _preserve_sweep_worker_receipt(response, request, result, error):
         # Result validation also enforces finite, UTF-8 encodable JSON.
         validate_operation_result(operation, partial)
     except Exception:
-        try:
-            validate_operation_result(operation, minimum)
-        except Exception:
-            return
         partial = minimum
     response["result"] = partial
 
