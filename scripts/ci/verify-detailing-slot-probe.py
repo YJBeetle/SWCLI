@@ -180,7 +180,7 @@ def observe_fixture(app, pid, args, output, engine, report, live, standards):
     engine.step("fixture_after", lambda: fixture_state(app, document, foreground, standards), report, "fixture_after")
 
 
-def run_owned(args, output, supervision, *, mode, profile, work, verify, check=check_inputs):
+def run_owned(args, output, supervision, *, mode, profile, work, verify, check=check_inputs, close_owned=None):
     report = dict(success=False, mode=mode, source_commit=args.source_head, supervision=supervision, cleanup_errors=[])
     engine = gate.Gate(None, output, report)
     report["profile"] = profile
@@ -253,13 +253,16 @@ def run_owned(args, output, supervision, *, mode, profile, work, verify, check=c
                 report["cleanup_errors"].append(dict(stage=name, type=type(exc).__name__, message=str(exc)))
 
         if owned:
-            backend = live.get("backend")
-            document = live.get("document") if backend is None else backend.document
-            foreground = live.get("foreground") if backend is None else backend.foreground
-            if document is not None:
-                tidy("close_drawing", lambda: app.CloseDoc(_com_value(document, "GetTitle")))
-            if foreground is not None:
-                tidy("close_foreground", lambda: app.CloseDoc(_com_value(foreground, "GetTitle")))
+            if close_owned is not None:
+                tidy("close_owned_documents", lambda: close_owned(app, live, output))
+            else:
+                backend = live.get("backend")
+                document = live.get("document") if backend is None else backend.document
+                foreground = live.get("foreground") if backend is None else backend.foreground
+                if document is not None:
+                    tidy("close_drawing", lambda: app.CloseDoc(_com_value(document, "GetTitle")))
+                if foreground is not None:
+                    tidy("close_foreground", lambda: app.CloseDoc(_com_value(foreground, "GetTitle")))
             tidy("catalog_after", lambda: _com_value(app, "GetDocumentCount"))
             tidy("exit_owned", lambda: _com_value(app, "ExitApp"))
         if handle is not None:

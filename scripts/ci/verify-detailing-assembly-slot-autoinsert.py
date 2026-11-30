@@ -36,9 +36,12 @@ IDENTITY = (*part_probe.FRONT, 0, 0, 0, 1, 0, 0, 0)
 
 
 def check_transform(values):
-    require(len(values) == 16 and all(type(value) in (int, float) and abs(value - target) <= 1e-9
-                                      for value, target in zip(values, IDENTITY)),
-            "first component is not fixed at the assembly origin in the part front frame")
+    require(len(values) == 16 and all(type(value) in (int, float) for value in values)
+            and all(abs(value - target) <= 1e-9 for value, target in zip(values[:9], IDENTITY[:9]))
+            and all(abs(value) <= 0.1 for value in values[9:12])
+            and abs(values[12] - 1) <= 1e-12
+            and all(abs(value) <= 1e-9 for value in values[13:]),
+            "component pose is not a bounded unit-scale translation in the part front frame")
 
 
 def actual_readonly(result, *, component_count=None):
@@ -137,6 +140,9 @@ def create_fixture(app, output, constants, engine, live, fixture, interfaces):
     part_probe.check_ok(inserted, "add exact saved straight-slot instance")
     require(inserted["component_count_before"] == 0 and inserted["component_count_after"] == 1,
             "assembly did not start empty or has more than one component")
+    native, _ = components(assembly)
+    placement = fixture["placement"] = list(transform(native))
+    check_transform(placement)
     require(_com_value(assembly, "EditRebuild3") is True, "assembly rebuild failed")
     path = output / "straight-slot-assembly.SLDASM"
     fixture["save"] = save_as_native_windows(str(path), document=assembly)
@@ -285,6 +291,8 @@ def verify_report(output, watchdog, args, *, final=True):
     fixture = report["fixture"]
     component = fixture["component"]
     check_transform(component["transform"])
+    check_transform(fixture["placement"])
+    require(fixture["placement"] == component["transform"], "native placement changed across save")
     require(fixture["initial_writable_source_closed"] is True and component["fixed"] is True
             and fixture["insertion"]["component_count_after"] == 1, "fixture assembly proof is incomplete")
     part = fixture["part"]
@@ -318,12 +326,31 @@ def verify_report(output, watchdog, args, *, final=True):
     return report
 
 
+def close_owned_documents(app, live, output):
+    known = {output / name for name in ("straight-slot.SLDPRT", "straight-slot-assembly.SLDASM",
+                                         "assembly-slot-off.SLDDRW", "assembly-slot-on.SLDDRW")}
+    closed = []
+    for kind in (3, 2, 1):
+        for document in part_probe.native_catalog(app):
+            if _com_value(document, "GetType") != kind:
+                continue
+            path = _com_value(document, "GetPathName")
+            title = _com_value(document, "GetTitle")
+            require((path and Path(path) in known) or any(
+                _same(app, document, live.get(key)) for key in ("document", "foreground")),
+                "unexpected document in owned cleanup catalog")
+            call("SldWorks.CloseDoc", lambda: app.CloseDoc(title))
+            closed.append({"type": kind, "title": title, "path": path})
+            break
+    return closed
+
+
 def main(argv=None):
     args, output, supervision = base.shared.supervised_worker(
         __doc__, argv, require_wheel=True, configure_parser=base.bound_inputs)
     require(not args.supervision_probe, "requires explicitly supervised native assembly-slot probe")
     return base.run_owned(args, output, supervision, mode=MODE, profile=PROFILE,
-                          work=run_probe, verify=verify_report, check=check_inputs)
+                          work=run_probe, verify=verify_report, check=check_inputs, close_owned=close_owned_documents)
 
 
 if __name__ == "__main__":

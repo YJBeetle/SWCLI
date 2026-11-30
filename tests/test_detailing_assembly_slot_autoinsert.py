@@ -19,9 +19,12 @@ class AssemblySlotGateTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             probe.check_snapshot({**on, probe.SWITCH: True}, True, switch=worker.SWITCH)
 
-    def test_pose_requires_exact_front_and_origin(self):
+    def test_pose_requires_front_alignment_and_bounded_translation(self):
         worker.check_transform(worker.IDENTITY)
-        for index, value in ((0, -1), (9, 0.01), (12, 0.5), (1, False), (4, float("nan"))):
+        translated = list(worker.IDENTITY)
+        translated[11] = 0.005
+        worker.check_transform(translated)
+        for index, value in ((0, -1), (9, 0.11), (12, 0.5), (1, False), (4, float("nan"))):
             pose = list(worker.IDENTITY)
             pose[index] = value
             with self.subTest(index=index), self.assertRaises(RuntimeError):

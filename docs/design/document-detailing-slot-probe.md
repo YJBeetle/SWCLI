@@ -133,7 +133,7 @@ swcli document detailing-part-slot-option-set auto_center_marks.part_slots true 
 
 ## 装配槽自动插入独立探针
 
-从已验证的槽零件生成单一固定组件装配。两组均以 `OpenDoc7` 实际只读打开同一份 SLDASM，要求正常解析、单组件、恒等变换和同一配置。枚举 `swDetailingAutoInsertCenterMarksForSlotsAsm=449` 为两份 GB A4 第一角图纸的唯一差异。零件槽及其余自动标注来源均为关。
+从已验证的槽零件生成单一固定组件装配。两组均以 `OpenDoc7` 实际只读打开同一份 SLDASM，要求正常解析、单组件、单位旋转与比例、固定的原生平移和同一配置。枚举 `swDetailingAutoInsertCenterMarksForSlotsAsm=449` 为两份 GB A4 第一角图纸的唯一差异。零件槽及其余自动标注来源均为关。
 
 使用 `scripts/ci/run-detailing-assembly-slot-autoinsert.py`，参数与零件槽独立探针相同，显式开关为 `--execute-owned-assembly-slot-autoinsert`。保留原生视图创建返回、重建后、`SaveAs3` 返回和 `OpenDoc7` 实际只读重开后的前、顶、左视读数。用已核几何的零件边、`IComponent2.GetCorrespondingEntity`、`IEntity.GetComponent` 与 `IView.GetCorrespondingEntity` 绑定标记到同一个组件实例。保留整个运行目录及 SLDPRT、SLDASM、两份 SLDDRW 的摘要。
 
