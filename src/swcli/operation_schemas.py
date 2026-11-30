@@ -185,6 +185,22 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
                                "then": {"required": ["template", "projection"]},
                                "else": {"not": {"required": ["projection"]}}}],
     ),
+    "drawing.bom.list": _operation(
+        "drawing.bom.list", document_id="required", expected_update_stamp="required",
+        lease_id="optional",
+        description="Read the single-sheet drawing's parts-only BOM, including columns and component bindings.",
+    ),
+    "drawing.bom.insert": _operation(
+        "drawing.bom.insert",
+        {"source_document_id": _string(pattern="^d-[a-z0-9]{6}$"),
+         "view_name": _string(minLength=1, maxLength=256), "configuration": _string(minLength=1, maxLength=256),
+         "template": _string(minLength=1, maxLength=1024),
+         "x_mm": _number(exclusiveMinimum=0), "y_mm": _number(exclusiveMinimum=0)},
+        required=("source_document_id", "view_name", "configuration", "template", "x_mm", "y_mm"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        temporary_activation=True,
+        description="Insert one unsplit parts-only BOM using a named assembly view and explicit host template.",
+    ),
     "drawing.standard-views": _operation(
         "drawing.standard-views",
         {"source_document_id": _string(pattern="^d-[a-z0-9]{6}$"), "configuration": _string(minLength=1)},
@@ -982,6 +998,11 @@ def validate_operation_request(
         array = parameters.get("components", parameters.get("target_ids", []))
         if len(set(array)) != len(array):
             raise ValueError("assembly target names/handles must be unique")
+    if operation in ("drawing.bom.list", "drawing.bom.insert"):
+        if type(document_id) is not str or search(r"^d-[a-z0-9]{6}\Z", document_id) is None:
+            raise ValueError("drawing BOM requires an explicit d-... document_id")
+        if type(expected_update_stamp) is not int:
+            raise ValueError("drawing BOM requires an integer expected_update_stamp")
     if operation in ASSEMBLY_MATE_OPERATIONS:
         import re
         if type(document_id) is not str or re.fullmatch(r"d-[a-z0-9]{6}", document_id) is None:

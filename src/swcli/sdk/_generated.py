@@ -105,6 +105,28 @@ class DocumentLeaseOperations:
         return cast("Response[models.DocumentLeaseReleaseResult]", self._client._execute('document.lease.release', parameters, request_id=request_id, lease_id=lease_id))
 
 
+class DrawingBomOperations:
+    def __init__(self, client: Dispatcher) -> None:
+        self._client = client
+
+    def list(self, *, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DrawingBomListResult]:
+        """drawing.bom.list; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.DrawingBomListResult]", self._client._execute('drawing.bom.list', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def insert(self, *, source_document_id: str, view_name: str, configuration: str, template: str, x_mm: float, y_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingBomInsertResult]:
+        """drawing.bom.insert; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['source_document_id'] = source_document_id
+        parameters['view_name'] = view_name
+        parameters['configuration'] = configuration
+        parameters['template'] = template
+        parameters['x_mm'] = x_mm
+        parameters['y_mm'] = y_mm
+        return cast("Response[models.DrawingBomInsertResult]", self._client._execute('drawing.bom.insert', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class AssemblyOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
@@ -708,6 +730,7 @@ class DocumentOperations:
 class DrawingOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
+        self.bom = DrawingBomOperations(client)
 
     def standard_views(self, *, source_document_id: str, configuration: str, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DrawingStandardViewsResult]:
         """drawing.standard-views; runtime validation enforces bounds, conditions and context."""

@@ -156,11 +156,14 @@ def _preserve_preference_receipt(response, operation, result, error):
 
 def _preserve_table_receipt(response, operation, result, error):
     """Retain this request's trusted table boundary after a worker late fault."""
-    if (operation != "document.table-option-set" or not isinstance(result, dict)
+    if (operation not in ("document.table-option-set", "drawing.bom.insert") or not isinstance(result, dict)
             or type(result.get("action")) is not str or result["action"] != operation):
         return response
     mutation = result.get("mutation")
-    if (not isinstance(mutation, dict) or set(mutation) != {"attempted", "may_have_changed"}
+    keys = {"attempted", "may_have_changed"}
+    if operation == "drawing.bom.insert":
+        keys.add("annotation_returned")
+    if (not isinstance(mutation, dict) or set(mutation) != keys
             or any(type(value) is not bool for value in mutation.values())):
         return response
     partial = dict(result)

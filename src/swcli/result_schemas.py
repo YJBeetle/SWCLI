@@ -326,7 +326,35 @@ DRAWING_VIEW = _object({
     "role": {"enum": ["front", "top", "left", "right"]},
 }, ("name", "path", "configuration", "position", "outline", "scale", "transform"))
 
+_BOM_TABLE = _object({
+    "name": STRING, "model": STRING, "configuration": STRING,
+    "matching_views": {"type": "array", "items": STRING, "maxItems": 32},
+    "columns": {"type": "array", "minItems": 1, "maxItems": 12, "items": _object(
+        {"index": INTEGER, "title": STRING, "native_type": INTEGER, "custom_property": STRING},
+        ("index", "title", "native_type", "custom_property"))},
+    "rows": {"type": "array", "minItems": 1, "maxItems": 64, "items": _object({
+        "index": INTEGER, "header": BOOL,
+        "cells": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 512}},
+        "components": {"type": "array", "maxItems": 256, "items": _object(
+            {"name": STRING, "path": STRING, "configuration": STRING},
+            ("name", "path", "configuration"))},
+    }, ("index", "header", "cells", "components"))},
+}, ("name", "model", "configuration", "matching_views", "columns", "rows"))
+_BOM_OBSERVATION = {"sheet_name": STRING, "tables": {"type": "array", "items": _BOM_TABLE, "maxItems": 1}}
+
 _RESULT_FIELDS = {
+    "drawing.bom.list": ({**_BOM_OBSERVATION, "read_only": BOOL}, ("document", "sheet_name", "tables", "read_only")),
+    "drawing.bom.insert": ({
+        **_BOM_OBSERVATION,
+        "view_name": STRING,
+        "template_path": STRING,
+        "source_unchanged": BOOL,
+        "mutation": _object({"attempted": BOOL, "may_have_changed": BOOL, "annotation_returned": BOOL},
+                            ("attempted", "may_have_changed", "annotation_returned")),
+        "cleanup_errors": {"type": "array", "items": _object({"stage": STRING, "error": ERROR},
+                                                            ("stage", "error"))},
+    }, ("document", "sheet_name", "tables", "view_name", "template_path", "source_unchanged",
+        "mutation", "cleanup_errors")),
     "drawing.standard-views": ({
         "coordinate_system": {"const": "sheet"},
         "source_document_id": DOCUMENT["properties"]["document_id"],
@@ -1813,6 +1841,15 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name == "drawing.bom.insert":
+        schema["required"].append("mutation")
+        schema["then"]["properties"] = {
+            "source_unchanged": {"const": True},
+            "tables": {"minItems": 1},
+            "cleanup_errors": {"maxItems": 0},
+            "mutation": {"properties": {key: {"const": True} for key in
+                         ("attempted", "may_have_changed", "annotation_returned")}},
+        }
     if name == ASSEMBLY_MATE_CREATE:
         schema["required"].append("mutation")
     if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE):

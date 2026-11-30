@@ -278,6 +278,93 @@ class DocumentCreateResult(_DocumentCreateResultRequired, total=False):
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
+class DrawingBomListParameters(TypedDict):
+    pass
+
+
+class DrawingBomListResultTablesItemColumnsItem(TypedDict):
+    index: int
+    title: str
+    native_type: int
+    custom_property: str
+
+
+class DrawingBomListResultTablesItemRowsItemComponentsItem(TypedDict):
+    name: str
+    path: str
+    configuration: str
+
+
+class DrawingBomListResultTablesItemRowsItem(TypedDict):
+    index: int
+    header: bool
+    cells: List[str]
+    components: List[DrawingBomListResultTablesItemRowsItemComponentsItem]
+
+
+class DrawingBomListResultTablesItem(TypedDict):
+    name: str
+    model: str
+    configuration: str
+    matching_views: List[str]
+    columns: List[DrawingBomListResultTablesItemColumnsItem]
+    rows: List[DrawingBomListResultTablesItemRowsItem]
+
+
+class _DrawingBomListResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.bom.list']
+
+
+class DrawingBomListResult(_DrawingBomListResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet_name: str
+    tables: List[DrawingBomListResultTablesItem]
+    read_only: bool
+
+
+class DrawingBomInsertParameters(TypedDict):
+    source_document_id: str
+    view_name: str
+    configuration: str
+    template: str
+    x_mm: float
+    y_mm: float
+
+
+class DrawingBomInsertResultMutation(TypedDict):
+    attempted: bool
+    may_have_changed: bool
+    annotation_returned: bool
+
+
+class DrawingBomInsertResultCleanupErrorsItem(TypedDict):
+    stage: str
+    error: DocumentCreateResultError
+
+
+class _DrawingBomInsertResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.bom.insert']
+    mutation: DrawingBomInsertResultMutation
+
+
+class DrawingBomInsertResult(_DrawingBomInsertResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet_name: str
+    tables: List[DrawingBomListResultTablesItem]
+    view_name: str
+    template_path: str
+    source_unchanged: bool
+    cleanup_errors: List[DrawingBomInsertResultCleanupErrorsItem]
+
+
 class DrawingStandardViewsParameters(TypedDict):
     source_document_id: str
     configuration: str
@@ -336,12 +423,6 @@ class AssemblyAddComponentParameters(_AssemblyAddComponentParametersRequired, to
     z_mm: float
 
 
-class AssemblyAddComponentResultComponent(TypedDict):
-    name: str
-    path: str
-    configuration: str
-
-
 class AssemblyAddComponentResultPlacementRequestedCenter(TypedDict):
     x: float
     y: float
@@ -365,7 +446,7 @@ class AssemblyAddComponentResult(_AssemblyAddComponentResultRequired, total=Fals
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
     inserted: Literal[True]
-    component: AssemblyAddComponentResultComponent
+    component: DrawingBomListResultTablesItemRowsItemComponentsItem
     component_count_before: int
     component_count_after: int
     placement: AssemblyAddComponentResultPlacement
@@ -4012,8 +4093,7 @@ class AssemblyTargetsValidateResult(_AssemblyTargetsValidateResultRequired, tota
     unchanged: Literal[True]
 
 
-class AssemblyMatesListParameters(TypedDict):
-    pass
+AssemblyMatesListParameters = DrawingBomListParameters
 
 
 class AssemblyMatesListResultMatesItemEndpointsItem(TypedDict):
