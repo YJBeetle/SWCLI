@@ -40,7 +40,6 @@ from .operations import (
     UPDATE_STAMP_OPERATIONS,
     execute_operation,
     preserve_image_quality_finalization_failure,
-    preserve_sweep_failure,
     preserve_save_finalization_failure,
 )
 from .timeouts import validate_timeout
@@ -188,6 +187,46 @@ def _preserve_table_or_detail_receipt(response, operation, result, error):
         partial = {"ok": False, "action": operation, "mutation": dict(mutation), "error": partial["error"]}
     response["result"] = partial
     return response
+
+
+def _preserve_sweep_worker_receipt(response, request, result, error):
+    """Retain the sweep mutation boundary when worker postflight loses its payload."""
+    operation = "feature.sweep"
+    if (request["operation"] != operation or not isinstance(result, dict)
+            or type(result.get("action")) is not str or result["action"] != operation):
+        return
+    mutation = result.get("mutation")
+    if (not isinstance(mutation, dict)
+            or set(mutation) != {"attempted", "creation_returned", "may_have_changed"}
+            or any(type(value) is not bool for value in mutation.values())):
+        return
+
+    detail = {"type": "SweepFinalizationFailed", "message": _safe_error_text(error)}
+    previous = result.get("error")
+    if (result.get("ok") is False and isinstance(previous, dict)
+            and isinstance(previous.get("type"), str) and isinstance(previous.get("message"), str)):
+        detail = {key: _safe_error_text(previous[key]) for key in ("type", "message", "stage")
+                  if isinstance(previous.get(key), str)}
+    cleanup = {"stage": "worker-postflight", "error": _safe_error_text(error)}
+
+    # Source IDs are required on sweep failures. Use the original request's
+    # validated IDs if optional observation data cannot be carried to the wire.
+    parameters = request["parameters"]
+    minimum = {"ok": False, "action": operation, "mutation": dict(mutation), "error": detail,
+               "sketch_id": parameters.get("sketch_id"), "path_sketch_id": parameters.get("path_sketch_id"),
+               "cleanup_errors": [cleanup]}
+    partial = dict(result, ok=False, mutation=dict(mutation), error=detail)
+    try:
+        partial["cleanup_errors"] = [*result["cleanup_errors"], cleanup]
+        # Result validation also enforces finite, UTF-8 encodable JSON.
+        validate_operation_result(operation, partial)
+    except Exception:
+        try:
+            validate_operation_result(operation, minimum)
+        except Exception:
+            return
+        partial = minimum
+    response["result"] = partial
 
 
 def _preserve_mate_mutation_receipt(response, operation, result, error):
@@ -648,8 +687,7 @@ def _worker_main(
                     response["result"] = preserve_image_quality_finalization_failure(
                         str(request["operation"]), result, exc,
                         session_id=str(request.get("session_id") or DEFAULT_SESSION_ID))
-                if request["operation"] == "feature.sweep" and isinstance(result, dict):
-                    response["result"] = preserve_sweep_failure(result, exc, stage="worker-postflight")
+                _preserve_sweep_worker_receipt(response, request, result, exc)
                 if _preserve_step_receipt(response, request, result, exc):
                     command_state_failed = True
                 elif request["operation"] in ("document.save-as", "document.export", "part.create-box") and isinstance(result, dict):

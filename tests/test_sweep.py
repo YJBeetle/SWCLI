@@ -142,3 +142,67 @@ class SweepTests(unittest.TestCase):
                     with self.assertRaisesRegex(native._FeatureError, "unexpected endpoint sweep Direction"):
                         observe()
                 self.assertEqual(releases, [True])
+
+
+class SweepWorkerReceiptTests(unittest.TestCase):
+    def test_real_worker_postflight_validation_and_wire_keep_mutation(self):
+        import io
+        import json
+
+        from swcli import PROTOCOL_VERSION
+        from swcli.daemon import server
+
+        request = dict(api_version=PROTOCOL_VERSION, request_id="sweep-postflight", operation="feature.sweep",
+                       parameters=PARAMETERS, document_id="d-target", expected_update_stamp=12)
+        mutation = dict(attempted=True, creation_returned=True, may_have_changed=True)
+        first_error = dict(type="NativeSweepFailure", message="first native error", stage="read-definition")
+        cases = (
+            ("non-finite metric", {"metrics": {"volume_mm3": math.nan}}, False),
+            ("non-JSON observation", {"metrics": {"observation": object()}}, False),
+            ("schema-only failure", {"metrics": {"solid_body_count": 2}}, False),
+            ("invalid success can retain safe feature metadata", {"ok": True}, True),
+        )
+        for name, fields, checked_full in cases:
+            with self.subTest(case=name):
+                result = dict(ok=False, action="feature.sweep", mutation=mutation, error=first_error,
+                              cleanup_errors=[], feature={"name": "Sweep1", "type": "Sweep"}, **PARAMETERS)
+                result.update(fields)
+                responses, lifecycle = Mock(), Mock()
+                com = Mock()
+                app = SimpleNamespace(GetProcessID=1234, RevisionNumber="33.5.0")
+                with patch.dict("sys.modules", {"pythoncom": Mock(), "win32com": Mock(client=com),
+                                                "win32com.client": com}), \
+                        patch.object(server, "acquire_resident_app", return_value=(app, False)), \
+                        patch.object(server, "wait_windows_host_ready", return_value=0), \
+                        patch.object(server, "DocumentRegistry"), \
+                        patch.object(server, "_describe_app", return_value={"process_id": 1234}), \
+                        patch.object(server, "_wait_for_worker_request", side_effect=[request, None]), \
+                        patch.object(server, "execute_operation", return_value=result) as execute:
+                    server._worker_main(Mock(), responses, lifecycle, False, 120, True)
+                execute.assert_called_once()
+                responses.put.assert_called_once()
+                worker_response = responses.put.call_args.args[0]
+                self.assertEqual(worker_response["error"]["code"], "OperationResultInvalid")
+
+                handler = object.__new__(server.SwclidRequestHandler)
+                handler.rfile = io.BytesIO(json.dumps(request).encode() + b"\n")
+                handler.wfile = io.BytesIO()
+                handler.connection = Mock()
+                handler.server = Mock()
+                handler.server.security = server.ServerSecurity()
+                handler.server.workspace = None
+                handler.server.manager.call.return_value = worker_response
+                handler.handle()
+                response = json.loads(handler.wfile.getvalue())
+                self.assertEqual(response["error"]["code"], "OperationResultInvalid")
+                partial = response["result"]
+                self.assertEqual(partial["mutation"], mutation)
+                self.assertEqual(partial["cleanup_errors"][0]["stage"], "worker-postflight")
+                if checked_full:
+                    self.assertEqual(partial["feature"], result["feature"])
+                    self.assertEqual(partial["error"]["type"], "SweepFinalizationFailed")
+                else:
+                    self.assertNotIn("metrics", partial)
+                    self.assertNotIn("feature", partial)
+                    self.assertEqual(partial["error"], first_error)
+                validate_operation_result("feature.sweep", partial)
