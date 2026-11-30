@@ -192,3 +192,103 @@ def custom_roundtrip(calibration, document, front, case):
     calibration.report_changed()
     calibration.persist()
     return reopened
+
+
+GENERATION_FIELD = "bent_leader.enabled"
+
+
+def generate_fixture(calibration, document, case):
+    """Seed one custom field, copy once, and export only the proven current name."""
+    from .document_annotations import ANNOTATION_FIELDS
+
+    name = calibration.args.custom_name
+    require(re.fullmatch(r"SWCLI_Custom_GB_[0-9a-f]{12}", name), "invalid generated custom name")
+    destination = calibration.output / (name + ".sldstd")
+    require(not destination.exists() and not destination.is_symlink(), "generation output already exists")
+    baseline = Path(case["baseline"]["path"])
+    baseline_info = {"sha256": case["baseline"]["sha256"], "size": case["baseline"]["size"]}
+    require(file_info(baseline)[0] == baseline_info, "source drawing bytes differ from baseline")
+    require(Path(calibration.get(document, "GetPathName", "generate")).resolve() == baseline,
+            "generation target is not the owned baseline drawing")
+    row = case["fixture_generation"] = {"expected_name": name, "field": GENERATION_FIELD,
+                                        "steps": {}, "output": str(destination)}
+    calibration.report_changed()
+    state = list(calibration.call("generate.state", lambda: calibration.native_state(document)))
+    edit = calibration.writable(document, "generate")
+    guard = calibration.call("generate.capture-identity", lambda: capture_foreground(calibration.app, document))
+
+    def verify(known, label):
+        calibration.call(label + ".verify-identity", lambda: verify_foreground(calibration.app, document, guard))
+        calibration.call(label + ".verify-edit", lambda: calibration.verify_context(calibration.app, document, edit))
+        require(list(calibration.call(label + ".verify-state", lambda: calibration.native_state(document))) == known,
+                "generation state changed while observing the document")
+
+    def observe(known, stage):
+        label = "generate." + stage
+        verify(known, label + ".before-read")
+        snapshot = calibration.standard_observe(document, "drawing", document, known, edit, label)
+        identity = read_identity(calibration, document, label)
+        row[stage] = {"identity": identity, "profile": snapshot, "state": known}
+        calibration.report_changed()
+        calibration.persist()
+        verify(known, label + ".after-read")
+        return row[stage]
+
+    def call_once(method, action):
+        label = "generate." + method
+        calibration.mutation_guard(document, document, state, edit, label + ".guard")
+        verify(state, label + ".preflight")
+        receipt = row["steps"][method] = {"attempted": True, "may_have_changed": True}
+        calibration.report_changed()
+        receipt["native_return"] = calibration.call(label + ".once", action)
+        calibration.report_changed()
+        calibration.persist()
+        require(receipt["native_return"] is True, method + " did not return strict True")
+
+    before = observe(state, "before")
+    builtin = {item.strip().casefold() for item in before["identity"]["supplied_names"]}
+    require(state[0] == 3 and state[2] is False and before["profile"]["standard"] == {"value": "gb", "native_value": 7}
+            and before["identity"]["name"].casefold() == "gb" and "gb" in builtin and name.casefold() not in builtin,
+            "fixture generation needs a clean drawing with the built-in GB standard selected")
+    field = ANNOTATION_FIELDS[GENERATION_FIELD]
+    require((calibration.constants["swDetailingAnnotationUseBentLeaders"],
+             calibration.constants["swDetailingNoOptionSpecified"]) == (field["preference"], field["option"]),
+            "installed bent-leader toggle ID differs")
+
+    def observed_toggle(snapshot):
+        node = snapshot["profile"]["observed_defaults"]["annotations"][GENERATION_FIELD]
+        require(type(node["value"]) is bool and node["value"] is node["native_value"], "invalid native toggle")
+        return node["value"]
+
+    old = observed_toggle(before)
+    target = not old
+    row["toggle"] = {"before": old, "requested": target}
+    calibration.report_changed()
+    extension = calibration.get(document, "Extension", "generate")
+    call_once("SetUserPreferenceToggle", lambda: extension.SetUserPreferenceToggle(field["preference"], field["option"], target))
+    state = calibration.changed_context(document, document, state, edit, "generate.after-toggle")
+    seeded = observe(state, "seeded")
+    require(observed_toggle(seeded) is target, "seed toggle did not read back")
+    current_name = seeded["identity"]["name"].strip().casefold()
+    require(current_name not in builtin and current_name not in BUILTIN_NAMES and current_name != name.casefold(),
+            "GB edit did not expose a distinct current custom name; use the separate UI fixture procedure")
+    call_once("CopyDraftingStandard", lambda: extension.CopyDraftingStandard(name))
+    state = calibration.changed_context(document, document, state, edit, "generate.after-copy")
+    copied = observe(state, "copied")
+    require(copied["identity"]["name"] == name,
+            "CopyDraftingStandard did not select the requested custom name; use the separate UI fixture procedure")
+    require(calibration.standard_key(copied["profile"]["observed_defaults"]) ==
+            calibration.standard_key(seeded["profile"]["observed_defaults"]), "Copy changed the sampled drafting settings")
+    require(not destination.exists() and not destination.is_symlink(), "generation output became occupied")
+    call_once("SaveDraftingStandard", lambda: extension.SaveDraftingStandard(str(destination)))
+    exported, _ = file_info(destination)
+    calibration.source_file(destination, "generated-custom-standard")
+    after = observe(state, "after_export")
+    require(calibration.standard_key(after) == calibration.standard_key(copied),
+            "export changed current name, sampled profile or drawing state")
+    require(file_info(baseline)[0] == baseline_info, "source drawing bytes changed during fixture generation")
+    row["fixture"] = {"path": str(destination), **exported}
+    row["baseline_unchanged"] = True
+    row["success"] = True
+    calibration.report_changed()
+    calibration.persist()

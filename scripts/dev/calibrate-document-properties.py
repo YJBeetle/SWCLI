@@ -105,7 +105,7 @@ def arguments():
     parser.add_argument("--attach-pid", type=int, required=True)
     parser.add_argument("--owned-interface-stdin", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--isolated-host", action="store_true", help="Observe other SW process changes without requiring their survival; target guards remain strict")
-    parser.add_argument("--stage", choices=("read", "fonts", "display", "standards", "standards-prepare", "standards-custom"), required=True)
+    parser.add_argument("--stage", choices=("read", "fonts", "display", "standards", "standards-prepare", "standards-custom", "standards-custom-generate"), required=True)
     parser.add_argument("--output", help="New independent directory below C:\\Workspace")
     parser.add_argument("--swconst", help="Installed official swconst.tlb")
     parser.add_argument("--prepared-inputs", help="Manifest of this owned run's independently prepared GB native copies")
@@ -123,8 +123,11 @@ def arguments():
     if args.stage == "standards-custom":
         if not all(custom_args) or not args.owned_interface_stdin or not args.isolated_host:
             parser.error("standards-custom requires explicit fixture, hash, native name and an owned worker")
+    elif args.stage == "standards-custom-generate":
+        if args.custom_fixture or args.custom_sha256 or not args.custom_name or not args.owned_interface_stdin or not args.isolated_host:
+            parser.error("fixture generation requires an owned worker and a generated name only")
     elif any(value is not None for value in custom_args):
-        parser.error("custom fixture arguments require standards-custom")
+        parser.error("custom fixture arguments require a custom standards stage")
     return args
 
 
@@ -273,11 +276,11 @@ class Calibration:
         self.report_changed()
         wanted.update(name for spec in ANNOTATIONS.values() for name in spec[1:])
         self.report_changed()
-        if self.args.stage in ("standards", "standards-prepare", "standards-custom"):
+        if self.args.stage in ("standards", "standards-prepare", "standards-custom", "standards-custom-generate"):
             wanted.update(("swDetailingGeometricTolerance", "swDetailingDetailView",
                            "swDetailingAuxiliaryView", "swDetailingSectionView"))
             self.report_changed()
-        if self.args.stage == "standards-custom":
+        if self.args.stage in ("standards-custom", "standards-custom-generate"):
             wanted.add("swDetailingDimensionStandardName")
             self.report_changed()
         library = self.call("pythoncom.LoadTypeLib.swconst", lambda: self.pythoncom.LoadTypeLib(str(path)))
@@ -1426,6 +1429,22 @@ class Calibration:
         self.report_changed()
         self.persist()
 
+    def run_generated_custom_fixture(self):
+        from swcli._drafting_standard_calibration import generate_fixture
+
+        row = {"kind": "drawing", "success": False}
+        self.report["cases"].append(row)
+        self.report_changed()
+        drawing, row["baseline"] = self.create("drawing", "custom-generation-target")
+        self.report_changed()
+        generate_fixture(self, drawing, row)
+        self.close(drawing, "custom-generation.close-drawing")
+        self.restore("custom-generation.restore")
+        row["success"] = True
+        self.report_changed()
+        self.persist()
+
+
     def cleanup(self):
         self.cleanup_mode = True
         if self.trusted:
@@ -1519,7 +1538,7 @@ class Calibration:
         self.save_native, self.open_native = save_as_native_windows, open_windows_document_with_handle
         self.rectangle, self.extrude, self.measure = create_rectangle_sketch_windows_with_handle, extrude_sketch_windows_with_handle, measure_part_windows
         self.writable_context = _writable_context
-        if self.args.stage in ("standards", "standards-prepare", "standards-custom"):
+        if self.args.stage in ("standards", "standards-prepare", "standards-custom", "standards-custom-generate"):
             from swcli.hosts.windows_document_drafting_standard import _read_snapshot, _require_calibrated_native_host
             from swcli.hosts.native_trace import trace_native_request, native_call
             # Only this Python diagnostic process is affected; no SW setting or
@@ -1532,20 +1551,24 @@ class Calibration:
         pythoncom.CoInitialize()
         try:
             self.attach()
-            if self.args.stage in ("standards", "standards-prepare", "standards-custom"):
+            if self.args.stage in ("standards", "standards-prepare", "standards-custom", "standards-custom-generate"):
                 self.standard_catalog()
             if getattr(self.args, 'prepared_inputs', None):
                 require(self.args.stage == 'standards', 'prepared inputs only serve the standard-36 group')
                 self.load_prepared_inputs()
-            if self.args.stage == "standards-custom":
-                from swcli._drafting_standard_calibration import stage_fixture
+            if self.args.stage in ("standards-custom", "standards-custom-generate"):
                 require(not self.originals and self.original_foreground is None,
                         "custom roundtrip requires an empty owned host")
                 self.call("custom-native-host", lambda: _require_calibrated_native_host(self.app))
-                self.custom_input = stage_fixture(self)
-                self.run_case("drawing")
-                self.custom_input = self.custom_export
-                self.run_case("drawing")
+                if self.args.stage == "standards-custom-generate":
+                    self.run_generated_custom_fixture()
+                else:
+                    from swcli._drafting_standard_calibration import stage_fixture
+
+                    self.custom_input = stage_fixture(self)
+                    self.run_case("drawing")
+                    self.custom_input = self.custom_export
+                    self.run_case("drawing")
             else:
                 for kind in ("part", "assembly", "drawing"):
                     self.run_case(kind)

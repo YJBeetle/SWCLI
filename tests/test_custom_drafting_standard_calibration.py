@@ -2,6 +2,7 @@
 
 import copy
 import importlib.util
+import os
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -31,8 +32,20 @@ class CustomFixtureControls(unittest.TestCase):
                 custom.fixture_input(source, "0" * 64, "SWCLI Test", workspace)
             with self.assertRaisesRegex(RuntimeError, "non-built-in"):
                 custom.fixture_input(source, evidence["sha256"], "iso", workspace)
+
+    def test_rejects_symlink_aliases(self):
+        with tempfile.TemporaryDirectory() as output:
+            workspace = Path(output).resolve()
+            source = workspace / "Custom.sldstd"
+            source.write_bytes(b"portable-test-input")
+            evidence, _ = custom.file_info(source)
             alias = workspace / "Alias.sldstd"
-            alias.symlink_to(source)
+            try:
+                alias.symlink_to(source)
+            except OSError as error:
+                if os.name == "nt" and getattr(error, "winerror", None) == 1314:
+                    self.skipTest("Windows account lacks symlink privilege")
+                raise
             with self.assertRaisesRegex(RuntimeError, "regular non-reparse"):
                 custom.fixture_input(alias, evidence["sha256"], "SWCLI Test", workspace)
             sub = workspace / "Sub"
@@ -119,8 +132,10 @@ class CustomImportPersistence(unittest.TestCase):
         cal.report["cases"].append(case)
         # The adapter's production identity guard is covered separately. Here
         # fake documents lack drawing-sheet COM handles for that guard.
-        self.enterContext(patch.object(custom, "capture_foreground", return_value=(front, (), ())))
-        self.enterContext(patch.object(custom, "verify_foreground"))
+        for mock_guard in (patch.object(custom, "capture_foreground", return_value=(front, (), ())),
+                           patch.object(custom, "verify_foreground")):
+            mock_guard.start()
+            self.addCleanup(mock_guard.stop)
         return cal, doc, front, case
 
     def test_same_gb_integer_can_have_independent_custom_name_and_linked_profile(self):
@@ -190,3 +205,100 @@ class CustomImportPersistence(unittest.TestCase):
             doc.extension.SaveDraftingStandard.assert_not_called()
             cal.save_native.assert_not_called()
             self.assertNotIn("load_return", case["custom"])
+
+
+class CustomFixtureGeneration(unittest.TestCase):
+    def setup_generation(self, folder, *, seed_name="GB-MODIFIED", copy_selects=True, copied=True):
+        cal, drawing, _ = standard_fixture(3)
+        cal.output = Path(folder).resolve()
+        name = "SWCLI_Custom_GB_0123456789ab"
+        cal.args.custom_name = name
+        cal.app.ActiveDoc = drawing
+        cal.constants["swDetailingDimensionStandardName"] = 199
+        cal.constants["swDetailingAnnotationUseBentLeaders"] = 375
+        baseline = cal.output / "baseline.SLDDRW"
+        baseline.write_bytes(b"opaque baseline drawing")
+        drawing.path = str(baseline)
+        drawing.standard_name = "GB"
+        drawing.extension.GetUserPreferenceString = lambda pref, option: drawing.standard_name
+        drawing.extension.GetDraftingStandardNames = lambda: ("GB", "ANSI", "ISO")
+        def seed(pref, option, value):
+            self.assertEqual((pref, option, value), (375, 0, False))
+            drawing.annotations[custom.GENERATION_FIELD] = value
+            drawing.standard_name = seed_name
+            drawing.dirty = True
+            return True
+        def copy_to(requested):
+            if copy_selects:
+                drawing.standard_name = requested
+            return copied
+        def save(path):
+            self.assertEqual(drawing.standard_name, name)
+            Path(path).write_bytes(b"opaque fabricated unit-test export")
+            return True
+        drawing.extension.SetUserPreferenceToggle = Mock(side_effect=seed)
+        drawing.extension.CopyDraftingStandard = Mock(side_effect=copy_to)
+        drawing.extension.SaveDraftingStandard = Mock(side_effect=save)
+        cal.report["revision"] = "33.5.0"
+        case = {"kind": "drawing", "success": False, "baseline": {"path": str(baseline), **custom.file_info(baseline)[0]}}
+        cal.report["cases"].append(case)
+        for mock_guard in (patch.object(custom, "capture_foreground", return_value=(drawing, (), None)),
+                           patch.object(custom, "verify_foreground")):
+            mock_guard.start()
+            self.addCleanup(mock_guard.stop)
+        return cal, drawing, case
+
+    def test_one_seed_one_copy_one_export_and_verifiable_handoff(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cal, drawing, case = self.setup_generation(folder)
+            custom.generate_fixture(cal, drawing, case)
+            case["success"] = True
+            ext = drawing.extension
+            ext.SetUserPreferenceToggle.assert_called_once_with(375, 0, False)
+            ext.CopyDraftingStandard.assert_called_once_with(cal.args.custom_name)
+            ext.SaveDraftingStandard.assert_called_once()
+            receipt = driver.generated_fixture_receipt(cal.report, cal.args.custom_name, cal.output)
+            self.assertEqual(receipt["native_name"], cal.args.custom_name)
+            self.assertEqual(receipt["profile"]["standard"], {"value": "gb", "native_value": 7})
+            self.assertTrue(receipt["source_drawing"]["unchanged_after_close"])
+            Path(receipt["fixture"]["path"]).write_bytes(b"substituted")
+            with self.assertRaisesRegex(RuntimeError, "fixture bytes differ"):
+                driver.generated_fixture_receipt(cal.report, cal.args.custom_name, cal.output)
+
+    def test_ambiguous_seed_or_copy_never_reaches_export(self):
+        versions = (("GB", True, True, "distinct current custom", 0),
+                    ("GB-MODIFIED", False, True, "did not select", 1),
+                    ("GB-MODIFIED", True, False, "strict True", 1),
+                    ("GB-MODIFIED", True, 1, "strict True", 1))
+        for seed, selects, returned, reason, copy_count in versions:
+            with self.subTest(seed=seed, selects=selects, returned=returned), tempfile.TemporaryDirectory() as folder:
+                cal, drawing, case = self.setup_generation(folder, seed_name=seed, copy_selects=selects, copied=returned)
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    custom.generate_fixture(cal, drawing, case)
+                drawing.extension.SetUserPreferenceToggle.assert_called_once()
+                self.assertEqual(drawing.extension.CopyDraftingStandard.call_count, copy_count)
+                drawing.extension.SaveDraftingStandard.assert_not_called()
+                self.assertNotIn("fixture", case["fixture_generation"])
+
+    def test_native_failure_retains_first_attempt_and_no_repeat(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cal, drawing, case = self.setup_generation(folder)
+            def fail(name):
+                self.assertEqual(case["fixture_generation"]["steps"]["CopyDraftingStandard"],
+                                 {"attempted": True, "may_have_changed": True})
+                raise RuntimeError("first copy failure")
+            drawing.extension.CopyDraftingStandard.side_effect = fail
+            with self.assertRaisesRegex(RuntimeError, "first copy failure"):
+                custom.generate_fixture(cal, drawing, case)
+            drawing.extension.CopyDraftingStandard.assert_called_once()
+            drawing.extension.SaveDraftingStandard.assert_not_called()
+
+    def test_refuses_source_drawing_drift_before_first_native_mutation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cal, drawing, case = self.setup_generation(folder)
+            Path(case["baseline"]["path"]).write_bytes(b"substituted source")
+            with self.assertRaisesRegex(RuntimeError, "source drawing bytes differ"):
+                custom.generate_fixture(cal, drawing, case)
+            drawing.extension.SetUserPreferenceToggle.assert_not_called()
+            drawing.extension.CopyDraftingStandard.assert_not_called()
+            drawing.extension.SaveDraftingStandard.assert_not_called()
