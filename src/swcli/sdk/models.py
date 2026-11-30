@@ -1208,6 +1208,46 @@ class DocumentTableOptionSetResult(_DocumentTableOptionSetResultRequired, total=
     native_returned: bool
 
 
+DocumentHoleTableOptionsParameters = DocumentLineFontParameters
+
+
+class _DocumentHoleTableOptionsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.hole-table-options']
+
+
+class DocumentHoleTableOptionsResult(_DocumentHoleTableOptionsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    options: Dict[str, JSONValue]
+
+
+class DocumentHoleTableOptionSetParameters(TypedDict):
+    field: Literal['hole.box_border', 'hole.grid_border']
+    value: Literal['thin', 'normal', 'thick']
+    expected_options: Dict[str, JSONValue]
+
+
+class _DocumentHoleTableOptionSetResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.hole-table-option-set']
+
+
+class DocumentHoleTableOptionSetResult(_DocumentHoleTableOptionSetResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    field: Literal['hole.box_border', 'hole.grid_border']
+    before: Dict[str, JSONValue]
+    options: Dict[str, JSONValue]
+    changed: bool
+    mutation: DrawingBomEditResultMutation
+    native_returned: bool
+
+
 DocumentAnnotationOptionsParameters = DocumentLineFontParameters
 
 

@@ -37,7 +37,7 @@ def part_geometry(document, call):
 
 
 def prepare_case(app, output, constants, plane, reverse, call, case, report, live,
-                 *, profile_kind, drawing_template):
+                 *, profile_kind, drawing_template, filename_stem="annotations"):
     kind, suffix = KINDS[profile_kind]
     case.update(kind=profile_kind, document_type=kind, preparation_only=True, success=False)
     if profile_kind == "drawing":
@@ -71,7 +71,7 @@ def prepare_case(app, output, constants, plane, reverse, call, case, report, liv
         case["configurations_before"] = call("read-drawing-empty-configurations-before",
                                              lambda: _inspect_configurations(document))
         empty_drawing_configurations(case["configurations_before"])
-    path = output / ("annotations." + suffix)
+    path = output / (filename_stem + "." + suffix)
     case["path"] = str(path)
     case["save"] = call("save-annotation-fixture", lambda: save_as_native_windows(str(path), document=document))
     saved = case["save"]

@@ -5,7 +5,10 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from ..document_tables import TABLE_FIELDS, LINE_WEIGHTS, validate_table_options, validate_table_value
+from ..document_tables import (
+    HOLE_TABLE_FIELDS, HOLE_TABLE_SNAPSHOT_FIELDS, LINE_WEIGHTS, TABLE_FIELDS,
+    validate_table_options, validate_table_value,
+)
 from ..document_table_profiles import PROFILES as _CALIBRATED_PROFILES
 from .native_trace import native_call
 from .windows import _com_value, _error
@@ -50,9 +53,9 @@ def _native_windows_runtime():
         return False
 
 
-def _read_constants(path):
+def _read_constants(path, fields=TABLE_FIELDS):
     import pythoncom
-    wanted = {spec["symbol"] for spec in TABLE_FIELDS.values()} | {"swDetailingNoOptionSpecified"}
+    wanted = {spec["symbol"] for spec in fields.values()} | {"swDetailingNoOptionSpecified"}
     wanted |= {"swLW_" + name.upper() for name in LINE_WEIGHTS}
     library = pythoncom.LoadTypeLib(str(path))
     found = {}
@@ -74,7 +77,7 @@ def _read_constants(path):
     return found
 
 
-def _constants(app):
+def _constants(app, fields=TABLE_FIELDS):
     # Official GetExecutablePath returns the installation directory, without a
     # trailing slash. Do not guess IDs or load a caller-supplied type library.
     folder = _com_value(app, "GetExecutablePath")
@@ -83,7 +86,12 @@ def _constants(app):
     path = Path(folder) / "swconst.tlb"
     if not path.is_file():
         raise RuntimeError("official installed swconst.tlb is unavailable")
-    return native_call("document-tables", "swconst.LoadTypeLib", lambda: _read_constants(path))
+    def load():
+        if fields is TABLE_FIELDS:
+            return _read_constants(path)
+        return _read_constants(path, fields)
+
+    return native_call("document-tables", "swconst.LoadTypeLib", load)
 
 
 def _identity(document):
@@ -156,11 +164,11 @@ def _verify_before_mutation(app, document, snapshot, *, state=None):
     _verify_identity_and_peer(app, document, snapshot)
 
 
-def _read_options(document, constants):
+def _read_options(document, constants, fields=TABLE_FIELDS):
     kind = _com_value(document, "GetType")
     extension = _com_value(document, "Extension")
     options = {}
-    for field, spec in TABLE_FIELDS.items():
+    for field, spec in fields.items():
         if kind not in spec["types"]:
             options[field] = {"unavailable": "document_type"}
             continue
@@ -176,12 +184,16 @@ def _read_options(document, constants):
     return options
 
 
-def read_document_table_options_windows(*, app: Any, document: Any) -> dict:
-    result = {"ok": False, "action": "document.table-options"}
+def _read_table_options(*, app, document, hole=False):
+    action = "document.hole-table-options" if hole else "document.table-options"
+    result = {"ok": False, "action": action}
     try:
         snapshot = _capture(app, document)
-        constants = _constants(app)
-        options = _read_options(document, constants)
+        if hole and snapshot["state"][0] != 3:
+            raise ValueError("hole table defaults require a drawing")
+        fields = HOLE_TABLE_SNAPSHOT_FIELDS if hole else TABLE_FIELDS
+        constants = _constants(app, fields) if hole else _constants(app)
+        options = _read_options(document, constants, fields)
         _verify(app, document, snapshot)
         result.update(ok=True, options=options)
     except Exception as exc:
@@ -189,17 +201,27 @@ def read_document_table_options_windows(*, app: Any, document: Any) -> dict:
     return result
 
 
-def _edit_table_option(*, app, document, field, value, expected_options, calibration=False):
-    result = {"ok": False, "action": "document.table-option-set",
+def read_document_table_options_windows(*, app: Any, document: Any) -> dict:
+    return _read_table_options(app=app, document=document)
+
+
+def read_document_hole_table_options_windows(*, app: Any, document: Any) -> dict:
+    return _read_table_options(app=app, document=document, hole=True)
+
+
+def _edit_table_option(*, app, document, field, value, expected_options, calibration=False, hole=False):
+    action = "document.hole-table-option-set" if hole else "document.table-option-set"
+    writable_fields = HOLE_TABLE_FIELDS if hole else TABLE_FIELDS
+    result = {"ok": False, "action": action,
               "mutation": {"attempted": False, "may_have_changed": False}}
     try:
         if not _native_windows_runtime():
             raise DocumentTableCalibrationRequired("table default writes require a confirmed native Windows runtime")
-        validate_table_value(field, value)
-        expected = validate_table_options(expected_options)
+        validate_table_value(field, value, fields=writable_fields)
+        expected = validate_table_options(expected_options, hole=hole)
         _require_writable(document)
         snapshot = _capture(app, document)
-        spec = TABLE_FIELDS[field]
+        spec = writable_fields[field]
         if snapshot["state"][0] not in spec["types"]:
             raise ValueError("this table default is unavailable for the selected document type")
         revision = _com_value(app, "RevisionNumber")
@@ -207,8 +229,9 @@ def _edit_table_option(*, app, document, field, value, expected_options, calibra
         transition = (expected[field]["native_value"], native)
         if not calibration and transition not in _CALIBRATED_PROFILES.get((revision, snapshot["state"][0]), {}).get(field, ()):
             raise DocumentTableCalibrationRequired("table default writes await native public acceptance for this version/type")
-        constants = _constants(app)
-        before = _read_options(document, constants)
+        fields = HOLE_TABLE_SNAPSHOT_FIELDS if hole else TABLE_FIELDS
+        constants = _constants(app, fields) if hole else _constants(app)
+        before = _read_options(document, constants, fields)
         result.update(field=field, before=before)
         # Includes every readable raw scalar and explicit unavailable entries.
         if before != expected:
@@ -231,11 +254,11 @@ def _edit_table_option(*, app, document, field, value, expected_options, calibra
         if returned is not True:
             raise RuntimeError("native table setter did not return success")
         post_setter = _state(document)
-        after = _read_options(document, constants)
+        after = _read_options(document, constants, fields)
         _verify(app, document, snapshot, state=post_setter, writable=True)
         if after[field] != {"value": value, "native_value": native}:
             raise RuntimeError("native table setter did not round-trip the requested value")
-        if any(after[key] != before[key] for key in TABLE_FIELDS if key != field):
+        if any(after[key] != before[key] for key in before if key != field):
             raise RuntimeError("native table setter changed an unrequested field")
         # Check type/configuration/foreground before marking dirty at most once.
         if (post_setter[0], post_setter[3]) != (snapshot["state"][0], snapshot["state"][3]):
@@ -247,7 +270,7 @@ def _edit_table_option(*, app, document, field, value, expected_options, calibra
         post_write = _state(document)
         if not post_write[2] or (post_write[0], post_write[3]) != (snapshot["state"][0], snapshot["state"][3]):
             raise RuntimeError("table write did not preserve context and mark the document for saving")
-        final = _read_options(document, constants)
+        final = _read_options(document, constants, fields)
         if final != after:
             raise RuntimeError("table defaults changed while marking the document for saving")
         _verify(app, document, snapshot, state=post_write, writable=True)
@@ -259,3 +282,7 @@ def _edit_table_option(*, app, document, field, value, expected_options, calibra
 
 def set_document_table_option_windows(*, app: Any, document: Any, field: str, value: Any, expected_options: dict) -> dict:
     return _edit_table_option(app=app, document=document, field=field, value=value, expected_options=expected_options)
+
+
+def set_document_hole_table_option_windows(*, app: Any, document: Any, field: str, value: str, expected_options: dict) -> dict:
+    return _edit_table_option(app=app, document=document, field=field, value=value, expected_options=expected_options, hole=True)

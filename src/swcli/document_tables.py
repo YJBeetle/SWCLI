@@ -17,15 +17,24 @@ TABLE_FIELDS = {
 }
 
 
+HOLE_TABLE_FIELDS = {
+    "hole.box_border": {"kind": "Integer", "symbol": "swDetailingHoleTableBorderLineWeight", "types": (3,)},
+    "hole.grid_border": {"kind": "Integer", "symbol": "swDetailingHoleTableGridLineWeight", "types": (3,)},
+}
+HOLE_TABLE_SNAPSHOT_FIELDS = {**TABLE_FIELDS, **HOLE_TABLE_FIELDS}
+TABLE_READ_OPERATIONS = ("document.table-options", "document.hole-table-options")
+TABLE_WRITE_OPERATIONS = ("document.table-option-set", "document.hole-table-option-set")
+
+
 def table_value_schema(field):
     return ({"type": "boolean"} if TABLE_FIELDS[field]["kind"] == "Toggle" else
             {"type": "string", "enum": ["thin", "normal", "thick"]})
 
 
-def validate_table_value(field, value):
-    if field not in TABLE_FIELDS:
+def validate_table_value(field, value, *, fields=TABLE_FIELDS):
+    if field not in fields:
         raise ValueError("unsupported document table field")
-    if TABLE_FIELDS[field]["kind"] == "Toggle":
+    if fields[field]["kind"] == "Toggle":
         valid = type(value) is bool
     else:
         valid = type(value) is str and value in ("thin", "normal", "thick")
@@ -34,9 +43,9 @@ def validate_table_value(field, value):
     return value
 
 
-def table_options_schema():
+def table_options_schema(fields=TABLE_FIELDS, *, drawing_only=False):
     properties = {}
-    for field, spec in TABLE_FIELDS.items():
+    for field, spec in fields.items():
         if spec["kind"] == "Toggle":
             scalar = {"type": "object", "additionalProperties": False,
                       "properties": {"value": {"type": "boolean"}, "native_value": {"type": "boolean"}},
@@ -50,24 +59,29 @@ def table_options_schema():
         unavailable = {"type": "object", "additionalProperties": False,
                        "properties": {"unavailable": {"type": "string", "enum": ["document_type"]}},
                        "required": ["unavailable"]}
-        properties[field] = {"anyOf": [scalar, unavailable]} if spec["types"] == (3,) else scalar
+        properties[field] = {"anyOf": [scalar, unavailable]} if spec["types"] == (3,) and not drawing_only else scalar
     return {"type": "object", "additionalProperties": False,
-            "properties": properties, "required": list(TABLE_FIELDS)}
+            "properties": properties, "required": list(fields)}
 
 
 TABLE_OPTIONS_SCHEMA = table_options_schema()
+HOLE_TABLE_OPTIONS_SCHEMA = table_options_schema(HOLE_TABLE_SNAPSHOT_FIELDS, drawing_only=True)
 
 
-def validate_table_options(options):
+def validate_table_options(options, *, hole=False):
     # The complete shape is also published in request and result JSON schemas.
     from jsonschema import Draft202012Validator
-    if not Draft202012Validator(TABLE_OPTIONS_SCHEMA).is_valid(options):
+    schema = HOLE_TABLE_OPTIONS_SCHEMA if hole else TABLE_OPTIONS_SCHEMA
+    fields = HOLE_TABLE_SNAPSHOT_FIELDS if hole else TABLE_FIELDS
+    if not Draft202012Validator(schema).is_valid(options):
         raise ValueError("expected_options must be a complete document table snapshot")
     for field, entry in options.items():
         if "unavailable" in entry:
             continue
         native = entry["native_value"]
-        value = (native if TABLE_FIELDS[field]["kind"] == "Toggle" else
+        if hole and fields[field]["kind"] == "Integer" and type(native) is not int:
+            raise ValueError("hole table snapshot requires raw integers")
+        value = (native if fields[field]["kind"] == "Toggle" else
                  next((name for name, number in LINE_WEIGHTS.items() if number == native), "other"))
         if type(value) is not type(entry["value"]) or value != entry["value"]:
             raise ValueError("inconsistent document table scalar/native value")

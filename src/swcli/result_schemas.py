@@ -31,7 +31,10 @@ from .document_detailing_part_slot import PART_SLOT_FIELD, PART_SLOT_GUARDS, par
 from .document_preferences_schemas import (
     document_preference_result_fields, validate_document_preference_result_values,
 )
-from .document_tables import TABLE_FIELDS, TABLE_OPTIONS_SCHEMA, validate_table_options
+from .document_tables import (
+    HOLE_TABLE_FIELDS, HOLE_TABLE_OPTIONS_SCHEMA, HOLE_TABLE_SNAPSHOT_FIELDS,
+    TABLE_FIELDS, TABLE_OPTIONS_SCHEMA, TABLE_READ_OPERATIONS, TABLE_WRITE_OPERATIONS, validate_table_options,
+)
 from .document_unit_profile import FIELDS as UNIT_PROFILE_FIELDS, validate_snapshot as validate_unit_profile, typed_key as unit_profile_key, verify_scalar_after, verify_calibrated_system_after
 from .document_unit_profile_schemas import UNIT_PROFILE_SCHEMA
 from .hosts.windows_document_summary import SUMMARY_FIELDS, EDITABLE_SUMMARY_FIELDS
@@ -702,6 +705,14 @@ _RESULT_FIELDS = {
     "document.table-option-set": (
         {"field": {"enum": list(TABLE_FIELDS)}, "before": TABLE_OPTIONS_SCHEMA,
          "options": TABLE_OPTIONS_SCHEMA, "changed": BOOL, "mutation": METADATA_MUTATION, "native_returned": BOOL},
+        ("session_id", "document", "field", "before", "options", "changed", "mutation"),
+    ),
+    "document.hole-table-options": (
+        {"options": HOLE_TABLE_OPTIONS_SCHEMA}, ("session_id", "document", "options"),
+    ),
+    "document.hole-table-option-set": (
+        {"field": {"enum": list(HOLE_TABLE_FIELDS)}, "before": HOLE_TABLE_OPTIONS_SCHEMA,
+         "options": HOLE_TABLE_OPTIONS_SCHEMA, "changed": BOOL, "mutation": METADATA_MUTATION, "native_returned": BOOL},
         ("session_id", "document", "field", "before", "options", "changed", "mutation"),
     ),
     "document.annotation-options": (
@@ -3499,14 +3510,18 @@ def validate_operation_result(name: str, result: Any) -> None:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in _DOCUMENT_PREFERENCE_OPERATIONS:
         _validate_document_preference_result(name, result)
-    if name in ("document.table-options", "document.table-option-set"):
+    if name in TABLE_READ_OPERATIONS + TABLE_WRITE_OPERATIONS:
+        hole = name.startswith("document.hole-table-")
+        fields = HOLE_TABLE_SNAPSHOT_FIELDS if hole else TABLE_FIELDS
+        if hole and "document" in result and result["document"]["type"] != 3:
+            raise OperationResultInvalid(name + ": hole table defaults require a drawing")
         for key in ("before", "options"):
             if key in result:
                 try:
-                    validate_table_options(result[key])
+                    validate_table_options(result[key], hole=hole)
                     for field, entry in result[key].items():
                         if "document" in result:
-                            unavailable = result["document"]["type"] not in TABLE_FIELDS[field]["types"]
+                            unavailable = result["document"]["type"] not in fields[field]["types"]
                             if unavailable != ("unavailable" in entry):
                                 raise ValueError("inconsistent table field applicability")
                 except ValueError as error:
@@ -3518,7 +3533,7 @@ def validate_operation_result(name: str, result: Any) -> None:
                     or result["mutation"] != {"attempted": changed, "may_have_changed": changed}
                     or (changed and result.get("native_returned") is not True)
                     or (not changed and "native_returned" in result)
-                    or any(before[key] != after[key] for key in TABLE_FIELDS if key != field)
+                    or any(before[key] != after[key] for key in fields if key != field)
                     or (changed and result["document"]["modified"] is not True)):
                 raise OperationResultInvalid(name + ": inconsistent table edit lifecycle")
     if name in ("document.unit-profile", "document.unit-profile-set"):

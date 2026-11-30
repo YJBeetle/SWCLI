@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from math import isfinite
-from re import search
+from re import fullmatch, search
 from typing import Any, Dict, Optional
 
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES, open_mode_conditions, validate_open_mode
@@ -30,7 +30,10 @@ from .document_detailing_part_slot import PART_SLOT_FIELD, part_slot_options_sch
 from .document_preferences_schemas import (
     document_preference_parameters, validate_document_preference_request,
 )
-from .document_tables import TABLE_FIELDS, TABLE_OPTIONS_SCHEMA, table_value_schema, validate_table_value, validate_table_options
+from .document_tables import (
+    HOLE_TABLE_FIELDS, HOLE_TABLE_OPTIONS_SCHEMA, TABLE_FIELDS, TABLE_OPTIONS_SCHEMA,
+    TABLE_WRITE_OPERATIONS, table_value_schema, validate_table_value, validate_table_options,
+)
 from .document_unit_profile import FIELDS as UNIT_PROFILE_FIELDS, target as unit_profile_target, validate_snapshot as validate_unit_profile
 from .document_unit_profile_schemas import UNIT_PROFILE_SCHEMA, target_schema as unit_profile_target_schema
 from .hosts.windows_custom_properties import WRITABLE_PROPERTY_TYPES
@@ -383,6 +386,18 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "if": {"properties": {"field": {"const": field}}},
             "then": {"properties": {"value": table_value_schema(field)}},
         } for field in TABLE_FIELDS],
+        document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    "document.hole-table-options": _operation(
+        "document.hole-table-options", description="Read drawing hole-table defaults and the established table defaults used by CAS.",
+        **_DOCUMENT_READ_CONTEXT,
+    ),
+    "document.hole-table-option-set": _operation(
+        "document.hole-table-option-set",
+        {"field": _string(enum=list(HOLE_TABLE_FIELDS)), "value": _string(enum=["thin", "normal", "thick"]),
+         "expected_options": deepcopy(HOLE_TABLE_OPTIONS_SCHEMA)},
+        description="Set one drawing hole-table border default. Requires native calibration, a lease, a stamp and the complete hole-table snapshot.",
+        required=("field", "value", "expected_options"),
         document_id="required", expected_update_stamp="required", lease_id="required",
     ),
     "document.annotation-options": _operation("document.annotation-options", **_DOCUMENT_READ_CONTEXT),
@@ -1059,9 +1074,17 @@ def validate_operation_request(
     if operation == "document.image-quality-set":
         validate_quality_value(parameters["field"], parameters["value"])
         validate_quality(parameters["expected_quality"])
-    if operation == "document.table-option-set":
-        validate_table_value(parameters["field"], parameters["value"])
-        validate_table_options(parameters["expected_options"])
+    if operation in TABLE_WRITE_OPERATIONS:
+        hole = operation == "document.hole-table-option-set"
+        validate_table_value(parameters["field"], parameters["value"], fields=HOLE_TABLE_FIELDS if hole else TABLE_FIELDS)
+        validate_table_options(parameters["expected_options"], hole=hole)
+        if hole:
+            if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
+                raise ValueError("hole table writes require an explicit d-... document ID")
+            if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+                raise ValueError("hole table writes require a nonnegative update stamp")
+            if type(lease_id) is not str or fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
+                raise ValueError("hole table writes require an exact l-... lease token")
 
     if operation == "document.unit-profile-set":
         unit_profile_target(parameters["field"], parameters["value"])

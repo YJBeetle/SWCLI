@@ -3,9 +3,14 @@ param(
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
     [Parameter(Mandatory = $true)][string]$DrawingTemplate,
     [string]$Swconst = "C:\Program Files\SOLIDWORKS\swconst.tlb",
-    [ValidateSet("all", "assembly-drawing", "part")][string]$DocumentTypes = "all"
+    [ValidateSet("all", "assembly-drawing", "part")][string]$DocumentTypes = "all",
+    [switch]$HoleDrawing
 )
 $ErrorActionPreference = "Stop"
+if ($HoleDrawing -and $PSBoundParameters.ContainsKey("DocumentTypes")) {
+    throw "HoleDrawing owns a fixed drawing-only plan"
+}
+$scriptName = if ($HoleDrawing) { "../verify-hole-table-defaults-calibration.py" } else { "../verify-table-defaults-calibration.py" }
 New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
 $evidence = Join-Path $OutputDirectory "calibration"
 $stdout = Join-Path $OutputDirectory "worker.stdout.log"
@@ -14,7 +19,7 @@ $previousTrace = $env:SWCLI_TRACE_NATIVE_CALLS
 try {
     $env:SWCLI_TRACE_NATIVE_CALLS = '1'
     $arguments = @(
-        '-I', ('"' + (Join-Path $PSScriptRoot '../verify-table-defaults-calibration.py') + '"'),
+        '-I', ('"' + (Join-Path $PSScriptRoot $scriptName) + '"'),
         '--output-dir', ('"' + $evidence + '"'), '--swconst', ('"' + $Swconst + '"'),
         '--drawing-template', ('"' + $DrawingTemplate + '"')
     )

@@ -29,7 +29,10 @@ from ..hosts.windows_documents import (
 from ..hosts.windows_custom_properties import (
     read_document_properties_windows, read_property_summary_windows, edit_document_property_windows,
 )
-from ..hosts.windows_document_tables import read_document_table_options_windows, set_document_table_option_windows
+from ..hosts.windows_document_tables import (
+    read_document_hole_table_options_windows, read_document_table_options_windows,
+    set_document_hole_table_option_windows, set_document_table_option_windows,
+)
 from ..hosts.windows_document_summary import read_document_summary_windows, set_document_summary_windows
 from ..hosts.windows_document_detailing import (
     read_document_detailing_options_windows, set_document_detailing_option_windows,
@@ -564,6 +567,22 @@ def document_table_option_set(context: OperationContext, values: Dict[str, Any])
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
     result = set_document_table_option_windows(app=context.app, document=context.entry.document, **values)
+    return _with_table_document(context, result)
+
+
+@_register_handler
+def document_hole_table_options(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result = read_document_hole_table_options_windows(app=context.app, document=context.entry.document)
+    return _with_table_document(context, result)
+
+
+@_register_handler
+def document_hole_table_option_set(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result = set_document_hole_table_option_windows(app=context.app, document=context.entry.document, **values)
     return _with_table_document(context, result)
 
 
