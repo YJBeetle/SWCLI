@@ -11,6 +11,7 @@ STANDARD_DETAIL_STYLE = 0
 CIRCULAR_DETAIL = 1
 DETAIL_VIEW_TYPE = 3
 STANDARD_VIEW_TYPE = 6
+NAMED_VIEW_TYPE = 7
 TOLERANCE_M = 1e-6
 
 
@@ -47,7 +48,12 @@ def _target(document, result, *, sheet, parent_view, source_path, configuration)
     parent, record = parents[0]
     require(_path(record["path"]) == _path(source_path) and record["configuration"] == configuration,
             "parent model path/configuration mismatch")
-    require(_get(parent, "Type") == STANDARD_VIEW_TYPE, "parent must be a standard view")
+    native_type = _get(parent, "Type")
+    require(type(native_type) is int, f"parent IView.Type must be an integer, got {native_type!r}")
+    result["parent_native_type"] = native_type
+    require(native_type in (STANDARD_VIEW_TYPE, NAMED_VIEW_TYPE),
+            f"parent must be a standard or named model view (IView.Type={native_type})")
+    require(_get(parent, "GetBaseView") is None, "parent front view must not be derived")
     require(_close(record["transform"][:9], (1, 0, 0, 0, 1, 0, 0, 0, 1)),
             "parent must have standard front orientation")
     return handles, parent, record

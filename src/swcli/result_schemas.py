@@ -327,6 +327,7 @@ DRAWING_VIEW = _object({
 }, ("name", "path", "configuration", "position", "outline", "scale", "transform"))
 
 DRAWING_DETAIL_FIELDS = {
+    "parent_native_type": INTEGER,
     "sheet": DRAWING_SHEET,
     "views": {"type": "array", "maxItems": 32, "items": DRAWING_VIEW},
     "detail": _object({

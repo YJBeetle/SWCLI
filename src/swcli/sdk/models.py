@@ -308,6 +308,7 @@ class DrawingDetailResult(_DrawingDetailResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    parent_native_type: int
     sheet: DocumentCreateResultSheet
     views: List[DocumentCreateResultViewsItem]
     detail: DrawingDetailResultDetail
@@ -336,6 +337,7 @@ class DrawingDetailCreateResult(_DrawingDetailCreateResultRequired, total=False)
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    parent_native_type: int
     sheet: DocumentCreateResultSheet
     views: List[DocumentCreateResultViewsItem]
     detail: DrawingDetailResultDetail

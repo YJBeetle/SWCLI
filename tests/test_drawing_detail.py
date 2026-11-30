@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from swcli.cli import _typed_operation, build_parser
-from swcli.hosts.windows_drawing_details import drawing_detail_windows
+from swcli.hosts.windows_drawing_details import _target, drawing_detail_windows
 from swcli.hosts.windows_open_modes import open_explicit_document
 from swcli.operation_schemas import OPERATION_CATALOG, validate_operation_request
 from swcli.result_schemas import validate_operation_result
@@ -94,6 +94,37 @@ class DrawingDetailTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(Exception, "fresh, clean, resolved"):
             smoke.reopen_resolved_read_only("detail.SLDDRW", "original")
+
+    def test_parent_preflight_accepts_named_root_with_matching_front_and_records_type(self):
+        document = SimpleNamespace(GetType=3)
+        selectors = {key: value for key, value in TARGET.items() if key != "label"}
+        front = dict(name=TARGET["parent_view"], path=TARGET["source_path"],
+                     configuration=TARGET["configuration"], transform=[1, 0, 0, 0, 1, 0, 0, 0, 1])
+        parent = SimpleNamespace(Type=7, GetBaseView=None)
+
+        def observe(doc, receipt):
+            receipt.update(sheet={"name": TARGET["sheet"]}, views=[front])
+            return [parent]
+
+        with patch("swcli.hosts.windows_drawing_details._observe", side_effect=observe):
+            for native_type in (6, 7):
+                parent.Type = native_type
+                result = {}
+                self.assertIs(_target(document, result, **selectors)[1], parent)
+                self.assertEqual(result["parent_native_type"], native_type)
+            parent.Type = 4
+            result = {}
+            with self.assertRaisesRegex(RuntimeError, "IView.Type=4"):
+                _target(document, result, **selectors)
+            self.assertEqual(result["parent_native_type"], 4)
+            parent.Type = 7
+            parent.GetBaseView = object()
+            with self.assertRaisesRegex(RuntimeError, "must not be derived"):
+                _target(document, {}, **selectors)
+            parent.GetBaseView = None
+            front["transform"][0] = -1
+            with self.assertRaisesRegex(RuntimeError, "standard front orientation"):
+                _target(document, {}, **selectors)
 
     def test_circle_failure_preserves_partial_receipt_and_first_error(self):
         source = object()

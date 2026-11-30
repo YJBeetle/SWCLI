@@ -87,6 +87,7 @@ class DetailSmoke(drawing_base.DrawingSmoke):
         checked = self.command("drawing", "detail", *target, "--if-update-stamp",
                                opened["update_stamp"], document=reopened)
         require(checked["detail"] == evidence and checked["views"] == inserted["views"]
+                and checked["parent_native_type"] == inserted["parent_native_type"]
                 and checked["document"]["modified"] is False, "reopened detail geometry or binding drift")
         self.write("document", "export", self.target("detail-fixture.PDF"), "--strict", document=reopened)
         require(base.export_file_valid("PDF", self.directory / "detail-fixture.PDF"),

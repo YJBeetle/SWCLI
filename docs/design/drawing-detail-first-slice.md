@@ -19,3 +19,11 @@ python scripts/ci/verify-drawing-detail.py --output-dir C:\acceptance\drawing-de
 Use the daemon's actual endpoint if it differs. For a mapped output directory, set `--host-output-dir` to the Windows view of the same path. Budget approximately 5–10 minutes on a warm Windows VM, including the PDF check. The gate performs one create attempt, with a 30-second default request timeout and checkpoints in `drawing-detail.json`.
 
 Keep the JSON, SLDPRT, SLDDRW and PDF. The gate verifies a stale stamp rejection before the valid write, the circle profile and child binding, native save, a fresh handle from explicit `--mode resolved --read-only` with native resolved and read-only observations and a clean document, the same drawing detail on reopen and unchanged source/drawing file hashes after the read-only phase. The automated PDF stage validates the export artifact. For independent visual acceptance, verify in the PDF that the parent callout A surrounds the upper-right corner of the rectangular fixture and that the 1:1 detail shows the clipped corner at the empty sheet location with the corresponding A label. Attach the PDF or a screenshot and record the outcome with the JSON. On failure, capture the first failed event and its native trace before doing further diagnosis.
+
+## Parent type follow-up
+
+On SOLIDWORKS 2025 revision 33.5.0, candidate `bf94582` created the three standard views and correctly rejected a stale stamp. The valid-stamp attempt resolved the front view by exact name and recorded its identity orientation but failed the `IView.Type == 6` check before native mutation. The failed receipt did not report the numeric type.
+
+The revised guard accepts standard and named model views as described by `swDrawingViewTypes_e`. It also requires the native base-view query to return no parent, and still checks the exact source, configuration, front transform, and standard layout before mutation. Create and read receipts include the observed parent type. Acceptance compares it after the explicit read-only reopen.
+
+[SOLIDWORKS 2025 drawing view types](https://help.solidworks.com/2025/english/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swDrawingViewTypes_e.html?id=2.10.1.311) · [SOLIDWORKS base-view API example](https://help.solidworks.com/2022/english/api/sldworksapi/get_base_views_example_vb.htm)
