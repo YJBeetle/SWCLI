@@ -474,7 +474,7 @@ def part_catalog(app, drawing, fixture):
 
 def run_case(app, args, output, constants, standards, engine, live, entry, row, *,
              switch=SWITCH, open_source=resolve_source, verify_model=None, observe_catalog=part_catalog,
-             close_drawing=None, read_marks=mark_records):
+             close_drawing=None, read_marks=mark_records, before_reopen=None):
     def step(key, operation):
         return engine.step(key, operation, row, key)
     fixture = engine.report["fixture"]
@@ -506,6 +506,8 @@ def run_case(app, args, output, constants, standards, engine, live, entry, row, 
     step("file", lambda: gate.file_proof(path))
     step("after_save", lambda: observation(drawing, source, model, edges))
     step("close_writable", lambda: close_doc(app, live, source_path))
+    if before_reopen is not None:
+        step("before_reopen", before_reopen)
 
     def reopen():
         result, document = open_windows_document_with_handle(str(path), app=app, mode="resolved", read_only=True)
@@ -580,6 +582,7 @@ def verify_trace(rows, report, pid, *, fixture_extras=None):
                     and calls[0]["sequence"] == calls[-1]["sequence"] == 0
                     and begins.count(sequence) == begins.count(private.SAVE_API) == 1
                     and begins.count(OPEN_API) == 1 + (row["source_acquisition"] == "OpenDoc7")
+                    + (row.get("reopen_source", {}).get("source_acquisition") == "OpenDoc7")
                     and begins.count("SldWorks.CloseDoc") == 2 + sum(
                         row.get(key, {}).get("source_close_calls", 0) for key in ("close_writable", "close_readonly"))
                     and begins.count(gate.SETTER) == len(row.get("preference_calls", []))

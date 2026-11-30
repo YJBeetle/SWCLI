@@ -249,11 +249,35 @@ def run_probe(app, pid, args, output, engine, report, live, standards):
             live["foreground"] = None
             return {"drawing_closed": True, "catalog_after": 0, "source_close_calls": closed}
 
+        reopen_binding = {}
+
+        def before_reopen():
+            receipt = row["reopen_source"] = {}
+            document = open_source(app, live, assembly_path, receipt)
+            require(_same(app, document, _com_value(app, "ActiveDoc")), "reopen source is not the active ASM")
+            state, edges = check_assembly_model(app, document, fixture, receipt, interfaces)
+            reopen_binding.update(document=document, state=state, edges=edges)
+            return True
+
+        def bind_model(model, fixture):
+            if not reopen_binding:
+                return check_assembly_model(app, model, fixture, row, interfaces)
+            # Before opening the drawing, validate all owners in the active
+            # assembly. A background GetComponent can use the drawing's
+            # context even for an edge obtained through the proper component.
+            require(_same(app, model, reopen_binding["document"]),
+                    "reopened drawing does not reference the prebound native ASM")
+            state = _source(model)
+            require(state == reopen_binding["state"] and _com_value(model, "IsOpenedReadOnly") is True,
+                    "reopened drawing changed the prebound source state or access")
+            row["reopen_referenced_same_native_asm"] = True
+            return state, reopen_binding["edges"]
+
         def run():
             return part_probe.run_case(
                 app, args, output, constants, standards, engine, live, STANDARD, row, switch=SWITCH,
-                open_source=open_source, verify_model=lambda model, fixture: check_assembly_model(app, model, fixture, row, interfaces),
-                observe_catalog=isolated_catalog, close_drawing=close_drawing,
+                open_source=open_source, verify_model=bind_model,
+                observe_catalog=isolated_catalog, close_drawing=close_drawing, before_reopen=before_reopen,
                 read_marks=lambda app, view, model, edges, enums: mark_reader(app, view, model, edges, enums, fixture["component"]))
 
         trace = part_probe.private.capture(output, "assembly-slot-view", {"enabled": enabled}, run)
@@ -266,14 +290,19 @@ def run_probe(app, pid, args, output, engine, report, live, standards):
 
 
 def verify_model_receipts(row, fixture):
-    actual_readonly(row["source_open"], component_count=1)
-    require(row["source_actual_read_only"] is True and len(row["model_checks"]) == 2
-            and row["model_checks"][0]["actual_read_only"] is True,
-            "native source opening and two sampled model identities are incomplete")
-    for model in row["model_checks"]:
+    for receipt in (row, row["reopen_source"]):
+        actual_readonly(receipt["source_open"], component_count=1)
+        require(receipt["source_actual_read_only"] is True and len(receipt["model_checks"]) == 1
+                and receipt["model_checks"][0]["actual_read_only"] is True,
+                "source opening or active model identity sample is incomplete")
+        model, = receipt["model_checks"]
         require(model["path"] == fixture["model"]["path"]
                 and model["configuration"] == fixture["model"]["configuration"]
                 and model["component"] == fixture["component"], "native assembly identity or instance drifted")
+    require(row["reopen_referenced_same_native_asm"] is True
+            and row["reopened_model"]["path"] == fixture["model"]["path"]
+            and row["reopened_model"]["configuration"] == fixture["model"]["configuration"],
+            "reopened drawing did not reference the prebound native assembly")
     require(row["close_writable"]["catalog_after"] == row["close_readonly"]["catalog_after"] == 0,
             "an arm reopened with old native documents still resident")
     opened = row["open_readonly"]["open_mode"]
