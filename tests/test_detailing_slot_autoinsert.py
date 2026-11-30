@@ -31,7 +31,7 @@ class SlotAutoInsertTests(unittest.TestCase):
         expected = worker.desired_options(enabled)
         return dict(enabled=enabled, defaults_after=expected, defaults_after_view=deepcopy(expected),
                     reopened_options=deepcopy(expected), immediate=deepcopy(inventory),
-                    after_rebuild=deepcopy(inventory), reopened=deepcopy(inventory))
+                    after_rebuild=deepcopy(inventory), after_save=deepcopy(inventory), reopened=deepcopy(inventory))
 
     def test_comparison_requires_actual_attached_marks_and_no_off_or_side_marks(self):
         mark = dict(name="marker", annotation_type=13, dangling=False, position_m=[0.1, 0.1, 0],
@@ -54,10 +54,11 @@ class SlotAutoInsertTests(unittest.TestCase):
             entry["reopened_options"]["auto_center_marks.part_holes"] = value
             with self.assertRaisesRegex(RuntimeError, "isolate"):
                 worker.compare_cases([entry, self.row(True, [])])
-        on = self.row(True, [dict(name="marker", attachments=["before"])])
-        on["reopened"]["views"]["front"]["marks"][0]["attachments"] = ["after"]
-        with self.assertRaisesRegex(RuntimeError, "attachment changed"):
-            worker.compare_cases([self.row(False, []), on])
+        mark = dict(name="marker", annotation_type=13, dangling=False, position_m=[.1, .1, 0],
+                    attachments=[dict(entity_type=1, slot_rim_ids=["right-base"])])
+        on = self.row(True, [mark])
+        on["reopened"]["views"]["front"]["marks"][0]["attachments"][0]["slot_rim_ids"] = ["left-base"]
+        self.assertEqual(worker.compare_cases([self.row(False, []), on])["verdict"], "unexpected-or-unproven")
 
     def test_unmarked_immediate_with_later_marks_reports_creation_timing(self):
         later = dict(name="marker", annotation_type=13, dangling=False, position_m=[.1, .1, 0],
@@ -66,8 +67,12 @@ class SlotAutoInsertTests(unittest.TestCase):
         on["immediate"]["views"]["front"]["marks"] = []
         report = worker.compare_cases([self.row(False, []), on])
         self.assertEqual(report["verdict"], "confirmed")
-        self.assertEqual(report["immediate_on"]["front"], 0)
-        self.assertEqual(report["counts_on"]["front"], 1)
+        self.assertEqual(report["first_observed"], "after_rebuild")
+        self.assertEqual(report["counts"]["on"]["immediate"]["front"], 0)
+        self.assertEqual(report["counts"]["on"]["reopened"]["front"], 1)
+        on["after_rebuild"]["views"]["front"]["marks"] = []
+        on["after_save"]["views"]["front"]["marks"] = []
+        self.assertEqual(worker.compare_cases([self.row(False, []), on])["first_observed"], "reopened")
 
     def test_doc_close_allows_only_exact_source_to_remain_or_unload(self):
         drawing = SimpleNamespace(GetTitle=lambda: "drawing")

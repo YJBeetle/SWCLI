@@ -256,44 +256,49 @@ def check_snapshot(options, enabled):
 
 
 def mark_signature(mark):
-    return {key: value for key, value in mark.items() if key != "name"}
+    return {**{key: value for key, value in mark.items() if key not in ("name", "attachments")},
+            "attachments": [{key: value for key, value in attachment.items() if key != "method"}
+                            for attachment in mark["attachments"]]}
 
 
 def view_signature(view):
     return {key: value for key, value in view.items() if key not in ("name", "outline")}
 
 
-def same_observation(before, after):
+PHASES = ("immediate", "after_rebuild", "after_save", "reopened")
+
+
+def same_views(before, after):
     require(before["sheet"] == after["sheet"] and before["drafting_standard"] == after["drafting_standard"]
             and before["views"].keys() == after["views"].keys(), "sheet or view roles changed")
     for role, earlier in before["views"].items():
         later = after["views"][role]
         require(view_signature(earlier["view"]) == view_signature(later["view"]), "view pose changed")
-        marks = [sorted(json.dumps(mark_signature(mark), sort_keys=True) for mark in group["marks"])
-                 for group in (earlier, later)]
-        require(marks[0] == marks[1], "mark position or native attachment changed on read-only reopen")
+
+
+def signature(marks):
+    return sorted(json.dumps(mark_signature(mark), sort_keys=True) for mark in marks)
 
 
 def compare_cases(rows):
     require(len(rows) == 2 and rows[0]["enabled"] is False and rows[1]["enabled"] is True,
             "expected an independent off/on pair")
-    off, on = rows
+    counts = []
     for row in rows:
         for key in ("defaults_after", "defaults_after_view", "reopened_options"):
             check_snapshot(row[key], row["enabled"])
-        same_observation(row["after_rebuild"], row["reopened"])
-    off_views, on_views = off["reopened"]["views"], on["reopened"]["views"]
-    require(off["reopened"]["sheet"] == on["reopened"]["sheet"]
-            and off_views.keys() == on_views.keys()
-            and all(view_signature(off_views[key]["view"]) == view_signature(on_views[key]["view"]) for key in off_views),
-            "matched drawings differ in sheet, source, configuration, or view orientation/scale/position")
-    counts = [{role: len(view["marks"]) for role, view in views.items()} for views in (off_views, on_views)]
-    immediate = [{role: len(view["marks"]) for role, view in row["immediate"]["views"].items()} for row in rows]
-    evidence = dict(counts_off=counts[0], counts_on=counts[1],
-                    immediate_off=immediate[0], immediate_on=immediate[1])
-    if not any(count for groups in (counts, immediate) for counts_by_view in groups for count in counts_by_view.values()):
-        return dict(verdict="not-triggered", **evidence)
-    marks = on_views["front"]["marks"]
+        for phase in PHASES:
+            same_views(row["immediate"], row[phase])
+        counts.append({phase: {role: len(view["marks"]) for role, view in row[phase]["views"].items()}
+                       for phase in PHASES})
+    off, on = rows
+    same_views(off["reopened"], on["reopened"])
+    off_counts, on_counts = counts
+    evidence = dict(off=off_counts, on=on_counts)
+    first = next((phase for phase in PHASES if on_counts[phase]["front"]), None)
+    if not any(count for arm in counts for views in arm.values() for count in views.values()):
+        return dict(verdict="not-triggered", counts=evidence, first_observed=None)
+    marks = on["reopened"]["views"]["front"]["marks"]
     attached = all(
         type(mark["annotation_type"]) is int and mark["annotation_type"] == FIXTURE_ENUMS["swCenterMarkSym"]
         and mark["dangling"] is False and bool(mark["attachments"])
@@ -301,9 +306,14 @@ def compare_cases(rows):
                 for attachment in mark["attachments"])
         for mark in marks
     )
-    verified = (not any(counts[0].values()) and not any(immediate[0].values()) and bool(marks) and attached
-                and not any(count for groups in (counts, immediate) for role, count in groups[1].items() if role != "front"))
-    return dict(verdict="confirmed" if verified else "unexpected-or-unproven", **evidence)
+    persistent = first is not None and all(
+        signature(on[phase]["views"]["front"]["marks"]) == signature(marks)
+        for phase in PHASES[PHASES.index(first):])
+    verified = (not any(count for stage in off_counts.values() for count in stage.values())
+                and bool(marks) and attached and persistent
+                and not any(count for stage in on_counts.values() for role, count in stage.items() if role != "front"))
+    return dict(verdict="confirmed" if verified else "unexpected-or-unproven",
+                counts=evidence, first_observed=first)
 
 
 def source_model(app, output, constants, live, record, engine):
@@ -355,6 +365,11 @@ def source_model(app, output, constants, live, record, engine):
             and bool(record["model"]["configuration"]), "saved part is not clean and rebuilt")
     edges = slot_edges(part)
     record["rim_arcs"] = {key: values for key, (_, values) in sorted(edges.items())}
+    title = _com_value(part, "GetTitle")
+    call("SldWorks.CloseDoc", lambda: app.CloseDoc(title))
+    require(native_catalog(app) == (), "model preparation did not retire its writable source handle")
+    live["foreground"] = None
+    record["initial_writable_source_closed"] = True
     return True
 
 
@@ -423,6 +438,8 @@ def resolve_source(app, live, source_path, row):
                 and mode.get("view_only") is False, "could not reacquire the verified slot file")
         row["source_acquisition"] = "OpenDoc7"
     live["foreground"] = part
+    row["source_actual_read_only"] = _com_value(part, "IsOpenedReadOnly")
+    require(row["source_actual_read_only"] is True, "source part must actually be read-only before view creation")
     return part
 
 
@@ -477,6 +494,7 @@ def run_case(app, args, output, constants, standards, engine, live, entry, row):
     saved = step("save", lambda: save_as_native_windows(str(path), document=drawing))
     verify_save(saved, path)
     step("file", lambda: gate.file_proof(path))
+    step("after_save", lambda: observation(drawing, source, model, edges))
     step("close_writable", lambda: close(app, live, source_path))
 
     def reopen():
@@ -555,9 +573,9 @@ def verify_trace(rows, report, pid):
                     and all(index < begins.index(sequence) for index, name in enumerate(begins) if name == gate.SETTER)
                     and begins.index(sequence) < begins.index(FIRST_MARK) < begins.index(private.SAVE_API)
                     < max(index for index, name in enumerate(begins) if name == OPEN_API)
-                    and begins.count(FIRST_MARK) == (9 if pair["entry"] == STANDARD else 3)
+                    and begins.count(FIRST_MARK) == (12 if pair["entry"] == STANDARD else 4)
                     and begins.count(NEXT_MARK) == begins.count(ATTACHMENTS) ==
-                    sum(len(view["marks"]) for phase in ("immediate", "after_rebuild", "reopened")
+                    sum(len(view["marks"]) for phase in PHASES
                         for view in row[phase]["views"].values()), "missing native view, mark, settings, or file call evidence")
     require({row["request_id"] for row in rows} == requested and not any(row["phase"] == "error" for row in rows),
             "unknown or failed traced request")
@@ -571,7 +589,7 @@ def verify_report(output, watchdog, args, *, final=True):
             "retained type library and template inputs mismatch")
     fixture = report["fixture"]
     require(fixture["file"] == gate.file_proof(output / "straight-slot.SLDPRT")
-            and fixture["cut_types"]["underlying"] == "Cut"
+            and fixture["initial_writable_source_closed"] is True and fixture["cut_types"]["underlying"] == "Cut"
             and fixture["cut_definition"]["end_condition"] == FIXTURE_ENUMS["swEndCondThroughAll"],
             "retained source part or through-all type mismatch")
     fixture_volume(fixture["volume"]["metrics"])
@@ -582,7 +600,9 @@ def verify_report(output, watchdog, args, *, final=True):
             and (len(plan) == 1 or plan[0]["comparison"]["verdict"] == "not-triggered"), "unjustified alternate entry")
     files = set()
     for pair in plan:
-        require(compare_cases(pair["cases"]) == pair["comparison"], "pair classification differs from its native rows")
+        require(compare_cases(pair["cases"]) == pair["comparison"]
+                and all(row["source_actual_read_only"] is True for row in pair["cases"]),
+                "pair classification or matched actual source read-only state differs")
         for row in pair["cases"]:
             drawing = output / (row["label"] + ".SLDDRW")
             require(drawing.parent == output and row["label"] not in files and row["file"] == row["file_after"] == gate.file_proof(drawing),
