@@ -228,6 +228,23 @@ def document_create(
 
 
 @_register_handler
+def drawing_detail(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_drawing_details import drawing_detail_windows
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result = drawing_detail_windows(app=context.app, document=context.entry.document, **values)
+    if context.operation == "drawing.detail":
+        return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+    return result
+
+
+@_register_handler
+def drawing_detail_create(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_detail(context, values)
+
+
+@_register_handler
 def drawing_standard_views(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_drawings import insert_standard_views_windows
 
@@ -2009,6 +2026,8 @@ def execute_operation(
         result.setdefault("warnings", []).extend(activation_warnings)
         if result.get("ok"):
             result["ok"] = False
+            if operation == "drawing.detail-create":
+                result["verified"] = False
             result["error"] = {
                 "type": "DocumentActivationFailed",
                 "message": "operation completed but the previous foreground document could not be restored",
@@ -2030,5 +2049,10 @@ def execute_operation(
                 return result
             if operation in ("document.save-as", "document.export"):
                 return preserve_save_finalization_failure(operation, result, exc, session_id=session_id)
+            if operation == "drawing.detail-create":
+                result.update(ok=False, verified=False, session_id=session_id)
+                result["cleanup_errors"].append({"stage": "describe-drawing", "error": str(exc)})
+                result.setdefault("error", {"type": "DocumentRegistrationFailed", "message": str(exc)})
+                return result
             raise
     return result

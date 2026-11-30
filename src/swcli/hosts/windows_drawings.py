@@ -40,6 +40,7 @@ def _observe(document, result):
     group = groups[0]
     require(1 <= len(group) <= 33, "invalid or excessive view count")
     result["views"] = []
+    handles = []
     for index, raw in enumerate(group):
         view = _dispatch(raw)
         path = _get(view, "GetReferencedModelName")
@@ -47,14 +48,20 @@ def _observe(document, result):
             require(not path, "sheet pseudo-view references a model")
             continue
         require(bool(path), "non-sheet view lacks model reference")
-        record = dict(name=_get(view, "GetName2"), path=path, unit="meter", coordinate_system="sheet",
-            configuration=_get(view, "ReferencedConfiguration"),
-            position=list(_get(view, "Position")), outline=list(_get(view, "GetOutline")),
-            scale=list(_get(view, "ScaleRatio")),
-            transform=list(_get(_get(view, "ModelToViewTransform"), "ArrayData")))
-        for key, count in (("position", 2), ("outline", 4), ("scale", 2), ("transform", 16)):
-            numbers(record[key], count, "view " + key)
-        result["views"].append(record)
+        result["views"].append(_view_record(view, path))
+        handles.append(view)
+    return handles
+
+
+def _view_record(view, path):
+    record = dict(name=_get(view, "GetName2"), path=path, unit="meter", coordinate_system="sheet",
+                  configuration=_get(view, "ReferencedConfiguration"),
+                  position=list(_get(view, "Position")), outline=list(_get(view, "GetOutline")),
+                  scale=list(_get(view, "ScaleRatio")),
+                  transform=list(_get(_get(view, "ModelToViewTransform"), "ArrayData")))
+    for key, count in (("position", 2), ("outline", 4), ("scale", 2), ("transform", 16)):
+        numbers(record[key], count, "view " + key)
+    return record
 
 
 def _empty_target(document, result):

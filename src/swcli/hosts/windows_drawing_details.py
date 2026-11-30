@@ -1,0 +1,207 @@
+"""One circular detail of an explicitly identified standard front view."""
+import math
+import ntpath
+
+from .drawing_geometry import numbers, require, standard_layout
+from .native_trace import native_call
+from .windows import _dispatch, _error
+from .windows_drawings import _active, _get, _healthy, _observe, _source
+
+STANDARD_DETAIL_STYLE = 0
+CIRCULAR_DETAIL = 1
+DETAIL_VIEW_TYPE = 3
+STANDARD_VIEW_TYPE = 6
+NAMED_VIEW_TYPE = 7
+TOLERANCE_M = 1e-6
+PLACEMENT_TOLERANCE_M = 0.0002
+FRONT_ROTATION = (1, 0, 0, 0, 1, 0, 0, 0, 1)
+
+
+def _call(obj, name, *args):
+    return native_call("drawing-detail", name, lambda: getattr(obj, name)(*args))
+
+
+def _same(app, left, right):
+    return left is not None and right is not None and _call(app, "IsSame", left, right) == 1
+
+
+def _require_sheet_sketch(app, document, manager):
+    active = _get(manager, "ActiveSketch")
+    if active is None:
+        return
+    # While the sheet is active, SOLIDWORKS can expose its own drawing sketch.
+    sheet_view = _get(document, "GetFirstView")
+    require(_get(sheet_view, "Type") == 1
+            and _same(app, active, _get(sheet_view, "GetSketch")),
+            "active sketch does not match the current drawing sheet sketch")
+
+
+def _path(path):
+    return ntpath.normcase(ntpath.normpath(path))
+
+
+def _close(actual, expected, tolerance=TOLERANCE_M):
+    return all(math.isclose(a, b, rel_tol=0, abs_tol=tolerance)
+               for a, b in zip(actual, expected))
+
+
+def _circle(segment):
+    point = _get(segment, "GetCenterPoint2")
+    return list(numbers([_get(point, axis) for axis in ("X", "Y", "Z")]
+                        + [_get(segment, "GetRadius")], 4, "detail circle"))
+
+
+def _target(document, result, *, sheet, parent_view, source_path, configuration):
+    require(_get(document, "GetType") == 3, "target must be a drawing")
+    handles = _observe(document, result)
+    require(result["sheet"]["name"] == sheet, "sheet name mismatch")
+    parents = [(handle, view) for handle, view in zip(handles, result["views"])
+               if view["name"] == parent_view]
+    require(len(parents) == 1, "parent view name must resolve exactly once")
+    parent, record = parents[0]
+    require(_path(record["path"]) == _path(source_path) and record["configuration"] == configuration,
+            "parent model path/configuration mismatch")
+    native_type = _get(parent, "Type")
+    require(type(native_type) is int, f"parent IView.Type must be an integer, got {native_type!r}")
+    result["parent_native_type"] = native_type
+    require(native_type in (STANDARD_VIEW_TYPE, NAMED_VIEW_TYPE),
+            f"parent must be a standard or named model view (IView.Type={native_type})")
+    require(_get(parent, "GetBaseView") is None, "parent front view must not be derived")
+    require(_close(record["transform"][:9], FRONT_ROTATION),
+            "parent must have standard front orientation")
+    return handles, parent, record
+
+
+def _detail(app, handles, parent, result, label, source_path, configuration):
+    matches = []
+    for handle, record in zip(handles, result["views"]):
+        if _get(handle, "Type") != DETAIL_VIEW_TYPE:
+            continue
+        circle = _get(handle, "GetDetail")
+        if (circle is not None and _same(app, _get(circle, "GetView"), parent)
+                and _get(circle, "GetLabel") == label):
+            matches.append((handle, record, circle))
+    require(len(matches) == 1, "detail label must resolve exactly once on the parent")
+    handle, record, circle = matches[0]
+    require(_same(app, _get(circle, "GetDetailView"), handle), "detail circle reverse binding mismatch")
+    require(_path(record["path"]) == _path(source_path) and record["configuration"] == configuration,
+            "detail model path/configuration mismatch")
+    require(_get(circle, "GetDisplay") == CIRCULAR_DETAIL, "detail must use a circular display")
+    profile = list(_get(circle, "GetProfileItems"))
+    require(len(profile) == 1, "expected one detail profile segment")
+    x, y, z, radius = _circle(_dispatch(profile[0]))
+    require(abs(z) <= TOLERANCE_M and radius > 0, "invalid detail profile")
+    result["detail"] = dict(view=record, label=label, parent_view=_get(parent, "GetName2"),
+                            parent_sketch_circle_m=[x, y, radius])
+
+
+def drawing_detail_windows(*, app, document, sheet, parent_view, source_path, configuration,
+                           label, parent_sketch_circle_mm=None, position_mm=None):
+    create = parent_sketch_circle_mm is not None
+    action = "drawing.detail-create" if create else "drawing.detail"
+    result = dict(ok=False, action=action, cleanup_errors=[],
+                  mutation=dict(attempted=False, may_have_changed=False), verified=False)
+    activated = False
+    source = before_source = None
+    try:
+        target = dict(sheet=sheet, parent_view=parent_view, source_path=source_path,
+                      configuration=configuration)
+        handles, parent, record = _target(document, result, **target)
+        if create:
+            _active(app, document)
+            require(_get(document, "IsOpenedReadOnly") is False
+                    and _get(document, "IsOpenedViewOnly") is False
+                    and _get(document, "GetEditSheet") is True, "drawing must be writable in sheet mode")
+            require(_get(document, "ActiveDrawingView") is None, "finish active drawing view editing")
+            require(_call(_get(document, "SelectionManager"), "GetSelectedObjectCount2", -1) == 0,
+                    "drawing selection must be empty")
+            manager = _get(document, "SketchManager")
+            _require_sheet_sketch(app, document, manager)
+            standard_layout(result, result["sheet"]["projection"])
+            source = _get(parent, "ReferencedDocument")
+            require(source is not None, "parent model must be resolved")
+            before_source = _source(source)
+            require(_path(before_source["path"]) == _path(source_path)
+                    and before_source["configuration"] == configuration
+                    and not before_source["modified"] and before_source["needs_rebuild"] == 0,
+                    "parent source must be saved, clean and in the requested configuration")
+            x, y, radius = (value / 1000 for value in parent_sketch_circle_mm)
+            px, py = (value / 1000 for value in position_mm)
+            width, height = result["sheet"]["properties"][5:7]
+            require(radius < px < width - radius and radius < py < height - radius,
+                    "detail placement must fit within the sheet")
+            previous_names = {view["name"] for view in result["views"]}
+            activated = True
+            require(_call(document, "ActivateView", record["name"]) is True
+                    and _same(app, _get(document, "ActiveDrawingView"), parent),
+                    "failed to activate the requested parent")
+            result["mutation"] = dict(attempted=True, may_have_changed=True)
+            segment = _call(manager, "CreateCircle", x, y, 0.0, x + radius, y, 0.0)
+            require(segment is not None and _close(_circle(segment), (x, y, 0, radius)),
+                    "native input circle differs from requested profile")
+            detail = _call(document, "CreateDetailViewAt4", px, py, 0.0, STANDARD_DETAIL_STYLE,
+                           1.0, 1.0, label, CIRCULAR_DETAIL, True, True, False, 5)
+            require(detail is not None, "CreateDetailViewAt4 returned null")
+            require(_get(document, "EditRebuild3") is True, "detail rebuild failed")
+            handles, parent, _ = _target(document, result, **target)
+            require(len(handles) == 4 and previous_names < {view["name"] for view in result["views"]},
+                    "expected exactly one new detail view")
+        _detail(app, handles, parent, result, label, source_path, configuration)
+        if create:
+            evidence = result["detail"]
+            view = evidence["view"]
+            require(view["name"] not in previous_names and view["name"] == _get(detail, "GetName2"),
+                    "observed detail differs from the inserted view")
+            require(_close(evidence["parent_sketch_circle_m"], (x, y, radius)),
+                    "detail profile mismatch")
+            transform = view["transform"]
+            require(view["scale"] == [1, 1] and _close(transform[:9], FRONT_ROTATION)
+                    and _close((transform[12],), (1,)), "detail must be a 1:1 front view")
+            # In this 1:1 front frame the circle center is offset from the
+            # SOLIDWORKS view origin by its model-space X/Y coordinates.
+            center = (transform[9] + x, transform[10] + y)
+            require(_close(center, (px, py), PLACEMENT_TOLERANCE_M),
+                    f"detail center {center!r} differs from sheet placement {(px, py)!r}")
+            left, bottom, right, top = view["outline"]
+            require(0 <= left < right <= width and 0 <= bottom < top <= height,
+                    "detail outline outside sheet")
+            for other in result["views"]:
+                if other is view:
+                    continue
+                a, b, c, d = other["outline"]
+                require(right <= a or left >= c or top <= b or bottom >= d,
+                        "detail outline overlaps an existing view")
+            _healthy(document)
+            require(_get(document, "GetSaveFlag") is True, "detail insertion did not dirty drawing")
+        result["ok"] = True
+    except Exception as error:
+        result["error"] = _error(error)
+    finally:
+        if activated:
+            for method, args in (("ClearSelection2", (True,)), ("ActivateSheet", (sheet,))):
+                try:
+                    status = _call(document, method, *args)
+                    if method == "ActivateSheet":
+                        require(status is True and _get(document, "ActiveDrawingView") is None,
+                                "failed to restore sheet")
+                    else:
+                        require(_call(_get(document, "SelectionManager"), "GetSelectedObjectCount2", -1) == 0,
+                                "failed to clear drawing selection")
+                except Exception as error:
+                    result["cleanup_errors"].append(dict(stage=method, error=str(error)))
+            if result["cleanup_errors"]:
+                result["ok"] = False
+                result.setdefault("error", _error(RuntimeError("failed to restore drawing context")))
+        if before_source is not None:
+            try:
+                require(_source(source) == before_source, "detail creation changed the parent source")
+            except Exception as error:
+                result["ok"] = False
+                result.setdefault("error", _error(error))
+        if result["mutation"]["attempted"] and not result["ok"]:
+            try:
+                _observe(document, result)
+            except Exception as error:
+                result["cleanup_errors"].append(dict(stage="observe-partial-drawing", error=str(error)))
+        result["verified"] = result["ok"]
+    return result
