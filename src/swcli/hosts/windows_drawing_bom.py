@@ -11,6 +11,7 @@ from .windows_drawings import _active, _get, _sheet, _source
 PARTS_ONLY = 1
 TOP_LEFT = 1
 HEADER_TOP = 1
+_TABLE_ANNOTATION_IID = "{C108723C-AC56-4C08-9591-7980B0A5AAB2}"
 
 
 def _path(value):
@@ -23,15 +24,15 @@ def _call(obj, member, *args):
 
 def _table_dispatch(annotation):
     import pythoncom
+    from pywintypes import IID
+    from win32com.client.dynamic import DumbDispatch
 
+    # BOM annotation dispatch may reject GetTypeInfo. The official ITableAnnotation
+    # IID is stable and selecting it directly retains the queried dispatch pointer.
     ole = annotation._oleobj_
-    library, _ = ole.GetTypeInfo().GetContainingTypeLib()
-    for index in range(library.GetTypeInfoCount()):
-        if library.GetDocumentation(index)[0] == "ITableAnnotation":
-            iid = library.GetTypeInfo(index).GetTypeAttr().iid
-            return _dispatch(native_call("drawing-bom", "QueryInterface.ITableAnnotation",
-                                         lambda: ole.QueryInterface(iid, pythoncom.IID_IDispatch)))
-    raise RuntimeError("ITableAnnotation is unavailable in the SOLIDWORKS type library")
+    queried = native_call("drawing-bom", "QueryInterface.ITableAnnotation",
+                          lambda: ole.QueryInterface(IID(_TABLE_ANNOTATION_IID), pythoncom.IID_IDispatch))
+    return DumbDispatch(queried)
 
 
 def _displayed_text(table, row_count, column_count):

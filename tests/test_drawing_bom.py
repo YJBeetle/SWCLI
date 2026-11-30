@@ -1,6 +1,7 @@
 """BOM insertion boundaries and readback with a small native-shaped drawing."""
 
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace as Native
 import unittest
@@ -43,6 +44,7 @@ class DrawingBomTests(unittest.TestCase):
                                IsOpenedReadOnly=False, IsOpenedViewOnly=False)
         self.app = Native(ActiveDoc=self.document, IsSame=lambda a, b: int(a is b))
         self.check = Mock()
+        self.table_dispatch = bom._table_dispatch
         for member in ("_dispatch", "_table_dispatch"):
             patcher = patch.object(bom, member, side_effect=lambda obj: obj)
             patcher.start()
@@ -78,6 +80,23 @@ class DrawingBomTests(unittest.TestCase):
         observed = bom.list_drawing_bom_windows(self.document)
         self.assertTrue(observed["read_only"])
         self.assertEqual(observed["tables"], [table])
+
+    def test_bom_table_query_uses_the_explicit_table_interface(self):
+        queried = object()
+        wrapper = object()
+        raw = Native(QueryInterface=Mock(return_value=queried),
+                     GetTypeInfo=Mock(side_effect=RuntimeError("invalid type-info index")))
+        dispatch = Mock(return_value=wrapper)
+        modules = {
+            "pythoncom": Native(IID_IDispatch="IDispatch"),
+            "pywintypes": Native(IID=str),
+            "win32com.client.dynamic": Native(DumbDispatch=dispatch),
+        }
+        with patch.dict(sys.modules, modules):
+            self.assertIs(self.table_dispatch(Native(_oleobj_=raw)), wrapper)
+        raw.QueryInterface.assert_called_once_with("{C108723C-AC56-4C08-9591-7980B0A5AAB2}", "IDispatch")
+        raw.GetTypeInfo.assert_not_called()
+        dispatch.assert_called_once_with(queried)
 
     def test_preflight_refuses_configuration_template_source_and_cas(self):
         for values in ({"configuration": "Wrong"}, {"template": "relative.sldbomtbt"},
