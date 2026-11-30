@@ -17,7 +17,7 @@ from gate_support.revolve_direction import PLANES, Evidence, durable, plane_plan
 
 NEXT_REF = "refs/heads/codex/swcli-revolve-feature-next"
 PLANE_OBSERVATION_REF = "refs/heads/codex/revolve-120-three-planes-20261130"
-OFFSET_RECTANGLE_REF = "refs/heads/codex/revolve-offset-20261130"
+OFFSET_RECTANGLE_REF = "refs/heads/codex/revolve-offset-main-20261201"
 
 
 def require_ci_route(expected_head):
@@ -235,7 +235,19 @@ def supervise(command, output, *, expected_image=None, matrix_plane=None, contro
                 verify_control_trace(output / "stderr.log")
             if offset_rectangle:
                 from gate_support.revolve_offset import verify_offset_artifacts
-                verify_offset_artifacts(output, report)
+                try:
+                    proof = json.loads((output/"source-proof-parent.json").read_text(encoding="utf-8"))
+                    worker_proof = json.loads((output/"source-proof.json").read_text(encoding="utf-8"))
+                    require(proof == worker_proof and proof["source_commit"] == report["source_commit"],
+                            "offset report provenance differs from the supervisor and worker proof")
+                    verify_offset_artifacts(output, report)
+                except Exception as error:
+                    try:
+                        durable(output/"supervisor-offset-failure.json",
+                                dict(type=type(error).__name__, message=str(error)))
+                    except Exception as evidence_error:
+                        print(f"Could not retain offset supervisor failure: {evidence_error}", file=sys.stderr)
+                    raise
             if observe_plane:
                 from gate_support.revolve_plane_observation import verify_observation_artifacts
                 verify_observation_artifacts(output, report, observe_plane)
