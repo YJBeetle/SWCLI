@@ -1,0 +1,9 @@
+﻿{
+  "api_version": "swcli/v1",
+  "duration_ms": 0.0,
+  "request_id": "d68f25e9-3eec-444b-8931-db10ebce9ed3",
+  "result": {
+    "stopping": true
+  },
+  "success": true
+}

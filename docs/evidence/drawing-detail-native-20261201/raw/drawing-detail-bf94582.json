@@ -1,0 +1,1344 @@
+{
+  "state": "completed",
+  "stage": "completed",
+  "success": false,
+  "suite": "full",
+  "session_id": "modeling-smoke-cbff65576156",
+  "endpoint": "127.0.0.1:18508",
+  "request_timeout_seconds": 45.0,
+  "depth_request_timeout_seconds": 600.0,
+  "cli_process_timeout_seconds": 60.0,
+  "events": [
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "daemon",
+        "status",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"api_version\": \"swcli/v1\",\r\n  \"duration_ms\": 0.0,\r\n  \"request_id\": \"170ca38c-772c-431b-aff7-496389d4d3dc\",\r\n  \"result\": {\r\n    \"host\": {\r\n      \"language\": \"chinese-simplified\",\r\n      \"owned_by_daemon\": true,\r\n      \"platform\": \"windows\",\r\n      \"process_id\": 916,\r\n      \"revision\": \"33.5.0\",\r\n      \"shared_interactive\": false,\r\n      \"solidworks_revision\": \"33.5.0\",\r\n      \"startup_wait_seconds\": 5.329157750000007,\r\n      \"visible\": true\r\n    },\r\n    \"host_connected\": true,\r\n    \"protocol_versions\": [\r\n      \"swcli/v1\"\r\n    ],\r\n    \"recovery_error\": null,\r\n    \"recovery_required\": false,\r\n    \"server_version\": \"0.2.8\",\r\n    \"worker_alive\": true\r\n  },\r\n  \"success\": true\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "api_version": "swcli/v1",
+        "duration_ms": 0.0,
+        "request_id": "170ca38c-772c-431b-aff7-496389d4d3dc",
+        "result": {
+          "host": {
+            "language": "chinese-simplified",
+            "owned_by_daemon": true,
+            "platform": "windows",
+            "process_id": 916,
+            "revision": "33.5.0",
+            "shared_interactive": false,
+            "solidworks_revision": "33.5.0",
+            "startup_wait_seconds": 5.329157750000007,
+            "visible": true
+          },
+          "host_connected": true,
+          "protocol_versions": [
+            "swcli/v1"
+          ],
+          "recovery_error": null,
+          "recovery_required": false,
+          "server_version": "0.2.8",
+          "worker_alive": true
+        },
+        "success": true
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "document",
+        "list",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"document.list\",\r\n  \"count\": 0,\r\n  \"current_document_id\": null,\r\n  \"documents\": [],\r\n  \"ok\": true,\r\n  \"request_id\": \"0c8369fe-890f-401a-bc80-559d37d8aa24\",\r\n  \"session_id\": \"modeling-smoke-cbff65576156\"\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "document.list",
+        "count": 0,
+        "current_document_id": null,
+        "documents": [],
+        "ok": true,
+        "request_id": "0c8369fe-890f-401a-bc80-559d37d8aa24",
+        "session_id": "modeling-smoke-cbff65576156"
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "document",
+        "create",
+        "--type",
+        "part",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"document.create\",\r\n  \"created\": true,\r\n  \"document\": {\r\n    \"active\": true,\r\n    \"current\": true,\r\n    \"document_id\": \"d-w30qeg\",\r\n    \"modified\": false,\r\n    \"path\": \"\",\r\n    \"title\": \"零件1\",\r\n    \"type\": 1,\r\n    \"update_stamp\": 140\r\n  },\r\n  \"ok\": true,\r\n  \"request_id\": \"881b3138-0a04-45c9-8141-6b844be24136\",\r\n  \"session_id\": \"modeling-smoke-cbff65576156\",\r\n  \"template\": {\r\n    \"configured_path\": \"~BLANK_PART_TEMPLATE.prtdot\",\r\n    \"ok\": true,\r\n    \"path\": \"C:\\\\ProgramData\\\\SOLIDWORKS\\\\SOLIDWORKS 2025\\\\templates\\\\gb_part.prtdot\",\r\n    \"source\": \"installed-template-discovery\"\r\n  }\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "document.create",
+        "created": true,
+        "document": {
+          "active": true,
+          "current": true,
+          "document_id": "d-w30qeg",
+          "modified": false,
+          "path": "",
+          "title": "零件1",
+          "type": 1,
+          "update_stamp": 140
+        },
+        "ok": true,
+        "request_id": "881b3138-0a04-45c9-8141-6b844be24136",
+        "session_id": "modeling-smoke-cbff65576156",
+        "template": {
+          "configured_path": "~BLANK_PART_TEMPLATE.prtdot",
+          "ok": true,
+          "path": "C:\\ProgramData\\SOLIDWORKS\\SOLIDWORKS 2025\\templates\\gb_part.prtdot",
+          "source": "installed-template-discovery"
+        }
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "sketch",
+        "rectangle",
+        "--plane",
+        "front",
+        "--width-mm",
+        "40",
+        "--height-mm",
+        "30",
+        "--center-x-mm",
+        "0",
+        "--center-y-mm",
+        "0",
+        "--document",
+        "d-w30qeg",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"sketch.rectangle\",\r\n  \"coordinate_system\": \"sketch-local\",\r\n  \"dimensions\": {\r\n    \"center_x\": 0.0,\r\n    \"center_y\": 0.0,\r\n    \"height\": 30.0,\r\n    \"unit\": \"millimeter\",\r\n    \"width\": 40.0\r\n  },\r\n  \"document\": {\r\n    \"active\": true,\r\n    \"current\": true,\r\n    \"document_id\": \"d-w30qeg\",\r\n    \"modified\": true,\r\n    \"path\": \"\",\r\n    \"title\": \"零件1\",\r\n    \"type\": 1,\r\n    \"update_stamp\": 142\r\n  },\r\n  \"editing\": false,\r\n  \"geometry_verification\": {\r\n    \"absolute_tolerance_mm\": 1e-06,\r\n    \"actual_bounds_mm\": {\r\n      \"max_x\": 20.0,\r\n      \"max_y\": 15.0,\r\n      \"min_x\": -20.0,\r\n      \"min_y\": -15.0\r\n    },\r\n    \"method\": \"sketch-local-line-bounds\",\r\n    \"passed\": true,\r\n    \"profile_segment_count\": 4,\r\n    \"segment_count\": 6\r\n  },\r\n  \"model_to_sketch_transform\": [\r\n    1.0,\r\n    0.0,\r\n    0.0,\r\n    0.0,\r\n    1.0,\r\n    0.0,\r\n    0.0,\r\n    0.0,\r\n    1.0,\r\n    0.0,\r\n    0.0,\r\n    0.0,\r\n    1.0,\r\n    0.0,\r\n    0.0,\r\n    0.0\r\n  ],\r\n  \"ok\": true,\r\n  \"plane\": \"front\",\r\n  \"request_id\": \"10d0b9a2-9536-4e9b-8296-d90ec50cebff\",\r\n  \"session_id\": \"modeling-smoke-cbff65576156\",\r\n  \"sketch\": {\r\n    \"constraint_status\": 2,\r\n    \"dimensions_created\": false,\r\n    \"name\": \"草图1\",\r\n    \"sketch_id\": \"s-c2h0g1\",\r\n    \"type\": \"ProfileFeature\"\r\n  }\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "sketch.rectangle",
+        "coordinate_system": "sketch-local",
+        "dimensions": {
+          "center_x": 0.0,
+          "center_y": 0.0,
+          "height": 30.0,
+          "unit": "millimeter",
+          "width": 40.0
+        },
+        "document": {
+          "active": true,
+          "current": true,
+          "document_id": "d-w30qeg",
+          "modified": true,
+          "path": "",
+          "title": "零件1",
+          "type": 1,
+          "update_stamp": 142
+        },
+        "editing": false,
+        "geometry_verification": {
+          "absolute_tolerance_mm": 1e-06,
+          "actual_bounds_mm": {
+            "max_x": 20.0,
+            "max_y": 15.0,
+            "min_x": -20.0,
+            "min_y": -15.0
+          },
+          "method": "sketch-local-line-bounds",
+          "passed": true,
+          "profile_segment_count": 4,
+          "segment_count": 6
+        },
+        "model_to_sketch_transform": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ok": true,
+        "plane": "front",
+        "request_id": "10d0b9a2-9536-4e9b-8296-d90ec50cebff",
+        "session_id": "modeling-smoke-cbff65576156",
+        "sketch": {
+          "constraint_status": 2,
+          "dimensions_created": false,
+          "name": "草图1",
+          "sketch_id": "s-c2h0g1",
+          "type": "ProfileFeature"
+        }
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "feature",
+        "extrude",
+        "s-c2h0g1",
+        "--depth-mm",
+        "10",
+        "--document",
+        "d-w30qeg",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"feature.extrude\",\r\n  \"bodies\": {\r\n    \"applicable\": true,\r\n    \"count\": 1,\r\n    \"items\": [\r\n      {\r\n        \"approximate_bounding_box\": {\r\n          \"accuracy\": \"approximate\",\r\n          \"coordinate_system\": \"model\",\r\n          \"maximum\": {\r\n            \"x\": 0.02,\r\n            \"y\": 0.015,\r\n            \"z\": 0.01\r\n          },\r\n          \"minimum\": {\r\n            \"x\": -0.02,\r\n            \"y\": -0.015,\r\n            \"z\": 0.0\r\n          },\r\n          \"size_mm\": {\r\n            \"x\": 40.0,\r\n            \"y\": 30.0,\r\n            \"z\": 10.0\r\n          },\r\n          \"unit\": \"meter\"\r\n        },\r\n        \"edge_count\": 12,\r\n        \"face_count\": 6,\r\n        \"name\": \"凸台-拉伸1\",\r\n        \"type\": {\r\n          \"code\": 0,\r\n          \"name\": \"solid\"\r\n        },\r\n        \"visible\": true\r\n      }\r\n    ]\r\n  },\r\n  \"depth_mm\": 10.0,\r\n  \"diagnostics\": {\r\n    \"healthy\": true,\r\n    \"issue_count\": 0,\r\n    \"issues\": [],\r\n    \"limit\": 500,\r\n    \"scanned_feature_count\": 20,\r\n    \"truncated\": false\r\n  },\r\n  \"document\": {\r\n    \"active\": true,\r\n    \"current\": true,\r\n    \"document_id\": \"d-w30qeg\",\r\n    \"modified\": true,\r\n    \"path\": \"\",\r\n    \"title\": \"零件1\",\r\n    \"type\": 1,\r\n    \"update_stamp\": 144\r\n  },\r\n  \"feature\": {\r\n    \"feature_id\": \"f-sms9zy\",\r\n    \"name\": \"凸台-拉伸1\",\r\n    \"type\": \"Extrusion\"\r\n  },\r\n  \"geometry_verification\": {\r\n    \"absolute_tolerance_mm\": 1e-06,\r\n    \"actual_depth_mm\": 10.0,\r\n    \"actual_merge\": true,\r\n    \"actual_reverse\": false,\r\n    \"both_directions\": false,\r\n    \"end_condition\": 0,\r\n    \"method\": \"native-extrusion-definition\",\r\n    \"passed\": true,\r\n    \"solid_body_count\": 1\r\n  },\r\n  \"merge\": true,\r\n  \"ok\": true,\r\n  \"rebuilt\": true,\r\n  \"request_id\": \"51559706-1d13-4555-8fe4-87ab27996c48\",\r\n  \"reverse\": false,\r\n  \"session_id\": \"modeling-smoke-cbff65576156\",\r\n  \"sketch_id\": \"s-c2h0g1\"\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "feature.extrude",
+        "bodies": {
+          "applicable": true,
+          "count": 1,
+          "items": [
+            {
+              "approximate_bounding_box": {
+                "accuracy": "approximate",
+                "coordinate_system": "model",
+                "maximum": {
+                  "x": 0.02,
+                  "y": 0.015,
+                  "z": 0.01
+                },
+                "minimum": {
+                  "x": -0.02,
+                  "y": -0.015,
+                  "z": 0.0
+                },
+                "size_mm": {
+                  "x": 40.0,
+                  "y": 30.0,
+                  "z": 10.0
+                },
+                "unit": "meter"
+              },
+              "edge_count": 12,
+              "face_count": 6,
+              "name": "凸台-拉伸1",
+              "type": {
+                "code": 0,
+                "name": "solid"
+              },
+              "visible": true
+            }
+          ]
+        },
+        "depth_mm": 10.0,
+        "diagnostics": {
+          "healthy": true,
+          "issue_count": 0,
+          "issues": [],
+          "limit": 500,
+          "scanned_feature_count": 20,
+          "truncated": false
+        },
+        "document": {
+          "active": true,
+          "current": true,
+          "document_id": "d-w30qeg",
+          "modified": true,
+          "path": "",
+          "title": "零件1",
+          "type": 1,
+          "update_stamp": 144
+        },
+        "feature": {
+          "feature_id": "f-sms9zy",
+          "name": "凸台-拉伸1",
+          "type": "Extrusion"
+        },
+        "geometry_verification": {
+          "absolute_tolerance_mm": 1e-06,
+          "actual_depth_mm": 10.0,
+          "actual_merge": true,
+          "actual_reverse": false,
+          "both_directions": false,
+          "end_condition": 0,
+          "method": "native-extrusion-definition",
+          "passed": true,
+          "solid_body_count": 1
+        },
+        "merge": true,
+        "ok": true,
+        "rebuilt": true,
+        "request_id": "51559706-1d13-4555-8fe4-87ab27996c48",
+        "reverse": false,
+        "session_id": "modeling-smoke-cbff65576156",
+        "sketch_id": "s-c2h0g1"
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "document",
+        "save-as",
+        "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+        "--document",
+        "d-w30qeg",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"document.save-as\",\r\n  \"api_saved\": true,\r\n  \"artifact\": {\r\n    \"format\": \"SLDPRT\",\r\n    \"kind\": \"native-document\",\r\n    \"path\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n    \"size_bytes\": 64201\r\n  },\r\n  \"document\": {\r\n    \"active\": true,\r\n    \"current\": true,\r\n    \"document_id\": \"d-w30qeg\",\r\n    \"modified\": false,\r\n    \"path\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n    \"title\": \"detail-fixture.SLDPRT\",\r\n    \"type\": 1,\r\n    \"update_stamp\": 144\r\n  },\r\n  \"document_before\": {\r\n    \"modified\": true,\r\n    \"path\": \"\",\r\n    \"title\": \"零件1\",\r\n    \"type\": 1,\r\n    \"update_stamp\": 144\r\n  },\r\n  \"file_verification\": {\r\n    \"minimum_size_valid\": true,\r\n    \"non_empty\": true\r\n  },\r\n  \"ok\": true,\r\n  \"output\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n  \"request_id\": \"01ab725a-4ce0-40c1-85a6-5c39e0677e8c\",\r\n  \"save_attempted\": true,\r\n  \"save_error_names\": [],\r\n  \"save_errors\": 0,\r\n  \"save_warnings\": 0,\r\n  \"session_id\": \"modeling-smoke-cbff65576156\"\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "document.save-as",
+        "api_saved": true,
+        "artifact": {
+          "format": "SLDPRT",
+          "kind": "native-document",
+          "path": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+          "size_bytes": 64201
+        },
+        "document": {
+          "active": true,
+          "current": true,
+          "document_id": "d-w30qeg",
+          "modified": false,
+          "path": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+          "title": "detail-fixture.SLDPRT",
+          "type": 1,
+          "update_stamp": 144
+        },
+        "document_before": {
+          "modified": true,
+          "path": "",
+          "title": "零件1",
+          "type": 1,
+          "update_stamp": 144
+        },
+        "file_verification": {
+          "minimum_size_valid": true,
+          "non_empty": true
+        },
+        "ok": true,
+        "output": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+        "request_id": "01ab725a-4ce0-40c1-85a6-5c39e0677e8c",
+        "save_attempted": true,
+        "save_error_names": [],
+        "save_errors": 0,
+        "save_warnings": 0,
+        "session_id": "modeling-smoke-cbff65576156"
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "document",
+        "inspect",
+        "--detail",
+        "structure",
+        "--document",
+        "d-w30qeg",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"document.inspect\",\r\n  \"document\": {\r\n    \"active\": true,\r\n    \"current\": true,\r\n    \"document_id\": \"d-w30qeg\",\r\n    \"modified\": false,\r\n    \"path\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n    \"title\": \"detail-fixture.SLDPRT\",\r\n    \"type\": 1,\r\n    \"update_stamp\": 144\r\n  },\r\n  \"needs_rebuild\": 0,\r\n  \"ok\": true,\r\n  \"request_id\": \"a815d498-64ed-431b-b237-9001fce2c791\",\r\n  \"session_id\": \"modeling-smoke-cbff65576156\",\r\n  \"structure\": {\r\n    \"bodies\": {\r\n      \"applicable\": true,\r\n      \"count\": 1,\r\n      \"items\": [\r\n        {\r\n          \"approximate_bounding_box\": {\r\n            \"accuracy\": \"approximate\",\r\n            \"coordinate_system\": \"model\",\r\n            \"maximum\": {\r\n              \"x\": 0.02,\r\n              \"y\": 0.015,\r\n              \"z\": 0.01\r\n            },\r\n            \"minimum\": {\r\n              \"x\": -0.02,\r\n              \"y\": -0.015,\r\n              \"z\": 0.0\r\n            },\r\n            \"size_mm\": {\r\n              \"x\": 40.0,\r\n              \"y\": 30.0,\r\n              \"z\": 10.0\r\n            },\r\n            \"unit\": \"meter\"\r\n          },\r\n          \"edge_count\": 12,\r\n          \"face_count\": 6,\r\n          \"name\": \"凸台-拉伸1\",\r\n          \"type\": {\r\n            \"code\": 0,\r\n            \"name\": \"solid\"\r\n          },\r\n          \"visible\": true\r\n        }\r\n      ]\r\n    },\r\n    \"configurations\": {\r\n      \"active\": \"默认\",\r\n      \"count\": 1,\r\n      \"names\": [\r\n        \"默认\"\r\n      ]\r\n    },\r\n    \"features\": {\r\n      \"count\": 20,\r\n      \"items\": [\r\n        {\r\n          \"index\": 0,\r\n          \"name\": \"收藏\",\r\n          \"type\": \"FavoriteFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 1,\r\n          \"name\": \"历史记录\",\r\n          \"type\": \"HistoryFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 2,\r\n          \"name\": \"选择集\",\r\n          \"type\": \"SelectionSetFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 3,\r\n          \"name\": \"传感器\",\r\n          \"type\": \"SensorFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 4,\r\n          \"name\": \"设计活页夹\",\r\n          \"type\": \"DocsFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 5,\r\n          \"name\": \"注解\",\r\n          \"type\": \"DetailCabinet\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 6,\r\n          \"name\": \"标注\",\r\n          \"type\": \"InkMarkupFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 7,\r\n          \"name\": \"光源与相机\",\r\n          \"type\": \"EnvFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 8,\r\n          \"name\": \"实体\",\r\n          \"type\": \"SolidBodyFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 9,\r\n          \"name\": \"曲面实体\",\r\n          \"type\": \"SurfaceBodyFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 10,\r\n          \"name\": \"备注\",\r\n          \"type\": \"CommentsFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 11,\r\n          \"name\": \"方程式\",\r\n          \"type\": \"EqnFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 12,\r\n          \"name\": \"材质 <未指定>\",\r\n          \"type\": \"MaterialFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 13,\r\n          \"name\": \"前视基准面\",\r\n          \"type\": \"RefPlane\",\r\n          \"visibility\": 1\r\n        },\r\n        {\r\n          \"index\": 14,\r\n          \"name\": \"上视基准面\",\r\n          \"type\": \"RefPlane\",\r\n          \"visibility\": 1\r\n        },\r\n        {\r\n          \"index\": 15,\r\n          \"name\": \"右视基准面\",\r\n          \"type\": \"RefPlane\",\r\n          \"visibility\": 1\r\n        },\r\n        {\r\n          \"index\": 16,\r\n          \"name\": \"原点\",\r\n          \"type\": \"OriginProfileFeature\",\r\n          \"visibility\": 2\r\n        },\r\n        {\r\n          \"index\": 17,\r\n          \"name\": \"Tables\",\r\n          \"type\": \"ConfigTableFolder\",\r\n          \"visibility\": 3\r\n        },\r\n        {\r\n          \"index\": 18,\r\n          \"name\": \"草图1\",\r\n          \"type\": \"ProfileFeature\",\r\n          \"visibility\": 1\r\n        },\r\n        {\r\n          \"index\": 19,\r\n          \"name\": \"凸台-拉伸1\",\r\n          \"type\": \"Extrusion\",\r\n          \"visibility\": 2\r\n        }\r\n      ],\r\n      \"limit\": 500,\r\n      \"order\": \"model-definition\",\r\n      \"truncated\": false\r\n    },\r\n    \"units\": {\r\n      \"fraction_base\": 1,\r\n      \"fraction_value\": 8,\r\n      \"length\": {\r\n        \"code\": 0,\r\n        \"name\": \"millimeter\"\r\n      },\r\n      \"round_to_fraction\": false,\r\n      \"significant_digits\": 2\r\n    }\r\n  }\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "document.inspect",
+        "document": {
+          "active": true,
+          "current": true,
+          "document_id": "d-w30qeg",
+          "modified": false,
+          "path": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+          "title": "detail-fixture.SLDPRT",
+          "type": 1,
+          "update_stamp": 144
+        },
+        "needs_rebuild": 0,
+        "ok": true,
+        "request_id": "a815d498-64ed-431b-b237-9001fce2c791",
+        "session_id": "modeling-smoke-cbff65576156",
+        "structure": {
+          "bodies": {
+            "applicable": true,
+            "count": 1,
+            "items": [
+              {
+                "approximate_bounding_box": {
+                  "accuracy": "approximate",
+                  "coordinate_system": "model",
+                  "maximum": {
+                    "x": 0.02,
+                    "y": 0.015,
+                    "z": 0.01
+                  },
+                  "minimum": {
+                    "x": -0.02,
+                    "y": -0.015,
+                    "z": 0.0
+                  },
+                  "size_mm": {
+                    "x": 40.0,
+                    "y": 30.0,
+                    "z": 10.0
+                  },
+                  "unit": "meter"
+                },
+                "edge_count": 12,
+                "face_count": 6,
+                "name": "凸台-拉伸1",
+                "type": {
+                  "code": 0,
+                  "name": "solid"
+                },
+                "visible": true
+              }
+            ]
+          },
+          "configurations": {
+            "active": "默认",
+            "count": 1,
+            "names": [
+              "默认"
+            ]
+          },
+          "features": {
+            "count": 20,
+            "items": [
+              {
+                "index": 0,
+                "name": "收藏",
+                "type": "FavoriteFolder",
+                "visibility": 3
+              },
+              {
+                "index": 1,
+                "name": "历史记录",
+                "type": "HistoryFolder",
+                "visibility": 3
+              },
+              {
+                "index": 2,
+                "name": "选择集",
+                "type": "SelectionSetFolder",
+                "visibility": 3
+              },
+              {
+                "index": 3,
+                "name": "传感器",
+                "type": "SensorFolder",
+                "visibility": 3
+              },
+              {
+                "index": 4,
+                "name": "设计活页夹",
+                "type": "DocsFolder",
+                "visibility": 3
+              },
+              {
+                "index": 5,
+                "name": "注解",
+                "type": "DetailCabinet",
+                "visibility": 3
+              },
+              {
+                "index": 6,
+                "name": "标注",
+                "type": "InkMarkupFolder",
+                "visibility": 3
+              },
+              {
+                "index": 7,
+                "name": "光源与相机",
+                "type": "EnvFolder",
+                "visibility": 3
+              },
+              {
+                "index": 8,
+                "name": "实体",
+                "type": "SolidBodyFolder",
+                "visibility": 3
+              },
+              {
+                "index": 9,
+                "name": "曲面实体",
+                "type": "SurfaceBodyFolder",
+                "visibility": 3
+              },
+              {
+                "index": 10,
+                "name": "备注",
+                "type": "CommentsFolder",
+                "visibility": 3
+              },
+              {
+                "index": 11,
+                "name": "方程式",
+                "type": "EqnFolder",
+                "visibility": 3
+              },
+              {
+                "index": 12,
+                "name": "材质 <未指定>",
+                "type": "MaterialFolder",
+                "visibility": 3
+              },
+              {
+                "index": 13,
+                "name": "前视基准面",
+                "type": "RefPlane",
+                "visibility": 1
+              },
+              {
+                "index": 14,
+                "name": "上视基准面",
+                "type": "RefPlane",
+                "visibility": 1
+              },
+              {
+                "index": 15,
+                "name": "右视基准面",
+                "type": "RefPlane",
+                "visibility": 1
+              },
+              {
+                "index": 16,
+                "name": "原点",
+                "type": "OriginProfileFeature",
+                "visibility": 2
+              },
+              {
+                "index": 17,
+                "name": "Tables",
+                "type": "ConfigTableFolder",
+                "visibility": 3
+              },
+              {
+                "index": 18,
+                "name": "草图1",
+                "type": "ProfileFeature",
+                "visibility": 1
+              },
+              {
+                "index": 19,
+                "name": "凸台-拉伸1",
+                "type": "Extrusion",
+                "visibility": 2
+              }
+            ],
+            "limit": 500,
+            "order": "model-definition",
+            "truncated": false
+          },
+          "units": {
+            "fraction_base": 1,
+            "fraction_value": 8,
+            "length": {
+              "code": 0,
+              "name": "millimeter"
+            },
+            "round_to_fraction": false,
+            "significant_digits": 2
+          }
+        }
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "document",
+        "create",
+        "--type",
+        "drawing",
+        "--template",
+        "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\data\\templates\\gb.drwdot",
+        "--projection",
+        "third-angle",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"document.create\",\r\n  \"cleanup_errors\": [],\r\n  \"created\": true,\r\n  \"diagnostics\": {\r\n    \"healthy\": true,\r\n    \"issue_count\": 0,\r\n    \"issues\": [],\r\n    \"limit\": 500,\r\n    \"scanned_feature_count\": 8,\r\n    \"truncated\": false\r\n  },\r\n  \"document\": {\r\n    \"active\": true,\r\n    \"current\": true,\r\n    \"document_id\": \"d-mkqa5c\",\r\n    \"modified\": false,\r\n    \"path\": \"\",\r\n    \"title\": \"工程图1 - Sheet1\",\r\n    \"type\": 3,\r\n    \"update_stamp\": 103\r\n  },\r\n  \"ok\": true,\r\n  \"request_id\": \"1764d8cc-5f3b-49a7-9a94-8be6a2177ce1\",\r\n  \"session_id\": \"modeling-smoke-cbff65576156\",\r\n  \"sheet\": {\r\n    \"format_available\": false,\r\n    \"format_path\": \"*.drt\",\r\n    \"name\": \"Sheet1\",\r\n    \"projection\": \"third-angle\",\r\n    \"properties\": [\r\n      6.0,\r\n      13.0,\r\n      1.0,\r\n      1.0,\r\n      0,\r\n      0.297,\r\n      0.21,\r\n      1\r\n    ],\r\n    \"unit\": \"meter\"\r\n  },\r\n  \"template\": {\r\n    \"ok\": true,\r\n    \"path\": \"C:\\\\Program Files\\\\SOLIDWORKS Corp\\\\SOLIDWORKS\\\\data\\\\templates\\\\gb.drwdot\",\r\n    \"source\": \"explicit\"\r\n  },\r\n  \"views\": [],\r\n  \"warnings\": [\r\n    {\r\n      \"code\": \"DrawingFormatUnavailable\",\r\n      \"message\": \"embedded format path is unavailable; retained unchanged\"\r\n    }\r\n  ]\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "document.create",
+        "cleanup_errors": [],
+        "created": true,
+        "diagnostics": {
+          "healthy": true,
+          "issue_count": 0,
+          "issues": [],
+          "limit": 500,
+          "scanned_feature_count": 8,
+          "truncated": false
+        },
+        "document": {
+          "active": true,
+          "current": true,
+          "document_id": "d-mkqa5c",
+          "modified": false,
+          "path": "",
+          "title": "工程图1 - Sheet1",
+          "type": 3,
+          "update_stamp": 103
+        },
+        "ok": true,
+        "request_id": "1764d8cc-5f3b-49a7-9a94-8be6a2177ce1",
+        "session_id": "modeling-smoke-cbff65576156",
+        "sheet": {
+          "format_available": false,
+          "format_path": "*.drt",
+          "name": "Sheet1",
+          "projection": "third-angle",
+          "properties": [
+            6.0,
+            13.0,
+            1.0,
+            1.0,
+            0,
+            0.297,
+            0.21,
+            1
+          ],
+          "unit": "meter"
+        },
+        "template": {
+          "ok": true,
+          "path": "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\data\\templates\\gb.drwdot",
+          "source": "explicit"
+        },
+        "views": [],
+        "warnings": [
+          {
+            "code": "DrawingFormatUnavailable",
+            "message": "embedded format path is unavailable; retained unchanged"
+          }
+        ]
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "document",
+        "lease",
+        "acquire",
+        "--ttl-seconds",
+        "600",
+        "--document",
+        "d-mkqa5c",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"document.lease.acquire\",\r\n  \"document\": {\r\n    \"active\": true,\r\n    \"current\": true,\r\n    \"document_id\": \"d-mkqa5c\",\r\n    \"modified\": true,\r\n    \"path\": \"\",\r\n    \"title\": \"工程图1 - Sheet1\",\r\n    \"type\": 3,\r\n    \"update_stamp\": 103\r\n  },\r\n  \"lease\": {\r\n    \"document_id\": \"d-mkqa5c\",\r\n    \"expires_in_seconds\": 599.999964375,\r\n    \"lease_id\": \"l-m8r2c74f25m2\",\r\n    \"session_id\": \"modeling-smoke-cbff65576156\"\r\n  },\r\n  \"ok\": true,\r\n  \"request_id\": \"bbb8b354-b688-47da-8a88-a941da48ba7f\",\r\n  \"session_id\": \"modeling-smoke-cbff65576156\"\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "document.lease.acquire",
+        "document": {
+          "active": true,
+          "current": true,
+          "document_id": "d-mkqa5c",
+          "modified": true,
+          "path": "",
+          "title": "工程图1 - Sheet1",
+          "type": 3,
+          "update_stamp": 103
+        },
+        "lease": {
+          "document_id": "d-mkqa5c",
+          "expires_in_seconds": 599.999964375,
+          "lease_id": "l-m8r2c74f25m2",
+          "session_id": "modeling-smoke-cbff65576156"
+        },
+        "ok": true,
+        "request_id": "bbb8b354-b688-47da-8a88-a941da48ba7f",
+        "session_id": "modeling-smoke-cbff65576156"
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "drawing",
+        "standard-views",
+        "d-w30qeg",
+        "--configuration",
+        "默认",
+        "--document",
+        "d-mkqa5c",
+        "--lease",
+        "l-m8r2c74f25m2",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"drawing.standard-views\",\r\n  \"cleanup_errors\": [],\r\n  \"diagnostics\": {\r\n    \"healthy\": true,\r\n    \"issue_count\": 0,\r\n    \"issues\": [],\r\n    \"limit\": 500,\r\n    \"scanned_feature_count\": 8,\r\n    \"truncated\": false\r\n  },\r\n  \"document\": {\r\n    \"active\": true,\r\n    \"current\": true,\r\n    \"document_id\": \"d-mkqa5c\",\r\n    \"modified\": true,\r\n    \"path\": \"\",\r\n    \"title\": \"detail-fixture - Sheet1\",\r\n    \"type\": 3,\r\n    \"update_stamp\": 103\r\n  },\r\n  \"mutation\": {\r\n    \"attempted\": true,\r\n    \"may_have_changed\": true\r\n  },\r\n  \"ok\": true,\r\n  \"rebuilt\": true,\r\n  \"request_id\": \"100f4730-4345-45a3-bc51-e7d2abb4d401\",\r\n  \"session_id\": \"modeling-smoke-cbff65576156\",\r\n  \"sheet\": {\r\n    \"format_available\": false,\r\n    \"format_path\": \"*.drt\",\r\n    \"name\": \"Sheet1\",\r\n    \"projection\": \"third-angle\",\r\n    \"properties\": [\r\n      6.0,\r\n      13.0,\r\n      2.0,\r\n      1.0,\r\n      0,\r\n      0.297,\r\n      0.21,\r\n      1\r\n    ],\r\n    \"unit\": \"meter\"\r\n  },\r\n  \"source\": {\r\n    \"configuration\": \"默认\",\r\n    \"modified\": false,\r\n    \"needs_rebuild\": 0,\r\n    \"path\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n    \"type\": 1,\r\n    \"update_stamp\": 144\r\n  },\r\n  \"source_document_id\": \"d-w30qeg\",\r\n  \"verification\": {\r\n    \"layout_verified\": true,\r\n    \"passed\": true,\r\n    \"source_unchanged\": true\r\n  },\r\n  \"views\": [\r\n    {\r\n      \"configuration\": \"默认\",\r\n      \"coordinate_system\": \"sheet\",\r\n      \"name\": \"工程图视图1\",\r\n      \"outline\": [\r\n        0.02262500000000001,\r\n        0.04979999999999999,\r\n        0.111025,\r\n        0.11819999999999999\r\n      ],\r\n      \"path\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n      \"position\": [\r\n        0.06682500000000001,\r\n        0.08399999999999999\r\n      ],\r\n      \"role\": \"front\",\r\n      \"scale\": [\r\n        2.0,\r\n        1.0\r\n      ],\r\n      \"transform\": [\r\n        1.0,\r\n        0.0,\r\n        0.0,\r\n        0.0,\r\n        1.0,\r\n        0.0,\r\n        0.0,\r\n        0.0,\r\n        1.0,\r\n        0.06682500000000001,\r\n        0.08399999999999999,\r\n        -0.01,\r\n        2.0,\r\n        0.0,\r\n        0.0,\r\n        0.0\r\n      ],\r\n      \"unit\": \"meter\"\r\n    },\r\n    {\r\n      \"configuration\": \"默认\",\r\n      \"coordinate_system\": \"sheet\",\r\n      \"name\": \"工程图视图2\",\r\n      \"outline\": [\r\n        0.02262500000000001,\r\n        0.1537999999999999,\r\n        0.111025,\r\n        0.1822000000000001\r\n      ],\r\n      \"path\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n      \"position\": [\r\n        0.06682500000000001,\r\n        0.168\r\n      ],\r\n      \"role\": \"top\",\r\n      \"scale\": [\r\n        2.0,\r\n        1.0\r\n      ],\r\n      \"transform\": [\r\n        1.0,\r\n        0.0,\r\n        0.0,\r\n        0.0,\r\n        -3.4914813388431334e-15,\r\n        1.0,\r\n        0.0,\r\n        -1.0,\r\n        -3.4914813388431334e-15,\r\n        0.06682500000000001,\r\n        0.17800000000000002,\r\n        3.4914813388431335e-17,\r\n        2.0,\r\n        0.0,\r\n        0.0,\r\n        0.0\r\n      ],\r\n      \"unit\": \"meter\"\r\n    },\r\n    {\r\n      \"configuration\": \"默认\",\r\n      \"coordinate_system\": \"sheet\",\r\n      \"name\": \"工程图视图3\",\r\n      \"outline\": [\r\n        0.15657499999999985,\r\n        0.04979999999999999,\r\n        0.18497500000000017,\r\n        0.11819999999999999\r\n      ],\r\n      \"path\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n      \"position\": [\r\n        0.170775,\r\n        0.08399999999999999\r\n      ],\r\n      \"role\": \"right\",\r\n      \"scale\": [\r\n        2.0,\r\n        1.0\r\n      ],\r\n      \"transform\": [\r\n        -3.4914813388431334e-15,\r\n        0.0,\r\n        1.0,\r\n        0.0,\r\n        1.0,\r\n        0.0,\r\n        -1.0,\r\n        0.0,\r\n        -3.4914813388431334e-15,\r\n        0.18077500000000002,\r\n        0.08399999999999999,\r\n        3.4914813388431335e-17,\r\n        2.0,\r\n        0.0,\r\n        0.0,\r\n        0.0\r\n      ],\r\n      \"unit\": \"meter\"\r\n    }\r\n  ]\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "drawing.standard-views",
+        "cleanup_errors": [],
+        "diagnostics": {
+          "healthy": true,
+          "issue_count": 0,
+          "issues": [],
+          "limit": 500,
+          "scanned_feature_count": 8,
+          "truncated": false
+        },
+        "document": {
+          "active": true,
+          "current": true,
+          "document_id": "d-mkqa5c",
+          "modified": true,
+          "path": "",
+          "title": "detail-fixture - Sheet1",
+          "type": 3,
+          "update_stamp": 103
+        },
+        "mutation": {
+          "attempted": true,
+          "may_have_changed": true
+        },
+        "ok": true,
+        "rebuilt": true,
+        "request_id": "100f4730-4345-45a3-bc51-e7d2abb4d401",
+        "session_id": "modeling-smoke-cbff65576156",
+        "sheet": {
+          "format_available": false,
+          "format_path": "*.drt",
+          "name": "Sheet1",
+          "projection": "third-angle",
+          "properties": [
+            6.0,
+            13.0,
+            2.0,
+            1.0,
+            0,
+            0.297,
+            0.21,
+            1
+          ],
+          "unit": "meter"
+        },
+        "source": {
+          "configuration": "默认",
+          "modified": false,
+          "needs_rebuild": 0,
+          "path": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+          "type": 1,
+          "update_stamp": 144
+        },
+        "source_document_id": "d-w30qeg",
+        "verification": {
+          "layout_verified": true,
+          "passed": true,
+          "source_unchanged": true
+        },
+        "views": [
+          {
+            "configuration": "默认",
+            "coordinate_system": "sheet",
+            "name": "工程图视图1",
+            "outline": [
+              0.02262500000000001,
+              0.04979999999999999,
+              0.111025,
+              0.11819999999999999
+            ],
+            "path": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+            "position": [
+              0.06682500000000001,
+              0.08399999999999999
+            ],
+            "role": "front",
+            "scale": [
+              2.0,
+              1.0
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06682500000000001,
+              0.08399999999999999,
+              -0.01,
+              2.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unit": "meter"
+          },
+          {
+            "configuration": "默认",
+            "coordinate_system": "sheet",
+            "name": "工程图视图2",
+            "outline": [
+              0.02262500000000001,
+              0.1537999999999999,
+              0.111025,
+              0.1822000000000001
+            ],
+            "path": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+            "position": [
+              0.06682500000000001,
+              0.168
+            ],
+            "role": "top",
+            "scale": [
+              2.0,
+              1.0
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              -3.4914813388431334e-15,
+              1.0,
+              0.0,
+              -1.0,
+              -3.4914813388431334e-15,
+              0.06682500000000001,
+              0.17800000000000002,
+              3.4914813388431335e-17,
+              2.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unit": "meter"
+          },
+          {
+            "configuration": "默认",
+            "coordinate_system": "sheet",
+            "name": "工程图视图3",
+            "outline": [
+              0.15657499999999985,
+              0.04979999999999999,
+              0.18497500000000017,
+              0.11819999999999999
+            ],
+            "path": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+            "position": [
+              0.170775,
+              0.08399999999999999
+            ],
+            "role": "right",
+            "scale": [
+              2.0,
+              1.0
+            ],
+            "transform": [
+              -3.4914813388431334e-15,
+              0.0,
+              1.0,
+              0.0,
+              1.0,
+              0.0,
+              -1.0,
+              0.0,
+              -3.4914813388431334e-15,
+              0.18077500000000002,
+              0.08399999999999999,
+              3.4914813388431335e-17,
+              2.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unit": "meter"
+          }
+        ]
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "drawing",
+        "detail-create",
+        "--sheet",
+        "Sheet1",
+        "--parent-view",
+        "工程图视图1",
+        "--source-path",
+        "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+        "--configuration",
+        "默认",
+        "--label",
+        "A",
+        "--parent-sketch-circle-mm",
+        "20",
+        "15",
+        "5",
+        "--position-mm",
+        "222.75",
+        "157.5",
+        "--if-update-stamp",
+        "104",
+        "--document",
+        "d-mkqa5c",
+        "--lease",
+        "l-m8r2c74f25m2",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 1,
+      "stdout": "{\r\n  \"action\": \"drawing.detail-create\",\r\n  \"error\": {\r\n    \"message\": \"the selected document changed: expected update stamp 104, found 103\",\r\n    \"type\": \"DocumentUpdateConflict\"\r\n  },\r\n  \"ok\": false,\r\n  \"request_id\": \"b0acc490-f3c3-47d9-ae68-f260a3663beb\"\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "drawing.detail-create",
+        "error": {
+          "message": "the selected document changed: expected update stamp 104, found 103",
+          "type": "DocumentUpdateConflict"
+        },
+        "ok": false,
+        "request_id": "b0acc490-f3c3-47d9-ae68-f260a3663beb"
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "drawing",
+        "detail-create",
+        "--sheet",
+        "Sheet1",
+        "--parent-view",
+        "工程图视图1",
+        "--source-path",
+        "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+        "--configuration",
+        "默认",
+        "--label",
+        "A",
+        "--parent-sketch-circle-mm",
+        "20",
+        "15",
+        "5",
+        "--position-mm",
+        "222.75",
+        "157.5",
+        "--if-update-stamp",
+        "103",
+        "--document",
+        "d-mkqa5c",
+        "--lease",
+        "l-m8r2c74f25m2",
+        "--json"
+      ],
+      "state": "failed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 1,
+      "stdout": "{\r\n  \"action\": \"drawing.detail-create\",\r\n  \"cleanup_errors\": [],\r\n  \"document\": {\r\n    \"active\": true,\r\n    \"current\": true,\r\n    \"document_id\": \"d-mkqa5c\",\r\n    \"modified\": true,\r\n    \"path\": \"\",\r\n    \"title\": \"detail-fixture - Sheet1\",\r\n    \"type\": 3,\r\n    \"update_stamp\": 103\r\n  },\r\n  \"error\": {\r\n    \"message\": \"parent must be a standard view\",\r\n    \"type\": \"RuntimeError\"\r\n  },\r\n  \"mutation\": {\r\n    \"attempted\": false,\r\n    \"may_have_changed\": false\r\n  },\r\n  \"ok\": false,\r\n  \"request_id\": \"76c4b6db-bc34-4bda-99d1-431dc1080e5c\",\r\n  \"session_id\": \"modeling-smoke-cbff65576156\",\r\n  \"sheet\": {\r\n    \"format_available\": false,\r\n    \"format_path\": \"*.drt\",\r\n    \"name\": \"Sheet1\",\r\n    \"projection\": \"third-angle\",\r\n    \"properties\": [\r\n      6.0,\r\n      13.0,\r\n      2.0,\r\n      1.0,\r\n      0,\r\n      0.297,\r\n      0.21,\r\n      1\r\n    ],\r\n    \"unit\": \"meter\"\r\n  },\r\n  \"verified\": false,\r\n  \"views\": [\r\n    {\r\n      \"configuration\": \"默认\",\r\n      \"coordinate_system\": \"sheet\",\r\n      \"name\": \"工程图视图1\",\r\n      \"outline\": [\r\n        0.02262500000000001,\r\n        0.04979999999999999,\r\n        0.111025,\r\n        0.11819999999999999\r\n      ],\r\n      \"path\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n      \"position\": [\r\n        0.06682500000000001,\r\n        0.08399999999999999\r\n      ],\r\n      \"scale\": [\r\n        2.0,\r\n        1.0\r\n      ],\r\n      \"transform\": [\r\n        1.0,\r\n        0.0,\r\n        0.0,\r\n        0.0,\r\n        1.0,\r\n        0.0,\r\n        0.0,\r\n        0.0,\r\n        1.0,\r\n        0.06682500000000001,\r\n        0.08399999999999999,\r\n        -0.01,\r\n        2.0,\r\n        0.0,\r\n        0.0,\r\n        0.0\r\n      ],\r\n      \"unit\": \"meter\"\r\n    },\r\n    {\r\n      \"configuration\": \"默认\",\r\n      \"coordinate_system\": \"sheet\",\r\n      \"name\": \"工程图视图2\",\r\n      \"outline\": [\r\n        0.02262500000000001,\r\n        0.1537999999999999,\r\n        0.111025,\r\n        0.1822000000000001\r\n      ],\r\n      \"path\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n      \"position\": [\r\n        0.06682500000000001,\r\n        0.168\r\n      ],\r\n      \"scale\": [\r\n        2.0,\r\n        1.0\r\n      ],\r\n      \"transform\": [\r\n        1.0,\r\n        0.0,\r\n        0.0,\r\n        0.0,\r\n        -3.4914813388431334e-15,\r\n        1.0,\r\n        0.0,\r\n        -1.0,\r\n        -3.4914813388431334e-15,\r\n        0.06682500000000001,\r\n        0.17800000000000002,\r\n        3.4914813388431335e-17,\r\n        2.0,\r\n        0.0,\r\n        0.0,\r\n        0.0\r\n      ],\r\n      \"unit\": \"meter\"\r\n    },\r\n    {\r\n      \"configuration\": \"默认\",\r\n      \"coordinate_system\": \"sheet\",\r\n      \"name\": \"工程图视图3\",\r\n      \"outline\": [\r\n        0.15657499999999985,\r\n        0.04979999999999999,\r\n        0.18497500000000017,\r\n        0.11819999999999999\r\n      ],\r\n      \"path\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n      \"position\": [\r\n        0.170775,\r\n        0.08399999999999999\r\n      ],\r\n      \"scale\": [\r\n        2.0,\r\n        1.0\r\n      ],\r\n      \"transform\": [\r\n        -3.4914813388431334e-15,\r\n        0.0,\r\n        1.0,\r\n        0.0,\r\n        1.0,\r\n        0.0,\r\n        -1.0,\r\n        0.0,\r\n        -3.4914813388431334e-15,\r\n        0.18077500000000002,\r\n        0.08399999999999999,\r\n        3.4914813388431335e-17,\r\n        2.0,\r\n        0.0,\r\n        0.0,\r\n        0.0\r\n      ],\r\n      \"unit\": \"meter\"\r\n    }\r\n  ]\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "drawing.detail-create",
+        "cleanup_errors": [],
+        "document": {
+          "active": true,
+          "current": true,
+          "document_id": "d-mkqa5c",
+          "modified": true,
+          "path": "",
+          "title": "detail-fixture - Sheet1",
+          "type": 3,
+          "update_stamp": 103
+        },
+        "error": {
+          "message": "parent must be a standard view",
+          "type": "RuntimeError"
+        },
+        "mutation": {
+          "attempted": false,
+          "may_have_changed": false
+        },
+        "ok": false,
+        "request_id": "76c4b6db-bc34-4bda-99d1-431dc1080e5c",
+        "session_id": "modeling-smoke-cbff65576156",
+        "sheet": {
+          "format_available": false,
+          "format_path": "*.drt",
+          "name": "Sheet1",
+          "projection": "third-angle",
+          "properties": [
+            6.0,
+            13.0,
+            2.0,
+            1.0,
+            0,
+            0.297,
+            0.21,
+            1
+          ],
+          "unit": "meter"
+        },
+        "verified": false,
+        "views": [
+          {
+            "configuration": "默认",
+            "coordinate_system": "sheet",
+            "name": "工程图视图1",
+            "outline": [
+              0.02262500000000001,
+              0.04979999999999999,
+              0.111025,
+              0.11819999999999999
+            ],
+            "path": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+            "position": [
+              0.06682500000000001,
+              0.08399999999999999
+            ],
+            "scale": [
+              2.0,
+              1.0
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06682500000000001,
+              0.08399999999999999,
+              -0.01,
+              2.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unit": "meter"
+          },
+          {
+            "configuration": "默认",
+            "coordinate_system": "sheet",
+            "name": "工程图视图2",
+            "outline": [
+              0.02262500000000001,
+              0.1537999999999999,
+              0.111025,
+              0.1822000000000001
+            ],
+            "path": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+            "position": [
+              0.06682500000000001,
+              0.168
+            ],
+            "scale": [
+              2.0,
+              1.0
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              -3.4914813388431334e-15,
+              1.0,
+              0.0,
+              -1.0,
+              -3.4914813388431334e-15,
+              0.06682500000000001,
+              0.17800000000000002,
+              3.4914813388431335e-17,
+              2.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unit": "meter"
+          },
+          {
+            "configuration": "默认",
+            "coordinate_system": "sheet",
+            "name": "工程图视图3",
+            "outline": [
+              0.15657499999999985,
+              0.04979999999999999,
+              0.18497500000000017,
+              0.11819999999999999
+            ],
+            "path": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+            "position": [
+              0.170775,
+              0.08399999999999999
+            ],
+            "scale": [
+              2.0,
+              1.0
+            ],
+            "transform": [
+              -3.4914813388431334e-15,
+              0.0,
+              1.0,
+              0.0,
+              1.0,
+              0.0,
+              -1.0,
+              0.0,
+              -3.4914813388431334e-15,
+              0.18077500000000002,
+              0.08399999999999999,
+              3.4914813388431335e-17,
+              2.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unit": "meter"
+          }
+        ]
+      },
+      "error": {
+        "type": "RuntimeError",
+        "message": "drawing.detail-create failed: {'command': ['C:\\\\swcli-detail-bf94582\\\\venv\\\\Scripts\\\\swcli.exe', '--endpoint', '127.0.0.1:18508', '--session', 'modeling-smoke-cbff65576156', '--request-timeout', '45.0', 'drawing', 'detail-create', '--sheet', 'Sheet1', '--parent-view', '工程图视图1', '--source-path', 'C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT', '--configuration', '默认', '--label', 'A', '--parent-sketch-circle-mm', '20', '15', '5', '--position-mm', '222.75', '157.5', '--if-update-stamp', '103', '--document', 'd-mkqa5c', '--lease', 'l-m8r2c74f25m2', '--json'], 'state': 'running', 'request_timeout_seconds': 45.0, 'returncode': 1, 'stdout': '{\\r\\n  \"action\": \"drawing.detail-create\",\\r\\n  \"cleanup_errors\": [],\\r\\n  \"document\": {\\r\\n    \"active\": true,\\r\\n    \"current\": true,\\r\\n    \"document_id\": \"d-mkqa5c\",\\r\\n    \"modified\": true,\\r\\n    \"path\": \"\",\\r\\n    \"title\": \"detail-fixture - Sheet1\",\\r\\n    \"type\": 3,\\r\\n    \"update_stamp\": 103\\r\\n  },\\r\\n  \"error\": {\\r\\n    \"message\": \"parent must be a standard view\",\\r\\n    \"type\": \"RuntimeError\"\\r\\n  },\\r\\n  \"mutation\": {\\r\\n    \"attempted\": false,\\r\\n    \"may_have_changed\": false\\r\\n  },\\r\\n  \"ok\": false,\\r\\n  \"request_id\": \"76c4b6db-bc34-4bda-99d1-431dc1080e5c\",\\r\\n  \"session_id\": \"modeling-smoke-cbff65576156\",\\r\\n  \"sheet\": {\\r\\n    \"format_available\": false,\\r\\n    \"format_path\": \"*.drt\",\\r\\n    \"name\": \"Sheet1\",\\r\\n    \"projection\": \"third-angle\",\\r\\n    \"properties\": [\\r\\n      6.0,\\r\\n      13.0,\\r\\n      2.0,\\r\\n      1.0,\\r\\n      0,\\r\\n      0.297,\\r\\n      0.21,\\r\\n      1\\r\\n    ],\\r\\n    \"unit\": \"meter\"\\r\\n  },\\r\\n  \"verified\": false,\\r\\n  \"views\": [\\r\\n    {\\r\\n      \"configuration\": \"默认\",\\r\\n      \"coordinate_system\": \"sheet\",\\r\\n      \"name\": \"工程图视图1\",\\r\\n      \"outline\": [\\r\\n        0.02262500000000001,\\r\\n        0.04979999999999999,\\r\\n        0.111025,\\r\\n        0.11819999999999999\\r\\n      ],\\r\\n      \"path\": \"C:\\\\\\\\swcli-detail-bf94582\\\\\\\\case-01\\\\\\\\detail-fixture.SLDPRT\",\\r\\n      \"position\": [\\r\\n        0.06682500000000001,\\r\\n        0.08399999999999999\\r\\n      ],\\r\\n      \"scale\": [\\r\\n        2.0,\\r\\n        1.0\\r\\n      ],\\r\\n      \"transform\": [\\r\\n        1.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        1.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        1.0,\\r\\n        0.06682500000000001,\\r\\n        0.08399999999999999,\\r\\n        -0.01,\\r\\n        2.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0\\r\\n      ],\\r\\n      \"unit\": \"meter\"\\r\\n    },\\r\\n    {\\r\\n      \"configuration\": \"默认\",\\r\\n      \"coordinate_system\": \"sheet\",\\r\\n      \"name\": \"工程图视图2\",\\r\\n      \"outline\": [\\r\\n        0.02262500000000001,\\r\\n        0.1537999999999999,\\r\\n        0.111025,\\r\\n        0.1822000000000001\\r\\n      ],\\r\\n      \"path\": \"C:\\\\\\\\swcli-detail-bf94582\\\\\\\\case-01\\\\\\\\detail-fixture.SLDPRT\",\\r\\n      \"position\": [\\r\\n        0.06682500000000001,\\r\\n        0.168\\r\\n      ],\\r\\n      \"scale\": [\\r\\n        2.0,\\r\\n        1.0\\r\\n      ],\\r\\n      \"transform\": [\\r\\n        1.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        -3.4914813388431334e-15,\\r\\n        1.0,\\r\\n        0.0,\\r\\n        -1.0,\\r\\n        -3.4914813388431334e-15,\\r\\n        0.06682500000000001,\\r\\n        0.17800000000000002,\\r\\n        3.4914813388431335e-17,\\r\\n        2.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0\\r\\n      ],\\r\\n      \"unit\": \"meter\"\\r\\n    },\\r\\n    {\\r\\n      \"configuration\": \"默认\",\\r\\n      \"coordinate_system\": \"sheet\",\\r\\n      \"name\": \"工程图视图3\",\\r\\n      \"outline\": [\\r\\n        0.15657499999999985,\\r\\n        0.04979999999999999,\\r\\n        0.18497500000000017,\\r\\n        0.11819999999999999\\r\\n      ],\\r\\n      \"path\": \"C:\\\\\\\\swcli-detail-bf94582\\\\\\\\case-01\\\\\\\\detail-fixture.SLDPRT\",\\r\\n      \"position\": [\\r\\n        0.170775,\\r\\n        0.08399999999999999\\r\\n      ],\\r\\n      \"scale\": [\\r\\n        2.0,\\r\\n        1.0\\r\\n      ],\\r\\n      \"transform\": [\\r\\n        -3.4914813388431334e-15,\\r\\n        0.0,\\r\\n        1.0,\\r\\n        0.0,\\r\\n        1.0,\\r\\n        0.0,\\r\\n        -1.0,\\r\\n        0.0,\\r\\n        -3.4914813388431334e-15,\\r\\n        0.18077500000000002,\\r\\n        0.08399999999999999,\\r\\n        3.4914813388431335e-17,\\r\\n        2.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0\\r\\n      ],\\r\\n      \"unit\": \"meter\"\\r\\n    }\\r\\n  ]\\r\\n}\\r\\n', 'stderr': '', 'result': {'action': 'drawing.detail-create', 'cleanup_errors': [], 'document': {'active': True, 'current': True, 'document_id': 'd-mkqa5c', 'modified': True, 'path': '', 'title': 'detail-fixture - Sheet1', 'type': 3, 'update_stamp': 103}, 'error': {'message': 'parent must be a standard view', 'type': 'RuntimeError'}, 'mutation': {'attempted': False, 'may_have_changed': False}, 'ok': False, 'request_id': '76c4b6db-bc34-4bda-99d1-431dc1080e5c', 'session_id': 'modeling-smoke-cbff65576156', 'sheet': {'format_available': False, 'format_path': '*.drt', 'name': 'Sheet1', 'projection': 'third-angle', 'properties': [6.0, 13.0, 2.0, 1.0, 0, 0.297, 0.21, 1], 'unit': 'meter'}, 'verified': False, 'views': [{'configuration': '默认', 'coordinate_system': 'sheet', 'name': '工程图视图1', 'outline': [0.02262500000000001, 0.04979999999999999, 0.111025, 0.11819999999999999], 'path': 'C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT', 'position': [0.06682500000000001, 0.08399999999999999], 'scale': [2.0, 1.0], 'transform': [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.06682500000000001, 0.08399999999999999, -0.01, 2.0, 0.0, 0.0, 0.0], 'unit': 'meter'}, {'configuration': '默认', 'coordinate_system': 'sheet', 'name': '工程图视图2', 'outline': [0.02262500000000001, 0.1537999999999999, 0.111025, 0.1822000000000001], 'path': 'C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT', 'position': [0.06682500000000001, 0.168], 'scale': [2.0, 1.0], 'transform': [1.0, 0.0, 0.0, 0.0, -3.4914813388431334e-15, 1.0, 0.0, -1.0, -3.4914813388431334e-15, 0.06682500000000001, 0.17800000000000002, 3.4914813388431335e-17, 2.0, 0.0, 0.0, 0.0], 'unit': 'meter'}, {'configuration': '默认', 'coordinate_system': 'sheet', 'name': '工程图视图3', 'outline': [0.15657499999999985, 0.04979999999999999, 0.18497500000000017, 0.11819999999999999], 'path': 'C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT', 'position': [0.170775, 0.08399999999999999], 'scale': [2.0, 1.0], 'transform': [-3.4914813388431334e-15, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, -3.4914813388431334e-15, 0.18077500000000002, 0.08399999999999999, 3.4914813388431335e-17, 2.0, 0.0, 0.0, 0.0], 'unit': 'meter'}]}}"
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "document",
+        "close",
+        "--discard",
+        "--document",
+        "d-w30qeg",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"document.close\",\r\n  \"closed\": true,\r\n  \"discard\": true,\r\n  \"document\": {\r\n    \"active\": false,\r\n    \"current\": false,\r\n    \"document_id\": \"d-w30qeg\",\r\n    \"modified\": false,\r\n    \"path\": \"C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT\",\r\n    \"title\": \"detail-fixture.SLDPRT\",\r\n    \"type\": 1,\r\n    \"update_stamp\": 144\r\n  },\r\n  \"ok\": true,\r\n  \"request_id\": \"59b434ca-3efa-4cf7-a349-4d3f2049164b\",\r\n  \"session_id\": \"modeling-smoke-cbff65576156\"\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "document.close",
+        "closed": true,
+        "discard": true,
+        "document": {
+          "active": false,
+          "current": false,
+          "document_id": "d-w30qeg",
+          "modified": false,
+          "path": "C:\\swcli-detail-bf94582\\case-01\\detail-fixture.SLDPRT",
+          "title": "detail-fixture.SLDPRT",
+          "type": 1,
+          "update_stamp": 144
+        },
+        "ok": true,
+        "request_id": "59b434ca-3efa-4cf7-a349-4d3f2049164b",
+        "session_id": "modeling-smoke-cbff65576156"
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "document",
+        "lease",
+        "renew",
+        "l-m8r2c74f25m2",
+        "--ttl-seconds",
+        "600",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"document.lease.renew\",\r\n  \"lease\": {\r\n    \"document_id\": \"d-mkqa5c\",\r\n    \"expires_in_seconds\": 599.999998042,\r\n    \"lease_id\": \"l-m8r2c74f25m2\",\r\n    \"session_id\": \"modeling-smoke-cbff65576156\"\r\n  },\r\n  \"ok\": true,\r\n  \"request_id\": \"e3921b73-79a0-4be8-ab89-fbe023ba6a89\",\r\n  \"session_id\": \"modeling-smoke-cbff65576156\"\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "document.lease.renew",
+        "lease": {
+          "document_id": "d-mkqa5c",
+          "expires_in_seconds": 599.999998042,
+          "lease_id": "l-m8r2c74f25m2",
+          "session_id": "modeling-smoke-cbff65576156"
+        },
+        "ok": true,
+        "request_id": "e3921b73-79a0-4be8-ab89-fbe023ba6a89",
+        "session_id": "modeling-smoke-cbff65576156"
+      }
+    },
+    {
+      "command": [
+        "C:\\swcli-detail-bf94582\\venv\\Scripts\\swcli.exe",
+        "--endpoint",
+        "127.0.0.1:18508",
+        "--session",
+        "modeling-smoke-cbff65576156",
+        "--request-timeout",
+        "45.0",
+        "document",
+        "close",
+        "--discard",
+        "--document",
+        "d-mkqa5c",
+        "--lease",
+        "l-m8r2c74f25m2",
+        "--json"
+      ],
+      "state": "completed",
+      "request_timeout_seconds": 45.0,
+      "returncode": 0,
+      "stdout": "{\r\n  \"action\": \"document.close\",\r\n  \"closed\": true,\r\n  \"discard\": true,\r\n  \"document\": {\r\n    \"active\": false,\r\n    \"current\": false,\r\n    \"document_id\": \"d-mkqa5c\",\r\n    \"modified\": true,\r\n    \"path\": \"\",\r\n    \"title\": \"detail-fixture - Sheet1\",\r\n    \"type\": 3,\r\n    \"update_stamp\": 103\r\n  },\r\n  \"ok\": true,\r\n  \"request_id\": \"29cb749f-17fc-4fa6-8719-1e5536784456\",\r\n  \"session_id\": \"modeling-smoke-cbff65576156\"\r\n}\r\n",
+      "stderr": "",
+      "result": {
+        "action": "document.close",
+        "closed": true,
+        "discard": true,
+        "document": {
+          "active": false,
+          "current": false,
+          "document_id": "d-mkqa5c",
+          "modified": true,
+          "path": "",
+          "title": "detail-fixture - Sheet1",
+          "type": 3,
+          "update_stamp": 103
+        },
+        "ok": true,
+        "request_id": "29cb749f-17fc-4fa6-8719-1e5536784456",
+        "session_id": "modeling-smoke-cbff65576156"
+      }
+    }
+  ],
+  "cases": [],
+  "case_cleanup": [],
+  "cleanup_errors": [],
+  "host": {
+    "language": "chinese-simplified",
+    "owned_by_daemon": true,
+    "platform": "windows",
+    "process_id": 916,
+    "revision": "33.5.0",
+    "shared_interactive": false,
+    "solidworks_revision": "33.5.0",
+    "startup_wait_seconds": 5.329157750000007,
+    "visible": true
+  },
+  "error": {
+    "type": "RuntimeError",
+    "message": "drawing.detail-create failed: {'command': ['C:\\\\swcli-detail-bf94582\\\\venv\\\\Scripts\\\\swcli.exe', '--endpoint', '127.0.0.1:18508', '--session', 'modeling-smoke-cbff65576156', '--request-timeout', '45.0', 'drawing', 'detail-create', '--sheet', 'Sheet1', '--parent-view', '工程图视图1', '--source-path', 'C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT', '--configuration', '默认', '--label', 'A', '--parent-sketch-circle-mm', '20', '15', '5', '--position-mm', '222.75', '157.5', '--if-update-stamp', '103', '--document', 'd-mkqa5c', '--lease', 'l-m8r2c74f25m2', '--json'], 'state': 'running', 'request_timeout_seconds': 45.0, 'returncode': 1, 'stdout': '{\\r\\n  \"action\": \"drawing.detail-create\",\\r\\n  \"cleanup_errors\": [],\\r\\n  \"document\": {\\r\\n    \"active\": true,\\r\\n    \"current\": true,\\r\\n    \"document_id\": \"d-mkqa5c\",\\r\\n    \"modified\": true,\\r\\n    \"path\": \"\",\\r\\n    \"title\": \"detail-fixture - Sheet1\",\\r\\n    \"type\": 3,\\r\\n    \"update_stamp\": 103\\r\\n  },\\r\\n  \"error\": {\\r\\n    \"message\": \"parent must be a standard view\",\\r\\n    \"type\": \"RuntimeError\"\\r\\n  },\\r\\n  \"mutation\": {\\r\\n    \"attempted\": false,\\r\\n    \"may_have_changed\": false\\r\\n  },\\r\\n  \"ok\": false,\\r\\n  \"request_id\": \"76c4b6db-bc34-4bda-99d1-431dc1080e5c\",\\r\\n  \"session_id\": \"modeling-smoke-cbff65576156\",\\r\\n  \"sheet\": {\\r\\n    \"format_available\": false,\\r\\n    \"format_path\": \"*.drt\",\\r\\n    \"name\": \"Sheet1\",\\r\\n    \"projection\": \"third-angle\",\\r\\n    \"properties\": [\\r\\n      6.0,\\r\\n      13.0,\\r\\n      2.0,\\r\\n      1.0,\\r\\n      0,\\r\\n      0.297,\\r\\n      0.21,\\r\\n      1\\r\\n    ],\\r\\n    \"unit\": \"meter\"\\r\\n  },\\r\\n  \"verified\": false,\\r\\n  \"views\": [\\r\\n    {\\r\\n      \"configuration\": \"默认\",\\r\\n      \"coordinate_system\": \"sheet\",\\r\\n      \"name\": \"工程图视图1\",\\r\\n      \"outline\": [\\r\\n        0.02262500000000001,\\r\\n        0.04979999999999999,\\r\\n        0.111025,\\r\\n        0.11819999999999999\\r\\n      ],\\r\\n      \"path\": \"C:\\\\\\\\swcli-detail-bf94582\\\\\\\\case-01\\\\\\\\detail-fixture.SLDPRT\",\\r\\n      \"position\": [\\r\\n        0.06682500000000001,\\r\\n        0.08399999999999999\\r\\n      ],\\r\\n      \"scale\": [\\r\\n        2.0,\\r\\n        1.0\\r\\n      ],\\r\\n      \"transform\": [\\r\\n        1.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        1.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        1.0,\\r\\n        0.06682500000000001,\\r\\n        0.08399999999999999,\\r\\n        -0.01,\\r\\n        2.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0\\r\\n      ],\\r\\n      \"unit\": \"meter\"\\r\\n    },\\r\\n    {\\r\\n      \"configuration\": \"默认\",\\r\\n      \"coordinate_system\": \"sheet\",\\r\\n      \"name\": \"工程图视图2\",\\r\\n      \"outline\": [\\r\\n        0.02262500000000001,\\r\\n        0.1537999999999999,\\r\\n        0.111025,\\r\\n        0.1822000000000001\\r\\n      ],\\r\\n      \"path\": \"C:\\\\\\\\swcli-detail-bf94582\\\\\\\\case-01\\\\\\\\detail-fixture.SLDPRT\",\\r\\n      \"position\": [\\r\\n        0.06682500000000001,\\r\\n        0.168\\r\\n      ],\\r\\n      \"scale\": [\\r\\n        2.0,\\r\\n        1.0\\r\\n      ],\\r\\n      \"transform\": [\\r\\n        1.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        -3.4914813388431334e-15,\\r\\n        1.0,\\r\\n        0.0,\\r\\n        -1.0,\\r\\n        -3.4914813388431334e-15,\\r\\n        0.06682500000000001,\\r\\n        0.17800000000000002,\\r\\n        3.4914813388431335e-17,\\r\\n        2.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0\\r\\n      ],\\r\\n      \"unit\": \"meter\"\\r\\n    },\\r\\n    {\\r\\n      \"configuration\": \"默认\",\\r\\n      \"coordinate_system\": \"sheet\",\\r\\n      \"name\": \"工程图视图3\",\\r\\n      \"outline\": [\\r\\n        0.15657499999999985,\\r\\n        0.04979999999999999,\\r\\n        0.18497500000000017,\\r\\n        0.11819999999999999\\r\\n      ],\\r\\n      \"path\": \"C:\\\\\\\\swcli-detail-bf94582\\\\\\\\case-01\\\\\\\\detail-fixture.SLDPRT\",\\r\\n      \"position\": [\\r\\n        0.170775,\\r\\n        0.08399999999999999\\r\\n      ],\\r\\n      \"scale\": [\\r\\n        2.0,\\r\\n        1.0\\r\\n      ],\\r\\n      \"transform\": [\\r\\n        -3.4914813388431334e-15,\\r\\n        0.0,\\r\\n        1.0,\\r\\n        0.0,\\r\\n        1.0,\\r\\n        0.0,\\r\\n        -1.0,\\r\\n        0.0,\\r\\n        -3.4914813388431334e-15,\\r\\n        0.18077500000000002,\\r\\n        0.08399999999999999,\\r\\n        3.4914813388431335e-17,\\r\\n        2.0,\\r\\n        0.0,\\r\\n        0.0,\\r\\n        0.0\\r\\n      ],\\r\\n      \"unit\": \"meter\"\\r\\n    }\\r\\n  ]\\r\\n}\\r\\n', 'stderr': '', 'result': {'action': 'drawing.detail-create', 'cleanup_errors': [], 'document': {'active': True, 'current': True, 'document_id': 'd-mkqa5c', 'modified': True, 'path': '', 'title': 'detail-fixture - Sheet1', 'type': 3, 'update_stamp': 103}, 'error': {'message': 'parent must be a standard view', 'type': 'RuntimeError'}, 'mutation': {'attempted': False, 'may_have_changed': False}, 'ok': False, 'request_id': '76c4b6db-bc34-4bda-99d1-431dc1080e5c', 'session_id': 'modeling-smoke-cbff65576156', 'sheet': {'format_available': False, 'format_path': '*.drt', 'name': 'Sheet1', 'projection': 'third-angle', 'properties': [6.0, 13.0, 2.0, 1.0, 0, 0.297, 0.21, 1], 'unit': 'meter'}, 'verified': False, 'views': [{'configuration': '默认', 'coordinate_system': 'sheet', 'name': '工程图视图1', 'outline': [0.02262500000000001, 0.04979999999999999, 0.111025, 0.11819999999999999], 'path': 'C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT', 'position': [0.06682500000000001, 0.08399999999999999], 'scale': [2.0, 1.0], 'transform': [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.06682500000000001, 0.08399999999999999, -0.01, 2.0, 0.0, 0.0, 0.0], 'unit': 'meter'}, {'configuration': '默认', 'coordinate_system': 'sheet', 'name': '工程图视图2', 'outline': [0.02262500000000001, 0.1537999999999999, 0.111025, 0.1822000000000001], 'path': 'C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT', 'position': [0.06682500000000001, 0.168], 'scale': [2.0, 1.0], 'transform': [1.0, 0.0, 0.0, 0.0, -3.4914813388431334e-15, 1.0, 0.0, -1.0, -3.4914813388431334e-15, 0.06682500000000001, 0.17800000000000002, 3.4914813388431335e-17, 2.0, 0.0, 0.0, 0.0], 'unit': 'meter'}, {'configuration': '默认', 'coordinate_system': 'sheet', 'name': '工程图视图3', 'outline': [0.15657499999999985, 0.04979999999999999, 0.18497500000000017, 0.11819999999999999], 'path': 'C:\\\\swcli-detail-bf94582\\\\case-01\\\\detail-fixture.SLDPRT', 'position': [0.170775, 0.08399999999999999], 'scale': [2.0, 1.0], 'transform': [-3.4914813388431334e-15, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, -3.4914813388431334e-15, 0.18077500000000002, 0.08399999999999999, 3.4914813388431335e-17, 2.0, 0.0, 0.0, 0.0], 'unit': 'meter'}]}}"
+  }
+}
