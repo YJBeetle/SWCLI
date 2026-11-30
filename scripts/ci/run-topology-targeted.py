@@ -1,4 +1,4 @@
-"""Run two explicit 1800-second groups, preserving first failure and all output."""
+"""Run bounded topology groups, preserving first failure and all output."""
 
 import argparse
 import json
@@ -15,12 +15,16 @@ NATIVE_TIMEOUT = 600
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--swconst", type=Path, required=True)
+    parser.add_argument("--swconst", type=Path, help="installed swconst library for single-solid calibration")
+    parser.add_argument("--multibody", action="store_true", help="run the multibody public group only")
     args = parser.parse_args(argv)
+    if not args.multibody and args.swconst is None:
+        parser.error("--swconst is required for single-solid calibration")
     args.output_dir.mkdir(parents=True, exist_ok=False)
     root = args.output_dir.resolve()
     scripts = Path(__file__).resolve().parent
     report = {"success": False, "full_acceptance_eligible": False,
+              "scope": "multibody" if args.multibody else "single-solid",
               "source_commit": os.environ.get("GITHUB_SHA"), "native_timeout_seconds": NATIVE_TIMEOUT,
               "group_timeout_seconds": GROUP_TIMEOUT, "groups": [], "cleanup_errors": []}
     daemon = None
@@ -45,8 +49,9 @@ def main(argv=None):
     endpoint = f"{host}:{port}"
     daemon_ready = False
     try:
-        command("internal-calibration", [sys.executable, "-I", str(scripts/"verify-topology-calibration.py"),
-            "--output-dir", str(root/"internal"), "--swconst", str(args.swconst)], GROUP_TIMEOUT)
+        if not args.multibody:
+            command("internal-calibration", [sys.executable, "-I", str(scripts/"verify-topology-calibration.py"),
+                "--output-dir", str(root/"internal"), "--swconst", str(args.swconst)], GROUP_TIMEOUT)
         # A separate public group starts one owned host exactly once. No restart
         # inside either group, including after any failure or timeout.
         with (root/"daemon.stdout.log").open("wb") as stdout, (root/"daemon.stderr.log").open("wb") as stderr:
@@ -73,7 +78,8 @@ def main(argv=None):
                 if time.monotonic() >= deadline:
                     raise TimeoutError("targeted daemon startup exceeded 180 seconds")
                 time.sleep(0.5)
-            command("public-proof", [sys.executable, "-I", str(scripts/"verify-topology-references.py"),
+            public_script = "verify-topology-multibody.py" if args.multibody else "verify-topology-references.py"
+            command("public-proof", [sys.executable, "-I", str(scripts/public_script),
                 "--output-dir", str(root/"public"), "--host-output-dir", str(root/"public"),
                 "--endpoint", endpoint, "--request-timeout", str(NATIVE_TIMEOUT),
                 "--depth-request-timeout", str(NATIVE_TIMEOUT)], GROUP_TIMEOUT)

@@ -1304,6 +1304,18 @@ def entity_reference_resolve(context: OperationContext, values: Dict[str, Any]) 
 
 
 @_register_handler
+def entity_reference_snapshot(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .multibody_references import multibody_reference_operation
+    return multibody_reference_operation(context, values, with_document=_with_document)
+
+
+@_register_handler
+def entity_reference_compare(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .multibody_references import multibody_reference_operation
+    return multibody_reference_operation(context, values, with_document=_with_document)
+
+
+@_register_handler
 def feature_fillet(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_fillets import create_edge_fillet_windows_with_handle
     from ..hosts.windows_feature_inspection import _state

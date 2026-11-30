@@ -1,0 +1,156 @@
+"""Bounded multibody reference snapshots, separate from live edit handles."""
+
+from copy import deepcopy
+import json
+
+from .entity_contracts import _EDGE, _FACE, _OBSERVATION, _object, validate_entity_semantics
+from .topology_references import MAX_TOKEN_CHARS, SCOPE_SCHEMA, _b64, _unb64, document_path
+
+SNAPSHOT = "entity.reference-snapshot"
+COMPARE = "entity.reference-compare"
+OPERATIONS = (SNAPSHOT, COMPARE)
+POLICY = "complete-body-face-edge-bijection"
+MAX_BODIES = 4
+MAX_MEMBERS = 64
+TOKEN_SCHEMA = {"type": "string", "minLength": 8, "maxLength": MAX_TOKEN_CHARS,
+                "pattern": r"^swref2\.[A-Za-z0-9_-]+$"}
+
+
+def _unique_object(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("duplicate topology snapshot field")
+        out[key] = value
+    return out
+
+
+def _valid_reference(value):
+    if not isinstance(value, str) or not 1 <= len(_unb64(value)) <= 65536:
+        raise ValueError("invalid native topology reference")
+    return value
+
+
+def decode_snapshot(token):
+    if (not isinstance(token, str) or not token.startswith("swref2.")
+            or not 8 <= len(token) <= MAX_TOKEN_CHARS):
+        raise ValueError("unsupported or oversized topology snapshot")
+    try:
+        payload = json.loads(_unb64(token[7:]).decode("ascii"), object_pairs_hook=_unique_object)
+    except (UnicodeError, RecursionError, json.JSONDecodeError) as exc:
+        raise ValueError("malformed topology snapshot") from exc
+    keys = {"version", "document_path", "configuration", "captured_update_stamp", "bodies"}
+    if not isinstance(payload, dict) or set(payload) != keys:
+        raise ValueError("unexpected topology snapshot fields")
+    if (type(payload["version"]) is not int or payload["version"] != 2
+            or document_path(payload["document_path"]) != payload["document_path"]
+            or not isinstance(payload["configuration"], str) or not payload["configuration"].strip()
+            or type(payload["captured_update_stamp"]) is not int):
+        raise ValueError("invalid topology snapshot scope")
+    bodies = payload["bodies"]
+    if not isinstance(bodies, list) or not 2 <= len(bodies) <= MAX_BODIES:
+        raise ValueError("snapshot requires two to four solids")
+    refs = []
+    counts = dict(faces=0, edges=0)
+    for body in bodies:
+        if not isinstance(body, dict) or set(body) != {"body", "faces", "edges"}:
+            raise ValueError("invalid topology body census")
+        refs.append(_valid_reference(body["body"]))
+        for kind in counts:
+            entries = body[kind]
+            if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_MEMBERS:
+                raise ValueError("invalid topology member census")
+            counts[kind] += len(entries)
+            refs.extend(_valid_reference(entry) for entry in entries)
+    if max(counts.values()) > MAX_MEMBERS or len(set(refs)) != len(refs):
+        raise ValueError("over-limit or duplicate topology references")
+    return payload
+
+
+def encode_snapshot(payload):
+    token = "swref2." + _b64(json.dumps(payload, ensure_ascii=True, sort_keys=True,
+                                       separators=(",", ":")).encode("ascii"))
+    decode_snapshot(token)
+    return token
+
+
+def _array(items, minimum, maximum):
+    return {"type": "array", "items": items, "minItems": minimum, "maxItems": maximum}
+
+
+def _descriptor(schema):
+    result = deepcopy(schema)
+    for variant in result["oneOf"]:
+        del variant["properties"]["entity_id"]
+        variant["required"].remove("entity_id")
+    return result
+
+
+def result_fields():
+    body = _object({
+        "faces": _array(_descriptor(_FACE), 1, MAX_MEMBERS),
+        "edges": _array(_descriptor(_EDGE), 1, MAX_MEMBERS),
+    })
+    index = {"type": "integer", "minimum": 0}
+    mapping = _object({
+        "body": {**index, "maximum": MAX_BODIES - 1},
+        "faces": _array({**index, "maximum": MAX_MEMBERS - 1}, 1, MAX_MEMBERS),
+        "edges": _array({**index, "maximum": MAX_MEMBERS - 1}, 1, MAX_MEMBERS),
+    })
+    common = {
+        "reference_scope": SCOPE_SCHEMA,
+        "topology_policy": {"const": POLICY},
+        "captured_update_stamp": {"type": "integer"},
+        "bodies": _array(body, 2, MAX_BODIES),
+        "observation": _OBSERVATION,
+        "native_status": {"type": "integer"},
+    }
+    required = ("document", "reference_scope", "topology_policy",
+                "captured_update_stamp", "bodies", "observation")
+    return {
+        SNAPSHOT: ({**common, "reference": TOKEN_SCHEMA}, (*required, "reference")),
+        COMPARE: ({**common, "correspondence": _array(mapping, 2, MAX_BODIES)},
+                  (*required, "correspondence", "native_status")),
+    }
+
+
+def validate_result(name, result):
+    if not result["ok"]:
+        return
+    observation = result["observation"]
+    state = observation["after"]
+    document = result["document"]
+    scope = result["reference_scope"]
+    bodies = result["bodies"]
+    if (state != observation["before"] or document["type"] != 1 or state["editing"]
+            or state["update_stamp"] != document["update_stamp"]
+            or state["modified"] != document["modified"]
+            or scope["configuration"] != state["configuration"]
+            or scope["document_path"] != document_path(document["path"])):
+        raise ValueError("inconsistent topology scope or observation")
+    for kind in ("face", "edge"):
+        if sum(len(body[kind + "s"]) for body in bodies) > MAX_MEMBERS:
+            raise ValueError("topology result exceeds the total member bound")
+        for body in bodies:
+            validate_entity_semantics("entity.list", {
+                "ok": True, "document": document, "scope": "single-solid-part-" + kind + "s",
+                "observation": observation, "entities": body[kind + "s"],
+                kind + "_count": len(body[kind + "s"]),
+            })
+    if name == SNAPSHOT:
+        payload = decode_snapshot(result["reference"])
+        if (any(payload[key] != scope[key] for key in scope)
+                or payload["captured_update_stamp"] != state["update_stamp"]
+                or result["captured_update_stamp"] != state["update_stamp"]
+                or len(payload["bodies"]) != len(bodies)
+                or any(len(old[kind]) != len(new[kind])
+                       for old, new in zip(payload["bodies"], bodies) for kind in ("faces", "edges"))):
+            raise ValueError("snapshot and observed census differ")
+    else:
+        mapping = result["correspondence"]
+        if result["native_status"] != 0 or sorted(row["body"] for row in mapping) != list(range(len(bodies))):
+            raise ValueError("body correspondence is not a complete bijection")
+        for row in mapping:
+            for kind in ("faces", "edges"):
+                if sorted(row[kind]) != list(range(len(bodies[row["body"]][kind]))):
+                    raise ValueError("member correspondence is not a complete bijection")

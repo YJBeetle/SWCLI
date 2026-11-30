@@ -728,11 +728,17 @@ def build_parser() -> argparse.ArgumentParser:
     entity_reference_create.add_argument("entity_id")
     entity_reference_resolve = entity_commands.add_parser(
         "reference-resolve", help="resolve only with an exact complete topology bijection")
-    reference_input = entity_reference_resolve.add_mutually_exclusive_group(required=True)
-    reference_input.add_argument("--reference")
-    reference_input.add_argument("--reference-file", help="client JSON file containing a reference-create result")
-    add_document_selector(entity_reference_resolve)
-    entity_reference_resolve.add_argument("--json", action="store_true", dest="as_json")
+    entity_reference_compare = entity_commands.add_parser(
+        "reference-compare", help="compare a complete multi-solid part reference snapshot")
+    entity_reference_snapshot = entity_commands.add_parser(
+        "reference-snapshot", help="capture a complete multi-solid part reference snapshot")
+    for command in (entity_reference_resolve, entity_reference_compare):
+        reference_input = command.add_mutually_exclusive_group(required=True)
+        reference_input.add_argument("--reference")
+        reference_input.add_argument("--reference-file", help="client JSON containing a captured reference")
+    for command in (entity_reference_resolve, entity_reference_compare, entity_reference_snapshot):
+        add_document_selector(command)
+        command.add_argument("--json", action="store_true", dest="as_json")
     for entity_subparser in (entity_list_parser, entity_inspect_parser, entity_reference_create):
         entity_subparser.add_argument("--kind", choices=("face", "edge"), default="face")
         add_document_selector(entity_subparser)
@@ -1389,7 +1395,10 @@ def _typed_operation(
             None,
         )
     if args.command == "entity":
-        if args.entity_command == "reference-resolve":
+        if args.entity_command == "reference-snapshot":
+            return ("entity.reference-snapshot", {}, args.as_json,
+                    args.document_id, args.expected_update_stamp, None)
+        if args.entity_command in ("reference-resolve", "reference-compare"):
             reference = args.reference
             if args.reference_file:
                 from .topology_references import MAX_TOKEN_CHARS
@@ -1401,7 +1410,7 @@ def _typed_operation(
                 if isinstance(saved, dict) and isinstance(saved.get("result"), dict):
                     saved = saved["result"]
                 reference = saved.get("reference") if isinstance(saved, dict) else saved
-            return ("entity.reference-resolve", {"reference": reference}, args.as_json,
+            return (f"entity.{args.entity_command}", {"reference": reference}, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
         parameters = (
             {key: getattr(args, key) for key in ("max_faces", "max_edges")

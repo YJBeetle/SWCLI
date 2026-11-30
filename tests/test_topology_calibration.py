@@ -167,6 +167,37 @@ class TopologyCalibrationTests(unittest.TestCase):
                     report = json.loads((output / "targeted.json").read_text())
                     self.assertIn("did not confirm " + endpoint, report["failure"]["message"])
 
+    def test_multibody_runner_stops_after_public_failure_and_preserves_the_first_exit_code(self):
+        import json
+
+        daemon = mock.Mock(returncode=0)
+        daemon.poll.return_value = None
+
+        def start(_command, *, stdout, **_):
+            stdout.write(b'{"action":"daemon.serve","ok":true,"endpoint":"127.0.0.1:45191"}\n')
+            stdout.flush()
+            return daemon
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "new"
+            with mock.patch.object(runner.subprocess, "Popen", side_effect=start) as launch, \
+                 mock.patch.object(runner.subprocess, "run", side_effect=[
+                     SimpleNamespace(returncode=9), SimpleNamespace(returncode=0)]) as run:
+                self.assertEqual(runner.main(["--multibody", "--output-dir", str(output)]), 1)
+            launch.assert_called_once()
+            daemon.wait.assert_called_once_with(timeout=30)
+            report = json.loads((output / "targeted.json").read_text())
+            self.assertEqual(report["scope"], "multibody")
+            self.assertFalse(report["success"] or report["full_acceptance_eligible"])
+            self.assertEqual([group["name"] for group in report["groups"]], ["public-proof", "shutdown"])
+            self.assertEqual(report["groups"][0]["exit_code"], 9)
+            self.assertIn("public-proof failed", report["failure"]["message"])
+            self.assertFalse(report["cleanup_errors"])
+            public = run.call_args_list[0]
+            self.assertEqual(Path(public.args[0][2]).name, "verify-topology-multibody.py")
+            self.assertEqual(public.kwargs["timeout"], 1800)
+            self.assertIn("600", public.args[0])
+
     def test_targeted_is_manual_default_off_branch_guarded_and_preserves_default_gates(self):
         text = (ROOT/".github/workflows/ci.yml").read_text()
         inputs = text.split("      native_topology_targeted:", 1)[1].split("      native_full:", 1)[0]

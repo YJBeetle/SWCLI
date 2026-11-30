@@ -4187,4 +4187,89 @@ class AssemblyMatesDeleteResult(_AssemblyMatesDeleteResultRequired, total=False)
     deleted: Literal[True]
 
 
+EntityReferenceSnapshotParameters = DocumentLineFontParameters
+
+
+class EntityReferenceSnapshotResultBodiesItemFacesItemVariant3(TypedDict):
+    kind: Literal['face']
+    surface_kind: Literal['unclassified']
+    area_mm2: float
+    area_accuracy: Literal['approximate']
+    surface_geometry: EntityListResultEntitiesItemVariant3SurfaceGeometry
+
+
+class EntityReferenceSnapshotResultBodiesItemEdgesItemVariant1(TypedDict):
+    kind: Literal['edge']
+    curve_kind: Literal['line']
+    parameter_data: EntityListResultEntitiesItemVariant4ParameterData
+    curve_geometry: EntityListResultEntitiesItemVariant4CurveGeometry
+
+
+class EntityReferenceSnapshotResultBodiesItemEdgesItemVariant2(TypedDict):
+    kind: Literal['edge']
+    curve_kind: Literal['circle']
+    parameter_data: EntityListResultEntitiesItemVariant5ParameterData
+    curve_geometry: EntityListResultEntitiesItemVariant5CurveGeometry
+
+
+class EntityReferenceSnapshotResultBodiesItemEdgesItemVariant3(TypedDict):
+    kind: Literal['edge']
+    curve_kind: Literal['unclassified']
+    parameter_data: EntityListResultEntitiesItemVariant6ParameterData
+    curve_geometry: EntityListResultEntitiesItemVariant6CurveGeometry
+
+
+class EntityReferenceSnapshotResultBodiesItem(TypedDict):
+    faces: List[Union[AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant1, AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant2, EntityReferenceSnapshotResultBodiesItemFacesItemVariant3]]
+    edges: List[Union[EntityReferenceSnapshotResultBodiesItemEdgesItemVariant1, EntityReferenceSnapshotResultBodiesItemEdgesItemVariant2, EntityReferenceSnapshotResultBodiesItemEdgesItemVariant3]]
+
+
+class _EntityReferenceSnapshotResultRequired(TypedDict):
+    ok: bool
+    action: Literal['entity.reference-snapshot']
+
+
+class EntityReferenceSnapshotResult(_EntityReferenceSnapshotResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    reference_scope: EntityReferenceCreateResultReferenceScope
+    topology_policy: Literal['complete-body-face-edge-bijection']
+    captured_update_stamp: int
+    bodies: List[EntityReferenceSnapshotResultBodiesItem]
+    observation: FeatureListResultObservation
+    native_status: int
+    reference: str
+
+
+class EntityReferenceCompareParameters(TypedDict):
+    reference: str
+
+
+class EntityReferenceCompareResultCorrespondenceItem(TypedDict):
+    body: int
+    faces: List[int]
+    edges: List[int]
+
+
+class _EntityReferenceCompareResultRequired(TypedDict):
+    ok: bool
+    action: Literal['entity.reference-compare']
+
+
+class EntityReferenceCompareResult(_EntityReferenceCompareResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    reference_scope: EntityReferenceCreateResultReferenceScope
+    topology_policy: Literal['complete-body-face-edge-bijection']
+    captured_update_stamp: int
+    bodies: List[EntityReferenceSnapshotResultBodiesItem]
+    observation: FeatureListResultObservation
+    native_status: int
+    correspondence: List[EntityReferenceCompareResultCorrespondenceItem]
+
+
 DocumentAnnotationFontResultFont = DocumentFontScopesResultFontsDimensions
