@@ -1,0 +1,196 @@
+{
+  "schema_version": 1,
+  "acceptance_date": "2026-12-01",
+  "scope": "targeted-native-sweep",
+  "source_commit": "8b783f7cb41ec77ef4ffd7613aca3ea6157f930a",
+  "integration_source_commit": "80c0fbed90603de01a9c70d5a384796152d12e93",
+  "integration_base": "8d89c5719d1d319410fb00e1ea01f3a77bdab94e",
+  "identical_source_and_gate_sha256": {
+    "src/swcli/hosts/windows_sweeps.py": "c1a17a1feace0a90153766c0ef967acd7250bb093a1421bca1ac4a6687a667dc",
+    "src/swcli/sweep_geometry.py": "34572ae5bfacf074ccee1173035f18c5ccb484cbf1e8d0466b871ec0c4af623e",
+    "src/swcli/hosts/windows_open_modes.py": "f70f3e3a6ddc648c9102afbb85f96decbd5aa89a9c70319340fda8c4b8dcb95a",
+    "src/swcli/hosts/windows_documents.py": "471b37b930d165017951fc1c61a4b1ec3278f92a210e43a896231475338d428e",
+    "scripts/ci/verify-sweep-public.py": "45d898165bebaa7059653dff1fe2534ab53d0db2b439a36837bceb71c846b71b",
+    "scripts/ci/verify-modeling.py": "ede2ac803904e3b14d6db02a4b98acf1484773f4924ff74d51327cde19da8df6"
+  },
+  "host": {
+    "platform": "native Windows",
+    "solidworks_revision": "33.5.0",
+    "swFmSweep": 17,
+    "swconst_sha256": "95e36f79890b9dcfb6048218af1f46e2244df60e689a7fba62091e37d47005d6"
+  },
+  "original_ci_candidate": {
+    "source_commit": "42dae2b54a5cb8c60ef276c3fb7d9fa5ff026fb9",
+    "run_id": 46510275083,
+    "wheel_sha256": "00e6e8365a24dbec7273cc34c52cdbd098b6b618662cf0aaf11068b82ce104e5",
+    "first_product_error": {
+      "message": "unexpected definition value for Direction",
+      "stage": "read-definition",
+      "type": "SweepDefinitionMismatch"
+    },
+    "mutation": {
+      "attempted": true,
+      "creation_returned": true,
+      "may_have_changed": true
+    },
+    "native_feature": {
+      "feature_id": "f-4pd907",
+      "name": "扫描1",
+      "type": "Sweep"
+    },
+    "definition_before_failure": {
+      "CircularProfile": false,
+      "ThinFeature": false,
+      "path_matches": true,
+      "profile_matches": true
+    },
+    "request_id": "c1b3b9d7-7eba-4065-afaf-8f5b7a4cdde0",
+    "diagnostic_direction_before": {
+      "value": -1,
+      "type": "int"
+    },
+    "diagnostic_direction_after": {
+      "value": -1,
+      "type": "int"
+    },
+    "diagnostic_part_sha256": "fdc294a210a432c154a3d6aba9adc82f177a503553967ab9d259d83e1ef33562"
+  },
+  "corrected_native_acceptance": {
+    "wheel_origin": "local isolated build from source commit",
+    "wheel_sha256": "5894972834c451a99b8583743b3276da7efbadce276dd4f909984075d64f48ff",
+    "gate_success": true,
+    "feature_type": "Sweep",
+    "definition_before": {
+      "CircularProfile": false,
+      "Direction": -1,
+      "ThinFeature": false,
+      "guide_count": 0,
+      "path_matches": true,
+      "profile_matches": true
+    },
+    "definition_after": {
+      "profile_matches": true,
+      "path_matches": true,
+      "CircularProfile": false,
+      "ThinFeature": false,
+      "Direction": -1,
+      "guide_count": 0
+    },
+    "mutation": {
+      "attempted": true,
+      "creation_returned": true,
+      "may_have_changed": true
+    },
+    "metrics_before": {
+      "centroid_mm": {
+        "x": 0.0,
+        "y": 15.000000000000004,
+        "z": -2.659661464595076e-16
+      },
+      "solid_body_count": 1,
+      "surface_area_mm2": 1099.5574287564275,
+      "volume_mm3": 2356.194490192345
+    },
+    "metrics_after": {
+      "centroid_mm": {
+        "x": 0.0,
+        "y": 15.000000000000004,
+        "z": -2.659661464595076e-16
+      },
+      "solid_body_count": 1,
+      "surface_area_mm2": 1099.5574287564275,
+      "volume_mm3": 2356.194490192345
+    },
+    "diagnostics": {
+      "healthy": true,
+      "issue_count": 0,
+      "issues": [],
+      "limit": 500,
+      "scanned_feature_count": 21,
+      "truncated": false
+    },
+    "save_errors": 0,
+    "save_warnings": 0,
+    "reopen_errors": 0,
+    "reopen_warnings": 0,
+    "reopen_mode": {
+      "actual": "resolved",
+      "actual_read_only": true,
+      "matches_request": true,
+      "options": {},
+      "requested": "resolved",
+      "view_only": false
+    },
+    "reopened_modified": false,
+    "reopened_document_id_changed": true,
+    "definition_probe_update_stamps": {
+      "before": 144,
+      "after": 146
+    },
+    "refusals": [
+      "SketchNotFound",
+      "DocumentUpdateConflict",
+      "DocumentLeaseConflict",
+      "SweepProfileConflict",
+      "SweepBodyConflict",
+      "DocumentReadOnly"
+    ],
+    "native_calls": {
+      "CreateDefinition": {
+        "request_id": "fe224f92-5e95-40e1-828d-902b5b381569",
+        "phases": [
+          "begin",
+          "end"
+        ]
+      },
+      "CreateFeature": {
+        "request_id": "fe224f92-5e95-40e1-828d-902b5b381569",
+        "phases": [
+          "begin",
+          "end"
+        ]
+      },
+      "IModelDocExtension.SaveAs3": {
+        "request_id": "63ac8628-c40d-4ba9-9877-72499912a8ba",
+        "phases": [
+          "begin",
+          "end"
+        ]
+      },
+      "SldWorks.OpenDoc7": {
+        "request_id": "99d79006-33c8-4e91-b3dd-f8bfcc9bc293",
+        "phases": [
+          "begin",
+          "end"
+        ]
+      }
+    },
+    "input_part_sha256": "e1fb01a796a923de0ec239bb533efa3acac81d4c4200424248f1579e2a8a64c3",
+    "output_part_sha256": "78637e583981c74681d7988162a707aa6d1f78f2bb7044019c4a2a9ec14e54f0",
+    "output_part_bytes": 57432,
+    "output_hash_unchanged_after_reopen": true
+  },
+  "exit_evidence": {
+    "driver_exit_file_bytes": 0,
+    "driver_exit_code": null,
+    "launcher_exit_file_code": 0,
+    "parallels_exec_exit_code_observed": 0,
+    "independent_driver_exit_proven": false,
+    "limit": "The parent and Parallels report the launcher exit only. The parent used a truthiness check that accepts both zero and a missing ExitCode. The original driver.exit is empty.",
+    "modeling_report_completed": true,
+    "modeling_report_cleanup_errors": [],
+    "daemon_stop_accepted": true,
+    "vm_state": "stopped",
+    "pause_idle": "on"
+  },
+  "original_evidence_sha256": {
+    "attempt-03.zip": "4ee718a9fb1fe617dc9c11ac330acb315a3926bb2d2d6f8f3c48ce279c53b188",
+    "attempt-05.zip": "feee01b5c9f6b195b3d5a0325592c03fc43aa01b6252ced592658570566f0d02",
+    "attempt-06.zip": "8180de3d3e5cc83e76586c8b83784270d9fdf5177982d7490f3dd9533eae6afa",
+    "attempt-07.zip": "5e9b6c48ae218954118e0f86c8cc1a215952a39ae7814a5fa03ce7d5c1725e38",
+    "gate-audit.json": "5f3bd65d1d1d5d31166bcc53b7060a5c90d7c1db2ac009850a4098dd341b77dd",
+    "vm-restore.log": "e6afb73a0fba0a90069f0648edd5d814ade7a9a8db842d86d383c69ba949939b"
+  },
+  "integration_head_native_execution": false,
+  "release_eligible": false
+}
