@@ -105,3 +105,15 @@ swcli document detailing-part-slot-option-set auto_center_marks.part_slots true 
   --document "$drawing_id" --if-options "$options_json" \
   --if-update-stamp "$stamp" --lease "$lease" --json
 ```
+
+## 自动插入独立探针
+
+`scripts/ci/run-detailing-slot-autoinsert.py` 从现有 Windows 私有门禁复用独占宿主、安装态 wheel、显式 GB 模板和真实退出证明。运行参数与私有写入入口相同，授权开关为 `--execute-owned-slot-autoinsert`。该探针只操作本次新建的临时零件及图纸。
+
+零件为 40 × 30 × 10 mm 板，`CreateSketchSlot` 建一条 6 mm 宽、12 mm 两端圆心距的前视草图直槽，再做贯穿切除。记录体积、一实体和上下口四条边的圆心、半径与轴向，保存后两个图纸引用同一 SLDPRT 和配置。两份 GB A4 第一角图纸关闭其余十项自动标注设置，逐项读取确认唯一差异为零件槽开关。
+
+第一组用现行第一角路径 `Create1stAngleViews2`，按变换矩阵观察前视、顶视与第一角左视。只有整组都返回零标记才另用 `CreateDrawViewFromModelView3` 新建前视图做第二组对照。读取时点为实际创建返回后、标准重建后和保存关闭并以 `OpenDoc7` 实际只读重开后。标记链使用 `IView.GetFirstCenterMark` / `ICenterMark.GetNext`。用 `GetAttachedEntities3`、原生实体对应及圆弧实体验证非悬空附着。探针不调用中心标记显式插入接口。每份图纸须得到 `SaveAs3 True/0/0`，重开确认为实际只读、普通模式，并在最后关闭后重验文件摘要。
+
+报告分别列出各入口的即时和重开计数。`confirmed` 表示开组前视取得已绑定目标槽的标记且关组和侧向对照为零。`not-triggered` 表示对应入口的两份对照全部为零。`unexpected-or-unproven` 表示存在异常或附件未能闭环。运行监督成功说明证据组完整，行为结论须单独读取。
+
+[官方草图槽创建](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketchManager~CreateSketchSlot.html) · [第一角视图创建](https://help.solidworks.com/2024/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IDrawingDoc~Create1stAngleViews2.html) · [中心标记注解遍历](https://help.solidworks.com/2025/english/api/sldworksapi/Select_All_Center_Marks_Example_CSharp.htm) · [实体对应](https://help.solidworks.com/2019/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IModelDocExtension~GetCorrespondingEntity2.html)
