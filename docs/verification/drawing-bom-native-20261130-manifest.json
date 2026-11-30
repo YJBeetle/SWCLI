@@ -1,0 +1,96 @@
+{
+  "bundle": "originals.tar.gz",
+  "bundle_sha256": "0a74ef077ac48b4ba03ebc67e01b6283917ffcb6158353e47db24479b15417a5",
+  "files": [
+    {
+      "path": "drawing-bom.json",
+      "bytes": 109556,
+      "sha256": "d08c32e07d5dfce15ae202af21c96b9b6d01512190eff894e3bba80de386b4f1"
+    },
+    {
+      "path": "drawing-bom-02.json",
+      "bytes": 109567,
+      "sha256": "853e461eee8c1ec4aa258d3d866d9f51a6831114f66062a30fd86f2e83495875"
+    },
+    {
+      "path": "drawing-bom-03.json",
+      "bytes": 109551,
+      "sha256": "3016cd495712438c61bf60bbb86bce7925ff15dec99ae5938b74774e114b6c17"
+    },
+    {
+      "path": "drawing-bom-04.json",
+      "bytes": 155666,
+      "sha256": "38d452efd74dc9c6b94daf7a32cae5b0fa297e17961958d2b523c2888e014299"
+    },
+    {
+      "path": "trace-03.log",
+      "bytes": 2284419,
+      "sha256": "09864e57600570afb549e8f40ef969dbac4520a1f86dcad953223c351dd194c7"
+    },
+    {
+      "path": "trace-04.log",
+      "bytes": 3002261,
+      "sha256": "61c96abd2d36456f1883a6d87408c0bd391c847572d0d1fd3b15dc2529d86047"
+    },
+    {
+      "path": "start.json",
+      "bytes": 1518,
+      "sha256": "7413aead267ccdcbca14f615a2eb0b815350e78f792d1b486654b9a341ddb102"
+    },
+    {
+      "path": "SWCLI-demand-dea638db977547afbfaca38271d5d154.log",
+      "bytes": 451,
+      "sha256": "cc0777e6493b8b014bcc323d3f5ef1d1a8bfaeeb476819c4175346b81e7a20e1"
+    },
+    {
+      "path": "bom-result.SLDDRW",
+      "bytes": 43009,
+      "sha256": "d1aab358a5ed8af61e3e8f3c63afc82d747f804f86e9b80726924dc6ab7b8ea5"
+    },
+    {
+      "path": "bom-source.SLDASM",
+      "bytes": 56427,
+      "sha256": "87a6a58afd30ba7980899558e0ad0ef545f2c1e8bf3a9301a94885fef393e48a"
+    },
+    {
+      "path": "bom-source.SLDPRT",
+      "bytes": 64612,
+      "sha256": "9a7181ed1922c53fd9c507b03e3947ec5a0a9e5721f695d81ce1bd956ea3c194"
+    },
+    {
+      "path": "dist.zip",
+      "bytes": 3138323,
+      "sha256": "002dbea15de8a9738c7df01a677e8da711ae49e91a8864850934124dddcc1d9d"
+    },
+    {
+      "path": "dist/swcli-0.2.8-py3-none-any.whl",
+      "bytes": 569226,
+      "sha256": "186ebb839aecb66c53ffeee21b13d9e67aa88ed0c83cfac0c14b4214a23d47eb"
+    },
+    {
+      "path": "fix-build/dist/swcli-0.2.8-py3-none-any.whl",
+      "bytes": 569303,
+      "sha256": "f96c764f18724415c51e6d8560c5beff75868ffdbe510834ba86aa78100e8448"
+    },
+    {
+      "path": "gate.zip",
+      "bytes": 715119,
+      "sha256": "9e47973fc1df112d909e5174a85de53d926f9b187ef11cce7e03532c562a4a38"
+    },
+    {
+      "path": "typelib.py",
+      "bytes": 847,
+      "sha256": "bcf9c3120c7090372087fffc81768d69e048a6e2c61f23ce67819ecda5ae3bfb"
+    },
+    {
+      "path": "gate-console.ps1",
+      "bytes": 2298,
+      "sha256": "9aae4d62d5f17bc362b63b5bbd5c48b90ec7d40fa6bdfe31421debef21d88bab"
+    },
+    {
+      "path": "gate-fix.ps1",
+      "bytes": 3047,
+      "sha256": "d49433ef9a11be17689b89ad6698c02ab5ef83b5ae3306b4379dbb941b891087"
+    }
+  ]
+}
