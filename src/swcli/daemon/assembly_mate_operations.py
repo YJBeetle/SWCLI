@@ -96,7 +96,9 @@ def run_write(context, values):
             args = dict(inspect_again=inspect_again, commit=commit, mutation=receipt["mutation"])
             if operation == CREATE:
                 inventory, mate = creation.create(app, document, inventory, kind=values["kind"],
-                    indices=(values["fixed_face_index"], values["floating_face_index"]), distance_mm=values.get("distance_mm"), **args)
+                    indices=(values["fixed_face_index"], values["floating_face_index"]),
+                    distance_mm=values.get("distance_mm"), angle_deg=values.get("angle_deg"),
+                    reference_index=values.get("reference_face_index"), **args)
                 result = dict(receipt, ok=True, scope=CREATE_SCOPE, mate=mate,
                               update_stamp=inventory.assembly["update_stamp"])
             else:

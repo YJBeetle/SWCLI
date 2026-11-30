@@ -6,10 +6,14 @@ import math
 from pathlib import Path
 from typing import Callable, Optional
 
-from ..assembly_mate_contracts import DISTANCE_MAX_MM, DISTANCE_MIN_MM, MAX_MATES
+from ..assembly_mate_contracts import (
+    ANGLE_MAX_DEG, ANGLE_MIN_DEG, ANGLE_SOLVE_TOLERANCE_DEG, DISTANCE_MAX_MM, DISTANCE_MIN_MM, MAX_MATES,
+)
 from .native_trace import native_call
 from .windows import _com_value
-from .windows_assembly_mate_geometry import LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, separation
+from .windows_assembly_mate_geometry import (
+    LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, separation, signed_plane_angle,
+)
 from .windows_assembly_target_observation import (
     AssemblyTargetCensus, OfficialInterfaces, _resolve, document_state, integer, observe_readonly_active_targets,
     observe_writable_active_targets, require as native_require, require_active_assembly, require_clean_readonly,
@@ -19,7 +23,7 @@ from .windows_entity_references import _reference_bytes
 
 STAGE = "assembly-mates"
 KINDS = {"MateCoincident": (0, "coincident", "plane"), "MateConcentric": (1, "concentric", "cylinder"),
-         "MateDistanceDim": (5, "distance", "plane")}
+         "MateDistanceDim": (5, "distance", "plane"), "MatePlanarAngleDim": (6, "angle", "plane")}
 MAX_FEATURES = 128
 
 
@@ -108,6 +112,11 @@ def _healthy_feature(feature, kind, interfaces, *, native_feature):
         definition = read(feature, "GetDefinition")
         require(definition is not None, "distance definition is unavailable")
         return {"distance_mm": distance_value(interfaces.bind_dispatch(definition, "IDistanceMateFeatureData"))}
+    if kind == "angle":
+        definition = read(feature, "GetDefinition")
+        require(definition is not None, "angle definition is unavailable")
+        options = interfaces.bind_dispatch(definition, "IAngleMateFeatureData")
+        return {"angle_deg": angle_value(options), "angle_definition": options}
     return {}
 
 
@@ -120,6 +129,74 @@ def distance_value(data):
     require(DISTANCE_MIN_MM <= distance <= DISTANCE_MAX_MM, "native distance is outside the supported interval",
             "UnsupportedAssemblyMateScope")
     return distance
+
+
+def angle_value(data):
+    require(read(data, "IsAdvancedMate") is False and read(data, "FlipDimension") is False
+            and integer(read(data, "MateAlignment"), "angle definition alignment") == 0,
+            "only fixed aligned unflipped angle definitions are supported", "UnsupportedAssemblyMateScope")
+    radians = read(data, "Angle")
+    require(type(radians) in (int, float) and math.isfinite(radians), "native angle is unavailable")
+    angle = math.degrees(radians)
+    require(ANGLE_MIN_DEG <= angle <= ANGLE_MAX_DEG, "native angle is outside the supported interval",
+            "UnsupportedAssemblyMateScope")
+    return angle
+
+
+def _angle_plane(app, reference, faces, components, interfaces, check_active, label):
+    require(reference is not None, label + " is missing")
+    index = unique_index(app, reference, [face[3] for face in faces], label)
+    owner, face, surface, _ = faces[index]
+    require(surface == "plane", label + " is not a plane")
+    check_active()
+    component = read(interfaces.bind(reference, "IEntity"), "GetComponent")
+    require(component is not None and unique_index(app, component, components, label + " owner") == owner,
+            label + " lacks the exact assembly-context owner")
+    return owner, face, surface
+
+
+def _angle_definition_faces(app, definition, faces, components, interfaces, check_active):
+    refs = sequence(read(definition, "EntitiesToMate"), "angle definition EntitiesToMate", 2)
+    require(len(refs) == 2, "angle definition must have two EntitiesToMate")
+    endpoints = tuple(sorted(
+        _angle_plane(app, ref, faces, components, interfaces, check_active, "angle definition endpoint")
+        for ref in refs
+    ))
+    require(tuple(end[0] for end in endpoints) == (0, 1),
+            "angle definition endpoints must each belong to a different planned instance")
+    check_active()
+    direction = _angle_plane(app, read(definition, "ReferenceEntity"), faces, components, interfaces,
+                             check_active, "angle definition direction")
+    require(direction[0] == 0 and direction != endpoints[0],
+            "angle direction reference is not a distinct plane on the fixed instance")
+    check_active()
+    return endpoints, direction
+
+
+def _angle_mate_faces(app, mate, roles, faces, components, interfaces, check_active):
+    require(integer(read(mate, "Alignment"), "mate alignment") == 0, "only aligned mates are supported")
+    count = integer(read(mate, "GetMateEntityCount"), "angle IMate2 entity count")
+    require(count == 3, f"angle IMate2 must have three entities, native count was {count}")
+    observed = set()
+    for index in range(count):
+        check_active()
+        native = read(mate, "MateEntity", index)
+        require(native is not None, "angle IMate2 entity is missing")
+        entity = interfaces.bind(native, "IMateEntity2")
+        component = read(entity, "ReferenceComponent")
+        require(component is not None, "angle IMate2 entity has no reference component")
+        owner = unique_index(app, component, components, "angle IMate2 reference component")
+        plane = _angle_plane(app, read(entity, "Reference"), faces, components, interfaces, check_active,
+                             "angle IMate2 plane")
+        require(plane[0] == owner, "angle IMate2 reference component disagrees with its face owner")
+        require(plane not in observed, "angle IMate2 repeats an entity")
+        observed.add(plane)
+    endpoints, direction = roles
+    expected = {*endpoints, direction}
+    require(observed == expected,
+            f"angle IMate2 entities differ from the typed endpoints and direction: "
+            f"observed {sorted(observed)}, expected {sorted(expected)}")
+    check_active()
 
 
 def _component_mate(obj, interfaces):
@@ -140,8 +217,8 @@ def _component_mate(obj, interfaces):
 
 def _endpoints(app, mate, components, faces, surface, interfaces, check_active, *, check_returned_owner):
     require(integer(read(mate, "Alignment"), "mate alignment") == 0, "only aligned mates are supported")
-    require(integer(read(mate, "GetMateEntityCount"), "mate endpoint count") == 2,
-            "mate must have exactly two endpoints")
+    count = integer(read(mate, "GetMateEntityCount"), "mate endpoint count")
+    require(count == 2, f"mate must have exactly two endpoints, native count was {count}")
     ends = []
     for index in range(2):
         check_active()
@@ -259,7 +336,8 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
 
     features, all_features = _mate_features(app, document, check_active)
     rows, expected = [], Counter()
-    by_type = {native: surface for native, _, surface in KINDS.values()}
+    by_type = {native: (kind, surface) for native, kind, surface in KINDS.values()}
+    angle_roles = None
     anchors = [item.native for item in planned]
     faces = []
     interfaces = None
@@ -283,8 +361,8 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
         require(offset == len(census.bindings), "face binding inventory differs")
         check_context()
     if features:
-        require(len(features) == 1 or all(kind != "MateDistanceDim" for kind, _ in features),
-                "the first distance scope requires one mate", "UnsupportedAssemblyMateScope")
+        require(len(features) == 1 or all(KINDS[name][1] in ("coincident", "concentric") for name, _ in features),
+                "the dimensional mate scope requires one mate", "UnsupportedAssemblyMateScope")
         interfaces = OfficialInterfaces(app)
         interfaces.check_resolver()
         extension = interfaces.bind(read(document, "Extension"), "IModelDocExtension")
@@ -308,8 +386,16 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
             require(specific is not None, "mate feature has no native definition")
             mate = interfaces.bind(specific, "IMate2")
             require(integer(read(mate, "Type"), "tree mate type") == native_type, "tree mate type differs from feature")
-            endpoints = _endpoints(app, mate, anchors, faces, surface, interfaces, check_active,
-                                   check_returned_owner=False)
+            if kind == "angle":
+                options = definition.pop("angle_definition")
+                angle_roles = native_call(STAGE, "AngleMateFeatureData.EntityRoles", lambda: _angle_definition_faces(
+                    app, options, faces, anchors, interfaces, check_active))
+                native_call(STAGE, "Angle.IMate2.EntityRoles", lambda: _angle_mate_faces(
+                    app, mate, angle_roles, faces, anchors, interfaces, check_active))
+                endpoints, _ = angle_roles
+            else:
+                endpoints = _endpoints(app, mate, anchors, faces, surface, interfaces, check_active,
+                                       check_returned_owner=False)
             relation = (native_type, endpoints)
             require(expected[relation] == 0, "authoritative mates have a repeated endpoint relationship")
             expected[relation] += 1
@@ -335,13 +421,31 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
             mate = _component_mate(obj, interfaces)
             native_type = integer(read(mate, "Type"), "component mate type")
             require(native_type in by_type, "unsupported component mate type")
-            endpoints = _endpoints(app, mate, anchors, faces, by_type[native_type], interfaces, check_active,
-                                   check_returned_owner=True)
+            kind, surface = by_type[native_type]
+            if kind == "angle":
+                require(angle_roles is not None, "component angle has no authoritative angle definition")
+                native_call(STAGE, "Angle.IMate2.EntityRoles", lambda: _angle_mate_faces(
+                    app, mate, angle_roles, faces, anchors, interfaces, check_active))
+                endpoints, _ = angle_roles
+            else:
+                endpoints = _endpoints(app, mate, anchors, faces, surface, interfaces, check_active,
+                                       check_returned_owner=True)
             relation = (native_type, endpoints)
             actual[relation] += 1
             require(actual[relation] <= expected[relation], "component mate relationship is unexpected or repeated")
         require(actual == expected, "component mate relationships differ from MateGroup")
         check_context()
+    if angle_roles is not None:
+        endpoints, direction = angle_roles
+        reference_index = direction[1]
+        row, = rows
+        angle, axial = signed_plane_angle(census.value["components"], tuple(end[1] for end in endpoints),
+                                          reference_index)
+        require(axial <= PARALLEL_TOLERANCE and abs(angle - row["angle_deg"]) <= ANGLE_SOLVE_TOLERANCE_DEG,
+                f"solved signed plane angle {angle:.9g}° differs from native {row['angle_deg']:.9g}°"
+                f" or the direction is not perpendicular (residual {axial:.9g})", "MateSolveFailed")
+        row.update(solved_angle_deg=angle, direction_reference=dict(
+            component_name=names[0], face_index=reference_index, surface_kind="plane"))
     sources = [dict(component_name=item.facts["name"], document=item.facts["state"]) for item in planned]
     return Inventory(state, sources, rows, check_context, census, tuple(planned),
                      tuple(feature for _, feature in features), tuple(all_features))

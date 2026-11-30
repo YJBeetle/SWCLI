@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from swcli import cli
 
@@ -112,3 +113,87 @@ class AssemblyMateCreateGateTests(unittest.TestCase):
                 write(invalid)
                 with self.assertRaises(RuntimeError):
                     creation.audit_trace(root, report)
+
+    def test_angle_audit_requires_typed_and_three_imates_for_create_and_reopen(self):
+        labels = ("setup-save-as", "create-mate", "save-mate", "targets", "wrong-stamp",
+                  "stale-snapshot", "list-reopened", "wrong-direction-face")
+        report = {"case": "create-angle", "requests": {label: label for label in labels}}
+        observed = ("create-mate", "list-reopened")
+        calls = [
+            ("native-save-as", "IModelDocExtension.SaveAs3", "setup-save-as"),
+            ("assembly-mates", "CreateMateData", "create-mate"),
+            ("assembly-mate-create", "MateFeatureData.EntitiesToMate.set", "create-mate"),
+            ("assembly-mate-create", "MateFeatureData.MateAlignment.set", "create-mate"),
+            *(("assembly-mate-create", f"AngleMateFeatureData.{field}.set", "create-mate")
+              for field in ("IsAdvancedMate", "FlipDimension", "Angle", "ReferenceEntity")),
+            ("assembly-mates", "CreateMate", "create-mate"),
+            ("assembly-mates", "EditRebuild3", "create-mate"),
+            ("document-save", "ModelDoc2.Save3", "save-mate"),
+            *(("assembly-mates", role, label) for label in observed
+              for role in ("AngleMateFeatureData.EntityRoles", "Angle.IMate2.EntityRoles",
+                           "Angle.IMate2.EntityRoles", "Angle.IMate2.EntityRoles")),
+        ]
+        rows = [dict(event="swcli.native-call", stage=stage, call=call, request_id=request, phase=phase)
+                for stage, call, request in calls for phase in ("begin", "end")]
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            log = root/"daemon.stderr"
+
+            def write(events):
+                log.write_text("".join(json.dumps(row) + "\n" for row in events))
+
+            write(rows)
+            facts = creation.audit_trace(root, report)["angle_role_observations"]
+            self.assertEqual(facts["create-mate"], facts["list-reopened"])
+            self.assertEqual(facts["list-reopened"]["Angle.IMate2.EntityRoles"], 3)
+            write(rows[:-2])
+            with self.assertRaisesRegex(RuntimeError, "angle role observations are incomplete"):
+                creation.audit_trace(root, report)
+            write(rows + [dict(rows[-1], request_id="wrong-direction-face")])
+            with self.assertRaisesRegex(RuntimeError, "outside a verified create or readonly list"):
+                creation.audit_trace(root, report)
+
+    def test_audit_expects_wrong_direction_face_to_exit_one(self):
+        label, request_id = "wrong-direction-face", "angle-negative-control"
+
+        def write(path, row):
+            path.write_text(json.dumps(row), encoding="utf-8")
+
+        def inspect_control(_parent, _report, _data, result):
+            return {"negative_control": result(label)}
+
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp)
+            parent = output / "parent"
+            cli = parent / label
+            wire = parent / "wire" / request_id
+            cli.mkdir(parents=True)
+            wire.mkdir(parents=True)
+
+            data = {"case": "create-angle", "write_authorized": True, "source_commit": "a" * 40,
+                    "fixtures": {creation.ANGLE_SOURCE: "fixture-hash"}}
+            write(output / "supervisor-report.json", {"success": True, "parent_exit": 0})
+            write(parent / "parent-report.json", {
+                "success": True, "daemon_exit": 0, "held_cad_exit": 0, "cleanup_errors": [], "first_error": None,
+                "files_before": data["fixtures"], "files_after": data["fixtures"],
+                "native_before": [], "native_after": [], "requests": {label: request_id},
+            })
+            failure = {"request_id": request_id, "error": {"type": "MateTargetMismatch"},
+                       "mutation": dict.fromkeys(creation.MUTATION, False)}
+            write(cli / "stdout.bin", failure)
+            write(wire / "request.bin", {"request_id": request_id})
+            write(wire / "response.bin", {"request_id": request_id, "success": False,
+                                         "error": {"code": "MateTargetMismatch"}})
+            write(wire / "receipt.json", {"forward_attempts": 1,
+                                          "request_sha256": gate.digest(wire / "request.bin"),
+                                          "response_sha256": gate.digest(wire / "response.bin")})
+            with patch.object(gate, "admission_evidence", return_value={}), \
+                    patch.object(creation, "audit", side_effect=inspect_control), \
+                    patch.object(creation, "audit_trace", return_value={}):
+                write(cli / "exit.json", {"exit": 1, "unknown": False})
+                self.assertEqual(gate.audit(output, data)["negative_control"], failure)
+                with self.assertRaisesRegex(RuntimeError, "CLI exit differs: wrong-direction-face"):
+                    gate.audit(output, dict(data, case="create-distance"))
+                write(cli / "exit.json", {"exit": 0, "unknown": False})
+                with self.assertRaisesRegex(RuntimeError, "CLI exit differs: wrong-direction-face"):
+                    gate.audit(output, data)

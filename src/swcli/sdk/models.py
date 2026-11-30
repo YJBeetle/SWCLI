@@ -4258,7 +4258,7 @@ class AssemblyMatesListResultMatesItemEndpointsItem(TypedDict):
 class _AssemblyMatesListResultMatesItemRequired(TypedDict):
     mate_id: str
     name: str
-    kind: Literal['coincident', 'concentric', 'distance']
+    kind: Literal['coincident', 'concentric', 'distance', 'angle']
     alignment: Literal['aligned']
     endpoints: List[AssemblyMatesListResultMatesItemEndpointsItem]
 
@@ -4266,6 +4266,9 @@ class _AssemblyMatesListResultMatesItemRequired(TypedDict):
 class AssemblyMatesListResultMatesItem(_AssemblyMatesListResultMatesItemRequired, total=False):
     distance_mm: float
     solved_distance_mm: float
+    angle_deg: float
+    solved_angle_deg: float
+    direction_reference: AssemblyMatesListResultMatesItemEndpointsItem
 
 
 class AssemblyMatesListResultReadGateAssembly(TypedDict):
@@ -4345,13 +4348,15 @@ class AssemblyMatesTargetsResult(_AssemblyMatesTargetsResultRequired, total=Fals
 
 class _AssemblyMatesCreateParametersRequired(TypedDict):
     snapshot_id: str
-    kind: Literal['coincident', 'concentric', 'distance']
+    kind: Literal['coincident', 'concentric', 'distance', 'angle']
     fixed_face_index: int
     floating_face_index: int
 
 
 class AssemblyMatesCreateParameters(_AssemblyMatesCreateParametersRequired, total=False):
     distance_mm: float
+    angle_deg: float
+    reference_face_index: int
 
 
 class _AssemblyMatesCreateResultRequired(TypedDict):

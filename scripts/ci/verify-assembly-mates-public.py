@@ -26,7 +26,7 @@ CASES = {
                   "concentric-aligned-component.SLDPRT"),
     "zero-mates": ("generated.SLDASM", "component.SLDPRT"),
 }
-CASES.update({case: (creation.SOURCE,) for case in creation.CASES})
+CASES.update({case: (creation.source_file(case),) for case in creation.CASES})
 CASES.update(dict.fromkeys(mutation.CASES, ()))
 CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default"),
                   **dict.fromkeys(mutation.CASES, "generated")}
@@ -403,7 +403,9 @@ def audit(output,data):
     def result(label):
         value = read(parent/label/"stdout.bin")
         code = read(parent/label/"exit.json")
-        expected = 1 if label in ("wrong-stamp","background","stale-snapshot","wrong-mate") else 0
+        expected_failure = label in ("wrong-stamp", "background", "stale-snapshot", "wrong-mate")
+        angle_control = data["case"] == "create-angle" and label == "wrong-direction-face"
+        expected = 1 if expected_failure or angle_control else 0
         require(code == dict(exit=expected,unknown=False), "CLI exit differs: "+label)
         request_id = report["requests"][label]
         wire = parent/"wire"/request_id

@@ -49,29 +49,93 @@ originals has SHA-256
 That evidence is pinned to the source above. Integration builds have
 their own portable validation.
 
-## Angle mate
+## Directed angle mate candidate
 
-First probe the installed official type library for `CreateMateData(6)`,
-`IAngleMateFeatureData` and the standard-angle definition and endpoint
-properties. In a two-occurrence synthetic ASM, pin distinct initial and
-requested angles using two planar faces, a fixed component and a floating
-component. A 35° request makes a mirrored or supplementary solve detectable.
-Determine in the native probe how a reference entity governs the direction
-and how to distinguish the two solves from ordered assembly-context vectors.
-If the direction depends on a reference entity, the probe must establish
-its identity and independently measure the signed orientation about it
-before committing to the public parameter shape. Capture the actual native
-radians, alignment and flip state as well as the independent oriented
-measurement.
+The first native ticket uses the 100 × 50 × 20 mm, six-face solid produced
+by Windows smoke job 44820894046. The source part SHA-256 is
+`0ca20970c79d5abd6b719828c7d80912d6a57f45f1c412091db0d708d057d927`;
+the original inspection records one configuration, `Default`. Insert two
+instances into an empty ASM with identity rotations. Select the fixed
++X face at X = 50 mm and the floating +Y face at Y = 25 mm. Use the fixed
++Z face at Z = 20 mm as the direction reference, identified independently
+of the endpoints. Check that all three have the exact assembly-instance
+owner. The initial right-hand angle of the two outward normals is +90°.
 
-Use a detached definition, one native create, rebuild and exact MateGroup
-readback. Require the source hashes, explicit save, independent read-only
-reopen, same configuration, and the persisted direction. Include wrong
-occurrence and stale-snapshot controls, bounds and non-finite input tests,
-and rejection of a complementary, supplementary or mirrored outcome,
-missing reference, and advanced/limit definitions. Numerical measurement
-alone never identifies a mate or an occurrence.
+The candidate requests 35° using `CreateMateData(6)`, typed
+`IAngleMateFeatureData`, aligned orientation, fixed angle and no flip.
+Set and read back the two endpoints, radians and direction entity before
+the one-use write boundary. After one `CreateMate` and `EditRebuild3`,
+require the original authoritative relationship and direction face.
+Calculate the signed angle using the cross and dot products of the
+transformed endpoint outward normals with the transformed fixed face
+normal. Verify perpendicularity, the magnitude and the positive side.
+Use the same checks after explicit `Save3`, close and actual read-only
+reopen. Preserve the new document ID, its configuration, source SHA and
+original exits.
+
+Wrong stamp, stale snapshot and the opposite fixed X face as direction
+must each leave the mutation receipt clear. The false direction is a
+different face but its normal is parallel to the fixed endpoint. The
+offline controls also reject a mirrored −35° or supplementary 145° solve,
+a direction entity on the wrong instance, and an advanced or flipped
+definition. The code admits only 5–85° aligned, fixed angle creation and
+observation in a single-configuration top-level pair with one fixed
+occurrence. The native ticket verifies the specific 35° case.
+
+The first Windows attempt at source `73859f9` reached one `CreateMate` and
+`EditRebuild3`. The authoritative tree `IMate2.GetMateEntityCount` returned
+three, and the two-entity guard stopped before inspecting their roles.
+The original transport, bootstrap, supervisor and parent exited 1. The
+three negative write controls passed. There was no `Save3` and no readonly
+reopen. Normal isolated cleanup discarded the dirty synthetic ASM. The
+source and baseline hashes were unchanged. The independent original
+failure audit SHA-256 is
+`db9ad14cd50abbae0dd30b1375344c7f2ec22f49e82181d6d0c2be33769feb13`.
+
+The next candidate reads the typed definition's two `EntitiesToMate`
+and its separate `ReferenceEntity`. It binds each via a unique symmetric
+native match in the current face census and proves its current owner.
+The endpoints must span the fixed and floating instances, and the
+reference must be a distinct fixed-instance plane. Independently examine
+all three entries through the tree and through each component's
+`IMate2`. Each entry must repeat the exact native face and owner, through
+both its `ReferenceComponent` and the entity's `GetComponent`. Require
+a unique one-to-one match with the typed roles and ignore enumeration
+order. Missing entries, duplicates, wrong owners, and wrong reference
+faces fail before solve verification. Other standard mate types still
+require two endpoints. The new ticket requires one typed observation
+and three independent `IMate2` observations at creation and again after
+a separate explicit save and read-only reopen. The first ticket only
+proved the native count and left role equivalence and signed solve for
+the next scheduled run.
+Ticket `VM-20261201-MATE-CREATE-ANGLE-ROLES-035` ran native source
+`e7778fbf0b6391767d30a0ceb0b9a02c4c49fe92` once. The fixed and floating
+endpoint indices were 0 and 1, and the fixed direction face index was 4.
+At creation and after a real read-only reopen, the native definition and
+signed geometric measurement were both +35°. Each operation verified
+one typed definition and three `IMate2` projections. Native `Save3`
+returned true with zero errors and warnings. The source SHA-256 stayed
+unchanged, and the three adverse requests, including the wrong direction
+face, returned false mutation flags. The wrong-direction CLI exited 1
+with `MateTargetMismatch`.
+
+The native parent, daemon and held CAD exited 0. Transport, bootstrap
+and supervisor exited 1 because the final audit expected the
+wrong-direction CLI to exit 0. The original error was
+`CLI exit differs: wrong-direction-face`. Replay on the 256 verified
+mirrored files corrected only that expectation. It passed the complete
+saved/reopened proof and rejected a counterfactual exit of 0. The
+original exits remain part of the replay receipt. The integration does
+not require a second CAD run.
+
+- Frozen packet SHA-256 `ab4a4e9c1ea02f7432d05b7edc15425cd3c6d6aec8bf0b7c3f838554e6428f64`
+- Original failure audit SHA-256 `1ee17b99df24b0805af3421c68d7052a316c20b8996dafd23f5beb9d73441246`
+- Original native parent report SHA-256 `a620bc4205ad09f96d3e243c449ef7ea7d66e2f209f005fd8961ba30c18f1dbf`
+- Verified transfer receipt SHA-256 `026b84285b529342807bf0389477998890f9f9e981264fe3a1be9749be76d185`
+- Offline replay SHA-256 `e96e195c86cc961f35d969e7f65febab7cc66ee5f7553ad97437cd5bd7443af6`
+
 [SOLIDWORKS angle mate alignment and reference entity](https://help.solidworks.com/2025/english/SolidWorks/sldworks/c_reference_entity_for_angle_mates.htm)
+[SOLIDWORKS angle mate reference entity types](https://help.solidworks.com/2019/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IAngleMateFeatureData~ReferenceEntity.html)
 
 ## Subassembly and configuration identity
 

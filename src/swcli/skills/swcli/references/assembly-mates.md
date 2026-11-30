@@ -11,7 +11,8 @@ and a distinct fixed/floating pair of resolved parts. For a nonempty pair, the
 complete face census requires one solid per part with plane or cylinder faces.
 The list supports healthy aligned plane coincidences and aligned unlocked
 cylindrical concentric mates, with a limit of 16 mates. It also supports an
-assembly whose only mate is a supported fixed plane distance. Unknown,
+assembly whose only mate is a supported fixed plane distance or directed fixed
+plane angle. Unknown,
 suppressed, ambiguous or drifting objects fail the complete read.
 
 ```text
@@ -76,11 +77,32 @@ reopen. This distance scope serves create and list. The edit and delete commands
 apply to the coincident and concentric types described below.
 
 
+A directed fixed angle uses two planar endpoints and one distinct planar
+direction face on the fixed instance. Both endpoint normals must be
+perpendicular to the direction face's outward normal. The initial signed angle
+from the fixed to the floating endpoint must be positive and within 1–179°.
+Pass a requested angle of 5–85°, inclusive.
+
+```shell
+swcli --session SESSION assembly mates create angle --angle-deg 35 \
+    --reference-face-index DIRECTION --snapshot-id SNAPSHOT \
+    --fixed-face-index FIXED --floating-face-index FLOATING \
+    --document DOC --if-update-stamp STAMP --lease LEASE --json
+```
+
+The result reports `angle_deg`, `solved_angle_deg` and `direction_reference`.
+The measured angle follows the right-hand convention from the fixed outward
+normal to the floating outward normal around the direction face's outward
+normal. A reflected or supplementary solve fails verification. The same
+verification runs on a read-only reopen. Use a clean, empty MateGroup for
+creation. Angle edit and delete are outside this scope.
+
 Use `client.assembly.mates.targets()` then `client.assembly.mates.create()` in the SDK,
 or `assembly.mates.targets` and `assembly.mates.create` through MCP `execute`.
 Pass `document_id`, `expected_update_stamp` and `lease_id` with both requests.
 Creation also takes `kind`, `snapshot_id`, `fixed_face_index` and `floating_face_index`.
-Use `distance_mm` with `kind=distance`.
+Use `distance_mm` with `kind=distance`, or `angle_deg` and
+`reference_face_index` with `kind=angle`.
 The creation snapshot belongs to the current document, session and lease.
 Calling the native create method consumes it, including when SOLIDWORKS
 returns an error.

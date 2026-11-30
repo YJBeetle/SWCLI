@@ -1,14 +1,20 @@
 """Stage and create one aligned standard mate in the active writable assembly."""
+import math
+
+from ..assembly_mate_contracts import ANGLE_SOLVE_TOLERANCE_DEG
 from . import windows_assembly_mates as native
 from .native_trace import native_call
-from .windows_assembly_mate_geometry import LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, separation
+from .windows_assembly_mate_geometry import (
+    LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, separation, signed_plane_angle,
+)
 from .windows_documents import _diagnose_features
 from .windows_feature_depth import _running_command
 
 STAGE = "assembly-mate-create"
 TYPES = {"coincident": (0, "plane", "ICoincidentMateFeatureData"),
          "concentric": (1, "cylinder", "IConcentricMateFeatureData"),
-         "distance": (5, "plane", "IDistanceMateFeatureData")}
+         "distance": (5, "plane", "IDistanceMateFeatureData"),
+         "angle": (6, "plane", "IAngleMateFeatureData")}
 
 
 def census_value(inventory):
@@ -17,6 +23,9 @@ def census_value(inventory):
 
 
 def _geometry_check(inventory, mate):
+    if mate["kind"] == "angle":
+        # The authoritative inventory has already checked the signed solve and direction reference.
+        return
     surface = TYPES[mate["kind"]][1]
     gap, parallel = separation(inventory.census.value["components"], mate["endpoints"], surface)
     expected = mate.get("distance_mm", 0)
@@ -30,7 +39,7 @@ def _root_health(document):
                    and report["scanned_feature_count"] > 0, "assembly root diagnostics failed", "MateSolveFailed")
 
 
-def _stage(app, document, kind, faces, distance_mm):
+def _stage(app, document, kind, faces, distance_mm, angle_deg, reference):
     code, _, interface = TYPES[kind]
     data = native.read(document, "CreateMateData", code)
     native.require(data is not None, "CreateMateData returned no definition", "MateCreationFailed")
@@ -46,6 +55,16 @@ def _stage(app, document, kind, faces, distance_mm):
                         lambda: setattr(data, field, value))
         native.require(abs(native.distance_value(data) - distance_mm) <= LINEAR_TOLERANCE_MM,
                        "staged distance differs", "MateTargetMismatch")
+    if kind == "angle":
+        for field, value in (("IsAdvancedMate", False), ("FlipDimension", False),
+                             ("Angle", math.radians(angle_deg)), ("ReferenceEntity", reference)):
+            native_call(STAGE, "AngleMateFeatureData." + field + ".set",
+                        lambda: setattr(data, field, value))
+        native.require(abs(native.angle_value(data) - angle_deg) <= ANGLE_SOLVE_TOLERANCE_DEG,
+                       "staged angle differs", "MateTargetMismatch")
+        returned = native.read(data, "ReferenceEntity")
+        native.require(returned is not None and native.same(app, returned, reference),
+                       "staged angle direction reference differs", "MateTargetMismatch")
     native.require(native.integer(native.read(data, "MateAlignment"), "staged mate alignment") == 0,
                    "staged alignment differs")
     verify_staged_entities(app, data, faces)
@@ -98,7 +117,7 @@ def verify_assembly_change(app, before, after):
                        "source face geometry changed during solve", "MateVerificationFailed")
 
 
-def _verify_create(app, before, after, created, kind, indices, distance_mm):
+def _verify_create(app, before, after, created, kind, indices, distance_mm, angle_deg, reference_index):
     verify_assembly_change(app, before, after)
     native.require(len(after.tree) == len(before.tree) + 1, "MateGroup did not gain exactly one feature", "MateVerificationFailed")
     inserted = native.unique_index(app, created, after.tree, "returned mate feature")
@@ -117,12 +136,17 @@ def _verify_create(app, before, after, created, kind, indices, distance_mm):
     if kind == "distance":
         native.require(abs(row["distance_mm"] - distance_mm) <= LINEAR_TOLERANCE_MM,
                        "created distance differs from request", "MateVerificationFailed")
+    if kind == "angle":
+        native.require(abs(row["angle_deg"] - angle_deg) <= ANGLE_SOLVE_TOLERANCE_DEG
+                       and row["direction_reference"]["face_index"] == reference_index,
+                       "created angle or fixed direction reference differs from request", "MateVerificationFailed")
     for mate in after.mates:
         _geometry_check(after, mate)
     return row
 
 
-def create(app, document, before, *, kind, indices, inspect_again, commit, mutation, distance_mm=None):
+def create(app, document, before, *, kind, indices, inspect_again, commit, mutation,
+           distance_mm=None, angle_deg=None, reference_index=None):
     """The draft is detached; mark possible modification immediately before CreateMate."""
     native.require(not before.mates or ([mate["kind"] for mate in before.mates] == ["coincident"]
                    and kind == "concentric"), "this scope permits a first mate or concentric after one coincident",
@@ -133,8 +157,20 @@ def create(app, document, before, *, kind, indices, inspect_again, commit, mutat
     native.require(_running_command(app)["ui_active"] is False, "native UI command is active", "CommandInProgress")
     surface = TYPES[kind][1]
     faces = _bindings(before, indices, surface)
-    data = _stage(app, document, kind, faces, distance_mm)
+    reference = None
+    if kind == "angle":
+        reference, = _bindings(before, (reference_index,), "plane")
+        native.require(reference_index != indices[0], "angle direction reference must be distinct", "MateTargetMismatch")
+        initial_angle, axial = signed_plane_angle(before.census.value["components"], indices, reference_index)
+        native.require(axial <= PARALLEL_TOLERANCE and 1 <= initial_angle <= 179,
+                       "initial planes do not define the positive side of the fixed direction reference",
+                       "MateTargetMismatch")
+    data = _stage(app, document, kind, faces, distance_mm, angle_deg, reference)
     current = inspect_again()
+    if reference is not None:
+        current_reference, = _bindings(current, (reference_index,), "plane")
+        native.require(native.same(app, reference, current_reference), "staged direction reference changed before commit",
+                       "AssemblyMateStale")
     native.require(all(native.same(app, a, b) for a, b in zip(faces, _bindings(current, indices, surface))),
                    "staged face identity changed before commit", "AssemblyMateStale")
     current.verify_context()
@@ -147,6 +183,6 @@ def create(app, document, before, *, kind, indices, inspect_again, commit, mutat
     native.require(native.read(document, "EditRebuild3") is True, "native mate rebuild failed", "MateSolveFailed")
     stamp = native.integer(native.read(document, "GetUpdateStamp"), "post-create stamp")
     after = inspect_again(stamp)
-    mate = _verify_create(app, before, after, created, kind, indices, distance_mm)
+    mate = _verify_create(app, before, after, created, kind, indices, distance_mm, angle_deg, reference_index)
     _root_health(document)
     return after, mate
