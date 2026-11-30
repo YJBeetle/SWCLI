@@ -24,7 +24,11 @@ DISTANCE_MIN_MM = 0.1
 DISTANCE_MAX_MM = 100
 DISTANCE_SOLVE_TOLERANCE_MM = 1e-5
 DISTANCE_MM = {"type": "number", "minimum": DISTANCE_MIN_MM, "maximum": DISTANCE_MAX_MM}
-_KINDS = {"coincident": "plane", "concentric": "cylinder", "distance": "plane"}
+ANGLE_MIN_DEG = 5
+ANGLE_MAX_DEG = 85
+ANGLE_SOLVE_TOLERANCE_DEG = 1e-5
+ANGLE_DEG = {"type": "number", "minimum": ANGLE_MIN_DEG, "maximum": ANGLE_MAX_DEG}
+_KINDS = {"coincident": "plane", "concentric": "cylinder", "distance": "plane", "angle": "plane"}
 _TEXT = {"type": "string", "minLength": 1, "pattern": r"\S"}
 _STAMP = {"type": "integer", "minimum": 0}
 _STATE = _object({
@@ -43,12 +47,17 @@ _MATE = _object({
     "alignment": {"const": "aligned"},
     "endpoints": {"type": "array", "items": _ENDPOINT, "minItems": 2, "maxItems": 2},
 })
-_MATE["properties"].update(distance_mm=DISTANCE_MM, solved_distance_mm={"type": "number", "minimum": 0})
+_MATE["properties"].update(
+    distance_mm=DISTANCE_MM, solved_distance_mm={"type": "number", "minimum": 0},
+    angle_deg=ANGLE_DEG, solved_angle_deg={"type": "number", "exclusiveMinimum": 0, "maximum": 180},
+    direction_reference=_ENDPOINT,
+)
 _MATE["allOf"] = [{
-    "if": {"properties": {"kind": {"const": "distance"}}},
-    "then": {"required": ["distance_mm", "solved_distance_mm"]},
-    "else": {"not": {"anyOf": [{"required": ["distance_mm"]}, {"required": ["solved_distance_mm"]}]}},
-}]
+    "if": {"properties": {"kind": {"const": kind}}},
+    "then": {"required": fields},
+    "else": {"not": {"anyOf": [{"required": [field]} for field in fields]}},
+} for kind, fields in (("distance", ["distance_mm", "solved_distance_mm"]),
+                       ("angle", ["angle_deg", "solved_angle_deg", "direction_reference"]))]
 _FIELDS = {
     "scope": {"const": SCOPE},
     "configuration": _TEXT,
@@ -117,12 +126,22 @@ def validate_edit_delete_result(operation, result):
             raise ValueError("mate edit may change only the face indices")
 
 
-def _validate_distance(mate):
+def _validate_dimension(mate):
     if mate["kind"] == "distance":
         distance, measured = mate["distance_mm"], mate["solved_distance_mm"]
         if (not math.isfinite(distance) or not math.isfinite(measured)
                 or abs(distance - measured) > DISTANCE_SOLVE_TOLERANCE_MM):
             raise ValueError("native and solved mate distances differ")
+    if mate["kind"] == "angle":
+        angle, measured = mate["angle_deg"], mate["solved_angle_deg"]
+        if (not math.isfinite(angle) or not math.isfinite(measured)
+                or abs(angle - measured) > ANGLE_SOLVE_TOLERANCE_DEG):
+            raise ValueError("native and signed solved mate angles differ")
+        fixed = mate["endpoints"][0]
+        reference = mate["direction_reference"]
+        if (reference["surface_kind"] != "plane" or reference["component_name"] != fixed["component_name"]
+                or reference["face_index"] == fixed["face_index"]):
+            raise ValueError("angle direction reference must be a distinct fixed-instance plane")
 
 
 def validate_creation_result(operation, result):
@@ -136,12 +155,12 @@ def validate_creation_result(operation, result):
                 or result["update_stamp"] != result["document"]["update_stamp"]):
             raise ValueError("verified mate creation requires a dirty assembly and matching post-create stamp")
         if result["ok"]:
-            _validate_distance(result["mate"])
+            _validate_dimension(result["mate"])
         if not result["ok"] and any(key in result for key in ("mate", "update_stamp")):
             raise ValueError("failed mate creation cannot publish a verified mate")
     elif result["ok"]:
         for mate in result["mates"]:
-            _validate_distance(mate)
+            _validate_dimension(mate)
         census = result["census"]
         if ([row["fixed"] for row in census["components"]] != [True, False]
                 or len({row["name"] for row in census["components"]}) != 2
@@ -171,7 +190,7 @@ def validate_result(result):
     identities = set()
     relationships = set()
     for mate in result["mates"]:
-        _validate_distance(mate)
+        _validate_dimension(mate)
         ends = mate["endpoints"]
         if ({end["component_name"] for end in ends} != components or len(components) != 2
                 or any(end["surface_kind"] != _KINDS[mate["kind"]] for end in ends)):

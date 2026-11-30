@@ -26,7 +26,7 @@ CASES = {
                   "concentric-aligned-component.SLDPRT"),
     "zero-mates": ("generated.SLDASM", "component.SLDPRT"),
 }
-CASES.update({case: (creation.SOURCE,) for case in creation.CASES})
+CASES.update({case: (creation.source_file(case),) for case in creation.CASES})
 CASES.update(dict.fromkeys(mutation.CASES, ()))
 CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default"),
                   **dict.fromkeys(mutation.CASES, "generated")}

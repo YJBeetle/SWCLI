@@ -26,7 +26,7 @@ class AssemblyMatesOperations:
         return cast("Response[models.AssemblyMatesTargetsResult]", self._client._execute('assembly.mates.targets', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def create(self, *, snapshot_id: str, kind: Literal['coincident', 'concentric', 'distance'], fixed_face_index: int, floating_face_index: int, distance_mm: Union[float, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyMatesCreateResult]:
+    def create(self, *, snapshot_id: str, kind: Literal['coincident', 'concentric', 'distance', 'angle'], fixed_face_index: int, floating_face_index: int, distance_mm: Union[float, Unset] = UNSET, angle_deg: Union[float, Unset] = UNSET, reference_face_index: Union[int, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyMatesCreateResult]:
         """assembly.mates.create; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['snapshot_id'] = snapshot_id
@@ -35,6 +35,10 @@ class AssemblyMatesOperations:
         parameters['floating_face_index'] = floating_face_index
         if distance_mm is not UNSET:
             parameters['distance_mm'] = distance_mm
+        if angle_deg is not UNSET:
+            parameters['angle_deg'] = angle_deg
+        if reference_face_index is not UNSET:
+            parameters['reference_face_index'] = reference_face_index
         return cast("Response[models.AssemblyMatesCreateResult]", self._client._execute('assembly.mates.create', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

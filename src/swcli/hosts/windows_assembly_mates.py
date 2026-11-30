@@ -6,10 +6,14 @@ import math
 from pathlib import Path
 from typing import Callable, Optional
 
-from ..assembly_mate_contracts import DISTANCE_MAX_MM, DISTANCE_MIN_MM, MAX_MATES
+from ..assembly_mate_contracts import (
+    ANGLE_MAX_DEG, ANGLE_MIN_DEG, ANGLE_SOLVE_TOLERANCE_DEG, DISTANCE_MAX_MM, DISTANCE_MIN_MM, MAX_MATES,
+)
 from .native_trace import native_call
 from .windows import _com_value
-from .windows_assembly_mate_geometry import LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, separation
+from .windows_assembly_mate_geometry import (
+    LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, separation, signed_plane_angle,
+)
 from .windows_assembly_target_observation import (
     AssemblyTargetCensus, OfficialInterfaces, _resolve, document_state, integer, observe_readonly_active_targets,
     observe_writable_active_targets, require as native_require, require_active_assembly, require_clean_readonly,
@@ -19,7 +23,7 @@ from .windows_entity_references import _reference_bytes
 
 STAGE = "assembly-mates"
 KINDS = {"MateCoincident": (0, "coincident", "plane"), "MateConcentric": (1, "concentric", "cylinder"),
-         "MateDistanceDim": (5, "distance", "plane")}
+         "MateDistanceDim": (5, "distance", "plane"), "MatePlanarAngleDim": (6, "angle", "plane")}
 MAX_FEATURES = 128
 
 
@@ -108,6 +112,11 @@ def _healthy_feature(feature, kind, interfaces, *, native_feature):
         definition = read(feature, "GetDefinition")
         require(definition is not None, "distance definition is unavailable")
         return {"distance_mm": distance_value(interfaces.bind_dispatch(definition, "IDistanceMateFeatureData"))}
+    if kind == "angle":
+        definition = read(feature, "GetDefinition")
+        require(definition is not None, "angle definition is unavailable")
+        options = interfaces.bind_dispatch(definition, "IAngleMateFeatureData")
+        return {"angle_deg": angle_value(options), "reference": read(options, "ReferenceEntity")}
     return {}
 
 
@@ -120,6 +129,30 @@ def distance_value(data):
     require(DISTANCE_MIN_MM <= distance <= DISTANCE_MAX_MM, "native distance is outside the supported interval",
             "UnsupportedAssemblyMateScope")
     return distance
+
+
+def angle_value(data):
+    require(read(data, "IsAdvancedMate") is False and read(data, "FlipDimension") is False
+            and integer(read(data, "MateAlignment"), "angle definition alignment") == 0,
+            "only fixed aligned unflipped angle definitions are supported", "UnsupportedAssemblyMateScope")
+    radians = read(data, "Angle")
+    require(type(radians) in (int, float) and math.isfinite(radians), "native angle is unavailable")
+    angle = math.degrees(radians)
+    require(ANGLE_MIN_DEG <= angle <= ANGLE_MAX_DEG, "native angle is outside the supported interval",
+            "UnsupportedAssemblyMateScope")
+    return angle
+
+
+def _angle_reference(app, reference, faces, components, interfaces, endpoints):
+    require(reference is not None, "angle has no native direction reference")
+    index = unique_index(app, reference, [face[3] for face in faces], "angle reference plane")
+    owner, face, surface, _ = faces[index]
+    require(owner == 0 and surface == "plane" and face != endpoints[0][1],
+            "angle direction reference is not a distinct plane on the fixed instance")
+    component = read(interfaces.bind(reference, "IEntity"), "GetComponent")
+    require(component is not None and unique_index(app, component, components, "angle reference owner") == 0,
+            "angle direction reference lacks the exact fixed assembly-context owner")
+    return face
 
 
 def _component_mate(obj, interfaces):
@@ -140,8 +173,8 @@ def _component_mate(obj, interfaces):
 
 def _endpoints(app, mate, components, faces, surface, interfaces, check_active, *, check_returned_owner):
     require(integer(read(mate, "Alignment"), "mate alignment") == 0, "only aligned mates are supported")
-    require(integer(read(mate, "GetMateEntityCount"), "mate endpoint count") == 2,
-            "mate must have exactly two endpoints")
+    count = integer(read(mate, "GetMateEntityCount"), "mate endpoint count")
+    require(count == 2, f"mate must have exactly two endpoints, native count was {count}")
     ends = []
     for index in range(2):
         check_active()
@@ -283,8 +316,8 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
         require(offset == len(census.bindings), "face binding inventory differs")
         check_context()
     if features:
-        require(len(features) == 1 or all(kind != "MateDistanceDim" for kind, _ in features),
-                "the first distance scope requires one mate", "UnsupportedAssemblyMateScope")
+        require(len(features) == 1 or all(KINDS[name][1] in ("coincident", "concentric") for name, _ in features),
+                "the dimensional mate scope requires one mate", "UnsupportedAssemblyMateScope")
         interfaces = OfficialInterfaces(app)
         interfaces.check_resolver()
         extension = interfaces.bind(read(document, "Extension"), "IModelDocExtension")
@@ -313,6 +346,7 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
             relation = (native_type, endpoints)
             require(expected[relation] == 0, "authoritative mates have a repeated endpoint relationship")
             expected[relation] += 1
+            reference = definition.pop("reference", None)
             row = dict(mate_id=identity, name=text(read(feature, "Name"), "mate name"), kind=kind,
                        alignment="aligned", endpoints=[
                            dict(component_name=names[owner], face_index=face, surface_kind=geometry)
@@ -322,6 +356,15 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
                 require(abs(gap - row["distance_mm"]) <= LINEAR_TOLERANCE_MM and parallel <= PARALLEL_TOLERANCE,
                         "solved plane separation differs from native distance", "MateSolveFailed")
                 row["solved_distance_mm"] = gap
+            if kind == "angle":
+                reference_index = _angle_reference(app, reference, faces, anchors, interfaces, endpoints)
+                angle, axial = signed_plane_angle(census.value["components"],
+                                                   tuple(end[1] for end in endpoints), reference_index)
+                require(axial <= PARALLEL_TOLERANCE and abs(angle - row["angle_deg"]) <= ANGLE_SOLVE_TOLERANCE_DEG,
+                        f"solved signed plane angle {angle:.9g}° differs from native {row['angle_deg']:.9g}°"
+                        f" or the direction is not perpendicular (residual {axial:.9g})", "MateSolveFailed")
+                row.update(solved_angle_deg=angle, direction_reference=dict(
+                    component_name=names[0], face_index=reference_index, surface_kind="plane"))
             rows.append(row)
 
     for item in planned:

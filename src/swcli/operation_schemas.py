@@ -778,7 +778,8 @@ OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-prof
 
 # Append new operations so generated existing SDK model names stay stable.
 from .assembly_mate_contracts import (
-    CREATE, CREATE_SNAPSHOT, DELETE, DISTANCE_MM, EDIT, EDIT_MATE_ID, OPERATIONS as ASSEMBLY_MATE_OPERATIONS, TARGETS,
+    ANGLE_DEG, CREATE, CREATE_SNAPSHOT, DELETE, DISTANCE_MM, EDIT, EDIT_MATE_ID,
+    OPERATIONS as ASSEMBLY_MATE_OPERATIONS, TARGETS,
 )
 
 OPERATION_CATALOG.update({
@@ -799,25 +800,26 @@ OPERATION_CATALOG.update({
     ),
     "assembly.mates.list": _operation(
         "assembly.mates.list", {}, document_id="required", expected_update_stamp="required", lease_id="optional",
-        description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active clean readonly ASM with one or two resolved top-level parts in a single configuration. Supports aligned plane coincidences, aligned unlocked cylindrical concentrics, aligned fixed plane distances and empty inventories.",
+        description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active clean readonly ASM with one or two resolved top-level parts in a single configuration. Supports aligned plane coincidences, aligned unlocked cylindrical concentrics, aligned fixed plane distances, directed fixed plane angles and empty inventories.",
     ),
     TARGETS: _operation(
         TARGETS, {}, document_id="required", expected_update_stamp="required", lease_id="required",
         description="Read fixed/floating face targets for mate creation in an active saved clean writable assembly with readonly sources.",
     ),
     CREATE: _operation(
-        CREATE, {"snapshot_id": CREATE_SNAPSHOT, "kind": _string(enum=["coincident", "concentric", "distance"]),
-                 "distance_mm": DISTANCE_MM,
+        CREATE, {"snapshot_id": CREATE_SNAPSHOT, "kind": _string(enum=["coincident", "concentric", "distance", "angle"]),
+                 "distance_mm": DISTANCE_MM, "angle_deg": ANGLE_DEG,
+                 "reference_face_index": _integer(minimum=0, maximum=63),
                  "fixed_face_index": _integer(minimum=0, maximum=63),
                  "floating_face_index": _integer(minimum=0, maximum=63)},
         required=("snapshot_id", "kind", "fixed_face_index", "floating_face_index"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         parameter_conditions=[{
-            "if": {"properties": {"kind": {"const": "distance"}}},
-            "then": {"required": ["distance_mm"]},
-            "else": {"not": {"required": ["distance_mm"]}},
-        }],
-        description="Create one aligned plane coincident, unlocked cylinder concentric or planar fixed distance mate. Uses a live lease and writable target snapshot. Leaves the verified assembly dirty for explicit save.",
+            "if": {"properties": {"kind": {"const": kind}}},
+            "then": {"required": fields},
+            "else": {"not": {"anyOf": [{"required": [field]} for field in fields]}},
+        } for kind, fields in (("distance", ["distance_mm"]), ("angle", ["angle_deg", "reference_face_index"]))],
+        description="Create one aligned plane coincident, unlocked cylinder concentric, fixed plane distance or directed planar angle mate. Uses a live lease and writable target snapshot. Leaves the verified assembly dirty for explicit save.",
     ),
     EDIT: _operation(
         EDIT, {"snapshot_id": CREATE_SNAPSHOT, "mate_id": EDIT_MATE_ID,
@@ -1039,8 +1041,13 @@ def validate_operation_request(
             raise ValueError("drawing BOM requires an explicit d-... document_id")
         if type(expected_update_stamp) is not int:
             raise ValueError("drawing BOM requires an integer expected_update_stamp")
-    if operation == CREATE and (parameters["kind"] == "distance") != ("distance_mm" in parameters):
-        raise ValueError("distance_mm is required exactly for distance mates")
+    if operation == CREATE:
+        kind = parameters["kind"]
+        for field, owner in (("distance_mm", "distance"), ("angle_deg", "angle"), ("reference_face_index", "angle")):
+            if (kind == owner) != (field in parameters):
+                raise ValueError(f"{field} is required exactly for {owner} mates")
+        if kind == "angle" and parameters["reference_face_index"] == parameters["fixed_face_index"]:
+            raise ValueError("reference_face_index must identify a distinct fixed-instance plane")
     if operation in ASSEMBLY_MATE_OPERATIONS:
         import re
         if type(document_id) is not str or re.fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
