@@ -174,11 +174,12 @@ def verify_offset_trace(path):
     binding = ("ISketch.GetReferenceEntity", "IRefPlane.IsSame.forward", "IRefPlane.IsSame.reverse")
     expected_requests = {
         **{f"{name}-preflight": binding for name in CONTROLS},
-        "offset-create": (*binding, *binding, *writes[:3], "read-definition"),
+        "offset-create": (*binding, *binding, "Axis.IsSame.forward", "Axis.IsSame.reverse",
+                          *writes[:3], "read-definition"),
         "offset-save": (writes[3],),
         "offset-reopen": (writes[4],),
     }
-    restricted = set((*writes, *binding, "read-definition"))
+    restricted = set((*writes, *binding, "Axis.IsSame.forward", "Axis.IsSame.reverse", "read-definition"))
     unexpected_io = {"SaveAs", "SaveAs2", "Save3", "OpenDoc6"}
     require(not any(call.split(".")[-1] in unexpected_io for sequence in events.values() for call, _ in sequence),
             "offset group reached an alternate native save or open API")
@@ -312,11 +313,12 @@ class OffsetBackend(PlaneObservationBackend):
         from swcli.hosts.windows_revolves import _calibrate_offset_revolve_windows_with_handle
         sketch = self._registered_sketch()
         with trace_native_request("offset-create", OPERATION):
-            plane,refusal = self._preflight(sketch)
+            binding,refusal = self._preflight(sketch)
             if refusal is not None:
                 return refusal,False
             result,self.feature = _calibrate_offset_revolve_windows_with_handle(
-                app=self.app,document=self.document,sketch_feature=sketch,preflight_plane=plane)
+                app=self.app,document=self.document,sketch_feature=sketch,
+                preflight_plane=binding[0],preflight_axis=binding[1])
         return result,self.feature is not None
 
     def save_offset(self):

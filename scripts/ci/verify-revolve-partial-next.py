@@ -191,7 +191,7 @@ def stop_owned_after_timeout(output, *, expected_image=None):
         if handle is not None:handle.Close()
 
 
-def supervise(command, output, *, expected_image=None, matrix_plane=None, controls=False, observe_plane=None, offset_rectangle=False):
+def supervise(command, output, *, expected_image=None, matrix_plane=None, controls=False, observe_plane=None, offset_rectangle=False, offset_fixtures=False):
     capture_options = {"expected_image": expected_image} if expected_image is not None else {}
     with (output/"stdout.log").open("wb") as stdout,(output/"stderr.log").open("wb") as stderr:
         child=subprocess.Popen(command,stdout=stdout,stderr=stderr,env={**os.environ,"SWCLI_TRACE_NATIVE_CALLS":"1"})
@@ -233,6 +233,9 @@ def supervise(command, output, *, expected_image=None, matrix_plane=None, contro
                         and all(row.get("success") is True for row in rows),
                         "worker exited zero without all scheduled refusal and partial controls")
                 verify_control_trace(output / "stderr.log")
+            if offset_fixtures:
+                from gate_support.revolve_offset_fixtures import verify_fixture_artifacts
+                verify_fixture_artifacts(output,report)
             if offset_rectangle:
                 from gate_support.revolve_offset import verify_offset_artifacts
                 try:
@@ -277,6 +280,8 @@ def main(argv=None):
                           const="front", help=argparse.SUPPRESS)
     profiles.add_argument("--offset-rectangle", action="store_true",
                           help="calibrate one private front offset rectangle on local Windows")
+    profiles.add_argument("--offset-public-fixtures", action="store_true",
+                          help="prepare exact scratch inputs for the public front offset CLI gate")
     parser.add_argument("--wheel", type=Path, help="original wheel used to install SWCLI in local mode")
     parser.add_argument("--wheel-sha256", help="SHA256 of the prepared wheel in local mode")
     parser.add_argument("--worker",action="store_true",help=argparse.SUPPRESS)
@@ -284,7 +289,7 @@ def main(argv=None):
     if re.fullmatch(r"[0-9a-f]{40}",args.expected_head) is None:parser.error("full lowercase commit SHA required")
     local_args = []
     installation = None
-    if (args.matrix_plane is not None or args.controls or args.observe_plane or args.offset_rectangle) and not args.local_windows:
+    if (args.matrix_plane is not None or args.controls or args.observe_plane or args.offset_rectangle or args.offset_public_fixtures) and not args.local_windows:
         parser.error("matrix, controls, plane observations and offset rectangle require --local-windows")
     if args.local_windows:
         if args.wheel is None or re.fullmatch(r"[0-9a-fA-F]{64}", args.wheel_sha256 or "") is None:
@@ -300,6 +305,10 @@ def main(argv=None):
         if args.observe_plane:
             local_args.extend(("--observe-120-plane-reference", args.observe_plane))
             source_options["local_ref"] = PLANE_OBSERVATION_REF
+        if args.offset_public_fixtures:
+            from gate_support.revolve_offset_fixtures import REF
+            local_args.append("--offset-public-fixtures")
+            source_options["local_ref"] = REF
         if args.offset_rectangle:
             local_args.append("--offset-rectangle")
             source_options["local_ref"] = OFFSET_RECTANGLE_REF
@@ -323,6 +332,9 @@ def main(argv=None):
         if args.offset_rectangle:
             from gate_support.revolve_offset import CASE, CONTROLS, PROFILE
             proof.update(profile=PROFILE, case=CASE, planned_controls=list(CONTROLS))
+        if args.offset_public_fixtures:
+            from gate_support.revolve_offset_fixtures import CASES, PROFILE
+            proof.update(profile=PROFILE, planned_cases=list(CASES))
         swconst, sldworks = (Path(installation["libraries"][name]["path"])
                              for name in ("swconst.tlb", "sldworks.tlb"))
     else:
@@ -339,6 +351,10 @@ def main(argv=None):
             from gate_support.revolve_plane_observation import PlaneObservationBackend, run_observation
             backend = PlaneObservationBackend(args.output_dir, swconst, sldworks, installation=installation)
             report = run_observation(backend, evidence, args.expected_head, args.observe_plane)
+        elif args.offset_public_fixtures:
+            from gate_support.revolve_offset_fixtures import OffsetBackend, run_fixtures
+            backend = OffsetBackend(args.output_dir, swconst, sldworks, installation=installation)
+            report = run_fixtures(backend,evidence,args.expected_head)
         elif args.offset_rectangle:
             from gate_support.revolve_offset import OffsetBackend, run_offset
             backend = OffsetBackend(args.output_dir, swconst, sldworks, installation=installation)
@@ -370,6 +386,8 @@ def main(argv=None):
         supervisor_options["observe_plane"] = args.observe_plane
     if args.offset_rectangle:
         supervisor_options["offset_rectangle"] = True
+    if args.offset_public_fixtures:
+        supervisor_options["offset_fixtures"] = True
     return supervise(command, output, expected_image=installation["executable"] if installation else None,
                      **supervisor_options)
 

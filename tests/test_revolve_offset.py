@@ -13,7 +13,8 @@ from unittest import mock
 import test_revolve as base
 from swcli.hosts import windows_revolves as worker
 from swcli.hosts.windows_rectangle_profiles import observe_rectangle_profile
-from swcli.operation_schemas import validate_operation_request
+from swcli.operation_schemas import OPERATION_CATALOG, validate_operation_request
+from swcli.result_schemas import OperationResultInvalid, operation_result_schema, validate_operation_result
 from swcli.revolve_geometry import (
     OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, OFFSET_RECTANGLE_POINTS_MM,
     STANDARD_REVOLVE_FRAMES, offset_rectangle_expectation, verify_sector_metrics,
@@ -69,15 +70,50 @@ class OffsetProfileTests(unittest.TestCase):
             with self.subTest(malformed=malformed),self.assertRaises((ValueError,worker._FeatureError)):
                 worker.observe_offset_rectangle_axis(sketch,observe_rectangle_profile(sketch))
 
-    def test_public_intent_remains_closed(self):
+    def test_public_intent_accepts_only_the_frozen_offset_combination(self):
+        from jsonschema import Draft202012Validator
+
         values=dict(base.VALUES,angle_deg=120,expected_profile_mm=list(OFFSET_RECTANGLE_BOUNDS_MM),
                     axis_mm=list(OFFSET_RECTANGLE_AXIS_MM))
-        with self.assertRaises(ValueError):
-            validate_operation_request('feature.revolve',values,document_id='d-ab12cd',expected_update_stamp=1)
-        with mock.patch.object(worker,'_native_constants') as constants, self.assertRaises(ValueError):
-            worker.create_revolve_windows_with_handle(app=object(),document=object(),sketch_feature=object(),
-                expected_profile_mm=OFFSET_RECTANGLE_BOUNDS_MM,axis_mm=OFFSET_RECTANGLE_AXIS_MM,angle_deg=120)
-        constants.assert_not_called()
+        schema=Draft202012Validator(OPERATION_CATALOG['feature.revolve'].parameters)
+        self.assertTrue(schema.is_valid(values))
+        validate_operation_request('feature.revolve',values,document_id='d-ab12cd',expected_update_stamp=1)
+        for changed in (dict(values,angle_deg=90),dict(values,angle_deg=360),
+                        dict(values,expected_profile_mm=[2,-5,13,15]),
+                        dict(values,axis_mm=[1,-5,1,15]),dict(values,axis_mm=[0,15,0,-5])):
+            self.assertFalse(schema.is_valid(changed))
+            with self.assertRaises(ValueError):
+                validate_operation_request('feature.revolve',changed,document_id='d-ab12cd',expected_update_stamp=1)
+
+    def test_success_receipt_requires_front_identity_constructed_axis_and_annular_metrics(self):
+        from jsonschema import Draft202012Validator
+        from test_result_schemas import DOCUMENT
+        from test_windows_features import DIAGNOSTICS
+
+        values=dict(base.VALUES,angle_deg=120,expected_profile_mm=list(OFFSET_RECTANGLE_BOUNDS_MM),
+                    axis_mm=list(OFFSET_RECTANGLE_AXIS_MM))
+        result=dict(ok=True,action='feature.revolve',**values,document=DOCUMENT,diagnostics=DIAGNOSTICS,
+                    mutation=dict(attempted=True,creation_returned=True,may_have_changed=True),cleanup_errors=[],
+                    feature=dict(name='Revolve',type='Revolution',feature_id='f-ab12cd'),
+                    definition=dict(cleanup_errors=[],angle_rad=math.radians(120),reverse=False,kind=0,boss=True,
+                                    thin=False,merge=True,axis_type=10,contour_count=0,axis_matches=True,
+                                    axis_points_mm=[list(point) for point in OFFSET_RECTANGLE_POINTS_MM]),
+                    model_to_sketch_transform=list(STANDARD_REVOLVE_FRAMES['front']),
+                    metrics=gate.reference_metrics(),expected_metrics=gate.reference_metrics(),verified=True,
+                    standard_front_plane_verified=True,construction_axis_verified=True)
+        shape=Draft202012Validator(operation_result_schema('feature.revolve'))
+        self.assertTrue(shape.is_valid(result))
+        validate_operation_result('feature.revolve',result)
+        missing=dict(result)
+        missing.pop('construction_axis_verified')
+        for scope_changed in (missing,dict(result,construction_axis_verified=False),dict(result,angle_deg=90),
+                              dict(result,expected_profile_mm=[0,-5,10,15]),dict(result,axis_mm=[1,-5,1,15]),
+                              dict(result,model_to_sketch_transform=list(STANDARD_REVOLVE_FRAMES['top']))):
+            self.assertFalse(shape.is_valid(scope_changed),scope_changed)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result('feature.revolve',scope_changed)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result('feature.revolve',dict(result,metrics=dict(result['metrics'],volume_mm3=2000)))
 
 
 class OffsetCandidateTests(unittest.TestCase):
@@ -108,11 +144,13 @@ class OffsetCandidateTests(unittest.TestCase):
              mock.patch.object(worker,'_standard_plane',return_value=object()) as plane, \
              mock.patch.object(worker,'_sketch_has_plane',return_value=True) as identity, \
              mock.patch.object(axis,'Select4',wraps=axis.Select4) as selected:
-            self.assertEqual(self.preflight(),('front',None))
-            result,feature=worker._calibrate_offset_revolve_windows_with_handle(**self.arguments(),preflight_plane='front')
+            self.assertEqual(self.preflight(),(('front',axis),None))
+            result,feature=worker.create_revolve_windows_with_handle(**self.arguments(),preflight_plane='front',
+                preflight_axis=axis,expected_profile_mm=OFFSET_RECTANGLE_BOUNDS_MM,axis_mm=OFFSET_RECTANGLE_AXIS_MM,angle_deg=120)
         self.assertIs(feature,self.feature)
         self.assertTrue(result['ok'],result)
-        self.assertEqual(result['definition']['axis_points_mm'],list(OFFSET_RECTANGLE_POINTS_MM))
+        self.assertEqual(result['definition']['axis_points_mm'],[list(point) for point in OFFSET_RECTANGLE_POINTS_MM])
+        self.assertIs(result['construction_axis_verified'],True)
         self.assertEqual(selected.call_args.args[1].Mark,4)
         self.assertTrue(result['definition']['axis_matches'])
         self.assertEqual(self.selected,[])
@@ -122,7 +160,7 @@ class OffsetCandidateTests(unittest.TestCase):
         self.assertEqual(self.create.call_args.args[8],math.radians(120))
 
     def test_preflight_and_write_reject_wrong_reference_and_drift_without_selection(self):
-        sketch,_=self.prepare()
+        sketch,axis=self.prepare()
         with mock.patch.object(worker,'_native_constants',return_value=base.CONSTANTS), \
              mock.patch.object(worker,'_standard_plane',return_value=object()), \
              mock.patch.object(worker,'_sketch_has_plane',return_value=False) as identity, \
@@ -131,15 +169,23 @@ class OffsetCandidateTests(unittest.TestCase):
             self.assertIsNone(plane)
             self.assertEqual(result['error']['type'],'UnsupportedRevolvePlane')
             identity.return_value=True
-            self.assertEqual(self.preflight(),('front',None))
+            self.assertEqual(self.preflight(),(('front',axis),None))
             sketch.ModelToSketchTransform.ArrayData=STANDARD_REVOLVE_FRAMES['top']
-            refused,feature=worker._calibrate_offset_revolve_windows_with_handle(**self.arguments(),preflight_plane='front')
+            refused,feature=worker._calibrate_offset_revolve_windows_with_handle(
+                **self.arguments(),preflight_plane='front',preflight_axis=axis)
             self.assertEqual(refused['error']['type'],'UnsupportedRevolvePlane')
             self.assertFalse(any(refused['mutation'].values()))
             self.assertIsNone(feature)
             sketch.ModelToSketchTransform.ArrayData=STANDARD_REVOLVE_FRAMES['front']
             sketch.GetSketchSegments[-1]=line((1,-5),(1,15),construction=True)
-            refused,feature=worker._calibrate_offset_revolve_windows_with_handle(**self.arguments(),preflight_plane='front')
+            refused,feature=worker._calibrate_offset_revolve_windows_with_handle(
+                **self.arguments(),preflight_plane='front',preflight_axis=axis)
+            self.assertEqual(refused['error']['type'],'RevolveAxisMismatch')
+            self.assertFalse(any(refused['mutation'].values()))
+            self.assertIsNone(feature)
+            sketch.GetSketchSegments[-1]=line((0,-5),(0,15),construction=True)
+            refused,feature=worker._calibrate_offset_revolve_windows_with_handle(
+                **self.arguments(),preflight_plane='front',preflight_axis=axis)
             self.assertEqual(refused['error']['type'],'RevolveAxisMismatch')
             self.assertFalse(any(refused['mutation'].values()))
             self.assertIsNone(feature)
@@ -147,13 +193,14 @@ class OffsetCandidateTests(unittest.TestCase):
         self.create.assert_not_called()
 
     def test_partial_creation_preserves_exact_feature_and_first_native_error(self):
-        self.prepare()
+        _,axis=self.prepare()
         with mock.patch.object(worker,'_native_constants',return_value=base.CONSTANTS), \
              mock.patch.object(worker,'_standard_plane',return_value=object()), \
              mock.patch.object(worker,'_sketch_has_plane',return_value=True):
             self.definition.AccessSelections.side_effect=RuntimeError('first axis readback failure')
             self.definition.ReleaseSelectionAccess.side_effect=RuntimeError('second release failure')
-            failed,feature=worker._calibrate_offset_revolve_windows_with_handle(**self.arguments(),preflight_plane='front')
+            failed,feature=worker._calibrate_offset_revolve_windows_with_handle(
+                **self.arguments(),preflight_plane='front',preflight_axis=axis)
         self.assertIs(feature,self.feature)
         self.assertFalse(failed['ok'])
         self.assertTrue(all(failed['mutation'].values()))
@@ -200,7 +247,7 @@ class OffsetGateTests(unittest.TestCase):
         binding=("ISketch.GetReferenceEntity","IRefPlane.IsSame.forward","IRefPlane.IsSame.reverse")
         routine={
             **{f"{name}-preflight":binding for name in gate.CONTROLS},
-            "offset-create":(*binding,*binding,"Sketch.Select2","Axis.Select4","FeatureRevolve2","read-definition"),
+            "offset-create":(*binding,*binding,"Axis.IsSame.forward","Axis.IsSame.reverse","Sketch.Select2","Axis.Select4","FeatureRevolve2","read-definition"),
             "offset-save":("IModelDocExtension.SaveAs3",),
             "offset-reopen":("SldWorks.OpenDoc7",),
         }

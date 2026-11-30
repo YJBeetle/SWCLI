@@ -797,7 +797,14 @@ a document ID and expected update stamp. The 360° full turn uses these bounds.
 Partial angles 45°, 90°, 120°, 180° and 270° support front, top and right with
 fixed bounds `[0,-5,10,15]` mm. The 120° angle verifies the sketch references
 the actual built-in origin plane in its native coordinate frame. Partial
-revolves use the left axis ordered in local +Y and sweep toward local −Z.
+revolves use an axis ordered in local +Y and sweep toward local −Z.
+
+The standard front 120° also accepts an existing 10×20 mm center rectangle
+with bounds `[2,-5,12,15]` mm and an independent construction centerline
+`[0,-5,0,15]` mm in the same sketch. The rectangle must retain both
+construction diagonals. Open the part, use `sketch list` to register the
+unabsorbed sketch, and use the new bounds in `feature revolve`. A successful
+offset receipt includes `construction_axis_verified: true`.
 Writes obey document leases, verify the native definition, axis and analytic
 mass properties, preserve
 partial mutation and the first error, and restore the previous foreground.

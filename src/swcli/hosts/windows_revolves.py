@@ -13,7 +13,7 @@ from ..revolve_geometry import (validate_revolve_intent, cylinder_expectation,
                                 calibrated_revolve_frame, calibrated_revolve_plane,
                                 public_revolve_intent_supported, OFFSET_RECTANGLE_BOUNDS_MM,
                                 OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_POINTS_MM,
-                                offset_rectangle_expectation)
+                                offset_rectangle_expectation, offset_revolve_intent)
 from .native_trace import native_call
 from .windows import _com_value, _error
 from .windows_documents import _diagnose_features
@@ -63,7 +63,7 @@ def _failure(result, exc):
 
 
 def observe_revolve_definition(app, document, feature, axis, constants, evidence=None, *,
-                               angle_deg=360, expected_axis_points_mm=None):
+                               angle_deg=360, expected_axis_points_mm=None, construction_axis=False):
     """Owned access/release; exact native axis identity and full definition readback."""
     result = evidence if evidence is not None else {}
     result["cleanup_errors"] = []
@@ -89,6 +89,9 @@ def observe_revolve_definition(app, document, feature, axis, constants, evidence
         native_axis = _com_value(data, "Axis")
         _require(_same(app, native_axis, axis), "RevolveAxisMismatch", "native axis is not the exact selected sketch segment")
         result["axis_matches"] = True
+        if construction_axis:
+            _require(_com_value(native_axis, "ConstructionGeometry") is True,
+                     "RevolveAxisMismatch", "native definition no longer identifies the construction axis")
         if angle_deg != 360:
             result["axis_points_mm"] = [_point_mm(_com_value(native_axis, member))
                 for member in ("GetStartPoint2", "GetEndPoint2")]
@@ -124,7 +127,8 @@ def partial_revolve_refusal(expected_profile_mm, axis_mm, angle_deg):
     validate_revolve_intent(expected_profile_mm, axis_mm, angle_deg)
     return dict(_revolve_receipt(expected_profile_mm, axis_mm, angle_deg), error=dict(
         type="RevolveNotCalibrated",
-        message="partial revolve requires bounds [0, -5, 10, 15] mm and 45, 90, 120, 180 or 270 degrees on a calibrated standard origin plane"))
+        message="partial revolve requires [0, -5, 10, 15] mm at 45, 90, 120, 180 or 270 degrees, "
+                "or [2, -5, 12, 15] mm at 120 degrees with the construction axis on the standard front plane"))
 
 
 def _require_standard_origin_plane(app, document, sketch, transform, *, front_only=False):
@@ -232,18 +236,19 @@ def preflight_120_revolve_windows(*, app, document, sketch_feature, expected_pro
         plane = _require_standard_origin_plane(app, document, sketch, _sketch_transform(sketch),
                                                front_only=offset_centerline)
         if offset_centerline:
-            observe_offset_rectangle_axis(sketch, observe_rectangle_profile(sketch))
+            axis = observe_offset_rectangle_axis(sketch, observe_rectangle_profile(sketch))
+            return (plane, axis), None
         return plane, None
     except Exception as exc:
         _failure(result, exc)
         return None, result
 
 
-def _calibrate_offset_revolve_windows_with_handle(*, app, document, sketch_feature, preflight_plane):
+def _calibrate_offset_revolve_windows_with_handle(*, app, document, sketch_feature, preflight_plane, preflight_axis):
     """Fixed internal candidate, callable only after the offset preflight."""
     receipt = _revolve_receipt(OFFSET_RECTANGLE_BOUNDS_MM, OFFSET_RECTANGLE_AXIS_MM, STANDARD_PLANE_REVOLVE_ANGLE)
     constants = _native_constants(app)
-    if constants is None or preflight_plane != "front":
+    if constants is None or preflight_plane != "front" or preflight_axis is None:
         return dict(receipt, error=dict(type="RevolveNotCalibrated",
             message="offset rectangle calibration requires the proved native front plane and revision 33.5.0")), None
     return _calibrate_revolve_windows_with_handle(
@@ -251,17 +256,22 @@ def _calibrate_offset_revolve_windows_with_handle(*, app, document, sketch_featu
         expected_profile_mm=OFFSET_RECTANGLE_BOUNDS_MM, axis_mm=OFFSET_RECTANGLE_AXIS_MM,
         angle_deg=STANDARD_PLANE_REVOLVE_ANGLE, constants=constants,
         rotation_sign=PARTIAL_REVOLVE_ROTATION_SIGN, axis_direction=PARTIAL_REVOLVE_AXIS_DIRECTION,
-        preflight_plane=preflight_plane, offset_centerline=True)
+        preflight_plane=preflight_plane, preflight_axis=preflight_axis, offset_centerline=True)
+
 
 def create_revolve_windows_with_handle(*, app, document, sketch_feature,
-        expected_profile_mm, axis_mm, angle_deg, preflight_plane=None):
+        expected_profile_mm, axis_mm, angle_deg, preflight_plane=None, preflight_axis=None):
     """Use only the version/platform and profile proven by native calibration."""
     validate_revolve_intent(expected_profile_mm, axis_mm, angle_deg)
-    if not public_revolve_intent_supported(expected_profile_mm, angle_deg):
+    if not public_revolve_intent_supported(expected_profile_mm, axis_mm, angle_deg):
         return partial_revolve_refusal(expected_profile_mm, axis_mm, angle_deg), None
+    offset = offset_revolve_intent(expected_profile_mm, axis_mm, angle_deg)
     if angle_deg == STANDARD_PLANE_REVOLVE_ANGLE and preflight_plane is None:
         return dict(_revolve_receipt(expected_profile_mm, axis_mm, angle_deg), error=dict(
             type="UnsupportedRevolvePlane", message="120-degree revolve requires the pre-activation plane proof")), None
+    if offset and preflight_axis is None:
+        return dict(_revolve_receipt(expected_profile_mm, axis_mm, angle_deg), error=dict(
+            type="RevolveAxisMismatch", message="offset revolve requires the pre-activation native axis proof")), None
     constants = _native_constants(app)
     if constants is None:
         return (dict(ok=False, action="feature.revolve",
@@ -272,7 +282,8 @@ def create_revolve_windows_with_handle(*, app, document, sketch_feature,
         app=app, document=document, sketch_feature=sketch_feature,
         expected_profile_mm=expected_profile_mm, axis_mm=axis_mm, angle_deg=angle_deg,
         constants=constants, rotation_sign=PARTIAL_REVOLVE_ROTATION_SIGN,
-        axis_direction=PARTIAL_REVOLVE_AXIS_DIRECTION, preflight_plane=preflight_plane)
+        axis_direction=PARTIAL_REVOLVE_AXIS_DIRECTION, preflight_plane=preflight_plane,
+        preflight_axis=preflight_axis, offset_centerline=offset)
     result.pop("candidate", None)
     points = result.get("definition", {}).get("axis_points_mm")
     if points is not None:
@@ -282,7 +293,7 @@ def create_revolve_windows_with_handle(*, app, document, sketch_feature,
 
 def _calibrate_revolve_windows_with_handle(*, app, document, sketch_feature,
         expected_profile_mm, axis_mm, angle_deg, constants, rotation_sign=None, axis_direction=None,
-        preflight_plane=None, offset_centerline=False):
+        preflight_plane=None, preflight_axis=None, offset_centerline=False):
     """Native primitive shared by public writes and internal calibration."""
     result = _revolve_receipt(expected_profile_mm, axis_mm, angle_deg)
     feature = before = None
@@ -298,13 +309,10 @@ def _calibrate_revolve_windows_with_handle(*, app, document, sketch_feature,
             result["cleanup_errors"].append(dict(stage=name, error=str(exc)))
 
     try:
-        if offset_centerline:
-            _require(tuple(expected_profile_mm) == OFFSET_RECTANGLE_BOUNDS_MM
-                     and tuple(axis_mm) == OFFSET_RECTANGLE_AXIS_MM and angle_deg == STANDARD_PLANE_REVOLVE_ANGLE
-                     and preflight_plane == "front", "UnsupportedRevolveCalibration",
-                     "offset centerline candidate requires the fixed private front 120-degree intent")
-        else:
-            validate_revolve_intent(expected_profile_mm, axis_mm, angle_deg)
+        validate_revolve_intent(expected_profile_mm, axis_mm, angle_deg)
+        _require(offset_centerline == offset_revolve_intent(expected_profile_mm, axis_mm, angle_deg)
+                 and (not offset_centerline or preflight_plane == "front" and preflight_axis is not None),
+                 "UnsupportedRevolveCalibration", "offset centerline requires the fixed front 120-degree intent and native axis proof")
         if angle_deg != 360:
             _require(angle_deg in (*PARTIAL_REVOLVE_ANGLES, STANDARD_PLANE_REVOLVE_ANGLE) and
                      type(rotation_sign) is int and rotation_sign in (-1, 1) and
@@ -312,7 +320,7 @@ def _calibrate_revolve_windows_with_handle(*, app, document, sketch_feature,
                      "UnsupportedRevolveCalibration",
                      "private partial candidate requires a discrete angle and preregistered rotation/axis signs")
             if angle_deg == STANDARD_PLANE_REVOLVE_ANGLE:
-                _require((offset_centerline or public_revolve_intent_supported(expected_profile_mm, angle_deg))
+                _require(public_revolve_intent_supported(expected_profile_mm, axis_mm, angle_deg)
                          and rotation_sign == PARTIAL_REVOLVE_ROTATION_SIGN
                          and axis_direction == PARTIAL_REVOLVE_AXIS_DIRECTION,
                          "UnsupportedRevolveCalibration", "120-degree revolve requires the fixed bounds and direction")
@@ -372,6 +380,10 @@ def _calibrate_revolve_windows_with_handle(*, app, document, sketch_feature,
             _require(calibrated_revolve_frame(transform),
                      "UnsupportedRevolvePlane", "only the three calibrated origin-plane frames are supported")
         if offset_centerline:
+            forward = call("Axis.IsSame.forward", lambda: _same(app, axis, preflight_axis))
+            reverse = call("Axis.IsSame.reverse", lambda: _same(app, preflight_axis, axis))
+            _require(forward and reverse, "RevolveAxisMismatch",
+                     "registered sketch changed its construction axis during activation")
             expected = offset_rectangle_expectation()
         elif angle_deg == 360:
             expected = cylinder_expectation(expected_profile_mm, transform)
@@ -408,7 +420,9 @@ def _calibrate_revolve_windows_with_handle(*, app, document, sketch_feature,
         document.ClearSelection2(True)
         result["definition"] = {}
         call("read-definition", lambda: observe_revolve_definition(app, document, feature, axis, constants, result["definition"],
-            angle_deg=angle_deg, expected_axis_points_mm=observed_axis))
+            angle_deg=angle_deg, expected_axis_points_mm=observed_axis, construction_axis=offset_centerline))
+        if offset_centerline:
+            result["construction_axis_verified"] = True
         _require(call("EditRebuild3", lambda: _com_value(document, "EditRebuild3")) is True,
                  "ModelInvalid", "revolve rebuild failed")
         _require(len(tuple(document.GetBodies2(-1, False) or ())) == 1,
