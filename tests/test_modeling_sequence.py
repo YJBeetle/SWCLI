@@ -86,8 +86,15 @@ class ModelingSequenceTests(unittest.TestCase):
         self.assertIn("fetch-depth: 0", policy)
         self.assertIn("tag-release.py check-tag", policy)
         publishing = native.split("  release:", 1)[1]
-        self.assertIn("needs.solidworks-e2e.result == 'success'", publishing)
-        self.assertIn("github.event_name == 'push'", publishing)
+        publish_guard = publishing.split("runs-on:", 1)[0]
+        self.assertIn("needs: [tag-policy, test, package, solidworks-e2e]", publish_guard)
+        self.assertIn("if: ${{ !cancelled() &&", publish_guard)
+        self.assertIn("github.repository == 'YJBeetle/SWCLI'", publish_guard)
+        self.assertIn("github.event_name == 'push'", publish_guard)
+        self.assertIn("startsWith(github.ref, 'refs/tags/v')", publish_guard)
+        for job in ("tag-policy", "test", "package", "solidworks-e2e"):
+            with self.subTest(release_dependency=job):
+                self.assertIn(f"needs.{job}.result == 'success'", publish_guard)
         self.assertNotIn("workflow_dispatch", publishing)
         self.assertIn("contents: write", publishing)
         self.assertNotIn("contents: write", light)

@@ -1410,7 +1410,10 @@ jobs:
   release:
     name: Publish original verified version-tag artifacts
     needs: [tag-policy, test, package, solidworks-e2e]
-    if: ${{ github.repository == 'YJBeetle/SWCLI' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.tag-policy.result == 'success' && needs.test.result == 'success' && needs.package.result == 'success' && needs.solidworks-e2e.result == 'success' }}
+    # The manual-only units route is skipped on tags. Require the direct
+    # release dependencies to succeed without inheriting the implicit
+    # success() check on that optional ancestor.
+    if: ${{ !cancelled() && github.repository == 'YJBeetle/SWCLI' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.tag-policy.result == 'success' && needs.test.result == 'success' && needs.package.result == 'success' && needs.solidworks-e2e.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
