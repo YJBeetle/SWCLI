@@ -56,6 +56,31 @@ class AssemblyMateCreateGateTests(unittest.TestCase):
         command(run, "save", ["document", "save"], "document.save", {}, doc=doc, lease=token, stamp=8)
         command(run, "release", ["document", "lease", "release", token], "document.lease.release", {}, lease=token)
 
+    def test_distance_cli_wire_and_pinned_solve_controls(self):
+        snapshot = "mc-" + "1" * 64
+        ends = [dict(face_index=index, surface_kind="plane") for index in (2, 3)]
+        doc, lease = "d-000000", "l-000000000000"
+        parsed = cli._typed_operation(cli.build_parser().parse_args([
+            "assembly", "mates", "create", "distance", "--distance-mm", "7.5", "--snapshot-id", snapshot,
+            "--fixed-face-index", "2", "--floating-face-index", "3", "--document", doc,
+            "--if-update-stamp", "7", "--lease", lease, "--json",
+        ]))
+        self.assertEqual(parsed, (creation.CREATE, creation._parameters("distance", snapshot, ends),
+                                  True, doc, 7, lease))
+        rotation = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        fixed = dict(transform=rotation + [0, 0, 0, 1, 0, 0, 0])
+        floating = dict(transform=rotation + [.03, .01, .02, 1, 0, 0, 0])
+        census = dict(components=[fixed, floating])
+        self.assertEqual(creation._distance_baseline(census, "distance"), {"initial_plane_gap_mm": 20})
+        floating["transform"][11] = .0075
+        with self.assertRaisesRegex(RuntimeError, "20 mm"):
+            creation._distance_baseline(census, "distance")
+        mate = dict(kind="distance", alignment="aligned", endpoints=ends, name="Distance1",
+                    distance_mm=7.5, solved_distance_mm=7.5)
+        self.assertEqual(creation._mate_definition(mate, "distance", ends), mate)
+        with self.assertRaisesRegex(RuntimeError, "independent solved gap"):
+            creation._mate_definition(dict(mate, solved_distance_mm=20), "distance", ends)
+
     def test_audit_rejects_missing_repeated_or_early_native_mutation(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

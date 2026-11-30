@@ -10,8 +10,9 @@ The supported top-level scopes are one resolved part with an empty MateGroup
 and a distinct fixed/floating pair of resolved parts. For a nonempty pair, the
 complete face census requires one solid per part with plane or cylinder faces.
 The list supports healthy aligned plane coincidences and aligned unlocked
-cylindrical concentric mates, with a limit of 16 mates. Unknown, suppressed,
-ambiguous or drifting objects fail the complete read.
+cylindrical concentric mates, with a limit of 16 mates. It also supports an
+assembly whose only mate is a supported fixed plane distance. Unknown,
+suppressed, ambiguous or drifting objects fail the complete read.
 
 ```text
 swcli --session SESSION assembly mates list --document d-xxxxxx --if-update-stamp STAMP --json
@@ -58,10 +59,28 @@ first mate or adding a concentric mate after saving one aligned coincident mate.
 After saving, close the assembly and reopen it read-only to check the persisted
 mate type and endpoints with `assembly mates list`.
 
+For a first fixed distance, select two planar faces from an empty MateGroup
+and pass the distance in millimeters. The supported interval is 0.1–100 mm,
+inclusive. Creation uses aligned orientation and the default dimension side.
+
+```shell
+swcli --session SESSION assembly mates create distance --distance-mm 7.5 \
+    --snapshot-id SNAPSHOT --fixed-face-index FIXED --floating-face-index FLOATING \
+    --document DOC --if-update-stamp STAMP --lease LEASE --json
+```
+
+A distance mate reports `distance_mm` from the native definition and
+`solved_distance_mm` from the selected planes in the assembly pose. Creation
+verifies both before it returns success. Compare both values in the read-only
+reopen. This distance scope serves create and list. The edit and delete commands
+apply to the coincident and concentric types described below.
+
+
 Use `client.assembly.mates.targets()` then `client.assembly.mates.create()` in the SDK,
 or `assembly.mates.targets` and `assembly.mates.create` through MCP `execute`.
 Pass `document_id`, `expected_update_stamp` and `lease_id` with both requests.
 Creation also takes `kind`, `snapshot_id`, `fixed_face_index` and `floating_face_index`.
+Use `distance_mm` with `kind=distance`.
 The creation snapshot belongs to the current document, session and lease.
 Calling the native create method consumes it, including when SOLIDWORKS
 returns an error.

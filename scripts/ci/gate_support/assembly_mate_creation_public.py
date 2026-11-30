@@ -7,7 +7,9 @@ import shutil
 
 from .assembly_target_public_plan import digest, durable, require
 
-CASES = {"create-coincident": "coincident", "create-concentric": "concentric"}
+CASES = {"create-coincident": "coincident", "create-concentric": "concentric", "create-distance": "distance"}
+DISTANCE_MM = 7.5
+DISTANCE_TOLERANCE_MM = 1e-5
 SOURCE = "coincident-aligned-component.SLDPRT"
 INSTANCE_STEM = SOURCE.removesuffix(".SLDPRT")
 TARGETS = "assembly.mates.targets"
@@ -31,7 +33,7 @@ def selection(census, kind, source_path, source_configuration):
         require(source["readonly"] is True and source["modified"] is source["view_only"] is False
                 and same_path(source["path"], source_path) and source["configuration"] == source_configuration,
                 "native reference is outside the pinned clean readonly source")
-        surface = "plane" if kind == "coincident" else "cylinder"
+        surface = "cylinder" if kind == "concentric" else "plane"
         candidates = [row for row in component["faces"] if row["geometry"]["surface_kind"] == surface]
         if surface == "plane":
             candidates = [row for row in candidates if
@@ -42,10 +44,39 @@ def selection(census, kind, source_path, source_configuration):
     return chosen
 
 
+def _distance_baseline(census, kind):
+    if kind != "distance":
+        return {}
+    fixed, floating = (row["transform"] for row in census["components"])
+    identity_rotation = (1, 0, 0, 0, 1, 0, 0, 0, 1)
+    require(all(math.isclose(value, wanted, rel_tol=0, abs_tol=1e-8)
+                for pose in (fixed, floating) for value, wanted in zip(pose[:9], identity_rotation)),
+            "distance baseline planes are outside the pinned unrotated fixture")
+    gap = abs(fixed[11] - floating[11]) * 1000
+    require(math.isclose(gap, 20, rel_tol=0, abs_tol=DISTANCE_TOLERANCE_MM),
+            "distance baseline does not have the pinned 20 mm gap")
+    return {"initial_plane_gap_mm": gap}
+
+
 def _mate_definition(mate, kind, ends):
     require(mate["kind"] == kind and mate["alignment"] == "aligned" and mate["endpoints"] == ends
             and bool(mate["name"]), "mate type, alignment, or exact endpoints differ")
-    return {key: mate[key] for key in ("kind", "alignment", "endpoints", "name")}
+    fields = ("kind", "alignment", "endpoints", "name")
+    if kind == "distance":
+        measures = ("distance_mm", "solved_distance_mm")
+        require(all(type(mate.get(key)) in (int, float) and math.isclose(
+            mate[key], DISTANCE_MM, rel_tol=0, abs_tol=DISTANCE_TOLERANCE_MM) for key in measures),
+            "native distance or independent solved gap differs")
+        fields += measures
+    return {key: mate[key] for key in fields}
+
+
+def _parameters(kind, snapshot, ends):
+    values = dict(kind=kind, snapshot_id=snapshot, fixed_face_index=ends[0]["face_index"],
+                  floating_face_index=ends[1]["face_index"])
+    if kind == "distance":
+        values["distance_mm"] = DISTANCE_MM
+    return values
 
 
 def _command(run, label, argv, operation, parameters, *, doc=None, stamp=None, lease=None, expected=0):
@@ -126,14 +157,16 @@ def run(run, fixtures):
             and census["assembly"]["modified"] is census["assembly"]["view_only"] is False,
             "baseline must be clean writable with no existing mates")
     ends = selection(census, kind, source_path, source_configuration)
-    params = dict(kind=kind, snapshot_id=targets["snapshot_id"], fixed_face_index=ends[0]["face_index"],
-                  floating_face_index=ends[1]["face_index"])
+    baseline_distance = _distance_baseline(census, kind)
+    params = _parameters(kind, targets["snapshot_id"], ends)
 
     def submit(label, proposal, stamp, expected=0):
-        return _command(run, label, ["assembly", "mates", "create", kind,
-                        "--snapshot-id", proposal["snapshot_id"], "--fixed-face-index", str(proposal["fixed_face_index"]),
-                        "--floating-face-index", str(proposal["floating_face_index"])],
-                        CREATE, proposal, doc=doc, stamp=stamp, lease=lease, expected=expected)
+        argv = ["assembly", "mates", "create", kind,
+                "--snapshot-id", proposal["snapshot_id"], "--fixed-face-index", str(proposal["fixed_face_index"]),
+                "--floating-face-index", str(proposal["floating_face_index"])]
+        if "distance_mm" in proposal:
+            argv.extend(("--distance-mm", str(proposal["distance_mm"])))
+        return _command(run, label, argv, CREATE, proposal, doc=doc, stamp=stamp, lease=lease, expected=expected)
 
     wrong = submit("wrong-stamp", params, expected_stamp+1, expected=1)
     stale_id = "mc-" + ("0" if params["snapshot_id"][3] != "0" else "1") * 64
@@ -169,7 +202,7 @@ def run(run, fixtures):
             and digest(source_path) == run.data["fixtures"][SOURCE], "files changed during readonly reopen or close")
     return dict(before=before, after=after, source=digest(source_path), mate=made, reopened=listed,
                 write_stamp=expected_stamp, created_stamp=result["update_stamp"],
-                configuration=census["assembly"]["configuration"])
+                configuration=census["assembly"]["configuration"], **baseline_distance)
 
 
 def _check_reopened(listed, assembly, census, made, source_path):
@@ -189,7 +222,8 @@ def _check_reopened(listed, assembly, census, made, source_path):
         require(state["readonly"] is True and state["view_only"] is state["modified"] is False,
                 "read-only reopening was not observed through native document state")
     mate, = listed["mates"]
-    require(_mate_definition(mate, made["kind"], made["endpoints"]) == made,
+    observed = _mate_definition(mate, made["kind"], made["endpoints"])
+    require(all(observed[key] == made[key] for key in ("kind", "alignment", "endpoints", "name")),
             "reopened mate definition differs from the native creation")
 
 
@@ -208,6 +242,9 @@ def audit_trace(parent, report):
     }
     if CASES[report["case"]] == "concentric":
         operations["assembly-mate-create", "ConcentricMateFeatureData.LockRotation.set"] = "create-mate"
+    if CASES[report["case"]] == "distance":
+        for field in ("IsAdvancedMate", "FlipDimension", "Distance"):
+            operations["assembly-mate-create", f"DistanceMateFeatureData.{field}.set"] = "create-mate"
     counts = Counter()
     write_order = []
     for event in events:
@@ -262,6 +299,7 @@ def audit(parent, report, data, result):
             and census["assembly"]["update_stamp"] == writable_doc["update_stamp"],
             "baseline write admission differs")
     ends = selection(census, kind, source_path, data["configuration"])
+    baseline_distance = _distance_baseline(census, kind)
     for label, code in (("wrong-stamp", "DocumentUpdateConflict"), ("stale-snapshot", "AssemblyMateStale")):
         control = result(label)
         require(control["error"]["type"] == code and control["mutation"] == dict.fromkeys(MUTATION, False),
@@ -274,8 +312,7 @@ def audit(parent, report, data, result):
     lease = result("lease")["lease"]["lease_id"]
     require(wire["operation"] == CREATE and wire["document_id"] == writable_doc["document_id"]
             and wire["expected_update_stamp"] == writable_doc["update_stamp"] and wire["lease_id"] == lease
-            and wire["parameters"] == dict(kind=kind, snapshot_id=targets["snapshot_id"],
-                fixed_face_index=ends[0]["face_index"], floating_face_index=ends[1]["face_index"]),
+            and wire["parameters"] == _parameters(kind, targets["snapshot_id"], ends),
             "actual create wire does not match exact selected fixture and lease")
     made = _mate_definition(creation["mate"], kind, ends)
     save = result("save-mate")
@@ -302,6 +339,6 @@ def audit(parent, report, data, result):
     _check_reopened(listed, reopened, census, made, source_path)
     facts = dict(before=before, after=after, source=source_hash, mate=made, reopened=listed,
                  write_stamp=writable_doc["update_stamp"], created_stamp=creation["update_stamp"],
-                 configuration=census["assembly"]["configuration"])
+                 configuration=census["assembly"]["configuration"], **baseline_distance)
     require(facts == report["creation"], "original creation, disk and reopen facts disagree")
     return dict(creation=facts)

@@ -1,14 +1,14 @@
 """Stage and create one aligned standard mate in the active writable assembly."""
-import math
-
 from . import windows_assembly_mates as native
 from .native_trace import native_call
+from .windows_assembly_mate_geometry import LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, separation
 from .windows_documents import _diagnose_features
 from .windows_feature_depth import _running_command
 
 STAGE = "assembly-mate-create"
 TYPES = {"coincident": (0, "plane", "ICoincidentMateFeatureData"),
-         "concentric": (1, "cylinder", "IConcentricMateFeatureData")}
+         "concentric": (1, "cylinder", "IConcentricMateFeatureData"),
+         "distance": (5, "plane", "IDistanceMateFeatureData")}
 
 
 def census_value(inventory):
@@ -17,29 +17,11 @@ def census_value(inventory):
 
 
 def _geometry_check(inventory, mate):
-    components = inventory.census.value["components"]
     surface = TYPES[mate["kind"]][1]
-    coordinates = []
-    for component, end in zip(components, mate["endpoints"]):
-        native.require(component["name"] == end["component_name"], "mate endpoint order changed")
-        geometry = component["faces"][end["face_index"]]["geometry"]["surface_geometry"][surface]
-        if surface == "plane":
-            point, direction = geometry["point_mm"], geometry["surface_normal"]
-        else:
-            point, direction = geometry["axis_point_mm"], geometry["axis_direction"]
-        pose = component["transform"]
-        rotated_point = [sum(point[j] * pose[j * 3 + i] for j in range(3)) for i in range(3)]
-        rotated_direction = [sum(direction[j] * pose[j * 3 + i] for j in range(3)) for i in range(3)]
-        coordinates.append(([p + pose[9+i] * 1000 for i, p in enumerate(rotated_point)], rotated_direction))
-
-    (origin, axis), (other_origin, other_axis) = coordinates
-    delta = [a - b for a, b in zip(origin, other_origin)]
-    axial = sum(a * b for a, b in zip(delta, axis))
-    error = abs(axial) if surface == "plane" else math.hypot(
-        *(a - axial * b for a, b in zip(delta, axis))
-    )
-    parallel = abs(1 - abs(sum(a * b for a, b in zip(axis, other_axis))))
-    native.require(error <= 1e-5 and parallel <= 1e-8, "mate geometry did not solve", "MateSolveFailed")
+    gap, parallel = separation(inventory.census.value["components"], mate["endpoints"], surface)
+    expected = mate.get("distance_mm", 0)
+    native.require(abs(gap - expected) <= LINEAR_TOLERANCE_MM and parallel <= PARALLEL_TOLERANCE,
+                   "mate geometry did not solve", "MateSolveFailed")
 
 
 def _root_health(document):
@@ -48,7 +30,7 @@ def _root_health(document):
                    and report["scanned_feature_count"] > 0, "assembly root diagnostics failed", "MateSolveFailed")
 
 
-def _stage(app, document, kind, faces):
+def _stage(app, document, kind, faces, distance_mm):
     code, _, interface = TYPES[kind]
     data = native.read(document, "CreateMateData", code)
     native.require(data is not None, "CreateMateData returned no definition", "MateCreationFailed")
@@ -58,6 +40,12 @@ def _stage(app, document, kind, faces):
     if kind == "concentric":
         native_call(STAGE, "ConcentricMateFeatureData.LockRotation.set", lambda: setattr(data, "LockRotation", False))
         native.require(native.read(data, "LockRotation") is False, "staged rotation lock differs")
+    if kind == "distance":
+        for field, value in (("IsAdvancedMate", False), ("FlipDimension", False), ("Distance", distance_mm / 1000)):
+            native_call(STAGE, "DistanceMateFeatureData." + field + ".set",
+                        lambda: setattr(data, field, value))
+        native.require(abs(native.distance_value(data) - distance_mm) <= LINEAR_TOLERANCE_MM,
+                       "staged distance differs", "MateTargetMismatch")
     native.require(native.integer(native.read(data, "MateAlignment"), "staged mate alignment") == 0,
                    "staged alignment differs")
     verify_staged_entities(app, data, faces)
@@ -110,8 +98,7 @@ def verify_assembly_change(app, before, after):
                        "source face geometry changed during solve", "MateVerificationFailed")
 
 
-
-def _verify_create(app, before, after, created, kind, indices):
+def _verify_create(app, before, after, created, kind, indices, distance_mm):
     verify_assembly_change(app, before, after)
     native.require(len(after.tree) == len(before.tree) + 1, "MateGroup did not gain exactly one feature", "MateVerificationFailed")
     inserted = native.unique_index(app, created, after.tree, "returned mate feature")
@@ -127,12 +114,15 @@ def _verify_create(app, before, after, created, kind, indices):
     native.require(row["kind"] == kind and endpoints == list(zip(
         (component.facts["name"] for component in after.components), indices)),
         "native mate has a different type or endpoint", "MateVerificationFailed")
+    if kind == "distance":
+        native.require(abs(row["distance_mm"] - distance_mm) <= LINEAR_TOLERANCE_MM,
+                       "created distance differs from request", "MateVerificationFailed")
     for mate in after.mates:
         _geometry_check(after, mate)
     return row
 
 
-def create(app, document, before, *, kind, indices, inspect_again, commit, mutation):
+def create(app, document, before, *, kind, indices, inspect_again, commit, mutation, distance_mm=None):
     """The draft is detached; mark possible modification immediately before CreateMate."""
     native.require(not before.mates or ([mate["kind"] for mate in before.mates] == ["coincident"]
                    and kind == "concentric"), "this scope permits a first mate or concentric after one coincident",
@@ -143,7 +133,7 @@ def create(app, document, before, *, kind, indices, inspect_again, commit, mutat
     native.require(_running_command(app)["ui_active"] is False, "native UI command is active", "CommandInProgress")
     surface = TYPES[kind][1]
     faces = _bindings(before, indices, surface)
-    data = _stage(app, document, kind, faces)
+    data = _stage(app, document, kind, faces, distance_mm)
     current = inspect_again()
     native.require(all(native.same(app, a, b) for a, b in zip(faces, _bindings(current, indices, surface))),
                    "staged face identity changed before commit", "AssemblyMateStale")
@@ -157,6 +147,6 @@ def create(app, document, before, *, kind, indices, inspect_again, commit, mutat
     native.require(native.read(document, "EditRebuild3") is True, "native mate rebuild failed", "MateSolveFailed")
     stamp = native.integer(native.read(document, "GetUpdateStamp"), "post-create stamp")
     after = inspect_again(stamp)
-    mate = _verify_create(app, before, after, created, kind, indices)
+    mate = _verify_create(app, before, after, created, kind, indices, distance_mm)
     _root_health(document)
     return after, mate

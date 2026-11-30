@@ -2,12 +2,14 @@
 from collections import Counter
 from dataclasses import dataclass
 import hashlib
+import math
 from pathlib import Path
 from typing import Callable, Optional
 
-from ..assembly_mate_contracts import MAX_MATES
+from ..assembly_mate_contracts import DISTANCE_MAX_MM, DISTANCE_MIN_MM, MAX_MATES
 from .native_trace import native_call
 from .windows import _com_value
+from .windows_assembly_mate_geometry import LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, separation
 from .windows_assembly_target_observation import (
     AssemblyTargetCensus, OfficialInterfaces, _resolve, document_state, integer, observe_readonly_active_targets,
     observe_writable_active_targets, require as native_require, require_active_assembly, require_clean_readonly,
@@ -16,7 +18,8 @@ from .windows_assembly_target_observation import (
 from .windows_entity_references import _reference_bytes
 
 STAGE = "assembly-mates"
-KINDS = {"MateCoincident": (0, "coincident", "plane"), "MateConcentric": (1, "concentric", "cylinder")}
+KINDS = {"MateCoincident": (0, "coincident", "plane"), "MateConcentric": (1, "concentric", "cylinder"),
+         "MateDistanceDim": (5, "distance", "plane")}
 MAX_FEATURES = 128
 
 
@@ -100,6 +103,23 @@ def _healthy_feature(feature, kind, interfaces, *, native_feature):
         require(definition is not None, "concentric definition is unavailable")
         options = interfaces.bind(definition, "IConcentricMateFeatureData")
         require(read(options, "LockRotation") is False, "only unlocked concentric mates are supported")
+
+    if kind == "distance":
+        definition = read(feature, "GetDefinition")
+        require(definition is not None, "distance definition is unavailable")
+        return {"distance_mm": distance_value(interfaces.bind_dispatch(definition, "IDistanceMateFeatureData"))}
+    return {}
+
+
+def distance_value(data):
+    require(read(data, "IsAdvancedMate") is False and read(data, "FlipDimension") is False,
+            "only fixed, non-flipped distance mates are supported", "UnsupportedAssemblyMateScope")
+    meters = read(data, "Distance")
+    require(type(meters) in (int, float) and math.isfinite(meters), "native distance is unavailable")
+    distance = meters * 1000
+    require(DISTANCE_MIN_MM <= distance <= DISTANCE_MAX_MM, "native distance is outside the supported interval",
+            "UnsupportedAssemblyMateScope")
+    return distance
 
 
 def _component_mate(obj, interfaces):
@@ -263,6 +283,8 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
         require(offset == len(census.bindings), "face binding inventory differs")
         check_context()
     if features:
+        require(len(features) == 1 or all(kind != "MateDistanceDim" for kind, _ in features),
+                "the first distance scope requires one mate", "UnsupportedAssemblyMateScope")
         interfaces = OfficialInterfaces(app)
         interfaces.check_resolver()
         extension = interfaces.bind(read(document, "Extension"), "IModelDocExtension")
@@ -273,7 +295,7 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
             feature_type, native_feature = features[index]
             require(same(app, native_feature, feature), "official binding changed the authoritative feature identity")
             native_type, kind, surface = KINDS[feature_type]
-            _healthy_feature(feature, kind, interfaces, native_feature=native_feature)
+            definition = _healthy_feature(feature, kind, interfaces, native_feature=native_feature)
             ref = _reference_bytes(read(extension, "GetPersistReference3", feature))
             resolved = interfaces.bind(_resolve(extension, ref, stage=STAGE), "IFeature")
             require(unique_index(app, resolved, tree, "same-document mate feature readback") == index,
@@ -291,10 +313,16 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
             relation = (native_type, endpoints)
             require(expected[relation] == 0, "authoritative mates have a repeated endpoint relationship")
             expected[relation] += 1
-            rows.append(dict(mate_id=identity, name=text(read(feature, "Name"), "mate name"), kind=kind,
-                             alignment="aligned", endpoints=[
-                                 dict(component_name=names[owner], face_index=face, surface_kind=geometry)
-                                 for owner, face, geometry in endpoints]))
+            row = dict(mate_id=identity, name=text(read(feature, "Name"), "mate name"), kind=kind,
+                       alignment="aligned", endpoints=[
+                           dict(component_name=names[owner], face_index=face, surface_kind=geometry)
+                           for owner, face, geometry in endpoints], **definition)
+            if kind == "distance":
+                gap, parallel = separation(census.value["components"], row["endpoints"], surface)
+                require(abs(gap - row["distance_mm"]) <= LINEAR_TOLERANCE_MM and parallel <= PARALLEL_TOLERANCE,
+                        "solved plane separation differs from native distance", "MateSolveFailed")
+                row["solved_distance_mm"] = gap
+            rows.append(row)
 
     for item in planned:
         check_context()
