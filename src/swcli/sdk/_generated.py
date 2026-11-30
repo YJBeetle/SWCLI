@@ -961,6 +961,14 @@ class FeatureOperations:
         return cast("Response[models.FeatureFilletResult]", self._client._execute('feature.fillet', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def chamfer(self, *, entity_id: str, distance_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureChamferResult]:
+        """feature.chamfer; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['entity_id'] = entity_id
+        parameters['distance_mm'] = distance_mm
+        return cast("Response[models.FeatureChamferResult]", self._client._execute('feature.chamfer', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def extrude(self, *, sketch_id: str, depth_mm: float, reverse: Union[bool, Unset] = UNSET, merge: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureExtrudeResult]:
         """feature.extrude; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

@@ -1,3 +1,4 @@
+import math
 import unittest
 from contextlib import ExitStack
 from types import SimpleNamespace as NS
@@ -14,12 +15,14 @@ class FilletTests(unittest.TestCase):
                  readonly=False, viewonly=False, configurations=None, command=False,
                  editing=False, inactive=False, observation=False, membership=False,
                  reference=False, native_settings=None, clear_error=False, stamp=False,
-                 document_type=1, marked_count=1):
+                 document_type=1, marked_count=1, chamfer=False, straight=True,
+                 native_width=.00254, supported=True):
         edge, body = object(), object()
         binding = EdgeBinding(edge, body, b"edge")
         selection = NS(GetSelectedObjectCount2=Mock(return_value=initial_selection),
-                       CreateSelectData=NS(Mark=0), GetSelectedObject6=lambda *a: edge)
+                       CreateSelectData=NS(Mark=0), GetSelectedObject6=lambda *a: edge, GetSelectedObjectMark=lambda i: 0)
         edge = NS(Select4=Mock(side_effect=lambda *a: selection.GetSelectedObjectCount2.configure_mock(return_value=marked_count) or True))
+        edge.GetCurve = NS(IsLine=straight)
         binding = EdgeBinding(edge, body, b"edge")
         selection.GetSelectedObject6 = lambda *a: edge
         data = NS(Initialize=lambda value: True, DefaultRadius=.002,
@@ -27,10 +30,16 @@ class FilletTests(unittest.TestCase):
                   AccessSelections=Mock(side_effect=access_error, return_value=True),
                   ReleaseSelectionAccess=Mock(side_effect=release_error),
                   Edges=[object() if wrong_target else edge])
+        if chamfer:
+            data.Type, data.EqualDistance, data.TangentPropagation = 1, False, True
+            data.EdgeChamferAngle = math.pi / 4
+            data.GetEdgeCount, data.GetFaceCount, data.LoopCount = 1, 0, 0
+            data.GetEdgeChamferDistance = Mock(return_value=native_width)
         release = data.ReleaseSelectionAccess
         data.ReleaseSelectionAccess = lambda: release()
         data.release_mock = release
-        feature = NS(Name="Fillet1", GetTypeName2="Fillet", GetDefinition=data)
+        kind = "Chamfer" if chamfer else "Fillet"
+        feature = NS(Name=kind + "1", GetTypeName2=kind, GetDefinition=data)
         def create(definition):
             if create_error:
                 raise create_error
@@ -38,6 +47,7 @@ class FilletTests(unittest.TestCase):
                 setattr(data, name, value)
             return None if missing else feature
         manager = NS(CreateDefinition=lambda value: data, CreateFeature=Mock(side_effect=create))
+        manager.InsertFeatureChamfer = Mock(side_effect=lambda *args: create(None))
         names = ["Default"] if configurations is None else configurations
         document = NS(IsOpenedReadOnly=readonly, IsOpenedViewOnly=viewonly, GetType=document_type,
                       GetConfigurationNames=names, GetConfigurationCount=len(names),
@@ -55,22 +65,82 @@ class FilletTests(unittest.TestCase):
         final = dict(state, configuration="Other") if restoration else dict(state)
         if stamp:
             final["update_stamp"] = 2
-        states = [(state, edit, foreground), (final, edit, foreground)]
+        states = [(state, edit, foreground)] * (2 if chamfer else 1) + [(final, edit, foreground)]
+        def row(line):
+            return dict(curve_kind="line", parameter_data=dict(
+                start_point_mm=line[0], end_point_mm=line[1]))
+        before_edges = [row(line) for line in (module._CHAMFER_EDGE,
+                        *sorted(module._CHAMFER_BOX_LINES - {module._CHAMFER_EDGE}))]
+        if not straight:
+            before_edges[0]["curve_kind"] = "arc"
+        after_edges = [row(((x, y, 0), (x, y, 10))) for x, y in ((17.46, 15), (20, 12.46))]
+        def observe(*args):
+            return (dict(ok=not observation, edges=before_edges), [] if membership else [binding])
+        observe_edges = Mock(side_effect=[observe(), (dict(ok=True, edges=after_edges), [])]) if chamfer else observe
         with ExitStack() as stack:
             for name, value in {
                 "_state": Mock(side_effect=states), "_same": lambda a, b, c: b is c,
                 "_identical": lambda a, b, c: b is c,
                 "_running_command": lambda a: dict(ui_active=command),
-                "observe_part_edges_with_handles": lambda *a: (dict(ok=not observation), [] if membership else [binding]),
+                "observe_part_edges_with_handles": observe_edges,
+                "_supported_chamfer_host": lambda app: supported,
                 "capture_verified_reference": lambda a, e, item: b"edge" if item is edge and not reference else b"wrong",
-                "_volume": Mock(side_effect=[12000., 12000. if unchanged else 11991.]),
+                "_volume": Mock(side_effect=[12000., 12000. if unchanged else (11967.742 if chamfer else 11991.)]),
                 "_diagnose_features": lambda *a: dict(healthy=not unhealthy, truncated=False),
                 "_null_dispatch": lambda: None,
             }.items():
                 stack.enter_context(patch.object(module, name, value))
-            result, returned = module.create_edge_fillet_windows_with_handle(
-                app=app, document=document, binding=binding, radius_mm=radius)
+            if chamfer:
+                result, returned = module.create_edge_chamfer_windows_with_handle(
+                    app=app, document=document, binding=binding, distance_mm=2.54)
+            else:
+                result, returned = module.create_edge_fillet_windows_with_handle(
+                    app=app, document=document, binding=binding, radius_mm=radius)
         return result, returned, feature, data, manager, document
+
+    def test_chamfer_uses_exact_marked_edge_and_reads_width_and_angle(self):
+        result, returned, feature, data, manager, document = self.run_case(chamfer=True)
+        self.assertTrue(result["ok"], result)
+        self.assertIs(returned, feature)
+        self.assertEqual(document.SelectionManager.CreateSelectData.Mark, 0)
+        manager.InsertFeatureChamfer.assert_called_once_with(4, 1, .00254, math.pi / 4, 0., 0., 0., 0.)
+        manager.CreateFeature.assert_not_called()
+        self.assertEqual([call.args for call in data.GetEdgeChamferDistance.call_args_list], [(0,)])
+        self.assertEqual(result["verification"], dict(passed=True, edge_count=1, distance_mm=2.54,
+            angle_deg=45., tangent_propagation=True))
+
+    def test_chamfer_nonlinear_target_is_rejected_before_selection_or_mutation(self):
+        result, _, _, _, manager, document = self.run_case(chamfer=True, straight=False)
+        self.assertIn("straight edge", result["error"]["message"])
+        self.assertFalse(result["mutation"]["may_have_changed"])
+        manager.InsertFeatureChamfer.assert_not_called()
+        document.ClearSelection2.assert_not_called()
+
+    def test_chamfer_unsupported_host_never_mutates(self):
+        result, _, _, _, manager, document = self.run_case(chamfer=True, supported=False)
+        self.assertFalse(result["mutation"]["attempted"])
+        manager.InsertFeatureChamfer.assert_not_called()
+        document.ClearSelection2.assert_not_called()
+
+    def test_chamfer_first_native_error_is_preserved(self):
+        result, returned, _, _, manager, _ = self.run_case(chamfer=True,
+            create_error=RuntimeError("chamfer COM error"), clear_error=True)
+        self.assertIsNone(returned)
+        self.assertEqual(result["error"]["message"], "chamfer COM error")
+        self.assertTrue(result["mutation"]["may_have_changed"])
+        self.assertTrue(result["cleanup_errors"])
+        manager.InsertFeatureChamfer.assert_called_once()
+
+    def test_chamfer_readback_failure_retains_partial_feature(self):
+        for params in (dict(native_width=.003), dict(wrong_target=True),
+                       dict(native_settings={"TangentPropagation": False}),
+                       dict(native_settings={"Type": 2}), dict(native_settings={"GetFaceCount": 1})):
+            with self.subTest(params=params):
+                result, returned, feature, data, *_ = self.run_case(chamfer=True, **params)
+                self.assertFalse(result["ok"])
+                self.assertTrue(result["mutation"]["may_have_changed"])
+                self.assertIs(returned, feature)
+                data.release_mock.assert_called_once()
 
     def test_success_retains_exact_feature(self):
         result, returned, feature, data, *_ = self.run_case()

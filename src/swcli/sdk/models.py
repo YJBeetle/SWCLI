@@ -3470,6 +3470,42 @@ class FeatureFilletResult(_FeatureFilletResultRequired, total=False):
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
+class FeatureChamferParameters(TypedDict):
+    entity_id: str
+    distance_mm: float
+
+
+class FeatureChamferResultVerification(TypedDict, total=False):
+    passed: bool
+    distance_mm: float
+    edge_count: int
+    angle_deg: float
+    tangent_propagation: bool
+
+
+class _FeatureChamferResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.chamfer']
+    entity_id: str
+
+
+class FeatureChamferResult(_FeatureChamferResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    distance_mm: float
+    mutation: FeatureSweepResultMutation
+    feature: FeatureSweepResultFeature
+    verification: FeatureChamferResultVerification
+    rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
+    bodies: int
+    before_volume_mm3: float
+    after_volume_mm3: float
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
 class _FeatureExtrudeParametersRequired(TypedDict):
     sketch_id: str
     depth_mm: float

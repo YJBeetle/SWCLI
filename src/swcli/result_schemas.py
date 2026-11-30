@@ -1797,34 +1797,40 @@ _RESULT_FIELDS.update(multibody_reference_contracts.result_fields())
 _RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
 
 
-_RESULT_FIELDS["feature.fillet"] = (
-    {
-        "entity_id": {"type": "string", "pattern": "^e-[a-z0-9]{6}$"},
-        "radius_mm": {"type": "number", "exclusiveMinimum": 0},
-        "mutation": _object({key: BOOL for key in
-                             ("attempted", "creation_returned", "may_have_changed")},
-                            ("attempted", "creation_returned", "may_have_changed")),
-        "feature": _object({"name": STRING, "type": STRING,
-                            "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"}}),
-        "verification": _object({
-            "passed": BOOL,
-            "radius_mm": {"type": "number", "exclusiveMinimum": 0},
-            "edge_count": INTEGER,
-            "profile": {"const": "circular"},
-            "tangent_propagation": BOOL,
-        }),
-        "rebuilt": BOOL,
-        "diagnostics": DIAGNOSTICS,
-        "bodies": {"type": "integer", "minimum": 0},
-        "before_volume_mm3": {"type": "number", "exclusiveMinimum": 0},
-        "after_volume_mm3": {"type": "number", "exclusiveMinimum": 0},
-        "cleanup_errors": {"type": "array", "items": _object(
-            {"stage": STRING, "error": STRING}, ("stage", "error"))},
-    },
-    ("entity_id", "radius_mm", "mutation", "feature", "verification", "rebuilt",
-     "diagnostics", "bodies", "before_volume_mm3", "after_volume_mm3", "cleanup_errors"),
-)
+def _edge_feature_fields(size_field, shape_fields):
+    return (
+        {
+            "entity_id": {"type": "string", "pattern": "^e-[a-z0-9]{6}$"},
+            size_field: {"type": "number", "exclusiveMinimum": 0},
+            "mutation": _object({key: BOOL for key in
+                                 ("attempted", "creation_returned", "may_have_changed")},
+                                ("attempted", "creation_returned", "may_have_changed")),
+            "feature": _object({"name": STRING, "type": STRING,
+                                "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"}}),
+            "verification": _object({
+                "passed": BOOL,
+                size_field: {"type": "number", "exclusiveMinimum": 0},
+                "edge_count": INTEGER,
+                **shape_fields,
+                "tangent_propagation": BOOL,
+            }),
+            "rebuilt": BOOL,
+            "diagnostics": DIAGNOSTICS,
+            "bodies": {"type": "integer", "minimum": 0},
+            "before_volume_mm3": {"type": "number", "exclusiveMinimum": 0},
+            "after_volume_mm3": {"type": "number", "exclusiveMinimum": 0},
+            "cleanup_errors": {"type": "array", "items": _object(
+                {"stage": STRING, "error": STRING}, ("stage", "error"))},
+        },
+        ("entity_id", size_field, "mutation", "feature", "verification", "rebuilt",
+         "diagnostics", "bodies", "before_volume_mm3", "after_volume_mm3", "cleanup_errors"),
+    )
 
+
+_RESULT_FIELDS["feature.fillet"] = _edge_feature_fields("radius_mm", {"profile": {"const": "circular"}})
+_RESULT_FIELDS["feature.chamfer"] = _edge_feature_fields("distance_mm", {
+    "angle_deg": {"type": "number", "exclusiveMinimum": 0},
+})
 
 
 _REVOLVE_CLEANUP = {"type": "array", "items": _object({"stage": STRING, "error": STRING}, ("stage", "error"))}
@@ -2123,17 +2129,19 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "else": {"properties": {"mutation": {"properties": {
                 "attempted": {"const": False}, "may_have_changed": {"const": False}}}}},
         }]
-    if name == "feature.fillet":
+    if name in ("feature.fillet", "feature.chamfer"):
+        fillet = name == "feature.fillet"
+        mode_fields = ["radius_mm", "profile"] if fillet else ["distance_mm", "angle_deg"]
         schema["required"].append("entity_id")
         schema["then"]["properties"] = {
             "feature": {"required": ["name", "type", "feature_id"],
-                        "properties": {"type": {"const": "Fillet"}}},
+                        "properties": {"type": {"const": "Fillet" if fillet else "Chamfer"}}},
             "mutation": {"properties": {key: {"const": True} for key in
                          ("attempted", "creation_returned", "may_have_changed")}},
             "verification": {
-                "required": ["passed", "radius_mm", "edge_count", "profile", "tangent_propagation"],
+                "required": ["passed", mode_fields[0], "edge_count", mode_fields[1], "tangent_propagation"],
                 "properties": {"passed": {"const": True}, "edge_count": {"const": 1},
-                               "tangent_propagation": {"const": False}},
+                               "tangent_propagation": {"const": not fillet}},
             },
             "rebuilt": {"const": True},
             "diagnostics": {"properties": {"healthy": {"const": True},
@@ -3735,6 +3743,14 @@ def validate_operation_result(name: str, result: Any) -> None:
             multibody_reference_contracts.validate_result(name, result)
         except (ValueError, KeyError, TypeError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name == "feature.chamfer" and result["ok"] is True:
+        proof = result["verification"]
+        if (result["distance_mm"] != 2.54
+                or not isclose(proof["distance_mm"], 2.54, rel_tol=0, abs_tol=1e-9)
+                or not isclose(proof["angle_deg"], 45, rel_tol=0, abs_tol=1e-8)
+                or not isclose(result["before_volume_mm3"], 12000, rel_tol=0, abs_tol=1e-5)
+                or not isclose(result["after_volume_mm3"], 11967.742, rel_tol=0, abs_tol=1e-5)):
+            raise OperationResultInvalid("feature.chamfer: inconsistent fixture or definition evidence")
     if name in ("entity.reference-create", "entity.reference-resolve"):
         from .topology_references import validate_reference_result
         try:

@@ -844,6 +844,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(fillet_parser)
     add_lease_token(fillet_parser)
     fillet_parser.add_argument("--json", action="store_true", dest="as_json")
+    chamfer_parser = feature_commands.add_parser(
+        "chamfer", help="create a fixed 2.54 mm / 45 degree chamfer on the verified box edge"
+    )
+    chamfer_parser.add_argument("entity_id")
+    chamfer_parser.add_argument("--distance-mm", type=float, required=True)
+    add_document_selector(chamfer_parser)
+    add_lease_token(chamfer_parser)
+    chamfer_parser.add_argument("--json", action="store_true", dest="as_json")
 
     loft_parser = feature_commands.add_parser(
         "loft", help="loft two ordered coaxial 10 mm circles at model Y = 0 and +30 mm"
@@ -1589,6 +1597,15 @@ def _typed_operation(
             "feature.sweep",
             {"sketch_id": args.sketch_id, "path_sketch_id": args.path_sketch_id},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "chamfer":
+        return (
+            "feature.chamfer",
+            {"entity_id": args.entity_id, "distance_mm": args.distance_mm},
+            args.as_json,
+            args.document_id,
+            args.expected_update_stamp,
+            args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "revolve":
         return (

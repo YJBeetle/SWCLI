@@ -66,9 +66,10 @@ class MCPBridgeTests(unittest.TestCase):
         self.manager.start.assert_not_called(); self.manager.stop.assert_not_called()
         self.manager.status.assert_not_called()
 
-    def test_document_units_and_annotations_preserve_native_operation_context(self):
+    def test_native_operations_preserve_write_context(self):
         from swcli.operation_schemas import validate_operation_request
         cases = (
+            ("feature.chamfer", {"entity_id": "e-ab12cd", "distance_mm": 2.54}),
             ("document.units", {}),
             ("document.units-set", {"length_unit": "inch", "expected_length_unit": "mm"}),
             ("document.annotation-options", {}),
@@ -76,7 +77,9 @@ class MCPBridgeTests(unittest.TestCase):
         )
         for operation, parameters in cases:
             with self.subTest(operation=operation):
-                validate_operation_request(operation, parameters)
+                context = (dict(document_id="d-ab12cd", expected_update_stamp=0, lease_id="l-ab12cd34ef56")
+                           if operation == "feature.chamfer" else {})
+                validate_operation_request(operation, parameters, **context)
                 arguments = {"operation": operation, "parameters": parameters,
                              "session_id": "options", "document_id": "d-ab12cd",
                              "expected_update_stamp": 0, "lease_id": "l-ab12cd34ef56"}

@@ -61,6 +61,37 @@ class FilletOperationTests(unittest.TestCase):
             {"entity_id": token or self.token, "radius_mm": 2}, documents=self.documents,
             document_id=self.entry.document_id, session_id="writer", **context)
 
+    def test_chamfer_dispatch_enforces_context_and_retains_partial_feature(self):
+        self.native.pop("radius_mm")
+        self.native.update(ok=False, action="feature.chamfer", distance_mm=2.54,
+            feature={"name": "Chamfer1", "type": "Chamfer"},
+            error={"type": "NativeFault", "message": "definition readback failed"})
+        lease = self.documents.acquire_lease(self.entry, session_id="writer", ttl_seconds=60)
+
+        def chamfer(stamp, session):
+            return execute_operation(self.app, "feature.chamfer",
+                {"entity_id": self.token, "distance_mm": 2.54}, documents=self.documents,
+                document_id=self.entry.document_id, session_id=session,
+                expected_update_stamp=stamp, lease_id=lease["lease_id"])
+
+        with mock.patch("swcli.hosts.windows_fillets.create_edge_chamfer_windows_with_handle",
+                        return_value=(self.native, self.feature)) as adapter:
+            with self.assertRaises(DocumentLeaseConflict):
+                chamfer(12, "other")
+            with self.assertRaises(DocumentUpdateConflict):
+                chamfer(13, "writer")
+            adapter.assert_not_called()
+            result = chamfer(12, "writer")
+            adapter.assert_called_once_with(app=self.app, document=self.doc,
+                                            binding=self.binding, distance_mm=2.54)
+            self.assertEqual(result["error"], self.native["error"])
+            self.assertTrue(result["mutation"]["may_have_changed"])
+            self.assertIs(self.documents.resolve_feature(self.entry, result["feature"]["feature_id"]), self.feature)
+            self.assertIs(self.app.ActiveDoc, self.other)
+            with self.assertRaises(EntityReferenceStale):
+                chamfer(12, "writer")
+        self.adapter.assert_not_called()
+
     def test_complete_binding_and_returned_feature_preserve_current_and_foreground(self):
         result = self.call()
         self.assertIs(self.adapter.call_args.kwargs["binding"], self.binding)

@@ -1,10 +1,14 @@
-"""Narrow single-edge constant-radius creation on the resident COM STA.
+"""Narrow single-edge fillet and chamfer creation on the resident COM STA.
 
 No rollback, persistence, activation or automatic retry. Partial features remain
 available to the caller even when native verification or cleanup fails.
 """
 
+from itertools import product
 import math
+import sys
+
+from ..windows_tray import is_wine
 
 from .native_trace import native_call
 from .windows import _com_value, _error
@@ -31,9 +35,9 @@ def _null_dispatch():
     return VARIANT(pythoncom.VT_DISPATCH, None)
 
 
-def _volume(document):
+def _volume(document, stage="feature-fillet"):
     body = _single_body(document)
-    value = native_call("feature-fillet", "Body.GetMassProperties", lambda: body.GetMassProperties(1.0))[3]
+    value = native_call(stage, "Body.GetMassProperties", lambda: body.GetMassProperties(1.0))[3]
     _check(type(value) in (int, float) and math.isfinite(value) and value > 0,
            "solid volume must be finite and positive")
     converted = value * 1e9
@@ -41,16 +45,103 @@ def _volume(document):
     return converted
 
 
+def _fillet_settings(data, radius_mm):
+    radius = _com_value(data, "DefaultRadius")
+    _check(type(radius) in (int, float) and math.isfinite(radius) and
+           math.isclose(radius, radius_mm / 1000, rel_tol=0, abs_tol=1e-12),
+           "native fillet radius differs from requested radius")
+    profile = _com_value(data, "ConicTypeForCrossSectionProfile")
+    _check(type(profile) is int and profile == _CIRCULAR and
+           _com_value(data, "PropagateToTangentFaces") is False,
+           "native fillet profile or tangent propagation differs")
+    return dict(radius_mm=radius * 1000, profile="circular", tangent_propagation=False)
+
+
+def _prepare_fillet(manager, radius_mm, call):
+    definition = call("CreateDefinition", lambda: manager.CreateDefinition(_FILLET))
+    _check(definition is not None, "fillet definition is absent")
+    _check(call("Initialize", lambda: definition.Initialize(_CONSTANT_RADIUS)) is True,
+           "constant-radius initialization failed")
+    for name, value in (("ConicTypeForCrossSectionProfile", _CIRCULAR),
+                        ("DefaultRadius", radius_mm / 1000), ("PropagateToTangentFaces", False)):
+        call("set." + name, lambda n=name, v=value: setattr(definition, n, v))
+    _fillet_settings(definition, radius_mm)
+    return lambda: call("CreateFeature", lambda: manager.CreateFeature(definition))
+
+
+# Proven with SOLIDWORKS 2025 SP5.0 on the fixed box fixture.
+_CHAMFER_DISTANCE_MM = 2.54
+_CHAMFER_ANGLE_RAD = math.pi / 4
+_CHAMFER_VERTICES = tuple(product((-20, 20), (-15, 15), (0, 10)))
+_CHAMFER_BOX_LINES = {
+    (a, b) for a in _CHAMFER_VERTICES for b in _CHAMFER_VERTICES
+    if a < b and sum(x != y for x, y in zip(a, b)) == 1
+}
+_CHAMFER_EDGE = ((20, 15, 0), (20, 15, 10))
+
+
+def _chamfer_line(row):
+    if row["curve_kind"] != "line":
+        return None
+    data = row["parameter_data"]
+    return tuple(sorted(tuple(round(value, 5) for value in data[key])
+                        for key in ("start_point_mm", "end_point_mm")))
+
+
+def _chamfer_fixture(rows, selected_index):
+    lines = [_chamfer_line(row) for row in rows]
+    return (len(lines) == 12 and set(lines) == _CHAMFER_BOX_LINES
+            and lines[selected_index] == _CHAMFER_EDGE)
+
+
+def _chamfer_setbacks(rows):
+    lines = [_chamfer_line(row) for row in rows]
+    return (_CHAMFER_EDGE not in lines and
+            all(lines.count(((x, y, 0), (x, y, 10))) == 1
+                for x, y in ((17.46, 15), (20, 12.46))))
+
+
+def _supported_chamfer_host(app):
+    return sys.platform == "win32" and not is_wine() and _com_value(app, "RevisionNumber") == "33.5.0"
+
+
+def _chamfer_settings(data, distance_mm, call):
+    chamfer_type = _com_value(data, "Type")
+    _check(type(chamfer_type) is int and chamfer_type == 1 and
+           _com_value(data, "EqualDistance") is False and
+           _com_value(data, "TangentPropagation") is True,
+           "native angle-distance mode or tangent propagation differs")
+    counts = tuple(_com_value(data, key) for key in ("GetEdgeCount", "GetFaceCount", "LoopCount"))
+    _check(all(type(value) is int for value in counts) and counts == (1, 0, 0),
+           "native chamfer target scope differs")
+    width = call("GetEdgeChamferDistance", lambda: data.GetEdgeChamferDistance(0))
+    angle = _com_value(data, "EdgeChamferAngle")
+    _check(type(width) in (int, float) and math.isclose(width, distance_mm / 1000, rel_tol=0, abs_tol=1e-12)
+           and type(angle) in (int, float) and math.isclose(angle, _CHAMFER_ANGLE_RAD, rel_tol=0, abs_tol=1e-10),
+           "native chamfer width or angle differs")
+    return dict(distance_mm=width * 1000, angle_deg=math.degrees(angle), tangent_propagation=True)
+
+
 def create_edge_fillet_windows_with_handle(*, app, document, binding: EdgeBinding, radius_mm):
-    result = dict(ok=False, action="feature.fillet", radius_mm=radius_mm,
+    return _create_edge_feature(app, document, binding, "Fillet", "radius_mm", radius_mm)
+
+
+def create_edge_chamfer_windows_with_handle(*, app, document, binding: EdgeBinding, distance_mm):
+    return _create_edge_feature(app, document, binding, "Chamfer", "distance_mm", distance_mm)
+
+
+def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
+    operation = kind.lower()
+    result = dict(ok=False, action="feature." + operation,
                   mutation=dict(attempted=False, creation_returned=False, may_have_changed=False),
                   cleanup_errors=[])
+    result[size_field] = size_mm
     feature = selection = None
     before = None
     owned_selection = False
 
     def call(name, function):
-        return native_call("feature-fillet", name, function)
+        return native_call("feature-" + operation, name, function)
 
     def cleanup(name, function):
         try:
@@ -58,35 +149,27 @@ def create_edge_fillet_windows_with_handle(*, app, document, binding: EdgeBindin
         except Exception as exc:
             result["cleanup_errors"].append(dict(stage=name, error=str(exc)))
 
-    def settings(data):
-        radius = _com_value(data, "DefaultRadius")
-        _check(type(radius) in (int, float) and math.isfinite(radius) and
-               math.isclose(radius, radius_mm / 1000, rel_tol=0, abs_tol=1e-12),
-               "native fillet radius differs from requested radius")
-        profile = _com_value(data, "ConicTypeForCrossSectionProfile")
-        _check(type(profile) is int and profile == _CIRCULAR and
-               _com_value(data, "PropagateToTangentFaces") is False,
-               "native fillet profile or tangent propagation differs")
-        return radius * 1000
-
     try:
-        _check(type(radius_mm) in (int, float) and math.isfinite(radius_mm) and
-               radius_mm > 2e-6 and math.ulp(radius_mm) <= 1e-6 and
-               math.isfinite(radius_mm / 1000) and radius_mm / 1000 > 0,
-               "radius_mm must be finite, greater than 2e-6 mm and numerically resolvable")
+        if kind == "Chamfer":
+            _check(size_mm == _CHAMFER_DISTANCE_MM and _supported_chamfer_host(app),
+                   "chamfer requires native Windows SOLIDWORKS 33.5.0 and fixed 2.54 mm width")
+        _check(type(size_mm) in (int, float) and math.isfinite(size_mm) and
+               size_mm > 2e-6 and math.ulp(size_mm) <= 1e-6 and
+               math.isfinite(size_mm / 1000) and size_mm / 1000 > 0,
+               f"{size_field} must be finite, greater than 2e-6 mm and numerically resolvable")
         _check(isinstance(binding, EdgeBinding), "an exact edge binding is required")
         _check(type(_com_value(document, "GetType")) is int and _com_value(document, "GetType") == 1,
-               "fillet requires a part")
+               f"{operation} requires a part")
         before, edit_before, foreground_before = _state(app, document)
         _check(_same(app, document, foreground_before) and not before["editing"],
-               "fillet requires the active part outside sketch edit")
+               f"{operation} requires the active part outside sketch edit")
         _check(_com_value(document, "IsOpenedReadOnly") is False and
                _com_value(document, "IsOpenedViewOnly") is False, "part is not writable")
         names = _com_value(document, "GetConfigurationNames")
         _check(type(_com_value(document, "GetConfigurationCount")) is int and
                _com_value(document, "GetConfigurationCount") == 1 and
                isinstance(names, (tuple, list)) and list(names) == [before["configuration"]],
-               "fillet requires exactly one configuration")
+               f"{operation} requires exactly one configuration")
         _check(not _running_command(app)["ui_active"], "native command is in progress")
         selection = _com_value(document, "SelectionManager")
         initial_count = selection.GetSelectedObjectCount2(-1)
@@ -96,34 +179,48 @@ def create_edge_fillet_windows_with_handle(*, app, document, binding: EdgeBindin
         matches = [item for item in live if _identical(app, item.edge, binding.edge)]
         _check(len(matches) == 1 and matches[0].reference == binding.reference and
                _identical(app, matches[0].body, binding.body), "edge identity or owning solid changed")
+        if kind == "Chamfer":
+            index = next(i for i, item in enumerate(live) if item is matches[0])
+            _check(_chamfer_fixture(observed["edges"], index),
+                   "chamfer requires the verified straight edge on the centered 40 x 30 x 10 mm box")
         extension = _com_value(document, "Extension")
         _check(capture_verified_reference(app, extension, binding.edge) == binding.reference,
                "target persistent reference changed")
-        result["before_volume_mm3"] = _volume(document)
+        result["before_volume_mm3"] = _volume(document, "feature-" + operation)
+        if kind == "Chamfer":
+            _check(math.isclose(result["before_volume_mm3"], 12000, rel_tol=0, abs_tol=1e-5),
+                   "chamfer fixture volume differs")
         data = _com_value(selection, "CreateSelectData")
-        data.Mark = 1
+        mark = 0 if kind == "Chamfer" else 1
+        data.Mark = mark
         owned_selection = True
         _check(call("Edge.Select4", lambda: binding.edge.Select4(False, data)) is True,
                "exact edge selection failed")
         selected_count = selection.GetSelectedObjectCount2(-1)
         _check(type(selected_count) is int and selected_count == 1 and
-               _identical(app, selection.GetSelectedObject6(1, 1), binding.edge),
+               _identical(app, selection.GetSelectedObject6(1, mark), binding.edge),
                "marked selection does not identify exact edge")
+        if kind == "Chamfer":
+            actual_mark = selection.GetSelectedObjectMark(1)
+            mark_count = selection.GetSelectedObjectCount2(0)
+            selected_state, _, selected_foreground = _state(app, document)
+            _check(type(actual_mark) is int and actual_mark == 0
+                   and type(mark_count) is int and mark_count == 1 and selected_state == before
+                   and _same(app, document, selected_foreground),
+                   "chamfer selection mark, stamp or active document differs")
         manager = _com_value(document, "FeatureManager")
-        definition = call("CreateDefinition", lambda: manager.CreateDefinition(_FILLET))
-        _check(definition is not None, "fillet definition is absent")
-        _check(call("Initialize", lambda: definition.Initialize(_CONSTANT_RADIUS)) is True,
-               "constant-radius initialization failed")
-        for name, value in (("ConicTypeForCrossSectionProfile", _CIRCULAR),
-                            ("DefaultRadius", radius_mm / 1000), ("PropagateToTangentFaces", False)):
-            call("set." + name, lambda n=name, v=value: setattr(definition, n, v))
-        settings(definition)
+        if kind == "Chamfer":
+            distance_m = size_mm / 1000
+            create = lambda: call("InsertFeatureChamfer", lambda: manager.InsertFeatureChamfer(
+                4, 1, distance_m, _CHAMFER_ANGLE_RAD, 0.0, 0.0, 0.0, 0.0))
+        else:
+            create = _prepare_fillet(manager, size_mm, call)
         result["mutation"].update(attempted=True, may_have_changed=True)
-        feature = call("CreateFeature", lambda: manager.CreateFeature(definition))
+        feature = create()
         result["mutation"]["creation_returned"] = feature is not None
-        _check(feature is not None, "fillet creation returned no feature; do not retry")
+        _check(feature is not None, f"{operation} creation returned no feature; do not retry")
         result["feature"] = dict(name=_com_value(feature, "Name"), type=_com_value(feature, "GetTypeName2"))
-        _check(result["feature"]["type"] == "Fillet", "created feature is not a fillet")
+        _check(result["feature"]["type"] == kind, f"created feature is not a {operation}")
         document.ClearSelection2(True)
         readback = call("GetDefinition", lambda: _com_value(feature, "GetDefinition"))
         _check(readback is not None, "created definition is absent")
@@ -133,8 +230,9 @@ def create_edge_fillet_windows_with_handle(*, app, document, binding: EdgeBindin
             targets = _com_value(readback, "Edges")
             _check(isinstance(targets, (tuple, list)) and len(targets) == 1 and
                    capture_verified_reference(app, extension, targets[0]) == binding.reference,
-                   "created fillet targets another edge")
-            actual_radius_mm = settings(readback)
+                   f"created {operation} targets another edge")
+            verification = (_chamfer_settings(readback, size_mm, call) if kind == "Chamfer"
+                            else _fillet_settings(readback, size_mm))
         finally:
             cleanup("ReleaseSelectionAccess", lambda: _com_value(readback, "ReleaseSelectionAccess"))
         _check(not result["cleanup_errors"], "selection access release failed")
@@ -144,11 +242,16 @@ def create_edge_fillet_windows_with_handle(*, app, document, binding: EdgeBindin
         result["diagnostics"] = call("diagnose", lambda: _diagnose_features(document, 200))
         _check(result["diagnostics"]["healthy"] is True and result["diagnostics"]["truncated"] is False,
                "rebuild diagnostics are incomplete or unhealthy")
-        result["after_volume_mm3"] = _volume(document)
-        _check(not math.isclose(result["before_volume_mm3"], result["after_volume_mm3"], rel_tol=1e-12, abs_tol=1e-9),
-               "fillet did not measurably change solid volume")
-        result.update(bodies=1, verification=dict(passed=True, radius_mm=actual_radius_mm, edge_count=1,
-                                                profile="circular", tangent_propagation=False))
+        result["after_volume_mm3"] = _volume(document, "feature-" + operation)
+        before_volume, after_volume = result["before_volume_mm3"], result["after_volume_mm3"]
+        _check(not math.isclose(before_volume, after_volume, rel_tol=1e-12, abs_tol=1e-9),
+               f"{operation} did not measurably change solid volume")
+        if kind == "Chamfer":
+            post, _ = observe_part_edges_with_handles(app, document)
+            _check(post["ok"] and _chamfer_setbacks(post["edges"])
+                   and math.isclose(after_volume, 11967.742, rel_tol=0, abs_tol=1e-5),
+                   "chamfer fixture setbacks or volume differ")
+        result.update(bodies=1, verification=dict(passed=True, edge_count=1, **verification))
     except Exception as exc:
         result["error"] = _error(exc)
     finally:
@@ -167,6 +270,6 @@ def create_edge_fillet_windows_with_handle(*, app, document, binding: EdgeBindin
                     _check(type(count) is int and count == 0, "owned selection was not cleared")
             cleanup("verify-restoration", verify_state)
     if result["cleanup_errors"] and "error" not in result:
-        result["error"] = dict(type="FilletRestorationFailed", message="native cleanup or restoration failed")
+        result["error"] = dict(type=kind + "RestorationFailed", message="native cleanup or restoration failed")
     result["ok"] = "error" not in result
     return result, feature

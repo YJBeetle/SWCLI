@@ -814,6 +814,16 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    "feature.chamfer": _operation(
+        "feature.chamfer",
+        {
+            "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
+            "distance_mm": _number(minimum=2.54, maximum=2.54),
+        },
+        required=("entity_id", "distance_mm"),
+        temporary_activation=True,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
     "feature.extrude": _operation(
         "feature.extrude",
         {
@@ -1059,6 +1069,13 @@ def validate_operation_request(
     )
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
+    if operation == "feature.chamfer":
+        if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
+            raise ValueError("chamfer requires an explicit d-... document ID")
+        if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+            raise ValueError("chamfer requires a nonnegative integer update stamp")
+        if type(lease_id) is not str or fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
+            raise ValueError("chamfer requires an exact l-... lease token")
     if operation == "feature.cut-extrude":
         resolve_cut_termination(parameters)
     if operation not in _DOCUMENT_PREFERENCE_OPERATIONS:
