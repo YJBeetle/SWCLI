@@ -82,14 +82,32 @@ definition. The code admits only 5–85° aligned, fixed angle creation and
 observation in a single-configuration top-level pair with one fixed
 occurrence. The native ticket verifies the specific 35° case.
 
-The official UI guidance calls for a perpendicular direction entity
-with constraints holding the intended orientation. A single angle mate
-with this face reference in an otherwise empty MateGroup remains the
-native question for this ticket. The installed type library must accept
-the exact reference and return it again with the expected owner and
-two mated endpoints. Preserve the first COM error or unsupported return
-shape if the route fails. The ticket has no alternate mate recipe or
-second creation attempt.
+The first Windows attempt at source `73859f9` reached one `CreateMate` and
+`EditRebuild3`. The authoritative tree `IMate2.GetMateEntityCount` returned
+three, and the two-entity guard stopped before inspecting their roles.
+The original transport, bootstrap, supervisor and parent exited 1. The
+three negative write controls passed. There was no `Save3` and no readonly
+reopen. Normal isolated cleanup discarded the dirty synthetic ASM. The
+source and baseline hashes were unchanged. The independent original
+failure audit SHA-256 is
+`db9ad14cd50abbae0dd30b1375344c7f2ec22f49e82181d6d0c2be33769feb13`.
+
+The next candidate reads the typed definition's two `EntitiesToMate`
+and its separate `ReferenceEntity`. It binds each via a unique symmetric
+native match in the current face census and proves its current owner.
+The endpoints must span the fixed and floating instances, and the
+reference must be a distinct fixed-instance plane. Independently examine
+all three entries through the tree and through each component's
+`IMate2`. Each entry must repeat the exact native face and owner, through
+both its `ReferenceComponent` and the entity's `GetComponent`. Require
+a unique one-to-one match with the typed roles and ignore enumeration
+order. Missing entries, duplicates, wrong owners, and wrong reference
+faces fail before solve verification. Other standard mate types still
+require two endpoints. The new ticket requires one typed observation
+and three independent `IMate2` observations at creation and again after
+a separate explicit save and read-only reopen. The first ticket only
+proved the native count and left role equivalence and signed solve for
+the next scheduled run.
 [SOLIDWORKS angle mate alignment and reference entity](https://help.solidworks.com/2025/english/SolidWorks/sldworks/c_reference_entity_for_angle_mates.htm)
 [SOLIDWORKS angle mate reference entity types](https://help.solidworks.com/2019/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IAngleMateFeatureData~ReferenceEntity.html)
 

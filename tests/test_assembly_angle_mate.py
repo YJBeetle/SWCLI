@@ -42,9 +42,19 @@ class AngleMateTests(unittest.TestCase):
             feature = self.fx.create_native(draft)
             feature.GetTypeName2 = "MatePlanarAngleDim"
             feature.GetDefinition = draft
-            feature.GetSpecificFeature2.Type = 6
-            for rows in self.fx.mates.returned:
-                rows[0].Type = 6
+            tree = feature.GetSpecificFeature2
+            first, second = tuple(tree.MateEntity(i) for i in range(2))
+            direction = SimpleNamespace(ReferenceComponent=self.native.components[0], Reference=self.reference)
+            tree.Type = 6
+            tree.GetMateEntityCount = 3
+            tree.refs = [direction, second, first]
+            tree.MateEntity = lambda i: tree.refs[i]
+            for i, rows in enumerate(self.fx.mates.returned):
+                actual = rows[0]
+                actual.Type = 6
+                actual.GetMateEntityCount = 3
+                actual.refs.insert(i, direction)
+                actual.MateEntity.side_effect = lambda j, actual=actual: actual.refs[j]
             if self.wrong_reference:
                 draft.ReferenceEntity = self.native.resolved[3]
             self.set_rotation(self.solution)
@@ -71,6 +81,8 @@ class AngleMateTests(unittest.TestCase):
         self.doc.Save3.assert_not_called()
         self.doc.GetSaveFlag = False
         self.doc.IsOpenedReadOnly = True
+        definition = self.fx.mates.features[0].GetDefinition
+        definition.faces = tuple(reversed(definition.faces))
         listed = self.fx.call(OPERATION, {}, expected_update_stamp=8)
         self.assertEqual(listed["mates"], [row])
 
@@ -112,6 +124,59 @@ class AngleMateTests(unittest.TestCase):
         self.doc.IsOpenedReadOnly = True
         self.fx.mates.features[0].GetDefinition.FlipDimension = True
         with self.assertRaisesRegex(AssemblyTargetObservationError, "unflipped angle"):
+            self.fx.call(OPERATION, {}, expected_update_stamp=8)
+        self.doc.Save3.assert_not_called()
+
+    def reopen(self):
+        result = self.fx.call(CREATE, self.values)
+        self.assertTrue(result["ok"], result)
+        self.doc.GetSaveFlag = False
+        self.doc.IsOpenedReadOnly = True
+        return self.fx.mates.features[0]
+
+    def test_missing_typed_endpoint_and_reference_are_rejected(self):
+        definition = self.reopen().GetDefinition
+        original = definition.faces
+        definition.faces = original[:1]
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "must have two EntitiesToMate"):
+            self.fx.call(OPERATION, {}, expected_update_stamp=8)
+        definition.faces = original
+        definition.ReferenceEntity = None
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "angle definition direction is missing"):
+            self.fx.call(OPERATION, {}, expected_update_stamp=8)
+
+    def test_duplicate_typed_endpoint_and_implied_direction_are_rejected(self):
+        definition = self.reopen().GetDefinition
+        fixed, floating = definition.faces
+        definition.faces = (fixed, fixed)
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "different planned instance"):
+            self.fx.call(OPERATION, {}, expected_update_stamp=8)
+        definition.faces = (fixed, floating)
+        definition.ReferenceEntity = fixed
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "distinct plane on the fixed instance"):
+            self.fx.call(OPERATION, {}, expected_update_stamp=8)
+
+    def test_implied_third_entity_and_wrong_third_face_are_rejected(self):
+        tree = self.reopen().GetSpecificFeature2
+        tree.GetMateEntityCount = 2
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "native count was 2"):
+            self.fx.call(OPERATION, {}, expected_update_stamp=8)
+        tree.GetMateEntityCount = 3
+        tree.refs[0] = SimpleNamespace(
+            ReferenceComponent=self.native.components[1], Reference=self.native.resolved[3])
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "differ from the typed endpoints and direction"):
+            self.fx.call(OPERATION, {}, expected_update_stamp=8)
+
+    def test_component_duplicate_and_incorrect_native_owner_are_rejected(self):
+        self.reopen()
+        actual = self.fx.mates.returned[1][0]
+        original = actual.refs[1]
+        actual.refs[1] = actual.refs[2]
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "IMate2 repeats an entity"):
+            self.fx.call(OPERATION, {}, expected_update_stamp=8)
+        actual.refs[1] = SimpleNamespace(
+            ReferenceComponent=self.native.components[1], Reference=original.Reference)
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "reference component disagrees"):
             self.fx.call(OPERATION, {}, expected_update_stamp=8)
         self.doc.Save3.assert_not_called()
 

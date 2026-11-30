@@ -112,3 +112,42 @@ class AssemblyMateCreateGateTests(unittest.TestCase):
                 write(invalid)
                 with self.assertRaises(RuntimeError):
                     creation.audit_trace(root, report)
+
+    def test_angle_audit_requires_typed_and_three_imates_for_create_and_reopen(self):
+        labels = ("setup-save-as", "create-mate", "save-mate", "targets", "wrong-stamp",
+                  "stale-snapshot", "list-reopened", "wrong-direction-face")
+        report = {"case": "create-angle", "requests": {label: label for label in labels}}
+        observed = ("create-mate", "list-reopened")
+        calls = [
+            ("native-save-as", "IModelDocExtension.SaveAs3", "setup-save-as"),
+            ("assembly-mates", "CreateMateData", "create-mate"),
+            ("assembly-mate-create", "MateFeatureData.EntitiesToMate.set", "create-mate"),
+            ("assembly-mate-create", "MateFeatureData.MateAlignment.set", "create-mate"),
+            *(("assembly-mate-create", f"AngleMateFeatureData.{field}.set", "create-mate")
+              for field in ("IsAdvancedMate", "FlipDimension", "Angle", "ReferenceEntity")),
+            ("assembly-mates", "CreateMate", "create-mate"),
+            ("assembly-mates", "EditRebuild3", "create-mate"),
+            ("document-save", "ModelDoc2.Save3", "save-mate"),
+            *(("assembly-mates", role, label) for label in observed
+              for role in ("AngleMateFeatureData.EntityRoles", "Angle.IMate2.EntityRoles",
+                           "Angle.IMate2.EntityRoles", "Angle.IMate2.EntityRoles")),
+        ]
+        rows = [dict(event="swcli.native-call", stage=stage, call=call, request_id=request, phase=phase)
+                for stage, call, request in calls for phase in ("begin", "end")]
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            log = root/"daemon.stderr"
+
+            def write(events):
+                log.write_text("".join(json.dumps(row) + "\n" for row in events))
+
+            write(rows)
+            facts = creation.audit_trace(root, report)["angle_role_observations"]
+            self.assertEqual(facts["create-mate"], facts["list-reopened"])
+            self.assertEqual(facts["list-reopened"]["Angle.IMate2.EntityRoles"], 3)
+            write(rows[:-2])
+            with self.assertRaisesRegex(RuntimeError, "angle role observations are incomplete"):
+                creation.audit_trace(root, report)
+            write(rows + [dict(rows[-1], request_id="wrong-direction-face")])
+            with self.assertRaisesRegex(RuntimeError, "outside a verified create or readonly list"):
+                creation.audit_trace(root, report)

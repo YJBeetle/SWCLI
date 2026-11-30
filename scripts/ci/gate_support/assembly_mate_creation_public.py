@@ -335,7 +335,24 @@ def audit_trace(parent, report):
     for label in labels:
         require(not any(event["request_id"] == report["requests"][label] and "ActivateDoc" in event["call"]
                         for event in events), "mate workflow activated a document internally")
-    return {name: counts[(stage, name), "begin"] for stage, name in operations}
+    facts = {name: counts[(stage, name), "begin"] for stage, name in operations}
+    if CASES[report["case"]] == "angle":
+        roles = {"AngleMateFeatureData.EntityRoles": 1, "Angle.IMate2.EntityRoles": 3}
+        observations = ("create-mate", "list-reopened")
+        observed = set(report["requests"][label] for label in observations)
+        verified = Counter()
+        for event in events:
+            if event["stage"] == "assembly-mates" and event["call"] in roles:
+                require(event["request_id"] in observed and event["phase"] in ("begin", "end"),
+                        "angle role observation occurred outside a verified create or readonly list")
+                verified[event["request_id"], event["call"], event["phase"]] += 1
+        for label in observations:
+            request_id = report["requests"][label]
+            for call, count in roles.items():
+                require(verified[request_id, call, "begin"] == verified[request_id, call, "end"] == count,
+                        "typed or per-IMate2 angle role observations are incomplete: " + label)
+        facts["angle_role_observations"] = {label: roles for label in observations}
+    return facts
 
 
 def audit(parent, report, data, result):
