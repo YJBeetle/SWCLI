@@ -266,9 +266,9 @@ unverified natively and is not a proven repair. See the
 comparison, installed interface contracts, remaining unknowns and a coordinator-reviewed
 readback of immutable original outputs. No new native dispatch accompanies it.
 
-## Explicit lossy ID normalization candidate
+## Explicit lossy ID normalization
 
-`--step-normalize-ids lossy-default-ids` is an explicit opt-in for a simplified-Chinese SOLIDWORKS 2025 SP5.0 (`33.5.0`) session. It requires a native Windows daemon-owned hidden host, a saved and writable part, a lease and current update stamp, AP203 or AP214 solid/surface export, and an explicit split toggle. The candidate is limited to the measured r10/h30 cylinder on the Z axis. It requires a single closed BREP and an unambiguous top-level shape-to-product chain. Existing English and omitted-option routes retain their original behavior.
+`--step-normalize-ids lossy-default-ids` is an explicit opt-in for a simplified-Chinese SOLIDWORKS 2025 SP5.0 (`33.5.0`) session. It requires a native Windows daemon-owned hidden host, a saved and writable part, a lease and current update stamp, AP203 or AP214 solid/surface export, and an explicit split toggle. The supported profile is limited to the measured r10/h30 cylinder on the Z axis. It requires a single closed BREP and an unambiguous top-level shape-to-product chain. Existing English and omitted-option routes retain their original behavior.
 
 ```sh
 swcli document export cylinder.step --document d-ab12cd \
@@ -311,7 +311,7 @@ AP203/AP214 × split false/true, strict derivative verification and independent
 native import, save and read-only reopen on the fixed cylinder. The private
 audit SHA-256 is
 `3c6af3ec98d61f880dec521cbabca4c98e7f115816397b4f1a12e1c0ea0a80b5`.
-The public candidate has separate Windows writer and reader gates. The writer
+The public acceptance uses separate Windows writer and reader gates. The writer
 also verifies destination, evidence and missing-opt-in refusals before
 preference access or native saving.
 
@@ -330,4 +330,33 @@ The writer is `scripts/ci/verify-step-export-public.py` and the reader is
 `scripts/ci/verify-step-periodic-readback.py`. Use fresh directories and the exact
 installed candidate. The independent reader verifies the terminal writer,
 originals, manifests and derived files before opening the four STEP files.
-This candidate still requires its own scheduled Windows public verification.
+### Public Windows evidence
+
+The exact tested head `a65db34b41a4a54a8b2752c73d620efab3fb596f` passed a single
+Console 1 run in simplified-Chinese native SOLIDWORKS 2025 SP5.0. The public CLI
+writer and independent reader used separate hidden processes. The transport,
+installed-package recheck, writer, daemon, reader and supervised worker all
+recorded exit code zero.
+
+- All four AP203/AP214 × split false/true requests invoked `SaveAs3` once with
+  zero errors and warnings. The editor receipts reverse to the respective raw
+  files byte for byte. The derived STEP face counts were 3/4/3/4, and all three
+  export preferences were read back at their original values.
+- A fresh host imported each SHA-256-bound derivative with `LoadFile4`, saved it
+  as a native part and reopened it read-only. Each native part had one solid,
+  three faces and two edges, volume about 9424.778 mm³, area about 2513.274 mm²,
+  and centroid approximately (0, 0, 15) mm. Import preferences were restored.
+- Pre-existing output, pre-existing evidence and absent opt-in each returned
+  CLI exit code 1 before STEP preference access or `SaveAs3`. Their original
+  bytes remained intact. The opt-in target conflict advises choosing a new
+  output name.
+
+The independent audit covers 108 original files and receipts. Its SHA-256 is
+`1d758a1c17c209fc3fbba6c7ff712bba845f0c30a922b84bfc6b9c80b1e8b289`.
+The controller terminal receipt SHA-256 is
+`e4a1affedbafcf5235d328641054a72f4a73c518a8d1d3650d20ae6de665bdd8`.
+Integration on `78718041eba0f82e1ea0190e275ccf05178c8a2d` retains the tested STEP
+runtime, CLI, SDK, request/result and gate files byte for byte. It also retains
+the Chinese GLB implementation and tests from that base. The native claims
+apply to the fixed cylinder, its measured topology, the exact host scope and
+the explicit lossy mode recorded above.
