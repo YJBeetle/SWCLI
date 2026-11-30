@@ -1,6 +1,7 @@
 """Scoped STEP preferences; no public COM entry point or uncalibrated writes."""
 from contextlib import contextmanager
 from contextvars import ContextVar
+import math
 from pathlib import Path
 import re
 
@@ -114,6 +115,35 @@ def validate_step_options(output, protocol, geometry, split_periodic_faces=None)
     return True
 
 
+def validate_step_normalization(mode, protocol, geometry, split, *, overwrite=False, include_content=False):
+    if (mode != "lossy-default-ids" or protocol not in ("ap203", "ap214") or geometry != "solid-surface"
+            or type(split) is not bool or overwrite or include_content):
+        raise StepExportError(
+            "InvalidStepOptions",
+            "lossy STEP ID normalization requires explicit AP203/AP214 solid-surface and split, without overwrite or embedded content",
+        )
+
+
+def _verify_normalization_source(document):
+    from .windows_measurements import measure_part_windows
+
+    result = native_call("step-export", "measure-lossy-id-source",
+                         lambda: measure_part_windows(document=document, max_bodies=1))
+    metrics = result.get("metrics", {})
+    center = metrics.get("centroid_mm", {})
+    def matches(value, expected, *, relative=0, absolute):
+        return type(value) in (int, float) and math.isclose(value, expected, rel_tol=relative, abs_tol=absolute)
+
+    if (result.get("ok") is not True or type(metrics.get("solid_body_count")) is not int
+            or metrics["solid_body_count"] != 1
+            or not all(matches(metrics.get(k), expected, relative=1e-7, absolute=1e-5)
+                       for k, expected in (("volume_mm3", 3000 * math.pi), ("surface_area_mm2", 800 * math.pi)))
+            or not all(matches(center.get(k), expected, absolute=1e-9)
+                       for k, expected in (("x", 0), ("y", 0), ("z", 15)))):
+        raise StepExportError("StepNormalizationSourceUnsupported",
+                              "lossy STEP ID normalization requires the measured r10/h30 cylinder on the Z axis")
+
+
 def _snapshot(app, keys):
     values = {}
     for name, key in keys.items():
@@ -160,7 +190,9 @@ def _foreground_state(document):
 
 
 @contextmanager
-def step_preferences(app, document, protocol, geometry, result, *, split_periodic_faces=None):
+def step_preferences(app, document, protocol, geometry, result, *, split_periodic_faces=None, normalize_ids=None):
+    if normalize_ids is not None:
+        validate_step_normalization(normalize_ids, protocol, geometry, split_periodic_faces)
     if split_periodic_faces is not None:
         if type(split_periodic_faces) is not bool or protocol not in STEP_PROTOCOLS or geometry != "solid-surface":
             raise StepExportError("InvalidStepOptions", "periodic-face option requires AP203/AP214 solid-surface and a strict boolean")
@@ -178,13 +210,15 @@ def step_preferences(app, document, protocol, geometry, result, *, split_periodi
     if split_periodic_faces is not None:
         if revision != "33.5.0" or (scope[1] and not _native_windows_runtime()):
             raise StepExportError("StepNativePlatformRequired", "periodic-face writes require native Windows SOLIDWORKS 2025 SP5")
-        if not scope[1]:
-            message = "periodic-face writes require an English SOLIDWORKS session"
+        if normalize_ids is not None or not scope[1]:
+            expected_language = "chinese-simplified" if normalize_ids is not None else "english"
+            message = ("lossy STEP ID normalization requires a simplified-Chinese SOLIDWORKS session"
+                       if normalize_ids is not None else "periodic-face writes require an English SOLIDWORKS session")
             try:
                 language = _com_value(app, "GetCurrentLanguage")
             except Exception as exc:
                 raise StepExportError("StepSplitLanguageUnsupported", message) from exc
-            if type(language) is not str or language != "english":
+            if type(language) is not str or language != expected_language:
                 raise StepExportError("StepSplitLanguageUnsupported", message)
     _require_writable(document)
     state = _state(document)
@@ -192,6 +226,8 @@ def step_preferences(app, document, protocol, geometry, result, *, split_periodi
         raise StepExportError("StepDocumentUnsupported", "STEP options currently support parts only")
     if _com_value(_com_value(document, "SketchManager"), "ActiveSketch") is not None:
         raise StepExportError("StepEditingUnsupported", "finish the active sketch before STEP export")
+    if normalize_ids is not None:
+        _verify_normalization_source(document)
     foreground = _com_value(app, "ActiveDoc")
     foreground_before = _foreground_state(foreground)
     def verify_context():

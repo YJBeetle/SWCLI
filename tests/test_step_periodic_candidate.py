@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace, ModuleType
+import math
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,8 @@ from swcli.result_schemas import validate_operation_result, OperationResultInval
 from swcli.cli import build_parser, _typed_operation
 from save_as_fixture import save_as_fixture
 from test_step_export_options import CONSTANTS, payload
+from test_step_id_normalization import fixture as lossy_fixture
+from swcli.hosts.step_normalization_artifacts import evidence_path
 
 
 class PeriodicTests(unittest.TestCase):
@@ -166,12 +169,14 @@ class PeriodicTests(unittest.TestCase):
             with self.scope(r):pass
         self.assertEqual(e.exception.code,'StepPreferenceRestoreFailed');self.assertFalse(r['ok']);self.assertTrue(r['mutation']['may_have_changed'])
 
-    def adapter(self,target,value,*,calibration=False,save_error=0,restore_fail=False,raw=None,save_flag_change=False):
+    def adapter(self,target,value,*,calibration=False,save_error=0,restore_fail=False,raw=None,save_flag_change=False,normalization=None,race=False):
         modules={'pythoncom':ModuleType('pythoncom'),'win32com':ModuleType('win32com'),'win32com.client':ModuleType('win32com.client')}
         modules['win32com'].client=modules['win32com.client']
         def save(path, version, options, export_data, advanced_options, errors, warnings):
             Path(path).write_bytes(payload() if raw is None else raw)
             errors.value, warnings.value = save_error, 0
+            if race:
+                target.write_bytes(b"race won")
             if save_flag_change:
                 self.doc.GetSaveFlag = True
             return save_error == 0
@@ -185,8 +190,79 @@ class PeriodicTests(unittest.TestCase):
                 mock.patch.object(docs,'_export_source_state',return_value=deepcopy(before)), \
                 mock.patch.object(docs, 'save_as3', side_effect=save_as_fixture), \
                 step.step_host_scope(self.app,isolated=True,calibration=calibration):
-            return docs.export_active_windows_document(str(target),app=self.app,document=self.doc,overwrite=True,
-                step_protocol='ap214',step_geometry='solid-surface',step_split_periodic_faces=value)
+            return docs.export_active_windows_document(str(target),app=self.app,document=self.doc,
+                overwrite=normalization is None, step_protocol='ap214', step_geometry='solid-surface',
+                step_split_periodic_faces=value, step_normalize_ids=normalization)
+
+    def enable_lossy_fixture(self, language="chinese-simplified"):
+        self.app.GetCurrentLanguage = mock.Mock(spec=lambda: None, return_value=language)
+        self.doc.GetBodies2 = mock.Mock(return_value=[SimpleNamespace(GetMassProperties=lambda _: (
+            0., 0., .015, 3000 * math.pi / 1e9, 800 * math.pi / 1e6, *([0.] * 7),
+        ))])
+
+    def test_explicit_lossy_export_preserves_both_files_through_adapter_and_schema(self):
+        self.enable_lossy_fixture()
+        mode = "lossy-default-ids"
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "fresh.step"
+            original = lossy_fixture(split=True)
+            result = self.adapter(target, True, raw=original, normalization=mode)
+            self.assertTrue(result["ok"], result)
+            validate_operation_result("document.export", result)
+            info = result["step_normalization"]
+            self.assertEqual(Path(info["original_path"]).read_bytes(), original)
+            self.assertEqual(info["face_count"], 4)
+            self.assertIn(b"'UNKNOWN'", target.read_bytes())
+            self.assertTrue(result["step_preferences"]["restored"])
+            incomplete = deepcopy(result)
+            incomplete["step_normalization"].pop("manifest_path")
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("document.export", incomplete)
+            self.doc.SaveAs3.assert_called_once()
+
+    def test_explicit_lossy_export_preserves_first_failure_raw_and_race_winner(self):
+        self.enable_lossy_fixture()
+        mode = "lossy-default-ids"
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            for name, data, race, failed_save, error in (
+                ("new-invalid", b"ISO-10303-21;\xe6", False, 0, "StepNormalizationRefused"),
+                ("racing", lossy_fixture(), True, 0, "OutputExists"),
+                ("save-error", lossy_fixture(), False, 8, "ExportFailed"),
+            ):
+                with self.subTest(name=name):
+                    target = base / (name + ".step")
+                    result = self.adapter(target, False, raw=data, normalization=mode, race=race, save_error=failed_save)
+                    self.assertFalse(result["ok"])
+                    self.assertEqual(result["error"]["type"], error, result)
+                    validate_operation_result("document.export", result)
+                    self.assertEqual(Path(result["step_normalization"]["original_path"]).read_bytes(), data)
+                    self.assertEqual(target.read_bytes() if race else target.exists(), b"race won" if race else False)
+
+    def test_explicit_lossy_export_refuses_existing_evidence_english_and_other_geometry(self):
+        self.enable_lossy_fixture()
+        mode = "lossy-default-ids"
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "conflict.step"
+            sidecar = evidence_path(target)
+            sidecar.mkdir()
+            original = sidecar / "original.step"
+            original.write_bytes(b"existing")
+            result = self.adapter(target, False, normalization=mode)
+            self.assertEqual(result["error"]["type"], "StepEvidenceExists")
+            self.assertEqual(original.read_bytes(), b"existing")
+            target = Path(d) / "english.step"
+            self.enable_lossy_fixture("english")
+            result = self.adapter(target, False, normalization=mode)
+            self.assertEqual(result["error"]["type"], "StepSplitLanguageUnsupported")
+            self.assertFalse(evidence_path(target).exists())
+            self.enable_lossy_fixture()
+            self.doc.GetBodies2.return_value = []
+            result = self.adapter(target, False, normalization=mode)
+            self.assertEqual(result["error"]["type"], "StepNormalizationSourceUnsupported")
+            self.assertFalse(evidence_path(target).exists())
+            self.doc.SaveAs3.assert_not_called()
+            self.assertEqual(self.writes, [])
 
     def test_actual_adapter_public_false_preserves_existing_file_with_zero_save(self):
         with tempfile.TemporaryDirectory() as d:
@@ -373,6 +449,37 @@ class PeriodicContractTests(unittest.TestCase):
                 operations.document_export(context,params)
             self.assertIs(export.call_args.kwargs['step_split_periodic_faces'],value)
         self.assertNotIn('step_split_periodic_faces',_typed_operation(build_parser().parse_args(argv))[1])
+
+    def test_lossy_cli_and_sdk_opt_in_and_no_overwrite_contract(self):
+        from swcli.daemon import operations
+        from swcli.sdk import Client
+
+        mode = "lossy-default-ids"
+        argv = ["document", "export", "out.step", "--step-protocol", "ap214", "--step-geometry",
+                "solid-surface", "--no-step-split-periodic-faces"]
+        self.assertNotIn("step_normalize_ids", _typed_operation(build_parser().parse_args(argv))[1])
+        parsed = build_parser().parse_args(argv + ["--step-normalize-ids", mode])
+        values = _typed_operation(parsed)[1]
+        self.assertEqual(values["step_normalize_ids"], mode)
+        context = dict(lease_id="l-ab12cd34ef56", expected_update_stamp=5)
+        validate_operation_request("document.export", values, **context)
+        for patch in ({"overwrite": True}, {"include_content": True}, {"step_normalize_ids": True},
+                      {"step_geometry": "wireframe"}):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                validate_operation_request("document.export", {**values, **patch}, **context)
+        for name in ("step_split_periodic_faces", "step_geometry", "step_protocol"):
+            incomplete = {k: v for k, v in values.items() if k != name}
+            with self.assertRaises(ValueError):
+                validate_operation_request("document.export", incomplete, **context)
+        with self.assertRaises(ValueError):
+            validate_operation_request("document.export", values)
+        client = Client()
+        with mock.patch.object(client, "_execute") as execute:
+            client.document.export(**values)
+        self.assertEqual(execute.call_args.args[1]["step_normalize_ids"], mode)
+        with mock.patch.object(operations, "export_active_windows_document", return_value={}) as export:
+            operations.document_export(SimpleNamespace(app=object(), entry=None), values)
+        self.assertEqual(export.call_args.kwargs["step_normalize_ids"], mode)
 
     def test_sdk_and_generic_mcp_preserve_false_without_a_calibration_parameter(self):
         from swcli.sdk import Client

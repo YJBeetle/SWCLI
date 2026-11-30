@@ -499,6 +499,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "step_protocol": _string(enum=["ap203", "ap214"]),
             "step_geometry": _string(enum=["solid-surface", "wireframe", "wireframe-sketches"]),
             "step_split_periodic_faces": _boolean(),
+            "step_normalize_ids": _string(enum=["lossy-default-ids"]),
             "stl_options": deepcopy(STL_OPTIONS_SCHEMA),
             "glb_mode": _string(enum=["gltf-repack"]),
         },
@@ -509,6 +510,9 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
                      "properties": {"output": {"pattern": "\\.[sS][tT]([eE][pP]|[pP])$"}}},
         }, {"if": {"required": ["step_split_periodic_faces"]}, "then": {
             "properties": {"step_geometry": {"const": "solid-surface"}}}},
+        {"if": {"required": ["step_normalize_ids"]}, "then": {
+            "required": ["step_protocol", "step_geometry", "step_split_periodic_faces"],
+            "properties": {"overwrite": {"const": False}, "include_content": {"const": False}}}},
         {"if": {"required": ["stl_options"]}, "then": {
             "properties": {"output": {"pattern": "\\.[sS][tT][lL]$"}}}},
         {"if": {"required": ["glb_mode"]}, "then": {
@@ -957,9 +961,16 @@ def validate_operation_request(
     if operation == "document.unit-profile-set":
         unit_profile_target(parameters["field"], parameters["value"])
         validate_unit_profile(parameters["expected_snapshot"])
-    if operation == "document.export" and {"step_protocol", "step_geometry", "step_split_periodic_faces"}.intersection(parameters):
-        from .hosts.windows_step_export import validate_step_options
-        validate_step_options(parameters["output"], parameters.get("step_protocol"), parameters.get("step_geometry"), parameters.get("step_split_periodic_faces"))
+    if operation == "document.export" and {"step_protocol", "step_geometry", "step_split_periodic_faces",
+                                            "step_normalize_ids"}.intersection(parameters):
+        from .hosts.windows_step_export import validate_step_normalization, validate_step_options
+        protocol, geometry = parameters.get("step_protocol"), parameters.get("step_geometry")
+        split = parameters.get("step_split_periodic_faces")
+        validate_step_options(parameters["output"], protocol, geometry, split)
+        if "step_normalize_ids" in parameters:
+            validate_step_normalization(parameters["step_normalize_ids"], protocol, geometry, split,
+                                        overwrite=parameters.get("overwrite", False),
+                                        include_content=parameters.get("include_content", False))
         if expected_update_stamp is None or lease_id is None:
             raise ValueError("STEP options require expected_update_stamp and lease_id")
     if operation == "document.annotation-option-set":

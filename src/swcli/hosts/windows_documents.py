@@ -21,7 +21,7 @@ from .windows_stl_options import stl_preferences, StlOptionsError
 from .export_validation import export_file_valid
 from .gltf_repack import native_gltf_files, repack_gltf
 import struct
-from .windows_step_export import (StepExportError, step_preferences, validate_step_options,
+from .windows_step_export import (StepExportError, step_preferences, validate_step_options, validate_step_normalization,
                                   verify_periodic_step_output, verify_step_output)
 from .windows import PROG_ID, _com_value, _describe_document, _error
 
@@ -772,6 +772,7 @@ def export_active_windows_document(
     step_protocol: Optional[str] = None,
     step_geometry: Optional[str] = None,
     step_split_periodic_faces: Optional[bool] = None,
+    step_normalize_ids: Optional[str] = None,
     glb_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Export a selected document to a verified neutral or drawing format."""
@@ -779,7 +780,10 @@ def export_active_windows_document(
     if sys.platform != "win32":
         return _unsupported("document.export")
 
-    output_path = Path(output).expanduser().resolve()
+    requested_path = Path(output).expanduser()
+    normalize = step_normalize_ids is not None
+    output_path = (requested_path.parent.resolve() / requested_path.name
+                   if normalize else requested_path.resolve())
     result: Dict[str, Any] = {
         "ok": False,
         "action": "document.export",
@@ -790,6 +794,11 @@ def export_active_windows_document(
         result["error"] = {"type": "UnsupportedGlbMode", "message": "gltf-repack requires .glb output"}
         return result
     try:
+        if normalize:
+            validate_step_normalization(step_normalize_ids, step_protocol, step_geometry, step_split_periodic_faces,
+                                        overwrite=overwrite, include_content=include_content)
+            if ":" in requested_path.name:
+                raise StepExportError("InvalidStepOptions", "STEP output must be a regular file path")
         if validate_step_options(output, step_protocol, step_geometry, step_split_periodic_faces):
             result["mutation"] = {"attempted": False, "may_have_changed": False}
     except StepExportError as exc:
@@ -801,7 +810,7 @@ def export_active_windows_document(
             "message": f"output directory does not exist: {output_path.parent}",
         }
         return result
-    if output_path.exists() and not overwrite:
+    if (os.path.lexists(output_path) if normalize else output_path.exists()) and not overwrite:
         result["error"] = {
             "type": "OutputExists",
             "message": "output already exists; use --overwrite to replace it",
@@ -814,6 +823,7 @@ def export_active_windows_document(
     owns_com = app is None
     temporary_output_path: Optional[Path] = None
     repack_directory: Optional[Path] = None
+    normalization = None
     if owns_com:
         pythoncom.CoInitialize()
     try:
@@ -895,7 +905,12 @@ def export_active_windows_document(
 
         plain_glb_calibration = (export_format == "GLB" and not repack
             and os.environ.get("SWCLI_GLB_PLAIN_STAGING_CALIBRATION") == "1")
-        if repack:
+        if normalize:
+            from .step_normalization_artifacts import NormalizationArtifacts
+
+            normalization = NormalizationArtifacts(output_path, result)
+            export_path = normalization.original
+        elif repack:
             repack_directory = Path(tempfile.mkdtemp(prefix="swcli-gltf-", dir=output_path.parent))
             export_path = repack_directory / "mesh.gltf"
         else:
@@ -913,7 +928,10 @@ def export_active_windows_document(
                 app, export_format == "STL" and before["document"]["type"] == 2)
         with step_preferences(app, document, step_protocol, step_geometry, result,
                               **({"split_periodic_faces": step_split_periodic_faces}
-                                 if step_split_periodic_faces is not None else {})), preference_scope:
+                                 if step_split_periodic_faces is not None else {}),
+                              **({"normalize_ids": step_normalize_ids} if normalize else {})), preference_scope:
+            if normalization is not None and os.path.lexists(export_path):
+                raise StepExportError("StepEvidenceExists", "native STEP staging path already exists")
             if step_protocol is not None:
                 result["mutation"] = {"attempted": True, "may_have_changed": True}
             document.ClearSelection2(True)
@@ -979,6 +997,11 @@ def export_active_windows_document(
             is_binary = len(header) == 84 and size_bytes == 84 + 50 * struct.unpack_from("<I", header, 80)[0]
             if is_binary != (stl_options["encoding"] == "binary"):
                 raise StlOptionsError("ExportVerificationFailed", "actual STL encoding differs from requested encoding")
+        if normalization is not None:
+            if result["save_warnings"] != 0:
+                raise StepExportError("StepNormalizationRefused", "native STEP save returned warnings")
+            export_path = normalization.prepare(step_protocol, step_split_periodic_faces)
+            size_bytes = export_path.stat().st_size
         if step_protocol is not None:
             verify = verify_step_output if step_split_periodic_faces is None else verify_periodic_step_output
             result["step_output"] = verify(export_path, step_protocol, step_geometry)
@@ -1010,7 +1033,9 @@ def export_active_windows_document(
         warnings.extend(changes)
 
         content = capture_content(export_path, size_bytes) if include_content else None
-        if repack and not overwrite:
+        if normalization is not None:
+            normalization.publish()
+        elif repack and not overwrite:
             try:
                 # On Windows, rename fails if a concurrent writer created output.
                 export_path.rename(output_path)
@@ -1044,6 +1069,8 @@ def export_active_windows_document(
         result.setdefault("error", _error(exc))
         return result
     finally:
+        if normalization is not None:
+            normalization.finish()
         if "stl_source_state" in result and "after" not in result["stl_source_state"]:
             try:
                 state = {**_export_source_state(document),

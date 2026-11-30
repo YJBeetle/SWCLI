@@ -92,6 +92,9 @@ def document_preferences(client: Client, font: DocumentAnnotationFontResultFont,
     standard_set.require_result()["before"]["observed_defaults"]["annotation_font"]["font"]["height_points"]
 
     client.document.export(output="periodic.step", step_protocol="ap214", step_geometry="solid-surface", step_split_periodic_faces=False, document_id="d-ab12cd", lease_id="l-ab12cd34ef56", expected_update_stamp=0)
+    client.document.export(output="localized.step", step_protocol="ap214", step_geometry="solid-surface",
+                           step_split_periodic_faces=False, step_normalize_ids="lossy-default-ids",
+                           document_id="d-ab12cd", lease_id="l-ab12cd34ef56", expected_update_stamp=0)
 
 def compare_assembly_readonly_targets(client: Client) -> bool:
     observed = client.assembly.targets.list(

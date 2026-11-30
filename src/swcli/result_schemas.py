@@ -890,6 +890,21 @@ _RESULT_FIELDS = {
          }, ("before", "requested", "restored")),
          "preference_restore_errors": {"type": "array", "minItems": 1, "items": _object(
              {"preference": STRING, "type": STRING, "message": STRING}, ("type", "message"))},
+         "step_normalization": _object({
+             "mode": {"const": "lossy-default-ids"}, "evidence_directory": STRING, "original_path": STRING,
+             "manifest_path": STRING, "lossy": {"const": True}, "original_ids_recovered": {"const": False},
+             "original_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+             "normalized_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+             "face_count": {"enum": [3, 4]},
+             "edits": {"type": "array", "minItems": 2, "maxItems": 2, "items": _object({
+                 "entity": {"enum": ["PRODUCT_DEFINITION", "PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE"]},
+                 "entity_id": {"type": "integer", "minimum": 1}, "argument": {"const": 1},
+                 "original_range": {"type": "array", "items": INTEGER, "minItems": 2, "maxItems": 2},
+                 "original_hex": {"enum": ["e4bb", "e69c"]},
+                 "normalized_range": {"type": "array", "items": INTEGER, "minItems": 2, "maxItems": 2},
+                 "replacement": {"enum": ["ANY", "UNKNOWN"]},
+             }, ("entity", "entity_id", "argument", "original_range", "original_hex", "normalized_range", "replacement"))},
+         }, ("mode", "evidence_directory", "original_path")),
          "step_output": _object({"protocol": {"enum": ["ap203", "ap214"]},
                                  "geometry": {"enum": ["solid-surface", "wireframe", "wireframe-sketches"]},
                                  "file_schema": STRING, "entity_types": STRING_LIST},
@@ -2261,6 +2276,16 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                 "after": {"required": ["swStepExportSplitPeriodic"]},
                 "stages": {"minItems": 4},
             }}}},
+        })
+    if name == "document.export":
+        schema.setdefault("allOf", []).append({
+            "if": {"required": ["step_normalization"], "properties": {"ok": {"const": True}}},
+            "then": {"required": ["step_output", "step_preferences"], "properties": {
+                "save_warnings": {"const": 0}, "step_normalization": {
+                    "required": ["manifest_path", "lossy", "original_ids_recovered", "original_sha256",
+                                 "normalized_sha256", "face_count", "edits"],
+                },
+            }},
         })
     if name in ("document.render", "document.export"):
         if name == "document.export":

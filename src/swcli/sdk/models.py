@@ -1730,6 +1730,7 @@ class DocumentExportParameters(_DocumentExportParametersRequired, total=False):
     step_protocol: Literal['ap203', 'ap214']
     step_geometry: Literal['solid-surface', 'wireframe', 'wireframe-sketches']
     step_split_periodic_faces: bool
+    step_normalize_ids: Literal['lossy-default-ids']
     stl_options: DocumentExportParametersStlOptions
     glb_mode: Literal['gltf-repack']
 
@@ -1834,6 +1835,32 @@ class DocumentExportResultPreferenceRestoreErrorsItem(_DocumentExportResultPrefe
     preference: str
 
 
+class DocumentExportResultStepNormalizationEditsItem(TypedDict):
+    entity: Literal['PRODUCT_DEFINITION', 'PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE']
+    entity_id: int
+    argument: Literal[1]
+    original_range: List[int]
+    original_hex: Literal['e4bb', 'e69c']
+    normalized_range: List[int]
+    replacement: Literal['ANY', 'UNKNOWN']
+
+
+class _DocumentExportResultStepNormalizationRequired(TypedDict):
+    mode: Literal['lossy-default-ids']
+    evidence_directory: str
+    original_path: str
+
+
+class DocumentExportResultStepNormalization(_DocumentExportResultStepNormalizationRequired, total=False):
+    manifest_path: str
+    lossy: Literal[True]
+    original_ids_recovered: Literal[False]
+    original_sha256: str
+    normalized_sha256: str
+    face_count: Literal[3, 4]
+    edits: List[DocumentExportResultStepNormalizationEditsItem]
+
+
 class DocumentExportResultStepOutput(TypedDict):
     protocol: Literal['ap203', 'ap214']
     geometry: Literal['solid-surface', 'wireframe', 'wireframe-sketches']
@@ -1863,6 +1890,7 @@ class DocumentExportResult(_DocumentExportResultRequired, total=False):
     mutation: DrawingStandardViewsResultMutation
     step_preferences: DocumentExportResultStepPreferences
     preference_restore_errors: List[DocumentExportResultPreferenceRestoreErrorsItem]
+    step_normalization: DocumentExportResultStepNormalization
     step_output: DocumentExportResultStepOutput
 
 
