@@ -476,6 +476,11 @@ class DrawingSectionResultSection(TypedDict):
     native_line_vertices: List[float]
 
 
+class DrawingSectionResultNativeSectionLineObservation(TypedDict, total=False):
+    section_line_data: List[float]
+    parent_view_line_data: List[float]
+
+
 class _DrawingSectionResultRequired(TypedDict):
     ok: bool
     action: Literal['drawing.section']
@@ -493,6 +498,7 @@ class DrawingSectionResult(_DrawingSectionResultRequired, total=False):
     verified: bool
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
     section: DrawingSectionResultSection
+    native_section_line_observation: DrawingSectionResultNativeSectionLineObservation
 
 
 class DrawingSectionCreateParameters(TypedDict):
@@ -522,6 +528,7 @@ class DrawingSectionCreateResult(_DrawingSectionCreateResultRequired, total=Fals
     verified: bool
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
     section: DrawingSectionResultSection
+    native_section_line_observation: DrawingSectionResultNativeSectionLineObservation
 
 
 class DrawingStandardViewsParameters(TypedDict):

@@ -56,7 +56,7 @@ class DrawingSectionTests(unittest.TestCase):
         app = SimpleNamespace(IsSame=lambda first, second: int(first is second))
         parent = SimpleNamespace(Type=7, GetName2="Front",
                                  GetSectionLineInfo2=(1., 0., 1., 0., 0., -.02, 0., 0., .02, 0.))
-        section = SimpleNamespace(GetView=parent, GetLabel="A", GetPartialSection=False)
+        section = SimpleNamespace(GetView=parent, GetLabel="A", GetPartialSection=False, GetLineInfo=(0., -.02, 0., 0., .02, 0.))
         child = SimpleNamespace(Type=2, GetSection=section)
         section.GetSectionView = child
         path = r"C:\box.SLDPRT"

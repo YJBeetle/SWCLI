@@ -114,7 +114,13 @@ def _section(app, handles, parent, result, label, source_path, configuration):
     require(_get(section, "GetPartialSection") is False, "expected a full section cut")
     # IView.GetSectionLineInfo2 starts with the section count, layer, segment
     # count and line type, followed by the two XYZ vertices of each segment.
+    raw = _get(section, "GetLineInfo")
     info = _get(parent, "GetSectionLineInfo2")
+    for values, field in ((raw, "section_line_data"), (info, "parent_view_line_data")):
+        require(isinstance(values, (list, tuple)) and 0 < len(values) <= 64,
+                f"unexpected {field} length or type: {values!r}")
+        result.setdefault("native_section_line_observation", {})[field] = list(
+            numbers(values, len(values), field))
     require(isinstance(info, (list, tuple)) and len(info) >= 10,
             "native section line info is missing or incomplete")
     require(info[0] == 1 and info[2] == 1,
@@ -223,6 +229,12 @@ def drawing_detail_windows(*, app, document, sheet, parent_view, source_path, co
             require(view["name"] not in previous_names and view["name"] == _get(inserted, "GetName2"),
                     f"observed {kind} differs from the inserted view")
             if section:
+                start_x, start_y, _, end_x, end_y, _ = evidence["native_line_vertices"]
+                observed = (start_x, end_x, *sorted((start_y, end_y)))
+                require(_close(observed, (0, 0, *line))
+                        or _close(observed, (tx, tx, *(ty + scale * y for y in line)),
+                                  PLACEMENT_TOLERANCE_M),
+                        f"native section line does not match the input cut: {observed!r}")
                 rotation = view["transform"][:9]
                 require(abs(rotation[0]) <= TOLERANCE_M
                         and _close((abs(rotation[2]), abs(rotation[4]), abs(rotation[6])), (1, 1, 1)),

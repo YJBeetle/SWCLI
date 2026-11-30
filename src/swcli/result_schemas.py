@@ -347,6 +347,10 @@ DRAWING_SECTION_FIELDS["section"] = _object({
     "native_line_vertices": _drawing_vector(6),
 }, ("view", "label", "parent_view", "native_line_vertices"))
 DRAWING_SECTION_REQUIRED = ("document", *DRAWING_SECTION_FIELDS)
+DRAWING_SECTION_FIELDS["native_section_line_observation"] = _object({
+    "section_line_data": {"type": "array", "minItems": 1, "maxItems": 64, "items": NUMBER},
+    "parent_view_line_data": {"type": "array", "minItems": 1, "maxItems": 64, "items": NUMBER},
+})
 
 DRAWING_DETAIL_REQUIRED = ("document", *DRAWING_DETAIL_FIELDS)
 
