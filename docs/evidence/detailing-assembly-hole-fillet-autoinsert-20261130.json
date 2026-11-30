@@ -1,0 +1,671 @@
+{
+  "schema_version": 1,
+  "baseline": "f5e53b3a6436c1433f6447da22c3ccc779031506",
+  "portable": {
+    "python": "3.9.6",
+    "passed_on_each_candidate": 59
+  },
+  "inputs": {
+    "hole_package_sha256": "4ca5fd3608da3010b91c1e033784654f0a8e2168b01b4b95271cdcb1fa21006b",
+    "fillet_package_sha256": "d6addae55ec87fd654069e00b3498f6b45039d866c3cf6af6083f0bcdea771b7",
+    "wheel_sha256": "04cbb9f04d517320293f470bb1d6ff101105e0f5c2f3199521b2cda33cfdbb39",
+    "swconst_sha256": "95e36f79890b9dcfb6048218af1f46e2244df60e689a7fba62091e37d47005d6",
+    "gb_a4_template_sha256": "8662d4f8719a39fb18ebdc9e1cf363a71162c1c0c6d660db5ce04fe118d25783"
+  },
+  "drafting_standard": "GB",
+  "sheet": "A4 first-angle",
+  "view_api": "Create1stAngleViews2",
+  "private_evidence_only": true,
+  "vm_restoration": {
+    "state_before_and_after": "stopped",
+    "pause_idle_before_and_after": "on",
+    "normal_shutdown": true,
+    "final_console_session": 1,
+    "final_guest_cad_swcli_and_port_empty": true,
+    "final_guest_available_memory_mib": 5157,
+    "final_guest_c_free_mib": 80780,
+    "guest_postflight_sha256": "9be8ee2b8246605b9f5874b4acabc66627d30706d3217f468c648b29f5294d0a",
+    "host_postflight_sha256": "64d2f3f045a4f5e5faaea73191ab509146704db4155a6c16c7b57bd9d76c5feb"
+  },
+  "first_fillet_attempt": {
+    "commit": "7f6d829f2380aab41d1f6a124bd3880e7cfde6a0",
+    "gate_failure": {
+      "type": "RuntimeError",
+      "message": "missing or repeated native fixture operation: ReleaseSelectionAccess"
+    },
+    "stage": "report verification after clean owned CAD exit",
+    "reason": "the calibrated wrapper and nested COM member trace shared the same event name",
+    "native_call_error": null,
+    "owned_exit_confirmed": true,
+    "observed_comparison": {
+      "verdict": "confirmed",
+      "counts": {
+        "off": {
+          "immediate": {
+            "front": 0,
+            "top": 0,
+            "left": 0
+          },
+          "after_rebuild": {
+            "front": 0,
+            "top": 0,
+            "left": 0
+          },
+          "after_save": {
+            "front": 0,
+            "top": 0,
+            "left": 0
+          },
+          "reopened": {
+            "front": 0,
+            "top": 0,
+            "left": 0
+          }
+        },
+        "on": {
+          "immediate": {
+            "front": 0,
+            "top": 0,
+            "left": 0
+          },
+          "after_rebuild": {
+            "front": 0,
+            "top": 0,
+            "left": 0
+          },
+          "after_save": {
+            "front": 1,
+            "top": 0,
+            "left": 0
+          },
+          "reopened": {
+            "front": 1,
+            "top": 0,
+            "left": 0
+          }
+        }
+      },
+      "first_observed": "after_save"
+    },
+    "archive_sha256": "24c254f2f7399be12a6604df1d9521e13ed30002e9bdf8ac4106d09bb1e9cf2b",
+    "report_sha256": "b4c021aaae0d3fef586f4edc74c0aa59416f53c22374921502ed76ebdef2c8a4",
+    "trace_sha256": "177aa121b6882bfa4e78efb975a9de29ca1525f05b47b4c1f81fc338abdf6ded"
+  },
+  "results": [
+    {
+      "profile": "drawing-detailing-assembly-hole-autoinsert-v1",
+      "verified_commit": "7f6d829f2380aab41d1f6a124bd3880e7cfde6a0",
+      "switch": "auto_center_marks.assembly_holes",
+      "enum": 447,
+      "verdict": "confirmed",
+      "comparison": {
+        "verdict": "confirmed",
+        "counts": {
+          "off": {
+            "immediate": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            },
+            "after_rebuild": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            },
+            "after_save": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            },
+            "reopened": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            }
+          },
+          "on": {
+            "immediate": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            },
+            "after_rebuild": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            },
+            "after_save": {
+              "front": 1,
+              "top": 0,
+              "left": 0
+            },
+            "reopened": {
+              "front": 1,
+              "top": 0,
+              "left": 0
+            }
+          }
+        },
+        "first_observed": "after_save"
+      },
+      "feature": {
+        "native_types": {
+          "displayed": "ICE",
+          "underlying": "Cut"
+        },
+        "end_condition": 1,
+        "radius_mm": 3,
+        "geometry": {
+          "expected_volume_mm3": 11717.256661176918,
+          "expected_surface_area_mm2": 3931.946891450771,
+          "thickness_mm": 10,
+          "metrics": {
+            "solid_body_count": 1,
+            "volume_mm3": 11717.256661176916,
+            "surface_area_mm2": 3931.946891450771,
+            "centroid_mm": {
+              "x": -7.440730188712766e-16,
+              "y": 8.471408997572745e-16,
+              "z": 5.0
+            }
+          }
+        }
+      },
+      "contextual_edges": {
+        "hole-base": {
+          "center_mm": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "axis_direction": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "radius_mm": 3.0,
+          "start_point_mm": [
+            3.0,
+            0.0,
+            0.0
+          ],
+          "end_point_mm": [
+            3.0,
+            0.0,
+            0.0
+          ],
+          "trim_sweep_rad": 6.283185307179586,
+          "trim_length_m": 0.01884955592153876
+        },
+        "hole-top": {
+          "center_mm": [
+            0.0,
+            0.0,
+            10.0
+          ],
+          "axis_direction": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "radius_mm": 3.0,
+          "start_point_mm": [
+            3.0,
+            0.0,
+            10.0
+          ],
+          "end_point_mm": [
+            3.0,
+            0.0,
+            10.0
+          ],
+          "trim_sweep_rad": 6.283185307179586,
+          "trim_length_m": 0.01884955592153876
+        }
+      },
+      "source_part": {
+        "name": "through-hole.SLDPRT",
+        "size": 75256,
+        "sha256": "7d5faad2e1660652bc4bb8bdb279b63d0785121011f838935dbf550080346a2b"
+      },
+      "source_assembly": {
+        "name": "through-hole-assembly.SLDASM",
+        "size": 64832,
+        "sha256": "e5d868a2ce1b1a86b958412c7472a6b2b32014e5c104c0830e8818e0e71885d0"
+      },
+      "source_assembly_configuration": "默认",
+      "component": {
+        "name": "through-hole-1",
+        "configuration": "默认",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          -0.005,
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fixed": true,
+        "mapped_rims": [
+          "hole-base",
+          "hole-top"
+        ]
+      },
+      "cases": [
+        {
+          "label": "assembly-hole-off",
+          "enabled": false,
+          "source_open_mode": {
+            "actual": "resolved",
+            "view_only": false,
+            "resolved_count": 1,
+            "large_design_review_state": 0
+          },
+          "source_actual_read_only_at_creation": true,
+          "same_native_assembly_after_reopen": true,
+          "only_enabled_setting": null,
+          "save_as3": [
+            true,
+            0,
+            0
+          ],
+          "drawing_open_mode": {
+            "actual": "resolved",
+            "actual_read_only": true,
+            "view_only": false,
+            "detailing_mode": false
+          },
+          "drawing_file": {
+            "name": "assembly-hole-off.SLDDRW",
+            "size": 36818,
+            "sha256": "1eecc376011f8808aedd39758b316ac7191d27b754489a135e24f6619d38ed00"
+          },
+          "reopened_front_marks": []
+        },
+        {
+          "label": "assembly-hole-on",
+          "enabled": true,
+          "source_open_mode": {
+            "actual": "resolved",
+            "view_only": false,
+            "resolved_count": 1,
+            "large_design_review_state": 0
+          },
+          "source_actual_read_only_at_creation": true,
+          "same_native_assembly_after_reopen": true,
+          "only_enabled_setting": "auto_center_marks.assembly_holes",
+          "save_as3": [
+            true,
+            0,
+            0
+          ],
+          "drawing_open_mode": {
+            "actual": "resolved",
+            "actual_read_only": true,
+            "view_only": false,
+            "detailing_mode": false
+          },
+          "drawing_file": {
+            "name": "assembly-hole-on.SLDDRW",
+            "size": 37511,
+            "sha256": "3d292de34b905d2e60b37a906108b3a89d6fe166e8795f134bc6827017fce8eb"
+          },
+          "reopened_front_marks": [
+            {
+              "name": "细节项目1",
+              "annotation_type": 13,
+              "dangling": false,
+              "position_m": [
+                0.06460738810067027,
+                0.16242485897362668,
+                0.01
+              ],
+              "attachments": [
+                {
+                  "entity_type": 1,
+                  "slot_rim_ids": [
+                    "hole-top"
+                  ],
+                  "method": "view-correspondence",
+                  "component_instance": "through-hole-1",
+                  "component_configuration": "默认"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "native_calls": {
+        "ISketchManager.CreateSketchSlot": 0,
+        "FeatureManager.FeatureCut4.through-all": 1,
+        "CreateFeature": 0,
+        "ICurve.GetLength3": 14,
+        "IDrawingDoc.Create1stAngleViews2": 2,
+        "IDrawingDoc.CreateDrawViewFromModelView3": 0,
+        "AssemblyDoc.AddComponent5": 1,
+        "IComponent2.GetCorrespondingEntity": 10,
+        "IEntity.GetComponent": 10,
+        "IView.GetCorrespondingEntity": 4,
+        "IView.GetFirstCenterMark": 24,
+        "ICenterMark.GetNext": 2,
+        "IAnnotation.GetAttachedEntities3": 2,
+        "IModelDocExtension.SaveAs3": 4,
+        "SldWorks.OpenDoc7": 7
+      },
+      "host": {
+        "process_id": 5404,
+        "revision": "33.5.0",
+        "owned": true,
+        "visible": false
+      },
+      "first_error": null,
+      "first_native_call_error": null,
+      "cleanup_errors": [],
+      "owned_exit_confirmed": true,
+      "archive_sha256": "575d3b5cc4dd926fa8dfe678e205143c5e4e3b19bc3fbaaf468ba5467e3cac35",
+      "report_sha256": "91e7c343a1ab0e79fc67b6ff12f598a0596faae4bf01c7703fbca4b0b0747084",
+      "trace_sha256": "a7372da94a9c2dc3f4527164e069793bf1bded748f67fe66655709c4fee2ba0e",
+      "watchdog_sha256": "0e0a3a14bfb6e01daa0d4e98d63795f3d6f8339db2ed97e5521b5a0be87aac45"
+    },
+    {
+      "profile": "drawing-detailing-assembly-fillet-autoinsert-v1",
+      "verified_commit": "eb465ffbc42c4c3125051f30d9290f92ceed18dc",
+      "switch": "auto_center_marks.assembly_fillets",
+      "enum": 448,
+      "verdict": "confirmed",
+      "comparison": {
+        "verdict": "confirmed",
+        "counts": {
+          "off": {
+            "immediate": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            },
+            "after_rebuild": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            },
+            "after_save": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            },
+            "reopened": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            }
+          },
+          "on": {
+            "immediate": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            },
+            "after_rebuild": {
+              "front": 0,
+              "top": 0,
+              "left": 0
+            },
+            "after_save": {
+              "front": 1,
+              "top": 0,
+              "left": 0
+            },
+            "reopened": {
+              "front": 1,
+              "top": 0,
+              "left": 0
+            }
+          }
+        },
+        "first_observed": "after_save"
+      },
+      "feature": {
+        "native_type": "Fillet",
+        "definition": {
+          "edge_count": 1,
+          "radius_m": 0.002,
+          "profile": 0,
+          "tangent_propagation": false
+        },
+        "target_start_m": [
+          -0.02,
+          -0.015,
+          0.01
+        ],
+        "target_end_m": [
+          -0.02,
+          -0.015,
+          0.0
+        ],
+        "analytic_volume": {
+          "before_mm3": 11999.999999999998,
+          "after_mm3": 11991.415926535898,
+          "removed_mm3": 8.584073464100584,
+          "expected_removed_mm3": 8.584073464102069,
+          "body_count": 1
+        }
+      },
+      "contextual_edges": {
+        "fillet-base": {
+          "center_mm": [
+            -18.000000000000004,
+            -13.0,
+            0.0
+          ],
+          "axis_direction": [
+            0.0,
+            0.0,
+            -1.0
+          ],
+          "radius_mm": 2.0,
+          "start_point_mm": [
+            -18.000000000000004,
+            -15.0,
+            0.0
+          ],
+          "end_point_mm": [
+            -20.0,
+            -13.0,
+            0.0
+          ],
+          "trim_sweep_rad": 1.5707963267948966,
+          "trim_length_m": 0.0031415926535897933
+        },
+        "fillet-top": {
+          "center_mm": [
+            -18.000000000000004,
+            -13.0,
+            10.0
+          ],
+          "axis_direction": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "radius_mm": 2.0,
+          "start_point_mm": [
+            -18.000000000000004,
+            -15.0,
+            10.0
+          ],
+          "end_point_mm": [
+            -20.0,
+            -13.0,
+            10.0
+          ],
+          "trim_sweep_rad": 1.5707963267948966,
+          "trim_length_m": 0.0031415926535897933
+        }
+      },
+      "source_part": {
+        "name": "corner-edge-fillet.SLDPRT",
+        "size": 71967,
+        "sha256": "8d670dca205e2091784fff32d7a885edbe7cae4ae854911882cc450d71db4400"
+      },
+      "source_assembly": {
+        "name": "corner-edge-fillet-assembly.SLDASM",
+        "size": 61177,
+        "sha256": "d91f3f0ec50a30ed843da3c907195d7d316835499b39395c3135458c20a39625"
+      },
+      "source_assembly_configuration": "默认",
+      "component": {
+        "name": "corner-edge-fillet-1",
+        "configuration": "默认",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          -0.005,
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fixed": true,
+        "mapped_rims": [
+          "fillet-base",
+          "fillet-top"
+        ]
+      },
+      "cases": [
+        {
+          "label": "assembly-fillet-off",
+          "enabled": false,
+          "source_open_mode": {
+            "actual": "resolved",
+            "view_only": false,
+            "resolved_count": 1,
+            "large_design_review_state": 0
+          },
+          "source_actual_read_only_at_creation": true,
+          "same_native_assembly_after_reopen": true,
+          "only_enabled_setting": null,
+          "save_as3": [
+            true,
+            0,
+            0
+          ],
+          "drawing_open_mode": {
+            "actual": "resolved",
+            "actual_read_only": true,
+            "view_only": false,
+            "detailing_mode": false
+          },
+          "drawing_file": {
+            "name": "assembly-fillet-off.SLDDRW",
+            "size": 35188,
+            "sha256": "7e88c00fb0b458cff76d83c9a89b7cf5cf2bfd7591fc3a33cfd20dfbf634cf0c"
+          },
+          "reopened_front_marks": []
+        },
+        {
+          "label": "assembly-fillet-on",
+          "enabled": true,
+          "source_open_mode": {
+            "actual": "resolved",
+            "view_only": false,
+            "resolved_count": 1,
+            "large_design_review_state": 0
+          },
+          "source_actual_read_only_at_creation": true,
+          "same_native_assembly_after_reopen": true,
+          "only_enabled_setting": "auto_center_marks.assembly_fillets",
+          "save_as3": [
+            true,
+            0,
+            0
+          ],
+          "drawing_open_mode": {
+            "actual": "resolved",
+            "actual_read_only": true,
+            "view_only": false,
+            "detailing_mode": false
+          },
+          "drawing_file": {
+            "name": "assembly-fillet-on.SLDDRW",
+            "size": 36384,
+            "sha256": "6d8b340153fcdc75c2c7162c1c565eca84ba30ccead1558bb51f79f6327ac113"
+          },
+          "reopened_front_marks": [
+            {
+              "name": "细节项目1",
+              "annotation_type": 13,
+              "dangling": false,
+              "position_m": [
+                0.029623213706420556,
+                0.13818480541720812,
+                0.01
+              ],
+              "attachments": [
+                {
+                  "entity_type": 1,
+                  "slot_rim_ids": [
+                    "fillet-top"
+                  ],
+                  "method": "view-correspondence",
+                  "component_instance": "corner-edge-fillet-1",
+                  "component_configuration": "默认"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "native_calls": {
+        "ISketchManager.CreateSketchSlot": 0,
+        "FeatureManager.FeatureCut4.through-all": 0,
+        "fillet-fixture.CreateFeature": 1,
+        "fillet-fixture.ReleaseSelectionAccess": 1,
+        "ReleaseSelectionAccess": 1,
+        "ICurve.GetLength3": 14,
+        "IDrawingDoc.Create1stAngleViews2": 2,
+        "IDrawingDoc.CreateDrawViewFromModelView3": 0,
+        "AssemblyDoc.AddComponent5": 1,
+        "IComponent2.GetCorrespondingEntity": 10,
+        "IEntity.GetComponent": 10,
+        "IView.GetCorrespondingEntity": 4,
+        "IView.GetFirstCenterMark": 24,
+        "ICenterMark.GetNext": 2,
+        "IAnnotation.GetAttachedEntities3": 2,
+        "IModelDocExtension.SaveAs3": 4,
+        "SldWorks.OpenDoc7": 7
+      },
+      "host": {
+        "process_id": 7976,
+        "revision": "33.5.0",
+        "owned": true,
+        "visible": false
+      },
+      "first_error": null,
+      "first_native_call_error": null,
+      "cleanup_errors": [],
+      "owned_exit_confirmed": true,
+      "archive_sha256": "3e599ef1c9250e62213cd4897cc5c172d8326d997a2aa91e7bceb7bb32974ea8",
+      "report_sha256": "328819dbc8d9f638499cd148357d85473dec686fd271a576615c9171b17596ce",
+      "trace_sha256": "0196f8f93bb2cd7038cf65833fe93489324493145433f1a8526679a2c4dd4687",
+      "watchdog_sha256": "e05cf711069648d73815c23220f21f5609855e183644ee1cb37c9c3a62581830"
+    }
+  ]
+}

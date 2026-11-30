@@ -151,3 +151,20 @@ swcli document detailing-part-slot-option-set auto_center_marks.part_slots true 
 装配槽枚举 449 是两组唯一差异，零件槽及其他自动标注来源均为关。开组前视在保存返回后首次可枚举一个非悬空中心标记，原生边对应确认附着在该固定组件的槽左端上缘圆弧，重开证据一致。两份图纸均得到真实 `SaveAs3 True/0/0`。图纸重开前先在活动装配核对四条槽边的组件所有者，重开后验证图纸引用同一原生装配。范围限该单组件配置和第一角三视图，SOLIDWORKS 内部生成标记的具体时刻未确定。
 
 [装配槽原生证据和首错索引](../evidence/detailing-assembly-slot-autoinsert-20261130.json)
+
+## 装配孔和装配圆角自动插入对照
+
+入口为 `scripts/ci/run-detailing-assembly-round-autoinsert.py`。按待测项传 `--feature hole` 或 `--feature fillet`，并显式传 `--execute-owned-assembly-round-autoinsert`。每次使用独立的 GB A4 第一角图纸和一个固定组件。各开关组使用同一原生装配文件、组件实例、配置和位姿。图纸创建前和只读重开前，源装配均以 `OpenDoc7` 实际只读打开并正常解析。零件槽、装配槽及其他自动标注来源保持关闭。
+
+在 SOLIDWORKS 2025 SP5.0（33.5.0）用 `Create1stAngleViews2` 得到以下前视中心标记数。顶视和左视四阶段均为 0。
+
+| 目标开关 | 创建返回 | 显式重建后 | SaveAs3 返回后 | OpenDoc7 实际只读重开 |
+| --- | ---: | ---: | ---: | ---: |
+| 装配孔 447，关 | 0 | 0 | 0 | 0 |
+| 装配孔 447，开 | 0 | 0 | 1 | 1 |
+| 装配圆角 448，关 | 0 | 0 | 0 | 0 |
+| 装配圆角 448，开 | 0 | 0 | 1 | 1 |
+
+孔夹具由半径 3 mm 的圆草图贯穿切除形成。原生参数跨度、端点和修剪长度确认两孔缘为整圆。圆角夹具在 10 mm 厚度边创建真实 2 mm 恒定半径 `Fillet`，两端各有一条与前视对齐的四分之一圆弧。两项开组的标记均为非悬空，且通过组件实体对应、所有者核查和视图实体对应，分别绑定至 `through-hole-1` 的上孔缘和 `corner-edge-fillet-1` 的上圆角边。四份图纸的 `SaveAs3` 均返回 `True/0/0`。保存返回是首次观测到标记的时点，SOLIDWORKS 内部生成时点未确定。
+
+孔执行提交 `7f6d829f2380aab41d1f6a124bd3880e7cfde6a0`。圆角首轮已经观测到相同开关结果，但验签将外层校准与底层 COM 的同一次 `ReleaseSelectionAccess` 计了两次。修正追踪标签后，`eb465ffbc42c4c3125051f30d9290f92ceed18dc` 复验通过。原件、首错和采样范围见 [装配孔和圆角原生证据](../evidence/detailing-assembly-hole-fillet-autoinsert-20261130.json)。
