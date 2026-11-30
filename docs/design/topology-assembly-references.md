@@ -59,8 +59,11 @@ snapshots and expects the exact native ownership rejection on the reopened
 assembly. CLI, SDK and MCP compare results, final file digests, and first error
 and cleanup receipts remain under the output directory.
 
-The earlier active assembly evidence verifies native face mapping, the typed
-resolver and resolved `IEntity.GetComponent` under the target assembly.
-This slice still needs native proof of direct `IComponent2` reference round
-trips across reopens, assembly-context edge ownership and the same-source
-instance swap rejections. [Prior face evidence](../verification/assembly-mates-mate33-active-first-success-2026-11-15.md)
+The original CI wheel for `37188c3` passed this targeted gate on 2026-12-01.
+The native run verified direct `IComponent2` reference round trips, complete
+face and edge ownership after a resolved read-only reopen, and all three
+same-source swap refusals. Both saved fixture hashes were unchanged. The
+[native evidence index](../evidence/topology-references/assembly-context-windows-20261201.json)
+records the exact tested wheel, archived native receipts, and both process exit
+codes. The run preceded integration and covers the fixture and host listed in
+the index.

@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "acceptance_date": "2026-12-01",
+  "scope": "targeted-public-two-same-source-assembly-references",
+  "source_commit": "37188c366cc793bd7145caf045ebe438046a486c",
+  "ci": {
+    "repository": "YJBeetle/SWCLI",
+    "run_id": 46521674594,
+    "artifact_id": 15427297154,
+    "artifact_sha256": "a4cf436b5151da09dfaf8fdf9dddfb1d9d053c7894d054c9b36c478968880b91",
+    "wheel": "swcli-0.2.8-py3-none-any.whl",
+    "wheel_sha256": "c0d89c927ad19a8e2d57cb6da3b0a2794b89c6c73aefc6400b1505c87858b074"
+  },
+  "host": {
+    "platform": "windows",
+    "python": "3.14.7 AMD64",
+    "solidworks_revision": "33.5.0"
+  },
+  "proof": {
+    "instance_count": 2,
+    "face_edge_counts_by_instance": [
+      [
+        6,
+        12
+      ],
+      [
+        6,
+        12
+      ]
+    ],
+    "same_native_source_and_configuration": true,
+    "exact_component_roundtrip_and_face_edge_ownership": true,
+    "actually_read_only_resolved_reopen": true,
+    "swapped_component_face_and_edge": "AssemblyReferenceOwnerMismatch",
+    "transports": [
+      "cli",
+      "sdk",
+      "mcp"
+    ],
+    "saved_fixture_sha256": {
+      "shared-source.SLDPRT": "6ae0d2a6005e5d8f74d119f54dada7ad79e64fefb935addd2c23130234858007",
+      "same-source-pair.SLDASM": "73b8d6c45c9238648d3ee9bfb5e902a11628ef6a7d8a1a833b939972b07ef149"
+    },
+    "native_calls": {
+      "SldWorks.OpenDoc7": 5,
+      "Component2.GetBodies3": 16,
+      "IModelDocExtension.GetPersistReference3": 38,
+      "IModelDocExtension.GetObjectByPersistReference3": 202,
+      "GetComponent": 378
+    },
+    "full_acceptance_eligible": false,
+    "release_eligible": false
+  },
+  "execution": {
+    "first_gate_error": null,
+    "group_exits": [
+      {
+        "name": "public-proof",
+        "exit_code": 0
+      },
+      {
+        "name": "shutdown",
+        "exit_code": 0
+      }
+    ],
+    "fixture_cleanup_errors": [],
+    "daemon_cleanup_errors": [],
+    "console_clean": true,
+    "vm_restore": {
+      "state": "stopped",
+      "pause_idle": "on"
+    }
+  },
+  "archive_store": {
+    "kind": "gitignored-source-candidate-evidence",
+    "directory": ".task-evidence/assembly-context-37188c3-20261201",
+    "passed": {
+      "archive": "native-originals.zip",
+      "sha256": "00955bc85b1673d545c86df24697204bb6dd86e06750b7b190797db209979088",
+      "file_count": 27
+    },
+    "launcher": {
+      "archive": "acceptance.zip",
+      "sha256": "0ec87787fb8a7a3bfa3f06fdef905de418b366d8e07d7293222317edff351048"
+    },
+    "independent_audit": {
+      "name": "audit.py",
+      "sha256": "249acb0fef2f88547d65a351742371e490b5fcfdf925dca578ee0673d4e6c408"
+    }
+  }
+}
