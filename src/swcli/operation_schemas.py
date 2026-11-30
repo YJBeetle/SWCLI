@@ -722,18 +722,6 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
-    "feature.loft": _operation(
-        "feature.loft",
-        {
-            "sketch_id": _string(pattern="^s-[a-z0-9]{6}$",
-                                 description="Origin-centered 10 mm circle on the Top origin frame."),
-            "end_sketch_id": _string(pattern="^s-[a-z0-9]{6}$",
-                                     description="Coaxial 10 mm circle on the Top frame offset to model Y = +30 mm."),
-        },
-        required=("sketch_id", "end_sketch_id"),
-        temporary_activation=True,
-        document_id="required", expected_update_stamp="required", lease_id="required",
-    ),
     "feature.sweep": _operation(
         "feature.sweep",
         {
@@ -745,6 +733,18 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         required=("sketch_id", "path_sketch_id"),
         temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="optional",
+    ),
+    "feature.loft": _operation(
+        "feature.loft",
+        {
+            "sketch_id": _string(pattern="^s-[a-z0-9]{6}$",
+                                 description="Origin-centered 10 mm circle on the Top origin frame."),
+            "end_sketch_id": _string(pattern="^s-[a-z0-9]{6}$",
+                                     description="Coaxial 10 mm circle on the Top frame offset to model Y = +30 mm."),
+        },
+        required=("sketch_id", "end_sketch_id"),
+        temporary_activation=True,
+        document_id="required", expected_update_stamp="required", lease_id="required",
     ),
     "feature.revolve": _operation(
         "feature.revolve",

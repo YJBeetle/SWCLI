@@ -860,20 +860,20 @@ class FeatureOperations:
         return cast("Response[models.FeatureSetDepthResult]", self._client._execute('feature.set-depth', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def loft(self, *, sketch_id: str, end_sketch_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLoftResult]:
-        """feature.loft; runtime validation enforces bounds, conditions and context."""
-        parameters: Dict[str, object] = {}
-        parameters['sketch_id'] = sketch_id
-        parameters['end_sketch_id'] = end_sketch_id
-        return cast("Response[models.FeatureLoftResult]", self._client._execute('feature.loft', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
-
-
     def sweep(self, *, sketch_id: str, path_sketch_id: str, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureSweepResult]:
         """feature.sweep; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['sketch_id'] = sketch_id
         parameters['path_sketch_id'] = path_sketch_id
         return cast("Response[models.FeatureSweepResult]", self._client._execute('feature.sweep', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def loft(self, *, sketch_id: str, end_sketch_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLoftResult]:
+        """feature.loft; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        parameters['end_sketch_id'] = end_sketch_id
+        return cast("Response[models.FeatureLoftResult]", self._client._execute('feature.loft', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
     def revolve(self, *, sketch_id: str, expected_profile_mm: List[float], axis_mm: List[float], angle_deg: float, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureRevolveResult]:
