@@ -37,9 +37,29 @@ swcli document export out.glb --glb-mode gltf-repack
 默认拒绝覆盖，产物在容器、几何和源状态校验后才发布。
 省略该选项时使用 SOLIDWORKS 原生 GLB 导出及已有内容校验。
 
-合包仅接受固定的平铺文件对或已验证的单层 `mesh/` 布局、一个同目录 ASCII BIN、
+`e945b51` 合包仅接受固定的平铺文件对或已验证的单层 `mesh/` 布局、一个同目录 ASCII BIN、
 UTF-8 JSON、无纹理材质与默认场景可达的带索引三角网格。已见的内联正交相机保留。
 多缓冲、外部纹理、扩展、编码 URI、额外目录以及链接均会被拒绝。
 两件的源文件名均为 ASCII 的 `source.SLDPRT`。SOLIDWORKS 在该布局中按源名生成 BIN，
-因此 `零件1.SLDPRT` 等中文源名仍待 Windows 取证。当前 BIN 文件名白名单只接受
+因此该版本的原生发布证据范围为 ASCII 源名。该版本的 BIN 文件名白名单只接受
 ASCII 字母、数字、连字符和下划线，后缀为 `.bin`。
+
+## 中文源名取证与独立候选
+
+自建圆柱另以 `零件1.SLDPRT` 保存、关闭并重开，用 `e945b51` 发一次显式导出。
+33.5.0 简体中文宿主的 SaveAs3 成功，产出 `mesh/mesh.gltf` 和 `mesh/零件1.bin`。
+该导出回执为 `ExportVerificationFailed`，命中 ASCII 文件名边界，目标 GLB 未发布。
+
+- 原生 glTF 为 3,958 字节，SHA256 为 `bdfe3ad05a2a292be3d533ffa5d7031fc64eef0c43c5ce187cc1a6206428d7bb`。
+- 原生 BIN 为 9,360 字节，SHA256 为 `9a641a339bf371c631beb65b5e8fcacfbaefdb406bf24b963c8d8b6aaec21a31`，与 ASCII 圆柱相同。
+- 根缓冲 URI 的 JSON 字符串 token 为 `22c1e3bcfe312e62696e22`，按 CP936 对应 `"零件1.bin"`，没有 BOM 或百分号编码。
+- 场景名 `默认` 和节点名 `零件1` 的原生字节均为 UTF-8。
+
+独立候选只接受单层 `mesh/` 中已枚举且可用 CP936 表示的中日韩统一表意文字基本区 BIN 名。
+从该文件名构造唯一匹配的 CP936 token，在内存中将其规范化为 UTF-8 JSON 字符串。
+其余 JSON 严格按 UTF-8 校验，并要求规范化字段是根 `buffers[0].uri` 且精确匹配同伴文件。
+同伴路径由暂存目录清单决定。旁文件、额外 URI、混合目录、链接和穿越继续被拒绝。
+
+真实原件的离线合包得到 208 个三角面。Blender 5.3.0 对照仅修正 URI 的参考副本，
+确认几何和材质一致。容器 JSON 对照确认场景名、节点名和其余元数据均保留。
+独立候选仍待原生 Windows 发布验证。

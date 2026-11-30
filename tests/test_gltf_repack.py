@@ -190,6 +190,61 @@ class GltfRepackTests(unittest.TestCase):
         self.model["cameras"][0]["orthographic"]["zfar"] = .07
         self.assert_rejected("invalid glTF orthographic projection")
 
+    def _mixed_native_pair(self):
+        nested = self.directory / "mesh"
+        nested.mkdir()
+        self.source, self.bin = nested / "mesh.gltf", nested / "零件1.bin"
+        self.model["asset"]["generator"] = "SOLIDWORKSGLTF"
+        self.model["scenes"][0]["name"] = "默认"
+        self.model["nodes"][0]["name"] = "零件1"
+        self.model["buffers"][0]["uri"] = self.bin.name
+        token = json.dumps(self.bin.name, ensure_ascii=False)
+        raw = json.dumps(self.model, ensure_ascii=False, indent=4).encode("utf-8")
+        assert raw.count(token.encode("utf-8")) == 1
+        raw = raw.replace(token.encode("utf-8"), token.encode("cp936"))
+        self.bin.write_bytes(self.binary)
+        self.source.write_bytes(raw)
+        return raw
+
+    def test_native_mixed_encoding_only_replaces_the_root_buffer_uri(self):
+        raw = self._mixed_native_pair()
+        with self.assertRaises(UnicodeDecodeError):
+            raw.decode("utf-8")
+        self.assertEqual(gltf_repack.native_gltf_files(self.directory), (self.source, self.bin))
+        self.assertEqual(gltf_repack.repack_gltf(self.source, self.bin, self.output), 1)
+        encoded = self.output.read_bytes()
+        size, = struct.unpack_from("<I", encoded, 12)
+        actual = json.loads(encoded[20:20 + size])
+        del self.model["buffers"][0]["uri"]
+        self.assertEqual(actual, self.model)
+        self.assertEqual(encoded[28 + size:], self.binary + b"\0")
+        self.assertEqual(self.source.read_bytes(), raw)
+
+    def test_native_mixed_encoding_rejects_bad_bytes_and_unbound_uri(self):
+        raw = self._mixed_native_pair()
+        literal = b'"' + self.bin.name.encode("cp936") + b'"'
+        uri_line = next(line for line in raw.splitlines() if b'"uri":' in line)
+        cases = (
+            (raw.replace(literal, b'"../' + literal[1:]), "exactly one native CP936 buffer URI"),
+            (raw.replace(literal, b'"C:/temp/' + literal[1:]), "exactly one native CP936 buffer URI"),
+            (raw.replace(literal, '"零件2.bin"'.encode("cp936")), "exactly one native CP936 buffer URI"),
+            (raw.replace(literal, b'"%C1%E3%BC%FE1.bin"'), "exactly one native CP936 buffer URI"),
+            (raw.replace(uri_line, uri_line + b"\n" + uri_line), "exactly one native CP936 buffer URI"),
+            (raw.replace('"默认"'.encode("utf-8"), '"默认"'.encode("cp936")), "utf-8"),
+            (raw.replace(b"SOLIDWORKSGLTF", b"other"), "requires the SOLIDWORKS generator"),
+            (raw.replace(literal, literal.decode("cp936").encode("utf-8"))
+             .replace(b'            "mesh": 0,', uri_line + b'\n            "mesh": 0,'),
+             "unsupported glTF resource"),
+        )
+        for data, message in cases:
+            with self.subTest(message=message):
+                self.source.write_bytes(data)
+                with mock.patch.object(gltf_repack, "_read_regular", wraps=gltf_repack._read_regular) as read:
+                    with self.assertRaisesRegex(ValueError, message):
+                        gltf_repack.repack_gltf(self.source, self.bin, self.output)
+                    self.assertEqual([call.args[0] for call in read.call_args_list], [self.source])
+                    self.assertFalse(self.output.exists())
+
     def test_cli_and_protocol_opt_in(self):
         parser = build_parser()
         baseline = _typed_operation(parser.parse_args(["document", "export", "a.GLB"]))

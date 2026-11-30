@@ -11,6 +11,7 @@ import struct
 from .export_validation import MAX_ARTIFACT_BYTES, MAX_METADATA_BYTES, export_file_valid
 
 _BIN_NAME = re.compile(r"[A-Za-z0-9_-]+\.bin", re.ASCII)
+_NESTED_BIN_NAME = re.compile(r"[A-Za-z0-9_\-\u4e00-\u9fff]+\.bin")
 _INDEX_TYPES = {5121: "B", 5123: "H", 5125: "I"}
 _ASSET_FIELDS = {"version", "minVersion", "generator", "copyright"}
 _VECTOR_TYPES = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -65,7 +66,7 @@ def native_gltf_files(stage: Path):
         names = {entry.name for entry in directory.iterdir()}
         _require(len(names) == 2 and "mesh.gltf" in names, "unsupported nested glTF staging layout")
         sidecar, = names - {"mesh.gltf"}
-        _require(_BIN_NAME.fullmatch(sidecar), "unsupported nested glTF BIN filename")
+        _require(_NESTED_BIN_NAME.fullmatch(sidecar), "unsupported nested glTF BIN filename")
     gltf_path, bin_path = directory / "mesh.gltf", directory / sidecar
     for path in (gltf_path, bin_path):
         info = path.lstat()
@@ -315,13 +316,34 @@ def _geometry(model, binary):
     return triangles
 
 
+def _normalize_native_uri(data, sidecar_name):
+    # SOLIDWORKS emitted UTF-8 JSON except for this one CP936 property value.
+    # Build the only eligible token from the enumerated basename. No decoded
+    # input can select a filesystem path.
+    legacy_token = b'"' + sidecar_name.encode("cp936") + b'"'
+    property_line = re.compile(
+        rb'(?m)^[ \t]*"uri"[ \t]*:[ \t]*(?P<value>' + re.escape(legacy_token) + rb')[ \t]*,[ \t]*\r?$'
+    )
+    matches = property_line.finditer(data)
+    match = next(matches, None)
+    _require(match is not None and next(matches, None) is None, "expected exactly one native CP936 buffer URI")
+    start, end = match.span("value")
+    utf8_token = json.dumps(sidecar_name).encode("ascii")
+    return data[:start] + utf8_token + data[end:]
+
+
 def repack_gltf(gltf_path: Path, bin_path: Path, output: Path):
     """Write one verified staged GLB from two explicitly named sibling files."""
+    legacy_uri = not bin_path.name.isascii()
+    nested_legacy = (gltf_path.name == "mesh.gltf" and gltf_path.parent.name == "mesh"
+                     and _NESTED_BIN_NAME.fullmatch(bin_path.name))
     _require(gltf_path.parent == bin_path.parent and gltf_path.suffix.casefold() == ".gltf"
-             and _BIN_NAME.fullmatch(bin_path.name), "expected an ASCII sibling BIN name")
+             and (_BIN_NAME.fullmatch(bin_path.name) or nested_legacy), "unsupported sibling BIN name")
     try:
-        model = json.loads(_read_regular(gltf_path, MAX_METADATA_BYTES).decode("utf-8"),
-                           object_pairs_hook=_unique)
+        data = _read_regular(gltf_path, MAX_METADATA_BYTES)
+        if legacy_uri:
+            data = _normalize_native_uri(data, bin_path.name)
+        model = json.loads(data.decode("utf-8"), object_pairs_hook=_unique)
         _require(type(model) is dict and set(model) <= _TOP_LEVEL
                  and model.get("extensionsUsed", []) == [] and model.get("extensionsRequired", []) == [],
                  "unsupported glTF scene resources or extensions")
@@ -330,6 +352,8 @@ def repack_gltf(gltf_path: Path, bin_path: Path, output: Path):
                  and all(isinstance(value, str) for value in asset.values())
                  and asset["version"] == asset.get("minVersion", "2.0") == "2.0",
                  "unsupported glTF version or asset metadata")
+        _require(not legacy_uri or asset.get("generator") == "SOLIDWORKSGLTF",
+                 "legacy glTF buffer URI requires the SOLIDWORKS generator")
         buffers = model["buffers"]
         _require(type(buffers) is list and len(buffers) == 1 and type(buffers[0]) is dict
                  and set(buffers[0]) == {"uri", "byteLength"}
@@ -337,6 +361,8 @@ def repack_gltf(gltf_path: Path, bin_path: Path, output: Path):
                  "glTF must reference the one explicit local BIN by exact name")
         declared = buffers[0]["byteLength"]
         del buffers[0]["uri"]
+        # The replaced property must have been buffers[0].uri. Any other URI
+        # property is rejected, including an extra property after normalization.
         _resources(model)
         _require(0 < declared <= MAX_ARTIFACT_BYTES, "declared glTF BIN exceeds size bounds")
         binary = _read_regular(bin_path, declared)
