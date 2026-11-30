@@ -1,0 +1,290 @@
+{
+  "schema_version": 1,
+  "profile": "drawing-detailing-assembly-slot-autoinsert-v1",
+  "verified_commit": "b364e73dcc4f28ca978b853e0bb3b698bd0cee50",
+  "baseline": "b880677fe5ec22bea2b67b8072e77f70c68f9c9b",
+  "revision": "33.5.0",
+  "operation": "Create1stAngleViews2",
+  "private_gate_passed": true,
+  "public_acceptance": false,
+  "full_acceptance_eligible": false,
+  "fixture": {
+    "assembly": {
+      "name": "straight-slot-assembly.SLDASM",
+      "size": 69379,
+      "sha256": "4f7dc26a1792a9aca75d3266554b1876525865df053e01e220b4374f5990602f"
+    },
+    "part": {
+      "name": "straight-slot.SLDPRT",
+      "size": 82758,
+      "sha256": "813c730b2a35a6496f7d3264294c9c64c81a2a6083ecc6a2326325f7fca3f762"
+    },
+    "configuration": "默认",
+    "component": {
+      "name": "straight-slot-1",
+      "configuration": "默认",
+      "transform": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        -0.005,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fixed": true,
+      "mapped_rims": [
+        "left-base",
+        "left-top",
+        "right-base",
+        "right-top"
+      ]
+    },
+    "rim_arcs_m": {
+      "left-base": [
+        -0.006,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.003
+      ],
+      "left-top": [
+        -0.006,
+        0.0,
+        0.01,
+        0.0,
+        0.0,
+        1.0,
+        0.003
+      ],
+      "right-base": [
+        0.006,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.003
+      ],
+      "right-top": [
+        0.006,
+        0.0,
+        0.01,
+        0.0,
+        0.0,
+        1.0,
+        0.003
+      ]
+    },
+    "actual_read_only_before_each_creation": true,
+    "opened_resolved_with_one_component": true
+  },
+  "drafting_standard": "GB",
+  "sheet": "A4 first-angle",
+  "assembly_slot_enum": 449,
+  "wheel_sha256": "04cbb9f04d517320293f470bb1d6ff101105e0f5c2f3199521b2cda33cfdbb39",
+  "comparison": {
+    "verdict": "confirmed",
+    "counts": {
+      "off": {
+        "immediate": {
+          "front": 0,
+          "top": 0,
+          "left": 0
+        },
+        "after_rebuild": {
+          "front": 0,
+          "top": 0,
+          "left": 0
+        },
+        "after_save": {
+          "front": 0,
+          "top": 0,
+          "left": 0
+        },
+        "reopened": {
+          "front": 0,
+          "top": 0,
+          "left": 0
+        }
+      },
+      "on": {
+        "immediate": {
+          "front": 0,
+          "top": 0,
+          "left": 0
+        },
+        "after_rebuild": {
+          "front": 0,
+          "top": 0,
+          "left": 0
+        },
+        "after_save": {
+          "front": 1,
+          "top": 0,
+          "left": 0
+        },
+        "reopened": {
+          "front": 1,
+          "top": 0,
+          "left": 0
+        }
+      }
+    },
+    "first_observed": "after_save"
+  },
+  "controls": {
+    "assembly-slot-off": {
+      "auto_center_marks.part_holes": false,
+      "auto_center_marks.part_fillets": false,
+      "auto_center_lines.enabled": false,
+      "auto_center_marks.hole_pattern_connection_lines": false,
+      "auto_center_marks.part_slots": false,
+      "auto_center_marks.assembly_slots": false,
+      "auto_center_marks.assembly_holes": false,
+      "auto_center_marks.assembly_fillets": false,
+      "auto_dowel_symbols.part": false,
+      "auto_dowel_symbols.assembly": false,
+      "auto_cosmetic_threads.assembly": false
+    },
+    "assembly-slot-on": {
+      "auto_center_marks.part_holes": false,
+      "auto_center_marks.part_fillets": false,
+      "auto_center_lines.enabled": false,
+      "auto_center_marks.hole_pattern_connection_lines": false,
+      "auto_center_marks.part_slots": false,
+      "auto_center_marks.assembly_slots": true,
+      "auto_center_marks.assembly_holes": false,
+      "auto_center_marks.assembly_fillets": false,
+      "auto_dowel_symbols.part": false,
+      "auto_dowel_symbols.assembly": false,
+      "auto_cosmetic_threads.assembly": false
+    }
+  },
+  "cases": [
+    {
+      "artifact": {
+        "name": "assembly-slot-off.SLDDRW",
+        "size": 37764,
+        "sha256": "a50f6683e1950ccb36c3137612d622fa9252b3cc7e791d25e2fb23c424567a77"
+      },
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "open_mode": {
+        "requested": "resolved",
+        "actual": "resolved",
+        "matches_request": true,
+        "options": {},
+        "view_only": false,
+        "actual_read_only": true,
+        "detailing_mode": false,
+        "lightweight_count": 0,
+        "resolved_count": 3,
+        "unloaded_count": 0
+      },
+      "actual_same_native_assembly_on_reopen": true,
+      "front_marks": []
+    },
+    {
+      "artifact": {
+        "name": "assembly-slot-on.SLDDRW",
+        "size": 37816,
+        "sha256": "c5137ec57c4f27d8b9345aac9fc4a529c16af0a0872dca19f64b1fdcf61d1119"
+      },
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "open_mode": {
+        "requested": "resolved",
+        "actual": "resolved",
+        "matches_request": true,
+        "options": {},
+        "view_only": false,
+        "actual_read_only": true,
+        "detailing_mode": false,
+        "lightweight_count": 0,
+        "resolved_count": 3,
+        "unloaded_count": 0
+      },
+      "actual_same_native_assembly_on_reopen": true,
+      "front_marks": [
+        {
+          "name": "细节项目1",
+          "annotation_type": 13,
+          "dangling": false,
+          "position_m": [
+            0.05278243028054999,
+            0.16235837710040935,
+            0.01
+          ],
+          "attachments": [
+            {
+              "entity_type": 1,
+              "slot_rim_ids": [
+                "left-top"
+              ],
+              "method": "view-correspondence",
+              "component_instance": "straight-slot-1",
+              "component_configuration": "默认"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "owned_exit": true,
+  "owned_pid": 6568,
+  "elapsed_seconds": 32.303157999999996,
+  "native_calls": {
+    "ISketchManager.CreateSketchSlot": 1,
+    "IDrawingDoc.Create1stAngleViews2": 2,
+    "IDrawingDoc.CreateDrawViewFromModelView3": 0,
+    "AssemblyDoc.AddComponent5": 1,
+    "IComponent2.GetCorrespondingEntity": 20,
+    "IEntity.GetComponent": 20,
+    "IView.GetCorrespondingEntity": 8,
+    "IView.GetFirstCenterMark": 24,
+    "ICenterMark.GetNext": 2,
+    "IAnnotation.GetAttachedEntities3": 2,
+    "IModelDocExtension.SaveAs3": 4,
+    "SldWorks.OpenDoc7": 7
+  },
+  "raw_sha256": {
+    "archive": "425bfaa3d7805a9b968283f47a955531d21fe656c8f6c4847e0d0a7639392e6a",
+    "report": "627b02ef3f60b589d817e1c54966421294b5da15f11476e39ae06fc53e37153c",
+    "trace": "2dea05f1b63fb19d7c467c10230224f7404de04699387f219fd509877abcd881",
+    "inventory": "9563f76ae27b50cfc8c19ce076f377d7f71e599bd2870d4fcd2d571041614b4d"
+  },
+  "earlier_first_errors": [
+    {
+      "head": "0835182a46c8e198c5dea897ff4c148e45026073",
+      "stage": "create_saved_assembly_fixture",
+      "first": "approximate AddComponent5 placement rejected by an identity-translation check",
+      "report_sha256": "ceaaf2c54d028e46725bc5243b5fcb1ea8b12a01c0db3532bb0933244cca5146",
+      "archive_sha256": "2e878e18f745f45f7cec8d8e474e24b259def31b4572f255d545b1f948572b31"
+    },
+    {
+      "head": "fba6d4679f3589c3b409cf8cc32823e69c5ab053",
+      "stage": "reopened",
+      "first": "GetComponent of a right-top slot edge in the implicitly loaded background assembly did not match the tested instance",
+      "report_sha256": "c267329103f622e38fc8c8b717a8e2e629aef595ed4dd7faea4f25ac98d9cbe6",
+      "archive_sha256": "7aaa21ffd29917b36f0e16c456aae4ebef674ce234e46eda7bb032663a3762c2"
+    }
+  ]
+}

@@ -138,3 +138,16 @@ swcli document detailing-part-slot-option-set auto_center_marks.part_slots true 
 使用 `scripts/ci/run-detailing-assembly-slot-autoinsert.py`，参数与零件槽独立探针相同，显式开关为 `--execute-owned-assembly-slot-autoinsert`。保留原生视图创建返回、重建后、`SaveAs3` 返回和 `OpenDoc7` 实际只读重开后的前、顶、左视读数。用已核几何的零件边、`IComponent2.GetCorrespondingEntity`、`IEntity.GetComponent` 与 `IView.GetCorrespondingEntity` 绑定标记到同一个组件实例。保留整个运行目录及 SLDPRT、SLDASM、两份 SLDDRW 的摘要。
 
 [SOLIDWORKS 装配槽设置](https://help.solidworks.com/2025/english/SolidWorks/sldworks/HIDD_OPTIONS_DETAILING_NEW.htm) · [组件实体对应](https://help.solidworks.com/2025/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IComponent2~GetCorrespondingEntity.html) · [组件所有者](https://help.solidworks.com/2024/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IEntity~IGetComponent2.html)
+
+### 装配槽 Windows 结果
+
+执行提交 `b364e73dcc4f28ca978b853e0bb3b698bd0cee50`。同一个 SLDASM 在两个用例中均以实际只读且正常解析的方式打开，引用同一个组件实例 `straight-slot-1` 和相同配置。原生组件变换为单位旋转、比例 1、Z 向 −5 mm 固定平移，保留该放置并在各次打开时复核。
+
+| 装配槽开关 | 创建返回 | 显式重建后 | SaveAs3 返回后、关闭前 | OpenDoc7 实际只读重开 |
+| --- | --- | --- | --- | --- |
+| 关，前视 / 顶视 / 左视 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| 开，前视 / 顶视 / 左视 | 0/0/0 | 0/0/0 | 1/0/0 | 1/0/0 |
+
+装配槽枚举 449 是两组唯一差异，零件槽及其他自动标注来源均为关。开组前视在保存返回后首次可枚举一个非悬空中心标记，原生边对应确认附着在该固定组件的槽左端上缘圆弧，重开证据一致。两份图纸均得到真实 `SaveAs3 True/0/0`。图纸重开前先在活动装配核对四条槽边的组件所有者，重开后验证图纸引用同一原生装配。范围限该单组件配置和第一角三视图，SOLIDWORKS 内部生成标记的具体时刻未确定。
+
+[装配槽原生证据和首错索引](../evidence/detailing-assembly-slot-autoinsert-20261130.json)
