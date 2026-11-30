@@ -825,6 +825,15 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(fillet_parser)
     fillet_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    sweep_parser = feature_commands.add_parser(
+        "sweep", help="sweep a 10 mm top-frame circle along a 30 mm front-frame line"
+    )
+    sweep_parser.add_argument("sketch_id")
+    sweep_parser.add_argument("path_sketch_id")
+    add_document_selector(sweep_parser, require_stamp=True)
+    add_lease_token(sweep_parser)
+    sweep_parser.add_argument("--json", action="store_true", dest="as_json")
+
     revolve_parser = feature_commands.add_parser(
         "revolve", help="revolve a center rectangle about its explicit left edge (native Windows SW 33.5.0)"
     )
@@ -1522,6 +1531,12 @@ def _typed_operation(
             args.document_id,
             args.expected_update_stamp,
             args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "sweep":
+        return (
+            "feature.sweep",
+            {"sketch_id": args.sketch_id, "path_sketch_id": args.path_sketch_id},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "revolve":
         return (

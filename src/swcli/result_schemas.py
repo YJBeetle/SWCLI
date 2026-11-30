@@ -1793,6 +1793,31 @@ _RESULT_FIELDS["feature.fillet"] = (
 
 _REVOLVE_CLEANUP = {"type": "array", "items": _object({"stage": STRING, "error": STRING}, ("stage", "error"))}
 _REVOLVE_COORDINATES = {"type": "array", "minItems": 4, "maxItems": 4, "items": NUMBER}
+_SWEEP_MUTATION_KEYS = ("attempted", "creation_returned", "may_have_changed")
+_SWEEP_DEFINITION = {
+    "profile_matches": {"const": True},
+    "path_matches": {"const": True},
+    "CircularProfile": {"const": False},
+    "ThinFeature": {"const": False},
+    "Direction": {"const": 0},
+    "guide_count": {"const": 0},
+}
+_RESULT_FIELDS["feature.sweep"] = (
+    {
+        "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
+        "path_sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
+        "mutation": _object({key: BOOL for key in _SWEEP_MUTATION_KEYS}, _SWEEP_MUTATION_KEYS),
+        "cleanup_errors": _REVOLVE_CLEANUP,
+        "feature": _object({"name": STRING, "type": STRING,
+                            "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"}}),
+        "definition": _object({**_SWEEP_DEFINITION, "profile_matches": BOOL, "path_matches": BOOL}),
+        "metrics": _FEATURE_DEPTH_METRICS,
+        "diagnostics": DIAGNOSTICS,
+    },
+    ("document", "sketch_id", "path_sketch_id", "mutation", "cleanup_errors",
+     "feature", "definition", "metrics", "diagnostics"),
+)
+
 _RESULT_FIELDS["feature.revolve"] = (
     {
         "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
@@ -1899,6 +1924,15 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         schema["required"].append("mutation")
     if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE):
         schema["required"].extend(("mutation", "cleanup_errors"))
+    if name == "feature.sweep":
+        schema["required"].extend(("sketch_id", "path_sketch_id", "mutation", "cleanup_errors"))
+        schema["then"]["properties"] = {
+            "cleanup_errors": {"maxItems": 0},
+            "feature": {"required": ["name", "type", "feature_id"], "properties": {"type": {"const": "Sweep"}}},
+            "definition": {"required": list(_SWEEP_DEFINITION), "properties": _SWEEP_DEFINITION},
+            "mutation": {"properties": {key: {"const": True} for key in _SWEEP_MUTATION_KEYS}},
+            "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False}}},
+        }
     if name == "feature.revolve":
         schema["required"].extend(["sketch_id", "mutation", "cleanup_errors"])
         schema["then"]["properties"] = {
@@ -3501,6 +3535,15 @@ def validate_operation_result(name: str, result: Any) -> None:
     if name == "document.create" and result["ok"] is True and result["document"]["type"] == 3:
         if "sheet" not in result or result.get("cleanup_errors"):
             raise OperationResultInvalid("document.create: drawing requires sheet evidence and clean completion")
+    if name == "feature.sweep" and result["ok"] is True:
+        from .sweep_geometry import verify_sweep_metrics
+
+        try:
+            verify_sweep_metrics(result["metrics"])
+            if result["sketch_id"] == result["path_sketch_id"]:
+                raise ValueError("sweep source IDs must be distinct")
+        except (ValueError, KeyError, TypeError) as exc:
+            raise OperationResultInvalid("feature.sweep: " + str(exc)) from exc
     if (name == "feature.revolve" and result["ok"] is False
             and result["error"]["type"] == "RevolveNotCalibrated"
             and any(result["mutation"].values())):

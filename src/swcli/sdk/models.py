@@ -3159,23 +3159,57 @@ class DimensionSetResult(_DimensionSetResultRequired, total=False):
     final_state: DimensionDiscoverDiameterResultObservationBefore
 
 
-class FeatureRevolveParameters(TypedDict):
+class FeatureSweepParameters(TypedDict):
     sketch_id: str
-    expected_profile_mm: List[float]
-    axis_mm: List[float]
-    angle_deg: float
+    path_sketch_id: str
 
 
-class FeatureRevolveResultMutation(TypedDict):
+class FeatureSweepResultMutation(TypedDict):
     attempted: bool
     creation_returned: bool
     may_have_changed: bool
 
 
-class FeatureRevolveResultFeature(TypedDict, total=False):
+class FeatureSweepResultFeature(TypedDict, total=False):
     name: str
     type: str
     feature_id: str
+
+
+class FeatureSweepResultDefinition(TypedDict, total=False):
+    profile_matches: bool
+    path_matches: bool
+    CircularProfile: Literal[False]
+    ThinFeature: Literal[False]
+    Direction: Literal[0]
+    guide_count: Literal[0]
+
+
+class _FeatureSweepResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.sweep']
+    sketch_id: str
+    path_sketch_id: str
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureSweepResult(_FeatureSweepResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature: FeatureSweepResultFeature
+    definition: FeatureSweepResultDefinition
+    metrics: FeatureSetDepthResultMeasurementBefore
+    diagnostics: DocumentCreateResultDiagnostics
+
+
+class FeatureRevolveParameters(TypedDict):
+    sketch_id: str
+    expected_profile_mm: List[float]
+    axis_mm: List[float]
+    angle_deg: float
 
 
 class FeatureRevolveResultDefinition(TypedDict, total=False):
@@ -3196,7 +3230,7 @@ class _FeatureRevolveResultRequired(TypedDict):
     ok: bool
     action: Literal['feature.revolve']
     sketch_id: str
-    mutation: FeatureRevolveResultMutation
+    mutation: FeatureSweepResultMutation
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
@@ -3208,7 +3242,7 @@ class FeatureRevolveResult(_FeatureRevolveResultRequired, total=False):
     expected_profile_mm: List[float]
     axis_mm: List[float]
     angle_deg: float
-    feature: FeatureRevolveResultFeature
+    feature: FeatureSweepResultFeature
     standard_front_plane_verified: bool
     standard_origin_plane: Literal['top', 'right']
     definition: FeatureRevolveResultDefinition
@@ -3244,8 +3278,8 @@ class FeatureFilletResult(_FeatureFilletResultRequired, total=False):
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
     radius_mm: float
-    mutation: FeatureRevolveResultMutation
-    feature: FeatureRevolveResultFeature
+    mutation: FeatureSweepResultMutation
+    feature: FeatureSweepResultFeature
     verification: FeatureFilletResultVerification
     rebuilt: bool
     diagnostics: DocumentCreateResultDiagnostics
@@ -4323,7 +4357,7 @@ class AssemblyMatesCreateParameters(_AssemblyMatesCreateParametersRequired, tota
 class _AssemblyMatesCreateResultRequired(TypedDict):
     ok: bool
     action: Literal['assembly.mates.create']
-    mutation: FeatureRevolveResultMutation
+    mutation: FeatureSweepResultMutation
 
 
 class AssemblyMatesCreateResult(_AssemblyMatesCreateResultRequired, total=False):
