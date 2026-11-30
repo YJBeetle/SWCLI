@@ -36,13 +36,13 @@ class DrawingSectionTests(unittest.TestCase):
                                GetEndPoint2=SimpleNamespace(X=0, Y=.02, Z=0))
         manager = SimpleNamespace(CreateLine=Mock(return_value=line))
         child = object()
-        selection = SimpleNamespace(GetSelectedObjectCount2=lambda mark: 1,
+        selection = SimpleNamespace(CreateSelectData=object(), GetSelectedObjectCount2=lambda mark: 1,
                                     GetSelectedObject6=lambda index, mark: line)
         document = SimpleNamespace(CreateSectionViewAt5=Mock(return_value=child), SelectionManager=selection)
         self.assertIs(_create_section(app, document, manager, [-.02, .02], (.22, .15), "A"), child)
         manager.CreateLine.assert_called_once_with(0., -.02, 0., 0., .02, 0.)
         document.CreateSectionViewAt5.assert_called_once_with(.22, .15, 0., "A", 1, None, 0.)
-        line.Select4.assert_called_once_with(False, None)
+        line.Select4.assert_called_once_with(False, selection.CreateSelectData)
         document.CreateSectionViewAt5.reset_mock()
         selection.GetSelectedObject6 = lambda index, mark: object()
         with self.assertRaisesRegex(RuntimeError, "selection must contain only"):

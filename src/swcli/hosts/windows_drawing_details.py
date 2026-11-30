@@ -130,8 +130,10 @@ def _create_section(app, document, manager, line, position, label):
         point = _get(segment, member)
         actual = numbers([_get(point, axis) for axis in ("X", "Y", "Z")], 3, "section input point")
         require(_close(actual, (0, y, 0)), "native input line differs from requested section line")
-    require(_call(segment, "Select4", False, None) is True, "failed to select the native section line")
     selection = _get(document, "SelectionManager")
+    data = _get(selection, "CreateSelectData")
+    require(data is not None and _call(segment, "Select4", False, data) is True,
+            "failed to select the native section line")
     require(_call(selection, "GetSelectedObjectCount2", -1) == 1
             and _same(app, _call(selection, "GetSelectedObject6", 1, -1), segment),
             "selection must contain only the new section line")
