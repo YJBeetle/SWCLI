@@ -16,7 +16,7 @@ from pathlib import Path
 import time
 
 from swcli import __version__
-from swcli.document_tables import TABLE_FIELDS
+from swcli.document_tables import HOLE_TABLE_SNAPSHOT_FIELDS, TABLE_FIELDS
 from swcli.mcp import DaemonBridge
 from swcli.sdk import Client
 from swcli.result_schemas import validate_operation_result
@@ -57,8 +57,9 @@ class TableSmoke(modeling.ModelingSmoke):
 
 
 class NativeTrace:
-    def __init__(self, path):
+    def __init__(self, path, *, fields=TABLE_FIELDS):
         self.path, self.requests, self.worker = path, set(), None
+        self.fields = fields
 
     def verify(self, gate, *, operation, result, request_id, kind, setters=0, getters=None):
         require(request_id and request_id not in self.requests, 'table trace requires a fresh request ID')
@@ -87,7 +88,7 @@ class NativeTrace:
         require(type(worker) is int and worker > 0 and all(row['worker_pid'] == worker for row in records), 'table trace worker changed')
         require(self.worker in (None, worker), 'table acceptance replaced the owning worker')
         self.worker = worker
-        cycle = ['IModelDocExtension.GetUserPreference' + spec['kind'] for spec in TABLE_FIELDS.values() if kind in spec['types']]
+        cycle = ['IModelDocExtension.GetUserPreference' + spec['kind'] for spec in self.fields.values() if kind in spec['types']]
         reads = [row['call'] for row in records if row['phase'] == 'begin' and row['call'].startswith('IModelDocExtension.GetUserPreference')]
         writes = [row['call'] for row in records if row['phase'] == 'begin' and row['call'].startswith('IModelDocExtension.SetUserPreference')]
         dirty = [row for row in records if row['phase'] == 'begin' and row['call'] == 'IModelDoc2.SetSaveFlag']
@@ -99,8 +100,8 @@ class NativeTrace:
                      row['call'].startswith('IModelDocExtension.SetUserPreference') or row['call'] == 'IModelDoc2.SetSaveFlag')]
         expected = cycle * count
         if setters:
-            require(result.get('field') in TABLE_FIELDS, 'table write trace has no field')
-            method = 'IModelDocExtension.SetUserPreference' + TABLE_FIELDS[result['field']]['kind']
+            require(result.get('field') in self.fields, 'table write trace has no field')
+            method = 'IModelDocExtension.SetUserPreference' + self.fields[result['field']]['kind']
             expected = cycle + [method] + cycle + ['IModelDoc2.SetSaveFlag'] * len(dirty) + cycle
         require(relevant == expected, 'table native readback order changed')
         require(not any(row['call'].startswith(('ISldWorks.SetUserPreference', 'SldWorks.SetUserPreference')) for row in records),
@@ -118,18 +119,24 @@ class NativeTrace:
                     verified_request_count=len(self.requests), worker_pid=self.worker)
 
 
-def observed(gate, trace, document, kind, *, session=None):
-    result = gate.command('document', 'table-options', document=document, session=session)
-    validate_operation_result('document.table-options', result)
-    trace.verify(gate, operation='document.table-options', result=result,
+def observed(gate, trace, document, kind, *, session=None, hole=False, background=True):
+    command = 'hole-table-options' if hole else 'table-options'
+    operation = 'document.' + command
+    result = gate.command('document', command, document=document, session=session)
+    validate_operation_result(operation, result)
+    trace.verify(gate, operation=operation, result=result,
                  request_id=gate.record['events'][-1]['result']['request_id'], kind=kind)
-    gate.background(result, document)
+    if background:
+        gate.background(result, document)
     return result
 
 
-def change(gate, trace, document, kind, current, field, value, *, expected=None, error=None, contender=False, stamp=None):
+def change(gate, trace, document, kind, current, field, value, *, expected=None, error=None, contender=False, stamp=None, hole=False):
+    command = 'hole-table-option-set' if hole else 'table-option-set'
+    operation = 'document.' + command
+    fields = HOLE_TABLE_SNAPSHOT_FIELDS if hole else TABLE_FIELDS
     before = current['options'] if expected is None else expected
-    arguments = ('document', 'table-option-set', field, helpers.scalar_argument(value),
+    arguments = ('document', command, field, helpers.scalar_argument(value),
                  '--if-options-json', json.dumps(before, separators=(',', ':')),
                  '--if-update-stamp', current['document']['update_stamp'] if stamp is None else stamp)
     if contender:
@@ -137,10 +144,10 @@ def change(gate, trace, document, kind, current, field, value, *, expected=None,
                               session=gate.session + '-contender', expected_error=error)
     else:
         result = gate.write(*arguments, document=document, expected_error=error)
-    validate_operation_result('document.table-option-set', result)
+    validate_operation_result(operation, result)
     changed = not error and current['options'][field].get('value') != value
     zero_read = error in ('DocumentLeaseConflict', 'DocumentUpdateConflict', 'ValueError', 'DocumentTableCalibrationRequired')
-    trace.verify(gate, operation='document.table-option-set', result=result, kind=kind,
+    trace.verify(gate, operation=operation, result=result, kind=kind,
                  request_id=gate.record['events'][-1]['result']['request_id'], setters=int(changed),
                  getters=0 if zero_read else None)
     if error in ('DocumentLeaseConflict', 'DocumentUpdateConflict'):
@@ -151,7 +158,7 @@ def change(gate, trace, document, kind, current, field, value, *, expected=None,
         return result
     require(result['before'] == current['options'] and result['changed'] is changed
             and result['options'][field]['value'] == value
-            and all(result['options'][key] == current['options'][key] for key in TABLE_FIELDS if key != field),
+            and all(result['options'][key] == current['options'][key] for key in fields if key != field),
             'public table write changed more than one expected scalar')
     require(not changed or result['document']['modified'], 'public table setter did not mark the target dirty')
     if not changed:

@@ -432,6 +432,21 @@ class DocumentOperations:
         return cast("Response[models.DocumentTableOptionSetResult]", self._client._execute('document.table-option-set', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def hole_table_options(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentHoleTableOptionsResult]:
+        """document.hole-table-options; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.DocumentHoleTableOptionsResult]", self._client._execute('document.hole-table-options', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
+    def hole_table_option_set(self, *, field: Literal['hole.box_border', 'hole.grid_border'], value: Literal['thin', 'normal', 'thick'], expected_options: Dict[str, JSONValue], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentHoleTableOptionSetResult]:
+        """document.hole-table-option-set; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['field'] = field
+        parameters['value'] = value
+        parameters['expected_options'] = expected_options
+        return cast("Response[models.DocumentHoleTableOptionSetResult]", self._client._execute('document.hole-table-option-set', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def annotation_options(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentAnnotationOptionsResult]:
         """document.annotation-options; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

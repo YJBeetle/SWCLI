@@ -1,14 +1,22 @@
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Legacy')]
 param(
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
     [Parameter(Mandatory = $true)][string]$FixtureDirectory,
-    [Parameter(Mandatory = $true)][string]$InternalReportSha256,
-    [Parameter(Mandatory = $true)][string]$InternalHead,
-    [Parameter(Mandatory = $true)][string]$InternalRun
+    [Parameter(Mandatory = $true, ParameterSetName = 'Legacy')][string]$InternalReportSha256,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Legacy')][string]$InternalHead,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Legacy')][string]$InternalRun,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Hole')][switch]$HoleDrawing
 )
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
 $python = (Get-Command python).Source
+$script = Join-Path $PSScriptRoot '../verify-table-defaults-public.py'
+if ($HoleDrawing) {
+    $script = Join-Path $PSScriptRoot '../verify-hole-table-defaults-public.py'
+    & $python -I $script --fixture-dir $FixtureDirectory --preflight-only |
+        Set-Content -Encoding utf8 -LiteralPath (Join-Path $OutputDirectory 'private-proof-preflight.json')
+    if ($LASTEXITCODE -ne 0) { throw 'Hole table private original evidence did not pass preflight' }
+}
 $daemonStdout = Join-Path $OutputDirectory 'daemon.stdout.jsonl'
 $daemonStderr = Join-Path $OutputDirectory 'daemon.native.stderr.jsonl'
 $previousTrace = $env:SWCLI_TRACE_NATIVE_CALLS
@@ -30,13 +38,16 @@ try {
         Start-Sleep -Seconds 1
     }
     if (-not $ready) { throw 'Public table daemon startup exceeded 180 seconds' }
-    $gate = Start-Process -FilePath $python -ArgumentList @(
-        '-I', ('"' + (Join-Path $PSScriptRoot '../verify-table-defaults-public.py') + '"'),
+    $gateArguments = @(
+        '-I', ('"' + $script + '"'),
         '--output-dir', ('"' + (Join-Path $OutputDirectory 'gate') + '"'),
         '--fixture-dir', ('"' + $FixtureDirectory + '"'),
-        '--native-trace', ('"' + $daemonStderr + '"'),
-        '--internal-report-sha256', $InternalReportSha256, '--internal-head', $InternalHead, '--internal-run', $InternalRun
-    ) -RedirectStandardOutput (Join-Path $OutputDirectory 'gate.stdout.log') -RedirectStandardError (Join-Path $OutputDirectory 'gate.stderr.log') -NoNewWindow -PassThru
+        '--native-trace', ('"' + $daemonStderr + '"')
+    )
+    if (-not $HoleDrawing) {
+        $gateArguments += @('--internal-report-sha256', $InternalReportSha256, '--internal-head', $InternalHead, '--internal-run', $InternalRun)
+    }
+    $gate = Start-Process -FilePath $python -ArgumentList $gateArguments -RedirectStandardOutput (Join-Path $OutputDirectory 'gate.stdout.log') -RedirectStandardError (Join-Path $OutputDirectory 'gate.stderr.log') -NoNewWindow -PassThru
     $null = $gate.Handle
     if (-not $gate.WaitForExit(1800000)) { throw 'Public table acceptance exceeded its 1800-second group budget' }
     $gate.WaitForExit()

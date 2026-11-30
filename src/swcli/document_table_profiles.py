@@ -22,6 +22,15 @@ PROFILES = {
     },
 }
 
+# Independently audited drawing-only hole-table defaults, tested privately at
+# 398587850982876065e122866ffd71419f9f86cd. Keep the legacy proof scope separate.
+HOLE_TABLE_PROFILES = {
+    ('33.5.0', 3): {
+        'hole.box_border': [(0, 1), (1, 1)],
+        'hole.grid_border': [(0, 1), (1, 1)],
+    },
+}
+
 INTERNAL_PROOF = {
     'run_id': 42415716434,
     'head': 'f1881a7421200e46028652538892c15a366f2ef8',

@@ -15,6 +15,7 @@ from collections import OrderedDict
 from copy import deepcopy
 from typing import Any, Callable, Dict, Optional
 
+from ..document_tables import TABLE_WRITE_OPERATIONS
 from .. import PROTOCOL_VERSION, __version__
 from ..secure_transport import ServerSecurity, HANDSHAKE_SECONDS
 from ..hosts.windows import PROG_ID, _com_value, wait_windows_host_ready
@@ -157,7 +158,7 @@ def _preserve_preference_receipt(response, operation, result, error):
 
 def _preserve_table_or_detail_receipt(response, operation, result, error):
     """Retain this request's trusted table or detail mutation after a worker late fault."""
-    if (operation not in ("document.table-option-set", "drawing.bom.insert", "drawing.bom.edit",
+    if (operation not in (*TABLE_WRITE_OPERATIONS, "drawing.bom.insert", "drawing.bom.edit",
                           "drawing.detail-create", "drawing.section-create")
             or not isinstance(result, dict)
             or type(result.get("action")) is not str or result["action"] != operation):
@@ -872,11 +873,11 @@ class WorkerManager:
                 )
                 self._remember_response(request, response)
                 return response
-            if request.get("operation") == "document.table-option-set" and self.host_platform != "windows":
+            if request.get("operation") in TABLE_WRITE_OPERATIONS and self.host_platform != "windows":
                 message = "document table writes have no accepted native evidence for this Wine host platform"
                 response = _error_response(request["request_id"], "DocumentTableCalibrationRequired", message)
                 response["result"] = {
-                    "ok": False, "action": "document.table-option-set",
+                    "ok": False, "action": request["operation"],
                     "error": {"type": "DocumentTableCalibrationRequired", "message": message},
                     "mutation": {"attempted": False, "may_have_changed": False},
                 }

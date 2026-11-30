@@ -38,7 +38,7 @@ from .document_annotation_fonts import ANNOTATION_FONT_WRITABLE_FIELDS
 from .document_display_options import DISPLAY_FIELDS
 from .document_drafting_standard import NAMED_DRAFTING_STANDARDS
 from .document_preferences_schemas import validate_document_preference_request
-from .document_tables import TABLE_FIELDS
+from .document_tables import HOLE_TABLE_FIELDS, TABLE_FIELDS
 from .daemon.client import DEFAULT_ENDPOINT, call_daemon
 from .daemon.main import (
     configure_parser as configure_daemon_parser,
@@ -418,6 +418,17 @@ def build_parser() -> argparse.ArgumentParser:
     table_editor.add_argument("value", help="true/false or thin/normal/thick")
     table_editor.add_argument("--if-options-json", required=True, help="complete options object from table-options")
     table_editor.add_argument("--json", action="store_true", dest="as_json")
+    hole_reader = document_commands.add_parser("hole-table-options", help="read drawing hole-table defaults and their CAS snapshot")
+    add_document_selector(hole_reader)
+    hole_reader.add_argument("--json", action="store_true", dest="as_json")
+    hole_editor = document_commands.add_parser("hole-table-option-set", help="edit one calibrated drawing hole-table border default")
+    hole_editor.add_argument("--document", required=True, dest="document_id", help="exact d-... drawing ID")
+    hole_editor.add_argument("--if-update-stamp", type=int, required=True, dest="expected_update_stamp")
+    add_lease_token(hole_editor, required=True)
+    hole_editor.add_argument("field", choices=tuple(HOLE_TABLE_FIELDS))
+    hole_editor.add_argument("value", choices=("thin", "normal", "thick"))
+    hole_editor.add_argument("--if-options-json", required=True, help="complete options object from hole-table-options")
+    hole_editor.add_argument("--json", action="store_true", dest="as_json")
     annotations_parser = document_commands.add_parser("annotation-options", help="read seven document annotation scalar options")
     add_document_selector(annotations_parser)
     annotations_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -1826,15 +1837,15 @@ def _typed_operation(
             validate_value(args.field, value)
             return ("document.image-quality-set", {"field": args.field, "value": value, "expected_quality": expected},
                     args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
-        if command == "table-options":
-            return ("document.table-options", {}, args.as_json, args.document_id, args.expected_update_stamp, None)
-        if command == "table-option-set":
+        if command in ("table-options", "hole-table-options"):
+            return ("document." + command, {}, args.as_json, args.document_id, args.expected_update_stamp, None)
+        if command in ("table-option-set", "hole-table-option-set"):
             value = args.value
-            if TABLE_FIELDS[args.field]["kind"] == "Toggle":
+            if command == "table-option-set" and TABLE_FIELDS[args.field]["kind"] == "Toggle":
                 if value not in ("true", "false"):
                     raise ValueError("table boolean value must be true or false")
                 value = value == "true"
-            return ("document.table-option-set", {"field": args.field, "value": value,
+            return ("document." + command, {"field": args.field, "value": value,
                     "expected_options": json.loads(args.if_options_json)}, args.as_json,
                     args.document_id, args.expected_update_stamp, args.lease_id)
         if command == "annotation-options":
