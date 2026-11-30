@@ -76,9 +76,9 @@ class ContractTests(unittest.TestCase):
         validate_operation_request('feature.revolve',changed,document_id='d-ab12cd',expected_update_stamp=1)
 
     def test_cli_and_sdk_forward_all_intent_and_context(self):
-        for angle in (360,120):
-            requested=dict(VALUES,angle_deg=angle)
-            args=build_parser().parse_args(['feature','revolve','s-ab12cd','--expected-profile-mm','0','-5','10','15',
+        for angle,bounds in ((360,[0,-5,10,15]),(120,[0,-5,10,15]),(120,[2,-5,12,15])):
+            requested=dict(VALUES,angle_deg=angle,expected_profile_mm=bounds)
+            args=build_parser().parse_args(['feature','revolve','s-ab12cd','--expected-profile-mm',*map(str,bounds),
                 '--axis-mm','0','-5','0','15','--angle-deg',str(angle),'--document','d-ab12cd','--if-update-stamp','12','--lease','l-abcdefghjkmn','--json'])
             operation,values,as_json,document,stamp,lease=_typed_operation(args)
             self.assertEqual((operation,values,as_json,document,stamp,lease),
@@ -110,7 +110,7 @@ class ContractTests(unittest.TestCase):
         self.assertIn('parameters',schema['properties'])
         from swcli.mcp import DaemonBridge
         from swcli import PROTOCOL_VERSION
-        requested=dict(VALUES,angle_deg=120)
+        requested=dict(VALUES,angle_deg=120,expected_profile_mm=[2,-5,12,15])
         response=dict(api_version=PROTOCOL_VERSION,request_id='revolve-request',success=False,
                       duration_ms=1,error=dict(code='RevolveNotCalibrated',message='gate closed'))
         with mock.patch('swcli.mcp.call_daemon',return_value=response) as call:
@@ -306,6 +306,33 @@ class DaemonGuardTests(unittest.TestCase):
             with self.assertRaises(DocumentLeaseConflict):self.call()
         adapter.assert_not_called()
         self.app.ActivateDoc3.assert_not_called()
+
+    def test_offset_axis_is_preflight_bound_in_background_and_forwarded_to_active_handler(self):
+        values=dict(VALUES,angle_deg=120,expected_profile_mm=[2,-5,12,15])
+        axis=object()
+        refusal=dict(ok=False,action='feature.revolve',cleanup_errors=[],
+            mutation=dict(attempted=False,creation_returned=False,may_have_changed=False),
+            error=dict(type='RevolveAxisMismatch',message='axis missing'))
+        def observe(**kwargs):
+            self.assertIs(self.app.ActiveDoc,self.foreground)
+            self.assertTrue(kwargs['offset_centerline'])
+            return ('front',axis),None
+        def create(**kwargs):
+            self.assertIs(self.app.ActiveDoc,self.target)
+            self.assertIs(kwargs['preflight_axis'],axis)
+            self.assertEqual(kwargs['preflight_plane'],'front')
+            return refusal,None
+        with mock.patch.object(worker,'preflight_120_revolve_windows',return_value=(None,refusal)) as preflight, \
+             mock.patch.object(worker,'create_revolve_windows_with_handle',side_effect=create) as adapter:
+            result=self.call(values=values)
+            self.assertEqual(result['error']['type'],'RevolveAxisMismatch')
+            self.activate.assert_not_called()
+            adapter.assert_not_called()
+            preflight.side_effect=observe
+            self.call(values=values)
+        adapter.assert_called_once()
+        self.activate.assert_called_once()
+        self.assertIs(self.app.ActiveDoc,self.foreground)
 
     def test_partial_creation_and_registration_failure_keep_first_error_and_mutation(self):
         partial=dict(ok=False,action='feature.revolve',mutation=dict(attempted=True,creation_returned=True,may_have_changed=True),

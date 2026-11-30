@@ -3384,6 +3384,7 @@ class FeatureRevolveResult(_FeatureRevolveResultRequired, total=False):
     angle_deg: float
     feature: FeatureSweepResultFeature
     standard_front_plane_verified: bool
+    construction_axis_verified: bool
     standard_origin_plane: Literal['top', 'right']
     definition: FeatureRevolveResultDefinition
     model_to_sketch_transform: List[float]

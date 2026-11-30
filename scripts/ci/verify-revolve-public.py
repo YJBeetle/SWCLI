@@ -21,6 +21,7 @@ from swcli.revolve_geometry import (
     STANDARD_PLANE_REVOLVE_ANGLE, STANDARD_REVOLVE_FRAMES, PARTIAL_REVOLVE_ANGLES,
     PARTIAL_REVOLVE_BOUNDS_MM, PARTIAL_REVOLVE_ROTATION_SIGN,
     cylinder_expectation, sector_expectation, verify_cylinder_metrics, verify_sector_metrics,
+    OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, OFFSET_RECTANGLE_POINTS_MM, offset_revolve_intent,
 )
 from swcli.result_schemas import validate_operation_result
 
@@ -85,8 +86,12 @@ def verify_creation(result, bounds, transform, angle=360):
             and all(math.isclose(a,b,rel_tol=0,abs_tol=1e-12)
                     for a,b in zip(result['model_to_sketch_transform'],transform)),
             'native revolve receipt differs from the requested angle, profile or sketch frame')
-    expected = (cylinder_expectation(bounds, transform) if angle == 360 else
-                sector_expectation(bounds, transform, angle, rotation_sign=PARTIAL_REVOLVE_ROTATION_SIGN))
+    if offset_revolve_intent(bounds,result['axis_mm'],angle):
+        from gate_support.revolve_offset import reference_metrics
+        expected = reference_metrics()
+    else:
+        expected = (cylinder_expectation(bounds, transform) if angle == 360 else
+                    sector_expectation(bounds, transform, angle, rotation_sign=PARTIAL_REVOLVE_ROTATION_SIGN))
     verify_metrics = verify_cylinder_metrics if angle == 360 else verify_sector_metrics
     verify_metrics(result['metrics'], expected)
     require(result['definition']['axis_matches'] is True and result['definition']['boss'] is True
@@ -105,16 +110,22 @@ def unchanged(gate, document, before, result):
 
 
 
-def verify_saved_profile(observed, bounds, transform, *, directed_axis=None):
+def verify_saved_profile(observed, bounds, transform, *, directed_axis=None, construction_axis=False):
     require(observed['geometry_complete'] is True and observed['editing'] is False
-            and observed['profile_segment_count']==4 and observed['segment_count']==6,
+            and observed['profile_segment_count']==4 and observed['segment_count']==(7 if construction_axis else 6),
             'saved profile geometry is incomplete or not the original center rectangle')
     x0,y0,x1,y1=bounds
     corners=((x0,y0,0),(x1,y0,0),(x1,y1,0),(x0,y1,0))
     edges=[]
     ordered_axis=None
+    construction=[]
     for segment in observed['segments']:
         if segment['construction']:
+            if construction_axis:
+                geometry=segment['geometry']
+                require(geometry is not None and geometry['kind']=='line','offset construction is not a straight native line')
+                construction.append(tuple(tuple(geometry[key][axis] for axis in 'xyz')
+                                          for key in ('start_mm','end_mm')))
             continue
         geometry=segment['geometry']
         require(geometry is not None and geometry['kind']=='line','saved profile has a nonline')
@@ -129,7 +140,17 @@ def verify_saved_profile(observed, bounds, transform, *, directed_axis=None):
                             for key in ('start_mm', 'end_mm')]
         edges.append(tuple(sorted(pair)))
     require(len(edges)==4 and set(edges)=={(0,1),(1,2),(2,3),(0,3)},'saved profile is not the same simple closed rectangle')
-    if directed_axis is not None:
+    if construction_axis:
+        from gate_support.revolve_direction import points_match
+        matches = [pair for pair in construction if points_match(pair,directed_axis)]
+        require(len(construction)==3 and len(matches)==1,'saved offset sketch changed the ordered construction axis')
+        construction.remove(matches[0])
+        for index_a,index_b in ((0,2),(1,3)):
+            wanted = corners[index_a],corners[index_b]
+            matches = [pair for pair in construction if points_match(pair,wanted) or points_match(pair[::-1],wanted)]
+            require(len(matches)==1,'saved offset sketch changed a construction diagonal')
+            construction.remove(matches[0])
+    elif directed_axis is not None:
         require(ordered_axis is not None and all(math.isclose(a,b,rel_tol=0,abs_tol=1e-6)
                 for point,wanted in zip(ordered_axis,directed_axis) for a,b in zip(point,wanted)),
                 'saved sketch changed the ordered left-edge axis')
@@ -474,6 +495,173 @@ def verify_120_trace(path, plane):
     return [positive]
 
 
+def run_public_offset(gate, fixtures, source_commit):
+    from gate_support.revolve_offset import CONTROLS, CASE, reference_metrics, require_save
+    from gate_support.revolve_offset_fixtures import CASES, PUBLIC_PROFILE, verified_fixtures
+
+    before_proof = json.loads((gate.directory/'source-proof.json').read_bytes())
+    seeds = before_proof['offset_fixture_proof']
+    gate.record.update(profile=PUBLIC_PROFILE,source_commit=source_commit,public_acceptance=False,
+                       planned_case=CASE,refusals={},seed_inputs=seeds['files'])
+    gate.checkpoint('offset-public-plan')
+    host = gate.record['host'] = gate.health()['host']
+    require(host.get('revision')=='33.5.0' and host['owned_by_daemon'] is True
+            and host['shared_interactive'] is False and host['visible'] is False,
+            'offset public gate requires the exact fresh Windows daemon-owned native host')
+    gate.require_empty()
+    bounds = list(OFFSET_RECTANGLE_BOUNDS_MM)
+    axis = list(OFFSET_RECTANGLE_AXIS_MM)
+    frame = STANDARD_REVOLVE_FRAMES['front']
+    for name in CASES:
+        path = fixtures/f'{name}.SLDPRT'
+        seed = seeds['files'][name]
+        require(hashlib.sha256(path.read_bytes()).hexdigest()==seed['sha256'],'offset seed changed before public open')
+        opened = gate.command('document','open',str(path),'--mode','resolved',request_id=f'offset-open-{name}')
+        mode = opened['open_mode']
+        require(mode['actual']=='resolved' and mode['actual_read_only'] is False and mode['view_only'] is False
+                and 'observation_error' not in mode and opened['document']['modified'] is False,
+                'offset seed did not open resolved and writable')
+        target = opened['document']['document_id']
+        foreground = gate.create()
+        sketches = gate.command('sketch','list',document=target)['sketches']
+        selected = [item for item in sketches if item['name']==seed['sketch_name'] and not item['absorbed']]
+        require(len(selected)==1,'offset seed does not expose exactly its planned unabsorbed sketch')
+        sketch = selected[0]['sketch_id']
+        state = gate.command('document','inspect',document=target)['document']
+        foreground_state = gate.command('document','inspect',document=foreground)['document']
+        require(state['active'] is False and foreground_state['active'] is True,
+                'offset application requires an independent foreground')
+        command = arguments(sketch,bounds,state['update_stamp'],axis=axis,angle=120)
+        if name in CONTROLS:
+            refused = gate.write(*command,document=target,expected_error=CONTROLS[name],
+                                 request_id=f'offset-refuse-{name}')
+            gate.record['refusals'][name] = refused
+            unchanged(gate,target,state,refused)
+        else:
+            case = gate.record['offset_case'] = dict(success=False)
+            result = case['creation'] = gate.write(*command,document=target,request_id='offset-public-create')
+            gate.background(result,target)
+            expected = verify_creation(result,bounds,frame,120)
+            require(result['construction_axis_verified'] is True,'public result lacks the native construction-axis proof')
+            case['measured'] = gate.measure(target)['metrics']
+            verify_sector_metrics(case['measured'],expected)
+            output = gate.directory/'front-120-offset-public.SLDPRT'
+            case['save'] = gate.write('document','save-as',str(output),document=target,request_id='offset-public-save')
+            artifact = case['save']['artifact']
+            require_save(dict(save=case['save'],file_size_bytes=output.stat().st_size))
+            require(artifact['size_bytes']==output.stat().st_size,'offset save size differs from original output')
+            case['file_sha256'] = hashlib.sha256(output.read_bytes()).hexdigest()
+        require(gate.command('document','inspect',document=foreground)['document']==foreground_state,
+                'offset request changed the separate foreground part')
+        gate.close(target)
+        gate.close(foreground)
+        require(hashlib.sha256(path.read_bytes()).hexdigest()==seed['sha256'],'public route changed the original seed')
+        gate.checkpoint(f'offset-public-{name}')
+    case = gate.record['offset_case']
+    output = gate.directory/'front-120-offset-public.SLDPRT'
+    opened = case['reopen'] = gate.command('document','open',str(output),'--read-only','--mode','resolved',
+                                           request_id='offset-public-reopen')
+    verify_native_read_only(opened)
+    fresh = opened['document']['document_id']
+    structure = case['reopened_structure'] = gate.command('document','inspect','--detail','structure',document=fresh)
+    features = structure['structure']['features']
+    require(not features['truncated'] and sum(item['type']=='Revolution' for item in features['items'])==1,
+            'saved offset model lacks exactly one editable Revolution')
+    sketches = gate.command('sketch','list',document=fresh)['sketches']
+    absorbed = [item for item in sketches if item['absorbed'] and item['owner']['type']=='Revolution']
+    require(len(absorbed)==1 and absorbed[0]['sketch_id']!=case['creation']['sketch_id'],
+            'saved offset model lacks its freshly registered absorbed source')
+    profile = case['reopened_profile'] = gate.command('sketch','inspect',absorbed[0]['sketch_id'],document=fresh)
+    verify_saved_profile(profile,bounds,frame,directed_axis=OFFSET_RECTANGLE_POINTS_MM,construction_axis=True)
+    case['reopened_metrics'] = gate.measure(fresh)['metrics']
+    verify_sector_metrics(case['reopened_metrics'],reference_metrics())
+    diagnosed = case['reopened_diagnostics'] = gate.command('document','diagnose',document=fresh)
+    require(diagnosed['diagnostics']['healthy'] and not diagnosed['diagnostics']['truncated']
+            and diagnosed['needs_rebuild']==0,'saved offset model is unhealthy')
+    gate.close(fresh)
+    require(hashlib.sha256(output.read_bytes()).hexdigest()==case['file_sha256'],'read-only reopen changed the saved bytes')
+    require(verified_fixtures(fixtures,source_commit,before_proof['wheel_sha256'],before_proof['installation'])==seeds,
+            'offset seed provenance changed during public acceptance')
+    case['success'] = True
+    finish_cases(gate,host)
+
+
+def verify_offset_public_trace(path):
+    from gate_support.revolve_offset import CONTROLS
+
+    events = {}
+    for line in path.read_text(encoding='utf-8',errors='replace').splitlines():
+        if '"event": "swcli.native-call"' in line:
+            row = json.loads(line)
+            events.setdefault(row['request_id'],[]).append(row)
+    negatives = {f'offset-refuse-{name}' for name in CONTROLS}
+    create = 'offset-public-create'
+    require({key for key,rows in events.items() if rows[0]['operation']=='feature.revolve'}==negatives|{create},
+            'offset group performed an unexpected revolve request')
+    activation = 'SldWorks.ActivateDoc3'
+    plane = ('ISketch.GetReferenceEntity','IRefPlane.IsSame.forward','IRefPlane.IsSame.reverse')
+    axis = ('Axis.IsSame.forward','Axis.IsSame.reverse')
+    writes = ('Sketch.Select2','Axis.Select4','FeatureRevolve2','read-definition')
+    for request in negatives:
+        rows = events[request]
+        require([(row['call'],row['phase']) for row in rows if row['call'] in plane] ==
+                [(call,phase) for call in plane for phase in ('begin','end')],
+                'offset refusal lacks its three exact native plane calls')
+        require(not any(row['call'].split('.')[-1] in
+                        ('ActivateDoc','ActivateDoc2','ActivateDoc3','Select2','Select4','FeatureRevolve2','read-definition')
+                        for row in rows),'offset refusal crossed activation, selection or creation')
+    names = (activation,*plane,*axis,*writes)
+    expected = [*(('revolve',call) for call in plane),('document-activate',activation),
+                *(('revolve',call) for call in (*plane,*axis,*writes)),('document-restore',activation)]
+    require([(row['stage'],row['call'],row['phase']) for row in events[create] if row['call'] in names] ==
+            [(stage,call,phase) for stage,call in expected for phase in ('begin','end')],
+            'offset positive trace lacks the two proofs and exactly one native creation')
+    for request,operation,method,family in (
+            ('offset-public-save','document.save-as','IModelDocExtension.SaveAs3',('SaveAs','SaveAs2','SaveAs3','Save3')),
+            ('offset-public-reopen','document.open','SldWorks.OpenDoc7',('OpenDoc6','OpenDoc7'))):
+        rows = events.get(request,[])
+        require([(r['call'],r['phase']) for r in rows if r['call'].split('.')[-1] in family] ==
+                [(method,'begin'),(method,'end')] and all(r['operation']==operation for r in rows),
+                'offset save or reopen trace is not the single requested native API')
+    return [create]
+
+
+def verify_offset_terminal(output, head, fixtures, digest):
+    from gate_support.revolve_offset import CONTROLS, CASE, require_save, reference_metrics
+    from gate_support.revolve_offset_fixtures import PUBLIC_PROFILE, verified_fixtures
+
+    def read(name):
+        return json.loads((output/name).read_text(encoding='utf-8'))
+    proof = read('source-proof.json')
+    report = read('revolve-public.json')
+    runtime = read('runtime-sets.json')
+    require(proof==read('source-proof-parent.json') and proof['source_commit']==report['source_commit']==head
+            and proof['profile']==report['profile']==PUBLIC_PROFILE and proof['wheel_sha256']==digest
+            and proof['offset_fixture_proof']==verified_fixtures(fixtures,head,digest,proof['installation'])
+            and report['success'] is True and report['public_acceptance'] is True and not report['cleanup_errors'],
+            'offset public candidate did not complete from the expected source and fixtures')
+    owned, = runtime['sets']
+    require(runtime['success'] is True and runtime['completed'] is True and not runtime['cleanup_errors']
+            and owned['host']==report['host']==report['host_after']
+            and type(owned['server_exit_code']) is int and owned['server_exit_code']==0
+            and all(owned[stage]['verified'] is True and owned[stage]['native_process_ids']==[]
+                    for stage in ('before_start','after_stop')),'offset daemon and owned CAD exit evidence is incomplete')
+    expected_mutation = dict(attempted=False,creation_returned=False,may_have_changed=False)
+    require(report['planned_case']==CASE and report['refusals'].keys()==CONTROLS.keys()
+            and all(row['ok'] is False and row['error']['type']==CONTROLS[name] and row['mutation']==expected_mutation
+                    for name,row in report['refusals'].items()),'offset public refusals are incomplete')
+    case = report['offset_case']
+    require(case['success'] is True,'offset public success evidence is incomplete')
+    output_model = output/'front-120-offset-public.SLDPRT'
+    require_save(dict(save=case['save'],file_size_bytes=output_model.stat().st_size))
+    require(hashlib.sha256(output_model.read_bytes()).hexdigest()==case['file_sha256'],'offset saved model hash differs')
+    verify_native_read_only(case['reopen'])
+    for metrics in (case['creation']['metrics'],case['measured'],case['reopened_metrics']):
+        verify_sector_metrics(metrics,reference_metrics())
+    require(verify_offset_public_trace(output/'daemon.log')==report['native_creation_requests'],
+            'offset supervisor and worker traces differ')
+
+
 def verify_120_terminal(output, expected_head, plane):
     report = json.loads((output/'revolve-public.json').read_text(encoding='utf-8'))
     run = json.loads((output/'runtime-sets.json').read_text(encoding='utf-8'))
@@ -520,10 +708,10 @@ def verify_120_terminal(output, expected_head, plane):
             '120-degree public supervisor and worker trace differ')
 
 
-def worker(output, *, partial_plane=None, plane_120=None, source_commit=None):
+def worker(output, *, partial_plane=None, plane_120=None, source_commit=None, offset_fixtures=None):
     runtime=load('_revolve_public_runtime','verify-runtime-sets.py')
     endpoint = '127.0.0.1:18597'
-    if partial_plane is not None or plane_120:
+    if partial_plane is not None or plane_120 or offset_fixtures is not None:
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
             endpoint = f'127.0.0.1:{listener.getsockname()[1]}'
@@ -534,6 +722,9 @@ def worker(output, *, partial_plane=None, plane_120=None, source_commit=None):
     profile = 'bounded-revolve-public' if partial_plane is None else 'discrete-partial-revolve-public'
     if plane_120:
         profile = profile_120(plane_120)
+    if offset_fixtures is not None:
+        from gate_support.revolve_offset_fixtures import PUBLIC_PROFILE
+        profile = PUBLIC_PROFILE
     item=dict(name=profile)
     runner.record.update(expected_sets=[profile],coverage_scope=profile,sets=[item])
     gate=None
@@ -544,7 +735,10 @@ def worker(output, *, partial_plane=None, plane_120=None, source_commit=None):
                                      request_timeout_seconds=600,depth_request_timeout_seconds=600)
         gate.record_path=output/'revolve-public.json'
         gate.record_path.write_text('{}\n')
-        if plane_120:
+        if offset_fixtures is not None:
+            run_public_offset(gate,offset_fixtures,source_commit)
+            gate.record['native_creation_requests'] = verify_offset_public_trace(args.daemon_log)
+        elif plane_120:
             run(gate,plane_120=plane_120,source_commit=source_commit)
             gate.record['native_creation_requests'] = verify_120_trace(args.daemon_log,plane_120)
         elif partial_plane is None:
@@ -611,6 +805,8 @@ def main(argv=None):
     routes.add_argument('--angle-120-plane',dest='plane_120',choices=tuple(STANDARD_REVOLVE_FRAMES),
                         help='verify one 120-degree standard-plane route on local Windows')
     routes.add_argument('--front-120',dest='plane_120',action='store_const',const='front',help=argparse.SUPPRESS)
+    routes.add_argument('--front-offset-120', action='store_true', help='verify one public front 120-degree offset route on local Windows')
+    parser.add_argument('--offset-fixture-dir',type=Path,help='completed exact-wheel offset scratch inputs')
     parser.add_argument('--expected-head')
     parser.add_argument('--wheel',type=Path)
     parser.add_argument('--wheel-sha256')
@@ -622,7 +818,9 @@ def main(argv=None):
     local_args = []
     if (args.plane_120 is not None) != (args.plane_control_dir is not None):
         parser.error('--angle-120-plane and --plane-control-dir must be supplied together')
-    local = args.partial_plane is not None or args.plane_120 is not None
+    if args.front_offset_120 != (args.offset_fixture_dir is not None):
+        parser.error('--front-offset-120 and --offset-fixture-dir must be supplied together')
+    local = args.partial_plane is not None or args.plane_120 is not None or args.front_offset_120
     if local:
         if (args.wheel is None or re.fullmatch(r'[0-9a-f]{40}',args.expected_head or '') is None
                 or re.fullmatch(r'[0-9a-fA-F]{64}',args.wheel_sha256 or '') is None):
@@ -631,10 +829,18 @@ def main(argv=None):
         args.wheel = args.wheel.resolve()
         args.wheel_sha256 = args.wheel_sha256.lower()
         source_options = {'local_ref': STANDARD_120_PUBLIC_REF} if args.plane_120 else {}
+        if args.front_offset_120:
+            from gate_support.revolve_offset_fixtures import REF
+            source_options['local_ref'] = REF
         proof = entry.exact_source(args.expected_head,local_wheel=args.wheel,wheel_sha256=args.wheel_sha256,
                                    **source_options)
         proof.update(installation=entry.require_local_installation(None,None))
-        if args.plane_120:
+        if args.front_offset_120:
+            from gate_support.revolve_offset_fixtures import PUBLIC_PROFILE, verified_fixtures
+            args.offset_fixture_dir = args.offset_fixture_dir.resolve()
+            fixture_proof = verified_fixtures(args.offset_fixture_dir,args.expected_head,args.wheel_sha256,proof['installation'])
+            proof.update(profile=PUBLIC_PROFILE,offset_fixture_proof=fixture_proof)
+        elif args.plane_120:
             args.plane_control_dir = args.plane_control_dir.resolve()
             proof.update(profile=profile_120(args.plane_120),plane=args.plane_120,coincident_plane_control=verified_plane_control(
                 args.plane_control_dir,args.expected_head,args.wheel_sha256,args.plane_120,proof['installation']))
@@ -644,12 +850,17 @@ def main(argv=None):
             require(proof == json.loads((output/'source-proof-parent.json').read_text(encoding='utf-8')),
                     'worker provenance differs from supervisor preflight')
             entry.durable(output/'source-proof.json',proof)
-            return worker(output,partial_plane=args.partial_plane,plane_120=args.plane_120,source_commit=args.expected_head)
-        local_args = (['--angle-120-plane',args.plane_120,'--plane-control-dir',str(args.plane_control_dir)] if args.plane_120
-                      else ['--partial-plane',args.partial_plane])
+            options = {'offset_fixtures': args.offset_fixture_dir} if args.front_offset_120 else {}
+            return worker(output,partial_plane=args.partial_plane,plane_120=args.plane_120,source_commit=args.expected_head,**options)
+        if args.front_offset_120:
+            local_args = ['--front-offset-120','--offset-fixture-dir',str(args.offset_fixture_dir)]
+        elif args.plane_120:
+            local_args = ['--angle-120-plane',args.plane_120,'--plane-control-dir',str(args.plane_control_dir)]
+        else:
+            local_args = ['--partial-plane',args.partial_plane]
         local_args.extend(['--expected-head',args.expected_head,'--wheel',str(args.wheel),'--wheel-sha256',args.wheel_sha256])
     elif any((args.expected_head,args.wheel,args.wheel_sha256)):
-        parser.error('source and wheel arguments require --partial-plane or --angle-120-plane')
+        parser.error('source and wheel arguments require a local revolve route')
     elif args.worker:
         return worker(output)
     output.mkdir()
@@ -663,7 +874,9 @@ def main(argv=None):
                                stdout=stdout,stderr=stderr)
         try:
             code = child.wait(timeout=1800)
-            if code == 0 and args.plane_120:
+            if code == 0 and args.front_offset_120:
+                verify_offset_terminal(output,args.expected_head,args.offset_fixture_dir,args.wheel_sha256)
+            elif code == 0 and args.plane_120:
                 verify_120_terminal(output,args.expected_head,args.plane_120)
             return code
         except subprocess.TimeoutExpired:

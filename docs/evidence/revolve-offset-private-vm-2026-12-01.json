@@ -1,0 +1,64 @@
+{
+  "source_commit": "4029e41424471bd1b5650ea5964549d2cc8d23fa",
+  "scope": "internal-revolve-front-offset-rectangle-120",
+  "native_revision": "33.5.0",
+  "public_acceptance": false,
+  "case": {
+    "plane": "front",
+    "bounds_mm": [
+      2,
+      -5,
+      12,
+      15
+    ],
+    "axis_mm": [
+      0,
+      -5,
+      0,
+      15
+    ],
+    "angle_deg": 120,
+    "rotation_sign": -1,
+    "axis_direction": 1
+  },
+  "refusals": {
+    "missing-axis": "RevolveAxisMismatch",
+    "misplaced-axis": "RevolveAxisMismatch",
+    "coincident-plane": "UnsupportedRevolvePlane"
+  },
+  "native_creation_calls": 1,
+  "native_save": {
+    "method": "SaveAs3",
+    "errors": 0,
+    "warnings": 0
+  },
+  "native_reopen": {
+    "method": "OpenDoc7",
+    "mode": {
+      "requested": "resolved",
+      "actual": "resolved",
+      "matches_request": true,
+      "options": {},
+      "view_only": false,
+      "actual_read_only": true
+    }
+  },
+  "reopened_metrics": {
+    "solid_body_count": 1,
+    "volume_mm3": 2932.153143350472,
+    "surface_area_mm2": 1279.6459430051416,
+    "centroid_mm": {
+      "x": 3.386734643305295,
+      "y": 5.0,
+      "z": -5.865996473958427
+    }
+  },
+  "model_sha256": "334de743cb7f9af03d5de14084ef5d6c4a8eb4253cd6c51e63d6c74cb299f745",
+  "source_wheel_sha256": "082680fca156263a27744bd560fe20dcc1985d90bba62b9cd599297a48a9bf0e",
+  "original_files": 24,
+  "audit_sha256": "02100081e27ab5dec27bb8c984722ea3d173a7f95e9d7a93e63aa5abc5d57f30",
+  "host_terminal_audit_sha256": "ef1a5602f4b5edbf489eca99808c89c24427665f854ffe8973f573f6e5129577",
+  "native_host_pid": 6672,
+  "native_host_exit": true,
+  "standard_ci": "https://github.com/YJBeetle/SWCLI/actions/runs/46530978828"
+}

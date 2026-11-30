@@ -7,7 +7,7 @@ from math import isclose, dist, radians
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .revolve_geometry import (
     STANDARD_PLANE_REVOLVE_ANGLE, STANDARD_REVOLVE_FRAMES, PARTIAL_REVOLVE_ANGLES,
-    PARTIAL_REVOLVE_BOUNDS_MM, REVOLVE_FRAME_TOLERANCE,
+    PARTIAL_REVOLVE_BOUNDS_MM, REVOLVE_FRAME_TOLERANCE, OFFSET_RECTANGLE_BOUNDS_MM, OFFSET_RECTANGLE_AXIS_MM,
 )
 from typing import Any, Dict
 
@@ -1887,6 +1887,7 @@ _RESULT_FIELDS["feature.revolve"] = (
         # Null native readbacks are failure evidence, not a reason to discard
         # the first error/partial mutation. Success constraints remain strict.
         "standard_front_plane_verified": BOOL,
+        "construction_axis_verified": BOOL,
         "standard_origin_plane": {"enum": ["top", "right"]},
         "definition": _object({"cleanup_errors": _REVOLVE_CLEANUP,
             "axis_points_mm": {"type": "array", "minItems": 2, "maxItems": 2, "items": {
@@ -2025,9 +2026,22 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         schema["then"]["allOf"] = [{
             "if": {"properties": {"angle_deg": {"enum": [*PARTIAL_REVOLVE_ANGLES, STANDARD_PLANE_REVOLVE_ANGLE]}}},
             "then": {"properties": {
-                "expected_profile_mm": {"const": list(PARTIAL_REVOLVE_BOUNDS_MM)},
                 "definition": {"required": ["axis_points_mm"]},
             }},
+        }, {
+            "if": {"properties": {"expected_profile_mm": {"const": list(OFFSET_RECTANGLE_BOUNDS_MM)}}},
+            "then": {
+                "required": ["construction_axis_verified", "standard_front_plane_verified"],
+                "properties": {"construction_axis_verified": {"const": True},
+                               "standard_front_plane_verified": {"const": True},
+                               "angle_deg": {"const": STANDARD_PLANE_REVOLVE_ANGLE},
+                               "axis_mm": {"const": list(OFFSET_RECTANGLE_AXIS_MM)}},
+            },
+            "else": {
+                "not": {"required": ["construction_axis_verified"]},
+                "if": {"properties": {"angle_deg": {"enum": [*PARTIAL_REVOLVE_ANGLES, STANDARD_PLANE_REVOLVE_ANGLE]}}},
+                "then": {"properties": {"expected_profile_mm": {"const": list(PARTIAL_REVOLVE_BOUNDS_MM)}}},
+            },
         }, {
             "if": {"properties": {"angle_deg": {"const": STANDARD_PLANE_REVOLVE_ANGLE}}},
             "then": {"oneOf": [
@@ -3640,7 +3654,7 @@ def validate_operation_result(name: str, result: Any) -> None:
         from .revolve_geometry import (
             validate_revolve_intent, cylinder_expectation, verify_cylinder_metrics,
             calibrated_revolve_plane, PARTIAL_REVOLVE_ROTATION_SIGN, sector_expectation,
-            verify_sector_metrics,
+            verify_sector_metrics, offset_revolve_intent, offset_rectangle_expectation,
         )
         try:
             bounds, axis, angle = (result[key] for key in ("expected_profile_mm", "axis_mm", "angle_deg"))
@@ -3663,7 +3677,10 @@ def validate_operation_result(name: str, result: Any) -> None:
                            for point, target in zip(definition["axis_points_mm"], wanted)
                            for a, b in zip(point, target)):
                     raise ValueError("partial revolve ordered axis endpoints differ from +Y intent")
-                expected = sector_expectation(bounds, transform, angle, rotation_sign=PARTIAL_REVOLVE_ROTATION_SIGN)
+                if offset_revolve_intent(bounds, axis, angle):
+                    expected = offset_rectangle_expectation()
+                else:
+                    expected = sector_expectation(bounds, transform, angle, rotation_sign=PARTIAL_REVOLVE_ROTATION_SIGN)
                 verify_metrics = verify_sector_metrics
             verify_metrics(result["metrics"], expected)
             verify_metrics(result["expected_metrics"], expected)

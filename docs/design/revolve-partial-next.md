@@ -248,3 +248,20 @@ Console 状态、宿主身份、原生调用顺序和保存重开证据。保留
 原 45°、90°、180°、270° 三平面公开矩阵的 12 案和保存文件摘要见
 [历史公开验收](../evidence/revolve-public-vm-2026-11-27.json)。
 本次偏轴组不重跑旧矩阵，定向便携回归分别检查旧公开路由及尚关闭的偏轴公开请求。
+
+### 前视偏轴 120° 公开候选
+
+私有候选 `4029e41` 已在 Windows SOLIDWORKS 33.5.0 单次完成三项拒绝和一项原生创建，
+原生 SaveAs3 0/0，OpenDoc7 实际 resolved 只读重开，解析物性和文件摘要匹配。
+[私有原生证据摘要](../evidence/revolve-offset-private-vm-2026-12-01.json)
+
+`feature.revolve` 候选只接受已注册未吸收的标准前视草图及已验证的完整偏轴矩形组合。
+操作在激活前捕获原生构造轴，创建前复查同一原生轴双向身份和标准前视身份。
+成功结果要求 `construction_axis_verified: true`，并独立校验环扇形几何与有序轴。
+同一协议覆盖 CLI、Python SDK 和 MCP。
+
+本地公开验收先用 `verify-revolve-partial-next.py --local-windows --offset-public-fixtures`
+保存已验配方的四份独立草图片段。该准备组退出后，
+`verify-revolve-public.py --front-offset-120 --offset-fixture-dir PATH` 从同 wheel 和源码的
+冻结种子运行三个公共拒绝和一个公共正例。通过条件包括后台拒绝的零原生激活/选择/写入、
+一次原生创建、SaveAs3 0/0、OpenDoc7 实际只读重开，以及独立物性和原件摘要。
