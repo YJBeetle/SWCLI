@@ -51,23 +51,29 @@ $env:GITHUB_SHA = (git rev-parse HEAD)
 python scripts/ci/run-topology-targeted.py --multibody --output-dir C:\swcli-proof\multibody-001
 ```
 
-The launcher starts one owned daemon on loopback and waits for its startup
-receipt. The public group has a 600-second request limit and a 1800-second
+The launcher probes the loopback port with a six-second timeout, starts one
+owned daemon, and waits for its startup receipt. The gate requires an empty,
+isolated SOLIDWORKS 2025 SP5 (33.5.0) host. The public group has a 600-second request limit and a 1800-second
 group limit. The standalone group is `scripts/ci/verify-topology-multibody.py`
 and can target an already-owned empty daemon using `--output-dir`,
 `--host-output-dir`, `--endpoint` and `--request-timeout 600`.
 
 The gate builds two disjoint rectangular solids using the public modeling
 commands and verifies every body, face and edge through CLI, SDK and MCP.
-Fixture geometry independently checks the demonstrated mappings. The gate
-also uses an intentionally swapped face and edge, a mismatched configuration
-in the caller snapshot, and a byte-identical copy at another path. It requires
-success through rebuild and a background read-only reopen, and rejection when
-the original two-body file acquires a third solid. Native files, their digests,
-the original failure event and separate cleanup errors remain in the proof
-directory. See `targeted.json`, daemon traces and `public/modeling.json`.
+Fixture geometry checks each demonstrated mapping. The saved part must close
+and reopen with a new document ID, resolved mode, and actual native read-only
+state. In that reopened document the gate rejects swapped face and edge
+references. A byte-identical copy tests the path boundary and a modified caller
+token tests the configuration boundary. Adding a third solid must reject the
+old snapshot, including after saving and actually reopening the changed part
+read-only. Read-only comparisons verify unchanged state and saved-file digests.
+See the daemon traces, `targeted.json` and `public/modeling.json` for the original
+operation receipts and any separate cleanup errors.
 
-Windows execution is pending. In particular, the earlier single-solid
-face/edge proof does not establish that `IBody2` supports the required direct
-round-trip across rebuild and save/reopen. The installed native gate must prove
-that behavior before accepting the first multibody slice.
+The original CI wheel for commit `1345df8` passed the targeted native gate on
+2026-12-01, including direct `IBody2` capture and resolution after rebuild and
+reopen. The audited run preceded integration. The
+[Windows evidence index](../evidence/topology-references/multibody-windows-20261201.json)
+records that source, the original CI distribution, the audited native archives,
+and the retained first failures. The native models and logs live in the original
+candidate's local evidence directory.

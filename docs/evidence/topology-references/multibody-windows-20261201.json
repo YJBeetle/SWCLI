@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "acceptance_date": "2026-12-01",
+  "scope": "targeted-native-multibody-readonly",
+  "source_commit": "1345df881c799991c3438439ee642ffa143a7ac1",
+  "ci": {
+    "repository": "YJBeetle/SWCLI",
+    "run_id": 46509889942,
+    "artifact_id": 15422376767,
+    "artifact_sha256": "7b2829a4d02817a39830aea66e830abd4e98d8cafcf61d71fcd251c2e8c301b0",
+    "wheel": "swcli-0.2.8-py3-none-any.whl",
+    "wheel_sha256": "1a2256626b5fa976073ba84de8708c6011a581529b285961f94fe5e1014691af"
+  },
+  "host": {
+    "platform": "windows",
+    "python": "3.14.7 AMD64",
+    "solidworks_revision": "33.5.0"
+  },
+  "proof": {
+    "native_body_face_edge_bijection_after_reopen": true,
+    "body_counts": [
+      2,
+      3
+    ],
+    "face_edge_counts_by_body": [
+      [
+        [
+          6,
+          12
+        ],
+        [
+          6,
+          12
+        ]
+      ],
+      [
+        [
+          6,
+          12
+        ],
+        [
+          6,
+          12
+        ],
+        [
+          6,
+          12
+        ]
+      ]
+    ],
+    "volumes_mm3": [
+      3999.9999999999986,
+      6000.0
+    ],
+    "saved_part_sha256": {
+      "two_solids": "5bbe443ea654d7c8d1b8e0db8331cfae6c570a3529494e2a0dd15796aafc1216",
+      "three_solids": "71d1a0e5f012c935db3995a1714f179e20598905abff3e122311fc0e3dc2cd58"
+    },
+    "read_only_rejections": {
+      "same_path_swapped_face": "PersistentReferenceTopologyChanged",
+      "same_path_swapped_edge": "PersistentReferenceTopologyChanged",
+      "same_path_three_solids": "PersistentReferenceTopologyChanged",
+      "byte_identical_copy_at_another_path": "PersistentReferenceScopeMismatch"
+    },
+    "read_only_rejections_preserved_file_bytes": true,
+    "transports": [
+      "cli",
+      "sdk",
+      "mcp"
+    ],
+    "full_acceptance_eligible": false,
+    "release_eligible": false
+  },
+  "archive_store": {
+    "kind": "gitignored-source-candidate-evidence",
+    "directory": ".task-evidence/windows-multibody-1345df8-run46509889942/native-20261201",
+    "independent_audit": {
+      "name": "audit_native.py",
+      "sha256": "c82550484570500215fef532145102e3f3c53647a2375d94133f0af269d2f1c2"
+    },
+    "passed": {
+      "archive": "native-originals.zip",
+      "sha256": "1d6cec6108717a9bc05468515c18bdeb4d1e989c3aa0f778de9adf57cf889a1a",
+      "file_count": 27
+    },
+    "failures": [
+      {
+        "archive": "preflight-originals.zip",
+        "sha256": "0afd79f54027400bec3e00c0f65cc07745549d6c3b0a563b78dd759311ddcef5",
+        "file_count": 7,
+        "first_error": {
+          "type": "TimeoutError",
+          "message": "timed out"
+        },
+        "phase": "loopback-port-probe"
+      },
+      {
+        "archive": "first-native-originals.zip",
+        "sha256": "e860bd3ac67bd018ba0a5735ef183c45f0988fa8543d220a0ec72fcb003873a2",
+        "file_count": 27,
+        "first_error": {
+          "type": "RuntimeError",
+          "message": "SOLIDWORKS did not verify a clean, resolved, actual read-only part open"
+        },
+        "phase": "explicit-native-read-only-receipt"
+      }
+    ],
+    "effective_launcher": {
+      "name": "acceptance-resolved.zip",
+      "sha256": "ba212eb0b665718cc9914fd812dbff379463b4cdbc8ee9be40c5a04d78214a70"
+    }
+  }
+}

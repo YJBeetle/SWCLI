@@ -4,12 +4,14 @@ import argparse
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import time
 
 GROUP_TIMEOUT = 1800
 NATIVE_TIMEOUT = 600
+PORT_PROBE_TIMEOUT = 6
 
 
 def main(argv=None):
@@ -49,7 +51,14 @@ def main(argv=None):
     endpoint = f"{host}:{port}"
     daemon_ready = False
     try:
-        if not args.multibody:
+        if args.multibody:
+            report["port_probe_timeout_seconds"] = PORT_PROBE_TIMEOUT
+            try:
+                with socket.create_connection((host, port), timeout=PORT_PROBE_TIMEOUT):
+                    raise RuntimeError(f"the targeted daemon port {endpoint} is already occupied")
+            except ConnectionRefusedError:
+                pass
+        else:
             command("internal-calibration", [sys.executable, "-I", str(scripts/"verify-topology-calibration.py"),
                 "--output-dir", str(root/"internal"), "--swconst", str(args.swconst)], GROUP_TIMEOUT)
         # A separate public group starts one owned host exactly once. No restart

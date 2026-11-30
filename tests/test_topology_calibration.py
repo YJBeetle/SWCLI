@@ -16,6 +16,7 @@ def load(name):
 
 calibration = load("verify-topology-calibration")
 runner = load("run-topology-targeted")
+multibody = load("verify-topology-multibody")
 
 
 class TopologyCalibrationTests(unittest.TestCase):
@@ -180,14 +181,17 @@ class TopologyCalibrationTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "new"
-            with mock.patch.object(runner.subprocess, "Popen", side_effect=start) as launch, \
+            with mock.patch.object(runner.socket, "create_connection", side_effect=ConnectionRefusedError) as probe, \
+                 mock.patch.object(runner.subprocess, "Popen", side_effect=start) as launch, \
                  mock.patch.object(runner.subprocess, "run", side_effect=[
                      SimpleNamespace(returncode=9), SimpleNamespace(returncode=0)]) as run:
                 self.assertEqual(runner.main(["--multibody", "--output-dir", str(output)]), 1)
+            probe.assert_called_once_with(("127.0.0.1", 45191), timeout=6)
             launch.assert_called_once()
             daemon.wait.assert_called_once_with(timeout=30)
             report = json.loads((output / "targeted.json").read_text())
             self.assertEqual(report["scope"], "multibody")
+            self.assertEqual(report["port_probe_timeout_seconds"], 6)
             self.assertFalse(report["success"] or report["full_acceptance_eligible"])
             self.assertEqual([group["name"] for group in report["groups"]], ["public-proof", "shutdown"])
             self.assertEqual(report["groups"][0]["exit_code"], 9)
@@ -197,6 +201,82 @@ class TopologyCalibrationTests(unittest.TestCase):
             self.assertEqual(Path(public.args[0][2]).name, "verify-topology-multibody.py")
             self.assertEqual(public.kwargs["timeout"], 1800)
             self.assertIn("600", public.args[0])
+
+    def test_multibody_listener_or_probe_timeout_prevents_daemon_start(self):
+        import json
+
+        for failure, expected in ((None, "already occupied"), (TimeoutError("probe timed out"), "probe timed out")):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "new"
+                with mock.patch.object(runner.socket, "create_connection", side_effect=failure,
+                                       return_value=mock.MagicMock()) as probe, \
+                     mock.patch.object(runner.subprocess, "Popen") as launch:
+                    self.assertEqual(runner.main(["--multibody", "--output-dir", str(output)]), 1)
+                probe.assert_called_once_with(("127.0.0.1", 45191), timeout=6)
+                launch.assert_not_called()
+                report = json.loads((output / "targeted.json").read_text())
+                self.assertEqual(report["groups"], [])
+                self.assertIn(expected, report["failure"]["message"])
+
+    def test_multibody_reopen_demands_native_resolved_read_only_and_a_new_document(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            artifact = directory / "fixture.SLDPRT"
+            artifact.write_bytes(b"owned fixture")
+            host_path = r"C:\proof\fixture.SLDPRT"
+            gate = multibody.MultibodySmoke(directory=directory, host_directory=r"C:\proof",
+                                            endpoint="127.0.0.1:45191")
+            gate.record["native_read_only_opens"] = []
+            gate.record_path.write_text("{}", encoding="utf-8")
+            mode = {"actual": "resolved", "view_only": False, "actual_read_only": True}
+            receipt = {"document": {"document_id": "d-new", "path": host_path, "modified": False, "type": 1},
+                       "read_only": True, "api_errors": 0, "api_warnings": 0, "open_mode": mode}
+            empty = {"documents": []}
+            with mock.patch.object(gate, "command", side_effect=[empty, receipt]) as command:
+                self.assertEqual(gate.reopen_read_only(artifact, previous="d-old"), "d-new")
+            self.assertEqual(command.call_args_list, [
+                mock.call("document", "list"),
+                mock.call("document", "open", host_path, "--read-only", "--mode", "resolved"),
+            ])
+            evidence, = gate.record["native_read_only_opens"]
+            self.assertEqual(evidence["previous_closed_id"], "d-old")
+            self.assertEqual(evidence["sha256"], multibody.file_sha256(artifact))
+            with mock.patch.object(gate, "command", return_value={"documents": [{"document_id": "d-old"}]}) as command:
+                with self.assertRaisesRegex(RuntimeError, "closed fixture"):
+                    gate.reopen_read_only(artifact, previous="d-old")
+            command.assert_called_once_with("document", "list")
+            for unsuitable in (None, dict(mode, actual_read_only=False), dict(mode, actual="unknown")):
+                with self.subTest(mode=unsuitable), mock.patch.object(
+                        gate, "command", side_effect=[empty, dict(receipt, open_mode=unsuitable)]):
+                    with self.assertRaisesRegex(RuntimeError, "actual read-only"):
+                        gate.reopen_read_only(artifact, previous="d-old")
+
+    def test_multibody_read_only_rejection_preserves_state_and_artifact_digest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            artifact = directory / "fixture.SLDPRT"
+            artifact.write_bytes(b"owned fixture")
+            gate = multibody.MultibodySmoke(directory=directory, host_directory=r"C:\proof",
+                                            endpoint="127.0.0.1:45191")
+            gate.record["native_read_only_rejections"] = []
+            gate.record_path.write_text("{}", encoding="utf-8")
+            error = "PersistentReferenceTopologyChanged"
+            state = {"update_stamp": 3}
+            receipt = {"error": {"type": error}, "document": {"document_id": "d-new", "modified": False},
+                       "observation": {"unchanged": True, "before": state, "after": dict(state)}}
+            reference = directory / "wrong-face.json"
+            with mock.patch.object(gate, "command", return_value=receipt):
+                gate.compare(reference, "d-new", error=error, read_only_artifact=artifact)
+            observed, = gate.record["native_read_only_rejections"]
+            self.assertEqual(observed["sha256_before"], observed["sha256_after"])
+
+            def change_artifact(*args, **kwargs):
+                artifact.write_bytes(b"changed")
+                return receipt
+
+            with mock.patch.object(gate, "command", side_effect=change_artifact):
+                with self.assertRaisesRegex(RuntimeError, "changed the document state or saved bytes"):
+                    gate.compare(reference, "d-new", error=error, read_only_artifact=artifact)
 
     def test_targeted_is_manual_default_off_branch_guarded_and_preserves_default_gates(self):
         text = (ROOT/".github/workflows/ci.yml").read_text()
