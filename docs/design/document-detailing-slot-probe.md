@@ -19,9 +19,21 @@ SOLIDWORKS 2025 产品帮助将四项列在工程图 Document Properties → Det
 
 `scripts/ci/detailing_slot_probe.py` 只有私有只读 helper 和纯比较函数。调用方须提供已独占的原生 Windows 33.5.0 进程及后台普通图纸，由已持有的进程句柄证明所有权。helper 核活体 PID 和 revision、图纸上下文、实际安装类型库枚举和八个严格 Boolean，通过已验的只读观察检查图纸与前台状态。可对只读重开图纸做同样观察。离线测试确认错误宿主、revision、文档、编辑模式、COM 返回类型和枚举冲突会被拒绝，公开旧合同仍会拒绝新字段。
 
-现行 `run-detailing-lines-calibration.py` 的 internal route 仍要求旧线选项生产 allowlist 为空，本基线已经开放该 allowlist。因此它不是这轮可直接运行的诊断入口。新 helper 不自行启动、附加或写入 SOLIDWORKS。后续如获 Windows 窗口，先在独立私有 runner 重用已验的监督和独占图纸生命周期，将该 helper 接到其只读步骤。无需改变旧 route 或 allowlist。
+旧 `run-detailing-lines-calibration.py` 的 internal route 要求旧线选项生产 allowlist 为空，独立的 `run-detailing-slot-probe.py` 复用其中的直接解释器和监督代码。它从无 SOLIDWORKS 进程的 Windows 开始，只接受一个新 owned 隐藏宿主；复用普通空图检查、临时前台零件和保留宿主句柄的退出检查。图纸直接来自显式 DRWDOT，保留模板自己的投影。另查原生 A4 尺寸和 GB drafting standard，避免仅以模板名称判定。
 
-## 单次 Windows 验证计划
+统筹安排 Windows 窗口后，将所附候选 wheel 安装到独立 venv。从对应提交的干净 checkout 运行一次。输出路径须是父目录已存在的新目录。wheel SHA256 用封包回执里的值，模板摘要须来自已审查的模板原件。
+
+```powershell
+& $gatePython -I scripts/ci/run-detailing-slot-probe.py `
+  --output-dir $freshEvidence --source-head $candidateHead `
+  --wheel $wheel --wheel-sha256 $wheelSha256 `
+  --swconst $swconst --drawing-template $gbA4Template `
+  --drawing-template-sha256 $gbA4Sha256 --execute-owned-native
+```
+
+模板可选既有实测的官方 `gb.drwdot`（SHA256 `8662d4f8719a39fb18ebdc9e1cf363a71162c1c0c6d660db5ce04fe118d25783`），或审查后明确提供绝对路径和摘要的 `gb_a4.drwdot`。后者同样必须原生读出 GB、A4 及无模型视图。指定的官方 swconst 路径须与运行宿主安装目录旁的 TLB 指向同一文件。保留整个输出目录。监督回执在 `watchdog.json`，八值、模板版式、文件摘要和宿主退出证据在 `readonly/report.json`。原生轨迹必须正好八次 preference getter、零 setter。父级只有在工作进程退出、监督身份及报告重验通过后才记录成功。本次只读入口不保存任何图纸，预计 2–5 分钟，仍受 600 秒阶段和 1800 秒组预算。
+
+## 后续零件槽写入验证计划
 
 1. 用全新隐藏的独占 Windows SOLIDWORKS 33.5.0，输入明确的 GB A4 DRWDOT，保留原模板哈希。开一份无模型视图的普通工程图，保留一个前台零件。完成宿主 PID、显式文档 ID、图纸路径、版式、编辑状态、dirty/stamp 和八项初始快照。
 2. 先做只读阶段。八项都应从安装库按符号解析并以严格布尔返回。缺失、非布尔、读前后突变、未知编辑上下文、Wine 或其他 revision 直接停止；getter 成功才进入后续审批的私有写入阶段。

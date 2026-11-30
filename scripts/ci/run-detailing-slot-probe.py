@@ -1,0 +1,39 @@
+"""Start one supervised, private Windows drawing-default observation."""
+
+import argparse
+import importlib.util
+from pathlib import Path
+import sys
+
+
+def load(filename):
+    spec = importlib.util.spec_from_file_location(Path(filename).stem, Path(__file__).with_name(filename))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("output-dir", "swconst", "drawing-template", "wheel"):
+        parser.add_argument("--" + name, required=True, type=Path)
+    for name in ("source-head", "wheel-sha256", "drawing-template-sha256"):
+        parser.add_argument("--" + name, required=True)
+    parser.add_argument("--execute-owned-native", required=True, action="store_true")
+    args = parser.parse_args(argv)
+    if sys.platform != "win32" or not sys.flags.isolated:
+        parser.error("requires native Windows and isolated Python (-I)")
+    args.supervision_probe = False
+    worker = load("verify-detailing-slot-probe.py")
+    worker.check_inputs(args)
+    supervisor = load("run-detailing-lines-calibration.py")
+    return supervisor.run_supervised(
+        args, script="verify-detailing-slot-probe.py", evidence_name="readonly", profile=worker.PROFILE,
+        worker_args=("--wheel-sha256", args.wheel_sha256,
+                     "--drawing-template-sha256", args.drawing_template_sha256),
+        validate_report=lambda output, watchdog: worker.verify_report(output, watchdog, args),
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

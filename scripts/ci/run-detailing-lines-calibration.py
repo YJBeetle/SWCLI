@@ -71,12 +71,17 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if sys.platform != "win32" or args.execute_owned_native == args.supervision_probe:
         parser.error("native Windows and exactly one of --execute-owned-native or --supervision-probe required")
+    script = "verify-detailing-lines-public.py" if args.public_gate else "verify-detailing-lines-calibration.py"
+    return run_supervised(args, script=script, evidence_name="public" if args.public_gate else "internal")
+
+
+def run_supervised(args, *, script, evidence_name, profile="drawing-detailing-lines-v1",
+                   worker_args=(), validate_report=None):
     args.output_dir.mkdir()
     output = args.output_dir.resolve()
-    evidence = output / ("public" if args.public_gate else "internal")
+    evidence = output / evidence_name
     base, env = worker_python()
     supervisor_pid = os.getpid()
-    script = "verify-detailing-lines-public.py" if args.public_gate else "verify-detailing-lines-calibration.py"
     command = [base, "-I", str(Path(__file__).with_name(script)),
         "--output-dir", str(evidence), "--swconst", str(args.swconst.resolve()),
         "--drawing-template", str(args.drawing_template.resolve()), "--source-head", args.source_head,
@@ -84,10 +89,11 @@ def main(argv=None):
         "--watchdog-pid", str(supervisor_pid), "--watchdog-prefix", sys.prefix]
     if args.wheel is not None:
         command += ["--wheel", str(args.wheel.resolve())]
-    receipt = dict(profile="drawing-detailing-lines-v1", source_commit=args.source_head,
+    command.extend(worker_args)
+    receipt = dict(profile=profile, source_commit=args.source_head,
         success=False, native_accepted=False, public_acceptance=False,
         supervisor_pid=supervisor_pid, launch_executable=base, supervisor_executable=sys.executable,
-        supervisor_prefix=sys.prefix, supervision_probe=args.supervision_probe, public_gate=args.public_gate,
+        supervisor_prefix=sys.prefix, supervision_probe=args.supervision_probe, public_gate=getattr(args, "public_gate", False),
         native_timeout_seconds=600, group_timeout_seconds=1800)
     def persist():
         (output / "watchdog.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
@@ -151,6 +157,11 @@ def main(argv=None):
             failure = "invalid terminal progress evidence: " + str(exc)
         if failure:
             receipt["failure"] = failure
+    if process.returncode == 0 and "failure" not in receipt and validate_report is not None:
+        try:
+            validate_report(evidence, receipt)
+        except Exception as exc:
+            receipt["failure"] = "invalid worker report: " + str(exc)
     receipt["success"] = process.returncode == 0 and "failure" not in receipt
     persist()
     return 0 if receipt["success"] else 1

@@ -258,17 +258,20 @@ def supervision_identity(claimed_parent, expected_prefix, stream):
                 process_image=image, prefix=sys.prefix, isolated=True)
 
 
-def supervised_worker(description, argv=None):
+def supervised_worker(description, argv=None, *, require_wheel=False, configure_parser=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--swconst", type=Path, required=True)
     parser.add_argument("--drawing-template", type=Path, required=True)
     parser.add_argument("--source-head", required=True)
-    parser.add_argument("--wheel", type=Path, help="exact wheel installed in this Python environment")
+    parser.add_argument("--wheel", type=Path, required=require_wheel,
+                        help="exact wheel installed in this Python environment")
     parser.add_argument("--execute-owned-native", action="store_true")
     parser.add_argument("--supervision-probe", action="store_true")
     parser.add_argument("--watchdog-pid", type=int, required=True)
     parser.add_argument("--watchdog-prefix", required=True)
+    if configure_parser is not None:
+        configure_parser(parser)
     args = parser.parse_args(argv)
     if sys.platform != "win32" or args.execute_owned_native == args.supervision_probe:
         parser.error("native Windows and exactly one of --execute-owned-native or --supervision-probe required")
