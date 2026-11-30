@@ -813,7 +813,8 @@ def export_active_windows_document(
     if (os.path.lexists(output_path) if normalize else output_path.exists()) and not overwrite:
         result["error"] = {
             "type": "OutputExists",
-            "message": "output already exists; use --overwrite to replace it",
+            "message": ("output already exists; choose a new output name" if normalize
+                        else "output already exists; use --overwrite to replace it"),
         }
         return result
 

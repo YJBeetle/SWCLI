@@ -239,6 +239,22 @@ class PeriodicTests(unittest.TestCase):
                     self.assertEqual(Path(result["step_normalization"]["original_path"]).read_bytes(), data)
                     self.assertEqual(target.read_bytes() if race else target.exists(), b"race won" if race else False)
 
+    def test_explicit_lossy_existing_output_requires_new_name_before_native_save(self):
+        self.enable_lossy_fixture()
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "existing.step"
+            target.write_bytes(b"keep existing")
+            result = self.adapter(target, False, normalization="lossy-default-ids")
+            self.assertEqual(result["error"], {
+                "type": "OutputExists",
+                "message": "output already exists; choose a new output name",
+            })
+            self.assertEqual(target.read_bytes(), b"keep existing")
+            self.assertFalse(evidence_path(target).exists())
+            self.doc.SaveAs3.assert_not_called()
+            self.app.GetCurrentLanguage.assert_not_called()
+            self.assertEqual(self.writes, [])
+
     def test_explicit_lossy_export_refuses_existing_evidence_english_and_other_geometry(self):
         self.enable_lossy_fixture()
         mode = "lossy-default-ids"
