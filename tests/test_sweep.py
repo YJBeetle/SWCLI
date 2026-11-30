@@ -2,9 +2,8 @@
 
 import math
 from types import SimpleNamespace
-from unittest.mock import Mock
-
-import pytest
+import unittest
+from unittest.mock import Mock, patch
 
 from swcli.cli import _typed_operation, build_parser
 from swcli.hosts import windows_sweeps as native
@@ -15,29 +14,10 @@ from swcli.sweep_geometry import verify_sweep_metrics
 PARAMETERS = {"sketch_id": "s-circle", "path_sketch_id": "s-linexx"}
 
 
-def test_sweep_cli_catalog_and_cas():
-    args = build_parser().parse_args([
-        "feature", "sweep", "s-circle", "s-linexx", "--document", "d-target",
-        "--if-update-stamp", "12", "--lease", "l-abcdefghjkmn", "--json",
-    ])
-    assert _typed_operation(args) == (
-        "feature.sweep", PARAMETERS, True, "d-target", 12, "l-abcdefghjkmn",
-    )
-    assert OPERATION_CATALOG["feature.sweep"].lease_guarded
-    with pytest.raises(ValueError, match="expected_update_stamp"):
-        validate_operation_request("feature.sweep", PARAMETERS, document_id="d-target")
+def make_host(test):
+    def replace(name, value):
+        test.enter_patch(patch.object(native, name, value))
 
-
-def test_cylinder_oracle():
-    metrics = dict(solid_body_count=1, volume_mm3=750 * math.pi,
-                   surface_area_mm2=350 * math.pi, centroid_mm=dict(x=0, y=15, z=0))
-    verify_sweep_metrics(metrics)
-    with pytest.raises(ValueError, match="centroid"):
-        verify_sweep_metrics(dict(metrics, centroid_mm=dict(x=0, y=0, z=15)))
-
-
-@pytest.fixture
-def host(monkeypatch):
     profile = Mock()
     path = Mock()
     selected = {1: profile, 4: path}
@@ -55,52 +35,81 @@ def host(monkeypatch):
         FeatureManager=manager, ClearSelection2=Mock(),
     )
     profile.Select2.return_value = path.Select2.return_value = True
-    monkeypatch.setattr(native, "_native_sweep_id", lambda app: 77)
-    monkeypatch.setattr(native, "_state", lambda app, doc: (
+    replace("_native_sweep_id", lambda app: 77)
+    replace("_state", lambda app, doc: (
         dict(configuration="Default", editing=False, update_stamp=1), None, document))
-    monkeypatch.setattr(native, "_same", lambda app, left, right: left is right)
-    monkeypatch.setattr(native, "_is_source", lambda app, left, right: left is right)
-    monkeypatch.setattr(native, "_running_command", lambda app: dict(ui_active=False))
-    monkeypatch.setattr(native, "_unabsorbed_profile", lambda app, doc, feature: feature)
-    monkeypatch.setattr(native, "verify_sweep_source_geometry", Mock())
+    replace("_same", lambda app, left, right: left is right)
+    replace("_is_source", lambda app, left, right: left is right)
+    replace("_running_command", lambda app: dict(ui_active=False))
+    replace("_unabsorbed_profile", lambda app, doc, feature: feature)
+    replace("verify_sweep_source_geometry", Mock())
     return SimpleNamespace(document=document, profile=profile, path=path, manager=manager, feature=feature)
 
 
-def test_existing_body_rejects_before_selection_or_creation(host):
-    host.document.GetBodies2.return_value = (object(),)
-    result, feature = native.create_sweep_windows_with_handle(
-        app=object(), document=host.document, profile=host.profile, path=host.path, expected_update_stamp=1)
-    assert feature is None
-    assert result["error"]["type"] == "SweepBodyConflict"
-    assert not any(result["mutation"].values())
-    host.profile.Select2.assert_not_called()
-    host.manager.CreateDefinition.assert_not_called()
-    validate_operation_result("feature.sweep", dict(result, **PARAMETERS))
+class SweepTests(unittest.TestCase):
+    def enter_patch(self, patcher):
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_sweep_cli_catalog_and_cas(self):
+        args = build_parser().parse_args([
+            "feature", "sweep", "s-circle", "s-linexx", "--document", "d-target",
+            "--if-update-stamp", "12", "--lease", "l-abcdefghjkmn", "--json",
+        ])
+        assert _typed_operation(args) == (
+            "feature.sweep", PARAMETERS, True, "d-target", 12, "l-abcdefghjkmn",
+        )
+        assert OPERATION_CATALOG["feature.sweep"].lease_guarded
+        with self.assertRaisesRegex(ValueError, "expected_update_stamp"):
+            validate_operation_request("feature.sweep", PARAMETERS, document_id="d-target")
 
 
-def test_definition_first_failure_retains_created_feature_and_cleanup(host, monkeypatch):
-    def fail(*args):
-        raise RuntimeError("first native readback error")
-
-    monkeypatch.setattr(native, "observe_sweep_definition", fail)
-    host.document.ClearSelection2.side_effect = (None, RuntimeError("cleanup error"))
-    result, feature = native.create_sweep_windows_with_handle(
-        app=object(), document=host.document, profile=host.profile, path=host.path, expected_update_stamp=1)
-    host.profile.Select2.assert_called_once_with(False, 1)
-    host.path.Select2.assert_called_once_with(True, 4)
-    host.manager.CreateDefinition.assert_called_once_with(77)
-    assert feature is host.feature
-    assert result["error"]["message"] == "first native readback error"
-    assert result["error"]["stage"] == "read-definition"
-    assert all(result["mutation"].values()) and len(result["cleanup_errors"]) == 1
-    validate_operation_result("feature.sweep", dict(result, **PARAMETERS))
+    def test_cylinder_oracle(self):
+        metrics = dict(solid_body_count=1, volume_mm3=750 * math.pi,
+                       surface_area_mm2=350 * math.pi, centroid_mm=dict(x=0, y=15, z=0))
+        verify_sweep_metrics(metrics)
+        with self.assertRaisesRegex(ValueError, "centroid"):
+            verify_sweep_metrics(dict(metrics, centroid_mm=dict(x=0, y=0, z=15)))
 
 
-def test_stamp_is_rechecked_in_the_activated_part(host):
-    result, feature = native.create_sweep_windows_with_handle(
-        app=object(), document=host.document, profile=host.profile, path=host.path,
-        expected_update_stamp=2)
-    assert feature is None
-    assert result["error"]["type"] == "DocumentUpdateConflict"
-    assert not any(result["mutation"].values())
-    host.profile.Select2.assert_not_called()
+    def test_existing_body_rejects_before_selection_or_creation(self):
+        host = make_host(self)
+        host.document.GetBodies2.return_value = (object(),)
+        result, feature = native.create_sweep_windows_with_handle(
+            app=object(), document=host.document, profile=host.profile, path=host.path, expected_update_stamp=1)
+        assert feature is None
+        assert result["error"]["type"] == "SweepBodyConflict"
+        assert not any(result["mutation"].values())
+        host.profile.Select2.assert_not_called()
+        host.manager.CreateDefinition.assert_not_called()
+        validate_operation_result("feature.sweep", dict(result, **PARAMETERS))
+
+
+    def test_definition_first_failure_retains_created_feature_and_cleanup(self):
+        host = make_host(self)
+        def fail(*args):
+            raise RuntimeError("first native readback error")
+
+        self.enter_patch(patch.object(native, "observe_sweep_definition", fail))
+        host.document.ClearSelection2.side_effect = (None, RuntimeError("cleanup error"))
+        result, feature = native.create_sweep_windows_with_handle(
+            app=object(), document=host.document, profile=host.profile, path=host.path, expected_update_stamp=1)
+        host.profile.Select2.assert_called_once_with(False, 1)
+        host.path.Select2.assert_called_once_with(True, 4)
+        host.manager.CreateDefinition.assert_called_once_with(77)
+        assert feature is host.feature
+        assert result["error"]["message"] == "first native readback error"
+        assert result["error"]["stage"] == "read-definition"
+        assert all(result["mutation"].values()) and len(result["cleanup_errors"]) == 1
+        validate_operation_result("feature.sweep", dict(result, **PARAMETERS))
+
+
+    def test_stamp_is_rechecked_in_the_activated_part(self):
+        host = make_host(self)
+        result, feature = native.create_sweep_windows_with_handle(
+            app=object(), document=host.document, profile=host.profile, path=host.path,
+            expected_update_stamp=2)
+        assert feature is None
+        assert result["error"]["type"] == "DocumentUpdateConflict"
+        assert not any(result["mutation"].values())
+        host.profile.Select2.assert_not_called()
