@@ -26,6 +26,7 @@ from .document_image_quality import IMAGE_QUALITY_FIELDS, exact_snapshot, linked
 from .document_annotations import ANNOTATION_FIELDS
 from .document_detailing import DETAILING_FIELDS, detailing_options_schema
 from .document_detailing_lines import DETAILING_LINE_FIELDS, DETAILING_LINE_SNAPSHOT_FIELDS, detailing_line_options_schema
+from .document_detailing_part_slot import PART_SLOT_FIELD, PART_SLOT_GUARDS, part_slot_options_schema
 from .document_preferences_schemas import (
     document_preference_result_fields, validate_document_preference_result_values,
 )
@@ -672,6 +673,17 @@ _RESULT_FIELDS = {
     "document.detailing-line-option-set": (
         {"field": {"enum": list(DETAILING_LINE_FIELDS)}, "before": detailing_line_options_schema(),
          "options": detailing_line_options_schema(), "changed": BOOL, "mutation": METADATA_MUTATION,
+         "write_enabled": BOOL, "native_return": {"type": ["boolean", "null"]}},
+        ("session_id", "document", "field", "before", "options", "changed", "mutation", "write_enabled"),
+    ),
+    "document.detailing-part-slot-options": (
+        {"options": part_slot_options_schema(), "write_enabled": BOOL},
+        ("session_id", "document", "options", "write_enabled"),
+    ),
+    "document.detailing-part-slot-option-set": (
+        {"field": {"enum": [PART_SLOT_FIELD]}, "before": part_slot_options_schema(),
+         "options": part_slot_options_schema(), "after_set": part_slot_options_schema(),
+         "after_dirty": part_slot_options_schema(), "changed": BOOL, "mutation": METADATA_MUTATION,
          "write_enabled": BOOL, "native_return": {"type": ["boolean", "null"]}},
         ("session_id", "document", "field", "before", "options", "changed", "mutation", "write_enabled"),
     ),
@@ -3158,6 +3170,18 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name == "document.detailing-part-slot-option-set" and result["ok"] is True:
+        before, after = result["before"], result["options"]
+        changed = before[PART_SLOT_FIELD] != after[PART_SLOT_FIELD]
+        if (result["write_enabled"] is not True or result["document"]["active"] is not False
+                or any(before[key] is not value or after[key] is not value for key, value in PART_SLOT_GUARDS.items())
+                or result["changed"] is not changed
+                or result["mutation"] != {"attempted": changed, "may_have_changed": changed}
+                or (changed and (result["document"]["modified"] is not True
+                                 or result.get("native_return") is not True
+                                 or result.get("after_set") != after or result.get("after_dirty") != after))
+                or (not changed and any(key in result for key in ("native_return", "after_set", "after_dirty")))):
+            raise OperationResultInvalid(name + ": inconsistent part-slot mutation lifecycle")
     if name == "document.detailing-line-option-set" and result["ok"] is True:
         before, after, field = result["before"], result["options"], result["field"]
         changed = before[field] != after[field]

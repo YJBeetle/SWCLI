@@ -1,0 +1,93 @@
+{
+  "head": "40dfa74834b0550a64b97b5ba3ffe39aeca4cf94",
+  "elapsed_seconds": 32.19557237500001,
+  "host": {
+    "process_id": 1636,
+    "revision": "33.5.0",
+    "owned": true,
+    "visible": false
+  },
+  "catalog_before": 0,
+  "catalog_after": 0,
+  "native_before": [],
+  "native_during": [
+    1636
+  ],
+  "native_after": [],
+  "owned_exit_confirmed": true,
+  "report_sha256": "fa75379e1f278dd3a1977ab38ae6bd1b02cc90aedd613d63b67ccddb88b056e5",
+  "trace_sha256": "5364ea9137668f0395067bf3c91a9401e963e14502f05409e19ec93a05b7ae07",
+  "archive_sha256": "6300153b1c1bdd23b86c994114cd173933f6b246b046e18f4d47d16f7a949a39",
+  "native_calls": {
+    "getters": 128,
+    "setters": 2,
+    "save_as3": 2,
+    "open_doc6": 3,
+    "close_doc": 4
+  },
+  "watchdog_success": true,
+  "worker_success": true,
+  "returncode": 0,
+  "guest_exit": 0,
+  "first_business_error": null,
+  "failure": null,
+  "watchdog_failure": null,
+  "first_progress_error": null,
+  "cleanup_errors": [],
+  "cases": [
+    {
+      "name": "part-slot-enabled.SLDDRW",
+      "before": false,
+      "after": true,
+      "read_only": true,
+      "file_sha256": "6752cd0269d0142231f19d667d6a60de14839ad82266da8bf8141ec3a50a4501",
+      "bytes": 26241,
+      "save": [
+        true,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "part-slot-disabled.SLDDRW",
+      "before": true,
+      "after": false,
+      "read_only": true,
+      "file_sha256": "1b1184b6b5fdf5cbea6cdab3eb7c5d3cbe1c1c6524a47eb2f99d97c64ab26b77",
+      "bytes": 25620,
+      "save": [
+        true,
+        0,
+        0
+      ]
+    }
+  ],
+  "profile": "drawing-detailing-part-slot-write-v1",
+  "public_acceptance": false,
+  "full_acceptance_eligible": false,
+  "native_evidence_inventory_sha256": "9d3f0049b0a963201558c43e51f29fecfcf2a988086e2635fc02792a1e0407a9",
+  "source_packet_sha256": "383c3aeaf9282298d9282af1ed0cf5989cab42b1bdda9962529657070268a472",
+  "wheel_sha256": "51d7e604023d651b8a9425a5d59b2f84d2542adfe5280d074d0328f3be9c551a",
+  "installed_swconst_sha256": "95e36f79890b9dcfb6048218af1f46e2244df60e689a7fba62091e37d47005d6",
+  "gb_a4_template_sha256": "8662d4f8719a39fb18ebdc9e1cf363a71162c1c0c6d660db5ce04fe118d25783",
+  "no_setter_cases": [
+    "same value",
+    "stale snapshot",
+    "stale update stamp",
+    "retired lease",
+    "actual readonly"
+  ],
+  "declared_scope": "empty first-angle single-sheet GB A4, normal sheet context, background behind a part, seven guards",
+  "automatic_annotation_insertion_measured": false,
+  "get_properties2_native": [
+    6.0,
+    13.0,
+    1.0,
+    1.0,
+    1.0,
+    0.297,
+    0.21,
+    1.0
+  ],
+  "validated_readonly": true
+}

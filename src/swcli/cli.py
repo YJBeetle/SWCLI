@@ -32,6 +32,7 @@ from .document_annotations import ANNOTATION_FIELDS
 from .document_detailing import DETAILING_FIELDS
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES
 from .document_detailing_lines import DETAILING_LINE_FIELDS
+from .document_detailing_part_slot import PART_SLOT_FIELD
 from .document_annotation_fonts import ANNOTATION_FONT_WRITABLE_FIELDS
 from .document_display_options import DISPLAY_FIELDS
 from .document_drafting_standard import NAMED_DRAFTING_STANDARDS
@@ -460,6 +461,18 @@ def build_parser() -> argparse.ArgumentParser:
     line_defaults_editor.add_argument("value", choices=("true", "false"))
     line_defaults_editor.add_argument("--if-options", required=True, help="complete four-boolean observed options JSON")
     line_defaults_editor.add_argument("--json", action="store_true", dest="as_json")
+    part_slot_reader = document_commands.add_parser("detailing-part-slot-options", help="read the eight part-slot drawing defaults")
+    add_document_selector(part_slot_reader)
+    part_slot_reader.add_argument("--json", action="store_true", dest="as_json")
+    part_slot_writer = document_commands.add_parser("detailing-part-slot-option-set", help="edit the calibrated part-slot drawing default")
+    part_slot_writer.add_argument("--document", dest="document_id", required=True, help="exact d- document ID")
+    part_slot_writer.add_argument("--if-update-stamp", dest="expected_update_stamp", required=True, type=int)
+    add_lease_token(part_slot_writer, required=True)
+    part_slot_writer.add_argument("field", choices=(PART_SLOT_FIELD,))
+    part_slot_writer.add_argument("value", choices=("true", "false"))
+    part_slot_writer.add_argument("--if-options", required=True, type=_document_preference_json,
+                                  help="complete eight-boolean observed options JSON")
+    part_slot_writer.add_argument("--json", action="store_true", dest="as_json")
     units_parser = document_commands.add_parser("units", help="read document length display units")
     add_document_selector(units_parser)
     units_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -1756,6 +1769,13 @@ def _typed_operation(
         if command == "detailing-line-option-set":
             return ("document.detailing-line-option-set", {"field": args.field, "value": args.value == "true",
                     "expected_options": json.loads(args.if_options)}, args.as_json, args.document_id,
+                    args.expected_update_stamp, args.lease_id)
+        if command == "detailing-part-slot-options":
+            return ("document.detailing-part-slot-options", {}, args.as_json, args.document_id,
+                    args.expected_update_stamp, None)
+        if command == "detailing-part-slot-option-set":
+            return ("document.detailing-part-slot-option-set", {"field": args.field, "value": args.value == "true",
+                    "expected_options": args.if_options}, args.as_json, args.document_id,
                     args.expected_update_stamp, args.lease_id)
         if command == "units":
             return ("document.units", {}, args.as_json, args.document_id,

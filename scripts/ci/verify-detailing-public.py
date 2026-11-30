@@ -24,8 +24,9 @@ require = support.require
 
 
 class DetailingTrace:
-    def __init__(self, path, *, snapshot_width=2):
+    def __init__(self, path, *, snapshot_width=2, auxiliary_getters=()):
         self.snapshot_width = snapshot_width
+        self.auxiliary_getters = frozenset(auxiliary_getters)
         self.path, self.requests, self.worker = path, set(), None
         self.proofs = []
 
@@ -69,7 +70,8 @@ class DetailingTrace:
                 and names.count("IModelDoc2.SetSaveFlag") <= setters, "native getter/setter/dirty count differs")
         require(not any("SetUserPreference" in name and name != "IModelDocExtension.SetUserPreferenceToggle"
                         for name in names), "public detailing operation reached an unrequested preference setter")
-        preference_calls = [name for name in names if "UserPreference" in name or name == "IModelDoc2.SetSaveFlag"]
+        preference_calls = [name for name in names if name not in self.auxiliary_getters
+                            and ("UserPreference" in name or name == "IModelDoc2.SetSaveFlag")]
         expected = (["IModelDocExtension.GetUserPreferenceToggle"] * self.snapshot_width if not setters else
                     ["IModelDocExtension.GetUserPreferenceToggle"] * self.snapshot_width
                     + ["IModelDocExtension.SetUserPreferenceToggle"]
@@ -82,6 +84,8 @@ class DetailingTrace:
         self.requests.add(request_id)
         proof = dict(request_id=request_id, operation=operation, worker_pid=worker,
                      getters=getters, setters=setters, dirty_calls=names.count("IModelDoc2.SetSaveFlag"))
+        if self.auxiliary_getters:
+            proof["auxiliary_getters"] = {name: names.count(name) for name in sorted(self.auxiliary_getters)}
         self.proofs.append(proof)
         return proof
 
@@ -229,7 +233,7 @@ def run(gate, trace, template):
     gate.record.update(state="completed", success=True, elapsed_seconds=time.monotonic() - gate.group_started)
 
 
-def run_owned_public(gate, template, *, run_gate=run, snapshot_width=2, confirm_exit=None):
+def run_owned_public(gate, template, *, run_gate=run, snapshot_width=2, confirm_exit=None, auxiliary_getters=()):
     directory, endpoint = gate.directory, gate.endpoint
     trace_path = directory / "trace.jsonl"
     gate.record["success"] = False
@@ -258,7 +262,7 @@ def run_owned_public(gate, template, *, run_gate=run, snapshot_width=2, confirm_
                 require(payload.get("error", {}).get("code") in ("ConnectionRefusedError", "Starting", "TimeoutError", "ConnectionResetError")
                         and time.monotonic() - started < 180, "daemon startup failed or timed out")
                 time.sleep(1)
-            trace = DetailingTrace(trace_path, snapshot_width=snapshot_width)
+            trace = DetailingTrace(trace_path, snapshot_width=snapshot_width, auxiliary_getters=auxiliary_getters)
             gate.record["native_call_proofs"] = trace.proofs
             run_gate(gate, trace, template)
             gate.record["native_call_proofs"] = trace.proofs

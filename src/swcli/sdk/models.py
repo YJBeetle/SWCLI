@@ -1157,6 +1157,50 @@ class DocumentDetailingLineOptionSetResult(_DocumentDetailingLineOptionSetResult
     native_return: Union[bool, None]
 
 
+DocumentDetailingPartSlotOptionsParameters = DocumentLineFontParameters
+
+
+class _DocumentDetailingPartSlotOptionsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.detailing-part-slot-options']
+
+
+class DocumentDetailingPartSlotOptionsResult(_DocumentDetailingPartSlotOptionsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    options: Dict[str, JSONValue]
+    write_enabled: bool
+
+
+class DocumentDetailingPartSlotOptionSetParameters(TypedDict):
+    field: Literal['auto_center_marks.part_slots']
+    value: bool
+    expected_options: Dict[str, JSONValue]
+
+
+class _DocumentDetailingPartSlotOptionSetResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.detailing-part-slot-option-set']
+
+
+class DocumentDetailingPartSlotOptionSetResult(_DocumentDetailingPartSlotOptionSetResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    field: Literal['auto_center_marks.part_slots']
+    before: Dict[str, JSONValue]
+    options: Dict[str, JSONValue]
+    after_set: Dict[str, JSONValue]
+    after_dirty: Dict[str, JSONValue]
+    changed: bool
+    mutation: DrawingStandardViewsResultMutation
+    write_enabled: bool
+    native_return: Union[bool, None]
+
+
 DocumentTolerancesParameters = DocumentLineFontParameters
 
 

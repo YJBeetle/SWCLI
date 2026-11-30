@@ -25,6 +25,7 @@ from .document_image_quality import IMAGE_QUALITY_FIELDS, quality_schema, value_
 from .document_annotations import ANNOTATION_FIELDS, annotation_value_schema, validate_annotation_value
 from .document_detailing import DETAILING_FIELDS, detailing_options_schema, validate_detailing_options
 from .document_detailing_lines import DETAILING_LINE_FIELDS, detailing_line_options_schema, validate_detailing_line_edit
+from .document_detailing_part_slot import PART_SLOT_FIELD, part_slot_options_schema, validate_part_slot_edit
 from .document_preferences_schemas import (
     document_preference_parameters, validate_document_preference_request,
 )
@@ -364,6 +365,18 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         required=("field", "value", "expected_options"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description="Writes require native SOLIDWORKS 33.5.0 with part hole marks on and part fillet marks off.",
+    ),
+    "document.detailing-part-slot-options": _operation(
+        "document.detailing-part-slot-options", **_DOCUMENT_READ_CONTEXT,
+        description="Read eight drawing defaults on native SOLIDWORKS 33.5.0, with part-slot write eligibility.",
+    ),
+    "document.detailing-part-slot-option-set": _operation(
+        "document.detailing-part-slot-option-set",
+        {"field": _string(enum=[PART_SLOT_FIELD]), "value": _boolean(),
+         "expected_options": part_slot_options_schema()},
+        required=("field", "value", "expected_options"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Set the part-slot default on an empty first-angle GB A4 background drawing, using all eight observed values.",
     ),
     "document.tolerances": _operation("document.tolerances", **_DOCUMENT_READ_CONTEXT),
     "document.tolerance-set": _operation(
@@ -937,6 +950,10 @@ def validate_operation_request(
     if operation == "document.annotation-option-set":
         validate_annotation_value(parameters["field"], parameters["value"])
         validate_annotation_value(parameters["field"], parameters["expected_value"], writable=False)
+    if operation == "document.detailing-part-slot-option-set":
+        if not isinstance(document_id, str) or not document_id.startswith("d-"):
+            raise ValueError("part-slot writes require an explicit d- document ID")
+        validate_part_slot_edit(parameters["field"], parameters["value"], parameters["expected_options"])
     if operation == "document.detailing-line-option-set":
         validate_detailing_line_edit(parameters["field"], parameters["value"], parameters["expected_options"])
     if operation == "document.detailing-option-set":

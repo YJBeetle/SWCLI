@@ -77,3 +77,13 @@ SOLIDWORKS 2025 产品帮助将四项列在工程图 Document Properties → Det
 - 两条边各只调用一次 `IModelDocExtension.SaveAs3`，要求实际返回 `True/0/0`。保存文件为 `part-slot-enabled.SLDDRW`、`part-slot-disabled.SLDDRW`。每份关闭后用 `OpenDoc6` 实际只读重开，校验新的文档 ID、八项、版式、前台和再次关闭后的字节摘要。保留整个输出目录，含供反向输入的 `work/part-slot-enabled-working-copy.SLDDRW`。
 - `watchdog.json` 记录真实监督子进程和超时，`private-write/report.json` 记录输入、逐阶段回执、首错及正常清理，`private-write/native-trace.jsonl` 保存带 worker PID 的调用边界。失败停止后续用例，保留部分修改回执及现有原件。要求空 CAD → 唯一 owned PID → 空 CAD、空文档目录以及保留句柄确认退出。阶段 600 秒、整组 1800 秒，预留 3–6 分钟。
 - 通过仅对该 Windows 修订、模板和字段的存储与拒绝语义成立。公开 schema、操作目录和产品 allowlist 不载入此门禁。自动插入标记另验。
+
+## 公开候选验收
+
+私有原生结果见 [两条边的证据摘要](../evidence/detailing-part-slot-private-20261130.json)。新增 `document.detailing-part-slot-options` 和 `document.detailing-part-slot-option-set`。原有两键和四键读取保持原合同，新读取返回八值与 `write_enabled`。
+
+公开写入仍限制 SOLIDWORKS 33.5.0 原生 Windows、单张无模型视图的普通 GB A4 第一角图纸、与前台零件区分的明确后台图纸 ID、匹配的七项校准值、八项 CAS、有效 lease 和当前 stamp。文件保存是独立操作。实际插入标记另验。
+
+独立 Windows 原生验收用候选仓库的 `scripts/ci/run-detailing-part-slot-public.py`，参数与私有入口一致，授权旗标用 `--execute-owned-native-public`。脚本启动独占的安装态 CLI/daemon，执行两条边与同值、陈旧 stamp、退役 lease、快照冲突和只读对照。每条边只用一次 `SaveAs3` 并验证 `True/0/0`，然后关闭原件，以 `document open --mode resolved --read-only` 调用 `OpenDoc7`。验收读取 COM 的 `actual_read_only`、`view_only`、`detailing_mode` 和零条模型视图统计，并校验八值及文件 SHA-256。空图的模型视图装入模式观察为 `unknown`，上述实际只读和普通图纸模式标志仍须明确返回。
+
+公开原件保留整个监督目录，包括 `public/public-detailing-part-slot.json`、守卫调用的原始 daemon trace、两个 `public-part-slot-*.SLDDRW`、独立反向工作副本，以及正常退出的原始输出。候选公开门禁通过后，合入仍待独立审查。
