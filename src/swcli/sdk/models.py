@@ -3159,21 +3159,63 @@ class DimensionSetResult(_DimensionSetResultRequired, total=False):
     final_state: DimensionDiscoverDiameterResultObservationBefore
 
 
-class FeatureSweepParameters(TypedDict):
+class FeatureLoftParameters(TypedDict):
     sketch_id: str
-    path_sketch_id: str
+    end_sketch_id: str
 
 
-class FeatureSweepResultMutation(TypedDict):
+class FeatureLoftResultMutation(TypedDict):
     attempted: bool
     creation_returned: bool
     may_have_changed: bool
 
 
-class FeatureSweepResultFeature(TypedDict, total=False):
+class FeatureLoftResultFeature(TypedDict, total=False):
     name: str
     type: str
     feature_id: str
+
+
+class FeatureLoftResultDefinition(TypedDict):
+    ordered_profiles_match: Literal[True]
+    profile_count: Literal[2]
+    thin: Literal[False]
+    guide_count: Literal[0]
+
+
+class FeatureLoftResultBoundingBox(TypedDict):
+    method: Literal['IBody2.GetBodyBox']
+    accuracy: Literal['approximate']
+    coordinate_system: Literal['model']
+    maximum_component_error_mm: float
+    minimum_mm: List[float]
+    maximum_mm: List[float]
+
+
+class _FeatureLoftResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.loft']
+    sketch_id: str
+    end_sketch_id: str
+    mutation: FeatureLoftResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureLoftResult(_FeatureLoftResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature: FeatureLoftResultFeature
+    definition: FeatureLoftResultDefinition
+    metrics: FeatureSetDepthResultMeasurementBefore
+    bounding_box: FeatureLoftResultBoundingBox
+    diagnostics: DocumentCreateResultDiagnostics
+
+
+class FeatureSweepParameters(TypedDict):
+    sketch_id: str
+    path_sketch_id: str
 
 
 class FeatureSweepResultDefinition(TypedDict, total=False):
@@ -3190,7 +3232,7 @@ class _FeatureSweepResultRequired(TypedDict):
     action: Literal['feature.sweep']
     sketch_id: str
     path_sketch_id: str
-    mutation: FeatureSweepResultMutation
+    mutation: FeatureLoftResultMutation
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
@@ -3199,7 +3241,7 @@ class FeatureSweepResult(_FeatureSweepResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    feature: FeatureSweepResultFeature
+    feature: FeatureLoftResultFeature
     definition: FeatureSweepResultDefinition
     metrics: FeatureSetDepthResultMeasurementBefore
     diagnostics: DocumentCreateResultDiagnostics
@@ -3230,7 +3272,7 @@ class _FeatureRevolveResultRequired(TypedDict):
     ok: bool
     action: Literal['feature.revolve']
     sketch_id: str
-    mutation: FeatureSweepResultMutation
+    mutation: FeatureLoftResultMutation
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
@@ -3242,7 +3284,7 @@ class FeatureRevolveResult(_FeatureRevolveResultRequired, total=False):
     expected_profile_mm: List[float]
     axis_mm: List[float]
     angle_deg: float
-    feature: FeatureSweepResultFeature
+    feature: FeatureLoftResultFeature
     standard_front_plane_verified: bool
     standard_origin_plane: Literal['top', 'right']
     definition: FeatureRevolveResultDefinition
@@ -3278,8 +3320,8 @@ class FeatureFilletResult(_FeatureFilletResultRequired, total=False):
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
     radius_mm: float
-    mutation: FeatureSweepResultMutation
-    feature: FeatureSweepResultFeature
+    mutation: FeatureLoftResultMutation
+    feature: FeatureLoftResultFeature
     verification: FeatureFilletResultVerification
     rebuilt: bool
     diagnostics: DocumentCreateResultDiagnostics
@@ -4357,7 +4399,7 @@ class AssemblyMatesCreateParameters(_AssemblyMatesCreateParametersRequired, tota
 class _AssemblyMatesCreateResultRequired(TypedDict):
     ok: bool
     action: Literal['assembly.mates.create']
-    mutation: FeatureSweepResultMutation
+    mutation: FeatureLoftResultMutation
 
 
 class AssemblyMatesCreateResult(_AssemblyMatesCreateResultRequired, total=False):

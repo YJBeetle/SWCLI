@@ -765,6 +765,28 @@ terminal result, including failure; a genuinely new retry needs a new ID.
 This bounded in-memory cache is lost on daemon restart, not a durable
 exactly-once log. Unknown outcomes require inspection, not blind retries.
 
+### Equal-section loft
+
+`feature.loft` supports native Windows SOLIDWORKS 2025 SP5 (`33.5.0`) for a
+body-free, single-configuration part. Supply two registered, distinct and
+unabsorbed sketch IDs in order. The first is a full Ø10 mm circle centered
+on the Top origin frame. The second is an equal coaxial circle on the same
+frame offset to model Y = +30 mm. The operation requires the document ID,
+an active lease held by the calling session, and the current update stamp.
+
+```sh
+swcli feature loft START_SKETCH_ID END_SKETCH_ID --document DOCUMENT_ID \
+  --if-update-stamp STAMP --lease LEASE_ID --json
+```
+
+The SDK entry is `client.feature.loft`. MCP uses `execute` with operation
+`feature.loft` and parameter keys `sketch_id` and `end_sketch_id`. The operation
+creates a native loft boss, verifies the ordered section bindings and returns
+the exact feature handle and kernel measurements. Volume and area each have
+a 0.01% relative bound against the ideal cylinder. The centroid bound is
+0.0001 mm per axis and the approximate bounding box bound is 0.25 mm per
+component. Inspect the mutation receipt before retrying a failed write.
+
 ### Bounded revolve boss
 
 `feature.revolve` supports only native Windows SOLIDWORKS revision `33.5.0`.

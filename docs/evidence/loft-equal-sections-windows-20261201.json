@@ -1,0 +1,223 @@
+{
+  "schema_version": 1,
+  "acceptance_date": "2026-12-01",
+  "scope": "private-native-equal-section-loft",
+  "source_commit": "5baad4c2f710c328f0397ad0d4aa1625e8977652",
+  "base_wheel_sha256": "00e6e8365a24dbec7273cc34c52cdbd098b6b618662cf0aaf11068b82ce104e5",
+  "solidworks_revision": "33.5.0",
+  "feature_type": "Blend",
+  "section_diameter_mm": 10,
+  "ordered_model_y_mm": [
+    0,
+    30
+  ],
+  "definition": {
+    "ordered_profiles_match": true,
+    "profile_count": 2,
+    "thin": false,
+    "guide_count": 0
+  },
+  "mutation": {
+    "attempted": true,
+    "creation_returned": true,
+    "may_have_changed": true
+  },
+  "section_evidence": [
+    {
+      "model_to_sketch_transform": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        -1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "segments": [
+        {
+          "index": 0,
+          "type_code": 1,
+          "construction": false,
+          "geometry": {
+            "kind": "arc",
+            "complete_circle": true,
+            "radius_mm": 5.0,
+            "center_mm": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "model_to_sketch_transform": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        -1.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.03,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "segments": [
+        {
+          "index": 0,
+          "type_code": 1,
+          "construction": false,
+          "geometry": {
+            "kind": "arc",
+            "complete_circle": true,
+            "radius_mm": 5.0,
+            "center_mm": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "metric_comparison": {
+    "maximum_relative_volume_area_error": 0.0001,
+    "maximum_centroid_error_mm": 0.0001,
+    "volume_mm3": {
+      "ideal": 2356.194490192345,
+      "native": 2356.108904342432,
+      "signed_difference": -0.08558584991260432,
+      "signed_relative_difference": -3.632376285949876e-05
+    },
+    "surface_area_mm2": {
+      "ideal": 1099.5574287564275,
+      "native": 1099.5182628663545,
+      "signed_difference": -0.03916589007303628,
+      "signed_relative_difference": -3.561968574695725e-05
+    },
+    "centroid_mm": {
+      "x": {
+        "ideal": 0,
+        "native": 3.929464864039809e-06,
+        "signed_difference": 3.929464864039809e-06
+      },
+      "y": {
+        "ideal": 15,
+        "native": 15.000000000000002,
+        "signed_difference": 1.7763568394002505e-15
+      },
+      "z": {
+        "ideal": 0,
+        "native": -2.5919342004553194e-05,
+        "signed_difference": -2.5919342004553194e-05
+      }
+    }
+  },
+  "bounding_box": {
+    "method": "IBody2.GetBodyBox",
+    "accuracy": "approximate",
+    "coordinate_system": "model",
+    "maximum_component_error_mm": 0.25,
+    "minimum_mm": [
+      -5.096173597983849,
+      -0.09617359798384865,
+      -5.096173597983849
+    ],
+    "maximum_mm": [
+      5.096173597983849,
+      30.096173597983846,
+      5.096173597983849
+    ]
+  },
+  "save": {
+    "save_attempted": true,
+    "api_saved": true,
+    "save_errors": 0,
+    "save_warnings": 0
+  },
+  "reopen_mode": {
+    "requested": "resolved",
+    "actual": "resolved",
+    "matches_request": true,
+    "options": {},
+    "view_only": false,
+    "actual_read_only": true
+  },
+  "reopen_errors": 0,
+  "reopen_warnings": 0,
+  "reopen_measurements_equal": true,
+  "reopen_definition_equal": true,
+  "reopen_bounding_box_equal": true,
+  "definition_probe_update_stamps": {
+    "before": 146,
+    "after": 148
+  },
+  "refusal_errors": {
+    "reversed_sections": {
+      "type": "ValueError",
+      "message": "section frame or offset differs"
+    },
+    "duplicate": {
+      "type": "ValueError",
+      "message": "first loft requires an empty part"
+    },
+    "read_only": {
+      "type": "ValueError",
+      "message": "expected a writable idle single-configuration part"
+    }
+  },
+  "output_sha256": "ab7800b2eb4081c4307acec3507b2c067ed801b076d3c953ff94d951818c559a",
+  "output_bytes": 71377,
+  "first_startup_failure": "ModuleNotFoundError: No module named 'gate_support'",
+  "first_native_gate_failure": {
+    "error": {
+      "type": "ValueError",
+      "message": "sweep volume_mm3 differs from the analytic cylinder"
+    },
+    "mutation": {
+      "attempted": true,
+      "creation_returned": true,
+      "may_have_changed": true
+    },
+    "metrics": {
+      "solid_body_count": 1,
+      "volume_mm3": 2356.108904342432,
+      "surface_area_mm2": 1099.5182628663545,
+      "centroid_mm": {
+        "x": 3.929464864039809e-06,
+        "y": 15.000000000000002,
+        "z": -2.5919342004553194e-05
+      }
+    }
+  },
+  "process_exits": {
+    "fixture": 0,
+    "driver": 0
+  },
+  "original_archives": {
+    "attempt-01.zip": "23ffb27fd9cdb6db0ac3d2c0a04b3a926fc16d8770f9d080fc97589737736bd3",
+    "attempt-02.zip": "bb5b2b7dbe4f0ce7163a954b95d2b2f2fca78cc5a7b0ba19ddbc5252f959051f",
+    "attempt-03.zip": "32f4d7af4b5da39c2b6be87930a79a25c73aaba02bb05b088340f0ac2582d345"
+  },
+  "formal_audit_sha256": "86f24ac4d554b5ec0e9060fece753e245c32ca1c24428d56b83cbde19e10e2d3",
+  "public_transport_native_acceptance": false,
+  "release_eligible": false
+}

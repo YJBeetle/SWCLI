@@ -825,6 +825,15 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(fillet_parser)
     fillet_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    loft_parser = feature_commands.add_parser(
+        "loft", help="loft two ordered coaxial 10 mm circles at model Y = 0 and +30 mm"
+    )
+    loft_parser.add_argument("sketch_id")
+    loft_parser.add_argument("end_sketch_id")
+    add_document_selector(loft_parser, require_stamp=True)
+    add_lease_token(loft_parser, required=True)
+    loft_parser.add_argument("--json", action="store_true", dest="as_json")
+
     sweep_parser = feature_commands.add_parser(
         "sweep", help="sweep a 10 mm top-frame circle along a 30 mm front-frame line"
     )
@@ -1531,6 +1540,11 @@ def _typed_operation(
             args.document_id,
             args.expected_update_stamp,
             args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "loft":
+        return (
+            "feature.loft", {"sketch_id": args.sketch_id, "end_sketch_id": args.end_sketch_id},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "sweep":
         return (
