@@ -238,3 +238,13 @@ Windows 原始 `runtime-sets.json` 保留其原始字节，其 JSON writer 现�
 接口参考见 SOLIDWORKS 的
 [CreateCenterLine](https://help.solidworks.com/2024/english/api/sldworksapi/solidworks.interop.sldworks~solidworks.interop.sldworks.isketchmanager~createcenterline.html)
 和 [旋转轴定义读回示例](https://help.solidworks.com/2025/english/api/sldworksapi/Get_Axis_of_Revolve_Feature_Example_VB.htm)。
+
+从 `882ce92` 重建的本机包沿用私有入口，保留原 `9af996f` 历史包。
+单次 `run` 生成原样轨迹、退出状态和产物，`collect` 按原始字节复制并记录摘要。
+`audit-revolve-offset-native.py` 独立核对复制清单、父子进程的精确源码和 wheel、前后
+Console 状态、宿主身份、原生调用顺序和保存重开证据。保留首个原生或 watchdog 失败回执。
+上一步有故障时依然收集原件，审核回执保存在复制目录外。
+
+原 45°、90°、180°、270° 三平面公开矩阵的 12 案和保存文件摘要见
+[历史公开验收](../evidence/revolve-public-vm-2026-11-27.json)。
+本次偏轴组不重跑旧矩阵，定向便携回归分别检查旧公开路由及尚关闭的偏轴公开请求。
