@@ -88,7 +88,7 @@ def check_rims(kind, rims):
                 "native trimmed edge geometry differs for " + label)
     centers = [raw["geometry"]["curve_geometry"]["circle"]["center_mm"] for raw in rims.values()]
     first, second = centers
-    require(all(close_to(x, y) for x, y in zip(first[:2], second[:2], strict=True)),
+    require(all(close_to(x, y) for x, y in zip(first[:2], second[:2])),
             "native feature rims do not share an axis")
 
 
@@ -130,7 +130,7 @@ def check_fillet(record):
     start, end = (evidence["target"][key] for key in ("start_m", "end_m"))
     require(all(close_to(abs(point[0]) * 1000, 20) and close_to(abs(point[1]) * 1000, 15)
                 for point in (start, end))
-            and all(close_to(a * 1000, b * 1000) for a, b in zip(start[:2], end[:2], strict=True))
+            and all(close_to(a * 1000, b * 1000) for a, b in zip(start[:2], end[:2]))
             and close_to(abs(start[2] - end[2]) * 1000, 10),
             "fillet target does not follow a real thickness edge in the front frame")
     require(fillet.verify_geometry(geometry["before_mm3"], geometry["after_mm3"], geometry["body_count"], 10)

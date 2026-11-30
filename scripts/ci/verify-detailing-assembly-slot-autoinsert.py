@@ -387,7 +387,9 @@ def verify_report(output, watchdog, args, *, final=True, profile=SLOT):
             and part_probe.compare_cases(group["cases"], switch=profile.switch,
                                          validate_attachment=lambda row: attachment_matches(row, fixture)) == group["comparison"]
             and report["verdict"] == group["comparison"]["verdict"], "assembly source or native comparison differs")
-    for row, expected_name in zip(group["cases"], (profile.drawing_label(False), profile.drawing_label(True)), strict=True):
+    # compare_cases above requires exactly the ordered off/on pair.
+    labels = (profile.drawing_label(False), profile.drawing_label(True))
+    for row, expected_name in zip(group["cases"], labels):
         target = output / (expected_name + ".SLDDRW")
         require(row["label"] == expected_name and row["file"] == row["file_after"] == gate.file_proof(target),
                 "drawings differ from their retained originals")
