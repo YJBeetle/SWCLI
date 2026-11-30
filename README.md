@@ -598,13 +598,18 @@ verification rejects missing or short embedded BIN data.
 
 For a saved, clean standalone part, `document export out.glb --glb-mode gltf-repack`
 explicitly selects native glTF export followed by GLB packing. The supported
-profile uses one local ASCII BIN filename, untextured materials, and indexed
-triangles reachable from the default scene. It accepts the observed native
-`mesh/` directory layout and the flat `mesh.gltf` / `mesh.bin` pair. Other resource layouts are rejected. The destination
-is published only after geometry, container and source-state verification.
-Both native samples have ASCII source names. Unicode source names still need
-native evidence because the translator can name the BIN after the source.
-See the [native two-part evidence and scope](docs/evidence/glb-part-repack-native-20261130.md).
+profile uses one local BIN, untextured materials, and indexed triangles
+reachable from the default scene. It accepts the native single-level `mesh/`
+layout and the flat `mesh.gltf` / `mesh.bin` pair. The destination is published
+after geometry, container and source-state verification.
+
+The single-level layout also supports the verified Chinese source basename
+`零件1.SLDPRT` and similarly bounded names. The BIN basename can combine
+CP936-encodable CJK Unified Ideographs (U+4E00–U+9FFF) with ASCII letters,
+digits, hyphens and underscores. SWCLI selects the BIN from the staging
+directory and converts only the exact CP936 token for its basename in
+`buffers[0].uri`. The rest of the JSON must be UTF-8. See the
+[native acceptance evidence and scope](docs/evidence/glb-part-repack-native-20261130.md).
 
 Mesh exports use bounded container/basic-geometry checks, not a guarantee of
 watertightness, tessellation accuracy, materials or geometric equivalence.

@@ -1,6 +1,6 @@
 # 独立零件 GLB 合包原生验收
 
-原生验收版本为 `a32be853656073277dcf28515055f9f4f170b75a`，宿主为
+ASCII 样件的原生验收版本为 `a32be853656073277dcf28515055f9f4f170b75a`，宿主为
 Windows 11 IoT Enterprise LTSC、简体中文 SOLIDWORKS 2025 SP5（33.5.0），
 使用独占 Console 1 和同一个受控可见宿主。两个样件均由门禁新建、保存并重新打开。
 Blender 5.3.0 分别导入原生 glTF 和合包 GLB，逐项核对几何、材质、场景 JSON 和 BIN 内容。
@@ -37,29 +37,43 @@ swcli document export out.glb --glb-mode gltf-repack
 默认拒绝覆盖，产物在容器、几何和源状态校验后才发布。
 省略该选项时使用 SOLIDWORKS 原生 GLB 导出及已有内容校验。
 
-`e945b51` 合包仅接受固定的平铺文件对或已验证的单层 `mesh/` 布局、一个同目录 ASCII BIN、
-UTF-8 JSON、无纹理材质与默认场景可达的带索引三角网格。已见的内联正交相机保留。
-多缓冲、外部纹理、扩展、编码 URI、额外目录以及链接均会被拒绝。
-两件的源文件名均为 ASCII 的 `source.SLDPRT`。SOLIDWORKS 在该布局中按源名生成 BIN，
-因此该版本的原生发布证据范围为 ASCII 源名。该版本的 BIN 文件名白名单只接受
-ASCII 字母、数字、连字符和下划线，后缀为 `.bin`。
+合包接受固定的平铺文件对或已验证的单层 `mesh/` 布局、一个同目录 BIN、
+无纹理材质与默认场景可达的带索引三角网格。已见的内联正交相机保留。
+多缓冲、外部纹理、扩展、百分号编码 URI、额外目录以及链接均会被拒绝。
+ASCII 样件使用 `source.SLDPRT` 与 UTF-8 JSON。中文源名的范围见下节。
 
-## 中文源名取证与独立候选
+## 中文源名原生验收
 
-自建圆柱另以 `零件1.SLDPRT` 保存、关闭并重开，用 `e945b51` 发一次显式导出。
-33.5.0 简体中文宿主的 SaveAs3 成功，产出 `mesh/mesh.gltf` 和 `mesh/零件1.bin`。
-该导出回执为 `ExportVerificationFailed`，命中 ASCII 文件名边界，目标 GLB 未发布。
+早期 `e945b51` 取证中，自建 `零件1.SLDPRT` 的 SaveAs3 成功生成
+`mesh/mesh.gltf` 和 `mesh/零件1.bin`，合包因当时的 ASCII 文件名边界返回
+`ExportVerificationFailed`。原生 JSON 中只有根 `buffers[0].uri` 的字符串为
+CP936，场景名和节点名仍为 UTF-8。
 
-- 原生 glTF 为 3,958 字节，SHA256 为 `bdfe3ad05a2a292be3d533ffa5d7031fc64eef0c43c5ce187cc1a6206428d7bb`。
-- 原生 BIN 为 9,360 字节，SHA256 为 `9a641a339bf371c631beb65b5e8fcacfbaefdb406bf24b963c8d8b6aaec21a31`，与 ASCII 圆柱相同。
-- 根缓冲 URI 的 JSON 字符串 token 为 `22c1e3bcfe312e62696e22`，按 CP936 对应 `"零件1.bin"`，没有 BOM 或百分号编码。
-- 场景名 `默认` 和节点名 `零件1` 的原生字节均为 UTF-8。
+最终验收执行版本为 `84c57c18905c873cb95309cea8351e29b2c60a4b`，使用
+SOLIDWORKS 2025 SP5（33.5.0）简体中文宿主和独占 Console 1。
+门禁新建、保存并重开 `零件1.SLDPRT`，一次 `IModelDocExtension.SaveAs3` 后成功发布 GLB，
+保存错误与警告均为 0。再次向已存在的目标请求导出返回 `OutputExists`，
+未调用 SaveAs3，GLB 与源零件的 SHA256 各自保持不变。
 
-独立候选只接受单层 `mesh/` 中已枚举且可用 CP936 表示的中日韩统一表意文字基本区 BIN 名。
-从该文件名构造唯一匹配的 CP936 token，在内存中将其规范化为 UTF-8 JSON 字符串。
-其余 JSON 严格按 UTF-8 校验，并要求规范化字段是根 `buffers[0].uri` 且精确匹配同伴文件。
-同伴路径由暂存目录清单决定。旁文件、额外 URI、混合目录、链接和穿越继续被拒绝。
+| 原件或产物 | 字节数 | SHA256 |
+| --- | ---: | --- |
+| `mesh/mesh.gltf` | 3,956 | `53028343c5b49ff1cc1489e73a9a53d886298de5a958785ed5bb63aae75335b8` |
+| `mesh/零件1.bin` | 9,360 | `9a641a339bf371c631beb65b5e8fcacfbaefdb406bf24b963c8d8b6aaec21a31` |
+| `packed.glb` | 11,020 | `b1da282b11386f3e95c02fef31d055055c1ebcf360d7125d1fa4aa4f8d5a06f8` |
 
-真实原件的离线合包得到 208 个三角面。Blender 5.3.0 对照仅修正 URI 的参考副本，
-确认几何和材质一致。容器 JSON 对照确认场景名、节点名和其余元数据均保留。
-独立候选仍待原生 Windows 发布验证。
+原生 URI 的 CP936 字符串 token 为 `22c1e3bcfe312e62696e22`，
+对应 `"零件1.bin"`。场景 `默认`、节点 `零件1` 的原生 UTF-8 字符串分别为
+`22e9bb98e8aea422`、`22e99bb6e4bbb63122`。
+独立 Blender 5.3.0 对照仅修正 URI 的参考副本，确认 208 个三角面、几何和材质一致。
+容器 JSON 和 BIN 检查确认中文名称、其余元数据和嵌入几何字节均保留。
+
+精确 wheel SHA256 为 `194bc18913caaf0c259c05c1aa2fc7d6e2246c433bbe663af1e243407e4ecce3`，通过 110 项定向测试，
+并在离线回归中逐字节复现两件已验 ASCII 样件的 GLB。
+原生门禁、收证、daemon、SOLIDWORKS、Blender 与 VM 恢复均退出 0。
+原始中文验收回执 SHA256 为 `e53109ed31f7c7287777a6f77db97a93fa7dcf7b47d2bef10d4855fa4a1f0bd1`。
+
+中文 BIN 仅适用单层 `mesh/` 布局。文件主名可含 CP936 可表示的中日韩统一表意文字
+基本区字符（U+4E00–U+9FFF）及 ASCII 字母、数字、连字符和下划线，后缀为 `.bin`。
+合包从实际枚举的同伴文件名构造 CP936 token，只将根 `buffers[0].uri` 中唯一精确匹配的
+SOLIDWORKS 原生字符串规范化为 UTF-8 JSON。其余 JSON 按严格 UTF-8 解析，
+同伴路径由暂存目录清单决定。重复或额外 URI、路径穿越、混合目录及链接均会被拒绝。

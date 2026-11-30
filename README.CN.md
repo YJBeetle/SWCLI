@@ -326,11 +326,14 @@ lease 的边界有意保持狭窄：
 
 GLB 默认使用 SOLIDWORKS 原生转换器。对于已保存且无需重建的独立零件，可用
 `document export out.glb --glb-mode gltf-repack` 显式改用原生 glTF 导出后合包。
-当前只接受单个同目录的 ASCII BIN 文件名、无纹理材质，以及默认场景可达的带索引三角网格。
+合包要求单个同目录 BIN、无纹理材质，以及默认场景可达的带索引三角网格。
 支持原生导出的单层 `mesh/` 目录和同级的 `mesh.gltf` / `mesh.bin` 文件对。
 通过几何、容器和源文档状态校验后才发布目标 GLB。
-已验样件均使用 ASCII 源名。SOLIDWORKS 可能按源名生成 BIN，中文源名仍待原生取证。
-详见[双样件原生验收与支持边界](docs/evidence/glb-part-repack-native-20261130.md)。
+
+单层布局已通过 `零件1.SLDPRT` 中文源名的原生验收。BIN 文件主名允许可用 CP936
+表示的中日韩统一表意文字（U+4E00–U+9FFF），并可混用 ASCII 字母、数字、连字符和下划线。
+SWCLI 从暂存目录枚举实际 BIN，只转换根 `buffers[0].uri` 中与该文件名精确匹配的
+CP936 字符串。其余 JSON 必须为 UTF-8。详见[原生验收与支持边界](docs/evidence/glb-part-repack-native-20261130.md)。
 
 网格导出只做有界的容器和基本几何检查，不保证水密性、离散精度、材质或几何等价性。原生转换器是否可用和离散设置由宿主决定；STL 不携带单位声明。装配体 STL 导出临时启用单文件输出，并在发布产物前恢复该偏好；恢复失败时导出失败且不替换已有目标。
 
