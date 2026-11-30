@@ -13,7 +13,7 @@ SOLIDWORKS 2025 产品帮助将四项列在工程图 Document Properties → Det
 
 本地保留的 `document-properties-batch-20261106/docprops-batch-read-r1/swconst-enums.json` SHA256 为 `a526d78c856b3efa294c1a5379ee23cec09334fd23ef27c7dcb42784a4751eec`。同一报告的 revision 为 33.5.0，记录 `swconst.tlb` SHA256 `95e36f79890b9dcfb6048218af1f46e2244df60e689a7fba62091e37d47005d6`。重算该轮源 TLB、独立的 VM 安装 TLB 副本和 SDK TLB 归档，三者均匹配。保留的 `swconst-2025-sdk.h` 也给出相同四项编号及 NoOption 0。枚举编号和拥有这些枚举的类型库不能证明文档实际初始值。
 
-这四项的现有初始值均未观察。原 Windows read-r1 报告没有这些 getter 读数，出详图线内部和公开验证也只读了当时的四项。模板可以保存文档属性。因此新建 GB 工程图应先读取并归档它自己的初始值，同时记录模板路径及 SHA256，避免把某一份模板的值称为通用出厂默认。[2025 模板设置](https://help.solidworks.com/2025/english/SolidWorks/sldworks/t_creating_a_template.htm?id=4.6.2.0)。
+在下面这次零件槽探针之前，这四项未有初始值记录。原 Windows read-r1 报告没有这些 getter 读数，出详图线内部和公开验证也只读了当时的四项。模板可以保存文档属性。因此新建 GB 工程图应先读取并归档它自己的初始值，同时记录模板路径及 SHA256，避免把某一份模板的值称为通用出厂默认。[2025 模板设置](https://help.solidworks.com/2025/english/SolidWorks/sldworks/t_creating_a_template.htm?id=4.6.2.0)。
 
 ## 可用的离线准备
 
@@ -32,6 +32,25 @@ SOLIDWORKS 2025 产品帮助将四项列在工程图 Document Properties → Det
 ```
 
 模板可选既有实测的官方 `gb.drwdot`（SHA256 `8662d4f8719a39fb18ebdc9e1cf363a71162c1c0c6d660db5ce04fe118d25783`），或审查后明确提供绝对路径和摘要的 `gb_a4.drwdot`。后者同样必须原生读出 GB、A4 及无模型视图。指定的官方 swconst 路径须与运行宿主安装目录旁的 TLB 指向同一文件。保留整个输出目录。监督回执在 `watchdog.json`，八值、模板版式、文件摘要和宿主退出证据在 `readonly/report.json`。原生轨迹必须正好八次 preference getter、零 setter。父级只有在工作进程退出、监督身份及报告重验通过后才记录成功。本次只读入口不保存任何图纸，预计 2–5 分钟，仍受 600 秒阶段和 1800 秒组预算。
+
+## Windows 只读验收结果
+
+源提交 `0e6f9149599677b5a1f8a11ee7e7513bf8710d62` 在 Windows SOLIDWORKS
+33.5.0 的 GB A4 第一角空白图纸上完成。模板为 `gb.drwdot`，SHA-256
+`8662d4f8719a39fb18ebdc9e1cf363a71162c1c0c6d660db5ce04fe118d25783`。
+
+| 值 | 选项 |
+| --- | --- |
+| 开 | 零件孔中心标记、孔阵列中心标记连接线 |
+| 关 | 零件圆角中心标记、中心线、零件槽中心标记、装配槽中心标记、装配孔中心标记、装配圆角中心标记 |
+
+轨迹为八次原生 getter、零 setter、零保存。图纸观察前后状态一致，独占宿主
+退出并清空文档目录。报告 SHA-256
+`b151b126895142bc7044777832f71e6f5d80d3fbab980738ca8c760da3d22709`，
+轨迹 SHA-256 `7b32a579af3feca3e3d5f911b9dbfeb1f0797c1ed28ea83e0e81fbb85ebe600a`。
+30 份原件的 SHA256SUMS 摘要为
+`fa255551e9adb77b1637f95ce3911d8d56a2fcd374d1dd4ae5cfc167a03409d5`。
+验收范围限该模板的文档属性读取。写入、保存重开和视图的自动插入分别待验。
 
 ## 后续零件槽写入验证计划
 
