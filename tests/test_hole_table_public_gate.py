@@ -28,6 +28,25 @@ class HolePublicGateTests(unittest.TestCase):
                     gate.main(["--fixture-dir", directory, "--preflight-only"])
                 daemon.assert_not_called()
 
+    def test_first_checkpoint_creates_a_record_before_any_public_case(self):
+        with TemporaryDirectory() as directory:
+            out = Path(directory) / "new"
+            native_trace = Path(directory) / "native.jsonl"
+            native_trace.touch()
+
+            def failed_after_initialization(instance, *_):
+                self.assertTrue(instance.record_path.is_file())
+                raise RuntimeError("first case failure")
+
+            with patch.object(gate, "check_private", return_value={}), patch.object(
+                    gate, "run", side_effect=failed_after_initialization) as run:
+                with self.assertRaisesRegex(RuntimeError, "first case failure"):
+                    gate.main(["--fixture-dir", directory, "--output-dir", str(out), "--native-trace", str(native_trace)])
+                run.assert_called_once()
+            result = json.loads((out / "hole-table-defaults-public.json").read_text())
+            self.assertEqual(result["error"]["message"], "first case failure")
+            self.assertFalse(result["success"])
+
     def test_client_calls_include_both_fields_and_share_the_same_drawing_context(self):
         document = dict(document_id="d-abcdef", update_stamp=17, modified=True, active=False, type=3, current=False,
                         title="Source", path=r"C:\evidence\source.SLDDRW")

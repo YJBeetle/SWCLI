@@ -216,3 +216,65 @@ Windows 原始 `runtime-sets.json` 保留其原始字节，其 JSON writer 现�
 验收核对 112 份原件，独立审计 SHA-256 为
 `0baf80cbdb7c1ae74328109f4915749e9179603542b2db9bdbfdd396719b6094`。
 [该提交的主线 CI](https://github.com/YJBeetle/SWCLI/actions/runs/46284508371)
+
+### 前视偏轴矩形 120° 私有候选
+
+独立验证一件原生零件。截面是 10 × 20 mm 中心矩形，草图局部范围为
+`[2,-5,12,15]` mm。轴是同一张草图内独立的构造中心线，从 `(0,-5,0)`
+指向 `(0,15,0)` mm。保留两条构造对角线和四条闭合轮廓边。内半径 2 mm，
+外半径 12 mm，沿已验方向从局部 +X 向 −Z 旋转 120°。解析期望为
+单实体、体积 `2800π/3 mm³`、表面积 `280π+400 mm²` 和质心
+`(43√3/(7π), 5, -129/(7π)) mm`。
+
+新入口为 `verify-revolve-partial-next.py --local-windows --offset-rectangle`。
+仅接受精确候选源码和实际安装 wheel，单组独占 SOLIDWORKS 33.5.0。
+正例复核前视原点面双向 IRefPlane 身份和实际轴，选取草图与构造线后恰创建一次。
+正例须用 SaveAs3 保存，再用 OpenDoc7 以实际 resolved 只读方式重开，
+核原生可编辑 Revolution、吸收草图、轴定义、物性和文件 SHA256。
+三个无保存负例是缺轴、轴移到 x=1 mm、以及同框架的独立自建面。
+负例都保留独立前台，拒绝 trace 必须为零激活、零选择、零旋转写入。
+任何阶段失败保留首错与原件，组内没有自动重试。偏轴组合目前走私有校准入口。
+
+接口参考见 SOLIDWORKS 的
+[CreateCenterLine](https://help.solidworks.com/2024/english/api/sldworksapi/solidworks.interop.sldworks~solidworks.interop.sldworks.isketchmanager~createcenterline.html)
+和 [旋转轴定义读回示例](https://help.solidworks.com/2025/english/api/sldworksapi/Get_Axis_of_Revolve_Feature_Example_VB.htm)。
+
+从 `882ce92` 重建的本机包沿用私有入口，保留原 `9af996f` 历史包。
+单次 `run` 生成原样轨迹、退出状态和产物，`collect` 按原始字节复制并记录摘要。
+`audit-revolve-offset-native.py` 独立核对复制清单、父子进程的精确源码和 wheel、前后
+Console 状态、宿主身份、原生调用顺序和保存重开证据。保留首个原生或 watchdog 失败回执。
+上一步有故障时依然收集原件，审核回执保存在复制目录外。
+
+原 45°、90°、180°、270° 三平面公开矩阵的 12 案和保存文件摘要见
+[历史公开验收](../evidence/revolve-public-vm-2026-11-27.json)。
+本次偏轴组不重跑旧矩阵，定向便携回归分别检查旧公开路由及尚关闭的偏轴公开请求。
+
+### 前视偏轴 120° 公开候选
+
+私有候选 `4029e41` 已在 Windows SOLIDWORKS 33.5.0 单次完成三项拒绝和一项原生创建，
+原生 SaveAs3 0/0，OpenDoc7 实际 resolved 只读重开，解析物性和文件摘要匹配。
+[私有原生证据摘要](../evidence/revolve-offset-private-vm-2026-12-01.json)
+
+`feature.revolve` 候选只接受已注册未吸收的标准前视草图及已验证的完整偏轴矩形组合。
+操作在激活前捕获原生构造轴，创建前复查同一原生轴双向身份和标准前视身份。
+成功结果要求 `construction_axis_verified: true`，并独立校验环扇形几何与有序轴。
+同一协议覆盖 CLI、Python SDK 和 MCP。
+
+本地公开验收先用 `verify-revolve-partial-next.py --local-windows --offset-public-fixtures`
+保存已验配方的四份独立草图片段。该准备组退出后，
+`verify-revolve-public.py --front-offset-120 --offset-fixture-dir PATH` 从同 wheel 和源码的
+冻结种子运行三个公共拒绝和一个公共正例。通过条件包括后台拒绝的零原生激活/选择/写入、
+一次原生创建、SaveAs3 0/0、OpenDoc7 实际只读重开，以及独立物性和原件摘要。
+
+### 偏轴公开 Windows 验收结果
+
+`fd42162baf06a1fd23cb1da06f65063c74651bea` 的安装态 CLI 在 Windows SOLIDWORKS 33.5.0
+单轮通过。缺轴、错位轴和同坐标系自建面的三个请求均在激活、选择和旋转前拒绝。
+正例保留同一构造轴并调用一次 FeatureRevolve2，SaveAs3 零错误零警告，
+OpenDoc7 实际以 resolved、只读、非查看模式重开。重开后为单实体，体积约
+2932.153 mm³、表面积约 1279.646 mm²，模型坐标质心约 (3.386735, 5, −5.865996) mm。
+种子和公开宿主均正常退出，47 份原件逐文件核过 SHA-256。
+[公开原生验收摘要与原件索引](../evidence/revolve-offset-public-vm-2026-12-01.json)
+
+组合候选叠加在 A-A 验收索引提交 `2155f21` 之后。此处原生结论的测试对象仍为
+`fd42162` 的精确 wheel。

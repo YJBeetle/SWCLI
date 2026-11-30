@@ -8,6 +8,7 @@ from math import isfinite
 from re import fullmatch, search
 from typing import Any, Dict, Optional
 
+from .revolve_geometry import OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, STANDARD_PLANE_REVOLVE_ANGLE
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES, open_mode_conditions, validate_open_mode
 from .cut_termination import cut_termination_fields, cut_termination_conditions, resolve_cut_termination
 from .hosts.windows_documents import RENDER_VIEWS
@@ -796,7 +797,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "axis_mm": {"type": "array", "minItems": 4, "maxItems": 4,
                         "items": _number(minimum=-1e6, maximum=1e6)},
             "angle_deg": {**_number(exclusiveMinimum=0, maximum=360),
-                          "description": "360; 45, 90, 180 or 270 for fixed bounds; 120 for fixed bounds on the exact standard front, top or right origin plane."},
+                          "description": "360; 45, 90, 180 or 270 for fixed on-axis bounds; 120 on the three standard planes for on-axis bounds or on the standard front plane for the fixed offset bounds and construction axis."},
         },
         required=("sketch_id", "expected_profile_mm", "axis_mm", "angle_deg"),
         temporary_activation=True,
@@ -861,9 +862,17 @@ for _name, (_properties, _required) in workspace_definitions().items():
     OPERATION_CATALOG[_name] = _operation(_name, _properties, required=_required)
 
 OPERATION_CATALOG["feature.revolve"].parameters["title"] = (
-    "SWCLI feature.revolve parameters (native Windows SW 33.5.0; rectangle left-edge axis; "
-    "360 degrees; 45/90/180/270 or standard-plane 120 degrees for bounds [0, -5, 10, 15] mm)"
+    "SWCLI feature.revolve parameters (native Windows SW 33.5.0; rectangle left-edge axis "
+    "or fixed standard-front 120-degree offset rectangle with a construction axis)"
 )
+OPERATION_CATALOG["feature.revolve"].parameters["allOf"] = [{
+    "if": {"properties": {"expected_profile_mm": {"prefixItems": [{"not": {"const": 0}}]}}},
+    "then": {"properties": {
+        "expected_profile_mm": {"const": list(OFFSET_RECTANGLE_BOUNDS_MM)},
+        "axis_mm": {"const": list(OFFSET_RECTANGLE_AXIS_MM)},
+        "angle_deg": {"const": STANDARD_PLANE_REVOLVE_ANGLE},
+    }},
+}]
 OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"] = deepcopy(NATIVE_FONT_WRITE_PROFILES)
 
 # Append new operations so generated existing SDK model names stay stable.

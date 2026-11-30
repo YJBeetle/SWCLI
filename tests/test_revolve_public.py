@@ -153,6 +153,85 @@ class SavedProfileOracleTests(unittest.TestCase):
             terminal.assert_called_once_with(output,head,"right")
             verified_control.assert_called_once_with(control,head,digest,"right",{"executable":"SLDWORKS.exe"})
 
+    def test_saved_offset_profile_preserves_construction_axis_and_diagonals(self):
+        bounds=[2,-5,12,15]
+        axis=[[0,-5,0],[0,15,0]]
+        model=profile()
+        for segment in model['segments'][:4]:
+            for key in ('start_mm','end_mm'):
+                point=segment['geometry'][key]
+                segment['geometry'][key]=dict(point,x=point['x']+2)
+
+        def construction(a,b):
+            return dict(construction=True,geometry=dict(kind='line',start_mm=dict(zip('xyz',a)),end_mm=dict(zip('xyz',b))))
+        model['segments'][4:]=[
+            construction((2,-5,0),(12,15,0)),construction((12,-5,0),(2,15,0)),construction(*axis)]
+        model['segment_count']=7
+        gate.verify_saved_profile(model,bounds,IDENTITY,directed_axis=axis,construction_axis=True)
+        axis_geometry=model['segments'][-1]['geometry']
+        axis_geometry['start_mm'],axis_geometry['end_mm']=axis_geometry['end_mm'],axis_geometry['start_mm']
+        with self.assertRaisesRegex(RuntimeError,'ordered construction axis'):
+            gate.verify_saved_profile(model,bounds,IDENTITY,directed_axis=axis,construction_axis=True)
+
+    def test_offset_public_trace_requires_exact_axis_proof_and_unactivated_refusals(self):
+        from gate_support.revolve_offset import CONTROLS
+        plane=('ISketch.GetReferenceEntity','IRefPlane.IsSame.forward','IRefPlane.IsSame.reverse')
+        axis=('Axis.IsSame.forward','Axis.IsSame.reverse')
+        writes=('Sketch.Select2','Axis.Select4','FeatureRevolve2','read-definition')
+        activate='SldWorks.ActivateDoc3'
+        create='offset-public-create'
+        requests={
+            **{f'offset-refuse-{name}':('feature.revolve',[('revolve',call) for call in plane]) for name in CONTROLS},
+            create:('feature.revolve',[
+                *(('revolve',call) for call in plane),('document-activate',activate),
+                *(('revolve',call) for call in (*plane,*axis,*writes)),('document-restore',activate)]),
+            'offset-public-save':('document.save-as',[('save','IModelDocExtension.SaveAs3')]),
+            'offset-public-reopen':('document.open',[('open','SldWorks.OpenDoc7')]),
+        }
+        rows=[dict(event='swcli.native-call',request_id=request,operation=operation,stage=stage,call=call,phase=phase)
+              for request,(operation,calls) in requests.items() for stage,call in calls for phase in ('begin','end')]
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'daemon.log'
+            def verify(events):
+                path.write_text(''.join(json.dumps(event)+'\n' for event in events),encoding='utf-8')
+                return gate.verify_offset_public_trace(path)
+            self.assertEqual(verify(rows),[create])
+            for changed in ([row for row in rows if row['call']!=axis[1]],
+                            [*rows,dict(rows[0],call=activate)],
+                            [*rows,dict(rows[-1],call='SldWorks.OpenDoc6')]):
+                with self.assertRaises(RuntimeError):
+                    verify(changed)
+
+    def test_offset_public_mode_binds_fixtures_and_exact_source_separately_from_other_routes(self):
+        from gate_support import revolve_offset_fixtures
+
+        with tempfile.TemporaryDirectory() as directory:
+            output=Path(directory).resolve()/'run'
+            wheel=output.parent/'swcli.whl'
+            fixtures=output.parent/'fixtures'
+            head,digest='a'*40,'b'*64
+            installation={'executable':'SLDWORKS.exe'}
+            entry=SimpleNamespace(exact_source=mock.Mock(return_value={'source_commit':head}),
+                                  require_local_installation=mock.Mock(return_value=installation),
+                                  durable=mock.Mock())
+            options=['--front-offset-120','--offset-fixture-dir',str(fixtures),'--output-dir',str(output),
+                     '--expected-head',head,'--wheel',str(wheel),'--wheel-sha256',digest]
+            with mock.patch.object(gate,'load',return_value=entry),mock.patch.object(gate.subprocess,'run'), \
+                 mock.patch.object(gate.subprocess,'Popen') as popen, \
+                 mock.patch.object(revolve_offset_fixtures,'verified_fixtures',return_value={'files':{}}) as verify, \
+                 mock.patch.object(gate,'verify_offset_terminal') as terminal, mock.patch.object(gate.sys,'stderr'):
+                with self.assertRaises(SystemExit):
+                    gate.main([*options,'--partial-plane','front'])
+                with self.assertRaises(SystemExit):
+                    gate.main(options[:1]+options[3:])
+                popen.return_value.wait.return_value=0
+                self.assertEqual(gate.main(options),0)
+            entry.exact_source.assert_called_once_with(head,local_wheel=wheel,wheel_sha256=digest,
+                                                      local_ref=revolve_offset_fixtures.REF)
+            verify.assert_called_once_with(fixtures,head,digest,installation)
+            terminal.assert_called_once_with(output,head,fixtures,digest)
+            self.assertIn('--front-offset-120',popen.call_args.args[0])
+
     def test_shutdown_failure_preserves_the_first_group_error(self):
         first=RuntimeError('first startup failure')
         second=RuntimeError('secondary shutdown failure')

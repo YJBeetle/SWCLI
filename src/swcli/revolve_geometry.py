@@ -18,9 +18,37 @@ STANDARD_REVOLVE_FRAMES = {
 CALIBRATED_REVOLVE_FRAMES = tuple(STANDARD_REVOLVE_FRAMES.values())
 
 
-def public_revolve_intent_supported(bounds_mm, angle_deg):
+# Exact 33.5.0 front-plane offset-rectangle combination.
+OFFSET_RECTANGLE_BOUNDS_MM = (2, -5, 12, 15)
+OFFSET_RECTANGLE_AXIS_MM = (0, -5, 0, 15)
+OFFSET_RECTANGLE_POINTS_MM = ((0, -5, 0), (0, 15, 0))
+
+
+def offset_rectangle_expectation():
+    """Fixed front 120-degree annular sector, turning +X toward -Z."""
+    inner, bottom, outer, top = OFFSET_RECTANGLE_BOUNDS_MM
+    height = top - bottom
+    theta = math.radians(STANDARD_PLANE_REVOLVE_ANGLE)
+    annulus = outer**2 - inner**2
+    radial_mean = 2 * (outer**3 - inner**3) / (3 * annulus)
+    return dict(
+        solid_body_count=1,
+        volume_mm3=theta * annulus * height / 2,
+        surface_area_mm2=theta * (annulus + (outer + inner) * height) + 2 * (outer - inner) * height,
+        centroid_mm=dict(x=radial_mean * math.sin(theta) / theta, y=(bottom + top) / 2,
+                         z=-radial_mean * (1 - math.cos(theta)) / theta),
+    )
+
+
+def offset_revolve_intent(bounds_mm, axis_mm, angle_deg):
+    return (angle_deg == STANDARD_PLANE_REVOLVE_ANGLE
+            and tuple(bounds_mm) == OFFSET_RECTANGLE_BOUNDS_MM
+            and tuple(axis_mm) == OFFSET_RECTANGLE_AXIS_MM)
+
+
+def public_revolve_intent_supported(bounds_mm, axis_mm, angle_deg):
     """Supported subset of already validated requests."""
-    return angle_deg == 360 or (
+    return angle_deg == 360 or offset_revolve_intent(bounds_mm, axis_mm, angle_deg) or (
         angle_deg in (*PARTIAL_REVOLVE_ANGLES, STANDARD_PLANE_REVOLVE_ANGLE)
         and tuple(bounds_mm) == PARTIAL_REVOLVE_BOUNDS_MM
     )
@@ -57,6 +85,8 @@ def validate_revolve_intent(expected_profile_mm, axis_mm, angle_deg):
             or not 0 < angle_deg <= 360):
         raise ValueError("revolve requires explicit finite 0 < angle_deg <= 360")
     x0, y0, x1, y1 = expected_profile_mm
+    if offset_revolve_intent(expected_profile_mm, axis_mm, angle_deg):
+        return x1, y1 - y0, (y0 + y1) / 2
     if x0 != 0 or x1 <= 2 * TOLERANCE_MM or y1 - y0 <= 2 * TOLERANCE_MM:
         raise ValueError("revolve requires a nondegenerate rectangle to the right of sketch x=0")
     if tuple(axis_mm) != (0, y0, 0, y1):

@@ -15,7 +15,7 @@
 - `swcli document hole-table-options --document d-… --json`。只接受工程图，返回带原始值的七项完整快照，含两项孔表、两项 BOM、两项 General 和模板设置开关。
 - `swcli document hole-table-option-set hole.box_border normal --document d-… --if-update-stamp N --lease l-… --if-options-json '<options>' --json`。同一套协议也由 SDK 的 `document.hole_table_options` / `document.hole_table_option_set` 和 MCP 通用操作目录使用。
 - 原 `document.table-options`、`document.table-option-set` 继续使用五项快照、既有白名单和既有验收证据。孔表候选入口沿用单 setter、完整 CAS、lease、update stamp、只读/仅查看、编辑上下文、目标及前台 peer 身份检查、dirty 回读和首错回执。
-- 公开候选仅登记已独立审核的 Windows revision `33.5.0` 工程图两项，各允许 `0→1` 与 `1→1`。其他转换和 revision 返回 `DocumentTableCalibrationRequired`。内部校准开关仅在专用脚本进程内。公开门禁待 Windows 窗口。
+- 公开候选仅登记已独立审核的 Windows revision `33.5.0` 工程图两项，各允许 `0→1` 与 `1→1`。其他转换和 revision 返回 `DocumentTableCalibrationRequired`。内部校准开关仅在专用脚本进程内。公开原生门禁已在 `1367e3e` 原 wheel 与 r2 gate overlay 上通过，见 [公开原件审核](../verification/hole-table-public-1367e3e.md)。
 
 ## Windows 定向内部验收
 
@@ -46,4 +46,4 @@
     -OutputDirectory 'C:\evidence\hole-public'
 ```
 
-两项改值走真实 CLI，SDK 和 MCP bridge 使用同一 daemon 读取及对两项发出目标同值请求。核对单 setter、初值同值、反向、thick、旧快照、相邻 BOM 字段 CAS、lease、stamp 和 readonly。每次写入后复读独立 peer，保留原件与副本哈希。另存后关闭旧句柄，使用新 ID 只读重开并确认两个 raw 1。保留 CLI journal、SDK/MCP 回执、原生调用轨迹、SaveAs3 和 OpenDoc6 回执、文件哈希、空文档目录及 daemon 退出。每请求 600 秒，组 1800 秒，遇首错停组。
+两项改值走真实 CLI，SDK 和 MCP bridge 使用同一 daemon 读取及对两项发出目标同值请求。核对单 setter、初值同值、反向、thick、旧快照、相邻 BOM 字段 CAS、lease、stamp 和 readonly。每次写入后复读独立 peer，保留原件与副本哈希。另存后关闭旧句柄，显式 resolved 通过 OpenDoc7 以新 ID 重开。确认实际只读、非 view-only 或 Detailing，空图三项计数均为 0，随后确认两个 raw 1。保留 CLI journal、SDK/MCP 回执、原生调用轨迹、SaveAs3 和 OpenDoc6 回执、文件哈希、空文档目录及 daemon 退出。每请求 600 秒，组 1800 秒，遇首错停组。

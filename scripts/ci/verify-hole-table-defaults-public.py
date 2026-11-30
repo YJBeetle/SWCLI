@@ -66,13 +66,44 @@ def check_private(directory):
     return initial
 
 
-def open_drawing(gate, path, *, read_only=False):
-    result = gate.command("document", "open", str(path), *(("--read-only",) if read_only else ()))
-    descriptor = result["document"]
-    require(result["api_errors"] == result["api_warnings"] == 0
-            and result["read_only"] is read_only and descriptor["type"] == DRAWING
-            and descriptor["modified"] is False and PureWindowsPath(descriptor["path"]) == PureWindowsPath(path),
-            "drawing did not open at its exact path with the requested access")
+def file_call(gate, trace, operation, expected, family):
+    request = gate.record["events"][-1]["result"]["request_id"]
+    rows = []
+    for line in trace.path.read_text(encoding="utf-8-sig").splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            require('"swcli.native-call"' not in line, "malformed file call evidence")
+            continue
+        if isinstance(row, dict) and row.get("event") == "swcli.native-call" and row.get("request_id") == request:
+            if row["call"].rsplit(".", 1)[-1] in family:
+                rows.append(row)
+    require(len(rows) == 2 and all(row["call"] == expected and row["operation"] == operation for row in rows)
+            and [row["phase"] for row in rows] == ["begin", "end"]
+            and rows[0]["sequence"] == rows[1]["sequence"]
+            and type(rows[0]["worker_pid"]) is int and rows[0]["worker_pid"] > 0
+            and rows[0]["worker_pid"] == rows[1]["worker_pid"] and trace.worker in (None, rows[0]["worker_pid"])
+            and 0 <= rows[1]["monotonic_seconds"] - rows[0]["monotonic_seconds"] <= 600,
+            "did not observe one " + expected + " call on the owned worker")
+    trace.worker = rows[0]["worker_pid"]
+    gate.record.setdefault("file_call_proofs", []).append(
+        dict(request_id=request, operation=operation, api=expected, worker_pid=trace.worker))
+
+
+def open_drawing(gate, trace, path, *, read_only=False):
+    result = gate.command("document", "open", str(path), "--mode", "resolved", *(("--read-only",) if read_only else ()))
+    validate_operation_result("document.open", result)
+    descriptor, mode = result["document"], result["open_mode"]
+    require(all(type(result[key]) is int and result[key] == 0 for key in ("api_errors", "api_warnings"))
+            and result["read_only"] is read_only and mode["actual_read_only"] is read_only
+            and mode["view_only"] is mode["detailing_mode"] is False and "observation_error" not in mode
+            and mode["requested"] == "resolved" and mode["actual"] == "unknown" and mode["matches_request"] is None
+            and all(type(mode[key]) is int and mode[key] == 0
+                    for key in ("lightweight_count", "resolved_count", "unloaded_count"))
+            and descriptor["type"] == DRAWING and descriptor["modified"] is False
+            and PureWindowsPath(descriptor["path"]) == PureWindowsPath(path),
+            "OpenDoc7 did not confirm clean path, actual access or empty normal drawing mode")
+    file_call(gate, trace, "document.open", "SldWorks.OpenDoc7", {"OpenDoc6", "OpenDoc7"})
     return result, descriptor["document_id"]
 
 
@@ -122,8 +153,8 @@ def run(gate, trace, originals, private):
         shutil.copyfile(path, copies[name])
         require(digest(copies[name]) == PRIVATE_FILES["native/calibration/" + path.name], "copied fixture differs from proof")
     case = gate.record["case"] = dict(writes=[], noops=[], refusals=[], peer_observations=[])
-    case["open"], target = open_drawing(gate, copies["hole-source"])
-    case["peer_open"], peer = open_drawing(gate, copies["hole-peer"])
+    case["open"], target = open_drawing(gate, trace, copies["hole-source"])
+    case["peer_open"], peer = open_drawing(gate, trace, copies["hole-peer"])
     require(target != peer, "source and foreground drawing reused the same ID")
     gate.command("document", "lease", "acquire", "--ttl-seconds", 1800, document=target)
 
@@ -175,13 +206,14 @@ def run(gate, trace, originals, private):
         require(observe_peer() == peer_initial, "hole table setter changed peer drawing")
     verify_clients(gate, trace, target, current)
     case["saved"] = tables.helpers.save_copy(gate, target, "public-hole-edited.SLDDRW", "SLDDRW")
+    file_call(gate, trace, "document.save-as", "IModelDocExtension.SaveAs3", {"SaveAs", "SaveAs2", "SaveAs3"})
     gate.close(target)
     # Reopening a target activates it. Keep the peer as a separate controlled
     # drawing, and reactivate it by reopening only its unchanged working copy.
     require(observe_peer() == peer_initial, "save changed the independent drawing")
     gate.close(peer)
-    case["reopen"], fresh = open_drawing(gate, case["saved"]["path"], read_only=True)
-    _, peer = open_drawing(gate, copies["hole-peer"])
+    case["reopen"], fresh = open_drawing(gate, trace, case["saved"]["path"], read_only=True)
+    _, peer = open_drawing(gate, trace, copies["hole-peer"])
     require(fresh != target and fresh != peer, "fresh read-only target reused an old identity")
     gate.command("document", "lease", "acquire", "--ttl-seconds", 1800, document=fresh)
     persisted = case["persisted"] = observed(fresh)
@@ -223,8 +255,10 @@ def main(argv=None):
     gate = tables.TableSmoke(directory=args.output_dir, host_directory=str(args.output_dir), endpoint=args.endpoint)
     gate.record_path = args.output_dir / "hole-table-defaults-public.json"
     trace = tables.NativeTrace(args.native_trace, fields=HOLE_TABLE_SNAPSHOT_FIELDS)
-    gate.checkpoint("hole-table-public-start")
+    with gate.record_path.open("x", encoding="utf-8") as stream:
+        json.dump(gate.record, stream)
     try:
+        gate.checkpoint("hole-table-public-start")
         run(gate, trace, args.fixture_dir, private)
     except BaseException as error:
         gate.record.update(state="failed", success=False, error=dict(type=type(error).__name__, message=str(error)))
