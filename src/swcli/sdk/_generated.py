@@ -799,6 +799,30 @@ class DrawingOperations:
         return cast("Response[models.DrawingDetailCreateResult]", self._client._execute('drawing.detail-create', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def section(self, *, sheet: str, parent_view: str, source_path: str, configuration: str, label: Literal['A'], document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.DrawingSectionResult]:
+        """drawing.section; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sheet'] = sheet
+        parameters['parent_view'] = parent_view
+        parameters['source_path'] = source_path
+        parameters['configuration'] = configuration
+        parameters['label'] = label
+        return cast("Response[models.DrawingSectionResult]", self._client._execute('drawing.section', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
+    def section_create(self, *, sheet: str, parent_view: str, source_path: str, configuration: str, label: Literal['A'], parent_sketch_line_y_mm: List[float], position_mm: List[float], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingSectionCreateResult]:
+        """drawing.section-create; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sheet'] = sheet
+        parameters['parent_view'] = parent_view
+        parameters['source_path'] = source_path
+        parameters['configuration'] = configuration
+        parameters['label'] = label
+        parameters['parent_sketch_line_y_mm'] = parent_sketch_line_y_mm
+        parameters['position_mm'] = position_mm
+        return cast("Response[models.DrawingSectionCreateResult]", self._client._execute('drawing.section-create', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def standard_views(self, *, source_document_id: str, configuration: str, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DrawingStandardViewsResult]:
         """drawing.standard-views; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

@@ -233,14 +233,25 @@ def drawing_detail(context: OperationContext, values: Dict[str, Any]) -> Dict[st
 
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
-    result = drawing_detail_windows(app=context.app, document=context.entry.document, **values)
-    if context.operation == "drawing.detail":
+    result = drawing_detail_windows(app=context.app, document=context.entry.document,
+                                    section=context.operation.startswith("drawing.section"), **values)
+    if context.operation in ("drawing.detail", "drawing.section"):
         return _with_document(result, context.documents, context.entry, session_id=context.session_id)
     return result
 
 
 @_register_handler
 def drawing_detail_create(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_detail(context, values)
+
+
+@_register_handler
+def drawing_section(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_detail(context, values)
+
+
+@_register_handler
+def drawing_section_create(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     return drawing_detail(context, values)
 
 
@@ -2136,7 +2147,7 @@ def execute_operation(
         result.setdefault("warnings", []).extend(activation_warnings)
         if result.get("ok"):
             result["ok"] = False
-            if operation == "drawing.detail-create":
+            if operation in ("drawing.detail-create", "drawing.section-create"):
                 result["verified"] = False
             result["error"] = {
                 "type": "DocumentActivationFailed",
@@ -2163,7 +2174,7 @@ def execute_operation(
                 return preserve_sweep_failure(result, exc, stage="describe-document")
             if operation in ("document.save-as", "document.export"):
                 return preserve_save_finalization_failure(operation, result, exc, session_id=session_id)
-            if operation == "drawing.detail-create":
+            if operation in ("drawing.detail-create", "drawing.section-create"):
                 result.update(ok=False, verified=False, session_id=session_id)
                 result["cleanup_errors"].append({"stage": "describe-drawing", "error": str(exc)})
                 result.setdefault("error", {"type": "DocumentRegistrationFailed", "message": str(exc)})

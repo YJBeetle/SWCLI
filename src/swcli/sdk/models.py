@@ -461,6 +461,76 @@ class DrawingDetailCreateResult(_DrawingDetailCreateResultRequired, total=False)
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
+class DrawingSectionParameters(TypedDict):
+    sheet: str
+    parent_view: str
+    source_path: str
+    configuration: str
+    label: Literal['A']
+
+
+class DrawingSectionResultSection(TypedDict):
+    view: DocumentCreateResultViewsItem
+    label: Literal['A']
+    parent_view: str
+    native_line_vertices: List[float]
+
+
+class DrawingSectionResultNativeSectionLineObservation(TypedDict, total=False):
+    section_line_data: List[float]
+    parent_view_line_data: List[float]
+
+
+class _DrawingSectionResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.section']
+
+
+class DrawingSectionResult(_DrawingSectionResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    parent_native_type: int
+    sheet: DocumentCreateResultSheet
+    views: List[DocumentCreateResultViewsItem]
+    mutation: DrawingBomEditResultMutation
+    verified: bool
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    section: DrawingSectionResultSection
+    native_section_line_observation: DrawingSectionResultNativeSectionLineObservation
+
+
+class DrawingSectionCreateParameters(TypedDict):
+    sheet: str
+    parent_view: str
+    source_path: str
+    configuration: str
+    label: Literal['A']
+    parent_sketch_line_y_mm: List[float]
+    position_mm: List[float]
+
+
+class _DrawingSectionCreateResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.section-create']
+
+
+class DrawingSectionCreateResult(_DrawingSectionCreateResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    parent_native_type: int
+    sheet: DocumentCreateResultSheet
+    views: List[DocumentCreateResultViewsItem]
+    mutation: DrawingBomEditResultMutation
+    verified: bool
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    section: DrawingSectionResultSection
+    native_section_line_observation: DrawingSectionResultNativeSectionLineObservation
+
+
 class DrawingStandardViewsParameters(TypedDict):
     source_document_id: str
     configuration: str

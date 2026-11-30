@@ -280,18 +280,21 @@ def build_parser() -> argparse.ArgumentParser:
     bom_insert.add_argument("--x-mm", type=float, required=True)
     bom_insert.add_argument("--y-mm", type=float, required=True)
 
-    for command in ("detail", "detail-create"):
+    for command in ("detail", "detail-create", "section", "section-create"):
         detail_parser = drawing_commands.add_parser(command)
         for option in ("sheet", "parent-view", "source-path", "configuration", "label"):
             detail_parser.add_argument("--" + option, required=True)
         detail_parser.add_argument("--json", action="store_true", dest="as_json")
         add_document_selector(detail_parser, require_stamp=True)
-        if command == "detail-create":
+        if command.endswith("-create"):
             add_lease_token(detail_parser, required=True)
-            detail_parser.add_argument("--parent-sketch-circle-mm", nargs=3, type=float, required=True,
-                                       metavar=("X", "Y", "RADIUS"))
-            detail_parser.add_argument("--position-mm", nargs=2, type=float, required=True,
-                                       metavar=("X", "Y"))
+            if command == "section-create":
+                detail_parser.add_argument("--parent-sketch-line-y-mm", nargs=2, type=float, required=True,
+                                           metavar=("START_Y", "END_Y"))
+            else:
+                detail_parser.add_argument("--parent-sketch-circle-mm", nargs=3, type=float, required=True,
+                                           metavar=("X", "Y", "RADIUS"))
+            detail_parser.add_argument("--position-mm", nargs=2, type=float, required=True, metavar=("X", "Y"))
 
     lease_parser = document_commands.add_parser(
         "lease", help="manage a short-lived exclusive document lease"
@@ -1676,11 +1679,14 @@ def _typed_operation(
             return (f"drawing.bom.{args.bom_command}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, args.lease_id)
 
-        if args.drawing_command in ("detail", "detail-create"):
+        if args.drawing_command in ("detail", "detail-create", "section", "section-create"):
             parameters = {key: getattr(args, key) for key in
                           ("sheet", "parent_view", "source_path", "configuration", "label")}
             if args.drawing_command == "detail-create":
                 parameters.update(parent_sketch_circle_mm=args.parent_sketch_circle_mm,
+                                  position_mm=args.position_mm)
+            if args.drawing_command == "section-create":
+                parameters.update(parent_sketch_line_y_mm=args.parent_sketch_line_y_mm,
                                   position_mm=args.position_mm)
             return (f"drawing.{args.drawing_command}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, getattr(args, "lease_id", None))
