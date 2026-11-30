@@ -138,14 +138,15 @@ def slot_edges(document):
     return edges
 
 
-def desired_options(enabled):
-    return {key: enabled if key == SWITCH else False for key in PREFERENCES}
+def desired_options(enabled, *, switch=SWITCH):
+    require(switch in PREFERENCES, "unknown slot toggle")
+    return {key: enabled if key == switch else False for key in PREFERENCES}
 
 
-def configure(document, constants, enabled, record):
+def configure(document, constants, enabled, record, *, switch=SWITCH):
     extension = _com_value(document, "Extension")
     record["defaults_before"] = detailing._read_options(document, constants, fields=PREFERENCES)
-    target = desired_options(enabled)
+    target = desired_options(enabled, switch=switch)
     for field, value in target.items():
         if record["defaults_before"][field] is value:
             continue
@@ -228,7 +229,7 @@ def orientation(transform):
     return roles[0]
 
 
-def observe(app, drawing, model, model_state, edges, constants, standards, entry):
+def observe(app, drawing, model, model_state, edges, constants, standards, entry, *, read_marks=mark_records):
     layout = {}
     _observe(drawing, layout)
     sheet_info = sheet(drawing, standards, layout)
@@ -245,14 +246,14 @@ def observe(app, drawing, model, model_state, edges, constants, standards, entry
         role = orientation(description["transform"])
         require(role not in inventory and (entry == STANDARD or role == "front"), "unexpected view role")
         view = native_views[description["name"]]
-        inventory[role] = dict(view=description, marks=mark_records(app, view, model, edges, constants))
+        inventory[role] = dict(view=description, marks=read_marks(app, view, model, edges, constants))
     require(_source(model) == model_state, "drawing operation changed the saved slot source")
     return {"sheet": sheet_info, "drafting_standard": 7, "views": inventory}
 
 
-def check_snapshot(options, enabled):
+def check_snapshot(options, enabled, *, switch=SWITCH):
     require(set(options) == set(PREFERENCES) and all(type(value) is bool for value in options.values())
-            and options == desired_options(enabled), "raw drawing options did not isolate the slot toggle")
+            and options == desired_options(enabled, switch=switch), "raw drawing options did not isolate the slot toggle")
 
 
 def mark_signature(mark):
@@ -280,13 +281,13 @@ def signature(marks):
     return sorted(json.dumps(mark_signature(mark), sort_keys=True) for mark in marks)
 
 
-def compare_cases(rows):
+def compare_cases(rows, *, switch=SWITCH, validate_attachment=None):
     require(len(rows) == 2 and rows[0]["enabled"] is False and rows[1]["enabled"] is True,
             "expected an independent off/on pair")
     counts = []
     for row in rows:
         for key in ("defaults_after", "defaults_after_view", "reopened_options"):
-            check_snapshot(row[key], row["enabled"])
+            check_snapshot(row[key], row["enabled"], switch=switch)
         for phase in PHASES:
             same_views(row["immediate"], row[phase])
         counts.append({phase: {role: len(view["marks"]) for role, view in row[phase]["views"].items()}
@@ -303,6 +304,7 @@ def compare_cases(rows):
         type(mark["annotation_type"]) is int and mark["annotation_type"] == FIXTURE_ENUMS["swCenterMarkSym"]
         and mark["dangling"] is False and bool(mark["attachments"])
         and all(attachment["entity_type"] == FIXTURE_ENUMS["swSelEDGES"] and attachment["slot_rim_ids"]
+                and (validate_attachment is None or validate_attachment(attachment))
                 for attachment in mark["attachments"])
         for mark in marks
     )
@@ -443,11 +445,11 @@ def resolve_source(app, live, source_path, row):
     return part
 
 
-def referenced_source(drawing, fixture):
+def referenced_source(drawing, fixture, *, check_model=verify_source):
     groups = _com_value(drawing, "GetViews")
     part = _com_value(_dispatch(groups[0][1]), "ReferencedDocument")
     require(part is not None, "read-only reopened view did not resolve its native source")
-    state, edges = verify_source(part, fixture)
+    state, edges = check_model(part, fixture)
     return part, state, edges
 
 
@@ -466,7 +468,13 @@ def close(app, live, source_path):
     return {"drawing_closed": True, "retained_catalog": paths}
 
 
-def run_case(app, args, output, constants, standards, engine, live, entry, row):
+def part_catalog(app, drawing, fixture):
+    require(_com_value(app, "GetDocumentCount") == 2, "fixture catalog is not isolated")
+
+
+def run_case(app, args, output, constants, standards, engine, live, entry, row, *,
+             switch=SWITCH, open_source=resolve_source, verify_model=None, observe_catalog=part_catalog,
+             close_drawing=None, read_marks=mark_records):
     def step(key, operation):
         return engine.step(key, operation, row, key)
     fixture = engine.report["fixture"]
@@ -474,19 +482,21 @@ def run_case(app, args, output, constants, standards, engine, live, entry, row):
     label = row["label"]
     enabled = row["enabled"]
     path = output / (label + ".SLDDRW")
-    source = resolve_source(app, live, source_path, row)
-    model, edges = verify_source(source, fixture)
+    check_model = verify_source if verify_model is None else verify_model
+    close_doc = close if close_drawing is None else close_drawing
+    source = open_source(app, live, source_path, row)
+    model, edges = check_model(source, fixture)
     drawing = live["document"] = base.create_drawing(app, args.drawing_template)
     require(drawing is not None, "template did not create a fresh drawing")
     _active(app, drawing)
     layout = {}
     _empty_target(drawing, layout)
     row["empty_sheet"] = sheet(drawing, standards, layout)
-    require(_com_value(app, "GetDocumentCount") == 2, "fixture catalog is not isolated")
-    step("configure", lambda: configure(drawing, constants, enabled, row))
+    observe_catalog(app, drawing, fixture)
+    step("configure", lambda: configure(drawing, constants, enabled, row, switch=switch))
     step("create_view", lambda: create_views(drawing, source_path, entry))
     def observation(drawing, part, state, rim):
-        return observe(app, drawing, part, state, rim, constants, standards, entry)
+        return observe(app, drawing, part, state, rim, constants, standards, entry, read_marks=read_marks)
     step("immediate", lambda: observation(drawing, source, model, edges))
     require(step("rebuild", lambda: _com_value(drawing, "EditRebuild3")) is True, "drawing rebuild failed")
     step("after_rebuild", lambda: observation(drawing, source, model, edges))
@@ -495,7 +505,7 @@ def run_case(app, args, output, constants, standards, engine, live, entry, row):
     verify_save(saved, path)
     step("file", lambda: gate.file_proof(path))
     step("after_save", lambda: observation(drawing, source, model, edges))
-    step("close_writable", lambda: close(app, live, source_path))
+    step("close_writable", lambda: close_doc(app, live, source_path))
 
     def reopen():
         result, document = open_windows_document_with_handle(str(path), app=app, mode="resolved", read_only=True)
@@ -506,13 +516,13 @@ def run_case(app, args, output, constants, standards, engine, live, entry, row):
     verify_open(reopened, opened, path)
 
     def verify_reopened():
-        part, model, rim = referenced_source(reopened, fixture)
+        part, model, rim = referenced_source(reopened, fixture, check_model=check_model)
         live["foreground"] = part
         row["reopened_model"] = model
         return observation(reopened, part, model, rim)
     step("reopened", verify_reopened)
     step("reopened_options", lambda: detailing._read_options(reopened, constants, fields=PREFERENCES))
-    step("close_readonly", lambda: close(app, live, source_path))
+    step("close_readonly", lambda: close_doc(app, live, source_path))
     step("file_after", lambda: gate.file_proof(path))
     require(row["file_after"] == row["file"] and gate.file_proof(source_path) == fixture["file"],
             "drawings or source bytes changed during save/reopen verification")
@@ -546,7 +556,7 @@ def run_probe(app, pid, args, output, engine, report, live, standards):
     engine.persist()
 
 
-def verify_trace(rows, report, pid):
+def verify_trace(rows, report, pid, *, fixture_extras=None):
     require(rows and all(row.get("event") == "swcli.native-call" and row["worker_pid"] == pid for row in rows),
             "trace does not belong to the bounded native worker")
     unauthorized = ("autoinsertcentermark", "insertcentermark", "insertmodelannotations")
@@ -554,8 +564,10 @@ def verify_trace(rows, report, pid):
             "direct annotation insertion appeared in native calls")
     requested = {report["fixture_request_id"]}
     source_calls = [row["call"] for row in rows if row["request_id"] in requested and row["phase"] == "begin"]
-    for api in ("ISketchManager.CreateSketchSlot", "FeatureManager.FeatureCut4.through-all", private.SAVE_API):
-        require(source_calls.count(api) == 1, "missing single native slot fixture operation: " + api)
+    expected = {"ISketchManager.CreateSketchSlot": 1, "FeatureManager.FeatureCut4.through-all": 1, private.SAVE_API: 1}
+    expected.update(fixture_extras or {})
+    for api, count in expected.items():
+        require(source_calls.count(api) == count, "missing or repeated native slot fixture operation: " + api)
     for pair in report["writes"]:
         for row in pair["cases"]:
             request = row["request_id"]
@@ -568,7 +580,8 @@ def verify_trace(rows, report, pid):
                     and calls[0]["sequence"] == calls[-1]["sequence"] == 0
                     and begins.count(sequence) == begins.count(private.SAVE_API) == 1
                     and begins.count(OPEN_API) == 1 + (row["source_acquisition"] == "OpenDoc7")
-                    and begins.count("SldWorks.CloseDoc") == 2
+                    and begins.count("SldWorks.CloseDoc") == 2 + sum(
+                        row.get(key, {}).get("source_close_calls", 0) for key in ("close_writable", "close_readonly"))
                     and begins.count(gate.SETTER) == len(row.get("preference_calls", []))
                     and all(index < begins.index(sequence) for index, name in enumerate(begins) if name == gate.SETTER)
                     and begins.index(sequence) < begins.index(FIRST_MARK) < begins.index(private.SAVE_API)
