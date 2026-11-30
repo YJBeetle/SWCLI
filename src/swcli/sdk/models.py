@@ -4589,4 +4589,72 @@ class EntityReferenceCompareResult(_EntityReferenceCompareResultRequired, total=
     correspondence: List[EntityReferenceCompareResultCorrespondenceItem]
 
 
+AssemblyReferenceSnapshotParameters = DocumentLineFontParameters
+
+
+class AssemblyReferenceSnapshotResultReferenceScope(TypedDict):
+    assembly_path: str
+    assembly_configuration: str
+    source_path: str
+    source_configuration: str
+
+
+class AssemblyReferenceSnapshotResultInstancesItem(TypedDict):
+    name: str
+    face_count: int
+    edge_count: int
+    transform: List[float]
+
+
+class AssemblyReferenceSnapshotResultObservation(TypedDict):
+    assembly_update_stamp: int
+    source_update_stamp: int
+    actual_read_only: Literal[True]
+    unchanged: Literal[True]
+
+
+class _AssemblyReferenceSnapshotResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.reference-snapshot']
+
+
+class AssemblyReferenceSnapshotResult(_AssemblyReferenceSnapshotResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    reference_scope: AssemblyReferenceSnapshotResultReferenceScope
+    instances: List[AssemblyReferenceSnapshotResultInstancesItem]
+    captured_update_stamp: int
+    observation: AssemblyReferenceSnapshotResultObservation
+    reference: str
+
+
+class AssemblyReferenceCompareParameters(TypedDict):
+    reference: str
+
+
+class AssemblyReferenceCompareResultCorrespondenceItem(TypedDict):
+    instance: int
+    faces: List[int]
+    edges: List[int]
+
+
+class _AssemblyReferenceCompareResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.reference-compare']
+
+
+class AssemblyReferenceCompareResult(_AssemblyReferenceCompareResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    reference_scope: AssemblyReferenceSnapshotResultReferenceScope
+    instances: List[AssemblyReferenceSnapshotResultInstancesItem]
+    captured_update_stamp: int
+    observation: AssemblyReferenceSnapshotResultObservation
+    correspondence: List[AssemblyReferenceCompareResultCorrespondenceItem]
+
+
 DocumentAnnotationFontResultFont = DocumentFontScopesResultFontsDimensions

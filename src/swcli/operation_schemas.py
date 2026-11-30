@@ -39,6 +39,7 @@ from .result_schemas import operation_result_schema
 from .polygon_geometry import validate_polygon
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
+from . import assembly_reference_contracts
 from .multibody_reference_contracts import COMPARE, SNAPSHOT, TOKEN_SCHEMA as SNAPSHOT_TOKEN, decode_snapshot
 
 JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
@@ -904,6 +905,18 @@ OPERATION_CATALOG.update({
                         description="Compare a saved part with a complete native multibody reference snapshot."),
 })
 
+OPERATION_CATALOG.update({
+    assembly_reference_contracts.SNAPSHOT: _operation(
+        assembly_reference_contracts.SNAPSHOT, **_DOCUMENT_READ_CONTEXT,
+        description="Capture component and face/edge references in an active, read-only assembly with two same-source instances.",
+    ),
+    assembly_reference_contracts.COMPARE: _operation(
+        assembly_reference_contracts.COMPARE, {"reference": assembly_reference_contracts.TOKEN_SCHEMA},
+        required=("reference",), **_DOCUMENT_READ_CONTEXT,
+        description="Compare same-source assembly instance references using exact SOLIDWORKS component ownership.",
+    ),
+})
+
 OPERATION_SCHEMAS = {name: spec.parameters for name, spec in OPERATION_CATALOG.items()}
 OPERATIONS = tuple(OPERATION_CATALOG)
 
@@ -1145,6 +1158,8 @@ def validate_operation_request(
             raise ValueError("assembly mates require a nonnegative integer expected_update_stamp")
         if lease_id is not None and (type(lease_id) is not str or re.fullmatch(r"l-[a-z0-9]{12}", lease_id) is None):
             raise ValueError("assembly mates require an exact l-... lease token")
+    if operation == assembly_reference_contracts.COMPARE:
+        assembly_reference_contracts.decode_snapshot(parameters["reference"])
     if operation == COMPARE:
         decode_snapshot(parameters["reference"])
     if operation == "entity.reference-resolve":

@@ -165,6 +165,19 @@ class AssemblyOperations:
         return cast("Response[models.AssemblyAddComponentResult]", self._client._execute('assembly.add-component', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def reference_snapshot(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.AssemblyReferenceSnapshotResult]:
+        """assembly.reference-snapshot; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.AssemblyReferenceSnapshotResult]", self._client._execute('assembly.reference-snapshot', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
+    def reference_compare(self, *, reference: str, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.AssemblyReferenceCompareResult]:
+        """assembly.reference-compare; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['reference'] = reference
+        return cast("Response[models.AssemblyReferenceCompareResult]", self._client._execute('assembly.reference-compare', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
 class DaemonOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
