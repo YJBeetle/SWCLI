@@ -184,9 +184,8 @@ class PlaneObservationBackend(NativeBackend):
         self.coincident = None
         return result
 
-    def prepare_coincident(self, fixture):
+    def create_coincident_datum(self, fixture):
         from swcli.hosts.windows_sketches import _create_profile_sketch_windows_with_handle, _features
-        from swcli.hosts import windows_sketches
         from swcli.hosts.windows_feature_inspection import _same
         from swcli.hosts.native_trace import native_call
 
@@ -235,7 +234,12 @@ class PlaneObservationBackend(NativeBackend):
                  if self.value(feature,"GetTypeName2")=="RefPlane" and
                  not any(_same(self.app,feature,previous) for previous in old)]
         require(len(added)==1, "fixture did not create exactly one distinct datum")
-        self.selected_plane = self.coincident = added[0]
+        return added[0]
+
+    def prepare_coincident(self, fixture):
+        from swcli.hosts import windows_sketches
+
+        self.selected_plane = self.coincident = self.create_coincident_datum(fixture)
         from swcli.hosts.windows_sketches import create_rectangle_sketch_windows_with_handle
         with mock.patch.object(windows_sketches,"_standard_plane",return_value=self.coincident):
             result,self.sketch = create_rectangle_sketch_windows_with_handle(
