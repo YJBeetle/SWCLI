@@ -13,24 +13,31 @@ def load(filename):
     return module
 
 
-def dispatch(argv, *, description, worker_script, evidence_name, execute_flag):
+def dispatch(argv, *, description, worker_script, evidence_name, execute_flag, select_feature=False):
     parser = argparse.ArgumentParser(description=description)
     for name in ("output-dir", "swconst", "drawing-template", "wheel"):
         parser.add_argument("--" + name, required=True, type=Path)
     for name in ("source-head", "wheel-sha256", "drawing-template-sha256"):
         parser.add_argument("--" + name, required=True)
     parser.add_argument(execute_flag, required=True, action="store_true")
+    worker = load(worker_script) if select_feature else None
+    if select_feature:
+        worker.feature_argument(parser)
     args = parser.parse_args(argv)
     if sys.platform != "win32" or not sys.flags.isolated:
         parser.error("requires native Windows and isolated Python (-I)")
     args.supervision_probe = False
-    worker = load(worker_script)
+
+    if worker is None:
+        worker = load(worker_script)
+    profile = worker.PROFILES[args.feature].profile if select_feature else worker.PROFILE
+    worker_args = ("--wheel-sha256", args.wheel_sha256, "--drawing-template-sha256", args.drawing_template_sha256)
+    if select_feature:
+        worker_args += ("--feature", args.feature)
     worker.check_inputs(args)
     supervisor = load("run-detailing-lines-calibration.py")
     return supervisor.run_supervised(
-        args, script=worker_script, evidence_name=evidence_name, profile=worker.PROFILE,
-        worker_args=("--wheel-sha256", args.wheel_sha256,
-                     "--drawing-template-sha256", args.drawing_template_sha256),
+        args, script=worker_script, evidence_name=evidence_name, profile=profile, worker_args=worker_args,
         validate_report=lambda output, watchdog: worker.verify_report(output, watchdog, args),
     )
 

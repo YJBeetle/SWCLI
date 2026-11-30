@@ -1,5 +1,7 @@
 """Private readback of the assembly-slot drawing option and attached marks."""
 
+from dataclasses import dataclass
+from functools import partial
 import hashlib
 import importlib.util
 import json
@@ -35,6 +37,53 @@ REFERENCES = part_probe.REFERENCE_ENUMS
 IDENTITY = (*part_probe.FRONT, 0, 0, 0, 1, 0, 0, 0)
 
 
+@dataclass(frozen=True)
+class AssemblyProbe:
+    kind: str
+    switch: str
+    enum: int
+    part_stem: str
+    references: dict
+    prepare: object
+    read_rims: object
+    check_part: object
+    feature_calls: dict
+
+    @property
+    def label(self):
+        return "assembly-" + self.kind
+
+    @property
+    def profile(self):
+        return "drawing-detailing-" + self.label + "-autoinsert-v1"
+
+    @property
+    def mode(self):
+        return "private-" + self.label + "-autoinsert"
+
+    @property
+    def part_filename(self):
+        return self.part_stem + ".SLDPRT"
+
+    @property
+    def assembly_filename(self):
+        return self.part_stem + "-assembly.SLDASM"
+
+    def drawing_label(self, enabled):
+        return self.label + ("-on" if enabled else "-off")
+
+
+def check_slot_part(part):
+    part_probe.fixture_volume(part["volume"]["metrics"])
+    require(part["cut_types"]["underlying"] == "Cut" and part["cut_definition"]["end_condition"] == 1
+            and all(part_probe.arc_identity(raw) == label for label, raw in part["rim_arcs"].items())
+            and len(part["rim_arcs"]) == 4, "fixture is not the exact through slot with four contextual edges")
+
+
+SLOT = AssemblyProbe("slot", SWITCH, 449, "straight-slot", REFERENCES,
+                     part_probe.prepare_slot, part_probe.slot_edges, check_slot_part, {})
+
+
 def check_transform(values):
     require(len(values) == 16 and all(type(value) in (int, float) for value in values)
             and all(abs(value - target) <= 1e-9 for value, target in zip(values[:9], IDENTITY[:9]))
@@ -64,7 +113,7 @@ def components(assembly):
     return _dispatch(top[0]), _dispatch(all_components[0])
 
 
-def component_state(app, assembly, part_fixture, interfaces):
+def component_state(app, assembly, part_fixture, interfaces, *, profile=SLOT):
     component, all_component = components(assembly)
     require(_same(app, component, all_component), "top-level and complete assembly inventories differ")
     require(_com_value(component, "IsFixed") is True and _com_value(component, "IsVirtual") is False
@@ -75,16 +124,16 @@ def component_state(app, assembly, part_fixture, interfaces):
     check_transform(values)
     source = _com_value(component, "GetModelDoc2")
     require(source is not None, "resolved component has no native part handle")
-    observed, rim = part_probe.verify_source(source, part_fixture)
+    observed, rim = part_probe.verify_source(source, part_fixture, read_rims=profile.read_rims)
     path, config = _com_value(component, "GetPathName"), _com_value(component, "ReferencedConfiguration")
     require(os.path.samefile(path, observed["path"]) and config == observed["configuration"],
-            "component path/configuration does not match the saved slot")
+            "component path/configuration does not match the saved part")
     name = _com_value(component, "Name2")
     require(type(name) is str and name, "component instance identity was not available")
     mapped = {}
     for label, (edge, params) in rim.items():
         raw = call("IComponent2.GetCorrespondingEntity", lambda: component.GetCorrespondingEntity(edge))
-        require(raw is not None, "slot rim has no contextual component edge: " + label)
+        require(raw is not None, "part rim has no contextual component edge: " + label)
         instance_edge = _dispatch(raw)
         entity = interfaces.bind(instance_edge, "IEntity")
         owner = call("IEntity.GetComponent", lambda: _com_value(entity, "GetComponent"))
@@ -102,7 +151,7 @@ def only_source_documents(app, allowed):
     for document in loaded:
         path = _com_value(document, "GetPathName")
         require(path and any(os.path.samefile(path, expected) for expected in allowed),
-                "unexpected native document in slot fixture catalog: " + str(path))
+                "unexpected native document in assembly fixture catalog: " + str(path))
     return loaded
 
 
@@ -119,15 +168,16 @@ def close_source_documents(app, allowed):
     return closed
 
 
-def create_fixture(app, output, constants, engine, live, fixture, interfaces):
+def create_fixture(app, output, constants, engine, live, fixture, interfaces, profile):
     part_fixture = fixture["part"] = {}
-    part_probe.source_model(app, output, constants, live, part_fixture, engine)
+    part_probe.source_model(app, output, constants, live, part_fixture, engine, prepare=profile.prepare,
+                           read_rims=profile.read_rims, filename=profile.part_filename)
     source_path = part_fixture["model"]["path"]
     fixture["open_component"], component_model = open_windows_document_with_handle(
         source_path, app=app, mode="resolved", read_only=True)
     live["foreground"] = component_model
     actual_readonly(fixture["open_component"])
-    part_probe.verify_source(component_model, part_fixture)
+    part_probe.verify_source(component_model, part_fixture, read_rims=profile.read_rims)
 
     made, assembly = create_assembly_windows_with_handle(app=app)
     live["document"] = assembly
@@ -137,14 +187,14 @@ def create_fixture(app, output, constants, engine, live, fixture, interfaces):
     inserted = add_part_component_windows(app=app, document=assembly, path=source_path,
                                           configuration=part_fixture["model"]["configuration"])
     fixture["insertion"] = inserted
-    part_probe.check_ok(inserted, "add exact saved straight-slot instance")
+    part_probe.check_ok(inserted, "add exact saved part instance")
     require(inserted["component_count_before"] == 0 and inserted["component_count_after"] == 1,
             "assembly did not start empty or has more than one component")
     native, _ = components(assembly)
     placement = fixture["placement"] = list(transform(native))
     check_transform(placement)
     require(_com_value(assembly, "EditRebuild3") is True, "assembly rebuild failed")
-    path = output / "straight-slot-assembly.SLDASM"
+    path = output / profile.assembly_filename
     fixture["save"] = save_as_native_windows(str(path), document=assembly)
     part_probe.verify_save(fixture["save"], path)
     fixture["file"] = gate.file_proof(path)
@@ -152,21 +202,21 @@ def create_fixture(app, output, constants, engine, live, fixture, interfaces):
     require(fixture["model"]["type"] == 2 and fixture["model"]["modified"] is False
             and fixture["model"]["needs_rebuild"] == 0 and fixture["model"]["configuration"],
             "saved assembly was not clean and rebuilt")
-    fixture["component"], _ = component_state(app, assembly, part_fixture, interfaces)
+    fixture["component"], _ = component_state(app, assembly, part_fixture, interfaces, profile=profile)
     close_source_documents(app, (str(path), source_path))
     live["document"] = live["foreground"] = None
     fixture["initial_writable_source_closed"] = True
     return True
 
 
-def check_assembly_model(app, assembly, fixture, row, interfaces):
+def check_assembly_model(app, assembly, fixture, row, interfaces, profile):
     expected = fixture["model"]
     state = _source(assembly)
     require(os.path.samefile(state["path"], expected["path"]) and state["configuration"] == expected["configuration"]
             and state["type"] == 2 and state["modified"] is False and state["needs_rebuild"] == 0,
             "live source assembly path, configuration or clean native state differs")
-    instance, edges = component_state(app, assembly, fixture["part"], interfaces)
-    require(instance == fixture["component"], "instance path, name, pose, or contextual slot geometry drifted")
+    instance, edges = component_state(app, assembly, fixture["part"], interfaces, profile=profile)
+    require(instance == fixture["component"], "instance path, name, pose, or contextual rim geometry drifted")
     row.setdefault("model_checks", []).append({
         "path": state["path"], "configuration": state["configuration"], "component": instance,
         "actual_read_only": _com_value(assembly, "IsOpenedReadOnly"),
@@ -194,17 +244,17 @@ def attachment_matches(attachment, fixture):
             and set(attachment["slot_rim_ids"]).issubset(instance["mapped_rims"]))
 
 
-def run_probe(app, pid, args, output, engine, report, live, standards):
-    constants = detailing._load_constants(str(args.swconst), tuple(REFERENCES))
-    require(constants == REFERENCES and all(type(value) is int for value in constants.values())
-            and constants[part_probe.PREFERENCES[SWITCH]] == 449,
-            "installed enum map does not confirm assembly-slot option 449")
+def run_probe(app, pid, args, output, engine, report, live, standards, *, profile=SLOT):
+    constants = detailing._load_constants(str(args.swconst), tuple(profile.references))
+    require(constants == profile.references and all(type(value) is int for value in constants.values())
+            and constants[part_probe.PREFERENCES[profile.switch]] == profile.enum,
+            f"installed enum map does not confirm {profile.switch} {profile.enum}")
     report["official_constants"] = constants
     fixture = report["fixture"] = {}
     interfaces = OfficialInterfaces(app)
-    trace = part_probe.private.capture(output, "assembly-slot-fixture", {}, lambda:
+    trace = part_probe.private.capture(output, profile.label + "-fixture", {}, lambda:
         engine.step("create_saved_assembly_fixture",
-                    lambda: create_fixture(app, output, constants, engine, live, fixture, interfaces), report, "created_fixture"))
+                    lambda: create_fixture(app, output, constants, engine, live, fixture, interfaces, profile), report, "created_fixture"))
     report["fixture_request_id"] = trace["request_id"]
     pair = {"entry": STANDARD, "cases": []}
     report["writes"].append(pair)
@@ -212,7 +262,7 @@ def run_probe(app, pid, args, output, engine, report, live, standards):
     component_path = fixture["part"]["model"]["path"]
     allowed = (assembly_path, component_path)
     for enabled in (False, True):
-        row = {"enabled": enabled, "label": "assembly-slot-" + ("on" if enabled else "off")}
+        row = {"enabled": enabled, "label": profile.drawing_label(enabled)}
         pair["cases"].append(row)
 
         def open_source(app, live, path, row):
@@ -255,13 +305,13 @@ def run_probe(app, pid, args, output, engine, report, live, standards):
             receipt = row["reopen_source"] = {}
             document = open_source(app, live, assembly_path, receipt)
             require(_same(app, document, _com_value(app, "ActiveDoc")), "reopen source is not the active ASM")
-            state, edges = check_assembly_model(app, document, fixture, receipt, interfaces)
+            state, edges = check_assembly_model(app, document, fixture, receipt, interfaces, profile)
             reopen_binding.update(document=document, state=state, edges=edges)
             return True
 
         def bind_model(model, fixture):
             if not reopen_binding:
-                return check_assembly_model(app, model, fixture, row, interfaces)
+                return check_assembly_model(app, model, fixture, row, interfaces, profile)
             # Before opening the drawing, validate all owners in the active
             # assembly. A background GetComponent can use the drawing's
             # context even for an edge obtained through the proper component.
@@ -275,15 +325,15 @@ def run_probe(app, pid, args, output, engine, report, live, standards):
 
         def run():
             return part_probe.run_case(
-                app, args, output, constants, standards, engine, live, STANDARD, row, switch=SWITCH,
+                app, args, output, constants, standards, engine, live, STANDARD, row, switch=profile.switch,
                 open_source=open_source, verify_model=bind_model,
                 observe_catalog=isolated_catalog, close_drawing=close_drawing, before_reopen=before_reopen,
                 read_marks=lambda app, view, model, edges, enums: mark_reader(app, view, model, edges, enums, fixture["component"]))
 
-        trace = part_probe.private.capture(output, "assembly-slot-view", {"enabled": enabled}, run)
+        trace = part_probe.private.capture(output, profile.label + "-view", {"enabled": enabled}, run)
         row["request_id"] = trace["request_id"]
         require(gate.file_proof(component_path) == fixture["part"]["file"], "source component bytes changed")
-    pair["comparison"] = part_probe.compare_cases(pair["cases"], switch=SWITCH,
+    pair["comparison"] = part_probe.compare_cases(pair["cases"], switch=profile.switch,
                                                   validate_attachment=lambda row: attachment_matches(row, fixture))
     report["verdict"] = pair["comparison"]["verdict"]
     engine.persist()
@@ -311,12 +361,12 @@ def verify_model_receipts(row, fixture):
             "retained reopen lacks actual native read-only mode")
 
 
-def verify_report(output, watchdog, args, *, final=True):
+def verify_report(output, watchdog, args, *, final=True, profile=SLOT):
     path = output / "report.json"
     report = json.loads(path.read_text(encoding="utf-8"))
-    base.verify_run(output, watchdog, args, report, profile=PROFILE, mode=MODE, final=final)
-    require(check_inputs(args) == report["inputs_before"] and report["official_constants"] == REFERENCES
-            and report["official_constants"][part_probe.PREFERENCES[SWITCH]] == 449, "assembly enum or frozen inputs differ")
+    base.verify_run(output, watchdog, args, report, profile=profile.profile, mode=profile.mode, final=final)
+    require(check_inputs(args) == report["inputs_before"] and report["official_constants"] == profile.references
+            and report["official_constants"][part_probe.PREFERENCES[profile.switch]] == profile.enum, "assembly enum or frozen inputs differ")
     fixture = report["fixture"]
     component = fixture["component"]
     check_transform(component["transform"])
@@ -325,21 +375,19 @@ def verify_report(output, watchdog, args, *, final=True):
     require(fixture["initial_writable_source_closed"] is True and component["fixed"] is True
             and fixture["insertion"]["component_count_after"] == 1, "fixture assembly proof is incomplete")
     part = fixture["part"]
-    part_probe.fixture_volume(part["volume"]["metrics"])
-    require(part["cut_types"]["underlying"] == "Cut" and part["cut_definition"]["end_condition"] == 1
-            and set(component["mapped_rims"]) == set(part["rim_arcs"])
-            and all(part_probe.arc_identity(raw) == label for label, raw in part["rim_arcs"].items())
-            and len(component["mapped_rims"]) == 4, "fixture is not the exact through slot with four contextual edges")
-    for item, name in ((part, "straight-slot.SLDPRT"), (fixture, "straight-slot-assembly.SLDASM")):
+    profile.check_part(part)
+    require(set(component["mapped_rims"]) == set(part["rim_arcs"]),
+            "component rim inventory differs from prepared part")
+    for item, name in ((part, profile.part_filename), (fixture, profile.assembly_filename)):
         target = output / name
         require(item["file"] == gate.file_proof(target), "source CAD artifact has changed")
         part_probe.verify_save(item["save"], target)
     group, = report["writes"]
     require(group["entry"] == STANDARD
-            and part_probe.compare_cases(group["cases"], switch=SWITCH,
+            and part_probe.compare_cases(group["cases"], switch=profile.switch,
                                          validate_attachment=lambda row: attachment_matches(row, fixture)) == group["comparison"]
             and report["verdict"] == group["comparison"]["verdict"], "assembly source or native comparison differs")
-    for row, expected_name in zip(group["cases"], ("assembly-slot-off", "assembly-slot-on"), strict=True):
+    for row, expected_name in zip(group["cases"], (profile.drawing_label(False), profile.drawing_label(True)), strict=True):
         target = output / (expected_name + ".SLDDRW")
         require(row["label"] == expected_name and row["file"] == row["file_after"] == gate.file_proof(target),
                 "drawings differ from their retained originals")
@@ -348,16 +396,18 @@ def verify_report(output, watchdog, args, *, final=True):
     trace_path = output / "native-trace.jsonl"
     rows = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
     part_probe.verify_trace(rows, report, watchdog["process_id"],
-                            fixture_extras={part_probe.private.SAVE_API: 2, "AssemblyDoc.AddComponent5": 1})
+                            fixture_extras={part_probe.private.SAVE_API: 2, "AssemblyDoc.AddComponent5": 1,
+                                            **profile.feature_calls})
     watchdog["behavior"] = report["verdict"]
     watchdog["worker_report_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
     watchdog["native_trace_sha256"] = hashlib.sha256(trace_path.read_bytes()).hexdigest()
     return report
 
 
-def close_owned_documents(app, live, output):
-    known = {output / name for name in ("straight-slot.SLDPRT", "straight-slot-assembly.SLDASM",
-                                         "assembly-slot-off.SLDDRW", "assembly-slot-on.SLDDRW")}
+def close_owned_documents(app, live, output, *, profile=SLOT):
+    known = {output / name for name in (profile.part_filename, profile.assembly_filename,
+                                         profile.drawing_label(False) + ".SLDDRW",
+                                         profile.drawing_label(True) + ".SLDDRW")}
     closed = []
     for kind in (3, 2, 1):
         for document in part_probe.native_catalog(app):
@@ -374,12 +424,19 @@ def close_owned_documents(app, live, output):
     return closed
 
 
+def run_owned(args, output, supervision, profile):
+    require(not args.supervision_probe, "requires explicitly supervised native assembly probe")
+    return base.run_owned(
+        args, output, supervision, mode=profile.mode, profile=profile.profile,
+        work=partial(run_probe, profile=profile), verify=partial(verify_report, profile=profile),
+        check=check_inputs, close_owned=partial(close_owned_documents, profile=profile),
+    )
+
+
 def main(argv=None):
     args, output, supervision = base.shared.supervised_worker(
         __doc__, argv, require_wheel=True, configure_parser=base.bound_inputs)
-    require(not args.supervision_probe, "requires explicitly supervised native assembly-slot probe")
-    return base.run_owned(args, output, supervision, mode=MODE, profile=PROFILE,
-                          work=run_probe, verify=verify_report, check=check_inputs, close_owned=close_owned_documents)
+    return run_owned(args, output, supervision, SLOT)
 
 
 if __name__ == "__main__":

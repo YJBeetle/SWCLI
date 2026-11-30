@@ -318,7 +318,26 @@ def compare_cases(rows, *, switch=SWITCH, validate_attachment=None):
                 counts=evidence, first_observed=first)
 
 
-def source_model(app, output, constants, live, record, engine):
+def prepare_slot(app, part, constants, record, engine, handle_step, step):
+    profile = handle_step("create_native_slot_sketch", lambda: (
+        {"ok": True}, make_sketch_slot(app, part, constants, record)))
+    # Create once, then check the separately reported underlying type, extent
+    # and native diagnostics. Some extrusion features display as ICE.
+    def cut_and_rebuild():
+        cut = cut_harness.create_cut(part, profile, constants, False, call, engine.report)
+        displayed, underlying = _types(cut)
+        record["cut_types"] = {"displayed": displayed, "underlying": underlying}
+        require(underlying == "Cut", "straight slot did not create a native through cut")
+        require(_com_value(part, "EditRebuild3") is True, "slot part rebuild failed")
+        cut_harness.observe(part, cut, constants, False, call, record.setdefault("cut_definition", {}))
+        return True
+    step("cut_and_rebuild", cut_and_rebuild)
+    measured = check_ok(measure_part_windows(document=part), "measure slot part")
+    record["volume"] = fixture_volume(measured["metrics"])
+
+
+def source_model(app, output, constants, live, record, engine, *,
+                 prepare=prepare_slot, read_rims=slot_edges, filename="straight-slot.SLDPRT"):
     def step(key, work):
         return engine.step(key, work, record, key)
 
@@ -343,29 +362,15 @@ def source_model(app, output, constants, live, record, engine):
         app=app, document=part, plane="front", width_mm=40, height_mm=30))
     handle_step("boss", lambda: extrude_sketch_windows_with_handle(
         app=app, document=part, sketch_feature=sketch, depth_mm=10))
-    profile = handle_step("create_native_slot_sketch", lambda: (
-        {"ok": True}, make_sketch_slot(app, part, constants, record)))
-    # Create once, then check the separately reported underlying type, extent
-    # and native diagnostics. Some extrusion features display as ICE.
-    def cut_and_rebuild():
-        cut = cut_harness.create_cut(part, profile, constants, False, call, engine.report)
-        displayed, underlying = _types(cut)
-        record["cut_types"] = {"displayed": displayed, "underlying": underlying}
-        require(underlying == "Cut", "straight slot did not create a native through cut")
-        require(_com_value(part, "EditRebuild3") is True, "slot part rebuild failed")
-        cut_harness.observe(part, cut, constants, False, call, record.setdefault("cut_definition", {}))
-        return True
-    step("cut_and_rebuild", cut_and_rebuild)
-    measured = check_ok(measure_part_windows(document=part), "measure slot part")
-    record["volume"] = fixture_volume(measured["metrics"])
-    path = output / "straight-slot.SLDPRT"
+    prepare(app, part, constants, record, engine, handle_step, step)
+    path = output / filename
     record["save"] = save_as_native_windows(str(path), document=part)
     verify_save(record["save"], path)
     record["file"] = gate.file_proof(path)
     record["model"] = _source(part)
     require(record["model"]["needs_rebuild"] == 0 and record["model"]["modified"] is False
             and bool(record["model"]["configuration"]), "saved part is not clean and rebuilt")
-    edges = slot_edges(part)
+    edges = read_rims(part)
     record["rim_arcs"] = {key: values for key, (_, values) in sorted(edges.items())}
     title = _com_value(part, "GetTitle")
     call("SldWorks.CloseDoc", lambda: app.CloseDoc(title))
@@ -412,15 +417,15 @@ def native_catalog(app):
     return documents
 
 
-def verify_source(part, fixture):
+def verify_source(part, fixture, *, read_rims=slot_edges):
     expected = fixture["model"]
     state = _source(part)
     require(os.path.samefile(state["path"], expected["path"]) and state["configuration"] == expected["configuration"]
             and state["type"] == 1 and state["modified"] is False and state["needs_rebuild"] == 0,
-            "live source is not the same saved clean slot file/configuration")
-    edges = slot_edges(part)
+            "live source is not the same saved clean part file/configuration")
+    edges = read_rims(part)
     require({key: params for key, (_, params) in edges.items()} == fixture["rim_arcs"],
-            "reacquired part slot rim geometry differs")
+            "reacquired part rim geometry differs")
     return state, edges
 
 
@@ -569,7 +574,7 @@ def verify_trace(rows, report, pid, *, fixture_extras=None):
     expected = {"ISketchManager.CreateSketchSlot": 1, "FeatureManager.FeatureCut4.through-all": 1, private.SAVE_API: 1}
     expected.update(fixture_extras or {})
     for api, count in expected.items():
-        require(source_calls.count(api) == count, "missing or repeated native slot fixture operation: " + api)
+        require(source_calls.count(api) == count, "missing or repeated native fixture operation: " + api)
     for pair in report["writes"]:
         for row in pair["cases"]:
             request = row["request_id"]
