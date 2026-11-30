@@ -100,6 +100,9 @@ def worker_config(args, script, source, driver):
         script_args.append('--isolated-host')
     for flag, value in (('--swconst', args.swconst),
                         ('--prepared-inputs', getattr(args, 'prepared_inputs', None)),
+                        ('--custom-fixture', getattr(args, 'custom_fixture', None)),
+                        ('--custom-sha256', getattr(args, 'custom_sha256', None)),
+                        ('--custom-name', getattr(args, 'custom_name', None)),
                         ('--part-template', getattr(args, 'part_template', None)),
                         ('--assembly-template', getattr(args, 'assembly_template', None)),
                         ('--drawing-template', args.drawing_template),

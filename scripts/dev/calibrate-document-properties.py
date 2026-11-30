@@ -105,7 +105,7 @@ def arguments():
     parser.add_argument("--attach-pid", type=int, required=True)
     parser.add_argument("--owned-interface-stdin", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--isolated-host", action="store_true", help="Observe other SW process changes without requiring their survival; target guards remain strict")
-    parser.add_argument("--stage", choices=("read", "fonts", "display", "standards", "standards-prepare"), required=True)
+    parser.add_argument("--stage", choices=("read", "fonts", "display", "standards", "standards-prepare", "standards-custom"), required=True)
     parser.add_argument("--output", help="New independent directory below C:\\Workspace")
     parser.add_argument("--swconst", help="Installed official swconst.tlb")
     parser.add_argument("--prepared-inputs", help="Manifest of this owned run's independently prepared GB native copies")
@@ -113,9 +113,18 @@ def arguments():
     parser.add_argument("--assembly-template", help="Explicit installed ASMDOT for this diagnostic; no global preference change")
     parser.add_argument("--drawing-template", default=r"C:\ProgramData\SOLIDWORKS\SOLIDWORKS 2025\templates\gb_a4.drwdot")
     parser.add_argument("--font-typeface", default="Arial")
+    parser.add_argument("--custom-fixture")
+    parser.add_argument("--custom-sha256")
+    parser.add_argument("--custom-name")
     args = parser.parse_args()
     if args.attach_pid <= 0:
         parser.error("--attach-pid must be positive")
+    custom_args = (args.custom_fixture, args.custom_sha256, args.custom_name)
+    if args.stage == "standards-custom":
+        if not all(custom_args) or not args.owned_interface_stdin or not args.isolated_host:
+            parser.error("standards-custom requires explicit fixture, hash, native name and an owned worker")
+    elif any(value is not None for value in custom_args):
+        parser.error("custom fixture arguments require standards-custom")
     return args
 
 
@@ -264,9 +273,12 @@ class Calibration:
         self.report_changed()
         wanted.update(name for spec in ANNOTATIONS.values() for name in spec[1:])
         self.report_changed()
-        if self.args.stage in ("standards", "standards-prepare"):
+        if self.args.stage in ("standards", "standards-prepare", "standards-custom"):
             wanted.update(("swDetailingGeometricTolerance", "swDetailingDetailView",
                            "swDetailingAuxiliaryView", "swDetailingSectionView"))
+            self.report_changed()
+        if self.args.stage == "standards-custom":
+            wanted.add("swDetailingDimensionStandardName")
             self.report_changed()
         library = self.call("pythoncom.LoadTypeLib.swconst", lambda: self.pythoncom.LoadTypeLib(str(path)))
         found, rows, all_rows = {}, [], []
@@ -1182,8 +1194,10 @@ class Calibration:
                 "standard read guards changed the known state")
         return snapshot
 
-    def standard_mark_dirty(self, document, kind, front, after, state, context, label):
+    def standard_mark_dirty(self, document, kind, front, after, state, context, label, *, before_dirty=None):
         self.mutation_guard(document, front, state, context, label + ".before-saveflag")
+        if before_dirty is not None:
+            before_dirty()
         if state[2] is False:
             self.call(label + ".SetSaveFlag.once", lambda: document.SetSaveFlag())
             final_state = self.changed_context(document, front, state, context, label + ".post-saveflag")
@@ -1195,13 +1209,15 @@ class Calibration:
         self.mutation_guard(document, front, final_state, context, label + ".final-guards")
         return final, final_state
 
-    def standard_roundtrip(self, document, kind, front, expected, state, context, row, label, continue_writable):
+    def standard_roundtrip(self, document, kind, front, expected, state, context, row, label, continue_writable,
+                           *, observe=None):
+        observe = self.standard_observe if observe is None else observe
         self.mutation_guard(document, front, state, context, label + ".before-save-as")
         row["saved"] = self.save_new(document, label + "-changed", kind)
         self.report_changed()
         saved_state = self.changed_context(document, front, state, context, label + ".post-save")
         require(saved_state[2] is False, "saved standard test copy remains dirty")
-        row["saved_profile"] = self.standard_observe(document, kind, front, saved_state, context, label + ".saved-profile")
+        row["saved_profile"] = observe(document, kind, front, saved_state, context, label + ".saved-profile")
         self.report_changed()
         require(self.standard_key(row["saved_profile"]) == self.standard_key(expected), "save changed fixed standard defaults")
         reference = None
@@ -1214,8 +1230,8 @@ class Calibration:
         reopened = self.reopen_test(row["saved"], kind, front, label + "-readonly", True)
         reopened_state = list(self.call(label + ".readonly-state", lambda: self.native_state(reopened)))
         reopened_context = self.call(label + ".readonly-context", lambda: self.edit_context(reopened))
-        row["readonly_profile"] = self.standard_observe(reopened, kind, front, reopened_state, reopened_context,
-                                                       label + ".readonly-profile")
+        row["readonly_profile"] = observe(reopened, kind, front, reopened_state, reopened_context,
+                                          label + ".readonly-profile")
         self.report_changed()
         require(reopened_state[2] is False and self.standard_key(row["readonly_profile"]) == self.standard_key(expected),
                 "fixed standard profile did not persist in clean readonly copy")
@@ -1232,8 +1248,8 @@ class Calibration:
         writable = self.reopen_test(row["saved"], kind, front, label + "-writable", False)
         writable_state = list(self.call(label + ".writable-state", lambda: self.native_state(writable)))
         writable_context = self.call(label + ".writable-context", lambda: self.edit_context(writable))
-        row["continuation_profile"] = self.standard_observe(writable, kind, front, writable_state, writable_context,
-                                                           label + ".continuation-profile")
+        row["continuation_profile"] = observe(writable, kind, front, writable_state, writable_context,
+                                              label + ".continuation-profile")
         self.report_changed()
         require(writable_state[2] is False and self.standard_key(row["continuation_profile"]) == self.standard_key(expected),
                 "writable continuation changed fixed standard profile")
@@ -1380,11 +1396,12 @@ class Calibration:
         self.report["cases"].append(row)
         self.report_changed()
         self.persist()
-        document, row["baseline"] = self.create(kind, kind + "-target")
+        case_label = kind if self.args.stage != "standards-custom" else f"drawing-custom-{len(self.report['cases'])}"
+        document, row["baseline"] = self.create(kind, case_label + "-target")
         self.report_changed()
-        front, row["foreground_baseline"] = self.create("part", kind + "-foreground")
+        front, row["foreground_baseline"] = self.create("part", case_label + "-foreground")
         self.report_changed()
-        row["initial"] = self.observe(document, kind, front, kind + ".initial")
+        row["initial"] = self.observe(document, kind, front, case_label + ".initial")
         self.report_changed()
         if self.args.stage == "fonts":
             document = self.font_stage(document, kind, front, row)
@@ -1392,6 +1409,9 @@ class Calibration:
             document = self.display_stage(document, kind, front, row)
         elif self.args.stage == "standards-prepare":
             document = self.prepare_standards_stage(document, kind, front, row)
+        elif self.args.stage == "standards-custom":
+            from swcli._drafting_standard_calibration import custom_roundtrip
+            document = custom_roundtrip(self, document, front, row)
         elif self.args.stage == "standards":
             document = self.standards_stage(document, kind, front, row)
         else:
@@ -1399,9 +1419,9 @@ class Calibration:
             self.report_changed()
             row["standard_probe_requirements"] = ["declare finite observed_defaults field/option/document-type manifest", "read declared font/substandard/dimension defaults", "record pre/post transition differences within that manifest", "persist and read back declared defaults", "make no claim about unobserved settings"]
             self.report_changed()
-        self.close(document, kind + ".close-target")
-        self.close(front, kind + ".close-foreground")
-        self.restore(kind + ".case-end")
+        self.close(document, case_label + ".close-target")
+        self.close(front, case_label + ".close-foreground")
+        self.restore(case_label + ".case-end")
         row["success"] = True
         self.report_changed()
         self.persist()
@@ -1499,8 +1519,8 @@ class Calibration:
         self.save_native, self.open_native = save_as_native_windows, open_windows_document_with_handle
         self.rectangle, self.extrude, self.measure = create_rectangle_sketch_windows_with_handle, extrude_sketch_windows_with_handle, measure_part_windows
         self.writable_context = _writable_context
-        if self.args.stage in ("standards", "standards-prepare"):
-            from swcli.hosts.windows_document_drafting_standard import _read_snapshot
+        if self.args.stage in ("standards", "standards-prepare", "standards-custom"):
+            from swcli.hosts.windows_document_drafting_standard import _read_snapshot, _require_calibrated_native_host
             from swcli.hosts.native_trace import trace_native_request, native_call
             # Only this Python diagnostic process is affected; no SW setting or
             # machine environment is changed. Driver must retain stderr intact.
@@ -1512,13 +1532,23 @@ class Calibration:
         pythoncom.CoInitialize()
         try:
             self.attach()
-            if self.args.stage in ("standards", "standards-prepare"):
+            if self.args.stage in ("standards", "standards-prepare", "standards-custom"):
                 self.standard_catalog()
             if getattr(self.args, 'prepared_inputs', None):
                 require(self.args.stage == 'standards', 'prepared inputs only serve the standard-36 group')
                 self.load_prepared_inputs()
-            for kind in ("part", "assembly", "drawing"):
-                self.run_case(kind)
+            if self.args.stage == "standards-custom":
+                from swcli._drafting_standard_calibration import stage_fixture
+                require(not self.originals and self.original_foreground is None,
+                        "custom roundtrip requires an empty owned host")
+                self.call("custom-native-host", lambda: _require_calibrated_native_host(self.app))
+                self.custom_input = stage_fixture(self)
+                self.run_case("drawing")
+                self.custom_input = self.custom_export
+                self.run_case("drawing")
+            else:
+                for kind in ("part", "assembly", "drawing"):
+                    self.run_case(kind)
             self.report["success"] = True
             self.report_changed()
         except BaseException as error:
