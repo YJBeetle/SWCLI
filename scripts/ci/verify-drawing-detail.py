@@ -18,6 +18,22 @@ require = base.require
 
 
 class DetailSmoke(drawing_base.DrawingSmoke):
+    def reopen_resolved_read_only(self, filename, previous_id):
+        opened = self.command("document", "open", self.target(filename),
+                              "--mode", "resolved", "--read-only")
+        document = opened["document"]
+        mode = opened.get("open_mode", {})
+        require(document["document_id"] != previous_id
+                and document["modified"] is False
+                and mode.get("requested") == "resolved"
+                and mode.get("actual") == "resolved"
+                and mode.get("matches_request") is True
+                and mode.get("actual_read_only") is True
+                and mode.get("view_only") is False
+                and "observation_error" not in mode,
+                "expected a fresh, clean, resolved drawing opened read-only")
+        return document
+
     def run_detail(self, template):
         self.record["host"] = self.health()["host"]
         self.require_empty()
@@ -66,17 +82,16 @@ class DetailSmoke(drawing_base.DrawingSmoke):
         self.close(drawing)
         self.retire_unloaded((source,), self.command("document", "list")["documents"])
 
-        opened = self.command("document", "open", self.target(native.name), "--read-only")
-        reopened = opened["document"]["document_id"]
-        require(reopened != drawing and opened["open_mode"]["actual_read_only"] is True
-                and opened["document"]["modified"] is False, "missing a true read-only reopen")
+        opened = self.reopen_resolved_read_only(native.name, drawing)
+        reopened = opened["document_id"]
         checked = self.command("drawing", "detail", *target, "--if-update-stamp",
-                               opened["document"]["update_stamp"], document=reopened)
+                               opened["update_stamp"], document=reopened)
         require(checked["detail"] == evidence and checked["views"] == inserted["views"]
-                and not checked["document"]["modified"], "reopened detail geometry or binding drift")
+                and checked["document"]["modified"] is False, "reopened detail geometry or binding drift")
         self.write("document", "export", self.target("detail-fixture.PDF"), "--strict", document=reopened)
         require(base.export_file_valid("PDF", self.directory / "detail-fixture.PDF"),
                 "detail PDF failed bounded validation")
+        self.record["pdf_artifact_valid"] = True
         self.close(reopened)
         remaining = self.command("document", "list")["documents"]
         if source in self.retire_unloaded((source,), remaining):

@@ -1,10 +1,14 @@
 """Explicit target, lease, and partial native drawing evidence."""
+import importlib.util
+from pathlib import Path
+import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 from swcli.cli import _typed_operation, build_parser
 from swcli.hosts.windows_drawing_details import drawing_detail_windows
+from swcli.hosts.windows_open_modes import open_explicit_document
 from swcli.operation_schemas import OPERATION_CATALOG, validate_operation_request
 from swcli.result_schemas import validate_operation_result
 
@@ -40,6 +44,56 @@ class DrawingDetailTests(unittest.TestCase):
                         dict(position_mm=[200, 150, 1])):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 validate_operation_request(operation, {**values, **invalid}, **CONTEXT)
+
+    def test_gate_reopens_through_explicit_resolved_read_only_native_path(self):
+        script = Path(__file__).resolve().parents[1] / "scripts/ci/verify-drawing-detail.py"
+        spec = importlib.util.spec_from_file_location("drawing_detail_gate", script)
+        gate = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "path", [str(script.parent), *sys.path]):
+            spec.loader.exec_module(gate)
+
+        path = r"C:\test\detail.SLDDRW"
+        native_spec = SimpleNamespace(Error=0, Warning=0)
+        view = SimpleNamespace(IsLightweight=False, IsModelLoaded=True, _oleobj_=object())
+        native = SimpleNamespace(IsOpenedReadOnly=True, IsOpenedViewOnly=False,
+                                 IsDetailingMode=False, GetViews=[(None, view)])
+        app = SimpleNamespace(GetOpenDocumentByName=Mock(return_value=None),
+                              GetOpenDocSpec=Mock(return_value=native_spec),
+                              OpenDoc7=Mock(return_value=native))
+        parser = build_parser()
+
+        def command(*arguments):
+            operation, values, *_ = _typed_operation(parser.parse_args(arguments))
+            self.assertEqual(operation, "document.open")
+            result = {"document": {"document_id": "reopened", "modified": False}}
+            open_explicit_document(app, values["path"], 3, values["mode"], {},
+                                   values["read_only"], values["configuration"], result)
+            return result
+
+        smoke = gate.DetailSmoke(directory=script.parent, host_directory=r"C:\test",
+                                 endpoint="127.0.0.1:18495")
+        smoke.command = Mock(side_effect=command)
+        self.assertEqual(smoke.reopen_resolved_read_only("detail.SLDDRW", "original")["document_id"],
+                         "reopened")
+        smoke.command.assert_called_once_with("document", "open", path,
+                                              "--mode", "resolved", "--read-only")
+        app.OpenDoc7.assert_called_once_with(native_spec)
+        self.assertIs(native_spec.ReadOnly, True)
+        self.assertIs(native_spec.LightWeight, False)
+        self.assertIs(native_spec.DetailingMode, False)
+
+        native.IsOpenedReadOnly = False
+        with self.assertRaisesRegex(Exception, "fresh, clean, resolved"):
+            smoke.reopen_resolved_read_only("detail.SLDDRW", "original")
+        native.IsOpenedReadOnly = True
+        smoke.command.side_effect = None
+        smoke.command.return_value = {
+            "document": {"document_id": "reopened", "modified": True},
+            "open_mode": dict(requested="resolved", actual="resolved", matches_request=True,
+                              actual_read_only=True, view_only=False),
+        }
+        with self.assertRaisesRegex(Exception, "fresh, clean, resolved"):
+            smoke.reopen_resolved_read_only("detail.SLDDRW", "original")
 
     def test_circle_failure_preserves_partial_receipt_and_first_error(self):
         source = object()
