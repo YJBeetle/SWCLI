@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "scope": "public-cli-native-equal-section-loft",
+  "source_commit": "42932c0cdd9fc525db9f619dd85ac8bff0a77b14",
+  "actions_run": 46524551904,
+  "artifact_id": 15427089717,
+  "wheel_sha256": "2151da7bc516b9c08cfd012925917b8e899320592568a8077e9f7cfe01db16a2",
+  "solidworks_revision": "33.5.0",
+  "fixture_sha256": "e5b8f137d1273adcd521dfc809db06a488fc163b6957e66acba01deed4d1314e",
+  "output_sha256": "5af863253b477b35f03b953cc3e17087548387b1639509cabf7b144571c50314",
+  "output_bytes": 72129,
+  "report_clean": true,
+  "feature": {
+    "feature_id": "f-vcrj6e",
+    "name": "放样1",
+    "type": "Blend"
+  },
+  "definition": {
+    "guide_count": 0,
+    "ordered_profiles_match": true,
+    "profile_count": 2,
+    "thin": false
+  },
+  "sections": [
+    {
+      "model_to_sketch_transform": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        -1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "segments": [
+        {
+          "construction": false,
+          "geometry": {
+            "center_mm": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            },
+            "complete_circle": true,
+            "kind": "arc",
+            "radius_mm": 5.0
+          },
+          "index": 0,
+          "type_code": 1
+        }
+      ]
+    },
+    {
+      "model_to_sketch_transform": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        -1.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.03,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "segments": [
+        {
+          "construction": false,
+          "geometry": {
+            "center_mm": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            },
+            "complete_circle": true,
+            "kind": "arc",
+            "radius_mm": 5.0
+          },
+          "index": 0,
+          "type_code": 1
+        }
+      ]
+    }
+  ],
+  "section_observations_unchanged": true,
+  "metrics": {
+    "centroid_mm": {
+      "x": 3.929464864039809e-06,
+      "y": 15.000000000000002,
+      "z": -2.5919342004553194e-05
+    },
+    "solid_body_count": 1,
+    "surface_area_mm2": 1099.5182628663545,
+    "volume_mm3": 2356.108904342432
+  },
+  "comparisons": {
+    "volume_mm3": {
+      "ideal": 2356.194490192345,
+      "measured": 2356.108904342432,
+      "difference": -0.08558584991260432,
+      "relative_difference": -3.632376285949876e-05
+    },
+    "surface_area_mm2": {
+      "ideal": 1099.5574287564275,
+      "measured": 1099.5182628663545,
+      "difference": -0.03916589007303628,
+      "relative_difference": -3.561968574695725e-05
+    }
+  },
+  "bounding_box": {
+    "accuracy": "approximate",
+    "coordinate_system": "model",
+    "maximum_component_error_mm": 0.25,
+    "maximum_mm": [
+      5.096173597983849,
+      30.096173597983846,
+      5.096173597983849
+    ],
+    "method": "IBody2.GetBodyBox",
+    "minimum_mm": [
+      -5.096173597983849,
+      -0.09617359798384865,
+      -5.096173597983849
+    ]
+  },
+  "bounding_box_unchanged": true,
+  "open_mode": {
+    "actual": "resolved",
+    "actual_read_only": true,
+    "matches_request": true,
+    "options": {},
+    "requested": "resolved",
+    "view_only": false
+  },
+  "definition_probe_update_stamps": {
+    "before": 146,
+    "after": 148
+  },
+  "refusals": [
+    "DocumentLeaseConflict",
+    "DocumentReadOnly",
+    "DocumentUpdateConflict",
+    "LoftBodyConflict",
+    "LoftSectionConflict",
+    "SketchNotFound"
+  ],
+  "native_calls": {
+    "IFeatureManager.InsertProtrusionBlend2": "c4324b14-7ca5-43e1-8ea2-943e863fce02",
+    "IModelDocExtension.SaveAs3": "e258ccbf-5f4b-436d-8f29-5fe07f64a424",
+    "SldWorks.OpenDoc7": "d78c8583-e67e-46da-8a3c-5e0e4580d8ef"
+  },
+  "driver_exit_code": 0,
+  "driver_pid": 10676,
+  "supervisor_pid": 9896,
+  "daemon_exit_code": 0,
+  "launcher_exit_code": 0,
+  "original_archive_sha256": "0466d69c13ceb7c270311f08df3c30d218470e28d5193d671b67cb5960662d4a",
+  "integration_base": "0aa59d0472cc6f29eee7ccc6f1dc050eba9c0040",
+  "integration_native_source_and_gate_sha256": {
+    "src/swcli/hosts/windows_lofts.py": "262d3276ef73a0adebd19d864aca54669c8e3b8ee19938e987130e7d4ef14b91",
+    "src/swcli/loft_geometry.py": "24843ff0effc28461a216044de79c2069f15d18fd0ad3cfb4d329bf230f0db36",
+    "scripts/ci/verify-loft-public.py": "1d09a0e8dea3898068839b5086e1acb553504eb12bfe6d322ac7d6ac14a13a04",
+    "scripts/ci/verify-modeling.py": "ede2ac803904e3b14d6db02a4b98acf1484773f4924ff74d51327cde19da8df6"
+  },
+  "integration_head_native_execution": false,
+  "integration_loft_cli_sdk_schema_sha256": "ec390be721f78fc44d4915bc7f001b306ac7241674919a14d124f83840f0d48a",
+  "shutdown": {
+    "independent_open_document_count": 0,
+    "vm_state": "stopped",
+    "pause_idle": "on",
+    "parallels_launcher_exit_code": 0
+  }
+}

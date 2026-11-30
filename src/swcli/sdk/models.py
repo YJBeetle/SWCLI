@@ -3233,6 +3233,48 @@ class FeatureSweepResult(_FeatureSweepResultRequired, total=False):
     diagnostics: DocumentCreateResultDiagnostics
 
 
+class FeatureLoftParameters(TypedDict):
+    sketch_id: str
+    end_sketch_id: str
+
+
+class FeatureLoftResultDefinition(TypedDict):
+    ordered_profiles_match: Literal[True]
+    profile_count: Literal[2]
+    thin: Literal[False]
+    guide_count: Literal[0]
+
+
+class FeatureLoftResultBoundingBox(TypedDict):
+    method: Literal['IBody2.GetBodyBox']
+    accuracy: Literal['approximate']
+    coordinate_system: Literal['model']
+    maximum_component_error_mm: float
+    minimum_mm: List[float]
+    maximum_mm: List[float]
+
+
+class _FeatureLoftResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.loft']
+    sketch_id: str
+    end_sketch_id: str
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureLoftResult(_FeatureLoftResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature: FeatureSweepResultFeature
+    definition: FeatureLoftResultDefinition
+    metrics: FeatureSetDepthResultMeasurementBefore
+    bounding_box: FeatureLoftResultBoundingBox
+    diagnostics: DocumentCreateResultDiagnostics
+
+
 class FeatureRevolveParameters(TypedDict):
     sketch_id: str
     expected_profile_mm: List[float]

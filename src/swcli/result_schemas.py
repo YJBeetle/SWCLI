@@ -1827,6 +1827,38 @@ _RESULT_FIELDS["feature.sweep"] = (
      "feature", "definition", "metrics", "diagnostics"),
 )
 
+_LOFT_DEFINITION = _object({
+    "ordered_profiles_match": {"const": True},
+    "profile_count": {"const": 2},
+    "thin": {"const": False},
+    "guide_count": {"const": 0},
+}, ("ordered_profiles_match", "profile_count", "thin", "guide_count"))
+_LOFT_POINT = {"type": "array", "minItems": 3, "maxItems": 3, "items": NUMBER}
+_LOFT_BOX = _object({
+    "method": {"const": "IBody2.GetBodyBox"},
+    "accuracy": {"const": "approximate"},
+    "coordinate_system": {"const": "model"},
+    "maximum_component_error_mm": {"const": 0.25},
+    "minimum_mm": _LOFT_POINT,
+    "maximum_mm": _LOFT_POINT,
+}, ("method", "accuracy", "coordinate_system", "maximum_component_error_mm", "minimum_mm", "maximum_mm"))
+_RESULT_FIELDS["feature.loft"] = (
+    {
+        "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
+        "end_sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
+        "mutation": _RESULT_FIELDS["feature.sweep"][0]["mutation"],
+        "cleanup_errors": _REVOLVE_CLEANUP,
+        "feature": _RESULT_FIELDS["feature.sweep"][0]["feature"],
+        "definition": _LOFT_DEFINITION,
+        "metrics": _FEATURE_DEPTH_METRICS,
+        "bounding_box": _LOFT_BOX,
+        "diagnostics": DIAGNOSTICS,
+    },
+    ("document", "sketch_id", "end_sketch_id", "mutation", "cleanup_errors",
+     "feature", "definition", "metrics", "bounding_box", "diagnostics"),
+)
+
+
 _RESULT_FIELDS["feature.revolve"] = (
     {
         "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
@@ -1942,6 +1974,14 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         schema["required"].append("mutation")
     if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE):
         schema["required"].extend(("mutation", "cleanup_errors"))
+    if name == "feature.loft":
+        schema["required"].extend(("sketch_id", "end_sketch_id", "mutation", "cleanup_errors"))
+        schema["then"]["properties"] = {
+            "cleanup_errors": {"maxItems": 0},
+            "feature": {"required": ["name", "type", "feature_id"], "properties": {"type": {"const": "Blend"}}},
+            "mutation": {"properties": {key: {"const": True} for key in _SWEEP_MUTATION_KEYS}},
+            "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False}}},
+        }
     if name == "feature.sweep":
         schema["required"].extend(("sketch_id", "path_sketch_id", "mutation", "cleanup_errors"))
         schema["then"]["properties"] = {
@@ -3553,6 +3593,17 @@ def validate_operation_result(name: str, result: Any) -> None:
     if name == "document.create" and result["ok"] is True and result["document"]["type"] == 3:
         if "sheet" not in result or result.get("cleanup_errors"):
             raise OperationResultInvalid("document.create: drawing requires sheet evidence and clean completion")
+    if name == "feature.loft" and result["ok"] is True:
+        from .loft_geometry import verify_loft_box, verify_loft_metrics
+
+        try:
+            verify_loft_metrics(result["metrics"])
+            bounds = result["bounding_box"]
+            verify_loft_box(bounds["minimum_mm"], bounds["maximum_mm"])
+            if result["sketch_id"] == result["end_sketch_id"]:
+                raise ValueError("loft section IDs must be distinct")
+        except (ValueError, KeyError, TypeError) as exc:
+            raise OperationResultInvalid("feature.loft: " + str(exc)) from exc
     if name == "feature.sweep" and result["ok"] is True:
         from .sweep_geometry import verify_sweep_metrics
 
