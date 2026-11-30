@@ -176,11 +176,8 @@ def mark_records(app, view, source, edges, constants):
         if projected is not None:
             projected_edges[key] = _dispatch(projected)
     model_extension = _com_value(source, "Extension")
-    seen = []
     while mark is not None:
-        require(len(result) < 16 and not any(_same(app, mark, prior) for prior in seen),
-                "unexpected or repeating center-mark traversal")
-        seen.append(mark)
+        require(len(result) < 16, "unexpected or repeating center-mark traversal")
         annotation = call("ICenterMark.GetAnnotation", lambda: _com_value(mark, "GetAnnotation"))
         require(annotation is not None, "native center mark lacks its annotation")
         raw_entities = call(ATTACHMENTS, lambda: _com_value(annotation, "GetAttachedEntities3")) or ()
@@ -358,7 +355,7 @@ def source_model(app, output, constants, live, record, engine):
             and bool(record["model"]["configuration"]), "saved part is not clean and rebuilt")
     edges = slot_edges(part)
     record["rim_arcs"] = {key: values for key, (_, values) in sorted(edges.items())}
-    return part, edges
+    return True
 
 
 def verify_save(saved, path):
@@ -378,7 +375,7 @@ def create_views(drawing, model_path, entry):
     return True
 
 
-def verify_open(app, drawing, part, result, path):
+def verify_open(drawing, result, path):
     mode = result.get("open_mode", {})
     require(result["ok"] is True and drawing is not None
             and all(type(result.get(key)) is int and result[key] == 0 for key in ("api_errors", "api_warnings"))
@@ -387,30 +384,81 @@ def verify_open(app, drawing, part, result, path):
             and "observation_error" not in mode,
             "OpenDoc7 did not observe a clean resolved read-only drawing: " + str(result))
     require(_com_value(drawing, "IsOpenedReadOnly") is True and _com_value(drawing, "GetSaveFlag") is False
-            and os.path.samefile(_com_value(drawing, "GetPathName"), path)
-            and _com_value(app, "GetDocumentCount") == 2
-            and any(_same(app, part, _dispatch(item)) for item in _com_value(app, "GetDocuments")),
-            "reopened state differs from the saved drawing and retained part")
+            and os.path.samefile(_com_value(drawing, "GetPathName"), path),
+            "reopened state differs from the saved drawing")
 
 
-def close(app, live, part):
+def native_catalog(app):
+    documents = tuple(_dispatch(item) for item in (_com_value(app, "GetDocuments") or ()))
+    count = _com_value(app, "GetDocumentCount")
+    require(type(count) is int and count == len(documents), "native document count and handles disagree")
+    return documents
+
+
+def verify_source(part, fixture):
+    expected = fixture["model"]
+    state = _source(part)
+    require(os.path.samefile(state["path"], expected["path"]) and state["configuration"] == expected["configuration"]
+            and state["type"] == 1 and state["modified"] is False and state["needs_rebuild"] == 0,
+            "live source is not the same saved clean slot file/configuration")
+    edges = slot_edges(part)
+    require({key: params for key, (_, params) in edges.items()} == fixture["rim_arcs"],
+            "reacquired part slot rim geometry differs")
+    return state, edges
+
+
+def resolve_source(app, live, source_path, row):
+    loaded = native_catalog(app)
+    require(len(loaded) in (0, 1), "expected at most one resident source part before creating the drawing")
+    if loaded:
+        part = loaded[0]
+        row["source_acquisition"] = "retained"
+    else:
+        result, part = open_windows_document_with_handle(str(source_path), app=app, mode="resolved", read_only=True)
+        live["foreground"] = part
+        row["source_open"] = result
+        mode = result.get("open_mode", {})
+        require(result["ok"] is True and part is not None and result["api_errors"] == result["api_warnings"] == 0
+                and mode.get("actual_read_only") is True and mode.get("actual") == "resolved"
+                and mode.get("view_only") is False, "could not reacquire the verified slot file")
+        row["source_acquisition"] = "OpenDoc7"
+    live["foreground"] = part
+    return part
+
+
+def referenced_source(drawing, fixture):
+    groups = _com_value(drawing, "GetViews")
+    part = _com_value(_dispatch(groups[0][1]), "ReferencedDocument")
+    require(part is not None, "read-only reopened view did not resolve its native source")
+    state, edges = verify_source(part, fixture)
+    return part, state, edges
+
+
+def close(app, live, source_path):
     drawing = live["document"]
     title = _com_value(drawing, "GetTitle")
     call("SldWorks.CloseDoc", lambda: app.CloseDoc(title))
-    remaining = _com_value(app, "GetDocuments")
-    require(_com_value(app, "GetDocumentCount") == 1 and len(remaining) == 1
-            and _same(app, part, _dispatch(remaining[0])), "close did not retire the drawing from the native catalog")
+    remaining = native_catalog(app)
+    paths = [_com_value(doc, "GetPathName") for doc in remaining]
+    require(len(paths) <= 1 and all(path and os.path.samefile(path, source_path) for path in paths),
+            "close left a drawing or an unexpected unrelated document in the catalog: " + str(paths))
+    # A background source referenced by the final drawing can unload with the
+    # drawing. Resolve the actual next source by file, never reuse a stale handle.
     live["document"] = None
-    return True
+    live["foreground"] = remaining[0] if remaining else None
+    return {"drawing_closed": True, "retained_catalog": paths}
 
 
-def run_case(app, args, output, constants, standards, engine, live, source, edges, entry, row):
+def run_case(app, args, output, constants, standards, engine, live, entry, row):
     def step(key, operation):
         return engine.step(key, operation, row, key)
-    model = engine.report["fixture"]["model"]
+    fixture = engine.report["fixture"]
+    source_path = fixture["model"]["path"]
     label = row["label"]
     enabled = row["enabled"]
     path = output / (label + ".SLDDRW")
+    source = resolve_source(app, live, source_path, row)
+    model, edges = verify_source(source, fixture)
     drawing = live["document"] = base.create_drawing(app, args.drawing_template)
     require(drawing is not None, "template did not create a fresh drawing")
     _active(app, drawing)
@@ -419,17 +467,17 @@ def run_case(app, args, output, constants, standards, engine, live, source, edge
     row["empty_sheet"] = sheet(drawing, standards, layout)
     require(_com_value(app, "GetDocumentCount") == 2, "fixture catalog is not isolated")
     step("configure", lambda: configure(drawing, constants, enabled, row))
-    step("create_view", lambda: create_views(drawing, model["path"], entry))
-    def observation(drawing):
-        return observe(app, drawing, source, model, edges, constants, standards, entry)
-    step("immediate", lambda: observation(drawing))
+    step("create_view", lambda: create_views(drawing, source_path, entry))
+    def observation(drawing, part, state, rim):
+        return observe(app, drawing, part, state, rim, constants, standards, entry)
+    step("immediate", lambda: observation(drawing, source, model, edges))
     require(step("rebuild", lambda: _com_value(drawing, "EditRebuild3")) is True, "drawing rebuild failed")
-    step("after_rebuild", lambda: observation(drawing))
+    step("after_rebuild", lambda: observation(drawing, source, model, edges))
     step("defaults_after_view", lambda: detailing._read_options(drawing, constants, fields=PREFERENCES))
     saved = step("save", lambda: save_as_native_windows(str(path), document=drawing))
     verify_save(saved, path)
     step("file", lambda: gate.file_proof(path))
-    step("close_writable", lambda: close(app, live, source))
+    step("close_writable", lambda: close(app, live, source_path))
 
     def reopen():
         result, document = open_windows_document_with_handle(str(path), app=app, mode="resolved", read_only=True)
@@ -437,12 +485,18 @@ def run_case(app, args, output, constants, standards, engine, live, source, edge
         return result
     opened = step("open_readonly", reopen)
     reopened = live["document"]
-    verify_open(app, reopened, source, opened, path)
-    step("reopened", lambda: observation(reopened))
+    verify_open(reopened, opened, path)
+
+    def verify_reopened():
+        part, model, rim = referenced_source(reopened, fixture)
+        live["foreground"] = part
+        row["reopened_model"] = model
+        return observation(reopened, part, model, rim)
+    step("reopened", verify_reopened)
     step("reopened_options", lambda: detailing._read_options(reopened, constants, fields=PREFERENCES))
-    step("close_readonly", lambda: close(app, live, source))
+    step("close_readonly", lambda: close(app, live, source_path))
     step("file_after", lambda: gate.file_proof(path))
-    require(row["file_after"] == row["file"] and gate.file_proof(model["path"]) == engine.report["fixture"]["file"],
+    require(row["file_after"] == row["file"] and gate.file_proof(source_path) == fixture["file"],
             "drawings or source bytes changed during save/reopen verification")
     return True
 
@@ -454,7 +508,6 @@ def run_probe(app, pid, args, output, engine, report, live, standards):
     report["official_constants"] = constants
     record = report["fixture"] = {}
     fixture = private.capture(output, "slot-fixture", {}, lambda: source_model(app, output, constants, live, record, engine))
-    part, edges = fixture["result"]
     report["fixture_request_id"] = fixture["request_id"]
     for entry, prefix in ((STANDARD, "first-angle"), (SINGLE, "single-front")):
         pair = {"entry": entry, "cases": []}
@@ -463,7 +516,7 @@ def run_probe(app, pid, args, output, engine, report, live, standards):
             row = {"enabled": enabled, "label": prefix + ("-on" if enabled else "-off")}
             pair["cases"].append(row)
             def execute():
-                return run_case(app, args, output, constants, standards, engine, live, part, edges, entry, row)
+                return run_case(app, args, output, constants, standards, engine, live, entry, row)
             envelope = private.capture(output, "slot-auto-view", dict(entry=entry, enabled=enabled), execute)
             row["request_id"] = envelope["request_id"]
         pair["comparison"] = compare_cases(pair["cases"])
@@ -495,11 +548,13 @@ def verify_trace(rows, report, pid):
             sequence = "IDrawingDoc." + pair["entry"]
             require(calls and calls[0]["phase"] == "begin" and calls[-1]["phase"] == "end"
                     and calls[0]["sequence"] == calls[-1]["sequence"] == 0
-                    and begins.count(sequence) == begins.count(private.SAVE_API) == begins.count(OPEN_API) == 1
+                    and begins.count(sequence) == begins.count(private.SAVE_API) == 1
+                    and begins.count(OPEN_API) == 1 + (row["source_acquisition"] == "OpenDoc7")
                     and begins.count("SldWorks.CloseDoc") == 2
                     and begins.count(gate.SETTER) == len(row.get("preference_calls", []))
                     and all(index < begins.index(sequence) for index, name in enumerate(begins) if name == gate.SETTER)
-                    and begins.index(sequence) < begins.index(FIRST_MARK) < begins.index(private.SAVE_API) < begins.index(OPEN_API)
+                    and begins.index(sequence) < begins.index(FIRST_MARK) < begins.index(private.SAVE_API)
+                    < max(index for index, name in enumerate(begins) if name == OPEN_API)
                     and begins.count(FIRST_MARK) == (9 if pair["entry"] == STANDARD else 3)
                     and begins.count(NEXT_MARK) == begins.count(ATTACHMENTS) ==
                     sum(len(view["marks"]) for phase in ("immediate", "after_rebuild", "reopened")

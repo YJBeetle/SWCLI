@@ -1,7 +1,9 @@
 """Portable validation of isolated slot geometry, controls, and native receipts."""
 
 from copy import deepcopy
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from tests.test_detailing_slot_runner import load
 
@@ -66,6 +68,22 @@ class SlotAutoInsertTests(unittest.TestCase):
         self.assertEqual(report["verdict"], "confirmed")
         self.assertEqual(report["immediate_on"]["front"], 0)
         self.assertEqual(report["counts_on"]["front"], 1)
+
+    def test_doc_close_allows_only_exact_source_to_remain_or_unload(self):
+        drawing = SimpleNamespace(GetTitle=lambda: "drawing")
+        part = SimpleNamespace(GetPathName=lambda: "known.sldprt")
+        wrong = SimpleNamespace(GetPathName=lambda: "unrelated.sldprt")
+        app = SimpleNamespace(CloseDoc=lambda title: self.assertEqual(title, "drawing"))
+        with patch.object(worker.os.path, "samefile", side_effect=lambda left, right: left == right):
+            for remaining in ([], [part]):
+                live = dict(document=drawing, foreground=part)
+                with patch.object(worker, "native_catalog", return_value=remaining):
+                    self.assertTrue(worker.close(app, live, "known.sldprt")["drawing_closed"])
+                self.assertIsNone(live["document"])
+                self.assertIs(live["foreground"], part if remaining else None)
+            with patch.object(worker, "native_catalog", return_value=[wrong]):
+                with self.assertRaisesRegex(RuntimeError, "unexpected unrelated"):
+                    worker.close(app, dict(document=drawing, foreground=part), "known.sldprt")
 
     def test_trace_refuses_direct_annotation_insert(self):
         for api in ("IDrawingDoc.InsertCenterMark", "IView.AutoInsertCenterMarks2", "InsertModelAnnotations3"):
