@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from swcli.cli import _typed_operation, build_parser
-from swcli.daemon.server import _preserve_table_receipt
+from swcli.daemon.server import _preserve_table_or_detail_receipt
 from swcli.hosts import windows_drawing_bom as bom
 from swcli.operation_schemas import validate_operation_request
 from swcli.result_schemas import validate_operation_result
@@ -122,7 +122,7 @@ class DrawingBomTests(unittest.TestCase):
         self.assertEqual(len(result["tables"]), 1)
         self.assertTrue(result["source_unchanged"])
         validate_operation_result("drawing.bom.insert", result)
-        response = _preserve_table_receipt({}, "drawing.bom.insert", result, RuntimeError("late worker fault"))
+        response = _preserve_table_or_detail_receipt({}, "drawing.bom.insert", result, RuntimeError("late worker fault"))
         self.assertEqual(response["result"]["mutation"], result["mutation"])
         self.assertEqual(response["result"]["error"]["message"], result["error"]["message"])
         self.view.InsertBomTable4.assert_called_once()

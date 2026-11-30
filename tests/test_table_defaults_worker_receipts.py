@@ -304,7 +304,7 @@ class TableWorkerLateFaultTests(unittest.TestCase):
         from swcli.result_schemas import OperationResultInvalid
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(operation, result)
-        response = server._preserve_table_receipt(server._error_response('late', 'RuntimeError', 'late fault'),
+        response = server._preserve_table_or_detail_receipt(server._error_response('late', 'RuntimeError', 'late fault'),
                                                   operation, result, RuntimeError('late fault'))
         partial = response['result']
         self.assertEqual(set(partial), {'ok', 'action', 'mutation', 'error'})
@@ -319,7 +319,7 @@ class TableWorkerLateFaultTests(unittest.TestCase):
         operation = 'document.table-option-set'
         result = dict(ok=False, action=operation, mutation=dict(attempted=True, may_have_changed=True),
                       error=dict(type='NativeFailure', message='native \ud800'))
-        response = server._preserve_table_receipt(server._error_response('text', 'RuntimeError', 'late validator'),
+        response = server._preserve_table_or_detail_receipt(server._error_response('text', 'RuntimeError', 'late validator'),
                                                   operation, result, RuntimeError('late validator'))
         partial = response['result']
         self.assertEqual(partial['error']['message'], 'native \\ud800')
@@ -341,7 +341,7 @@ class TableWorkerLateFaultTests(unittest.TestCase):
                 if defect == 'extra-flag': result['mutation']['other'] = True
                 if defect == 'missing-flag': result['mutation'].pop('may_have_changed')
                 response = server._error_response('guard', 'RuntimeError', 'late fault')
-                returned = server._preserve_table_receipt(response, current_operation, result, RuntimeError('late fault'))
+                returned = server._preserve_table_or_detail_receipt(response, current_operation, result, RuntimeError('late fault'))
                 self.assertNotIn('result', returned)
 
 

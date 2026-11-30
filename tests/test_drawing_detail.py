@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from swcli.cli import _typed_operation, build_parser
+from swcli.daemon import server
 from swcli.hosts.windows_drawing_details import _require_sheet_sketch, _target, drawing_detail_windows
 from swcli.hosts.windows_open_modes import open_explicit_document
 from swcli.operation_schemas import OPERATION_CATALOG, validate_operation_request
@@ -135,6 +136,59 @@ class DrawingDetailTests(unittest.TestCase):
         manager.ActiveSketch = object()
         with self.assertRaisesRegex(RuntimeError, "does not match"):
             _require_sheet_sketch(app, document, manager)
+
+    def test_worker_preserves_detail_mutation_after_late_result_validation_fails(self):
+        operation = "drawing.detail-create"
+        request = dict(request_id="detail-late-validation", operation=operation,
+                       parameters={**TARGET, **GEOMETRY}, **CONTEXT)
+        mutation = dict(attempted=True, may_have_changed=True)
+        native_error = dict(type="NativeDetailFailure", message="first native failure")
+        good = dict(ok=True, action=operation, mutation=mutation, verified=True)
+        damaged = dict(good, ok=False, error=native_error, document={"invalid": object()})
+        wrong_action = dict(good, action="drawing.detail")
+        wrong_flag = dict(good, mutation=dict(mutation, attempted=1))
+        app = SimpleNamespace(RevisionNumber="33.5.0", GetProcessID=1234, CommandInProgress=False)
+        com, client = Mock(), Mock()
+
+        def late_validator(name, receipt):
+            if receipt is original:
+                raise RuntimeError("late result validator failure")
+            return validate_operation_result(name, receipt)
+
+        for original in (good, damaged, wrong_action, wrong_flag):
+            with self.subTest(original=original):
+                responses = Mock()
+                with (patch.dict(sys.modules, {"pythoncom": com, "win32com": Mock(client=client),
+                                               "win32com.client": client}),
+                      patch.object(server, "acquire_resident_app", return_value=(app, True)),
+                      patch.object(server, "wait_windows_host_ready", return_value=0),
+                      patch.object(server, "DocumentRegistry"),
+                      patch.object(server, "_describe_app", return_value={}),
+                      patch.object(server, "_wait_for_worker_request", side_effect=[request, None]),
+                      patch.object(server, "execute_operation", return_value=original) as execute,
+                      patch.object(server, "validate_operation_result", side_effect=late_validator)):
+                    server._worker_main(Mock(), responses, Mock(), False, 120, False)
+                execute.assert_called_once()
+                responses.put.assert_called_once()
+                response = responses.put.call_args.args[0]
+                self.assertFalse(response["success"])
+                self.assertEqual(response["error"]["message"], "late result validator failure")
+                if original is wrong_action or original is wrong_flag:
+                    self.assertNotIn("result", response)
+                    continue
+                receipt = response["result"]
+                self.assertFalse(receipt["ok"])
+                self.assertEqual(receipt["mutation"], mutation)
+                self.assertIs(original["verified"], True)
+                validate_operation_result(operation, receipt)
+                if original is good:
+                    self.assertIs(receipt["verified"], False)
+                    self.assertEqual(receipt["error"]["message"], "late result validator failure")
+                else:
+                    self.assertEqual(set(receipt), {"ok", "action", "mutation", "error"})
+                    self.assertEqual(receipt["error"], dict(native_error, worker_error={
+                        "type": "RuntimeError", "message": "late result validator failure",
+                    }))
 
     def test_circle_failure_preserves_partial_receipt_and_first_error(self):
         source = object()

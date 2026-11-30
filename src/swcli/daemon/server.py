@@ -155,9 +155,10 @@ def _preserve_preference_receipt(response, operation, result, error):
     return response
 
 
-def _preserve_table_receipt(response, operation, result, error):
-    """Retain this request's trusted table boundary after a worker late fault."""
-    if (operation not in ("document.table-option-set", "drawing.bom.insert") or not isinstance(result, dict)
+def _preserve_table_or_detail_receipt(response, operation, result, error):
+    """Retain this request's trusted table or detail mutation after a worker late fault."""
+    if (operation not in ("document.table-option-set", "drawing.bom.insert", "drawing.detail-create")
+            or not isinstance(result, dict)
             or type(result.get("action")) is not str or result["action"] != operation):
         return response
     mutation = result.get("mutation")
@@ -170,6 +171,8 @@ def _preserve_table_receipt(response, operation, result, error):
     partial = dict(result)
     partial["ok"] = False
     partial["mutation"] = dict(mutation)
+    if operation == "drawing.detail-create":
+        partial["verified"] = False
     worker_error = {"type": type(error).__name__, "message": _safe_error_text(error)}
     previous = result.get("error")
     if (result.get("ok") is False and isinstance(previous, dict)
@@ -614,7 +617,7 @@ def _worker_main(
                 response = _preserve_tolerance_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_option_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_preference_receipt(response, str(request["operation"]), result, exc)
-                response = _preserve_table_receipt(response, str(request["operation"]), result, exc)
+                response = _preserve_table_or_detail_receipt(response, str(request["operation"]), result, exc)
                 if request["operation"] in ASSEMBLY_MATE_MUTATIONS:
                     _preserve_mate_mutation_receipt(response, request["operation"], result, exc)
                 if (request["operation"] == "document.font-scope-set"
