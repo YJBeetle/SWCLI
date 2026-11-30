@@ -1,0 +1,136 @@
+{
+  "source_commit": "fd42162baf06a1fd23cb1da06f65063c74651bea",
+  "scope": "front-offset-120-revolve-public",
+  "integration_base": "2155f21c97aff062dcde941c2e48e2d69e876f9e",
+  "native_revision": "33.5.0",
+  "native_acceptance_date": "2026-12-01",
+  "public_acceptance": true,
+  "wheel_sha256": "d6254e76fdfae9f9febf734783e864373e503a6f40d394ec1903229726b4113f",
+  "acceptance_bundle_sha256": "6f8ee5e5bbfb6fe572e4a851f97aa7d3c49bfb825958e92cf0496a1e74e568e5",
+  "source_ci": "https://github.com/YJBeetle/SWCLI/actions/runs/46534125850",
+  "specimen": {
+    "plane": "front",
+    "bounds_mm": [
+      2,
+      -5,
+      12,
+      15
+    ],
+    "axis_mm": [
+      0,
+      -5,
+      0,
+      15
+    ],
+    "angle_deg": 120,
+    "rotation_sign": -1,
+    "axis_direction": 1
+  },
+  "negative_controls": {
+    "missing-axis": {
+      "type": "RevolveAxisMismatch",
+      "mutation": {
+        "attempted": false,
+        "creation_returned": false,
+        "may_have_changed": false
+      }
+    },
+    "misplaced-axis": {
+      "type": "RevolveAxisMismatch",
+      "mutation": {
+        "attempted": false,
+        "creation_returned": false,
+        "may_have_changed": false
+      }
+    },
+    "coincident-plane": {
+      "type": "UnsupportedRevolvePlane",
+      "mutation": {
+        "attempted": false,
+        "creation_returned": false,
+        "may_have_changed": false
+      }
+    }
+  },
+  "native_create": {
+    "call": "FeatureRevolve2",
+    "requests": [
+      "offset-public-create"
+    ],
+    "construction_axis_verified": true,
+    "axis_points_mm": [
+      [
+        0.0,
+        -5.0,
+        0.0
+      ],
+      [
+        0.0,
+        15.0,
+        0.0
+      ]
+    ]
+  },
+  "save": {
+    "call": "SaveAs3",
+    "api_saved": true,
+    "errors": 0,
+    "warnings": 0
+  },
+  "reopen": {
+    "call": "OpenDoc7",
+    "mode": {
+      "actual": "resolved",
+      "actual_read_only": true,
+      "matches_request": true,
+      "options": {},
+      "requested": "resolved",
+      "view_only": false
+    },
+    "errors": 0,
+    "warnings": 0
+  },
+  "reopened_metrics": {
+    "centroid_mm": {
+      "x": 3.3867346433052945,
+      "y": 5.0,
+      "z": -5.865996473958427
+    },
+    "solid_body_count": 1,
+    "surface_area_mm2": 1279.6459430051416,
+    "volume_mm3": 2932.1531433504724
+  },
+  "native_model_sha256": "f2ed7ee36530cb539fedfc2bfb8f64b74c5d37d3e9c74425e5e32663d9d13893",
+  "lifecycle": {
+    "fixture_host_pid": 2504,
+    "public_host_pid": 6224,
+    "owned_daemon_exit": 0,
+    "vm_stopped": true,
+    "pause_idle": "on",
+    "exits": {
+      "before": 0,
+      "extract": 0,
+      "prepare": 0,
+      "run": 0,
+      "after": 0,
+      "collect": 0,
+      "vm-stop": 0,
+      "pause-restore": 0
+    }
+  },
+  "local_evidence_index": {
+    "worktree": "revolve-offset-public-20261201",
+    "directory": "evidence/revolve-offset-public-20261201/native-fd42162",
+    "original_file_count": 47,
+    "key_files_sha256": {
+      "independent-audit.json": "9ead775adfca2821afa1cdd0d6c2a5da681b5ab10954988109142662b22a58df",
+      "console-terminal.txt": "67ea65e1656e54fab524756c5ff9c3cc0b623c42d3b25791e64d8f78f6506f28",
+      "guest/original-file-sha256.json": "ac0d4fae93890ead6549c38d7e23c57fa944298f5d23d835736d79a6dd2d7ec4",
+      "guest/offset-public-run/revolve-public.json": "49988d56bcd43b43c1443b855ac49a41435c4d34686ab4982178bd201da0196b",
+      "guest/offset-public-run/daemon.log": "15ae5b189584bfe7f76c6b60d80ae5c0d796c487e5707619f35e66e27e9e2735",
+      "guest/offset-public-run/front-120-offset-public.SLDPRT": "f2ed7ee36530cb539fedfc2bfb8f64b74c5d37d3e9c74425e5e32663d9d13893",
+      "guest/offset-public-fixtures/report.json": "dfcbdf6278283aecda380033e6a30309cfe97a9d0d6f8e8c9a7e57e6f68c32b8",
+      "guest/offset-public-fixtures/stderr.log": "26484a881d471c2d44e6e37b0fe05a2d15c6e061e3c131de8ff690705092a0be"
+    }
+  }
+}

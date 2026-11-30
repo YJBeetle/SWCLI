@@ -265,3 +265,16 @@ Console 状态、宿主身份、原生调用顺序和保存重开证据。保留
 `verify-revolve-public.py --front-offset-120 --offset-fixture-dir PATH` 从同 wheel 和源码的
 冻结种子运行三个公共拒绝和一个公共正例。通过条件包括后台拒绝的零原生激活/选择/写入、
 一次原生创建、SaveAs3 0/0、OpenDoc7 实际只读重开，以及独立物性和原件摘要。
+
+### 偏轴公开 Windows 验收结果
+
+`fd42162baf06a1fd23cb1da06f65063c74651bea` 的安装态 CLI 在 Windows SOLIDWORKS 33.5.0
+单轮通过。缺轴、错位轴和同坐标系自建面的三个请求均在激活、选择和旋转前拒绝。
+正例保留同一构造轴并调用一次 FeatureRevolve2，SaveAs3 零错误零警告，
+OpenDoc7 实际以 resolved、只读、非查看模式重开。重开后为单实体，体积约
+2932.153 mm³、表面积约 1279.646 mm²，模型坐标质心约 (3.386735, 5, −5.865996) mm。
+种子和公开宿主均正常退出，47 份原件逐文件核过 SHA-256。
+[公开原生验收摘要与原件索引](../evidence/revolve-offset-public-vm-2026-12-01.json)
+
+组合候选叠加在 A-A 验收索引提交 `2155f21` 之后。此处原生结论的测试对象仍为
+`fd42162` 的精确 wheel。
