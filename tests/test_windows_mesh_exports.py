@@ -1,5 +1,6 @@
 from contextlib import ExitStack
 from pathlib import Path
+import json
 import tempfile
 from types import ModuleType, SimpleNamespace
 import unittest
@@ -8,6 +9,7 @@ from unittest import mock
 from tests.save_as_fixture import save_as_fixture
 from swcli.hosts import windows_documents as documents
 from swcli.result_schemas import ARTIFACT
+from test_gltf_repack import triangle
 from test_export_validation import amf, archive, binary_stl, glb, three_mf_members
 
 
@@ -15,7 +17,9 @@ class WindowsMeshExportTests(unittest.TestCase):
     def export(self, format, payload, *, document_type=1, strict=False, save_error=0,
                preference=False, restore_failure=False, native_failure=False,
                save_warning=0, false_with_zero_errors=False,
-               unavailable=False, enable_rejected=False, plain_staging=False, preserve_rejected=False, diagnostic_existing=False):
+               unavailable=False, enable_rejected=False, plain_staging=False, preserve_rejected=False, diagnostic_existing=False,
+               glb_mode=None, bin_payload=None, source_path="fixture.SLDPRT", source_change=False,
+               overwrite=True, existing=True, concurrent=False, nested=False):
         self.preference = preference
         self.saved = []
         self.preference_writes = []
@@ -38,7 +42,18 @@ class WindowsMeshExportTests(unittest.TestCase):
                 self.assertTrue(self.preference)
             if native_failure:
                 raise RuntimeError("native save failed")
-            Path(path).write_bytes(payload)
+            staged = Path(path)
+            if nested:
+                staged = staged.with_suffix("") / staged.name
+                staged.parent.mkdir()
+            staged.write_bytes(payload)
+            if bin_payload is not None:
+                sidecar = staged.with_name("source.bin") if nested else staged.with_suffix(".bin")
+                sidecar.write_bytes(bin_payload)
+            if source_change:
+                description["modified"] = True
+            if concurrent:
+                output.write_bytes(b"concurrent artifact")
             errors.value = save_error
             warnings.value = save_warning
             return save_error == 0 and not false_with_zero_errors
@@ -47,14 +62,15 @@ class WindowsMeshExportTests(unittest.TestCase):
                                    ClearSelection2=mock.Mock(), SaveAs3=save)
         app = SimpleNamespace(ActiveDoc=document, GetUserPreferenceToggle=get_preference,
                               SetUserPreferenceToggle=set_preference)
-        description = {"title": "fixture", "path": "fixture.SLDPRT",
+        description = {"title": "fixture", "path": source_path,
                        "type": document_type, "modified": False}
         win32com = ModuleType("win32com")
         win32com.client = ModuleType("win32com.client")
         with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
             stack.enter_context(mock.patch.object(documents, "save_as3", side_effect=save_as_fixture))
             output = Path(folder) / ("fixture." + format)
-            output.write_bytes(b"previous valid artifact")
+            if existing:
+                output.write_bytes(b"previous valid artifact")
             diagnostic = output.with_name(output.stem + ".invalid-native.glb")
             if diagnostic_existing:
                 diagnostic.write_bytes(b"previous diagnostic evidence")
@@ -65,13 +81,15 @@ class WindowsMeshExportTests(unittest.TestCase):
                 "pythoncom": ModuleType("pythoncom"), "win32com": win32com,
                 "win32com.client": win32com.client,
             }))
-            stack.enter_context(mock.patch.object(documents, "_describe_document", return_value=description))
+            stack.enter_context(mock.patch.object(documents, "_describe_document", side_effect=lambda doc: dict(description)))
+            if concurrent:
+                stack.enter_context(mock.patch.object(Path, "rename", side_effect=FileExistsError))
             result = documents.export_active_windows_document(
-                str(output), overwrite=True, strict=strict, app=app
+                str(output), overwrite=overwrite, strict=strict, app=app, glb_mode=glb_mode,
             )
-            self.output = output.read_bytes()
+            self.output = output.read_bytes() if output.exists() else None
             self.residue = sorted(path.name for path in Path(folder).iterdir())
-            expected=[output.name]
+            expected = [output.name] if self.output is not None else []
             if (plain_staging or preserve_rejected) and format=="GLB" and result.get("error",{}).get("type")=="ExportVerificationFailed":
                 diagnostic=output.with_name(output.stem+".invalid-native.glb")
                 self.assertEqual(diagnostic.read_bytes(), b"previous diagnostic evidence" if diagnostic_existing else payload)
@@ -81,6 +99,57 @@ class WindowsMeshExportTests(unittest.TestCase):
                 self.assertNotEqual(temporary, output)
                 self.assertFalse(temporary.exists())
         return result
+
+    def test_repack_runs_one_native_gltf_save_and_cleans_staging(self):
+        model, binary = triangle()
+        result = self.export("GLB", json.dumps(model).encode(), glb_mode="gltf-repack",
+                             bin_payload=binary, overwrite=False, existing=False)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual([path.name for path in self.saved], ["mesh.gltf"])
+        self.assertTrue(result["api_saved"])
+        self.assertEqual(result["artifact"]["size_bytes"], len(self.output))
+        self.assertTrue(self.output.startswith(b"glTF"))
+
+    def test_repack_publishes_native_mesh_directory_pair(self):
+        model, binary = triangle()
+        model["buffers"][0]["uri"] = "source.bin"
+        result = self.export("GLB", json.dumps(model).encode(), glb_mode="gltf-repack",
+                             bin_payload=binary, nested=True, overwrite=False, existing=False)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(self.output.startswith(b"glTF"))
+        self.assertEqual([path.name for path in self.saved], ["mesh.gltf"])
+
+    def test_repack_missing_or_bad_sidecar_and_source_change_preserve_target(self):
+        model, binary = triangle()
+        for bin_payload, change, failure in (
+            (None, False, "ExportVerificationFailed"),
+            (binary[:-1], False, "ExportVerificationFailed"),
+            (binary, True, "SourceStateChanged"),
+        ):
+            with self.subTest(failure=failure, bin_payload=bin_payload):
+                result = self.export("GLB", json.dumps(model).encode(), glb_mode="gltf-repack",
+                                     bin_payload=bin_payload, source_change=change)
+                self.assertEqual(result["error"]["type"], failure)
+                self.assertTrue(result["api_saved"])
+                self.assertEqual(self.output, b"previous valid artifact")
+                self.assertEqual(len(self.saved), 1)
+
+    def test_repack_never_replaces_a_concurrently_created_target_without_overwrite(self):
+        model, binary = triangle()
+        result = self.export("GLB", json.dumps(model).encode(), glb_mode="gltf-repack",
+                             bin_payload=binary, overwrite=False, existing=False, concurrent=True)
+        self.assertEqual(result["error"]["type"], "OutputExists")
+        self.assertEqual(self.output, b"concurrent artifact")
+
+    def test_repack_requires_glb_and_saved_part_before_native_export(self):
+        for format, options, failure in (
+            ("STL", {}, "UnsupportedGlbMode"),
+            ("GLB", {"document_type": 2}, "UnsupportedGlbMode"),
+            ("GLB", {"source_path": ""}, "SourceNotClean"),
+        ):
+            result = self.export(format, b"", glb_mode="gltf-repack", **options)
+            self.assertEqual(result["error"]["type"], failure)
+            self.assertEqual(self.saved, [])
 
     def test_plain_staging_is_internal_glb_only_single_save_and_keeps_rejected_bytes(self):
         for format,payload in (("GLB",glb()),("GLB",b"invalid native bytes"),("STL",binary_stl())):

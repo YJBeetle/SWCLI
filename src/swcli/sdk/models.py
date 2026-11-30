@@ -1731,6 +1731,7 @@ class DocumentExportParameters(_DocumentExportParametersRequired, total=False):
     step_geometry: Literal['solid-surface', 'wireframe', 'wireframe-sketches']
     step_split_periodic_faces: bool
     stl_options: DocumentExportParametersStlOptions
+    glb_mode: Literal['gltf-repack']
 
 
 class _DocumentExportResultArtifactRequired(TypedDict):

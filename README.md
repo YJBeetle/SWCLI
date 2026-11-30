@@ -593,15 +593,25 @@ verification and any strict checks pass. This core operation selects format
 only from the explicit output extension and does not interpret source naming
 conventions.
 
-GLB container verification rejects missing/short embedded BIN buffers; mesh
-accessor declarations alone cannot supply the missing geometry.
+GLB export defaults to the native SOLIDWORKS GLB translator. Container
+verification rejects missing or short embedded BIN data.
+
+For a saved, clean standalone part, `document export out.glb --glb-mode gltf-repack`
+explicitly selects native glTF export followed by GLB packing. The supported
+profile uses one local ASCII BIN filename, untextured materials, and indexed
+triangles reachable from the default scene. It accepts the observed native
+`mesh/` directory layout and the flat `mesh.gltf` / `mesh.bin` pair. Other resource layouts are rejected. The destination
+is published only after geometry, container and source-state verification.
+Both native samples have ASCII source names. Unicode source names still need
+native evidence because the translator can name the BIN after the source.
+See the [native two-part evidence and scope](docs/evidence/glb-part-repack-native-20261130.md).
+
 Mesh exports use bounded container/basic-geometry checks, not a guarantee of
 watertightness, tessellation accuracy, materials or geometric equivalence.
 Native translator availability and tessellation settings belong to the host;
 STL carries no unit declaration. Assembly STL temporarily enables single-file
 output and restores that preference before publishing the artifact. Restoration
-failure fails the export and preserves an existing target. No OBJ export or
-mesh fallback is provided.
+failure fails the export and preserves an existing target.
 
 ## Sketch operations (since v0.1.0a4)
 

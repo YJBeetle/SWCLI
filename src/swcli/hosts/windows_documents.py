@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import os
 import shutil
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -18,6 +19,7 @@ from .windows_configurations import active_configuration_name
 from .native_trace import native_call
 from .windows_stl_options import stl_preferences, StlOptionsError
 from .export_validation import export_file_valid
+from .gltf_repack import native_gltf_files, repack_gltf
 import struct
 from .windows_step_export import (StepExportError, step_preferences, validate_step_options,
                                   verify_periodic_step_output, verify_step_output)
@@ -770,6 +772,7 @@ def export_active_windows_document(
     step_protocol: Optional[str] = None,
     step_geometry: Optional[str] = None,
     step_split_periodic_faces: Optional[bool] = None,
+    glb_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Export a selected document to a verified neutral or drawing format."""
 
@@ -782,6 +785,10 @@ def export_active_windows_document(
         "action": "document.export",
         "output": str(output_path),
     }
+    repack = glb_mode is not None
+    if repack and (glb_mode != "gltf-repack" or output_path.suffix.lower() != ".glb"):
+        result["error"] = {"type": "UnsupportedGlbMode", "message": "gltf-repack requires .glb output"}
+        return result
     try:
         if validate_step_options(output, step_protocol, step_geometry, step_split_periodic_faces):
             result["mutation"] = {"attempted": False, "may_have_changed": False}
@@ -806,6 +813,7 @@ def export_active_windows_document(
 
     owns_com = app is None
     temporary_output_path: Optional[Path] = None
+    repack_directory: Optional[Path] = None
     if owns_com:
         pythoncom.CoInitialize()
     try:
@@ -845,6 +853,10 @@ def export_active_windows_document(
             }
             return result
 
+        if repack and before["document"]["type"] != 1:
+            result["error"] = {"type": "UnsupportedGlbMode", "message": "gltf-repack requires a part document"}
+            return result
+
         if stl_options is not None:
             from ..operation_schemas import _validate_parameter
             from ..stl_options import STL_OPTIONS_SCHEMA
@@ -870,7 +882,10 @@ def export_active_windows_document(
             return result
 
         warnings = _export_source_warnings(before)
-        if (strict or step_protocol is not None) and warnings:
+        if repack and not before["document"].get("path"):
+            result["error"] = {"type": "SourceNotClean", "message": "gltf-repack requires a saved native part"}
+            return result
+        if (strict or step_protocol is not None or repack) and warnings:
             result["error"] = {
                 "type": "SourceNotClean",
                 "message": "source document is not ready for strict export",
@@ -878,13 +893,17 @@ def export_active_windows_document(
             }
             return result
 
-        plain_glb_calibration = (export_format == "GLB"
+        plain_glb_calibration = (export_format == "GLB" and not repack
             and os.environ.get("SWCLI_GLB_PLAIN_STAGING_CALIBRATION") == "1")
-        temporary_output_path = output_path.with_name(
-            f"swcli-{uuid4().hex}.glb" if plain_glb_calibration else
-            f".{output_path.stem}.{uuid4().hex}.swcli{output_path.suffix}"
-        )
-        export_path = temporary_output_path
+        if repack:
+            repack_directory = Path(tempfile.mkdtemp(prefix="swcli-gltf-", dir=output_path.parent))
+            export_path = repack_directory / "mesh.gltf"
+        else:
+            temporary_output_path = output_path.with_name(
+                f"swcli-{uuid4().hex}.glb" if plain_glb_calibration else
+                f".{output_path.stem}.{uuid4().hex}.swcli{output_path.suffix}"
+            )
+            export_path = temporary_output_path
 
         if stl_options is not None:
             result["stl_preferences"] = evidence = {}
@@ -911,13 +930,23 @@ def export_active_windows_document(
             result.setdefault("error", {"type": "ExportPreferenceRestoreFailed",
                                        "message": "STL preferences could not be restored; worker is closed to further option writes"})
             return result
-        if not saved or save_error != 0 or not export_path.is_file():
+        if not saved or save_error != 0 or (not repack and not export_path.is_file()):
             result["error"] = {
                 "type": "ExportFailed",
                 "message": "SOLIDWORKS failed to export the active document",
                 "save_errors": save_error,
             }
             return result
+
+        if repack_directory is not None:
+            packed = repack_directory / "mesh.glb"
+            try:
+                gltf_path, bin_path = native_gltf_files(repack_directory)
+                repack_gltf(gltf_path, bin_path, packed)
+            except (OSError, ValueError) as exc:
+                result["error"] = {"type": "ExportVerificationFailed", "message": str(exc)}
+                return result
+            export_path = packed
 
         size_bytes = export_path.stat().st_size
         signature_valid = export_file_valid(export_format, export_path)
@@ -965,7 +994,13 @@ def export_active_windows_document(
             if not result["stl_source_state"]["unchanged"]:
                 raise StlOptionsError("SourceStateChanged", "STL export changed source identity/state; no CAD rollback")
         changes = _export_source_change_warnings(before, after)
-        if (strict or stl_options is not None or step_protocol is not None) and changes:
+        if repack:
+            changed = [name for name in ("modified", "update_stamp") if
+                       after["document"].get(name) != before["document"].get(name)]
+            if changed:
+                changes.append({"code": "source-modified", "message": "glTF export changed the source document state",
+                                "fields": changed})
+        if (strict or stl_options is not None or step_protocol is not None or repack) and changes:
             result["error"] = {
                 "type": "SourceStateChanged",
                 "message": "export changed the source document state",
@@ -975,7 +1010,15 @@ def export_active_windows_document(
         warnings.extend(changes)
 
         content = capture_content(export_path, size_bytes) if include_content else None
-        export_path.replace(output_path)
+        if repack and not overwrite:
+            try:
+                # On Windows, rename fails if a concurrent writer created output.
+                export_path.rename(output_path)
+            except FileExistsError:
+                result["error"] = {"type": "OutputExists", "message": "output was created during export"}
+                return result
+        else:
+            export_path.replace(output_path)
         temporary_output_path = None
 
         result["artifact"] = {
@@ -1015,6 +1058,16 @@ def export_active_windows_document(
                 result["stl_source_state"]["observation_error"] = _error(exc)
                 result["ok"] = False
                 result.setdefault("error", {"type": "SourceStateUnavailable", "message": "cannot observe source after export; no CAD rollback"})
+        if repack_directory is not None:
+            try:
+                shutil.rmtree(repack_directory)
+            except OSError as exc:
+                result.setdefault("warnings", []).append({
+                    "code": "temporary-output-cleanup-failed",
+                    "message": "failed to remove temporary glTF export directory",
+                    "path": str(repack_directory),
+                    "error": str(exc),
+                })
         if temporary_output_path is not None:
             try:
                 temporary_output_path.unlink(missing_ok=True)

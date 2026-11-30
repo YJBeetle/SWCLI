@@ -585,6 +585,8 @@ def build_parser() -> argparse.ArgumentParser:
                                help="STEP geometry; specify together with --step-protocol, lease and update stamp")
     export_parser.add_argument("--step-split-periodic-faces", action=argparse.BooleanOptionalAction, default=None,
                                help="periodic-face splitting for AP203/AP214 solid-surface on an owned English native Windows SOLIDWORKS 2025 SP5 host")
+    export_parser.add_argument("--glb-mode", choices=("gltf-repack",),
+                               help="pack native glTF and BIN into GLB for a saved part")
     export_parser.add_argument("--overwrite", action="store_true")
     export_parser.add_argument(
         "--strict",
@@ -1888,6 +1890,7 @@ def _typed_operation(
                     "output": args.output,
                     "overwrite": args.overwrite,
                     "strict": args.strict,
+                    **({"glb_mode": args.glb_mode} if args.glb_mode is not None else {}),
                     **({"stl_options": {key: getattr(args, "stl_" + key)
                                         for key in ("encoding", "unit", "deviation_mm", "angle_degrees")
                                         if getattr(args, "stl_" + key) is not None}}

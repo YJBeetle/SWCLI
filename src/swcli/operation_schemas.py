@@ -500,6 +500,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "step_geometry": _string(enum=["solid-surface", "wireframe", "wireframe-sketches"]),
             "step_split_periodic_faces": _boolean(),
             "stl_options": deepcopy(STL_OPTIONS_SCHEMA),
+            "glb_mode": _string(enum=["gltf-repack"]),
         },
         required=("output",),
         parameter_conditions=[{
@@ -509,7 +510,9 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         }, {"if": {"required": ["step_split_periodic_faces"]}, "then": {
             "properties": {"step_geometry": {"const": "solid-surface"}}}},
         {"if": {"required": ["stl_options"]}, "then": {
-            "properties": {"output": {"pattern": "\\.[sS][tT][lL]$"}}}}],
+            "properties": {"output": {"pattern": "\\.[sS][tT][lL]$"}}}},
+        {"if": {"required": ["glb_mode"]}, "then": {
+            "properties": {"output": {"pattern": "\\.[gG][lL][bB]$"}}}}],
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
@@ -933,6 +936,9 @@ def validate_operation_request(
                 raise ValueError(f"{label} requires a nonnegative integer expected_update_stamp")
             if type(lease_id) is not str or re.fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
                 raise ValueError(f"{label} requires an exact l-... lease token")
+    if operation == "document.export" and "glb_mode" in parameters:
+        if not parameters["output"].lower().endswith(".glb"):
+            raise ValueError("glb_mode requires .glb output")
     if operation == "document.export" and "stl_options" in parameters:
         if not isinstance(parameters.get("output"), str) or not parameters["output"].lower().endswith(".stl"):
             raise ValueError("stl_options require .stl output")
