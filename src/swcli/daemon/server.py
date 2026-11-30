@@ -440,7 +440,7 @@ def _preserve_step_receipt(response, request, result, exc):
         minimum = {"ok": False, "action": "document.export", "mutation": receipt["mutation"],
                    "error": receipt["error"], "warnings": [warning]}
         for field in ("output", "api_saved", "save_attempted", "save_errors", "save_warnings", "finalization_error",
-                      "step_preferences", "preference_restore_errors", "step_output", "document", "artifact"):
+                      "step_preferences", "preference_restore_errors", "step_output", "step_normalization", "document", "artifact"):
             if field in receipt:
                 candidate = {**minimum, field: receipt[field]}
                 try:
