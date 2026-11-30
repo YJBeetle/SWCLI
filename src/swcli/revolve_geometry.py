@@ -18,6 +18,27 @@ STANDARD_REVOLVE_FRAMES = {
 CALIBRATED_REVOLVE_FRAMES = tuple(STANDARD_REVOLVE_FRAMES.values())
 
 
+# Private 33.5.0 calibration fixture. Keep it outside the public intent gate.
+OFFSET_RECTANGLE_BOUNDS_MM = (2, -5, 12, 15)
+OFFSET_RECTANGLE_AXIS_MM = (0, -5, 0, 15)
+OFFSET_RECTANGLE_POINTS_MM = ((0, -5, 0), (0, 15, 0))
+
+
+def offset_rectangle_expectation():
+    """Fixed front 120-degree annular sector, turning +X toward -Z."""
+    inner, bottom, outer, top = OFFSET_RECTANGLE_BOUNDS_MM
+    height = top - bottom
+    theta = math.radians(STANDARD_PLANE_REVOLVE_ANGLE)
+    annulus = outer**2 - inner**2
+    radial_mean = 2 * (outer**3 - inner**3) / (3 * annulus)
+    return dict(
+        solid_body_count=1,
+        volume_mm3=theta * annulus * height / 2,
+        surface_area_mm2=theta * (annulus + (outer + inner) * height) + 2 * (outer - inner) * height,
+        centroid_mm=dict(x=radial_mean * math.sin(theta) / theta, y=(bottom + top) / 2,
+                         z=-radial_mean * (1 - math.cos(theta)) / theta),
+    )
+
 def public_revolve_intent_supported(bounds_mm, angle_deg):
     """Supported subset of already validated requests."""
     return angle_deg == 360 or (
