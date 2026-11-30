@@ -257,16 +257,22 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(views_parser)
     add_lease_token(views_parser)
 
-    bom_parser = drawing_commands.add_parser("bom", help="inspect or insert a parts-only BOM")
+    bom_parser = drawing_commands.add_parser("bom", help="inspect, insert or edit a parts-only BOM")
     bom_commands = bom_parser.add_subparsers(dest="bom_command", required=True)
     bom_list = bom_commands.add_parser("list", help="read BOM rows and column bindings")
     bom_insert = bom_commands.add_parser("insert", help="insert one BOM on an assembly view")
-    for bom_action in (bom_list, bom_insert):
+    bom_edit = bom_commands.add_parser("edit", help="change one unbound literal BOM data cell")
+    for bom_action in (bom_list, bom_insert, bom_edit):
         bom_action.add_argument("--document", dest="document_id", required=True)
         bom_action.add_argument("--if-update-stamp", type=int, required=True, dest="expected_update_stamp")
         bom_action.add_argument("--json", action="store_true", dest="as_json")
     add_lease_token(bom_list)
     add_lease_token(bom_insert, required=True)
+    add_lease_token(bom_edit, required=True)
+    for field in ("table-name", "expected-text", "replacement"):
+        bom_edit.add_argument("--" + field, required=True)
+    for field in ("row", "column"):
+        bom_edit.add_argument("--" + field, type=int, required=True)
     bom_insert.add_argument("source_document_id")
     bom_insert.add_argument("--view-name", required=True)
     bom_insert.add_argument("--configuration", required=True)
@@ -1627,8 +1633,12 @@ def _typed_operation(
         )
     if args.command == "drawing":
         if args.drawing_command == "bom":
-            fields = ("source_document_id", "view_name", "configuration", "template", "x_mm", "y_mm")
-            parameters = {name: getattr(args, name) for name in fields} if args.bom_command == "insert" else {}
+            fields = {
+                "list": (),
+                "insert": ("source_document_id", "view_name", "configuration", "template", "x_mm", "y_mm"),
+                "edit": ("table_name", "row", "column", "expected_text", "replacement"),
+            }[args.bom_command]
+            parameters = {name: getattr(args, name) for name in fields}
             return (f"drawing.bom.{args.bom_command}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, args.lease_id)
 

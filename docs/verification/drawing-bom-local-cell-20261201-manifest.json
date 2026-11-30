@@ -1,0 +1,23 @@
+{
+  "exact_head": "971d2e96914ad78d63f1c22e5bd800b5176a5128",
+  "files": {
+    "bom-local-edited.SLDDRW": "f8a4006892259aae524a3b97c8f675038c1b61dc688c0ef5030474c355e42a3b",
+    "bom-local.sldbomtbt": "a09af296a88d39427d0b2a9d52db1d7b81b9eed698084b9e923df1d08f811375",
+    "bom-template-work.SLDDRW": "d1aab358a5ed8af61e3e8f3c63afc82d747f804f86e9b80726924dc6ab7b8ea5",
+    "report.json": "802861886dd10f8f793576b3d91665f405fc1b9f52774a51ee4ab4e4439651f0",
+    "trace.jsonl": "afa2704ccf31e9b24fa9835d5e2bc3c0eca4ce0234c32c7fb2f5dbad29b4615f",
+    "closeout.json": "834defe0f7bc4a2e457259c6b0a6b7a344a7662586edcf5d78bb659d7dcb0de3"
+  },
+  "input_sha256": {
+    "C:\\swcli-bom-a76ad07\\case-04\\bom-result.SLDDRW": "d1aab358a5ed8af61e3e8f3c63afc82d747f804f86e9b80726924dc6ab7b8ea5",
+    "C:\\swcli-bom-a76ad07\\case-04\\bom-source.SLDASM": "87a6a58afd30ba7980899558e0ad0ef545f2c1e8bf3a9301a94885fef393e48a",
+    "C:\\swcli-bom-a76ad07\\case-04\\bom-source.SLDPRT": "9a7181ed1922c53fd9c507b03e3947ec5a0a9e5721f695d81ce1bd956ea3c194",
+    "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\data\\templates\\gb.drwdot": "8662d4f8719a39fb18ebdc9e1cf363a71162c1c0c6d660db5ce04fe118d25783"
+  },
+  "input_sha256_after": {
+    "C:\\swcli-bom-a76ad07\\case-04\\bom-result.SLDDRW": "d1aab358a5ed8af61e3e8f3c63afc82d747f804f86e9b80726924dc6ab7b8ea5",
+    "C:\\swcli-bom-a76ad07\\case-04\\bom-source.SLDASM": "87a6a58afd30ba7980899558e0ad0ef545f2c1e8bf3a9301a94885fef393e48a",
+    "C:\\swcli-bom-a76ad07\\case-04\\bom-source.SLDPRT": "9a7181ed1922c53fd9c507b03e3947ec5a0a9e5721f695d81ce1bd956ea3c194",
+    "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\data\\templates\\gb.drwdot": "8662d4f8719a39fb18ebdc9e1cf363a71162c1c0c6d660db5ce04fe118d25783"
+  }
+}

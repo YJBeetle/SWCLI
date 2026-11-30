@@ -70,18 +70,25 @@ def _features(document):
     return found
 
 
-def _observe(document, views):
+def _find_bom(document):
     features = _features(document)
     require(len(features) <= 1, "only one BOM feature is supported")
     if not features:
-        return []
+        return None
     feature = features[0]
     bom = _get(feature, "GetSpecificFeature2")
     require(_get(bom, "TableType") == PARTS_ONLY, "only parts-only BOMs are supported")
     annotations = _get(bom, "GetTableAnnotations")
     require(annotations is not None and len(annotations) == 1, "expected an unsplit BOM table")
     annotation = _dispatch(annotations[0])
-    table = _table_dispatch(annotation)
+    return feature, bom, annotation, _table_dispatch(annotation)
+
+
+def _observe(document, views, *, selected=None):
+    selected = _find_bom(document) if selected is None else selected
+    if selected is None:
+        return []
+    feature, bom, annotation, table = selected
     row_count, column_count = (_get(table, key) for key in ("TotalRowCount", "TotalColumnCount"))
     require(1 <= row_count <= 64 and 1 <= column_count <= 12, "BOM exceeds row or column limits")
     require(_get(table, "GetHeaderStyle") == HEADER_TOP, "expected a top-header BOM")

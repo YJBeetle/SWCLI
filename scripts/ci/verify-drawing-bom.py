@@ -1,6 +1,7 @@
 """Public Windows gate for a disposable assembly and a persisted parts-only BOM."""
 
 import argparse
+from copy import deepcopy
 import hashlib
 import importlib.util
 import json
@@ -28,7 +29,44 @@ class BomSmoke(drawing_base.DrawingSmoke):
         require(result["document"]["update_stamp"] == stamp, "enumeration changed the drawing stamp")
         return result
 
-    def run_bom(self, drawing_template, bom_template):
+    def edit_local_cell(self, drawing, lease, tables):
+        table = tables[0]
+        require([column["native_type"] for column in table["columns"]] == [202, 201, 0, 203, 0]
+                and table["columns"][2]["custom_property"] == "Description"
+                and table["columns"][4]["custom_property"] == ""
+                and table["columns"][4]["title"] == "LOCAL NOTE", "wrong local-cell BOM template")
+        row, = [item for item in table["rows"] if not item["header"]]
+        require(row["cells"][4] == "", "local template cell did not start empty")
+        args = ("drawing", "bom", "edit", "--table-name", table["name"], "--row", row["index"])
+        stamp = self.stamp(drawing)
+        for column in range(4):
+            refused = self.write(*args, "--column", column, "--expected-text", row["cells"][column],
+                                 "--replacement", "Local proof", "--if-update-stamp", stamp,
+                                 document=drawing, expected_error="ValueError")
+            require(not refused["mutation"]["attempted"]
+                    and "generated or property-bound" in refused["error"]["message"],
+                    "protected column reached write")
+        target = (*args, "--column", 4, "--replacement", "Local proof")
+        self.command(*target, "--expected-text=", "--if-update-stamp", stamp + 1,
+                     document=drawing, lease=lease, expected_error="DocumentUpdateConflict")
+        self.command(*target, "--expected-text=", "--if-update-stamp", stamp,
+                     document=drawing, lease="l-000000000000", expected_error="DocumentLeaseConflict")
+        stale = self.write(*target, "--expected-text", "stale", "--if-update-stamp", stamp,
+                           document=drawing, expected_error="ValueError")
+        require(not stale["mutation"]["attempted"], "stale text reached write")
+        require(self.list_bom(drawing, lease)["tables"] == tables, "negative controls changed the BOM")
+        edited = self.write(*target, "--expected-text=", "--if-update-stamp", stamp, document=drawing)
+        expected = deepcopy(tables)
+        expected[0]["rows"][row["index"]]["cells"][4] = "Local proof"
+        require(edited["changed"] and edited["mutation"]["attempted"] and edited["tables"] == expected,
+                "public local-cell edit did not round trip")
+        require(self.list_bom(drawing, lease)["tables"] == expected, "independent edited BOM read differs")
+        noop = self.write(*target, "--expected-text", "Local proof", "--if-update-stamp", self.stamp(drawing),
+                          document=drawing)
+        require(not noop["changed"] and not noop["mutation"]["attempted"], "no-op reached write")
+        return expected
+
+    def run_bom(self, drawing_template, bom_template, *, local_cell_edit=False):
         self.record["host"] = self.health()["host"]
         self.require_empty()
         part = self.create()
@@ -85,6 +123,8 @@ class BomSmoke(drawing_base.DrawingSmoke):
         duplicate = self.write(*args, *parameters, "--if-update-stamp", self.stamp(drawing),
                                document=drawing, expected_error="RuntimeError")
         require(not duplicate["mutation"]["attempted"], "duplicate BOM reached native insertion")
+        if local_cell_edit:
+            tables = self.edit_local_cell(drawing, lease, tables)
         native = self.save_native(drawing, "bom-result.SLDDRW")
         drawing_digest = hashlib.sha256(native.read_bytes()).hexdigest()
         for source, before in source_states.items():
@@ -108,7 +148,7 @@ class BomSmoke(drawing_base.DrawingSmoke):
         self.record["host_after"] = self.health()["host"]
         require(self.record["host_after"]["process_id"] == self.record["host"]["process_id"],
                 "BOM gate replaced SOLIDWORKS")
-        self.record["cases"].append("parts-only-bom")
+        self.record["cases"].append("parts-only-bom-local-cell" if local_cell_edit else "parts-only-bom")
 
 
 def main():
@@ -117,6 +157,8 @@ def main():
     parser.add_argument("--host-output-dir", type=base.host_directory)
     parser.add_argument("--drawing-template", type=base.host_directory, required=True)
     parser.add_argument("--bom-template", type=base.host_directory, required=True)
+    parser.add_argument("--local-cell-edit", action="store_true",
+                        help="verify one public edit using the five-column native LOCAL NOTE template")
     parser.add_argument("--cli-command", type=base.executable)
     parser.add_argument("--endpoint", default=os.environ.get("SWCLI_ENDPOINT", base.DEFAULT_ENDPOINT))
     parser.add_argument("--request-timeout", type=base.request_timeout, default=60)
@@ -131,7 +173,7 @@ def main():
         json.dump(smoke.record, stream)
     error = None
     try:
-        smoke.run_bom(args.drawing_template, args.bom_template)
+        smoke.run_bom(args.drawing_template, args.bom_template, local_cell_edit=args.local_cell_edit)
     except Exception as exc:
         error = exc
         smoke.record["error"] = {"type": type(exc).__name__, "message": str(exc)}
