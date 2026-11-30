@@ -1756,9 +1756,10 @@ _RESULT_FIELDS.update(assembly_mate_edit_delete_result_fields())
 from .topology_references import reference_result_fields
 from .entity_contracts import _ENTITY, _OBSERVATION
 _RESULT_FIELDS.update(reference_result_fields(_ENTITY, _OBSERVATION))
-from . import multibody_reference_contracts
+from . import assembly_reference_contracts, multibody_reference_contracts
 
 _RESULT_FIELDS.update(multibody_reference_contracts.result_fields())
+_RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
 
 
 _RESULT_FIELDS["feature.fillet"] = (
@@ -1955,6 +1956,9 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "else": {"not": {"anyOf": [{"required": [key]} for key in
                                      ("before_" + scope, scope, "observed_" + scope)]}},
         } for scope in DRAWING_TYPEFACE_CAS]
+    if name in assembly_reference_contracts.OPERATIONS:
+        schema["else"]["not"] = {"anyOf": [{"required": [key]} for key in
+                                           ("reference", "instances", "correspondence", "observation")]}
     if name in multibody_reference_contracts.OPERATIONS:
         schema["then"]["properties"] = {
             "observation": {"required": ["after"], "properties": {"unchanged": {"const": True}}},
@@ -3546,6 +3550,11 @@ def validate_operation_result(name: str, result: Any) -> None:
                         rel_tol=0, abs_tol=1e-9)
                 or result["after_volume_mm3"] == result["before_volume_mm3"]):
             raise OperationResultInvalid("feature.fillet: inconsistent radius/volume evidence")
+    if name in assembly_reference_contracts.OPERATIONS:
+        try:
+            assembly_reference_contracts.validate_result(name, result)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in multibody_reference_contracts.OPERATIONS:
         try:
             multibody_reference_contracts.validate_result(name, result)

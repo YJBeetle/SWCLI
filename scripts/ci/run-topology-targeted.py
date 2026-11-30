@@ -18,15 +18,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--swconst", type=Path, help="installed swconst library for single-solid calibration")
-    parser.add_argument("--multibody", action="store_true", help="run the multibody public group only")
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--multibody", action="store_true", help="run the multibody public group only")
+    profiles.add_argument("--assembly-context", action="store_true", help="run the same-source assembly references group only")
     args = parser.parse_args(argv)
-    if not args.multibody and args.swconst is None:
+    scope = "assembly-context" if args.assembly_context else "multibody" if args.multibody else "single-solid"
+    if scope == "single-solid" and args.swconst is None:
         parser.error("--swconst is required for single-solid calibration")
     args.output_dir.mkdir(parents=True, exist_ok=False)
     root = args.output_dir.resolve()
     scripts = Path(__file__).resolve().parent
     report = {"success": False, "full_acceptance_eligible": False,
-              "scope": "multibody" if args.multibody else "single-solid",
+              "scope": scope,
               "source_commit": os.environ.get("GITHUB_SHA"), "native_timeout_seconds": NATIVE_TIMEOUT,
               "group_timeout_seconds": GROUP_TIMEOUT, "groups": [], "cleanup_errors": []}
     daemon = None
@@ -51,7 +54,7 @@ def main(argv=None):
     endpoint = f"{host}:{port}"
     daemon_ready = False
     try:
-        if args.multibody:
+        if scope != "single-solid":
             report["port_probe_timeout_seconds"] = PORT_PROBE_TIMEOUT
             try:
                 with socket.create_connection((host, port), timeout=PORT_PROBE_TIMEOUT):
@@ -87,7 +90,11 @@ def main(argv=None):
                 if time.monotonic() >= deadline:
                     raise TimeoutError("targeted daemon startup exceeded 180 seconds")
                 time.sleep(0.5)
-            public_script = "verify-topology-multibody.py" if args.multibody else "verify-topology-references.py"
+            public_script = {
+                "assembly-context": "verify-topology-assembly-context.py",
+                "multibody": "verify-topology-multibody.py",
+                "single-solid": "verify-topology-references.py",
+            }[scope]
             command("public-proof", [sys.executable, "-I", str(scripts/public_script),
                 "--output-dir", str(root/"public"), "--host-output-dir", str(root/"public"),
                 "--endpoint", endpoint, "--request-timeout", str(NATIVE_TIMEOUT),

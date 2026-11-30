@@ -202,6 +202,33 @@ class TopologyCalibrationTests(unittest.TestCase):
             self.assertEqual(public.kwargs["timeout"], 1800)
             self.assertIn("600", public.args[0])
 
+    def test_assembly_context_profile_selects_its_own_bounded_public_gate(self):
+        import json
+
+        daemon = mock.Mock(returncode=0)
+        daemon.poll.return_value = None
+
+        def start(_command, *, stdout, **_):
+            stdout.write(b'{"action":"daemon.serve","ok":true,"endpoint":"127.0.0.1:45191"}\n')
+            stdout.flush()
+            return daemon
+
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "proof"
+            with mock.patch.object(runner.socket, "create_connection", side_effect=ConnectionRefusedError) as probe, \
+                 mock.patch.object(runner.subprocess, "Popen", side_effect=start) as launch, \
+                 mock.patch.object(runner.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+                self.assertEqual(runner.main(["--assembly-context", "--output-dir", str(output)]), 0)
+            launch.assert_called_once()
+            probe.assert_called_once_with(("127.0.0.1", 45191), timeout=6)
+            public, shutdown = run.call_args_list
+            self.assertEqual(Path(public.args[0][2]).name, "verify-topology-assembly-context.py")
+            self.assertEqual(public.kwargs["timeout"], 1800)
+            self.assertIn("daemon", shutdown.args[0])
+            report = json.loads((output / "targeted.json").read_text())
+            self.assertEqual(report["scope"], "assembly-context")
+            self.assertFalse(report["full_acceptance_eligible"])
+
     def test_multibody_listener_or_probe_timeout_prevents_daemon_start(self):
         import json
 

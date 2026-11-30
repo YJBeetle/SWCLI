@@ -1269,6 +1269,18 @@ def _register_entities(context: OperationContext, result, bindings, kind):
 
 
 @_register_handler
+def assembly_reference_snapshot(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .assembly_references import assembly_reference_operation
+    return assembly_reference_operation(context, values, with_document=_with_document)
+
+
+@_register_handler
+def assembly_reference_compare(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .assembly_references import assembly_reference_operation
+    return assembly_reference_operation(context, values, with_document=_with_document)
+
+
+@_register_handler
 def assembly_targets_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .assembly_target_operations import run
     return run(context, values)

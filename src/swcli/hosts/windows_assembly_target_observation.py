@@ -260,7 +260,7 @@ def _component_inputs(app, component, name, max_faces):
     require(all(_same(app, value(face, 'GetBody'), body) for face in body_faces), 'component face/body membership differs')
     pose = transform(component)
     return dict(native=component, source=source, state=state, name=name, path=path, transform=pose, fixed=fixed, suppression=suppression,
-                source_faces=faces, body=body, body_faces=body_faces)
+                source_body=bodies[0], source_faces=faces, body=body, body_faces=body_faces)
 
 
 def observe_readonly_active_targets(*, app, document, components, max_faces=MAX_FACES):
