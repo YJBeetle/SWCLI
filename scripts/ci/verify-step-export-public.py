@@ -51,10 +51,14 @@ def main(argv=None):
                         help="separately scheduled STEP periodic public gate")
     parser.add_argument("--periodic-legacy-only", action="store_true",
                         help="separate omitted-parameter control on the English host")
+    parser.add_argument("--periodic-lossy-chinese", action="store_true",
+                        help="explicit lossy two-ID four-case gate in a simplified-Chinese host")
     parser.add_argument("--source-commit", help="exact installed candidate head for the periodic gate")
     args = parser.parse_args(argv)
     if args.periodic_legacy_only and args.periodic_host != periodic.ENGLISH_HOST:
         parser.error("--periodic-legacy-only requires --periodic-host english")
+    if args.periodic_lossy_chinese and (args.periodic_host != periodic.CHINESE_HOST or args.periodic_legacy_only):
+        parser.error("--periodic-lossy-chinese requires --periodic-host chinese-simplified")
     if args.periodic_host:
         if not re.fullmatch("[0-9a-f]{40}", args.source_commit or ""):
             parser.error("the periodic gate requires the exact candidate --source-commit")
@@ -67,7 +71,9 @@ def main(argv=None):
     output = args.output_dir.resolve()
     output.mkdir()
     scope = "step-public-cli-daemon"
-    if args.periodic_host:
+    if args.periodic_lossy_chinese:
+        scope = periodic.LOSSY_SCOPE
+    elif args.periodic_host:
         scope = periodic.LEGACY_SCOPE if args.periodic_legacy_only else periodic.WRITER_SCOPE
     report = dict(success=False, source_commit=args.source_commit or os.environ.get("GITHUB_SHA"),
                   evidence_scope=scope, events=[], outputs=[], cleanup_errors=[])
@@ -172,7 +178,7 @@ def main(argv=None):
         if args.periodic_host:
             periodic.check_host(host, args.periodic_host)
             periodic.run_writer(output, report, cli, stamp, document_context, documents, persist,
-                                legacy_only=args.periodic_legacy_only)
+                                legacy_only=args.periodic_legacy_only, lossy=args.periodic_lossy_chinese)
         else:
             source = output / "public-source.SLDPRT"
             made = cli("create-box", "part", "create-box", str(source), "--width-mm", "40", "--height-mm", "30",
@@ -292,6 +298,8 @@ def main(argv=None):
                 report["daemon_trace_sha256"] = hashlib.sha256(trace_bytes).hexdigest()
                 report["trace_observations"] = [periodic.check_export_trace(trace_bytes, row)
                                                 for row in report["trace_cases"]]
+                if args.periodic_lossy_chinese:
+                    report["lossy_control_observations"] = periodic.check_lossy_controls(trace_bytes, report["lossy_controls"])
             except Exception as exc:
                 report["success"] = False
                 report["failure"] = dict(type=type(exc).__name__, message=str(exc), stage="public-trace-audit")
