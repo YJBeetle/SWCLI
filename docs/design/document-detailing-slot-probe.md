@@ -86,4 +86,22 @@ SOLIDWORKS 2025 产品帮助将四项列在工程图 Document Properties → Det
 
 独立 Windows 原生验收用候选仓库的 `scripts/ci/run-detailing-part-slot-public.py`，参数与私有入口一致，授权旗标用 `--execute-owned-native-public`。脚本启动独占的安装态 CLI/daemon，执行两条边与同值、陈旧 stamp、退役 lease、快照冲突和只读对照。每条边只用一次 `SaveAs3` 并验证 `True/0/0`，然后关闭原件，以 `document open --mode resolved --read-only` 调用 `OpenDoc7`。验收读取 COM 的 `actual_read_only`、`view_only`、`detailing_mode` 和零条模型视图统计，并校验八值及文件 SHA-256。空图的模型视图装入模式观察为 `unknown`，上述实际只读和普通图纸模式标志仍须明确返回。
 
-公开原件保留整个监督目录，包括 `public/public-detailing-part-slot.json`、守卫调用的原始 daemon trace、两个 `public-part-slot-*.SLDDRW`、独立反向工作副本，以及正常退出的原始输出。候选公开门禁通过后，合入仍待独立审查。
+公开原件保留整个监督目录，包括 `public/public-detailing-part-slot.json`、守卫调用的原始 daemon trace、两个 `public-part-slot-*.SLDDRW`、独立反向工作副本，以及正常退出的原始输出。精确候选 `8ef86545e8707b7ecc04b231a53590c1eaa45fdf` 已通过该公开门禁。
+两条写入分别另存为新工程图，实际只读重开后八项值和文件摘要均符合预期。
+原始报告 SHA-256 为
+`2428977a03eaa6e037c65a9c95b59a8fca07edfef5c6f7e66ad626b09d063ca6`，
+34 件原件的清单 SHA-256 为
+`e6c536fc8a40fdb1357882d905bf0ed737dc0efee75f51c136701a936e0e50c5`。
+
+### CLI 用法
+
+从普通工程图读取 `options` 和 `write_enabled`。当 `write_enabled` 为 true，
+将完整的 `options` 对象原样传给 `--if-options`，并提供这份工程图的有效
+lease 和读回的更新戳。
+
+```sh
+swcli document detailing-part-slot-options --document "$drawing_id" --json
+swcli document detailing-part-slot-option-set auto_center_marks.part_slots true \
+  --document "$drawing_id" --if-options "$options_json" \
+  --if-update-stamp "$stamp" --lease "$lease" --json
+```
