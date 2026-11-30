@@ -254,6 +254,46 @@ def drawing_standard_views(context: OperationContext, values: Dict[str, Any]) ->
 
 
 @_register_handler
+def drawing_bom_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_drawing_bom import list_drawing_bom_windows
+
+    if context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result = list_drawing_bom_windows(context.entry.document)
+    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+
+
+@_register_handler
+def drawing_bom_insert(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_drawing_bom import insert_drawing_bom_windows
+
+    if context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    source = context.documents.resolve(values["source_document_id"], session_id=context.session_id)
+    parameters = {name: value for name, value in values.items() if name != "source_document_id"}
+
+    def check_target():
+        state = context.documents.describe(context.entry, session_id=context.session_id)
+        if state.get("update_stamp") != context.expected_update_stamp:
+            raise DocumentUpdateConflict("drawing update stamp changed before BOM insertion")
+        context.documents.require_lease(context.entry, session_id=context.session_id, lease_id=context.lease_id)
+
+    result = insert_drawing_bom_windows(
+        app=context.app, document=context.entry.document, source_document=source.document,
+        check_target=check_target, **parameters,
+    )
+    if result["mutation"]["attempted"]:
+        try:
+            context.documents.refresh_key(context.entry)
+        except Exception as exc:
+            error = {"type": type(exc).__name__, "message": str(exc)}
+            result["ok"] = False
+            result.setdefault("error", error)
+            result["cleanup_errors"].append({"stage": "refresh-drawing-key", "error": error})
+    return result
+
+
+@_register_handler
 def assembly_add_component(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
@@ -1911,7 +1951,7 @@ def execute_operation(
             registered_sketch = documents.resolve_sketch(context.entry, values["sketch_id"])
         if "feature_id" in values:
             documents.resolve_feature(context.entry, values["feature_id"])
-        if operation == "drawing.standard-views":
+        if operation in ("drawing.standard-views", "drawing.bom.insert"):
             from .documents import DocumentLeaseConflict
 
             source = documents.resolve(values["source_document_id"], session_id=session_id)
@@ -1981,6 +2021,13 @@ def execute_operation(
         try:
             return _with_document(result, documents, context.entry, session_id=session_id)
         except Exception as exc:
+            if operation == "drawing.bom.insert":
+                result["ok"] = False
+                result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})
+                result["cleanup_errors"].append(
+                    {"stage": "describe-drawing", "error": {"type": type(exc).__name__, "message": str(exc)}}
+                )
+                return result
             if operation in ("document.save-as", "document.export"):
                 return preserve_save_finalization_failure(operation, result, exc, session_id=session_id)
             raise
