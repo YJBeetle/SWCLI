@@ -281,6 +281,24 @@ def drawing_bom_list(context: OperationContext, values: Dict[str, Any]) -> Dict[
 
 
 @_register_handler
+def drawing_bom_edit(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_drawing_bom_cell_edit import edit_drawing_bom_cell_windows
+
+    if context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+
+    def check_target():
+        state = context.documents.describe(context.entry, session_id=context.session_id)
+        if state.get("update_stamp") != context.expected_update_stamp:
+            raise DocumentUpdateConflict("drawing update stamp changed before BOM cell edit")
+        context.documents.require_lease(context.entry, session_id=context.session_id, lease_id=context.lease_id)
+
+    return edit_drawing_bom_cell_windows(
+        app=context.app, document=context.entry.document, check_target=check_target, **values
+    )
+
+
+@_register_handler
 def drawing_bom_insert(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_drawing_bom import insert_drawing_bom_windows
 
@@ -2052,7 +2070,7 @@ def execute_operation(
         try:
             return _with_document(result, documents, context.entry, session_id=session_id)
         except Exception as exc:
-            if operation == "drawing.bom.insert":
+            if operation in ("drawing.bom.insert", "drawing.bom.edit"):
                 result["ok"] = False
                 result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})
                 result["cleanup_errors"].append(

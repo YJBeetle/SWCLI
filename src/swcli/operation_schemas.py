@@ -207,6 +207,16 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         lease_id="optional",
         description="Read the single-sheet drawing's parts-only BOM, including columns and component bindings.",
     ),
+    "drawing.bom.edit": _operation(
+        "drawing.bom.edit",
+        {"table_name": _string(minLength=1, maxLength=256), "row": _integer(minimum=0, maximum=63),
+         "column": _integer(minimum=0, maximum=11), "expected_text": _string(maxLength=128),
+         "replacement": _string(maxLength=128)},
+        required=("table_name", "row", "column", "expected_text", "replacement"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        temporary_activation=True,
+        description="Edit one visible, unmerged, unbound literal BOM data cell on native Windows 33.5.0.",
+    ),
     "drawing.bom.insert": _operation(
         "drawing.bom.insert",
         {"source_document_id": _string(pattern="^d-[a-z0-9]{6}$"),
@@ -1089,7 +1099,7 @@ def validate_operation_request(
         array = parameters.get("components", parameters.get("target_ids", []))
         if len(set(array)) != len(array):
             raise ValueError("assembly target names/handles must be unique")
-    if operation in ("drawing.bom.list", "drawing.bom.insert"):
+    if operation in ("drawing.bom.list", "drawing.bom.insert", "drawing.bom.edit"):
         if type(document_id) is not str or search(r"^d-[a-z0-9]{6}\Z", document_id) is None:
             raise ValueError("drawing BOM requires an explicit d-... document_id")
         if type(expected_update_stamp) is not int:

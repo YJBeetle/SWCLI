@@ -361,6 +361,15 @@ _BOM_OBSERVATION = {"sheet_name": STRING, "tables": {"type": "array", "items": _
 
 _RESULT_FIELDS = {
     "drawing.bom.list": ({**_BOM_OBSERVATION, "read_only": BOOL}, ("document", "sheet_name", "tables", "read_only")),
+    "drawing.bom.edit": ({
+        **_BOM_OBSERVATION,
+        "table_name": STRING, "row": INTEGER, "column": INTEGER, "changed": BOOL,
+        "mutation": _object({"attempted": BOOL, "may_have_changed": BOOL},
+                            ("attempted", "may_have_changed")),
+        "cleanup_errors": {"type": "array", "items": _object({"stage": STRING, "error": ERROR},
+                                                            ("stage", "error"))},
+    }, ("document", "sheet_name", "table_name", "row", "column", "changed", "tables",
+        "mutation", "cleanup_errors")),
     "drawing.bom.insert": ({
         **_BOM_OBSERVATION,
         "view_name": STRING,
@@ -1886,6 +1895,15 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name == "drawing.bom.edit":
+        schema["required"].append("mutation")
+        schema["then"]["properties"] = {"tables": {"minItems": 1}, "cleanup_errors": {"maxItems": 0}}
+        schema["then"]["allOf"] = [{
+            "if": {"properties": {"changed": {"const": changed}}},
+            "then": {"properties": {"mutation": {"properties": {
+                "attempted": {"const": changed}, "may_have_changed": {"const": changed},
+            }}}},
+        } for changed in (True, False)]
     if name == "drawing.bom.insert":
         schema["required"].append("mutation")
         schema["then"]["properties"] = {

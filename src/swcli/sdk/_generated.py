@@ -117,6 +117,17 @@ class DrawingBomOperations:
         return cast("Response[models.DrawingBomListResult]", self._client._execute('drawing.bom.list', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def edit(self, *, table_name: str, row: int, column: int, expected_text: str, replacement: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingBomEditResult]:
+        """drawing.bom.edit; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['table_name'] = table_name
+        parameters['row'] = row
+        parameters['column'] = column
+        parameters['expected_text'] = expected_text
+        parameters['replacement'] = replacement
+        return cast("Response[models.DrawingBomEditResult]", self._client._execute('drawing.bom.edit', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def insert(self, *, source_document_id: str, view_name: str, configuration: str, template: str, x_mm: float, y_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingBomInsertResult]:
         """drawing.bom.insert; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
