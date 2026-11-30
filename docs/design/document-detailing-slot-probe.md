@@ -183,4 +183,6 @@ sw-cli document detailing-assembly-option-set auto_center_marks.assembly_holes t
 
 使用 `document save-as` 另存结果。公开门禁入口为 `scripts/ci/run-detailing-assembly-public.py`，授权旗标为 `--execute-owned-assembly-public`，其余参数与公开零件槽门禁一致。门禁从共同源图派生独立工作副本，依次验证三个字段的关→开、开→关。每条边验证完整八值、同值零写、陈旧快照和印戳、失效租约、实际只读和保存后的真实重开。开启边额外核验另一装配字段在当前校准范围下被拒绝。
 
-原件包括 `public/public-detailing-assembly.json`、`public/trace.jsonl`、daemon 启停回执、共同源图、六份新 SLDDRW 与六份独立工作副本。门禁尚待统一 Windows 窗口运行。
+原件包括 `public/public-detailing-assembly.json`、`public/trace.jsonl`、daemon 启停回执、共同源图、六份新 SLDDRW 与六份独立工作副本。
+
+精确候选 `6ece1f3a94d7da3378c540498e64fb0df730530c` 已通过安装态公开门禁。SOLIDWORKS 33.5.0 的六次 setter 均得到 `True`。共同源图和六份输出的 `SaveAs3` 均返回 `True/0/0`。六份输出实际只读重开后确认目标值及另外七项，原件和独立工作副本的摘要复核一致。五种基本控制各六次，另外三个开启边各拒绝一次并开尝试，合计 33 次控制的原生 setter 为零。唯一 owned CAD 与 daemon 已正常退出。 [公开原生验收证据与原件摘要](../evidence/detailing-assembly-defaults-public-20261130.json)

@@ -1,0 +1,266 @@
+{
+  "schema_version": 1,
+  "baseline": "30ea9f204baaafaf8403d706b9c7b83c6f6ff131",
+  "verified_commit": "6ece1f3a94d7da3378c540498e64fb0df730530c",
+  "private_calibration": "f1409ee3c5804657ebf152f8d11c8929b9470d7e",
+  "public_gate": "scripts/ci/run-detailing-assembly-public.py",
+  "public_acceptance": true,
+  "full_acceptance_eligible": false,
+  "revision": "33.5.0",
+  "elapsed_seconds": 219.642250292,
+  "runtime": {
+    "installed_files_verified": 156,
+    "windows_package_sha256": "d3fcaca81a8572c6506eb85db313cdfe28898d2724ff64fa4b61a8c022d16fef",
+    "wheel_sha256": "4cfec74860f139905526195187f53182eb8055c5a5097097f2e4d6c0662912ad",
+    "swconst_sha256": "95e36f79890b9dcfb6048218af1f46e2244df60e689a7fba62091e37d47005d6",
+    "gb_a4_template_sha256": "8662d4f8719a39fb18ebdc9e1cf363a71162c1c0c6d660db5ce04fe118d25783"
+  },
+  "source": {
+    "name": "public-assembly-defaults-source.SLDDRW",
+    "size": 25289,
+    "sha256": "d2347784565887414112426c0bf93d9a8e04544248a4ee0531b8a68ab2f9b874"
+  },
+  "source_options": {
+    "auto_center_lines.enabled": false,
+    "auto_center_marks.assembly_fillets": false,
+    "auto_center_marks.assembly_holes": false,
+    "auto_center_marks.assembly_slots": false,
+    "auto_center_marks.hole_pattern_connection_lines": true,
+    "auto_center_marks.part_fillets": false,
+    "auto_center_marks.part_holes": true,
+    "auto_center_marks.part_slots": false
+  },
+  "case_count": 6,
+  "cases": [
+    {
+      "field": "auto_center_marks.assembly_holes",
+      "before": false,
+      "after_set": true,
+      "after_dirty": true,
+      "opened_read_only_value": true,
+      "other_seven_equal_source": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "output": {
+        "name": "public-assembly-holes-enabled.SLDDRW",
+        "size": 26394,
+        "sha256": "f4fc3ebd126e8aa81d0539aef9823a1dc6b8c366ac014a055d3cb3502b974a53"
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-holes-enabled-working-copy.SLDDRW",
+        "size": 25289,
+        "sha256": "d2347784565887414112426c0bf93d9a8e04544248a4ee0531b8a68ab2f9b874"
+      },
+      "zero_write_controls": {
+        "lease_refusal": "DocumentLeaseConflict",
+        "stamp_refusal": "DocumentUpdateConflict",
+        "snapshot_refusal": "ValueError",
+        "same": null,
+        "readonly_refusal": "ValueError",
+        "companion_refusal": "ValueError"
+      }
+    },
+    {
+      "field": "auto_center_marks.assembly_holes",
+      "before": true,
+      "after_set": false,
+      "after_dirty": false,
+      "opened_read_only_value": false,
+      "other_seven_equal_source": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "output": {
+        "name": "public-assembly-holes-disabled.SLDDRW",
+        "size": 26146,
+        "sha256": "97f47c6172a1b01277006ae8448daaacfdcecaa2ded2c08074aa0e58dd50df28"
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-holes-disabled-working-copy.SLDDRW",
+        "size": 26394,
+        "sha256": "f4fc3ebd126e8aa81d0539aef9823a1dc6b8c366ac014a055d3cb3502b974a53"
+      },
+      "zero_write_controls": {
+        "lease_refusal": "DocumentLeaseConflict",
+        "stamp_refusal": "DocumentUpdateConflict",
+        "snapshot_refusal": "ValueError",
+        "same": null,
+        "readonly_refusal": "ValueError"
+      }
+    },
+    {
+      "field": "auto_center_marks.assembly_fillets",
+      "before": false,
+      "after_set": true,
+      "after_dirty": true,
+      "opened_read_only_value": true,
+      "other_seven_equal_source": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "output": {
+        "name": "public-assembly-fillets-enabled.SLDDRW",
+        "size": 26237,
+        "sha256": "cba6cdb4f79e5f56f250a4c26fbc407ac497d3c61dbec8c0cad5732e671f95ff"
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-fillets-enabled-working-copy.SLDDRW",
+        "size": 25289,
+        "sha256": "d2347784565887414112426c0bf93d9a8e04544248a4ee0531b8a68ab2f9b874"
+      },
+      "zero_write_controls": {
+        "lease_refusal": "DocumentLeaseConflict",
+        "stamp_refusal": "DocumentUpdateConflict",
+        "snapshot_refusal": "ValueError",
+        "same": null,
+        "readonly_refusal": "ValueError",
+        "companion_refusal": "ValueError"
+      }
+    },
+    {
+      "field": "auto_center_marks.assembly_fillets",
+      "before": true,
+      "after_set": false,
+      "after_dirty": false,
+      "opened_read_only_value": false,
+      "other_seven_equal_source": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "output": {
+        "name": "public-assembly-fillets-disabled.SLDDRW",
+        "size": 26364,
+        "sha256": "42a7e33230676b96308d0b201cecef78447f6d8497613646df3e07f6172e8658"
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-fillets-disabled-working-copy.SLDDRW",
+        "size": 26237,
+        "sha256": "cba6cdb4f79e5f56f250a4c26fbc407ac497d3c61dbec8c0cad5732e671f95ff"
+      },
+      "zero_write_controls": {
+        "lease_refusal": "DocumentLeaseConflict",
+        "stamp_refusal": "DocumentUpdateConflict",
+        "snapshot_refusal": "ValueError",
+        "same": null,
+        "readonly_refusal": "ValueError"
+      }
+    },
+    {
+      "field": "auto_center_marks.assembly_slots",
+      "before": false,
+      "after_set": true,
+      "after_dirty": true,
+      "opened_read_only_value": true,
+      "other_seven_equal_source": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "output": {
+        "name": "public-assembly-slots-enabled.SLDDRW",
+        "size": 26840,
+        "sha256": "2be9c3c9dcbdac03d892e3606a0e5c0c0ee324fa99eaf4048238da4c2cafc489"
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-slots-enabled-working-copy.SLDDRW",
+        "size": 25289,
+        "sha256": "d2347784565887414112426c0bf93d9a8e04544248a4ee0531b8a68ab2f9b874"
+      },
+      "zero_write_controls": {
+        "lease_refusal": "DocumentLeaseConflict",
+        "stamp_refusal": "DocumentUpdateConflict",
+        "snapshot_refusal": "ValueError",
+        "same": null,
+        "readonly_refusal": "ValueError",
+        "companion_refusal": "ValueError"
+      }
+    },
+    {
+      "field": "auto_center_marks.assembly_slots",
+      "before": true,
+      "after_set": false,
+      "after_dirty": false,
+      "opened_read_only_value": false,
+      "other_seven_equal_source": true,
+      "save_as3": [
+        true,
+        0,
+        0
+      ],
+      "actual_read_only": true,
+      "output": {
+        "name": "public-assembly-slots-disabled.SLDDRW",
+        "size": 26685,
+        "sha256": "ab5968aaeb0cb19de74accad708648ee9ba6a3087b99cd59f204cba2286e042a"
+      },
+      "unchanged_working_copy": {
+        "name": "assembly-slots-disabled-working-copy.SLDDRW",
+        "size": 26840,
+        "sha256": "2be9c3c9dcbdac03d892e3606a0e5c0c0ee324fa99eaf4048238da4c2cafc489"
+      },
+      "zero_write_controls": {
+        "lease_refusal": "DocumentLeaseConflict",
+        "stamp_refusal": "DocumentUpdateConflict",
+        "snapshot_refusal": "ValueError",
+        "same": null,
+        "readonly_refusal": "ValueError"
+      }
+    }
+  ],
+  "zero_write_controls": {
+    "lease_refusal": 6,
+    "stamp_refusal": 6,
+    "snapshot_refusal": 6,
+    "same": 6,
+    "readonly_refusal": 6,
+    "companion_refusal": 3
+  },
+  "native_calls": {
+    "IModelDocExtension.SetUserPreferenceToggle": 6,
+    "IModelDocExtension.SaveAs3": 7,
+    "SldWorks.OpenDoc7": 12
+  },
+  "owned_cad_exit": true,
+  "daemon_exit_code": 0,
+  "cleanup_errors": [],
+  "archive_sha256": "4636c64dab5d2f7e9deb7c3d9da1d4ba1967963c2e1f9ae22a9dee92d047dbc1",
+  "report_sha256": "12d2f71906c02b5c677caa89b76ad970bb953357306f03a7c63dea0060a3d5b7",
+  "trace_sha256": "3b4468e63008f753cf974608d9e2ed7f354f2be7c3fecab654012a2bc9b95095",
+  "watchdog_sha256": "291562d2f8a8758c7e80ed248e5c409c54b506fce9c1ce47b149e112d5a0e390",
+  "vm_restoration": {
+    "state_before_and_after": "stopped",
+    "pause_idle_before_and_after": "on",
+    "guest_processes_and_ports_empty": true,
+    "guest_final_memory_mib": 5143,
+    "guest_final_disk_mib": 69489,
+    "host_final_memory_free_percent": 66,
+    "host_postflight_sha256": "c1127da4c442182b9ae4439925087ba918bd06ff08af21e158118cb0ea1ae5f9",
+    "guest_postflight_sha256": "50e4de6c6efca07368fda7a8ccca094c2722dafff5f76c2020892cccecc62e4a"
+  },
+  "initial_transport_retry": {
+    "stage": "fresh boot preflight",
+    "first_exit": 1,
+    "first_output_bytes": 0,
+    "native_gate_started_before_recovery": false,
+    "receipt_sha256": "ab2bb0127cbcd53a90965ca8d457615db7c913c0068c4748026c571d59307387"
+  },
+  "original_manifest": {
+    "file_count": 40,
+    "sha256": "bc2923f6241f14368fad4b6dcbb129bdf48c3967e4b725cc2453f90bf2579890"
+  }
+}
