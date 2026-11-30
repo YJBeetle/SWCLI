@@ -13,7 +13,7 @@ from swcli.hosts.native_trace import native_call
 from swcli.hosts.windows import _com_value, _dispatch
 from swcli.hosts.windows_documents import open_windows_document_with_handle
 from swcli.hosts.windows_drawings import _active, _empty_target, _observe, _source
-from swcli.hosts.windows_feature_inspection import _same
+from swcli.hosts.windows_feature_inspection import _same, _types
 from swcli.hosts.windows_features import extrude_sketch_windows_with_handle
 from swcli.hosts.windows_measurements import measure_part_windows
 from swcli.hosts.windows_native_files import save_as_native_windows
@@ -336,10 +336,17 @@ def source_model(app, output, constants, live, record, engine):
         app=app, document=part, sketch_feature=sketch, depth_mm=10))
     profile = handle_step("create_native_slot_sketch", lambda: (
         {"ok": True}, make_sketch_slot(app, part, constants, record)))
-    cut = cut_harness.create_cut(part, profile, constants, False, call, engine.report)
-    record["cut_feature"] = _com_value(cut, "GetTypeName2")
-    require(record["cut_feature"] == "Cut", "straight slot did not create a native through cut")
-    require(_com_value(part, "EditRebuild3") is True, "slot part rebuild failed")
+    # Create once, then check the separately reported underlying type, extent
+    # and native diagnostics. Some extrusion features display as ICE.
+    def cut_and_rebuild():
+        cut = cut_harness.create_cut(part, profile, constants, False, call, engine.report)
+        displayed, underlying = _types(cut)
+        record["cut_types"] = {"displayed": displayed, "underlying": underlying}
+        require(underlying == "Cut", "straight slot did not create a native through cut")
+        require(_com_value(part, "EditRebuild3") is True, "slot part rebuild failed")
+        cut_harness.observe(part, cut, constants, False, call, record.setdefault("cut_definition", {}))
+        return True
+    step("cut_and_rebuild", cut_and_rebuild)
     measured = check_ok(measure_part_windows(document=part), "measure slot part")
     record["volume"] = fixture_volume(measured["metrics"])
     path = output / "straight-slot.SLDPRT"
@@ -509,7 +516,9 @@ def verify_report(output, watchdog, args, *, final=True):
             "retained type library and template inputs mismatch")
     fixture = report["fixture"]
     require(fixture["file"] == gate.file_proof(output / "straight-slot.SLDPRT")
-            and fixture["cut_feature"] == "Cut", "retained source part mismatch")
+            and fixture["cut_types"]["underlying"] == "Cut"
+            and fixture["cut_definition"]["end_condition"] == FIXTURE_ENUMS["swEndCondThroughAll"],
+            "retained source part or through-all type mismatch")
     fixture_volume(fixture["volume"]["metrics"])
     require(len(fixture["rim_arcs"]) == 4 and all(arc_identity(values) == key for key, values in fixture["rim_arcs"].items()),
             "raw rim arc evidence is missing")
