@@ -1,0 +1,249 @@
+"""Read-only multibody references through the registered document operation."""
+
+from copy import deepcopy
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+from swcli.cli import build_parser, _typed_operation
+from swcli.daemon.documents import DocumentRegistry
+from swcli.daemon.operations import DocumentUpdateConflict, execute_operation
+from swcli.hosts.windows_feature_inspection import _state
+from swcli.mcp import DaemonBridge
+from swcli.multibody_reference_contracts import COMPARE, SNAPSHOT, decode_snapshot, encode_snapshot
+from swcli.operation_schemas import OPERATION_CATALOG, validate_operation_request
+from swcli.result_schemas import OperationResultInvalid, validate_operation_result
+from swcli.sdk import Client
+
+import test_edge_operations
+from test_edge_result_schemas import edge_result
+from test_entity_result_schemas import face_result
+
+
+class MultibodyReferenceTests(unittest.TestCase):
+    def setUp(self):
+        self.objects = {}
+        self.bodies = [self.body("left"), self.body("right")]
+        self.doc, self.foreground = (test_edge_operations.EdgeOperationTests.document(title) for title in ("A", "B"))
+        self.doc.GetPathName = lambda: r"C:\models\multibody.SLDPRT"
+        self.doc.GetConfigurationCount = lambda: 1
+        self.doc.GetConfigurationNames = lambda: ("Default",)
+        self.doc.GetBodies2 = mock.Mock(side_effect=lambda kind, visible: self.bodies if kind == 0 else None)
+        self.doc.Extension = SimpleNamespace(GetPersistReference3=lambda obj: obj.reference)
+        self.app = SimpleNamespace(ActiveDoc=self.foreground, GetDocuments=lambda: (self.doc, self.foreground),
+                                   IsSame=lambda a, b: int(a is b), ActivateDoc3=mock.Mock())
+        self.registry = DocumentRegistry(self.app)
+        self.entry = self.registry.register(self.doc)
+        other = self.registry.register(self.foreground)
+        self.registry.set_current(other, session_id="reader")
+        self.registry.acquire_lease(self.entry, session_id="writer", ttl_seconds=60)
+        self.resolution = self.start_patch(
+            "windows_entity_references._resolve_native", side_effect=self.resolve_native)
+        self.compare_resolution = self.start_patch(
+            "windows_multibody_references._resolve_native", side_effect=self.resolve_native)
+        self.start_patch("windows_multibody_references._geometry", return_value=face_result(public=False)["entities"][0])
+        self.start_patch("windows_multibody_references.observe_edge_geometry",
+                         return_value=edge_result(public=False)["entities"][0])
+
+    def start_patch(self, name, **options):
+        patch = mock.patch("swcli.hosts." + name, **options)
+        self.addCleanup(patch.stop)
+        return patch.start()
+
+    def native_object(self, key, **members):
+        ref = key.encode("ascii")
+        obj = SimpleNamespace(reference=ref, **members)
+        self.objects[ref] = obj
+        return obj
+
+    def body(self, label):
+        body = self.native_object(label)
+        for kind in ("Face", "Edge"):
+            members = [self.native_object(f"{label}-{kind}-{i}", GetBody=lambda: body) for i in range(2)]
+            setattr(body, kind.lower() + "s", members)
+            setattr(body, "Get" + kind + "s", lambda values=members: values)
+            setattr(body, "Get" + kind + "Count", lambda values=members: len(values))
+        return body
+
+    def resolve_native(self, extension, reference):
+        self.assertIs(extension, self.doc.Extension)
+        return self.objects[reference], 0
+
+    def call(self, operation, values=None, **options):
+        result = execute_operation(self.app, operation, values or {}, documents=self.registry,
+                                   session_id="reader", document_id=self.entry.document_id, **options)
+        validate_operation_result(operation, result)
+        return result
+
+    def capture(self):
+        value = self.call(SNAPSHOT)
+        self.assertTrue(value["ok"], value)
+        return value
+
+    def compare(self, snapshot, **options):
+        return self.call(COMPARE, {"reference": snapshot["reference"]}, **options)
+
+    def assert_rejected(self, result, error_type):
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error"]["type"], error_type)
+        self.assertTrue({"reference", "bodies", "correspondence"}.isdisjoint(result))
+
+    def test_complete_reordered_native_bijection_through_daemon(self):
+        captured = self.capture()
+        self.assertEqual(self.resolution.call_count, 10)
+        self.bodies.reverse()
+        self.bodies[0].edges.reverse()
+        self.bodies[1].faces.reverse()
+        self.doc.GetUpdateStamp = lambda: 13
+        result = self.compare(captured, expected_update_stamp=13)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["correspondence"], [
+            {"body": 1, "faces": [1, 0], "edges": [0, 1]},
+            {"body": 0, "faces": [0, 1], "edges": [1, 0]},
+        ])
+        self.assertEqual(self.compare_resolution.call_count, 10)
+        self.assertEqual(result["captured_update_stamp"], 12)
+        self.assertFalse(result["document"]["active"] or result["document"]["current"])
+        self.assertTrue(result["observation"]["unchanged"])
+        self.assertEqual(self.registry._issued_entity_ids, set())
+        self.app.ActivateDoc3.assert_not_called()
+
+    def test_cross_body_face_and_edge_are_rejected_with_equal_counts(self):
+        captured = self.capture()
+        for kind in ("faces", "edges"):
+            with self.subTest(kind=kind):
+                payload = decode_snapshot(captured["reference"])
+                left, right = (row[kind] for row in payload["bodies"])
+                left[0], right[0] = right[0], left[0]
+                self.assert_rejected(self.compare({"reference": encode_snapshot(payload)}),
+                                     "PersistentReferenceTopologyChanged")
+
+    def test_wrong_path_config_multi_config_and_stale_stamp_fail_before_native_reads(self):
+        captured = self.capture()
+        self.doc.GetBodies2.reset_mock()
+        for key, value in (("document_path", r"c:\models\copy.sldprt"), ("configuration", "default")):
+            payload = decode_snapshot(captured["reference"])
+            payload[key] = value
+            self.assert_rejected(self.compare({"reference": encode_snapshot(payload)}),
+                                 "PersistentReferenceScopeMismatch")
+        self.doc.GetConfigurationCount = lambda: 2
+        self.doc.GetConfigurationNames = lambda: ("Default", "Other")
+        self.assert_rejected(self.compare(captured), "PersistentReferenceScopeMismatch")
+        with self.assertRaises(DocumentUpdateConflict):
+            self.compare(captured, expected_update_stamp=11)
+        self.doc.GetBodies2.assert_not_called()
+        self.compare_resolution.assert_not_called()
+
+    def test_added_body_and_split_member_reject_complete_comparison(self):
+        captured = self.capture()
+        self.bodies.append(self.body("third"))
+        self.assert_rejected(self.compare(captured), "PersistentReferenceTopologyChanged")
+        self.compare_resolution.assert_not_called()
+        self.bodies.pop()
+        body = self.bodies[0]
+        body.faces.append(self.native_object("split-face", GetBody=lambda: body))
+        self.assert_rejected(self.compare(captured), "PersistentReferenceTopologyChanged")
+
+    def test_incomplete_duplicate_or_cross_owned_native_census_fails(self):
+        body = self.bodies[0]
+        faces = body.faces.copy()
+        for native in (faces[:1], [faces[0], faces[0]], [faces[0], self.bodies[1].faces[1]]):
+            with self.subTest(native=[face.reference for face in native]):
+                body.faces[:] = native
+                body.GetFaceCount = lambda: 2
+                self.assert_rejected(self.call(SNAPSHOT), "PersistentReferenceTopologyChanged")
+        self.resolution.assert_not_called()
+
+    def test_sheet_and_incomplete_scope_never_publish_a_snapshot(self):
+        self.doc.GetBodies2.side_effect = lambda kind, visible: self.bodies if kind == 0 else (object(),)
+        self.assert_rejected(self.call(SNAPSHOT), "PersistentReferenceUnsupportedScope")
+        self.assertEqual(self.doc.GetBodies2.call_args_list, [mock.call(0, False), mock.call(1, False)])
+        self.doc.GetBodies2.side_effect = lambda kind, visible: self.bodies if kind == 0 else None
+        self.bodies[0].GetFaceCount = lambda: 65
+        self.assert_rejected(self.call(SNAPSHOT), "PersistentReferenceUnsupportedScope")
+        self.bodies.pop()
+        self.assert_rejected(self.call(SNAPSHOT), "PersistentReferenceUnsupportedScope")
+        self.resolution.assert_not_called()
+
+    def test_unwritable_status_or_duplicate_native_resolution_fails(self):
+        captured = self.capture()
+        for status in (1, 2, 4, None, True, 0.0):
+            self.compare_resolution.side_effect = lambda ext, ref: (self.objects[ref], status)
+            result = self.compare(captured)
+            self.assert_rejected(result, "PersistentReferenceNativeState")
+            self.assertEqual(result.get("native_status"), status if type(status) is int else None)
+        for alias in (b"right", b"left-Face-1", b"left-Edge-1"):
+            duplicate = alias.rsplit(b"-", 1)[0] + b"-0" if b"-" in alias else b"left"
+            self.compare_resolution.side_effect = lambda ext, ref: (
+                self.objects[duplicate if ref == alias else ref], 0)
+            self.assert_rejected(self.compare(captured), "PersistentReferenceTopologyChanged")
+
+    def test_first_error_survives_final_state_failure_and_partial_result_is_never_published(self):
+        captured = self.capture()
+        self.compare_resolution.side_effect = RuntimeError("first native body resolution")
+        with mock.patch("swcli.daemon.multibody_references._state",
+                        side_effect=[_state(self.app, self.doc), RuntimeError("secondary state failure")]):
+            result = self.compare(captured)
+        self.assert_rejected(result, "RuntimeError")
+        self.assertEqual(result["error"]["message"], "first native body resolution")
+        self.assertEqual(result["warnings"][0]["message"], "secondary state failure")
+        self.compare_resolution.side_effect = self.resolve_native
+        before, edit, foreground = _state(self.app, self.doc)
+        with mock.patch("swcli.daemon.multibody_references._state",
+                        side_effect=[(before, edit, foreground),
+                                     (dict(before, update_stamp=13), edit, foreground)]):
+            self.assert_rejected(self.compare(captured), "RuntimeError")
+
+    def test_contract_rejects_duplicate_tokens_bad_bijections_and_partial_failure(self):
+        captured = self.capture()
+        payload = decode_snapshot(captured["reference"])
+        payload["bodies"][1]["body"] = payload["bodies"][0]["body"]
+        with self.assertRaises(ValueError):
+            encode_snapshot(payload)
+        for rows in ({"body": 0}, {"faces": [1, 1]}, {"edges": [0]}):
+            result = self.compare(captured)
+            result["correspondence"][1].update(rows)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(COMPARE, result)
+        failure = deepcopy(captured)
+        failure.update(ok=False, error={"type": "NativeFailure", "message": "failed"})
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(SNAPSHOT, failure)
+
+    def test_public_cli_sdk_and_mcp_use_same_context_and_schema(self):
+        captured = self.capture()
+        reference = captured["reference"]
+        for name in (SNAPSHOT, COMPARE):
+            spec = OPERATION_CATALOG[name]
+            self.assertTrue(spec.selected_document)
+            self.assertFalse(spec.lease_guarded or spec.temporary_activation)
+        args = build_parser().parse_args(["entity", "reference-snapshot", "--document", "d-ab12cd",
+                                          "--if-update-stamp", "12", "--json"])
+        self.assertEqual(_typed_operation(args), (SNAPSHOT, {}, True, "d-ab12cd", 12, None))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "capture.json"
+            path.write_text(json.dumps({"result": captured}), encoding="utf-8")
+            args = build_parser().parse_args(["entity", "reference-compare", "--reference-file", str(path)])
+            self.assertEqual(_typed_operation(args)[:2], (COMPARE, {"reference": reference}))
+        failed = {"api_version": "swcli/v1", "success": False, "request_id": "id",
+                  "duration_ms": 1, "error": {"code": "NativeFailure", "message": "first"}}
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=failed) as wire:
+            Client(session_id="reader").entity.reference_snapshot(document_id="d-ab12cd", request_id="id")
+            self.assertEqual(wire.call_args.args[:2], (SNAPSHOT, {}))
+            Client(session_id="reader").entity.reference_compare(reference=reference, document_id="d-ab12cd",
+                                                                 expected_update_stamp=12, request_id="id")
+            self.assertEqual(wire.call_args.args[:2], (COMPARE, {"reference": reference}))
+            self.assertEqual(wire.call_args.kwargs["expected_update_stamp"], 12)
+        with mock.patch("swcli.mcp.call_daemon", return_value=failed) as wire:
+            DaemonBridge(session_id="reader").call("execute", {"operation": COMPARE,
+                "parameters": {"reference": reference}, "document_id": "d-ab12cd"})
+            self.assertEqual(wire.call_args.args[:2], (COMPARE, {"reference": reference}))
+        with self.assertRaises(ValueError):
+            validate_operation_request(COMPARE, {"reference": reference}, lease_id="l-ab12cd34ef56")
+
+
+if __name__ == "__main__":
+    unittest.main()

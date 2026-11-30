@@ -820,6 +820,19 @@ class EntityOperations:
         return cast("Response[models.EntityReferenceResolveResult]", self._client._execute('entity.reference-resolve', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
+    def reference_snapshot(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.EntityReferenceSnapshotResult]:
+        """entity.reference-snapshot; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.EntityReferenceSnapshotResult]", self._client._execute('entity.reference-snapshot', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
+    def reference_compare(self, *, reference: str, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.EntityReferenceCompareResult]:
+        """entity.reference-compare; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['reference'] = reference
+        return cast("Response[models.EntityReferenceCompareResult]", self._client._execute('entity.reference-compare', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
 class FeatureOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client

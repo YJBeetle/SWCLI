@@ -39,6 +39,7 @@ from .result_schemas import operation_result_schema
 from .polygon_geometry import validate_polygon
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
+from .multibody_reference_contracts import COMPARE, SNAPSHOT, TOKEN_SCHEMA as SNAPSHOT_TOKEN, decode_snapshot
 
 JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 CONTEXT_FIELDS = ("document_id", "expected_update_stamp", "lease_id")
@@ -858,6 +859,15 @@ OPERATION_CATALOG.update({
     ),
 })
 
+# Append shared schema shapes so existing generated SDK type names are preserved.
+OPERATION_CATALOG.update({
+    SNAPSHOT: _operation(SNAPSHOT, **_DOCUMENT_READ_CONTEXT,
+                         description="Capture all body, face and edge references of a saved single-configuration solid part."),
+    COMPARE: _operation(COMPARE, {"reference": SNAPSHOT_TOKEN},
+                        required=("reference",), **_DOCUMENT_READ_CONTEXT,
+                        description="Compare a saved part with a complete native multibody reference snapshot."),
+})
+
 OPERATION_SCHEMAS = {name: spec.parameters for name, spec in OPERATION_CATALOG.items()}
 OPERATIONS = tuple(OPERATION_CATALOG)
 
@@ -1094,6 +1104,8 @@ def validate_operation_request(
             raise ValueError("assembly mates require a nonnegative integer expected_update_stamp")
         if lease_id is not None and (type(lease_id) is not str or re.fullmatch(r"l-[a-z0-9]{12}", lease_id) is None):
             raise ValueError("assembly mates require an exact l-... lease token")
+    if operation == COMPARE:
+        decode_snapshot(parameters["reference"])
     if operation == "entity.reference-resolve":
         decode_reference(parameters["reference"])
     if operation == "entity.list":

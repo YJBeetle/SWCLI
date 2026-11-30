@@ -1,0 +1,143 @@
+"""Native body and per-body topology enumeration and reference comparison."""
+
+from dataclasses import dataclass
+from typing import Any, Tuple
+
+from .native_trace import native_call
+from .windows import _com_value
+from .windows_edge_geometry import observe_edge_geometry
+from .windows_entity_observation import _geometry, _identical, _integer, _sequence
+from .windows_entity_references import _resolve_native, capture_verified_reference
+from .windows_topology_references import (
+    PersistentReferenceNativeState, PersistentReferenceScopeMismatch,
+    PersistentReferenceTopologyChanged,
+)
+from ..multibody_reference_contracts import MAX_BODIES, MAX_MEMBERS
+from ..topology_references import _b64, _unb64, document_path
+
+
+class PersistentReferenceUnsupportedScope(RuntimeError):
+    """Full native topology is outside the bounded part scope."""
+
+
+@dataclass(frozen=True)
+class BodyCensus:
+    body: Any
+    faces: Tuple[Any, ...]
+    edges: Tuple[Any, ...]
+
+
+def scoped_path(document, state):
+    if _integer(_com_value(document, "GetType"), "GetType") != 1 or state["editing"]:
+        raise PersistentReferenceUnsupportedScope("a part outside sketch edit is required")
+    count = _integer(_com_value(document, "GetConfigurationCount"), "GetConfigurationCount")
+    names = _sequence(_com_value(document, "GetConfigurationNames"), "GetConfigurationNames")
+    if count != 1 or names != (state["configuration"],):
+        raise PersistentReferenceScopeMismatch("exactly one active named configuration is required")
+    return document_path(_com_value(document, "GetPathName"))
+
+
+def _unique_index(app, obj, candidates, label):
+    matches = [index for index, candidate in enumerate(candidates)
+               if _identical(app, obj, candidate)]
+    if len(matches) != 1:
+        raise PersistentReferenceTopologyChanged(f"{label} is absent or ambiguous in the native census")
+    return matches[0]
+
+
+def _members(app, body, kind, remaining):
+    count = _integer(_com_value(body, f"Get{kind}Count"), f"Get{kind}Count")
+    if not 1 <= count <= remaining:
+        raise PersistentReferenceUnsupportedScope(f"{kind} census is empty or exceeds its bound")
+    members = _sequence(_com_value(body, f"Get{kind}s"), f"Get{kind}s")
+    if len(members) != count:
+        raise PersistentReferenceTopologyChanged(f"incomplete native {kind} census")
+    for index, member in enumerate(members):
+        if not _identical(app, body, _com_value(member, "GetBody")):
+            raise PersistentReferenceTopologyChanged(f"native {kind} belongs to another body")
+        if any(_identical(app, member, preceding) for preceding in members[:index]):
+            raise PersistentReferenceTopologyChanged(f"repeated native {kind} in the census")
+    return members
+
+
+def observe_census(app, document):
+    solids = _sequence(native_call("multibody-reference", "IPartDoc.GetBodies2(solids)",
+                                   lambda: document.GetBodies2(0, False)), "solid bodies")
+    sheets = _sequence(native_call("multibody-reference", "IPartDoc.GetBodies2(sheets)",
+                                   lambda: document.GetBodies2(1, False)), "sheet bodies")
+    if not 2 <= len(solids) <= MAX_BODIES or sheets:
+        raise PersistentReferenceUnsupportedScope("two to four solids and no sheet bodies are required")
+    census = []
+    faces_left = edges_left = MAX_MEMBERS
+    for index, body in enumerate(solids):
+        if any(_identical(app, body, previous) for previous in solids[:index]):
+            raise PersistentReferenceTopologyChanged("repeated native solid body in the census")
+        faces = _members(app, body, "Face", faces_left)
+        edges = _members(app, body, "Edge", edges_left)
+        faces_left -= len(faces)
+        edges_left -= len(edges)
+        census.append(BodyCensus(body, faces, edges))
+    return census
+
+
+def capture_census(app, extension, census):
+    def capture(obj):
+        return _b64(capture_verified_reference(app, extension, obj))
+
+    return [{"body": capture(row.body), "faces": [capture(face) for face in row.faces],
+             "edges": [capture(edge) for edge in row.edges]} for row in census]
+
+
+def _resolve(extension, ref):
+    obj, status = _resolve_native(extension, _unb64(ref))
+    if type(status) is not int or status != 0 or obj is None:
+        raise PersistentReferenceNativeState(status)
+    return obj
+
+
+def compare_census(app, extension, original, current):
+    if len(original) != len(current):
+        raise PersistentReferenceTopologyChanged("complete solid body count changed")
+    body_objects = [row.body for row in current]
+    mapping = []
+    seen_bodies = set()
+    for stored in original:
+        body = _resolve(extension, stored["body"])
+        index = _unique_index(app, body, body_objects, "resolved body")
+        if index in seen_bodies:
+            raise PersistentReferenceTopologyChanged("multiple stored bodies resolve to one solid")
+        seen_bodies.add(index)
+        row = {"body": index}
+        for kind in ("faces", "edges"):
+            members = getattr(current[index], kind)
+            if len(stored[kind]) != len(members):
+                raise PersistentReferenceTopologyChanged(f"complete per-body {kind} count changed")
+            matches = []
+            for reference in stored[kind]:
+                member = _resolve(extension, reference)
+                target = _unique_index(app, member, members, f"resolved {kind} member of the stored body")
+                if target in matches:
+                    raise PersistentReferenceTopologyChanged(f"multiple stored {kind} resolve to one member")
+                matches.append(target)
+            row[kind] = matches
+        mapping.append(row)
+    return mapping
+
+
+def confirm_census(app, before, after):
+    if len(before) != len(after):
+        raise PersistentReferenceTopologyChanged("solid body count changed during observation")
+    current = [row.body for row in after]
+    for row in before:
+        fresh = after[_unique_index(app, row.body, current, "observed body")]
+        for kind in ("faces", "edges"):
+            old, new = getattr(row, kind), getattr(fresh, kind)
+            if len(old) != len(new):
+                raise PersistentReferenceTopologyChanged(f"{kind} count changed during observation")
+            for member in old:
+                _unique_index(app, member, new, f"observed {kind} member")
+
+
+def describe_census(census):
+    return [{"faces": [_geometry(face) for face in row.faces],
+             "edges": [observe_edge_geometry(edge) for edge in row.edges]} for row in census]
