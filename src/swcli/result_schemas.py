@@ -344,7 +344,7 @@ DRAWING_DETAIL_FIELDS = {
 DRAWING_SECTION_FIELDS = {key: value for key, value in DRAWING_DETAIL_FIELDS.items() if key != "detail"}
 DRAWING_SECTION_FIELDS["section"] = _object({
     "view": DRAWING_VIEW, "label": {"const": "A"}, "parent_view": STRING,
-    "native_line_vertices": {"anyOf": [_drawing_vector(4), _drawing_vector(6)]},
+    "native_line_vertices": _drawing_vector(6),
 }, ("view", "label", "parent_view", "native_line_vertices"))
 DRAWING_SECTION_REQUIRED = ("document", *DRAWING_SECTION_FIELDS)
 

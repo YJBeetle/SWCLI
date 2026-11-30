@@ -54,8 +54,9 @@ class DrawingSectionTests(unittest.TestCase):
 
     def test_read_requires_native_reverse_binding_and_one_straight_line(self):
         app = SimpleNamespace(IsSame=lambda first, second: int(first is second))
-        parent = SimpleNamespace(Type=7, GetName2="Front")
-        section = SimpleNamespace(GetView=parent, GetLabel="A", GetLineInfo=(0., -.02, 0., 0., .02, 0.))
+        parent = SimpleNamespace(Type=7, GetName2="Front",
+                                 GetSectionLineInfo2=(1., 0., 1., 0., 0., -.02, 0., 0., .02, 0.))
+        section = SimpleNamespace(GetView=parent, GetLabel="A", GetPartialSection=False)
         child = SimpleNamespace(Type=2, GetSection=section)
         section.GetSectionView = child
         path = r"C:\box.SLDPRT"
@@ -63,6 +64,11 @@ class DrawingSectionTests(unittest.TestCase):
         result = {"views": [{}, record]}
         _section(app, [parent, child], parent, result, "A", path, "Default")
         self.assertEqual(result["section"]["native_line_vertices"], [0., -.02, 0., 0., .02, 0.])
+        original_info = parent.GetSectionLineInfo2
+        parent.GetSectionLineInfo2 = (*original_info[:2], 2., *original_info[3:])
+        with self.assertRaisesRegex(RuntimeError, "expected one native section line and segment"):
+            _section(app, [parent, child], parent, result, "A", path, "Default")
+        parent.GetSectionLineInfo2 = original_info
         section.GetSectionView = parent
         with self.assertRaisesRegex(RuntimeError, "reverse binding"):
             _section(app, [parent, child], parent, result, "A", path, "Default")

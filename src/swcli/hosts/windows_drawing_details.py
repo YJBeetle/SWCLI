@@ -111,13 +111,18 @@ def _section(app, handles, parent, result, label, source_path, configuration):
     require(_same(app, _get(section, "GetSectionView"), handle), "section reverse binding mismatch")
     require(_path(record["path"]) == _path(source_path) and record["configuration"] == configuration,
             "section model path/configuration mismatch")
-    vertices = list(_get(section, "GetLineInfo"))
-    require(len(vertices) in (4, 6), "expected exactly two section line vertices")
-    numbers(vertices, len(vertices), "section line vertices")
-    stride = len(vertices) // 2
-    require(_close((vertices[0],), (vertices[stride],))
-            and abs(vertices[1] - vertices[stride + 1]) > TOLERANCE_M,
-            "native section line must be vertical and nondegenerate")
+    require(_get(section, "GetPartialSection") is False, "expected a full section cut")
+    # IView.GetSectionLineInfo2 starts with the section count, layer, segment
+    # count and line type, followed by the two XYZ vertices of each segment.
+    info = _get(parent, "GetSectionLineInfo2")
+    require(isinstance(info, (list, tuple)) and len(info) >= 10,
+            "native section line info is missing or incomplete")
+    require(info[0] == 1 and info[2] == 1,
+            f"expected one native section line and segment, got header {info[:4]!r}")
+    vertices = list(numbers(info[4:10], 6, "section line vertices"))
+    require(_close((vertices[0], vertices[2]), (vertices[3], vertices[5]))
+            and abs(vertices[1] - vertices[4]) > TOLERANCE_M,
+            f"native section line must be vertical and nondegenerate: {vertices!r}")
     result["section"] = dict(view=record, label=label, parent_view=_get(parent, "GetName2"),
                              native_line_vertices=vertices)
 
