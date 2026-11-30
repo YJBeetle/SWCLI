@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 
 from swcli.hosts.windows import _com_value
-from swcli.hosts.windows_feature_inspection import _state
+from swcli.hosts.windows_feature_inspection import _same, _state
 from swcli.hosts.windows_sketch_inspection import _list_features
 from swcli.hosts.windows_sweeps import observe_sweep_definition, verify_sweep_source_geometry
 from swcli.sweep_geometry import verify_sweep_metrics
@@ -48,7 +48,7 @@ def reopened_definition(path, name, names):
                 _com_value(doc, "IsOpenedReadOnly") is True,
                 "ROT does not identify the exact reopened read-only part")
         selection = _com_value(doc, "SelectionManager")
-        before, _, _ = _state(app, doc)
+        before, edit_before, foreground_before = _state(app, doc)
         require(selection.GetSelectedObjectCount2(-1) == 0 and not before["modified"],
                 "reopened part must start clean with empty selection")
         features = tuple(_list_features(app, doc))
@@ -64,10 +64,16 @@ def reopened_definition(path, name, names):
             verify_sweep_source_geometry(app, doc, sources[role], role)
         evidence = {}
         observe_sweep_definition(app, doc, sweep[0], sources, evidence, lambda stage, call: call())
-        after, _, _ = _state(app, doc)
-        require(before == after and selection.GetSelectedObjectCount2(-1) == 0,
+        after, edit_after, foreground_after = _state(app, doc)
+        stamp_before = before.pop("update_stamp")
+        stamp_after = after.pop("update_stamp")
+        # SW2025 SP5 advances the stamp when AccessSelections rolls the model
+        # back and ReleaseSelectionAccess restores it, even on a clean file.
+        require(stamp_after - stamp_before in (0, 2) and before == after and
+                _same(app, edit_before, edit_after) and _same(app, foreground_before, foreground_after) and
+                _com_value(doc, "IsOpenedReadOnly") is True and selection.GetSelectedObjectCount2(-1) == 0,
                 "reopened definition access did not restore native state")
-        return evidence
+        return evidence, {"before": stamp_before, "after": stamp_after}
     finally:
         pythoncom.CoUninitialize()
 
@@ -130,7 +136,8 @@ def run(gate, fixture, names):
                          document=fresh, expected_error="DocumentReadOnly")
     require(not any(refused["mutation"].values()), "read-only write crossed the native creation boundary")
     gate.checkpoint("read-reopened-definition")
-    gate.record["reopened_definition"] = reopened_definition(saved_path, made["feature"]["name"], names)
+    definition, stamps = reopened_definition(saved_path, made["feature"]["name"], names)
+    gate.record.update(reopened_definition=definition, definition_probe_update_stamps=stamps)
     require(gate.record["reopened_definition"] == made["definition"], "saved sweep definition changed")
     gate.close(fresh)
     require(hashlib.sha256(saved_path.read_bytes()).hexdigest() == digest, "saved output changed after reopen")

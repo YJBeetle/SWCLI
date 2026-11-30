@@ -3181,7 +3181,7 @@ class FeatureSweepResultDefinition(TypedDict, total=False):
     path_matches: bool
     CircularProfile: Literal[False]
     ThinFeature: Literal[False]
-    Direction: Literal[0]
+    Direction: Literal[-1, 0]
     guide_count: Literal[0]
 
 

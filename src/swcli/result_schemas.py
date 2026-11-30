@@ -1799,7 +1799,7 @@ _SWEEP_DEFINITION = {
     "path_matches": {"const": True},
     "CircularProfile": {"const": False},
     "ThinFeature": {"const": False},
-    "Direction": {"const": 0},
+    "Direction": {"enum": [-1, 0]},
     "guide_count": {"const": 0},
 }
 _RESULT_FIELDS["feature.sweep"] = (

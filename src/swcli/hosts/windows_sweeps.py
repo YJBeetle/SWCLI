@@ -110,11 +110,18 @@ def observe_sweep_definition(app, document, feature, sources, evidence, cleanup)
             matches = _is_source(app, _com_value(data, role.title()), source)
             evidence[f"{role}_matches"] = matches
             _require(matches, "SweepDefinitionMismatch", f"definition {role} differs from the selected sketch")
-        for member, expected in (("CircularProfile", False), ("ThinFeature", False), ("Direction", 0)):
+        for member, expected in (("CircularProfile", False), ("ThinFeature", False)):
             value = _com_value(data, member)
             _require(type(value) is type(expected) and value == expected, "SweepDefinitionMismatch",
                      f"unexpected definition value for {member}")
             evidence[member] = value
+        # SW2025 SP5 reports the inapplicable Direction sentinel for
+        # an endpoint-only path. Exact source roles and the cylinder
+        # centroid independently verify the physical extent.
+        direction = _com_value(data, "Direction")
+        _require(type(direction) is int and direction in (-1, 0), "SweepDefinitionMismatch",
+                 f"unexpected endpoint sweep Direction: {direction!r}")
+        evidence["Direction"] = direction
         count = _com_value(data, "GetGuideCurvesCount")
         _require(type(count) is int and count == 0, "SweepDefinitionMismatch",
                  "sweep must have no guide curves")

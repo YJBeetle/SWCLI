@@ -113,3 +113,32 @@ class SweepTests(unittest.TestCase):
         assert result["error"]["type"] == "DocumentUpdateConflict"
         assert not any(result["mutation"].values())
         host.profile.Select2.assert_not_called()
+
+
+    def test_native_endpoint_direction_preserves_observed_sentinel(self):
+        profile, path = object(), object()
+        for direction, accepted in ((-1, True), (0, True), (1, False), (2, False), (False, False)):
+            with self.subTest(direction=direction), patch.object(native, "_null_dispatch", return_value=None), \
+                    patch.object(native, "_is_source", side_effect=lambda app, got, want: got is want):
+                releases = []
+                definition = SimpleNamespace(
+                    AccessSelections=lambda *args: True,
+                    ReleaseSelectionAccess=lambda: releases.append(True),
+                    Profile=profile, Path=path, CircularProfile=False, ThinFeature=False,
+                    Direction=direction, GetGuideCurvesCount=0,
+                )
+                feature = SimpleNamespace(GetDefinition=definition)
+                evidence = {}
+                sources = {"profile": profile, "path": path}
+
+                def observe():
+                    native.observe_sweep_definition(
+                        None, None, feature, sources, evidence, lambda stage, call: call())
+
+                if accepted:
+                    observe()
+                    self.assertEqual(evidence["Direction"], direction)
+                else:
+                    with self.assertRaisesRegex(native._FeatureError, "unexpected endpoint sweep Direction"):
+                        observe()
+                self.assertEqual(releases, [True])
