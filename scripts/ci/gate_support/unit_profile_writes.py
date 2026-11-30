@@ -5,7 +5,11 @@ from pathlib import Path
 import os
 import shutil
 
-from swcli.document_unit_profile import FIELDS, SYSTEMS, target, typed_key, fingerprint
+from swcli.document_unit_profile import (
+    CALIBRATED_UNIT_WRITES, FIELDS, SYSTEMS, calibrated_system_result,
+    fingerprint, observe, require_calibrated_context, require_scalar_source,
+    target, typed_key, validate_snapshot,
+)
 from swcli.hosts import windows_document_unit_profile as adapter
 from swcli.hosts.windows import _com_value
 from swcli.hosts.windows_custom_properties import _state
@@ -78,6 +82,46 @@ def require_changed(result, before, field, value):
             'private changed write failed; preserve first error/partial and stop')
     require(before['values'][field]['native_value'] != target(field, value),
             'noop cannot count as changed-write calibration')
+
+
+# The English drawing template and initial IPS profile were observed in the
+# prior audited run. The existing manifest fixes the two subsequent system edges.
+DRAWING_MASS_TEMPLATE_SHA256 = '8662d4f8719a39fb18ebdc9e1cf363a71162c1c0c6d660db5ce04fe118d25783'
+DRAWING_IPS_FINGERPRINT = 'e0e8dd1ba1ea97695218c12d989d6e1e57a52bb9727c77a3ee0352d83adcbb99'
+MASS_LENGTH = 'mass_properties.length_unit'
+MASS_UNIT = 'mass_properties.mass_unit'
+
+
+def drawing_mass_plan(custom):
+    """Freeze the exact before/after snapshots for the two-field drawing sweep."""
+    validate_snapshot(custom)
+    require(custom['document_type'] == 3, 'mass combination candidate requires a drawing')
+    require_scalar_source(custom, MASS_LENGTH)
+    steps = []
+    before = deepcopy(custom)
+    targets = (
+        ('anchor', MASS_LENGTH, 'mm'),
+        ('anchor', MASS_UNIT, 'g'),
+        ('combination', MASS_LENGTH, 'm'),
+        ('combination', MASS_UNIT, 'kg'),
+        ('combination', MASS_LENGTH, 'mm'),
+        ('combination', MASS_UNIT, 'g'),
+    )
+    for role, field, value in targets:
+        code = target(field, value)
+        if before['values'][field]['native_value'] == code:
+            require(role == 'anchor', 'combination edge is not a changed write')
+            continue
+        after = deepcopy(before)
+        after['values'][field] = observe(field, code)
+        domain = (3, fingerprint(before), field, code)
+        steps.append(dict(role=role, field=field, value=value, before=before,
+                          after=after, domain=list(domain),
+                          previously_admitted=domain in CALIBRATED_UNIT_WRITES))
+        before = after
+    require(any(s['role'] == 'combination' and not s['previously_admitted'] for s in steps),
+            'all four combination edges are already admitted for this source')
+    return steps
 
 
 class Calibration:
@@ -164,8 +208,53 @@ class Calibration:
             after = self.context() if self.front is not None else list(_state(self.document))
             require(after == context, 'measurement changed exact state/context')
 
-    def step(self, field, value, role):
+    def closed_domain_control(self, step, before, context, source_path, source_hash):
+        from swcli.daemon.documents import DocumentRegistry
+        from swcli.daemon.operations import execute_operation
+        from swcli.result_schemas import validate_operation_result
+
+        registry = DocumentRegistry(self.app)
+        entry = registry.register(self.document)
+        registry.register(self.front)
+        session = 'drawing-mass-calibration'
+        lease = registry.acquire_lease(entry, session_id=session, ttl_seconds=600)
+        stamp = self.q(self.document, 'GetUpdateStamp')
+        operation = 'document.unit-profile-set'
+        step['closed_domain_request'] = dict(field=step['field'], value=step['value'],
+                                             expected_snapshot=before, document_id=entry.document_id,
+                                             expected_update_stamp=stamp, session_id=session,
+                                             lease_id=lease['lease_id'])
+        self.persist()
+        refusal = step['closed_domain_refusal'] = self.call('public-registry-unadmitted-unit', lambda:
+            execute_operation(self.app, operation,
+                              dict(field=step['field'], value=step['value'], expected_snapshot=before),
+                              documents=registry, session_id=session, document_id=entry.document_id,
+                              expected_update_stamp=stamp, lease_id=lease['lease_id']))
+        self.persist()
+        validate_operation_result(operation, refusal)
+        require(refusal.get('ok') is False
+                and refusal.get('error', {}).get('type') == 'UnitProfileCalibrationRequired'
+                and refusal.get('mutation') == dict(attempted=False, may_have_changed=False),
+                'unadmitted combination must fail before mutation')
+        after = step['after_closed_domain_refusal'] = dict(
+            profile=self.read(), context=self.context(),
+            source_sha256=hashlib.sha256(source_path.read_bytes()).hexdigest())
+        self.persist()
+        require(typed_key(after['profile']) == typed_key(before)
+                and after['context'] == context and after['source_sha256'] == source_hash,
+                'unadmitted combination refusal changed profile, context or fixture bytes')
+
+    def step(self, field, value, role, *, planned=None, reviewed_fingerprints=None):
         before = self.read()
+        expected_after_fingerprint = None
+        if reviewed_fingerprints is not None:
+            expected_before, expected_after_fingerprint = reviewed_fingerprints
+            require(fingerprint(before) == expected_before,
+                    'complete source differs from the reviewed drawing preparation')
+        if planned is not None:
+            require(typed_key(before) == typed_key(planned['before']),
+                    'complete observed source differs from the frozen combination plan')
+            expected_after_fingerprint = fingerprint(planned['after'])
         require(before['values'][field]['native_value'] != target(field, value),
                 'planned changed target is already current')
         context = self.context()
@@ -184,9 +273,15 @@ class Calibration:
                     before=deepcopy(before), before_fingerprint=fingerprint(before), context_before=context,
                     source_file=str(source_path.relative_to(self.output)), source_sha256=source_hash,
                     source_original_path=str(current_path), source_original_sha256=current_hash)
+        if expected_after_fingerprint is not None:
+            step['expected_after_fingerprint'] = expected_after_fingerprint
+        if planned is not None:
+            step['previously_admitted'] = planned['previously_admitted']
         self.case['write_steps'].append(step)
         # Durable complete source, identities, planned target and native hashes BEFORE mutation.
         self.persist()
+        if planned is not None and not planned['previously_admitted']:
+            self.closed_domain_control(step, before, context, current_path, current_hash)
         step['result'] = self.call('private-single-unit-set', lambda:
             adapter._calibrate_unit_profile(self.app, self.document, field, value, before))
         if step['result'].get('ok') is not True:step['first_business_error']=deepcopy(step['result'].get('error'))
@@ -195,6 +290,13 @@ class Calibration:
         after = step['after'] = step['result']['unit_profile']
         step['after_fingerprint'] = fingerprint(after)
         step['changed_members'] = changed_members(before, after)
+        if expected_after_fingerprint is not None:
+            self.persist()
+            require(step['after_fingerprint'] == expected_after_fingerprint,
+                    'native after profile differs from the complete planned profile')
+        if planned is not None:
+            require(typed_key(after) == typed_key(planned['after']),
+                    'native after profile differs from the complete planned profile')
         observed = step['context_after'] = self.context()
         self.persist()
         require(observed['target_identity'] == context['target_identity']
@@ -226,16 +328,32 @@ class Calibration:
         require(typed_key(step['readonly_profile']) == typed_key(after),
                 'changed profile did not persist exactly on readonly reopen')
         state = list(_state(self.document))
+        # Both values of a combination edge are valid candidates. Try a genuinely
+        # changed write after readonly reopen, rather than the just-saved value.
+        readonly_value = value
+        if role == 'combination':
+            readonly_value = before['values'][field]['value']
+            step['readonly_refusal_value'] = readonly_value
+            self.persist()
         step['readonly_refusal'] = self.call('readonly-changed-unit-refusal', lambda:
             adapter.set_document_unit_profile_windows(app=self.app, document=self.document,
-                field=field, value=value, expected_snapshot=after))
+                field=field, value=readonly_value, expected_snapshot=after))
         self.persist()
         require(step['readonly_refusal'].get('ok') is False
                 and step['readonly_refusal'].get('mutation') == dict(attempted=False, may_have_changed=False)
                 and step['readonly_refusal'].get('error', {}).get('type') == 'ValueError',
                 'readonly write did not fail before mutation')
-        require(list(_state(self.document)) == state and typed_key(self.read()) == typed_key(after),
-                'readonly refusal changed exact state/profile')
+        if planned is not None:
+            check = step['after_readonly_refusal'] = dict(state=list(_state(self.document)))
+            self.persist()
+            require(check['state'] == state, 'readonly refusal changed exact document state')
+            check['profile'] = self.read()
+            self.persist()
+            require(typed_key(check['profile']) == typed_key(after),
+                    'readonly refusal changed the complete profile')
+        else:
+            require(list(_state(self.document)) == state and typed_key(self.read()) == typed_key(after),
+                    'readonly refusal changed exact state/profile')
         self.measure(step, 'geometry_readonly')
         self.close(self.document)
         require(hashlib.sha256(target_path.read_bytes()).hexdigest() == step['target_sha256']
@@ -271,6 +389,34 @@ class Calibration:
         source = self.read()['values']['system']['native_value']
         for value in system_targets(source):
             self.step('system', value, 'system-spoke')
+        self.finish()
+
+    def run_drawing_mass(self, revision):
+        require_calibrated_context(3, self.context()['target_state'][3], revision)
+        initial = self.case['initial_profile'] = self.read()
+        self.persist()
+        require(fingerprint(initial) == DRAWING_IPS_FINGERPRINT,
+                'drawing template source differs from the previously audited complete IPS profile')
+        source_digest = fingerprint(initial)
+        for value in ('mmgs', 'custom'):
+            code = target('system', value)
+            after_digest = calibrated_system_result((3, source_digest, 'system', code))
+            self.step('system', value, 'reviewed-drawing-preparation',
+                      reviewed_fingerprints=(source_digest, after_digest))
+            source_digest = after_digest
+        custom = self.read()
+        require(fingerprint(custom) == source_digest, 'complete Custom anchor drifted after reopen')
+        plan = self.case['combination_plan'] = drawing_mass_plan(custom)
+        self.persist()
+        for edge in plan:
+            self.step(edge['field'], edge['value'], edge['role'], planned=edge)
+        final = self.case['final_profile'] = self.read()
+        self.persist()
+        require(typed_key(final) == typed_key(plan[-1]['after']),
+                'drawing did not return to the complete mass combination anchor')
+        self.finish()
+
+    def finish(self):
         self.close(self.document)
         self.close(self.front)
         require(self.q(self.app, 'GetDocumentCount') == 0, 'finished write calibration catalog not empty')

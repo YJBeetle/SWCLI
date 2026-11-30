@@ -16,6 +16,35 @@ write = importlib.util.module_from_spec(spec);spec.loader.exec_module(write)
 
 
 class WritePlanTests(unittest.TestCase):
+    def test_drawing_mass_grid_changes_only_requested_field_and_returns_to_anchor(self):
+        custom = profile(3)
+        custom['values'][write.MASS_LENGTH] = observe(write.MASS_LENGTH, 3)
+        custom['values'][write.MASS_UNIT] = observe(write.MASS_UNIT, 4)
+        plan = write.drawing_mass_plan(custom)
+        self.assertEqual([(step['role'], step['field'], step['value']) for step in plan], [
+            ('anchor', write.MASS_LENGTH, 'mm'), ('anchor', write.MASS_UNIT, 'g'),
+            ('combination', write.MASS_LENGTH, 'm'), ('combination', write.MASS_UNIT, 'kg'),
+            ('combination', write.MASS_LENGTH, 'mm'), ('combination', write.MASS_UNIT, 'g'),
+        ])
+        self.assertEqual(plan[0]['before'], custom)
+        self.assertEqual(plan[2]['before'], plan[-1]['after'])
+        for edge in plan:
+            self.assertEqual(write.changed_members(edge['before'], edge['after']), {
+                'values': {edge['field']: {
+                    'before': edge['before']['values'][edge['field']],
+                    'after': edge['after']['values'][edge['field']],
+                }},
+                'native_units': {}, 'linkage': {},
+            })
+            self.assertEqual(edge['domain'][1], write.fingerprint(edge['before']))
+
+    def test_already_admitted_grid_does_not_count_as_a_candidate(self):
+        custom = profile(3)
+        domains = [tuple(step['domain']) for step in write.drawing_mass_plan(custom)]
+        with mock.patch.object(write, 'CALIBRATED_UNIT_WRITES', domains):
+            with self.assertRaisesRegex(RuntimeError, 'already admitted'):
+                write.drawing_mass_plan(custom)
+
     def test_actual_tlb_targets_are_checked_before_native_write(self):
         report=json.loads((ROOT/'docs/evidence/units-profile/lease-exit-42361728509/report.json').read_text())
         enums=report['official_enums'];write.validate_native_targets(enums)
@@ -51,13 +80,14 @@ class WritePlanTests(unittest.TestCase):
 
 
 class NativeSimulation:
-    def __init__(self, root, defect=None):
+    def __init__(self, root, defect=None, kind=1):
         self.root, self.defect = root, defect
         self.saved, self.calls, self.checkpoints = {}, [], []
         self.setter_count = 0
-        self.initial_path = root/'original.SLDPRT'
+        suffix = 'SLDPRT' if kind == 1 else 'SLDDRW'
+        self.initial_path = root/('original.'+suffix)
         self.initial_path.write_bytes(b'original-native')
-        self.document = self.doc(profile(1), self.initial_path)
+        self.document = self.doc(profile(kind), self.initial_path)
         self.front = self.doc(profile(1), Path('foreground'))
         self.opened = [self.document, self.front]
         def same(a,b):
@@ -68,7 +98,7 @@ class NativeSimulation:
             GetDocumentCount=lambda:len(self.opened), IsSame=same, CloseDoc=self.close)
         self.case = {}
         self.cal = write.Calibration(app=self.app, document=self.document, front=self.front, case=self.case,
-            output=root, suffix='SLDPRT', call=self.call, persist=self.persist, geometry=None, compare=None)
+            output=root, suffix=suffix, call=self.call, persist=self.persist, geometry=None, compare=None)
 
     def doc(self, snapshot, path, readonly=False):
         d = SimpleNamespace(snapshot=deepcopy(snapshot), path=path, modified=False, readonly=readonly)
@@ -90,7 +120,9 @@ class NativeSimulation:
     def read(self, *, app, document):return dict(ok=True, unit_profile=deepcopy(document.snapshot))
 
     def edit(self, app=None, document=None, field=None, value=None, expected_snapshot=None):
-        if document.readonly:return dict(ok=False, mutation=dict(attempted=False, may_have_changed=False), error=dict(type='ValueError'))
+        if document.readonly:
+            self.readonly_request = (field, value, expected_snapshot)
+            return dict(ok=False, mutation=dict(attempted=False, may_have_changed=False), error=dict(type='ValueError'))
         self.setter_count += 1
         checkpoint=self.checkpoints[-1]['write_steps'][-1]
         assert checkpoint['before']==document.snapshot and 'result' not in checkpoint
@@ -99,6 +131,8 @@ class NativeSimulation:
         if self.defect=='false':return dict(ok=False, native_return_value=False, mutation=dict(attempted=True, may_have_changed=True), error=dict(type='RuntimeError', message='first native false'))
         document.snapshot['values'][field]=observe(field, target(field,value))
         if field=='linear.unit':document.snapshot['native_units']['length_unit']=target(field,value)
+        if self.defect == 'after-drift':
+            document.snapshot['linkage']['swUnitsTimeUnits'] += 1
         document.modified=True
         return dict(ok=True, changed=True, before=before, unit_profile=deepcopy(document.snapshot), native_return_value=True, mutation=dict(attempted=True, may_have_changed=True))
 
@@ -118,7 +152,7 @@ class NativeSimulation:
         self.front=self.doc(profile(1),Path('next-foreground'));self.opened.append(self.front);app.ActiveDoc=self.front
         return dict(ok=True),self.front
 
-    def execute(self):
+    def execute(self, planned=None):
         def private(app, document, field, value, expected):
             return self.edit(app,document,field,value,expected)
         with mock.patch.object(write.adapter,'read_document_unit_profile_windows',side_effect=self.read), \
@@ -127,10 +161,54 @@ class NativeSimulation:
              mock.patch.object(write,'save_as_native_windows',side_effect=self.save), \
              mock.patch.object(write,'open_windows_document_with_handle',side_effect=self.reopen), \
              mock.patch.object(write,'create_part_windows_with_handle',side_effect=self.create):
-            self.cal.step('linear.unit','inch','scalar')
+            if planned is None:
+                self.cal.step('linear.unit','inch','scalar')
+            else:
+                self.cal.step(planned['field'], planned['value'], planned['role'], planned=planned)
 
 
 class WritePersistenceTests(unittest.TestCase):
+    def test_new_drawing_edge_calls_closed_domain_control_and_reopens_with_reverse_refusal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            native = NativeSimulation(Path(directory), kind=3)
+            edge = write.drawing_mass_plan(native.document.snapshot)[0]
+            self.assertFalse(edge['previously_admitted'])
+            refusal = dict(ok=False, action='document.unit-profile-set',
+                           mutation=dict(attempted=False, may_have_changed=False),
+                           error=dict(type='UnitProfileCalibrationRequired', message='closed'))
+            with mock.patch('swcli.daemon.operations.execute_operation', return_value=refusal) as dispatch:
+                native.execute(edge)
+            step = native.case['write_steps'][0]
+            self.assertEqual(step['after_closed_domain_refusal']['profile'], edge['before'])
+            self.assertEqual(step['readonly_profile'], edge['after'])
+            self.assertEqual(native.readonly_request, (write.MASS_LENGTH, 'mm', edge['after']))
+            self.assertEqual(dispatch.call_args.args[2]['expected_snapshot'], edge['before'])
+            self.assertEqual(dispatch.call_args.kwargs['expected_update_stamp'], 7)
+            self.assertTrue(dispatch.call_args.kwargs['lease_id'])
+            self.assertLess(native.calls.index('public-registry-unadmitted-unit'),
+                            native.calls.index('private-single-unit-set'))
+            self.assertEqual(native.setter_count, 1)
+
+    def test_drawing_edge_unexpected_unadmitted_receipt_stops_before_private_write(self):
+        with tempfile.TemporaryDirectory() as directory:
+            native = NativeSimulation(Path(directory), kind=3)
+            edge = write.drawing_mass_plan(native.document.snapshot)[0]
+            with mock.patch.object(native.cal, 'closed_domain_control', side_effect=RuntimeError('closed refusal failed')):
+                with self.assertRaisesRegex(RuntimeError, 'closed refusal failed'):
+                    native.execute(edge)
+            self.assertEqual(native.setter_count, 0)
+            self.assertFalse(native.case['write_steps'][0]['success'])
+
+    def test_native_after_drift_is_durable_and_never_saved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            native = NativeSimulation(Path(directory), 'after-drift', kind=3)
+            edge = write.drawing_mass_plan(native.document.snapshot)[0]
+            with mock.patch.object(native.cal, 'closed_domain_control'):
+                with self.assertRaisesRegex(RuntimeError, 'complete planned profile'):
+                    native.execute(edge)
+            self.assertNotEqual(native.checkpoints[-1]['write_steps'][0]['after'], edge['after'])
+            self.assertNotIn('save-distinct-unit-target', native.calls)
+
     def test_changed_target_is_saved_reopened_and_sources_remain_byte_exact(self):
         with tempfile.TemporaryDirectory() as directory:
             native=NativeSimulation(Path(directory));native.execute()

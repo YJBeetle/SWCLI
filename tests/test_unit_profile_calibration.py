@@ -3,12 +3,33 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('unit_calibration',ROOT/'scripts/ci/calibrate-document-unit-profile.py')
 calibration=importlib.util.module_from_spec(spec);spec.loader.exec_module(calibration)
 
 class UnitCalibrationTests(unittest.TestCase):
+    def test_drawing_mass_mode_is_forwarded_to_one_supervised_worker(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            tlb = directory / 'swconst.tlb'
+            template = directory / 'gb.drwdot'
+            tlb.touch()
+            template.touch()
+            argv = ['calibrate-document-unit-profile.py', '--output-dir', str(directory / 'evidence'),
+                    '--swconst', str(tlb), '--drawing-template', str(template),
+                    '--drawing-mass-combinations']
+            with patch('sys.argv', argv), patch.object(calibration.subprocess, 'Popen') as process:
+                process.return_value.poll.return_value = 0
+                process.return_value.returncode = 0
+                self.assertEqual(calibration.main(), 0)
+            process.assert_called_once()
+            command = process.call_args.args[0]
+            self.assertIn('--worker', command)
+            self.assertIn('--drawing-mass-combinations', command)
+            self.assertNotIn('--write-calibration', command)
+
     def test_watchdog_limits_nested_calls_and_group(self):
         self.assertFalse(calibration.expired(600,0,{1:0}))
         self.assertTrue(calibration.expired(601,0,{1:0,2:500}))

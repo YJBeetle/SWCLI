@@ -1,8 +1,9 @@
 """Opt-in units read/CAS calibration, never write-domain authorization.
 
-One fresh host, three fixtures, first failure stops. Default is read-only;
---write-calibration selects private finite scalar/system diagnostics, never public
-authorization. No retries, rollback or host replacement. Parent bounds call/group to 600/1800s.
+One fresh host, first failure stops. Default is read-only.
+--write-calibration selects the original private finite scalar/system diagnostics.
+--drawing-mass-combinations selects a private drawing-only write candidate.
+No retries, rollback or host replacement. Parent bounds call/group to 600/1800s.
 """
 import argparse
 from contextlib import ExitStack
@@ -121,6 +122,8 @@ def supervise(args):
     output.mkdir(parents=True, exist_ok=False)
     command = [sys.executable, '-I', str(Path(__file__).resolve()), '--worker', '--output-dir', str(output), '--swconst', str(args.swconst.resolve()), '--drawing-template', str(args.drawing_template.resolve())]
     if args.write_calibration:command.append('--write-calibration')
+    if args.drawing_mass_combinations:
+        command.append('--drawing-mass-combinations')
     with (output/'worker.stdout').open('wb') as stdout, (output/'worker.stderr').open('wb') as stderr:
         child = subprocess.Popen(command, stdout=stdout, stderr=stderr)
         started=time.monotonic(); position=0; begins={}
@@ -167,14 +170,19 @@ def worker(args):
     started=time.monotonic()
     write_spec=importlib.util.spec_from_file_location('_unit_write_calibration',Path(__file__).parent/'gate_support/unit_profile_writes.py')
     write_module=importlib.util.module_from_spec(write_spec);write_spec.loader.exec_module(write_module)
-    report=dict(success=False,profile='units-write-calibration-v1' if args.write_calibration else 'units-read-cas-v1',full_acceptance_eligible=False,write_acceptance_eligible=False,cases=[],cleanup_errors=[],source_commit=os.environ.get('GITHUB_SHA'),budgets=dict(native_seconds=600,group_seconds=1800))
+    drawing_mass = args.drawing_mass_combinations
+    writing = args.write_calibration or drawing_mass
+    profile = 'units-write-calibration-v1' if writing else 'units-read-cas-v1'
+    if drawing_mass:
+        profile = 'units-drawing-mass-combinations-v1'
+    report=dict(success=False,profile=profile,full_acceptance_eligible=False,write_acceptance_eligible=False,cases=[],cleanup_errors=[],source_commit=os.environ.get('GITHUB_SHA'),budgets=dict(native_seconds=600,group_seconds=1800))
     trace=(output/'trace.jsonl').open('a',encoding='utf-8')
     def persist():durable(output/'report.json',report)
     # Write diagnostics explicitly checkpoint every new observation and BEFORE
     # mutations. Re-encoding the growing report on tens of thousands of nested
     # getter boundaries consumed the group budget. The per-call fsync journal
     # remains identical; default read calibration keeps its original checkpoints.
-    call=traced_calls(trace,persist,checkpoint_each_call=not args.write_calibration)
+    call=traced_calls(trace,persist,checkpoint_each_call=not writing)
     def geometry(document,case,label):
         return record_geometry(lambda:call('measure-part-mm',lambda:measure_part_windows(document=document)),case,label,persist)
     app=handle=None;owned=False
@@ -183,6 +191,14 @@ def worker(args):
         report['public_write_domain_count']=len(CALIBRATED_UNIT_WRITES)
         persist()
         report['operating_source_sha256']={name:hashlib.sha256(Path(path).read_bytes()).hexdigest() for name,path in (('calibration',__file__),('write_harness',write_module.__file__),('native_adapter',adapter.__file__),('catalog',sys.modules['swcli.document_unit_profile'].__file__))}
+        if drawing_mass:
+            from swcli import document_unit_write_domains
+            report['operating_source_sha256']['admission'] = hashlib.sha256(
+                Path(document_unit_write_domains.__file__).read_bytes()).hexdigest()
+            report['drawing_template_sha256'] = hashlib.sha256(args.drawing_template.read_bytes()).hexdigest()
+            persist()
+            require(report['drawing_template_sha256'] == write_module.DRAWING_MASS_TEMPLATE_SHA256,
+                    'use the exact previously audited English drawing template')
         report['swconst_sha256']=hashlib.sha256(args.swconst.read_bytes()).hexdigest();persist()
         library=call('LoadTypeLib',lambda:pythoncom.LoadTypeLib(str(args.swconst)))
         enums={}
@@ -202,7 +218,7 @@ def worker(args):
         for spec in FIELDS.values():require(enums['swUserPreferenceIntegerValue_e'][spec['symbol']]==spec['id'],'primary preference id differs')
         for name,(family,value) in LINKAGE.items():
             require(enums['swUserPreferenceToggle_e' if family=='Toggle' else 'swUserPreferenceIntegerValue_e'][name]==value,'linkage id differs: '+name)
-        if args.write_calibration:write_module.validate_native_targets(enums)
+        if writing:write_module.validate_native_targets(enums)
         previous=call('inventory-processes-before',solidworks_process_ids);report['pids_before']=previous;persist()
         app=call('DispatchEx',lambda:client.DispatchEx('SldWorks.Application'))
         pid=call('GetProcessID',lambda:_com_value(app,'GetProcessID'))
@@ -223,7 +239,11 @@ def worker(args):
                     stack.enter_context(patch.object(module,'native_call',side_effect=lambda stage,name,fn:call(stage+'.'+name,fn)))
                 if hasattr(module,'_com_value'):
                     stack.enter_context(patch.object(module,'_com_value',side_effect=lambda obj,name:call(name,lambda:_com_value(obj,name))))
-            for kind,suffix,creator in ((1,'SLDPRT',create_part_windows_with_handle),(2,'SLDASM',create_assembly_windows_with_handle),(3,'SLDDRW',create_drawing_windows_with_handle)):
+            fixtures = ((3, 'SLDDRW', create_drawing_windows_with_handle),)
+            if not drawing_mass:
+                fixtures = ((1, 'SLDPRT', create_part_windows_with_handle),
+                            (2, 'SLDASM', create_assembly_windows_with_handle), *fixtures)
+            for kind,suffix,creator in fixtures:
                 case=dict(document_type=kind,success=False);report['cases'].append(case);persist()
                 template=None
                 if kind==3:
@@ -232,6 +252,9 @@ def worker(args):
                 else:made,document=call('create-model',lambda:creator(app=app))
                 case['creation']=made;persist();require(made['ok'] and document is not None,'fixture creation failed')
                 template=Path(made['template']['path']);case['template_sha256']=hashlib.sha256(template.read_bytes()).hexdigest();persist()
+                if drawing_mass:
+                    require(case['template_sha256'] == write_module.DRAWING_MASS_TEMPLATE_SHA256,
+                            'native creation used a different drawing template')
                 if kind==1:
                     sketch_result,sketch=call('box-profile-mm',lambda:create_rectangle_sketch_windows_with_handle(app=app,document=document,plane='front',width_mm=40,height_mm=30))
                     case['sketch']=sketch_result;require(sketch_result['ok'] and sketch is not None and not sketch_result.get('warnings'),'box sketch failed')
@@ -245,10 +268,13 @@ def worker(args):
                 digest=hashlib.sha256(path.read_bytes()).hexdigest();case['file_sha256']=digest;persist()
                 front_result,front=call('create-foreground',lambda:create_part_windows_with_handle(app=app))
                 require(front_result['ok'] and front is not None,'foreground creation failed')
-                if args.write_calibration:
+                if writing:
                     diagnostic=write_module.Calibration(app=app,document=document,front=front,case=case,
                         output=output,suffix=suffix,call=call,persist=persist,geometry=geometry,compare=record_exact_geometry)
-                    diagnostic.run()
+                    if drawing_mass:
+                        diagnostic.run_drawing_mass(report['revision'])
+                    else:
+                        diagnostic.run()
                     require(hashlib.sha256(path.read_bytes()).hexdigest()==digest,'original fixture was modified')
                     case['success']=True;persist()
                     continue
@@ -314,7 +340,11 @@ def main():
     parser.add_argument('--output-dir',type=Path,required=True)
     parser.add_argument('--swconst',type=Path,required=True)
     parser.add_argument('--drawing-template',type=Path,required=True)
-    parser.add_argument('--write-calibration',action='store_true',help='Private finite scalar/system diagnostics; never enables public writes')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--write-calibration', action='store_true',
+                      help='Private finite scalar/system diagnostics; never enables public writes')
+    mode.add_argument('--drawing-mass-combinations', action='store_true',
+                      help='Private drawing-only Custom mass length/mass unit cycle')
     parser.add_argument('--worker',action='store_true',help=argparse.SUPPRESS)
     args=parser.parse_args()
     require(args.swconst.is_file() and args.drawing_template.is_file(),'explicit native inputs are required')
