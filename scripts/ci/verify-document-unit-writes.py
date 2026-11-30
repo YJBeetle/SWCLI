@@ -9,6 +9,7 @@ import time
 from pathlib import Path, PureWindowsPath
 
 from swcli import document_unit_profile as catalog
+from swcli import document_unit_write_domains as admission
 from swcli.result_schemas import validate_operation_result
 
 spec=importlib.util.spec_from_file_location('_unit_write_public_base',Path(__file__).with_name('verify-document-unit-profile.py'))
@@ -218,13 +219,55 @@ def uncalibrated_custom_target(before):
     raise RuntimeError('finite custom fixture unexpectedly has no closed changed-write target')
 
 
-def run(gate,fixtures,prior_pids):
+def plan_drawing_mass(fixtures):
+    raw = (fixtures / 'report.json').read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == admission.DRAWING_MASS_AUDITED_REPORT_SHA256,
+            'drawing mass fixture report SHA-256 differs from the audited original')
+    report = json.loads(raw)
+    require(report['success'] is True and report['owned_native_exit_confirmed'] is True
+            and not report['cleanup_errors'] and report['source_commit'] == admission.DRAWING_MASS_AUDITED_HEAD
+            and report['profile'] == 'units-drawing-mass-combinations-v1'
+            and report['revision'] == admission.CALIBRATED_UNIT_REVISION
+            and [c['document_type'] for c in report['cases']] == [3],
+            'drawing mass fixture requires the successful owned original')
+    steps = [step for step in report['cases'][0]['write_steps']
+             if step['role'] == 'combination' and step['previously_admitted'] is False]
+    planned = []
+    actual = []
+    for step in steps:
+        key = validate_step(step, 3)
+        actual.append((*key, catalog.fingerprint(step['after'])))
+        source = file_in_fixture(fixtures, Path(*PureWindowsPath(step['source_file']).parts), step['source_sha256'])
+        file_in_fixture(fixtures, Path(*PureWindowsPath(step['target_file']).parts), step['target_sha256'])
+        planned.append((key, step, source))
+    require(tuple(actual) == admission.DRAWING_MASS_REVIEWED_TRANSITIONS,
+            'drawing mass fixtures must exercise exactly the two new admitted directions')
+    return report, planned
+
+
+def require_resolved_drawing(opened, path, readonly):
+    mode = opened.get('open_mode', {})
+    require(mode.get('requested') == 'resolved' and mode.get('actual') == 'unknown'
+            and 'matches_request' in mode and mode['matches_request'] is None
+            and mode.get('view_only') is mode.get('detailing_mode') is False
+            and mode.get('actual_read_only') is opened.get('read_only') is readonly
+            and 'observation_error' not in mode
+            and all(type(mode.get(key)) is int and mode[key] == 0
+                    for key in ('lightweight_count', 'resolved_count', 'unloaded_count'))
+            and PureWindowsPath(opened['document']['path']) == PureWindowsPath(str(path)),
+            'explicit resolved open did not confirm the actual access and empty normal drawing')
+
+
+def run_drawing_mass(gate, fixtures, prior_pids):
+    return run(gate, fixtures, prior_pids, drawing_mass=True)
+
+
+def run(gate,fixtures,prior_pids,*,drawing_mass=False):
     gate.record.update(profile='units-public-writes-v1',success=False,full_acceptance_eligible=False,
                        changed_write_acceptance=False,changed_write_attempted=True,unit_cases=[])
     gate.record.update(cli_process_strategy='isolated-reused-cli-main',cold_start_coverage=dict(strategy='one extra fresh python -I -m swcli read per document type; not 139 cold starts',probes=[]))
     # Capture ownership before evidence preflight so a preflight failure still
     # leaves the wrapper enough proof to stop this exact owned host once.
-    from swcli import document_unit_write_domains as admission
     gate.record['admission']=dict(run=admission.AUDITED_RUN,head=admission.AUDITED_HEAD,
         artifact=admission.AUDITED_ARTIFACT,zip_sha256=admission.AUDITED_ZIP_SHA256,
         report_sha256=admission.AUDITED_REPORT_SHA256,
@@ -236,20 +279,29 @@ def run(gate,fixtures,prior_pids):
             'public unit writes require own hidden unshared host')
     require(type(prior_pids) is list and all(type(pid) is int for pid in prior_pids)
             and host['process_id'] not in prior_pids,'public host existed before this run')
-    report=json.loads((fixtures/'report.json').read_text())
-    require(report.get('success') is True and report.get('profile')=='units-write-calibration-v1'
-            and [c['document_type'] for c in report['cases']]==[1,2,3]
-            and all(c.get('success') is True and c.get('write_diagnostic_success') is True for c in report['cases']),
-            'successful three-type finite native write calibration required')
-    # Validate every planned step and file BEFORE opening/creating any public CAD fixture.
-    planned=[]
-    for case in report['cases']:
-        require_complete_case(case)
-        for step in case['write_steps']:
-            key=validate_step(step,case['document_type'])
-            source=file_in_fixture(fixtures,step['source_file'],step['source_sha256'])
-            file_in_fixture(fixtures,step['target_file'],step['target_sha256'])
-            planned.append((key,step,source))
+    if drawing_mass:
+        report, planned = plan_drawing_mass(fixtures)
+        gate.record['bounded_scope'] = 'drawing-mass-two-domains'
+        gate.record['admission']['drawing_mass'] = dict(
+            head=admission.DRAWING_MASS_AUDITED_HEAD,
+            report_sha256=admission.DRAWING_MASS_AUDITED_REPORT_SHA256,
+            transitions=admission.DRAWING_MASS_REVIEWED_TRANSITIONS)
+        gate.record['cold_start_coverage']['strategy'] = 'one extra fresh python -I -m swcli drawing read'
+    else:
+        report=json.loads((fixtures/'report.json').read_text())
+        require(report.get('success') is True and report.get('profile')=='units-write-calibration-v1'
+                and [c['document_type'] for c in report['cases']]==[1,2,3]
+                and all(c.get('success') is True and c.get('write_diagnostic_success') is True for c in report['cases']),
+                'successful three-type finite native write calibration required')
+        planned=[]
+        for case in report['cases']:
+            require_complete_case(case)
+            for step in case['write_steps']:
+                key=validate_step(step,case['document_type'])
+                source=file_in_fixture(fixtures,step['source_file'],step['source_sha256'])
+                file_in_fixture(fixtures,step['target_file'],step['target_sha256'])
+                planned.append((key,step,source))
+    open_mode = ('--mode', 'resolved') if drawing_mass else ()
     gate.record.update(calibration_source_commit=report['source_commit'],
         calibration_sha256=hashlib.sha256((fixtures/'report.json').read_bytes()).hexdigest())
     gate.require_empty()
@@ -259,7 +311,9 @@ def run(gate,fixtures,prior_pids):
         case_started=time.monotonic()
         case=dict(transport=transport,document_type=key[0],domain=list(key),success=False,source_sha256=expected['source_sha256'])
         gate.record['unit_cases'].append(case);gate.checkpoint('unit-write-source-preflight')
-        opened=case['open']=gate.command('document','open',str(path))
+        opened=case['open']=gate.command('document','open',str(path),*open_mode)
+        if drawing_mass:
+            require_resolved_drawing(opened, path, False)
         document=opened['document']['document_id'];foreground=gate.create()
         require(opened['api_errors']==opened['api_warnings']==0 and opened['document']['type']==key[0]
                 and not opened['document']['modified'],'public write source did not open cleanly')
@@ -280,10 +334,11 @@ def run(gate,fixtures,prior_pids):
         if key[0]==1:case['geometry_before']=public.geometry(gate,document)
         field,value=expected['field'],expected['value']
         same=before['unit_profile']['values'][field]['value']
-        noop_before=source_noop_is_candidate(before['unit_profile'],field)
-        case['noop_phase']='before-write' if noop_before else 'after-write'
-        if noop_before:case['noop']=edit(gate,document,before,field,same)
-        else:case['read_only_source_value']=same
+        if not drawing_mass:
+            noop_before=source_noop_is_candidate(before['unit_profile'],field)
+            case['noop_phase']='before-write' if noop_before else 'after-write'
+            if noop_before:case['noop']=edit(gate,document,before,field,same)
+            else:case['read_only_source_value']=same
         case['lease_refusal']=edit(gate,document,before,field,value,error='DocumentLeaseConflict',session=gate.session+'-contender')
         case['stamp_refusal']=edit(gate,document,before,field,value,error='DocumentUpdateConflict',stamp=before['document']['update_stamp']+1)
         wrong=deepcopy(before['unit_profile']);wrong['linkage']['swUnitsTimeUnits']+=-1 if wrong['linkage']['swUnitsTimeUnits']==2147483647 else 1
@@ -298,7 +353,15 @@ def run(gate,fixtures,prior_pids):
         observed=case['after_write']=public.read(gate,document)
         require(observed['document']==case['write']['document'] and catalog.typed_key(observed['unit_profile'])==catalog.typed_key(expected['after']),
                 'public changed result differs on guarded reread')
-        if not noop_before:
+        if drawing_mass:
+            require(domain(observed['unit_profile'],field,same) not in catalog.CALIBRATED_UNIT_WRITES,
+                    'reverse drawing combination must remain outside the admitted set')
+            case['reverse_closed_refusal']=edit(gate,document,observed,field,same,error='UnitProfileCalibrationRequired')
+            reverse_read = case['after_reverse_refusal'] = public.read(gate, document)
+            require(reverse_read['document'] == observed['document']
+                    and catalog.typed_key(reverse_read['unit_profile']) == catalog.typed_key(observed['unit_profile']),
+                    'reverse refusal changed the full post-write state/profile')
+        elif not noop_before:
             case['noop']=edit(gate,document,observed,field,value)
         if key[0]==1:
             case['geometry_after_write']=public.geometry(gate,document)
@@ -310,15 +373,20 @@ def run(gate,fixtures,prior_pids):
                 'public changed copy save failed')
         digest=case['saved_sha256']=hashlib.sha256(copy.read_bytes()).hexdigest()
         gate.close(document)
-        reopened=case['reopen']=gate.command('document','open',str(copy),'--read-only')
+        reopened=case['reopen']=gate.command('document','open',str(copy),'--read-only',*open_mode)
+        if drawing_mass:
+            require_resolved_drawing(reopened, copy, True)
         fresh=reopened['document']['document_id'];reopened_front=gate.create()
-        require(fresh!=document and reopened['read_only'] is True and reopened['api_errors']==reopened['api_warnings']==0
+        require(fresh!=document and reopened['document']['type']==key[0] and reopened['read_only'] is True and reopened['api_errors']==reopened['api_warnings']==0
                 and reopened['document']['modified'] is False,'public write copy readonly reopen failed')
         readonly=case['readonly_read']=public.read(gate,fresh)
         require(catalog.typed_key(readonly['unit_profile'])==catalog.typed_key(expected['after']),
                 'public changed profile did not persist exactly')
         gate.command('document','lease','acquire','--ttl-seconds',600,document=fresh)
-        case['readonly_refusal']=edit(gate,fresh,readonly,field,value,error='ValueError')
+        case['readonly_refusal']=edit(gate,fresh,readonly,field,same if drawing_mass else value,error='ValueError')
+        if drawing_mass:
+            require(case['readonly_refusal']['error'].get('message') == 'the selected document is not writable',
+                    'reverse request did not reach the actual readonly guard')
         final=case['final_read']=public.read(gate,fresh)
         require(final['document']==readonly['document'] and catalog.typed_key(final['unit_profile'])==catalog.typed_key(readonly['unit_profile'])
                 and hashlib.sha256(copy.read_bytes()).hexdigest()==digest

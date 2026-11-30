@@ -39,9 +39,9 @@ LINKAGE = {
 NATIVE_UNITS = ("length_unit", "fraction_base", "fraction_value", "significant_digits", "round_to_fraction")
 # Exact (document_type, source_snapshot_sha256, field, native_target). Never
 # populate from synthetic tests or automatically enable after a probe succeeds.
-from .document_unit_write_domains import (REVIEWED_UNIT_TRANSITIONS,
+from .document_unit_write_domains import (REVIEWED_UNIT_TRANSITIONS, DRAWING_MASS_REVIEWED_TRANSITIONS,
     CALIBRATED_UNIT_REVISION, CALIBRATED_UNIT_CONFIGURATIONS)
-CALIBRATED_UNIT_WRITES = tuple(row[:4] for row in REVIEWED_UNIT_TRANSITIONS)
+CALIBRATED_UNIT_WRITES = tuple(row[:4] for row in REVIEWED_UNIT_TRANSITIONS + DRAWING_MASS_REVIEWED_TRANSITIONS)
 CALIBRATED_UNIT_SYSTEM_RESULTS = tuple((row[:4], row[4]) for row in REVIEWED_UNIT_TRANSITIONS if row[2] == "system")
 
 

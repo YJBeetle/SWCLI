@@ -19,8 +19,21 @@ class ReviewedDomains(unittest.TestCase):
         self.assertEqual(admitted.AUDITED_REPORT_SHA256,audit['report_sha256'])
         self.assertEqual(admitted.CALIBRATED_UNIT_REVISION,audit['revision'])
         self.assertEqual(set(admitted.CALIBRATED_UNIT_CONFIGURATIONS),{(c['document_type'],c['configuration']) for c in audit['cases']})
-        self.assertEqual(len(catalog.CALIBRATED_UNIT_WRITES),137)
+        self.assertEqual(len(expected), 137)
+        self.assertEqual(catalog.CALIBRATED_UNIT_WRITES[:137], tuple(row[:4] for row in expected))
         self.assertEqual(len(catalog.CALIBRATED_UNIT_SYSTEM_RESULTS),26)
+
+    def test_drawing_mass_additions_match_only_the_two_native_unadmitted_edges(self):
+        audit = json.loads((ROOT/'docs/evidence/units-profile/drawing-mass-console1-20261201.json').read_bytes())
+        new = [edge for edge in audit['combinations'] if not edge['previously_admitted']]
+        self.assertEqual([(edge['before'], edge['after']) for edge in new],
+                         [('m/kg', 'mm/kg'), ('mm/kg', 'mm/g')])
+        expected = tuple((*edge['domain'], edge['after_fingerprint']) for edge in new)
+        self.assertEqual(admitted.DRAWING_MASS_REVIEWED_TRANSITIONS, expected)
+        self.assertEqual(admitted.DRAWING_MASS_AUDITED_HEAD, audit['candidate_commit'])
+        self.assertEqual(admitted.DRAWING_MASS_AUDITED_REPORT_SHA256, audit['report_sha256'])
+        self.assertEqual(catalog.CALIBRATED_UNIT_WRITES[137:], tuple(row[:4] for row in expected))
+        self.assertEqual(len(set(catalog.CALIBRATED_UNIT_WRITES)), 139)
 
     def test_any_unmeasured_revision_configuration_or_kind_stays_closed(self):
         for kind,config,revision in ((1,'Alternate','33.5.0'),(2,'Other','33.5.0'),(1,'Default','34.0.0'),(3,'Default','33.5.0'),(4,None,'33.5.0')):

@@ -6,6 +6,8 @@
 
 **本分支已在完整原件审核后人工录入137个精确changed-write域，公共CLI/SDK/MCP原生验收42935636514已完成并经统筹独立审查。** 范围仅SOLIDWORKS33.5.0、part/assembly的Default配置及drawing正常上下文，并绑定完整源snapshot及有限目标；不是任意值/组合/配置。内部 `_calibrate_unit_profile` 不注册、不接受公共参数。三类型内部真实写入/联动/保存RO已通过固定run42414478796，不能由此直接发布；详见 [原件审核与公共验收交接](verification/units-write-42414478796-handoff.md)。
 
+工程图 Custom 质量单位候选在原 137 域基础上增加 `m/kg → mm/kg` 和 `mm/kg → mm/g` 两个完整来源指纹。两条均已完成私有原生保存与只读重开，公开 CLI、SDK、MCP 原生验收待执行。[逐请求审核与运行入口](verification/units-drawing-mass-public-2026-12-01.md)
+
 ## 原生校准分层
 
 分支 `codex/docprops-units-expanded` 手动 `units_calibration=true,native_full=false` 只运行 `units-read-cas-v1`：fresh DispatchEx + PID 排他与空 catalog、part/assembly/drawing 新 fixture、九字段/五 short/联动读、后台拒写、保存 readonly 重开、完整 snapshot 和 part 几何保持。part 输入 40×30×10 mm，独立核 V=12000 mm³、S=3800 mm²、质心 (0,0,5) mm。首失败停止，父看门狗每 native boundary 600s、全组1800s；无组内重启或失败重试。

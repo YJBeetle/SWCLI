@@ -81,6 +81,92 @@ class WriteCLI(ProfileCLI):
         return super().dispatch(args)
 
 
+class DrawingMassCLI(WriteCLI):
+    def dispatch(self, args):
+        result = super().dispatch(args)
+        if args.command == 'document' and args.document_command == 'open':
+            if args.mode != 'resolved':
+                raise AssertionError('drawing open was not explicit resolved')
+            result['open_mode'] = dict(requested='resolved', actual='unknown',
+                matches_request=None, options={}, view_only=False, detailing_mode=False,
+                actual_read_only=args.read_only, lightweight_count=0, resolved_count=0, unloaded_count=0)
+        return result
+
+    @staticmethod
+    def failure(code, **extra):
+        result = WriteCLI.failure(code, **extra)
+        if code == 'ValueError':
+            result['error']['message'] = 'the selected document is not writable'
+        return result
+
+
+class DrawingMassPublicGateTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        self.fixtures = root / 'fixtures'
+        self.fixtures.mkdir()
+        self.output = root / 'output'
+        self.output.mkdir()
+        audit = json.loads((ROOT/'docs/evidence/units-profile/drawing-mass-console1-20261201.json').read_bytes())
+        transitions = {}
+        steps = []
+        for n, (domain, fixture) in enumerate(zip(audit['new_candidate_domains'], audit['selected_fixture_profiles'])):
+            before, after = fixture['before'], fixture['after']
+            field = domain[2]
+            source = self.fixtures / f'source{n}.SLDDRW'
+            saved = self.fixtures / f'target{n}.SLDDRW'
+            source.write_bytes(json.dumps(before).encode())
+            saved.write_bytes(json.dumps(after).encode())
+            steps.append(dict(success=True, role='combination', previously_admitted=False,
+                field=field, value=after['values'][field]['value'], before=before, after=after,
+                before_fingerprint=catalog.fingerprint(before), after_fingerprint=catalog.fingerprint(after),
+                source_file=source.name, source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+                target_file=saved.name, target_sha256=hashlib.sha256(saved.read_bytes()).hexdigest(),
+                readonly_profile=after, result=dict(ok=True, changed=True, native_return_value=True,
+                    mutation=dict(attempted=True, may_have_changed=True), before=before, unit_profile=after)))
+            transitions[tuple(domain)] = after
+        report = dict(success=True, owned_native_exit_confirmed=True, cleanup_errors=[],
+            source_commit=public.admission.DRAWING_MASS_AUDITED_HEAD, revision='33.5.0',
+            profile='units-drawing-mass-combinations-v1', cases=[dict(document_type=3, write_steps=steps)])
+        self.report = self.fixtures / 'report.json'
+        self.report.write_text(json.dumps(report), encoding='utf-8')
+        self.expected_digest = hashlib.sha256(self.report.read_bytes()).hexdigest()
+        self.fake = DrawingMassCLI(self.output, self.fixtures, transitions)
+        self.gate = public.WriteGate(directory=self.output,host_directory=str(self.output),
+                                     endpoint='127.0.0.1:18911',request_timeout_seconds=600)
+
+    def test_two_exact_cases_each_transport_and_resolved_readonly_controls(self):
+        # Synthetic transport endpoint. The real Windows run uses the untouched,
+        # independently pinned fixture report and the three real frontends.
+        with mock.patch.object(public.admission, 'DRAWING_MASS_AUDITED_REPORT_SHA256', self.expected_digest), \
+             mock.patch.object(self.gate, 'run_command', side_effect=self.fake.run), \
+             mock.patch.object(self.gate, 'checkpoint'), mock.patch('sys.stdout', new=io.StringIO()):
+            try:
+                public.run_drawing_mass(self.gate, self.fixtures, [])
+            finally:
+                self.gate.cleanup()
+        cases = self.gate.record['unit_cases']
+        self.assertEqual([case['transport'] for case in cases], ['cli']*2 + ['sdk']*2 + ['mcp']*2)
+        self.assertEqual(self.fake.changed_attempts, 6)
+        self.assertTrue(self.gate.record['success'])
+        self.assertEqual([p['document_type'] for p in self.gate.record['cold_start_coverage']['probes']], [3])
+        for case in cases:
+            self.assertTrue(case['reopen']['open_mode']['actual_read_only'])
+            self.assertEqual(case['reverse_closed_refusal']['error']['type'], 'UnitProfileCalibrationRequired')
+            self.assertEqual(case['readonly_refusal']['error']['message'], 'the selected document is not writable')
+            self.assertNotIn('noop', case)
+
+    def test_refuses_report_and_native_fixture_tampering(self):
+        with self.assertRaisesRegex(RuntimeError, 'report SHA-256'):
+            public.plan_drawing_mass(self.fixtures)
+        (self.fixtures/'source0.SLDDRW').write_bytes(b'tampered')
+        with mock.patch.object(public.admission, 'DRAWING_MASS_AUDITED_REPORT_SHA256', self.expected_digest), \
+             self.assertRaisesRegex(RuntimeError, 'native write fixture hash mismatch'):
+            public.plan_drawing_mass(self.fixtures)
+
+
 class WritePublicGateTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)

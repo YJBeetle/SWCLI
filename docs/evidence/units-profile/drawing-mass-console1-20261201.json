@@ -1,0 +1,683 @@
+{
+  "candidate_commit": "3db5583cba8bae087c3019e3a58af38a41d7a838",
+  "cleanup_errors": [],
+  "combinations": [
+    {
+      "after": "m/g",
+      "after_fingerprint": "c779b14e912bc9d48bc1eec87b9b85a2a52cc8af3c307c9a68492b3f3406079e",
+      "before": "mm/g",
+      "closed_domain_refusal": null,
+      "domain": [
+        3,
+        "39a4ff70cdf8b698f40a56393e07c845555c003079eb3582030556d9956d0c0e",
+        "mass_properties.length_unit",
+        2
+      ],
+      "previously_admitted": true,
+      "readonly_open": {
+        "actual": "unknown",
+        "actual_read_only": true,
+        "detailing_mode": false,
+        "lightweight_count": 0,
+        "matches_request": null,
+        "options": {},
+        "requested": "resolved",
+        "resolved_count": 0,
+        "unloaded_count": 0,
+        "view_only": false
+      },
+      "readonly_reverse_refusal": {
+        "action": "document.unit-profile-set",
+        "error": {
+          "message": "the selected document is not writable",
+          "type": "ValueError"
+        },
+        "mutation": {
+          "attempted": false,
+          "may_have_changed": false
+        },
+        "ok": false
+      },
+      "readonly_reverse_target": "mm",
+      "saved_sha256": "e18cb9fc70cd22f40d40758c861c70e838f24ba065f46d025ec7d4e6888d11b9",
+      "source_sha256": "500fe8a8b06f367876ba0079dd17ce2e64299a2fdf5d074462315b952ca7257f",
+      "step": 4
+    },
+    {
+      "after": "m/kg",
+      "after_fingerprint": "8d0382b8a75b14ff07a9c609a8e5e544ec0c34c50c16cc46928d78199cf13168",
+      "before": "m/g",
+      "closed_domain_refusal": null,
+      "domain": [
+        3,
+        "c779b14e912bc9d48bc1eec87b9b85a2a52cc8af3c307c9a68492b3f3406079e",
+        "mass_properties.mass_unit",
+        3
+      ],
+      "previously_admitted": true,
+      "readonly_open": {
+        "actual": "unknown",
+        "actual_read_only": true,
+        "detailing_mode": false,
+        "lightweight_count": 0,
+        "matches_request": null,
+        "options": {},
+        "requested": "resolved",
+        "resolved_count": 0,
+        "unloaded_count": 0,
+        "view_only": false
+      },
+      "readonly_reverse_refusal": {
+        "action": "document.unit-profile-set",
+        "error": {
+          "message": "the selected document is not writable",
+          "type": "ValueError"
+        },
+        "mutation": {
+          "attempted": false,
+          "may_have_changed": false
+        },
+        "ok": false
+      },
+      "readonly_reverse_target": "g",
+      "saved_sha256": "1cd348c2ad6194481c8a2c2325f1b0377e68c42b3d2782fb254a9106fb449110",
+      "source_sha256": "e18cb9fc70cd22f40d40758c861c70e838f24ba065f46d025ec7d4e6888d11b9",
+      "step": 5
+    },
+    {
+      "after": "mm/kg",
+      "after_fingerprint": "a3999251da8b5e4261af722e7fdcba3a71c7203d75423b9dbd82e95ad5ff1a02",
+      "before": "m/kg",
+      "closed_domain_refusal": {
+        "action": "document.unit-profile-set",
+        "before": {
+          "document_type": 3,
+          "linkage": {
+            "swUnitsDecimalRounding": 0,
+            "swUnitsDualLinear": 0,
+            "swUnitsDualLinearDecimalDisplay": 0,
+            "swUnitsDualLinearDecimalPlaces": 2,
+            "swUnitsDualLinearFeetAndInchesFormat": true,
+            "swUnitsDualLinearFractionDenominator": 2,
+            "swUnitsDualLinearRoundToNearestFraction": false,
+            "swUnitsEnergyDecimalPlaces": 2,
+            "swUnitsEnergyUnits": 1,
+            "swUnitsForce": 3,
+            "swUnitsForceDecimalPlaces": 2,
+            "swUnitsLinearDecimalDisplay": 1,
+            "swUnitsLinearFeetAndInchesFormat": true,
+            "swUnitsLinearFractionDenominator": 8,
+            "swUnitsLinearRoundToNearestFraction": false,
+            "swUnitsPowerDecimalPlaces": 2,
+            "swUnitsPowerUnits": 1,
+            "swUnitsTimeDecimalPlaces": 2,
+            "swUnitsTimeUnits": 1
+          },
+          "native_units": {
+            "fraction_base": 1,
+            "fraction_value": 8,
+            "length_unit": 0,
+            "round_to_fraction": 0,
+            "significant_digits": 2
+          },
+          "profile": "document-units-v1",
+          "values": {
+            "angular.precision": {
+              "native_value": 2,
+              "value": 2
+            },
+            "angular.unit": {
+              "native_value": 0,
+              "value": "degrees"
+            },
+            "linear.precision": {
+              "native_value": 2,
+              "value": 2
+            },
+            "linear.unit": {
+              "native_value": 0,
+              "value": "mm"
+            },
+            "mass_properties.length_unit": {
+              "native_value": 2,
+              "value": "m"
+            },
+            "mass_properties.mass_unit": {
+              "native_value": 3,
+              "value": "kg"
+            },
+            "mass_properties.precision": {
+              "native_value": 2,
+              "value": 2
+            },
+            "mass_properties.volume_unit": {
+              "native_value": 4,
+              "value": "mm3"
+            },
+            "system": {
+              "native_value": 4,
+              "value": "custom"
+            }
+          }
+        },
+        "document": {
+          "active": false,
+          "current": false,
+          "document_id": "d-hmgge8",
+          "modified": false,
+          "path": "C:\\Users\\YJBeetle\\AppData\\Local\\Temp\\swcli-units-3db5583-console1-20261201\\evidence\\native\\kind-3\\step-005\\target.SLDDRW",
+          "title": "target - Sheet1",
+          "type": 3,
+          "update_stamp": 103
+        },
+        "error": {
+          "message": "this exact source/target/document-type write awaits native CI calibration",
+          "type": "UnitProfileCalibrationRequired"
+        },
+        "field": "mass_properties.length_unit",
+        "mutation": {
+          "attempted": false,
+          "may_have_changed": false
+        },
+        "ok": false,
+        "session_id": "drawing-mass-calibration"
+      },
+      "domain": [
+        3,
+        "8d0382b8a75b14ff07a9c609a8e5e544ec0c34c50c16cc46928d78199cf13168",
+        "mass_properties.length_unit",
+        0
+      ],
+      "previously_admitted": false,
+      "readonly_open": {
+        "actual": "unknown",
+        "actual_read_only": true,
+        "detailing_mode": false,
+        "lightweight_count": 0,
+        "matches_request": null,
+        "options": {},
+        "requested": "resolved",
+        "resolved_count": 0,
+        "unloaded_count": 0,
+        "view_only": false
+      },
+      "readonly_reverse_refusal": {
+        "action": "document.unit-profile-set",
+        "error": {
+          "message": "the selected document is not writable",
+          "type": "ValueError"
+        },
+        "mutation": {
+          "attempted": false,
+          "may_have_changed": false
+        },
+        "ok": false
+      },
+      "readonly_reverse_target": "m",
+      "saved_sha256": "4a3d53cb7d8f441dab38c65118063d2a42a049d8ae67bb3639e373fc3e17745c",
+      "source_sha256": "1cd348c2ad6194481c8a2c2325f1b0377e68c42b3d2782fb254a9106fb449110",
+      "step": 6
+    },
+    {
+      "after": "mm/g",
+      "after_fingerprint": "39a4ff70cdf8b698f40a56393e07c845555c003079eb3582030556d9956d0c0e",
+      "before": "mm/kg",
+      "closed_domain_refusal": {
+        "action": "document.unit-profile-set",
+        "before": {
+          "document_type": 3,
+          "linkage": {
+            "swUnitsDecimalRounding": 0,
+            "swUnitsDualLinear": 0,
+            "swUnitsDualLinearDecimalDisplay": 0,
+            "swUnitsDualLinearDecimalPlaces": 2,
+            "swUnitsDualLinearFeetAndInchesFormat": true,
+            "swUnitsDualLinearFractionDenominator": 2,
+            "swUnitsDualLinearRoundToNearestFraction": false,
+            "swUnitsEnergyDecimalPlaces": 2,
+            "swUnitsEnergyUnits": 1,
+            "swUnitsForce": 3,
+            "swUnitsForceDecimalPlaces": 2,
+            "swUnitsLinearDecimalDisplay": 1,
+            "swUnitsLinearFeetAndInchesFormat": true,
+            "swUnitsLinearFractionDenominator": 8,
+            "swUnitsLinearRoundToNearestFraction": false,
+            "swUnitsPowerDecimalPlaces": 2,
+            "swUnitsPowerUnits": 1,
+            "swUnitsTimeDecimalPlaces": 2,
+            "swUnitsTimeUnits": 1
+          },
+          "native_units": {
+            "fraction_base": 1,
+            "fraction_value": 8,
+            "length_unit": 0,
+            "round_to_fraction": 0,
+            "significant_digits": 2
+          },
+          "profile": "document-units-v1",
+          "values": {
+            "angular.precision": {
+              "native_value": 2,
+              "value": 2
+            },
+            "angular.unit": {
+              "native_value": 0,
+              "value": "degrees"
+            },
+            "linear.precision": {
+              "native_value": 2,
+              "value": 2
+            },
+            "linear.unit": {
+              "native_value": 0,
+              "value": "mm"
+            },
+            "mass_properties.length_unit": {
+              "native_value": 0,
+              "value": "mm"
+            },
+            "mass_properties.mass_unit": {
+              "native_value": 3,
+              "value": "kg"
+            },
+            "mass_properties.precision": {
+              "native_value": 2,
+              "value": 2
+            },
+            "mass_properties.volume_unit": {
+              "native_value": 4,
+              "value": "mm3"
+            },
+            "system": {
+              "native_value": 4,
+              "value": "custom"
+            }
+          }
+        },
+        "document": {
+          "active": false,
+          "current": false,
+          "document_id": "d-m7hqvm",
+          "modified": false,
+          "path": "C:\\Users\\YJBeetle\\AppData\\Local\\Temp\\swcli-units-3db5583-console1-20261201\\evidence\\native\\kind-3\\step-006\\target.SLDDRW",
+          "title": "target - Sheet1",
+          "type": 3,
+          "update_stamp": 103
+        },
+        "error": {
+          "message": "this exact source/target/document-type write awaits native CI calibration",
+          "type": "UnitProfileCalibrationRequired"
+        },
+        "field": "mass_properties.mass_unit",
+        "mutation": {
+          "attempted": false,
+          "may_have_changed": false
+        },
+        "ok": false,
+        "session_id": "drawing-mass-calibration"
+      },
+      "domain": [
+        3,
+        "a3999251da8b5e4261af722e7fdcba3a71c7203d75423b9dbd82e95ad5ff1a02",
+        "mass_properties.mass_unit",
+        2
+      ],
+      "previously_admitted": false,
+      "readonly_open": {
+        "actual": "unknown",
+        "actual_read_only": true,
+        "detailing_mode": false,
+        "lightweight_count": 0,
+        "matches_request": null,
+        "options": {},
+        "requested": "resolved",
+        "resolved_count": 0,
+        "unloaded_count": 0,
+        "view_only": false
+      },
+      "readonly_reverse_refusal": {
+        "action": "document.unit-profile-set",
+        "error": {
+          "message": "the selected document is not writable",
+          "type": "ValueError"
+        },
+        "mutation": {
+          "attempted": false,
+          "may_have_changed": false
+        },
+        "ok": false
+      },
+      "readonly_reverse_target": "kg",
+      "saved_sha256": "97dbc485088e7f9dca15db573dc83e7e721037c89bdb77223d305a1d0d12c2cd",
+      "source_sha256": "4a3d53cb7d8f441dab38c65118063d2a42a049d8ae67bb3639e373fc3e17745c",
+      "step": 7
+    }
+  ],
+  "drawing_revision": "33.5.0",
+  "empty_guest_inventories": 2,
+  "first_business_error": null,
+  "fixture_handoff_sha256": "fd02e47103efce1d5f7e4b7afa6370fb1f998b897533509a4d7fa23229744ee9",
+  "host_pid": 2316,
+  "max_native_call_seconds": 13.22306008299995,
+  "native_exit_confirmed": true,
+  "native_seconds": 49.245966124999995,
+  "native_setters": 7,
+  "new_candidate_domains": [
+    [
+      3,
+      "8d0382b8a75b14ff07a9c609a8e5e544ec0c34c50c16cc46928d78199cf13168",
+      "mass_properties.length_unit",
+      0
+    ],
+    [
+      3,
+      "a3999251da8b5e4261af722e7fdcba3a71c7203d75423b9dbd82e95ad5ff1a02",
+      "mass_properties.mass_unit",
+      2
+    ]
+  ],
+  "open_doc7": 14,
+  "original_files_verified": 26,
+  "pause_idle_at_handoff": "off",
+  "product_commit": "2155f21c97aff062dcde941c2e48e2d69e876f9e",
+  "production_domains": 137,
+  "report_sha256": "3cb425c28f454788c941acb89df142f9c58b68e9fc31dd1dc124f87e1c4e4bd1",
+  "selected_fixture_profiles": [
+    {
+      "after": {
+        "document_type": 3,
+        "linkage": {
+          "swUnitsDecimalRounding": 0,
+          "swUnitsDualLinear": 0,
+          "swUnitsDualLinearDecimalDisplay": 0,
+          "swUnitsDualLinearDecimalPlaces": 2,
+          "swUnitsDualLinearFeetAndInchesFormat": true,
+          "swUnitsDualLinearFractionDenominator": 2,
+          "swUnitsDualLinearRoundToNearestFraction": false,
+          "swUnitsEnergyDecimalPlaces": 2,
+          "swUnitsEnergyUnits": 1,
+          "swUnitsForce": 3,
+          "swUnitsForceDecimalPlaces": 2,
+          "swUnitsLinearDecimalDisplay": 1,
+          "swUnitsLinearFeetAndInchesFormat": true,
+          "swUnitsLinearFractionDenominator": 8,
+          "swUnitsLinearRoundToNearestFraction": false,
+          "swUnitsPowerDecimalPlaces": 2,
+          "swUnitsPowerUnits": 1,
+          "swUnitsTimeDecimalPlaces": 2,
+          "swUnitsTimeUnits": 1
+        },
+        "native_units": {
+          "fraction_base": 1,
+          "fraction_value": 8,
+          "length_unit": 0,
+          "round_to_fraction": 0,
+          "significant_digits": 2
+        },
+        "profile": "document-units-v1",
+        "values": {
+          "angular.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "angular.unit": {
+            "native_value": 0,
+            "value": "degrees"
+          },
+          "linear.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "linear.unit": {
+            "native_value": 0,
+            "value": "mm"
+          },
+          "mass_properties.length_unit": {
+            "native_value": 0,
+            "value": "mm"
+          },
+          "mass_properties.mass_unit": {
+            "native_value": 3,
+            "value": "kg"
+          },
+          "mass_properties.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "mass_properties.volume_unit": {
+            "native_value": 4,
+            "value": "mm3"
+          },
+          "system": {
+            "native_value": 4,
+            "value": "custom"
+          }
+        }
+      },
+      "before": {
+        "document_type": 3,
+        "linkage": {
+          "swUnitsDecimalRounding": 0,
+          "swUnitsDualLinear": 0,
+          "swUnitsDualLinearDecimalDisplay": 0,
+          "swUnitsDualLinearDecimalPlaces": 2,
+          "swUnitsDualLinearFeetAndInchesFormat": true,
+          "swUnitsDualLinearFractionDenominator": 2,
+          "swUnitsDualLinearRoundToNearestFraction": false,
+          "swUnitsEnergyDecimalPlaces": 2,
+          "swUnitsEnergyUnits": 1,
+          "swUnitsForce": 3,
+          "swUnitsForceDecimalPlaces": 2,
+          "swUnitsLinearDecimalDisplay": 1,
+          "swUnitsLinearFeetAndInchesFormat": true,
+          "swUnitsLinearFractionDenominator": 8,
+          "swUnitsLinearRoundToNearestFraction": false,
+          "swUnitsPowerDecimalPlaces": 2,
+          "swUnitsPowerUnits": 1,
+          "swUnitsTimeDecimalPlaces": 2,
+          "swUnitsTimeUnits": 1
+        },
+        "native_units": {
+          "fraction_base": 1,
+          "fraction_value": 8,
+          "length_unit": 0,
+          "round_to_fraction": 0,
+          "significant_digits": 2
+        },
+        "profile": "document-units-v1",
+        "values": {
+          "angular.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "angular.unit": {
+            "native_value": 0,
+            "value": "degrees"
+          },
+          "linear.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "linear.unit": {
+            "native_value": 0,
+            "value": "mm"
+          },
+          "mass_properties.length_unit": {
+            "native_value": 2,
+            "value": "m"
+          },
+          "mass_properties.mass_unit": {
+            "native_value": 3,
+            "value": "kg"
+          },
+          "mass_properties.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "mass_properties.volume_unit": {
+            "native_value": 4,
+            "value": "mm3"
+          },
+          "system": {
+            "native_value": 4,
+            "value": "custom"
+          }
+        }
+      },
+      "source_file": "kind-3\\step-006\\source.SLDDRW",
+      "source_sha256": "1cd348c2ad6194481c8a2c2325f1b0377e68c42b3d2782fb254a9106fb449110",
+      "target_file": "kind-3\\step-006\\target.SLDDRW",
+      "target_sha256": "4a3d53cb7d8f441dab38c65118063d2a42a049d8ae67bb3639e373fc3e17745c"
+    },
+    {
+      "after": {
+        "document_type": 3,
+        "linkage": {
+          "swUnitsDecimalRounding": 0,
+          "swUnitsDualLinear": 0,
+          "swUnitsDualLinearDecimalDisplay": 0,
+          "swUnitsDualLinearDecimalPlaces": 2,
+          "swUnitsDualLinearFeetAndInchesFormat": true,
+          "swUnitsDualLinearFractionDenominator": 2,
+          "swUnitsDualLinearRoundToNearestFraction": false,
+          "swUnitsEnergyDecimalPlaces": 2,
+          "swUnitsEnergyUnits": 1,
+          "swUnitsForce": 3,
+          "swUnitsForceDecimalPlaces": 2,
+          "swUnitsLinearDecimalDisplay": 1,
+          "swUnitsLinearFeetAndInchesFormat": true,
+          "swUnitsLinearFractionDenominator": 8,
+          "swUnitsLinearRoundToNearestFraction": false,
+          "swUnitsPowerDecimalPlaces": 2,
+          "swUnitsPowerUnits": 1,
+          "swUnitsTimeDecimalPlaces": 2,
+          "swUnitsTimeUnits": 1
+        },
+        "native_units": {
+          "fraction_base": 1,
+          "fraction_value": 8,
+          "length_unit": 0,
+          "round_to_fraction": 0,
+          "significant_digits": 2
+        },
+        "profile": "document-units-v1",
+        "values": {
+          "angular.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "angular.unit": {
+            "native_value": 0,
+            "value": "degrees"
+          },
+          "linear.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "linear.unit": {
+            "native_value": 0,
+            "value": "mm"
+          },
+          "mass_properties.length_unit": {
+            "native_value": 0,
+            "value": "mm"
+          },
+          "mass_properties.mass_unit": {
+            "native_value": 2,
+            "value": "g"
+          },
+          "mass_properties.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "mass_properties.volume_unit": {
+            "native_value": 4,
+            "value": "mm3"
+          },
+          "system": {
+            "native_value": 4,
+            "value": "custom"
+          }
+        }
+      },
+      "before": {
+        "document_type": 3,
+        "linkage": {
+          "swUnitsDecimalRounding": 0,
+          "swUnitsDualLinear": 0,
+          "swUnitsDualLinearDecimalDisplay": 0,
+          "swUnitsDualLinearDecimalPlaces": 2,
+          "swUnitsDualLinearFeetAndInchesFormat": true,
+          "swUnitsDualLinearFractionDenominator": 2,
+          "swUnitsDualLinearRoundToNearestFraction": false,
+          "swUnitsEnergyDecimalPlaces": 2,
+          "swUnitsEnergyUnits": 1,
+          "swUnitsForce": 3,
+          "swUnitsForceDecimalPlaces": 2,
+          "swUnitsLinearDecimalDisplay": 1,
+          "swUnitsLinearFeetAndInchesFormat": true,
+          "swUnitsLinearFractionDenominator": 8,
+          "swUnitsLinearRoundToNearestFraction": false,
+          "swUnitsPowerDecimalPlaces": 2,
+          "swUnitsPowerUnits": 1,
+          "swUnitsTimeDecimalPlaces": 2,
+          "swUnitsTimeUnits": 1
+        },
+        "native_units": {
+          "fraction_base": 1,
+          "fraction_value": 8,
+          "length_unit": 0,
+          "round_to_fraction": 0,
+          "significant_digits": 2
+        },
+        "profile": "document-units-v1",
+        "values": {
+          "angular.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "angular.unit": {
+            "native_value": 0,
+            "value": "degrees"
+          },
+          "linear.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "linear.unit": {
+            "native_value": 0,
+            "value": "mm"
+          },
+          "mass_properties.length_unit": {
+            "native_value": 0,
+            "value": "mm"
+          },
+          "mass_properties.mass_unit": {
+            "native_value": 3,
+            "value": "kg"
+          },
+          "mass_properties.precision": {
+            "native_value": 2,
+            "value": 2
+          },
+          "mass_properties.volume_unit": {
+            "native_value": 4,
+            "value": "mm3"
+          },
+          "system": {
+            "native_value": 4,
+            "value": "custom"
+          }
+        }
+      },
+      "source_file": "kind-3\\step-007\\source.SLDDRW",
+      "source_sha256": "4a3d53cb7d8f441dab38c65118063d2a42a049d8ae67bb3639e373fc3e17745c",
+      "target_file": "kind-3\\step-007\\target.SLDDRW",
+      "target_sha256": "97dbc485088e7f9dca15db573dc83e7e721037c89bdb77223d305a1d0d12c2cd"
+    }
+  ],
+  "success": true,
+  "trace_paired_calls": 18869,
+  "trace_sha256": "789cb03aa86fa7cf6f2f6a794f4624b7dfbfa859d0af9bb665d2815e7fc42cc2",
+  "vm_state_at_handoff": "running"
+}

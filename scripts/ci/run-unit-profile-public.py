@@ -36,6 +36,19 @@ def wait_owned_native_process(handle):
 def execute(args):
     fixture=json.loads((args.fixture_dir/'report.json').read_text())
     evidence.require(fixture.get('success') is True,'native calibration must succeed before starting public host')
+    drawing_mass = getattr(args, 'drawing_mass_combinations', False)
+    expected_image = getattr(args, 'expected_native_image', None)
+    if drawing_mass:
+        evidence.require(expected_image is not None and expected_image.is_absolute()
+                         and expected_image.name.casefold() == 'sldworks.exe' and expected_image.is_file(),
+                         'drawing mass acceptance requires the verified absolute installation image')
+        gate_spec = importlib.util.spec_from_file_location(
+            '_draw_mass_fixture_check', Path(__file__).with_name('verify-document-unit-writes.py'))
+        verifier = importlib.util.module_from_spec(gate_spec)
+        gate_spec.loader.exec_module(verifier)
+        verifier.plan_drawing_mass(args.fixture_dir.resolve())
+    else:
+        evidence.require(expected_image is None, 'explicit image is scoped to drawing mass acceptance')
     output=args.output_dir.resolve();output.mkdir(parents=True,exist_ok=False)
     report=dict(success=False,profile='units-public-host-v1',full_acceptance_eligible=False,cleanup_errors=[],source_commit=os.environ.get('GITHUB_SHA'))
     def save():evidence.durable(output/'host-report.json',report)
@@ -44,7 +57,7 @@ def execute(args):
         reservation.bind(('127.0.0.1',0));port=reservation.getsockname()[1]
     endpoint=f'127.0.0.1:{port}';report['endpoint']=endpoint;save()
     started=time.monotonic();daemon=worker=None;ready=False;native_process=None
-    failure=None;enhanced=bool(getattr(args,'write_acceptance',False));frontend_process=None;frontend_capture_attempted=False
+    failure=None;enhanced=drawing_mass or bool(getattr(args,'write_acceptance',False));frontend_process=None;frontend_capture_attempted=False
     def observe_identity(role,value):
         report.setdefault('identity_observations',[]).append(dict(role=role,**value));save()
     def capture_identity(role,*arguments,**options):
@@ -82,7 +95,8 @@ def execute(args):
         evidence.require(status.get('host_connected') is True and status.get('recovery_required') is False,'identity preflight needs an already connected, unreplaced host')
         pid=require_owned_host(status['host'])
         evidence.require(not group_expired(started,time.monotonic()),'public group exceeded 1800s')
-        native_process,identity=capture_identity('native-host',pid,report['daemon_launch_utc_timestamp'])
+        options = {'expected_image': str(expected_image)} if drawing_mass else {}
+        native_process,identity=capture_identity('native-host',pid,report['daemon_launch_utc_timestamp'],**options)
         report.update(owned_native_pid=pid,owned_native_identity=identity,native_handle_captured_early=True);save()
     def verify_public_host(required=False):
         if not enhanced:return
@@ -127,7 +141,10 @@ def execute(args):
             if enhanced:
                 preflight_identity()
                 evidence.require(not group_expired(started,time.monotonic()),'public group exceeded 1800s')
-            public_script='verify-document-unit-writes.py' if getattr(args,'write_acceptance',False) else 'verify-document-unit-profile.py'
+            if drawing_mass:
+                public_script = 'verify-document-unit-drawing-mass-public.py'
+            else:
+                public_script='verify-document-unit-writes.py' if enhanced else 'verify-document-unit-profile.py'
             command=[sys.executable,'-I',str(Path(__file__).with_name(public_script)),'--output-dir',str(output/'cli'),'--fixture-dir',str(args.fixture_dir.resolve()),'--endpoint',endpoint,'--prior-pids',str(output/'prior-pids.json')]
             report['public_command']=command;save()
             with (output/'public.stdout').open('wb') as public_stdout,(output/'public.stderr').open('wb') as public_stderr:
@@ -241,7 +258,12 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir',type=Path,required=True)
     parser.add_argument('--fixture-dir',type=Path,required=True)
-    parser.add_argument('--write-acceptance',action='store_true',help='Verify only manually reviewed finite public write domains')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--write-acceptance',action='store_true',help='Verify manually reviewed finite public write domains')
+    mode.add_argument('--drawing-mass-combinations', action='store_true',
+                      help='Verify only the two newly audited drawing mass directions')
+    parser.add_argument('--expected-native-image', type=Path,
+                        help='Verified full SLDWORKS.exe installation path for drawing mass acceptance')
     execute(parser.parse_args())
 
 if __name__=='__main__':main()

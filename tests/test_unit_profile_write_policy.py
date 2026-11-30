@@ -1,5 +1,7 @@
 """Reviewed exact system results never widen domains or scalar invariants."""
 from copy import deepcopy
+import json
+from pathlib import Path
 import unittest
 from unittest import mock
 import test_document_unit_profile as existing
@@ -95,9 +97,36 @@ class SystemPolicyTests(existing.UnitProfileTests):
         self.document.SetSaveFlag.assert_not_called()
 
     def test_production_domain_counts_are_exact_audited_literals(self):
-        self.assertEqual(len(catalog.CALIBRATED_UNIT_WRITES),137)
+        self.assertEqual(len(catalog.CALIBRATED_UNIT_WRITES),139)
         self.assertEqual(len(catalog.CALIBRATED_UNIT_SYSTEM_RESULTS),26)
-        self.assertEqual(len(set(catalog.CALIBRATED_UNIT_WRITES)),137)
+        self.assertEqual(len(set(catalog.CALIBRATED_UNIT_WRITES)),139)
+
+    def test_reviewed_drawing_pairs_admit_only_exact_forward_snapshots(self):
+        root = Path(__file__).resolve().parents[1]
+        audit = json.loads((root/'docs/evidence/units-profile/drawing-mass-console1-20261201.json').read_bytes())
+        for domain, fixture in zip(audit['new_candidate_domains'], audit['selected_fixture_profiles']):
+            field = domain[2]
+            before, after = fixture['before'], fixture['after']
+            target = after['values'][field]['value']
+            reverse = before['values'][field]['value']
+            for mode in ('exact', 'nearby', 'reverse'):
+                with self.subTest(field=field, mode=mode):
+                    self.setUp()
+                    existing.annotations.DocumentAnnotationTests.drawing_context(self)
+                    source = deepcopy(after if mode == 'reverse' else before)
+                    if mode == 'nearby':
+                        source['linkage']['swUnitsTimeUnits'] += 1
+                    self.raw = {key: value['native_value'] for key, value in source['values'].items()}
+                    self.units = tuple(source['native_units'][key] for key in catalog.NATIVE_UNITS)
+                    self.linkage = source['linkage']
+                    result = self.edit(field, reverse if mode == 'reverse' else target, expected=source)
+                    if mode == 'exact':
+                        self.assertTrue(result['ok'], result)
+                        self.assertEqual(result['unit_profile'], after)
+                        self.document.Extension.SetUserPreferenceInteger.assert_called_once()
+                    else:
+                        self.assertEqual(result['error']['type'], 'UnitProfileCalibrationRequired')
+                        self.assert_no_write()
 
     def test_unmeasured_configuration_and_revision_refuse_before_set(self):
         domain=(1,catalog.fingerprint(self.expected),'linear.unit',3)

@@ -11,6 +11,16 @@ AUDITED_ZIP_SHA256 = 'fdf66026e457ff035652acb0fde3d4929b8b0cadde41f0dbc2ca855ebf
 AUDITED_REPORT_SHA256 = '13a4b243b6362436ab200ee6db03928b0671ffbf1c5d31062467874838f68fd2'
 CALIBRATED_UNIT_REVISION = '33.5.0'
 CALIBRATED_UNIT_CONFIGURATIONS = ((1, 'Default'), (2, 'Default'), (3, None))
+# Console 1 drawing-only private acceptance on SOLIDWORKS 33.5.0.
+# The two earlier directions in that run already belong to the original table.
+DRAWING_MASS_AUDITED_HEAD = '3db5583cba8bae087c3019e3a58af38a41d7a838'
+DRAWING_MASS_AUDITED_REPORT_SHA256 = '3cb425c28f454788c941acb89df142f9c58b68e9fc31dd1dc124f87e1c4e4bd1'
+DRAWING_MASS_REVIEWED_TRANSITIONS = (
+    (3, '8d0382b8a75b14ff07a9c609a8e5e544ec0c34c50c16cc46928d78199cf13168',
+     'mass_properties.length_unit', 0, 'a3999251da8b5e4261af722e7fdcba3a71c7203d75423b9dbd82e95ad5ff1a02'),
+    (3, 'a3999251da8b5e4261af722e7fdcba3a71c7203d75423b9dbd82e95ad5ff1a02',
+     'mass_properties.mass_unit', 2, '39a4ff70cdf8b698f40a56393e07c845555c003079eb3582030556d9956d0c0e'),
+)
 # (document_type, before_snapshot_sha256, field, native_target, after_snapshot_sha256)
 REVIEWED_UNIT_TRANSITIONS = (
     (1, '0cad7d16b9f0b380391eb27989966042bc7bfa12218ff8299699f092a096d63e', 'angular.precision', 6, '6d7fcb2ce16090cf317ec0997ea372fc536a7f04024c58938d4ad1150c55f6ff'),
