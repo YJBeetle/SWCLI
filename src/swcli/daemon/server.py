@@ -40,6 +40,7 @@ from .operations import (
     UPDATE_STAMP_OPERATIONS,
     execute_operation,
     preserve_image_quality_finalization_failure,
+    preserve_sweep_failure,
     preserve_save_finalization_failure,
 )
 from .timeouts import validate_timeout
@@ -644,6 +645,8 @@ def _worker_main(
                     response["result"] = preserve_image_quality_finalization_failure(
                         str(request["operation"]), result, exc,
                         session_id=str(request.get("session_id") or DEFAULT_SESSION_ID))
+                if request["operation"] == "feature.sweep" and isinstance(result, dict):
+                    response["result"] = preserve_sweep_failure(result, exc, stage="worker-postflight")
                 if _preserve_step_receipt(response, request, result, exc):
                     command_state_failed = True
                 elif request["operation"] in ("document.save-as", "document.export", "part.create-box") and isinstance(result, dict):

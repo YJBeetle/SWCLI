@@ -1771,6 +1771,38 @@ def _bind_created_feature(
     return result
 
 
+def preserve_sweep_failure(result, exc, *, stage):
+    failed = dict(result, ok=False)
+    failed["cleanup_errors"] = [*result["cleanup_errors"], {"stage": stage, "error": str(exc)}]
+    failed.setdefault("error", {"type": "SweepFinalizationFailed", "message": str(exc)})
+    return failed
+
+
+@_register_handler
+def feature_sweep(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_sweeps import create_sweep_windows_with_handle
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    profile = context.documents.resolve_sketch(context.entry, values["sketch_id"])
+    path = context.documents.resolve_sketch(context.entry, values["path_sketch_id"])
+    result, feature = create_sweep_windows_with_handle(
+        app=context.app, document=context.entry.document, profile=profile, path=path,
+        expected_update_stamp=context.expected_update_stamp)
+    result.update(sketch_id=values["sketch_id"], path_sketch_id=values["path_sketch_id"])
+    if context.entry.entities is not None and (
+        result["mutation"]["may_have_changed"] or result["cleanup_errors"]
+    ):
+        context.entry.entities.retire_scope()
+    if feature is not None:
+        try:
+            feature_id = context.documents.register_feature(context.entry, feature)
+            result.setdefault("feature", {})["feature_id"] = feature_id
+        except Exception as exc:
+            return preserve_sweep_failure(result, exc, stage="register-created-feature")
+    return result
+
+
 @_register_handler
 def feature_revolve(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_revolves import create_revolve_windows_with_handle
@@ -1949,6 +1981,8 @@ def execute_operation(
         # A malformed target must not touch even the foreground selection.
         if "sketch_id" in values:
             registered_sketch = documents.resolve_sketch(context.entry, values["sketch_id"])
+        if operation == "feature.sweep":
+            documents.resolve_sketch(context.entry, values["path_sketch_id"])
         if "feature_id" in values:
             documents.resolve_feature(context.entry, values["feature_id"])
         if operation in ("drawing.standard-views", "drawing.bom.insert"):
@@ -2028,6 +2062,8 @@ def execute_operation(
                     {"stage": "describe-drawing", "error": {"type": type(exc).__name__, "message": str(exc)}}
                 )
                 return result
+            if operation == "feature.sweep":
+                return preserve_sweep_failure(result, exc, stage="describe-document")
             if operation in ("document.save-as", "document.export"):
                 return preserve_save_finalization_failure(operation, result, exc, session_id=session_id)
             raise

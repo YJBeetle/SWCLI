@@ -1,0 +1,38 @@
+# Native sweep and loft
+
+## First slice
+
+The candidate targets native SOLIDWORKS 2025 SP5 (33.5.0). Use an empty, writable, single-configuration part with these two independent 2D sketches:
+
+| Role | Frame | Geometry | Selection mark |
+| --- | --- | --- | --- |
+| Profile | Standard Top origin frame | Full circle, center at the origin, diameter 10 mm | 1 |
+| Path | Standard Front origin frame | One line from origin to model (0, 30, 0) mm, drawn in that order | 4 |
+
+Use `sketch list` to get the document-local sketch handles. The operation requires a document ID and current update stamp, and honors the document lease.
+
+```text
+swcli feature sweep PROFILE_SKETCH_ID PATH_SKETCH_ID --document DOCUMENT_ID --if-update-stamp STAMP --lease LEASE_ID --json
+```
+
+SDK callers use `client.feature.sweep` and MCP callers use `execute` with `operation="feature.sweep"`. Sketch and path identity are checked against the existing document before activation. Immediately before creation the worker verifies their geometry and exact marked selections. It calls `CreateDefinition(swFmSweep)` and `CreateFeature`, and observes both role bindings through `GetDefinition`. SOLIDWORKS's `CircularProfile` switch is false because the cross-section is a separate editable sketch. The command returns the exact created feature handle and measures volume (750π mm³), area (350π mm²), and centroid (0, 15, 0) mm. After entering `CreateFeature`, a failure may leave a changed document even if COM returns no feature. Use the receipt and inspect the part before further writes.
+
+[SOLIDWORKS 2025 swept-boss example](https://help.solidworks.com/2025/english/api/sldworksapi/Insert_Swept-boss_Feature_Example_VB.htm) · [Sweep feature data guide](https://help.solidworks.com/2025/english/api/sldworksapiprogguide/Overview/Sweep_Features_and_SweepFeatureData_Objects.htm?id=1.4.64)
+
+## Scheduled Windows acceptance
+
+1. Confirm the checkout and wheel SHA-256 from the handoff. Install that wheel into a clean Windows venv. In an isolated SOLIDWORKS 2025 SP5 desktop session, create the two sketches above and name them `SweepCircle` and `SweepLine`. Save a fixture as `SweepInput.SLDPRT` and close it. Use one running SOLIDWORKS instance visible through the Running Object Table.
+2. Start the candidate daemon from the venv using `swcli daemon start --attach-existing`. For native call evidence set `$env:SWCLI_TRACE_NATIVE_CALLS = '1'` before starting it.
+3. Run from the pinned checkout with the venv active. The output directory must be new.
+
+   ```powershell
+   python -I scripts/ci/verify-sweep-public.py --fixture C:\swcli-fixtures\SweepInput.SLDPRT --output-dir C:\swcli-evidence\sweep-first
+   ```
+
+4. Preserve `modeling.json`, its event journal, the daemon trace and `sweep-output.SLDPRT`. The gate checks invalid sketch, lease, stale-stamp, swapped-role and duplicate refusals. It saves and closes the result, opens it in actual resolved read-only mode and checks the native sweep, both sketch bindings, and mass properties again. On failure, preserve the first native error or call reached and the mutation receipt. The driver uses 45-second daemon requests. Reserve about 10 VM minutes for setup and one attempt, and stop the attempt at 15 minutes if SOLIDWORKS or the read-only definition probe hangs.
+
+## Two-section loft follow-up
+
+Use two ordered, equal 10 mm coaxial circle sketches on parallel planes separated by 30 mm. The documented SOLIDWORKS 2025 loft example uses `InsertProtrusionBlend2` with profiles marked 1, and the 2025 `CreateDefinition` overload list does not include a loft boss. The follow-up should check the installed type library and verify the editable `ILoftFeatureData`, both ordered section identities, and cylindrical mass properties before and after a clean read-only reopen.
+
+[SOLIDWORKS 2025 loft example](https://help.solidworks.com/2025/English/api/sldworksapi/Insert_Protrusion_Blend_Example_VBNET.htm) · [SOLIDWORKS 2025 CreateDefinition](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~CreateDefinition.html)

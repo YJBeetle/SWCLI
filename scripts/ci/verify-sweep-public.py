@@ -1,0 +1,172 @@
+"""Run the bounded sweep acceptance on the scheduled Windows VM."""
+
+import argparse
+import hashlib
+import importlib.util
+import os
+from pathlib import Path
+import sys
+
+from swcli.hosts.windows import _com_value
+from swcli.hosts.windows_feature_inspection import _state
+from swcli.hosts.windows_sketch_inspection import _list_features
+from swcli.hosts.windows_sweeps import observe_sweep_definition, verify_sweep_source_geometry
+from swcli.sweep_geometry import verify_sweep_metrics
+
+
+def modeling_gate():
+    path = Path(__file__).with_name("verify-modeling.py")
+    spec = importlib.util.spec_from_file_location("_sweep_modeling_gate", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def sketch_ids(gate, document, names):
+    listed = gate.command("sketch", "list", document=document)["sketches"]
+    by_name = {item["name"]: item["sketch_id"] for item in listed}
+    require(len(listed) == len(by_name) == 2 and set(by_name) == set(names.values()),
+            "expected exactly the two named source sketches")
+    return [by_name[names[role]] for role in ("profile", "path")]
+
+
+def reopened_definition(path, name, names):
+    import pythoncom
+    import win32com.client
+
+    pythoncom.CoInitialize()
+    try:
+        app = win32com.client.GetActiveObject("SldWorks.Application")
+        doc = _com_value(app, "ActiveDoc")
+        require(_com_value(app, "RevisionNumber") == "33.5.0" and
+                Path(_com_value(doc, "GetPathName")).resolve() == path and
+                _com_value(doc, "IsOpenedReadOnly") is True,
+                "ROT does not identify the exact reopened read-only part")
+        selection = _com_value(doc, "SelectionManager")
+        before, _, _ = _state(app, doc)
+        require(selection.GetSelectedObjectCount2(-1) == 0 and not before["modified"],
+                "reopened part must start clean with empty selection")
+        features = tuple(_list_features(app, doc))
+        sweep = [item for item in features if _com_value(item, "GetTypeName2") == "Sweep"]
+        require(len(sweep) == 1 and _com_value(sweep[0], "Name") == name,
+                "saved part lacks the exact named native sweep")
+        sources = {}
+        for role, sketch_name in names.items():
+            candidates = [item for item in features if _com_value(item, "Name") == sketch_name
+                          and _com_value(item, "GetTypeName2") == "ProfileFeature"]
+            require(len(candidates) == 1, f"reopened {role} sketch is missing or ambiguous")
+            sources[role] = candidates[0]
+            verify_sweep_source_geometry(app, doc, sources[role], role)
+        evidence = {}
+        observe_sweep_definition(app, doc, sweep[0], sources, evidence, lambda stage, call: call())
+        after, _, _ = _state(app, doc)
+        require(before == after and selection.GetSelectedObjectCount2(-1) == 0,
+                "reopened definition access did not restore native state")
+        return evidence
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def run(gate, fixture, names):
+    fixture_digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+    working = gate.directory / "sweep-input.SLDPRT"
+    working.write_bytes(fixture.read_bytes())
+    gate.record["fixture_sha256"] = fixture_digest
+    opened = gate.command("document", "open", working, "--mode", "resolved")
+    document = opened["document"]["document_id"]
+    gate.command("document", "lease", "acquire", "--ttl-seconds", "900", document=document)
+    profile, path = sketch_ids(gate, document, names)
+    before = gate.command("document", "inspect", document=document)["document"]
+
+    def arguments(stamp, profile_id=profile, path_id=path):
+        return ["feature", "sweep", profile_id, path_id, "--if-update-stamp", stamp]
+
+    stamp = before["update_stamp"]
+    gate.write(*arguments(stamp, path_id="s-000000"), document=document, expected_error="SketchNotFound")
+    gate.write(*arguments(stamp + 1), document=document, expected_error="DocumentUpdateConflict")
+    gate.command(*arguments(stamp), document=document, session=gate.session + "-other",
+                 expected_error="DocumentLeaseConflict")
+    refused = gate.write(*arguments(stamp, profile_id=path, path_id=profile), document=document,
+                         expected_error="SweepProfileConflict")
+    require(not any(refused["mutation"].values()), "swapped roles crossed the native creation boundary")
+    require(gate.command("document", "inspect", document=document)["document"] == before,
+            "refused writes changed the input")
+
+    made = gate.write(*arguments(stamp), document=document)
+    verify_sweep_metrics(made["metrics"])
+    verify_sweep_metrics(gate.measure(document)["metrics"])
+    current = gate.command("document", "inspect", document=document)["document"]
+    duplicate = gate.write(*arguments(current["update_stamp"]), document=document,
+                            expected_error="SweepBodyConflict")
+    require(not any(duplicate["mutation"].values()), "duplicate crossed the native creation boundary")
+    require(gate.command("document", "inspect", document=document)["document"] == current,
+            "duplicate changed the document")
+
+    saved_path = gate.directory / "sweep-output.SLDPRT"
+    saved = gate.write("document", "save-as", saved_path, document=document)
+    require(saved["save_attempted"] is True and saved["api_saved"] is True and
+            saved["save_errors"] == saved["save_warnings"] == 0 and
+            saved["document"]["modified"] is False and
+            saved["artifact"]["size_bytes"] == saved_path.stat().st_size >= 512,
+            "native save receipt is incomplete")
+    digest = hashlib.sha256(saved_path.read_bytes()).hexdigest()
+    gate.record["output_sha256"] = digest
+    gate.close(document)
+    reopened = gate.command("document", "open", saved_path, "--mode", "resolved", "--read-only")
+    fresh = reopened["document"]["document_id"]
+    mode = reopened["open_mode"]
+    require(fresh != document and reopened["read_only"] is True and mode["actual_read_only"] is True and
+            mode["actual"] == "resolved" and mode["view_only"] is False and
+            reopened["api_errors"] == reopened["api_warnings"] == 0 and
+            reopened["document"]["modified"] is False, "expected clean, actual resolved read-only reopen")
+    fresh_profile, fresh_path = sketch_ids(gate, fresh, names)
+    verify_sweep_metrics(gate.measure(fresh)["metrics"])
+    refused = gate.write(*arguments(reopened["document"]["update_stamp"], fresh_profile, fresh_path),
+                         document=fresh, expected_error="DocumentReadOnly")
+    require(not any(refused["mutation"].values()), "read-only write crossed the native creation boundary")
+    gate.checkpoint("read-reopened-definition")
+    gate.record["reopened_definition"] = reopened_definition(saved_path, made["feature"]["name"], names)
+    require(gate.record["reopened_definition"] == made["definition"], "saved sweep definition changed")
+    gate.close(fresh)
+    require(hashlib.sha256(saved_path.read_bytes()).hexdigest() == digest, "saved output changed after reopen")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixture", required=True, type=Path)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--endpoint", default=os.environ.get("SWCLI_ENDPOINT"))
+    parser.add_argument("--profile-name", default="SweepCircle")
+    parser.add_argument("--path-name", default="SweepLine")
+    args = parser.parse_args()
+    if sys.platform != "win32":
+        parser.error("native Windows is required")
+    modeling = modeling_gate()
+    directory = args.output_dir.resolve()
+    directory.mkdir()
+    gate = modeling.ModelingSmoke(directory=directory, host_directory=str(directory),
+                                   endpoint=args.endpoint or modeling.DEFAULT_ENDPOINT,
+                                   request_timeout_seconds=45)
+    gate.record_path.touch(exist_ok=False)
+    try:
+        run(gate, args.fixture.resolve(), {"profile": args.profile_name, "path": args.path_name})
+        gate.record["success"] = True
+    except Exception as exc:
+        gate.record["first_error"] = {"type": type(exc).__name__, "message": str(exc)}
+        raise
+    finally:
+        gate.cleanup()
+        if gate.record["cleanup_errors"]:
+            gate.record["success"] = False
+        gate.record["state"] = "completed"
+        gate.checkpoint("finished")
+    return 0 if gate.record["success"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

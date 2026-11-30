@@ -697,6 +697,18 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    "feature.sweep": _operation(
+        "feature.sweep",
+        {
+            "sketch_id": _string(pattern="^s-[a-z0-9]{6}$",
+                                 description="Origin-centered 10 mm circle on the top frame."),
+            "path_sketch_id": _string(pattern="^s-[a-z0-9]{6}$",
+                                      description="Front-frame line from (0,0,0) to (0,30,0) mm."),
+        },
+        required=("sketch_id", "path_sketch_id"),
+        temporary_activation=True,
+        document_id="required", expected_update_stamp="required", lease_id="optional",
+    ),
     "feature.revolve": _operation(
         "feature.revolve",
         {
