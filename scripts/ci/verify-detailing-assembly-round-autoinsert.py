@@ -47,7 +47,9 @@ def prepare_fillet(app, document, constants, record, engine, handle_step, step):
 
     def make_fillet():
         evidence = record["fillet"] = {"cleanup_errors": []}
-        fillet.calibrate(app, document, constants, client, pythoncom, call, evidence)
+        # Keep harness boundaries distinct from the nested COM member trace.
+        fillet.calibrate(app, document, constants, client, pythoncom,
+                         lambda api, function: call("fillet-fixture." + api, function), evidence)
         return True
 
     step("create_and_verify_fillet", make_fillet)
@@ -148,7 +150,9 @@ FILLET = assembly.AssemblyProbe(
     {**assembly.REFERENCES, "swFmFillet": 1, "swConstRadiusFillet": 0, "swFeatureFilletCircular": 0},
     prepare_fillet, partial(read_rims, kind="fillet"), check_fillet,
     {"ISketchManager.CreateSketchSlot": 0, "FeatureManager.FeatureCut4.through-all": 0,
-     "Edge.Select4.mark1": 1, "CreateDefinition": 1, "CreateFeature": 1, "ReleaseSelectionAccess": 1},
+     "fillet-fixture.Edge.Select4.mark1": 1, "fillet-fixture.CreateDefinition": 1,
+     "fillet-fixture.CreateFeature": 1, "fillet-fixture.AccessSelections": 1,
+     "fillet-fixture.ReleaseSelectionAccess": 1, "ReleaseSelectionAccess": 1},
 )
 PROFILES = {profile.kind: profile for profile in (HOLE, FILLET)}
 check_inputs = assembly.check_inputs
