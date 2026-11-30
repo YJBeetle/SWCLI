@@ -278,6 +278,72 @@ class DocumentCreateResult(_DocumentCreateResultRequired, total=False):
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
+class DrawingDetailParameters(TypedDict):
+    sheet: str
+    parent_view: str
+    source_path: str
+    configuration: str
+    label: str
+
+
+class DrawingDetailResultDetail(TypedDict):
+    view: DocumentCreateResultViewsItem
+    label: str
+    parent_view: str
+    parent_sketch_circle_m: List[float]
+
+
+class DrawingDetailResultMutation(TypedDict):
+    attempted: bool
+    may_have_changed: bool
+
+
+class _DrawingDetailResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.detail']
+
+
+class DrawingDetailResult(_DrawingDetailResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet: DocumentCreateResultSheet
+    views: List[DocumentCreateResultViewsItem]
+    detail: DrawingDetailResultDetail
+    mutation: DrawingDetailResultMutation
+    verified: bool
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class DrawingDetailCreateParameters(TypedDict):
+    sheet: str
+    parent_view: str
+    source_path: str
+    configuration: str
+    label: str
+    parent_sketch_circle_mm: List[float]
+    position_mm: List[float]
+
+
+class _DrawingDetailCreateResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.detail-create']
+
+
+class DrawingDetailCreateResult(_DrawingDetailCreateResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet: DocumentCreateResultSheet
+    views: List[DocumentCreateResultViewsItem]
+    detail: DrawingDetailResultDetail
+    mutation: DrawingDetailResultMutation
+    verified: bool
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
 class DrawingStandardViewsParameters(TypedDict):
     source_document_id: str
     configuration: str
@@ -290,11 +356,6 @@ class DrawingStandardViewsResultSource(TypedDict, total=False):
     modified: bool
     update_stamp: Union[int, None]
     needs_rebuild: int
-
-
-class DrawingStandardViewsResultMutation(TypedDict):
-    attempted: bool
-    may_have_changed: bool
 
 
 class DrawingStandardViewsResultVerification(TypedDict, total=False):
@@ -318,7 +379,7 @@ class DrawingStandardViewsResult(_DrawingStandardViewsResultRequired, total=Fals
     source: DrawingStandardViewsResultSource
     sheet: DocumentCreateResultSheet
     views: List[DocumentCreateResultViewsItem]
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
     rebuilt: bool
     verification: DrawingStandardViewsResultVerification
     diagnostics: DocumentCreateResultDiagnostics
@@ -715,7 +776,7 @@ class DocumentPropertyAddResult(_DocumentPropertyAddResultRequired, total=False)
     before: Union[DocumentPropertiesResultPropertiesItem, None]
     property: Union[DocumentPropertiesResultPropertiesItem, None]
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 class _DocumentPropertySetParametersRequired(TypedDict):
@@ -744,7 +805,7 @@ class DocumentPropertySetResult(_DocumentPropertySetResultRequired, total=False)
     before: Union[DocumentPropertiesResultPropertiesItem, None]
     property: Union[DocumentPropertiesResultPropertiesItem, None]
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 class _DocumentPropertyDeleteParametersRequired(TypedDict):
@@ -772,7 +833,7 @@ class DocumentPropertyDeleteResult(_DocumentPropertyDeleteResultRequired, total=
     before: Union[DocumentPropertiesResultPropertiesItem, None]
     property: Union[DocumentPropertiesResultPropertiesItem, None]
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 class DocumentFontScopesParameters(TypedDict, total=False):
@@ -856,7 +917,7 @@ class DocumentFontScopeSetResult(_DocumentFontScopeSetResultRequired, total=Fals
     linear: DocumentFontScopesResultFontsDimensions
     observed_linear: DocumentFontScopesResultFontsDimensions
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 class DocumentLineFontParameters(TypedDict):
@@ -896,7 +957,7 @@ class DocumentLineFontSetResult(_DocumentLineFontSetResultRequired, total=False)
     before: Dict[str, JSONValue]
     options: Dict[str, JSONValue]
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
     finalization_error: DocumentCreateResultError
 
 
@@ -990,7 +1051,7 @@ class DocumentImageQualitySetResult(_DocumentImageQualitySetResultRequired, tota
     quality: DocumentImageQualityResultQuality
     observed_quality: DocumentImageQualityResultQuality
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
     native_return: JSONValue
     finalization_error: DocumentCreateResultError
     linked_changes: List[Union[DocumentImageQualitySetResultLinkedChangesItemVariant1, DocumentImageQualitySetResultLinkedChangesItemVariant2]]
@@ -1032,7 +1093,7 @@ class DocumentTableOptionSetResult(_DocumentTableOptionSetResultRequired, total=
     before: Dict[str, JSONValue]
     options: Dict[str, JSONValue]
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
     native_returned: bool
 
 
@@ -1072,7 +1133,7 @@ class DocumentAnnotationOptionSetResult(_DocumentAnnotationOptionSetResultRequir
     before: Dict[str, JSONValue]
     options: Dict[str, JSONValue]
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 DocumentDetailingOptionsParameters = DocumentLineFontParameters
@@ -1111,7 +1172,7 @@ class DocumentDetailingOptionSetResult(_DocumentDetailingOptionSetResultRequired
     before: Dict[str, JSONValue]
     options: Dict[str, JSONValue]
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
     native_return: Union[bool, None]
 
 
@@ -1152,7 +1213,7 @@ class DocumentDetailingLineOptionSetResult(_DocumentDetailingLineOptionSetResult
     before: Dict[str, JSONValue]
     options: Dict[str, JSONValue]
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
     write_enabled: bool
     native_return: Union[bool, None]
 
@@ -1196,7 +1257,7 @@ class DocumentDetailingPartSlotOptionSetResult(_DocumentDetailingPartSlotOptionS
     after_set: Dict[str, JSONValue]
     after_dirty: Dict[str, JSONValue]
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
     write_enabled: bool
     native_return: Union[bool, None]
 
@@ -1240,7 +1301,7 @@ class DocumentToleranceSetResult(_DocumentToleranceSetResultRequired, total=Fals
     before: Dict[str, JSONValue]
     options: Dict[str, JSONValue]
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 DocumentDimensionFormatParameters = DocumentLineFontParameters
@@ -1285,7 +1346,7 @@ class DocumentDimensionFormatSetResult(_DocumentDimensionFormatSetResultRequired
     before: DocumentDimensionFormatResultFormat
     format: DocumentDimensionFormatResultFormat
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
     native_return: bool
 
 
@@ -1365,7 +1426,7 @@ class DocumentUnitProfileSetResult(_DocumentUnitProfileSetResultRequired, total=
     observed: DocumentUnitProfileResultUnitProfile
     native_return_value: Union[bool, int, None]
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 DocumentUnitsParameters = DocumentLineFontParameters
@@ -1418,7 +1479,7 @@ class DocumentUnitsSetResult(_DocumentUnitsSetResultRequired, total=False):
     before: DocumentUnitsResultUnits
     units: DocumentUnitsResultUnits
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 DocumentSummaryParameters = DocumentLineFontParameters
@@ -1472,7 +1533,7 @@ class DocumentSummarySetResult(_DocumentSummarySetResultRequired, total=False):
     value: str
     before_value: str
     changed: bool
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 class DocumentCloseParameters(TypedDict, total=False):
@@ -1832,7 +1893,7 @@ class DocumentExportResult(_DocumentExportResultRequired, total=False):
     save_warnings: int
     stl_source_state: DocumentExportResultStlSourceState
     stl_preferences: DocumentExportResultStlPreferences
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
     step_preferences: DocumentExportResultStepPreferences
     preference_restore_errors: List[DocumentExportResultPreferenceRestoreErrorsItem]
     step_output: DocumentExportResultStepOutput
@@ -3316,7 +3377,7 @@ class DocumentAnnotationFontSetResultNativeNormalizationsItemVariant2(TypedDict)
 class _DocumentAnnotationFontSetResultRequired(TypedDict):
     ok: bool
     action: Literal['document.annotation-font-set']
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 class DocumentAnnotationFontSetResult(_DocumentAnnotationFontSetResultRequired, total=False):
@@ -3485,7 +3546,7 @@ DocumentDisplayOptionSetParameters = Union[DocumentDisplayOptionSetParametersVar
 class _DocumentDisplayOptionSetResultRequired(TypedDict):
     ok: bool
     action: Literal['document.display-option-set']
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 class DocumentDisplayOptionSetResult(_DocumentDisplayOptionSetResultRequired, total=False):
@@ -3809,7 +3870,7 @@ class DocumentDraftingStandardSetParameters(TypedDict):
 class _DocumentDraftingStandardSetResultRequired(TypedDict):
     ok: bool
     action: Literal['document.drafting-standard-set']
-    mutation: DrawingStandardViewsResultMutation
+    mutation: DrawingDetailResultMutation
 
 
 class DocumentDraftingStandardSetResult(_DocumentDraftingStandardSetResultRequired, total=False):

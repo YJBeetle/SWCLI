@@ -169,6 +169,21 @@ _PROPERTY_NAME = _string(minLength=1, pattern=r"\S")
 _PROPERTY_TARGET = {"name": _PROPERTY_NAME, "configuration": _PROPERTY_NAME}
 
 
+_DRAWING_DETAIL_TARGET = {
+    "sheet": _string(minLength=1),
+    "parent_view": _string(minLength=1),
+    "source_path": _string(minLength=1),
+    "configuration": _string(minLength=1),
+    "label": _string(pattern="^[A-Z]$"),
+}
+_DRAWING_DETAIL_GEOMETRY = {
+    "parent_sketch_circle_mm": {
+        "type": "array", "minItems": 3, "maxItems": 3, "items": _number(),
+    },
+    "position_mm": {"type": "array", "minItems": 2, "maxItems": 2, "items": _number()},
+}
+
+
 OPERATION_CATALOG: Dict[str, OperationSpec] = {
     "daemon.health": _operation("daemon.health"),
     "daemon.runtime-status": _operation("daemon.runtime-status"),
@@ -184,6 +199,15 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         parameter_conditions=[{"if": {"required": ["type"], "properties": {"type": {"const": "drawing"}}},
                                "then": {"required": ["template", "projection"]},
                                "else": {"not": {"required": ["projection"]}}}],
+    ),
+    "drawing.detail": _operation(
+        "drawing.detail", _DRAWING_DETAIL_TARGET, required=tuple(_DRAWING_DETAIL_TARGET),
+        document_id="required", expected_update_stamp="required",
+    ),
+    "drawing.detail-create": _operation(
+        "drawing.detail-create", {**_DRAWING_DETAIL_TARGET, **_DRAWING_DETAIL_GEOMETRY},
+        required=(*_DRAWING_DETAIL_TARGET, *_DRAWING_DETAIL_GEOMETRY), temporary_activation=True,
+        document_id="required", expected_update_stamp="required", lease_id="required",
     ),
     "drawing.standard-views": _operation(
         "drawing.standard-views",
@@ -971,6 +995,27 @@ def validate_operation_request(
                 raise ValueError("drawing creation requires explicit template and projection")
         elif "projection" in parameters:
             raise ValueError("projection is only supported for drawing creation")
+    if operation in ("drawing.detail", "drawing.detail-create"):
+        import ntpath
+        import re
+
+        if type(document_id) is not str or re.fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
+            raise ValueError("drawing detail requires an explicit d-... document ID")
+        if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+            raise ValueError("drawing detail requires a nonnegative expected update stamp")
+        path = parameters["source_path"]
+        if not ntpath.splitdrive(path)[0] or not ntpath.isabs(path):
+            raise ValueError("drawing detail requires an absolute Windows source path")
+        if re.fullmatch(r"[A-Z]", parameters["label"]) is None:
+            raise ValueError("detail label must be one uppercase ASCII letter")
+        if operation == "drawing.detail-create":
+            if type(lease_id) is not str or re.fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
+                raise ValueError("detail creation requires an exact l-... lease token")
+            x, y, radius = parameters["parent_sketch_circle_mm"]
+            px, py = parameters["position_mm"]
+            if not (-300 <= x <= 300 and -300 <= y <= 300 and 0.1 <= radius <= 25
+                    and 0 < px <= 300 and 0 < py <= 300):
+                raise ValueError("detail circle or sheet placement exceeds supported bounds")
     if operation in ("assembly.targets.list", "assembly.targets.validate"):
         import re
         if type(document_id) is not str or re.fullmatch(r"d-[a-z0-9]{6}", document_id) is None:

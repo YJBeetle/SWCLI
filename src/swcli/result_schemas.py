@@ -326,7 +326,24 @@ DRAWING_VIEW = _object({
     "role": {"enum": ["front", "top", "left", "right"]},
 }, ("name", "path", "configuration", "position", "outline", "scale", "transform"))
 
+DRAWING_DETAIL_FIELDS = {
+    "sheet": DRAWING_SHEET,
+    "views": {"type": "array", "maxItems": 32, "items": DRAWING_VIEW},
+    "detail": _object({
+        "view": DRAWING_VIEW, "label": STRING, "parent_view": STRING,
+        "parent_sketch_circle_m": _drawing_vector(3),
+    }, ("view", "label", "parent_view", "parent_sketch_circle_m")),
+    "mutation": _object({"attempted": BOOL, "may_have_changed": BOOL},
+                        ("attempted", "may_have_changed")),
+    "verified": BOOL,
+    "cleanup_errors": {"type": "array", "items": _object({"stage": STRING, "error": STRING},
+                                                      ("stage", "error"))},
+}
+DRAWING_DETAIL_REQUIRED = ("document", *DRAWING_DETAIL_FIELDS)
+
 _RESULT_FIELDS = {
+    "drawing.detail": (DRAWING_DETAIL_FIELDS, DRAWING_DETAIL_REQUIRED),
+    "drawing.detail-create": (DRAWING_DETAIL_FIELDS, DRAWING_DETAIL_REQUIRED),
     "drawing.standard-views": ({
         "coordinate_system": {"const": "sheet"},
         "source_document_id": DOCUMENT["properties"]["document_id"],
@@ -3170,6 +3187,18 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name in ("drawing.detail", "drawing.detail-create") and result["ok"] is True:
+        create = name == "drawing.detail-create"
+        detail = result["detail"]
+        views = result["views"]
+        parent = [view for view in views if view["name"] == detail["parent_view"]]
+        if (result["verified"] is not True or result["cleanup_errors"]
+                or result["mutation"] != {"attempted": create, "may_have_changed": create}
+                or result["document"]["type"] != 3
+                or len(parent) != 1 or detail["view"] == parent[0]
+                or views.count(detail["view"]) != 1 or detail["parent_sketch_circle_m"][2] <= 0
+                or (create and (len(views) != 4 or not result["document"]["modified"]))):
+            raise OperationResultInvalid(name + ": inconsistent detail evidence")
     if name == "document.detailing-part-slot-option-set" and result["ok"] is True:
         before, after = result["before"], result["options"]
         changed = before[PART_SLOT_FIELD] != after[PART_SLOT_FIELD]
