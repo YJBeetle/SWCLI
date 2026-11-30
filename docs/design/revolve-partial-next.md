@@ -216,3 +216,25 @@ Windows 原始 `runtime-sets.json` 保留其原始字节，其 JSON writer 现�
 验收核对 112 份原件，独立审计 SHA-256 为
 `0baf80cbdb7c1ae74328109f4915749e9179603542b2db9bdbfdd396719b6094`。
 [该提交的主线 CI](https://github.com/YJBeetle/SWCLI/actions/runs/46284508371)
+
+### 前视偏轴矩形 120° 私有候选
+
+独立验证一件原生零件。截面是 10 × 20 mm 中心矩形，草图局部范围为
+`[2,-5,12,15]` mm。轴是同一张草图内独立的构造中心线，从 `(0,-5,0)`
+指向 `(0,15,0)` mm。保留两条构造对角线和四条闭合轮廓边。内半径 2 mm，
+外半径 12 mm，沿已验方向从局部 +X 向 −Z 旋转 120°。解析期望为
+单实体、体积 `2800π/3 mm³`、表面积 `280π+400 mm²` 和质心
+`(43√3/(7π), 5, -129/(7π)) mm`。
+
+新入口为 `verify-revolve-partial-next.py --local-windows --offset-rectangle`。
+仅接受精确候选源码和实际安装 wheel，单组独占 SOLIDWORKS 33.5.0。
+正例复核前视原点面双向 IRefPlane 身份和实际轴，选取草图与构造线后恰创建一次。
+正例须用 SaveAs3 保存，再用 OpenDoc7 以实际 resolved 只读方式重开，
+核原生可编辑 Revolution、吸收草图、轴定义、物性和文件 SHA256。
+三个无保存负例是缺轴、轴移到 x=1 mm、以及同框架的独立自建面。
+负例都保留独立前台，拒绝 trace 必须为零激活、零选择、零旋转写入。
+任何阶段失败保留首错与原件，组内没有自动重试。偏轴组合目前走私有校准入口。
+
+接口参考见 SOLIDWORKS 的
+[CreateCenterLine](https://help.solidworks.com/2024/english/api/sldworksapi/solidworks.interop.sldworks~solidworks.interop.sldworks.isketchmanager~createcenterline.html)
+和 [旋转轴定义读回示例](https://help.solidworks.com/2025/english/api/sldworksapi/Get_Axis_of_Revolve_Feature_Example_VB.htm)。

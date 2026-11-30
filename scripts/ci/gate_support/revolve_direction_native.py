@@ -105,13 +105,14 @@ class NativeBackend:
         require(not tuple(self.value(self.app,"GetDocuments") or ()), "owned direction document did not close")
         self.document = self.sketch = self.feature = None
 
-    def reopen(self, saved, creation, case, observed):
+    def reopen(self, saved, creation, case, observed, *, open_mode=None, axis_observer=None):
         from swcli.hosts.windows_documents import open_windows_document_with_handle, _diagnose_features
         from swcli.hosts.windows_measurements import measure_part_windows
         from swcli.hosts.windows_rectangle_profiles import observe_rectangle_profile, _point_mm
         from swcli.hosts.windows_revolves import observe_revolve_definition
         from swcli.hosts.windows_sketches import _features
-        observed["reopen"],self.document = open_windows_document_with_handle(saved["path"],app=self.app,read_only=True)
+        observed["reopen"],self.document = open_windows_document_with_handle(
+            saved["path"],app=self.app,read_only=True,**({"mode":open_mode} if open_mode else {}))
         self.close_attempted = False
         require_clean_reopen(observed["reopen"])
         require(self.document is not None, "saved direction open did not return a document handle")
@@ -129,14 +130,16 @@ class NativeBackend:
         require(len(sketches)==1,"saved Revolution lacks exactly one absorbed sketch")
         sketch = self.value(sketches[0],"GetSpecificFeature2")
         profile = observe_rectangle_profile(sketch)
+        axis = axis_observer(sketch, profile) if axis_observer is not None else profile.left_edge
         observed.update(bounds_mm=list(profile.bounds_mm),
             model_to_sketch_transform=list(self.value(self.value(sketch,"ModelToSketchTransform"),"ArrayData")),
-            axis_points_mm=[_point_mm(self.value(profile.left_edge,name)) for name in ("GetStartPoint2","GetEndPoint2")],
+            axis_points_mm=[_point_mm(self.value(axis,name)) for name in ("GetStartPoint2","GetEndPoint2")],
             construction_segment_count=profile.construction_segment_count,native_segment_count=profile.native_segment_count)
-        require(observed["construction_segment_count"]==2 and observed["native_segment_count"]==6,
-                "saved center rectangle construction count differs")
+        if axis_observer is None:
+            require(observed["construction_segment_count"]==2 and observed["native_segment_count"]==6,
+                    "saved center rectangle construction count differs")
         observed["definition"] = {}
-        observe_revolve_definition(self.app,self.document,features[0],profile.left_edge,self.constants,
+        observe_revolve_definition(self.app,self.document,features[0],axis,self.constants,
             observed["definition"],angle_deg=case["angle_deg"],expected_axis_points_mm=creation["candidate"]["axis_points_mm"])
         observed["body_count"] = len(tuple(self.document.GetBodies2(-1,False) or ()))
         observed["measurement"] = measure_part_windows(document=self.document)
