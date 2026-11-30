@@ -65,26 +65,8 @@ def check_sheet(sheet):
 
 def verify_report(output, watchdog, args, *, final=True):
     report = json.loads((output / "report.json").read_text(encoding="utf-8"))
-    require(report["profile"] == PROFILE and report["source_commit"] == args.source_head
-            and report["success"] is final and report["mode"] == "readonly"
-            and report["full_acceptance_eligible"] is False and report["public_acceptance"] is False
-            and report["writes"] == [] and report["cleanup_errors"] == [] and "failure" not in report,
-            "worker did not complete the private read-only profile")
-    runtime = report["runtime"]
-    require(runtime["mode"] == "wheel" and runtime["wheel_sha256"] == args.wheel_sha256
-            and runtime["installed_files"] and report["inputs_before"] == report["inputs_after"] == check_inputs(args)
-            and report.get("installed_type_library_same_file") is True, "installed inputs are unproven")
-    host = report["host"]
-    pid = host["process_id"]
-    require(type(pid) is int and pid > 0 and host["revision"] == "33.5.0"
-            and host["owned"] is True and host["visible"] is False
-            and report["native_before"] == report["native_after"] == []
-            and report["native_during"] == [pid] and report["catalog_before"] == report["catalog_after"] == 0
-            and report["host_running_on_retained_handle"] is True and report["owned_exit_confirmed"] is True,
-            "owned process lifecycle or empty-catalog evidence is missing")
-    require(report["supervision"] == json.loads((output / "supervision.json").read_text(encoding="utf-8"))
-            and report["supervision"]["worker_pid"] == watchdog["process_id"],
-            "report belongs to a different worker")
+    verify_run(output, watchdog, args, report, profile=PROFILE, mode="readonly", final=final)
+    require(report["writes"] == [], "read-only worker emitted writes")
     require(report["fixture_before"] == report["fixture_after"], "fixture changed during observation")
     fixture = report["fixture_before"]
     check_sheet(fixture["sheet"])
@@ -109,9 +91,32 @@ def verify_report(output, watchdog, args, *, final=True):
     return report
 
 
-def runtime_inputs(args):
+def verify_run(output, watchdog, args, report, *, profile, mode, final):
+    require(report["profile"] == profile and report["source_commit"] == args.source_head
+            and report["success"] is final and report["mode"] == mode
+            and report["full_acceptance_eligible"] is False and report["public_acceptance"] is False
+            and report["cleanup_errors"] == [] and "failure" not in report,
+            "worker did not complete the expected private profile")
+    runtime = report["runtime"]
+    require(runtime["mode"] == "wheel" and runtime["wheel_sha256"] == args.wheel_sha256
+            and runtime["installed_files"] and report["inputs_before"] == report["inputs_after"] == check_inputs(args)
+            and report.get("installed_type_library_same_file") is True, "installed inputs are unproven")
+    host = report["host"]
+    pid = host["process_id"]
+    require(type(pid) is int and pid > 0 and host["revision"] == "33.5.0"
+            and host["owned"] is True and host["visible"] is False
+            and report["native_before"] == report["native_after"] == []
+            and report["native_during"] == [pid] and report["catalog_before"] == report["catalog_after"] == 0
+            and report["host_running_on_retained_handle"] is True and report["owned_exit_confirmed"] is True,
+            "owned process lifecycle or empty-catalog evidence is missing")
+    require(report["supervision"] == json.loads((output / "supervision.json").read_text(encoding="utf-8"))
+            and report["supervision"]["worker_pid"] == watchdog["process_id"],
+            "report belongs to a different worker")
+
+
+def runtime_inputs(args, *, check=check_inputs):
     require(args.wheel is not None, "an installed candidate wheel is required")
-    inputs = check_inputs(args)
+    inputs = check(args)
     _, head, runtime = shared.candidate_runtime(args)
     require(runtime["mode"] == "wheel" and runtime["wheel_sha256"] == inputs["wheel"]["sha256"],
             "installed wheel identity differs")
@@ -151,16 +156,36 @@ def bound_inputs(parser):
     parser.add_argument("--drawing-template-sha256", required=True)
 
 
-def main(argv=None):
-    args, output, supervision = shared.supervised_worker(
-        __doc__, argv, require_wheel=True, configure_parser=bound_inputs)
-    require(not args.supervision_probe, "this route requires the explicit native read mode")
-    report = dict(success=False, mode="readonly", source_commit=args.source_head,
-                  supervision=supervision, cleanup_errors=[])
-    engine = gate.Gate(None, output, report)
-    report["profile"] = PROFILE
+def observe_fixture(app, pid, args, output, engine, report, live, standards):
+    from swcli.hosts.native_trace import trace_native_request
+    from swcli.hosts.windows_parts import create_part_windows_with_handle
 
-    app = handle = document = foreground = None
+    document = live["document"] = engine.step("create_empty_drawing", lambda: create_drawing(app, args.drawing_template),
+                                              {}, "drawing")
+    require(document is not None, "NewDocument returned no drawing")
+    made, foreground = engine.step("create_foreground_part",
+                                   lambda: create_part_windows_with_handle(app=app), {}, "foreground")
+    live["foreground"] = foreground
+    report["foreground_creation"] = made
+    require(made["ok"] and foreground is not None, "could not create the foreground part")
+    engine.step("fixture_before", lambda: fixture_state(app, document, foreground, standards), report, "fixture_before")
+    request_id = report["request_id"] = "detailing-slot-" + uuid4().hex
+
+    def observe():
+        with (output / "native-trace.jsonl").open("x", encoding="utf-8") as stream, redirect_stderr(stream):
+            with trace_native_request(request_id, OBSERVE):
+                return probe.observe_slots(app=app, document=document, owned_pid=pid)
+
+    engine.step("observation", observe, report, "observation")
+    engine.step("fixture_after", lambda: fixture_state(app, document, foreground, standards), report, "fixture_after")
+
+
+def run_owned(args, output, supervision, *, mode, profile, work, verify, check=check_inputs):
+    report = dict(success=False, mode=mode, source_commit=args.source_head, supervision=supervision, cleanup_errors=[])
+    engine = gate.Gate(None, output, report)
+    report["profile"] = profile
+    live = {}
+    app = handle = None
     owned = initialized = inventory_available = False
     lifecycle = load("verify-through-all-calibration.py")
     previous_trace = os.environ.get("SWCLI_TRACE_NATIVE_CALLS")
@@ -168,14 +193,12 @@ def main(argv=None):
         def step(name, function):
             return engine.step(name, function, report, name)
 
-        head, runtime, inputs = step("preflight", lambda: runtime_inputs(args))
+        head, runtime, inputs = step("preflight", lambda: runtime_inputs(args, check=check))
         report.update(source_commit=head, runtime=runtime, inputs_before=inputs)
         from swcli.daemon.server import acquire_resident_app
         from swcli.host_processes import solidworks_process_ids
-        from swcli.hosts.native_trace import trace_native_request
         from swcli.hosts.windows import _com_value, wait_windows_host_ready
         from swcli.hosts.windows_document_detailing import _load_constants, _native_windows
-        from swcli.hosts.windows_parts import create_part_windows_with_handle
 
         require(_native_windows(), "requires native Windows before COM acquisition")
         inventory_available = True
@@ -218,24 +241,8 @@ def main(argv=None):
             str(args.swconst.resolve()), ("swDetailingDimensionStandard", "swDetailingStandardGB")))
         require(standards == {"swDetailingDimensionStandard": 13, "swDetailingStandardGB": 7,
                               "swDetailingNoOptionSpecified": 0}, "unexpected GB standard constants")
-        document = engine.step("create_empty_drawing", lambda: create_drawing(app, args.drawing_template),
-                               {}, "drawing")
-        require(document is not None, "NewDocument returned no drawing")
-        made, foreground = engine.step("create_foreground_part",
-                                       lambda: create_part_windows_with_handle(app=app), {}, "foreground")
-        report["foreground_creation"] = made
-        require(made["ok"] and foreground is not None, "could not create the foreground part")
-        step("fixture_before", lambda: fixture_state(app, document, foreground, standards))
         os.environ["SWCLI_TRACE_NATIVE_CALLS"] = "1"
-        request_id = report["request_id"] = "detailing-slot-" + uuid4().hex
-
-        def observe():
-            with (output / "native-trace.jsonl").open("x", encoding="utf-8") as stream, redirect_stderr(stream):
-                with trace_native_request(request_id, OBSERVE):
-                    return probe.observe_slots(app=app, document=document, owned_pid=pid)
-
-        step("observation", observe)
-        step("fixture_after", lambda: fixture_state(app, document, foreground, standards))
+        work(app, pid, args, output, engine, report, live, standards)
     except BaseException as exc:
         report["failure"] = dict(type=type(exc).__name__, message=str(exc), traceback=traceback.format_exc())
     finally:
@@ -246,6 +253,9 @@ def main(argv=None):
                 report["cleanup_errors"].append(dict(stage=name, type=type(exc).__name__, message=str(exc)))
 
         if owned:
+            backend = live.get("backend")
+            document = live.get("document") if backend is None else backend.document
+            foreground = live.get("foreground") if backend is None else backend.foreground
             if document is not None:
                 tidy("close_drawing", lambda: app.CloseDoc(_com_value(document, "GetTitle")))
             if foreground is not None:
@@ -262,7 +272,7 @@ def main(argv=None):
             tidy("uninitialize_com", pythoncom.CoUninitialize)
         if inventory_available:
             tidy("native_after", solidworks_process_ids)
-        tidy("inputs_after", lambda: check_inputs(args))
+        tidy("inputs_after", lambda: check(args))
         if previous_trace is None:
             os.environ.pop("SWCLI_TRACE_NATIVE_CALLS", None)
         else:
@@ -271,13 +281,20 @@ def main(argv=None):
             # Self-verify before success; the parent independently repeats this check.
             engine.persist()
             try:
-                verify_report(output, {"process_id": supervision["worker_pid"]}, args, final=False)
+                verify(output, {"process_id": supervision["worker_pid"]}, args, final=False)
             except Exception as exc:
                 report["failure"] = dict(type=type(exc).__name__, message=str(exc))
             else:
                 report["success"] = True
         engine.persist()
     return 0 if report["success"] else 1
+
+
+def main(argv=None):
+    args, output, supervision = shared.supervised_worker(
+        __doc__, argv, require_wheel=True, configure_parser=bound_inputs)
+    require(not args.supervision_probe, "this route requires the explicit native read mode")
+    return run_owned(args, output, supervision, mode="readonly", profile=PROFILE, work=observe_fixture, verify=verify_report)
 
 
 if __name__ == "__main__":

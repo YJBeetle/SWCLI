@@ -52,12 +52,13 @@ def file_proof(path):
                 sha256=hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def check_trace(envelope, operation, getters, setters):
+def check_trace(envelope, operation, getters, setters, *, snapshot_width=4):
     rows = envelope["trace"]
     request = envelope["request_id"]
     require(rows and all(row.get("request_id") == request and row.get("operation") == operation
                         for row in rows), "trace missing or borrowed from another request/profile")
     pending, calls, seen = {}, [], set()
+    require(rows[0]["call"] == rows[-1]["call"] == operation, "incorrect operation trace boundary")
     for row in rows:
         key = row["sequence"]
         if row["phase"] == "begin":
@@ -77,7 +78,8 @@ def check_trace(envelope, operation, getters, setters):
             "unrelated preference API appeared in trace")
     preferences = [call for call in calls if call in (GETTER, SETTER, DIRTY)]
     if setters:
-        expected_order = [GETTER] * 4 + [SETTER] + [GETTER] * 4 + [DIRTY] * calls.count(DIRTY) + [GETTER] * 4
+        snapshot = [GETTER] * snapshot_width
+        expected_order = snapshot + [SETTER] + snapshot + [DIRTY] * calls.count(DIRTY) + snapshot
         require(preferences == expected_order, "setter or dirty call is out of order")
     require(calls.count(GETTER) == getters and calls.count(SETTER) == setters
             and calls.count(DIRTY) <= setters, "unexpected preference getter/setter/dirty counts")

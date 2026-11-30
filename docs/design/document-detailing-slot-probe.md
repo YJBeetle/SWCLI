@@ -56,6 +56,24 @@ SOLIDWORKS 2025 产品帮助将四项列在工程图 Document Properties → Det
 
 1. 用全新隐藏的独占 Windows SOLIDWORKS 33.5.0，输入明确的 GB A4 DRWDOT，保留原模板哈希。开一份无模型视图的普通工程图，保留一个前台零件。完成宿主 PID、显式文档 ID、图纸路径、版式、编辑状态、dirty/stamp 和八项初始快照。
 2. 先做只读阶段。八项都应从安装库按符号解析并以严格布尔返回。缺失、非布尔、读前后突变、未知编辑上下文、Wine 或其他 revision 直接停止；getter 成功才进入后续审批的私有写入阶段。
-3. 仅在已授权的私有写入 runner 上做两条边，从观察到的零件槽初始值取反，再以独立重开后的 fresh snapshot 改回。每次用完整八值 CAS、当前 stamp 和 lease 校验，最多一个 setter 和至多一个 dirty 标记。保留真实 native return、七项不变哨兵、setter 后立即读回与最终读回。遇到 `False`、异常或不一致，保留第一个失败和部分修改回执，停止而不重试或回滚。先前两个选项写入 false 返回 True 的实测不能替代零件槽本项的实测。
-4. 设置现值、旧快照、无效 lease/stamp、退役 ID、只读或 view-only、非普通图纸状态，以及尝试写三个装配保护项都必须是零 setter，不能改变 dirty、前台或保存文件。对两个成功方向分别保存新 SLDDRW，各关闭并按同一路径只读重开，验证新 ID、原始文件 SHA256 和完整八值。需要继续写入时，再以新 ID 正常重开前一份文件并复核原件。每个阶段 600 秒，整组 1800 秒，保存 template、原图 SHA256、trace 和正常退出凭据。
+3. 仅在已授权的私有写入 runner 上做两条边，以实证的零件槽关闭值开始，先设置为开，再用前一份已验证图纸的独立字节副本重新观察并改回。每次用完整八值 CAS、当前 stamp 和 lease 校验，最多一个 setter 和至多一个 dirty 标记。保留真实 native return、七项不变哨兵、setter 后立即读回与最终读回。遇到 `False`、异常或不一致，保留第一个失败和部分修改回执，停止而不重试或回滚。先前两个选项写入 false 返回 True 的实测不能替代零件槽本项的实测。
+4. 设置现值、旧快照、无效 lease/stamp、退役 ID、只读或 view-only、非普通图纸状态，以及尝试写三个装配保护项都必须是零 setter，不能改变 dirty、前台或保存文件。对两个成功方向分别保存新 SLDDRW，各关闭并按同一路径只读重开，验证新 ID、原始文件 SHA256 和完整八值。反向用例用新 ID 打开独立工作副本并复核原件。每个阶段 600 秒，整组 1800 秒，保存 template、原图 SHA256、trace 和正常退出凭据。
 5. 该门禁只证明八值可观察和一个布尔的存储语义。公开写入仍等本项 Windows 实证。实际新建视图时插入的标记数量属于另一个有模型几何的验证，需用圆弧轴线正对视图、同一配置和方向、关闭其他标记来源的槽零件做开关对照。观察注解按官方 `IView.GetFirstCenterMark` / `ICenterMark.GetNext` 遍历。旧 `GetCenterMarks` 对注解标记可能返回空；不要以手动调用 `AutoInsertCenterMarks2` 代替新建视图的自动行为。槽中心/槽端和方向由另外的放置参数控制。[2025 中心标记](https://help.solidworks.com/2025/english/SolidWorks/sldworks/c_Center_Marks.htm?id=13.7.12.0) · [2025 放置设置](https://help.solidworks.com/2025/English/SolidWorks/sldworks/HIDD_Options_CMARK_CLine.htm?id=f00e87c54af04617bc7e25a257c47ac0) · [2025 注解遍历示例](https://help.solidworks.com/2025/english/api/sldworksapi/Select_All_Center_Marks_Example_VB.htm)。
+
+## 私有 Windows 写入门禁
+
+从干净候选 checkout 和独立 venv 运行一次。安装封包中的候选 wheel，先核 SHA-256。入口只接受已实证的官方 `gb.drwdot`、安装目录内的 `swconst.tlb` 和新的输出目录。先确认 Windows Console 1 独占且无 CAD、SWCLI 和 18495 端口占用。
+
+```powershell
+& $gatePython -I scripts/ci/run-detailing-part-slot-write.py `
+  --output-dir $freshEvidence --source-head $candidateHead `
+  --wheel $wheel --wheel-sha256 $wheelSha256 `
+  --swconst $swconst --drawing-template $gbA4Template `
+  --drawing-template-sha256 $gbA4Sha256 --execute-owned-native-write
+```
+
+- 此门禁从已实证的 GB A4 八值开始。只允许 `auto_center_marks.part_slots` 从关到开，再从开到关。第二条边起于第一份已关闭且摘要验证通过的图纸的独立字节副本。
+- 每条边都用实际后台文档 ID、有效 lease、当前 stamp 和八项 CAS。记录 setter 的实际参数、严格布尔返回、立即读回、dirty 后读回和七个不变值。设置现值、冲突快照、陈旧 stamp、已退役 lease 和实际只读目标均要求零 setter、零 dirty 标志调用，且状态一致。便携对照覆盖八个字段各自发生快照冲突，以及拒绝把其他七项当作写入字段。
+- 两条边各只调用一次 `IModelDocExtension.SaveAs3`，要求实际返回 `True/0/0`。保存文件为 `part-slot-enabled.SLDDRW`、`part-slot-disabled.SLDDRW`。每份关闭后用 `OpenDoc6` 实际只读重开，校验新的文档 ID、八项、版式、前台和再次关闭后的字节摘要。保留整个输出目录，含供反向输入的 `work/part-slot-enabled-working-copy.SLDDRW`。
+- `watchdog.json` 记录真实监督子进程和超时，`private-write/report.json` 记录输入、逐阶段回执、首错及正常清理，`private-write/native-trace.jsonl` 保存带 worker PID 的调用边界。失败停止后续用例，保留部分修改回执及现有原件。要求空 CAD → 唯一 owned PID → 空 CAD、空文档目录以及保留句柄确认退出。阶段 600 秒、整组 1800 秒，预留 3–6 分钟。
+- 通过仅对该 Windows 修订、模板和字段的存储与拒绝语义成立。公开 schema、操作目录和产品 allowlist 不载入此门禁。自动插入标记另验。

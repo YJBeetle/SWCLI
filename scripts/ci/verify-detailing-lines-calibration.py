@@ -118,9 +118,12 @@ class NativeBackend:
     def activate_foreground(self):
         import pythoncom
         from win32com.client import VARIANT
+        from swcli.hosts.native_trace import native_call
         from swcli.hosts.windows import _com_value
         error = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-        activated = self.app.ActivateDoc3(_com_value(self.foreground, "GetTitle"), False, 1, error)
+        title = _com_value(self.foreground, "GetTitle")
+        activated = native_call("restore-foreground", "SldWorks.ActivateDoc3",
+                                lambda: self.app.ActivateDoc3(title, False, 1, error))
         require(activated is not None and error.value == 0 and self.registry.is_active(self.front),
                 "cannot restore retained foreground fixture")
 
@@ -200,17 +203,19 @@ class NativeBackend:
 
     def close(self):
         from swcli.daemon.documents import DocumentNotFound
+        from swcli.hosts.native_trace import native_call
         from swcli.hosts.windows import _com_value
         from swcli.hosts.windows_feature_inspection import _same
         old_id = self.entry.document_id
         self.registry.release_lease(self.lease["lease_id"], session_id=self.session)
-        self.app.CloseDoc(_com_value(self.document, "GetTitle"))
-        self.document = None
+        title = _com_value(self.document, "GetTitle")
+        native_call("close-drawing", "SldWorks.CloseDoc", lambda: self.app.CloseDoc(title))
         # Prove actual native close before retiring the registry ID. Forgetting
         # alone is not evidence of a closed document.
         docs = tuple(_com_value(self.app, "GetDocuments") or ())
         require(_com_value(self.app, "GetDocumentCount") == len(docs) == 1
                 and _same(self.app, docs[0], self.foreground), "close left a drawing or changed retained catalog")
+        self.document = None
         self.registry.forget(old_id)
         self.closed_ids.add(old_id)
         self.entry = None
