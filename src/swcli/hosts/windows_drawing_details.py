@@ -13,6 +13,8 @@ DETAIL_VIEW_TYPE = 3
 STANDARD_VIEW_TYPE = 6
 NAMED_VIEW_TYPE = 7
 TOLERANCE_M = 1e-6
+PLACEMENT_TOLERANCE_M = 0.0002
+FRONT_ROTATION = (1, 0, 0, 0, 1, 0, 0, 0, 1)
 
 
 def _call(obj, name, *args):
@@ -38,8 +40,8 @@ def _path(path):
     return ntpath.normcase(ntpath.normpath(path))
 
 
-def _close(actual, expected):
-    return all(math.isclose(a, b, rel_tol=0, abs_tol=TOLERANCE_M)
+def _close(actual, expected, tolerance=TOLERANCE_M):
+    return all(math.isclose(a, b, rel_tol=0, abs_tol=tolerance)
                for a, b in zip(actual, expected))
 
 
@@ -65,7 +67,7 @@ def _target(document, result, *, sheet, parent_view, source_path, configuration)
     require(native_type in (STANDARD_VIEW_TYPE, NAMED_VIEW_TYPE),
             f"parent must be a standard or named model view (IView.Type={native_type})")
     require(_get(parent, "GetBaseView") is None, "parent front view must not be derived")
-    require(_close(record["transform"][:9], (1, 0, 0, 0, 1, 0, 0, 0, 1)),
+    require(_close(record["transform"][:9], FRONT_ROTATION),
             "parent must have standard front orientation")
     return handles, parent, record
 
@@ -150,9 +152,16 @@ def drawing_detail_windows(*, app, document, sheet, parent_view, source_path, co
             view = evidence["view"]
             require(view["name"] not in previous_names and view["name"] == _get(detail, "GetName2"),
                     "observed detail differs from the inserted view")
-            require(_close(evidence["parent_sketch_circle_m"], (x, y, radius))
-                    and _close(view["position"], (px, py)) and view["scale"] == [1, 1],
-                    "detail profile, position or scale mismatch")
+            require(_close(evidence["parent_sketch_circle_m"], (x, y, radius)),
+                    "detail profile mismatch")
+            transform = view["transform"]
+            require(view["scale"] == [1, 1] and _close(transform[:9], FRONT_ROTATION)
+                    and _close((transform[12],), (1,)), "detail must be a 1:1 front view")
+            # In this 1:1 front frame the circle center is offset from the
+            # SOLIDWORKS view origin by its model-space X/Y coordinates.
+            center = (transform[9] + x, transform[10] + y)
+            require(_close(center, (px, py), PLACEMENT_TOLERANCE_M),
+                    f"detail center {center!r} differs from sheet placement {(px, py)!r}")
             left, bottom, right, top = view["outline"]
             require(0 <= left < right <= width and 0 <= bottom < top <= height,
                     "detail outline outside sheet")
