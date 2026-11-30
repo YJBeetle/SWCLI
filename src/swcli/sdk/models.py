@@ -4158,12 +4158,17 @@ class AssemblyMatesListResultMatesItemEndpointsItem(TypedDict):
     surface_kind: Literal['plane', 'cylinder']
 
 
-class AssemblyMatesListResultMatesItem(TypedDict):
+class _AssemblyMatesListResultMatesItemRequired(TypedDict):
     mate_id: str
     name: str
-    kind: Literal['coincident', 'concentric']
+    kind: Literal['coincident', 'concentric', 'distance']
     alignment: Literal['aligned']
     endpoints: List[AssemblyMatesListResultMatesItemEndpointsItem]
+
+
+class AssemblyMatesListResultMatesItem(_AssemblyMatesListResultMatesItemRequired, total=False):
+    distance_mm: float
+    solved_distance_mm: float
 
 
 class AssemblyMatesListResultReadGateAssembly(TypedDict):
@@ -4241,11 +4246,15 @@ class AssemblyMatesTargetsResult(_AssemblyMatesTargetsResultRequired, total=Fals
     mates: List[AssemblyMatesListResultMatesItem]
 
 
-class AssemblyMatesCreateParameters(TypedDict):
+class _AssemblyMatesCreateParametersRequired(TypedDict):
     snapshot_id: str
-    kind: Literal['coincident', 'concentric']
+    kind: Literal['coincident', 'concentric', 'distance']
     fixed_face_index: int
     floating_face_index: int
+
+
+class AssemblyMatesCreateParameters(_AssemblyMatesCreateParametersRequired, total=False):
+    distance_mm: float
 
 
 class _AssemblyMatesCreateResultRequired(TypedDict):

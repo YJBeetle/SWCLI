@@ -1,5 +1,6 @@
 """Assembly mate inventory and bounded mate creation contracts."""
 from copy import deepcopy
+import math
 
 from .assembly_target_contracts import CENSUS
 from .entity_contracts import _object
@@ -19,7 +20,11 @@ CREATE_SCOPE = "active-assembly-standard-mate-create-v1"
 CREATE_SNAPSHOT = {"type": "string", "pattern": r"^mc-[0-9a-f]{64}$(?![\s\S])",
                    "minLength": 67, "maxLength": 67}
 MAX_MATES = 16
-_KINDS = {"coincident": "plane", "concentric": "cylinder"}
+DISTANCE_MIN_MM = 0.1
+DISTANCE_MAX_MM = 100
+DISTANCE_SOLVE_TOLERANCE_MM = 1e-5
+DISTANCE_MM = {"type": "number", "minimum": DISTANCE_MIN_MM, "maximum": DISTANCE_MAX_MM}
+_KINDS = {"coincident": "plane", "concentric": "cylinder", "distance": "plane"}
 _TEXT = {"type": "string", "minLength": 1, "pattern": r"\S"}
 _STAMP = {"type": "integer", "minimum": 0}
 _STATE = _object({
@@ -29,7 +34,7 @@ _STATE = _object({
 _ENDPOINT = _object({
     "component_name": _TEXT,
     "face_index": {"type": "integer", "minimum": 0, "maximum": 63},
-    "surface_kind": {"enum": list(_KINDS.values())},
+    "surface_kind": {"enum": list(dict.fromkeys(_KINDS.values()))},
 })
 _MATE = _object({
     "mate_id": {"type": "string", "pattern": "^am-[a-f0-9]{64}$"},
@@ -38,6 +43,12 @@ _MATE = _object({
     "alignment": {"const": "aligned"},
     "endpoints": {"type": "array", "items": _ENDPOINT, "minItems": 2, "maxItems": 2},
 })
+_MATE["properties"].update(distance_mm=DISTANCE_MM, solved_distance_mm={"type": "number", "minimum": 0})
+_MATE["allOf"] = [{
+    "if": {"properties": {"kind": {"const": "distance"}}},
+    "then": {"required": ["distance_mm", "solved_distance_mm"]},
+    "else": {"not": {"anyOf": [{"required": ["distance_mm"]}, {"required": ["solved_distance_mm"]}]}},
+}]
 _FIELDS = {
     "scope": {"const": SCOPE},
     "configuration": _TEXT,
@@ -106,6 +117,14 @@ def validate_edit_delete_result(operation, result):
             raise ValueError("mate edit may change only the face indices")
 
 
+def _validate_distance(mate):
+    if mate["kind"] == "distance":
+        distance, measured = mate["distance_mm"], mate["solved_distance_mm"]
+        if (not math.isfinite(distance) or not math.isfinite(measured)
+                or abs(distance - measured) > DISTANCE_SOLVE_TOLERANCE_MM):
+            raise ValueError("native and solved mate distances differ")
+
+
 def validate_creation_result(operation, result):
     if operation == CREATE:
         mutation = result["mutation"]
@@ -116,9 +135,13 @@ def validate_creation_result(operation, result):
                 or result["document"]["modified"] is not True
                 or result["update_stamp"] != result["document"]["update_stamp"]):
             raise ValueError("verified mate creation requires a dirty assembly and matching post-create stamp")
+        if result["ok"]:
+            _validate_distance(result["mate"])
         if not result["ok"] and any(key in result for key in ("mate", "update_stamp")):
             raise ValueError("failed mate creation cannot publish a verified mate")
     elif result["ok"]:
+        for mate in result["mates"]:
+            _validate_distance(mate)
         census = result["census"]
         if ([row["fixed"] for row in census["components"]] != [True, False]
                 or len({row["name"] for row in census["components"]}) != 2
@@ -148,6 +171,7 @@ def validate_result(result):
     identities = set()
     relationships = set()
     for mate in result["mates"]:
+        _validate_distance(mate)
         ends = mate["endpoints"]
         if ({end["component_name"] for end in ends} != components or len(components) != 2
                 or any(end["surface_kind"] != _KINDS[mate["kind"]] for end in ends)):

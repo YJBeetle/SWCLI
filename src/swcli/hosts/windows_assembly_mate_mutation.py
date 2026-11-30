@@ -76,6 +76,8 @@ def _verify(app, document, before, index, indices, inspect_again, *, removed=Non
 
 
 def edit(app, document, before, *, mate_id, indices, inspect_again, commit, mutation):
+    native.require(all(row["kind"] != "distance" for row in before.mates),
+                   "distance mate editing and deletion require a separate native gate", "UnsupportedAssemblyMateScope")
     index, feature = _target(before, mate_id)
     prior = before.mates[index]
     kind = prior["kind"]
@@ -122,6 +124,8 @@ def _require_leaf(target):
 
 
 def delete(app, document, before, *, mate_id, inspect_again, commit, mutation, cleanup_errors):
+    native.require(all(row["kind"] != "distance" for row in before.mates),
+                   "distance mate editing and deletion require a separate native gate", "UnsupportedAssemblyMateScope")
     _, feature = _target(before, mate_id)
     common._root_health(document)
     current, index, target = _current(app, before, feature, mate_id, inspect_again)

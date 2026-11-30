@@ -878,7 +878,8 @@ def build_parser() -> argparse.ArgumentParser:
     mates_list = mates_commands.add_parser("list", help="read the complete supported MateGroup")
     mates_targets = mates_commands.add_parser("targets", help="read writable fixed/floating face targets")
     mates_create = mates_commands.add_parser("create", help="create one aligned standard mate without saving")
-    mates_create.add_argument("kind", choices=("coincident", "concentric"))
+    mates_create.add_argument("kind", choices=("coincident", "concentric", "distance"))
+    mates_create.add_argument("--distance-mm", type=float, help="fixed distance in mm, required for distance mates")
     mates_edit = mates_commands.add_parser("edit", help="replace the exact analytic face endpoints without saving")
     mates_delete = mates_commands.add_parser("delete", help="delete the exact native mate without saving")
     for command in (mates_create, mates_edit, mates_delete):
@@ -1566,6 +1567,8 @@ def _typed_operation(
                 parameters.update(fixed_face_index=args.fixed_face_index, floating_face_index=args.floating_face_index)
             if args.mates_command == "create":
                 parameters["kind"] = args.kind
+                if args.distance_mm is not None:
+                    parameters["distance_mm"] = args.distance_mm
             return (f"assembly.mates.{args.mates_command}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, args.lease_id)
         if args.assembly_command == "targets":
