@@ -1,4 +1,4 @@
-"""Read back the four terminal public periodic STEP files in a fresh English native host.
+"""Read back the four terminal public periodic STEP files in a fresh native host.
 
 One supervised worker and one owned hidden native Windows 2025 SP5 host. No STEP export.
 Execution requires coordinator scheduling and a successful public writer of the same head.
@@ -24,7 +24,8 @@ def parse(argv=None):
     parser.add_argument('--swconst',type=Path,required=True)
     parser.add_argument('--source-commit',required=True)
     parser.add_argument('--public-writer-report', nargs=2, required=True, metavar=('REPORT', 'SHA256'),
-                        help='terminal English public periodic writer report and its SHA-256')
+                        help='terminal public periodic writer report and its SHA-256')
+    parser.add_argument('--chinese-lossy', action='store_true', help='require a simplified-Chinese lossy writer')
     parser.add_argument('--worker',action='store_true',help=argparse.SUPPRESS)
     args=parser.parse_args(argv)
     if not re.fullmatch('[0-9a-f]{40}',args.source_commit):parser.error('source-commit must be one exact lowercase Git head')
@@ -38,6 +39,8 @@ def parse(argv=None):
             or not re.fullmatch('[0-9a-f]{64}', expected)):
         parser.error('public readback requires the terminal writer report outside output and lowercase SHA256')
     args.public_writer_report = dict(path=str(path), sha256=expected)
+    if args.chinese_lossy:
+        args.public_writer_report['language'] = 'chinese-simplified'
     return args
 
 
@@ -87,6 +90,8 @@ def main(argv=None):
                '--output-dir', str(output), '--swconst', str(args.swconst),
                '--source-commit', args.source_commit]
     command.extend(['--public-writer-report', args.public_writer_report['path'], args.public_writer_report['sha256']])
+    if args.chinese_lossy:
+        command.append('--chinese-lossy')
     return supervise(command, output, launch=launch, environment=environment)[0]
 
 

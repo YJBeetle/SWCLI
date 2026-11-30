@@ -13,6 +13,7 @@ ENGLISH_HOST = "english"
 CHINESE_HOST = "chinese-simplified"
 LANGUAGE_REFUSAL = "StepSplitLanguageUnsupported"
 WRITER_SCOPE = "step-public-periodic-cli-daemon"
+LOSSY_SCOPE = "step-public-periodic-chinese-lossy-ids"
 LEGACY_SCOPE = "step-public-periodic-legacy-control"
 TOGGLE = "swStepExportSplitPeriodic"
 SAVE_CALL = "IModelDocExtension.SaveAs3"
@@ -153,7 +154,46 @@ def check_export_trace(raw, case):
                 step_preference_call_count=len(preferences), native_save_calls=save)
 
 
-def run_writer(output, report, cli, stamp, context, documents, persist, *, legacy_only=False):
+def check_normalization(metadata, target, protocol, split):
+    from swcli.hosts.step_id_normalization import MAX_BYTES, normalize_ids
+    from swcli.hosts.step_normalization_artifacts import evidence_path
+
+    directory = evidence_path(target)
+    original = Path(metadata["original_path"])
+    manifest_path = Path(metadata["manifest_path"])
+    require(Path(metadata["evidence_directory"]) == directory and original.parent == directory
+            and manifest_path == directory / "edits.json" and not original.is_symlink()
+            and not directory.is_symlink() and not manifest_path.is_symlink()
+            and original.stat().st_size <= MAX_BYTES, "lossy STEP evidence path or size differs")
+    raw = original.read_bytes()
+    derived, edits = normalize_ids(raw, protocol, split)
+    require(derived == target.read_bytes(), "independent STEP derivation does not reproduce the published file")
+    require(all(metadata.get(key) == expected for key, expected in edits.items()),
+            "lossy STEP edit receipt differs")
+    manifest = json.loads(manifest_path.read_bytes())
+    require(manifest == dict(metadata, protocol=protocol, split_periodic_faces=split,
+                             output=str(target), publication="prepared"), "lossy STEP manifest differs")
+    reconstructed = bytearray(derived)
+    for edit in reversed(metadata["edits"]):
+        lo, hi = edit["normalized_range"]
+        require(reconstructed[lo:hi] == edit["replacement"].encode("ascii"), "lossy STEP edit range differs")
+        reconstructed[lo:hi] = bytes.fromhex(edit["original_hex"])
+    require(reconstructed == raw, "lossy STEP edit changed at least one other byte")
+    return dict(receipt=metadata, manifest_sha256=digest(manifest_path))
+
+
+def check_lossy_controls(raw, cases):
+    require(len(cases) == 3 and len(set(cases)) == 3, "lossy STEP conflict control count differs")
+    results = []
+    for request_id in cases:
+        calls = request_trace(raw, request_id)
+        require(not any(stage == "step-export" or "SaveAs" in call or "UserPreference" in call
+                        for stage, call in calls), "lossy STEP refusal reached preferences or SaveAs")
+        results.append(dict(request_id=request_id, native_calls=len(calls)))
+    return results
+
+
+def run_writer(output, report, cli, stamp, context, documents, persist, *, legacy_only=False, lossy=False):
     language = report["host"]["language"]
     source = output / "public-cylinder.SLDPRT"
     doc = cli("create-cylinder", "document", "create", "--type", "part",
@@ -180,13 +220,39 @@ def run_writer(output, report, cli, stamp, context, documents, persist, *, legac
                       operation="document.inspect")["document"]
 
     report["trace_cases"] = []
+    lossy_flag = ("--step-normalize-ids", "lossy-default-ids") if lossy else ()
+    if lossy:
+        from swcli.hosts.step_normalization_artifacts import evidence_path
+
+        controls = report["lossy_controls"] = []
+        sentinel = b"keep-existing-file"
+        for name, error in (("output-exists", "OutputExists"), ("evidence-exists", "StepEvidenceExists"),
+                            ("no-opt-in", LANGUAGE_REFUSAL)):
+            target = output / (name + ".step")
+            sidecar = evidence_path(target)
+            saved = target
+            if name == "evidence-exists":
+                sidecar.mkdir()
+                saved = sidecar / "original.step"
+            saved.write_bytes(sentinel)
+            flags = ("--overwrite",) if name == "no-opt-in" else lossy_flag
+            result = cli(name, *export_arguments(target, "ap214", False), *flags,
+                         *context(doc, lease, stamp(doc)), error=error)
+            require(result.get("mutation") == {"attempted": False, "may_have_changed": False}
+                    and "step_preferences" not in result and "save_attempted" not in result
+                    and saved.read_bytes() == sentinel and "step_normalization" not in result,
+                    "lossy STEP conflict changed existing evidence or attempted a native write")
+            require((not target.exists() and list(sidecar.iterdir()) == [saved])
+                    if name == "evidence-exists" else not sidecar.exists(), "lossy STEP refusal created files")
+            controls.append(result["request_id"])
+            persist()
     if legacy_only:
         target = output / "ap214-legacy.step"
         result = cli("ap214-legacy", *export_arguments(target, "ap214"), *context(doc, lease, stamp(doc)),
                      operation="document.export")
         check_export(result, target, "ap214", None)
         report["trace_cases"].append(dict(mode="legacy", request_id=result["request_id"]))
-    elif language == CHINESE_HOST:
+    elif language == CHINESE_HOST and not lossy:
         sentinel = b"preserve-existing-output"
         for split in (False, True):
             target = output / (label("ap214", split) + ".step")
@@ -200,11 +266,14 @@ def run_writer(output, report, cli, stamp, context, documents, persist, *, legac
         for protocol, split in PLAN:
             case = label(protocol, split)
             target = output / (case + ".step")
-            result = cli(case, *export_arguments(target, protocol, split), *context(doc, lease, stamp(doc)),
-                         operation="document.export")
+            result = cli(case, *export_arguments(target, protocol, split), *lossy_flag,
+                         *context(doc, lease, stamp(doc)), operation="document.export")
             check_export(result, target, protocol, split)
-            report["outputs"].append(dict(protocol=protocol, split_periodic_faces=split,
-                                          name=target.name, sha256=digest(target), request_id=result["request_id"]))
+            item = dict(protocol=protocol, split_periodic_faces=split,
+                        name=target.name, sha256=digest(target), request_id=result["request_id"])
+            if lossy:
+                item["normalization"] = check_normalization(result["step_normalization"], target, protocol, split)
+            report["outputs"].append(item)
             report["trace_cases"].append(dict(mode="periodic", request_id=result["request_id"]))
             persist()
 
@@ -221,12 +290,16 @@ def writer_inputs(binding, expected_head):
     raw = path.read_bytes()
     require(sha256(raw).hexdigest() == binding["sha256"], "public writer report digest differs")
     report = json.loads(raw)
+    language = binding.get("language", ENGLISH_HOST)
+    require(language in (ENGLISH_HOST, CHINESE_HOST), "unknown public writer language")
+    lossy = language == CHINESE_HOST
+    expected_scope = LOSSY_SCOPE if lossy else WRITER_SCOPE
     require(report["success"] is True and report["source_commit"] == expected_head
-            and report["evidence_scope"] == WRITER_SCOPE and report["owned_exit_confirmed"] is True
+            and report["evidence_scope"] == expected_scope and report["owned_exit_confirmed"] is True
             and type(report["daemon_returncode"]) is int and report["daemon_returncode"] == 0
             and not report["cleanup_errors"], "public writer terminal result did not pass")
-    check_host(report["host"], ENGLISH_HOST)
-    check_host(report["host_after"], ENGLISH_HOST)
+    check_host(report["host"], language)
+    check_host(report["host_after"], language)
     require(report["host_after"]["process_id"] == report["host"]["process_id"], "public writer host changed")
     require([row["mode"] for row in report["trace_cases"]] == ["periodic"] * len(PLAN)
             and len({row["request_id"] for row in report["trace_cases"]}) == len(PLAN),
@@ -236,6 +309,9 @@ def writer_inputs(binding, expected_head):
     require(sha256(trace).hexdigest() == report["daemon_trace_sha256"], "public writer trace changed")
     require([check_export_trace(trace, row) for row in report["trace_cases"]] == report["trace_observations"],
             "public writer recorded trace comparison differs")
+    if lossy:
+        require(check_lossy_controls(trace, report["lossy_controls"]) == report["lossy_control_observations"],
+                "lossy STEP conflict trace replay differs")
     require(digest(path.parent / "public-cylinder.SLDPRT") == report["source_sha256"], "public writer source changed")
     rows = report["outputs"]
     require(len(rows) == len(PLAN), "public writer output count differs")
@@ -250,5 +326,9 @@ def writer_inputs(binding, expected_head):
         require(sha256(raw).hexdigest() == row["sha256"], "public STEP output hash changed: " + name)
         verify_export(target, protocol, split)
         audit_cylinder_topology(raw, split)
+        if lossy:
+            evidence = row["normalization"]
+            require(check_normalization(evidence["receipt"], target, protocol, split) == evidence,
+                    "lossy STEP writer evidence changed")
         inputs.append((target, row["sha256"]))
     return report["host"]["process_id"], inputs

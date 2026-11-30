@@ -170,7 +170,7 @@ def terminal_result(output, returncode, *, public_writer):
         counts = Counter(row['call'] for row in rows if row['phase'] == 'begin')
         completed_language_check = any(row['call'] == 'verify-calibration-language' and row['phase'] == 'end'
                                        for row in rows)
-        if (report.get('host', {}).get('language') != 'english'
+        if (report.get('host', {}).get('language') != public_writer.get('language', 'english')
                 or counts['verify-calibration-language'] != 1 or not completed_language_check):
             raise ValueError('independent readback language receipt missing or different')
         if (report.get('public_writer_verified') is not True

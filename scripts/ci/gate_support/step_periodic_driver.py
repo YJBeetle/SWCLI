@@ -166,7 +166,8 @@ def run(output, swconst, source_commit, api=None, *, public_writer):
         require(document_count(api,app)==0,'new owned host not empty')
         installed = recorder.call('verify-owned-installation', lambda: api.verify_installation(app, swconst))
         documents=Documents(api,app,recorder)
-        recorder.call('verify-calibration-language', lambda: verify_calibration_language(api, app, report['host'], 'english'))
+        language = public_writer.get('language', 'english')
+        recorder.call('verify-calibration-language', lambda: verify_calibration_language(api, app, report['host'], language))
         report['constants'] = recorder.call('read-official-constants', lambda: api.read_constants(installed))
         require(pid != writer_pid, 'public readback requires a different owned host')
         for case, (target, expected) in zip(report['cases'], public_inputs):

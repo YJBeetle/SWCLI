@@ -265,3 +265,69 @@ unverified natively and is not a proven repair. See the
 [offline research and single-run plan](step-import-offline-research.md) for byte/geometry
 comparison, installed interface contracts, remaining unknowns and a coordinator-reviewed
 readback of immutable original outputs. No new native dispatch accompanies it.
+
+## Explicit lossy ID normalization candidate
+
+`--step-normalize-ids lossy-default-ids` is an explicit opt-in for a simplified-Chinese SOLIDWORKS 2025 SP5.0 (`33.5.0`) session. It requires a native Windows daemon-owned hidden host, a saved and writable part, a lease and current update stamp, AP203 or AP214 solid/surface export, and an explicit split toggle. The candidate is limited to the measured r10/h30 cylinder on the Z axis. It requires a single closed BREP and an unambiguous top-level shape-to-product chain. Existing English and omitted-option routes retain their original behavior.
+
+```sh
+swcli document export cylinder.step --document d-ab12cd \
+  --lease l-ab12cd34ef56 --if-update-stamp 5 \
+  --step-protocol ap214 --step-geometry solid-surface --step-split-periodic-faces \
+  --step-normalize-ids lossy-default-ids --json
+```
+
+```python
+receipt = client.document.export(
+    output="cylinder.step", step_protocol="ap214", step_geometry="solid-surface",
+    step_split_periodic_faces=True, step_normalize_ids="lossy-default-ids",
+    document_id="d-ab12cd", lease_id="l-ab12cd34ef56", expected_update_stamp=5,
+)
+```
+
+The only accepted edits replace the entire malformed first ID of
+`PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE` (`e4bb`) with `ANY`
+and the entire malformed first ID of `PRODUCT_DEFINITION` (`e69c`) with
+`UNKNOWN`. These are fallback defaults. The original values cannot be recovered
+from those bytes. All other bytes are preserved and the edit list can reconstruct
+the original. A valid input, a different failure, extra malformed bytes, an
+ambiguous entity graph, or a geometry mismatch refuses publication.
+
+The host stores the untouched native STEP and `edits.json` in the newly
+reserved sibling directory `<output>.swcli-step-evidence`. The edit manifest
+contains original and derived SHA-256 values and exact ranges. Its
+`publication: prepared` field covers the pre-publication state. A successful
+operation receipt and the target's derived SHA-256 establish publication.
+Existing destinations and evidence directories are refused, including concurrent
+target creation at publication. The publication operation needs same-volume
+hard-link support. The option rejects overwrite and embedded content, so callers
+can retain the original and derivative together as files. When a later step
+fails, any generated native original remains in the sibling directory and is
+reported separately. A later cleanup error does not replace the first failure.
+[Windows hard links](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createhardlinkw)
+
+The exact private native head `32f10297c0a27ab59672734921e052f6ba120e44` passed
+AP203/AP214 × split false/true, strict derivative verification and independent
+native import, save and read-only reopen on the fixed cylinder. The private
+audit SHA-256 is
+`3c6af3ec98d61f880dec521cbabca4c98e7f115816397b4f1a12e1c0ea0a80b5`.
+The public candidate has separate Windows writer and reader gates. The writer
+also verifies destination, evidence and missing-opt-in refusals before
+preference access or native saving.
+
+```powershell
+& $python -I -B $writerGate --periodic-host chinese-simplified --periodic-lossy-chinese `
+    --source-commit $head --output-dir $writer
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$report = Join-Path $writer 'report.json'
+$sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $report).Hash.ToLowerInvariant()
+& $python -I -B $readerGate --chinese-lossy --source-commit $head --swconst $swconst `
+    --public-writer-report $report $sha --output-dir $reader
+exit $LASTEXITCODE
+```
+
+The writer is `scripts/ci/verify-step-export-public.py` and the reader is
+`scripts/ci/verify-step-periodic-readback.py`. Use fresh directories and the exact
+installed candidate. The independent reader verifies the terminal writer,
+originals, manifests and derived files before opening the four STEP files.
+This candidate still requires its own scheduled Windows public verification.
