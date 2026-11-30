@@ -185,6 +185,12 @@ _DRAWING_DETAIL_GEOMETRY = {
     "position_mm": {"type": "array", "minItems": 2, "maxItems": 2, "items": _number()},
 }
 
+_DRAWING_SECTION_TARGET = {**_DRAWING_DETAIL_TARGET, "label": _string(enum=["A"])}
+_DRAWING_SECTION_GEOMETRY = {
+    "parent_sketch_line_y_mm": {"type": "array", "minItems": 2, "maxItems": 2, "items": _number()},
+    "position_mm": _DRAWING_DETAIL_GEOMETRY["position_mm"],
+}
+
 
 OPERATION_CATALOG: Dict[str, OperationSpec] = {
     "daemon.health": _operation("daemon.health"),
@@ -235,6 +241,15 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     "drawing.detail-create": _operation(
         "drawing.detail-create", {**_DRAWING_DETAIL_TARGET, **_DRAWING_DETAIL_GEOMETRY},
         required=(*_DRAWING_DETAIL_TARGET, *_DRAWING_DETAIL_GEOMETRY), temporary_activation=True,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    "drawing.section": _operation(
+        "drawing.section", _DRAWING_SECTION_TARGET, required=tuple(_DRAWING_SECTION_TARGET),
+        document_id="required", expected_update_stamp="required",
+    ),
+    "drawing.section-create": _operation(
+        "drawing.section-create", {**_DRAWING_SECTION_TARGET, **_DRAWING_SECTION_GEOMETRY},
+        required=(*_DRAWING_SECTION_TARGET, *_DRAWING_SECTION_GEOMETRY), temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="required",
     ),
     "drawing.standard-views": _operation(
@@ -1093,7 +1108,7 @@ def validate_operation_request(
                 raise ValueError("drawing creation requires explicit template and projection")
         elif "projection" in parameters:
             raise ValueError("projection is only supported for drawing creation")
-    if operation in ("drawing.detail", "drawing.detail-create"):
+    if operation in ("drawing.detail", "drawing.detail-create", "drawing.section", "drawing.section-create"):
         import ntpath
         import re
 
@@ -1106,14 +1121,18 @@ def validate_operation_request(
             raise ValueError("drawing detail requires an absolute Windows source path")
         if re.fullmatch(r"[A-Z]", parameters["label"]) is None:
             raise ValueError("detail label must be one uppercase ASCII letter")
-        if operation == "drawing.detail-create":
+        if operation.endswith("-create"):
             if type(lease_id) is not str or re.fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
-                raise ValueError("detail creation requires an exact l-... lease token")
-            x, y, radius = parameters["parent_sketch_circle_mm"]
+                raise ValueError("derived view creation requires an exact l-... lease token")
             px, py = parameters["position_mm"]
-            if not (-300 <= x <= 300 and -300 <= y <= 300 and 0.1 <= radius <= 25
-                    and 0 < px <= 300 and 0 < py <= 300):
-                raise ValueError("detail circle or sheet placement exceeds supported bounds")
+            if operation == "drawing.section-create":
+                start, end = parameters["parent_sketch_line_y_mm"]
+                valid_profile = -100 <= start < 0 < end <= 100
+            else:
+                x, y, radius = parameters["parent_sketch_circle_mm"]
+                valid_profile = -300 <= x <= 300 and -300 <= y <= 300 and 0.1 <= radius <= 25
+            if not (valid_profile and 0 < px <= 300 and 0 < py <= 300):
+                raise ValueError("derived view profile or sheet placement exceeds supported bounds")
     if operation in ("assembly.targets.list", "assembly.targets.validate"):
         import re
         if type(document_id) is not str or re.fullmatch(r"d-[a-z0-9]{6}", document_id) is None:

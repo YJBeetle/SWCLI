@@ -1,4 +1,4 @@
-"""Single-case public CLI gate for circular detail creation and read-only reopen."""
+"""Single-case public CLI gate for derived view creation and read-only reopen."""
 from __future__ import annotations
 
 import argparse
@@ -34,13 +34,13 @@ class DetailSmoke(drawing_base.DrawingSmoke):
                 "expected a fresh, clean, resolved drawing opened read-only")
         return document
 
-    def run_detail(self, template):
+    def run_detail(self, template, kind="detail"):
         self.record["host"] = self.health()["host"]
         self.require_empty()
         source = self.create()
         sketch = self.rectangle(source)
         self.feature(source, sketch["sketch"]["sketch_id"], depth=10)
-        part = self.save_native(source, "detail-fixture.SLDPRT")
+        part = self.save_native(source, f"{kind}-fixture.SLDPRT")
         part_hash = hashlib.sha256(part.read_bytes()).hexdigest()
         configuration = self.clean_source(source)["structure"]["configurations"]["active"]
 
@@ -63,34 +63,36 @@ class DetailSmoke(drawing_base.DrawingSmoke):
 
         target = ("--sheet", views["sheet"]["name"], "--parent-view", front["name"],
                   "--source-path", self.target(part.name), "--configuration", configuration, "--label", "A")
-        geometry = ("--parent-sketch-circle-mm", 20, 15, 5, "--position-mm",
-                    *(v * 1000 for v in position))
+        profile = ("--parent-sketch-line-y-mm", -20, 20) if kind == "section" else (
+            "--parent-sketch-circle-mm", 20, 15, 5)
+        geometry = (*profile, "--position-mm", *(v * 1000 for v in position))
         stamp = views["document"]["update_stamp"]
-        self.command("drawing", "detail-create", *target, *geometry, "--if-update-stamp", stamp + 1,
+        self.command("drawing", f"{kind}-create", *target, *geometry, "--if-update-stamp", stamp + 1,
                      document=drawing, lease=lease, expected_error="DocumentUpdateConflict")
-        inserted = self.write("drawing", "detail-create", *target, *geometry,
+        inserted = self.write("drawing", f"{kind}-create", *target, *geometry,
                               "--if-update-stamp", stamp, document=drawing)
-        evidence = inserted["detail"]
+        evidence = inserted[kind]
         require(inserted["verified"] and evidence["label"] == "A"
-                and evidence["parent_view"] == front["name"]
-                and evidence["view"]["scale"] == [1, 1]
-                and all(math.isclose(a, b, abs_tol=1e-6)
-                        for a, b in zip(evidence["parent_sketch_circle_m"], (.020, .015, .005))),
-                "detail geometry or identity mismatch")
-        native = self.save_native(drawing, "detail-fixture.SLDDRW")
+                and evidence["parent_view"] == front["name"], "derived view identity mismatch")
+        if kind == "detail":
+            require(evidence["view"]["scale"] == [1, 1]
+                    and all(math.isclose(a, b, abs_tol=1e-6)
+                            for a, b in zip(evidence["parent_sketch_circle_m"], (.020, .015, .005))),
+                    "detail geometry mismatch")
+        native = self.save_native(drawing, f"{kind}-fixture.SLDDRW")
         drawing_hash = hashlib.sha256(native.read_bytes()).hexdigest()
         self.close(drawing)
         self.retire_unloaded((source,), self.command("document", "list")["documents"])
 
         opened = self.reopen_resolved_read_only(native.name, drawing)
         reopened = opened["document_id"]
-        checked = self.command("drawing", "detail", *target, "--if-update-stamp",
+        checked = self.command("drawing", kind, *target, "--if-update-stamp",
                                opened["update_stamp"], document=reopened)
-        require(checked["detail"] == evidence and checked["views"] == inserted["views"]
+        require(checked[kind] == evidence and checked["views"] == inserted["views"]
                 and checked["parent_native_type"] == inserted["parent_native_type"]
                 and checked["document"]["modified"] is False, "reopened detail geometry or binding drift")
-        self.write("document", "export", self.target("detail-fixture.PDF"), "--strict", document=reopened)
-        require(base.export_file_valid("PDF", self.directory / "detail-fixture.PDF"),
+        self.write("document", "export", self.target(f"{kind}-fixture.PDF"), "--strict", document=reopened)
+        require(base.export_file_valid("PDF", self.directory / f"{kind}-fixture.PDF"),
                 "detail PDF failed bounded validation")
         self.record["pdf_artifact_valid"] = True
         self.close(reopened)
@@ -100,15 +102,16 @@ class DetailSmoke(drawing_base.DrawingSmoke):
         require(hashlib.sha256(native.read_bytes()).hexdigest() == drawing_hash
                 and hashlib.sha256(part.read_bytes()).hexdigest() == part_hash,
                 "read-only reopen changed drawing or source bytes")
-        self.require_empty(after_case="detail")
+        self.require_empty(after_case=kind)
         self.record["host_after"] = self.health()["host"]
         require(self.record["host_after"]["process_id"] == self.record["host"]["process_id"],
                 "detail gate replaced SOLIDWORKS")
-        self.record["cases"].append("circular-detail")
+        self.record["cases"].append("straight-section" if kind == "section" else "circular-detail")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--derived-view", choices=("detail", "section"), default="detail")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--host-output-dir", type=base.host_directory)
     parser.add_argument("--drawing-template", type=base.host_directory, required=True)
@@ -122,11 +125,11 @@ def main(argv=None):
     smoke = DetailSmoke(directory=directory, host_directory=host, endpoint=args.endpoint,
                         cli=[args.cli_command] if args.cli_command else None,
                         request_timeout_seconds=args.request_timeout)
-    smoke.record_path = directory / "drawing-detail.json"
+    smoke.record_path = directory / f"drawing-{args.derived_view}.json"
     with smoke.record_path.open("x", encoding="utf-8") as stream:
         json.dump(smoke.record, stream)
     try:
-        smoke.run_detail(args.drawing_template)
+        smoke.run_detail(args.drawing_template, args.derived_view)
     except Exception as error:
         smoke.record["error"] = {"type": type(error).__name__, "message": str(error)}
         raise

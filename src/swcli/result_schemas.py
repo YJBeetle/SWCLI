@@ -341,6 +341,13 @@ DRAWING_DETAIL_FIELDS = {
     "cleanup_errors": {"type": "array", "items": _object({"stage": STRING, "error": STRING},
                                                       ("stage", "error"))},
 }
+DRAWING_SECTION_FIELDS = {key: value for key, value in DRAWING_DETAIL_FIELDS.items() if key != "detail"}
+DRAWING_SECTION_FIELDS["section"] = _object({
+    "view": DRAWING_VIEW, "label": {"const": "A"}, "parent_view": STRING,
+    "native_line_vertices": {"anyOf": [_drawing_vector(4), _drawing_vector(6)]},
+}, ("view", "label", "parent_view", "native_line_vertices"))
+DRAWING_SECTION_REQUIRED = ("document", *DRAWING_SECTION_FIELDS)
+
 DRAWING_DETAIL_REQUIRED = ("document", *DRAWING_DETAIL_FIELDS)
 
 _BOM_TABLE = _object({
@@ -381,6 +388,8 @@ _RESULT_FIELDS = {
                                                             ("stage", "error"))},
     }, ("document", "sheet_name", "tables", "view_name", "template_path", "source_unchanged",
         "mutation", "cleanup_errors")),
+    "drawing.section": (DRAWING_SECTION_FIELDS, DRAWING_SECTION_REQUIRED),
+    "drawing.section-create": (DRAWING_SECTION_FIELDS, DRAWING_SECTION_REQUIRED),
     "drawing.detail": (DRAWING_DETAIL_FIELDS, DRAWING_DETAIL_REQUIRED),
     "drawing.detail-create": (DRAWING_DETAIL_FIELDS, DRAWING_DETAIL_REQUIRED),
     "drawing.standard-views": ({
@@ -3360,18 +3369,20 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
-    if name in ("drawing.detail", "drawing.detail-create") and result["ok"] is True:
-        create = name == "drawing.detail-create"
-        detail = result["detail"]
+    if name in ("drawing.detail", "drawing.detail-create", "drawing.section", "drawing.section-create") and result["ok"] is True:
+        create = name.endswith("-create")
+        section = name.startswith("drawing.section")
+        detail = result["section" if section else "detail"]
         views = result["views"]
         parent = [view for view in views if view["name"] == detail["parent_view"]]
         if (result["verified"] is not True or result["cleanup_errors"]
                 or result["mutation"] != {"attempted": create, "may_have_changed": create}
                 or result["document"]["type"] != 3
                 or len(parent) != 1 or detail["view"] == parent[0]
-                or views.count(detail["view"]) != 1 or detail["parent_sketch_circle_m"][2] <= 0
+                or views.count(detail["view"]) != 1
+                or (not section and detail["parent_sketch_circle_m"][2] <= 0)
                 or (create and (len(views) != 4 or not result["document"]["modified"]))):
-            raise OperationResultInvalid(name + ": inconsistent detail evidence")
+            raise OperationResultInvalid(name + ": inconsistent derived view evidence")
     if name in ("document.detailing-part-slot-option-set", "document.detailing-assembly-option-set") and result["ok"] is True:
         before, after, field = result["before"], result["options"], result["field"]
         part_slot = name == "document.detailing-part-slot-option-set"
