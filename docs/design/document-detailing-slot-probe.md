@@ -117,3 +117,16 @@ swcli document detailing-part-slot-option-set auto_center_marks.part_slots true 
 报告分别列出各入口的四个时点计数和首次读到标记的阶段。`confirmed` 表示开组前视取得已绑定目标槽的标记且关组和侧向对照为零。`not-triggered` 表示对应入口的两份对照全部为零。`unexpected-or-unproven` 表示存在异常或附件未能闭环。运行监督成功说明证据组完整，行为结论须单独读取。
 
 [官方草图槽创建](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketchManager~CreateSketchSlot.html) · [第一角视图创建](https://help.solidworks.com/2024/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IDrawingDoc~Create1stAngleViews2.html) · [中心标记注解遍历](https://help.solidworks.com/2025/english/api/sldworksapi/Select_All_Center_Marks_Example_CSharp.htm) · [实体对应](https://help.solidworks.com/2019/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IModelDocExtension~GetCorrespondingEntity2.html)
+
+### Windows 结果
+
+提交 `dc654d6dfa8214256bbbc46afbc0754a34e2e38b` 在 SOLIDWORKS 33.5.0 使用原生第一角三视图验证通过。两份图纸均引用同一个实际只读零件和同一配置，其他十项自动标注设置为关。下表顺序为前视、顶视、第一角左视。
+
+| 零件槽 | 视图创建返回 | 显式重建后 | SaveAs3 返回后、关闭前 | OpenDoc7 实际只读重开 |
+| --- | --- | --- | --- | --- |
+| 关 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+| 开 | 0/0/0 | 0/0/0 | 1/0/0 | 1/0/0 |
+
+开组首次在保存返回后可枚举到一个非悬空中心标记。原生附件对应到目标槽左端上缘圆弧，重开后位置与附着保持一致。两份图纸均为真实 `SaveAs3 True/0/0`，重开访问模式和文件摘要均得到确认。证据涵盖此工作流中从保存返回起可枚举的自动标记，首次内部生成时刻仍未知。该轮只执行第一角三视图入口。
+
+原生报告、轨迹、原件摘要和前三轮首错索引见 [自动插入证据](../evidence/detailing-part-slot-autoinsert-20261130.json)。
