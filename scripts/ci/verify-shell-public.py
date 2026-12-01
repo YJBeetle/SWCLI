@@ -32,7 +32,7 @@ class ShellSmoke(base.ModelingSmoke):
     def save(self):
         artifact = self.directory / "shell.SLDPRT"
         base.require(not artifact.exists(), "use a fresh output directory")
-        capabilities = self.command("capabilities", "--operation", "feature.shell")
+        capabilities = self.command("capabilities", "--full")
         base.require("feature.shell" in capabilities["operation_schemas"], "shell capability unavailable")
         document = self.create()
         rectangle = self.rectangle(document)
