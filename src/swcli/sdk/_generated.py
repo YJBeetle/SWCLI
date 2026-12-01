@@ -955,6 +955,14 @@ class FeatureOperations:
         return cast("Response[models.FeatureSweepResult]", self._client._execute('feature.sweep', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def weldment(self, *, configuration: Literal['Al CHANNEL C10x10.4'], length_mm: int, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureWeldmentResult]:
+        """feature.weldment; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['configuration'] = configuration
+        parameters['length_mm'] = length_mm
+        return cast("Response[models.FeatureWeldmentResult]", self._client._execute('feature.weldment', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def loft(self, *, sketch_id: str, end_sketch_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLoftResult]:
         """feature.loft; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

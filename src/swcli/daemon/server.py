@@ -15,6 +15,7 @@ from collections import OrderedDict
 from copy import deepcopy
 from typing import Any, Callable, Dict, Optional
 
+from ..weldment_contract import WELDMENT_OPERATION
 from ..document_tables import TABLE_WRITE_OPERATIONS
 from .. import PROTOCOL_VERSION, __version__
 from ..secure_transport import ServerSecurity, HANDSHAKE_SECONDS
@@ -194,7 +195,7 @@ def _preserve_table_or_detail_receipt(response, operation, result, error):
 def _preserve_profile_feature_worker_receipt(response, request, result, error):
     """Retain the profile-feature mutation boundary after a worker postflight fault."""
     operation = request["operation"]
-    if (operation not in ("feature.sweep", "feature.loft") or not isinstance(result, dict)
+    if (operation not in ("feature.sweep", "feature.loft", WELDMENT_OPERATION) or not isinstance(result, dict)
             or type(result.get("action")) is not str or result["action"] != operation):
         return
     mutation = result.get("mutation")
@@ -204,8 +205,9 @@ def _preserve_profile_feature_worker_receipt(response, request, result, error):
         return
 
     is_loft = operation == "feature.loft"
-    detail = {"type": "LoftFinalizationFailed" if is_loft else "SweepFinalizationFailed",
-              "message": _safe_error_text(error)}
+    error_types = {"feature.loft": "LoftFinalizationFailed", "feature.sweep": "SweepFinalizationFailed",
+                   WELDMENT_OPERATION: "WeldmentFinalizationFailed"}
+    detail = {"type": error_types[operation], "message": _safe_error_text(error)}
     previous = result.get("error")
     if (result.get("ok") is False and isinstance(previous, dict)
             and isinstance(previous.get("type"), str) and isinstance(previous.get("message"), str)):
@@ -218,8 +220,9 @@ def _preserve_profile_feature_worker_receipt(response, request, result, error):
     parameters = request["parameters"]
     second_sketch = "end_sketch_id" if is_loft else "path_sketch_id"
     minimum = {"ok": False, "action": operation, "mutation": dict(mutation), "error": detail,
-               "sketch_id": parameters.get("sketch_id"), second_sketch: parameters.get(second_sketch),
                "cleanup_errors": [cleanup]}
+    if operation != WELDMENT_OPERATION:
+        minimum.update({"sketch_id": parameters.get("sketch_id"), second_sketch: parameters.get(second_sketch)})
     partial = dict(result, ok=False, mutation=dict(mutation), error=detail)
     try:
         partial["cleanup_errors"] = [*result["cleanup_errors"], cleanup]
