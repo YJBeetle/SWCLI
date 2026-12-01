@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from copy import deepcopy
 from functools import lru_cache
+from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
-from typing import Callable, Dict, Literal, Mapping, Optional, TypedDict, Union, cast
+from typing import Callable, Dict, Literal, Mapping, Optional, Sequence, TypedDict, Union, cast
 import uuid
+from re import fullmatch
 
 from jsonschema import Draft202012Validator
 
@@ -35,6 +37,22 @@ class _FileReceiptRequired(TypedDict):
 class FileReceipt(_FileReceiptRequired, total=False):
     local_path: str
     cleanup_error: str
+
+
+@dataclass(frozen=True)
+class BatchStep:
+    operation: str
+    parameters: Mapping[str, object] = field(default_factory=dict)
+    expected_update_stamp: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class BatchReceipt:
+    operation: str
+    request_id: str
+    status: Literal["succeeded", "failed", "outcome_unknown", "not_executed"]
+    response: Optional[Response[JSONValue]] = None
+    error: Optional[Exception] = None
 
 
 class WorkspaceFiles:
@@ -98,9 +116,90 @@ class Client(GeneratedAPI):
             request_id=request_id, document_id=document_id,
             expected_update_stamp=expected_update_stamp, lease_id=lease_id)
 
+    def execute_batch(self, steps: Sequence[BatchStep], *, document_id: str, lease_id: str,
+                      expected_update_stamp: int) -> tuple[BatchReceipt, ...]:
+        """Run selected-document, lease-guarded operations in order, stopping at the first failure.
+
+        A step without its own stamp uses the initial stamp (first step) or the
+        prior successful receipt's document stamp. Each step has a fresh request ID.
+        """
+        if (not isinstance(document_id, str) or not fullmatch(r"d-[a-z0-9]{6}", document_id)
+                or not isinstance(lease_id, str) or not fullmatch(r"l-[a-z0-9]{12}", lease_id)
+                or type(expected_update_stamp) is not int or expected_update_stamp < 0):
+            raise ValueError("batch requires an explicit document ID, lease ID and nonnegative update stamp")
+
+        # Snapshot and validate all requests before the first potentially mutating call.
+        prepared = []
+        for step in steps:
+            spec = OPERATION_CATALOG.get(step.operation)
+            if spec is None or not (spec.selected_document and spec.lease_guarded):
+                raise ValueError(f"batch requires a lease-guarded document operation: {step.operation}")
+            stamp = step.expected_update_stamp
+            if stamp is not None and (type(stamp) is not int or stamp < 0):
+                raise ValueError("batch step update stamp must be a nonnegative integer")
+            envelope = self._prepare(step.operation, dict(step.parameters), request_id=None,
+                document_id=document_id, expected_update_stamp=expected_update_stamp if stamp is None else stamp,
+                lease_id=lease_id)
+            prepared.append((envelope, stamp))
+
+        receipts = []
+        stamp = expected_update_stamp
+        stopped = False
+        for envelope, explicit_stamp in prepared:
+            operation = cast(str, envelope["operation"])
+            request_id = cast(str, envelope["request_id"])
+            if stopped:
+                receipts.append(BatchReceipt(operation, request_id, "not_executed"))
+                continue
+            if explicit_stamp is not None:
+                stamp = explicit_stamp
+            if stamp is None:
+                error = ValueError("previous batch receipt has no matching document update stamp")
+                receipts.append(BatchReceipt(operation, request_id, "not_executed", error=error))
+                stopped = True
+                continue
+            envelope["expected_update_stamp"] = stamp
+            try:
+                response = self._dispatch(envelope)
+            except (TransportError, ProtocolError) as exc:
+                receipts.append(BatchReceipt(operation, request_id,
+                    "outcome_unknown" if exc.outcome_unknown else "failed", error=exc))
+                stopped = True
+                continue
+            if not response.ok:
+                result = response.result
+                mutation = result.get("mutation") if isinstance(result, dict) else None
+                error = response.error
+                # Many native handlers can fail after touching the document. Only
+                # explicit preflight failures or a no-change receipt establish the outcome.
+                preflight = error is not None and error.code in {
+                    "DocumentUpdateConflict", "DocumentUpdateStampUnavailable",
+                    "DocumentLeaseConflict", "DocumentLeaseNotFound",
+                }
+                unchanged = isinstance(mutation, dict) and mutation.get("may_have_changed") is False
+                receipts.append(BatchReceipt(operation, request_id,
+                    "failed" if preflight or unchanged else "outcome_unknown", response=response))
+                stopped = True
+                continue
+
+            receipts.append(BatchReceipt(operation, request_id, "succeeded", response=response))
+            result = response.result
+            document = result.get("document") if isinstance(result, dict) else None
+            observed_stamp = document.get("update_stamp") if isinstance(document, dict) else None
+            stamp = (cast(int, observed_stamp) if type(observed_stamp) is int and observed_stamp >= 0
+                     and isinstance(document, dict) and document.get("document_id") == document_id else None)
+
+        return tuple(receipts)
+
     def _execute(self, operation: str, parameters: Optional[Dict[str, object]] = None, *,
                  request_id: Optional[str] = None, document_id: Optional[str] = None,
                  expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None) -> Response[JSONValue]:
+        return self._dispatch(self._prepare(operation, parameters, request_id=request_id,
+            document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+    def _prepare(self, operation: str, parameters: Optional[Dict[str, object]], *,
+                 request_id: Optional[str], document_id: Optional[str],
+                 expected_update_stamp: Optional[int], lease_id: Optional[str]) -> Dict[str, object]:
         request_id = str(uuid.uuid4()) if request_id is None else request_id
         values = deepcopy(parameters) if parameters is not None else {}
         envelope: Dict[str, object] = {"api_version": PROTOCOL_VERSION, "request_id": request_id,
@@ -114,12 +213,19 @@ class Client(GeneratedAPI):
         validate_operation_request(operation, values, document_id=document_id,
             expected_update_stamp=expected_update_stamp, lease_id=lease_id)
         Draft202012Validator(OPERATION_CATALOG[operation].parameters).validate(values)
+        return envelope
+
+    def _dispatch(self, envelope: Dict[str, object]) -> Response[JSONValue]:
+        operation = cast(str, envelope["operation"])
+        request_id = cast(str, envelope["request_id"])
         try:
             options = {"security": self._security} if self._security is not None else {}
-            response = call_daemon(operation, values, endpoint=self.endpoint, session_id=self.session_id,
+            response = call_daemon(operation, cast(Dict[str, object], envelope["parameters"]),
+                endpoint=self.endpoint, session_id=cast(str, envelope["session_id"]),
                 timeout_seconds=self.timeout_seconds, connect_timeout_seconds=self.connect_timeout_seconds,
-                request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp,
-                lease_id=lease_id, **options)
+                request_id=request_id, document_id=cast(Optional[str], envelope.get("document_id")),
+                expected_update_stamp=cast(Optional[int], envelope.get("expected_update_stamp")),
+                lease_id=cast(Optional[str], envelope.get("lease_id")), **options)
         except Exception as exc:
             raise TransportError(operation, request_id, exc) from exc
         try:
