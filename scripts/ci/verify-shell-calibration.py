@@ -169,6 +169,7 @@ def worker(root, phase):
 
 def supervise(root, expected_image):
     import win32event
+    import win32process
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from gate_support.unit_owned_native import capture, exited, terminate
 
@@ -209,10 +210,13 @@ def supervise(root, expected_image):
                     time.sleep(0.2)
             receipt["worker_exit"] = process.returncode
             require(handle is not None, "worker did not yield an admitted CAD process")
-            receipt["normal_cad_exit"] = (
+            receipt["cad_exit_observed"] = (
                 win32event.WaitForSingleObject(handle, 15000) == win32event.WAIT_OBJECT_0)
-            require(receipt["normal_cad_exit"], "normal CAD exit was not observed")
+            if receipt["cad_exit_observed"]:
+                receipt["cad_exit_code"] = win32process.GetExitCodeProcess(handle)
+            receipt["normal_cad_exit"] = receipt.get("cad_exit_code") == 0
             require(process.returncode == 0, "native worker failed; inspect phase report and logs")
+            require(receipt["normal_cad_exit"], "owned CAD did not exit with code zero")
         except Exception:
             receipt["first_supervisor_error"] = traceback.format_exc()
             return 1
@@ -225,6 +229,8 @@ def supervise(root, expected_image):
                     terminate(handle, identity)
                     receipt["forced_owned_cad_exit"] = (
                         win32event.WaitForSingleObject(handle, 10000) == win32event.WAIT_OBJECT_0)
+                    if receipt["forced_owned_cad_exit"]:
+                        receipt["cad_exit_code"] = win32process.GetExitCodeProcess(handle)
             except Exception:
                 receipt["cleanup_error"] = traceback.format_exc()
             finally:
