@@ -25,6 +25,12 @@ READ = "document.diameter-precision"
 FORMAT = "document.dimension-format"
 GET_INTEGER = "IModelDocExtension.GetUserPreferenceInteger"
 GET_TOGGLE = "IModelDocExtension.GetUserPreferenceToggle"
+COMMAND_STATE = ("read", "CommandInProgress")
+COMMAND_ENTER = ("api-sequence", "SldWorks.CommandInProgress.enter")
+COMMAND_RESTORE = ("api-sequence", "SldWorks.CommandInProgress.restore")
+METADATA_READS = frozenset(("ActiveConfiguration", "ActiveDoc", "ActiveSketch", "ConfigurationManager",
+                            "Extension", "GetDocuments", "GetPathName", "GetSaveFlag", "GetTitle", "GetType",
+                            "GetUpdateStamp", "Name", "RevisionNumber", "SketchManager"))
 TIMEOUT = 90
 
 
@@ -109,15 +115,30 @@ class Gate:
                 and all(row["operation"] == operation and row["phase"] in ("begin", "end") for row in rows)
                 and sorted(calls) == sorted(terminal) and len(set(calls)) == len(calls),
                 label + " incomplete native operation or call trace")
-        require([(group, call) for group, call, _ in calls[1:]] == [(stage, call) for call in getters],
-                label + " unexpected native calls")
+        require([sequence for _, _, sequence in calls] == list(range(len(calls))),
+                label + " duplicate, missing or out-of-order native sequence")
+        wrapped = [(group, call) for group, call, _ in calls[1:]]
+        require(wrapped[:3] == [COMMAND_STATE, COMMAND_ENTER, COMMAND_STATE]
+                and wrapped[-2:] == [COMMAND_RESTORE, COMMAND_STATE],
+                label + " missing or misplaced daemon CommandInProgress lifecycle")
+        observed = []
+        metadata_count = 0
+        for group, call in wrapped[3:-2]:
+            if group == stage:
+                observed.append(call)
+            else:
+                require(group == "read" and call in METADATA_READS,
+                        label + f" unexpected native call {group}/{call}")
+                metadata_count += 1
+        require(observed == getters, label + f" unexpected native getter sequence {observed!r}")
         workers = {row["worker_pid"] for row in rows}
         require(len(workers) == 1 and all(type(pid) is int and pid > 0 for pid in workers),
                 label + " native worker identity is invalid")
         worker = workers.pop()
         require(self.report.setdefault("worker_pid", worker) == worker, label + " native worker changed")
         self.report["traces"].append({"label": label, "request_id": request_id, "worker_pid": worker,
-                                      "operation": operation, "native_calls": getters})
+                                      "operation": operation, "native_calls": observed,
+                                      "metadata_reads": metadata_count, "command_state_restored": True})
 
     def payload(self, label, envelope, operation):
         require(envelope.get("success") is True and envelope.get("replayed") is not True, label + " failed")
@@ -286,6 +307,8 @@ class Gate:
             self.refusal(label, envelope, "ValueError", message)
 
     def first(self, exc):
+        while isinstance(exc, BaseExceptionGroup):
+            exc = exc.exceptions[0]
         if self.report["first_error"] is None:
             self.report["first_error"] = {"type": type(exc).__name__, "message": str(exc),
                                           "traceback": traceback.format_exc()}
