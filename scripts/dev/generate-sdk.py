@@ -153,7 +153,7 @@ def render():
         models.precise_objects = name in {
             "document.annotation-font", "document.annotation-font-set",
             "document.display-options", "document.display-option-set",
-            "document.drafting-standard", "document.drafting-standard-set",
+            "document.drafting-standard", "document.drafting-standard-set", "document.drafting-standard-identity",
         }
         contracts[name] = (models.exported(spec.parameters, stem + "Parameters"),
                            models.exported(spec.result, stem + "Result"))

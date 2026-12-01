@@ -148,6 +148,26 @@ def _read_snapshot(document, kind):
     return _validate_snapshot({"standard": standard, "observed_defaults": _read_observed_defaults(document, kind)})
 
 
+def read_document_drafting_standard_identity_windows(*, app: Any, document: Any) -> dict:
+    """Return native identity only; this is not a writable drafting snapshot."""
+    result = {"ok": False, "action": "document.drafting-standard-identity"}
+    try:
+        state, foreground, edit = _capture_state(app, document)
+        extension = _com_value(document, "Extension")
+        value = native_call("document-drafting-standard-identity", "IModelDocExtension.GetUserPreferenceInteger",
+                            lambda: extension.GetUserPreferenceInteger(DRAFTING_STANDARD_PREFERENCE, DRAFTING_STANDARD_OPTION))
+        name = native_call("document-drafting-standard-identity", "IModelDocExtension.GetUserPreferenceString",
+                           lambda: extension.GetUserPreferenceString(DRAFTING_STANDARD_NAME_PREFERENCE, DRAFTING_STANDARD_OPTION))
+        if type(value) is not int or not -(2**31) <= value < 2**31 or type(name) is not str or not name:
+            raise ValueError("native drafting standard identity is malformed")
+        _verify_context(app, document, edit)
+        _verify_metadata_state(app, document, state, foreground, changed=False)
+        result.update(ok=True, native_value=value, native_name=name)
+    except Exception as exc:
+        result["error"] = _error(exc)
+    return result
+
+
 def read_document_drafting_standard_windows(*, app: Any, document: Any) -> dict:
     result = {"ok": False, "action": "document.drafting-standard"}
     try:

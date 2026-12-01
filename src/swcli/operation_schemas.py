@@ -143,7 +143,7 @@ _DOCUMENT_WRITE_CONTEXT = {
 _DOCUMENT_PREFERENCE_OPERATIONS = (
     "document.annotation-font", "document.annotation-font-set",
     "document.display-options", "document.display-option-set",
-    "document.drafting-standard", "document.drafting-standard-set",
+    "document.drafting-standard", "document.drafting-standard-set", "document.drafting-standard-identity",
 )
 
 

@@ -27,7 +27,7 @@ _BOOL_FONT = {"bold", "italic", "underline", "strikeout", "backwards", "upside_d
 _OPERATIONS = (
     "document.annotation-font", "document.annotation-font-set",
     "document.display-options", "document.display-option-set",
-    "document.drafting-standard", "document.drafting-standard-set",
+    "document.drafting-standard", "document.drafting-standard-set", "document.drafting-standard-identity",
 )
 
 
@@ -176,7 +176,7 @@ def document_preference_parameters(operation):
     """Return a fresh complete parameters object schema, without registration."""
     if operation not in _OPERATIONS:
         raise ValueError("unsupported document preference operation")
-    if operation in ("document.annotation-font", "document.display-options", "document.drafting-standard"):
+    if operation in ("document.annotation-font", "document.display-options", "document.drafting-standard", "document.drafting-standard-identity"):
         return _object({})
     if operation == "document.annotation-font-set":
         variants = [_object({"field": {"type": "string", "const": field},
@@ -199,6 +199,8 @@ def document_preference_result_fields(operation):
     """
     if operation not in _OPERATIONS:
         raise ValueError("unsupported document preference operation")
+    if operation == "document.drafting-standard-identity":
+        return {"native_value": dict(_INT32), "native_name": {"type": "string", "minLength": 1}}, ("native_value", "native_name")
     if operation.startswith("document.annotation-font"):
         fields = {"font": annotation_font_schema(), "native_font": native_annotation_font_schema()}
         if operation.endswith("-set"):
