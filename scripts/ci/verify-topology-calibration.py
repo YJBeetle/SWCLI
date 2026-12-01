@@ -139,10 +139,17 @@ def observe_trimmed_rectangle(app, extension, binding, expected_body, descriptor
             and _identical(app, body, resolve_verified_reference(extension, expected_body)),
             "face body does not match the original native persistent identity")
     checked(_com_value(face, "GetLoopCount") == 1, "trimmed face needs one boundary loop")
-    edges = _sequence(_com_value(face, "GetEdges"), "trimmed face edges")
+    loops = _sequence(_com_value(face, "GetLoops"), "trimmed face loops")
+    checked(len(loops) == 1 and _com_value(loops[0], "IsOuter") is True,
+            "trimmed rectangle must have a single native outer loop")
+    edges = _sequence(_com_value(loops[0], "GetEdges"), "ordered outer loop edges")
+    face_edges = _sequence(_com_value(face, "GetEdges"), "trimmed face edges")
+    checked(len(face_edges) == 4 and all(
+        sum(_identical(app, edge, member) for member in face_edges) == 1 for edge in edges
+    ), "native outer loop does not match the face edge census")
     checked(len(edges) == 4, "trimmed rectangle needs four edges")
     plane_y = round(descriptor["surface_geometry"]["plane"]["point_mm"][1])
-    segments, edge_evidence = set(), []
+    ordered_segments, edge_evidence = [], []
     for edge in edges:
         checked(_com_value(_com_value(edge, "GetCurve"), "IsLine") is True,
                 "trimmed edge must be a native line")
@@ -150,9 +157,13 @@ def observe_trimmed_rectangle(app, extension, binding, expected_body, descriptor
         end_raw, end = grid_vertex(edge, "GetEndVertex")
         checked(start[1] == end[1] == plane_y and start != end,
                 "trimmed edge endpoints are degenerate or off the face plane")
-        segments.add(tuple(sorted(((start[0], start[2]), (end[0], end[2])))))
+        ordered_segments.append(tuple(sorted(((start[0], start[2]), (end[0], end[2])))))
         edge_evidence.append({"reference": _b64(capture_verified_reference(app, extension, edge)),
                               "start_mm": start_raw, "end_mm": end_raw})
+    checked(all(len(set(segment).intersection(ordered_segments[index - 1])) == 1
+                for index, segment in enumerate(ordered_segments)),
+            "native outer-loop edge sequence is not cyclic")
+    segments = set(ordered_segments)
     points = {point for segment in segments for point in segment}
     left, right = min(p[0] for p in points), max(p[0] for p in points)
     low, high = min(p[1] for p in points), max(p[1] for p in points)
@@ -165,7 +176,8 @@ def observe_trimmed_rectangle(app, extension, binding, expected_body, descriptor
             "native face area disagrees with the trimmed rectangle")
     reference = _b64(capture_verified_reference(app, extension, face))
     return (PlanarFace(reference, scope, ("y", plane_y, 1), (left, low, right, high)),
-            {"face_reference": reference, "area_mm2": area, "trimmed_edges": edge_evidence})
+            {"face_reference": reference, "area_mm2": area, "trimmed_edges": edge_evidence,
+             "native_loop": {"count": 1, "outer": True, "edge_order": "ILoop2.GetEdges"}})
 
 
 def verify_relation_rejection(function):
@@ -301,6 +313,7 @@ def calibrate_case(app, output, constants, plane, reverse, original_call, case, 
         witness = (-10, 5)
         relation["split"] = prove_face_rebind(original, descendants, witness, removed_bounds=back.bounds)
         boundary = (back.bounds[0], witness[1])
+        relation["boundary_witness_xz_mm"] = boundary
         relation["split_boundary_rejection"] = verify_relation_rejection(
             lambda: prove_face_rebind(original, descendants, boundary, removed_bounds=back.bounds))
     mutated = [operation("entity.reference-create", {"kind": "face", "entity_id": face["entity_id"]})

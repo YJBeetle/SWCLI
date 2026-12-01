@@ -30,8 +30,14 @@ def extract_face(evidence, descriptor, scope, plane):
     edges = evidence["trimmed_edges"]
     require(len(edges) == 4 and all(edge["reference"] for edge in edges)
             and len({edge["reference"] for edge in edges}) == 4, "expected four distinct native edges")
-    segments = {frozenset(grid_point(edge[key], plane[1]) for key in ("start_mm", "end_mm"))
-                for edge in edges}
+    ordered = [frozenset(grid_point(edge[key], plane[1]) for key in ("start_mm", "end_mm"))
+                for edge in edges]
+    segments = set(ordered)
+    native_loop = evidence.get("native_loop")
+    if native_loop is not None:
+        require(native_loop == {"count": 1, "outer": True, "edge_order": "ILoop2.GetEdges"}
+                and all(len(segment & ordered[index - 1]) == 1
+                        for index, segment in enumerate(ordered)), "invalid native loop order")
     left, low, right, high = descriptor["bounds"]
     loop = [(left, low), (right, low), (right, high), (left, high), (left, low)]
     require(left < right and low < high and segments == {
@@ -41,7 +47,7 @@ def extract_face(evidence, descriptor, scope, plane):
             "native area differs from trimmed rectangle")
     return PlanarFace(reference, scope, plane, (left, low, right, high)), {
         "plane": plane, "bounds_xz_mm": descriptor["bounds"], "area_mm2": evidence["area_mm2"],
-        "closed_loop_xz_mm": loop, "trimmed_edges": edges,
+        "closed_loop_xz_mm": loop, "trimmed_edges": edges, "native_loop": native_loop,
     }
 
 
@@ -72,6 +78,8 @@ def replay(report):
     # The archived calibration reconstructed this boundary from the notch and
     # interior witness. Older reports did not serialize the boundary point itself.
     boundary = (back.bounds[0], witness[1])
+    require(tuple(evidence.get("boundary_witness_xz_mm", boundary)) == boundary,
+            "recorded boundary witness differs from trim")
     for label, prove in (("split", split_call), ("merge", merge_call)):
         try:
             prove(boundary)
