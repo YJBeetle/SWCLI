@@ -142,7 +142,8 @@ def _read_snapshot(document, kind):
             "document-drafting-standard", "IModelDocExtension.GetUserPreferenceString",
             lambda: extension.GetUserPreferenceString(DRAFTING_STANDARD_NAME_PREFERENCE, DRAFTING_STANDARD_OPTION),
         )
-        if type(name) is not str or name.casefold() != standard["value"]:
+        if type(name) is not str or (name.casefold() != standard["value"]
+                                     and not (standard["value"] == "bsi" and name.casefold() == "bs")):
             raise ValueError("native drafting standard name does not match its built-in code")
     return _validate_snapshot({"standard": standard, "observed_defaults": _read_observed_defaults(document, kind)})
 

@@ -141,6 +141,23 @@ class DocumentDraftingStandardTests(unittest.TestCase):
                 self.assertFalse(response["changed"])
         self.assert_no_mutation()
 
+    def test_bsi_native_bs_alias_is_scoped_to_code_five(self):
+        self.native["Integer", 13, 0] = 5
+        self.extension.GetUserPreferenceString.side_effect = None
+        for raw in ("BS", "bs", "BSI"):
+            self.extension.GetUserPreferenceString.return_value = raw
+            result = self.read()
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["standard"], {"value": "bsi", "native_value": 5})
+            expected = {key: deepcopy(result[key]) for key in ("standard", "observed_defaults")}
+            self.assertFalse(self.edit("bsi", expected)["changed"])
+        for code, raw in ((5, " BS"), (5, "BS "), (5, "BS-extra"), (7, "BS"), (6, "BS"), (5, "GOST")):
+            with self.subTest(code=code, raw=raw):
+                self.native["Integer", 13, 0] = code
+                self.extension.GetUserPreferenceString.return_value = raw
+                self.assertFalse(self.read()["ok"])
+        self.assert_no_mutation()
+
     def test_builtin_code_with_custom_name_rejected_before_noop_or_write(self):
         expected = self.expected()
         self.extension.GetUserPreferenceString.return_value = "SWCLI_UI_Seed"
