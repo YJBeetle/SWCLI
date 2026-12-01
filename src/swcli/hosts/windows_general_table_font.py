@@ -1,5 +1,6 @@
 """Measured General table font transitions and their inheritance witness."""
 from ..document_font_scopes import (
+    GENERAL_TABLE_DECORATION_FIELDS, general_table_decoration_snapshot_supported,
     GENERAL_TABLE_BOLD_TRANSITION, GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_HEIGHT_MM_TRANSITION,
     GENERAL_TABLE_ITALIC_TRANSITION, GENERAL_TABLE_RELATED_PREFERENCES,
     GENERAL_TABLE_STANDARD_STYLE, GENERAL_TABLE_TARGET_POINTS, GENERAL_TABLE_TARGET_POINTS_HEIGHT_M,
@@ -137,7 +138,8 @@ def apply_general_table_font(app, document, field, value, expected_fonts, expect
                              expected_update_stamp, check_binding, result):
     """Reuse the regular font write receipt, bound to the selected foreground drawing."""
     include_linear = field != "typeface"
-    label = {"height_mm": "General millimeter height", "height_points": "General point height",
+    decoration = field in GENERAL_TABLE_DECORATION_FIELDS
+    label = f"General {field}" if decoration else {"height_mm": "General millimeter height", "height_points": "General point height",
              "typeface": "General typeface", "bold": "General bold", "italic": "General italic"}[field]
     _require(callable(check_binding) and type(expected_update_stamp) is int,
              f"{label} requires explicit document, lease and update stamp")
@@ -157,7 +159,7 @@ def apply_general_table_font(app, document, field, value, expected_fonts, expect
         if include_linear:
             rebuild = get(get(document, "Extension"), "NeedsRebuild2")
             _require(type(rebuild) is int and rebuild == 0,
-                     f"{label} requires a drawing with no pending rebuild" if field in ("bold", "italic")
+                     f"{label} requires a drawing with no pending rebuild" if (decoration or field in ("bold", "italic"))
                      else "General millimeter height requires a drawing with no pending rebuild")
         fonts._verify_identity(app, document, foreground, edit, expected, identity, None)
 
@@ -186,12 +188,17 @@ def apply_general_table_font(app, document, field, value, expected_fonts, expect
         _require(_native_height(before["raw_general"]) == (POINT_TARGET_HEIGHT if at_target else MEASURED_3_5_MM_HEIGHT),
                  "General raw height is outside the measured point profile")
         unchanged = at_target
+    elif decoration:
+        _qualified(before, lambda font: general_table_decoration_snapshot_supported(font, field))
+        _require(_native_height(before["raw_general"]) == MEASURED_3_5_MM_HEIGHT,
+                 f"{label} raw height is outside the measured profile")
+        unchanged = general[field] == value
     else:
         supported = {"bold": general_table_bold_snapshot_supported, "italic": general_table_italic_snapshot_supported,
                      "height_mm": general_table_height_mm_snapshot_supported,
                      "typeface": general_table_typeface_snapshot_supported}[field]
         _qualified(before, supported, typeface_edit=field == "typeface")
-        if field in ("bold", "italic"):
+        if (decoration or field in ("bold", "italic")):
             _require(_native_height(before["raw_general"]) == MEASURED_3_5_MM_HEIGHT,
                      f"General raw height is outside the measured {field} profile")
         unchanged = general[field] == value
@@ -200,6 +207,9 @@ def apply_general_table_font(app, document, field, value, expected_fonts, expect
         return result
     if field == "height_points":
         _require(state[2] is False, "General point height change requires a clean drawing")
+    elif decoration:
+        _require(state[2] is False and (general[field], value) == (False, True),
+                 f"{label} change requires a clean drawing and the measured false to true transition")
     elif field == "bold":
         _require(state[2] is False and (general[field], value) == GENERAL_TABLE_BOLD_TRANSITION,
                  "General bold change requires a clean drawing and the measured false to true transition")
@@ -214,7 +224,11 @@ def apply_general_table_font(app, document, field, value, expected_fonts, expect
                  "General typeface change requires a clean drawing and the calibrated Century Gothic to Arial transition")
 
     member = FONT_MEMBERS[field]
-    check_requested = {"height_mm": _check_height_mm, "height_points": _check_height_points,
+    def check_decoration(old, new):
+        if old[member] is not False or new[member] is not True or font_native_normalizations(old, new, member):
+            raise RuntimeError(f"{label} or a non-requested native field differs from the measured transition")
+
+    check_requested = check_decoration if decoration else {"height_mm": _check_height_mm, "height_points": _check_height_points,
                        "typeface": _check_typeface, "bold": _check_bold, "italic": _check_italic}[field]
     native_value = value / 1000 if field == "height_mm" else value
     result["mutation"] = {"attempted": True, "may_have_changed": True}

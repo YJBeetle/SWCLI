@@ -912,7 +912,7 @@ class FontScopeTests(unittest.TestCase):
         params = self.general_request(before, field="height_mm", value=4.5)
         context = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
         for variant in (dict(params, value=4.0), dict(params, value=True),
-                        dict(params, field="height_points", value=21), dict(params, field="underline", value=True)):
+                        dict(params, field="height_points", value=21), dict(params, field="underline", value=1)):
             with self.assertRaises(ValueError):
                 validate_operation_request("document.font-scope-set", variant, **context)
         wrong_legacy = deepcopy(before)
@@ -1155,6 +1155,27 @@ class FontScopeTests(unittest.TestCase):
                 result, before_general_table=final, general_table=request["expected_general_table"],
                 observed_general_table=request["expected_general_table"]))
 
+    def test_general_decorations_are_independent_single_member_writes(self):
+        for field, member in (("underline", "Underline"), ("strikeout", "Strikeout")):
+            with self.subTest(field=field):
+                self.modified = False
+                before = self.prepare_general_height_edit()
+                self.extension.GetUserPreferenceTextFormat.side_effect = self.get_font
+                self.extension.SetUserPreferenceTextFormat.reset_mock()
+                start = len(self.objects)
+                request = self.general_request(before, field=field, value=True)
+                source = request["expected_general_table"]
+                unchanged = self.operation("document.font-scope-set", dict(request, value=False))
+                self.assertTrue(unchanged["ok"], unchanged)
+                self.assertFalse(unchanged["changed"])
+                self.extension.SetUserPreferenceTextFormat.assert_not_called()
+                result = self.operation("document.font-scope-set", request)
+                self.assertTrue(result["ok"], result)
+                validate_operation_result("document.font-scope-set", result)
+                self.assertEqual(result["general_table"], {**source, field: True})
+                self.assertEqual([write for obj in self.objects[start:] for write in obj.writes], [(member, True)])
+                self.extension.SetUserPreferenceTextFormat.assert_called_once()
+
     def test_general_italic_native_cas_and_unmeasured_profiles_stop_before_write(self):
         before = self.prepare_general_height_edit()
         self.extension.GetUserPreferenceTextFormat.side_effect = self.get_font
@@ -1272,7 +1293,7 @@ class FontScopeTests(unittest.TestCase):
                 self.assertFalse(result["ok"], result)
                 self.assertEqual(result["mutation"], dict(attempted=False, may_have_changed=False))
         ctx = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
-        for invalid in (dict(params, field="underline", value=True), dict(params, value="Courier New"),
+        for invalid in (dict(params, field="underline", value=1), dict(params, value="Courier New"),
                         dict(params, scope="notes")):
             with self.assertRaises(ValueError):
                 validate_operation_request("document.font-scope-set", invalid, **ctx)
