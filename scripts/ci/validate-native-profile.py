@@ -61,6 +61,10 @@ def resolve(event, ref, inputs):
         if any(enabled(inputs.get(key, False)) for key in UNITS_FLAGS):
             raise ValueError("assembly readonly public scope is exclusive")
         return "assembly-targets-readonly-public"
+    if scope == "native_topology_targeted" and ref == "refs/heads/codex/expand-topology-rebind-20261201":
+        if any(enabled(inputs.get(key, False)) for key in UNITS_FLAGS):
+            raise ValueError("topology rebind calibration is exclusive")
+        return scope
     if scope in FEATURE_REFS and ref != FEATURE_REFS[scope]:
         raise ValueError("feature profile requires its exact development branch: " + scope)
     return {"native_full": "full", "calibrate_tolerances": "tolerances-calibration",

@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -17,14 +18,20 @@ from swcli.daemon.documents import DocumentRegistry
 from swcli.daemon.operations import execute_operation
 from swcli.hosts.windows import _com_value
 from swcli.hosts.windows_documents import open_windows_document_with_handle, save_active_windows_document
-from swcli.hosts.windows_entity_references import _resolve_native
+from swcli.hosts.windows_entity_observation import _identical, _sequence
+from swcli.hosts.windows_entity_references import (
+    _resolve_native, capture_verified_reference, resolve_verified_reference,
+)
 from swcli.hosts.windows_features import extrude_sketch_windows_with_handle
 from swcli.hosts.windows_native_files import save_as_native_windows
 from swcli.hosts.windows_parts import create_part_windows_with_handle
 from swcli.hosts.windows_sketches import create_rectangle_sketch_windows_with_handle, create_circle_sketch_windows_with_handle
 from swcli.hosts.windows_measurements import measure_part_windows
 from swcli.result_schemas import validate_operation_result
-from swcli.topology_references import decode_reference, _unb64
+from swcli.topology_references import decode_reference, document_path, _b64, _unb64
+from swcli.topology_face_relations import (
+    FaceRelationRejected, FaceScope, PlanarFace, prove_face_merge, prove_face_rebind,
+)
 
 spec = importlib.util.spec_from_file_location("_topology_owned_harness", Path(__file__).with_name("verify-through-all-calibration.py"))
 harness = importlib.util.module_from_spec(spec)
@@ -96,25 +103,78 @@ def verify_deleted_fixture_state(entity, status, constants):
             and entity is None, "deleted owned cylinder must read back exact Invalid=1 and NULL")
 
 
-def notch_split_faces(faces):
-    """Identify the generated box's original +Y plane, excluding the notch back.
-
-    Both the original y=15 side and the notch's y=9 back face have +Y normals.
-    Plane offset identifies the owned fixture side; it never resolves a stored
-    reference or substitutes geometry for native identity.
-    """
+def positive_y_faces(faces, offset, count):
     matches = []
     for face in faces:
         if face["surface_kind"] != "plane":
             continue
         plane = face["surface_geometry"]["plane"]
         if (all(abs(a - b) < 1e-9 for a, b in zip(plane["outward_normal"], (0, 1, 0)))
-                and abs(plane["point_mm"][1] - 15) < 1e-5):
+                and abs(plane["point_mm"][1] - offset) < 1e-5):
             matches.append(face)
-    checked(len(matches) == 2, "notch must split the positive-Y side into exactly two faces")
+    checked(len(matches) == count, f"unexpected face count on the +Y plane at {offset} mm")
+    return matches
+
+
+def notch_split_faces(faces):
+    matches = positive_y_faces(faces, 15, 2)
     checked(all(abs(face["area_mm2"] - 170) < 1e-5 for face in matches),
             "notch split side faces must each retain 170 mm2")
     return matches
+
+
+def grid_vertex(edge, member):
+    vertex = _com_value(edge, member)
+    coordinates = _sequence(_com_value(vertex, "GetPoint"), member)
+    checked(len(coordinates) == 3, "trimmed vertex requires three coordinates")
+    millimeters = tuple(value * 1000 for value in coordinates)
+    checked(all(math.isfinite(value) and abs(value - round(value)) <= 1e-6
+                for value in millimeters), "trimmed vertex is outside the owned integer-mm grid")
+    return millimeters, tuple(round(value) for value in millimeters)
+
+
+def observe_trimmed_rectangle(app, extension, binding, expected_body, descriptor, scope):
+    face, body = binding.face, binding.body
+    checked(_identical(app, body, _com_value(face, "GetBody"))
+            and _identical(app, body, resolve_verified_reference(extension, expected_body)),
+            "face body does not match the original native persistent identity")
+    checked(_com_value(face, "GetLoopCount") == 1, "trimmed face needs one boundary loop")
+    edges = _sequence(_com_value(face, "GetEdges"), "trimmed face edges")
+    checked(len(edges) == 4, "trimmed rectangle needs four edges")
+    plane_y = round(descriptor["surface_geometry"]["plane"]["point_mm"][1])
+    segments, edge_evidence = set(), []
+    for edge in edges:
+        checked(_com_value(_com_value(edge, "GetCurve"), "IsLine") is True,
+                "trimmed edge must be a native line")
+        start_raw, start = grid_vertex(edge, "GetStartVertex")
+        end_raw, end = grid_vertex(edge, "GetEndVertex")
+        checked(start[1] == end[1] == plane_y and start != end,
+                "trimmed edge endpoints are degenerate or off the face plane")
+        segments.add(tuple(sorted(((start[0], start[2]), (end[0], end[2])))))
+        edge_evidence.append({"reference": _b64(capture_verified_reference(app, extension, edge)),
+                              "start_mm": start_raw, "end_mm": end_raw})
+    points = {point for segment in segments for point in segment}
+    left, right = min(p[0] for p in points), max(p[0] for p in points)
+    low, high = min(p[1] for p in points), max(p[1] for p in points)
+    expected = {((left, low), (left, high)), ((right, low), (right, high)),
+                ((left, low), (right, low)), ((left, high), (right, high))}
+    checked(left < right and low < high and segments == expected,
+            "trimmed edges do not close the exact rectangle")
+    area = descriptor["area_mm2"]
+    checked(abs(area - (right - left) * (high - low)) <= 1e-5,
+            "native face area disagrees with the trimmed rectangle")
+    reference = _b64(capture_verified_reference(app, extension, face))
+    return (PlanarFace(reference, scope, ("y", plane_y, 1), (left, low, right, high)),
+            {"face_reference": reference, "area_mm2": area, "trimmed_edges": edge_evidence})
+
+
+def verify_relation_rejection(function):
+    try:
+        function()
+    except FaceRelationRejected as error:
+        checked("partition face interior" in str(error), "wrong relation rejection: " + str(error))
+        return str(error)
+    raise RuntimeError("boundary witness unexpectedly produced a relation")
 
 
 def calibrate_case(app, output, constants, plane, reverse, original_call, case, report, live, *, profile_kind):
@@ -183,6 +243,27 @@ def calibrate_case(app, output, constants, plane, reverse, original_call, case, 
     checked(hashlib.sha256(path.read_bytes()).hexdigest() == before_hash and not _com_value(document, "GetSaveFlag"),
             "reference reads changed saved file or modified flag")
     case["initial_file_sha256"] = before_hash
+    def read_trim(listed, descriptor, expected_body=None):
+        state = listed["observation"]["after"]
+        bound = entry.entities.resolve(descriptor["entity_id"], kind="face",
+                                        configuration=state["configuration"],
+                                        update_stamp=state["update_stamp"]).binding
+        extension = _com_value(document, "Extension")
+        if expected_body is None:
+            expected_body = capture_verified_reference(app, extension, bound.body)
+        scope = FaceScope(document_path(_com_value(document, "GetPathName")),
+                          state["configuration"], _b64(expected_body))
+        face, evidence = observe_trimmed_rectangle(app, extension, bound, expected_body, descriptor, scope)
+        checked(operation("entity.list", {"kind": "face"})["observation"]["after"] == state,
+                "document state changed during trimmed-face observation")
+        return face, evidence, expected_body
+
+    if profile_kind == "notch":
+        listed = operation("entity.list", {"kind": "face"})
+        original, original_evidence, body_ref = call("observe-original-trim", lambda:
+            read_trim(listed, positive_y_faces(listed["entities"], 15, 1)[0]))
+        relation = case["face_relations"] = {"original": original_evidence, "grid": "integer-mm",
+                                             "evidence_scope": "owned-single-part-cut-and-delete"}
     # Hole creates a deletable cylindrical face. Notch splits the positive-Y
     # planar side into two faces while retaining exactly one solid body.
     if profile_kind == "hole":
@@ -208,6 +289,20 @@ def calibrate_case(app, output, constants, plane, reverse, original_call, case, 
         checked(len(candidates) == 1, "hole requires one exact cylindrical face")
     else:
         candidates = notch_split_faces(listed["entities"])
+    if profile_kind == "notch":
+        observations = call("observe-split-trims", lambda: [
+            read_trim(listed, descriptor, body_ref) for descriptor in candidates])
+        descendants = tuple(item[0] for item in observations)
+        relation["descendants"] = [item[1] for item in observations]
+        back, relation["notch_back"], _ = call("observe-notch-back-trim", lambda:
+            read_trim(listed, positive_y_faces(listed["entities"], 9, 1)[0], body_ref))
+        # The known owned through-cut removes the same X/Z rectangle at Y=15
+        # that its opposite face bounds at Y=9. Coverage checks the partition.
+        witness = (-10, 5)
+        relation["split"] = prove_face_rebind(original, descendants, witness, removed_bounds=back.bounds)
+        boundary = (back.bounds[0], witness[1])
+        relation["split_boundary_rejection"] = verify_relation_rejection(
+            lambda: prove_face_rebind(original, descendants, boundary, removed_bounds=back.bounds))
     mutated = [operation("entity.reference-create", {"kind": "face", "entity_id": face["entity_id"]})
                for face in candidates]
     saved = call("save-mutated-content", lambda: save_owned_document(app, document))
@@ -258,6 +353,13 @@ def calibrate_case(app, output, constants, plane, reverse, original_call, case, 
     case["merged_metrics"] = measure
     checked(measure["ok"] and measure["metrics"]["solid_body_count"] == 1
             and abs(measure["metrics"]["volume_mm3"] - 12000) < 1e-5, "deleted cut did not restore actual box content")
+    if profile_kind == "notch":
+        listed = operation("entity.list", {"kind": "face"})
+        merged, relation["merged"], _ = call("observe-merged-trim", lambda:
+            read_trim(listed, positive_y_faces(listed["entities"], 15, 1)[0], body_ref))
+        relation["merge"] = prove_face_merge(descendants, merged, witness, restored_bounds=back.bounds)
+        relation["merge_boundary_rejection"] = verify_relation_rejection(
+            lambda: prove_face_merge(descendants, merged, boundary, restored_bounds=back.bounds))
     saved = call("save-deleted-content", lambda: save_owned_document(app, document))
     checked(saved["ok"], "deleted native content save failed")
     title = _com_value(document, "GetTitle")
