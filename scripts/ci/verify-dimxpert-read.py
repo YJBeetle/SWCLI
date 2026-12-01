@@ -108,6 +108,19 @@ def create_control(app, template, fixture, call, case, live):
     harness.require_catalog(app, (), call, "before-reopen")
 
 
+def geometry_matches(reference, observed):
+    if not reference["ok"] or not observed["ok"]:
+        return False
+    before, after = reference["metrics"], observed["metrics"]
+    return (
+        before["solid_body_count"] == after["solid_body_count"] == 1
+        and all(isclose(before[key], after[key], rel_tol=1e-12, abs_tol=1e-9)
+                for key in ("volume_mm3", "surface_area_mm2"))
+        and all(isclose(before["centroid_mm"][axis], after["centroid_mm"][axis],
+                        rel_tol=0, abs_tol=1e-9) for axis in ("x", "y", "z"))
+    )
+
+
 def read_part(document, case, call, *, manager_signature, expect_features, control):
     kind = _com_value(document, "GetType")
     checked(type(kind) is int and kind == 1, "fixture is not a native part")
@@ -124,6 +137,11 @@ def read_part(document, case, call, *, manager_signature, expect_features, contr
     stamp = _com_value(document, "GetUpdateStamp")
     dirty = _com_value(document, "GetSaveFlag")
     checked(type(stamp) is int and dirty is False, "fixture did not start clean")
+
+    baseline = case["geometry_repeat"] = call(
+        "repeat-geometry-before-dimxpert", lambda: measure_part_windows(document=document)
+    )
+    checked(geometry_matches(measured, baseline), "control geometry measurement is not repeatable")
 
     extension = _com_value(document, "Extension")
     # Indexed PROPERTYGET. Explicit dispatch avoids pywin32 treating this as
@@ -153,8 +171,11 @@ def read_part(document, case, call, *, manager_signature, expect_features, contr
                 types.append(kind)
     checked(_com_value(document, "GetUpdateStamp") == stamp and _com_value(document, "GetSaveFlag") is False,
             "DimXpert reads changed the fixture stamp or dirty state")
-    after = call("remeasure-solid-geometry", lambda: measure_part_windows(document=document))
-    checked(after["ok"] and after["metrics"] == measured["metrics"], "DimXpert reads changed part geometry")
+    after = case["geometry_after"] = call(
+        "remeasure-solid-geometry", lambda: measure_part_windows(document=document)
+    )
+    checked(geometry_matches(measured, after) and geometry_matches(baseline, after),
+            "geometry after DimXpert exceeded the measurement tolerance or failed")
     checked(bool(case.get("feature_types")) is expect_features, "unexpected DimXpert feature presence")
 
 
