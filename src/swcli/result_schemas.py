@@ -1913,6 +1913,22 @@ _CIRCULAR_FIELDS = {
 }
 _RESULT_FIELDS["feature.circular-pattern"] = (_CIRCULAR_FIELDS, tuple(_CIRCULAR_FIELDS))
 
+_MIRROR_VERIFICATION = {
+    **{key: {"const": True} for key in ("passed", "seed_matches", "plane_matches", "neighbors_preserved")},
+    "geometry_pattern": {"const": False},
+    "body_count": {"const": 1},
+    "hole_centers_x_mm": {"type": "array", "minItems": 2, "maxItems": 2, "items": NUMBER},
+}
+_MIRROR_FIELDS = {
+    **{key: _PATTERN_FIELDS[key] for key in ("feature_id", "feature", "mutation", "rebuilt", "diagnostics",
+                                           "before_volume_mm3", "after_volume_mm3", "cleanup_errors")},
+    "plane": {"const": "right"},
+    "definition": _object({"plane_type": INTEGER, "plane_matches": BOOL,
+                           "seed_count": INTEGER, "seed_matches": BOOL, "geometry_pattern": BOOL}),
+    "verification": _object(_MIRROR_VERIFICATION, tuple(_MIRROR_VERIFICATION)),
+}
+_RESULT_FIELDS["feature.mirror"] = (_MIRROR_FIELDS, tuple(_MIRROR_FIELDS))
+
 
 
 
@@ -2212,8 +2228,12 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "else": {"properties": {"mutation": {"properties": {
                 "attempted": {"const": False}, "may_have_changed": {"const": False}}}}},
         }]
-    if name in ("feature.linear-pattern", "feature.circular-pattern"):
-        feature_type = "LPattern" if name == "feature.linear-pattern" else "CirPattern"
+    pattern_types = {"feature.linear-pattern": "LPattern", "feature.circular-pattern": "CirPattern",
+                     "feature.mirror": "MirrorPattern"}
+    if name == "feature.mirror":
+        schema["required"].extend(("feature_id", "plane", "mutation", "cleanup_errors"))
+    if name in pattern_types:
+        feature_type = pattern_types[name]
         schema["then"]["properties"] = {
             "feature": {"required": ["name", "type", "feature_id"],
                         "properties": {"type": {"const": feature_type}}},
@@ -2243,6 +2263,13 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             }
             for pitch, count in CIRCULAR_PATTERN_PAIRS
         ]
+    if name == "feature.mirror":
+        observed = {"plane_type": 1, "plane_matches": True, "seed_count": 1,
+                    "seed_matches": True, "geometry_pattern": False}
+        schema["then"]["properties"]["definition"] = {
+            "required": list(observed),
+            "properties": {key: {"const": value} for key, value in observed.items()},
+        }
     if name in ("feature.fillet", "feature.chamfer"):
         fillet = name == "feature.fillet"
         mode_fields = ["radius_mm", "profile"] if fillet else ["distance_mm", "angle_deg"]
@@ -3912,6 +3939,14 @@ def validate_operation_result(name: str, result: Any) -> None:
                 or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
                 or not isclose(result["after_volume_mm3"], 18000 - result["total_instances"] * 16 * pi, rel_tol=0, abs_tol=1e-5)):
             raise OperationResultInvalid("feature.circular-pattern: inconsistent seed, centers or volume")
+    if name == "feature.mirror" and result["ok"] is True:
+        from math import pi
+        if (result["feature_id"] == result["feature"]["feature_id"]
+                or any(not isclose(actual, expected, rel_tol=0, abs_tol=1e-5)
+                       for actual, expected in zip(result["verification"]["hole_centers_x_mm"], (-10, 10)))
+                or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
+                or not isclose(result["after_volume_mm3"], 18000 - 32 * pi, rel_tol=0, abs_tol=1e-5)):
+            raise OperationResultInvalid("feature.mirror: inconsistent seed, centers or volume")
     if name == "feature.chamfer" and result["ok"] is True:
         proof = result["verification"]
         if (result["distance_mm"] != 2.54
