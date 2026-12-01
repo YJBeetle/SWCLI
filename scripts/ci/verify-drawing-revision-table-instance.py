@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+from shutil import copyfile
 import time
 
 from gate_support.unit_owned_native import capture
@@ -18,25 +19,31 @@ from swcli.hosts.windows_open_modes import open_explicit_document
 
 
 def run(app, args, record, checkpoint):
-    created, document = create_drawing_windows_with_handle(
-        app=app, template=str(args.drawing_template), projection="third-angle")
-    record["create"] = created
-    require(created["ok"], "drawing fixture creation failed")
-    sheet_name = created["sheet"]["name"]
-    inserted = record["insert"] = insert_revision_table(
-        app=app, document=document, sheet_name=sheet_name, template=args.revision_template,
-        position=(.28, .19), initial_revision="A")
-    checkpoint()
-    require(inserted["ok"], "revision table fixture insertion failed")
     path = (args.output_dir / "revision-A.SLDDRW").resolve()
-    save = record["initial_save"] = save_as_native_windows(str(path), document=document)
-    require(save["ok"], "initial revision table save failed")
-    app.CloseDoc(_get(document, "GetTitle"))
+    if args.existing_drawing:
+        require(sha256(args.existing_drawing.read_bytes()).hexdigest() == args.existing_sha256,
+                "fixture drawing SHA-256 differs")
+        copyfile(args.existing_drawing, path)
+    else:
+        created, document = create_drawing_windows_with_handle(
+            app=app, template=str(args.drawing_template), projection="third-angle")
+        record["create"] = created
+        require(created["ok"], "drawing fixture creation failed")
+        inserted = record["insert"] = insert_revision_table(
+            app=app, document=document, sheet_name=created["sheet"]["name"], template=args.revision_template,
+            position=(.28, .19), initial_revision="A")
+        checkpoint()
+        require(inserted["ok"], "revision table fixture insertion failed")
+        save = record["initial_save"] = save_as_native_windows(str(path), document=document)
+        require(save["ok"], "initial revision table save failed")
+        app.CloseDoc(_get(document, "GetTitle"))
     original_hash = sha256(path.read_bytes()).hexdigest()
     document = open_explicit_document(app, path, 3, "resolved", {}, False, None,
                                       record.setdefault("writable_open", {}))
     require(document is not None and _get(document, "IsOpenedReadOnly") is False,
             "existing revision drawing did not reopen writable")
+    sheet_name = _get(_get(document, "GetCurrentSheet"), "GetName")
+    record["baseline"] = read_revision_table(document, sheet_name)
     target = dict(app=app, document=document, sheet_name=sheet_name, revision="A")
     negative = record["stale"] = edit_revision_description(
         **target, expected="stale value", replacement="Changed")
@@ -74,7 +81,11 @@ def main():
     for field in ("output-dir", "drawing-template", "revision-template", "expected-image"):
         parser.add_argument("--" + field, type=Path, required=True)
     parser.add_argument("--admission", type=Path, required=True)
+    parser.add_argument("--existing-drawing", type=Path)
+    parser.add_argument("--existing-sha256")
     args = parser.parse_args()
+    if bool(args.existing_drawing) != bool(args.existing_sha256):
+        parser.error("existing drawing and SHA-256 must be supplied together")
     args.output_dir.mkdir()
     import pythoncom
     import win32api

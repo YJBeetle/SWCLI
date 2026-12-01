@@ -21,6 +21,9 @@ def run(args):
         "--revision-template", str(args.revision_template), "--expected-image", str(args.expected_image),
         "--admission", str(admission),
     ]
+    if args.existing_drawing:
+        command.extend(("--existing-drawing", str(args.existing_drawing),
+                        "--existing-sha256", args.existing_sha256))
     record = dict(command=command, timeout_seconds=args.timeout, cleanup_errors=[])
     handle = identity = None
 
@@ -108,7 +111,12 @@ def main():
     for name in ("output-dir", "drawing-template", "revision-template", "expected-image"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=180, choices=range(30, 601), metavar="30-600")
-    return run(parser.parse_args())
+    parser.add_argument("--existing-drawing", type=Path)
+    parser.add_argument("--existing-sha256")
+    args = parser.parse_args()
+    if bool(args.existing_drawing) != bool(args.existing_sha256):
+        parser.error("existing drawing and SHA-256 must be supplied together")
+    return run(args)
 
 
 if __name__ == "__main__":
