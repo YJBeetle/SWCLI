@@ -1030,7 +1030,7 @@ diagnostics. Save separately. If a failed result reports
 
 ### DimXpert feature types
 
-Run `sw-cli document dimxpert-features --document ID --json` on native Windows
+Run `swcli document dimxpert-features --document ID --json` on native Windows
 SOLIDWORKS 2025 SP5. The query reports the active configuration, whether it has
 a DimXpert Part, and the native `swDimXpertFeatureType_e` codes in enumeration
 order. A missing DimXpert Part returns `dimxpert_part_present: false` and an
