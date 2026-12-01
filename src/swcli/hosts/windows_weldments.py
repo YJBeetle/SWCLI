@@ -122,13 +122,22 @@ def _require_empty_part(document):
     bodies = document.GetBodies2(-1, False)
     if bodies is not None and (not isinstance(bodies, (list, tuple)) or bodies):
         raise _EmptyPartConflict("bodies", "weldment creation requires a part with no existing bodies")
-    if get(document, "GetDesignTable") is not None:
+    has_design_table = get(get(document, "Extension"), "HasDesignTable")
+    if type(has_design_table) is not bool:
+        raise _EmptyPartConflict("design-table-unavailable", "could not verify the absence of a design table")
+    if has_design_table:
         raise _EmptyPartConflict("design-table", "weldment creation requires a part without a design table")
     for feature, kind in _top_features(document):
         if kind not in _STANDARD_FEATURES:
             raise _EmptyPartConflict("feature-tree", f"unsupported top-level feature type {kind!r}")
-        if kind == "ConfigTableFolder" and get(feature, "GetFirstSubFeature") is not None:
-            raise _EmptyPartConflict("configuration-table-content", "configuration table folder is not empty")
+        if kind == "ConfigTableFolder":
+            child = get(feature, "GetFirstSubFeature")
+            # The blank GB template includes an internal configuration table node.
+            if child is not None and (get(child, "GetTypeName2") != "NativeConfigurationTableFeature"
+                                      or get(child, "GetNextSubFeature") is not None
+                                      or get(child, "GetFirstSubFeature") is not None):
+                raise _EmptyPartConflict("configuration-table-content",
+                                         "configuration table folder has unsupported contents")
 
 
 def create_weldment_windows_with_handle(*, app, document, expected_update_stamp):
