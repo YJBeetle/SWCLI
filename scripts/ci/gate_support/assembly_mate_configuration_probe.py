@@ -85,8 +85,14 @@ def worker(app, output, intent):
         durable(output / f"configuration-{label}.json", result)
         return result
 
-    def select(document, name):
-        require(native.read(document, "ShowConfiguration2", name) is True, "configuration switch failed")
+    def select(document, name, label):
+        _, active, names = examine(document)
+        require(set(names) == {original, PEER} and name in names, "unexpected configuration switch scope")
+        receipt = {"before": active, "requested": name, "attempted": active != name}
+        if active != name:
+            receipt["returned"] = native.read(document, "ShowConfiguration2", name)
+        durable(output / f"configuration-switch-{label}.json", receipt)
+        require(active == name or receipt["returned"] is True, "configuration switch failed")
         examine(document, name)
 
     document = native.read(app, "ActiveDoc")
@@ -101,9 +107,9 @@ def worker(app, output, intent):
                 and native.read(peer, "GetParent") is None
                 and native.read(peer, "SuppressNewFeatures") is False,
                 "independent peer creation or its new-feature policy differs")
-        select(document, PEER)
+        select(document, PEER, "peer-before")
         peer_before = observe(document, PEER, "peer_before", False)
-        select(document, original)
+        select(document, original, "target-before")
         target_before = observe(document, original, "target_before", False)
         require(not peer_before["mates"] and not target_before["mates"], "expected empty baseline MateGroup")
         components = sorted(native.read(document, "GetComponents", True), key=lambda c: native.read(c, "Name2"))
@@ -133,10 +139,10 @@ def worker(app, output, intent):
         target_after = observe(document, original, "target_after", False)
         require(len(target_after["mates"]) == 1 and target_after["mates"][0]["type"] == "MateParallel"
                 and target_after["mates"][0]["suppressed"] is False, "target configuration did not activate the parallel mate")
-        select(document, PEER)
+        select(document, PEER, "peer-after")
         peer_after = observe(document, PEER, "peer_after", False)
         retain("peer_changed", {key: peer_before[key] != peer_after[key] for key in ("mates", "instances")})
-        select(document, original)
+        select(document, original, "before-save")
         require(digest(path) == digest(baseline) == before and digest(source_path) == source_digest,
                 "fixture bytes changed before explicit save")
         errors = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
@@ -153,9 +159,9 @@ def worker(app, output, intent):
         require(phase == "reopen", "unexpected configuration probe phase")
         write = json.loads((output / "configuration-write.json").read_bytes())
         original = write["original_configuration"]
-        select(document, original)
+        select(document, original, "target-reopened")
         observe(document, original, "target_reopened", True)
-        select(document, PEER)
+        select(document, PEER, "peer-reopened")
         observe(document, PEER, "peer_reopened", True)
     durable(output / f"configuration-{phase}.json", record)
 
