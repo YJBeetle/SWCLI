@@ -20,6 +20,20 @@ multibody = load("verify-topology-multibody")
 
 
 class TopologyCalibrationTests(unittest.TestCase):
+    def test_notch_only_cli_runs_only_the_owned_fixture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            swconst = root / "swconst.tlb"
+            swconst.touch()
+            swconst.with_name("sldworks.tlb").touch()
+            with mock.patch.object(calibration.harness, "run", return_value=0) as run, \
+                    mock.patch.object(calibration, "TYPE_LIBRARY_PATH"), \
+                    mock.patch.object(calibration.harness, "read_constants"):
+                self.assertEqual(calibration.main([
+                    "--swconst", str(swconst), "--output-dir", str(root / "out"), "--notch-only",
+                ]), 0)
+            self.assertEqual(run.call_args.kwargs["case_plan"], [("notch", "front", False)])
+
     def test_official_enumerations_are_complete_and_exact(self):
         from collections import namedtuple
         descriptor = namedtuple("Descriptor", "memid value")
