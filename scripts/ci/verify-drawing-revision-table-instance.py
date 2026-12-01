@@ -60,20 +60,43 @@ def run(app, args, record, checkpoint):
     require(record["edited_save"]["ok"], "edited revision table save failed")
     app.CloseDoc(_get(document, "GetTitle"))
     saved_hash = sha256(edited.read_bytes()).hexdigest()
+    verify_saved(app, args, record, edited, changed["table"])
+    require(sha256(edited.read_bytes()).hexdigest() == saved_hash
+            and sha256(path.read_bytes()).hexdigest() == original_hash, "native bytes changed unexpectedly")
+
+
+def verify_saved(app, args, record, edited, expected_table):
+    before = sha256(edited.read_bytes()).hexdigest()
     reopened = open_explicit_document(app, edited, 3, "resolved", {}, True, None,
                                       record.setdefault("readonly_open", {}))
-    mode = record["readonly_open"]["open_mode"]
-    require(reopened is not None and mode["matches_request"] is True
-            and mode["actual_read_only"] is True and not mode["view_only"], "actual read-only mode differs")
+    opened = record["readonly_open"]
+    mode = opened["open_mode"]
+    sheet_only = (reopened is not None and mode["actual"] == "unknown" and mode.get("detailing_mode") is False
+                  and all(mode.get(key) == 0 for key in
+                          ("lightweight_count", "resolved_count", "unloaded_count"))
+                  and all(len(group) == 1 for group in (_get(reopened, "GetViews") or ())))
+    require(reopened is not None and opened["api_errors"] == opened["api_warnings"] == 0
+            and mode["actual_read_only"] is True and mode["view_only"] is False
+            and "observation_error" not in mode and (mode["matches_request"] is True or sheet_only),
+            "drawing did not reopen in actual read-only normal sheet mode")
+    sheet_name = _get(_get(reopened, "GetCurrentSheet"), "GetName")
     record["reopened"] = read_revision_table(reopened, sheet_name)
-    require(record["reopened"] == changed["table"] and not _get(reopened, "GetSaveFlag"),
+    require(record["reopened"] == expected_table and not _get(reopened, "GetSaveFlag"),
             "reopened revision table differs")
     pdf = args.output_dir / "revision-description.PDF"
     record["pdf"] = export_active_windows_document(str(pdf), app=app, document=reopened, strict=True)
     require(record["pdf"]["ok"], "revision PDF export failed")
     app.CloseDoc(_get(reopened, "GetTitle"))
-    require(sha256(edited.read_bytes()).hexdigest() == saved_hash
-            and sha256(path.read_bytes()).hexdigest() == original_hash, "native bytes changed unexpectedly")
+    require(sha256(edited.read_bytes()).hexdigest() == before, "read-only operation changed the saved drawing")
+
+
+def verify_independent(app, args, record):
+    require(sha256(args.existing_drawing.read_bytes()).hexdigest() == args.existing_sha256,
+            "saved drawing SHA-256 differs")
+    drawing = (args.output_dir / "revision-description.SLDDRW").resolve()
+    copyfile(args.existing_drawing, drawing)
+    expected = json.loads(args.expected_table.read_text(encoding="utf-8"))
+    verify_saved(app, args, record, drawing, expected)
 
 
 def main():
@@ -83,9 +106,12 @@ def main():
     parser.add_argument("--admission", type=Path, required=True)
     parser.add_argument("--existing-drawing", type=Path)
     parser.add_argument("--existing-sha256")
+    parser.add_argument("--expected-table", type=Path)
     args = parser.parse_args()
     if bool(args.existing_drawing) != bool(args.existing_sha256):
         parser.error("existing drawing and SHA-256 must be supplied together")
+    if args.expected_table and not args.existing_drawing:
+        parser.error("independent reopen requires an existing drawing")
     args.output_dir.mkdir()
     import pythoncom
     import win32api
@@ -116,7 +142,10 @@ def main():
             time.sleep(.1)
         require(json.loads(args.admission.read_text(encoding="utf-8")) == record["cad_identity"],
                 "external CAD admission differs from worker identity")
-        run(app, args, record, checkpoint)
+        if args.expected_table:
+            verify_independent(app, args, record)
+        else:
+            run(app, args, record, checkpoint)
         record["ok"] = True
     except Exception as error:
         record["error"] = dict(type=type(error).__name__, message=str(error))
