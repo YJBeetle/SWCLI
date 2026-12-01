@@ -1,4 +1,7 @@
 """Private SOLIDWORKS experiment for CreateMate across two assembly configurations."""
+import json
+from pathlib import Path
+
 from . import assembly_mate_creation_public as creation
 from .assembly_mate_creation_public import same_path
 from .assembly_target_public_plan import digest, durable, require
@@ -7,30 +10,31 @@ CASE = "probe-mate-configurations"
 PEER = "SWCLI-Isolation-Peer"
 
 
-def run(ticket, fixtures):
+def worker(app, output, intent):
+    """Execute on the owned daemon's initialized STA."""
     import pythoncom
     import win32com.client
     from swcli.hosts import windows_assembly_mates as native
-    from swcli.hosts.windows import PROG_ID
     from swcli.hosts.windows_assembly_mate_create import _stage
     from swcli.hosts.windows_assembly_target_observation import (
         MAX_FACES, _component_inputs, _geometry, transform,
     )
 
-    source_path, path, baseline, before = creation.setup(ticket, fixtures, "parallel")
-    source_digest = ticket.data["fixtures"][source_path.name]
-    source = ticket.open("probe-source", source_path, 1)
-    writable = creation._command(
-        ticket, "probe-writable", ["document", "open", str(path)], "document.open",
-        {"path": str(path), "read_only": False, "configuration": ""},
-    )["document"]
-    require(writable["modified"] is False and same_path(writable["path"], path), "wrong writable fixture")
-    journal = ticket.output / "configuration-probe.json"
+    phase = intent["phase"]
+    path = output / "work" / "mate-result.SLDASM"
+    baseline = output / "work" / "baseline.SLDASM"
+    source_path = Path(intent["source"])
+    require(source_path == output.parent.parent / "fixtures" / creation.SOURCE,
+            "unexpected probe source")
+    require(native.read(app, "GetProcessID") == intent["pid"], "different owned CAD process")
+    before = intent["before"]
+    source_digest = intent["source_sha256"]
+    original = None
     record = {"before": before, "source": source_digest, "observations": {}}
 
     def retain(label, value):
         record[label] = value
-        durable(ticket.output / f"configuration-{label}.json", value)
+        durable(output / f"configuration-{label}.json", value)
 
     def examine(document, expected=None):
         native.require_active_assembly(app, document)
@@ -63,7 +67,7 @@ def run(ticket, fixtures):
         for component in components:
             instance = native.read(component, "Name2")
             require(same_path(native.read(component, "GetPathName"), source_path), "unexpected component source")
-            require(native.read(component, "ReferencedConfiguration") == ticket.data["configuration"],
+            require(native.read(component, "ReferencedConfiguration") == intent["source_configuration"],
                     "component source configuration changed")
             mates = native.read(component, "GetMates")
             instances[instance] = {"transform": transform(component), "get_mates_count": len(mates or ())}
@@ -78,20 +82,15 @@ def run(ticket, fixtures):
             rows.append({"name": native.read(feature, "Name"), "type": kind, "suppressed": suppressed[0]})
         result = {"active": name, "flags": flags, "mates": rows, "instances": instances}
         record["observations"][label] = result
-        durable(ticket.output / f"configuration-{label}.json", result)
+        durable(output / f"configuration-{label}.json", result)
         return result
 
     def select(document, name):
-        ticket.remaining()
         require(native.read(document, "ShowConfiguration2", name) is True, "configuration switch failed")
         examine(document, name)
 
-    pythoncom.CoInitialize()
-    try:
-        app = win32com.client.GetActiveObject(PROG_ID)
-        require(native.read(app, "GetProcessID") == ticket.report["host"]["process_id"],
-                "ROT resolved outside the owned CAD process")
-        document = native.read(app, "ActiveDoc")
+    document = native.read(app, "ActiveDoc")
+    if phase == "write":
         manager, original, names = examine(document)
         require(names == (original,) and original != PEER
                 and native.read(document, "IsOpenedReadOnly") is False
@@ -150,35 +149,88 @@ def run(ticket, fixtures):
         final = digest(path)
         require(final != before, "saved assembly bytes did not change")
         retain("after", final)
-        ticket.close("probe-close-written", writable)
-        creation._close_source_after(ticket, "probe-written-remainder", source)
-
-        source = ticket.open("probe-reopen-source", source_path, 1)
-        reopened = ticket.open("probe-reopen-readonly", path, 2)
-        require(reopened["document_id"] != writable["document_id"], "readonly reopen did not create a new document")
-        document = native.read(app, "ActiveDoc")
+    else:
+        require(phase == "reopen", "unexpected configuration probe phase")
+        write = json.loads((output / "configuration-write.json").read_bytes())
+        original = write["original_configuration"]
         select(document, original)
-        target_reopened = observe(document, original, "target_reopened", True)
+        observe(document, original, "target_reopened", True)
         select(document, PEER)
-        peer_reopened = observe(document, PEER, "peer_reopened", True)
-        for live, persisted in ((target_after, target_reopened), (peer_after, peer_reopened)):
-            require(all(live[key] == persisted[key] for key in ("active", "mates", "instances")),
-                    "configuration mate or occurrence facts changed after reopen")
-        ticket.close("probe-close-readonly", reopened)
-        creation._close_source_after(ticket, "probe-readonly-remainder", source)
-        require(digest(path) == final and digest(baseline) == before and digest(source_path) == source_digest,
-                "readonly experiment changed persisted bytes")
-        record["complete"] = True
-        durable(journal, record)
-        return record
-    finally:
-        pythoncom.CoUninitialize()
+        observe(document, PEER, "peer_reopened", True)
+    durable(output / f"configuration-{phase}.json", record)
+
+
+def daemon_main(output, argv):
+    """Install a one-shot, ticket-local trigger on document.list in this process."""
+    from swcli import cli
+    from swcli.daemon import server
+
+    dispatch = server.execute_operation
+    seen = set()
+
+    def execute(app, operation, parameters, **context):
+        if operation == "document.list" and context["session_id"] == "assembly-mate-public":
+            for phase in ("write", "reopen"):
+                marker = output / f"configuration-{phase}-intent.json"
+                if phase in seen or not marker.is_file():
+                    continue
+                intent = json.loads(marker.read_bytes())
+                require(intent["phase"] == phase, "configuration trigger differs")
+                require(phase == "write" or "write" in seen, "configuration write was not attempted")
+                seen.add(phase)
+                try:
+                    worker(app, output, intent)
+                except Exception as error:
+                    durable(output / f"configuration-{phase}-error.json",
+                            dict(type=type(error).__name__, message=str(error)))
+                    raise
+                break
+        return dispatch(app, operation, parameters, **context)
+
+    server.execute_operation = execute
+    return cli.main(argv)
+
+
+def run(ticket, fixtures):
+    source_path, path, baseline, before = creation.setup(ticket, fixtures, "parallel")
+    source_digest = ticket.data["fixtures"][source_path.name]
+    source = ticket.open("probe-source", source_path, 1)
+    writable = creation._command(
+        ticket, "probe-writable", ["document", "open", str(path)], "document.open",
+        {"path": str(path), "read_only": False, "configuration": ""},
+    )["document"]
+    require(writable["modified"] is False and same_path(writable["path"], path), "wrong writable fixture")
+
+    def trigger(phase):
+        durable(ticket.output / f"configuration-{phase}-intent.json", dict(
+            phase=phase, source=str(source_path), source_configuration=ticket.data["configuration"],
+            source_sha256=source_digest, before=before, pid=ticket.report["host"]["pid"],
+        ))
+        ticket.cli(f"probe-{phase}-worker", ["document", "list"], operation="document.list")
+        return json.loads((ticket.output / f"configuration-{phase}.json").read_bytes())
+
+    record = trigger("write")
+    ticket.close("probe-close-written", writable)
+    creation._close_source_after(ticket, "probe-written-remainder", source)
+    source = ticket.open("probe-reopen-source", source_path, 1)
+    reopened = ticket.open("probe-reopen-readonly", path, 2)
+    require(reopened["document_id"] != writable["document_id"], "readonly reopen did not create a new document")
+    record["observations"].update(trigger("reopen")["observations"])
+    for config in ("target", "peer"):
+        live, persisted = (record["observations"][f"{config}_{phase}"] for phase in ("after", "reopened"))
+        require(all(live[key] == persisted[key] for key in ("active", "mates", "instances")),
+                "configuration mate or occurrence facts changed after reopen")
+    ticket.close("probe-close-readonly", reopened)
+    creation._close_source_after(ticket, "probe-readonly-remainder", source)
+    require(digest(path) == record["after"] and digest(baseline) == before and digest(source_path) == source_digest,
+            "readonly experiment changed persisted bytes")
+    record["complete"] = True
+    durable(ticket.output / "configuration-probe.json", record)
+    return record
 
 
 def audit(parent, report, data, result):
     """Check the diagnostic receipt and the public close/reopen evidence."""
-    import json
-
     evidence = json.loads((parent / "configuration-probe.json").read_bytes())
     require(evidence == report["configuration_probe"] and evidence.get("complete") is True,
             "configuration journal differs from the completed parent report")
@@ -187,6 +239,8 @@ def audit(parent, report, data, result):
     require(digest(work / "baseline.SLDASM") == evidence["before"]
             and digest(work / "mate-result.SLDASM") == evidence["after"] != evidence["before"]
             and evidence["source"] == data["fixtures"][creation.SOURCE], "configuration fixture hashes differ")
+    for phase in ("write", "reopen"):
+        result(f"probe-{phase}-worker")
     writable = result("probe-writable")["document"]
     reopened = result("probe-reopen-readonly")
     require(reopened["read_only"] is True and reopened["document"]["document_id"] != writable["document_id"],

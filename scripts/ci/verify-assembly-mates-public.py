@@ -310,6 +310,9 @@ class Run:
             self.endpoint = f"127.0.0.1:{port}"
             command = [sys.executable,"-u","-I","-m","swcli","daemon","serve","--host","127.0.0.1",
                        "--port",str(port),"--startup-timeout","120","--tray","off"]
+            if self.args.case == configuration_probe.CASE:
+                launcher = self.args.packet.resolve() / "run-assembly-mate-configuration-daemon.py"
+                command[3:5] = [str(launcher), str(self.output)]
             durable(self.output/"daemon-intent.json",dict(argv=command,packet_sha=self.args.packet_sha))
             launched = datetime.now(timezone.utc).timestamp()
             with (self.output/"daemon.stdout").open("xb") as stdout, (self.output/"daemon.stderr").open("xb") as stderr:
@@ -359,6 +362,18 @@ class Run:
             first = error
             self.report["first_error"] = self.report["first_error"] or dict(type=type(error).__name__,message=str(error))
         finally:
+            if self.args.case == configuration_probe.CASE and first is not None and handle is not None:
+                try:
+                    stop = self.cli("diagnostic-daemon-stop", ["daemon", "stop"])
+                    require(stop["success"] is True and stop["result"]["stopping"] is True,
+                            "diagnostic daemon stop failed")
+                    require(win32event.WaitForSingleObject(handle, int(min(120, self.remaining()) * 1000))
+                            == win32event.WAIT_OBJECT_0, "diagnostic CAD exit unknown")
+                    self.report["held_cad_exit"] = win32process.GetExitCodeProcess(handle)
+                    self.report["daemon_exit"] = daemon.wait(timeout=min(120, self.remaining()))
+                    self.report["native_after"] = solidworks_process_ids()
+                except Exception as error:
+                    self.report["cleanup_errors"].append(dict(type=type(error).__name__, message=str(error)))
             cleanups = [resource.close for resource in (self.proxy,) if resource is not None]
             if handle is not None:
                 cleanups.append(handle.Close)
