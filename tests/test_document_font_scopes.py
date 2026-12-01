@@ -720,7 +720,7 @@ class FontScopeTests(unittest.TestCase):
         params = self.general_request(before, field="height_mm", value=4.5)
         context = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
         for variant in (dict(params, value=4.0), dict(params, value=True),
-                        dict(params, field="height_points", value=21), dict(params, field="bold", value=True)):
+                        dict(params, field="height_points", value=21), dict(params, field="italic", value=True)):
             with self.assertRaises(ValueError):
                 validate_operation_request("document.font-scope-set", variant, **context)
         wrong_legacy = deepcopy(before)
@@ -809,6 +809,107 @@ class FontScopeTests(unittest.TestCase):
         validate_operation_result("document.font-scope-set", result)
         self.document.SetSaveFlag.assert_not_called()
 
+    def test_general_bold_via_cli_single_setter_and_both_same_value_guards(self):
+        before = self.prepare_general_height_edit()
+        self.extension.GetUserPreferenceTextFormat.side_effect = self.get_font
+        request = self.general_request(before, field="bold", value=True)
+        args = build_parser().parse_args([
+            "document", "font-scope-set", "general_table", "bold", "true",
+            "--if-fonts", json.dumps(before), "--if-general-table", json.dumps(request["expected_general_table"]),
+            "--document", self.entry.document_id, "--if-update-stamp", "7", "--lease", self.lease["lease_id"], "--json",
+        ])
+        self.assertEqual(_typed_operation(args)[1], request)
+        context = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
+        for invalid in (1, 0, "true"):
+            with self.assertRaises(ValueError):
+                validate_operation_request("document.font-scope-set", dict(request, value=invalid), **context)
+        initial = self.operation("document.font-scope-set", dict(request, value=False))
+        self.assertTrue(initial["ok"], initial)
+        self.assertFalse(initial["changed"])
+        validate_operation_result("document.font-scope-set", initial)
+        self.assert_no_mutation()
+
+        local, linear = deepcopy(self.local), deepcopy(self.native["linear"])
+        result = self.operation("document.font-scope-set", request)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["changed"])
+        validate_operation_result("document.font-scope-set", result)
+        final = {**request["expected_general_table"], "bold": True}
+        self.assertEqual(result["general_table"], final)
+        self.assertEqual(result["before"], result["fonts"])
+        self.assertEqual((self.local, self.native["linear"]), (local, linear))
+        self.assertEqual([write for obj in self.objects for write in obj.writes], [("Bold", True)])
+        self.assertEqual(self.extension.SetUserPreferenceTextFormat.call_args.args[:2], (7, 0))
+
+        target = self.operation("document.font-scope-set", dict(request, expected_general_table=final))
+        self.assertTrue(target["ok"], target)
+        self.assertFalse(target["changed"])
+        validate_operation_result("document.font-scope-set", target)
+        self.modified = False
+        reverse = self.operation("document.font-scope-set", dict(request, expected_general_table=final, value=False))
+        self.assertEqual(reverse["error"]["type"], "DocumentFontScopeNotCalibrated")
+        self.assertEqual(reverse["mutation"], {"attempted": False, "may_have_changed": False})
+        self.extension.SetUserPreferenceTextFormat.assert_called_once()
+        self.document.SetSaveFlag.assert_called_once()
+
+        for edit in (dict(height_points=14), dict(height_mode="points"), dict(italic=True)):
+            modified = {**final, **edit}
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("document.font-scope-set", dict(
+                    result, general_table=modified, observed_general_table=modified))
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("document.font-scope-set", dict(
+                result, before_general_table=final, general_table=request["expected_general_table"],
+                observed_general_table=request["expected_general_table"]))
+
+    def test_general_bold_native_cas_and_unmeasured_profiles_stop_before_write(self):
+        before = self.prepare_general_height_edit()
+        self.extension.GetUserPreferenceTextFormat.side_effect = self.get_font
+        request = self.general_request(before, field="bold", value=True)
+        changed = deepcopy(before)
+        changed["tables"]["bold"] = not before["tables"]["bold"]
+        for edit in (dict(expected_fonts=changed),
+                     dict(expected_general_table={**request["expected_general_table"], "bold": True})):
+            refused = self.operation("document.font-scope-set", dict(request, **edit))
+            self.assertEqual(refused["error"]["type"], "DocumentFontScopeConflict")
+            self.assertEqual(refused["mutation"], {"attempted": False, "may_have_changed": False})
+
+        for overrides in (dict(TypeFaceName="Arial", CharHeightInPts=14),
+                          dict(CharHeight=0.0045, CharHeightInPts=17),
+                          dict(CharHeightInPts=22, IsHeightSpecifiedInPts=True),
+                          dict(Italic=True)):
+            with self.subTest(overrides=overrides), patch.dict(self.native["general_table"], overrides), \
+                    patch.dict(self.table_format, overrides), patch.dict(self.left_format, overrides):
+                invalid = self.general_request(before, field="bold", value=True)
+                refused = self.operation("document.font-scope-set", invalid)
+                self.assertEqual(refused["error"]["type"], "DocumentFontScopeNotCalibrated")
+                self.assertEqual(refused["mutation"], {"attempted": False, "may_have_changed": False})
+        self.assert_no_mutation()
+
+    def test_general_bold_rejects_inactive_height_and_protected_native_drift(self):
+        for changed in ("inactive_points", "linear", "local"):
+            with self.subTest(changed=changed):
+                before = self.prepare_general_height_edit()
+                self.extension.GetUserPreferenceTextFormat.side_effect = self.get_font
+
+                def commit(*args):
+                    self.commit_general(*args)
+                    if changed == "inactive_points":
+                        for font in (self.native["general_table"], self.table_format, self.left_format):
+                            font["CharHeightInPts"] = 14
+                    elif changed == "linear":
+                        self.native["linear"]["Italic"] = True
+                    else:
+                        self.local["Italic"] = True
+                    return True
+
+                self.extension.SetUserPreferenceTextFormat.side_effect = commit
+                result = self.operation("document.font-scope-set", self.general_request(before, field="bold", value=True))
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(result["mutation"], {"attempted": True, "may_have_changed": True})
+                self.document.SetSaveFlag.assert_not_called()
+                validate_operation_result("document.font-scope-set", result)
+
     def test_general_write_via_dispatcher_and_cli_keeps_legacy_receipt_separate(self):
         before = self.prepare_general_write()
         original_local = deepcopy(self.local)
@@ -828,7 +929,7 @@ class FontScopeTests(unittest.TestCase):
                         dict(noop, observed_general_table=noop["general_table"])):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result("document.font-scope-set", invalid)
-        for profile in ({"height_points": 14}, {"height_mm": 4.0}, {"bold": True}):
+        for profile in ({"height_points": 14}, {"height_mm": 4.0}, {"italic": True}):
             invented_font = {**noop["general_table"], **profile}
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result("document.font-scope-set", dict(
@@ -878,7 +979,7 @@ class FontScopeTests(unittest.TestCase):
                 self.assertFalse(result["ok"], result)
                 self.assertEqual(result["mutation"], dict(attempted=False, may_have_changed=False))
         ctx = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
-        for invalid in (dict(params, field="bold", value=True), dict(params, value="Courier New"),
+        for invalid in (dict(params, field="italic", value=True), dict(params, value="Courier New"),
                         dict(params, scope="notes")):
             with self.assertRaises(ValueError):
                 validate_operation_request("document.font-scope-set", invalid, **ctx)

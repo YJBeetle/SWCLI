@@ -26,6 +26,7 @@ GENERAL_TABLE_RELATED_PREFERENCES = (
     "swDetailingRevisionTableTextFormat", "swDetailingTitleBlockTableTextFormat",
 )
 GENERAL_TABLE_TYPEFACES = ("Century Gothic", "Arial")
+GENERAL_TABLE_BOLD_TRANSITION = (False, True)
 GENERAL_TABLE_HEIGHT_MM_INACTIVE_POINTS = {3.5: 13, 4.5: 17}
 GENERAL_TABLE_HEIGHT_MM_TRANSITION = tuple(GENERAL_TABLE_HEIGHT_MM_INACTIVE_POINTS)
 GENERAL_TABLE_TARGET_POINTS = 22
@@ -42,6 +43,7 @@ DRAWING_FONT_WRITE_VALUES = {
     GENERAL_TABLE_SCOPE: {
         "typeface": GENERAL_TABLE_TYPEFACES, "height_mm": GENERAL_TABLE_HEIGHT_MM_TRANSITION,
         "height_points": (GENERAL_TABLE_TARGET_POINTS,),
+        "bold": GENERAL_TABLE_BOLD_TRANSITION,
     },
     LINEAR_SCOPE: {
         "typeface": GENERAL_TABLE_TYPEFACES, "height_mm": LINEAR_HEIGHT_MM_TRANSITION,
@@ -70,6 +72,10 @@ NATIVE_FONT_WRITE_PROFILES = {
         "height_points_native_evidence": {
             "native_evidence_head": "82661820e048a4a5f241458742b0fd2b44fa05db",
             "native_artifact_sha256": "37428bdb257cb9197e0aade24d99cbab7022b0532aead5b0818d10c6577a479e",
+        },
+        "bold_native_evidence": {
+            "native_evidence_head": "82661820e048a4a5f241458742b0fd2b44fa05db",
+            "native_artifact_sha256": "9dcb88120826f453e29df54bf8ea78db9c272d4e5ea2992604814bfdae4ce835",
         },
     },
     LINEAR_SCOPE: {
@@ -159,6 +165,11 @@ def linear_points_target_supported(font):
             and (font["height_mode"], font["height_points"], font["height_mm"]) ==
                 ("points", LINEAR_TARGET_POINTS, LINEAR_TARGET_POINTS_HEIGHT_M * 1000.0)
             and all(font[field] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()))
+
+
+def general_table_bold_snapshot_supported(font):
+    return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
+            and drawing_typeface_snapshot_supported({**font, "bold": False}))
 
 
 def general_table_points_source_supported(font):

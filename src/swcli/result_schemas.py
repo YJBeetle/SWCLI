@@ -21,6 +21,7 @@ from .document_font_scopes import (
     drawing_typeface_snapshot_supported, linear_height_mm_snapshot_supported,
     linear_points_source_supported, linear_points_target_supported,
     font_schema, font_scopes_schema, general_table_height_mm_snapshot_supported,
+    GENERAL_TABLE_BOLD_TRANSITION, general_table_bold_snapshot_supported,
     general_table_points_source_supported, general_table_points_target_supported, validate_font_scopes,
 )
 from .font_snapshot import FONT_WRITABLE_FIELDS, font_unrequested_fields_match, validate_font_snapshot
@@ -3580,6 +3581,9 @@ def validate_operation_result(name: str, result: Any) -> None:
                 if scope == GENERAL_TABLE_SCOPE and field == "height_mm":
                     supported = general_table_height_mm_snapshot_supported
                     transition = GENERAL_TABLE_HEIGHT_MM_TRANSITION
+                elif scope == GENERAL_TABLE_SCOPE and field == "bold":
+                    supported = general_table_bold_snapshot_supported
+                    transition = GENERAL_TABLE_BOLD_TRANSITION
                 elif scope == LINEAR_SCOPE and field == "height_mm":
                     supported = linear_height_mm_snapshot_supported
                     transition = LINEAR_HEIGHT_MM_TRANSITION
