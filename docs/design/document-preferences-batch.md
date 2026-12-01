@@ -19,3 +19,5 @@
 同值请求必须使用新鲜完整CAS，在clean文档上保持描述符且零属性赋值、零原生setter、零SaveFlag。失败在首次原因停止，并保留是否已经尝试/可能改变的回执；乐观CAS不等于对所有原生客户端的全局原子锁。
 
 安装后的公共门禁复用已准备的P/A/D输入与同一owned隐藏daemon，三组分别保持600秒请求、1800秒组预算。字体每字段独立另存只读重开；标准每个有限转换独立另存只读重开；显示比较全部适用字段后另存重开。每组另核显式lease、版本戳、值冲突、后台状态、clean/dirty同值零写、fresh文档ID、原输入hash、所有保存文件hash与零件几何。公共native trace逐请求核完整getter周期、唯一写入、partial信息及清理，不以私有校准代替公共验收。
+
+`document.drafting-standard-identity` 是独立只读查询，CLI 为 `swcli document drafting-standard-identity`，返回原样 `native_name` 与 `native_value`。这两个字段是原生观察，不是可用于标准写入的 CAS snapshot，也不据此推断标准文件路径或标准类型。`document.drafting-standard` 和写入的现有契约不变；无法验证为内置标准的身份依然不能进入既有写操作。

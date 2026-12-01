@@ -68,6 +68,7 @@ from ..hosts.windows_document_display_options import (
 )
 from ..hosts.windows_document_drafting_standard import (
     read_document_drafting_standard_windows, set_document_drafting_standard_windows,
+    read_document_drafting_standard_identity_windows,
 )
 from ..hosts.windows_parts import (
     create_box_part_windows_with_handle,
@@ -810,6 +811,14 @@ def document_drafting_standard(context: OperationContext, values: Dict[str, Any]
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
     result = read_document_drafting_standard_windows(app=context.app, document=context.entry.document)
+    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+
+
+@_register_handler
+def document_drafting_standard_identity(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result = read_document_drafting_standard_identity_windows(app=context.app, document=context.entry.document)
     return _with_document(result, context.documents, context.entry, session_id=context.session_id)
 
 

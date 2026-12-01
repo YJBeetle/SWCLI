@@ -1988,7 +1988,7 @@ _RESULT_FIELDS["feature.revolve"] = (
 _DOCUMENT_PREFERENCE_OPERATIONS = (
     "document.annotation-font", "document.annotation-font-set",
     "document.display-options", "document.display-option-set",
-    "document.drafting-standard", "document.drafting-standard-set",
+    "document.drafting-standard", "document.drafting-standard-set", "document.drafting-standard-identity",
 )
 for _preference_operation in _DOCUMENT_PREFERENCE_OPERATIONS:
     _preference_fields, _preference_required = document_preference_result_fields(_preference_operation)
