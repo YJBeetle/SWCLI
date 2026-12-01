@@ -8,7 +8,7 @@ import shutil
 from .assembly_target_public_plan import digest, durable, require
 
 CASES = {"create-coincident": "coincident", "create-concentric": "concentric",
-         "create-distance": "distance", "create-angle": "angle"}
+         "create-distance": "distance", "create-angle": "angle", "create-parallel": "parallel"}
 DISTANCE_MM = 7.5
 DISTANCE_TOLERANCE_MM = 1e-5
 SOURCE = "coincident-aligned-component.SLDPRT"

@@ -4,6 +4,8 @@ from copy import deepcopy
 from functools import lru_cache
 import json
 from math import isclose, dist, radians
+from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
+from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .revolve_geometry import (
     STANDARD_PLANE_REVOLVE_ANGLE, STANDARD_REVOLVE_FRAMES, PARTIAL_REVOLVE_ANGLES,
@@ -19,9 +21,11 @@ from .document_font_scopes import (
     DRAWING_FONT_CAS, DRAWING_FONT_WRITE_VALUES, FONT_SCOPES, GENERAL_TABLE_HEIGHT_MM_TRANSITION,
     GENERAL_TABLE_SCOPE, GENERAL_TABLE_TYPEFACES, FONT_WRITE_SCOPES, LINEAR_SCOPE, LINEAR_HEIGHT_MM_TRANSITION,
     drawing_typeface_snapshot_supported, linear_height_mm_snapshot_supported,
-    LINEAR_BOLD_TRANSITION, linear_bold_snapshot_supported, linear_points_source_supported, linear_points_target_supported,
+    LINEAR_BOLD_TRANSITION, LINEAR_ITALIC_TRANSITION, linear_bold_snapshot_supported,
+    linear_italic_snapshot_supported, linear_points_source_supported, linear_points_target_supported,
     font_schema, font_scopes_schema, general_table_height_mm_snapshot_supported,
-    GENERAL_TABLE_BOLD_TRANSITION, general_table_bold_snapshot_supported,
+    GENERAL_TABLE_BOLD_TRANSITION, GENERAL_TABLE_ITALIC_TRANSITION,
+    general_table_bold_snapshot_supported, general_table_italic_snapshot_supported,
     general_table_points_source_supported, general_table_points_target_supported, validate_font_scopes,
 )
 from .font_snapshot import FONT_WRITABLE_FIELDS, font_unrequested_fields_match, validate_font_snapshot
@@ -1866,6 +1870,32 @@ _RESULT_FIELDS["feature.chamfer"] = _edge_feature_fields("distance_mm", {
     "angle_deg": {"type": "number", "exclusiveMinimum": 0},
 })
 
+_SHELL_MUTATION = ("attempted", "may_have_changed", "feature_identified")
+_SHELL_PROOF = {
+    "thickness_mm": NUMBER,
+    "direction": {"const": "inward"},
+    "removed_faces": {"const": 1},
+    "multiple_thickness_faces": {"const": 0},
+    "opening_face_verified": {"const": True},
+    "rim_loop_count": {"const": 2},
+    "solid_body_count": {"const": 1},
+}
+_SHELL_FIELDS = {
+    "entity_id": {"type": "string", "pattern": "^e-[a-z0-9]{6}$"},
+    "thickness_mm": {"type": "number", "minimum": 2, "maximum": 2},
+    "mutation": _object({key: BOOL for key in _SHELL_MUTATION}, _SHELL_MUTATION),
+    "feature": _object({"name": STRING, "type": STRING,
+                        "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"}}),
+    "verification": _object(_SHELL_PROOF, tuple(_SHELL_PROOF)),
+    "diagnostics": DIAGNOSTICS,
+    "before_volume_mm3": NUMBER,
+    "after_volume_mm3": NUMBER,
+    "cleanup_errors": {"type": "array", "items": _object(
+        {"stage": STRING, "error": STRING}, ("stage", "error"))},
+}
+_RESULT_FIELDS["feature.shell"] = (_SHELL_FIELDS, tuple(_SHELL_FIELDS))
+
+
 _PATTERN_MUTATION = ("attempted", "creation_returned", "may_have_changed")
 _PATTERN_VERIFICATION = ("passed", "seed_matches", "direction_matches", "pitch_mm",
                          "total_instances", "hole_centers_x_mm")
@@ -1891,6 +1921,41 @@ _PATTERN_FIELDS = {
         {"stage": STRING, "error": STRING}, ("stage", "error"))},
 }
 _RESULT_FIELDS["feature.linear-pattern"] = (_PATTERN_FIELDS, tuple(_PATTERN_FIELDS))
+_CIRCULAR_VERIFICATION = ("passed", "seed_matches", "axis_matches", "pitch_deg",
+                          "total_instances", "hole_centers_xy_mm")
+_CIRCULAR_PITCH = {"type": "number", "enum": [pitch for pitch, _ in CIRCULAR_PATTERN_PAIRS]}
+_CIRCULAR_COUNT = {"type": "integer", "enum": [count for _, count in CIRCULAR_PATTERN_PAIRS]}
+_CIRCULAR_FIELDS = {
+    **{key: value for key, value in _PATTERN_FIELDS.items() if key not in ("pitch_mm", "verification")},
+    "pitch_deg": _CIRCULAR_PITCH,
+    "total_instances": _CIRCULAR_COUNT,
+    "verification": _object({
+        **{key: {"const": True} for key in _CIRCULAR_VERIFICATION[:3]},
+        "pitch_deg": _CIRCULAR_PITCH,
+        "total_instances": _CIRCULAR_COUNT,
+        "hole_centers_xy_mm": {"type": "array", "minItems": 2, "maxItems": 3, "items": {
+            "type": "array", "minItems": 2, "maxItems": 2, "items": NUMBER,
+        }},
+    }, _CIRCULAR_VERIFICATION),
+}
+_RESULT_FIELDS["feature.circular-pattern"] = (_CIRCULAR_FIELDS, tuple(_CIRCULAR_FIELDS))
+
+_MIRROR_VERIFICATION = {
+    **{key: {"const": True} for key in ("passed", "seed_matches", "plane_matches", "neighbors_preserved")},
+    "geometry_pattern": {"const": False},
+    "body_count": {"const": 1},
+    "hole_centers_x_mm": {"type": "array", "minItems": 2, "maxItems": 2, "items": NUMBER},
+}
+_MIRROR_FIELDS = {
+    **{key: _PATTERN_FIELDS[key] for key in ("feature_id", "feature", "mutation", "rebuilt", "diagnostics",
+                                           "before_volume_mm3", "after_volume_mm3", "cleanup_errors")},
+    "plane": {"const": "right"},
+    "definition": _object({"plane_type": INTEGER, "plane_matches": BOOL,
+                           "seed_count": INTEGER, "seed_matches": BOOL, "geometry_pattern": BOOL}),
+    "verification": _object(_MIRROR_VERIFICATION, tuple(_MIRROR_VERIFICATION)),
+}
+_RESULT_FIELDS["feature.mirror"] = (_MIRROR_FIELDS, tuple(_MIRROR_FIELDS))
+
 
 
 
@@ -1919,6 +1984,31 @@ _RESULT_FIELDS["feature.sweep"] = (
     },
     ("document", "sketch_id", "path_sketch_id", "mutation", "cleanup_errors",
      "feature", "definition", "metrics", "diagnostics"),
+)
+
+_RESULT_FIELDS[WELDMENT_OPERATION] = (
+    {
+        "mutation": _RESULT_FIELDS["feature.sweep"][0]["mutation"],
+        "cleanup_errors": _REVOLVE_CLEANUP,
+        "feature": _RESULT_FIELDS["feature.sweep"][0]["feature"],
+        "profile": _object({
+            "file": {"const": PROFILE_FILE},
+            "configuration": {"const": PROFILE_CONFIGURATION},
+            "sha256": {"const": PROFILE_SHA256},
+        }, ("file", "configuration", "sha256")),
+        "path_length_mm": {"const": PATH_LENGTH_MM},
+        "solid_bodies": {"const": 1},
+        "configurations": _object(
+            {"original": STRING, "as_machined": STRING, "as_welded": STRING},
+            ("original", "as_machined", "as_welded"),
+        ),
+        "cut_list": _object({
+            "populated_folders": {"const": 1},
+            "body_count": {"const": 1},
+            "update_returned": BOOL,
+        }, ("populated_folders", "body_count", "update_returned")),
+    },
+    ("document", "mutation", "cleanup_errors", "feature", "profile", "path_length_mm", "solid_bodies", "cut_list", "configurations"),
 )
 
 _LOFT_DEFINITION = _object({
@@ -1950,6 +2040,26 @@ _RESULT_FIELDS["feature.loft"] = (
     },
     ("document", "sketch_id", "end_sketch_id", "mutation", "cleanup_errors",
      "feature", "definition", "metrics", "bounding_box", "diagnostics"),
+)
+
+
+_RESULT_FIELDS["feature.sheet-metal-base-flange"] = (
+    {
+        "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
+        "mutation": _RESULT_FIELDS["feature.sweep"][0]["mutation"],
+        "cleanup_errors": _REVOLVE_CLEANUP,
+        "feature": _RESULT_FIELDS["feature.sweep"][0]["feature"],
+        "definition": _object({
+            "thickness_mm": {"type": "number", "minimum": 1.499999, "maximum": 1.500001},
+            "bend_radius_mm": {"type": "number", "minimum": 0.999999, "maximum": 1.000001},
+            "k_factor": {"type": "number", "minimum": 0.399999999, "maximum": 0.400000001},
+            "sheet_metal": {"const": True},
+            "flat_pattern_suppressed": {"const": True},
+        }, ("thickness_mm", "bend_radius_mm", "k_factor", "sheet_metal", "flat_pattern_suppressed")),
+        "metrics": _FEATURE_DEPTH_METRICS,
+        "diagnostics": DIAGNOSTICS,
+    },
+    ("document", "sketch_id", "mutation", "cleanup_errors", "feature", "definition", "metrics", "diagnostics"),
 )
 
 
@@ -2069,6 +2179,13 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         schema["required"].append("mutation")
     if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE):
         schema["required"].extend(("mutation", "cleanup_errors"))
+    if name == WELDMENT_OPERATION:
+        schema["required"].extend(("mutation", "cleanup_errors"))
+        schema["then"]["properties"] = {
+            "cleanup_errors": {"maxItems": 0},
+            "feature": {"required": ["name", "type", "feature_id"], "properties": {"type": {"const": "WeldMemberFeat"}}},
+            "mutation": {"properties": {key: {"const": True} for key in _SWEEP_MUTATION_KEYS}},
+        }
     if name == "feature.loft":
         schema["required"].extend(("sketch_id", "end_sketch_id", "mutation", "cleanup_errors"))
         schema["then"]["properties"] = {
@@ -2084,6 +2201,16 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "feature": {"required": ["name", "type", "feature_id"], "properties": {"type": {"const": "Sweep"}}},
             "definition": {"required": list(_SWEEP_DEFINITION), "properties": _SWEEP_DEFINITION},
             "mutation": {"properties": {key: {"const": True} for key in _SWEEP_MUTATION_KEYS}},
+            "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False}}},
+        }
+    if name == "feature.sheet-metal-base-flange":
+        schema["required"].extend(("sketch_id", "mutation", "cleanup_errors"))
+        schema["then"]["properties"] = {
+            "cleanup_errors": {"maxItems": 0},
+            "feature": {"required": ["name", "type", "feature_id"], "properties": {"type": {"const": "SMBaseFlange"}}},
+            "mutation": {"properties": {key: {"const": True} for key in _SWEEP_MUTATION_KEYS}},
+            "metrics": {"properties": {"solid_body_count": {"const": 1},
+                                       "volume_mm3": {"minimum": 4799.99, "maximum": 4800.01}}},
             "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False}}},
         }
     if name == "feature.revolve":
@@ -2190,12 +2317,53 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "else": {"properties": {"mutation": {"properties": {
                 "attempted": {"const": False}, "may_have_changed": {"const": False}}}}},
         }]
-    if name == "feature.linear-pattern":
+    pattern_types = {"feature.linear-pattern": "LPattern", "feature.circular-pattern": "CirPattern",
+                     "feature.mirror": "MirrorPattern"}
+    if name == "feature.mirror":
+        schema["required"].extend(("feature_id", "plane", "mutation", "cleanup_errors"))
+    if name in pattern_types:
+        feature_type = pattern_types[name]
         schema["then"]["properties"] = {
             "feature": {"required": ["name", "type", "feature_id"],
-                        "properties": {"type": {"const": "LPattern"}}},
+                        "properties": {"type": {"const": feature_type}}},
             "mutation": {"properties": {key: {"const": True} for key in _PATTERN_MUTATION}},
             "rebuilt": {"const": True},
+            "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False},
+                                             "issue_count": {"const": 0}, "issues": {"maxItems": 0}}},
+            "cleanup_errors": {"maxItems": 0},
+        }
+    if name == "feature.circular-pattern":
+        schema["description"] = CIRCULAR_PATTERN_DESCRIPTION
+        schema["allOf"] = [
+            {
+                "if": {"anyOf": [
+                    {"required": ["pitch_deg"], "properties": {"pitch_deg": {"const": pitch}}},
+                    {"required": ["total_instances"], "properties": {"total_instances": {"const": count}}},
+                ]},
+                "then": {"properties": {
+                    "pitch_deg": {"const": pitch},
+                    "total_instances": {"const": count},
+                    "verification": {"properties": {
+                        "pitch_deg": {"const": pitch},
+                        "total_instances": {"const": count},
+                        "hole_centers_xy_mm": {"minItems": count, "maxItems": count},
+                    }},
+                }},
+            }
+            for pitch, count in CIRCULAR_PATTERN_PAIRS
+        ]
+    if name == "feature.mirror":
+        observed = {"plane_type": 1, "plane_matches": True, "seed_count": 1,
+                    "seed_matches": True, "geometry_pattern": False}
+        schema["then"]["properties"]["definition"] = {
+            "required": list(observed),
+            "properties": {key: {"const": value} for key, value in observed.items()},
+        }
+    if name == "feature.shell":
+        schema["then"]["properties"] = {
+            "feature": {"required": ["name", "type", "feature_id"],
+                        "properties": {"type": {"const": "Shell"}}},
+            "mutation": {"properties": {key: {"const": True} for key in _SHELL_MUTATION}},
             "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False},
                                              "issue_count": {"const": 0}, "issues": {"maxItems": 0}}},
             "cleanup_errors": {"maxItems": 0},
@@ -3584,12 +3752,18 @@ def validate_operation_result(name: str, result: Any) -> None:
                 elif scope == GENERAL_TABLE_SCOPE and field == "bold":
                     supported = general_table_bold_snapshot_supported
                     transition = GENERAL_TABLE_BOLD_TRANSITION
+                elif scope == GENERAL_TABLE_SCOPE and field == "italic":
+                    supported = general_table_italic_snapshot_supported
+                    transition = GENERAL_TABLE_ITALIC_TRANSITION
                 elif scope == LINEAR_SCOPE and field == "height_mm":
                     supported = linear_height_mm_snapshot_supported
                     transition = LINEAR_HEIGHT_MM_TRANSITION
                 elif scope == LINEAR_SCOPE and field == "bold":
                     supported = linear_bold_snapshot_supported
                     transition = LINEAR_BOLD_TRANSITION
+                elif scope == LINEAR_SCOPE and field == "italic":
+                    supported = linear_italic_snapshot_supported
+                    transition = LINEAR_ITALIC_TRANSITION
                 else:
                     supported = drawing_typeface_snapshot_supported
                     transition = GENERAL_TABLE_TYPEFACES
@@ -3844,6 +4018,41 @@ def validate_operation_result(name: str, result: Any) -> None:
                 or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
                 or not isclose(result["after_volume_mm3"], 18000 - 48 * pi, rel_tol=0, abs_tol=1e-5)):
             raise OperationResultInvalid("feature.linear-pattern: inconsistent seed, centers or volume")
+    if name == "feature.circular-pattern" and result["ok"] is True:
+        from math import pi, sqrt
+
+        diagonal = sqrt(3)
+        centers = (
+            (-30 + (11 - 3 * diagonal) / 2, -15 + (11 * diagonal + 3) / 2),
+            (-30 + (11 * diagonal - 3) / 2, -15 + (11 + 3 * diagonal) / 2),
+            (-19, -12),
+        )
+        if result["pitch_deg"] == 45:
+            centers = ((-30 + 4 * sqrt(2), -15 + 7 * sqrt(2)), (-19, -12))
+        actual_centers = result["verification"]["hole_centers_xy_mm"]
+        if (result["feature_id"] == result["feature"]["feature_id"]
+                or any(not isclose(value, target, rel_tol=0, abs_tol=1e-5)
+                       for actual, expected in zip(actual_centers, centers)
+                       for value, target in zip(actual, expected))
+                or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
+                or not isclose(result["after_volume_mm3"], 18000 - result["total_instances"] * 16 * pi, rel_tol=0, abs_tol=1e-5)):
+            raise OperationResultInvalid("feature.circular-pattern: inconsistent seed, centers or volume")
+    if name == "feature.mirror" and result["ok"] is True:
+        from math import pi
+        if (result["feature_id"] == result["feature"]["feature_id"]
+                or any(not isclose(actual, expected, rel_tol=0, abs_tol=1e-5)
+                       for actual, expected in zip(result["verification"]["hole_centers_x_mm"], (-10, 10)))
+                or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
+                or not isclose(result["after_volume_mm3"], 18000 - 32 * pi, rel_tol=0, abs_tol=1e-5)):
+            raise OperationResultInvalid("feature.mirror: inconsistent seed, centers or volume")
+    if name == "feature.shell" and result["ok"] is True:
+        if any(not isclose(actual, expected, rel_tol=0, abs_tol=tolerance)
+               for actual, expected, tolerance in (
+                   (result["verification"]["thickness_mm"], 2, 1e-9),
+                   (result["before_volume_mm3"], 12000, 1e-5),
+                   (result["after_volume_mm3"], 4512, 1e-5),
+               )):
+            raise OperationResultInvalid("feature.shell: inconsistent wall thickness or volume")
     if name == "feature.chamfer" and result["ok"] is True:
         proof = result["verification"]
         if (result["distance_mm"] != 2.54

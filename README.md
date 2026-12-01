@@ -800,6 +800,29 @@ Exact formal-version evidence is in the
 
 ## Feature operations (since v0.1.0a4)
 
+The current Windows daemon supports `feature circular-pattern` for the verified
+4 mm diameter, 4 mm deep blind cut centered at (−19, −12) mm in the
+single-solid 60 × 30 × 10 mm fixture.
+Use the registered cut feature ID and the registered vertical axis edge at
+X = −30 mm, Y = −15 mm. The supported pitch/count pairs are **30° with 3 total
+instances** and **45° with 2 total instances**. The total includes the seed.
+Both create instances counterclockwise about global +Z. The request requires an
+explicit document ID, its active lease token, and its current update stamp.
+
+```powershell
+swcli feature circular-pattern $seedId $axisEdgeId --pitch-deg 45 --total-instances 2 --document $documentId --if-update-stamp $stamp --lease $lease --json
+```
+
+The Python SDK exposes `client.feature.circular_pattern(...)`. MCP uses
+`execute` with operation `feature.circular-pattern` and
+`parameters: {"feature_id": "f-…", "entity_id": "e-…", "pitch_deg": 45, "total_instances": 2}`.
+Send the document, update stamp, and lease in the normal request context.
+Use `capabilities` to inspect the two exact combinations. On success, the
+receipt echoes the pair and verifies the axis, seed, and hole centers.
+Reusing a request ID with identical inputs replays the original receipt. If a
+write fails, inspect `mutation.may_have_changed` before retrying.
+
+
 ```powershell
 swcli document create --json
 $rectangle = swcli sketch rectangle --plane front --width-mm 100 --height-mm 50 --json | ConvertFrom-Json

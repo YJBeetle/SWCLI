@@ -11,6 +11,7 @@ import sys
 import uuid
 from typing import Any, Dict, Optional, Sequence, Tuple
 
+from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from . import PROTOCOL_VERSION, __version__
 from .hosts import (
     RENDER_VIEWS,
@@ -223,15 +224,17 @@ def build_parser() -> argparse.ArgumentParser:
     use_parser.add_argument("document_id")
     use_parser.add_argument("--json", action="store_true", dest="as_json")
 
-    def add_document_target(command_parser: argparse.ArgumentParser) -> None:
+    def add_document_target(command_parser: argparse.ArgumentParser, *, required=False) -> None:
         command_parser.add_argument(
             "--document",
             dest="document_id",
-            help="target a d-... document ID, or 'active' for this command only",
+            required=required,
+            help=("target an explicit d-... document ID" if required
+                  else "target a d-... document ID, or 'active' for this command only"),
         )
 
-    def add_document_selector(command_parser: argparse.ArgumentParser, *, require_stamp=False) -> None:
-        add_document_target(command_parser)
+    def add_document_selector(command_parser: argparse.ArgumentParser, *, require_stamp=False, require_id=False) -> None:
+        add_document_target(command_parser, required=require_id)
         command_parser.add_argument(
             "--if-update-stamp",
             type=int,
@@ -866,6 +869,23 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(pattern_parser)
     add_lease_token(pattern_parser)
     pattern_parser.add_argument("--json", action="store_true", dest="as_json")
+    pattern_parser = feature_commands.add_parser(
+        "circular-pattern", help="pattern the verified blind cut with 30 degrees/3 or 45 degrees/2")
+    pattern_parser.add_argument("feature_id")
+    pattern_parser.add_argument("entity_id")
+    pattern_parser.add_argument("--pitch-deg", type=float, required=True, help="30 with 3 instances, or 45 with 2")
+    pattern_parser.add_argument("--total-instances", type=int, required=True, help="total count including the seed")
+    add_document_selector(pattern_parser)
+    add_lease_token(pattern_parser)
+    pattern_parser.add_argument("--json", action="store_true", dest="as_json")
+    mirror_parser = feature_commands.add_parser(
+        "mirror", help="mirror the verified blind cut across the standard right plane"
+    )
+    mirror_parser.add_argument("feature_id")
+    mirror_parser.add_argument("--plane", choices=("right",), required=True)
+    add_document_selector(mirror_parser)
+    add_lease_token(mirror_parser)
+    mirror_parser.add_argument("--json", action="store_true", dest="as_json")
     chamfer_parser = feature_commands.add_parser(
         "chamfer", help="create a fixed 2.54 mm / 45 degree chamfer on the verified box edge"
     )
@@ -874,6 +894,24 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(chamfer_parser)
     add_lease_token(chamfer_parser)
     chamfer_parser.add_argument("--json", action="store_true", dest="as_json")
+
+    shell_parser = feature_commands.add_parser(
+        "shell", help="create a 2 mm inward shell through the fixed box's +Z face"
+    )
+    shell_parser.add_argument("entity_id")
+    shell_parser.add_argument("--thickness-mm", type=float, required=True)
+    add_document_selector(shell_parser, require_stamp=True)
+    add_lease_token(shell_parser, required=True)
+    shell_parser.add_argument("--json", action="store_true", dest="as_json")
+
+    weldment_parser = feature_commands.add_parser(
+        "weldment", help="create one verified 200 mm structural member in a new part",
+    )
+    weldment_parser.add_argument("--configuration", required=True, choices=(PROFILE_CONFIGURATION,))
+    weldment_parser.add_argument("--length-mm", required=True, type=int, choices=(PATH_LENGTH_MM,))
+    add_document_selector(weldment_parser, require_stamp=True)
+    add_lease_token(weldment_parser, required=True)
+    weldment_parser.add_argument("--json", action="store_true", dest="as_json")
 
     loft_parser = feature_commands.add_parser(
         "loft", help="loft two ordered coaxial 10 mm circles at model Y = 0 and +30 mm"
@@ -892,6 +930,13 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(sweep_parser, require_stamp=True)
     add_lease_token(sweep_parser)
     sweep_parser.add_argument("--json", action="store_true", dest="as_json")
+
+    base_flange_parser = feature_commands.add_parser(
+        "sheet-metal-base-flange", help="create the fixed native 80 × 40 × 1.5 mm Base Flange/Tab")
+    base_flange_parser.add_argument("sketch_id")
+    add_document_selector(base_flange_parser, require_stamp=True, require_id=True)
+    add_lease_token(base_flange_parser, required=True)
+    base_flange_parser.add_argument("--json", action="store_true", dest="as_json")
 
     revolve_parser = feature_commands.add_parser(
         "revolve", help="revolve a center rectangle about its left edge or the fixed front construction axis (native Windows SW 33.5.0)"
@@ -976,7 +1021,7 @@ def build_parser() -> argparse.ArgumentParser:
     mates_list = mates_commands.add_parser("list", help="read the complete supported MateGroup")
     mates_targets = mates_commands.add_parser("targets", help="read writable fixed/floating face targets")
     mates_create = mates_commands.add_parser("create", help="create one aligned standard mate without saving")
-    mates_create.add_argument("kind", choices=("coincident", "concentric", "distance", "angle"))
+    mates_create.add_argument("kind", choices=("coincident", "concentric", "distance", "angle", "parallel"))
     mates_create.add_argument("--distance-mm", type=float, help="fixed distance in mm, required for distance mates")
     mates_create.add_argument("--angle-deg", type=float, help="positive fixed angle in degrees")
     mates_create.add_argument("--reference-face-index", type=int, help="distinct planar direction face on the fixed instance")
@@ -1609,6 +1654,11 @@ def _typed_operation(
             args.expected_update_stamp,
             args.lease_id,
         )
+    if args.command == "feature" and args.feature_command == "weldment":
+        return (
+            WELDMENT_OPERATION, {"configuration": args.configuration, "length_mm": args.length_mm},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
     if args.command == "feature" and args.feature_command == "loft":
         return (
             "feature.loft", {"sketch_id": args.sketch_id, "end_sketch_id": args.end_sketch_id},
@@ -1627,6 +1677,24 @@ def _typed_operation(
              "pitch_mm": args.pitch_mm, "total_instances": args.total_instances},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "feature" and args.feature_command == "circular-pattern":
+        return (
+            "feature.circular-pattern",
+            {"feature_id": args.feature_id, "entity_id": args.entity_id,
+             "pitch_deg": args.pitch_deg, "total_instances": args.total_instances},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "mirror":
+        return (
+            "feature.mirror", {"feature_id": args.feature_id, "plane": args.plane},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "shell":
+        return (
+            "feature.shell",
+            {"entity_id": args.entity_id, "thickness_mm": args.thickness_mm},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
     if args.command == "feature" and args.feature_command == "chamfer":
         return (
             "feature.chamfer",
@@ -1635,6 +1703,11 @@ def _typed_operation(
             args.document_id,
             args.expected_update_stamp,
             args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "sheet-metal-base-flange":
+        return (
+            "feature.sheet-metal-base-flange", {"sketch_id": args.sketch_id},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "revolve":
         return (

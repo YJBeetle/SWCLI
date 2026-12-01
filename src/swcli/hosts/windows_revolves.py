@@ -143,7 +143,7 @@ def _require_standard_origin_plane(app, document, sketch, transform, *, front_on
     return plane
 
 
-def _sketch_has_plane(app, sketch, plane):
+def _sketch_has_plane(app, sketch, plane, *, trace_scope="revolve"):
     import pythoncom
     from win32com.client import VARIANT
     from win32com.client.dynamic import DumbDispatch
@@ -153,7 +153,7 @@ def _sketch_has_plane(app, sketch, plane):
     entity_type = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, -1)
     native = DumbDispatch(sketch)
     native._FlagAsMethod("GetReferenceEntity")
-    reference = native_call("revolve", "ISketch.GetReferenceEntity",
+    reference = native_call(trace_scope, "ISketch.GetReferenceEntity",
                             lambda: native.GetReferenceEntity(entity_type))
     if type(entity_type.value) is not int or entity_type.value != 4 or reference is None:
         return False
@@ -170,8 +170,8 @@ def _sketch_has_plane(app, sketch, plane):
 
     actual = as_plane(reference)
     expected = as_plane(_com_value(plane, "GetSpecificFeature2"))
-    forward = native_call("revolve", "IRefPlane.IsSame.forward", lambda: _same(app, actual, expected))
-    reverse = native_call("revolve", "IRefPlane.IsSame.reverse", lambda: _same(app, expected, actual))
+    forward = native_call(trace_scope, "IRefPlane.IsSame.forward", lambda: _same(app, actual, expected))
+    reverse = native_call(trace_scope, "IRefPlane.IsSame.reverse", lambda: _same(app, expected, actual))
     return forward and reverse
 
 
