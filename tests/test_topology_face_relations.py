@@ -3,7 +3,7 @@ from dataclasses import replace
 import unittest
 
 from swcli.topology_face_relations import (
-    FaceRelationRejected, FaceScope, PlanarFace, prove_face_rebind,
+    FaceRelationRejected, FaceScope, PlanarFace, prove_face_merge, prove_face_rebind,
 )
 
 
@@ -26,8 +26,8 @@ class FaceRelationTests(unittest.TestCase):
 
     def test_split_rejects_wrong_or_ambiguous_matches(self):
         cases = [
-            ((LEFT, RIGHT), (0, 5), NOTCH, "boundary or in a removed"),
-            ((LEFT, RIGHT), (-3, 5), NOTCH, "boundary or in a removed"),
+            ((LEFT, RIGHT), (0, 5), NOTCH, "partition face interior"),
+            ((LEFT, RIGHT), (-3, 5), NOTCH, "partition face interior"),
             ((LEFT, RIGHT), (-10, 5), None, "does not cover"),
             ((LEFT, replace(RIGHT, bounds=(-12, 0, 20, 10))), (-10, 5), None, "overlaps"),
             ((LEFT, replace(RIGHT, identity=LEFT.identity)), (-10, 5), NOTCH, "duplicate"),
@@ -41,3 +41,21 @@ class FaceRelationTests(unittest.TestCase):
             with self.subTest(error=error, witness=witness):
                 with self.assertRaisesRegex(FaceRelationRejected, error):
                     prove_face_rebind(SOURCE, targets, witness, removed_bounds=removed)
+
+    def test_merge_proves_inverse_notch_partition(self):
+        result = prove_face_merge((LEFT, RIGHT), SOURCE, (10, 5), restored_bounds=NOTCH)
+        self.assertEqual(result["relation"], "merge")
+        self.assertEqual(result["source_identity"], "right")
+        self.assertEqual(result["target_identity"], "original")
+        self.assertEqual(result["restored_bounds"], list(NOTCH))
+
+    def test_merge_rejects_witness_in_restored_region(self):
+        with self.assertRaisesRegex(FaceRelationRejected, "partition face interior"):
+            prove_face_merge((LEFT, RIGHT), SOURCE, (0, 5), restored_bounds=NOTCH)
+
+    def test_merge_rejects_cross_instance_candidates(self):
+        other = replace(SCOPE, occurrence_path=(("other-subassembly", "Default"),
+                                                ("assembly/part-1", "Default")))
+        with self.assertRaisesRegex(FaceRelationRejected, "scope"):
+            prove_face_merge((LEFT, replace(RIGHT, scope=other)), SOURCE, (10, 5),
+                             restored_bounds=NOTCH)

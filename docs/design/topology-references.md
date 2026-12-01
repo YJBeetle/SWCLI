@@ -106,3 +106,24 @@ observed fixture expectation, not a blanket acceptance of arbitrary nonzero
 states. Deleted=4 and Suppressed=2 are official enum values but remain unobserved
 native states in this calibration. Public resolution continues to accept only
 integer zero and an exact complete census bijection.
+
+## Split and merge candidate
+
+The portable relation verifier checks a complete partition of one axis-aligned
+rectangular planar face into two or more coplanar rectangles, with one optional
+removed or restored rectangle. Bounds and the witness use the same exact integer
+grid in the two axes orthogonal to the plane normal, ordered by X, Y, Z. Scope
+includes the document, exact configuration, body identity, and the ordered
+occurrence chain with the referenced configuration at each level.
+
+A split returns all descendants and selects the one whose interior contains
+the witness. A merge verifies the inverse coverage and returns the whole face
+and the old member containing the witness. Boundary points, removed or restored
+regions, overlapping interiors, gaps, duplicate member identities and scope
+mismatches reject the relation. The result preserves the evaluated regions,
+witness and scope so callers can inspect the decision.
+
+The inputs require independently established native scope, complete trimmed
+rectangular regions, and edit provenance for any removed or restored area.
+The portable candidate has no COM observer or public command binding yet.
+The existing public operations continue to require a complete bijection.

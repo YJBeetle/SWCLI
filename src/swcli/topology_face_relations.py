@@ -49,7 +49,7 @@ def prove_face_rebind(
 ) -> dict:
     """Prove a split within an already established topology scope."""
     if not 1 <= len(target_faces) <= 64:
-        raise FaceRelationRejected("target face census is empty or exceeds 64 faces")
+        raise FaceRelationRejected("partition face census is empty or exceeds 64 faces")
     if len(witness) != 2 or any(type(value) is not int for value in witness):
         raise FaceRelationRejected("witness must be an exact grid point")
     for face in (source, *target_faces):
@@ -62,9 +62,9 @@ def prove_face_rebind(
             raise FaceRelationRejected("face identity is missing")
         _validate_bounds(face.bounds)
     if not _contains(source.bounds, witness):
-        raise FaceRelationRejected("witness is outside the source face interior")
+        raise FaceRelationRejected("witness is outside the whole face interior")
     if len({face.identity for face in target_faces}) != len(target_faces):
-        raise FaceRelationRejected("target face census contains duplicate identities")
+        raise FaceRelationRejected("partition face census contains duplicate identities")
 
     partition = [face.bounds for face in target_faces]
     if removed_bounds is not None:
@@ -76,11 +76,11 @@ def prove_face_rebind(
                 or any(_overlap(bounds, other) for other in partition[:index])):
             raise FaceRelationRejected("partition extends outside the source or overlaps")
     if len(target_faces) < 2 or sum(map(_area, partition)) != _area(source.bounds):
-        raise FaceRelationRejected("split partition does not cover the source")
+        raise FaceRelationRejected("partition does not cover the whole face")
 
     matches = [face.identity for face in target_faces if _contains(face.bounds, witness)]
     if len(matches) != 1:
-        raise FaceRelationRejected("witness is on a boundary or in a removed region")
+        raise FaceRelationRejected("witness does not identify one partition face interior")
 
     return {
         "relation": "split",
@@ -104,3 +104,25 @@ def _validate_bounds(bounds):
     if (len(bounds) != 4 or any(type(value) is not int for value in bounds)
             or bounds[0] >= bounds[2] or bounds[1] >= bounds[3]):
         raise FaceRelationRejected("face bounds must form an exact grid rectangle")
+
+
+def prove_face_merge(
+    source_faces: Tuple[PlanarFace, ...],
+    target: PlanarFace,
+    witness: Tuple[int, int],
+    *,
+    restored_bounds: Optional[Tuple[int, int, int, int]] = None,
+) -> dict:
+    """Prove the inverse partition and identify the old face at the witness."""
+    partition = prove_face_rebind(target, source_faces, witness, removed_bounds=restored_bounds)
+    return {
+        "relation": "merge",
+        "scope": partition["scope"],
+        "plane": partition["plane"],
+        "sources": partition["targets"],
+        "target": partition["source"],
+        "restored_bounds": partition["removed_bounds"],
+        "witness": partition["witness"],
+        "source_identity": partition["target_identity"],
+        "target_identity": target.identity,
+    }
