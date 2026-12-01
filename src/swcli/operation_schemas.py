@@ -1104,6 +1104,8 @@ def validate_operation_request(
             raise ValueError(f"{operation} requires an exact l-... lease token")
     if operation == "feature.cut-extrude":
         resolve_cut_termination(parameters)
+    if operation == SET_PRECISION and type(parameters["value"]) is not int:
+        raise ValueError("Diameter precision value must be an integer")
     if operation not in _DOCUMENT_PREFERENCE_OPERATIONS:
         for name, value in parameters.items():
             _validate_parameter(name, value, properties[name])

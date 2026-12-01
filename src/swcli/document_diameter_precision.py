@@ -19,4 +19,5 @@ SET_PRECISION = "document.diameter-precision-set"
 
 
 def permits_transition(before, after):
-    return (before, after) == WRITE_TRANSITION or before == after and before in SAME_VALUES
+    return (type(before) is int and type(after) is int
+            and ((before, after) == WRITE_TRANSITION or before == after and before in SAME_VALUES))

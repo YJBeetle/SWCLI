@@ -91,6 +91,8 @@ def read_diameter_precision_profile_windows(*, app, document):
 def set_diameter_precision_windows(*, app, document, value, expected_profile, expected_update_stamp, check_binding):
     result = {"ok": False, "action": SET_PRECISION, "mutation": {"attempted": False, "may_have_changed": False}}
     try:
+        if type(value) is not int or not 0 <= value <= 8:
+            raise ValueError("Diameter precision value must be an integer from 0 to 8")
         _require_writable(document)
         context = _context(app, document)
         state, _, edit, identity, peer = context

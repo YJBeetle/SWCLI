@@ -94,7 +94,7 @@ class DiameterPrecisionWriteTests(unittest.TestCase):
             self.write(document_id="active")
         with self.assertRaisesRegex(ValueError, "exact writer lease"):
             self.write(lease_id=None)
-        for values in (True, -1, 9):
+        for values in (True, 7.0, -1, 9):
             with self.assertRaises(ValueError):
                 self.write(values)
         wrong = deepcopy(self.profile)
@@ -104,6 +104,17 @@ class DiameterPrecisionWriteTests(unittest.TestCase):
         result = self.write()
         self.no_set(result, "ValueError")
         self.assertEqual(result["error"]["message"], "the selected document is not writable")
+
+    def test_raw_daemon_refuses_float_before_document_work(self):
+        request = {"api_version": "swcli/v1", "request_id": "float-no-write", "operation": SET_PRECISION,
+                   "parameters": {"value": 7.0, "expected_profile": self.profile}, "session_id": "writer",
+                   "document_id": self.context["document_id"], "expected_update_stamp": 7, "lease_id": self.lease_id}
+        decoded = json.loads(json.dumps(request))
+        self.extension.GetUserPreferenceInteger.reset_mock()
+        with self.assertRaisesRegex(ValueError, "Diameter precision value must be an integer"):
+            server.validate_request(decoded)
+        self.extension.GetUserPreferenceInteger.assert_not_called()
+        self.fixture.fixture.assert_no_setters()
 
     def test_partial_and_first_failure_survive_late_observation(self):
         for fail in ("negative", "exception", "protected-drift"):

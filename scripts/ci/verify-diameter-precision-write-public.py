@@ -245,6 +245,13 @@ class Gate(harness.Gate):
         require(type(before["update_stamp"]) is int, prefix + " native stamp unavailable")
         stamp = before["update_stamp"]
         if not control_only:
+            if route == "mcp":
+                rid, invalid = await self.transport(prefix + "-raw-float", route, session, SET_PRECISION, doc,
+                    {"value":7.0,"expected_profile":expected}, stamp=stamp, lease=token)
+                require(invalid["ok"] is False and invalid["error"]["type"] == "ValueError"
+                        and "integer" in invalid["error"]["message"] and not self.trace_rows(rid),
+                        "raw MCP 7.0 reached the native worker or returned a different error")
+                self.report["raw_float_refusal"] = rid
             await self.scalar(route, session, prefix + "-legacy-before", doc, 3)
             self.native_witness(prefix + "-native-before", working, source)
             await self.write(route, session, prefix + "-stale", doc, stamp + 1, token,
