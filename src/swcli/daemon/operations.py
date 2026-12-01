@@ -1512,8 +1512,9 @@ def feature_circular_pattern(context: OperationContext, values: Dict[str, Any]) 
 
     seed = context.documents.resolve_feature(context.entry, values["feature_id"])
 
-    def create(*, app, document, binding, **unused):
-        return create_circular_pattern(app=app, document=document, binding=binding, seed=seed)
+    def create(*, app, document, binding, pitch_deg, total_instances, **unused):
+        return create_circular_pattern(app=app, document=document, binding=binding, seed=seed,
+                                       pitch_deg=pitch_deg, total_instances=total_instances)
 
     return _create_edge_feature(context, values, "feature.circular-pattern",
                                 ("feature_id", "pitch_deg", "total_instances"), create)

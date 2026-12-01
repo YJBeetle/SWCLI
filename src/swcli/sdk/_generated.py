@@ -992,7 +992,7 @@ class FeatureOperations:
 
 
     def circular_pattern(self, *, feature_id: str, entity_id: str, pitch_deg: float, total_instances: int, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureCircularPatternResult]:
-        """feature.circular-pattern; runtime validation enforces bounds, conditions and context."""
+        """feature.circular-pattern. Supported pairs are 30 degrees with 3 total instances or 45 degrees with 2 total instances, including the seed."""
         parameters: Dict[str, object] = {}
         parameters['feature_id'] = feature_id
         parameters['entity_id'] = entity_id

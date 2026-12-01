@@ -27,7 +27,7 @@ def run_phase(args, phase, extra, receipt):
         env = dict(os.environ, SWCLI_TRACE_NATIVE_CALLS="1",
                    PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"))
         command = [sys.executable, "-B", str(Path(__file__).with_name("verify-circular-pattern-calibration.py")),
-                   "--source-head", args.source_head, "--host-pid", str(cad.pid),
+                   "--source-head", args.source_head, "--host-pid", str(cad.pid), "--fixture", args.fixture,
                    "--output-dir", str(args.output_dir / phase), *extra]
         with (args.output_dir / (phase + ".stdout")).open("xb") as stdout, \
                 (args.output_dir / (phase + ".stderr")).open("xb") as stderr:
@@ -65,6 +65,7 @@ def main():
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--source-head", required=True)
     parser.add_argument("--typelib-sha256", required=True)
+    parser.add_argument("--fixture", default="30x3", choices=("30x3", "45x2"))
     args = parser.parse_args()
     args.cad = args.cad.resolve(strict=True)
     args.typelib = args.typelib.resolve(strict=True)
@@ -78,7 +79,7 @@ def main():
     _check(input_digest == args.typelib_sha256, "type library report differs")
     args.output_dir = args.output_dir.resolve()
     args.output_dir.mkdir(parents=True, exist_ok=False)
-    report = dict(source_head=args.source_head, success=False, typelib_report_sha256=input_digest, write={}, reopen={})
+    report = dict(source_head=args.source_head, fixture=args.fixture, success=False, typelib_report_sha256=input_digest, write={}, reopen={})
     try:
         run_phase(args, "write", ["--typelib", str(args.typelib)], report["write"])
         run_phase(args, "reopen", ["--writer-directory", str(args.output_dir / "write")], report["reopen"])

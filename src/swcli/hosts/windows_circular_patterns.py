@@ -2,6 +2,7 @@
 
 import math
 
+from ..circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .native_trace import native_call
 from .windows_entity_references import capture_verified_reference
 from .windows_feature_inspection import _same
@@ -14,20 +15,20 @@ PITCH_DEGREES = 30
 TOTAL_INSTANCES = 3
 
 
-def _fixture_centers(count):
+def _fixture_centers(count, pitch_deg):
     axis_x, axis_y, _ = AXIS_EDGE_MM[0]
     radial_x = SEED_CENTER_MM[0] - axis_x
     radial_y = SEED_CENTER_MM[1] - axis_y
     centers = []
     for instance in range(count):
-        angle = math.radians(PITCH_DEGREES * instance)
+        angle = math.radians(pitch_deg * instance)
         cosine, sine = math.cos(angle), math.sin(angle)
         centers.append((axis_x + radial_x * cosine - radial_y * sine,
                         axis_y + radial_x * sine + radial_y * cosine))
     return sorted(centers)
 
 
-def verify_fixture_geometry(faces, volume_mm3, count):
+def verify_fixture_geometry(faces, volume_mm3, count, *, pitch_deg=PITCH_DEGREES):
     """Verify the exact XY multiset for a counterclockwise pattern about +Z."""
     centers = []
     for face in faces:
@@ -41,7 +42,7 @@ def verify_fixture_geometry(faces, volume_mm3, count):
                "cylindrical blind hole differs from circular pattern fixture")
         centers.append((x, y))
     centers.sort()
-    expected = _fixture_centers(count)
+    expected = _fixture_centers(count, pitch_deg)
     _check(len(centers) == count and
            all(_near(x, expected_x) and _near(y, expected_y)
                for (x, y), (expected_x, expected_y) in zip(centers, expected))
@@ -84,23 +85,25 @@ def _fixture_axis_binding(app, document, binding=None):
     return binding, points_up
 
 
-def observe_fixture_holes(app, document, count):
+def observe_fixture_holes(app, document, count, *, pitch_deg=PITCH_DEGREES):
     from .windows_entity_observation import observe_part_faces_with_handles
     from .windows_fillets import _volume
 
     observation, _ = observe_part_faces_with_handles(app, document)
     _check(observation["ok"] and observation["body_count"] == 1, "complete single-solid observation failed")
     volume = _volume(document, "circular-pattern-calibration")
-    return dict(volume_mm3=volume, centers_mm=verify_fixture_geometry(observation["faces"], volume, count))
+    centers = verify_fixture_geometry(observation["faces"], volume, count, pitch_deg=pitch_deg)
+    return dict(volume_mm3=volume, centers_mm=centers)
 
 
-def _settings(reverse):
+def _settings(reverse, pitch_deg, total_instances):
     return dict(BodyPattern=False, Direction2=False, EqualSpacing=False, GeometryPattern=False,
-                InstancesToVary=False, VarySketch=False, TotalInstances=TOTAL_INSTANCES,
-                Spacing=math.radians(PITCH_DEGREES), ReverseDirection=reverse)
+                InstancesToVary=False, VarySketch=False, TotalInstances=total_instances,
+                Spacing=math.radians(pitch_deg), ReverseDirection=reverse)
 
 
-def observe_fixture_pattern(app, document, feature, seed, binding, reverse, *, cleanup_errors=None):
+def observe_fixture_pattern(app, document, feature, seed, binding, reverse, *,
+                            pitch_deg=PITCH_DEGREES, total_instances=TOTAL_INSTANCES, cleanup_errors=None):
     from .windows import _com_value as get
     from .windows_entity_references import resolve_verified_reference
     from .windows_fillets import _null_dispatch
@@ -109,8 +112,9 @@ def observe_fixture_pattern(app, document, feature, seed, binding, reverse, *, c
     _check(data is not None and data.AccessSelections(document, _null_dispatch()) is True,
            "circular pattern definition access failed")
     try:
-        actual = {key: get(data, key) for key in _settings(reverse)}
-        for key, expected in _settings(reverse).items():
+        expected_settings = _settings(reverse, pitch_deg, total_instances)
+        actual = {key: get(data, key) for key in expected_settings}
+        for key, expected in expected_settings.items():
             value = actual[key]
             _check(type(value) is type(expected) and
                    (_near(value, expected, 1e-12) if key == "Spacing" else value == expected),
@@ -142,7 +146,8 @@ def observe_fixture_pattern(app, document, feature, seed, binding, reverse, *, c
     return proof
 
 
-def create_fixture_pattern(app, document, seed, feature_id, record, *, binding=None, created=None):
+def create_fixture_pattern(app, document, seed, feature_id, record, *, binding=None, created=None,
+                           pitch_deg=PITCH_DEGREES, total_instances=TOTAL_INSTANCES):
     from .windows import _com_value as get
     from .windows_documents import _diagnose_features
     from .windows_feature_depth import _running_command
@@ -185,7 +190,7 @@ def create_fixture_pattern(app, document, seed, feature_id, record, *, binding=N
         verify_selection()
         definition = manager.CreateDefinition(feature_id)
         _check(definition is not None, "CreateDefinition returned null")
-        for key, value in _settings(reverse).items():
+        for key, value in _settings(reverse, pitch_deg, total_instances).items():
             setattr(definition, key, value)
         verify_selection()
         record["create_attempted"] = True
@@ -213,9 +218,10 @@ def create_fixture_pattern(app, document, seed, feature_id, record, *, binding=N
     _check(diagnostics["healthy"] and not diagnostics["truncated"], "rebuild diagnostics failed")
     record["diagnostics"] = diagnostics
     record["definition"] = observe_fixture_pattern(
-        app, document, feature, seed, binding, reverse, cleanup_errors=record.setdefault("cleanup_errors", []),
+        app, document, feature, seed, binding, reverse, pitch_deg=pitch_deg, total_instances=total_instances,
+        cleanup_errors=record.setdefault("cleanup_errors", []),
     )
-    record["after"] = observe_fixture_holes(app, document, TOTAL_INSTANCES)
+    record["after"] = observe_fixture_holes(app, document, total_instances, pitch_deg=pitch_deg)
     return feature
 
 
@@ -223,7 +229,8 @@ def create_fixture_pattern(app, document, seed, feature_id, record, *, binding=N
 _CIRCULAR_PATTERN = 5
 
 
-def create_circular_pattern(*, app, document, binding, seed):
+def create_circular_pattern(*, app, document, binding, seed,
+                            pitch_deg=PITCH_DEGREES, total_instances=TOTAL_INSTANCES):
     from .windows import _com_value as get, _error
     from .windows_feature_inspection import _state
 
@@ -231,13 +238,16 @@ def create_circular_pattern(*, app, document, binding, seed):
     record, created = {}, []
     before = None
     try:
+        _check(type(pitch_deg) in (int, float) and type(total_instances) is int
+               and (pitch_deg, total_instances) in CIRCULAR_PATTERN_PAIRS, CIRCULAR_PATTERN_DESCRIPTION)
         before, edit, foreground = _state(app, document)
         before_count = get(document, "SelectionManager").GetSelectedObjectCount2(-1)
         create_fixture_pattern(app, document, seed, _CIRCULAR_PATTERN, record,
-                               binding=binding, created=created)
+                               binding=binding, created=created, pitch_deg=pitch_deg,
+                               total_instances=total_instances)
         result["verification"] = dict(
-            passed=True, seed_matches=True, axis_matches=True, pitch_deg=PITCH_DEGREES,
-            total_instances=TOTAL_INSTANCES, hole_centers_xy_mm=[list(pair) for pair in record["after"]["centers_mm"]],
+            passed=True, seed_matches=True, axis_matches=True, pitch_deg=pitch_deg,
+            total_instances=total_instances, hole_centers_xy_mm=[list(pair) for pair in record["after"]["centers_mm"]],
         )
     except Exception as exc:
         result["error"] = _error(exc)

@@ -11,7 +11,7 @@ from swcli.hosts.native_trace import trace_native_request
 
 from swcli.hosts.windows import _com_value as get, wait_windows_host_ready
 from swcli.hosts.windows_circular_patterns import (
-    SEED_CENTER_MM, TOTAL_INSTANCES, _fixture_axis_binding, create_fixture_pattern,
+    SEED_CENTER_MM, _fixture_axis_binding, create_fixture_pattern,
     observe_fixture_holes, observe_fixture_pattern,
 )
 from swcli.hosts.windows_cuts import cut_extrude_sketch_windows_with_handle
@@ -45,7 +45,7 @@ def write(app, document, record, artifact, feature_id):
     circle = handle(create_circle_sketch_windows_with_handle(
         **options, plane="front", radius_mm=2, center_x_mm=x, center_y_mm=y))
     seed = handle(cut_extrude_sketch_windows_with_handle(**options, sketch_feature=circle, depth_mm=4))
-    create_fixture_pattern(app, document, seed, feature_id, record)
+    create_fixture_pattern(app, document, seed, feature_id, record, **record["fixture"])
     saved = save_as_native_windows(str(artifact), document=document)
     record["save"] = saved
     _check(saved["ok"] and saved["api_saved"] is True and saved["save_errors"] == saved["save_warnings"] == 0
@@ -64,8 +64,9 @@ def reopen(app, document, record, writer):
     _check(len(patterns) == len(seeds) == 1, "expected exactly one native circular pattern and one Cut")
     binding, _ = _fixture_axis_binding(app, document)
     reverse = writer["definition"]["settings"]["ReverseDirection"]
-    record["definition"] = observe_fixture_pattern(app, document, patterns[0], seeds[0], binding, reverse)
-    record["after"] = observe_fixture_holes(app, document, TOTAL_INSTANCES)
+    fixture = record["fixture"]
+    record["definition"] = observe_fixture_pattern(app, document, patterns[0], seeds[0], binding, reverse, **fixture)
+    record["after"] = observe_fixture_holes(app, document, fixture["total_instances"], pitch_deg=fixture["pitch_deg"])
     _check(get(document, "GetSaveFlag") is False, "readback modified the saved part")
 
 
@@ -93,7 +94,7 @@ def run(args, record):
         if args.writer_directory:
             writer = json.loads((args.writer_directory / "report.json").read_text(encoding="utf-8"))
             _check(writer["success"] is True and writer["host"]["pid"] != record["host"]["pid"]
-                   and writer["source_head"] == args.source_head
+                   and writer["source_head"] == args.source_head and writer["fixture"] == record["fixture"]
                    and digest(artifact) == writer["artifact_sha256"], "writer receipt or artifact differs")
             opened, document = open_windows_document_with_handle(str(artifact), app=app, read_only=True, mode="resolved")
             record["open"] = opened
@@ -121,12 +122,15 @@ def main():
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--source-head", required=True)
     parser.add_argument("--host-pid", required=True, type=int)
+    parser.add_argument("--fixture", default="30x3", choices=("30x3", "45x2"))
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--typelib", type=Path)
     inputs.add_argument("--writer-directory", type=Path)
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=False)
-    record = dict(success=False, source_head=args.source_head, phase="reopen" if args.writer_directory else "write")
+    pitch, count = map(int, args.fixture.split("x"))
+    record = dict(success=False, source_head=args.source_head, phase="reopen" if args.writer_directory else "write",
+                  fixture=dict(pitch_deg=pitch, total_instances=count))
     try:
         with trace_native_request("circular-pattern", "circular-pattern." + record["phase"]):
             run(args, record)

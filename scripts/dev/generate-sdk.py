@@ -217,7 +217,9 @@ def render():
                 overload_parts.extend(parts[len(assignments):])
                 lines.extend(['    @overload', f'    def {identifier(name.split(".")[-1])}(self, *, ' + ', '.join(overload_parts) + f') -> Response[models.{result}]: ...', ''])
             lines.extend([f'    def {identifier(name.split(".")[-1])}(self, *, ' + ', '.join(parts) + f') -> Response[models.{result}]:',
-                f'        """{name}; runtime validation enforces bounds, conditions and context."""',
+                f'        """{name}. {spec.parameters["description"]}"""'
+                if name == "feature.circular-pattern"
+                else f'        """{name}; runtime validation enforces bounds, conditions and context."""',
                 '        parameters: Dict[str, object] = {}'])
             for key, needed in assignments:
                 if needed:

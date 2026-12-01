@@ -523,6 +523,24 @@ swcli daemon start --visible --json
 失败立即停止并释放 lease，不悄悄丢弃/保存部分模型，也不重启 daemon。
 生成原生可编辑草图和特征，但尚无驱动尺寸/全约束保证；这是本机 Windows 案例，不是远程文件传输或容器启动脚本。
 
+当前 Windows daemon 的 `feature circular-pattern` 支持已验证的单实体夹具，
+尺寸为 60 × 30 × 10 mm。输入中心位于 (−19, −12) mm、直径 4 mm、
+深 4 mm 的盲孔 Cut 特征 ID，
+以及 X = −30 mm、Y = −15 mm 处的竖直轴边 ID。只支持 **30°／总数 3**
+和 **45°／总数 2** 两组配对，总数包含种子。新增实例均绕全局 +Z 逆时针排列。
+请求需要明确的文档 ID、当前更新戳和有效租约令牌。
+
+```powershell
+swcli feature circular-pattern $seedId $axisEdgeId --pitch-deg 45 --total-instances 2 --document $documentId --if-update-stamp $stamp --lease $lease --json
+```
+
+Python SDK 入口为 `client.feature.circular_pattern(...)`。MCP 通过
+`execute` 调用 `feature.circular-pattern`，在 `parameters` 中传入
+`feature_id`、`entity_id`、`pitch_deg` 和 `total_instances`，并在请求上下文
+传入文档、更新戳和租约。可用 `capabilities` 查看两组精确配对。成功回执
+核实轴、种子和孔中心。相同输入和请求 ID 会重放原回执。写入失败时，
+重试前先检查 `mutation.may_have_changed`。
+
 `feature cut-extrude SKETCH_ID --depth-mm 20`（自 v0.1.0a4 起）从未吸收的二维轮廓创建单方向定深切除，移除轮廓内部材料。与 `feature extrude` 一致，CLI 默认**沿草图法线**，`--reverse` 表示反法线；adapter 会转换 SOLIDWORKS 原生切除相反的默认方向。切除作用于全部相交实体，不猜测已选实体范围，暂不支持拔模、薄壁或钣金法向选项。它重建模型、核对原生深度/方向/终止条件，并要求实体求和体积实际减少，超过 `max(1e-6 mm³, 原体积 × 1e-12)`。没有可测实体或切除后不再有可测实体的零件，不能通过这版验收契约。响应提供前后几何证据，不承诺自动回滚或完整孔形验证；失败时特征可能已创建。
 
 

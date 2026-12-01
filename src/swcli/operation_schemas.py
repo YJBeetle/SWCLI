@@ -8,6 +8,7 @@ from math import isfinite
 from re import fullmatch, search
 from typing import Any, Dict, Optional
 
+from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .revolve_geometry import OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, STANDARD_PLANE_REVOLVE_ANGLE
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES, open_mode_conditions, validate_open_mode
 from .cut_termination import cut_termination_fields, cut_termination_conditions, resolve_cut_termination
@@ -835,11 +836,16 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {
             "feature_id": _string(pattern="^f-[a-z0-9]{6}$"),
             "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
-            "pitch_deg": _number(minimum=30, maximum=30),
-            "total_instances": _integer(minimum=3, maximum=3),
+            "pitch_deg": _number(),
+            "total_instances": _integer(),
         },
         required=("feature_id", "entity_id", "pitch_deg", "total_instances"),
         temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
+        description=CIRCULAR_PATTERN_DESCRIPTION,
+        parameter_conditions=[{"oneOf": [
+            {"properties": {"pitch_deg": {"const": pitch}, "total_instances": {"const": count}}}
+            for pitch, count in CIRCULAR_PATTERN_PAIRS
+        ]}],
     ),
     "feature.chamfer": _operation(
         "feature.chamfer",
@@ -1120,6 +1126,9 @@ def validate_operation_request(
     if operation not in _DOCUMENT_PREFERENCE_OPERATIONS:
         for name, value in parameters.items():
             _validate_parameter(name, value, properties[name])
+    if (operation == "feature.circular-pattern"
+            and (parameters["pitch_deg"], parameters["total_instances"]) not in CIRCULAR_PATTERN_PAIRS):
+        raise ValueError(CIRCULAR_PATTERN_DESCRIPTION)
     if operation == "document.open":
         validate_open_mode(
             parameters["path"], parameters.get("mode"),

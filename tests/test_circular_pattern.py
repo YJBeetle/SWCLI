@@ -27,6 +27,16 @@ class CircularPatternGeometryTests(unittest.TestCase):
                 native.verify_fixture_geometry([hole(*center) for center in centers], 18000 - 48 * math.pi, 3)
 
 
+    def test_private_45_degree_fixture_has_exactly_one_new_hole(self):
+        seed = (-19, -12)
+        instance = (-30 + 4 * math.sqrt(2), -15 + 7 * math.sqrt(2))
+        volume = 18000 - 32 * math.pi
+        observed = native.verify_fixture_geometry([hole(*seed), hole(*instance)], volume, 2, pitch_deg=45)
+        self.assertEqual(observed, [instance, seed])
+        for wrong in (seed, (-30 + (11 * math.sqrt(3) - 3) / 2, -15 + (11 + 3 * math.sqrt(3)) / 2)):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(RuntimeError, "centers or volume"):
+                native.verify_fixture_geometry([hole(*seed), hole(*wrong)], volume, 2, pitch_deg=45)
+
     def test_axis_requires_native_identity_and_persistent_reference(self):
         lines = sorted(native._BOX_LINES)
         rows = [
@@ -73,8 +83,17 @@ class CircularPatternContractTests(unittest.TestCase):
         ])
         self.assertEqual(_typed_operation(args), (operation, parameters, True, *context.values()))
         validate_operation_request(operation, parameters, **context)
-        for invalid in (dict(pitch_deg=29), dict(total_instances=4), dict(entity_id="f-ab12cd")):
+        alternate = dict(parameters, pitch_deg=45, total_instances=2)
+        validate_operation_request(operation, alternate, **context)
+        from jsonschema import Draft202012Validator
+        from swcli.operation_schemas import OPERATION_SCHEMAS
+        schema = Draft202012Validator(OPERATION_SCHEMAS[operation])
+        schema.validate(parameters)
+        schema.validate(alternate)
+        for invalid in (dict(pitch_deg=29), dict(total_instances=4), dict(entity_id="f-ab12cd"),
+                        dict(pitch_deg=45), dict(total_instances=2), dict(pitch_deg=37, total_instances=2)):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.assertFalse(schema.is_valid(dict(parameters, **invalid)))
                 validate_operation_request(operation, dict(parameters, **invalid), **context)
         for field in context:
             with self.subTest(field=field), self.assertRaises(ValueError):
@@ -113,12 +132,34 @@ class CircularPatternContractTests(unittest.TestCase):
             duplicate = dict(result["verification"], hole_centers_xy_mm=[centers[0], centers[0], centers[2]])
             validate_operation_result(operation, dict(result, verification=duplicate))
 
+        alternate = dict(result, pitch_deg=45, total_instances=2, after_volume_mm3=18000 - 32 * math.pi,
+                         verification=dict(result["verification"], pitch_deg=45, total_instances=2,
+                                           hole_centers_xy_mm=[[-24.3431457505076, -5.10050506338834], [-19, -12]]))
+        validate_operation_result(operation, alternate)
+        for patch_fields in (dict(total_instances=3), dict(pitch_deg=30), dict(verification=result["verification"]),
+                             dict(after_volume_mm3=result["after_volume_mm3"])):
+            with self.subTest(patch_fields=patch_fields), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(operation, dict(alternate, **patch_fields))
+
+    def test_mixed_pair_is_rejected_before_any_native_access(self):
+        with patch("swcli.hosts.windows_feature_inspection._state") as state:
+            for pitch_deg, count in ((30, 2), (45, 3), (37, 2)):
+                result, feature = native.create_circular_pattern(
+                    app=object(), document=object(), binding=object(), seed=object(),
+                    pitch_deg=pitch_deg, total_instances=count,
+                )
+                self.assertFalse(result["ok"])
+                self.assertIsNone(feature)
+                self.assertEqual(result["mutation"], dict(attempted=False, creation_returned=False,
+                                                          may_have_changed=False))
+        state.assert_not_called()
+
     def test_partial_native_mutation_retains_exact_feature_and_first_error(self):
         doc = SimpleNamespace(SelectionManager=SimpleNamespace(GetSelectedObjectCount2=lambda mark: 0))
         feature = SimpleNamespace(Name="Pattern1", GetTypeName2="CirPattern")
         state = dict(configuration="Default", update_stamp=12)
 
-        def fail_after_insert(app, document, seed, feature_id, record, *, binding, created):
+        def fail_after_insert(app, document, seed, feature_id, record, *, binding, created, **fixture):
             record.update(create_attempted=True, creation_returned=True, selection_owned=True,
                           cleanup_errors=[dict(stage="ReleaseSelectionAccess", error="cleanup")])
             created.append(feature)
