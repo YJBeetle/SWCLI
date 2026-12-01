@@ -140,6 +140,24 @@ def _require_empty_part(document):
                                          "configuration table folder has unsupported contents")
 
 
+def _active_configuration(document):
+    return get(get(document, "ConfigurationManager"), "ActiveConfiguration")
+
+
+def observe_weldment_configurations(app, document):
+    active = _active_configuration(document)
+    children = get(active, "GetChildren") or ()
+    _require(get(active, "Type") == 1 and get(active, "IsDerived") is False
+             and get(active, "GetParent") is None and len(children) == 1
+             and get(document, "GetConfigurationCount") == 2,
+             "expected one active native as-machined root and one derived configuration")
+    child = _dispatch(children[0])
+    _require(get(child, "Type") == 2 and get(child, "IsDerived") is True
+             and _same(app, get(child, "GetParent"), active),
+             "expected a native as-welded child of the active as-machined configuration")
+    return {"as_machined": get(active, "Name"), "as_welded": get(child, "Name")}
+
+
 def create_weldment_windows_with_handle(*, app, document, expected_update_stamp):
     """Create the calibrated member and retain partial-mutation evidence on failure."""
     receipt = {"ok": False, "action": WELDMENT_OPERATION, "cleanup_errors": [],
@@ -166,6 +184,10 @@ def create_weldment_windows_with_handle(*, app, document, expected_update_stamp)
         if get(document, "IsOpenedReadOnly") is not False or get(document, "IsOpenedViewOnly") is not False:
             raise _FeatureError("DocumentReadOnly", "weldment creation requires a writable part")
         _require_empty_part(document)
+        original_configuration = _active_configuration(document)
+        original_id = get(original_configuration, "GetID")
+        _require(get(original_configuration, "Type") == 0 and type(original_id) is int,
+                 "expected the original standard configuration identity")
         selection = get(document, "SelectionManager")
         _require(selection.GetSelectedObjectCount2(-1) == 0, "existing selection is not owned")
         profile = _verified_profile()
@@ -241,11 +263,17 @@ def create_weldment_windows_with_handle(*, app, document, expected_update_stamp)
 
             def verify_restoration():
                 after, after_edit, after_foreground = _state(app, document)
-                if after["configuration"] != before["configuration"]:
+                try:
+                    active = _active_configuration(document)
+                    _require(get(active, "GetID") == original_id and _same(app, original_configuration, active),
+                             "active weldment configuration replaced the original native object")
+                    receipt["configurations"] = {
+                        "original": before["configuration"], **observe_weldment_configurations(app, document),
+                    }
+                except Exception as exc:
                     receipt["cleanup_errors"].append({
                         "stage": "verify-active-configuration",
-                        "error": f"active configuration changed from {before['configuration']!r} "
-                                 f"to {after['configuration']!r}",
+                        "error": f"{before['configuration']!r} -> {after['configuration']!r}: {exc}",
                     })
                 if not _same(app, edit, after_edit):
                     receipt["cleanup_errors"].append({

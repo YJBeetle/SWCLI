@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from swcli.hosts.windows import _com_value as get
 from swcli.hosts.windows_weldments import (
-    _top_features, observe_weldment, read_member_profile, read_path_segment,
+    _top_features, observe_weldment, observe_weldment_configurations, read_member_profile, read_path_segment,
 )
 from swcli.weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION
 
@@ -67,7 +67,8 @@ class WeldmentSmoke(base["ModelingSmoke"]):
         require(saved["api_saved"] is True and saved["save_errors"] == saved["save_warnings"] == 0
                 and artifact.stat().st_size >= 512 and saved["document"]["modified"] is False,
                 "native weldment save failed")
-        self.record.update(feature=created["feature"], profile=created["profile"], artifact_sha256=digest(artifact))
+        self.record.update(feature=created["feature"], profile=created["profile"],
+                           configurations=created["configurations"], artifact_sha256=digest(artifact))
         self.close(document)
         self.finish("save")
 
@@ -90,6 +91,9 @@ class WeldmentSmoke(base["ModelingSmoke"]):
         self.checkpoint("native-weldment-readback")
         self.record["native_readback"] = readback(pid, artifact, prior["feature"]["name"])
         require(self.record["native_readback"]["profile"] == prior["profile"], "saved profile definition changed")
+        require(self.record["native_readback"]["configurations"] ==
+                {name: prior["configurations"][name] for name in ("as_machined", "as_welded")},
+                "saved configuration hierarchy or activation changed")
         self.record["artifact_sha256"] = saved_sha
         self.close(document)
         require(digest(artifact) == saved_sha, "native model bytes changed during read-only acceptance")
@@ -119,9 +123,11 @@ def readback(pid, artifact, member_name):
         read_path_segment(get(sketches[0], "GetSpecificFeature2"))
         profile = read_member_profile(members[0])
         cut_list = observe_weldment(document)
+        configurations = observe_weldment_configurations(app, document)
         require(get(document, "GetSaveFlag") is False and get(document, "GetUpdateStamp") == stamp,
                 "native readback changed the read-only model")
-        return {"member": member_name, "profile": profile, "cut_list": cut_list, "update_stamp": stamp}
+        return {"member": member_name, "profile": profile, "cut_list": cut_list, "update_stamp": stamp,
+                "configurations": configurations}
     finally:
         pythoncom.CoUninitialize()
 

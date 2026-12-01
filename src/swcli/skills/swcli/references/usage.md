@@ -781,7 +781,9 @@ swcli feature weldment --length-mm 200 --configuration "Al CHANNEL C10x10.4" \
 Use `client.feature.weldment` in the Python SDK or `execute` with operation
 `feature.weldment` and parameters `length_mm` and `configuration` in MCP.
 Success includes the registered structural member, installed profile
-identity, and the observed single solid and cut-list body. If a write fails
+identity, and the observed single solid and cut-list body. SOLIDWORKS converts
+the active configuration to as-machined and creates an as-welded child. The
+receipt records the original and resulting configuration names. If a write fails
 after the first native mutation, inspect the returned mutation receipt and
 document before taking further action.
 
