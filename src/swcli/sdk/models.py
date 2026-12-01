@@ -3360,6 +3360,49 @@ class FeatureSweepResult(_FeatureSweepResultRequired, total=False):
     diagnostics: DocumentCreateResultDiagnostics
 
 
+class FeatureWeldmentParameters(TypedDict):
+    configuration: Literal['Al CHANNEL C10x10.4']
+    length_mm: int
+
+
+class FeatureWeldmentResultProfile(TypedDict):
+    file: Literal['al cs.sldlfp']
+    configuration: Literal['Al CHANNEL C10x10.4']
+    sha256: Literal['501b6ff01661d3dceeda3607b5c5ff2983f082349926711399c9a15b188bdde0']
+
+
+class FeatureWeldmentResultConfigurations(TypedDict):
+    original: str
+    as_machined: str
+    as_welded: str
+
+
+class FeatureWeldmentResultCutList(TypedDict):
+    populated_folders: Literal[1]
+    body_count: Literal[1]
+    update_returned: bool
+
+
+class _FeatureWeldmentResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.weldment']
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureWeldmentResult(_FeatureWeldmentResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature: FeatureSweepResultFeature
+    profile: FeatureWeldmentResultProfile
+    path_length_mm: Literal[200]
+    solid_bodies: Literal[1]
+    configurations: FeatureWeldmentResultConfigurations
+    cut_list: FeatureWeldmentResultCutList
+
+
 class FeatureLoftParameters(TypedDict):
     sketch_id: str
     end_sketch_id: str

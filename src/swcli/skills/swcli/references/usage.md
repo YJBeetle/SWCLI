@@ -767,6 +767,26 @@ exactly-once log. Unknown outcomes require inspection, not blind retries.
 
 ### Equal-section loft
 
+`feature.weldment` creates a native weldment and one structural member in a
+new, unsaved, empty part on native Windows SOLIDWORKS 2025 SP5 (`33.5.0`).
+It creates a 200 mm 3D sketch segment from the model origin along +Z. The
+operation requires the verified installation copy of `al cs.sldlfp` and
+uses its `Al CHANNEL C10x10.4` configuration.
+
+```console
+swcli feature weldment --length-mm 200 --configuration "Al CHANNEL C10x10.4" \
+  --document DOCUMENT_ID --if-update-stamp STAMP --lease LEASE_ID --json
+```
+
+Use `client.feature.weldment` in the Python SDK or `execute` with operation
+`feature.weldment` and parameters `length_mm` and `configuration` in MCP.
+Success includes the registered structural member, installed profile
+identity, and the observed single solid and cut-list body. SOLIDWORKS converts
+the active configuration to as-machined and creates an as-welded child. The
+receipt records the original and resulting configuration names. If a write fails
+after the first native mutation, inspect the returned mutation receipt and
+document before taking further action.
+
 `feature.loft` supports native Windows SOLIDWORKS 2025 SP5 (`33.5.0`) for a
 body-free, single-configuration part. Supply two registered, distinct and
 unabsorbed sketch IDs in order. The first is a full Ø10 mm circle centered

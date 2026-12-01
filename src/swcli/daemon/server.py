@@ -15,6 +15,7 @@ from collections import OrderedDict
 from copy import deepcopy
 from typing import Any, Callable, Dict, Optional
 
+from ..weldment_contract import WELDMENT_OPERATION
 from ..document_tables import TABLE_WRITE_OPERATIONS
 from .. import PROTOCOL_VERSION, __version__
 from ..secure_transport import ServerSecurity, HANDSHAKE_SECONDS
@@ -198,6 +199,7 @@ def _preserve_profile_feature_worker_receipt(response, request, result, error):
         "feature.sweep": ("SweepFinalizationFailed", "path_sketch_id"),
         "feature.loft": ("LoftFinalizationFailed", "end_sketch_id"),
         "feature.sheet-metal-base-flange": ("SheetMetalFinalizationFailed", None),
+        WELDMENT_OPERATION: ("WeldmentFinalizationFailed", None),
     }
     if (operation not in profile_features or not isinstance(result, dict)
             or type(result.get("action")) is not str or result["action"] != operation):
@@ -221,7 +223,9 @@ def _preserve_profile_feature_worker_receipt(response, request, result, error):
     # validated IDs if optional observation data cannot be carried to the wire.
     parameters = request["parameters"]
     minimum = {"ok": False, "action": operation, "mutation": dict(mutation), "error": detail,
-               "sketch_id": parameters.get("sketch_id"), "cleanup_errors": [cleanup]}
+               "cleanup_errors": [cleanup]}
+    if operation != WELDMENT_OPERATION:
+        minimum["sketch_id"] = parameters.get("sketch_id")
     if second_sketch is not None:
         minimum[second_sketch] = parameters.get(second_sketch)
     partial = dict(result, ok=False, mutation=dict(mutation), error=detail)
