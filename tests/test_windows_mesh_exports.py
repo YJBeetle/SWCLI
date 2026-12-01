@@ -1,6 +1,9 @@
 from contextlib import ExitStack
+import importlib.util
 from pathlib import Path
 import json
+import math
+import struct
 import tempfile
 from types import ModuleType, SimpleNamespace
 import unittest
@@ -11,6 +14,28 @@ from swcli.hosts import windows_documents as documents
 from swcli.result_schemas import ARTIFACT
 from test_gltf_repack import triangle
 from test_export_validation import amf, archive, binary_stl, glb, three_mf_members
+
+
+def perforated_plate():
+    corner = math.atan2(15, 20)
+    angles = sorted({i * math.tau / 32 for i in range(32)} |
+                    {corner, math.pi - corner, math.pi + corner, math.tau - corner})
+    outer, inner = [], []
+    for angle in angles:
+        x, y = math.cos(angle), math.sin(angle)
+        scale = 1 / max(abs(x) / 20, abs(y) / 15)
+        outer.append((scale * x, scale * y))
+        inner.append((3 * x, 3 * y))
+    count = len(angles)
+    points = [(x, y, z) for z in (0, 10) for x, y in outer + inner]
+    triangles = []
+    for i in range(count):
+        j = (i + 1) % count
+        a, b, c, d = i, j, count + i, count + j
+        e, f, g, h = (index + 2 * count for index in (a, b, c, d))
+        triangles.extend(((a, c, b, 0), (b, c, d, 0), (e, f, g, 0), (f, h, g, 0),
+                          (a, b, e, 0), (b, f, e, 0), (c, g, d, 0), (d, g, h, 0)))
+    return points, triangles
 
 
 class WindowsMeshExportTests(unittest.TestCase):
@@ -99,6 +124,55 @@ class WindowsMeshExportTests(unittest.TestCase):
                 self.assertNotEqual(temporary, output)
                 self.assertFalse(temporary.exists())
         return result
+
+    def test_perforated_plate_audit_and_export(self):
+        audit_path = Path(__file__).resolve().parents[1] / "scripts/dev/audit-glb-repack-blender.py"
+        spec = importlib.util.spec_from_file_location("plate_audit", audit_path)
+        audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit)
+
+        points, faces = perforated_plate()
+        fractions = audit.verify_perforated_plate(points, faces)
+        self.assertAlmostEqual(fractions[0], fractions[1])
+        a, b, c, material = faces[0]
+        inner = len(points) // 4
+        for bad_faces, error in (
+            (faces[1:], "boundary is open"),
+            (faces[2:], "boundary is open"),
+            ([(a, c, b, material), *faces[1:]], "inconsistently oriented"),
+            ([*faces, (inner, inner + 12, inner + 24, 0)], "centerline"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                audit.verify_perforated_plate(points, bad_faces)
+        wider_hole = [(x * 2, y * 2, z) if index % (2 * inner) >= inner else (x, y, z)
+                      for index, (x, y, z) in enumerate(points)]
+        with self.assertRaisesRegex(ValueError, "face area"):
+            audit.verify_perforated_plate(wider_hole, faces)
+
+        model, _ = triangle()
+        vertices = b"".join(struct.pack("<3f", *point) for point in points)
+        indices = b"".join(struct.pack("<3H", *face[:3]) for face in faces)
+        binary = vertices + indices
+        model["buffers"][0]["byteLength"] = len(binary)
+        view, index_view = model["bufferViews"]
+        view["byteLength"] = len(vertices)
+        index_view.update(byteOffset=len(vertices), byteLength=len(indices))
+        positions, index_accessor = model["accessors"]
+        positions.update(count=len(points), min=[-20, -15, 0], max=[20, 15, 10])
+        index_accessor.update(componentType=5123, count=3 * len(faces))
+        result = self.export("GLB", json.dumps(model).encode(), glb_mode="gltf-repack", bin_payload=binary)
+        self.assertTrue(result["ok"], result)
+        json_size = struct.unpack_from("<I", self.output, 12)[0]
+        packed = json.loads(self.output[20:20 + json_size])
+        model["buffers"][0].pop("uri")
+        self.assertEqual(packed, model)
+        self.assertEqual(self.output[28 + json_size:], binary)
+
+        model["buffers"][0]["uri"] = "mesh.bin"
+        model["meshes"][0]["primitives"][0]["material"] = 1
+        result = self.export("GLB", json.dumps(model).encode(), glb_mode="gltf-repack", bin_payload=binary)
+        self.assertEqual(result["error"]["type"], "ExportVerificationFailed")
+        self.assertEqual(self.output, b"previous valid artifact")
 
     def test_repack_runs_one_native_gltf_save_and_cleans_staging(self):
         model, binary = triangle()
