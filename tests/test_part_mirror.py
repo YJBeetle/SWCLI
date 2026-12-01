@@ -94,3 +94,17 @@ class PartMirrorTests(unittest.TestCase):
         self.assertEqual(result["mutation"], dict(REFUSED, attempted=True, may_have_changed=True))
         self.manager.InsertMirrorFeature2.assert_called_once_with(False, False, False, False, 0)
         self.assertFalse(self.selected)
+
+
+    def test_definition_plane_compares_both_native_interfaces(self):
+        exact_ref = object()
+        datum = NS(GetSpecificFeature2=exact_ref)
+        interface = object()
+        impostor = object()
+        as_ref = {id(interface): exact_ref, id(exact_ref): exact_ref, id(impostor): impostor}
+        with patch.multiple(native, _same=lambda app, a, b: a is b,
+                            _as_ref_plane=lambda value: as_ref[id(value)]):
+            self.assertTrue(native._matches_datum(None, datum, datum))
+            self.assertTrue(native._matches_datum(None, interface, datum))
+            self.assertFalse(native._matches_datum(None, impostor, datum))
+            self.assertFalse(native._matches_datum(None, None, datum))

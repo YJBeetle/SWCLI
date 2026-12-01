@@ -48,6 +48,27 @@ def _identity(app, candidate, expected):
     return candidate is not None and _same(app, candidate, expected) and _same(app, expected, candidate)
 
 
+def _as_ref_plane(entity):
+    import pythoncom
+    from pywintypes import IID
+    from win32com.client.dynamic import DumbDispatch
+
+    from .windows_revolves import _REF_PLANE_IID
+
+    native = DumbDispatch(entity)._oleobj_
+    return DumbDispatch(native.QueryInterface(IID(_REF_PLANE_IID), pythoncom.IID_IDispatch))
+
+
+def _matches_datum(app, candidate, expected):
+    if candidate is None:
+        return False
+    if _identity(app, candidate, expected):
+        return True
+    # The definition can expose an IRefPlane while the prelude exposes IFeature.
+    # Compare the same native interface on both sides, including the exact datum.
+    return _identity(app, _as_ref_plane(candidate), _as_ref_plane(get(expected, "GetSpecificFeature2")))
+
+
 def _feature_tree(document):
     return [(feature, get(feature, "Name"), _types(feature)[1]) for feature in _features(document)]
 
@@ -67,10 +88,11 @@ def _definition(app, document, feature, plane, seed, call, cleanup):
            "MirrorPattern definition access failed")
     try:
         seeds = tuple(get(definition, "PatternFeatureArray") or ())
-        _check(get(definition, "GetMirrorPlaneType") == 1
-               and _identity(app, get(definition, "Plane"), plane)
-               and len(seeds) == 1 and _identity(app, seeds[0], seed)
-               and get(definition, "GeometryPattern") is False, "MirrorPattern definition differs")
+        _check(get(definition, "GetMirrorPlaneType") == 1, "MirrorPattern definition is not a datum plane")
+        _check(_matches_datum(app, get(definition, "Plane"), plane), "MirrorPattern datum identity differs")
+        _check(len(seeds) == 1, "MirrorPattern seed count differs")
+        _check(_identity(app, seeds[0], seed), "MirrorPattern seed identity differs")
+        _check(get(definition, "GeometryPattern") is False, "MirrorPattern solve mode differs")
     finally:
         cleanup("ReleaseSelectionAccess", lambda: get(definition, "ReleaseSelectionAccess"))
 
