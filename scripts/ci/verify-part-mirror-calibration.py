@@ -137,17 +137,10 @@ def write(backend, record, evidence):
                 and identity(app, selection.GetSelectedObject6(1, 1), plane)
                 and identity(app, selection.GetSelectedObject6(1, 4), seed),
                 "plane or seed selection identity differs")
-        info = manager._oleobj_.GetTypeInfo()
-        for index in range(info.GetTypeAttr()[8]):
-            desc = info.GetFuncDesc(index)
-            names = info.GetNames(desc[0])
-            if names[0] == "InsertMirrorFeature2":
-                record["native_signature"] = names
-                break
-        require("native_signature" in record, "installed InsertMirrorFeature2 signature unavailable")
         record["mutation_attempted"] = True
         evidence.save(record)
-        feature = manager.InsertMirrorFeature2(False, False, False, False, 0)
+        feature = evidence.call("IFeatureManager.InsertMirrorFeature2",
+                                lambda: manager.InsertMirrorFeature2(False, False, False, False, 0))
         require(feature is not None, "InsertMirrorFeature2 returned null")
         record["creation_returned"] = True
         record["feature"] = dict(name=get(feature, "Name"), types=_types(feature))
@@ -203,6 +196,24 @@ def reopen(backend, writer, record, evidence):
         require(digest(path) == expected_hash, key + " changed during read-only reopen")
 
 
+def read_mirror_members(pythoncom, path):
+    members = {}
+    library = pythoncom.LoadTypeLib(str(path))
+    for index in range(library.GetTypeInfoCount()):
+        info = library.GetTypeInfo(index)
+        name = info.GetDocumentation(-1)[0]
+        if name == "IFeatureManager" or "Mirror" in name and "FeatureData" in name:
+            methods = {}
+            for offset in range(info.GetTypeAttr().cFuncs):
+                desc = info.GetFuncDesc(offset)
+                names = info.GetNames(desc[0])
+                if names:
+                    methods[names[0]] = names[1:]
+            members[name] = ({key: value for key, value in methods.items() if "Mirror" in key}
+                             if name == "IFeatureManager" else methods)
+    return members
+
+
 def main(argv=None):
     import json
 
@@ -220,17 +231,22 @@ def main(argv=None):
     backend.call = evidence.call
     record = dict(source_commit=args.source_commit, success=False)
     try:
-        record["host"] = backend.start()
+        record["host"] = evidence.call("start-owned-host", backend.start)
+        record["mirror_typelib"] = evidence.call("inspect-mirror-typelib",
+            lambda: read_mirror_members(backend.pythoncom, args.sldworks))
         evidence.save(record)
         if args.writer_receipt is None:
-            write(backend, record, evidence)
+            signature = record["mirror_typelib"].get("IFeatureManager", {}).get("InsertMirrorFeature2")
+            require(signature is not None and len(signature) == 5,
+                    "installed InsertMirrorFeature2 must expose five parameters")
+            evidence.call("write-mirror-fixture", lambda: write(backend, record, evidence))
         else:
             writer = json.loads(args.writer_receipt.read_text(encoding="utf-8"))
             require(writer["success"] is True and writer["source_commit"] == args.source_commit,
                     "writer evidence did not pass at this source commit")
             require(writer["host"]["process_id"] != record["host"]["process_id"],
                     "read-only reopen requires an independent CAD process")
-            reopen(backend, writer, record, evidence)
+            evidence.call("reopen-mirror-fixtures", lambda: reopen(backend, writer, record, evidence))
         record["success"] = True
     except BaseException:
         record["first_error"] = traceback.format_exc()
