@@ -31,8 +31,8 @@ CASES = {
 CASES.update({case: (creation.source_file(case),) for case in creation.CASES})
 CASES.update(dict.fromkeys(mutation.CASES, ()))
 CASES[configuration_probe.CASE] = (creation.SOURCE,)
-CASES[configuration_probe.SUPPRESSION_CASE] = (creation.SOURCE, configuration_probe.SAVED_FIXTURE)
-CONFIGURATION_CASES = (configuration_probe.CASE, configuration_probe.SUPPRESSION_CASE)
+CASES.update(dict.fromkeys(configuration_probe.SUPPRESSION_CASES, (creation.SOURCE, configuration_probe.SAVED_FIXTURE)))
+CONFIGURATION_CASES = (configuration_probe.CASE, *configuration_probe.SUPPRESSION_CASES)
 CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default"),
                   **dict.fromkeys(mutation.CASES, "generated"), **dict.fromkeys(CONFIGURATION_CASES, "Default")}
 OPERATION = "assembly.mates.list"

@@ -10,6 +10,8 @@ from .assembly_target_public_plan import digest, durable, require
 
 CASE = "probe-mate-configurations"
 SUPPRESSION_CASE = "probe-mate-peer-suppression"
+NAMED_CASE = "probe-mate-named-suppression"
+SUPPRESSION_CASES = (SUPPRESSION_CASE, NAMED_CASE)
 SAVED_FIXTURE = "configuration-baseline.SLDASM"
 SAVED_SHA = "3406d8ce5fe9c447663bbf39a4a0f07104b21eed556900b9ad19a264db4cb4a9"
 ORIGINAL = "默认"
@@ -50,6 +52,25 @@ def suppression_constants(pythoncom, path):
                 values[name] = descriptor.value
     require(values == expected, "installed suppression enums differ")
     return values
+
+
+def observe_named_suppression(names, state, query, persist):
+    """Read by exact singleton name so return ordering cannot identify a configuration."""
+    for name, expected in names.items():
+        before = state()
+        receipt = {"name": name, "before": before}
+        try:
+            values = query(name)
+            receipt["returned"] = values
+            receipt["after"] = state()
+        except Exception as error:
+            receipt["error"] = {"type": type(error).__name__, "message": str(error)}
+            raise
+        finally:
+            persist(name, receipt)
+        require(before == receipt["after"], "named suppression read changed assembly state")
+        require(type(values) in (tuple, list) and len(values) == 1 and type(values[0]) is bool
+                and values[0] is expected, "named suppression read differs from active-configuration observation")
 
 
 def configuration_ids(active, names, named, read, expected=None):
@@ -104,6 +125,7 @@ def worker(app, output, intent):
 
     phase = intent["phase"]
     suppression = intent.get("suppression", False)
+    named_probe = intent.get("named_probe", False)
     path = output / "work" / "mate-result.SLDASM"
     baseline = output / "work" / "baseline.SLDASM"
     source_path = Path(intent["source"])
@@ -200,6 +222,27 @@ def worker(app, output, intent):
                              lambda target: native.read(document, "ShowConfiguration2", target),
                              lambda receipt: durable(output / f"configuration-switch-{label}.json", receipt))
 
+    def native_state(document, active):
+        _, _, ids = examine(document, active)
+        modified = native.read(document, "GetSaveFlag")
+        stamp = native.read(document, "GetUpdateStamp")
+        require(type(modified) is bool and type(stamp) is int and stamp >= 0,
+                "native stamp or dirty state unavailable")
+        return {"active": active, "configuration_ids": ids, "update_stamp": stamp, "modified": modified}
+
+    def named_reads(document, feature, active, expected, label):
+        options = suppression_constants(pythoncom, Path(intent["swconst"]))
+        def query(name):
+            encoded = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_BSTR, (name,))
+            return native.read(feature, "IsSuppressed2", options["swSpecifyConfiguration"], encoded)
+
+        def persist(name, receipt):
+            key = "target" if name == original else "peer"
+            record.setdefault("named_reads", {}).setdefault(label, {})[name] = receipt
+            durable(output / f"configuration-named-{label}-{key}.json", receipt)
+
+        observe_named_suppression(expected, lambda: native_state(document, active), query, persist)
+
     def save(document, ids):
         require(digest(path) == digest(baseline) == before and digest(source_path) == source_digest,
                 "fixture bytes changed before explicit save")
@@ -244,12 +287,23 @@ def worker(app, output, intent):
         require(_running_command(app)["ui_active"] is False, "native modal command is active")
         options = suppression_constants(pythoncom, Path(intent["swconst"]))
         config_names = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_BSTR, (PEER,))
+        if named_probe:
+            named_reads(document, feature, original, {original: False, PEER: False}, "before")
+            retain("before_native_write", native_state(document, original))
         retain("suppression_intent", {"feature": MATE_NAME, "active": original, "target": [PEER], **options})
         returned = native.read(feature, "SetSuppression2", options["swSuppressFeature"],
                                options["swSpecifyConfiguration"], config_names)
         retain("suppression_return", returned)
+        if named_probe:
+            retain("after_native_write", native_state(document, original))
         require(returned is True, "specified peer suppression did not succeed")
         require(native.read(document, "EditRebuild3") is True, "default rebuild failed")
+        if named_probe:
+            require(record["after_native_write"]["modified"] is True
+                    and record["before_native_write"]["modified"] is False, "expected clean-to-dirty write")
+            current, _ = native._mate_features(app, document, lambda: examine(document, original))
+            require(len(current) == 1 and native.same(app, current[0][1], feature), "mate identity changed")
+            named_reads(document, current[0][1], original, {original: False, PEER: True}, "after")
         target_after = observe(document, original, "target_after", False)
         select(document, PEER, "peer-after")
         peer_after = observe(document, PEER, "peer_after", False)
@@ -320,6 +374,11 @@ def worker(app, output, intent):
             if phase == "reopen":
                 select(document, original, "target-reopened")
             observe(document, original, "target_reopened", True)
+            if named_probe:
+                features, _ = native._mate_features(app, document, lambda: examine(document, original))
+                require(len(features) == 1 and features[0][0] == "MateParallel"
+                        and native.read(features[0][1], "Name") == MATE_NAME, "readonly mate differs")
+                named_reads(document, features[0][1], original, {original: False, PEER: True}, "reopened")
         if phase in ("reopen", "reopen-peer"):
             if phase == "reopen":
                 select(document, PEER, "peer-reopened")
@@ -369,7 +428,8 @@ def daemon_main(output, argv):
 
 
 def run(ticket, fixtures):
-    suppression = ticket.args.case == SUPPRESSION_CASE
+    suppression = ticket.args.case in SUPPRESSION_CASES
+    named_probe = ticket.args.case == NAMED_CASE
     if suppression:
         source_path = fixtures / creation.SOURCE
         work = ticket.output / "work"
@@ -395,7 +455,7 @@ def run(ticket, fixtures):
         durable(ticket.output / f"configuration-{phase}-intent.json", dict(
             phase=phase, source=str(source_path), source_configuration=ticket.data["configuration"],
             source_sha256=source_digest, before=before, pid=ticket.report["host"]["pid"],
-            suppression=suppression, swconst=str(Path(ticket.data["host"]["path"]).with_name("swconst.tlb")),
+            suppression=suppression, named_probe=named_probe, swconst=str(Path(ticket.data["host"]["path"]).with_name("swconst.tlb")),
         ))
         ticket.cli(f"probe-{phase}-worker", ["document", "list"], operation="document.list")
         return json.loads((ticket.output / f"configuration-{phase}.json").read_bytes())
@@ -424,6 +484,8 @@ def run(ticket, fixtures):
         reopened_result = trigger(phase)
         record["reopened_configuration_ids"] = reopened_result["reopened_configuration_ids"]
         record["observations"].update(reopened_result["observations"])
+        if "named_reads" in reopened_result:
+            record["named_reads"].update(reopened_result["named_reads"])
         ticket.close(f"probe-close-{phase}", reopened)
         creation._close_source_after(ticket, f"probe-{phase}-remainder", source)
     for config in ("target", "peer"):
@@ -484,7 +546,7 @@ def audit(parent, report, data, result):
             and evidence["source"] == data["fixtures"][creation.SOURCE], "configuration fixture hashes differ")
     writable = result("probe-writable")["document"]
     opened_ids = {writable["document_id"]}
-    suppression = data["case"] == SUPPRESSION_CASE
+    suppression = data["case"] in SUPPRESSION_CASES
     phases = ("reopen-target", "reopen-peer") if suppression else ("reopen",)
     result("probe-write-worker")
     for phase in phases:
@@ -499,4 +561,20 @@ def audit(parent, report, data, result):
         require(evidence["before"] == SAVED_SHA and evidence["suppression_return"] is True
                 and evidence["suppression_intent"]["target"] == [PEER], "suppression scope evidence differs")
         verify_suppression(rows["target_before"], rows["peer_before"], rows["target_reopened"], rows["peer_reopened"])
+    if data["case"] == NAMED_CASE:
+        named = evidence["named_reads"]
+        require(set(named) == {"before", "after", "reopened"}, "missing named suppression stages")
+        for label, rows in named.items():
+            require(set(rows) == {ORIGINAL, PEER}, "named suppression matrix is incomplete")
+            for name, row in rows.items():
+                suffix = "target" if name == ORIGINAL else "peer"
+                persisted = json.loads((parent / f"configuration-named-{label}-{suffix}.json").read_bytes())
+                state = row["before"]
+                require(row == persisted and row["name"] == name and row["after"] == state
+                        and state["active"] == ORIGINAL and state["configuration_ids"] == ids
+                        and state["modified"] is (label == "after") and type(state["update_stamp"]) is int
+                        and row["returned"] == [name == PEER and label != "before"],
+                        "named suppression stage or native state differs")
+        require(evidence["before_native_write"] == named["before"][ORIGINAL]["after"]
+                and evidence["after_native_write"]["modified"] is True, "write boundary state differs")
     return {"configuration_probe": evidence}

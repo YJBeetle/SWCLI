@@ -80,3 +80,30 @@ class PeerSuppressionTests(unittest.TestCase):
             verify_suppression(baseline, baseline, peer, peer)
         with self.assertRaisesRegex(RuntimeError, "peer pose"):
             verify_suppression(baseline, baseline, baseline, self.row(True, [0, 0, 2], False))
+
+
+class NamedSuppressionTests(unittest.TestCase):
+    def test_named_reads_keep_active_context_and_match_exact_bits(self):
+        from gate_support.assembly_mate_configuration_probe import observe_named_suppression
+
+        snapshots = {"active": "A", "update_stamp": 8, "modified": False}
+        query = Mock(side_effect=[(False,), (True,)])
+        keep = Mock()
+        observe_named_suppression({"A": False, "B": True}, lambda: snapshots.copy(), query, keep)
+        self.assertEqual([call.args for call in query.call_args_list], [("A",), ("B",)])
+        self.assertEqual(keep.call_args.args[1]["before"], keep.call_args.args[1]["after"])
+
+    def test_dirty_change_is_recorded_and_rejected(self):
+        from gate_support.assembly_mate_configuration_probe import observe_named_suppression
+
+        state = Mock(side_effect=[{"modified": False}, {"modified": True}])
+        keep = Mock()
+        with self.assertRaisesRegex(RuntimeError, "changed assembly state"):
+            observe_named_suppression({"A": False}, state, lambda name: (False,), keep)
+        self.assertTrue(keep.call_args.args[1]["after"]["modified"])
+
+    def test_ambiguous_result_is_rejected(self):
+        from gate_support.assembly_mate_configuration_probe import observe_named_suppression
+
+        with self.assertRaisesRegex(RuntimeError, "differs"):
+            observe_named_suppression({"A": False}, lambda: {}, lambda name: (0,), Mock())
