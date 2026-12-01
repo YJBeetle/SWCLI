@@ -24,6 +24,8 @@ def run(args):
     if args.existing_drawing:
         command.extend(("--existing-drawing", str(args.existing_drawing),
                         "--existing-sha256", args.existing_sha256))
+    if args.expected_table:
+        command.extend(("--expected-table", str(args.expected_table)))
     record = dict(command=command, timeout_seconds=args.timeout, cleanup_errors=[])
     handle = identity = None
 
@@ -113,6 +115,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=180, choices=range(30, 601), metavar="30-600")
     parser.add_argument("--existing-drawing", type=Path)
     parser.add_argument("--existing-sha256")
+    parser.add_argument("--expected-table", type=Path)
     args = parser.parse_args()
     if bool(args.existing_drawing) != bool(args.existing_sha256):
         parser.error("existing drawing and SHA-256 must be supplied together")
