@@ -1,0 +1,163 @@
+"""Batch ordering and failure receipts through the existing SDK dispatcher."""
+
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from swcli.daemon.client import call_daemon
+from swcli.sdk import BatchStep, Client, ProtocolError, TransportError
+from test_sdk import document, envelope
+
+
+DOC = "d-ab12cd"
+LEASE = "l-ab12cd345678"
+CONTEXT = {"document_id": DOC, "lease_id": LEASE, "expected_update_stamp": 10}
+
+
+class BatchTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Client(session_id="batch-test")
+        self.save = BatchStep("document.save")
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_empty_and_invalid_plans_never_dispatch(self, call):
+        self.assertEqual(self.client.execute_batch([], **CONTEXT), ())
+        for invalid in [BatchStep("document.open"), BatchStep("document.save", {"extra": 1}),
+                        BatchStep("document.save", expected_update_stamp=True)]:
+            with self.subTest(step=invalid), self.assertRaises(ValueError):
+                self.client.execute_batch([self.save, invalid], **CONTEXT)
+        call.assert_not_called()
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_chains_exact_document_stamp_and_stops_at_first_conflict(self, call):
+        def send(operation, parameters, **kwargs):
+            request_id = kwargs["request_id"]
+            if kwargs["expected_update_stamp"] == 10:
+                return envelope({"ok": True, "action": operation, "document": document(11),
+                                 "document_after": document(11), "api_saved": True,
+                                 "save_errors": 0, "save_warnings": 0,
+                                 "save_error_names": [], "save_warning_names": []},
+                                request_id=request_id)
+            return envelope(success=False, request_id=request_id,
+                            error={"code": "DocumentUpdateConflict", "message": "changed"})
+
+        call.side_effect = send
+        result = self.client.execute_batch([self.save] * 3, **CONTEXT)
+        self.assertEqual([item.status for item in result], ["succeeded", "failed", "not_executed"])
+        self.assertEqual([entry.kwargs["expected_update_stamp"] for entry in call.call_args_list], [10, 11])
+        for entry, receipt in zip(call.call_args_list, result):
+            self.assertEqual(entry.kwargs["session_id"], "batch-test")
+            self.assertEqual(entry.kwargs["document_id"], DOC)
+            self.assertEqual(entry.kwargs["lease_id"], LEASE)
+            self.assertEqual(receipt.response.request_id, receipt.request_id)
+        self.assertEqual(len({item.request_id for item in result}), 3)
+        self.assertEqual(result[1].response.error.message, "changed")
+        self.assertIsNone(result[2].response)
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_ambiguous_failures_keep_first_evidence(self, call):
+        def send(operation, parameters, **kwargs):
+            reply = failure
+            if reply is None:
+                raise TimeoutError("response lost")
+            return {**reply, "request_id": kwargs["request_id"]}
+
+        call.side_effect = send
+        for failure, error_type in [
+            (None, TransportError),
+            ({}, ProtocolError),
+            (envelope(success=False, error={"code": "WorkerTimeout", "message": "timed out"}), None),
+        ]:
+            with self.subTest(failure=failure):
+                call.reset_mock()
+                result = self.client.execute_batch([self.save] * 2, **CONTEXT)
+                self.assertEqual([item.status for item in result], ["outcome_unknown", "not_executed"])
+                if error_type:
+                    self.assertIsInstance(result[0].error, error_type)
+                else:
+                    self.assertEqual(result[0].response.raw["error"], failure["error"])
+                call.assert_called_once()
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_stamp_from_other_document_is_never_reused(self, call):
+        def send(operation, parameters, **kwargs):
+            return envelope({"ok": True, "action": operation,
+                             "document": {**document(11), "document_id": "d-other0"},
+                             "document_after": document(11), "api_saved": True,
+                             "save_errors": 0, "save_warnings": 0,
+                             "save_error_names": [], "save_warning_names": []},
+                            request_id=kwargs["request_id"])
+
+        call.side_effect = send
+        result = self.client.execute_batch([self.save] * 2, **CONTEXT)
+        self.assertEqual([item.status for item in result], ["succeeded", "not_executed"])
+        self.assertIsInstance(result[1].error, ValueError)
+        call.assert_called_once()
+
+        result = self.client.execute_batch([self.save, BatchStep("document.save", expected_update_stamp=12)],
+                                           **CONTEXT)
+        self.assertEqual([item.status for item in result], ["succeeded", "succeeded"])
+        self.assertEqual(call.call_args.kwargs["expected_update_stamp"], 12)
+
+
+@unittest.skipUnless(os.environ.get("SWCLI_BATCH_NATIVE_PART"), "requires a disposable native part copy")
+class NativeBatchTests(unittest.TestCase):
+    def test_property_persists_and_later_write_is_skipped(self):
+        client = Client()
+        source = Path(os.environ["SWCLI_BATCH_NATIVE_PART"])
+        folder = tempfile.mkdtemp(prefix="swcli-batch-")
+        part = Path(folder) / source.name
+        print("native batch artifact", part, flush=True)
+        shutil.copyfile(source, part)
+        opened = client.document.open(path=str(part)).require_result()["document"]
+        doc = opened["document_id"]
+        lease = None
+        try:
+            lease = client.document.lease.acquire(document_id=doc).require_result()["lease"]["lease_id"]
+            name = "SWCLI_Batch_Persistence"
+            steps = [
+                BatchStep("document.property-add", {"name": name, "value": "persisted"}),
+                BatchStep("document.save"),
+                BatchStep("document.property-set", {"name": name, "value": "refused",
+                                                    "expected_value": "wrong"}),
+                BatchStep("document.property-set", {"name": name, "value": "must not run"}),
+            ]
+            with patch("swcli.sdk.client.call_daemon", wraps=call_daemon) as transport:
+                results = client.execute_batch(steps, document_id=doc, lease_id=lease,
+                                               expected_update_stamp=opened["update_stamp"])
+            sent_ids = [call.kwargs["request_id"] for call in transport.call_args_list]
+            print("batch transport request IDs", sent_ids, flush=True)
+            for item in results:
+                print(item.status, item.request_id, item.response.raw if item.response else item.error,
+                      flush=True)
+            self.assertEqual([item.status for item in results],
+                             ["succeeded", "succeeded", "failed", "not_executed"])
+            self.assertEqual(sent_ids, [item.request_id for item in results[:3]])
+            saved = results[1].response.require_result()
+            self.assertIs(saved["api_saved"], True)
+            self.assertEqual(saved["save_errors"], 0)
+            refused = results[2].response.result
+            self.assertEqual(refused["mutation"], {"attempted": False, "may_have_changed": False})
+            self.assertIn("no longer matches the expected value", results[2].response.error.message)
+        finally:
+            client.document.close(document_id=doc, lease_id=lease, discard=True).require_result()
+
+        reply = client.document.open(path=str(part), read_only=True, mode="resolved")
+        print("read-only reopen", reply.raw, flush=True)
+        reopened = reply.require_result()
+        reopened_id = reopened["document"]["document_id"]
+        try:
+            mode = reopened["open_mode"]
+            self.assertIs(mode["actual_read_only"], True)
+            self.assertIs(mode["view_only"], False)
+            self.assertIs(mode["matches_request"], True)
+            self.assertEqual(reopened["api_errors"], 0)
+            observation = client.document.properties(document_id=reopened_id,
+                                                     name=name).require_result()
+            print("reopened", observation, flush=True)
+            self.assertEqual(observation["properties"][0]["raw_value"], "persisted")
+        finally:
+            client.document.close(document_id=reopened_id, discard=True).require_result()

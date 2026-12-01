@@ -181,3 +181,39 @@ independent public native acceptance boundary.
 reads one complete supported mate inventory for the active readonly assembly.
 See [the assembly mate contract](assembly-mates.md) for supported mates,
 document state and snapshot identifiers.
+
+## Ordered batches
+
+Use `Client.execute_batch` to run catalog operations that support a selected
+document and its writer lease. All steps use the client's session, the same
+explicit document ID and the same lease. The SDK validates the entire plan
+before sending its first request.
+
+```python
+from swcli.sdk import BatchStep
+
+receipts = client.execute_batch(
+    [
+        BatchStep("document.property-add", {"name": "Reviewed", "value": "Yes"}),
+        BatchStep("document.save"),
+    ],
+    document_id=document_id,
+    lease_id=held_lease_id,
+    expected_update_stamp=observed_stamp,
+)
+```
+
+The first step defaults to the supplied initial stamp. A later step defaults
+to the stamp in the preceding successful receipt's `document` for the same
+document ID. Supply `expected_update_stamp` on a step when you already know
+the required stamp. A missing or mismatched receipt stamp stops the batch
+before the next dependent request is sent.
+
+Each receipt includes the operation, its request ID, its status, and any
+received response or local error. An empty plan returns an empty tuple.
+Statuses are `succeeded`, `failed`, `outcome_unknown`, and `not_executed`.
+A refused operation with a possible native side effect, a worker timeout,
+or an unusable reply after sending can produce `outcome_unknown`. Inspect
+the affected document before issuing another write. Each operation is a
+separate daemon request, so the lease and stamp are checked again on every
+step. Earlier effects can persist after the batch stops.
