@@ -10,6 +10,25 @@ CASE = "probe-mate-configurations"
 PEER = "SWCLI-Isolation-Peer"
 
 
+def select_configuration(name, expected_names, current, show, persist):
+    """Record the native return and independently read back configuration identity."""
+    before, names = current()
+    require(set(names) == expected_names and name in names, "unexpected configuration switch scope")
+    receipt = {"before": before, "requested": name, "attempted": before != name, "returned": None}
+    try:
+        if receipt["attempted"]:
+            receipt["returned"] = show(name)
+        after, names = current()
+        receipt.update(after=after, names_after=list(names))
+    except Exception as error:
+        receipt["error"] = {"type": type(error).__name__, "message": str(error)}
+        raise
+    finally:
+        persist(receipt)
+    require(not receipt["attempted"] or receipt["returned"] is True, "configuration switch failed")
+    require(after == name and set(names) == expected_names, "configuration switch readback differs")
+
+
 def worker(app, output, intent):
     """Execute on the owned daemon's initialized STA."""
     import pythoncom
@@ -86,14 +105,14 @@ def worker(app, output, intent):
         return result
 
     def select(document, name, label):
-        _, active, names = examine(document)
-        require(set(names) == {original, PEER} and name in names, "unexpected configuration switch scope")
-        receipt = {"before": active, "requested": name, "attempted": active != name}
-        if active != name:
-            receipt["returned"] = native.read(document, "ShowConfiguration2", name)
-        durable(output / f"configuration-switch-{label}.json", receipt)
-        require(active == name or receipt["returned"] is True, "configuration switch failed")
-        examine(document, name)
+        def current():
+            _, active, names = examine(document)
+            examine(document, active)
+            return active, names
+
+        select_configuration(name, {original, PEER}, current,
+                             lambda target: native.read(document, "ShowConfiguration2", target),
+                             lambda receipt: durable(output / f"configuration-switch-{label}.json", receipt))
 
     document = native.read(app, "ActiveDoc")
     if phase == "write":
