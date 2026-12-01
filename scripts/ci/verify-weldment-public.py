@@ -37,6 +37,9 @@ class WeldmentSmoke(base["ModelingSmoke"]):
         document = self.create()
         self.command("document", "lease", "acquire", "--ttl-seconds", 600, document=document)
         baseline = self.command("document", "inspect", document=document)["document"]
+        inspected = self.command("document", "inspect", "--detail", "structure", document=document)
+        self.record["writer_baseline_structure"] = inspected["structure"]
+        require(inspected["document"] == baseline, "pre-write structure observation changed the part")
         stamp = baseline["update_stamp"]
         args = ("feature", "weldment", "--configuration", PROFILE_CONFIGURATION, "--length-mm", PATH_LENGTH_MM)
         self.command(*args, "--if-update-stamp", stamp, document=document,

@@ -37,3 +37,33 @@ class WeldmentContractTests(unittest.TestCase):
         validate_operation_result(WELDMENT_OPERATION, result)
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(WELDMENT_OPERATION, dict(result, mutation={"attempted": True}))
+
+
+    def test_empty_part_allows_the_empty_native_configuration_table_folder(self):
+        folder = SimpleNamespace(GetTypeName2="ConfigTableFolder", GetNextFeature=None, GetFirstSubFeature=None)
+        plane = SimpleNamespace(GetTypeName2="RefPlane", GetNextFeature=folder)
+        document = SimpleNamespace(GetPathName="", GetConfigurationCount=1, IsWeldment=False,
+                                   GetBodies2=lambda *args: None, GetDesignTable=None, FirstFeature=plane)
+        windows_weldments._require_empty_part(document)
+
+    def test_empty_part_rejects_saved_configured_or_modeled_targets(self):
+        folder = SimpleNamespace(GetTypeName2="ConfigTableFolder", GetNextFeature=None, GetFirstSubFeature=None)
+        full_folder = SimpleNamespace(GetTypeName2="ConfigTableFolder", GetNextFeature=None,
+                                      GetFirstSubFeature=object())
+        admissible = dict(GetPathName="", GetConfigurationCount=1, IsWeldment=False, GetDesignTable=None,
+                          GetBodies2=lambda *args: (), FirstFeature=folder)
+        for changed, reason in (
+            ({"GetPathName": r"C:\work\part.sldprt"}, "saved-part"),
+            ({"GetConfigurationCount": 2}, "configurations"),
+            ({"GetConfigurationCount": True}, "configurations"),
+            ({"IsWeldment": True}, "existing-weldment"),
+            ({"GetBodies2": lambda *args: (object(),)}, "bodies"),
+            ({"GetBodies2": lambda *args: 0}, "bodies"),
+            ({"GetDesignTable": object()}, "design-table"),
+            ({"FirstFeature": full_folder}, "configuration-table-content"),
+            ({"FirstFeature": SimpleNamespace(GetTypeName2="ProfileFeature")}, "feature-tree"),
+        ):
+            with self.subTest(reason=reason):
+                with self.assertRaises(windows_weldments._EmptyPartConflict) as error:
+                    windows_weldments._require_empty_part(SimpleNamespace(**dict(admissible, **changed)))
+                self.assertEqual(error.exception.stage, "preflight-" + reason)

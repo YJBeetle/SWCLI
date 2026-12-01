@@ -17,6 +17,7 @@ _STANDARD_FEATURES = frozenset({
     "CommentsFolder", "FavoriteFolder", "HistoryFolder", "SelectionSetFolder", "SensorFolder",
     "DocsFolder", "SurfaceBodyFolder", "SolidBodyFolder", "EnvFolder", "InkMarkupFolder",
     "DetailCabinet", "EqnFolder", "MaterialFolder", "RefPlane", "OriginProfileFeature",
+    "ConfigTableFolder",
 })
 _SIMPLE_CUT = 1  # swConnectedSegments_SimpleCut
 _PROFILE_SIZE_BYTES = 102516
@@ -104,6 +105,32 @@ def read_member_profile(member):
     return {"file": PROFILE_FILE, "configuration": PROFILE_CONFIGURATION, "sha256": PROFILE_SHA256}
 
 
+class _EmptyPartConflict(_FeatureError):
+    def __init__(self, reason, message):
+        super().__init__("WeldmentPartConflict", message)
+        self.stage = f"preflight-{reason}"
+
+
+def _require_empty_part(document):
+    if get(document, "GetPathName") != "":
+        raise _EmptyPartConflict("saved-part", "weldment creation requires an unsaved part")
+    count = get(document, "GetConfigurationCount")
+    if type(count) is not int or count != 1:
+        raise _EmptyPartConflict("configurations", "weldment creation requires exactly one readable configuration")
+    if get(document, "IsWeldment") is not False:
+        raise _EmptyPartConflict("existing-weldment", "weldment creation requires a part without an existing weldment")
+    bodies = document.GetBodies2(-1, False)
+    if bodies is not None and (not isinstance(bodies, (list, tuple)) or bodies):
+        raise _EmptyPartConflict("bodies", "weldment creation requires a part with no existing bodies")
+    if get(document, "GetDesignTable") is not None:
+        raise _EmptyPartConflict("design-table", "weldment creation requires a part without a design table")
+    for feature, kind in _top_features(document):
+        if kind not in _STANDARD_FEATURES:
+            raise _EmptyPartConflict("feature-tree", f"unsupported top-level feature type {kind!r}")
+        if kind == "ConfigTableFolder" and get(feature, "GetFirstSubFeature") is not None:
+            raise _EmptyPartConflict("configuration-table-content", "configuration table folder is not empty")
+
+
 def create_weldment_windows_with_handle(*, app, document, expected_update_stamp):
     """Create the calibrated member and retain partial-mutation evidence on failure."""
     receipt = {"ok": False, "action": WELDMENT_OPERATION, "cleanup_errors": [],
@@ -129,10 +156,7 @@ def create_weldment_windows_with_handle(*, app, document, expected_update_stamp)
         _require(get(document, "GetType") == 1, "a part is required")
         if get(document, "IsOpenedReadOnly") is not False or get(document, "IsOpenedViewOnly") is not False:
             raise _FeatureError("DocumentReadOnly", "weldment creation requires a writable part")
-        if (get(document, "GetPathName") or get(document, "GetConfigurationCount") != 1
-                or get(document, "IsWeldment") is not False or document.GetBodies2(-1, False)
-                or any(kind not in _STANDARD_FEATURES for _, kind in _top_features(document))):
-            raise _FeatureError("WeldmentPartConflict", "a new empty single-configuration part is required")
+        _require_empty_part(document)
         selection = get(document, "SelectionManager")
         _require(selection.GetSelectedObjectCount2(-1) == 0, "existing selection is not owned")
         profile = _verified_profile()
@@ -196,7 +220,7 @@ def create_weldment_windows_with_handle(*, app, document, expected_update_stamp)
         receipt["solid_bodies"] = 1
     except Exception as exc:
         receipt["error"] = dict(type=exc.code, message=str(exc)) if isinstance(exc, _FeatureError) else _error(exc)
-        receipt["error"]["stage"] = stage
+        receipt["error"]["stage"] = exc.stage if isinstance(exc, _EmptyPartConflict) else stage
     finally:
         if owns_sketch:
             def close_sketch():
