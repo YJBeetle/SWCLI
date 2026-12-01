@@ -1,0 +1,184 @@
+{
+  "scope": "drawing Custom mass property units, two exact domains over CLI, SDK and MCP",
+  "baseline": "3e2e2ed7b7d1e579b9b3d72b9a3decc614ca1f59",
+  "original_public_domains": 137,
+  "candidate_public_domains": 139,
+  "reviewed_system_after_fingerprints": 26,
+  "private_native_audit": "drawing-mass-console1-20261201.json",
+  "product": {
+    "commit": "e28b915b3b8af3d0da6bcc673f5ff5fb20c5c460",
+    "wheel": "swcli-0.2.8-py3-none-any.whl",
+    "wheel_sha256": "d7f188b6831779b34a144120e0731a8f8e3d224273d65ef11f58aef4675daa06",
+    "ci_run": 46541467360,
+    "ci_artifact": 15436078303,
+    "ci_archive_sha256": "01b3c8c7c92bd02e612f5635a6fe9a7183654e9c8a47fc2a9de713055d01fb4c",
+    "installed_entries_verified": 175,
+    "dependencies": {
+      "swcli": "0.2.8",
+      "mcp": "1.30.0",
+      "pywin32": "312",
+      "Pillow": "13.0.0",
+      "jsonschema": "4.26.0"
+    }
+  },
+  "first_attempt": {
+    "gate_commit": "e28b915b3b8af3d0da6bcc673f5ff5fb20c5c460",
+    "evidence_directory": ".task-evidence/console1-public-e28b915-20261201",
+    "success": false,
+    "first_error": {
+      "type": "ValueError",
+      "message": "CLI frontend identity mismatch"
+    },
+    "completed_cases": 0,
+    "guest_exit_code": 1,
+    "daemon_stop_exit_code": 0,
+    "owned_native_pid": 8768,
+    "owned_native_exit_confirmed": true,
+    "verified_guest_originals": 28,
+    "diagnostic": {
+      "popen_pid": 8084,
+      "ready_pid": 2044,
+      "cli_sha256": "6ecba6318f4bcc83117d3611655118f67cdbdf59babfe6a49e60624e20433b02",
+      "helper_exit": 0
+    },
+    "sha256": {
+      "guest-original/public/host-report.json": "c16adc76d4a75b3261025863a8d40e501381c42150983f5806d8791b39c874ab",
+      "guest-original/public/cli/public-unit-profile.json": "e6bb061213ae76dadc75e3fd86921e24b0547a91e7184ce8d0439f3fb6b7974f",
+      "launcher-diagnosis-probe.original.json": "c17fea3634eb8f12bd6d3ede50d166af1d074da9d973b3fd39e4b745efffbf8f",
+      "guest-files.original.json": "a748f8e66613ef04f15c3422cbf08d3fe75bc5f03f09b6ae6585cd8b4a87d966",
+      "guest-exit.original.json": "8401a9e14fb74213013871a18e268f05532bd5bd8bd684a84fd65297612d9771"
+    }
+  },
+  "public_acceptance": {
+    "gate_commit": "0a25036a4f44f44a2aa535bc5f8457a0a318ce92",
+    "gate_standard_ci_run": 46543071269,
+    "evidence_directory": ".task-evidence/console1-public-e28b915-direct-python-20261201",
+    "success": true,
+    "console": 1,
+    "native_installation": "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\SLDWORKS.exe",
+    "native_product_version": "33.5.0.0053",
+    "elapsed_seconds": 49.92106154200019,
+    "bundle_sha256": "33df37e393ab547c631b0f3a75fb5fe28b05cdb2dd5f172cbd29a6dc015d6eba",
+    "bundle_manifest_sha256": "d2bf1d85130e6004c7b09b5620de74ae7f7200ef3f030773e34da99af97342d2",
+    "verified_guest_originals": 35,
+    "native_call_pairs": 13963,
+    "expected_guard_errors": {
+      "DocumentLeaseConflict": 6,
+      "DocumentUpdateConflict": 6
+    },
+    "native_setters": 6,
+    "zero_setter_controls": 36,
+    "resolved_opens": {
+      "writable": 6,
+      "actual_readonly": 6
+    },
+    "exit": {
+      "guest": 0,
+      "public_gate": 0,
+      "daemon_stop": 0,
+      "owned_native_pid": 4312,
+      "owned_native_confirmed": true,
+      "cli_helper_pid": 10424,
+      "cli_helper": 0,
+      "cli_helper_confirmed_by_wrapper": true,
+      "mcp_closed": true,
+      "empty_guest_inventories": 2,
+      "windows_state": "running",
+      "pause_idle": "off"
+    },
+    "cases": [
+      {
+        "transport": "cli",
+        "domain": [
+          3,
+          "8d0382b8a75b14ff07a9c609a8e5e544ec0c34c50c16cc46928d78199cf13168",
+          "mass_properties.length_unit",
+          0
+        ],
+        "source_sha256": "1cd348c2ad6194481c8a2c2325f1b0377e68c42b3d2782fb254a9106fb449110",
+        "saved_sha256": "e9fb1d6cc5a9f32ff613c1a5af81f658ed9bb1caa39b067de926a305a54b2691",
+        "after_fingerprint": "a3999251da8b5e4261af722e7fdcba3a71c7203d75423b9dbd82e95ad5ff1a02",
+        "resolved_actual_readonly": true
+      },
+      {
+        "transport": "cli",
+        "domain": [
+          3,
+          "a3999251da8b5e4261af722e7fdcba3a71c7203d75423b9dbd82e95ad5ff1a02",
+          "mass_properties.mass_unit",
+          2
+        ],
+        "source_sha256": "4a3d53cb7d8f441dab38c65118063d2a42a049d8ae67bb3639e373fc3e17745c",
+        "saved_sha256": "d5b17bed708e60ff56d870afc9523043b6c9c69982731a8d5681e634142b2de7",
+        "after_fingerprint": "39a4ff70cdf8b698f40a56393e07c845555c003079eb3582030556d9956d0c0e",
+        "resolved_actual_readonly": true
+      },
+      {
+        "transport": "sdk",
+        "domain": [
+          3,
+          "8d0382b8a75b14ff07a9c609a8e5e544ec0c34c50c16cc46928d78199cf13168",
+          "mass_properties.length_unit",
+          0
+        ],
+        "source_sha256": "1cd348c2ad6194481c8a2c2325f1b0377e68c42b3d2782fb254a9106fb449110",
+        "saved_sha256": "6f4a13ddb929424be1a942cba7b3377f6e3145e26494020c9dbb7df42fc9f3ee",
+        "after_fingerprint": "a3999251da8b5e4261af722e7fdcba3a71c7203d75423b9dbd82e95ad5ff1a02",
+        "resolved_actual_readonly": true
+      },
+      {
+        "transport": "sdk",
+        "domain": [
+          3,
+          "a3999251da8b5e4261af722e7fdcba3a71c7203d75423b9dbd82e95ad5ff1a02",
+          "mass_properties.mass_unit",
+          2
+        ],
+        "source_sha256": "4a3d53cb7d8f441dab38c65118063d2a42a049d8ae67bb3639e373fc3e17745c",
+        "saved_sha256": "2682ea4fded382aa5fba129bdf2bd33c832be0142792257d56621ece842d1cfe",
+        "after_fingerprint": "39a4ff70cdf8b698f40a56393e07c845555c003079eb3582030556d9956d0c0e",
+        "resolved_actual_readonly": true
+      },
+      {
+        "transport": "mcp",
+        "domain": [
+          3,
+          "8d0382b8a75b14ff07a9c609a8e5e544ec0c34c50c16cc46928d78199cf13168",
+          "mass_properties.length_unit",
+          0
+        ],
+        "source_sha256": "1cd348c2ad6194481c8a2c2325f1b0377e68c42b3d2782fb254a9106fb449110",
+        "saved_sha256": "51e75f415adfb6e2078c6a84d3b563ef835466de5d52184f9abdc627c8d1a4c5",
+        "after_fingerprint": "a3999251da8b5e4261af722e7fdcba3a71c7203d75423b9dbd82e95ad5ff1a02",
+        "resolved_actual_readonly": true
+      },
+      {
+        "transport": "mcp",
+        "domain": [
+          3,
+          "a3999251da8b5e4261af722e7fdcba3a71c7203d75423b9dbd82e95ad5ff1a02",
+          "mass_properties.mass_unit",
+          2
+        ],
+        "source_sha256": "4a3d53cb7d8f441dab38c65118063d2a42a049d8ae67bb3639e373fc3e17745c",
+        "saved_sha256": "7be30edef264442d0321438bb8de5edf96ae8823a2b960b5ab42c3c875820706",
+        "after_fingerprint": "39a4ff70cdf8b698f40a56393e07c845555c003079eb3582030556d9956d0c0e",
+        "resolved_actual_readonly": true
+      }
+    ],
+    "sha256": {
+      "guest-original/installed.stdout": "aa2743c21aee1397e2274b10f45ed556f575062ebbeab66eeb16c5668f1dd1c3",
+      "guest-original/transfer.json": "ab078ba734574ef36288fa2862a9284d5ca5391673e1fdac5d2efbc3f7b47d22",
+      "guest-original/public/host-report.json": "d379da35418c606b3b6d7f413e4da5c7a83b682931bd4b047a0bdad266268d38",
+      "guest-original/public/cli/public-unit-profile.json": "5e323debaff523ab7d1075a95ba1eb60eedc88a6842b9b16455a2dc5db3163ed",
+      "guest-original/public/cli/transport-events.jsonl": "8fa06a8393cd390f1295221cfd6bccb620091f39083b68a6fbf9060988245357",
+      "guest-original/public/daemon.stderr": "cd15d38a01c5820ffa1a1511582047564be65e5d66ffdd604578ca115109986f",
+      "guest-files.original.json": "3a3bebef1811840bf9faf14f0d71814156fb883438e2cd57feb229d1de33dd7d",
+      "guest-exit.original.json": "eef05558aa20a40a89ba71e5931917f45e5e6fdc70b9d1d76ad245813217fa37",
+      "host-postflight.original.log": "48734cb5a41ff61803e8ef3c0b44523e6ec0314c8834905f98050c4932d224db",
+      "audit-original-public.py": "c96cf4e2e5ef0b6b956d7a5602161b90a91a8047b9c33deb68b0c2e3325a791a",
+      "public-audit-summary.json": "2ec1b86be7715302db7a2e8adac8594d0f27b81b1915b906ba13344e9c5fdb59",
+      "prelaunch-probe.original.json": "f146b8e6fc75ab749a579aa5ae433c5756ea6c1bb73ed91db9833d9103151503"
+    }
+  }
+}

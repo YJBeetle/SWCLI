@@ -6,7 +6,7 @@
 
 **本分支已在完整原件审核后人工录入137个精确changed-write域，公共CLI/SDK/MCP原生验收42935636514已完成并经统筹独立审查。** 范围仅SOLIDWORKS33.5.0、part/assembly的Default配置及drawing正常上下文，并绑定完整源snapshot及有限目标；不是任意值/组合/配置。内部 `_calibrate_unit_profile` 不注册、不接受公共参数。三类型内部真实写入/联动/保存RO已通过固定run42414478796，不能由此直接发布；详见 [原件审核与公共验收交接](verification/units-write-42414478796-handoff.md)。
 
-工程图 Custom 质量单位候选在原 137 域基础上增加 `m/kg → mm/kg` 和 `mm/kg → mm/g` 两个完整来源指纹。两条均已完成私有原生保存与只读重开，公开 CLI、SDK、MCP 原生验收待执行。[逐请求审核与运行入口](verification/units-drawing-mass-public-2026-12-01.md)
+工程图 Custom 质量单位候选在原 137 域基础上增加 `m/kg → mm/kg` 和 `mm/kg → mm/g` 两个完整来源指纹。SOLIDWORKS 33.5.0 上 CLI、SDK、MCP 各通过两例，每例均完成另存、实际只读重开及反向拒写。逐请求审核核实 6 次 setter 和 36 个负控零 setter。[公开验收、首轮失败与原件索引](verification/units-drawing-mass-public-2026-12-01.md)
 
 ## 原生校准分层
 
