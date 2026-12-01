@@ -3,9 +3,16 @@
 import argparse
 import hashlib
 import importlib.util
+import json
 from math import isclose
+import os
 from pathlib import Path
 import shutil
+import sys
+import time
+
+if sys.flags.isolated:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from swcli.hosts.windows import _com_value, _dispatch
 from swcli.hosts.windows_documents import open_windows_document_with_handle
@@ -49,6 +56,34 @@ def type_library_evidence(pythoncom, path, interfaces):
                 }
     return {"path": str(path), "sha256": digest(path),
             "identity": repr(tuple(library.GetLibAttr())), "interfaces": found}
+
+
+def require_supervisor(output, report, pythoncom):
+    import win32gui
+    import win32process
+
+    pid = report["host"]["process_id"]
+    windows = []
+
+    def collect(hwnd, _):
+        if win32gui.IsWindowVisible(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] == pid:
+            windows.append(hwnd)
+
+    win32gui.EnumWindows(collect, None)
+    checked(len(windows) == 1, "owned CAD window identity is ambiguous")
+    marker = output / "window.json"
+    temporary = marker.with_suffix(".tmp")
+    temporary.write_text(json.dumps({"worker_pid": os.getpid(), "cad_pid": pid, "hwnd": windows[0]}),
+                         encoding="utf-8")
+    temporary.replace(marker)
+    admission = output / "admitted.json"
+    deadline = time.monotonic() + 20
+    while not admission.exists() and time.monotonic() < deadline:
+        pythoncom.PumpWaitingMessages()
+        time.sleep(0.1)
+    checked(admission.is_file(), "supervisor did not retain the owned CAD handle")
+    checked(json.loads(admission.read_text(encoding="utf-8")) == {"worker_pid": os.getpid(), "cad_pid": pid},
+            "supervisor admission identity differs")
 
 
 def create_control(app, template, fixture, call, case, live):
@@ -131,8 +166,9 @@ def main(argv=None):
     source.add_argument("--fixture", type=Path)
     source.add_argument("--part-template", type=Path)
     parser.add_argument("--expect-features", action="store_true")
-    parser.add_argument("--visible", action="store_true")
     args = parser.parse_args(argv)
+    if sys.platform != "win32" or not sys.flags.isolated:
+        parser.error("requires native Windows and the supervisor's isolated worker")
     for path in (args.fixture or args.part_template, args.swconst, args.sldworks, args.swdimxpert):
         if not path.is_file():
             parser.error(f"required file is missing: {path}")
@@ -149,6 +185,7 @@ def main(argv=None):
         import pythoncom
 
         checked(report["host"]["revision"] == "33.5.0", "probe requires SOLIDWORKS 2025 SP5")
+        call("admit-owned-cad", lambda: require_supervisor(output, report, pythoncom))
         model_members = {"IModelDocExtension": {"DimXpertManager"}, "IDimXpertManager": {"DimXpertPart"}}
         dimxpert_members = {"IDimXpertPart": {"GetFeatureCount", "GetFeatures"},
                            "IDimXpertFeature": {"Type"}}
@@ -167,7 +204,9 @@ def main(argv=None):
 
         fixture = output / "owned-dimxpert.SLDPRT"
         if args.fixture:
+            case["source_fixture_sha256"] = digest(args.fixture)
             shutil.copyfile(args.fixture, fixture)
+            checked(digest(fixture) == case["source_fixture_sha256"], "fixture copy differs from source")
         else:
             create_control(app, args.part_template, fixture, call, case, live)
         before_hash = case["fixture_sha256"] = digest(fixture)
@@ -183,8 +222,10 @@ def main(argv=None):
         live["document"] = None
         harness.require_catalog(app, (), call, "after-close")
         checked(digest(fixture) == before_hash, "owned fixture bytes changed")
+        if args.fixture:
+            checked(digest(args.fixture) == before_hash, "original fixture bytes changed")
 
-    return harness.run(args.output_dir.resolve(), args.swconst.resolve(), args.visible,
+    return harness.run(args.output_dir.resolve(), args.swconst.resolve(), True,
                        case_runner=run_case, case_plan=(("part", None, None),),
                        diagnostic_case="dimxpert-part-read")
 
