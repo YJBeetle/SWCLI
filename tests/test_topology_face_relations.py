@@ -59,3 +59,27 @@ class FaceRelationTests(unittest.TestCase):
         with self.assertRaisesRegex(FaceRelationRejected, "scope"):
             prove_face_merge((LEFT, replace(RIGHT, scope=other)), SOURCE, (10, 5),
                              restored_bounds=NOTCH)
+
+    def test_touching_rectangles_and_overlap_reject_for_split_and_merge(self):
+        left = replace(LEFT, bounds=(-20, 0, 0, 10))
+        right = replace(RIGHT, bounds=(0, 0, 20, 10))
+        overlapping = replace(right, bounds=(-12, 0, 20, 10))
+        for prove in (lambda members, point: prove_face_rebind(SOURCE, members, point),
+                      lambda members, point: prove_face_merge(members, SOURCE, point)):
+            with self.assertRaisesRegex(FaceRelationRejected, "partition face interior"):
+                prove((left, right), (0, 5))
+            with self.assertRaisesRegex(FaceRelationRejected, "overlaps"):
+                prove((left, overlapping), (-10, 5))
+
+    def test_same_parent_different_nested_leaf_rejects_both_directions(self):
+        def scope_for(leaf):
+            return replace(SCOPE, occurrence_path=(("nested-child-1", "Default"),
+                                                  (leaf, "Default")))
+
+        first, second = scope_for("box-1"), scope_for("box-2")
+        whole = replace(SOURCE, scope=first)
+        members = (replace(LEFT, scope=first), replace(RIGHT, scope=second))
+        with self.assertRaisesRegex(FaceRelationRejected, "scope"):
+            prove_face_rebind(whole, members, (-10, 5), removed_bounds=NOTCH)
+        with self.assertRaisesRegex(FaceRelationRejected, "scope"):
+            prove_face_merge(members, whole, (-10, 5), restored_bounds=NOTCH)

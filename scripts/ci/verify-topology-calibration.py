@@ -390,6 +390,7 @@ def main(argv=None):
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--swconst", type=Path, required=True)
     parser.add_argument("--sldworks", type=Path, help="official sldworks.tlb; defaults to swconst.tlb sibling")
+    parser.add_argument("--notch-only", action="store_true", help="run only the owned split/merge fixture")
     args = parser.parse_args(argv)
     checked(args.swconst.is_file(), "official swconst type library is required")
     sldworks = args.sldworks or args.swconst.with_name("sldworks.tlb")
@@ -398,8 +399,11 @@ def main(argv=None):
     TYPE_LIBRARY_PATH = sldworks.resolve()
     args.output_dir.mkdir()
     harness.read_constants = read_constants
+    plan = [("notch", "front", False)]
+    if not args.notch_only:
+        plan.insert(0, ("hole", "front", False))
     return harness.run(args.output_dir.resolve(), args.swconst.resolve(), False,
-        case_runner=calibrate_case, case_plan=[("hole", "front", False), ("notch", "front", False)],
+        case_runner=calibrate_case, case_plan=plan,
         diagnostic_case="topology-references-internal-calibration")
 
 

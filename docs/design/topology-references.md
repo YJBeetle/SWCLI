@@ -127,3 +127,36 @@ The inputs require independently established native scope, complete trimmed
 rectangular regions, and edit provenance for any removed or restored area.
 The portable candidate has no COM observer or public command binding yet.
 The existing public operations continue to require a complete bijection.
+
+### Native receipt and offline replay
+
+The [Windows artifact from run 46644002286](https://github.com/YJBeetle/SWCLI/actions/runs/46644002286/artifacts/15489745263)
+contains `topology-targeted/internal/report.json` at
+`ce21dc62789ffee90e84e76cc2f010dd3d446c83`. Its report SHA-256 is
+`7c33a0905d4dd07d29b8d7b5dbd1344453c77675268d8027ec46f24560ed4507`.
+Replay the original report using an installed SWCLI or `PYTHONPATH=src` from
+the checkout.
+
+```shell
+python scripts/ci/replay-topology-face-relations.py PATH/TO/internal/report.json
+```
+
+The original and merged faces have X/Z bounds `[-20, 0, 20, 10]` mm at
+Y = 15 mm. The descendants' bounds are `[-20, 0, -3, 10]` and
+`[3, 0, 20, 10]`. The cut back has `[-3, 0, 3, 10]` at Y = 9 mm. Each
+record includes four native edge endpoint pairs. Replay reconstructs a closed
+loop from those pairs. It checks the recorded witness `(-10, 5)` and
+reconstructs the rejected boundary witness `(-3, 5)` from the recorded
+cut-back bounds. The report does not persist COM loop objects, edge ordering
+or a native point-on-face call. The older nested assembly originals provide
+occurrence identities and owner rejection receipts. They do not contain
+trimmed loops or rebind witnesses for edited nested faces.
+
+For a separately authorized Windows session, this private probe launches an
+owned SOLIDWORKS host and creates, cuts and restores a fresh fixture under a
+new output directory. Use a Windows environment with SWCLI and pywin32
+installed. The library paths refer to the installed SOLIDWORKS type libraries.
+
+```powershell
+python -I scripts/ci/verify-topology-calibration.py --notch-only --output-dir C:\proof\notch-new --swconst "C:\Program Files\SOLIDWORKS\swconst.tlb"
+```
