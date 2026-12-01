@@ -474,7 +474,7 @@ class FontScopeTests(unittest.TestCase):
             self.assertTrue(reply["success"], reply)
             self.assertEqual(transport.call_args.args, ("document.font-scope-set", params))
 
-    def prepare_general_height_edit(self):
+    def prepare_general_height_edit(self, *, point_mode=False):
         before = self.prepare_general_write()
         self.constants.update(swDetailingDimensionTextFormat=1, swDetailingLinearDimension=206)
         # Keep the legacy dimensions preference mapped to the real symbolic ID.
@@ -488,7 +488,8 @@ class FontScopeTests(unittest.TestCase):
         def buffered(preference, option):
             obj = get_font(preference, option)
             if (preference, option) == (7, 0):
-                obj.__dict__["changed"] = lambda value: value.native.update(CharHeightInPts=17)
+                obj.__dict__["changed"] = (lambda value: value.native.update(CharHeight=0.005820833333333333)
+                                           if point_mode else value.native.update(CharHeightInPts=17))
             return obj
 
         self.extension.GetUserPreferenceTextFormat.side_effect = buffered
@@ -540,7 +541,7 @@ class FontScopeTests(unittest.TestCase):
         params = self.general_request(before, field="height_mm", value=4.5)
         context = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
         for variant in (dict(params, value=4.0), dict(params, value=True),
-                        dict(params, field="height_points", value=22), dict(params, field="bold", value=True)):
+                        dict(params, field="height_points", value=21), dict(params, field="bold", value=True)):
             with self.assertRaises(ValueError):
                 validate_operation_request("document.font-scope-set", variant, **context)
         wrong_legacy = deepcopy(before)
@@ -556,6 +557,61 @@ class FontScopeTests(unittest.TestCase):
                 refused = self.operation("document.font-scope-set", params)
                 self.assertFalse(refused["ok"], refused)
                 self.assertEqual(refused["mutation"], dict(attempted=False, may_have_changed=False))
+        self.assert_no_mutation()
+
+    def test_general_point_height_via_parser_and_same_target(self):
+        before = self.prepare_general_height_edit(point_mode=True)
+        params = self.general_request(before, field="height_points", value=22)
+        args = build_parser().parse_args([
+            "document", "font-scope-set", "general_table", "height_points", "22",
+            "--if-fonts", json.dumps(before), "--if-general-table", json.dumps(params["expected_general_table"]),
+            "--document", self.entry.document_id, "--if-update-stamp", "7", "--lease", self.lease["lease_id"], "--json",
+        ])
+        self.assertEqual(_typed_operation(args)[1], params)
+        local, linear = deepcopy(self.local), deepcopy(self.native["linear"])
+        written = self.operation("document.font-scope-set", params)
+        self.assertTrue(written["ok"], written)
+        self.assertTrue(written["changed"])
+        final = written["general_table"]
+        self.assertEqual((final["height_mode"], final["height_points"], final["height_mm"]),
+                         ("points", 22, 0.005820833333333333 * 1000))
+        self.assertEqual(written["before"], written["fonts"])
+        self.assertEqual((self.local, self.native["linear"]), (local, linear))
+        self.assertEqual([w for obj in self.objects for w in obj.writes], [("CharHeightInPts", 22)])
+        self.assertEqual(self.extension.SetUserPreferenceTextFormat.call_args.args[:2], (7, 0))
+        validate_operation_result("document.font-scope-set", written)
+
+        same = self.operation("document.font-scope-set", self.general_request(before, field="height_points", value=22))
+        self.assertTrue(same["ok"], same)
+        self.assertFalse(same["changed"])
+        validate_operation_result("document.font-scope-set", same)
+        for request in (self.general_request(before, field="height_mm", value=3.5),
+                        self.general_request(before, field="typeface", value="Arial")):
+            refused = self.operation("document.font-scope-set", request)
+            self.assertEqual(refused["error"]["type"], "DocumentFontScopeNotCalibrated")
+            self.assertEqual(refused["mutation"], {"attempted": False, "may_have_changed": False})
+        self.extension.SetUserPreferenceTextFormat.assert_called_once()
+        self.document.SetSaveFlag.assert_called_once()
+
+        for forged in (dict(final, height_mode="millimeters"), dict(final, height_mm=5.8),
+                       dict(final, height_points=23), dict(final, typeface="Arial")):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("document.font-scope-set", dict(
+                    written, general_table=forged, observed_general_table=forged))
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("document.font-scope-set", dict(
+                same, before_general_table=params["expected_general_table"], general_table=params["expected_general_table"]))
+
+    def test_general_point_edit_rejects_other_native_profiles_before_assignment(self):
+        before = self.prepare_general_height_edit(point_mode=True)
+        for overrides in (dict(CharHeight=0.0045, CharHeightInPts=17),
+                          dict(CharHeightInPts=22), dict(TypeFaceName="Arial"),
+                          dict(CharHeight=0.0058, CharHeightInPts=22, IsHeightSpecifiedInPts=True)):
+            with self.subTest(overrides=overrides), patch.dict(self.native["general_table"], overrides):
+                params = self.general_request(before, field="height_points", value=22)
+                refused = self.operation("document.font-scope-set", params)
+                self.assertEqual(refused["error"]["type"], "DocumentFontScopeNotCalibrated")
+                self.assertEqual(refused["mutation"], {"attempted": False, "may_have_changed": False})
         self.assert_no_mutation()
 
     def test_general_height_mm_partial_receipt_if_linear_neighbor_changes(self):

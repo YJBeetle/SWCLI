@@ -18,7 +18,8 @@ from .document_tolerances import TOLERANCE_FIELDS
 from .document_font_scopes import (
     DRAWING_FONT_CAS, DRAWING_FONT_WRITE_VALUES, FONT_SCOPES, GENERAL_TABLE_HEIGHT_MM_TRANSITION,
     GENERAL_TABLE_SCOPE, GENERAL_TABLE_TYPEFACES, FONT_WRITE_SCOPES, drawing_typeface_snapshot_supported,
-    font_schema, font_scopes_schema, general_table_height_mm_snapshot_supported, validate_font_scopes,
+    font_schema, font_scopes_schema, general_table_height_mm_snapshot_supported,
+    general_table_points_source_supported, general_table_points_target_supported, validate_font_scopes,
 )
 from .font_snapshot import FONT_WRITABLE_FIELDS, font_unrequested_fields_match, validate_font_snapshot
 from .document_line_font import LINE_FONT_FIELDS, LINE_FONT_SNAPSHOT
@@ -3488,19 +3489,26 @@ def validate_operation_result(name: str, result: Any) -> None:
             old = result["before_" + scope]
             new = result[scope]
             observed = "observed_" + scope
-            if scope == GENERAL_TABLE_SCOPE and field == "height_mm":
-                supported = general_table_height_mm_snapshot_supported
-                transition = GENERAL_TABLE_HEIGHT_MM_TRANSITION
-            else:
-                supported = drawing_typeface_snapshot_supported
-                transition = GENERAL_TABLE_TYPEFACES
             values = (old[field], new[field])
             changed = values[0] != values[1]
-            coherent = (result["document"]["type"] == 3 and before == after
-                        and supported(old) and supported(new)
+            if scope == GENERAL_TABLE_SCOPE and field == "height_points":
+                endpoints = (general_table_points_target_supported(new)
+                             and (general_table_points_source_supported(old) if changed
+                                  else general_table_points_target_supported(old)))
+                permits_change = endpoints
+            else:
+                if scope == GENERAL_TABLE_SCOPE and field == "height_mm":
+                    supported = general_table_height_mm_snapshot_supported
+                    transition = GENERAL_TABLE_HEIGHT_MM_TRANSITION
+                else:
+                    supported = drawing_typeface_snapshot_supported
+                    transition = GENERAL_TABLE_TYPEFACES
+                endpoints = supported(old) and supported(new)
+                permits_change = values == transition
+            coherent = (result["document"]["type"] == 3 and before == after and endpoints
                         and (not changed and old == new
                              and observed not in result and "observed_fonts" not in result
-                             or changed and values == transition
+                             or changed and permits_change
                              and new == result.get(observed) and after == result.get("observed_fonts"))
                         and font_unrequested_fields_match(old, new, field))
         else:

@@ -19,6 +19,8 @@ GENERAL_TABLE_RELATED_PREFERENCES = (
 GENERAL_TABLE_TYPEFACES = ("Century Gothic", "Arial")
 GENERAL_TABLE_HEIGHT_MM_INACTIVE_POINTS = {3.5: 13, 4.5: 17}
 GENERAL_TABLE_HEIGHT_MM_TRANSITION = tuple(GENERAL_TABLE_HEIGHT_MM_INACTIVE_POINTS)
+GENERAL_TABLE_TARGET_POINTS = 22
+GENERAL_TABLE_TARGET_POINTS_HEIGHT_M = 0.005820833333333333
 GENERAL_TABLE_STANDARD_STYLE = {
     "bold": False, "italic": False, "underline": False, "strikeout": False, "backwards": False,
     "upside_down": False, "vertical": False, "width_factor": 1.0, "char_spacing_factor": 1.0,
@@ -28,7 +30,10 @@ WRITABLE_FONT_SCOPES = ("dimensions", "notes", "tables")
 DRAWING_FONT_CAS = {GENERAL_TABLE_SCOPE: "expected_general_table", LINEAR_SCOPE: "expected_linear"}
 FONT_WRITE_SCOPES = (*WRITABLE_FONT_SCOPES, *DRAWING_FONT_CAS)
 DRAWING_FONT_WRITE_VALUES = {
-    GENERAL_TABLE_SCOPE: {"typeface": GENERAL_TABLE_TYPEFACES, "height_mm": GENERAL_TABLE_HEIGHT_MM_TRANSITION},
+    GENERAL_TABLE_SCOPE: {
+        "typeface": GENERAL_TABLE_TYPEFACES, "height_mm": GENERAL_TABLE_HEIGHT_MM_TRANSITION,
+        "height_points": (GENERAL_TABLE_TARGET_POINTS,),
+    },
     LINEAR_SCOPE: {"typeface": GENERAL_TABLE_TYPEFACES},
 }
 
@@ -49,6 +54,10 @@ NATIVE_FONT_WRITE_PROFILES = {
         "height_mm_native_evidence": {
             "native_evidence_head": "e9c2447ca82080ef48a4963570acf702335b2f41",
             "native_artifact_sha256": "c3695ece9c2f8153f4a1e371f8999aae31eaf67c925266b7eee2b82beb96fe07",
+        },
+        "height_points_native_evidence": {
+            "native_evidence_head": "82661820e048a4a5f241458742b0fd2b44fa05db",
+            "native_artifact_sha256": "37428bdb257cb9197e0aade24d99cbab7022b0532aead5b0818d10c6577a479e",
         },
     },
     LINEAR_SCOPE: {
@@ -80,6 +89,8 @@ def validate_font_edit(scope, field, value, expected_fonts, expected_general_tab
             allowed = DRAWING_FONT_WRITE_VALUES[drawing_scope].get(field, ())
             if value not in allowed:
                 if drawing_scope == GENERAL_TABLE_SCOPE:
+                    if field == "height_points":
+                        raise ValueError("General table point height supports only 22 pt")
                     raise ValueError("General table supports only the calibrated typeface and millimeter height values")
                 raise ValueError(f"{label} supports only the calibrated typeface values")
             if snapshot is None:
@@ -105,6 +116,17 @@ def general_table_height_mm_snapshot_supported(font):
     return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
             and font["height_mode"] == "millimeters"
             and GENERAL_TABLE_HEIGHT_MM_INACTIVE_POINTS.get(font["height_mm"]) == font["height_points"]
+            and all(font[field] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()))
+
+
+def general_table_points_source_supported(font):
+    return general_table_height_mm_snapshot_supported(font) and font["height_mm"] == 3.5
+
+
+def general_table_points_target_supported(font):
+    return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
+            and (font["height_mode"], font["height_points"], font["height_mm"]) ==
+                ("points", GENERAL_TABLE_TARGET_POINTS, GENERAL_TABLE_TARGET_POINTS_HEIGHT_M * 1000.0)
             and all(font[field] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()))
 
 

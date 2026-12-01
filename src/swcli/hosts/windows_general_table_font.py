@@ -1,8 +1,10 @@
 """Measured General table font transitions and their inheritance witness."""
 from ..document_font_scopes import (
     GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_HEIGHT_MM_TRANSITION, GENERAL_TABLE_RELATED_PREFERENCES,
-    GENERAL_TABLE_STANDARD_STYLE, GENERAL_TABLE_TYPEFACES, LINEAR_FONT_SCOPE,
-    general_table_height_mm_snapshot_supported, general_table_typeface_snapshot_supported,
+    GENERAL_TABLE_STANDARD_STYLE, GENERAL_TABLE_TARGET_POINTS, GENERAL_TABLE_TARGET_POINTS_HEIGHT_M,
+    GENERAL_TABLE_TYPEFACES, LINEAR_FONT_SCOPE, general_table_height_mm_snapshot_supported,
+    general_table_points_source_supported, general_table_points_target_supported,
+    general_table_typeface_snapshot_supported,
 )
 from ..font_snapshot import FONT_MEMBERS, font_native_normalizations, font_snapshot
 from . import windows_document_font_scopes as fonts
@@ -11,7 +13,8 @@ from .windows import _com_value as get
 
 
 SOURCE_FACE, TARGET_FACE = GENERAL_TABLE_TYPEFACES
-
+POINT_SOURCE_HEIGHT = (0.0035, 13, False)
+POINT_TARGET_HEIGHT = (GENERAL_TABLE_TARGET_POINTS_HEIGHT_M, GENERAL_TABLE_TARGET_POINTS, True)
 
 
 def _require(condition, message):
@@ -66,11 +69,10 @@ def _observe(document, constants, *, height_edit=False):
                         related=related, witness=_table_witness(document, constants))
 
 
-def _qualified(observation, *, height_edit=False):
+def _qualified(observation, supported, *, height_edit=False):
     general = observation["raw_general"]
     witness = observation["witness"]
     local = witness["local"]
-    supported = general_table_height_mm_snapshot_supported if height_edit else general_table_typeface_snapshot_supported
     _require(supported(observation["general"])
              and witness["table"] == witness["inherited"] == general
              and local["TypeFaceName"] == "Courier New" and local["IsHeightSpecifiedInPts"] is True
@@ -94,6 +96,16 @@ def _check_height_mm(old, new):
     font_native_normalizations(old, new, "CharHeight")
 
 
+def _native_height(font):
+    return font["CharHeight"], font["CharHeightInPts"], font["IsHeightSpecifiedInPts"]
+
+
+def _check_height_points(old, new):
+    if _native_height(old) != POINT_SOURCE_HEIGHT or _native_height(new) != POINT_TARGET_HEIGHT:
+        raise RuntimeError("General point height, active mode or inactive meter-height differs from the measured transition")
+    font_native_normalizations(old, new, "CharHeightInPts")
+
+
 def _check_change(before, after, check_requested):
     check_requested(before["raw_general"], after["raw_general"])
     if before["raw_defaults"] != after["raw_defaults"] or before["related"] != after["related"]:
@@ -108,8 +120,9 @@ def _check_change(before, after, check_requested):
 def apply_general_table_font(app, document, field, value, expected_fonts, expected_general_table,
                              expected_update_stamp, check_binding, result):
     """Reuse the regular font write receipt, bound to the selected foreground drawing."""
-    height_edit = field == "height_mm"
-    label = "General millimeter height" if height_edit else "General typeface"
+    height_edit = field in ("height_mm", "height_points")
+    label = {"height_mm": "General millimeter height", "height_points": "General point height",
+             "typeface": "General typeface"}[field]
     _require(callable(check_binding) and type(expected_update_stamp) is int,
              f"{label} requires explicit document, lease and update stamp")
     foreground = get(app, "ActiveDoc")
@@ -148,22 +161,37 @@ def apply_general_table_font(app, document, field, value, expected_fonts, expect
     if before["defaults"] != expected_fonts or before["general"] != expected_general_table:
         raise fonts.DocumentFontScopeConflict("Legacy or General font snapshot changed before mutation")
     check(state)
-    _qualified(before, height_edit=height_edit)
-    if before["general"][field] == value:
+    general = before["general"]
+    if field == "height_points":
+        at_target = general_table_points_target_supported(general)
+        supported = general_table_points_target_supported if at_target else general_table_points_source_supported
+        _qualified(before, supported, height_edit=True)
+        _require(_native_height(before["raw_general"]) == (POINT_TARGET_HEIGHT if at_target else POINT_SOURCE_HEIGHT),
+                 "General raw height is outside the measured point profile")
+        unchanged = at_target
+    else:
+        supported = general_table_height_mm_snapshot_supported if height_edit else general_table_typeface_snapshot_supported
+        _qualified(before, supported, height_edit=height_edit)
+        unchanged = general[field] == value
+    if unchanged:
         result.update(ok=True, changed=False, fonts=before["defaults"], general_table=before["general"])
         return result
-    if height_edit:
-        _require(state[2] is False and (before["general"][field], value) == GENERAL_TABLE_HEIGHT_MM_TRANSITION,
+    if field == "height_points":
+        _require(state[2] is False, "General point height change requires a clean drawing")
+    elif height_edit:
+        _require(state[2] is False and (general[field], value) == GENERAL_TABLE_HEIGHT_MM_TRANSITION,
                  "General millimeter height change requires a clean drawing and the measured 3.5 to 4.5 mm transition")
     else:
         _require(state[2] is False and (before["general"][field], value) == GENERAL_TABLE_TYPEFACES,
                  "General typeface change requires a clean drawing and the calibrated Century Gothic to Arial transition")
 
     member = FONT_MEMBERS[field]
-    check_requested = _check_height_mm if height_edit else _check_typeface
+    check_requested = {"height_mm": _check_height_mm, "height_points": _check_height_points,
+                       "typeface": _check_typeface}[field]
+    native_value = value / 1000 if field == "height_mm" else value
     result["mutation"] = {"attempted": True, "may_have_changed": True}
     native_call("document-font-scopes-general", f"ITextFormat.{member}.set",
-                lambda: setattr(buffer, member, value / 1000 if height_edit else value))
+                lambda: setattr(buffer, member, native_value))
     check_requested(before["raw_general"], _raw_font(buffer))
     if observe()[1] != before:
         raise RuntimeError("Live General table font changed before the document setter")
