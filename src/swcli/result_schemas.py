@@ -595,6 +595,23 @@ _RESULT_FIELDS = {
             "document",
         ),
     ),
+    "document.dimxpert-flatness": (
+        {
+            "configuration": {"type": "string", "minLength": 1},
+            "flatness": _object(
+                {
+                    "annotation_name": {"type": "string", "minLength": 1},
+                    "annotation_type": {"const": 215},
+                    "feature_name": {"type": "string", "minLength": 1},
+                    "feature_type": {"const": 1},
+                    "tolerance_mm": {"type": "number", "exclusiveMinimum": 0},
+                },
+                ("annotation_name", "annotation_type", "feature_name", "feature_type", "tolerance_mm"),
+            ),
+            "document": DOCUMENT,
+        },
+        ("configuration", "flatness", "document"),
+    ),
     "document.dimxpert-features": (
         {
             "configuration": {"type": "string", "minLength": 1},

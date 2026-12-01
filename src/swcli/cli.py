@@ -574,6 +574,11 @@ def build_parser() -> argparse.ArgumentParser:
     summary_editor.add_argument("value")
     summary_editor.add_argument("--if-value", dest="expected_value", help="require this previous value")
     summary_editor.add_argument("--json", action="store_true", dest="as_json")
+    flatness_parser = document_commands.add_parser(
+        "dimxpert-flatness", help="read a single verified millimeter DimXpert flatness tolerance"
+    )
+    add_document_selector(flatness_parser)
+    flatness_parser.add_argument("--json", action="store_true", dest="as_json")
     dimxpert_parser = document_commands.add_parser(
         "dimxpert-features", help="read existing DimXpert feature types in the selected part"
     )
@@ -2095,6 +2100,11 @@ def _typed_operation(
                 args.document_id,
                 args.expected_update_stamp,
                 args.lease_id,
+            )
+        if command == "dimxpert-flatness":
+            return (
+                "document.dimxpert-flatness", {}, args.as_json, args.document_id,
+                args.expected_update_stamp, None,
             )
         if command == "dimxpert-features":
             return (

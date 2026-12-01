@@ -541,6 +541,9 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {"discard": _boolean()},
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    "document.dimxpert-flatness": _operation(
+        "document.dimxpert-flatness", {}, **_DOCUMENT_READ_CONTEXT,
+    ),
     "document.dimxpert-features": _operation(
         "document.dimxpert-features", {}, **_DOCUMENT_READ_CONTEXT,
     ),

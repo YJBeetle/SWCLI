@@ -1848,6 +1848,31 @@ class DocumentCloseResult(_DocumentCloseResultRequired, total=False):
     closed: bool
 
 
+DocumentDimxpertFlatnessParameters = DocumentLineFontParameters
+
+
+class DocumentDimxpertFlatnessResultFlatness(TypedDict):
+    annotation_name: str
+    annotation_type: Literal[215]
+    feature_name: str
+    feature_type: Literal[1]
+    tolerance_mm: float
+
+
+class _DocumentDimxpertFlatnessResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.dimxpert-flatness']
+
+
+class DocumentDimxpertFlatnessResult(_DocumentDimxpertFlatnessResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    configuration: str
+    flatness: DocumentDimxpertFlatnessResultFlatness
+
+
 DocumentDimxpertFeaturesParameters = DocumentLineFontParameters
 
 

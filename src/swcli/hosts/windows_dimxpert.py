@@ -21,6 +21,15 @@ def _part_state(document):
     return name, stamp, dirty
 
 
+def _existing_dimxpert_part(document, configuration):
+    extension = _com_value(document, "Extension")
+    manager = native_call(
+        "read", "IModelDocExtension.DimXpertManager",
+        lambda: extension._oleobj_.Invoke(MANAGER_DISPID, 0, PROPERTYGET, True, configuration, False),
+    )
+    return None if manager is None else _com_value(_dispatch(manager), "DimXpertPart")
+
+
 def read_dimxpert_features_windows(*, app, document):
     result = {"ok": False, "action": ACTION}
     try:
@@ -30,12 +39,7 @@ def read_dimxpert_features_windows(*, app, document):
         if type(kind) is not int or kind != 1:
             raise ValueError("DimXpert feature discovery requires a part document")
         state = _part_state(document)
-        extension = _com_value(document, "Extension")
-        manager = native_call(
-            "read", "IModelDocExtension.DimXpertManager",
-            lambda: extension._oleobj_.Invoke(MANAGER_DISPID, 0, PROPERTYGET, True, state[0], False),
-        )
-        part = None if manager is None else _com_value(_dispatch(manager), "DimXpertPart")
+        part = _existing_dimxpert_part(document, state[0])
         types = []
         if part is not None:
             part = _dispatch(part)
