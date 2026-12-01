@@ -5,8 +5,10 @@ from pathlib import PureWindowsPath
 from ..document_font_scopes import (
     GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_RELATED_PREFERENCES, GENERAL_TABLE_STANDARD_STYLE, GENERAL_TABLE_TYPEFACES,
     LINEAR_BOLD_TRANSITION, LINEAR_DIMENSION_TEXT_PARTS, LINEAR_FONT_SCOPE, LINEAR_HEIGHT_MM_TRANSITION,
+    LINEAR_ITALIC_TRANSITION,
     LINEAR_TARGET_POINTS, LINEAR_TARGET_POINTS_HEIGHT_M, drawing_typeface_snapshot_supported,
-    linear_bold_snapshot_supported, linear_height_mm_snapshot_supported, linear_points_source_supported,
+    linear_bold_snapshot_supported, linear_height_mm_snapshot_supported, linear_italic_snapshot_supported,
+    linear_points_source_supported,
     linear_points_target_supported,
 )
 from ..font_snapshot import FONT_MEMBERS, font_native_normalizations, font_snapshot
@@ -156,9 +158,11 @@ def _qualified(observation, field):
         supported = linear_height_mm_snapshot_supported(linear)
     elif field == "bold":
         supported = linear_bold_snapshot_supported(linear) and _native_height(raw) == LINEAR_3_5_MM_HEIGHT
+    elif field == "italic":
+        supported = linear_italic_snapshot_supported(linear) and _native_height(raw) == LINEAR_3_5_MM_HEIGHT
     else:
         supported = drawing_typeface_snapshot_supported(linear)
-    profile = {"typeface": "typeface", "bold": "bold"}.get(field, "height")
+    profile = field if field in ("typeface", "bold", "italic") else "height"
     _require(supported and inherited["raw"] == raw
              and (inherited["face"], inherited["height"]) == (raw["TypeFaceName"], display_height)
              and local_font["TypeFaceName"] == "Courier New" and local_font["IsHeightSpecifiedInPts"] is True
@@ -167,7 +171,7 @@ def _qualified(observation, field):
              and (local["face"], local["height"]) == ("Courier New", 0.005291666666666666),
              f"Linear defaults, inheritance or local override are outside the measured {profile} profile")
     if field != "typeface":
-        _require_detailed_witness(observation, "Linear bold change" if field == "bold" else "Linear height change")
+        _require_detailed_witness(observation, f"Linear {profile} change")
 
 
 def _require_detailed_witness(observation, label):
@@ -214,6 +218,13 @@ def _check_bold(old, new):
         raise RuntimeError("Linear bold or a non-requested native font field differs from the measured transition")
 
 
+def _check_italic(old, new):
+    normalizations = font_native_normalizations(old, new, "Italic")
+    if ((old["Italic"], new["Italic"]) != LINEAR_ITALIC_TRANSITION
+            or _native_height(old) != LINEAR_3_5_MM_HEIGHT or normalizations):
+        raise RuntimeError("Linear italic or a non-requested native font field differs from the measured transition")
+
+
 def _check_change(before, after, *, field, check_requested):
     check_requested(before["raw_linear"], after["raw_linear"])
     if before["raw_defaults"] != after["raw_defaults"] or before["raw_general"] != after["raw_general"]:
@@ -240,7 +251,7 @@ def apply_linear_font(app, document, field, value, expected_fonts, expected_line
                       expected_update_stamp, check_binding, result):
     detailed_witness = field != "typeface"
     label = {"height_mm": "Linear millimeter height", "height_points": "Linear point height",
-             "typeface": "Linear typeface", "bold": "Linear bold"}[field]
+             "typeface": "Linear typeface", "bold": "Linear bold", "italic": "Linear italic"}[field]
     _require(callable(check_binding) and type(expected_update_stamp) is int,
              f"{label} requires explicit document, lease and update stamp")
     foreground = get(app, "ActiveDoc")
@@ -290,6 +301,9 @@ def apply_linear_font(app, document, field, value, expected_fonts, expected_line
     elif field == "bold":
         _require(state[2] is False and (linear[field], value) == LINEAR_BOLD_TRANSITION,
                  "Linear bold change requires a clean drawing and the measured false to true transition")
+    elif field == "italic":
+        _require(state[2] is False and (linear[field], value) == LINEAR_ITALIC_TRANSITION,
+                 "Linear italic change requires a clean drawing and the measured false to true transition")
     else:
         transition = LINEAR_HEIGHT_MM_TRANSITION if field == "height_mm" else GENERAL_TABLE_TYPEFACES
         _require(state[2] is False and (linear[field], value) == transition,
@@ -299,7 +313,7 @@ def apply_linear_font(app, document, field, value, expected_fonts, expected_line
     member = FONT_MEMBERS[field]
     native_value = value / 1000 if field == "height_mm" else value
     check_requested = {"height_mm": _check_height_mm, "height_points": _check_height_points,
-                       "typeface": _check_typeface, "bold": _check_bold}[field]
+                       "typeface": _check_typeface, "bold": _check_bold, "italic": _check_italic}[field]
     result["mutation"] = {"attempted": True, "may_have_changed": True}
     native_call(TRACE, f"ITextFormat.{member}.set", lambda: setattr(buffer, member, native_value))
     check_requested(before["raw_linear"], _raw_font(buffer))
