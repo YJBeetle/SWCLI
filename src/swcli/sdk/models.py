@@ -3470,6 +3470,46 @@ class FeatureFilletResult(_FeatureFilletResultRequired, total=False):
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
+class FeatureLinearPatternParameters(TypedDict):
+    feature_id: str
+    entity_id: str
+    pitch_mm: float
+    total_instances: int
+
+
+class FeatureLinearPatternResultVerification(TypedDict):
+    passed: Literal[True]
+    seed_matches: Literal[True]
+    direction_matches: Literal[True]
+    pitch_mm: Literal[10]
+    total_instances: Literal[3]
+    hole_centers_x_mm: List[float]
+
+
+class _FeatureLinearPatternResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.linear-pattern']
+
+
+class FeatureLinearPatternResult(_FeatureLinearPatternResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    entity_id: str
+    feature_id: str
+    pitch_mm: Literal[10]
+    total_instances: Literal[3]
+    mutation: FeatureSweepResultMutation
+    feature: FeatureSweepResultFeature
+    verification: FeatureLinearPatternResultVerification
+    rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
+    before_volume_mm3: float
+    after_volume_mm3: float
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
 class FeatureChamferParameters(TypedDict):
     entity_id: str
     distance_mm: float

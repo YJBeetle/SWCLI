@@ -1447,24 +1447,38 @@ def entity_reference_compare(context: OperationContext, values: Dict[str, Any]) 
 @_register_handler
 def feature_fillet(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_fillets import create_edge_fillet_windows_with_handle
-    return _create_edge_feature(context, values, "feature.fillet", "radius_mm",
+    return _create_edge_feature(context, values, "feature.fillet", ("radius_mm",),
                                 create_edge_fillet_windows_with_handle)
 
 
 @_register_handler
 def feature_chamfer(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_fillets import create_edge_chamfer_windows_with_handle
-    return _create_edge_feature(context, values, "feature.chamfer", "distance_mm",
+    return _create_edge_feature(context, values, "feature.chamfer", ("distance_mm",),
                                 create_edge_chamfer_windows_with_handle)
 
 
-def _create_edge_feature(context, values, action, size_field, create):
+@_register_handler
+def feature_linear_pattern(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_linear_patterns import create_linear_pattern
+
+    seed = context.documents.resolve_feature(context.entry, values["feature_id"])
+
+    def create(*, app, document, binding, **unused):
+        return create_linear_pattern(app=app, document=document, binding=binding, seed=seed)
+
+    return _create_edge_feature(context, values, "feature.linear-pattern",
+                                ("feature_id", "pitch_mm", "total_instances"), create)
+
+
+def _create_edge_feature(context, values, action, fields, create):
     from ..hosts.windows_feature_inspection import _state
 
     if context.documents is None or context.entry is None or context.entry.entities is None:
         raise RuntimeError("document entity registry is unavailable")
     registry = context.entry.entities
     token = values["entity_id"]
+    requested = {key: values[key] for key in fields}
     state, _, _ = _state(context.app, context.entry.document)
     registry.resolve(token, kind="edge", configuration=state["configuration"],
                      update_stamp=state["update_stamp"])
@@ -1475,7 +1489,7 @@ def _create_edge_feature(context, values, action, size_field, create):
     if not observation["ok"]:
         return {
             "ok": False, "action": action, "entity_id": token,
-            size_field: values[size_field],
+            **requested,
             "mutation": {"attempted": False, "creation_returned": False,
                          "may_have_changed": False},
             "cleanup_errors": [], "error": observation["error"],
@@ -1487,13 +1501,13 @@ def _create_edge_feature(context, values, action, size_field, create):
     try:
         result, feature = create(
             app=context.app, document=context.entry.document,
-            binding=target.binding, **{size_field: values[size_field]},
+            binding=target.binding, **requested,
         )
     except Exception:
         # Unexpected adapter exceptions have no trustworthy mutation boundary.
         registry.retire_scope()
         raise
-    result["entity_id"] = token
+    result.update(entity_id=token, **requested)
     if result["mutation"]["may_have_changed"] or result.get("cleanup_errors"):
         registry.retire_scope()
     if feature is not None:
@@ -2132,7 +2146,7 @@ def execute_operation(
             source_lease = documents.active_lease(source)
             if source_lease is not None and source_lease["session_id"] != session_id:
                 raise DocumentLeaseConflict("the source model is leased by another session")
-        if operation in ("feature.fillet", "feature.chamfer"):
+        if operation in ("feature.fillet", "feature.chamfer", "feature.linear-pattern"):
             from ..hosts.windows_feature_inspection import _state
 
             if context.entry.entities is None:

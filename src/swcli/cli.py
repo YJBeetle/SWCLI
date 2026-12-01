@@ -844,6 +844,15 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(fillet_parser)
     add_lease_token(fillet_parser)
     fillet_parser.add_argument("--json", action="store_true", dest="as_json")
+    pattern_parser = feature_commands.add_parser(
+        "linear-pattern", help="pattern the verified blind cut along one fixed direction")
+    pattern_parser.add_argument("feature_id")
+    pattern_parser.add_argument("entity_id")
+    pattern_parser.add_argument("--pitch-mm", type=float, required=True)
+    pattern_parser.add_argument("--total-instances", type=int, required=True)
+    add_document_selector(pattern_parser)
+    add_lease_token(pattern_parser)
+    pattern_parser.add_argument("--json", action="store_true", dest="as_json")
     chamfer_parser = feature_commands.add_parser(
         "chamfer", help="create a fixed 2.54 mm / 45 degree chamfer on the verified box edge"
     )
@@ -1596,6 +1605,13 @@ def _typed_operation(
         return (
             "feature.sweep",
             {"sketch_id": args.sketch_id, "path_sketch_id": args.path_sketch_id},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "linear-pattern":
+        return (
+            "feature.linear-pattern",
+            {"feature_id": args.feature_id, "entity_id": args.entity_id,
+             "pitch_mm": args.pitch_mm, "total_instances": args.total_instances},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "chamfer":

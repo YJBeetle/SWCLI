@@ -1834,6 +1834,33 @@ _RESULT_FIELDS["feature.chamfer"] = _edge_feature_fields("distance_mm", {
     "angle_deg": {"type": "number", "exclusiveMinimum": 0},
 })
 
+_PATTERN_MUTATION = ("attempted", "creation_returned", "may_have_changed")
+_PATTERN_VERIFICATION = ("passed", "seed_matches", "direction_matches", "pitch_mm",
+                         "total_instances", "hole_centers_x_mm")
+_PATTERN_FIELDS = {
+    "entity_id": {"type": "string", "pattern": "^e-[a-z0-9]{6}$"},
+    "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"},
+    "pitch_mm": {"const": 10},
+    "total_instances": {"const": 3},
+    "mutation": _object({key: BOOL for key in _PATTERN_MUTATION}, _PATTERN_MUTATION),
+    "feature": _object({"name": STRING, "type": STRING,
+                        "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"}}),
+    "verification": _object({
+        **{key: {"const": True} for key in _PATTERN_VERIFICATION[:3]},
+        "pitch_mm": {"const": 10},
+        "total_instances": {"const": 3},
+        "hole_centers_x_mm": {"type": "array", "minItems": 3, "maxItems": 3, "items": NUMBER},
+    }, _PATTERN_VERIFICATION),
+    "rebuilt": BOOL,
+    "diagnostics": DIAGNOSTICS,
+    "before_volume_mm3": NUMBER,
+    "after_volume_mm3": NUMBER,
+    "cleanup_errors": {"type": "array", "items": _object(
+        {"stage": STRING, "error": STRING}, ("stage", "error"))},
+}
+_RESULT_FIELDS["feature.linear-pattern"] = (_PATTERN_FIELDS, tuple(_PATTERN_FIELDS))
+
+
 
 _REVOLVE_CLEANUP = {"type": "array", "items": _object({"stage": STRING, "error": STRING}, ("stage", "error"))}
 _REVOLVE_COORDINATES = {"type": "array", "minItems": 4, "maxItems": 4, "items": NUMBER}
@@ -2131,6 +2158,16 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "else": {"properties": {"mutation": {"properties": {
                 "attempted": {"const": False}, "may_have_changed": {"const": False}}}}},
         }]
+    if name == "feature.linear-pattern":
+        schema["then"]["properties"] = {
+            "feature": {"required": ["name", "type", "feature_id"],
+                        "properties": {"type": {"const": "LPattern"}}},
+            "mutation": {"properties": {key: {"const": True} for key in _PATTERN_MUTATION}},
+            "rebuilt": {"const": True},
+            "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False},
+                                             "issue_count": {"const": 0}, "issues": {"maxItems": 0}}},
+            "cleanup_errors": {"maxItems": 0},
+        }
     if name in ("feature.fillet", "feature.chamfer"):
         fillet = name == "feature.fillet"
         mode_fields = ["radius_mm", "profile"] if fillet else ["distance_mm", "angle_deg"]
@@ -3750,6 +3787,14 @@ def validate_operation_result(name: str, result: Any) -> None:
             multibody_reference_contracts.validate_result(name, result)
         except (ValueError, KeyError, TypeError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name == "feature.linear-pattern" and result["ok"] is True:
+        from math import pi
+        if (result["feature_id"] == result["feature"]["feature_id"]
+                or any(not isclose(actual, expected, rel_tol=0, abs_tol=1e-5)
+                       for actual, expected in zip(result["verification"]["hole_centers_x_mm"], (0, 10, 20)))
+                or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
+                or not isclose(result["after_volume_mm3"], 18000 - 48 * pi, rel_tol=0, abs_tol=1e-5)):
+            raise OperationResultInvalid("feature.linear-pattern: inconsistent seed, centers or volume")
     if name == "feature.chamfer" and result["ok"] is True:
         proof = result["verification"]
         if (result["distance_mm"] != 2.54

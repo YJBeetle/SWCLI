@@ -814,6 +814,17 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    "feature.linear-pattern": _operation(
+        "feature.linear-pattern",
+        {
+            "feature_id": _string(pattern="^f-[a-z0-9]{6}$"),
+            "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
+            "pitch_mm": _number(minimum=10, maximum=10),
+            "total_instances": _integer(minimum=3, maximum=3),
+        },
+        required=("feature_id", "entity_id", "pitch_mm", "total_instances"),
+        temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
     "feature.chamfer": _operation(
         "feature.chamfer",
         {
@@ -1069,13 +1080,13 @@ def validate_operation_request(
     )
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
-    if operation == "feature.chamfer":
+    if operation in ("feature.chamfer", "feature.linear-pattern"):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
-            raise ValueError("chamfer requires an explicit d-... document ID")
+            raise ValueError(f"{operation} requires an explicit d-... document ID")
         if type(expected_update_stamp) is not int or expected_update_stamp < 0:
-            raise ValueError("chamfer requires a nonnegative integer update stamp")
+            raise ValueError(f"{operation} requires a nonnegative integer update stamp")
         if type(lease_id) is not str or fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
-            raise ValueError("chamfer requires an exact l-... lease token")
+            raise ValueError(f"{operation} requires an exact l-... lease token")
     if operation == "feature.cut-extrude":
         resolve_cut_termination(parameters)
     if operation not in _DOCUMENT_PREFERENCE_OPERATIONS:
