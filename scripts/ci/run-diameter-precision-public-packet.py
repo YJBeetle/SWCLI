@@ -107,8 +107,10 @@ def run(packet, out, manifest):
             fixture.chmod(0o444)
             require(digest(fixture) == row["sha256"] and fixture.stat().st_file_attributes & 1,
                     "native fixture input is not the exact read-only copy")
+        driver = manifest.get("gate", "verify-diameter-precision-public.py")
+        require(driver in manifest["files"], "gate driver does not belong to the verified packet")
         receipt["gate_exit"] = launch("gate", [str(python), "-I", "-B",
-                    str(packet / "verify-diameter-precision-public.py"),
+                    str(packet / driver),
                     "--packet", str(packet), "--run", str(root)], min(1700, 1800 - (time.monotonic() - started)))
         receipt["exit"] = receipt["gate_exit"]
         if receipt["gate_exit"] != 0:

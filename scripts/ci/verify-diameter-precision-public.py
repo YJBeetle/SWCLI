@@ -44,6 +44,8 @@ def digest(path):
 
 
 class Gate:
+    EXPECTED_TRACES = 18
+
     def __init__(self, packet, run):
         self.packet, self.run = packet, run
         self.manifest = json.loads((packet / "packet.json").read_bytes())
@@ -433,7 +435,7 @@ class Gate:
             except Exception as exc:
                 self.first(exc)
         self.report["success"] = (self.report["first_error"] is None and self.report.get("host_exit") == 0
-                                  and len(self.report["traces"]) == 18)
+                                  and len(self.report["traces"]) == self.EXPECTED_TRACES)
         (self.run / "report.json").write_text(json.dumps(self.report, indent=2), encoding="utf-8")
         return 0 if self.report["success"] else 1
 
