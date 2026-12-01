@@ -35,7 +35,15 @@ def atomic_json(path, value):
     with temporary.open('w', encoding='utf-8') as stream:
         json.dump(value, stream, ensure_ascii=True, indent=2)
         stream.flush(); os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    # The artifact copier can briefly hold the destination open without delete sharing on Windows.
+    for delay in (0.01, 0.02, 0.04, 0.08, 0.16, None):
+        try:
+            os.replace(temporary, path)
+            break
+        except PermissionError as error:
+            if delay is None or getattr(error, 'winerror', None) not in (5, 32, 33):
+                raise
+            time.sleep(delay)
 
 
 def failure(error):

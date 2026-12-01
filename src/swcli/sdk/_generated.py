@@ -26,7 +26,7 @@ class AssemblyMatesOperations:
         return cast("Response[models.AssemblyMatesTargetsResult]", self._client._execute('assembly.mates.targets', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def create(self, *, snapshot_id: str, kind: Literal['coincident', 'concentric', 'distance', 'angle'], fixed_face_index: int, floating_face_index: int, distance_mm: Union[float, Unset] = UNSET, angle_deg: Union[float, Unset] = UNSET, reference_face_index: Union[int, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyMatesCreateResult]:
+    def create(self, *, snapshot_id: str, kind: Literal['coincident', 'concentric', 'distance', 'angle', 'parallel'], fixed_face_index: int, floating_face_index: int, distance_mm: Union[float, Unset] = UNSET, angle_deg: Union[float, Unset] = UNSET, reference_face_index: Union[int, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyMatesCreateResult]:
         """assembly.mates.create; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['snapshot_id'] = snapshot_id
@@ -955,12 +955,27 @@ class FeatureOperations:
         return cast("Response[models.FeatureSweepResult]", self._client._execute('feature.sweep', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def weldment(self, *, configuration: Literal['Al CHANNEL C10x10.4'], length_mm: int, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureWeldmentResult]:
+        """feature.weldment; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['configuration'] = configuration
+        parameters['length_mm'] = length_mm
+        return cast("Response[models.FeatureWeldmentResult]", self._client._execute('feature.weldment', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def loft(self, *, sketch_id: str, end_sketch_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLoftResult]:
         """feature.loft; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['sketch_id'] = sketch_id
         parameters['end_sketch_id'] = end_sketch_id
         return cast("Response[models.FeatureLoftResult]", self._client._execute('feature.loft', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def sheet_metal_base_flange(self, *, sketch_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSheetMetalBaseFlangeResult]:
+        """feature.sheet-metal-base-flange; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        return cast("Response[models.FeatureSheetMetalBaseFlangeResult]", self._client._execute('feature.sheet-metal-base-flange', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
     def revolve(self, *, sketch_id: str, expected_profile_mm: List[float], axis_mm: List[float], angle_deg: float, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureRevolveResult]:
@@ -989,6 +1004,32 @@ class FeatureOperations:
         parameters['pitch_mm'] = pitch_mm
         parameters['total_instances'] = total_instances
         return cast("Response[models.FeatureLinearPatternResult]", self._client._execute('feature.linear-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def circular_pattern(self, *, feature_id: str, entity_id: str, pitch_deg: float, total_instances: int, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureCircularPatternResult]:
+        """feature.circular-pattern. Supported pairs are 30 degrees with 3 total instances or 45 degrees with 2 total instances, including the seed."""
+        parameters: Dict[str, object] = {}
+        parameters['feature_id'] = feature_id
+        parameters['entity_id'] = entity_id
+        parameters['pitch_deg'] = pitch_deg
+        parameters['total_instances'] = total_instances
+        return cast("Response[models.FeatureCircularPatternResult]", self._client._execute('feature.circular-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def mirror(self, *, feature_id: str, plane: Literal['right'], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureMirrorResult]:
+        """feature.mirror; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['feature_id'] = feature_id
+        parameters['plane'] = plane
+        return cast("Response[models.FeatureMirrorResult]", self._client._execute('feature.mirror', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def shell(self, *, entity_id: str, thickness_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureShellResult]:
+        """feature.shell; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['entity_id'] = entity_id
+        parameters['thickness_mm'] = thickness_mm
+        return cast("Response[models.FeatureShellResult]", self._client._execute('feature.shell', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
     def chamfer(self, *, entity_id: str, distance_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureChamferResult]:

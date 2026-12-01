@@ -3360,6 +3360,49 @@ class FeatureSweepResult(_FeatureSweepResultRequired, total=False):
     diagnostics: DocumentCreateResultDiagnostics
 
 
+class FeatureWeldmentParameters(TypedDict):
+    configuration: Literal['Al CHANNEL C10x10.4']
+    length_mm: int
+
+
+class FeatureWeldmentResultProfile(TypedDict):
+    file: Literal['al cs.sldlfp']
+    configuration: Literal['Al CHANNEL C10x10.4']
+    sha256: Literal['501b6ff01661d3dceeda3607b5c5ff2983f082349926711399c9a15b188bdde0']
+
+
+class FeatureWeldmentResultConfigurations(TypedDict):
+    original: str
+    as_machined: str
+    as_welded: str
+
+
+class FeatureWeldmentResultCutList(TypedDict):
+    populated_folders: Literal[1]
+    body_count: Literal[1]
+    update_returned: bool
+
+
+class _FeatureWeldmentResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.weldment']
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureWeldmentResult(_FeatureWeldmentResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature: FeatureSweepResultFeature
+    profile: FeatureWeldmentResultProfile
+    path_length_mm: Literal[200]
+    solid_bodies: Literal[1]
+    configurations: FeatureWeldmentResultConfigurations
+    cut_list: FeatureWeldmentResultCutList
+
+
 class FeatureLoftParameters(TypedDict):
     sketch_id: str
     end_sketch_id: str
@@ -3399,6 +3442,37 @@ class FeatureLoftResult(_FeatureLoftResultRequired, total=False):
     definition: FeatureLoftResultDefinition
     metrics: FeatureSetDepthResultMeasurementBefore
     bounding_box: FeatureLoftResultBoundingBox
+    diagnostics: DocumentCreateResultDiagnostics
+
+
+class FeatureSheetMetalBaseFlangeParameters(TypedDict):
+    sketch_id: str
+
+
+class FeatureSheetMetalBaseFlangeResultDefinition(TypedDict):
+    thickness_mm: float
+    bend_radius_mm: float
+    k_factor: float
+    sheet_metal: Literal[True]
+    flat_pattern_suppressed: Literal[True]
+
+
+class _FeatureSheetMetalBaseFlangeResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.sheet-metal-base-flange']
+    sketch_id: str
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureSheetMetalBaseFlangeResult(_FeatureSheetMetalBaseFlangeResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature: FeatureSweepResultFeature
+    definition: FeatureSheetMetalBaseFlangeResultDefinition
+    metrics: FeatureSetDepthResultMeasurementBefore
     diagnostics: DocumentCreateResultDiagnostics
 
 
@@ -3521,6 +3595,134 @@ class FeatureLinearPatternResult(_FeatureLinearPatternResultRequired, total=Fals
     feature: FeatureSweepResultFeature
     verification: FeatureLinearPatternResultVerification
     rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
+    before_volume_mm3: float
+    after_volume_mm3: float
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureCircularPatternParameters(TypedDict):
+    feature_id: str
+    entity_id: str
+    pitch_deg: float
+    total_instances: int
+
+
+class FeatureCircularPatternResultVerification(TypedDict):
+    passed: Literal[True]
+    seed_matches: Literal[True]
+    axis_matches: Literal[True]
+    pitch_deg: Literal[30, 45]
+    total_instances: Literal[3, 2]
+    hole_centers_xy_mm: List[List[float]]
+
+
+class _FeatureCircularPatternResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.circular-pattern']
+
+
+class FeatureCircularPatternResult(_FeatureCircularPatternResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    entity_id: str
+    feature_id: str
+    total_instances: Literal[3, 2]
+    mutation: FeatureSweepResultMutation
+    feature: FeatureSweepResultFeature
+    rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
+    before_volume_mm3: float
+    after_volume_mm3: float
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    pitch_deg: Literal[30, 45]
+    verification: FeatureCircularPatternResultVerification
+
+
+class FeatureMirrorParameters(TypedDict):
+    feature_id: str
+    plane: Literal['right']
+
+
+class FeatureMirrorResultDefinition(TypedDict, total=False):
+    plane_type: int
+    plane_matches: bool
+    seed_count: int
+    seed_matches: bool
+    geometry_pattern: bool
+
+
+class FeatureMirrorResultVerification(TypedDict):
+    passed: Literal[True]
+    seed_matches: Literal[True]
+    plane_matches: Literal[True]
+    neighbors_preserved: Literal[True]
+    geometry_pattern: Literal[False]
+    body_count: Literal[1]
+    hole_centers_x_mm: List[float]
+
+
+class _FeatureMirrorResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.mirror']
+    feature_id: str
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    plane: Literal['right']
+
+
+class FeatureMirrorResult(_FeatureMirrorResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature: FeatureSweepResultFeature
+    rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
+    before_volume_mm3: float
+    after_volume_mm3: float
+    definition: FeatureMirrorResultDefinition
+    verification: FeatureMirrorResultVerification
+
+
+class FeatureShellParameters(TypedDict):
+    entity_id: str
+    thickness_mm: float
+
+
+class FeatureShellResultMutation(TypedDict):
+    attempted: bool
+    may_have_changed: bool
+    feature_identified: bool
+
+
+class FeatureShellResultVerification(TypedDict):
+    thickness_mm: float
+    direction: Literal['inward']
+    removed_faces: Literal[1]
+    multiple_thickness_faces: Literal[0]
+    opening_face_verified: Literal[True]
+    rim_loop_count: Literal[2]
+    solid_body_count: Literal[1]
+
+
+class _FeatureShellResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.shell']
+
+
+class FeatureShellResult(_FeatureShellResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    entity_id: str
+    thickness_mm: float
+    mutation: FeatureShellResultMutation
+    feature: FeatureSweepResultFeature
+    verification: FeatureShellResultVerification
     diagnostics: DocumentCreateResultDiagnostics
     before_volume_mm3: float
     after_volume_mm3: float
@@ -4593,7 +4795,7 @@ class AssemblyMatesListResultMatesItemEndpointsItem(TypedDict):
 class _AssemblyMatesListResultMatesItemRequired(TypedDict):
     mate_id: str
     name: str
-    kind: Literal['coincident', 'concentric', 'distance', 'angle']
+    kind: Literal['coincident', 'concentric', 'distance', 'angle', 'parallel']
     alignment: Literal['aligned']
     endpoints: List[AssemblyMatesListResultMatesItemEndpointsItem]
 
@@ -4683,7 +4885,7 @@ class AssemblyMatesTargetsResult(_AssemblyMatesTargetsResultRequired, total=Fals
 
 class _AssemblyMatesCreateParametersRequired(TypedDict):
     snapshot_id: str
-    kind: Literal['coincident', 'concentric', 'distance', 'angle']
+    kind: Literal['coincident', 'concentric', 'distance', 'angle', 'parallel']
     fixed_face_index: int
     floating_face_index: int
 

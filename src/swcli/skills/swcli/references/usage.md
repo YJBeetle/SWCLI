@@ -767,6 +767,26 @@ exactly-once log. Unknown outcomes require inspection, not blind retries.
 
 ### Equal-section loft
 
+`feature.weldment` creates a native weldment and one structural member in a
+new, unsaved, empty part on native Windows SOLIDWORKS 2025 SP5 (`33.5.0`).
+It creates a 200 mm 3D sketch segment from the model origin along +Z. The
+operation requires the verified installation copy of `al cs.sldlfp` and
+uses its `Al CHANNEL C10x10.4` configuration.
+
+```console
+swcli feature weldment --length-mm 200 --configuration "Al CHANNEL C10x10.4" \
+  --document DOCUMENT_ID --if-update-stamp STAMP --lease LEASE_ID --json
+```
+
+Use `client.feature.weldment` in the Python SDK or `execute` with operation
+`feature.weldment` and parameters `length_mm` and `configuration` in MCP.
+Success includes the registered structural member, installed profile
+identity, and the observed single solid and cut-list body. SOLIDWORKS converts
+the active configuration to as-machined and creates an as-welded child. The
+receipt records the original and resulting configuration names. If a write fails
+after the first native mutation, inspect the returned mutation receipt and
+document before taking further action.
+
 `feature.loft` supports native Windows SOLIDWORKS 2025 SP5 (`33.5.0`) for a
 body-free, single-configuration part. Supply two registered, distinct and
 unabsorbed sketch IDs in order. The first is a full Ø10 mm circle centered
@@ -821,6 +841,27 @@ the same protocol parameters and context. Inspect operation schemas first.
 The existing `feature.list/inspect` scope remains part extrusions; revolve
 creation returns its exact feature handle and verified definition evidence.
 
+### Sheet-metal Base Flange/Tab
+
+On native Windows SOLIDWORKS 2025 SP5.0, create a new part with the exact
+calibrated GB `gb_part.prtdot` and add a centered 80 × 40 mm rectangle on the
+standard Front plane. Acquire a writer lease and use the document's current
+update stamp. The feature uses 1.5 mm thickness, a 1 mm bend radius and a
+K factor of 0.4.
+
+```sh
+swcli feature sheet-metal-base-flange SKETCH_ID --document DOCUMENT_ID \
+  --if-update-stamp STAMP --lease LEASE_ID
+```
+
+The receipt identifies the editable native Base Flange/Tab and reports native
+sheet-metal geometry and the suppressed FlatPattern. If a failed receipt
+reports `mutation.may_have_changed`, inspect the same part before deciding what
+to do next. Save using `document save-as`. Use
+`client.feature.sheet_metal_base_flange` in the Python SDK or
+`feature.sheet-metal-base-flange` with the MCP `execute` tool.
+
+
 ### Experimental document default tolerances
 
 `swcli document tolerances --document DOCUMENT_ID --json` reads the document's
@@ -855,7 +896,7 @@ fields report document defaults.
 `expected_fonts` containing all four complete snapshots (`--if-fonts` in CLI).
 The Notes profile applies to part, assembly and drawing documents on native
 Windows SOLIDWORKS 33.5.0. The `general_table` scope accepts `typeface`,
-`height_mm`, `height_points` and `bold`. Supply the complete, separate 17-field
+`height_mm`, `height_points`, `bold` and `italic`. Supply the complete, separate 17-field
 `expected_general_table` snapshot from `font-scopes --include-general-table`,
 using `--if-general-table` in the CLI. The original four keys still go in
 `--if-fonts`. The receipt includes `before_general_table` and `general_table`,
@@ -874,12 +915,14 @@ Century Gothic 3.5 mm starting profile without pending rebuild and sets
 transition and an already matching 22 pt profile are accepted. The bold path
 requires the measured Century Gothic profile at active 3.5 mm and inactive 13 pt.
 It sets `bold=false` to `true` on a clean drawing without a pending rebuild.
-An already matching bold value performs zero writes in that profile. Supported
-same-value requests perform zero writes. The writer compares the table, cells and
+An already matching bold value performs zero writes in that profile. The
+separate italic path likewise permits only false to true in the measured
+Century Gothic 3.5 mm/13 pt profile, with bold and the other style flags
+unchanged and no pending rebuild. Supported same-value requests perform zero writes. The writer compares the table, cells and
 other defaults and records possible partial mutation from the first native
 assignment. On failure, inspect the receipt before saving or retrying.
 
-The `linear` scope accepts `typeface`, `height_mm`, `height_points` and `bold`
+The `linear` scope accepts `typeface`, `height_mm`, `height_points`, `bold` and `italic`
 on native Windows SOLIDWORKS 33.5.0.
 Pass the complete `expected_linear` snapshot from `font-scopes --include-linear`
 as `--if-linear`, together with the four snapshots in `--if-fonts`. The write
@@ -916,7 +959,11 @@ The separate Linear bold path accepts only standard Century Gothic, active
 requests on either qualified endpoint make zero writes. It checks both
 persistent dimensions and keeps the exact D1 display fragment, including
 the single space on each end of `" 1.57 "`. The original D2 override and
-all other observed font defaults stay fixed.
+all other observed font defaults stay fixed. The separately measured italic
+path applies to the same non-bold 3.5 mm/13 pt profile with the other style
+flags unchanged. It permits false to true on a clean drawing and matching
+no-op requests. It preserves the exact D1 display, persistent dimensions,
+D2 local override and protected font defaults through the write.
 
 Wine, unknown runtimes, other revisions and writes to the total `tables` or
 `dimensions` defaults remain outside the calibrated profile. The operation
@@ -959,3 +1006,23 @@ exception after entry may have changed the live document or new output. Inspect
 the retained receipt and current document state before a further request.
 Historical artifact audits must use their exact source commit and schemas,
 which may describe unknown warnings as null.
+
+### Fixed single-face shell
+
+On native Windows SOLIDWORKS 2025 SP5.0, `feature.shell` creates a 2 mm inward
+shell on the centered 40 × 30 × 10 mm box (X ±20, Y ±15, Z 0–10 mm). Use
+`entity list --kind face` on the selected part to obtain the unique +Z face
+handle at Z = 10 mm, with outward normal +Z and area 1200 mm². Pass that handle
+with the explicit document ID, listing update stamp and lease from the same
+session.
+
+```powershell
+swcli feature shell e-ab12cd --thickness-mm 2 --document d-ab12cd --if-update-stamp 12 --lease l-ab12cd34ef56 --json
+```
+
+The SDK method is `client.feature.shell(...)`. For MCP, query
+`capabilities` for `feature.shell`, then call `execute` with
+`entity_id`, `thickness_mm` and the required document context. Success
+reports the registered feature, verified opening, thickness, volume and native
+diagnostics. Save separately. If a failed result reports
+`mutation.may_have_changed`, inspect the part before continuing.

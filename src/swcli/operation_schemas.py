@@ -8,6 +8,8 @@ from math import isfinite
 from re import fullmatch, search
 from typing import Any, Dict, Optional
 
+from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
+from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .revolve_geometry import OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, STANDARD_PLANE_REVOLVE_ANGLE
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES, open_mode_conditions, validate_open_mode
 from .cut_termination import cut_termination_fields, cut_termination_conditions, resolve_cut_termination
@@ -782,6 +784,17 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="optional",
     ),
+    WELDMENT_OPERATION: _operation(
+        WELDMENT_OPERATION,
+        {
+            "configuration": _string(enum=[PROFILE_CONFIGURATION]),
+            "length_mm": {"type": "integer", "minimum": PATH_LENGTH_MM, "maximum": PATH_LENGTH_MM},
+        },
+        required=("configuration", "length_mm"),
+        temporary_activation=True,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Create a native single-member weldment in a new empty part using the verified installed profile.",
+    ),
     "feature.loft": _operation(
         "feature.loft",
         {
@@ -793,6 +806,15 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         required=("sketch_id", "end_sketch_id"),
         temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    "feature.sheet-metal-base-flange": _operation(
+        "feature.sheet-metal-base-flange",
+        {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$")},
+        required=("sketch_id",), temporary_activation=True,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Native Windows SOLIDWORKS 2025 SP5.0 Base Flange/Tab. Requires the calibrated GB "
+                    "part template and centered 80 x 40 mm rectangle on Front; creates 1.5 mm sheet metal "
+                    "with 1 mm bend radius and K factor 0.4.",
     ),
     "feature.revolve": _operation(
         "feature.revolve",
@@ -829,6 +851,39 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         },
         required=("feature_id", "entity_id", "pitch_mm", "total_instances"),
         temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    "feature.circular-pattern": _operation(
+        "feature.circular-pattern",
+        {
+            "feature_id": _string(pattern="^f-[a-z0-9]{6}$"),
+            "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
+            "pitch_deg": _number(),
+            "total_instances": _integer(),
+        },
+        required=("feature_id", "entity_id", "pitch_deg", "total_instances"),
+        temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
+        description=CIRCULAR_PATTERN_DESCRIPTION,
+        parameter_conditions=[{"oneOf": [
+            {"properties": {"pitch_deg": {"const": pitch}, "total_instances": {"const": count}}}
+            for pitch, count in CIRCULAR_PATTERN_PAIRS
+        ]}],
+    ),
+    "feature.mirror": _operation(
+        "feature.mirror",
+        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "plane": _string(enum=["right"])},
+        required=("feature_id", "plane"),
+        description="Mirror one verified offset blind Cut across the standard right datum of a single-solid part.",
+        temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    "feature.shell": _operation(
+        "feature.shell",
+        {
+            "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
+            "thickness_mm": _number(minimum=2, maximum=2),
+        },
+        required=("entity_id", "thickness_mm"),
+        temporary_activation=True,
+        document_id="required", expected_update_stamp="required", lease_id="required",
     ),
     "feature.chamfer": _operation(
         "feature.chamfer",
@@ -936,14 +991,14 @@ OPERATION_CATALOG.update({
     ),
     "assembly.mates.list": _operation(
         "assembly.mates.list", {}, document_id="required", expected_update_stamp="required", lease_id="optional",
-        description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active clean readonly ASM with one or two resolved top-level parts in a single configuration. Supports aligned plane coincidences, aligned unlocked cylindrical concentrics, aligned fixed plane distances, directed fixed plane angles and empty inventories.",
+        description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active clean readonly ASM with one or two resolved top-level parts in a single configuration. Supports aligned plane parallel mates, aligned plane coincidences, aligned unlocked cylindrical concentrics, aligned fixed plane distances, directed fixed plane angles and empty inventories.",
     ),
     TARGETS: _operation(
         TARGETS, {}, document_id="required", expected_update_stamp="required", lease_id="required",
         description="Read fixed/floating face targets for mate creation in an active saved clean writable assembly with readonly sources.",
     ),
     CREATE: _operation(
-        CREATE, {"snapshot_id": CREATE_SNAPSHOT, "kind": _string(enum=["coincident", "concentric", "distance", "angle"]),
+        CREATE, {"snapshot_id": CREATE_SNAPSHOT, "kind": _string(enum=["coincident", "concentric", "distance", "angle", "parallel"]),
                  "distance_mm": DISTANCE_MM, "angle_deg": ANGLE_DEG,
                  "reference_face_index": _integer(minimum=0, maximum=63),
                  "fixed_face_index": _integer(minimum=0, maximum=63),
@@ -955,7 +1010,7 @@ OPERATION_CATALOG.update({
             "then": {"required": fields},
             "else": {"not": {"anyOf": [{"required": [field]} for field in fields]}},
         } for kind, fields in (("distance", ["distance_mm"]), ("angle", ["angle_deg", "reference_face_index"]))],
-        description="Create one aligned plane coincident, unlocked cylinder concentric, fixed plane distance or directed planar angle mate. Uses a live lease and writable target snapshot. Leaves the verified assembly dirty for explicit save.",
+        description="Create one aligned plane coincident, unlocked cylinder concentric, fixed plane distance, directed planar angle or plane parallel mate. Uses a live lease and writable target snapshot. Leaves the verified assembly dirty for explicit save.",
     ),
     EDIT: _operation(
         EDIT, {"snapshot_id": CREATE_SNAPSHOT, "mate_id": EDIT_MATE_ID,
@@ -1095,7 +1150,11 @@ def validate_operation_request(
     )
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
-    if operation in ("feature.chamfer", "feature.linear-pattern"):
+    if operation in (
+        "feature.chamfer", "feature.linear-pattern", "feature.circular-pattern",
+        "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
+        WELDMENT_OPERATION,
+    ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
         if type(expected_update_stamp) is not int or expected_update_stamp < 0:
@@ -1109,6 +1168,9 @@ def validate_operation_request(
     if operation not in _DOCUMENT_PREFERENCE_OPERATIONS:
         for name, value in parameters.items():
             _validate_parameter(name, value, properties[name])
+    if (operation == "feature.circular-pattern"
+            and (parameters["pitch_deg"], parameters["total_instances"]) not in CIRCULAR_PATTERN_PAIRS):
+        raise ValueError(CIRCULAR_PATTERN_DESCRIPTION)
     if operation == "document.open":
         validate_open_mode(
             parameters["path"], parameters.get("mode"),

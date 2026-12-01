@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path, PureWindowsPath
 from runpy import run_path
+from uuid import uuid4
 
 base = run_path(str(Path(__file__).with_name("verify-fillets.py")))["base"]
 
@@ -39,6 +40,18 @@ def verify_holes(faces):
 
 class PatternSmoke(base.ModelingSmoke):
     possibly_modified = None
+    operation = "linear-pattern"
+    pattern_type = "LPattern"
+    seed_xy = (0, 0)
+    pitch_option = "--pitch-mm"
+    pitch_key = "pitch_mm"
+    pitch = 10
+    total_instances = 3
+    negative_pairs = ((9, 3), (10, 4))
+    replay_create = False
+    axis_match_key = "direction_matches"
+    find_axis = staticmethod(direction_edge)
+    check_holes = staticmethod(verify_holes)
 
     def cleanup(self):
         # A failed native call can leave a partial feature. Preserve the scratch
@@ -53,32 +66,32 @@ class PatternSmoke(base.ModelingSmoke):
         base.require(not artifact.exists(), "use a fresh output directory")
         self.record["host"] = self.health()["host"]
         capabilities = self.command("capabilities", "--full")
-        base.require("feature.linear-pattern" in capabilities["operations"], "pattern capability unavailable")
+        base.require("feature." + self.operation in capabilities["operations"], "pattern capability unavailable")
         self.require_empty()
         a = self.create()
         profile = self.rectangle(a, width=60)
         boss = self.feature(a, profile["sketch"]["sketch_id"], depth=10)["feature"]["feature_id"]
-        circle = self.circle(a, radius=2, x=0, y=0)
+        circle = self.circle(a, radius=2, x=self.seed_xy[0], y=self.seed_xy[1])
         seed_result = self.feature(a, circle["sketch"]["sketch_id"], cut=True, depth=4)
         seed = seed_result["feature"]["feature_id"]
         self.measure(a, volume=18000 - 16 * math.pi)
         b = self.create()
         listed = self.command("entity", "list", "--kind", "edge", document=a)
         self.background(listed, a)
-        edge = direction_edge(listed["entities"])
+        edge = self.find_axis(listed["entities"])
         stamp = listed["document"]["update_stamp"]
         base.require(type(stamp) is int, "native update stamp unavailable")
         self.command("document", "lease", "acquire", "--ttl-seconds", 600, document=a)
         self.possibly_modified = a
-        args = ("feature", "linear-pattern")
-        fixed = ("--pitch-mm", 10, "--total-instances", 3)
+        args = ("feature", self.operation)
+        fixed = (self.pitch_option, self.pitch, "--total-instances", self.total_instances)
         context = ("--if-update-stamp", stamp)
         self.command(*args, seed, edge, *fixed, *context, document=a, session=self.session + "-contender",
                      lease=self.leases[a], expected_error="DocumentLeaseConflict")
         self.command(*args, seed, edge, *fixed, *context, document=a, lease="l-000000000000",
                      expected_error="DocumentLeaseConflict")
-        for pitch, count in ((9, 3), (10, 4)):
-            self.write(*args, seed, edge, "--pitch-mm", pitch, "--total-instances", count, *context,
+        for pitch, count in self.negative_pairs:
+            self.write(*args, seed, edge, self.pitch_option, pitch, "--total-instances", count, *context,
                        document=a, expected_error="ValueError")
         wrong_edge = next(item["entity_id"] for item in listed["entities"] if item["entity_id"] != edge)
         for wrong_seed, wrong_direction in ((boss, edge), (seed, wrong_edge)):
@@ -91,18 +104,23 @@ class PatternSmoke(base.ModelingSmoke):
                    expected_error="DocumentUpdateConflict")
         baseline = self.command("document", "inspect", document=a)
         base.require(baseline["document"]["update_stamp"] == stamp, "negative controls changed stamp")
-        result = self.write(*args, seed, edge, *fixed, *context, document=a)
+        request_id = str(uuid4()) if self.replay_create else None
+        result = self.write(*args, seed, edge, *fixed, *context, document=a, request_id=request_id)
+        if self.replay_create:
+            replay = self.write(*args, seed, edge, *fixed, *context, document=a, request_id=request_id)
+            base.require(replay == result and self.record["events"][-1]["result"].get("replayed") is True,
+                         "same request ID did not replay the exact creation receipt")
         self.background(result, a)
         proof = result["verification"]
         base.require(proof["passed"] is True and proof["seed_matches"] is True
-                     and proof["direction_matches"] is True
-                     and proof["total_instances"] == 3 and proof["pitch_mm"] == 10
-                     and result["feature"]["type"] == "LPattern"
+                     and proof[self.axis_match_key] is True
+                     and proof["total_instances"] == self.total_instances and proof[self.pitch_key] == self.pitch
+                     and result["feature"]["type"] == self.pattern_type
                      and result["entity_id"] == edge and result["feature_id"] == seed
                      and all(result["mutation"].values()), "native pattern readback failed")
-        expected = 18000 - 48 * math.pi
+        expected = 18000 - self.total_instances * 16 * math.pi
         self.measure(a, volume=expected)
-        verify_holes(self.command("entity", "list", "--kind", "face", document=a)["entities"])
+        self.check_holes(self.command("entity", "list", "--kind", "face", document=a)["entities"])
         self.command("entity", "inspect", edge, "--kind", "edge", document=a,
                      expected_error="EntityReferenceStale")
         rediscovered = self.command("entity", "list", "--kind", "edge", document=a)
@@ -116,7 +134,8 @@ class PatternSmoke(base.ModelingSmoke):
         target = str(PureWindowsPath(self.host_directory) / "pattern.SLDPRT")
         saved = self.write("document", "save-as", target, document=a)
         base.require(not saved["document"]["modified"] and artifact.is_file()
-                     and saved["api_saved"] is True and artifact.stat().st_size >= 512, "native pattern save failed")
+                     and saved["api_saved"] is True and saved["save_errors"] == saved["save_warnings"] == 0
+                     and artifact.stat().st_size >= 512, "native pattern save failed")
         saved_sha = hashlib.sha256(artifact.read_bytes()).hexdigest()
         self.record["artifact_sha256"] = saved_sha
         self.close(a)
@@ -124,12 +143,15 @@ class PatternSmoke(base.ModelingSmoke):
         self.close(b)
         self.record["feature_name"] = result["feature"]["name"]
         self.record["seed_name"] = seed_result["feature"]["name"]
+        self.record["pattern_parameters"] = [self.pitch, self.total_instances]
         self.finish_phase("save")
 
     def reopen(self, writer_directory):
         receipt = json.loads((writer_directory / "modeling.json").read_text(encoding="utf-8"))
-        base.require(receipt["success"] is True and receipt["cases"] == ["linear-pattern-save"]
+        base.require(receipt["success"] is True and receipt["cases"] == [self.operation + "-save"]
                      and receipt["cleanup_errors"] == [], "writer phase did not pass")
+        base.require(receipt.get("pattern_parameters", [10, 3] if self.operation == "linear-pattern" else [30, 3])
+                     == [self.pitch, self.total_instances], "writer parameters differ")
         self.record["host"] = self.health()["host"]
         base.require(self.record["host"]["process_id"] != receipt["host"]["process_id"],
                      "reopen requires an independent SOLIDWORKS process")
@@ -141,11 +163,12 @@ class PatternSmoke(base.ModelingSmoke):
                      "native part changed before reopen")
         self.record["writer_host"] = receipt["host"]
         self.record["artifact_sha256"] = saved_sha
-        expected = 18000 - 48 * math.pi
+        expected = 18000 - self.total_instances * 16 * math.pi
         opened = self.command("document", "open", target, "--mode", "resolved", "--read-only")
         mode = opened["open_mode"]
         base.require(mode["actual_read_only"] is True and mode["actual"] == "resolved"
-                     and mode["view_only"] is False, "native reopen did not establish read-only mode")
+                     and mode["view_only"] is False and opened["api_errors"] == opened["api_warnings"] == 0,
+                     "native reopen did not establish read-only mode")
         reopened = opened["document"]
         c = reopened["document_id"]
         base.require(reopened["type"] == 1 and not reopened["modified"], "native part reopen failed")
@@ -154,10 +177,10 @@ class PatternSmoke(base.ModelingSmoke):
         status = self.command("entity", "list", "--kind", "edge", document=c)
         base.require(status["observation"]["after"]["editing"] is False,
                      "pattern roundtrip left sketch editing")
-        verify_holes(self.command("entity", "list", "--kind", "face", document=c)["entities"])
+        self.check_holes(self.command("entity", "list", "--kind", "face", document=c)["entities"])
         inspection = self.command("document", "inspect", "--detail", "structure", document=c)
         features = inspection["structure"]["features"]
-        patterns = [feature["name"] for feature in features["items"] if feature["type"] == "LPattern"]
+        patterns = [feature["name"] for feature in features["items"] if feature["type"] == self.pattern_type]
         seeds = [feature["name"] for feature in features["items"] if feature["type"] in ("ICE", "Cut")]
         base.require(not features["truncated"] and patterns == [receipt["feature_name"]]
                      and seeds == [receipt["seed_name"]]
@@ -168,23 +191,23 @@ class PatternSmoke(base.ModelingSmoke):
         self.finish_phase("reopen")
 
     def finish_phase(self, phase):
-        self.require_empty(after_case="linear-pattern-" + phase)
+        self.require_empty(after_case=self.operation + "-" + phase)
         self.record["host_after"] = self.health()["host"]
         base.require(self.record["host_after"] == self.record["host"], "pattern replaced host")
-        self.record["cases"].append("linear-pattern-" + phase)
+        self.record["cases"].append(self.operation + "-" + phase)
 
 
-def main():
+def main(factory=PatternSmoke, argv=None):
     parser = argparse.ArgumentParser(description=__doc__, add_help=False)
     parser.add_argument("--phase", choices=("save", "reopen"), default="save")
     parser.add_argument("--writer-directory", type=Path)
-    options, remaining = parser.parse_known_args()
+    options, remaining = parser.parse_known_args(argv)
     if options.phase == "reopen" and options.writer_directory is None:
         parser.error("--writer-directory is required to reopen")
     if options.phase == "save" and options.writer_directory is not None:
         parser.error("--writer-directory is for reopen only")
 
-    class Acceptance(PatternSmoke):
+    class Acceptance(factory):
         def run(self, **unused):
             if options.phase == "save":
                 self.save()

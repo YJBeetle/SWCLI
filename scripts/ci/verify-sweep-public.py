@@ -11,7 +11,7 @@ from swcli.hosts.windows import _com_value
 from swcli.hosts.windows_feature_inspection import _same, _state
 from swcli.hosts.windows_sketch_inspection import _list_features
 from swcli.hosts.windows_sweeps import observe_sweep_definition, verify_sweep_source_geometry
-from swcli.sweep_geometry import verify_sweep_metrics
+from swcli.sweep_geometry import SWEEP_PATH_LENGTHS_MM, verify_sweep_metrics
 
 
 def modeling_gate():
@@ -35,7 +35,7 @@ def sketch_ids(gate, document, names):
     return [by_name[names[role]] for role in ("profile", "path")]
 
 
-def reopened_definition(path, name, names):
+def reopened_definition(path, name, names, path_length_mm):
     import pythoncom
     import win32com.client
 
@@ -61,7 +61,9 @@ def reopened_definition(path, name, names):
                           and _com_value(item, "GetTypeName2") == "ProfileFeature"]
             require(len(candidates) == 1, f"reopened {role} sketch is missing or ambiguous")
             sources[role] = candidates[0]
-            verify_sweep_source_geometry(app, doc, sources[role], role)
+            length = verify_sweep_source_geometry(app, doc, sources[role], role)
+            if role == "path":
+                require(length == path_length_mm, "reopened path length differs")
         evidence = {}
         observe_sweep_definition(app, doc, sweep[0], sources, evidence, lambda stage, call: call())
         after, edit_after, foreground_after = _state(app, doc)
@@ -78,11 +80,12 @@ def reopened_definition(path, name, names):
         pythoncom.CoUninitialize()
 
 
-def run(gate, fixture, names):
+def run(gate, fixture, names, path_length_mm):
     fixture_digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
     working = gate.directory / "sweep-input.SLDPRT"
     working.write_bytes(fixture.read_bytes())
     gate.record["fixture_sha256"] = fixture_digest
+    gate.record["expected_path_length_mm"] = path_length_mm
     opened = gate.command("document", "open", working, "--mode", "resolved")
     document = opened["document"]["document_id"]
     gate.command("document", "lease", "acquire", "--ttl-seconds", "900", document=document)
@@ -104,8 +107,8 @@ def run(gate, fixture, names):
             "refused writes changed the input")
 
     made = gate.write(*arguments(stamp), document=document)
-    verify_sweep_metrics(made["metrics"])
-    verify_sweep_metrics(gate.measure(document)["metrics"])
+    verify_sweep_metrics(made["metrics"], path_length_mm)
+    verify_sweep_metrics(gate.measure(document)["metrics"], path_length_mm)
     current = gate.command("document", "inspect", document=document)["document"]
     duplicate = gate.write(*arguments(current["update_stamp"]), document=document,
                             expected_error="SweepBodyConflict")
@@ -131,12 +134,12 @@ def run(gate, fixture, names):
             reopened["api_errors"] == reopened["api_warnings"] == 0 and
             reopened["document"]["modified"] is False, "expected clean, actual resolved read-only reopen")
     fresh_profile, fresh_path = sketch_ids(gate, fresh, names)
-    verify_sweep_metrics(gate.measure(fresh)["metrics"])
+    verify_sweep_metrics(gate.measure(fresh)["metrics"], path_length_mm)
     refused = gate.write(*arguments(reopened["document"]["update_stamp"], fresh_profile, fresh_path),
                          document=fresh, expected_error="DocumentReadOnly")
     require(not any(refused["mutation"].values()), "read-only write crossed the native creation boundary")
     gate.checkpoint("read-reopened-definition")
-    definition, stamps = reopened_definition(saved_path, made["feature"]["name"], names)
+    definition, stamps = reopened_definition(saved_path, made["feature"]["name"], names, path_length_mm)
     gate.record.update(reopened_definition=definition, definition_probe_update_stamps=stamps)
     require(gate.record["reopened_definition"] == made["definition"], "saved sweep definition changed")
     gate.close(fresh)
@@ -150,6 +153,7 @@ def main():
     parser.add_argument("--endpoint", default=os.environ.get("SWCLI_ENDPOINT"))
     parser.add_argument("--profile-name", default="SweepCircle")
     parser.add_argument("--path-name", default="SweepLine")
+    parser.add_argument("--path-length-mm", type=int, choices=SWEEP_PATH_LENGTHS_MM, default=30)
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("native Windows is required")
@@ -161,7 +165,8 @@ def main():
                                    request_timeout_seconds=45)
     gate.record_path.touch(exist_ok=False)
     try:
-        run(gate, args.fixture.resolve(), {"profile": args.profile_name, "path": args.path_name})
+        run(gate, args.fixture.resolve(), {"profile": args.profile_name, "path": args.path_name},
+            args.path_length_mm)
         gate.record["success"] = True
     except Exception as exc:
         gate.record["first_error"] = {"type": type(exc).__name__, "message": str(exc)}

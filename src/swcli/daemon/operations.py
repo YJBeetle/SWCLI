@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from ..weldment_contract import WELDMENT_OPERATION
 from ..revolve_geometry import (STANDARD_PLANE_REVOLVE_ANGLE, offset_revolve_intent,
                                public_revolve_intent_supported)
 from ..assembly_mate_contracts import OPERATIONS as ASSEMBLY_MATE_OPERATIONS
@@ -214,20 +215,31 @@ def document_create(
     context: OperationContext, values: Dict[str, Any]
 ) -> Dict[str, Any]:
     from ..hosts.windows_drawings import create_drawing_windows_with_handle
+    from ..hosts.windows_sheet_metal import calibrated_part_template
 
     kind = values.get("type", "part")
+    template = values.get("template")
+    template_checks = []
+
+    def observe_template(path):
+        template_checks.append(calibrated_part_template(path))
+
     create = (
         create_drawing_windows_with_handle if kind == "drawing"
         else create_assembly_windows_with_handle
         if kind == "assembly"
         else create_part_windows_with_handle
     )
-    result, created_document = create(
-        app=context.app, template=values.get("template"),
-        **({"projection": values["projection"]} if kind == "drawing" else {}),
-    )
+    options = {}
+    if kind == "drawing":
+        options["projection"] = values["projection"]
+    if (kind == "part" and context.documents is not None and template
+            and Path(template).name.casefold() == "gb_part.prtdot"):
+        options["observe_template"] = observe_template
+    result, created_document = create(app=context.app, template=template, **options)
     if context.documents is not None and created_document is not None:
         context.entry = context.documents.register(created_document)
+        context.entry.calibrated_sheet_metal_template = result["ok"] and template_checks == [True, True]
         context.documents.set_current(context.entry, session_id=context.session_id)
         return _with_document(
             result, context.documents, context.entry, session_id=context.session_id
@@ -1482,15 +1494,28 @@ def entity_reference_compare(context: OperationContext, values: Dict[str, Any]) 
 @_register_handler
 def feature_fillet(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_fillets import create_edge_fillet_windows_with_handle
-    return _create_edge_feature(context, values, "feature.fillet", ("radius_mm",),
+    return _create_entity_feature(context, values, "feature.fillet", ("radius_mm",),
                                 create_edge_fillet_windows_with_handle)
 
 
 @_register_handler
 def feature_chamfer(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_fillets import create_edge_chamfer_windows_with_handle
-    return _create_edge_feature(context, values, "feature.chamfer", ("distance_mm",),
+    return _create_entity_feature(context, values, "feature.chamfer", ("distance_mm",),
                                 create_edge_chamfer_windows_with_handle)
+
+
+@_register_handler
+def feature_shell(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_shells import create_box_shell_windows_with_handle
+    from .shell_results import shell_result
+
+    def create(**arguments):
+        native, feature = create_box_shell_windows_with_handle(**arguments)
+        return shell_result(native), feature
+
+    return _create_entity_feature(context, values, "feature.shell", ("thickness_mm",), create,
+                                  kind="face", creation_key="feature_identified")
 
 
 @_register_handler
@@ -1502,11 +1527,58 @@ def feature_linear_pattern(context: OperationContext, values: Dict[str, Any]) ->
     def create(*, app, document, binding, **unused):
         return create_linear_pattern(app=app, document=document, binding=binding, seed=seed)
 
-    return _create_edge_feature(context, values, "feature.linear-pattern",
+    return _create_entity_feature(context, values, "feature.linear-pattern",
                                 ("feature_id", "pitch_mm", "total_instances"), create)
 
 
-def _create_edge_feature(context, values, action, fields, create):
+@_register_handler
+def feature_circular_pattern(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_circular_patterns import create_circular_pattern
+
+    seed = context.documents.resolve_feature(context.entry, values["feature_id"])
+
+    def create(*, app, document, binding, pitch_deg, total_instances, **unused):
+        return create_circular_pattern(app=app, document=document, binding=binding, seed=seed,
+                                       pitch_deg=pitch_deg, total_instances=total_instances)
+
+    return _create_entity_feature(context, values, "feature.circular-pattern",
+                                ("feature_id", "pitch_deg", "total_instances"), create)
+
+
+def _mirror_finalization_failed(result, exc, stage):
+    result["ok"] = False
+    result["cleanup_errors"].append({"stage": stage, "error": str(exc)})
+    result.setdefault("error", {"type": "MirrorFinalizationFailed", "message": str(exc)})
+    return result
+
+
+@_register_handler
+def feature_mirror(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_mirrors import create_mirror
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    seed = context.documents.resolve_feature(context.entry, values["feature_id"])
+    result, feature = create_mirror(
+        app=context.app, document=context.entry.document, seed=seed, plane=values["plane"],
+        expected_update_stamp=context.expected_update_stamp,
+    )
+    result.update(feature_id=values["feature_id"], plane=values["plane"])
+    if context.entry.entities is not None and (result["mutation"]["may_have_changed"] or result["cleanup_errors"]):
+        try:
+            context.entry.entities.retire_scope()
+        except Exception as exc:
+            _mirror_finalization_failed(result, exc, "retire-entity-scope")
+    if feature is not None:
+        try:
+            result.setdefault("feature", {})["feature_id"] = context.documents.register_feature(context.entry, feature)
+        except Exception as exc:
+            _mirror_finalization_failed(result, exc, "register-created-feature")
+    return result
+
+
+def _create_entity_feature(context, values, action, fields, create, *, kind="edge",
+                           creation_key="creation_returned"):
     from ..hosts.windows_feature_inspection import _state
 
     if context.documents is None or context.entry is None or context.entry.entities is None:
@@ -1515,23 +1587,23 @@ def _create_edge_feature(context, values, action, fields, create):
     token = values["entity_id"]
     requested = {key: values[key] for key in fields}
     state, _, _ = _state(context.app, context.entry.document)
-    registry.resolve(token, kind="edge", configuration=state["configuration"],
+    registry.resolve(token, kind=kind, configuration=state["configuration"],
                      update_stamp=state["update_stamp"])
-    # Reobserve the complete native edge set, not just the cached target. A
+    # Reobserve the complete native entity set, not just the cached target. A
     # coordinate, wrapper identity or matching reference bytes alone is not
     # authority to mutate this document/body.
-    observation, bindings = _observe_entities(context, "edge")
+    observation, bindings = _observe_entities(context, kind)
     if not observation["ok"]:
         return {
             "ok": False, "action": action, "entity_id": token,
             **requested,
-            "mutation": {"attempted": False, "creation_returned": False,
+            "mutation": {"attempted": False, creation_key: False,
                          "may_have_changed": False},
             "cleanup_errors": [], "error": observation["error"],
         }
-    _register_entities(context, observation, bindings, "edge")
+    _register_entities(context, observation, bindings, kind)
     state = observation["observation"]["after"]
-    target = registry.resolve(token, kind="edge", configuration=state["configuration"],
+    target = registry.resolve(token, kind=kind, configuration=state["configuration"],
                               update_stamp=state["update_stamp"])
     try:
         result, feature = create(
@@ -1937,6 +2009,33 @@ def _loft_finalization_failure(result, exc, *, stage):
     return failed
 
 
+def _weldment_finalization_failure(result, exc, *, stage):
+    failed = dict(result, ok=False)
+    failed["cleanup_errors"] = [*result["cleanup_errors"], {"stage": stage, "error": str(exc)}]
+    failed.setdefault("error", {"type": "WeldmentFinalizationFailed", "message": str(exc)})
+    return failed
+
+
+@_register_handler
+def feature_weldment(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_weldments import create_weldment_windows_with_handle
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result, member = create_weldment_windows_with_handle(
+        app=context.app, document=context.entry.document, expected_update_stamp=context.expected_update_stamp,
+    )
+    if context.entry.entities is not None and result["mutation"]["may_have_changed"]:
+        try:
+            context.entry.entities.retire_scope()
+        except Exception as exc:
+            result = _weldment_finalization_failure(result, exc, stage="retire-entity-scope")
+    try:
+        return _bind_created_feature(context, result, member)
+    except Exception as exc:
+        return _weldment_finalization_failure(result, exc, stage="register-created-feature")
+
+
 @_register_handler
 def feature_loft(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_lofts import create_loft_windows_with_handle
@@ -1984,6 +2083,39 @@ def feature_sweep(context: OperationContext, values: Dict[str, Any]) -> Dict[str
             result.setdefault("feature", {})["feature_id"] = feature_id
         except Exception as exc:
             return preserve_sweep_failure(result, exc, stage="register-created-feature")
+    return result
+
+
+def _sheet_metal_finalization_failure(result, exc, *, stage):
+    result["ok"] = False
+    result["cleanup_errors"].append({"stage": stage, "error": str(exc)})
+    result.setdefault("error", {"type": "SheetMetalFinalizationFailed", "message": str(exc)})
+    return result
+
+
+@_register_handler
+def feature_sheet_metal_base_flange(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_sheet_metal import create_sheet_metal_base_flange_windows
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    sketch = context.documents.resolve_sketch(context.entry, values["sketch_id"])
+    result, feature = create_sheet_metal_base_flange_windows(
+        app=context.app, document=context.entry.document, sketch_feature=sketch,
+        expected_update_stamp=context.expected_update_stamp,
+        template_verified=context.entry.calibrated_sheet_metal_template,
+    )
+    result["sketch_id"] = values["sketch_id"]
+    if context.entry.entities is not None and (result["mutation"]["may_have_changed"] or result["cleanup_errors"]):
+        try:
+            context.entry.entities.retire_scope()
+        except Exception as exc:
+            _sheet_metal_finalization_failure(result, exc, stage="retire-entity-scope")
+    if feature is not None:
+        try:
+            result.setdefault("feature", {})["feature_id"] = context.documents.register_feature(context.entry, feature)
+        except Exception as exc:
+            _sheet_metal_finalization_failure(result, exc, stage="register-created-feature")
     return result
 
 
@@ -2181,14 +2313,18 @@ def execute_operation(
             source_lease = documents.active_lease(source)
             if source_lease is not None and source_lease["session_id"] != session_id:
                 raise DocumentLeaseConflict("the source model is leased by another session")
-        if operation in ("feature.fillet", "feature.chamfer", "feature.linear-pattern"):
+        if operation in ("feature.fillet", "feature.chamfer", "feature.linear-pattern", "feature.circular-pattern", "feature.shell"):
             from ..hosts.windows_feature_inspection import _state
 
             if context.entry.entities is None:
                 raise RuntimeError("document entity registry is unavailable")
             state, _, _ = _state(app, context.entry.document)
+            if operation == "feature.shell":
+                from .shell_results import require_supported_shell_host
+
+                require_supported_shell_host(app)
             context.entry.entities.resolve(
-                values["entity_id"], kind="edge",
+                values["entity_id"], kind="face" if operation == "feature.shell" else "edge",
                 configuration=state["configuration"], update_stamp=state["update_stamp"],
             )
         if "dimension_id" in values:
@@ -2258,6 +2394,17 @@ def execute_operation(
                     {"stage": "describe-drawing", "error": {"type": type(exc).__name__, "message": str(exc)}}
                 )
                 return result
+            if operation == "feature.mirror":
+                return _mirror_finalization_failed(result, exc, "describe-document")
+            if operation == "feature.shell":
+                result["ok"] = False
+                result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})
+                result["cleanup_errors"].append({"stage": "describe-document", "error": str(exc)})
+                return result
+            if operation == "feature.sheet-metal-base-flange":
+                return _sheet_metal_finalization_failure(result, exc, stage="describe-document")
+            if operation == WELDMENT_OPERATION:
+                return _weldment_finalization_failure(result, exc, stage="describe-document")
             if operation == "feature.loft":
                 return _loft_finalization_failure(result, exc, stage="describe-document")
             if operation == "feature.sweep":

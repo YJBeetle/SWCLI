@@ -6,7 +6,7 @@ import math
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from .windows_save_as import save_as3
 from .windows import PROG_ID, _com_value, _describe_document, _error
@@ -160,9 +160,10 @@ def _resolve_document_template(
 
 
 def create_part_windows_with_handle(
-    *, app: Any, template: Optional[str] = None
+    *, app: Any, template: Optional[str] = None,
+    observe_template: Optional[Callable[[str], None]] = None,
 ) -> Tuple[Dict[str, Any], Optional[Any]]:
-    """Create an unsaved part using the worker's existing COM application."""
+    """Create an unsaved part, optionally observing the resolved file around NewDocument."""
 
     result: Dict[str, Any] = {"ok": False, "action": "document.create"}
     if sys.platform != "win32":
@@ -182,7 +183,10 @@ def create_part_windows_with_handle(
             result["error"] = template_result["error"]
             return result, None
 
-        document = app.NewDocument(template_result["path"], 0, 0.0, 0.0)
+        template_path = template_result["path"]
+        if observe_template is not None:
+            observe_template(template_path)
+        document = app.NewDocument(template_path, 0, 0.0, 0.0)
         if document is None:
             result["error"] = {
                 "type": "NewDocumentFailed",
@@ -198,6 +202,8 @@ def create_part_windows_with_handle(
                 "message": "the resolved part template did not produce a part document",
             }
             return result, document
+        if observe_template is not None:
+            observe_template(template_path)
         result["ok"] = True
         return result, document
     except Exception as exc:
