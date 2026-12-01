@@ -860,6 +860,11 @@ class StandardExtension(Extension):
     def GetUserPreferenceInteger(self, preference, option):
         return self._get("Integer", preference, option)
 
+    def GetUserPreferenceString(self, preference, option):
+        if (preference, option) != (65, 0):
+            raise RuntimeError("unsupported fake string preference")
+        return {1: "ANSI", 2: "ISO", 3: "DIN", 4: "JIS", 5: "BSI", 6: "GOST", 7: "GB"}[self.document.standard]
+
     def GetUserPreferenceDouble(self, preference, option):
         return self._get("Double", preference, option)
 

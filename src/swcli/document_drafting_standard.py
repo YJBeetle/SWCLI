@@ -6,6 +6,7 @@ from .document_display_options import display_fields_for_document
 
 DRAFTING_STANDARD_PREFERENCE = 13  # swDetailingDimensionStandard
 DRAFTING_STANDARD_OPTION = 0  # swDetailingNoOptionSpecified
+DRAFTING_STANDARD_NAME_PREFERENCE = 65  # swDetailingDimensionStandardName, native 33.5.0 TLB
 DRAFTING_STANDARDS = {
     "ansi": 1, "iso": 2, "din": 3, "jis": 4, "bsi": 5, "gost": 6, "gb": 7,
     "custom": 8,

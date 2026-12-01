@@ -48,6 +48,10 @@ class DocumentDraftingStandardTests(unittest.TestCase):
             IsHeightSpecifiedInPts=False,
         )
         self.extension = SimpleNamespace(GetUserPreferenceTextFormat=mock.Mock(return_value=self.font))
+        self.extension.GetUserPreferenceString = mock.Mock(
+            side_effect=lambda preference, option: next(
+                (name.upper() for name, code in DRAFTING_STANDARDS.items()
+                 if code == self.native["Integer", 13, 0]), "unknown"))
         for family in ('Integer', 'Double', 'Toggle'):
             setattr(self.extension, 'GetUserPreference'+family, mock.Mock(
                 side_effect=lambda preference, option, family=family:self.native[family,preference,option]))
@@ -120,6 +124,47 @@ class DocumentDraftingStandardTests(unittest.TestCase):
         self.document.SketchManager.ActiveSketch=sketch
         return template
 
+    def test_all_builtin_names_remain_readable_and_noop(self):
+        for name, code in DRAFTING_STANDARDS.items():
+            if name == "custom":
+                continue
+            with self.subTest(name=name):
+                self.native["Integer", 13, 0] = code
+                for option in (103, 301, 303, 302):
+                    self.native["Integer", 13, option] = code
+                result = self.read()
+                self.assertTrue(result["ok"], result)
+                self.assertEqual(result["standard"], {"value": name, "native_value": code})
+                expected = {key: deepcopy(result[key]) for key in ("standard", "observed_defaults")}
+                response = self.edit(name, expected)
+                self.assertTrue(response["ok"], response)
+                self.assertFalse(response["changed"])
+        self.assert_no_mutation()
+
+    def test_builtin_code_with_custom_name_rejected_before_noop_or_write(self):
+        expected = self.expected()
+        self.extension.GetUserPreferenceString.return_value = "SWCLI_UI_Seed"
+        self.extension.GetUserPreferenceString.side_effect = None
+        read = self.read()
+        self.assertFalse(read["ok"])
+        self.assertIn("name does not match", read["error"]["message"])
+        for target in ("gb", "iso"):
+            result = self.edit(target, expected)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["mutation"], {"attempted": False, "may_have_changed": False})
+        self.assert_no_mutation()
+
+    def test_unreadable_or_malformed_builtin_name_fails_closed(self):
+        expected = self.expected()
+        for name in ("", None, 7, " GB ", "SWCLI_UI_Seed"):
+            with self.subTest(name=name):
+                self.extension.GetUserPreferenceString.side_effect = None
+                self.extension.GetUserPreferenceString.return_value = name
+                result = self.edit("iso", expected)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["mutation"], {"attempted": False, "may_have_changed": False})
+        self.assert_no_mutation()
+
     def test_no_callable_parameter_registered_operations_and_forced_uncalibrated_gate(self):
         for function in (adapter.read_document_drafting_standard_windows,adapter.set_document_drafting_standard_windows):
             self.assertNotIn('snapshot_reader',inspect.signature(function).parameters)
@@ -159,7 +204,7 @@ class DocumentDraftingStandardTests(unittest.TestCase):
         self.document.GetUnits.assert_called_once()
         self.assert_no_mutation()
 
-    def test_real_helpers_emit_flat_trace_41_model_36_drawing_boundaries(self):
+    def test_real_helpers_emit_flat_trace_42_model_37_drawing_boundaries(self):
         from swcli.hosts import (windows_document_annotation_fonts as font,
             windows_document_annotations as annotation,windows_document_display_options as display,
             windows_document_units as units, windows as windows)
@@ -183,7 +228,7 @@ class DocumentDraftingStandardTests(unittest.TestCase):
                      mock.patch.object(windows,'native_call',side_effect=traced):
                     result=self.read()
                 self.assertTrue(result['ok'],result)
-                self.assertEqual(sum(stage!='read' for stage,_ in calls),36 if drawing else 41)
+                self.assertEqual(sum(stage!='read' for stage,_ in calls),37 if drawing else 42)
                 self.assertEqual(sum(name.startswith('ITextFormat.') for _,name in calls),17)
 
     def test_drawing_real_reader_omits_plane_and_preserves_sheet_identity(self):
@@ -221,7 +266,7 @@ class DocumentDraftingStandardTests(unittest.TestCase):
                         self.assertEqual((row['sequence'],row['stage'],row['call']),active)
                         active=None
                 self.assertIsNone(active)
-                self.assertEqual(data_getters,36 if drawing else 41)
+                self.assertEqual(data_getters,37 if drawing else 42)
 
     def test_base_custom_and_unknown_int32_remain_readable(self):
         self.native['Integer',13,103]=8;self.native['Integer',13,301]=999

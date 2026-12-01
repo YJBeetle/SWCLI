@@ -15,7 +15,7 @@ from ..document_annotations import ANNOTATION_FIELDS
 from ..document_display_options import display_fields_for_document, resolve_display_preference_ids
 from ..document_drafting_standard import (
     BASE_STANDARD_OPTIONS, CALIBRATED_DRAFTING_TRANSITIONS, CALIBRATED_DRAFTING_WINDOWS_REVISIONS, DRAFTING_DEFAULTS_PROFILE,
-    DRAFTING_STANDARD_OPTION, DRAFTING_STANDARD_PREFERENCE, DRAFTING_STANDARDS,
+    DRAFTING_STANDARD_NAME_PREFERENCE, DRAFTING_STANDARD_OPTION, DRAFTING_STANDARD_PREFERENCE, DRAFTING_STANDARDS,
     LENGTH_UNIT_NATIVE_FIELDS, drafting_defaults_coverage, drafting_standard_observation, validate_drafting_standard,
 )
 from .native_trace import native_call
@@ -135,8 +135,16 @@ def _validate_snapshot(snapshot):
 
 
 def _read_snapshot(document, kind):
-    return _validate_snapshot({"standard": _read_standard(document),
-                               "observed_defaults": _read_observed_defaults(document, kind)})
+    standard = _read_standard(document)
+    if standard["value"] not in ("custom", "other"):
+        extension = _com_value(document, "Extension")
+        name = native_call(
+            "document-drafting-standard", "IModelDocExtension.GetUserPreferenceString",
+            lambda: extension.GetUserPreferenceString(DRAFTING_STANDARD_NAME_PREFERENCE, DRAFTING_STANDARD_OPTION),
+        )
+        if type(name) is not str or name.casefold() != standard["value"]:
+            raise ValueError("native drafting standard name does not match its built-in code")
+    return _validate_snapshot({"standard": standard, "observed_defaults": _read_observed_defaults(document, kind)})
 
 
 def read_document_drafting_standard_windows(*, app: Any, document: Any) -> dict:
