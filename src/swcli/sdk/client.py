@@ -154,8 +154,8 @@ class Client(GeneratedAPI):
             if explicit_stamp is not None:
                 stamp = explicit_stamp
             if stamp is None:
-                error = ValueError("previous batch receipt has no matching document update stamp")
-                receipts.append(BatchReceipt(operation, request_id, "not_executed", error=error))
+                missing_stamp = ValueError("previous batch receipt has no matching document update stamp")
+                receipts.append(BatchReceipt(operation, request_id, "not_executed", error=missing_stamp))
                 stopped = True
                 continue
             envelope["expected_update_stamp"] = stamp
@@ -186,7 +186,7 @@ class Client(GeneratedAPI):
             result = response.result
             document = result.get("document") if isinstance(result, dict) else None
             observed_stamp = document.get("update_stamp") if isinstance(document, dict) else None
-            stamp = (cast(int, observed_stamp) if type(observed_stamp) is int and observed_stamp >= 0
+            stamp = (observed_stamp if type(observed_stamp) is int and observed_stamp >= 0
                      and isinstance(document, dict) and document.get("document_id") == document_id else None)
 
         return tuple(receipts)
