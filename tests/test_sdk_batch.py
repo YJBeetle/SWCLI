@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from swcli.daemon.client import call_daemon
 from swcli.sdk import BatchStep, Client, ProtocolError, TransportError
 from test_sdk import document, envelope
 
@@ -124,21 +125,39 @@ class NativeBatchTests(unittest.TestCase):
                                                     "expected_value": "wrong"}),
                 BatchStep("document.property-set", {"name": name, "value": "must not run"}),
             ]
-            results = client.execute_batch(steps, document_id=doc, lease_id=lease,
-                                           expected_update_stamp=opened["update_stamp"])
+            with patch("swcli.sdk.client.call_daemon", wraps=call_daemon) as transport:
+                results = client.execute_batch(steps, document_id=doc, lease_id=lease,
+                                               expected_update_stamp=opened["update_stamp"])
+            sent_ids = [call.kwargs["request_id"] for call in transport.call_args_list]
+            print("batch transport request IDs", sent_ids, flush=True)
             for item in results:
                 print(item.status, item.request_id, item.response.raw if item.response else item.error,
                       flush=True)
             self.assertEqual([item.status for item in results],
                              ["succeeded", "succeeded", "failed", "not_executed"])
+            self.assertEqual(sent_ids, [item.request_id for item in results[:3]])
+            saved = results[1].response.require_result()
+            self.assertIs(saved["api_saved"], True)
+            self.assertEqual(saved["save_errors"], 0)
+            refused = results[2].response.result
+            self.assertEqual(refused["mutation"], {"attempted": False, "may_have_changed": False})
+            self.assertIn("no longer matches the expected value", results[2].response.error.message)
         finally:
             client.document.close(document_id=doc, lease_id=lease, discard=True).require_result()
 
-        reopened = client.document.open(path=str(part), read_only=True).require_result()["document"]
+        reply = client.document.open(path=str(part), read_only=True, mode="resolved")
+        print("read-only reopen", reply.raw, flush=True)
+        reopened = reply.require_result()
+        reopened_id = reopened["document"]["document_id"]
         try:
-            observation = client.document.properties(document_id=reopened["document_id"],
+            mode = reopened["open_mode"]
+            self.assertIs(mode["actual_read_only"], True)
+            self.assertIs(mode["view_only"], False)
+            self.assertIs(mode["matches_request"], True)
+            self.assertEqual(reopened["api_errors"], 0)
+            observation = client.document.properties(document_id=reopened_id,
                                                      name=name).require_result()
             print("reopened", observation, flush=True)
             self.assertEqual(observation["properties"][0]["raw_value"], "persisted")
         finally:
-            client.document.close(document_id=reopened["document_id"], discard=True).require_result()
+            client.document.close(document_id=reopened_id, discard=True).require_result()
