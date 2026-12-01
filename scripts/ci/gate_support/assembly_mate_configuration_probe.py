@@ -160,16 +160,17 @@ def worker(app, output, intent):
     durable(output / f"configuration-{phase}.json", record)
 
 
-def daemon_main(output, argv):
-    """Install a one-shot, ticket-local trigger on document.list in this process."""
-    from swcli import cli
+def _worker_entry(output, *args, **kwargs):
+    """Install the ticket-local trigger in the Windows spawn child."""
     from swcli.daemon import server
 
+    original_worker = server._worker_main
     dispatch = server.execute_operation
     seen = set()
 
     def execute(app, operation, parameters, **context):
-        if operation == "document.list" and context["session_id"] == "assembly-mate-public":
+        if (operation == "document.list" and context["session_id"] == "assembly-mate-public"
+                and not (output / "configuration-cleanup.json").exists()):
             for phase in ("write", "reopen"):
                 marker = output / f"configuration-{phase}-intent.json"
                 if phase in seen or not marker.is_file():
@@ -188,6 +189,15 @@ def daemon_main(output, argv):
         return dispatch(app, operation, parameters, **context)
 
     server.execute_operation = execute
+    return original_worker(*args, **kwargs)
+
+
+def daemon_main(output, argv):
+    from functools import partial
+    from swcli import cli
+    from swcli.daemon import server
+
+    server._worker_main = partial(_worker_entry, output)
     return cli.main(argv)
 
 
@@ -227,6 +237,35 @@ def run(ticket, fixtures):
     record["complete"] = True
     durable(ticket.output / "configuration-probe.json", record)
     return record
+
+
+def close_ticket_documents(ticket, fixtures):
+    """Close only the ticket's pinned source and disposable assembly on failure."""
+    durable(ticket.output / "configuration-cleanup.json", {"abort_probe": True})
+    source = fixtures / creation.SOURCE
+    assembly = ticket.output / "work" / "mate-result.SLDASM"
+    listed = ticket.cli("diagnostic-close-catalog", ["document", "list"], operation="document.list")
+    docs = listed["documents"]
+    require(listed["count"] == len(docs) <= 2
+            and all(same_path(row["path"], source) or same_path(row["path"], assembly) for row in docs)
+            and len({row["path"].casefold() for row in docs}) == len(docs), "unexpected diagnostic documents")
+    for row in sorted(docs, key=lambda item: not same_path(item["path"], assembly)):
+        is_assembly = same_path(row["path"], assembly)
+        if not is_assembly:
+            remaining = ticket.cli("diagnostic-source-catalog", ["document", "list"], operation="document.list")
+            if not remaining["documents"]:
+                continue
+            require(len(remaining["documents"]) == 1
+                    and remaining["documents"][0]["document_id"] == row["document_id"]
+                    and same_path(remaining["documents"][0]["path"], source), "remaining source identity changed")
+            row = remaining["documents"][0]
+        require(row["modified"] is False or is_assembly, "refusing to discard fixture source changes")
+        argv = ["document", "close", "--document", row["document_id"]]
+        if row["modified"]:
+            argv.append("--discard")
+        closed = ticket.cli("diagnostic-close-assembly" if is_assembly else "diagnostic-close-source",
+                            argv, operation="document.close")
+        require(closed["closed"] is True, "diagnostic document failed to close")
 
 
 def audit(parent, report, data, result):

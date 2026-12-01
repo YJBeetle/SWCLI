@@ -214,9 +214,11 @@ class Run:
         value = json.loads(done.stdout)
         if done.returncode != expected:
             fault = value.get("error", {})
-            self.report["first_error"] = dict(label=label, cli_exit=done.returncode, native_error=fault)
-            if isinstance(value.get("mutation"), dict):
-                self.report["first_error"]["mutation"] = value["mutation"]
+            if self.report["first_error"] is None:
+                first_error = dict(label=label, cli_exit=done.returncode, native_error=fault)
+                if isinstance(value.get("mutation"), dict):
+                    first_error["mutation"] = value["mutation"]
+                self.report["first_error"] = first_error
             raise RuntimeError(f"{label} returned {fault!r} with exit {done.returncode}")
         if operation is not None:
             require(value.get("action") == operation and value.get("request_id") == request_id
@@ -364,6 +366,7 @@ class Run:
         finally:
             if self.args.case == configuration_probe.CASE and first is not None and handle is not None:
                 try:
+                    configuration_probe.close_ticket_documents(self, fixture)
                     stop = self.cli("diagnostic-daemon-stop", ["daemon", "stop"])
                     require(stop["success"] is True and stop["result"]["stopping"] is True,
                             "diagnostic daemon stop failed")
