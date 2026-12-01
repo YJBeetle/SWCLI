@@ -1,0 +1,131 @@
+"""Private Windows calibration for inserting and editing a real revision table."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import time
+
+from gate_support.unit_owned_native import capture
+from swcli.daemon.server import acquire_resident_app
+from swcli.hosts.drawing_geometry import require
+from swcli.hosts.windows_documents import export_active_windows_document
+from swcli.hosts.windows_drawing_revision_tables import (
+    edit_revision_description, insert_revision_table, read_revision_table,
+)
+from swcli.hosts.windows_drawings import _get, create_drawing_windows_with_handle
+from swcli.hosts.windows_native_files import save_as_native_windows
+from swcli.hosts.windows_open_modes import open_explicit_document
+
+
+def run(app, args, record, checkpoint):
+    created, document = create_drawing_windows_with_handle(
+        app=app, template=str(args.drawing_template), projection="third-angle")
+    record["create"] = created
+    require(created["ok"], "drawing fixture creation failed")
+    sheet_name = created["sheet"]["name"]
+    inserted = record["insert"] = insert_revision_table(
+        app=app, document=document, sheet_name=sheet_name, template=args.revision_template,
+        position=(.28, .19), initial_revision="A")
+    checkpoint()
+    require(inserted["ok"], "revision table fixture insertion failed")
+    path = (args.output_dir / "revision-A.SLDDRW").resolve()
+    save = record["initial_save"] = save_as_native_windows(str(path), document=document)
+    require(save["ok"], "initial revision table save failed")
+    app.CloseDoc(_get(document, "GetTitle"))
+    original_hash = sha256(path.read_bytes()).hexdigest()
+    document = open_explicit_document(app, path, 3, "resolved", {}, False, None,
+                                      record.setdefault("writable_open", {}))
+    require(document is not None and _get(document, "IsOpenedReadOnly") is False,
+            "existing revision drawing did not reopen writable")
+    target = dict(app=app, document=document, sheet_name=sheet_name, revision="A")
+    negative = record["stale"] = edit_revision_description(
+        **target, expected="stale value", replacement="Changed")
+    require(not negative["ok"] and not negative["mutation"]["attempted"], "stale value was accepted")
+    changed = record["edit"] = edit_revision_description(
+        **target, expected="", replacement="Revision description verified")
+    checkpoint()
+    require(changed["ok"] and changed["mutation"]["attempted"], "description edit failed")
+    noop = record["noop"] = edit_revision_description(
+        **target, expected="Revision description verified", replacement="Revision description verified")
+    require(noop["ok"] and not noop["mutation"]["attempted"], "matching request wrote again")
+    edited = (args.output_dir / "revision-description.SLDDRW").resolve()
+    record["edited_save"] = save_as_native_windows(str(edited), document=document)
+    require(record["edited_save"]["ok"], "edited revision table save failed")
+    app.CloseDoc(_get(document, "GetTitle"))
+    saved_hash = sha256(edited.read_bytes()).hexdigest()
+    reopened = open_explicit_document(app, edited, 3, "resolved", {}, True, None,
+                                      record.setdefault("readonly_open", {}))
+    mode = record["readonly_open"]["open_mode"]
+    require(reopened is not None and mode["matches_request"] is True
+            and mode["actual_read_only"] is True and not mode["view_only"], "actual read-only mode differs")
+    record["reopened"] = read_revision_table(reopened, sheet_name)
+    require(record["reopened"] == changed["table"] and not _get(reopened, "GetSaveFlag"),
+            "reopened revision table differs")
+    pdf = args.output_dir / "revision-description.PDF"
+    record["pdf"] = export_active_windows_document(str(pdf), app=app, document=reopened, strict=True)
+    require(record["pdf"]["ok"], "revision PDF export failed")
+    app.CloseDoc(_get(reopened, "GetTitle"))
+    require(sha256(edited.read_bytes()).hexdigest() == saved_hash
+            and sha256(path.read_bytes()).hexdigest() == original_hash, "native bytes changed unexpectedly")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for field in ("output-dir", "drawing-template", "revision-template", "expected-image"):
+        parser.add_argument("--" + field, type=Path, required=True)
+    args = parser.parse_args()
+    args.output_dir.mkdir()
+    import pythoncom
+    import win32api
+    import win32com.client
+    import win32event
+    import win32process
+
+    record = dict(ok=False, cleanup_errors=[])
+    app = handle = None
+
+    def checkpoint():
+        output = args.output_dir / "revision-table.json"
+        pending = output.with_suffix(".pending")
+        pending.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+        pending.replace(output)
+
+    pythoncom.CoInitialize()
+    try:
+        launched = time.time()
+        app, owned = acquire_resident_app(win32com.client, visible=True)
+        require(owned, "expected an owned SOLIDWORKS host")
+        handle, record["cad_identity"] = capture(_get(app, "GetProcessID"), launched, str(args.expected_image),
+                                                terminate_right=False)
+        checkpoint()
+        run(app, args, record, checkpoint)
+        record["ok"] = True
+    except Exception as error:
+        record["error"] = dict(type=type(error).__name__, message=str(error))
+    finally:
+        if app is not None:
+            try:
+                for document in _get(app, "GetDocuments") or ():
+                    app.CloseDoc(_get(win32com.client.Dispatch(document), "GetTitle"))
+                require(not _get(app, "GetDocuments"), "CAD still has documents")
+                _get(app, "ExitApp")
+                record["exit_app_returned"] = True
+            except Exception as error:
+                record["cleanup_errors"].append(str(error))
+        pythoncom.CoUninitialize()
+        if handle is not None:
+            try:
+                require(win32event.WaitForSingleObject(handle, 30000) == win32event.WAIT_OBJECT_0,
+                        "owned CAD did not signal within exit budget")
+                record["cad_exit_code"] = win32process.GetExitCodeProcess(handle)
+            except Exception as error:
+                record["cleanup_errors"].append(str(error))
+            finally:
+                win32api.CloseHandle(handle)
+        checkpoint()
+    require(record["ok"] and not record["cleanup_errors"] and record.get("cad_exit_code") == 0,
+            "revision table calibration or CAD exit failed; inspect original receipt")
+
+
+if __name__ == "__main__":
+    main()
