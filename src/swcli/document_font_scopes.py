@@ -13,6 +13,7 @@ GENERAL_TABLE_FONT_SCOPE = ("swDetailingGeneralTableTextFormat", "swDetailingNoO
 GENERAL_TABLE_SCOPE = "general_table"
 LINEAR_SCOPE = "linear"
 LINEAR_BOLD_TRANSITION = (False, True)
+LINEAR_ITALIC_TRANSITION = (False, True)
 LINEAR_HEIGHT_MM_TRANSITION = (3.5, 4.5)
 LINEAR_TARGET_POINTS = 22
 LINEAR_TARGET_POINTS_HEIGHT_M = 0.005820833333333333
@@ -52,6 +53,7 @@ DRAWING_FONT_WRITE_VALUES = {
         "typeface": GENERAL_TABLE_TYPEFACES, "height_mm": LINEAR_HEIGHT_MM_TRANSITION,
         "height_points": (LINEAR_TARGET_POINTS,),
         "bold": LINEAR_BOLD_TRANSITION,
+        "italic": LINEAR_ITALIC_TRANSITION,
     },
 }
 
@@ -102,6 +104,10 @@ NATIVE_FONT_WRITE_PROFILES = {
         "bold_native_evidence": {
             "native_evidence_head": "82661820e048a4a5f241458742b0fd2b44fa05db",
             "native_artifact_sha256": "5bc24692f6e49099ae160cd9dd7d0bc37e20b763edd46e061ce4000bd2f6f753",
+        },
+        "italic_native_evidence": {
+            "native_evidence_head": "6c115e120aabd82e2b3131b5888336da73f9bc3e",
+            "native_artifact_sha256": "ef1284ef85e74af92fcfc03e4f2d3182f7b78a7db1064d01d0ae8487f973dd88",
         },
     },
 }
@@ -171,6 +177,11 @@ def linear_height_mm_snapshot_supported(font):
 def linear_bold_snapshot_supported(font):
     return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
             and drawing_typeface_snapshot_supported({**font, "bold": False}))
+
+
+def linear_italic_snapshot_supported(font):
+    return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
+            and drawing_typeface_snapshot_supported({**font, "italic": False}))
 
 
 def linear_points_source_supported(font):

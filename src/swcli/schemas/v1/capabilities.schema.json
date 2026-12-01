@@ -266,7 +266,8 @@
                   "runtime": {"const": "native-windows"},
                   "solidworks_revision": {"const": "33.5.0"},
                   "document_types": {"const": [3]},
-                  "fields": {"enum": [["typeface"], ["typeface", "height_mm"], ["typeface", "height_mm", "height_points"], ["typeface", "height_mm", "height_points", "bold"]]},
+                  "fields": {"enum": [["typeface"], ["typeface", "height_mm"], ["typeface", "height_mm", "height_points"], ["typeface", "height_mm", "height_points", "bold"],
+                                      ["typeface", "height_mm", "height_points", "bold", "italic"]]},
                   "native_evidence_head": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
                   "native_artifact_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
                   "height_mm_native_evidence": {
@@ -295,6 +296,15 @@
                       "native_evidence_head": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
                       "native_artifact_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
                     }
+                  },
+                  "italic_native_evidence": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["native_evidence_head", "native_artifact_sha256"],
+                    "properties": {
+                      "native_evidence_head": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+                      "native_artifact_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                    }
                   }
                 },
                 "allOf": [
@@ -312,6 +322,11 @@
                     "if": {"properties": {"fields": {"contains": {"const": "bold"}}}},
                     "then": {"required": ["bold_native_evidence"]},
                     "else": {"not": {"required": ["bold_native_evidence"]}}
+                  },
+                  {
+                    "if": {"properties": {"fields": {"contains": {"const": "italic"}}}},
+                    "then": {"required": ["italic_native_evidence"]},
+                    "else": {"not": {"required": ["italic_native_evidence"]}}
                   }
                 ]
               }
