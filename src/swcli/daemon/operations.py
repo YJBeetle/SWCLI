@@ -218,22 +218,27 @@ def document_create(
 
     kind = values.get("type", "part")
     template = values.get("template")
-    sheet_metal_template = kind == "part" and calibrated_part_template(template)
+    template_checks = []
+
+    def observe_template(path):
+        template_checks.append(calibrated_part_template(path))
+
     create = (
         create_drawing_windows_with_handle if kind == "drawing"
         else create_assembly_windows_with_handle
         if kind == "assembly"
         else create_part_windows_with_handle
     )
-    result, created_document = create(
-        app=context.app, template=template,
-        **({"projection": values["projection"]} if kind == "drawing" else {}),
-    )
+    options = {}
+    if kind == "drawing":
+        options["projection"] = values["projection"]
+    if (kind == "part" and context.documents is not None and template
+            and Path(template).name.casefold() == "gb_part.prtdot"):
+        options["observe_template"] = observe_template
+    result, created_document = create(app=context.app, template=template, **options)
     if context.documents is not None and created_document is not None:
         context.entry = context.documents.register(created_document)
-        if sheet_metal_template and result["ok"]:
-            resolved = result["template"]["path"]
-            context.entry.calibrated_sheet_metal_template = calibrated_part_template(resolved)
+        context.entry.calibrated_sheet_metal_template = result["ok"] and template_checks == [True, True]
         context.documents.set_current(context.entry, session_id=context.session_id)
         return _with_document(
             result, context.documents, context.entry, session_id=context.session_id

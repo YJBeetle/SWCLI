@@ -2,7 +2,9 @@
 
 import hashlib
 import math
+import os
 from pathlib import Path
+import stat
 
 from ..revolve_geometry import calibrated_revolve_plane
 from .native_trace import native_call
@@ -33,7 +35,14 @@ def calibrated_part_template(path):
     if not path or Path(path).name.casefold() != "gb_part.prtdot":
         return False
     try:
-        with Path(path).open("rb") as stream:
+        candidate = Path(path)
+        before = candidate.stat()
+        if not stat.S_ISREG(before.st_mode) or before.st_size > 1024 * 1024:
+            return False
+        with candidate.open("rb") as stream:
+            actual = os.fstat(stream.fileno())
+            if not stat.S_ISREG(actual.st_mode) or not os.path.samestat(before, actual):
+                return False
             data = stream.read(1024 * 1024 + 1)
         return len(data) <= 1024 * 1024 and hashlib.sha256(data).hexdigest() == TEMPLATE_SHA256
     except OSError:
