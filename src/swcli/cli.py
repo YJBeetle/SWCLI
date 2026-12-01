@@ -902,6 +902,13 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(sweep_parser)
     sweep_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    base_flange_parser = feature_commands.add_parser(
+        "sheet-metal-base-flange", help="create the fixed native 80 × 40 × 1.5 mm Base Flange/Tab")
+    base_flange_parser.add_argument("sketch_id")
+    add_document_selector(base_flange_parser, require_stamp=True)
+    add_lease_token(base_flange_parser, required=True)
+    base_flange_parser.add_argument("--json", action="store_true", dest="as_json")
+
     revolve_parser = feature_commands.add_parser(
         "revolve", help="revolve a center rectangle about its left edge or the fixed front construction axis (native Windows SW 33.5.0)"
     )
@@ -1651,6 +1658,11 @@ def _typed_operation(
             args.document_id,
             args.expected_update_stamp,
             args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "sheet-metal-base-flange":
+        return (
+            "feature.sheet-metal-base-flange", {"sketch_id": args.sketch_id},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "revolve":
         return (

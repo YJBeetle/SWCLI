@@ -963,6 +963,13 @@ class FeatureOperations:
         return cast("Response[models.FeatureLoftResult]", self._client._execute('feature.loft', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def sheet_metal_base_flange(self, *, sketch_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSheetMetalBaseFlangeResult]:
+        """feature.sheet-metal-base-flange; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        return cast("Response[models.FeatureSheetMetalBaseFlangeResult]", self._client._execute('feature.sheet-metal-base-flange', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def revolve(self, *, sketch_id: str, expected_profile_mm: List[float], axis_mm: List[float], angle_deg: float, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureRevolveResult]:
         """feature.revolve; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

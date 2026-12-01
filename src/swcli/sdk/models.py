@@ -3402,6 +3402,37 @@ class FeatureLoftResult(_FeatureLoftResultRequired, total=False):
     diagnostics: DocumentCreateResultDiagnostics
 
 
+class FeatureSheetMetalBaseFlangeParameters(TypedDict):
+    sketch_id: str
+
+
+class FeatureSheetMetalBaseFlangeResultDefinition(TypedDict):
+    thickness_mm: float
+    bend_radius_mm: float
+    k_factor: float
+    sheet_metal: Literal[True]
+    flat_pattern_suppressed: Literal[True]
+
+
+class _FeatureSheetMetalBaseFlangeResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.sheet-metal-base-flange']
+    sketch_id: str
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureSheetMetalBaseFlangeResult(_FeatureSheetMetalBaseFlangeResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature: FeatureSweepResultFeature
+    definition: FeatureSheetMetalBaseFlangeResultDefinition
+    metrics: FeatureSetDepthResultMeasurementBefore
+    diagnostics: DocumentCreateResultDiagnostics
+
+
 class FeatureRevolveParameters(TypedDict):
     sketch_id: str
     expected_profile_mm: List[float]

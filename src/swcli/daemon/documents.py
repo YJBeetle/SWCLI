@@ -100,6 +100,7 @@ class DocumentEntry:
     feature_ids_by_native_id: Dict[int, str] = field(default_factory=dict)
     entities: Optional[EntityRegistry] = None
     assembly_targets: Optional[AssemblyTargetRegistry] = None
+    calibrated_sheet_metal_template: bool = False
 
 
 @dataclass

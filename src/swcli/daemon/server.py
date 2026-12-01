@@ -194,7 +194,12 @@ def _preserve_table_or_detail_receipt(response, operation, result, error):
 def _preserve_profile_feature_worker_receipt(response, request, result, error):
     """Retain the profile-feature mutation boundary after a worker postflight fault."""
     operation = request["operation"]
-    if (operation not in ("feature.sweep", "feature.loft") or not isinstance(result, dict)
+    profile_features = {
+        "feature.sweep": ("SweepFinalizationFailed", "path_sketch_id"),
+        "feature.loft": ("LoftFinalizationFailed", "end_sketch_id"),
+        "feature.sheet-metal-base-flange": ("SheetMetalFinalizationFailed", None),
+    }
+    if (operation not in profile_features or not isinstance(result, dict)
             or type(result.get("action")) is not str or result["action"] != operation):
         return
     mutation = result.get("mutation")
@@ -203,9 +208,8 @@ def _preserve_profile_feature_worker_receipt(response, request, result, error):
             or any(type(value) is not bool for value in mutation.values())):
         return
 
-    is_loft = operation == "feature.loft"
-    detail = {"type": "LoftFinalizationFailed" if is_loft else "SweepFinalizationFailed",
-              "message": _safe_error_text(error)}
+    error_type, second_sketch = profile_features[operation]
+    detail = {"type": error_type, "message": _safe_error_text(error)}
     previous = result.get("error")
     if (result.get("ok") is False and isinstance(previous, dict)
             and isinstance(previous.get("type"), str) and isinstance(previous.get("message"), str)):
@@ -216,10 +220,10 @@ def _preserve_profile_feature_worker_receipt(response, request, result, error):
     # Source IDs are required on profile-feature failures. Use the original request's
     # validated IDs if optional observation data cannot be carried to the wire.
     parameters = request["parameters"]
-    second_sketch = "end_sketch_id" if is_loft else "path_sketch_id"
     minimum = {"ok": False, "action": operation, "mutation": dict(mutation), "error": detail,
-               "sketch_id": parameters.get("sketch_id"), second_sketch: parameters.get(second_sketch),
-               "cleanup_errors": [cleanup]}
+               "sketch_id": parameters.get("sketch_id"), "cleanup_errors": [cleanup]}
+    if second_sketch is not None:
+        minimum[second_sketch] = parameters.get(second_sketch)
     partial = dict(result, ok=False, mutation=dict(mutation), error=detail)
     try:
         partial["cleanup_errors"] = [*result["cleanup_errors"], cleanup]
