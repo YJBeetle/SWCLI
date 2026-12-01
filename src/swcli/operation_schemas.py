@@ -847,6 +847,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             for pitch, count in CIRCULAR_PATTERN_PAIRS
         ]}],
     ),
+    "feature.mirror": _operation(
+        "feature.mirror",
+        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "plane": _string(enum=["right"])},
+        required=("feature_id", "plane"),
+        description="Mirror one verified offset blind Cut across the standard right datum of a single-solid part.",
+        temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
     "feature.chamfer": _operation(
         "feature.chamfer",
         {
@@ -1112,7 +1119,7 @@ def validate_operation_request(
     )
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
-    if operation in ("feature.chamfer", "feature.linear-pattern", "feature.circular-pattern"):
+    if operation in ("feature.chamfer", "feature.linear-pattern", "feature.circular-pattern", "feature.mirror"):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
         if type(expected_update_stamp) is not int or expected_update_stamp < 0:

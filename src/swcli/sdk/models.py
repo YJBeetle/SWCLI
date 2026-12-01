@@ -3567,6 +3567,52 @@ class FeatureCircularPatternResult(_FeatureCircularPatternResultRequired, total=
     verification: FeatureCircularPatternResultVerification
 
 
+class FeatureMirrorParameters(TypedDict):
+    feature_id: str
+    plane: Literal['right']
+
+
+class FeatureMirrorResultDefinition(TypedDict, total=False):
+    plane_type: int
+    plane_matches: bool
+    seed_count: int
+    seed_matches: bool
+    geometry_pattern: bool
+
+
+class FeatureMirrorResultVerification(TypedDict):
+    passed: Literal[True]
+    seed_matches: Literal[True]
+    plane_matches: Literal[True]
+    neighbors_preserved: Literal[True]
+    geometry_pattern: Literal[False]
+    body_count: Literal[1]
+    hole_centers_x_mm: List[float]
+
+
+class _FeatureMirrorResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.mirror']
+    feature_id: str
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    plane: Literal['right']
+
+
+class FeatureMirrorResult(_FeatureMirrorResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature: FeatureSweepResultFeature
+    rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
+    before_volume_mm3: float
+    after_volume_mm3: float
+    definition: FeatureMirrorResultDefinition
+    verification: FeatureMirrorResultVerification
+
+
 class FeatureChamferParameters(TypedDict):
     entity_id: str
     distance_mm: float
