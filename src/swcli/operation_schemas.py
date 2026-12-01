@@ -8,6 +8,7 @@ from math import isfinite
 from re import fullmatch, search
 from typing import Any, Dict, Optional
 
+from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .revolve_geometry import OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, STANDARD_PLANE_REVOLVE_ANGLE
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES, open_mode_conditions, validate_open_mode
@@ -783,6 +784,17 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="optional",
     ),
+    WELDMENT_OPERATION: _operation(
+        WELDMENT_OPERATION,
+        {
+            "configuration": _string(enum=[PROFILE_CONFIGURATION]),
+            "length_mm": {"type": "integer", "minimum": PATH_LENGTH_MM, "maximum": PATH_LENGTH_MM},
+        },
+        required=("configuration", "length_mm"),
+        temporary_activation=True,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Create a native single-member weldment in a new empty part using the verified installed profile.",
+    ),
     "feature.loft": _operation(
         "feature.loft",
         {
@@ -1119,7 +1131,10 @@ def validate_operation_request(
     )
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
-    if operation in ("feature.chamfer", "feature.linear-pattern", "feature.circular-pattern", "feature.mirror"):
+    if operation in (
+        "feature.chamfer", "feature.linear-pattern", "feature.circular-pattern",
+        "feature.mirror", WELDMENT_OPERATION,
+    ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
         if type(expected_update_stamp) is not int or expected_update_stamp < 0:

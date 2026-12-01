@@ -11,6 +11,7 @@ import sys
 import uuid
 from typing import Any, Dict, Optional, Sequence, Tuple
 
+from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from . import PROTOCOL_VERSION, __version__
 from .hosts import (
     RENDER_VIEWS,
@@ -892,6 +893,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(chamfer_parser)
     chamfer_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    weldment_parser = feature_commands.add_parser(
+        "weldment", help="create one verified 200 mm structural member in a new part",
+    )
+    weldment_parser.add_argument("--configuration", required=True, choices=(PROFILE_CONFIGURATION,))
+    weldment_parser.add_argument("--length-mm", required=True, type=int, choices=(PATH_LENGTH_MM,))
+    add_document_selector(weldment_parser, require_stamp=True)
+    add_lease_token(weldment_parser, required=True)
+    weldment_parser.add_argument("--json", action="store_true", dest="as_json")
     loft_parser = feature_commands.add_parser(
         "loft", help="loft two ordered coaxial 10 mm circles at model Y = 0 and +30 mm"
     )
@@ -1625,6 +1634,11 @@ def _typed_operation(
             args.document_id,
             args.expected_update_stamp,
             args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "weldment":
+        return (
+            WELDMENT_OPERATION, {"configuration": args.configuration, "length_mm": args.length_mm},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "loft":
         return (

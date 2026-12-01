@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from ..weldment_contract import WELDMENT_OPERATION
 from ..revolve_geometry import (STANDARD_PLANE_REVOLVE_ANGLE, offset_revolve_intent,
                                public_revolve_intent_supported)
 from ..assembly_mate_contracts import OPERATIONS as ASSEMBLY_MATE_OPERATIONS
@@ -1983,6 +1984,33 @@ def _loft_finalization_failure(result, exc, *, stage):
     return failed
 
 
+def _weldment_finalization_failure(result, exc, *, stage):
+    failed = dict(result, ok=False)
+    failed["cleanup_errors"] = [*result["cleanup_errors"], {"stage": stage, "error": str(exc)}]
+    failed.setdefault("error", {"type": "WeldmentFinalizationFailed", "message": str(exc)})
+    return failed
+
+
+@_register_handler
+def feature_weldment(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_weldments import create_weldment_windows_with_handle
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result, member = create_weldment_windows_with_handle(
+        app=context.app, document=context.entry.document, expected_update_stamp=context.expected_update_stamp,
+    )
+    if context.entry.entities is not None and result["mutation"]["may_have_changed"]:
+        try:
+            context.entry.entities.retire_scope()
+        except Exception as exc:
+            result = _weldment_finalization_failure(result, exc, stage="retire-entity-scope")
+    try:
+        return _bind_created_feature(context, result, member)
+    except Exception as exc:
+        return _weldment_finalization_failure(result, exc, stage="register-created-feature")
+
+
 @_register_handler
 def feature_loft(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_lofts import create_loft_windows_with_handle
@@ -2306,6 +2334,8 @@ def execute_operation(
                 return result
             if operation == "feature.mirror":
                 return _mirror_finalization_failed(result, exc, "describe-document")
+            if operation == WELDMENT_OPERATION:
+                return _weldment_finalization_failure(result, exc, stage="describe-document")
             if operation == "feature.loft":
                 return _loft_finalization_failure(result, exc, stage="describe-document")
             if operation == "feature.sweep":
