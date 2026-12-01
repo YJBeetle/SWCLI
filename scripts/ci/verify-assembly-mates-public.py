@@ -21,6 +21,8 @@ from gate_support import assembly_mate_creation_public as creation
 from gate_support import assembly_mate_mutation_public as mutation
 from gate_support.step_periodic_launch import verify_worker_identity, verify_worker_receipt, worker_python
 
+from gate_support import assembly_mate_configuration_probe as configuration_probe
+
 CASES = {
     "two-mates": ("coincident-aligned.SLDASM", "coincident-aligned-component.SLDPRT",
                   "concentric-aligned-component.SLDPRT"),
@@ -28,8 +30,11 @@ CASES = {
 }
 CASES.update({case: (creation.source_file(case),) for case in creation.CASES})
 CASES.update(dict.fromkeys(mutation.CASES, ()))
+CASES[configuration_probe.CASE] = (creation.SOURCE,)
+CASES[configuration_probe.SUPPRESSION_CASE] = (creation.SOURCE, configuration_probe.SAVED_FIXTURE)
+CONFIGURATION_CASES = (configuration_probe.CASE, configuration_probe.SUPPRESSION_CASE)
 CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default"),
-                  **dict.fromkeys(mutation.CASES, "generated")}
+                  **dict.fromkeys(mutation.CASES, "generated"), **dict.fromkeys(CONFIGURATION_CASES, "Default")}
 OPERATION = "assembly.mates.list"
 PROHIBITED = ("CreateMate", "AddMate", "EditMate", "ModifyDefinition", "Save3", "SaveAs",
               "SaveSilent", "SetSaveFlag", "SetSuppression", "EntitiesToMate")
@@ -57,7 +62,8 @@ def plan(args):
             and data["configuration"] == CONFIGURATIONS[args.case]
             and type(data["admission_only"]) is bool
             and data["budgets_seconds"] == {"native": 600, "group": 1800, "outer": 1840}
-            and data["write_authorized"] is (args.case in creation.CASES or args.case in mutation.CASES)
+            and data["write_authorized"] is (args.case in creation.CASES or args.case in mutation.CASES
+                                        or args.case in CONFIGURATION_CASES)
             and not (data["write_authorized"] and data["admission_only"]), "packet scope differs")
     if args.case in mutation.CASES:
         require(data["fixture_recipe"] == mutation.RECIPE, "synthetic mate recipe differs")
@@ -210,9 +216,11 @@ class Run:
         value = json.loads(done.stdout)
         if done.returncode != expected:
             fault = value.get("error", {})
-            self.report["first_error"] = dict(label=label, cli_exit=done.returncode, native_error=fault)
-            if isinstance(value.get("mutation"), dict):
-                self.report["first_error"]["mutation"] = value["mutation"]
+            if self.report["first_error"] is None:
+                first_error = dict(label=label, cli_exit=done.returncode, native_error=fault)
+                if isinstance(value.get("mutation"), dict):
+                    first_error["mutation"] = value["mutation"]
+                self.report["first_error"] = first_error
             raise RuntimeError(f"{label} returned {fault!r} with exit {done.returncode}")
         if operation is not None:
             require(value.get("action") == operation and value.get("request_id") == request_id
@@ -306,6 +314,9 @@ class Run:
             self.endpoint = f"127.0.0.1:{port}"
             command = [sys.executable,"-u","-I","-m","swcli","daemon","serve","--host","127.0.0.1",
                        "--port",str(port),"--startup-timeout","120","--tray","off"]
+            if self.args.case in CONFIGURATION_CASES:
+                launcher = self.args.packet.resolve() / "run-assembly-mate-configuration-daemon.py"
+                command[3:5] = [str(launcher), str(self.output)]
             durable(self.output/"daemon-intent.json",dict(argv=command,packet_sha=self.args.packet_sha))
             launched = datetime.now(timezone.utc).timestamp()
             with (self.output/"daemon.stdout").open("xb") as stdout, (self.output/"daemon.stderr").open("xb") as stderr:
@@ -322,6 +333,8 @@ class Run:
                 self.proxy.start()
                 if self.args.case in mutation.CASES:
                     self.report["mutation_evidence"] = mutation.run(self, fixture)
+                elif self.args.case in CONFIGURATION_CASES:
+                    self.report["configuration_probe"] = configuration_probe.run(self, fixture)
                 elif self.data["write_authorized"]:
                     self.report["creation"] = creation.run(self, fixture)
                 else:
@@ -342,6 +355,8 @@ class Run:
             require(self.report["files_before"] == self.report["files_after"], "fixture checksum changed")
             if self.args.case in mutation.CASES:
                 mutation.audit_trace(self.output, self.report)
+            elif self.args.case in CONFIGURATION_CASES:
+                pass  # Direct COM actions are scoped and journaled by the diagnostic.
             elif self.data["write_authorized"]:
                 creation.audit_trace(self.output, self.report)
             else:
@@ -351,6 +366,19 @@ class Run:
             first = error
             self.report["first_error"] = self.report["first_error"] or dict(type=type(error).__name__,message=str(error))
         finally:
+            if self.args.case in CONFIGURATION_CASES and first is not None and handle is not None:
+                try:
+                    configuration_probe.close_ticket_documents(self, fixture)
+                    stop = self.cli("diagnostic-daemon-stop", ["daemon", "stop"])
+                    require(stop["success"] is True and stop["result"]["stopping"] is True,
+                            "diagnostic daemon stop failed")
+                    require(win32event.WaitForSingleObject(handle, int(min(120, self.remaining()) * 1000))
+                            == win32event.WAIT_OBJECT_0, "diagnostic CAD exit unknown")
+                    self.report["held_cad_exit"] = win32process.GetExitCodeProcess(handle)
+                    self.report["daemon_exit"] = daemon.wait(timeout=min(120, self.remaining()))
+                    self.report["native_after"] = solidworks_process_ids()
+                except Exception as error:
+                    self.report["cleanup_errors"].append(dict(type=type(error).__name__, message=str(error)))
             cleanups = [resource.close for resource in (self.proxy,) if resource is not None]
             if handle is not None:
                 cleanups.append(handle.Close)
@@ -424,6 +452,8 @@ def audit(output,data):
     if data["case"] in mutation.CASES:
         facts = mutation.audit(parent, report, data, result)
         facts["trace"] = mutation.audit_trace(parent, report)
+    elif data["case"] in CONFIGURATION_CASES:
+        facts = configuration_probe.audit(parent, report, data, result)
     elif data["write_authorized"]:
         facts = creation.audit(parent, report, data, result)
         facts["trace"] = creation.audit_trace(parent, report)

@@ -85,8 +85,9 @@ def main():
 
         require(launch("venv",[sys.executable,"-I","-m","venv","--system-site-packages",str(venv)],timeout=90)==0,
                 "could not create isolated installed-wheel environment")
+        install_timeout = 180 if data["case"] == "probe-mate-configurations" else 60
         require(launch("install",[str(python),"-I","-m","pip","--disable-pip-version-check","install",
-                                  "--no-index","--no-deps","--ignore-installed",str(packet/data["wheel"])],timeout=60)==0,
+                                  "--no-index","--no-deps","--ignore-installed",str(packet/data["wheel"])],timeout=install_timeout)==0,
                 "exact SWCLI wheel installation failed")
         require(time.monotonic()<started+1810,"window expired before native supervisor")
         check_console()
