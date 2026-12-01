@@ -5,10 +5,10 @@ import hashlib
 import json
 from pathlib import Path
 import traceback
+import time
 
 from swcli.hosts.native_trace import trace_native_request
 
-from swcli.daemon.server import acquire_resident_app
 from swcli.hosts.windows import _com_value as get, wait_windows_host_ready
 from swcli.hosts.windows_circular_patterns import (
     SEED_CENTER_MM, TOTAL_INSTANCES, _fixture_axis_binding, create_fixture_pattern,
@@ -48,7 +48,8 @@ def write(app, document, record, artifact, feature_id):
     create_fixture_pattern(app, document, seed, feature_id, record)
     saved = save_as_native_windows(str(artifact), document=document)
     record["save"] = saved
-    _check(saved["ok"] and saved["api_saved"] is True and artifact.stat().st_size >= 512,
+    _check(saved["ok"] and saved["api_saved"] is True and saved["save_errors"] == saved["save_warnings"] == 0
+           and artifact.stat().st_size >= 512,
            "SOLIDWORKS did not save the native part")
     record["artifact_sha256"] = digest(artifact)
 
@@ -75,8 +76,17 @@ def run(args, record):
     artifact = args.writer_directory / "pattern.SLDPRT" if args.writer_directory else args.output_dir / "pattern.SLDPRT"
     pythoncom.CoInitialize()
     try:
-        app, owned = acquire_resident_app(client, visible=False)
-        _check(owned, "independently owned SOLIDWORKS process required")
+        deadline = time.monotonic() + 100
+        while True:
+            try:
+                app = client.GetActiveObject("SldWorks.Application")
+                break
+            except pythoncom.com_error as exc:
+                if (exc.hresult & 0xFFFFFFFF) != 0x800401E3 or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.25)
+        _check(get(app, "GetProcessID") == args.host_pid,
+               "ROT object does not match the supervisor-owned process")
         wait_windows_host_ready(app, timeout_seconds=120)
         record["host"] = dict(pid=get(app, "GetProcessID"), revision=get(app, "RevisionNumber"))
         _check(not get(app, "GetDocuments"), "empty SOLIDWORKS process required")
@@ -110,6 +120,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--source-head", required=True)
+    parser.add_argument("--host-pid", required=True, type=int)
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--typelib", type=Path)
     inputs.add_argument("--writer-directory", type=Path)
