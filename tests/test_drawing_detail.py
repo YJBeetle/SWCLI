@@ -8,7 +8,9 @@ from unittest.mock import Mock, patch
 
 from swcli.cli import _typed_operation, build_parser
 from swcli.daemon import server
-from swcli.hosts.windows_drawing_details import _require_sheet_sketch, _target, drawing_detail_windows
+from swcli.hosts.windows_drawing_details import (
+    _require_sheet_sketch, _target, drawing_detail_label_set_windows, drawing_detail_windows,
+)
 from swcli.hosts.windows_open_modes import open_explicit_document
 from swcli.operation_schemas import OPERATION_CATALOG, validate_operation_request
 from swcli.result_schemas import validate_operation_result
@@ -45,6 +47,36 @@ class DrawingDetailTests(unittest.TestCase):
                         dict(position_mm=[200, 150, 1])):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 validate_operation_request(operation, {**values, **invalid}, **CONTEXT)
+
+    def test_label_set_rebinds_the_same_view_and_skips_noop(self):
+        parent = SimpleNamespace(GetName2=TARGET["parent_view"], Type=7)
+        center = SimpleNamespace(X=.02, Y=.015, Z=0)
+        segment = SimpleNamespace(GetCenterPoint2=center, GetRadius=.005)
+        circle = SimpleNamespace(GetView=parent, GetLabel="A", GetDisplay=1, GetProfileItems=[segment])
+        view = SimpleNamespace(Type=3, GetDetail=circle)
+        circle.GetDetailView = view
+        circle.SetLabel = Mock(side_effect=lambda label: setattr(circle, "GetLabel", label))
+        document = SimpleNamespace(IsOpenedReadOnly=False, IsOpenedViewOnly=False, GetEditSheet=True,
+                                   ActiveDrawingView=None, EditRebuild3=True, GetSaveFlag=True)
+        app = SimpleNamespace(ActiveDoc=document, IsSame=lambda a, b: int(a is b))
+        host = "swcli.hosts.windows_drawing_details."
+
+        def target(_, result, **kwargs):
+            result["views"] = [dict(name=TARGET["parent_view"]), dict(
+                name="Drawing View4", path=TARGET["source_path"], configuration="Default",
+                position=[.2, .15], scale=[1, 1], transform=[1] * 16)]
+            return [parent, view], parent, result["views"][0]
+
+        with (patch(host + "_target", side_effect=target), patch(host + "_healthy"),
+              patch(host + "_dispatch", side_effect=lambda obj: obj)):
+            noop = drawing_detail_label_set_windows(app=app, document=document, **TARGET, replacement="A")
+            self.assertTrue(noop["verified"], noop)
+            self.assertFalse(noop["mutation"]["attempted"])
+            circle.SetLabel.assert_not_called()
+            edited = drawing_detail_label_set_windows(app=app, document=document, **TARGET, replacement="B")
+            self.assertTrue(edited["verified"], edited)
+            self.assertEqual((edited["previous_label"], edited["detail"]["label"]), ("A", "B"))
+            circle.SetLabel.assert_called_once_with("B")
 
     def test_gate_reopens_through_explicit_resolved_read_only_native_path(self):
         script = Path(__file__).resolve().parents[1] / "scripts/ci/verify-drawing-detail.py"
