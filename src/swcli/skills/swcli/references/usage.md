@@ -976,7 +976,7 @@ with the explicit document ID, listing update stamp and lease from the same
 session.
 
 ```powershell
-sw-cli feature shell e-ab12cd --thickness-mm 2 --document d-ab12cd --if-update-stamp 12 --lease l-ab12cd34ef56 --json
+swcli feature shell e-ab12cd --thickness-mm 2 --document d-ab12cd --if-update-stamp 12 --lease l-ab12cd34ef56 --json
 ```
 
 The SDK method is `client.feature.shell(...)`. For MCP, query
