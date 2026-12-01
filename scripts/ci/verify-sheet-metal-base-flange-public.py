@@ -91,8 +91,10 @@ class BaseFlangeGate(base["ModelingSmoke"]):
         sdk = Client(endpoint=self.endpoint, session_id=self.session, timeout_seconds=self.request_timeout_seconds)
         stale = sdk.feature.sheet_metal_base_flange(
             sketch_id=sketch, document_id=doc, expected_update_stamp=stamp + 1, lease_id=lease)
-        self.record["sdk_stale"] = stale
-        require(stale["success"] is False and stale["error"]["code"] == "DocumentUpdateConflict",
+        self.record["sdk_stale"] = dict(stale.raw)
+        self.checkpoint("sdk-stale-cas")
+        error = stale.error
+        require(not stale.success and error is not None and error.code == "DocumentUpdateConflict",
                 "typed SDK did not enforce CAS")
         bridge = DaemonBridge(endpoint=self.endpoint, session_id=self.session + "-contender",
                               timeout_seconds=self.request_timeout_seconds)
