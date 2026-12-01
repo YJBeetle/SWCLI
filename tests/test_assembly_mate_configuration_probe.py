@@ -59,3 +59,24 @@ class ConfigurationIdentityTests(unittest.TestCase):
     def test_reopen_id_drift_is_rejected(self):
         with self.assertRaisesRegex(RuntimeError, "persisted configuration IDs changed"):
             self.check(1, peer_id=3, expected={"original": 1, "peer": 2})
+
+
+class PeerSuppressionTests(unittest.TestCase):
+    @staticmethod
+    def row(suppressed, pose, linked):
+        from gate_support.assembly_mate_configuration_probe import MATE_NAME
+
+        return dict(mates=[dict(name=MATE_NAME, type="MateParallel", suppressed=suppressed)],
+                    instances={"fixture": dict(transform=pose, fixed=False,
+                                               associations=[["fixed", "fixture"]] if linked else [])})
+
+    def test_only_peer_suppression_and_association_can_change(self):
+        from gate_support.assembly_mate_configuration_probe import verify_suppression
+
+        baseline = self.row(False, [0, 1, 2], True)
+        peer = self.row(True, [0, 1, 2], False)
+        verify_suppression(baseline, baseline, baseline, peer)
+        with self.assertRaisesRegex(RuntimeError, "unexpected suppression matrix"):
+            verify_suppression(baseline, baseline, peer, peer)
+        with self.assertRaisesRegex(RuntimeError, "peer pose"):
+            verify_suppression(baseline, baseline, baseline, self.row(True, [0, 0, 2], False))

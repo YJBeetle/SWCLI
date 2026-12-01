@@ -1,5 +1,7 @@
 """Private SOLIDWORKS experiment for CreateMate across two assembly configurations."""
 import json
+import shutil
+import stat
 from pathlib import Path
 
 from . import assembly_mate_creation_public as creation
@@ -7,7 +9,47 @@ from .assembly_mate_creation_public import same_path
 from .assembly_target_public_plan import digest, durable, require
 
 CASE = "probe-mate-configurations"
+SUPPRESSION_CASE = "probe-mate-peer-suppression"
+SAVED_FIXTURE = "configuration-baseline.SLDASM"
+SAVED_SHA = "3406d8ce5fe9c447663bbf39a4a0f07104b21eed556900b9ad19a264db4cb4a9"
+ORIGINAL = "默认"
+MATE_NAME = "平行1"
+PHASES = ("write", "reopen", "reopen-target", "reopen-peer")
 PEER = "SWCLI-Isolation-Peer"
+
+
+def expected_mate(row, suppressed):
+    return row["mates"] == [{"name": MATE_NAME, "type": "MateParallel", "suppressed": suppressed}]
+
+
+def verify_suppression(target_before, peer_before, target_after, peer_after):
+    require(expected_mate(target_after, False) and expected_mate(peer_after, True), "unexpected suppression matrix")
+    require(target_after["instances"] == target_before["instances"], "default occurrence facts changed")
+    require(peer_before["instances"].keys() == peer_after["instances"].keys(), "peer occurrences changed")
+    for name, after in peer_after["instances"].items():
+        before = peer_before["instances"][name]
+        require(after["transform"] == before["transform"] and after["fixed"] is before["fixed"]
+                and after["associations"] in ([], before["associations"]),
+                "peer pose or mate association changed outside the suppression result")
+
+
+def suppression_constants(pythoncom, path):
+    expected = {"swSuppressFeature": 0, "swSpecifyConfiguration": 3}
+    values = {}
+    library = pythoncom.LoadTypeLib(str(path))
+    for index in range(library.GetTypeInfoCount()):
+        info = library.GetTypeInfo(index)
+        attributes = info.GetTypeAttr()
+        if attributes.typekind != pythoncom.TKIND_ENUM:
+            continue
+        for offset in range(attributes.cVars):
+            descriptor = info.GetVarDesc(offset)
+            name = info.GetDocumentation(descriptor[0])[0]
+            if name in expected:
+                require(name not in values, "ambiguous installed suppression enum")
+                values[name] = descriptor.value
+    require(values == expected, "installed suppression enums differ")
+    return values
 
 
 def configuration_ids(active, names, named, read, expected=None):
@@ -61,6 +103,7 @@ def worker(app, output, intent):
     )
 
     phase = intent["phase"]
+    suppression = intent.get("suppression", False)
     path = output / "work" / "mate-result.SLDASM"
     baseline = output / "work" / "baseline.SLDASM"
     source_path = Path(intent["source"])
@@ -106,8 +149,34 @@ def worker(app, output, intent):
             require(same_path(native.read(component, "GetPathName"), source_path), "unexpected component source")
             require(native.read(component, "ReferencedConfiguration") == intent["source_configuration"],
                     "component source configuration changed")
-            mates = native.read(component, "GetMates")
-            instances[instance] = {"transform": transform(component), "get_mates_count": len(mates or ())}
+            mates = native.read(component, "GetMates") or ()
+            instances[instance] = {"transform": transform(component), "get_mates_count": len(mates)}
+            if suppression:
+                source = native._component(component)
+                require(same_path(source.facts["state"]["path"], source_path), "resolved read-only source path differs")
+                interfaces = native.OfficialInterfaces(app)
+                instances[instance]["fixed"] = source.facts["fixed"]
+                require(len(mates) <= 1, "unexpected mate associations")
+                associations = []
+                for raw in mates:
+                    mate = native._component_mate(raw, interfaces)
+                    require(native.read(mate, "Type") == 3 and native.read(mate, "Alignment") == 0
+                            and native.read(mate, "GetMateEntityCount") == 2, "mate association differs")
+                    owners = []
+                    for index in range(2):
+                        entity = interfaces.bind(native.read(mate, "MateEntity", index), "IMateEntity2")
+                        owner = native.read(entity, "ReferenceComponent")
+                        native_index = native.unique_index(app, owner, components, "mate component association")
+                        reference = native.read(entity, "Reference")
+                        face = interfaces.bind(reference, "IFace2")
+                        face_owner = native.read(interfaces.bind(reference, "IEntity"), "GetComponent")
+                        require(native.same(app, owner, face_owner) and _geometry(face)["surface_kind"] == "plane",
+                                "mate association lacks exact planar instance owner")
+                        owners.append(native.read(components[native_index], "Name2"))
+                    require(sorted(owners) == [native.read(c, "Name2") for c in components],
+                            "mate association did not join both planned instances")
+                    associations.append(sorted(owners))
+                instances[instance]["associations"] = associations
         features, _ = native._mate_features(app, document, lambda: examine(document, name))
         rows = []
         for kind, feature in features:
@@ -131,8 +200,63 @@ def worker(app, output, intent):
                              lambda target: native.read(document, "ShowConfiguration2", target),
                              lambda receipt: durable(output / f"configuration-switch-{label}.json", receipt))
 
+    def save(document, ids):
+        require(digest(path) == digest(baseline) == before and digest(source_path) == source_digest,
+                "fixture bytes changed before explicit save")
+        errors = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+        warnings = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+        retain("save_attempted", True)
+        saved = document.Save3(1, errors, warnings)
+        retain("save", {"ok": saved, "errors": errors.value, "warnings": warnings.value})
+        require(saved is True and errors.value == warnings.value == 0 and native.read(document, "GetSaveFlag") is False,
+                "explicit native Save3 did not succeed cleanly")
+        final = digest(path)
+        require(final != before, "saved assembly bytes did not change")
+        retain("after", final)
+        _, _, saved_ids = examine(document, original)
+        retain("saved_configuration_ids", saved_ids)
+        require(saved_ids == ids, "saved configuration IDs changed")
+
     document = native.read(app, "ActiveDoc")
-    if phase == "write":
+    if phase == "write" and suppression:
+        from swcli.hosts.windows_feature_depth import _running_command
+
+        original = ORIGINAL
+        _, _, ids = examine(document)
+        require(ids == {original: 0, PEER: 1}
+                and native.read(document, "IsOpenedReadOnly") is False
+                and native.read(document, "GetSaveFlag") is False, "saved fixture identity differs")
+        retain("original_configuration", original)
+        retain("configuration_ids", ids)
+        select(document, PEER, "peer-before")
+        peer_before = observe(document, PEER, "peer_before", False)
+        select(document, original, "target-before")
+        target_before = observe(document, original, "target_before", False)
+        for row in (target_before, peer_before):
+            require(expected_mate(row, False)
+                    and all(len(item["associations"]) == 1 for item in row["instances"].values()),
+                    "baseline parallel mate is not active and associated in both configurations")
+        native._require_idle_edit(app, document)
+        features, _ = native._mate_features(app, document, lambda: examine(document, original))
+        require(len(features) == 1 and features[0][0] == "MateParallel", "ambiguous parallel feature")
+        feature = features[0][1]
+        require(native.read(feature, "Name") == MATE_NAME, "native feature name differs")
+        require(_running_command(app)["ui_active"] is False, "native modal command is active")
+        options = suppression_constants(pythoncom, Path(intent["swconst"]))
+        config_names = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_BSTR, (PEER,))
+        retain("suppression_intent", {"feature": MATE_NAME, "active": original, "target": [PEER], **options})
+        returned = native.read(feature, "SetSuppression2", options["swSuppressFeature"],
+                               options["swSpecifyConfiguration"], config_names)
+        retain("suppression_return", returned)
+        require(returned is True, "specified peer suppression did not succeed")
+        require(native.read(document, "EditRebuild3") is True, "default rebuild failed")
+        target_after = observe(document, original, "target_after", False)
+        select(document, PEER, "peer-after")
+        peer_after = observe(document, PEER, "peer_after", False)
+        verify_suppression(target_before, peer_before, target_after, peer_after)
+        select(document, original, "before-save")
+        save(document, ids)
+    elif phase == "write":
         manager, original, baseline_ids = examine(document)
         require(tuple(baseline_ids) == (original,) and original != PEER
                 and native.read(document, "IsOpenedReadOnly") is False
@@ -183,32 +307,23 @@ def worker(app, output, intent):
         peer_after = observe(document, PEER, "peer_after", False)
         retain("peer_changed", {key: peer_before[key] != peer_after[key] for key in ("mates", "instances")})
         select(document, original, "before-save")
-        require(digest(path) == digest(baseline) == before and digest(source_path) == source_digest,
-                "fixture bytes changed before explicit save")
-        errors = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-        warnings = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-        retain("save_attempted", True)
-        saved = document.Save3(1, errors, warnings)
-        retain("save", {"ok": saved, "errors": errors.value, "warnings": warnings.value})
-        require(saved is True and errors.value == warnings.value == 0 and native.read(document, "GetSaveFlag") is False,
-                "explicit native Save3 did not succeed cleanly")
-        final = digest(path)
-        require(final != before, "saved assembly bytes did not change")
-        retain("after", final)
-        _, _, saved_ids = examine(document, original)
-        retain("saved_configuration_ids", saved_ids)
-        require(saved_ids == ids, "saved configuration IDs changed")
+        save(document, ids)
     else:
-        require(phase == "reopen", "unexpected configuration probe phase")
+        require(phase in PHASES[1:], "unexpected configuration probe phase")
         write = json.loads((output / "configuration-write.json").read_bytes())
         original = write["original_configuration"]
         _, _, reopened_ids = examine(document)
-        retain("reopened_configuration_ids", reopened_ids)
+        retain(f"{phase}-configuration_ids", reopened_ids)
+        record["reopened_configuration_ids"] = reopened_ids
         require(reopened_ids == write["saved_configuration_ids"], "persisted configuration IDs changed")
-        select(document, original, "target-reopened")
-        observe(document, original, "target_reopened", True)
-        select(document, PEER, "peer-reopened")
-        observe(document, PEER, "peer_reopened", True)
+        if phase in ("reopen", "reopen-target"):
+            if phase == "reopen":
+                select(document, original, "target-reopened")
+            observe(document, original, "target_reopened", True)
+        if phase in ("reopen", "reopen-peer"):
+            if phase == "reopen":
+                select(document, PEER, "peer-reopened")
+            observe(document, PEER, "peer_reopened", True)
     durable(output / f"configuration-{phase}.json", record)
 
 
@@ -223,7 +338,7 @@ def _worker_entry(output, *args, **kwargs):
     def execute(app, operation, parameters, **context):
         if (operation == "document.list" and context["session_id"] == "assembly-mate-public"
                 and not (output / "configuration-cleanup.json").exists()):
-            for phase in ("write", "reopen"):
+            for phase in PHASES:
                 marker = output / f"configuration-{phase}-intent.json"
                 if phase in seen or not marker.is_file():
                     continue
@@ -254,7 +369,20 @@ def daemon_main(output, argv):
 
 
 def run(ticket, fixtures):
-    source_path, path, baseline, before = creation.setup(ticket, fixtures, "parallel")
+    suppression = ticket.args.case == SUPPRESSION_CASE
+    if suppression:
+        source_path = fixtures / creation.SOURCE
+        work = ticket.output / "work"
+        work.mkdir()
+        path, baseline = work / "mate-result.SLDASM", work / "baseline.SLDASM"
+        shutil.copyfile(fixtures / SAVED_FIXTURE, baseline)
+        shutil.copyfile(baseline, path)
+        path.chmod(stat.S_IREAD | stat.S_IWRITE)
+        before = digest(baseline)
+        require(before == digest(path) == SAVED_SHA, "saved fixture copy differs")
+        ticket.catalog("empty-setup-catalog", ())
+    else:
+        source_path, path, baseline, before = creation.setup(ticket, fixtures, "parallel")
     source_digest = ticket.data["fixtures"][source_path.name]
     source = ticket.open("probe-source", source_path, 1)
     writable = creation._command(
@@ -267,6 +395,7 @@ def run(ticket, fixtures):
         durable(ticket.output / f"configuration-{phase}-intent.json", dict(
             phase=phase, source=str(source_path), source_configuration=ticket.data["configuration"],
             source_sha256=source_digest, before=before, pid=ticket.report["host"]["pid"],
+            suppression=suppression, swconst=str(Path(ticket.data["host"]["path"]).with_name("swconst.tlb")),
         ))
         ticket.cli(f"probe-{phase}-worker", ["document", "list"], operation="document.list")
         return json.loads((ticket.output / f"configuration-{phase}.json").read_bytes())
@@ -274,18 +403,33 @@ def run(ticket, fixtures):
     record = trigger("write")
     ticket.close("probe-close-written", writable)
     creation._close_source_after(ticket, "probe-written-remainder", source)
-    source = ticket.open("probe-reopen-source", source_path, 1)
-    reopened = ticket.open("probe-reopen-readonly", path, 2)
-    require(reopened["document_id"] != writable["document_id"], "readonly reopen did not create a new document")
-    reopened_result = trigger("reopen")
-    record["reopened_configuration_ids"] = reopened_result["reopened_configuration_ids"]
-    record["observations"].update(reopened_result["observations"])
+    opened_ids = {writable["document_id"]}
+    phases = (("reopen-target", ORIGINAL), ("reopen-peer", PEER)) if suppression else (("reopen", ""),)
+    for phase, config in phases:
+        source = ticket.open(f"probe-{phase}-source", source_path, 1)
+        label = "probe-reopen-readonly" if phase == "reopen" else f"probe-{phase}-readonly"
+        if config:
+            opened = creation._command(
+                ticket, label, ["document", "open", str(path), "--read-only", "--configuration", config],
+                "document.open", {"path": str(path), "read_only": True, "configuration": config},
+            )
+            reopened = opened["document"]
+            require(opened["read_only"] is True and opened["api_errors"] == 0
+                    and reopened["modified"] is False and same_path(reopened["path"], path),
+                    "named readonly open failed")
+        else:
+            reopened = ticket.open(label, path, 2)
+        require(reopened["document_id"] not in opened_ids, "readonly reopen did not create a new document")
+        opened_ids.add(reopened["document_id"])
+        reopened_result = trigger(phase)
+        record["reopened_configuration_ids"] = reopened_result["reopened_configuration_ids"]
+        record["observations"].update(reopened_result["observations"])
+        ticket.close(f"probe-close-{phase}", reopened)
+        creation._close_source_after(ticket, f"probe-{phase}-remainder", source)
     for config in ("target", "peer"):
         live, persisted = (record["observations"][f"{config}_{phase}"] for phase in ("after", "reopened"))
         require(all(live[key] == persisted[key] for key in ("active", "configuration_ids", "mates", "instances")),
                 "configuration mate or occurrence facts changed after reopen")
-    ticket.close("probe-close-readonly", reopened)
-    creation._close_source_after(ticket, "probe-readonly-remainder", source)
     require(digest(path) == record["after"] and digest(baseline) == before and digest(source_path) == source_digest,
             "readonly experiment changed persisted bytes")
     record["complete"] = True
@@ -338,10 +482,21 @@ def audit(parent, report, data, result):
     require(digest(work / "baseline.SLDASM") == evidence["before"]
             and digest(work / "mate-result.SLDASM") == evidence["after"] != evidence["before"]
             and evidence["source"] == data["fixtures"][creation.SOURCE], "configuration fixture hashes differ")
-    for phase in ("write", "reopen"):
-        result(f"probe-{phase}-worker")
     writable = result("probe-writable")["document"]
-    reopened = result("probe-reopen-readonly")
-    require(reopened["read_only"] is True and reopened["document"]["document_id"] != writable["document_id"],
-            "reopen transport evidence differs")
+    opened_ids = {writable["document_id"]}
+    suppression = data["case"] == SUPPRESSION_CASE
+    phases = ("reopen-target", "reopen-peer") if suppression else ("reopen",)
+    result("probe-write-worker")
+    for phase in phases:
+        result(f"probe-{phase}-worker")
+        label = "probe-reopen-readonly" if phase == "reopen" else f"probe-{phase}-readonly"
+        reopened = result(label)
+        doc_id = reopened["document"]["document_id"]
+        require(reopened["read_only"] is True and doc_id not in opened_ids, "reopen transport evidence differs")
+        opened_ids.add(doc_id)
+    if suppression:
+        rows = evidence["observations"]
+        require(evidence["before"] == SAVED_SHA and evidence["suppression_return"] is True
+                and evidence["suppression_intent"]["target"] == [PEER], "suppression scope evidence differs")
+        verify_suppression(rows["target_before"], rows["peer_before"], rows["target_reopened"], rows["peer_reopened"])
     return {"configuration_probe": evidence}

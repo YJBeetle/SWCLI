@@ -31,8 +31,10 @@ CASES = {
 CASES.update({case: (creation.source_file(case),) for case in creation.CASES})
 CASES.update(dict.fromkeys(mutation.CASES, ()))
 CASES[configuration_probe.CASE] = (creation.SOURCE,)
+CASES[configuration_probe.SUPPRESSION_CASE] = (creation.SOURCE, configuration_probe.SAVED_FIXTURE)
+CONFIGURATION_CASES = (configuration_probe.CASE, configuration_probe.SUPPRESSION_CASE)
 CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default"),
-                  **dict.fromkeys(mutation.CASES, "generated"), configuration_probe.CASE: "Default"}
+                  **dict.fromkeys(mutation.CASES, "generated"), **dict.fromkeys(CONFIGURATION_CASES, "Default")}
 OPERATION = "assembly.mates.list"
 PROHIBITED = ("CreateMate", "AddMate", "EditMate", "ModifyDefinition", "Save3", "SaveAs",
               "SaveSilent", "SetSaveFlag", "SetSuppression", "EntitiesToMate")
@@ -61,7 +63,7 @@ def plan(args):
             and type(data["admission_only"]) is bool
             and data["budgets_seconds"] == {"native": 600, "group": 1800, "outer": 1840}
             and data["write_authorized"] is (args.case in creation.CASES or args.case in mutation.CASES
-                                        or args.case == configuration_probe.CASE)
+                                        or args.case in CONFIGURATION_CASES)
             and not (data["write_authorized"] and data["admission_only"]), "packet scope differs")
     if args.case in mutation.CASES:
         require(data["fixture_recipe"] == mutation.RECIPE, "synthetic mate recipe differs")
@@ -312,7 +314,7 @@ class Run:
             self.endpoint = f"127.0.0.1:{port}"
             command = [sys.executable,"-u","-I","-m","swcli","daemon","serve","--host","127.0.0.1",
                        "--port",str(port),"--startup-timeout","120","--tray","off"]
-            if self.args.case == configuration_probe.CASE:
+            if self.args.case in CONFIGURATION_CASES:
                 launcher = self.args.packet.resolve() / "run-assembly-mate-configuration-daemon.py"
                 command[3:5] = [str(launcher), str(self.output)]
             durable(self.output/"daemon-intent.json",dict(argv=command,packet_sha=self.args.packet_sha))
@@ -331,7 +333,7 @@ class Run:
                 self.proxy.start()
                 if self.args.case in mutation.CASES:
                     self.report["mutation_evidence"] = mutation.run(self, fixture)
-                elif self.args.case == configuration_probe.CASE:
+                elif self.args.case in CONFIGURATION_CASES:
                     self.report["configuration_probe"] = configuration_probe.run(self, fixture)
                 elif self.data["write_authorized"]:
                     self.report["creation"] = creation.run(self, fixture)
@@ -353,7 +355,7 @@ class Run:
             require(self.report["files_before"] == self.report["files_after"], "fixture checksum changed")
             if self.args.case in mutation.CASES:
                 mutation.audit_trace(self.output, self.report)
-            elif self.args.case == configuration_probe.CASE:
+            elif self.args.case in CONFIGURATION_CASES:
                 pass  # Direct COM actions are scoped and journaled by the diagnostic.
             elif self.data["write_authorized"]:
                 creation.audit_trace(self.output, self.report)
@@ -364,7 +366,7 @@ class Run:
             first = error
             self.report["first_error"] = self.report["first_error"] or dict(type=type(error).__name__,message=str(error))
         finally:
-            if self.args.case == configuration_probe.CASE and first is not None and handle is not None:
+            if self.args.case in CONFIGURATION_CASES and first is not None and handle is not None:
                 try:
                     configuration_probe.close_ticket_documents(self, fixture)
                     stop = self.cli("diagnostic-daemon-stop", ["daemon", "stop"])
@@ -450,7 +452,7 @@ def audit(output,data):
     if data["case"] in mutation.CASES:
         facts = mutation.audit(parent, report, data, result)
         facts["trace"] = mutation.audit_trace(parent, report)
-    elif data["case"] == configuration_probe.CASE:
+    elif data["case"] in CONFIGURATION_CASES:
         facts = configuration_probe.audit(parent, report, data, result)
     elif data["write_authorized"]:
         facts = creation.audit(parent, report, data, result)
