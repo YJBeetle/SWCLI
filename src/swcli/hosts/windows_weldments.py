@@ -241,9 +241,25 @@ def create_weldment_windows_with_handle(*, app, document, expected_update_stamp)
 
             def verify_restoration():
                 after, after_edit, after_foreground = _state(app, document)
-                _require(after["configuration"] == before["configuration"] and _same(app, edit, after_edit)
-                         and _same(app, foreground, after_foreground)
-                         and selection.GetSelectedObjectCount2(-1) == 0, "document edit state was not restored")
+                if after["configuration"] != before["configuration"]:
+                    receipt["cleanup_errors"].append({
+                        "stage": "verify-active-configuration",
+                        "error": f"active configuration changed from {before['configuration']!r} "
+                                 f"to {after['configuration']!r}",
+                    })
+                if not _same(app, edit, after_edit):
+                    receipt["cleanup_errors"].append({
+                        "stage": "verify-sketch-edit", "error": "native sketch edit state changed",
+                    })
+                if not _same(app, foreground, after_foreground):
+                    receipt["cleanup_errors"].append({
+                        "stage": "verify-foreground", "error": "native foreground identity changed",
+                    })
+                selected_count = selection.GetSelectedObjectCount2(-1)
+                if selected_count != 0:
+                    receipt["cleanup_errors"].append({
+                        "stage": "verify-selection", "error": f"native selection count is {selected_count!r}",
+                    })
             cleanup("verify-restoration", verify_restoration)
     if receipt["cleanup_errors"]:
         receipt.setdefault("error", {"type": "WeldmentCleanupFailed", "message": "native cleanup failed"})
