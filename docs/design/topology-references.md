@@ -106,3 +106,72 @@ observed fixture expectation, not a blanket acceptance of arbitrary nonzero
 states. Deleted=4 and Suppressed=2 are official enum values but remain unobserved
 native states in this calibration. Public resolution continues to accept only
 integer zero and an exact complete census bijection.
+
+## Split and merge candidate
+
+The portable relation verifier checks a complete partition of one axis-aligned
+rectangular planar face into two or more coplanar rectangles, with one optional
+removed or restored rectangle. Bounds and the witness use the same exact integer
+grid in the two axes orthogonal to the plane normal, ordered by X, Y, Z. Scope
+includes the document, exact configuration, body identity, and the ordered
+occurrence chain with the referenced configuration at each level.
+
+A split returns all descendants and selects the one whose interior contains
+the witness. A merge verifies the inverse coverage and returns the whole face
+and the old member containing the witness. Boundary points, removed or restored
+regions, overlapping interiors, gaps, duplicate member identities and scope
+mismatches reject the relation. The result preserves the evaluated regions,
+witness and scope so callers can inspect the decision.
+
+The inputs require independently established native scope, complete trimmed
+rectangular regions, and edit provenance for any removed or restored area.
+The private Windows calibration supplies COM observations for the owned notch
+fixture. Public resolve continues to require a complete native face/edge
+bijection in its documented scope. The relation verifier is internal.
+
+### Native receipt and offline replay
+
+The [Windows artifact from run 46644002286](https://github.com/YJBeetle/SWCLI/actions/runs/46644002286/artifacts/15489745263)
+contains `topology-targeted/internal/report.json` at
+`ce21dc62789ffee90e84e76cc2f010dd3d446c83`. Its report SHA-256 is
+`7c33a0905d4dd07d29b8d7b5dbd1344453c77675268d8027ec46f24560ed4507`.
+Replay the original report using an installed SWCLI or `PYTHONPATH=src` from
+the checkout.
+
+```shell
+python scripts/ci/replay-topology-face-relations.py PATH/TO/internal/report.json
+```
+
+The original and merged faces have X/Z bounds `[-20, 0, 20, 10]` mm at
+Y = 15 mm. The descendants' bounds are `[-20, 0, -3, 10]` and
+`[3, 0, 20, 10]`. The cut back has `[-3, 0, 3, 10]` at Y = 9 mm. Each
+record includes four native edge endpoint pairs. Replay reconstructs a closed
+loop from those pairs. It checks the recorded witness `(-10, 5)` and
+reconstructs the rejected boundary witness `(-3, 5)` from the recorded
+cut-back bounds. The report does not persist COM loop objects, edge ordering
+or a native point-on-face call. The older nested assembly originals provide
+occurrence identities and owner rejection receipts. They do not contain
+trimmed loops or rebind witnesses for edited nested faces.
+
+For a separately authorized Windows session, this private probe launches an
+owned SOLIDWORKS host and creates, cuts and restores a fresh fixture under a
+new output directory. Use a Windows environment with SWCLI and pywin32
+installed. The library paths refer to the installed SOLIDWORKS type libraries.
+
+```powershell
+python -I scripts/ci/verify-topology-calibration.py --notch-only --output-dir C:\proof\notch-new --swconst "C:\Program Files\SOLIDWORKS\swconst.tlb"
+```
+
+The ordered-loop probe uses the same fixture and records the outer loop and
+edge order returned by SOLIDWORKS. Its exact candidate was
+`896fa73dab7c8326edbda354282f106397edd938`. Standard CI
+[#46746743133](https://github.com/YJBeetle/SWCLI/actions/runs/46746743133) passed.
+Native run [#46746743838](https://github.com/YJBeetle/SWCLI/actions/runs/46746743838)
+exited at the ImDisk ISO mount step with code 1. Cleanup and evidence upload
+succeeded. The [run artifact](https://github.com/YJBeetle/SWCLI/actions/runs/46746743838/artifacts/15540658588)
+records the skipped topology probe. Ordered-loop evidence remains pending.
+
+The frozen [dispatch workflow](https://github.com/YJBeetle/SWCLI/blob/896fa73dab7c8326edbda354282f106397edd938/.github/workflows/ci.yml)
+and [profile selector](https://github.com/YJBeetle/SWCLI/blob/896fa73dab7c8326edbda354282f106397edd938/scripts/ci/validate-native-profile.py)
+capture the temporary admission of `codex/expand-topology-rebind-20261201`
+with `native_topology_targeted=true` and `native_full=false`.
