@@ -19,5 +19,14 @@ independently read the same feature, axis, profile and 90° setting, then
 compare the body with `offset_rectangle_expectation(90)`. Save a new part.
 Confirm writer exit before opening the result in a separate SOLIDWORKS
 process with actual resolved read-only access. Recheck angle, bindings, body
-and file hash, then confirm reader exit. The current commit supplies the
-geometry oracle. The native mutation and standalone probe remain pending.
+and file hash, then confirm reader exit. Use the internal probe from a pinned checkout with the candidate wheel and
+pywin32 installed in an isolated Windows Python environment.
+
+```powershell
+python -I scripts/ci/verify-revolve-angle-edit-native.py --fixture $source --solidworks-exe $swExe --output-dir $evidence
+```
+
+The probe checks an invalid target, stale update stamp, repeat request and
+read-only request before accepting its mutation and reload evidence. The
+source fixture must be the accepted 120° part. The probe copies it and
+preserves both the input copy and the newly saved 90° part for review.
