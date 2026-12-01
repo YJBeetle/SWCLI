@@ -223,15 +223,17 @@ def build_parser() -> argparse.ArgumentParser:
     use_parser.add_argument("document_id")
     use_parser.add_argument("--json", action="store_true", dest="as_json")
 
-    def add_document_target(command_parser: argparse.ArgumentParser) -> None:
+    def add_document_target(command_parser: argparse.ArgumentParser, *, required=False) -> None:
         command_parser.add_argument(
             "--document",
             dest="document_id",
-            help="target a d-... document ID, or 'active' for this command only",
+            required=required,
+            help=("target an explicit d-... document ID" if required
+                  else "target a d-... document ID, or 'active' for this command only"),
         )
 
-    def add_document_selector(command_parser: argparse.ArgumentParser, *, require_stamp=False) -> None:
-        add_document_target(command_parser)
+    def add_document_selector(command_parser: argparse.ArgumentParser, *, require_stamp=False, require_id=False) -> None:
+        add_document_target(command_parser, required=require_id)
         command_parser.add_argument(
             "--if-update-stamp",
             type=int,
@@ -909,6 +911,13 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(sweep_parser, require_stamp=True)
     add_lease_token(sweep_parser)
     sweep_parser.add_argument("--json", action="store_true", dest="as_json")
+
+    base_flange_parser = feature_commands.add_parser(
+        "sheet-metal-base-flange", help="create the fixed native 80 × 40 × 1.5 mm Base Flange/Tab")
+    base_flange_parser.add_argument("sketch_id")
+    add_document_selector(base_flange_parser, require_stamp=True, require_id=True)
+    add_lease_token(base_flange_parser, required=True)
+    base_flange_parser.add_argument("--json", action="store_true", dest="as_json")
 
     revolve_parser = feature_commands.add_parser(
         "revolve", help="revolve a center rectangle about its left edge or the fixed front construction axis (native Windows SW 33.5.0)"
@@ -1664,6 +1673,11 @@ def _typed_operation(
             args.document_id,
             args.expected_update_stamp,
             args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "sheet-metal-base-flange":
+        return (
+            "feature.sheet-metal-base-flange", {"sketch_id": args.sketch_id},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "revolve":
         return (

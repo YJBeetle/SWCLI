@@ -40,6 +40,59 @@ class WindowsPartTests(unittest.TestCase):
         validate_operation_result("document.create", result)
 
     @mock.patch.object(windows_parts.sys, "platform", "win32")
+    def test_create_part_only_observes_a_resolved_regular_template(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "gb_part.prtdot"
+            wrong_extension = path.with_suffix(".txt")
+            wrong_extension.touch()
+            app = mock.Mock()
+            observed = mock.Mock()
+            for invalid in (path, wrong_extension):
+                with self.subTest(invalid=invalid), mock.patch.object(Path, "open") as attempted_open:
+                    result, handle = windows_parts.create_part_windows_with_handle(
+                        app=app, template=str(invalid), observe_template=observed)
+                    self.assertFalse(result["ok"])
+                    self.assertIsNone(handle)
+                    attempted_open.assert_not_called()
+            path.mkdir()
+            with mock.patch.object(Path, "open") as attempted_open:
+                result, handle = windows_parts.create_part_windows_with_handle(
+                    app=app, template=str(path), observe_template=observed)
+                self.assertFalse(result["ok"])
+                self.assertIsNone(handle)
+                attempted_open.assert_not_called()
+            observed.assert_not_called()
+            app.NewDocument.assert_not_called()
+
+    @mock.patch.object(windows_parts.sys, "platform", "win32")
+    def test_create_part_observation_brackets_new_document_and_general_create_does_not_read_template(self):
+        with tempfile.TemporaryDirectory() as directory:
+            template = Path(directory) / "gb_part.prtdot"
+            template.touch()
+            part = mock.Mock()
+            part.GetTitle = lambda: "Part1"
+            part.GetPathName = lambda: ""
+            part.GetType = lambda: 1
+            part.GetSaveFlag = lambda: False
+            part.GetUpdateStamp = lambda: 0
+            app = mock.Mock()
+            events = []
+            app.NewDocument.side_effect = lambda *args: events.append(("load", args[0])) or part
+            observer = lambda path: events.append(("observe", path))
+            with mock.patch.object(Path, "open") as attempted_open:
+                result, handle = windows_parts.create_part_windows_with_handle(app=app, template=str(template))
+                self.assertTrue(result["ok"])
+                self.assertIs(handle, part)
+                attempted_open.assert_not_called()
+            events.clear()
+            result, handle = windows_parts.create_part_windows_with_handle(
+                app=app, template=str(template), observe_template=observer)
+            self.assertTrue(result["ok"])
+            self.assertIs(handle, part)
+            resolved = str(template.resolve())
+            self.assertEqual(events, [("observe", resolved), ("load", resolved), ("observe", resolved)])
+
+    @mock.patch.object(windows_parts.sys, "platform", "win32")
     def test_create_part_missing_template_does_not_call_newdocument(self):
         app = mock.Mock()
         result, handle = windows_parts.create_part_windows_with_handle(
