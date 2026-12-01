@@ -42,3 +42,16 @@ class FlatnessTests(TestCase):
         self.model.GetAttachedEntities3 = [dispatch()]
         with self.assertRaisesRegex(RuntimeError, "same native face"):
             self.read()
+
+    def test_mixed_attachments_are_rejected(self):
+        self.model.GetAttachedEntities3 = [self.face, dispatch()]
+        with self.assertRaisesRegex(RuntimeError, "same native face"):
+            self.read()
+
+    def test_tiny_positive_pmi_cannot_match_a_nonpositive_native_value(self):
+        self.box.TolValue = 1e-13
+        for tolerance in (0.0, -1e-13):
+            with self.subTest(tolerance=tolerance):
+                self.part.GetAnnotations[0].Tolerance = tolerance
+                with self.assertRaisesRegex(RuntimeError, "millimeter"):
+                    self.read()

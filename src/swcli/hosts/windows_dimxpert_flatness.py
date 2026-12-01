@@ -65,8 +65,8 @@ def _read_flatness(app, document, name):
     model_annotation = matches[0]
     attached = _com_value(model_annotation, "GetAttachedEntities3")
     checked(_com_value(model_annotation, "GetType") == GTOL_ANNOTATION_TYPE
-            and isinstance(attached, (list, tuple))
-            and any(target is not None and _same(app, _dispatch(target), face) for target in attached),
+            and isinstance(attached, (list, tuple)) and attached
+            and all(target is not None and _same(app, _dispatch(target), face) for target in attached),
             "model geometric tolerance does not attach to the same native face")
     pmi = _com_value(model_annotation, "GetPMIData")
     checked(pmi is not None, "flatness requires a model PMI frame")
@@ -81,7 +81,8 @@ def _read_flatness(app, document, name):
     checked(type(magnitude) is float and isfinite(magnitude) and magnitude > 0
             and _com_value(box, "GetTolTypes") is None
             and _com_value(box, "Unit") == PMI_MM
-            and type(tolerance) is float and isclose(magnitude, tolerance, rel_tol=1e-12, abs_tol=1e-12)
+            and type(tolerance) is float and isfinite(tolerance) and tolerance > 0
+            and isclose(magnitude, tolerance, rel_tol=1e-12)
             and _com_value(_dispatch(document.GetUserUnit(0)), "GetConversionFactor") == 1000.0,
             "expected matching native and PMI flatness values in a millimeter document")
     return {"annotation_name": annotation_name, "annotation_type": FLATNESS_TYPE,
