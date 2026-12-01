@@ -160,7 +160,7 @@ def _preserve_preference_receipt(response, operation, result, error):
 def _preserve_table_or_detail_receipt(response, operation, result, error):
     """Retain this request's trusted table or detail mutation after a worker late fault."""
     if (operation not in (*TABLE_WRITE_OPERATIONS, "drawing.bom.insert", "drawing.bom.edit",
-                          "drawing.detail-create", "drawing.section-create")
+                          "drawing.detail-create", "drawing.section-create", "drawing.detail-label-set")
             or not isinstance(result, dict)
             or type(result.get("action")) is not str or result["action"] != operation):
         return response
@@ -174,7 +174,7 @@ def _preserve_table_or_detail_receipt(response, operation, result, error):
     partial = dict(result)
     partial["ok"] = False
     partial["mutation"] = dict(mutation)
-    if operation in ("drawing.detail-create", "drawing.section-create"):
+    if operation in ("drawing.detail-create", "drawing.section-create", "drawing.detail-label-set"):
         partial["verified"] = False
     worker_error = {"type": type(error).__name__, "message": _safe_error_text(error)}
     previous = result.get("error")

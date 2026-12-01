@@ -97,6 +97,59 @@ def _detail(app, handles, parent, result, label, source_path, configuration):
                             parent_sketch_circle_m=[x, y, radius])
 
 
+
+def drawing_detail_label_set_windows(*, app, document, sheet, parent_view, source_path,
+                                     configuration, label, replacement):
+    result = dict(ok=False, action="drawing.detail-label-set", cleanup_errors=[], verified=False,
+                  mutation=dict(attempted=False, may_have_changed=False))
+    target = dict(sheet=sheet, parent_view=parent_view, source_path=source_path,
+                  configuration=configuration)
+    try:
+        _active(app, document)
+        require(_get(document, "IsOpenedReadOnly") is False
+                and _get(document, "IsOpenedViewOnly") is False
+                and _get(document, "GetEditSheet") is True, "drawing must be writable in sheet mode")
+        require(_get(document, "ActiveDrawingView") is None, "finish active drawing view editing")
+        handles, parent, _ = _target(document, result, **target)
+        _detail(app, handles, parent, result, label, source_path, configuration)
+        before = result["detail"]
+        result["previous_label"] = label
+        if label != replacement:
+            labels = [_get(_get(view, "GetDetail"), "GetLabel") for view in handles
+                      if _get(view, "Type") == DETAIL_VIEW_TYPE]
+            require(replacement not in labels, "replacement detail label already exists on the sheet")
+            handle = handles[result["views"].index(before["view"])]
+            circle = _get(handle, "GetDetail")
+            result["mutation"] = dict(attempted=True, may_have_changed=True)
+            status = _call(circle, "SetLabel", replacement)
+            require(status is not False, "native detail label setter returned false")
+            require(_get(document, "EditRebuild3") is True, "detail label rebuild failed")
+            handles, parent, _ = _target(document, result, **target)
+            _detail(app, handles, parent, result, replacement, source_path, configuration)
+            after = result["detail"]
+            current = handles[result["views"].index(after["view"])]
+            require(_same(app, current, handle), "replacement label resolved to a different view")
+            require(_close(after["parent_sketch_circle_m"], before["parent_sketch_circle_m"]),
+                    "detail profile changed during label edit")
+            for key in ("position", "scale", "transform"):
+                require(_close(after["view"][key], before["view"][key]),
+                        f"detail {key} changed during label edit")
+            _healthy(document)
+            require(_get(document, "GetSaveFlag") is True, "label change did not dirty drawing")
+        result.update(ok=True, verified=True)
+    except Exception as error:
+        result["error"] = _error(error)
+        if result["mutation"]["attempted"]:
+            result.pop("detail", None)
+            try:
+                handles, parent, _ = _target(document, result, **target)
+                _detail(app, handles, parent, result, replacement, source_path, configuration)
+            except Exception as observed_error:
+                result["cleanup_errors"].append(dict(stage="observe-detail-label",
+                                                     error=str(observed_error)))
+    return result
+
+
 def _section(app, handles, parent, result, label, source_path, configuration):
     matches = []
     for handle, record in zip(handles, result["views"]):

@@ -246,6 +246,12 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         "drawing.detail", _DRAWING_DETAIL_TARGET, required=tuple(_DRAWING_DETAIL_TARGET),
         document_id="required", expected_update_stamp="required",
     ),
+    "drawing.detail-label-set": _operation(
+        "drawing.detail-label-set", {**_DRAWING_DETAIL_TARGET, "replacement": _DRAWING_DETAIL_TARGET["label"]},
+        required=(*_DRAWING_DETAIL_TARGET, "replacement"), temporary_activation=True,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Set the label of an existing circular detail view identified by its current label.",
+    ),
     "drawing.detail-create": _operation(
         "drawing.detail-create", {**_DRAWING_DETAIL_TARGET, **_DRAWING_DETAIL_GEOMETRY},
         required=(*_DRAWING_DETAIL_TARGET, *_DRAWING_DETAIL_GEOMETRY), temporary_activation=True,
@@ -1271,7 +1277,8 @@ def validate_operation_request(
                 raise ValueError("drawing creation requires explicit template and projection")
         elif "projection" in parameters:
             raise ValueError("projection is only supported for drawing creation")
-    if operation in ("drawing.detail", "drawing.detail-create", "drawing.section", "drawing.section-create"):
+    if operation in ("drawing.detail", "drawing.detail-create", "drawing.detail-label-set",
+                     "drawing.section", "drawing.section-create"):
         import ntpath
         import re
 
@@ -1284,6 +1291,11 @@ def validate_operation_request(
             raise ValueError("drawing detail requires an absolute Windows source path")
         if re.fullmatch(r"[A-Z]", parameters["label"]) is None:
             raise ValueError("detail label must be one uppercase ASCII letter")
+        if operation == "drawing.detail-label-set":
+            if re.fullmatch(r"[A-Z]", parameters["replacement"]) is None:
+                raise ValueError("replacement label must be one uppercase ASCII letter")
+            if type(lease_id) is not str or re.fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
+                raise ValueError("detail label edit requires an exact l-... lease token")
         if operation.endswith("-create"):
             if type(lease_id) is not str or re.fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
                 raise ValueError("derived view creation requires an exact l-... lease token")

@@ -426,6 +426,10 @@ _RESULT_FIELDS = {
     "drawing.section": (DRAWING_SECTION_FIELDS, DRAWING_SECTION_REQUIRED),
     "drawing.section-create": (DRAWING_SECTION_FIELDS, DRAWING_SECTION_REQUIRED),
     "drawing.detail": (DRAWING_DETAIL_FIELDS, DRAWING_DETAIL_REQUIRED),
+    "drawing.detail-label-set": (
+        {**DRAWING_DETAIL_FIELDS, "previous_label": {"type": "string", "pattern": "^[A-Z]$"}},
+        (*DRAWING_DETAIL_REQUIRED, "previous_label"),
+    ),
     "drawing.detail-create": (DRAWING_DETAIL_FIELDS, DRAWING_DETAIL_REQUIRED),
     "drawing.standard-views": ({
         "coordinate_system": {"const": "sheet"},
@@ -3661,19 +3665,23 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
-    if name in ("drawing.detail", "drawing.detail-create", "drawing.section", "drawing.section-create") and result["ok"] is True:
+    if name in ("drawing.detail", "drawing.detail-create", "drawing.detail-label-set",
+                "drawing.section", "drawing.section-create") and result["ok"] is True:
         create = name.endswith("-create")
         section = name.startswith("drawing.section")
         detail = result["section" if section else "detail"]
+        label_edit = name == "drawing.detail-label-set"
+        changed = create or (label_edit and result["previous_label"] != detail["label"])
         views = result["views"]
         parent = [view for view in views if view["name"] == detail["parent_view"]]
         if (result["verified"] is not True or result["cleanup_errors"]
-                or result["mutation"] != {"attempted": create, "may_have_changed": create}
+                or result["mutation"] != {"attempted": changed, "may_have_changed": changed}
                 or result["document"]["type"] != 3
                 or len(parent) != 1 or detail["view"] == parent[0]
                 or views.count(detail["view"]) != 1
                 or (not section and detail["parent_sketch_circle_m"][2] <= 0)
-                or (create and (len(views) != 4 or not result["document"]["modified"]))):
+                or (changed and not result["document"]["modified"])
+                or (create and len(views) != 4)):
             raise OperationResultInvalid(name + ": inconsistent derived view evidence")
     if name in ("document.detailing-part-slot-option-set", "document.detailing-assembly-option-set") and result["ok"] is True:
         before, after, field = result["before"], result["options"], result["field"]

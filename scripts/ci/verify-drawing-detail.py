@@ -34,7 +34,7 @@ class DetailSmoke(drawing_base.DrawingSmoke):
                 "expected a fresh, clean, resolved drawing opened read-only")
         return document
 
-    def run_detail(self, template, kind="detail"):
+    def run_detail(self, template, kind="detail", *, edit_label=False):
         self.record["host"] = self.health()["host"]
         self.require_empty()
         source = self.create()
@@ -79,6 +79,24 @@ class DetailSmoke(drawing_base.DrawingSmoke):
                     and all(math.isclose(a, b, abs_tol=1e-6)
                             for a, b in zip(evidence["parent_sketch_circle_m"], (.020, .015, .005))),
                     "detail geometry mismatch")
+        if edit_label:
+            stamp = inserted["document"]["update_stamp"]
+            self.command("drawing", "detail-label-set", *target, "--replacement", "B",
+                         "--if-update-stamp", stamp + 1, document=drawing, lease=lease,
+                         expected_error="DocumentUpdateConflict")
+            same = self.write("drawing", "detail-label-set", *target, "--replacement", "A",
+                              "--if-update-stamp", stamp, document=drawing)
+            require(same["mutation"] == {"attempted": False, "may_have_changed": False}
+                    and same["detail"] == evidence, "same-label request changed the detail")
+            inserted = self.write("drawing", "detail-label-set", *target, "--replacement", "B",
+                                  "--if-update-stamp", same["document"]["update_stamp"], document=drawing)
+            renamed = inserted["detail"]
+            require(inserted["verified"] and inserted["previous_label"] == "A"
+                    and renamed["label"] == "B" and renamed["parent_view"] == front["name"]
+                    and renamed["parent_sketch_circle_m"] == evidence["parent_sketch_circle_m"],
+                    "detail label write verification failed")
+            evidence = renamed
+            target = (*target[:-1], "B")
         native = self.save_native(drawing, f"{kind}-fixture.SLDDRW")
         drawing_hash = hashlib.sha256(native.read_bytes()).hexdigest()
         self.close(drawing)
@@ -106,12 +124,15 @@ class DetailSmoke(drawing_base.DrawingSmoke):
         self.record["host_after"] = self.health()["host"]
         require(self.record["host_after"]["process_id"] == self.record["host"]["process_id"],
                 "detail gate replaced SOLIDWORKS")
+        if edit_label:
+            self.record["cases"].append("circular-detail-label")
         self.record["cases"].append("straight-section" if kind == "section" else "circular-detail")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--derived-view", choices=("detail", "section"), default="detail")
+    parser.add_argument("--edit-label", action="store_true")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--host-output-dir", type=base.host_directory)
     parser.add_argument("--drawing-template", type=base.host_directory, required=True)
@@ -119,6 +140,8 @@ def main(argv=None):
     parser.add_argument("--endpoint", default=os.environ.get("SWCLI_ENDPOINT", base.DEFAULT_ENDPOINT))
     parser.add_argument("--request-timeout", type=base.request_timeout, default=30)
     args = parser.parse_args(argv)
+    if args.edit_label and args.derived_view != "detail":
+        parser.error("--edit-label requires the circular detail fixture")
     directory = args.output_dir.expanduser().resolve()
     host = base.host_directory(args.host_output_dir or str(directory))
     directory.mkdir(parents=True, exist_ok=True)
@@ -129,7 +152,7 @@ def main(argv=None):
     with smoke.record_path.open("x", encoding="utf-8") as stream:
         json.dump(smoke.record, stream)
     try:
-        smoke.run_detail(args.drawing_template, args.derived_view)
+        smoke.run_detail(args.drawing_template, args.derived_view, **({"edit_label": True} if args.edit_label else {}))
     except Exception as error:
         smoke.record["error"] = {"type": type(error).__name__, "message": str(error)}
         raise

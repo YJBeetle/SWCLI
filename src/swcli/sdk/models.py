@@ -432,6 +432,35 @@ class DrawingDetailResult(_DrawingDetailResultRequired, total=False):
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
+class DrawingDetailLabelSetParameters(TypedDict):
+    sheet: str
+    parent_view: str
+    source_path: str
+    configuration: str
+    label: str
+    replacement: str
+
+
+class _DrawingDetailLabelSetResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.detail-label-set']
+
+
+class DrawingDetailLabelSetResult(_DrawingDetailLabelSetResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    parent_native_type: int
+    sheet: DocumentCreateResultSheet
+    views: List[DocumentCreateResultViewsItem]
+    detail: DrawingDetailResultDetail
+    mutation: DrawingBomEditResultMutation
+    verified: bool
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    previous_label: str
+
+
 class DrawingDetailCreateParameters(TypedDict):
     sheet: str
     parent_view: str
