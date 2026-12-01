@@ -3,17 +3,19 @@ import argparse
 import hashlib
 import math
 from pathlib import Path
+import time
 import traceback
 
 from gate_support.revolve_direction import Evidence, require, require_clean_reopen, require_native_ok
-from gate_support.revolve_direction_native import NativeBackend
 
+from swcli.hosts.windows import _com_value, wait_windows_host_ready
 from swcli.hosts.windows_cuts import cut_extrude_sketch_windows_with_handle
 from swcli.hosts.windows_documents import _diagnose_features, open_windows_document_with_handle
 from swcli.hosts.windows_entity_observation import observe_part_faces_with_handles
 from swcli.hosts.windows_feature_inspection import _same, _types
 from swcli.hosts.windows_features import extrude_sketch_windows_with_handle
 from swcli.hosts.windows_fillets import _null_dispatch, _volume
+from swcli.hosts.windows_native_files import save_as_native_windows
 from swcli.hosts.windows_parts import create_part_windows_with_handle
 from swcli.hosts.windows_sketches import (
     _features,
@@ -132,7 +134,7 @@ def write(backend, record, evidence):
     seed = fixture(backend, record, evidence)
     doc, app, get = backend.document, backend.app, backend.value
     record["before"] = geometry(backend, (10,))
-    record["original"] = backend.save({}, filename="original.SLDPRT")
+    record["original"] = backend.save("original.SLDPRT")
     evidence.save(record)
     check_saved(record["original"], "save original")
     plane = _standard_plane(doc, "right", primary_only=True)
@@ -177,7 +179,7 @@ def write(backend, record, evidence):
             "feature diagnostics incomplete or unhealthy")
     require(digest(Path(record["original"]["path"])) == record["original"]["file_sha256"],
             "original saved part changed")
-    record["mirrored"] = backend.save({}, filename="mirror.SLDPRT")
+    record["mirrored"] = backend.save("mirror.SLDPRT")
     evidence.save(record)
     check_saved(record["mirrored"], "save mirror")
     check_saved(record["original"], "preserved original")
@@ -192,7 +194,6 @@ def reopen(backend, writer, record, evidence):
         require(digest(path) == expected_hash, key + " changed before reopening")
         receipt, backend.document = open_windows_document_with_handle(
             str(path), app=app, read_only=True, mode="resolved")
-        backend.close_attempted = False
         doc = backend.document
         result = record[key] = dict(open=receipt, file_sha256=expected_hash)
         evidence.save(record)
@@ -235,12 +236,76 @@ def read_mirror_members(pythoncom, path):
     return members
 
 
+class MirrorSession:
+    value = staticmethod(_com_value)
+
+    def __init__(self, root):
+        self.root = root
+        self.app = self.document = self.pythoncom = None
+
+    def attach(self, pid):
+        import pythoncom
+        import win32com.client as client
+        from swcli.host_processes import solidworks_process_ids
+
+        pythoncom.CoInitialize()
+        self.pythoncom = pythoncom
+        deadline = time.monotonic() + 100
+        while True:
+            try:
+                app = client.GetActiveObject("SldWorks.Application")
+                break
+            except pythoncom.com_error as error:
+                if (error.hresult & 0xFFFFFFFF) != 0x800401E3 or time.monotonic() >= deadline:
+                    raise
+                time.sleep(.25)
+        require(self.value(app, "GetProcessID") == pid and solidworks_process_ids() == [pid],
+                "ROT and process inventory must identify the supervisor-owned CAD")
+        self.app = app
+        wait_windows_host_ready(app, timeout_seconds=120)
+        revision = self.value(app, "RevisionNumber")
+        require(revision == "33.5.0" and not self.value(app, "GetDocuments"),
+                "empty SOLIDWORKS 33.5.0 host required")
+        return dict(process_id=pid, revision=revision)
+
+    def save(self, filename):
+        path = self.root / filename
+        require(not path.exists(), "fresh output file required")
+        result = save_as_native_windows(str(path), document=self.document)
+        present = path.is_file()
+        return dict(path=str(path), save=result,
+                    file_size_bytes=path.stat().st_size if present else 0,
+                    file_sha256=digest(path) if present else None)
+
+    def close(self):
+        document, self.document = self.document, None
+        self.app.CloseDoc(self.value(document, "GetTitle"))
+        require(not self.value(self.app, "GetDocuments"), "owned part did not close")
+
+    def cleanup(self, evidence):
+        errors = []
+
+        def clean(name, function):
+            try:
+                evidence.call(name, function, required=False)
+            except Exception as error:
+                errors.append(dict(stage=name, error=str(error)))
+
+        if self.document is not None:
+            clean("close-owned-part", self.close)
+        if self.app is not None:
+            clean("exit-owned-cad", lambda: self.value(self.app, "ExitApp"))
+        if self.pythoncom is not None:
+            clean("CoUninitialize", self.pythoncom.CoUninitialize)
+        return errors
+
+
 def main(argv=None):
     import json
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--swconst", type=Path, required=True)
+    parser.add_argument("--host-pid", type=int, required=True)
     parser.add_argument("--sldworks", type=Path, required=True)
     parser.add_argument("--source-commit", required=True)
     parser.add_argument("--writer-receipt", type=Path)
@@ -248,11 +313,10 @@ def main(argv=None):
     root = args.output_dir.resolve()
     root.mkdir(parents=True, exist_ok=False)
     evidence = Evidence(root)
-    backend = NativeBackend(root, args.swconst, args.sldworks)
-    backend.call = evidence.call
+    backend = MirrorSession(root)
     record = dict(source_commit=args.source_commit, success=False)
     try:
-        record["host"] = evidence.call("start-owned-host", backend.start)
+        record["host"] = evidence.call("attach-owned-host", lambda: backend.attach(args.host_pid))
         record["mirror_typelib"] = evidence.call("inspect-mirror-typelib",
             lambda: read_mirror_members(backend.pythoncom, args.sldworks))
         evidence.save(record)
@@ -274,7 +338,7 @@ def main(argv=None):
         raise
     finally:
         evidence.save(record)
-        record["cleanup_errors"] = backend.cleanup()
+        record["cleanup_errors"] = backend.cleanup(evidence)
         record["success"] = record["success"] and not record["cleanup_errors"]
         evidence.save(record)
     return 0 if record["success"] else 1
