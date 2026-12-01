@@ -3527,6 +3527,46 @@ class FeatureLinearPatternResult(_FeatureLinearPatternResultRequired, total=Fals
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
+class FeatureCircularPatternParameters(TypedDict):
+    feature_id: str
+    entity_id: str
+    pitch_deg: float
+    total_instances: int
+
+
+class FeatureCircularPatternResultVerification(TypedDict):
+    passed: Literal[True]
+    seed_matches: Literal[True]
+    axis_matches: Literal[True]
+    pitch_deg: Literal[30]
+    total_instances: Literal[3]
+    hole_centers_xy_mm: List[List[float]]
+
+
+class _FeatureCircularPatternResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.circular-pattern']
+
+
+class FeatureCircularPatternResult(_FeatureCircularPatternResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    entity_id: str
+    feature_id: str
+    total_instances: Literal[3]
+    mutation: FeatureSweepResultMutation
+    feature: FeatureSweepResultFeature
+    rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
+    before_volume_mm3: float
+    after_volume_mm3: float
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    pitch_deg: Literal[30]
+    verification: FeatureCircularPatternResultVerification
+
+
 class FeatureChamferParameters(TypedDict):
     entity_id: str
     distance_mm: float

@@ -1506,6 +1506,19 @@ def feature_linear_pattern(context: OperationContext, values: Dict[str, Any]) ->
                                 ("feature_id", "pitch_mm", "total_instances"), create)
 
 
+@_register_handler
+def feature_circular_pattern(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_circular_patterns import create_circular_pattern
+
+    seed = context.documents.resolve_feature(context.entry, values["feature_id"])
+
+    def create(*, app, document, binding, **unused):
+        return create_circular_pattern(app=app, document=document, binding=binding, seed=seed)
+
+    return _create_edge_feature(context, values, "feature.circular-pattern",
+                                ("feature_id", "pitch_deg", "total_instances"), create)
+
+
 def _create_edge_feature(context, values, action, fields, create):
     from ..hosts.windows_feature_inspection import _state
 
@@ -2181,7 +2194,7 @@ def execute_operation(
             source_lease = documents.active_lease(source)
             if source_lease is not None and source_lease["session_id"] != session_id:
                 raise DocumentLeaseConflict("the source model is leased by another session")
-        if operation in ("feature.fillet", "feature.chamfer", "feature.linear-pattern"):
+        if operation in ("feature.fillet", "feature.chamfer", "feature.linear-pattern", "feature.circular-pattern"):
             from ..hosts.windows_feature_inspection import _state
 
             if context.entry.entities is None:

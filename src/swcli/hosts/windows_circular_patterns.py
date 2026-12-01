@@ -69,7 +69,7 @@ def verify_fixture_axis(app, extension, binding, rows, handles):
     return (z > 0) == aligned
 
 
-def _fixture_axis_binding(app, document):
+def _fixture_axis_binding(app, document, binding=None):
     from .windows import _com_value as get
     from .windows_edge_observation import observe_part_edges_with_handles
 
@@ -78,7 +78,8 @@ def _fixture_axis_binding(app, document):
     rows = observation["edges"]
     candidates = [binding for row, binding in zip(rows, handles) if _chamfer_line(row) == AXIS_EDGE_MM]
     _check(len(candidates) == 1, "expected exactly one calibrated axis edge")
-    binding = candidates[0]
+    if binding is None:
+        binding = candidates[0]
     points_up = verify_fixture_axis(app, get(document, "Extension"), binding, rows, handles)
     return binding, points_up
 
@@ -99,7 +100,7 @@ def _settings(reverse):
                 Spacing=math.radians(PITCH_DEGREES), ReverseDirection=reverse)
 
 
-def observe_fixture_pattern(app, document, feature, seed, binding, reverse):
+def observe_fixture_pattern(app, document, feature, seed, binding, reverse, *, cleanup_errors=None):
     from .windows import _com_value as get
     from .windows_entity_references import resolve_verified_reference
     from .windows_fillets import _null_dispatch
@@ -123,13 +124,25 @@ def observe_fixture_pattern(app, document, feature, seed, binding, reverse):
         extension = get(document, "Extension")
         axis = resolve_verified_reference(extension, binding.reference)
         _check(axis is not None and _same(app, get(data, "Axis"), axis), "native axis identity differs")
-        return dict(settings=actual, counts=counts, axis_type=get(data, "GetAxisType"),
-                    axis_edge_mm=AXIS_EDGE_MM, axis_matches=True, seed_matches=True)
-    finally:
+        proof = dict(settings=actual, counts=counts, axis_type=get(data, "GetAxisType"),
+                     axis_edge_mm=AXIS_EDGE_MM, axis_matches=True, seed_matches=True)
+    except Exception:
+        try:
+            data.ReleaseSelectionAccess()
+        except Exception as cleanup:
+            if cleanup_errors is not None:
+                cleanup_errors.append(dict(stage="ReleaseSelectionAccess", error=str(cleanup)))
+        raise
+    try:
         data.ReleaseSelectionAccess()
+    except Exception as cleanup:
+        if cleanup_errors is not None:
+            cleanup_errors.append(dict(stage="ReleaseSelectionAccess", error=str(cleanup)))
+        raise
+    return proof
 
 
-def create_fixture_pattern(app, document, seed, feature_id, record):
+def create_fixture_pattern(app, document, seed, feature_id, record, *, binding=None, created=None):
     from .windows import _com_value as get
     from .windows_documents import _diagnose_features
     from .windows_feature_depth import _running_command
@@ -146,12 +159,12 @@ def create_fixture_pattern(app, document, seed, feature_id, record):
            "active, idle single-configuration part required")
     selection = get(document, "SelectionManager")
     _check(selection.GetSelectedObjectCount2(-1) == 0, "selection must be empty")
-    _check(_types(seed)[1] == "Cut" and _seed_is_unique(app, document, seed), "exact sole Cut required")
+    _check(_types(seed)[1] == "Cut" and _seed_is_unique(app, document, seed, pattern_type="CirPattern"), "exact sole Cut required")
     cut = get(seed, "GetDefinition")
     _check(cut.GetEndCondition(True) == 0 and get(cut, "BothDirections") is False
            and _near(cut.GetDepth(True), .004, 1e-12), "calibrated blind Cut required")
     record["before"] = observe_fixture_holes(app, document, 1)
-    binding, points_up = _fixture_axis_binding(app, document)
+    binding, points_up = _fixture_axis_binding(app, document, binding)
     reverse = not points_up
     record["axis_points_up"] = points_up
     manager = get(document, "FeatureManager")
@@ -165,6 +178,7 @@ def create_fixture_pattern(app, document, seed, feature_id, record):
                and _same(app, selection.GetSelectedObject6(1, 4), seed)
                and _state(app, document)[0] == before, "selected axis, seed or state differs")
 
+    record["selection_owned"] = True
     try:
         _check(binding.edge.Select4(False, select_data) is True and seed.Select2(True, 4) is True,
                "exact axis and seed selection failed")
@@ -178,6 +192,8 @@ def create_fixture_pattern(app, document, seed, feature_id, record):
         feature = native_call("circular-pattern-calibration", "CreateFeature",
                               lambda: manager.CreateFeature(definition))
         record["creation_returned"] = feature is not None
+        if feature is not None and created is not None:
+            created.append(feature)
         _check(feature is not None and get(feature, "GetTypeName2") == "CirPattern",
                "native pattern was not created")
     except Exception:
@@ -186,11 +202,76 @@ def create_fixture_pattern(app, document, seed, feature_id, record):
         except Exception as cleanup:
             record["selection_cleanup_error"] = str(cleanup)
         raise
-    document.ClearSelection2(True)
+    try:
+        document.ClearSelection2(True)
+    except Exception as exc:
+        record["selection_cleanup_error"] = str(exc)
+        raise
     _check(get(document, "EditRebuild3") is True, "native rebuild failed")
+    record["rebuilt"] = True
     diagnostics = _diagnose_features(document, 200)
     _check(diagnostics["healthy"] and not diagnostics["truncated"], "rebuild diagnostics failed")
     record["diagnostics"] = diagnostics
-    record["definition"] = observe_fixture_pattern(app, document, feature, seed, binding, reverse)
+    record["definition"] = observe_fixture_pattern(
+        app, document, feature, seed, binding, reverse, cleanup_errors=record.setdefault("cleanup_errors", []),
+    )
     record["after"] = observe_fixture_holes(app, document, TOTAL_INSTANCES)
     return feature
+
+
+# Confirmed by the SOLIDWORKS 2025 SP5.0 installed swconst type library.
+_CIRCULAR_PATTERN = 5
+
+
+def create_circular_pattern(*, app, document, binding, seed):
+    from .windows import _com_value as get, _error
+    from .windows_feature_inspection import _state
+
+    result = dict(ok=False, action="feature.circular-pattern", cleanup_errors=[])
+    record, created = {}, []
+    before = None
+    try:
+        before, edit, foreground = _state(app, document)
+        before_count = get(document, "SelectionManager").GetSelectedObjectCount2(-1)
+        create_fixture_pattern(app, document, seed, _CIRCULAR_PATTERN, record,
+                               binding=binding, created=created)
+        result["verification"] = dict(
+            passed=True, seed_matches=True, axis_matches=True, pitch_deg=PITCH_DEGREES,
+            total_instances=TOTAL_INSTANCES, hole_centers_xy_mm=[list(pair) for pair in record["after"]["centers_mm"]],
+        )
+    except Exception as exc:
+        result["error"] = _error(exc)
+    finally:
+        attempted = record.get("create_attempted", False)
+        result["mutation"] = dict(attempted=attempted, creation_returned=record.get("creation_returned", False),
+                                  may_have_changed=attempted)
+        result["cleanup_errors"].extend(record.get("cleanup_errors", ()))
+        if "selection_cleanup_error" in record:
+            result["cleanup_errors"].append(dict(stage="ClearSelection2", error=record["selection_cleanup_error"]))
+        if before is not None:
+            try:
+                after, edit_after, foreground_after = _state(app, document)
+                if after["update_stamp"] != before["update_stamp"]:
+                    result["mutation"]["may_have_changed"] = True
+                _check(after["configuration"] == before["configuration"] and _same(app, edit, edit_after)
+                       and _same(app, foreground, foreground_after), "document state changed")
+                if record.get("selection_owned"):
+                    _check(get(document, "SelectionManager").GetSelectedObjectCount2(-1) == before_count,
+                           "owned selection was not cleared")
+            except Exception as exc:
+                result["cleanup_errors"].append(dict(stage="verify-restoration", error=str(exc)))
+    if created:
+        try:
+            result["feature"] = dict(name=get(created[0], "Name"), type=get(created[0], "GetTypeName2"))
+        except Exception as exc:
+            result.setdefault("error", _error(exc))
+    for phase, field in (("before", "before_volume_mm3"), ("after", "after_volume_mm3")):
+        if phase in record:
+            result[field] = record[phase]["volume_mm3"]
+    for field in ("rebuilt", "diagnostics"):
+        if field in record:
+            result[field] = record[field]
+    if result["cleanup_errors"]:
+        result.setdefault("error", dict(type="PatternRestorationFailed", message="native cleanup failed"))
+    result["ok"] = "error" not in result
+    return result, created[0] if created else None

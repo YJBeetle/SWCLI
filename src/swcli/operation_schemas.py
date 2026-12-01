@@ -830,6 +830,17 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         required=("feature_id", "entity_id", "pitch_mm", "total_instances"),
         temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
     ),
+    "feature.circular-pattern": _operation(
+        "feature.circular-pattern",
+        {
+            "feature_id": _string(pattern="^f-[a-z0-9]{6}$"),
+            "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
+            "pitch_deg": _number(minimum=30, maximum=30),
+            "total_instances": _integer(minimum=3, maximum=3),
+        },
+        required=("feature_id", "entity_id", "pitch_deg", "total_instances"),
+        temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
     "feature.chamfer": _operation(
         "feature.chamfer",
         {
@@ -1095,7 +1106,7 @@ def validate_operation_request(
     )
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
-    if operation in ("feature.chamfer", "feature.linear-pattern"):
+    if operation in ("feature.chamfer", "feature.linear-pattern", "feature.circular-pattern"):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
         if type(expected_update_stamp) is not int or expected_update_stamp < 0:

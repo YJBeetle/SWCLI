@@ -1892,6 +1892,22 @@ _PATTERN_FIELDS = {
         {"stage": STRING, "error": STRING}, ("stage", "error"))},
 }
 _RESULT_FIELDS["feature.linear-pattern"] = (_PATTERN_FIELDS, tuple(_PATTERN_FIELDS))
+_CIRCULAR_VERIFICATION = ("passed", "seed_matches", "axis_matches", "pitch_deg",
+                          "total_instances", "hole_centers_xy_mm")
+_CIRCULAR_FIELDS = {
+    **{key: value for key, value in _PATTERN_FIELDS.items() if key not in ("pitch_mm", "verification")},
+    "pitch_deg": {"const": 30},
+    "verification": _object({
+        **{key: {"const": True} for key in _CIRCULAR_VERIFICATION[:3]},
+        "pitch_deg": {"const": 30},
+        "total_instances": {"const": 3},
+        "hole_centers_xy_mm": {"type": "array", "minItems": 3, "maxItems": 3, "items": {
+            "type": "array", "minItems": 2, "maxItems": 2, "items": NUMBER,
+        }},
+    }, _CIRCULAR_VERIFICATION),
+}
+_RESULT_FIELDS["feature.circular-pattern"] = (_CIRCULAR_FIELDS, tuple(_CIRCULAR_FIELDS))
+
 
 
 
@@ -2191,10 +2207,11 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "else": {"properties": {"mutation": {"properties": {
                 "attempted": {"const": False}, "may_have_changed": {"const": False}}}}},
         }]
-    if name == "feature.linear-pattern":
+    if name in ("feature.linear-pattern", "feature.circular-pattern"):
+        feature_type = "LPattern" if name == "feature.linear-pattern" else "CirPattern"
         schema["then"]["properties"] = {
             "feature": {"required": ["name", "type", "feature_id"],
-                        "properties": {"type": {"const": "LPattern"}}},
+                        "properties": {"type": {"const": feature_type}}},
             "mutation": {"properties": {key: {"const": True} for key in _PATTERN_MUTATION}},
             "rebuilt": {"const": True},
             "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False},
@@ -3848,6 +3865,23 @@ def validate_operation_result(name: str, result: Any) -> None:
                 or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
                 or not isclose(result["after_volume_mm3"], 18000 - 48 * pi, rel_tol=0, abs_tol=1e-5)):
             raise OperationResultInvalid("feature.linear-pattern: inconsistent seed, centers or volume")
+    if name == "feature.circular-pattern" and result["ok"] is True:
+        from math import pi, sqrt
+
+        diagonal = sqrt(3)
+        centers = (
+            (-30 + (11 - 3 * diagonal) / 2, -15 + (11 * diagonal + 3) / 2),
+            (-30 + (11 * diagonal - 3) / 2, -15 + (11 + 3 * diagonal) / 2),
+            (-19, -12),
+        )
+        actual_centers = result["verification"]["hole_centers_xy_mm"]
+        if (result["feature_id"] == result["feature"]["feature_id"]
+                or any(not isclose(value, target, rel_tol=0, abs_tol=1e-5)
+                       for actual, expected in zip(actual_centers, centers)
+                       for value, target in zip(actual, expected))
+                or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
+                or not isclose(result["after_volume_mm3"], 18000 - 48 * pi, rel_tol=0, abs_tol=1e-5)):
+            raise OperationResultInvalid("feature.circular-pattern: inconsistent seed, centers or volume")
     if name == "feature.chamfer" and result["ok"] is True:
         proof = result["verification"]
         if (result["distance_mm"] != 2.54

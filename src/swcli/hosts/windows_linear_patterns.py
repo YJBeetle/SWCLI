@@ -45,14 +45,14 @@ def _geometry(faces, volume, centers):
     return holes
 
 
-def _seed_is_unique(app, document, seed):
+def _seed_is_unique(app, document, seed, *, pattern_type="LPattern"):
     feature = get(document, "FirstFeature")
     cuts = []
     for _ in range(200):
         if feature is None:
             return len(cuts) == 1 and _same(app, cuts[0], seed)
         kind = _types(feature)[1]
-        if kind == "LPattern":
+        if kind == pattern_type:
             return False
         if kind == "Cut":
             cuts.append(feature)

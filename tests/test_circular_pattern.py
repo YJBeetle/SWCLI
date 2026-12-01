@@ -52,3 +52,84 @@ class CircularPatternGeometryTests(unittest.TestCase):
             capture.return_value = other.reference
             with self.assertRaisesRegex(RuntimeError, "exact calibrated vertical edge"):
                 native.verify_fixture_axis(None, None, axis, rows, handles)
+
+
+class CircularPatternContractTests(unittest.TestCase):
+    def test_typed_cli_sdk_and_mcp_preserve_required_context(self):
+        from unittest.mock import Mock
+
+        from swcli.cli import _typed_operation, build_parser
+        from swcli.mcp import DaemonBridge
+        from swcli.operation_schemas import validate_operation_request
+        from swcli.sdk._generated import FeatureOperations
+
+        operation = "feature.circular-pattern"
+        parameters = dict(feature_id="f-ab12cd", entity_id="e-ab12cd", pitch_deg=30, total_instances=3)
+        context = dict(document_id="d-ab12cd", expected_update_stamp=12, lease_id="l-ab12cd34ef56")
+        args = build_parser().parse_args([
+            "feature", "circular-pattern", "f-ab12cd", "e-ab12cd", "--pitch-deg", "30",
+            "--total-instances", "3", "--document", "d-ab12cd", "--if-update-stamp", "12",
+            "--lease", "l-ab12cd34ef56", "--json",
+        ])
+        self.assertEqual(_typed_operation(args), (operation, parameters, True, *context.values()))
+        validate_operation_request(operation, parameters, **context)
+        for invalid in (dict(pitch_deg=29), dict(total_instances=4), dict(entity_id="f-ab12cd")):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate_operation_request(operation, dict(parameters, **invalid), **context)
+        for field in context:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                validate_operation_request(operation, parameters, **dict(context, **{field: None}))
+
+        client = Mock()
+        FeatureOperations(client).circular_pattern(**parameters, **context)
+        client._execute.assert_called_once_with(operation, parameters, request_id=None, **context)
+
+        with patch("swcli.mcp.call_daemon", return_value={"success": True}) as call:
+            DaemonBridge(session_id="circular-test").call("execute", dict(
+                operation=operation, parameters=parameters, **context))
+        self.assertEqual(call.call_args.args, (operation, parameters))
+        for field, value in context.items():
+            self.assertEqual(call.call_args.kwargs[field], value)
+
+    def test_success_requires_distinct_feature_and_exact_center_multiset(self):
+        from swcli.result_schemas import OperationResultInvalid, validate_operation_result
+
+        operation = "feature.circular-pattern"
+        centers = [[-27.0980762113533, -3.97372055837117], [-21.9737205583712, -6.90192378864668], [-19, -12]]
+        result = dict(ok=True, action=operation, pitch_deg=30, total_instances=3,
+                      feature_id="f-ab12cd", entity_id="e-ab12cd",
+                      feature=dict(feature_id="f-c12345", name="Pattern1", type="CirPattern"),
+                      mutation=dict(attempted=True, creation_returned=True, may_have_changed=True),
+                      verification=dict(passed=True, seed_matches=True, axis_matches=True, pitch_deg=30,
+                                        total_instances=3, hole_centers_xy_mm=centers),
+                      rebuilt=True, diagnostics=dict(healthy=True, truncated=False, issue_count=0, issues=[],
+                                                      scanned_feature_count=5, limit=200),
+                      before_volume_mm3=18000 - 16 * math.pi, after_volume_mm3=18000 - 48 * math.pi,
+                      cleanup_errors=[])
+        validate_operation_result(operation, result)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(operation, dict(result, feature_id="f-c12345"))
+        with self.assertRaises(OperationResultInvalid):
+            duplicate = dict(result["verification"], hole_centers_xy_mm=[centers[0], centers[0], centers[2]])
+            validate_operation_result(operation, dict(result, verification=duplicate))
+
+    def test_partial_native_mutation_retains_exact_feature_and_first_error(self):
+        doc = SimpleNamespace(SelectionManager=SimpleNamespace(GetSelectedObjectCount2=lambda mark: 0))
+        feature = SimpleNamespace(Name="Pattern1", GetTypeName2="CirPattern")
+        state = dict(configuration="Default", update_stamp=12)
+
+        def fail_after_insert(app, document, seed, feature_id, record, *, binding, created):
+            record.update(create_attempted=True, creation_returned=True, selection_owned=True,
+                          cleanup_errors=[dict(stage="ReleaseSelectionAccess", error="cleanup")])
+            created.append(feature)
+            raise RuntimeError("first native error")
+
+        with patch("swcli.hosts.windows_feature_inspection._state", return_value=(state, None, doc)), \
+                patch.object(native, "_same", side_effect=lambda app, a, b: a is b), \
+                patch.object(native, "create_fixture_pattern", side_effect=fail_after_insert):
+            result, actual = native.create_circular_pattern(app=object(), document=doc, binding=object(), seed=object())
+        self.assertIs(actual, feature)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["message"], "first native error")
+        self.assertEqual(result["mutation"], dict(attempted=True, creation_returned=True, may_have_changed=True))
+        self.assertEqual(result["cleanup_errors"], [dict(stage="ReleaseSelectionAccess", error="cleanup")])
