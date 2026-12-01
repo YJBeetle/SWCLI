@@ -25,3 +25,5 @@ python -I scripts/ci/run-unit-profile-public.py `
 门禁经 CLI、SDK、MCP 各跑两例，并额外用新 CLI 进程读一次。每例核对完整快照 CAS、租约、stamp、未准入拒写、原生写入、另存和真实只读重开。在可写状态先验证反向组合仍拒绝。只读重开对同一反向目标验证实际只读拒写。空工程图显式请求 resolved，核实三个模型视图统计为零、关闭 view-only 与 Detailing，并记录 SOLIDWORKS 返回的 `actual=unknown` 及实际只读标志。最后核实完整持久快照、源与另存哈希、文档清空和相同的自有 host。
 
 保留 `host-report.json`、`cli/public-unit-profile.json`、传输请求回执、daemon 原始记录和图档。报告首个业务失败及独立清理错误，按已保存的进程句柄确认自有 SOLIDWORKS 退出。清点本组进程后以原电源和自动暂停状态交还 VM。候选当前待执行三通路 Windows 原生门禁。
+
+Windows venv 的启动器进程和实际 CLI helper 使用不同 PID。验收器直接启动 venv 所对应的基础 Python 可执行文件，并验证隔离标志、实际映像、venv 路径、helper PID 和已安装 CLI 哈希。

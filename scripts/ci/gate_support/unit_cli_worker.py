@@ -10,6 +10,9 @@ import sys
 
 from swcli import __version__,cli
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from gate_support.step_periodic_launch import windows_process_image
+
 MAX_FRAME_BYTES=32*1024*1024
 
 
@@ -45,8 +48,17 @@ def capture_cli(argv,*,newline=None):
     return dict(returncode=code,**texts,stdout_b64=base64.b64encode(raw_out).decode('ascii'),stderr_b64=base64.b64encode(raw_err).decode('ascii'),exception=exception)
 
 
+def ready_frame():
+    image = windows_process_image() if sys.platform == 'win32' else sys.executable
+    return dict(kind='ready', pid=os.getpid(), swcli_version=__version__,
+                cli_module=str(Path(cli.__file__).resolve()),
+                cli_main_sha256=hashlib.sha256(Path(cli.__file__).read_bytes()).hexdigest(),
+                isolated=bool(sys.flags.isolated), python_prefix=sys.prefix, process_image=image,
+                stdio_capture=stdio_capture())
+
+
 def main():
-    emit(dict(kind='ready',pid=os.getpid(),swcli_version=__version__,cli_module=str(Path(cli.__file__).resolve()),cli_main_sha256=hashlib.sha256(Path(cli.__file__).read_bytes()).hexdigest(),stdio_capture=stdio_capture()))
+    emit(ready_frame())
     sequence=0
     for raw in iter(lambda:sys.stdin.buffer.readline(MAX_FRAME_BYTES+1),b''):
         if len(raw)>MAX_FRAME_BYTES or not raw.endswith(b'\n'):raise ValueError('invalid CLI frontend request frame')

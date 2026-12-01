@@ -143,17 +143,31 @@ class WritePublicEmergencyExitTests(unittest.TestCase):
         import hashlib
         import sys
         self.setup_case();original=self.popen.side_effect;front=SimpleNamespace(Close=mock.Mock());helper=(ROOT/'scripts/ci/gate_support/unit_cli_worker.py').resolve()
+        image = self.args.output_dir.parent / 'base-python.exe'
+        image.touch()
+        worker_env = {'__PYVENV_LAUNCHER__': sys.executable}
         def popen(command,**options):
             result=original(command,**options)
             if '-m' not in command:
-                path=self.args.output_dir/'cli/public-unit-profile.json';value=json.loads(path.read_text());value['cli_frontend']=dict(pid=999,ready=dict(pid=999),helper_path=str(helper),helper_sha256=hashlib.sha256(helper.read_bytes()).hexdigest(),launch_utc_timestamp=1.0,command=[sys.executable,'-I',str(helper)]);path.write_text(json.dumps(value))
+                self.assertEqual(command[0], str(image))
+                self.assertEqual(options['executable'], str(image))
+                self.assertEqual(options['env'], worker_env)
+                path = self.args.output_dir/'cli/public-unit-profile.json'
+                value = json.loads(path.read_text())
+                ready = dict(pid=999, isolated=True, python_prefix=sys.prefix, process_image=str(image))
+                value['cli_frontend'] = dict(pid=999, ready=ready, helper_path=str(helper),
+                    helper_sha256=hashlib.sha256(helper.read_bytes()).hexdigest(),
+                    launch_utc_timestamp=1.0, command=[str(image), '-I', str(helper)])
+                path.write_text(json.dumps(value))
                 polls=iter([None,0]);result.poll=lambda:next(polls,0)
             return result
         self.popen.side_effect=popen
         self.capture_side_effect=lambda pid,*a,**k:(self.native_process,dict(pid=123)) if pid==123 else (front,dict(pid=999))
-        with mock.patch.object(runner.time,'sleep'):self.invoke()
+        with mock.patch.object(runner.time,'sleep'), \
+             mock.patch.object(runner.direct_python, 'worker_python', return_value=(str(image), worker_env)):
+            self.invoke()
         self.assertEqual(self.verified_capture.call_count,2);self.assertIs(self.verified_capture.call_args_list[1].kwargs['terminate_right'],False);self.assertTrue(callable(self.verified_capture.call_args_list[1].kwargs['observe']))
-        self.assertEqual(self.verified_capture.call_args_list[1].args,(999,1.0,sys.executable));self.assertEqual(self.native_wait.call_count,2);self.emergency.assert_not_called();front.Close.assert_called_once()
+        self.assertEqual(self.verified_capture.call_args_list[1].args,(999,1.0,str(image)));self.assertEqual(self.native_wait.call_count,2);self.emergency.assert_not_called();front.Close.assert_called_once()
         report=json.loads((self.args.output_dir/'host-report.json').read_text());self.assertTrue(report['cli_frontend_exit_confirmed_by_wrapper'])
 
 

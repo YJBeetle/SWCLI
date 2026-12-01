@@ -81,6 +81,19 @@ class CLIFrontendTests(unittest.TestCase):
         reused=self.client.invoke(['--not-a-valid-option'],timeout=30)
         self.assertEqual((fresh.returncode,fresh.stdout,fresh.stderr),(reused.returncode,reused.stdout,reused.stderr));self.assertEqual(len(self.requests),count)
 
+    def test_real_helper_is_the_launched_isolated_python_process(self):
+        executable, _ = frontend.worker_python()
+        ready = self.client.metadata['ready']
+        self.assertEqual(self.client.metadata['command'][0], executable)
+        self.assertEqual(ready['pid'], self.client.process.pid)
+        self.assertTrue(ready['isolated'])
+        self.assertTrue(os.path.samefile(ready['python_prefix'], sys.prefix))
+        self.assertTrue(os.path.samefile(ready['process_image'], executable))
+        self.assertTrue(os.path.samefile(ready['cli_module'], cli.__file__))
+        self.assertEqual(self.requests, [])
+        self.client.close()
+        self.assertTrue(self.client.metadata['normal_eof'])
+
     def test_timeout_is_unknown_and_never_retried_or_restarted(self):
         self.client.invoke(self.argv(write=False),timeout=10);self.received.clear();self.mode='delay'
         with self.assertRaises(frontend.FrontendError):self.client.invoke(self.argv(write=False),timeout=0.03)
@@ -101,7 +114,12 @@ class CLIFrontendTests(unittest.TestCase):
 
     def fault_client(self,body):
         path=self.root/'fault.py'
-        prefix="import sys,json,os,time\nfrom swcli import __version__,cli\nfrom pathlib import Path\nimport hashlib\nprint(json.dumps(dict(kind='ready',pid=os.getpid(),swcli_version=__version__,cli_main_sha256=hashlib.sha256(Path(cli.__file__).read_bytes()).hexdigest(),stdio_capture=dict(stdout_encoding='utf-8',stderr_encoding=sys.stderr.encoding,stderr_errors=sys.stderr.errors,newline='platform-default',raw_bytes='base64'))),flush=True)\nrequest=json.loads(sys.stdin.readline())\n"
+        support = str(Path(frontend.__file__).resolve().parent.parent)
+        prefix = ("import sys,json,os,time\n"
+                  f"sys.path.insert(0,{support!r})\n"
+                  "from gate_support.unit_cli_worker import ready_frame\n"
+                  "print(json.dumps(ready_frame()),flush=True)\n"
+                  "request=json.loads(sys.stdin.readline())\n")
         path.write_text(prefix+body);client=frontend.CLIFrontend(self.root,helper_path=path);self.addCleanup(client.close);return client
 
     def test_eof_partial_frame_and_wrong_sequence_poison_frontend_and_preserve_bytes(self):

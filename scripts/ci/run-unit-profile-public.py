@@ -16,6 +16,8 @@ spec=importlib.util.spec_from_file_location('_unit_public_evidence',Path(__file_
 evidence=importlib.util.module_from_spec(spec);spec.loader.exec_module(evidence)
 spec=importlib.util.spec_from_file_location('_units_owned_native',Path(__file__).parent/'gate_support/unit_owned_native.py')
 owned_native=importlib.util.module_from_spec(spec);spec.loader.exec_module(owned_native)
+spec=importlib.util.spec_from_file_location('_units_direct_python',Path(__file__).parent/'gate_support/step_periodic_launch.py')
+direct_python=importlib.util.module_from_spec(spec);spec.loader.exec_module(direct_python)
 
 
 def group_expired(started,now):return now-started>1800
@@ -58,6 +60,7 @@ def execute(args):
     endpoint=f'127.0.0.1:{port}';report['endpoint']=endpoint;save()
     started=time.monotonic();daemon=worker=None;ready=False;native_process=None
     failure=None;enhanced=drawing_mass or bool(getattr(args,'write_acceptance',False));frontend_process=None;frontend_capture_attempted=False
+    worker_image, worker_env = direct_python.worker_python()
     def observe_identity(role,value):
         report.setdefault('identity_observations',[]).append(dict(role=role,**value));save()
     def capture_identity(role,*arguments,**options):
@@ -120,10 +123,14 @@ def execute(args):
         if not frontend or 'ready' not in frontend:return
         frontend_capture_attempted=True
         helper=(Path(__file__).parent/'gate_support/unit_cli_worker.py').resolve()
-        evidence.require(frontend['helper_path']==str(helper) and frontend['helper_sha256']==hashlib.sha256(helper.read_bytes()).hexdigest() and frontend['pid']==frontend['ready']['pid'] and frontend['command']==[sys.executable,'-I',str(helper)],'CLI frontend ownership metadata differs')
+        evidence.require(frontend['helper_path']==str(helper) and frontend['helper_sha256']==hashlib.sha256(helper.read_bytes()).hexdigest() and frontend['pid']==frontend['ready']['pid'] and frontend['command']==[worker_image,'-I',str(helper)],'CLI frontend ownership metadata differs')
+        evidence.require(frontend['ready'].get('isolated') is True
+                         and os.path.samefile(frontend['ready']['python_prefix'],sys.prefix)
+                         and os.path.samefile(frontend['ready']['process_image'],worker_image),
+                         'CLI frontend Python environment metadata differs')
         if frontend.get('exit_confirmed') is True:
             report['cli_frontend_exit_confirmed_by_public']=frontend;save();return
-        frontend_process,identity=capture_identity('cli-frontend',frontend['pid'],frontend['launch_utc_timestamp'],sys.executable,terminate_right=False)
+        frontend_process,identity=capture_identity('cli-frontend',frontend['pid'],frontend['launch_utc_timestamp'],worker_image,terminate_right=False)
         report['cli_frontend_retained_identity']=identity;save()
     with (output/'daemon.stdout').open('wb') as stdout,(output/'daemon.stderr').open('wb') as stderr:
         try:
@@ -145,10 +152,10 @@ def execute(args):
                 public_script = 'verify-document-unit-drawing-mass-public.py'
             else:
                 public_script='verify-document-unit-writes.py' if enhanced else 'verify-document-unit-profile.py'
-            command=[sys.executable,'-I',str(Path(__file__).with_name(public_script)),'--output-dir',str(output/'cli'),'--fixture-dir',str(args.fixture_dir.resolve()),'--endpoint',endpoint,'--prior-pids',str(output/'prior-pids.json')]
+            command=[worker_image,'-I',str(Path(__file__).with_name(public_script)),'--output-dir',str(output/'cli'),'--fixture-dir',str(args.fixture_dir.resolve()),'--endpoint',endpoint,'--prior-pids',str(output/'prior-pids.json')]
             report['public_command']=command;save()
             with (output/'public.stdout').open('wb') as public_stdout,(output/'public.stderr').open('wb') as public_stderr:
-                worker=subprocess.Popen(command,stdout=public_stdout,stderr=public_stderr)
+                worker=subprocess.Popen(command,executable=worker_image,env=worker_env,stdout=public_stdout,stderr=public_stderr)
                 while worker.poll() is None:
                     verify_public_host();capture_frontend_if_available()
                     evidence.require(not group_expired(started,time.monotonic()),'public group exceeded 1800s')

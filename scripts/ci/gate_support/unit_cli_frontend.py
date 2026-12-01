@@ -12,6 +12,7 @@ import sys
 import threading
 
 from swcli import __version__,cli
+from gate_support.step_periodic_launch import worker_python
 
 MAX_FRAME_BYTES=32*1024*1024
 
@@ -33,18 +34,26 @@ class CLIFrontend:
     def __init__(self,directory,*,helper_path=None,startup_timeout=30,metadata=None):
         self.sequence=0;self.poisoned=False;self.closed=False;self.partial=bytearray();self.frames=queue.Queue();self.lock=threading.Lock()
         path=Path(helper_path or Path(__file__).with_name('unit_cli_worker.py')).resolve()
+        executable, environment = worker_python()
+        environment['PYTHONIOENCODING'] = 'utf-8'
         self.metadata=metadata if metadata is not None else {}
-        self.metadata.update(strategy='isolated-reused-cli-main',command=[sys.executable,'-I',str(path)],helper_path=str(path),helper_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),cold_start_per_command=False,output_strategy='platform-text-writers-raw-bytes-base64',starts=1,exit_confirmed=False)
+        self.metadata.update(strategy='isolated-reused-cli-main',command=[executable,'-I',str(path)],helper_path=str(path),helper_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),cold_start_per_command=False,output_strategy='platform-text-writers-raw-bytes-base64',starts=1,exit_confirmed=False)
         self.errors=(directory/'cli-helper.stderr.log').open('wb')
         self.metadata['launch_utc_timestamp']=datetime.now(timezone.utc).timestamp()
-        try:self.process=subprocess.Popen(self.metadata['command'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.errors,env={**os.environ,'PYTHONIOENCODING':'utf-8'})
+        try:self.process=subprocess.Popen(self.metadata['command'],executable=executable,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.errors,env=environment)
         except BaseException as error:
             self.metadata['startup_error']=str(error);self.errors.close();raise
         self.metadata['pid']=self.process.pid
         self.reader=threading.Thread(target=self._read,name='units-cli-frontend-reader',daemon=True);self.reader.start()
         try:
             ready=self._receive(startup_timeout)
+            self.metadata['ready_observation'] = ready
             if ready.get('kind')!='ready' or ready.get('pid')!=self.process.pid or ready.get('swcli_version')!=__version__ or ready.get('cli_main_sha256')!=hashlib.sha256(Path(cli.__file__).read_bytes()).hexdigest():raise ValueError('CLI frontend identity mismatch')
+            if (ready.get('isolated') is not True
+                    or not os.path.samefile(ready['python_prefix'], sys.prefix)
+                    or not os.path.samefile(ready['cli_module'], cli.__file__)
+                    or not os.path.samefile(ready['process_image'], executable)):
+                raise ValueError('CLI frontend Python environment mismatch')
             capture=ready.get('stdio_capture')
             if type(capture) is not dict or capture.get('stdout_encoding')!='utf-8' or capture.get('newline')!='platform-default' or capture.get('raw_bytes')!='base64' or type(capture.get('stderr_encoding')) is not str or type(capture.get('stderr_errors')) is not str:raise ValueError('CLI frontend stdio capture contract mismatch')
             codecs.lookup(capture['stderr_encoding'])
