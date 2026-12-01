@@ -43,7 +43,7 @@ def sha(path):
 
 def save(document, path, report, key):
     result = report[key] = save_as_native_windows(str(path), document=document)
-    require(result["ok"] and not result.get("warnings") and path.stat().st_size >= 512, result)
+    require(result["ok"] and result["save_warnings"] == 0 and path.stat().st_size >= 512, result)
     report[key + "_sha256"] = sha(path)
 
 
@@ -107,6 +107,14 @@ def reader(app, root, report, live, persist):
     features = shell_features(document)
     require(len(features) == 1 and _com_value(features[0], "Name") == writer_report["shell"]["feature"]["name"],
             "saved shell feature was not rediscovered")
+    definition = _com_value(features[0], "GetDefinition")
+    prior = writer_report["shell"]["definition"]
+    report["definition"] = {
+        "thickness_m": _com_value(definition, "Thickness"),
+        "direction": _com_value(definition, "Direction"),
+    }
+    require(report["definition"] == {key: prior[key] for key in report["definition"]},
+            "saved thickness or direction changed")
     observe_shell_geometry(app, document, report.setdefault("geometry", {}))
     require(_com_value(document, "GetSaveFlag") is False, "read-only inspection dirtied the part")
     report["artifact_sha256_after"] = sha(path)

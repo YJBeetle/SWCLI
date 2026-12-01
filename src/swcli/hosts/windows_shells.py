@@ -55,7 +55,7 @@ def observe_shell_definition(app, document, feature, result, cleanup_errors, *, 
         _check(type(thickness) in (int, float) and
                math.isclose(thickness, THICKNESS_MM / 1000, rel_tol=0, abs_tol=1e-12),
                "native wall thickness differs")
-        _check(type(result["direction"]) is int and
+        _check(type(result["direction"]) is int and result["direction"] == 0 and
                type(result["removed_faces"]) is int and result["removed_faces"] == 1 and
                type(result["multiple_thickness_faces"]) is int and result["multiple_thickness_faces"] == 0,
                "native shell direction or target counts are unreadable or out of scope")
@@ -115,15 +115,16 @@ def create_box_shell_windows_with_handle(*, app, document, binding, thickness_mm
                "box volume differs")
         _check(not shell_features(document), "existing native shell is out of scope")
         data = _com_value(selection, "CreateSelectData")
-        data.Mark = 0
+        # Installed IModelDoc2.InsertFeatureShell help specifies mark 1 for removed faces.
+        data.Mark = 1
         owned_selection = True
         _check(native_call("feature-shell", "Face.Select4", lambda: opening.face.Select4(False, data)) is True,
                "opening face selection failed")
-        checks = (selection.GetSelectedObjectCount2(-1), selection.GetSelectedObjectCount2(0),
+        checks = (selection.GetSelectedObjectCount2(-1), selection.GetSelectedObjectCount2(1),
                   selection.GetSelectedObjectMark(1))
         state, edit, active = _state(app, document)
-        _check(all(type(value) is int for value in checks) and checks == (1, 1, 0) and
-               _identical(app, selection.GetSelectedObject6(1, 0), opening.face) and
+        _check(all(type(value) is int for value in checks) and checks == (1, 1, 1) and
+               _identical(app, selection.GetSelectedObject6(1, 1), opening.face) and
                state == before and _same(app, edit_before, edit) and _same(app, foreground, active),
                "selected face, selection mark or document state differs")
         result["selected_mark"] = checks[-1]
