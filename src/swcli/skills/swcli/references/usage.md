@@ -965,3 +965,23 @@ exception after entry may have changed the live document or new output. Inspect
 the retained receipt and current document state before a further request.
 Historical artifact audits must use their exact source commit and schemas,
 which may describe unknown warnings as null.
+
+### Fixed single-face shell
+
+On native Windows SOLIDWORKS 2025 SP5.0, `feature.shell` creates a 2 mm inward
+shell on the centered 40 × 30 × 10 mm box (X ±20, Y ±15, Z 0–10 mm). Use
+`entity list --kind face` on the selected part to obtain the unique +Z face
+handle at Z = 10 mm, with outward normal +Z and area 1200 mm². Pass that handle
+with the explicit document ID, listing update stamp and lease from the same
+session.
+
+```powershell
+swcli feature shell e-ab12cd --thickness-mm 2 --document d-ab12cd --if-update-stamp 12 --lease l-ab12cd34ef56 --json
+```
+
+The SDK method is `client.feature.shell(...)`. For MCP, query
+`capabilities` for `feature.shell`, then call `execute` with
+`entity_id`, `thickness_mm` and the required document context. Success
+reports the registered feature, verified opening, thickness, volume and native
+diagnostics. Save separately. If a failed result reports
+`mutation.may_have_changed`, inspect the part before continuing.
