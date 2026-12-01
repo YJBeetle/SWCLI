@@ -91,7 +91,7 @@ def observe_definition(backend, feature, plane, seed, output):
     require(data is not None, "mirror lacks native feature definition")
     require(data.AccessSelections(doc, _null_dispatch()) is True, "mirror definition access failed")
     try:
-        mirror_plane = get(data, "MirrorPlane")
+        mirror_plane = get(data, "Plane")
         plane_matches = identity(app, mirror_plane, plane)
         if not plane_matches:
             from pywintypes import IID
@@ -109,8 +109,11 @@ def observe_definition(backend, feature, plane, seed, output):
         output["seed_count"] = len(seeds)
         output["seed_matches"] = len(seeds) == 1 and identity(app, seeds[0], seed)
         output["geometry_pattern"] = get(data, "GeometryPattern")
+        output["mirror_plane_type"] = get(data, "GetMirrorPlaneType")
+        output["feature_scope"] = get(data, "FeatureScope")
         require(output["plane_matches"] and output["seed_matches"]
-                and output["geometry_pattern"] is False, "native mirror definition differs")
+                and output["geometry_pattern"] is False and output["mirror_plane_type"] == 1
+                and output["feature_scope"] == 0, "native mirror definition differs")
     finally:
         get(data, "ReleaseSelectionAccess")
         doc.ClearSelection2(True)
@@ -125,17 +128,19 @@ def write(backend, record, evidence):
     evidence.save(record)
     plane = _standard_plane(doc, "right", primary_only=True)
     require(plane is not None, "standard right datum plane required")
+    # Installed SOLIDWORKS 2025 API Help assigns 1 to features and 2 to mirror planes.
+    feature_mark, plane_mark = 1, 2
     selection = get(doc, "SelectionManager")
     manager = get(doc, "FeatureManager")
     require(selection.GetSelectedObjectCount2(-1) == 0, "initial selection is occupied")
     try:
-        require(plane.Select2(False, 1) is True and seed.Select2(True, 4) is True,
+        require(seed.Select2(False, feature_mark) is True and plane.Select2(True, plane_mark) is True,
                 "plane or feature selection failed")
-        counts = {mark: selection.GetSelectedObjectCount2(mark) for mark in (-1, 1, 4)}
+        counts = {mark: selection.GetSelectedObjectCount2(mark) for mark in (-1, plane_mark, feature_mark)}
         record["selection_counts"] = counts
-        require(counts == {-1: 2, 1: 1, 4: 1}
-                and identity(app, selection.GetSelectedObject6(1, 1), plane)
-                and identity(app, selection.GetSelectedObject6(1, 4), seed),
+        require(counts == {-1: 2, plane_mark: 1, feature_mark: 1}
+                and identity(app, selection.GetSelectedObject6(1, plane_mark), plane)
+                and identity(app, selection.GetSelectedObject6(1, feature_mark), seed),
                 "plane or seed selection identity differs")
         record["mutation_attempted"] = True
         evidence.save(record)
