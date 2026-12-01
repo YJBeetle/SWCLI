@@ -449,6 +449,9 @@ def build_parser() -> argparse.ArgumentParser:
     detailing_editor.add_argument("value", choices=("true", "false"))
     detailing_editor.add_argument("--if-options", required=True, help="complete observed options JSON object")
     detailing_editor.add_argument("--json", action="store_true", dest="as_json")
+    diameter_reader = document_commands.add_parser("diameter-precision", help="read the part Diameter primary precision default")
+    add_document_selector(diameter_reader)
+    diameter_reader.add_argument("--json", action="store_true", dest="as_json")
     format_reader = document_commands.add_parser("dimension-format", help="read bounded native dimension display settings")
     add_document_selector(format_reader)
     format_reader.add_argument("--json", action="store_true", dest="as_json")
@@ -1927,6 +1930,11 @@ def _typed_operation(
             return ("document.detailing-option-set", {"field": args.field, "value": args.value == "true",
                     "expected_options": json.loads(args.if_options)}, args.as_json, args.document_id,
                     args.expected_update_stamp, args.lease_id)
+        if command == "diameter-precision":
+            if args.document_id is None:
+                raise ValueError("diameter-precision requires --document")
+            return ("document.diameter-precision", {}, args.as_json, args.document_id,
+                    args.expected_update_stamp, None)
         if command == "dimension-format":
             return ("document.dimension-format", {}, args.as_json, args.document_id,
                     args.expected_update_stamp, None)

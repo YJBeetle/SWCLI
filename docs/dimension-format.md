@@ -32,6 +32,10 @@ Windows 手动 CI：现有 `ci.yml` 的 `dimension_format_calibration=true`，�
 
 偏好/option ID 来自已安装官方 SOLIDWORKS 2025 SDK `samples/appcomm/win32/swconst.h`（只读读取，未启动 Wine/SOLIDWORKS），并在CI首次CAD操作前逐项核对官方类型库。
 
+## 零件直径主精度
+
+`swcli document diameter-precision --document d-ab12cd --json` 返回文档级 `primary_precision`（整数 0–8）。SDK 通过 `client.document.diameter_precision(document_id="d-ab12cd")` 读取，MCP 通过 `execute` 调用 `document.diameter-precision`。支持原生 Windows SOLIDWORKS `33.5.0` 的零件以及可选更新戳。原生调用为 `IModelDocExtension.GetUserPreferenceInteger(swDetailingLinearDimPrecision=24, swDetailingDiameterDimension=204)`。单个尺寸的局部覆盖由该尺寸自身管理。
+
 ## 公开验收路径（准备中）
 
 新增默认关闭的 `dimension_format_public` 手动模式；与内部校准互斥，不进入默认full/release共享concurrency。独立fixture准备报告与源文件摘要绑定后，通过安装的CLI驱动一个隐藏daemon，在同一worker中核三种文档的CAS拒绝、每项写入/同值、只读拒绝、保存重开、单位/零显示不变及几何。每个尺寸操作request_id与完整native trace边界关联，记录整个trace前缀摘要；SDK/MCP上下文另有定向契约测试。公开写入需同时匹配经过证据确认的文档类型与确切SOLIDWORKS revision；未知位置只能读取或同值观察。

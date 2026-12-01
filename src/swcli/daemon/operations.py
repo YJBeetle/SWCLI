@@ -45,6 +45,7 @@ from ..hosts.windows_document_detailing_part_slot import (
     read_part_slot_options_windows, set_assembly_option_windows, set_part_slot_option_windows,
 )
 from ..hosts.windows_document_line_font import read_document_line_font_windows, set_document_line_font_windows
+from ..hosts.windows_diameter_precision import read_diameter_precision_windows
 from ..hosts.windows_dimension_format import read_dimension_format_windows, set_dimension_format_windows
 from ..hosts.windows_document_image_quality import read_document_image_quality_windows, set_document_image_quality_windows
 from ..hosts.windows_document_units import read_document_units_windows, set_document_units_windows
@@ -916,6 +917,14 @@ def document_tolerance_set(context: OperationContext, values: Dict[str, Any]) ->
                            {"type": "DocumentObservationFailed", "message": str(exc),
                             "document_observation_error": observation_error})
         return result
+
+
+@_register_handler
+def document_diameter_precision(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result = read_diameter_precision_windows(app=context.app, document=context.entry.document)
+    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
 
 
 @_register_handler

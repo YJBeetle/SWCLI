@@ -483,6 +483,10 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         } for field in TOLERANCE_FIELDS],
         document_id="required", expected_update_stamp="required", lease_id="required",
     ),
+    "document.diameter-precision": _operation(
+        "document.diameter-precision", document_id="required", expected_update_stamp="optional",
+        description="Read the part document Diameter primary precision default on native Windows 33.5.0.",
+    ),
     "document.dimension-format": _operation("document.dimension-format", **_DOCUMENT_READ_CONTEXT),
     "document.dimension-format-set": _operation(
         "document.dimension-format-set",

@@ -1552,6 +1552,23 @@ class DocumentToleranceSetResult(_DocumentToleranceSetResultRequired, total=Fals
     mutation: DrawingBomEditResultMutation
 
 
+class DocumentDiameterPrecisionParameters(TypedDict):
+    pass
+
+
+class _DocumentDiameterPrecisionResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.diameter-precision']
+
+
+class DocumentDiameterPrecisionResult(_DocumentDiameterPrecisionResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    primary_precision: int
+
+
 DocumentDimensionFormatParameters = DocumentLineFontParameters
 
 

@@ -788,6 +788,10 @@ _RESULT_FIELDS = {
          "changed": BOOL, "mutation": METADATA_MUTATION},
         ("session_id", "document", "scope", "field", "before", "options", "changed", "mutation"),
     ),
+    "document.diameter-precision": (
+        {"primary_precision": {"type": "integer", "minimum": 0, "maximum": 8}},
+        ("session_id", "document", "primary_precision"),
+    ),
     "document.dimension-format": (
         {"format": format_schema()}, ("session_id", "document", "format"),
     ),

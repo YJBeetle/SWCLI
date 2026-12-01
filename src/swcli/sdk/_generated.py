@@ -531,6 +531,12 @@ class DocumentOperations:
         return cast("Response[models.DocumentToleranceSetResult]", self._client._execute('document.tolerance-set', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def diameter_precision(self, *, document_id: str, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentDiameterPrecisionResult]:
+        """document.diameter-precision; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.DocumentDiameterPrecisionResult]", self._client._execute('document.diameter-precision', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
     def dimension_format(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentDimensionFormatResult]:
         """document.dimension-format; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
