@@ -10,6 +10,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import sysconfig
 import time
 
 
@@ -72,9 +73,20 @@ def run(packet, out, manifest):
         return child.returncode
 
     try:
-        require(sys.platform == "win32" and platform.machine().casefold() in ("amd64", "x86_64")
-                and tuple(sys.version_info[:3]) == (3, 14, 7) and sys.flags.isolated and sys.dont_write_bytecode,
-                "gate requires Windows x64 Python 3.14.7 -I -B")
+        # The guest can be ARM64 while this interpreter runs the AMD64 wheel set.
+        runtime = receipt["runtime"] = {
+            "executable": sys.executable,
+            "os": sys.platform,
+            "host_machine": platform.machine(),
+            "python_target": sysconfig.get_platform(),
+            "python_version": list(sys.version_info[:3]),
+            "isolated": sys.flags.isolated,
+            "dont_write_bytecode": sys.dont_write_bytecode,
+        }
+        require(runtime["os"] == "win32", "gate requires Windows")
+        require(runtime["python_target"] == "win-amd64", "gate requires the win-amd64 Python target")
+        require(runtime["python_version"] == [3, 14, 7], "gate requires Python 3.14.7")
+        require(runtime["isolated"] and runtime["dont_write_bytecode"], "gate requires Python -I -B")
         check_console()
         require(shutil.disk_usage(out).free >= 1024 ** 3, "run volume has less than 1 GiB free")
         for entry in manifest["type_libraries"]:
