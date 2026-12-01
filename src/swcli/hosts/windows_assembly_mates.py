@@ -23,7 +23,8 @@ from .windows_entity_references import _reference_bytes
 
 STAGE = "assembly-mates"
 KINDS = {"MateCoincident": (0, "coincident", "plane"), "MateConcentric": (1, "concentric", "cylinder"),
-         "MateDistanceDim": (5, "distance", "plane"), "MatePlanarAngleDim": (6, "angle", "plane")}
+         "MateDistanceDim": (5, "distance", "plane"), "MatePlanarAngleDim": (6, "angle", "plane"),
+         "MateParallel": (3, "parallel", "plane")}
 MAX_FEATURES = 128
 
 
@@ -362,7 +363,7 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
         check_context()
     if features:
         require(len(features) == 1 or all(KINDS[name][1] in ("coincident", "concentric") for name, _ in features),
-                "the dimensional mate scope requires one mate", "UnsupportedAssemblyMateScope")
+                "the distance, angle and parallel mate scopes require one mate", "UnsupportedAssemblyMateScope")
         interfaces = OfficialInterfaces(app)
         interfaces.check_resolver()
         extension = interfaces.bind(read(document, "Extension"), "IModelDocExtension")
@@ -403,6 +404,9 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
                        alignment="aligned", endpoints=[
                            dict(component_name=names[owner], face_index=face, surface_kind=geometry)
                            for owner, face, geometry in endpoints], **definition)
+            if kind == "parallel":
+                _, residual = separation(census.value["components"], row["endpoints"], surface)
+                require(residual <= PARALLEL_TOLERANCE, "mate planes are not parallel", "MateSolveFailed")
             if kind == "distance":
                 gap, parallel = separation(census.value["components"], row["endpoints"], surface)
                 require(abs(gap - row["distance_mm"]) <= LINEAR_TOLERANCE_MM and parallel <= PARALLEL_TOLERANCE,

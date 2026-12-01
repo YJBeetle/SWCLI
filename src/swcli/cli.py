@@ -1021,7 +1021,7 @@ def build_parser() -> argparse.ArgumentParser:
     mates_list = mates_commands.add_parser("list", help="read the complete supported MateGroup")
     mates_targets = mates_commands.add_parser("targets", help="read writable fixed/floating face targets")
     mates_create = mates_commands.add_parser("create", help="create one aligned standard mate without saving")
-    mates_create.add_argument("kind", choices=("coincident", "concentric", "distance", "angle"))
+    mates_create.add_argument("kind", choices=("coincident", "concentric", "distance", "angle", "parallel"))
     mates_create.add_argument("--distance-mm", type=float, help="fixed distance in mm, required for distance mates")
     mates_create.add_argument("--angle-deg", type=float, help="positive fixed angle in degrees")
     mates_create.add_argument("--reference-face-index", type=int, help="distinct planar direction face on the fixed instance")
