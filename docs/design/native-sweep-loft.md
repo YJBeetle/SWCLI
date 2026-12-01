@@ -72,8 +72,31 @@ the same reported start, end, and center. The gate requires the complementary
 arc to reach the segment-length check. A fixture with reversed endpoint
 order fails earlier and does not satisfy this control.
 
-Run with the candidate wheel installed and the approved Windows session
-attached to the daemon, using a fresh output directory:
+With the candidate wheel installed in the approved native Windows session,
+use the staged runner from the pinned checkout. It requires a fresh output
+directory for each invocation and an empty SOLIDWORKS process inventory.
+Provide the actual installed executable as `$swExe`.
+
+```powershell
+python -I scripts/ci/run-sweep-arc-native.py seed --solidworks-exe $swExe --output-dir C:\swcli-evidence\sweep-arc-seeds
+python -I scripts/ci/run-sweep-arc-native.py verify --solidworks-exe $swExe --fixture-dir C:\swcli-evidence\sweep-arc-seeds --output-dir C:\swcli-evidence\sweep-arc-staged
+```
+
+The seed phase generates both sketches and saves both empty parts. Its report
+records native arc geometry and measured length, file hashes, the retained
+process identity and native exit. The verify phase validates those hashes,
+copies the inputs, and runs the public CLI writes through an owned daemon.
+The writer closes the saved part and hands off its feature name, definition
+and SHA-256. The supervisor confirms the writer daemon exit and waits for
+the retained SOLIDWORKS process handle to signal a clean exit before launching
+the reader. The reader uses a new owned SOLIDWORKS instance and an exact
+document handle from an explicit resolved read-only open. It checks the saved
+feature, both sketch bindings, mass properties, and byte-for-byte artifact
+integrity after close. Its native exit also has to be confirmed. Retain both
+phase reports and the writer journal, stdout, trace and saved part.
+
+The single-daemon probe remains available for diagnostics in an already
+approved session. Its read-only reopen is evidence from that same process:
 
 ```powershell
 python -I scripts/ci/verify-sweep-public.py --quarter-arc --path-name SweepArc --fixture C:\swcli-fixtures\SweepArc90.SLDPRT --major-arc-fixture C:\swcli-fixtures\SweepArc270.SLDPRT --output-dir C:\swcli-evidence\sweep-arc

@@ -35,6 +35,42 @@ def sketch_ids(gate, document, names):
     return [by_name[names[role]] for role in ("profile", "path")]
 
 
+def inspect_reopened_definition(app, doc, path, name, names, path_geometry):
+    require(_com_value(app, "RevisionNumber") == "33.5.0" and
+            Path(_com_value(doc, "GetPathName")).resolve() == path and
+            _com_value(doc, "IsOpenedReadOnly") is True,
+            "native handle does not identify the exact reopened read-only part")
+    selection = _com_value(doc, "SelectionManager")
+    before, edit_before, foreground_before = _state(app, doc)
+    require(selection.GetSelectedObjectCount2(-1) == 0 and not before["modified"],
+            "reopened part must start clean with empty selection")
+    features = tuple(_list_features(app, doc))
+    sweep = [item for item in features if _com_value(item, "GetTypeName2") == "Sweep"]
+    require(len(sweep) == 1 and _com_value(sweep[0], "Name") == name,
+            "saved part lacks the exact named native sweep")
+    sources = {}
+    for role, sketch_name in names.items():
+        candidates = [item for item in features if _com_value(item, "Name") == sketch_name
+                      and _com_value(item, "GetTypeName2") == "ProfileFeature"]
+        require(len(candidates) == 1, f"reopened {role} sketch is missing or ambiguous")
+        sources[role] = candidates[0]
+        geometry = verify_sweep_source_geometry(app, doc, sources[role], role)
+        if role == "path":
+            require(geometry == path_geometry, "reopened path geometry differs")
+    evidence = {}
+    observe_sweep_definition(app, doc, sweep[0], sources, evidence, lambda stage, call: call())
+    after, edit_after, foreground_after = _state(app, doc)
+    stamp_before = before.pop("update_stamp")
+    stamp_after = after.pop("update_stamp")
+    # SW2025 SP5 advances the stamp when AccessSelections rolls the model
+    # back and ReleaseSelectionAccess restores it, even on a clean file.
+    require(stamp_after - stamp_before in (0, 2) and before == after and
+            _same(app, edit_before, edit_after) and _same(app, foreground_before, foreground_after) and
+            _com_value(doc, "IsOpenedReadOnly") is True and selection.GetSelectedObjectCount2(-1) == 0,
+            "reopened definition access did not restore native state")
+    return evidence, {"before": stamp_before, "after": stamp_after}
+
+
 def reopened_definition(path, name, names, path_geometry):
     import pythoncom
     import win32com.client
@@ -42,40 +78,7 @@ def reopened_definition(path, name, names, path_geometry):
     pythoncom.CoInitialize()
     try:
         app = win32com.client.GetActiveObject("SldWorks.Application")
-        doc = _com_value(app, "ActiveDoc")
-        require(_com_value(app, "RevisionNumber") == "33.5.0" and
-                Path(_com_value(doc, "GetPathName")).resolve() == path and
-                _com_value(doc, "IsOpenedReadOnly") is True,
-                "ROT does not identify the exact reopened read-only part")
-        selection = _com_value(doc, "SelectionManager")
-        before, edit_before, foreground_before = _state(app, doc)
-        require(selection.GetSelectedObjectCount2(-1) == 0 and not before["modified"],
-                "reopened part must start clean with empty selection")
-        features = tuple(_list_features(app, doc))
-        sweep = [item for item in features if _com_value(item, "GetTypeName2") == "Sweep"]
-        require(len(sweep) == 1 and _com_value(sweep[0], "Name") == name,
-                "saved part lacks the exact named native sweep")
-        sources = {}
-        for role, sketch_name in names.items():
-            candidates = [item for item in features if _com_value(item, "Name") == sketch_name
-                          and _com_value(item, "GetTypeName2") == "ProfileFeature"]
-            require(len(candidates) == 1, f"reopened {role} sketch is missing or ambiguous")
-            sources[role] = candidates[0]
-            geometry = verify_sweep_source_geometry(app, doc, sources[role], role)
-            if role == "path":
-                require(geometry == path_geometry, "reopened path geometry differs")
-        evidence = {}
-        observe_sweep_definition(app, doc, sweep[0], sources, evidence, lambda stage, call: call())
-        after, edit_after, foreground_after = _state(app, doc)
-        stamp_before = before.pop("update_stamp")
-        stamp_after = after.pop("update_stamp")
-        # SW2025 SP5 advances the stamp when AccessSelections rolls the model
-        # back and ReleaseSelectionAccess restores it, even on a clean file.
-        require(stamp_after - stamp_before in (0, 2) and before == after and
-                _same(app, edit_before, edit_after) and _same(app, foreground_before, foreground_after) and
-                _com_value(doc, "IsOpenedReadOnly") is True and selection.GetSelectedObjectCount2(-1) == 0,
-                "reopened definition access did not restore native state")
-        return evidence, {"before": stamp_before, "after": stamp_after}
+        return inspect_reopened_definition(app, _com_value(app, "ActiveDoc"), path, name, names, path_geometry)
     finally:
         pythoncom.CoUninitialize()
 
@@ -100,7 +103,7 @@ def verify_major_arc_refusal(gate, fixture, names):
     require(working.read_bytes() == contents, "major-arc input copy changed on disk")
 
 
-def run(gate, fixture, names, path_geometry):
+def run(gate, fixture, names, path_geometry, *, writer_only=False):
     fixture_digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
     working = gate.directory / "sweep-input.SLDPRT"
     working.write_bytes(fixture.read_bytes())
@@ -149,6 +152,11 @@ def run(gate, fixture, names, path_geometry):
     digest = hashlib.sha256(saved_path.read_bytes()).hexdigest()
     gate.record["output_sha256"] = digest
     gate.close(document)
+    require(hashlib.sha256(working.read_bytes()).hexdigest() == fixture_digest, "positive input copy changed")
+    if writer_only:
+        gate.record["writer_output"] = dict(path=str(saved_path), sha256=digest, feature=made["feature"],
+                                            definition=made["definition"])
+        return
     reopened = gate.command("document", "open", saved_path, "--mode", "resolved", "--read-only")
     fresh = reopened["document"]["document_id"]
     mode = reopened["open_mode"]
@@ -182,7 +190,10 @@ def main():
     path.add_argument("--quarter-arc", action="store_true")
     parser.add_argument("--major-arc-fixture", type=Path,
                         help="separate 270 degree negative control with the same center and endpoints")
+    parser.add_argument("--writer-only", action="store_true")
     args = parser.parse_args()
+    if args.writer_only and not args.quarter_arc:
+        parser.error("--writer-only requires --quarter-arc")
     if args.quarter_arc != (args.major_arc_fixture is not None):
         parser.error("--quarter-arc and --major-arc-fixture must be used together")
     if args.major_arc_fixture and args.major_arc_fixture.resolve() == args.fixture.resolve():
@@ -198,9 +209,16 @@ def main():
     gate.record_path.touch(exist_ok=False)
     try:
         names = {"profile": args.profile_name, "path": args.path_name}
+        if args.writer_only:
+            gate.record["writer_host"] = gate.health()["host"]
+            gate.require_empty()
         if args.major_arc_fixture:
             verify_major_arc_refusal(gate, args.major_arc_fixture.resolve(), names)
-        run(gate, args.fixture.resolve(), names, SWEEP_QUARTER_ARC if args.quarter_arc else args.path_length_mm)
+        run(gate, args.fixture.resolve(), names, SWEEP_QUARTER_ARC if args.quarter_arc else args.path_length_mm,
+            writer_only=args.writer_only)
+        if args.writer_only:
+            require(gate.health()["host"] == gate.record["writer_host"], "writer native host changed")
+            gate.require_empty()
         gate.record["success"] = True
     except Exception as exc:
         gate.record["first_error"] = {"type": type(exc).__name__, "message": str(exc)}
