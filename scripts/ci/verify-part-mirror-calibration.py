@@ -110,13 +110,22 @@ def observe_definition(backend, feature, plane, seed, output):
         output["seed_matches"] = len(seeds) == 1 and identity(app, seeds[0], seed)
         output["geometry_pattern"] = get(data, "GeometryPattern")
         output["mirror_plane_type"] = get(data, "GetMirrorPlaneType")
-        output["feature_scope"] = get(data, "FeatureScope")
         require(output["plane_matches"] and output["seed_matches"]
-                and output["geometry_pattern"] is False and output["mirror_plane_type"] == 1
-                and output["feature_scope"] == 0, "native mirror definition differs")
+                and output["geometry_pattern"] is False and output["mirror_plane_type"] == 1,
+                "native mirror definition differs")
     finally:
         get(data, "ReleaseSelectionAccess")
         doc.ClearSelection2(True)
+
+
+def check_saved(saved, stage):
+    receipt = saved["save"]
+    require_native_ok(receipt, stage)
+    require(receipt["api_saved"] is True and all(type(receipt[key]) is int and receipt[key] == 0
+                for key in ("save_errors", "save_warnings")), stage + " native status differs")
+    path = Path(saved["path"])
+    require(path.is_file() and path.stat().st_size == saved["file_size_bytes"] >= 512
+            and digest(path) == saved["file_sha256"], stage + " file identity differs")
 
 
 def write(backend, record, evidence):
@@ -124,8 +133,8 @@ def write(backend, record, evidence):
     doc, app, get = backend.document, backend.app, backend.value
     record["before"] = geometry(backend, (10,))
     record["original"] = backend.save({}, filename="original.SLDPRT")
-    require_native_ok(record["original"]["save"], "save original")
     evidence.save(record)
+    check_saved(record["original"], "save original")
     plane = _standard_plane(doc, "right", primary_only=True)
     require(plane is not None, "standard right datum plane required")
     # Installed SOLIDWORKS 2025 API Help assigns 1 to features and 2 to mirror planes.
@@ -142,6 +151,10 @@ def write(backend, record, evidence):
                 and identity(app, selection.GetSelectedObject6(1, plane_mark), plane)
                 and identity(app, selection.GetSelectedObject6(1, feature_mark), seed),
                 "plane or seed selection identity differs")
+        # Scope 0 (all bodies) is the invocation option. It has no definition
+        # readback contract when the full feature is solved.
+        record["native_options"] = dict(mirror_body=False, geometry_pattern=False,
+                                        merge=False, knit=False, scope_options=0)
         record["mutation_attempted"] = True
         evidence.save(record)
         feature = evidence.call("IFeatureManager.InsertMirrorFeature2",
@@ -152,6 +165,7 @@ def write(backend, record, evidence):
         record["seed"] = get(seed, "Name")
         record["plane"] = get(plane, "Name")
         evidence.save(record)
+        require(record["feature"]["types"][1] == "MirrorPattern", "creation did not return MirrorPattern")
     finally:
         doc.ClearSelection2(True)
     require(get(doc, "EditRebuild3") is True, "mirror rebuild failed")
@@ -164,7 +178,9 @@ def write(backend, record, evidence):
     require(digest(Path(record["original"]["path"])) == record["original"]["file_sha256"],
             "original saved part changed")
     record["mirrored"] = backend.save({}, filename="mirror.SLDPRT")
-    require_native_ok(record["mirrored"]["save"], "save mirror")
+    evidence.save(record)
+    check_saved(record["mirrored"], "save mirror")
+    check_saved(record["original"], "preserved original")
 
 
 def reopen(backend, writer, record, evidence):
