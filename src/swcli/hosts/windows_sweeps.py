@@ -1,4 +1,4 @@
-"""Native swept boss with an explicit circular sketch and straight sketch path."""
+"""Native swept boss with an explicit circular sketch and bounded sketch path."""
 
 from functools import lru_cache
 import math
@@ -14,7 +14,8 @@ from .windows_feature_selections import _null_dispatch
 from .windows_measurements import measure_part_windows
 from .windows_sketch_inspection import inspect_sketch_windows
 from .windows_sketches import _unabsorbed_profile
-from ..sweep_geometry import SWEEP_PATH_LENGTHS_MM, verify_sweep_metrics
+from ..sweep_geometry import (SWEEP_ARC_RADIUS_MM, SWEEP_PATH_LENGTHS_MM,
+                              SWEEP_QUARTER_ARC, verify_sweep_metrics)
 
 ROLES = {"profile": 1, "path": 4}
 
@@ -83,7 +84,20 @@ def verify_sweep_source_geometry(app, document, feature, role):
         for length in SWEEP_PATH_LENGTHS_MM:
             if _point_matches(geometry["end_mm"], (0, length, 0)):
                 return length
-    raise _FeatureError(code, "path must start at the origin and end at 30 or 40 mm on model +Y")
+    radius = SWEEP_ARC_RADIUS_MM
+    if (geometry.get("kind") == "arc" and geometry["complete_circle"] is False and
+            _near(geometry["radius_mm"], radius) and
+            _point_matches(geometry["center_mm"], (radius, 0, 0)) and
+            _point_matches(geometry["start_mm"], (0, 0, 0)) and
+            _point_matches(geometry["end_mm"], (radius, radius, 0))):
+        sketch = _com_value(feature, "GetSpecificFeature2")
+        segments = tuple(_com_value(sketch, "GetSketchSegments") or ())
+        _require(len(segments) == 1, code, "arc path must have exactly one native segment")
+        length_mm = float(_com_value(_dispatch(segments[0]), "GetLength")) * 1000
+        _require(_near(length_mm, radius * math.pi / 2), code,
+                 "arc path must follow the 90 degree minor arc")
+        return SWEEP_QUARTER_ARC
+    raise _FeatureError(code, "path must be a 30 or 40 mm +Y line or the supported origin-tangent quarter arc")
 
 
 def _is_source(app, native, feature):
@@ -172,9 +186,9 @@ def create_sweep_windows_with_handle(*, app, document, profile, path, expected_u
         for role, source in sources.items():
             _require(_unabsorbed_profile(app, document, source) is not None, "SweepSourceUnavailable",
                      f"{role} must be an exact unabsorbed 2D sketch")
-            length = verify_sweep_source_geometry(app, document, source, role)
+            source_geometry = verify_sweep_source_geometry(app, document, source, role)
             if role == "path":
-                path_length_mm = length
+                path_geometry = source_geometry
         ready, ready_edit, ready_foreground = _state(app, document)
         _require(ready == before and _same(app, edit, ready_edit) and _same(app, foreground, ready_foreground),
                  "DocumentUpdateConflict", "native state changed during sweep preflight")
@@ -229,7 +243,7 @@ def create_sweep_windows_with_handle(*, app, document, profile, path, expected_u
         _require(measured["metrics"]["solid_body_count"] == 1, "SweepGeometryMismatch",
                  "sweep must produce one solid body")
         result["metrics"] = measured["metrics"]
-        verify_sweep_metrics(result["metrics"], path_length_mm)
+        verify_sweep_metrics(result["metrics"], path_geometry)
     except Exception as exc:
         result["error"] = dict(type=exc.code, message=str(exc)) if isinstance(exc, _FeatureError) else _error(exc)
         result["error"]["stage"] = stage

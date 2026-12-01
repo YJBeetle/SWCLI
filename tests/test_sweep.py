@@ -273,3 +273,58 @@ class SweepSuccessReceiptTests(unittest.TestCase):
                     result["metrics"]["centroid_mm"] = sweep_success(70 - length)["metrics"]["centroid_mm"]
                     with self.assertRaises(ProtocolError):
                         client.feature.sweep(**PARAMETERS, **context)
+
+
+class QuarterArcSweepTests(unittest.TestCase):
+    def test_native_path_geometry_distinguishes_the_minor_arc(self):
+        from swcli.sweep_geometry import SWEEP_QUARTER_ARC
+
+        arc = dict(kind="arc", complete_circle=False, radius_mm=30,
+                   center_mm=dict(x=30, y=0, z=0), start_mm=dict(x=0, y=0, z=0),
+                   end_mm=dict(x=30, y=30, z=0))
+        transform = (1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+        read_length = Mock(return_value=0.03 * math.pi / 2)
+        native_segment = SimpleNamespace(GetLength=lambda: read_length())
+        feature = SimpleNamespace(GetSpecificFeature2=SimpleNamespace(GetSketchSegments=[native_segment]))
+        segment = dict(construction=False, geometry=arc)
+        inspection = dict(ok=True, segments=[segment], model_to_sketch_transform=transform)
+
+        with patch.object(native, "inspect_sketch_windows", return_value=inspection), \
+                patch.object(native, "_dispatch", side_effect=lambda obj: obj):
+            self.assertEqual(native.verify_sweep_source_geometry(None, None, feature, "path"), SWEEP_QUARTER_ARC)
+            read_length.return_value *= 3
+            with self.assertRaisesRegex(native._FeatureError, "90 degree minor arc"):
+                native.verify_sweep_source_geometry(None, None, feature, "path")
+            read_length.reset_mock()
+            for field, value in (
+                ("complete_circle", True), ("radius_mm", 31),
+                ("center_mm", dict(x=-30, y=0, z=0)), ("start_mm", arc["end_mm"]),
+                ("end_mm", dict(x=30, y=30, z=1)),
+            ):
+                with self.subTest(field=field):
+                    segment["geometry"] = dict(arc, **{field: value})
+                    with self.assertRaisesRegex(native._FeatureError, "supported origin-tangent quarter arc"):
+                        native.verify_sweep_source_geometry(None, None, feature, "path")
+            segment["geometry"] = arc
+            segment["construction"] = True
+            with self.assertRaisesRegex(native._FeatureError, "construction flag"):
+                native.verify_sweep_source_geometry(None, None, feature, "path")
+            read_length.assert_not_called()
+
+    def test_quarter_arc_receipt_rejects_mixed_and_centerline_centroids(self):
+        from swcli.result_schemas import OperationResultInvalid
+        from swcli.sweep_geometry import SWEEP_QUARTER_ARC
+
+        receipt = sweep_success(30)
+        receipt["metrics"] = dict(
+            solid_body_count=1, volume_mm3=375 * math.pi ** 2,
+            surface_area_mm2=150 * math.pi ** 2 + 50 * math.pi,
+            centroid_mm=dict(x=10.7687777097, y=19.2312222903, z=0),
+        )
+        verify_sweep_metrics(receipt["metrics"], SWEEP_QUARTER_ARC)
+        validate_operation_result("feature.sweep", receipt)
+        for centroid in (sweep_success(40)["metrics"]["centroid_mm"],
+                         dict(x=30 - 60 / math.pi, y=60 / math.pi, z=0)):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("feature.sweep",
+                                          dict(receipt, metrics=dict(receipt["metrics"], centroid_mm=centroid)))

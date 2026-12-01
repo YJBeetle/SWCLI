@@ -58,3 +58,35 @@ Use separate input copies and output directories for each case. Record the
 candidate commit, SOLIDWORKS revision, native feature and dimension readback,
 geometry, save receipt, actual read-only reopen, and exit status. Preserve the
 original fixture and first failure evidence for a failed attempt.
+
+## Quarter-arc sweep candidate
+
+Use a fresh writable, single-configuration empty part in SOLIDWORKS 2025 SP5.
+Keep the same origin-centered 10 mm circle and name it `SweepCircle`. In the
+same path frame used for the straight path, create one ordinary arc and name
+the sketch `SweepArc`. Constrain its center to (30, 0, 0) mm, start to the
+origin, and end to (30, 30, 0) mm. The radius is 30 mm. The 90° path leaves
+the origin in +Y. Save and close this fixture. In a second saved and closed
+fixture with the same two sketch names, use the complementary 270° arc with
+the same reported start, end, and center. The gate requires the complementary
+arc to reach the segment-length check. A fixture with reversed endpoint
+order fails earlier and does not satisfy this control.
+
+Run with the candidate wheel installed and the approved Windows session
+attached to the daemon, using a fresh output directory:
+
+```powershell
+python -I scripts/ci/verify-sweep-public.py --quarter-arc --path-name SweepArc --fixture C:\swcli-fixtures\SweepArc90.SLDPRT --major-arc-fixture C:\swcli-fixtures\SweepArc270.SLDPRT --output-dir C:\swcli-evidence\sweep-arc
+```
+
+The complementary arc must fail before mutation. The positive fixture must
+produce a named native sweep with the exact sketch bindings, one solid body,
+volume 375π² mm³, area 150π² + 50π mm², and centroid approximately
+(10.768777710, 19.231222290, 0) mm. The gate checks these properties before
+save and after actual resolved read-only reopen, including the reopened arc
+geometry and sweep definition. Retain the journal, JSON receipt, trace and
+saved part. Run the existing 30/40 mm straight controls in separate directories
+when accepting this branch. The arc candidate awaits native execution.
+
+The length check uses [ISketchSegment.GetLength](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketchSegment~GetLength.html)
+to distinguish two arcs with the same endpoints and center.
