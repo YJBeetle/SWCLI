@@ -1956,13 +1956,17 @@ _RESULT_FIELDS[WELDMENT_OPERATION] = (
         }, ("file", "configuration", "sha256")),
         "path_length_mm": {"const": PATH_LENGTH_MM},
         "solid_bodies": {"const": 1},
+        "configurations": _object(
+            {"original": STRING, "as_machined": STRING, "as_welded": STRING},
+            ("original", "as_machined", "as_welded"),
+        ),
         "cut_list": _object({
             "populated_folders": {"const": 1},
             "body_count": {"const": 1},
             "update_returned": BOOL,
         }, ("populated_folders", "body_count", "update_returned")),
     },
-    ("document", "mutation", "cleanup_errors", "feature", "profile", "path_length_mm", "solid_bodies", "cut_list"),
+    ("document", "mutation", "cleanup_errors", "feature", "profile", "path_length_mm", "solid_bodies", "cut_list", "configurations"),
 )
 
 _LOFT_DEFINITION = _object({

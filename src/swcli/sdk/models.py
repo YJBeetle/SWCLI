@@ -3371,6 +3371,12 @@ class FeatureWeldmentResultProfile(TypedDict):
     sha256: Literal['501b6ff01661d3dceeda3607b5c5ff2983f082349926711399c9a15b188bdde0']
 
 
+class FeatureWeldmentResultConfigurations(TypedDict):
+    original: str
+    as_machined: str
+    as_welded: str
+
+
 class FeatureWeldmentResultCutList(TypedDict):
     populated_folders: Literal[1]
     body_count: Literal[1]
@@ -3393,6 +3399,7 @@ class FeatureWeldmentResult(_FeatureWeldmentResultRequired, total=False):
     profile: FeatureWeldmentResultProfile
     path_length_mm: Literal[200]
     solid_bodies: Literal[1]
+    configurations: FeatureWeldmentResultConfigurations
     cut_list: FeatureWeldmentResultCutList
 
 

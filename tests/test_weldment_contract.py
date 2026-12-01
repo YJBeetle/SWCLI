@@ -76,3 +76,23 @@ class WeldmentContractTests(unittest.TestCase):
                 with self.assertRaises(windows_weldments._EmptyPartConflict) as error:
                     windows_weldments._require_empty_part(SimpleNamespace(**dict(admissible, **changed)))
                 self.assertEqual(error.exception.stage, "preflight-" + reason)
+
+    def test_weldment_configurations_require_the_native_parent_child_pair(self):
+        root = SimpleNamespace(Name="machined", Type=1, IsDerived=False, GetParent=None)
+        child = SimpleNamespace(Name="welded", Type=2, IsDerived=True, GetParent=root)
+        root.GetChildren = (child,)
+        document = SimpleNamespace(ConfigurationManager=SimpleNamespace(ActiveConfiguration=root),
+                                   GetConfigurationCount=2)
+        with patch.object(windows_weldments, "_dispatch", side_effect=lambda value: value), patch.object(
+            windows_weldments, "_same", side_effect=lambda app, left, right: left is right,
+        ):
+            self.assertEqual(windows_weldments.observe_weldment_configurations(None, document),
+                             {"as_machined": "machined", "as_welded": "welded"})
+            for value in (None, SimpleNamespace(Name=root.Name)):
+                child.GetParent = value
+                with self.assertRaisesRegex(ValueError, "child of the active"):
+                    windows_weldments.observe_weldment_configurations(None, document)
+            child.GetParent = root
+            root.GetChildren = (child, object())
+            with self.assertRaisesRegex(ValueError, "one derived configuration"):
+                windows_weldments.observe_weldment_configurations(None, document)
