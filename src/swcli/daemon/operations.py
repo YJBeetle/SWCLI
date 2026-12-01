@@ -49,7 +49,7 @@ from ..hosts.windows_dimension_format import read_dimension_format_windows, set_
 from ..hosts.windows_document_image_quality import read_document_image_quality_windows, set_document_image_quality_windows
 from ..hosts.windows_document_units import read_document_units_windows, set_document_units_windows
 from ..hosts.windows_document_tolerances import read_document_tolerances_windows, set_document_tolerance_windows
-from ..document_font_scopes import DRAWING_TYPEFACE_CAS
+from ..document_font_scopes import DRAWING_FONT_CAS
 from ..hosts.windows_document_font_scopes import (
     read_document_font_scopes_windows, set_document_font_scope_windows,
 )
@@ -612,7 +612,7 @@ def document_font_scope_set(context: OperationContext, values: Dict[str, Any]) -
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
     binding = {}
-    if values["scope"] in DRAWING_TYPEFACE_CAS:
+    if values["scope"] in DRAWING_FONT_CAS:
         def check_binding():
             entry = context.documents.resolve(context.document_id, session_id=context.session_id)
             if entry is not context.entry or context.documents.require_lease(

@@ -17,14 +17,20 @@ GENERAL_TABLE_RELATED_PREFERENCES = (
     "swDetailingRevisionTableTextFormat", "swDetailingTitleBlockTableTextFormat",
 )
 GENERAL_TABLE_TYPEFACES = ("Century Gothic", "Arial")
+GENERAL_TABLE_HEIGHT_MM_INACTIVE_POINTS = {3.5: 13, 4.5: 17}
+GENERAL_TABLE_HEIGHT_MM_TRANSITION = tuple(GENERAL_TABLE_HEIGHT_MM_INACTIVE_POINTS)
 GENERAL_TABLE_STANDARD_STYLE = {
     "bold": False, "italic": False, "underline": False, "strikeout": False, "backwards": False,
     "upside_down": False, "vertical": False, "width_factor": 1.0, "char_spacing_factor": 1.0,
     "escapement": 0.0, "line_spacing": 0.0, "line_length": 0.0, "oblique_angle": 0.0,
 }
 WRITABLE_FONT_SCOPES = ("dimensions", "notes", "tables")
-DRAWING_TYPEFACE_CAS = {GENERAL_TABLE_SCOPE: "expected_general_table", LINEAR_SCOPE: "expected_linear"}
-FONT_WRITE_SCOPES = (*WRITABLE_FONT_SCOPES, *DRAWING_TYPEFACE_CAS)
+DRAWING_FONT_CAS = {GENERAL_TABLE_SCOPE: "expected_general_table", LINEAR_SCOPE: "expected_linear"}
+FONT_WRITE_SCOPES = (*WRITABLE_FONT_SCOPES, *DRAWING_FONT_CAS)
+DRAWING_FONT_WRITE_VALUES = {
+    GENERAL_TABLE_SCOPE: {"typeface": GENERAL_TABLE_TYPEFACES, "height_mm": GENERAL_TABLE_HEIGHT_MM_TRANSITION},
+    LINEAR_SCOPE: {"typeface": GENERAL_TABLE_TYPEFACES},
+}
 
 # Internal native evidence is audited independently from public CLI acceptance.
 NATIVE_FONT_WRITE_PROFILES = {
@@ -37,9 +43,13 @@ NATIVE_FONT_WRITE_PROFILES = {
     },
     GENERAL_TABLE_SCOPE: {
         "runtime": "native-windows", "solidworks_revision": "33.5.0",
-        "document_types": [3], "fields": ["typeface"],
+        "document_types": [3], "fields": list(DRAWING_FONT_WRITE_VALUES[GENERAL_TABLE_SCOPE]),
         "native_evidence_head": "4234464ff316f03650124367bacfffe564dcb902",
         "native_artifact_sha256": "91fb729cfec76f1cbc05af50393e07c55b5f1db7dd9a0248dfa0e78ae83d2138",
+        "height_mm_native_evidence": {
+            "native_evidence_head": "e9c2447ca82080ef48a4963570acf702335b2f41",
+            "native_artifact_sha256": "c3695ece9c2f8153f4a1e371f8999aae31eaf67c925266b7eee2b82beb96fe07",
+        },
     },
     LINEAR_SCOPE: {
         "runtime": "native-windows", "solidworks_revision": "33.5.0",
@@ -64,10 +74,13 @@ def validate_font_edit(scope, field, value, expected_fonts, expected_general_tab
     validate_font_value(field, value)
     validate_font_scopes(expected_fonts)
     for drawing_scope, snapshot in ((GENERAL_TABLE_SCOPE, expected_general_table), (LINEAR_SCOPE, expected_linear)):
-        key = DRAWING_TYPEFACE_CAS[drawing_scope]
+        key = DRAWING_FONT_CAS[drawing_scope]
         if scope == drawing_scope:
             label = "General table" if drawing_scope == GENERAL_TABLE_SCOPE else "Linear"
-            if field != "typeface" or value not in GENERAL_TABLE_TYPEFACES:
+            allowed = DRAWING_FONT_WRITE_VALUES[drawing_scope].get(field, ())
+            if value not in allowed:
+                if drawing_scope == GENERAL_TABLE_SCOPE:
+                    raise ValueError("General table supports only the calibrated typeface and millimeter height values")
                 raise ValueError(f"{label} supports only the calibrated typeface values")
             if snapshot is None:
                 raise ValueError(f"{label} requires {key}")
@@ -86,6 +99,13 @@ def drawing_typeface_snapshot_supported(font):
 
 
 general_table_typeface_snapshot_supported = drawing_typeface_snapshot_supported
+
+
+def general_table_height_mm_snapshot_supported(font):
+    return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
+            and font["height_mode"] == "millimeters"
+            and GENERAL_TABLE_HEIGHT_MM_INACTIVE_POINTS.get(font["height_mm"]) == font["height_points"]
+            and all(font[field] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()))
 
 
 def font_schema():

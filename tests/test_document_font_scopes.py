@@ -474,6 +474,106 @@ class FontScopeTests(unittest.TestCase):
             self.assertTrue(reply["success"], reply)
             self.assertEqual(transport.call_args.args, ("document.font-scope-set", params))
 
+    def prepare_general_height_edit(self):
+        before = self.prepare_general_write()
+        self.constants.update(swDetailingDimensionTextFormat=1, swDetailingLinearDimension=206)
+        # Keep the legacy dimensions preference mapped to the real symbolic ID.
+        self.pairs = {pair: scope for pair, scope in self.pairs.items() if scope != "dimensions"}
+        self.pairs[1, self.constants["swDetailingDimension"]] = "dimensions"
+        self.pairs[1, 206] = "linear"
+        self.native["linear"] = deepcopy(self.native["dimensions"])
+        self.extension.NeedsRebuild2 = 0
+        get_font = self.extension.GetUserPreferenceTextFormat.side_effect
+
+        def buffered(preference, option):
+            obj = get_font(preference, option)
+            if (preference, option) == (7, 0):
+                obj.__dict__["changed"] = lambda value: value.native.update(CharHeightInPts=17)
+            return obj
+
+        self.extension.GetUserPreferenceTextFormat.side_effect = buffered
+        return before
+
+    def test_general_height_mm_via_real_parser_keeps_four_fonts_and_local_unchanged(self):
+        before = self.prepare_general_height_edit()
+        params = self.general_request(before, field="height_mm", value=4.5)
+        args = build_parser().parse_args([
+            "document", "font-scope-set", "general_table", "height_mm", "4.5",
+            "--if-fonts", json.dumps(before), "--if-general-table", json.dumps(params["expected_general_table"]),
+            "--document", self.entry.document_id, "--if-update-stamp", "7", "--lease", self.lease["lease_id"], "--json",
+        ])
+        self.assertEqual(_typed_operation(args)[1], params)
+        local, linear = deepcopy(self.local), deepcopy(self.native["linear"])
+        same = self.operation("document.font-scope-set", dict(params, value=3.5))
+        self.assertTrue(same["ok"], same)
+        self.assertFalse(same["changed"])
+        validate_operation_result("document.font-scope-set", same)
+        self.assert_no_mutation()
+        written = self.operation("document.font-scope-set", params)
+        self.assertTrue(written["ok"], written)
+        self.assertTrue(written["document"]["modified"])
+        validate_operation_result("document.font-scope-set", written)
+        self.assertEqual(written["before"], written["fonts"])
+        final = written["general_table"]
+        self.assertEqual((final["typeface"], final["height_mm"], final["height_points"], final["height_mode"]),
+                         ("Century Gothic", 4.5, 17, "millimeters"))
+        self.assertEqual(self.local, local)
+        self.assertEqual(self.native["linear"], linear)
+        self.assertEqual([write for obj in self.objects for write in obj.writes], [("CharHeight", 0.0045)])
+        self.assertEqual(self.extension.SetUserPreferenceTextFormat.call_args.args[:2], (7, 0))
+        post = self.operation("document.font-scope-set", self.general_request(before, field="height_mm", value=4.5))
+        self.assertTrue(post["ok"], post)
+        self.assertFalse(post["changed"])
+        validate_operation_result("document.font-scope-set", post)
+        self.modified = False
+        reverse = self.operation("document.font-scope-set", self.general_request(before, field="height_mm", value=3.5))
+        self.assertEqual(reverse["error"]["type"], "DocumentFontScopeNotCalibrated")
+        self.extension.SetUserPreferenceTextFormat.assert_called_once()
+        self.document.SetSaveFlag.assert_called_once()
+        for variant in (dict(final, height_points=16), dict(final, height_mode="points"), dict(final, typeface="Arial")):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("document.font-scope-set", dict(
+                    written, general_table=variant, observed_general_table=variant))
+
+    def test_general_height_mm_preflight_rejects_dirty_unsupported_and_stale_inputs(self):
+        before = self.prepare_general_height_edit()
+        params = self.general_request(before, field="height_mm", value=4.5)
+        context = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
+        for variant in (dict(params, value=4.0), dict(params, value=True),
+                        dict(params, field="height_points", value=22), dict(params, field="bold", value=True)):
+            with self.assertRaises(ValueError):
+                validate_operation_request("document.font-scope-set", variant, **context)
+        wrong_legacy = deepcopy(before)
+        wrong_legacy["tables"]["bold"] = True
+        wrong_general = dict(params["expected_general_table"], bold=True)
+        for variant in (dict(params, expected_fonts=wrong_legacy), dict(params, expected_general_table=wrong_general)):
+            refused = self.operation("document.font-scope-set", variant)
+            self.assertEqual(refused["error"]["type"], "DocumentFontScopeConflict")
+            self.assertEqual(refused["mutation"], dict(attempted=False, may_have_changed=False))
+        for obj, member, value in ((self.document, "IsOpenedReadOnly", lambda: True),
+                                   (self, "modified", True), (self.extension, "NeedsRebuild2", 1)):
+            with self.subTest(member=member), patch.object(obj, member, value):
+                refused = self.operation("document.font-scope-set", params)
+                self.assertFalse(refused["ok"], refused)
+                self.assertEqual(refused["mutation"], dict(attempted=False, may_have_changed=False))
+        self.assert_no_mutation()
+
+    def test_general_height_mm_partial_receipt_if_linear_neighbor_changes(self):
+        before = self.prepare_general_height_edit()
+
+        def changed_neighbor(*args):
+            self.commit_general(*args)
+            self.native["linear"]["Bold"] = True
+            return True
+
+        self.extension.SetUserPreferenceTextFormat.side_effect = changed_neighbor
+        result = self.operation("document.font-scope-set", self.general_request(before, field="height_mm", value=4.5))
+        self.assertFalse(result["ok"], result)
+        self.assertIn("another document font default", result["error"]["message"])
+        self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True))
+        validate_operation_result("document.font-scope-set", result)
+        self.document.SetSaveFlag.assert_not_called()
+
     def test_general_write_via_dispatcher_and_cli_keeps_legacy_receipt_separate(self):
         before = self.prepare_general_write()
         original_local = deepcopy(self.local)

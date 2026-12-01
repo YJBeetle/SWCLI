@@ -854,8 +854,8 @@ fields report document defaults.
 `document.font-scope-set` requires explicit document, lease, update stamp and
 `expected_fonts` containing all four complete snapshots (`--if-fonts` in CLI).
 The Notes profile applies to part, assembly and drawing documents on native
-Windows SOLIDWORKS 33.5.0. General table writes support the `general_table`
-scope and `typeface` only. Supply the complete, separate 17-field
+Windows SOLIDWORKS 33.5.0. The `general_table` scope accepts `typeface` and
+`height_mm`. Supply the complete, separate 17-field
 `expected_general_table` snapshot from `font-scopes --include-general-table`,
 using `--if-general-table` in the CLI. The original four keys still go in
 `--if-fonts`. The receipt includes `before_general_table` and `general_table`,
@@ -864,9 +864,12 @@ while `before` and `fonts` preserve the original four scopes.
 The General profile requires an active, saved, writable single-sheet drawing
 with no model views and one General table of one row and two columns. The
 table and left cell inherit the 3.5 mm standard format. The right cell uses
-a Courier New 20 pt standard local override. The changed write requires a
-clean Century Gothic drawing and requests Arial. Supported same-value
-requests perform zero writes. The writer compares the table, cells and
+a Courier New 20 pt standard local override. The typeface change uses a
+clean Century Gothic 3.5 mm drawing and requests Arial. The millimeter change
+uses a clean Century Gothic drawing without pending rebuild and changes
+3.5 to 4.5 mm. The active mode stays millimeters, and the inactive point
+readback changes from 13 to 17. Supported same-value requests perform
+zero writes. The writer compares the table, cells and
 other defaults and records possible partial mutation from the first native
 assignment. On failure, inspect the receipt before saving or retrying.
 

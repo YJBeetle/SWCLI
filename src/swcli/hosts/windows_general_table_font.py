@@ -1,7 +1,8 @@
-"""The measured native General typeface transition and its table witness."""
+"""Measured General table font transitions and their inheritance witness."""
 from ..document_font_scopes import (
-    GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_RELATED_PREFERENCES, GENERAL_TABLE_STANDARD_STYLE,
-    GENERAL_TABLE_TYPEFACES, general_table_typeface_snapshot_supported,
+    GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_HEIGHT_MM_TRANSITION, GENERAL_TABLE_RELATED_PREFERENCES,
+    GENERAL_TABLE_STANDARD_STYLE, GENERAL_TABLE_TYPEFACES, LINEAR_FONT_SCOPE,
+    general_table_height_mm_snapshot_supported, general_table_typeface_snapshot_supported,
 )
 from ..font_snapshot import FONT_MEMBERS, font_native_normalizations, font_snapshot
 from . import windows_document_font_scopes as fonts
@@ -51,7 +52,7 @@ def _table_witness(document, constants):
                 inherited=_raw_font(table.GetCellTextFormat(0, 0)), local=_raw_font(table.GetCellTextFormat(0, 1)))
 
 
-def _observe(document, constants):
+def _observe(document, constants, *, height_edit=False):
     _, defaults, native_defaults = fonts._read_fonts(document, constants)
     extension = get(document, "Extension")
     buffer, general, native_general = fonts._read_font(extension, constants, GENERAL_TABLE_FONT_SCOPE, "general_table")
@@ -59,20 +60,24 @@ def _observe(document, constants):
         preference: fonts._read_font(extension, constants, (preference, GENERAL_TABLE_FONT_SCOPE[1]), preference)[2]
         for preference in GENERAL_TABLE_RELATED_PREFERENCES
     }
+    if height_edit:
+        related["linear"] = fonts._read_font(extension, constants, LINEAR_FONT_SCOPE, "linear")[2]
     return buffer, dict(defaults=defaults, raw_defaults=native_defaults, general=general, raw_general=native_general,
                         related=related, witness=_table_witness(document, constants))
 
 
-def _qualified(observation):
+def _qualified(observation, *, height_edit=False):
     general = observation["raw_general"]
     witness = observation["witness"]
     local = witness["local"]
-    _require(general_table_typeface_snapshot_supported(observation["general"])
+    supported = general_table_height_mm_snapshot_supported if height_edit else general_table_typeface_snapshot_supported
+    _require(supported(observation["general"])
              and witness["table"] == witness["inherited"] == general
              and local["TypeFaceName"] == "Courier New" and local["IsHeightSpecifiedInPts"] is True
              and local["CharHeightInPts"] == 20
              and all(local[FONT_MEMBERS[field]] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()),
-             "General table or local cell format is outside the measured typeface profile")
+             "General table or local cell format is outside the measured font profile" if height_edit
+             else "General table or local cell format is outside the measured typeface profile")
 
 
 def _check_typeface(old, new):
@@ -82,8 +87,15 @@ def _check_typeface(old, new):
     font_native_normalizations(old, new, "TypeFaceName")
 
 
-def _check_change(before, after):
-    _check_typeface(before["raw_general"], after["raw_general"])
+def _check_height_mm(old, new):
+    if ((old["CharHeight"], old["CharHeightInPts"], old["IsHeightSpecifiedInPts"]) != (0.0035, 13, False)
+            or (new["CharHeight"], new["CharHeightInPts"], new["IsHeightSpecifiedInPts"]) != (0.0045, 17, False)):
+        raise RuntimeError("General millimeter height or inactive point-height differs from the measured transition")
+    font_native_normalizations(old, new, "CharHeight")
+
+
+def _check_change(before, after, check_requested):
+    check_requested(before["raw_general"], after["raw_general"])
     if before["raw_defaults"] != after["raw_defaults"] or before["related"] != after["related"]:
         raise RuntimeError("General setter changed another document font default")
     old, new = before["witness"], after["witness"]
@@ -93,16 +105,18 @@ def _check_change(before, after):
         raise RuntimeError("General table and inheriting cell did not follow the verified font")
 
 
-def apply_general_table_typeface(app, document, value, expected_fonts, expected_general_table,
-                                expected_update_stamp, check_binding, result):
+def apply_general_table_font(app, document, field, value, expected_fonts, expected_general_table,
+                             expected_update_stamp, check_binding, result):
     """Reuse the regular font write receipt, bound to the selected foreground drawing."""
+    height_edit = field == "height_mm"
+    label = "General millimeter height" if height_edit else "General typeface"
     _require(callable(check_binding) and type(expected_update_stamp) is int,
-             "General typeface requires explicit document, lease and update stamp")
+             f"{label} requires explicit document, lease and update stamp")
     foreground = get(app, "ActiveDoc")
     state, edit = fonts._state(document), fonts._edit_context(document)
     identity = get(document, "GetPathName"), get(document, "GetTitle")
     _require(fonts._same(app, document, foreground) and fonts._writable_context(app, edit)
-             and bool(identity[0]), "General typeface requires a saved, active normal drawing sheet")
+             and bool(identity[0]), f"{label} requires a saved, active normal drawing sheet")
     if state[1] != expected_update_stamp:
         raise fonts.DocumentFontScopeConflict("General drawing update stamp changed before the font read")
 
@@ -110,31 +124,48 @@ def apply_general_table_typeface(app, document, value, expected_fonts, expected_
         check_binding()
         fonts._require_writable(document)
         _require(fonts._general_table_read_access(document) == (False, False, False),
-                 "General typeface requires a writable drawing outside Detailing mode")
+                 f"{label} requires a writable drawing outside Detailing mode")
+        if height_edit:
+            rebuild = get(get(document, "Extension"), "NeedsRebuild2")
+            _require(type(rebuild) is int and rebuild == 0,
+                     "General millimeter height requires a drawing with no pending rebuild")
         fonts._verify_identity(app, document, foreground, edit, expected, identity, None)
 
+    def observe():
+        return _observe(document, constants, height_edit=height_edit)
+
     check(state)
-    constants = fonts._installed_constants(general_table_write=True)
+    constants = (fonts._installed_constants(general_table_write=True, include_linear=True) if height_edit else
+                 fonts._installed_constants(general_table_write=True))
     pair = tuple(constants[name] for name in GENERAL_TABLE_FONT_SCOPE)
     _require(pair == (7, 0) and constants["swTableAnnotation_General"] == 0,
              "Installed General table type library binding is unsupported")
-    buffer, before = _observe(document, constants)
+    if height_edit:
+        _require(tuple(constants[name] for name in LINEAR_FONT_SCOPE) == (1, 206),
+                 "Installed Linear font read binding is unsupported")
+    buffer, before = observe()
     result.update(before=before["defaults"], before_general_table=before["general"])
     if before["defaults"] != expected_fonts or before["general"] != expected_general_table:
         raise fonts.DocumentFontScopeConflict("Legacy or General font snapshot changed before mutation")
     check(state)
-    _qualified(before)
-    if before["general"]["typeface"] == value:
+    _qualified(before, height_edit=height_edit)
+    if before["general"][field] == value:
         result.update(ok=True, changed=False, fonts=before["defaults"], general_table=before["general"])
         return result
-    _require(state[2] is False and (before["general"]["typeface"], value) == GENERAL_TABLE_TYPEFACES,
-             "General typeface change requires a clean drawing and the calibrated Century Gothic to Arial transition")
+    if height_edit:
+        _require(state[2] is False and (before["general"][field], value) == GENERAL_TABLE_HEIGHT_MM_TRANSITION,
+                 "General millimeter height change requires a clean drawing and the measured 3.5 to 4.5 mm transition")
+    else:
+        _require(state[2] is False and (before["general"][field], value) == GENERAL_TABLE_TYPEFACES,
+                 "General typeface change requires a clean drawing and the calibrated Century Gothic to Arial transition")
 
+    member = FONT_MEMBERS[field]
+    check_requested = _check_height_mm if height_edit else _check_typeface
     result["mutation"] = {"attempted": True, "may_have_changed": True}
-    native_call("document-font-scopes-general", "ITextFormat.TypeFaceName.set",
-                lambda: setattr(buffer, "TypeFaceName", value))
-    _check_typeface(before["raw_general"], _raw_font(buffer))
-    if _observe(document, constants)[1] != before:
+    native_call("document-font-scopes-general", f"ITextFormat.{member}.set",
+                lambda: setattr(buffer, member, value / 1000 if height_edit else value))
+    check_requested(before["raw_general"], _raw_font(buffer))
+    if observe()[1] != before:
         raise RuntimeError("Live General table font changed before the document setter")
     check(state)
     extension = get(document, "Extension")
@@ -144,13 +175,13 @@ def apply_general_table_typeface(app, document, value, expected_fonts, expected_
         raise RuntimeError("General table font setter did not return success")
 
     post = fonts._state(document)
-    _, after = _observe(document, constants)
+    _, after = observe()
     result.update(observed_fonts=after["defaults"], observed_general_table=after["general"])
-    _check_change(before, after)
+    _check_change(before, after, check_requested)
     check(post)
     fonts._verify_identity(app, document, foreground, edit, state, identity, None, changed=True)
     dirty = fonts._state(document)
-    if _observe(document, constants)[1] != after:
+    if observe()[1] != after:
         raise RuntimeError("General table witness changed while marking the drawing for saving")
     check(dirty)
     result.update(ok=True, changed=True, fonts=after["defaults"], general_table=after["general"])

@@ -215,9 +215,9 @@ def set_document_font_scope_windows(*, app, document, scope, field, value, expec
             raise DocumentFontScopeNotCalibrated(
                 "font scope/field is not calibrated for this runtime, SOLIDWORKS revision and document type")
         if scope == GENERAL_TABLE_SCOPE:
-            from .windows_general_table_font import apply_general_table_typeface
-            return apply_general_table_typeface(app, document, value, expected_fonts, expected_general_table,
-                                                expected_update_stamp, check_binding, result)
+            from .windows_general_table_font import apply_general_table_font
+            return apply_general_table_font(app, document, field, value, expected_fonts, expected_general_table,
+                                            expected_update_stamp, check_binding, result)
         if scope == LINEAR_SCOPE:
             from .windows_linear_dimension_font import apply_linear_typeface
             return apply_linear_typeface(app, document, value, expected_fonts, expected_linear,
