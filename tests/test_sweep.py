@@ -223,3 +223,53 @@ class SweepWorkerReceiptTests(unittest.TestCase):
                     self.assertNotIn("feature", partial)
                     self.assertEqual(partial["error"], first_error)
                 validate_operation_result("feature.sweep", partial)
+
+
+def sweep_success(length):
+    return dict(
+        ok=True, action="feature.sweep", **PARAMETERS,
+        document=dict(title="Part", path="", type=1, modified=True, update_stamp=14),
+        mutation=dict(attempted=True, creation_returned=True, may_have_changed=True),
+        cleanup_errors=[],
+        feature=dict(name="Sweep1", type="Sweep", feature_id="f-native"),
+        definition=dict(profile_matches=True, path_matches=True, CircularProfile=False,
+                        ThinFeature=False, Direction=-1, guide_count=0),
+        diagnostics=dict(healthy=True, issues=[], issue_count=0, scanned_feature_count=22,
+                         truncated=False, limit=500),
+        metrics=dict(solid_body_count=1, volume_mm3=25 * length * math.pi,
+                     surface_area_mm2=(50 + 10 * length) * math.pi,
+                     centroid_mm=dict(x=0, y=length / 2, z=0)),
+    )
+
+
+class SweepSuccessReceiptTests(unittest.TestCase):
+    def test_operation_result_accepts_only_coherent_straight_sweep_metrics(self):
+        from swcli.result_schemas import OperationResultInvalid
+
+        for length in (30, 40):
+            with self.subTest(length=length):
+                result = sweep_success(length)
+                validate_operation_result("feature.sweep", result)
+                other_metrics = sweep_success(70 - length)["metrics"]
+                for field in ("volume_mm3", "surface_area_mm2", "centroid_mm"):
+                    with self.subTest(mismatched_field=field):
+                        mixed = dict(result, metrics=dict(result["metrics"], **{field: other_metrics[field]}))
+                        with self.assertRaisesRegex(OperationResultInvalid, "must match one supported path"):
+                            validate_operation_result("feature.sweep", mixed)
+
+    def test_sdk_validates_straight_sweep_success_receipts(self):
+        from swcli import PROTOCOL_VERSION
+        from swcli.sdk import Client, ProtocolError
+
+        for length in (30, 40):
+            with self.subTest(length=length):
+                result = sweep_success(length)
+                envelope = dict(api_version=PROTOCOL_VERSION, request_id="sweep", duration_ms=1,
+                                success=True, result=result)
+                with patch("swcli.sdk.client.call_daemon", return_value=envelope):
+                    client = Client()
+                    context = dict(document_id="d-target", expected_update_stamp=12, request_id="sweep")
+                    self.assertEqual(client.feature.sweep(**PARAMETERS, **context).result, result)
+                    result["metrics"]["centroid_mm"] = sweep_success(70 - length)["metrics"]["centroid_mm"]
+                    with self.assertRaises(ProtocolError):
+                        client.feature.sweep(**PARAMETERS, **context)
