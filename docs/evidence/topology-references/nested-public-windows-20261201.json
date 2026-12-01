@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "acceptance_date": "2026-12-01",
+  "scope": "public-readonly-top-level-and-one-level-nested-assembly-references",
+  "product": {
+    "tested_commit": "236128729edd9a3825589de194a5fe309d07742e",
+    "base_commit": "7a9b5571a2612b01a96464ef53656878c9f3199e",
+    "source_tree": "041358265cded6e5dad2c8e19d33b2770cb8e3a1",
+    "source_git_archive_sha256": "351887c157086e5a0242af2c08fddcbb95f002ddf868400ab1d7cec117a13b77",
+    "wheel": "swcli-0.2.8-py3-none-any.whl",
+    "wheel_sha256": "e3ac5e89477d41ac91fe66a5ce1f6402b8f505a8cf470fe7859eac37d84dbb05",
+    "installed_files_verified": 176,
+    "wheel_origin": "locally built from the exact tested Git archive",
+    "ordinary_ci_run_id": null
+  },
+  "host": {
+    "platform": "windows",
+    "python": "3.14.7 AMD64",
+    "solidworks_revision": "33.5.0"
+  },
+  "proof": {
+    "surfaces": [
+      "cli",
+      "sdk",
+      "mcp-stdio"
+    ],
+    "independent_capture_and_reopen_hosts": true,
+    "fixture_sha256_before_and_after": {
+      "box.SLDPRT": "de0e8b9e2543f776c58ed1f0fd2b2aa9175e65352108130b075b3c3bc13540f6",
+      "nested-child.SLDASM": "708dde61109eb418681bced62ec51d396eac74b1caa6e62c9ed5b623add17c03",
+      "nested-root.SLDASM": "47fec41e93fb5bafa55277184c64b7e144c604458d3e282c6f283d72b81147e1",
+      "nested-suppressed.SLDASM": "7a06f7d677acaee40804ae8d30f8bebda8aed5dd3409589d215f4ce6d2af5c11"
+    },
+    "alternate_root_sha256": "47fec41e93fb5bafa55277184c64b7e144c604458d3e282c6f283d72b81147e1",
+    "actual_suppression_state": 0,
+    "face_edge_counts_by_instance": [
+      [
+        6,
+        12
+      ],
+      [
+        6,
+        12
+      ]
+    ],
+    "public_native_gate_passed": true,
+    "full_acceptance_eligible": false
+  },
+  "execution": {
+    "guest_launcher_exit": 0,
+    "first_guest_error": null,
+    "phases": {
+      "capture": {
+        "native_pid": 9916,
+        "daemon_pid": 10224,
+        "seconds": 245.258,
+        "actual_readonly_opens": 5,
+        "accepted_top_level": 3,
+        "accepted_nested": 3,
+        "refusals_by_type": {},
+        "worker_exit": 0,
+        "stop_exit": 0,
+        "daemon_exit": 0,
+        "native_exit": 0,
+        "native_exit_confirmed": true
+      },
+      "reopen": {
+        "native_pid": 5608,
+        "daemon_pid": 10028,
+        "seconds": 154.166,
+        "actual_readonly_opens": 9,
+        "accepted_top_level": 3,
+        "accepted_nested": 3,
+        "refusals_by_type": {
+          "AssemblyReferenceScopeMismatch": 7,
+          "AssemblyReferenceOwnerMismatch": 4,
+          "NonResolvedOccurrence": 1
+        },
+        "worker_exit": 0,
+        "stop_exit": 0,
+        "daemon_exit": 0,
+        "native_exit": 0,
+        "native_exit_confirmed": true
+      }
+    },
+    "host_launch_transport": {
+      "host_exit": 1,
+      "guest_launcher_exit_file": 0,
+      "host_error": "transport.sh:29: parse error near ')' after printing the guest receipt",
+      "context": "The host transport file was edited during its launch invocation to add a progress command."
+    },
+    "first_read_only_preflight": {
+      "host_exit": 255,
+      "error": "PrlJob_GetResult: Invalid argument",
+      "successful_retry": 0
+    },
+    "postflight": {
+      "windows_state": "running",
+      "pause_idle": "off",
+      "console": 1,
+      "cad": [],
+      "daemon": [],
+      "listeners": []
+    }
+  },
+  "archive_store": {
+    "kind": "gitignored-source-candidate-evidence",
+    "directory": ".task-evidence/nested-public-2361287",
+    "exact_bundle": {
+      "file": "swcli-nested-public-windows-2361287.zip",
+      "sha256": "17de3f5790e89d7aca6a1440cc1a06ce3350d426556c98c54de97e554954279c"
+    },
+    "native_originals": {
+      "file": "windows-native/native-public-originals.zip",
+      "sha256": "77b1d28be59105981a3ed0baabba53cc68c8a117df0e73f1e5cd50713b230e68",
+      "file_count": 50
+    },
+    "auxiliary": {
+      "windows-native/host-transport-receipt.json": "d5c7d072a106bbf34ce4685aed7603315a227795f3c44b414f66edfe60ee4cfd",
+      "windows-native/guest-launch.log": "8a74efe790c2f964434b0f2d1c31a3f252feb700d0285f82bc2a9885d4a73281",
+      "windows-native/guest-preflight.log": "50201bdc18a90ce0d1625f353b857ebf76d8110a827e45c0314f8722d6fcdfb7",
+      "windows-native/guest-preflight-retry.log": "4ecb06117b360ec3ffa355218a9fd1465d1ad0164034eb5a6bd5681cc44a606c",
+      "windows-native/guest-progress.log": "f43c7580cd9537657e0b439c6b3da93b9c9f7c08c84f342ba7689f5b23e3219a",
+      "windows-native/guest-progress-reopen.log": "9efb9c83f2936f081daf071ff07e34486656fe3f502078121111d38dd749fc4d",
+      "windows-native/native-public-audit.json": "108dc7076ee406deb4eb9c1d59d0b1687e3a43fcf69e57c502393b1fd0eddd83",
+      "windows-native/audit-public.py": "d44a0f6713c611b3f78549f9b1942240b7bd503951c9c48f1489a908befc301f",
+      "host-transport-replay/replayed-exits.json": "4d63d39b2d80602125db13dffc31fbba185d12213f42f8bc6ea6f301b004481e",
+      "push-rejection.txt": "32c7eb3922b38be55d1295a2ee6716c99416cdf39b6b305cb082461ef919e9ab"
+    }
+  }
+}

@@ -76,8 +76,44 @@ proof. The guest-exported originals ZIP SHA-256 is
 `391070040459da72c735231f9211bbe79e2ecd5f121a6dc5d411471f2118447f`.
 The package's first proof launch stopped at its manifest before starting
 SOLIDWORKS. A new extraction of the exact bundle ran the proof using the
-same fixture hashes. Installed public CLI/daemon acceptance of the nested
-candidate is pending.
+same fixture hashes.
+
+The locally built `2361287` wheel passed the installed Windows public gate
+on SOLIDWORKS 2025 SP5. CLI, SDK and MCP stdio captured top-level and nested
+references and compared both on an independently started host after actual
+read-only open. The four source file hashes matched before and after the
+gate. All twelve negative controls returned the expected owner, scope or
+native suppressed-state errors. The two gate workers, daemons, SOLIDWORKS
+processes and guest launcher each exited `0`. The host transport wrapper
+exited `1` after collecting the guest launcher result. The original
+wrapper and guest receipts are indexed separately in the
+[public nested acceptance evidence](../evidence/topology-references/nested-public-windows-20261201.json).
+
+## Host transport and progress
+
+Stage all five PowerShell files before launch. Freeze the staged copies once
+and give each invocation its own fresh receipt directory. The host checks the frozen
+script hashes, then the guest checks the SHA-256 of the scope and
+selected action and executes the exact bytes it read.
+
+```shell
+python3 scripts/dev/windows-topology-proof-transport.py freeze "$staging" "$frozen"
+python3 scripts/dev/windows-topology-proof-transport.py invoke "$frozen" launch "$launch_receipt"
+```
+
+Run progress as an independent invocation while launch is in flight.
+
+```shell
+python3 scripts/dev/windows-topology-proof-transport.py invoke "$frozen" progress "$progress_receipt"
+```
+
+Each action records its own transport exit, wrapper error, stdout and stderr.
+Replay the collected guest exits and the original host transport receipt from
+the evidence directory on the host.
+
+```shell
+python3 scripts/dev/windows-topology-proof-transport.py replay "$native_evidence"
+```
 
 ## Windows native gate
 
