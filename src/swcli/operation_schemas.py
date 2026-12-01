@@ -1121,8 +1121,9 @@ OPERATION_CATALOG.update({
 
 OPERATION_CATALOG.update({
     assembly_reference_contracts.SNAPSHOT: _operation(
-        assembly_reference_contracts.SNAPSHOT, **_DOCUMENT_READ_CONTEXT,
-        description="Capture component and face/edge references in an active, read-only assembly with two same-source instances.",
+        assembly_reference_contracts.SNAPSHOT, {"nested": {"type": "boolean"}}, **_DOCUMENT_READ_CONTEXT,
+        description=("Capture component and face/edge references in an active, read-only assembly with two "
+                     "same-source instances. Set nested to use one external subassembly."),
     ),
     assembly_reference_contracts.COMPARE: _operation(
         assembly_reference_contracts.COMPARE, {"reference": assembly_reference_contracts.TOKEN_SCHEMA},

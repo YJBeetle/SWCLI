@@ -5446,14 +5446,20 @@ class EntityReferenceCompareResult(_EntityReferenceCompareResultRequired, total=
     correspondence: List[EntityReferenceCompareResultCorrespondenceItem]
 
 
-AssemblyReferenceSnapshotParameters = DocumentLineFontParameters
+class AssemblyReferenceSnapshotParameters(TypedDict, total=False):
+    nested: bool
 
 
-class AssemblyReferenceSnapshotResultReferenceScope(TypedDict):
+class _AssemblyReferenceSnapshotResultReferenceScopeRequired(TypedDict):
     assembly_path: str
     assembly_configuration: str
     source_path: str
     source_configuration: str
+
+
+class AssemblyReferenceSnapshotResultReferenceScope(_AssemblyReferenceSnapshotResultReferenceScopeRequired, total=False):
+    subassembly_path: str
+    subassembly_configuration: str
 
 
 class AssemblyReferenceSnapshotResultInstancesItem(TypedDict):
@@ -5463,11 +5469,15 @@ class AssemblyReferenceSnapshotResultInstancesItem(TypedDict):
     transform: List[float]
 
 
-class AssemblyReferenceSnapshotResultObservation(TypedDict):
+class _AssemblyReferenceSnapshotResultObservationRequired(TypedDict):
     assembly_update_stamp: int
     source_update_stamp: int
     actual_read_only: Literal[True]
     unchanged: Literal[True]
+
+
+class AssemblyReferenceSnapshotResultObservation(_AssemblyReferenceSnapshotResultObservationRequired, total=False):
+    subassembly_update_stamp: int
 
 
 class _AssemblyReferenceSnapshotResultRequired(TypedDict):

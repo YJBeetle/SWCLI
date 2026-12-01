@@ -3,11 +3,12 @@
 `assembly reference-snapshot` and `assembly reference-compare` require an
 already-active, saved, clean, actually read-only resolved assembly and source
 part on SOLIDWORKS 2025 SP5 (33.5.0). The assembly and external source part
-each have one configuration. The assembly has exactly two distinct top-level
-instances of that same loaded part and referenced configuration. Each instance
+each have one configuration. By default the assembly has exactly two
+distinct top-level instances of that same loaded part and referenced
+configuration. Each instance
 contains one normal solid and the whole shared source has 1–32 faces and
-1–32 edges. In-context edit, subassemblies, virtual, lightweight, suppressed
-and SpeedPak components are outside this scope.
+1–32 edges. Both modes require normal, resolved external occurrences and
+clean documents outside in-context editing.
 
 ```powershell
 swcli assembly reference-snapshot --document d-xxxxxx --json > snapshot.json
@@ -40,6 +41,43 @@ again before publishing. A path/configuration mismatch, cross-instance owner,
 or unavailable or ambiguous reference fails the full operation. The snapshot
 carries no write authority and its scope does not identify file generations at
 a reused path. There is no split/merge identity policy in this slice.
+
+## One external subassembly
+
+Use `assembly reference-snapshot --nested` or the SDK option `nested=True`
+when the active root has one external subassembly occurrence and that
+subassembly has two immediate distinct occurrences of the same source part.
+Open the source, subassembly and root resolved and read-only, leaving the
+root active. All three saved documents must have one configuration.
+
+```powershell
+swcli assembly reference-snapshot --nested --document d-root01 --json > nested-snapshot.json
+swcli assembly reference-compare --document d-root02 --reference-file nested-snapshot.json --json
+```
+
+The nested token `swasm2.` includes the exact subassembly occurrence reference
+in the root document, plus the subassembly path and configuration in
+`reference_scope`. Compare reads the token version and checks each leaf's
+native parent and the resolved subassembly occurrence before resolving leaf
+or member references. Result observations also carry the subassembly's
+update stamp. Existing top-level snapshots retain their `swasm1.` form.
+Write operations, deeper hierarchies and multiple configurations are outside
+the bounded scope.
+
+The private 2026-12-01 Windows proof used scripts from `50a32b0` and the exact
+`acfdce8` CI wheel (run `46543491160`, artifact `15437073645`). The two
+owned processes both exited normally. The preparation process produced the
+four saved fixtures and recorded four actual read-only opens. The independent
+proof recorded ten actual read-only opens, six faces and twelve edges per
+instance, and rejected the component, face and edge swaps, the byte-identical
+root at another path, wrong subassembly and source paths, and native
+suppression state `0`. All four fixture hashes matched before and after
+proof. The guest-exported originals ZIP SHA-256 is
+`391070040459da72c735231f9211bbe79e2ecd5f121a6dc5d411471f2118447f`.
+The package's first proof launch stopped at its manifest before starting
+SOLIDWORKS. A new extraction of the exact bundle ran the proof using the
+same fixture hashes. Installed public CLI/daemon acceptance of the nested
+candidate is pending.
 
 ## Windows native gate
 

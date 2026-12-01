@@ -1,4 +1,4 @@
-"""Read-only persistent references for two top-level instances of one part."""
+"""Read-only persistent references for two instances of one part."""
 
 import json
 import ntpath
@@ -13,9 +13,11 @@ OPERATIONS = (SNAPSHOT, COMPARE)
 MAX_MEMBERS = 32
 KINDS = ("faces", "edges")
 PREFIX = "swasm1."
+NESTED_PREFIX = "swasm2."
 TOKEN_SCHEMA = {"type": "string", "minLength": len(PREFIX) + 1, "maxLength": MAX_TOKEN_CHARS,
-                "pattern": r"^swasm1\.[A-Za-z0-9_-]+$"}
+                "pattern": r"^swasm[12]\.[A-Za-z0-9_-]+$"}
 _SCOPE_FIELDS = ("assembly_path", "assembly_configuration", "source_path", "source_configuration")
+_SUBASSEMBLY_FIELDS = ("subassembly_path", "subassembly_configuration")
 _TEXT = {"type": "string", "minLength": 1}
 _STAMP = {"type": "integer", "minimum": 0}
 
@@ -28,29 +30,41 @@ def assembly_path(value):
     return ntpath.normcase(ntpath.normpath(value))
 
 
+def _validate_scope(scope, nested):
+    fields = (*_SCOPE_FIELDS, *_SUBASSEMBLY_FIELDS) if nested else _SCOPE_FIELDS
+    if (not isinstance(scope, dict) or set(scope) != set(fields)
+            or assembly_path(scope["assembly_path"]) != scope["assembly_path"]
+            or document_path(scope["source_path"]) != scope["source_path"]
+            or any(not isinstance(scope[key], str) or not scope[key].strip()
+                   for key in fields if key.endswith("_configuration"))):
+        raise ValueError("invalid assembly reference scope")
+    if nested and (assembly_path(scope["subassembly_path"]) != scope["subassembly_path"]
+                   or scope["subassembly_path"] == scope["assembly_path"]):
+        raise ValueError("invalid external subassembly scope")
+
+
 def decode_snapshot(token):
-    if (not isinstance(token, str) or not token.startswith(PREFIX)
+    if (not isinstance(token, str) or not token.startswith((PREFIX, NESTED_PREFIX))
             or not len(PREFIX) < len(token) <= MAX_TOKEN_CHARS):
         raise ValueError("unsupported or oversized assembly reference snapshot")
     try:
         payload = json.loads(_unb64(token[len(PREFIX):]).decode("ascii"), object_pairs_hook=_unique_object)
     except (UnicodeError, RecursionError, json.JSONDecodeError) as exc:
         raise ValueError("malformed assembly reference snapshot") from exc
-    if not isinstance(payload, dict) or set(payload) != {"scope", "captured_update_stamp", "instances"}:
+    nested = token.startswith(NESTED_PREFIX)
+    fields = {"scope", "captured_update_stamp", "instances"}
+    if nested:
+        fields.add("parent_reference")
+    if not isinstance(payload, dict) or set(payload) != fields:
         raise ValueError("unexpected assembly reference snapshot fields")
-    scope = payload["scope"]
+    _validate_scope(payload["scope"], nested)
     stamp = payload["captured_update_stamp"]
-    if (not isinstance(scope, dict) or set(scope) != set(_SCOPE_FIELDS)
-            or assembly_path(scope["assembly_path"]) != scope["assembly_path"]
-            or document_path(scope["source_path"]) != scope["source_path"]
-            or any(not isinstance(scope[key], str) or not scope[key].strip()
-                   for key in ("assembly_configuration", "source_configuration"))
-            or type(stamp) is not int or stamp < 0):
+    if type(stamp) is not int or stamp < 0:
         raise ValueError("invalid assembly reference scope")
     instances = payload["instances"]
     if not isinstance(instances, list) or len(instances) != 2:
         raise ValueError("snapshot requires exactly two instances")
-    refs = []
+    refs = [_valid_reference(payload["parent_reference"])] if nested else []
     for row in instances:
         if not isinstance(row, dict) or set(row) != {"component", *KINDS}:
             raise ValueError("invalid assembly reference instance")
@@ -66,7 +80,8 @@ def decode_snapshot(token):
 
 
 def encode_snapshot(payload):
-    token = PREFIX + _b64(json.dumps(payload, ensure_ascii=True, sort_keys=True,
+    prefix = NESTED_PREFIX if "parent_reference" in payload else PREFIX
+    token = prefix + _b64(json.dumps(payload, ensure_ascii=True, sort_keys=True,
                                        separators=(",", ":")).encode("ascii"))
     decode_snapshot(token)
     return token
@@ -83,13 +98,17 @@ def result_fields():
         "instance": {"type": "integer", "minimum": 0, "maximum": 1},
         **{kind: _array(index, 1, MAX_MEMBERS) for kind in KINDS},
     })
+    scope = _object({field: _TEXT for field in (*_SCOPE_FIELDS, *_SUBASSEMBLY_FIELDS)})
+    scope["required"] = list(_SCOPE_FIELDS)
+    observation = _object({
+        "assembly_update_stamp": _STAMP, "source_update_stamp": _STAMP,
+        "actual_read_only": {"const": True}, "unchanged": {"const": True},
+    })
+    observation["properties"]["subassembly_update_stamp"] = _STAMP
     common = {
-        "reference_scope": _object({field: _TEXT for field in _SCOPE_FIELDS}),
+        "reference_scope": scope,
         "instances": _array(instance, 2, 2), "captured_update_stamp": _STAMP,
-        "observation": _object({
-            "assembly_update_stamp": _STAMP, "source_update_stamp": _STAMP,
-            "actual_read_only": {"const": True}, "unchanged": {"const": True},
-        }),
+        "observation": observation,
     }
     required = ("document", *common)
     return {
@@ -102,12 +121,14 @@ def validate_result(name, result):
     if not result["ok"]:
         return
     scope, rows, document = (result[key] for key in ("reference_scope", "instances", "document"))
-    current_stamp = result["observation"]["assembly_update_stamp"]
+    observation = result["observation"]
+    current_stamp = observation["assembly_update_stamp"]
+    nested = "subassembly_path" in scope
+    _validate_scope(scope, nested)
     if (document["type"] != 2 or document["modified"] is not False or document["active"] is not True
             or current_stamp != document["update_stamp"]
             or assembly_path(document["path"]) != scope["assembly_path"]
-            or document_path(scope["source_path"]) != scope["source_path"]
-            or not all(scope[key].strip() for key in ("assembly_configuration", "source_configuration"))
+            or nested != ("subassembly_update_stamp" in observation)
             or rows[0]["name"] == rows[1]["name"]):
         raise ValueError("inconsistent assembly reference scope or active document receipt")
     counts = {kind: rows[0][kind[:-1] + "_count"] for kind in KINDS}

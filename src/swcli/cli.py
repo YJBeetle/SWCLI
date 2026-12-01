@@ -1039,6 +1039,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     assembly_reference_snapshot = assembly_commands.add_parser(
         "reference-snapshot", help="capture a complete read-only same-source assembly reference")
+    assembly_reference_snapshot.add_argument(
+        "--nested", action="store_true", help="capture two part instances under one external subassembly")
     assembly_reference_compare = assembly_commands.add_parser(
         "reference-compare", help="compare exact instances and their faces and edges")
     reference_input = assembly_reference_compare.add_mutually_exclusive_group(required=True)
@@ -1821,7 +1823,11 @@ def _typed_operation(
         )
     if args.command == "assembly":
         if args.assembly_command in ("reference-snapshot", "reference-compare"):
-            parameters = {"reference": _reference_argument(args)} if args.assembly_command == "reference-compare" else {}
+            parameters = {}
+            if args.assembly_command == "reference-compare":
+                parameters["reference"] = _reference_argument(args)
+            elif args.nested:
+                parameters["nested"] = True
             return (f"assembly.{args.assembly_command}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
         if args.assembly_command == "mates":
