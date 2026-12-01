@@ -10,6 +10,27 @@ CASE = "probe-mate-configurations"
 PEER = "SWCLI-Isolation-Peer"
 
 
+def configuration_ids(active, names, named, read, expected=None):
+    """Verify native configuration identity within the exact assembly."""
+    def identifier(configuration):
+        value = read(configuration, "GetID")
+        require(type(value) is int, "configuration ID is unavailable")
+        return value
+
+    active_name = read(active, "Name")
+    require(active_name in names and len(names) == len(set(names)), "invalid configuration names")
+    ids = {}
+    for name in names:
+        configuration = named(name)
+        require(configuration is not None and read(configuration, "Name") == name,
+                "named configuration lookup differs")
+        ids[name] = identifier(configuration)
+    require(identifier(active) == ids[active_name], "active and named configuration IDs differ")
+    require(len(set(ids.values())) == len(ids), "configuration IDs collide")
+    require(expected is None or ids == expected, "persisted configuration IDs changed")
+    return active_name, ids
+
+
 def select_configuration(name, expected_names, current, show, persist):
     """Record the native return and independently read back configuration identity."""
     before, names = current()
@@ -61,20 +82,17 @@ def worker(app, output, intent):
                 "native assembly is outside this ticket")
         manager = native.read(document, "ConfigurationManager")
         active = native.read(manager, "ActiveConfiguration")
-        name = native.read(active, "Name")
-        require(native.same(app, active, native.read(document, "GetConfigurationByName", name)),
-                "active configuration identity differs from named configuration")
         names = native.sequence(native.read(document, "GetConfigurationNames"), "configuration names", 2)
         require(len(names) == native.read(document, "GetConfigurationCount"), "configuration count differs")
+        name, ids = configuration_ids(
+            active, names, lambda key: native.read(document, "GetConfigurationByName", key), native.read,
+        )
         if expected is not None:
             require(name == expected and set(names) == {original, PEER}, "configuration set or active name differs")
-            inactive = PEER if name == original else original
-            require(not native.same(app, active, native.read(document, "GetConfigurationByName", inactive)),
-                    "active and inactive configurations alias")
-        return manager, name, names
+        return manager, name, ids
 
     def observe(document, name, label, read_only):
-        examine(document, name)
+        _, _, ids = examine(document, name)
         flags = {key: native.read(document, method) for key, method in (
             ("readonly", "IsOpenedReadOnly"), ("view_only", "IsOpenedViewOnly"), ("modified", "GetSaveFlag"),
         )}
@@ -99,16 +117,15 @@ def worker(app, output, intent):
             )
             require(len(suppressed) == 1 and type(suppressed[0]) is bool, "suppression is unknown")
             rows.append({"name": native.read(feature, "Name"), "type": kind, "suppressed": suppressed[0]})
-        result = {"active": name, "flags": flags, "mates": rows, "instances": instances}
+        result = {"active": name, "configuration_ids": ids, "flags": flags, "mates": rows, "instances": instances}
         record["observations"][label] = result
         durable(output / f"configuration-{label}.json", result)
         return result
 
     def select(document, name, label):
         def current():
-            _, active, names = examine(document)
-            examine(document, active)
-            return active, names
+            _, active, ids = examine(document)
+            return active, tuple(ids)
 
         select_configuration(name, {original, PEER}, current,
                              lambda target: native.read(document, "ShowConfiguration2", target),
@@ -116,8 +133,8 @@ def worker(app, output, intent):
 
     document = native.read(app, "ActiveDoc")
     if phase == "write":
-        manager, original, names = examine(document)
-        require(names == (original,) and original != PEER
+        manager, original, baseline_ids = examine(document)
+        require(tuple(baseline_ids) == (original,) and original != PEER
                 and native.read(document, "IsOpenedReadOnly") is False
                 and native.read(document, "GetSaveFlag") is False, "expected a fresh writable single-config fixture")
         retain("original_configuration", original)
@@ -126,6 +143,10 @@ def worker(app, output, intent):
                 and native.read(peer, "GetParent") is None
                 and native.read(peer, "SuppressNewFeatures") is False,
                 "independent peer creation or its new-feature policy differs")
+        _, _, ids = examine(document)
+        require(ids.get(original) == baseline_ids[original]
+                and ids.get(PEER) == native.read(peer, "GetID"), "added configuration IDs differ")
+        retain("configuration_ids", ids)
         select(document, PEER, "peer-before")
         peer_before = observe(document, PEER, "peer_before", False)
         select(document, original, "target-before")
@@ -174,10 +195,16 @@ def worker(app, output, intent):
         final = digest(path)
         require(final != before, "saved assembly bytes did not change")
         retain("after", final)
+        _, _, saved_ids = examine(document, original)
+        retain("saved_configuration_ids", saved_ids)
+        require(saved_ids == ids, "saved configuration IDs changed")
     else:
         require(phase == "reopen", "unexpected configuration probe phase")
         write = json.loads((output / "configuration-write.json").read_bytes())
         original = write["original_configuration"]
+        _, _, reopened_ids = examine(document)
+        retain("reopened_configuration_ids", reopened_ids)
+        require(reopened_ids == write["saved_configuration_ids"], "persisted configuration IDs changed")
         select(document, original, "target-reopened")
         observe(document, original, "target_reopened", True)
         select(document, PEER, "peer-reopened")
@@ -250,10 +277,12 @@ def run(ticket, fixtures):
     source = ticket.open("probe-reopen-source", source_path, 1)
     reopened = ticket.open("probe-reopen-readonly", path, 2)
     require(reopened["document_id"] != writable["document_id"], "readonly reopen did not create a new document")
-    record["observations"].update(trigger("reopen")["observations"])
+    reopened_result = trigger("reopen")
+    record["reopened_configuration_ids"] = reopened_result["reopened_configuration_ids"]
+    record["observations"].update(reopened_result["observations"])
     for config in ("target", "peer"):
         live, persisted = (record["observations"][f"{config}_{phase}"] for phase in ("after", "reopened"))
-        require(all(live[key] == persisted[key] for key in ("active", "mates", "instances")),
+        require(all(live[key] == persisted[key] for key in ("active", "configuration_ids", "mates", "instances")),
                 "configuration mate or occurrence facts changed after reopen")
     ticket.close("probe-close-readonly", reopened)
     creation._close_source_after(ticket, "probe-readonly-remainder", source)
@@ -299,6 +328,12 @@ def audit(parent, report, data, result):
     require(evidence == report["configuration_probe"] and evidence.get("complete") is True,
             "configuration journal differs from the completed parent report")
     require(evidence["save"] == {"ok": True, "errors": 0, "warnings": 0}, "explicit save receipt differs")
+    ids = evidence["configuration_ids"]
+    require(set(ids) == {evidence["original_configuration"], PEER}
+            and len(set(ids.values())) == 2 and all(type(value) is int for value in ids.values())
+            and evidence["saved_configuration_ids"] == evidence["reopened_configuration_ids"] == ids
+            and all(row["configuration_ids"] == ids for row in evidence["observations"].values()),
+            "configuration names or IDs differ across creation, save and reopen")
     work = parent / "work"
     require(digest(work / "baseline.SLDASM") == evidence["before"]
             and digest(work / "mate-result.SLDASM") == evidence["after"] != evidence["before"]
