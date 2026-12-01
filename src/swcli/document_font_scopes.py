@@ -30,6 +30,7 @@ GENERAL_TABLE_RELATED_PREFERENCES = (
 GENERAL_TABLE_TYPEFACES = ("Century Gothic", "Arial")
 GENERAL_TABLE_BOLD_TRANSITION = (False, True)
 GENERAL_TABLE_ITALIC_TRANSITION = (False, True)
+GENERAL_TABLE_DECORATION_FIELDS = ("underline", "strikeout")
 GENERAL_TABLE_HEIGHT_MM_INACTIVE_POINTS = {3.5: 13, 4.5: 17}
 GENERAL_TABLE_HEIGHT_MM_TRANSITION = tuple(GENERAL_TABLE_HEIGHT_MM_INACTIVE_POINTS)
 GENERAL_TABLE_TARGET_POINTS = 22
@@ -48,6 +49,7 @@ DRAWING_FONT_WRITE_VALUES = {
         "height_points": (GENERAL_TABLE_TARGET_POINTS,),
         "bold": GENERAL_TABLE_BOLD_TRANSITION,
         "italic": GENERAL_TABLE_ITALIC_TRANSITION,
+        **dict.fromkeys(GENERAL_TABLE_DECORATION_FIELDS, (False, True)),
     },
     LINEAR_SCOPE: {
         "typeface": GENERAL_TABLE_TYPEFACES, "height_mm": LINEAR_HEIGHT_MM_TRANSITION,
@@ -82,6 +84,10 @@ NATIVE_FONT_WRITE_PROFILES = {
         "bold_native_evidence": {
             "native_evidence_head": "82661820e048a4a5f241458742b0fd2b44fa05db",
             "native_artifact_sha256": "9dcb88120826f453e29df54bf8ea78db9c272d4e5ea2992604814bfdae4ce835",
+        },
+        "decoration_native_evidence": {
+            "native_evidence_head": "d9afb97aa7dd55fed0ed3320cdf6cd5561cdc28d",
+            "native_artifact_sha256": "99b2e7829ba08a57ae03b0b0050791ee0e7c973e4d07b7bc521f2c6d6a31a8f7",
         },
         "italic_native_evidence": {
             "native_evidence_head": "285e0460a9639854d05dafec6409d23334b5dd5e",
@@ -203,6 +209,11 @@ def general_table_bold_snapshot_supported(font):
 def general_table_italic_snapshot_supported(font):
     return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
             and drawing_typeface_snapshot_supported({**font, "italic": False}))
+
+
+def general_table_decoration_snapshot_supported(font, field):
+    return (field in GENERAL_TABLE_DECORATION_FIELDS and font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
+            and drawing_typeface_snapshot_supported({**font, field: False}))
 
 
 def general_table_points_source_supported(font):
