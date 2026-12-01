@@ -1869,6 +1869,32 @@ _RESULT_FIELDS["feature.chamfer"] = _edge_feature_fields("distance_mm", {
     "angle_deg": {"type": "number", "exclusiveMinimum": 0},
 })
 
+_SHELL_MUTATION = ("attempted", "may_have_changed", "feature_identified")
+_SHELL_PROOF = {
+    "thickness_mm": NUMBER,
+    "direction": {"const": "inward"},
+    "removed_faces": {"const": 1},
+    "multiple_thickness_faces": {"const": 0},
+    "opening_face_verified": {"const": True},
+    "rim_loop_count": {"const": 2},
+    "solid_body_count": {"const": 1},
+}
+_SHELL_FIELDS = {
+    "entity_id": {"type": "string", "pattern": "^e-[a-z0-9]{6}$"},
+    "thickness_mm": {"type": "number", "minimum": 2, "maximum": 2},
+    "mutation": _object({key: BOOL for key in _SHELL_MUTATION}, _SHELL_MUTATION),
+    "feature": _object({"name": STRING, "type": STRING,
+                        "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"}}),
+    "verification": _object(_SHELL_PROOF, tuple(_SHELL_PROOF)),
+    "diagnostics": DIAGNOSTICS,
+    "before_volume_mm3": NUMBER,
+    "after_volume_mm3": NUMBER,
+    "cleanup_errors": {"type": "array", "items": _object(
+        {"stage": STRING, "error": STRING}, ("stage", "error"))},
+}
+_RESULT_FIELDS["feature.shell"] = (_SHELL_FIELDS, tuple(_SHELL_FIELDS))
+
+
 _PATTERN_MUTATION = ("attempted", "creation_returned", "may_have_changed")
 _PATTERN_VERIFICATION = ("passed", "seed_matches", "direction_matches", "pitch_mm",
                          "total_instances", "hole_centers_x_mm")
@@ -2243,6 +2269,15 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             }
             for pitch, count in CIRCULAR_PATTERN_PAIRS
         ]
+    if name == "feature.shell":
+        schema["then"]["properties"] = {
+            "feature": {"required": ["name", "type", "feature_id"],
+                        "properties": {"type": {"const": "Shell"}}},
+            "mutation": {"properties": {key: {"const": True} for key in _SHELL_MUTATION}},
+            "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False},
+                                             "issue_count": {"const": 0}, "issues": {"maxItems": 0}}},
+            "cleanup_errors": {"maxItems": 0},
+        }
     if name in ("feature.fillet", "feature.chamfer"):
         fillet = name == "feature.fillet"
         mode_fields = ["radius_mm", "profile"] if fillet else ["distance_mm", "angle_deg"]
@@ -3912,6 +3947,14 @@ def validate_operation_result(name: str, result: Any) -> None:
                 or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
                 or not isclose(result["after_volume_mm3"], 18000 - result["total_instances"] * 16 * pi, rel_tol=0, abs_tol=1e-5)):
             raise OperationResultInvalid("feature.circular-pattern: inconsistent seed, centers or volume")
+    if name == "feature.shell" and result["ok"] is True:
+        if any(not isclose(actual, expected, rel_tol=0, abs_tol=tolerance)
+               for actual, expected, tolerance in (
+                   (result["verification"]["thickness_mm"], 2, 1e-9),
+                   (result["before_volume_mm3"], 12000, 1e-5),
+                   (result["after_volume_mm3"], 4512, 1e-5),
+               )):
+            raise OperationResultInvalid("feature.shell: inconsistent wall thickness or volume")
     if name == "feature.chamfer" and result["ok"] is True:
         proof = result["verification"]
         if (result["distance_mm"] != 2.54

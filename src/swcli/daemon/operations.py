@@ -1482,15 +1482,28 @@ def entity_reference_compare(context: OperationContext, values: Dict[str, Any]) 
 @_register_handler
 def feature_fillet(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_fillets import create_edge_fillet_windows_with_handle
-    return _create_edge_feature(context, values, "feature.fillet", ("radius_mm",),
+    return _create_entity_feature(context, values, "feature.fillet", ("radius_mm",),
                                 create_edge_fillet_windows_with_handle)
 
 
 @_register_handler
 def feature_chamfer(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_fillets import create_edge_chamfer_windows_with_handle
-    return _create_edge_feature(context, values, "feature.chamfer", ("distance_mm",),
+    return _create_entity_feature(context, values, "feature.chamfer", ("distance_mm",),
                                 create_edge_chamfer_windows_with_handle)
+
+
+@_register_handler
+def feature_shell(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_shells import create_box_shell_windows_with_handle
+    from .shell_results import shell_result
+
+    def create(**arguments):
+        native, feature = create_box_shell_windows_with_handle(**arguments)
+        return shell_result(native), feature
+
+    return _create_entity_feature(context, values, "feature.shell", ("thickness_mm",), create,
+                                  kind="face", creation_key="feature_identified")
 
 
 @_register_handler
@@ -1502,7 +1515,7 @@ def feature_linear_pattern(context: OperationContext, values: Dict[str, Any]) ->
     def create(*, app, document, binding, **unused):
         return create_linear_pattern(app=app, document=document, binding=binding, seed=seed)
 
-    return _create_edge_feature(context, values, "feature.linear-pattern",
+    return _create_entity_feature(context, values, "feature.linear-pattern",
                                 ("feature_id", "pitch_mm", "total_instances"), create)
 
 
@@ -1516,11 +1529,12 @@ def feature_circular_pattern(context: OperationContext, values: Dict[str, Any]) 
         return create_circular_pattern(app=app, document=document, binding=binding, seed=seed,
                                        pitch_deg=pitch_deg, total_instances=total_instances)
 
-    return _create_edge_feature(context, values, "feature.circular-pattern",
+    return _create_entity_feature(context, values, "feature.circular-pattern",
                                 ("feature_id", "pitch_deg", "total_instances"), create)
 
 
-def _create_edge_feature(context, values, action, fields, create):
+def _create_entity_feature(context, values, action, fields, create, *, kind="edge",
+                           creation_key="creation_returned"):
     from ..hosts.windows_feature_inspection import _state
 
     if context.documents is None or context.entry is None or context.entry.entities is None:
@@ -1529,23 +1543,23 @@ def _create_edge_feature(context, values, action, fields, create):
     token = values["entity_id"]
     requested = {key: values[key] for key in fields}
     state, _, _ = _state(context.app, context.entry.document)
-    registry.resolve(token, kind="edge", configuration=state["configuration"],
+    registry.resolve(token, kind=kind, configuration=state["configuration"],
                      update_stamp=state["update_stamp"])
-    # Reobserve the complete native edge set, not just the cached target. A
+    # Reobserve the complete native entity set, not just the cached target. A
     # coordinate, wrapper identity or matching reference bytes alone is not
     # authority to mutate this document/body.
-    observation, bindings = _observe_entities(context, "edge")
+    observation, bindings = _observe_entities(context, kind)
     if not observation["ok"]:
         return {
             "ok": False, "action": action, "entity_id": token,
             **requested,
-            "mutation": {"attempted": False, "creation_returned": False,
+            "mutation": {"attempted": False, creation_key: False,
                          "may_have_changed": False},
             "cleanup_errors": [], "error": observation["error"],
         }
-    _register_entities(context, observation, bindings, "edge")
+    _register_entities(context, observation, bindings, kind)
     state = observation["observation"]["after"]
-    target = registry.resolve(token, kind="edge", configuration=state["configuration"],
+    target = registry.resolve(token, kind=kind, configuration=state["configuration"],
                               update_stamp=state["update_stamp"])
     try:
         result, feature = create(
@@ -2195,14 +2209,18 @@ def execute_operation(
             source_lease = documents.active_lease(source)
             if source_lease is not None and source_lease["session_id"] != session_id:
                 raise DocumentLeaseConflict("the source model is leased by another session")
-        if operation in ("feature.fillet", "feature.chamfer", "feature.linear-pattern", "feature.circular-pattern"):
+        if operation in ("feature.fillet", "feature.chamfer", "feature.linear-pattern", "feature.circular-pattern", "feature.shell"):
             from ..hosts.windows_feature_inspection import _state
 
             if context.entry.entities is None:
                 raise RuntimeError("document entity registry is unavailable")
             state, _, _ = _state(app, context.entry.document)
+            if operation == "feature.shell":
+                from .shell_results import require_supported_shell_host
+
+                require_supported_shell_host(app)
             context.entry.entities.resolve(
-                values["entity_id"], kind="edge",
+                values["entity_id"], kind="face" if operation == "feature.shell" else "edge",
                 configuration=state["configuration"], update_stamp=state["update_stamp"],
             )
         if "dimension_id" in values:
@@ -2271,6 +2289,11 @@ def execute_operation(
                 result["cleanup_errors"].append(
                     {"stage": "describe-drawing", "error": {"type": type(exc).__name__, "message": str(exc)}}
                 )
+                return result
+            if operation == "feature.shell":
+                result["ok"] = False
+                result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})
+                result["cleanup_errors"].append({"stage": "describe-document", "error": str(exc)})
                 return result
             if operation == "feature.loft":
                 return _loft_finalization_failure(result, exc, stage="describe-document")

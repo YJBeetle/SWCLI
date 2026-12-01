@@ -3567,6 +3567,48 @@ class FeatureCircularPatternResult(_FeatureCircularPatternResultRequired, total=
     verification: FeatureCircularPatternResultVerification
 
 
+class FeatureShellParameters(TypedDict):
+    entity_id: str
+    thickness_mm: float
+
+
+class FeatureShellResultMutation(TypedDict):
+    attempted: bool
+    may_have_changed: bool
+    feature_identified: bool
+
+
+class FeatureShellResultVerification(TypedDict):
+    thickness_mm: float
+    direction: Literal['inward']
+    removed_faces: Literal[1]
+    multiple_thickness_faces: Literal[0]
+    opening_face_verified: Literal[True]
+    rim_loop_count: Literal[2]
+    solid_body_count: Literal[1]
+
+
+class _FeatureShellResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.shell']
+
+
+class FeatureShellResult(_FeatureShellResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    entity_id: str
+    thickness_mm: float
+    mutation: FeatureShellResultMutation
+    feature: FeatureSweepResultFeature
+    verification: FeatureShellResultVerification
+    diagnostics: DocumentCreateResultDiagnostics
+    before_volume_mm3: float
+    after_volume_mm3: float
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
 class FeatureChamferParameters(TypedDict):
     entity_id: str
     distance_mm: float
