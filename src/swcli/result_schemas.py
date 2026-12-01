@@ -17,7 +17,8 @@ from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES
 from .document_tolerances import TOLERANCE_FIELDS
 from .document_font_scopes import (
     DRAWING_FONT_CAS, DRAWING_FONT_WRITE_VALUES, FONT_SCOPES, GENERAL_TABLE_HEIGHT_MM_TRANSITION,
-    GENERAL_TABLE_SCOPE, GENERAL_TABLE_TYPEFACES, FONT_WRITE_SCOPES, drawing_typeface_snapshot_supported,
+    GENERAL_TABLE_SCOPE, GENERAL_TABLE_TYPEFACES, FONT_WRITE_SCOPES, LINEAR_SCOPE, LINEAR_HEIGHT_MM_TRANSITION,
+    drawing_typeface_snapshot_supported, linear_height_mm_snapshot_supported,
     font_schema, font_scopes_schema, general_table_height_mm_snapshot_supported,
     general_table_points_source_supported, general_table_points_target_supported, validate_font_scopes,
 )
@@ -3508,6 +3509,9 @@ def validate_operation_result(name: str, result: Any) -> None:
                 if scope == GENERAL_TABLE_SCOPE and field == "height_mm":
                     supported = general_table_height_mm_snapshot_supported
                     transition = GENERAL_TABLE_HEIGHT_MM_TRANSITION
+                elif scope == LINEAR_SCOPE and field == "height_mm":
+                    supported = linear_height_mm_snapshot_supported
+                    transition = LINEAR_HEIGHT_MM_TRANSITION
                 else:
                     supported = drawing_typeface_snapshot_supported
                     transition = GENERAL_TABLE_TYPEFACES

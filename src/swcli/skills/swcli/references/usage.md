@@ -876,7 +876,7 @@ same-value requests perform zero writes. The writer compares the table, cells an
 other defaults and records possible partial mutation from the first native
 assignment. On failure, inspect the receipt before saving or retrying.
 
-The `linear` scope accepts `typeface` on native Windows SOLIDWORKS 33.5.0.
+The `linear` scope accepts `typeface` and `height_mm` on native Windows SOLIDWORKS 33.5.0.
 Pass the complete `expected_linear` snapshot from `font-scopes --include-linear`
 as `--if-linear`, together with the four snapshots in `--if-fonts`. The write
 receipt carries `before_linear` and `linear`, with `observed_linear` once the
@@ -891,6 +891,15 @@ changed to Arial. The inactive points value changes from 13 to 14. A supported
 same-value request performs zero writes. The operation verifies annotation and
 display text format, preserves the local override and other defaults, and
 reports possible partial mutation starting with the first native assignment.
+
+The Linear height path accepts only the measured Century Gothic 3.5 to 4.5 mm
+transition or an already-matching height in that profile. It checks the two
+measured inch dimensions independently, including their system values, units,
+precision, override state and complete logical text. For the inherited 1.57
+display segment, the recorded transition removes exactly one U+0020 at each
+end. It preserves the local Courier New 20 pt override and the other font
+defaults. The active mode stays millimeters, with inactive points 13 to 17.
+Linear point-height writes remain outside this profile.
 
 Wine, unknown runtimes, other revisions and writes to the total `tables` or
 `dimensions` defaults remain outside the calibrated profile. The operation

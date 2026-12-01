@@ -1,19 +1,24 @@
-"""Guard the measured Linear drawing typeface transition with two dimension witnesses."""
+"""Guard measured Linear drawing font transitions with two dimension witnesses."""
 from math import isfinite
 from pathlib import PureWindowsPath
 
 from ..document_font_scopes import (
-    GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_STANDARD_STYLE, GENERAL_TABLE_TYPEFACES,
-    LINEAR_FONT_SCOPE, drawing_typeface_snapshot_supported,
+    GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_RELATED_PREFERENCES, GENERAL_TABLE_STANDARD_STYLE, GENERAL_TABLE_TYPEFACES,
+    LINEAR_DIMENSION_TEXT_PARTS, LINEAR_FONT_SCOPE, LINEAR_HEIGHT_MM_TRANSITION,
+    drawing_typeface_snapshot_supported, linear_height_mm_snapshot_supported,
 )
 from ..font_snapshot import FONT_MEMBERS, font_native_normalizations, font_snapshot
 from . import windows_document_font_scopes as fonts
 from .native_trace import native_call
+from .windows_document_units import _read_units
 from .windows import _com_value as get
 
 
 SOURCE_FACE, TARGET_FACE = GENERAL_TABLE_TYPEFACES
 TRACE = "document-font-scopes-linear"
+PRECISION_METHODS = ("GetPrimaryPrecision2", "GetAlternatePrecision2",
+                     "GetPrimaryTolPrecision2", "GetAlternateTolPrecision2")
+HEIGHT_TEXTS = {0.0035: " 1.57 ", 0.0045: "1.57"}
 
 
 def _require(condition, message):
@@ -28,7 +33,21 @@ def _raw_font(obj):
     return raw
 
 
-def _dimension(app, annotation, constants, drawing_name):
+def _persistent_dimension(parameter, display, constants):
+    # Drawing sheet sketch dimensions use the empty configuration name.
+    system_value = parameter.GetSystemValue2("")
+    _require(type(system_value) in (int, float) and isfinite(system_value) and system_value > 0,
+             "Linear system dimension value is unreadable")
+    _require(get(display, "GetOverride") is False, "Linear height change requires a value without an override")
+    formatting = {name: get(display, name) for name in (*PRECISION_METHODS, "GetUnits", "GetUseDocUnits")}
+    _require(all(type(formatting[name]) is int for name in (*PRECISION_METHODS, "GetUnits"))
+             and type(formatting["GetUseDocUnits"]) is bool, "Linear dimension units or precision are unreadable")
+    logical = {name: display.GetText(constants[name]) for name in LINEAR_DIMENSION_TEXT_PARTS}
+    _require(all(type(value) is str for value in logical.values()), "Linear dimension logical text is unreadable")
+    return dict(system_value_m=system_value, formatting=formatting, logical_text=logical)
+
+
+def _dimension(app, annotation, constants, drawing_name, *, height_edit=False):
     name = get(annotation, "GetName")
     display = get(annotation, "GetSpecificAnnotation")
     _require(type(name) is str and bool(name), "Linear dimension annotation name is unreadable")
@@ -62,11 +81,13 @@ def _dimension(app, annotation, constants, drawing_name):
     _require(type(text) is str and bool(text.strip()) and type(face) is str and bool(face)
              and type(height) in (int, float) and isfinite(height) and height > 0,
              "Linear dimension display text is unreadable")
-    return use_document_font, dict(full_name=full_name, sketch=sketch,
-                                   raw=raw, text=text, face=face, height=height)
+    witness = dict(full_name=full_name, sketch=sketch, raw=raw, text=text, face=face, height=height)
+    if height_edit:
+        witness["persistent"] = _persistent_dimension(parameter, display, constants)
+    return use_document_font, witness
 
 
-def _dimensions(app, document, constants, path):
+def _dimensions(app, document, constants, path, *, height_edit=False):
     view = get(document, "GetFirstView")
     sheets = get(document, "GetSheetCount")
     _require(type(sheets) is int and sheets == 1 and view is not None
@@ -81,7 +102,7 @@ def _dimensions(app, document, constants, path):
         kind = get(annotation, "GetType")
         _require(type(kind) is int and kind > 0, "Sheet annotation type is unreadable")
         if kind == constants["swDisplayDimension"]:
-            role, dimension = _dimension(app, annotation, constants, drawing_name)
+            role, dimension = _dimension(app, annotation, constants, drawing_name, height_edit=height_edit)
             _require(role not in roles, "Linear typeface requires exactly one dimension per inheritance role")
             roles[role] = dimension
         annotation = get(annotation, "GetNext3")
@@ -93,27 +114,55 @@ def _dimensions(app, document, constants, path):
     return inherited, local
 
 
-def _observe(app, document, constants, path):
+def _observe(app, document, constants, path, *, height_edit=False):
     _, defaults, raw_defaults = fonts._read_fonts(document, constants)
     extension = get(document, "Extension")
     buffer, linear, raw_linear = fonts._read_font(extension, constants, LINEAR_FONT_SCOPE, "linear")
     _, _, raw_general = fonts._read_font(extension, constants, GENERAL_TABLE_FONT_SCOPE, "general_table")
-    inherited, local = _dimensions(app, document, constants, path)
-    return buffer, dict(defaults=defaults, raw_defaults=raw_defaults, raw_general=raw_general,
-                        linear=linear, raw_linear=raw_linear, inherited=inherited, local=local)
+    inherited, local = _dimensions(app, document, constants, path, height_edit=height_edit)
+    observation = dict(defaults=defaults, raw_defaults=raw_defaults, raw_general=raw_general,
+                       linear=linear, raw_linear=raw_linear, inherited=inherited, local=local)
+    if height_edit:
+        observation["units"] = _read_units(document)["native_units"]
+        observation["related"] = {
+            name: fonts._read_font(extension, constants, (name, GENERAL_TABLE_FONT_SCOPE[1]), name)[2]
+            for name in GENERAL_TABLE_RELATED_PREFERENCES
+        }
+    return buffer, observation
 
 
-def _qualified(observation):
+def _qualified(observation, *, height_edit=False):
     raw = observation["raw_linear"]
     inherited, local = observation["inherited"], observation["local"]
     local_font = local["raw"]
-    _require(drawing_typeface_snapshot_supported(observation["linear"]) and inherited["raw"] == raw
+    supported = linear_height_mm_snapshot_supported if height_edit else drawing_typeface_snapshot_supported
+    _require(supported(observation["linear"]) and inherited["raw"] == raw
              and (inherited["face"], inherited["height"]) == (raw["TypeFaceName"], raw["CharHeight"])
              and local_font["TypeFaceName"] == "Courier New" and local_font["IsHeightSpecifiedInPts"] is True
              and local_font["CharHeightInPts"] == 20
              and all(local_font[FONT_MEMBERS[field]] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items())
              and (local["face"], local["height"]) == ("Courier New", 0.005291666666666666),
-             "Linear defaults, inheritance or local override are outside the measured typeface profile")
+             "Linear defaults, inheritance or local override are outside the measured height profile" if height_edit
+             else "Linear defaults, inheritance or local override are outside the measured typeface profile")
+    if height_edit:
+        _require_height_witness(observation)
+
+
+def _require_height_witness(observation):
+    inherited, local = observation["inherited"], observation["local"]
+    units = observation["units"]
+    _require(units == dict(length_unit=3, fraction_base=1, fraction_value=8,
+                           significant_digits=2, round_to_fraction=0),
+             "Linear height change requires the measured document inch and precision settings")
+    _require(HEIGHT_TEXTS.get(observation["raw_linear"]["CharHeight"]) == inherited["text"]
+             and local["text"] == "2.17", "Linear height change requires the measured display fragments")
+    formatting = dict.fromkeys(PRECISION_METHODS, -2)
+    formatting.update(GetUnits=-1, GetUseDocUnits=True)
+    for witness, expected in ((inherited, 0.04000000000000001), (local, 0.05500000000000001)):
+        persistent = witness["persistent"]
+        _require(persistent["system_value_m"] == expected and persistent["formatting"] == formatting
+                 and all(value == "" for value in persistent["logical_text"].values()),
+                 "Linear height change requires the measured system values and logical text formats")
 
 
 def _check_typeface(old, new):
@@ -123,21 +172,39 @@ def _check_typeface(old, new):
     font_native_normalizations(old, new, "TypeFaceName")
 
 
-def _check_change(before, after):
-    _check_typeface(before["raw_linear"], after["raw_linear"])
+def _check_height_mm(old, new):
+    if ((old["CharHeight"], old["CharHeightInPts"], old["IsHeightSpecifiedInPts"]) != (0.0035, 13, False)
+            or (new["CharHeight"], new["CharHeightInPts"], new["IsHeightSpecifiedInPts"]) != (0.0045, 17, False)):
+        raise RuntimeError("Linear millimeter height or inactive point height differs from the measured transition")
+    font_native_normalizations(old, new, "CharHeight")
+
+
+def _check_change(before, after, *, height_edit=False):
+    check_requested = _check_height_mm if height_edit else _check_typeface
+    check_requested(before["raw_linear"], after["raw_linear"])
     if before["raw_defaults"] != after["raw_defaults"] or before["raw_general"] != after["raw_general"]:
         raise RuntimeError("Linear setter changed another document font default")
     if before["local"] != after["local"]:
         raise RuntimeError("Linear setter changed the local dimension override")
-    expected = dict(before["inherited"], raw=after["raw_linear"], face=TARGET_FACE)
+    expected = dict(before["inherited"], raw=after["raw_linear"])
+    if height_edit:
+        if before["related"] != after["related"]:
+            raise RuntimeError("Linear setter changed another table font default")
+        if before["units"] != after["units"] or before["inherited"]["persistent"] != after["inherited"]["persistent"]:
+            raise RuntimeError("Linear setter changed a persistent dimension field")
+        expected.update(height=0.0045, text="1.57")
+    else:
+        expected["face"] = TARGET_FACE
     if after["inherited"] != expected:
         raise RuntimeError("Inheriting dimension did not follow Linear or changed its identity or display text")
 
 
-def apply_linear_typeface(app, document, value, expected_fonts, expected_linear,
-                          expected_update_stamp, check_binding, result):
+def apply_linear_font(app, document, field, value, expected_fonts, expected_linear,
+                      expected_update_stamp, check_binding, result):
+    height_edit = field == "height_mm"
+    label = "Linear millimeter height" if height_edit else "Linear typeface"
     _require(callable(check_binding) and type(expected_update_stamp) is int,
-             "Linear typeface requires explicit document, lease and update stamp")
+             f"{label} requires explicit document, lease and update stamp")
     foreground = get(app, "ActiveDoc")
     state, edit = fonts._state(document), fonts._edit_context(document)
     identity = get(document, "GetPathName"), get(document, "GetTitle")
@@ -158,10 +225,14 @@ def apply_linear_typeface(app, document, value, expected_fonts, expected_linear,
         fonts._verify_identity(app, document, foreground, edit, expected, identity, None)
 
     def observe():
-        return _observe(app, document, constants, identity[0])
+        return _observe(app, document, constants, identity[0], height_edit=height_edit)
 
     check(state)
-    constants = fonts._installed_constants(include_general_table=True, linear_write=True)
+    constants = (fonts._installed_constants(include_general_table=True, linear_write=True, linear_height=True)
+                 if height_edit else fonts._installed_constants(include_general_table=True, linear_write=True))
+    if height_edit:
+        _require({name: constants[name] for name in LINEAR_DIMENSION_TEXT_PARTS} == LINEAR_DIMENSION_TEXT_PARTS,
+                 "Installed Linear logical text bindings differ")
     pair = tuple(constants[name] for name in LINEAR_FONT_SCOPE)
     _require(pair == (1, 206) and constants["swDisplayDimension"] == 4 and constants["swHorLinearDimension"] == 11,
              "Installed Linear dimension type library binding is unsupported")
@@ -170,16 +241,21 @@ def apply_linear_typeface(app, document, value, expected_fonts, expected_linear,
     if before["defaults"] != expected_fonts or before["linear"] != expected_linear:
         raise fonts.DocumentFontScopeConflict("Legacy or Linear font snapshot changed before mutation")
     check(state)
-    _qualified(before)
-    if before["linear"]["typeface"] == value:
+    _qualified(before, height_edit=height_edit)
+    if before["linear"][field] == value:
         result.update(ok=True, changed=False, fonts=before["defaults"], linear=before["linear"])
         return result
-    _require(state[2] is False and (before["linear"]["typeface"], value) == GENERAL_TABLE_TYPEFACES,
-             "Linear typeface change requires a clean drawing and the measured Century Gothic to Arial transition")
+    transition = LINEAR_HEIGHT_MM_TRANSITION if height_edit else GENERAL_TABLE_TYPEFACES
+    _require(state[2] is False and (before["linear"][field], value) == transition,
+             "Linear millimeter height change requires a clean drawing and the measured 3.5 to 4.5 mm transition"
+             if height_edit else "Linear typeface change requires a clean drawing and the measured Century Gothic to Arial transition")
 
+    member = FONT_MEMBERS[field]
+    native_value = value / 1000 if height_edit else value
+    check_requested = _check_height_mm if height_edit else _check_typeface
     result["mutation"] = {"attempted": True, "may_have_changed": True}
-    native_call(TRACE, "ITextFormat.TypeFaceName.set", lambda: setattr(buffer, "TypeFaceName", value))
-    _check_typeface(before["raw_linear"], _raw_font(buffer))
+    native_call(TRACE, f"ITextFormat.{member}.set", lambda: setattr(buffer, member, native_value))
+    check_requested(before["raw_linear"], _raw_font(buffer))
     if observe()[1] != before:
         raise RuntimeError("Live Linear format changed before the document setter")
     check(state)
@@ -192,7 +268,7 @@ def apply_linear_typeface(app, document, value, expected_fonts, expected_linear,
     post = fonts._state(document)
     _, after = observe()
     result.update(observed_fonts=after["defaults"], observed_linear=after["linear"])
-    _check_change(before, after)
+    _check_change(before, after, height_edit=height_edit)
     check(post)
     fonts._verify_identity(app, document, foreground, edit, state, identity, None, changed=True)
     dirty = fonts._state(document)

@@ -15,7 +15,7 @@ from swcli.cli import build_parser, _typed_operation
 from swcli.daemon.documents import DocumentRegistry, DocumentLeaseConflict
 from swcli.daemon import operations
 from swcli.document_font_scopes import (
-    FONT_SCOPES, GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_RELATED_PREFERENCES, LINEAR_FONT_SCOPE,
+    FONT_SCOPES, GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_RELATED_PREFERENCES, LINEAR_DIMENSION_TEXT_PARTS, LINEAR_FONT_SCOPE,
     font_scopes_schema, validate_font_scopes,
 )
 from swcli.font_snapshot import FONT_MEMBERS, font_snapshot
@@ -286,7 +286,7 @@ class FontScopeTests(unittest.TestCase):
         return dict(dict(scope="general_table", field="typeface", value="Arial", expected_fonts=before,
                          expected_general_table=font_snapshot(self.native["general_table"])), **overrides)
 
-    def prepare_linear_write(self):
+    def prepare_linear_write(self, *, height_edit=False):
         before = self.prepare_general_write("fixture@draw.SLDDRW")
         self.constants.update(swDetailingDimensionTextFormat=1, swDetailingDimension=200,
                               swDetailingLinearDimension=206, swDisplayDimension=4, swHorLinearDimension=11)
@@ -296,8 +296,12 @@ class FontScopeTests(unittest.TestCase):
         self.native["linear"] = deepcopy(self.native["general_table"])
         self.extension.NeedsRebuild2 = 0
         self.inherited = deepcopy(self.native["linear"])
-        self.inherited_display = SimpleNamespace(face="Century Gothic", height=0.0035)
-        self.local_display = SimpleNamespace(face="Courier New", height=0.005291666666666666)
+        self.inherited_display = SimpleNamespace(face="Century Gothic", height=0.0035, text=" 1.57 ")
+        self.local_display = SimpleNamespace(face="Courier New", height=0.005291666666666666, text="2.17")
+        if height_edit:
+            self.constants.update(LINEAR_DIMENSION_TEXT_PARTS)
+            self.pairs.update({(self.constants[name], 0): name for name in GENERAL_TABLE_RELATED_PREFERENCES})
+            self.document.GetUnits = lambda: (3, 1, 8, 2, 0)
         annotations = []
         for name, role in (("Horizontal A", True), ("Horizontal B", False)):
             text = self.inherited_display if role else self.local_display
@@ -307,13 +311,17 @@ class FontScopeTests(unittest.TestCase):
                 GetTextFormat=lambda slot, role=role: Format(self.inherited if role else self.local),
                 GetNext3=lambda: None,
             )
+            parameter = SimpleNamespace(FullName=name + "@UserSketch@fixture@draw.Drawing", GetType=lambda: 0,
+                                        GetSystemValue2=Mock(return_value=0.04000000000000001 if role else 0.05500000000000001))
             display = SimpleNamespace(
                 Type2=11, GetAnnotation=lambda annotation=annotation: annotation,
-                GetDimension2=lambda slot, name=name: SimpleNamespace(
-                    FullName=name + "@UserSketch@fixture@draw.Drawing", GetType=lambda: 0),
+                GetDimension2=lambda slot, parameter=parameter: parameter,
                 GetDisplayData=lambda text=text: SimpleNamespace(
-                    GetTextCount=lambda: 1, GetTextAtIndex=lambda slot: " 5.0 ",
+                    GetTextCount=lambda: 1, GetTextAtIndex=lambda slot: text.text if height_edit else " 5.0 ",
                     GetTextFontAtIndex=lambda slot: text.face, GetTextHeightAtIndex=lambda slot: text.height),
+                GetOverride=lambda: False, GetText=lambda part: "", GetUnits=lambda: -1, GetUseDocUnits=lambda: True,
+                GetPrimaryPrecision2=lambda: -2, GetAlternatePrecision2=lambda: -2,
+                GetPrimaryTolPrecision2=lambda: -2, GetAlternateTolPrecision2=lambda: -2,
             )
             annotation.GetSpecificAnnotation = lambda display=display: display
             annotations.append(annotation)
@@ -324,7 +332,7 @@ class FontScopeTests(unittest.TestCase):
         def buffered(preference, option):
             obj = self.get_font(preference, option)
             if (preference, option) == (1, 206):
-                obj.__dict__["changed"] = lambda value: value.native.update(CharHeightInPts=14)
+                obj.__dict__["changed"] = lambda value: value.native.update(CharHeightInPts=17 if height_edit else 14)
             return obj
 
         def commit(preference, option, obj):
@@ -332,6 +340,9 @@ class FontScopeTests(unittest.TestCase):
             self.native["linear"] = dict(obj.native)
             self.inherited = dict(obj.native)
             self.inherited_display.face = obj.native["TypeFaceName"]
+            if height_edit:
+                self.inherited_display.height = obj.native["CharHeight"]
+                self.inherited_display.text = "1.57"
             return True
 
         self.extension.GetUserPreferenceTextFormat.side_effect = buffered
@@ -370,6 +381,81 @@ class FontScopeTests(unittest.TestCase):
                         dict(result, observed_linear=result["before_linear"])):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result("document.font-scope-set", invalid)
+
+    def test_linear_height_mm_supported_direction_and_zero_write_endpoints(self):
+        params = dict(self.prepare_linear_write(height_edit=True), field="height_mm", value=4.5)
+        args = build_parser().parse_args([
+            "document", "font-scope-set", "linear", "height_mm", "4.5",
+            "--if-fonts", json.dumps(params["expected_fonts"]), "--if-linear", json.dumps(params["expected_linear"]),
+            "--document", self.entry.document_id, "--if-update-stamp", "7", "--lease", self.lease["lease_id"], "--json",
+        ])
+        self.assertEqual(_typed_operation(args)[1], params)
+        same = self.operation("document.font-scope-set", dict(params, value=3.5))
+        self.assertTrue(same["ok"], same)
+        self.assertFalse(same["changed"])
+        validate_operation_result("document.font-scope-set", same)
+        self.assert_no_mutation()
+        result = self.operation("document.font-scope-set", params)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["before"], result["fonts"])
+        self.assertEqual(result["linear"], {**params["expected_linear"], "height_mm": 4.5, "height_points": 17})
+        validate_operation_result("document.font-scope-set", result)
+        self.assertEqual([write for obj in self.objects for write in obj.writes], [("CharHeight", 0.0045)])
+        self.inheriting_annotation.GetSpecificAnnotation().GetDimension2(0).GetSystemValue2.assert_called_with("")
+        params["expected_linear"] = result["linear"]
+        same = self.operation("document.font-scope-set", params)
+        self.assertTrue(same["ok"], same)
+        self.assertFalse(same["changed"])
+        validate_operation_result("document.font-scope-set", same)
+        self.modified = False
+        refused = self.operation("document.font-scope-set", dict(params, value=3.5))
+        self.assertEqual(refused["error"]["type"], "DocumentFontScopeNotCalibrated")
+        self.extension.SetUserPreferenceTextFormat.assert_called_once()
+        self.document.SetSaveFlag.assert_called_once()
+        newer = dict(result["linear"], height_points=18)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("document.font-scope-set", dict(result, linear=newer, observed_linear=newer))
+
+    def test_linear_height_mm_unmeasured_persistent_inputs_fail_before_assignment(self):
+        params = dict(self.prepare_linear_write(height_edit=True), field="height_mm", value=4.5)
+        display = self.inheriting_annotation.GetSpecificAnnotation()
+        for target, name, value in (
+            (display.GetDimension2(0), "GetSystemValue2", lambda config: 0.04),
+            (self.document, "GetUnits", lambda: (3, 1, 8, 3, 0)),
+            (display, "GetText", lambda part: " mm"),
+            (display, "GetOverride", lambda: True),
+            (display, "GetPrimaryPrecision2", lambda: 3),
+            (self.inherited_display, "text", "\t1.57 "),
+        ):
+            with self.subTest(name=name), patch.object(target, name, value):
+                result = self.operation("document.font-scope-set", params)
+                self.assertEqual(result["error"]["type"], "DocumentFontScopeNotCalibrated")
+                self.assertEqual(result["mutation"], dict(attempted=False, may_have_changed=False))
+        self.assert_no_mutation()
+
+    def test_linear_height_mm_rejects_post_setter_display_and_logical_drift(self):
+        for drift in ("display", "logical"):
+            with self.subTest(drift=drift):
+                params = dict(self.prepare_linear_write(height_edit=True), field="height_mm", value=4.5)
+                display = self.inheriting_annotation.GetSpecificAnnotation()
+                native_setter = self.extension.SetUserPreferenceTextFormat.side_effect
+
+                def commit(*args):
+                    native_setter(*args)
+                    if drift == "display":
+                        self.inherited_display.text = "1.57 "
+                    else:
+                        display.GetText = lambda part: "logical drift"
+                    return True
+
+                self.extension.SetUserPreferenceTextFormat.side_effect = commit
+                result = self.operation("document.font-scope-set", params)
+                self.assertFalse(result["ok"], result)
+                self.assertIn("persistent dimension" if drift == "logical" else "display text",
+                              result["error"]["message"])
+                self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True))
+                self.document.SetSaveFlag.assert_not_called()
+                validate_operation_result("document.font-scope-set", result)
 
     def test_linear_refusals_before_any_assignment(self):
         params = self.prepare_linear_write()
@@ -456,7 +542,7 @@ class FontScopeTests(unittest.TestCase):
         params = self.prepare_linear_write()
         context = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
         for invalid in (dict(params, expected_general_table=params["expected_linear"]),
-                        dict(params, scope="notes"), dict(params, field="height_mm", value=3.5)):
+                        dict(params, scope="notes"), dict(params, field="height_points", value=22)):
             with self.assertRaises(ValueError):
                 validate_operation_request("document.font-scope-set", invalid, **context)
 

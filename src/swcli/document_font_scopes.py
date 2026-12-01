@@ -12,6 +12,13 @@ LINEAR_FONT_SCOPE = ("swDetailingDimensionTextFormat", "swDetailingLinearDimensi
 GENERAL_TABLE_FONT_SCOPE = ("swDetailingGeneralTableTextFormat", "swDetailingNoOptionSpecified")
 GENERAL_TABLE_SCOPE = "general_table"
 LINEAR_SCOPE = "linear"
+LINEAR_HEIGHT_MM_TRANSITION = (3.5, 4.5)
+LINEAR_DIMENSION_TEXT_PARTS = {
+    "swDimensionTextPrefix": 1, "swDimensionTextSuffix": 2,
+    "swDimensionTextCalloutAbove": 3, "swDimensionTextCalloutBelow": 4,
+    "swDimensionTextPrefixDefinition": 5, "swDimensionTextSuffixDefinition": 6,
+    "swDimensionTextCalloutAboveDefinition": 7, "swDimensionTextCalloutBelowDefinition": 8,
+}
 GENERAL_TABLE_RELATED_PREFERENCES = (
     "swDetailingBillOfMaterialTextFormat", "swDetailingHoleTableTextFormat",
     "swDetailingRevisionTableTextFormat", "swDetailingTitleBlockTableTextFormat",
@@ -34,7 +41,7 @@ DRAWING_FONT_WRITE_VALUES = {
         "typeface": GENERAL_TABLE_TYPEFACES, "height_mm": GENERAL_TABLE_HEIGHT_MM_TRANSITION,
         "height_points": (GENERAL_TABLE_TARGET_POINTS,),
     },
-    LINEAR_SCOPE: {"typeface": GENERAL_TABLE_TYPEFACES},
+    LINEAR_SCOPE: {"typeface": GENERAL_TABLE_TYPEFACES, "height_mm": LINEAR_HEIGHT_MM_TRANSITION},
 }
 
 # Internal native evidence is audited independently from public CLI acceptance.
@@ -62,9 +69,13 @@ NATIVE_FONT_WRITE_PROFILES = {
     },
     LINEAR_SCOPE: {
         "runtime": "native-windows", "solidworks_revision": "33.5.0",
-        "document_types": [3], "fields": ["typeface"],
+        "document_types": [3], "fields": list(DRAWING_FONT_WRITE_VALUES[LINEAR_SCOPE]),
         "native_evidence_head": "e7d8c1b67b77e21b0330219fc0a727df8244b2c0",
         "native_artifact_sha256": "1d76794c883bcec8c058b9c97ff0271eed81df62953fcdfb0b4111a2116668da",
+        "height_mm_native_evidence": {
+            "native_evidence_head": "44a1e45bb0cc2b2f1b888a488db44c5695dd6b31",
+            "native_artifact_sha256": "0460886d8bcf3a8e6e9aafefeeeaf1b4ec2dea0b4512750818bf4f74e7fbb4f6",
+        },
     },
 }
 
@@ -92,6 +103,8 @@ def validate_font_edit(scope, field, value, expected_fonts, expected_general_tab
                     if field == "height_points":
                         raise ValueError("General table point height supports only 22 pt")
                     raise ValueError("General table supports only the calibrated typeface and millimeter height values")
+                if field == "height_mm":
+                    raise ValueError("Linear supports only the calibrated millimeter height values")
                 raise ValueError(f"{label} supports only the calibrated typeface values")
             if snapshot is None:
                 raise ValueError(f"{label} requires {key}")
@@ -116,6 +129,13 @@ def general_table_height_mm_snapshot_supported(font):
     return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
             and font["height_mode"] == "millimeters"
             and GENERAL_TABLE_HEIGHT_MM_INACTIVE_POINTS.get(font["height_mm"]) == font["height_points"]
+            and all(font[field] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()))
+
+
+def linear_height_mm_snapshot_supported(font):
+    return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
+            and font["height_mode"] == "millimeters"
+            and (font["height_mm"], font["height_points"]) in ((3.5, 13), (4.5, 17))
             and all(font[field] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()))
 
 
