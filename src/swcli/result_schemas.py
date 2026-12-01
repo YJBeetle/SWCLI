@@ -1919,6 +1919,8 @@ _MIRROR_FIELDS = {
     **{key: _PATTERN_FIELDS[key] for key in ("feature_id", "feature", "mutation", "rebuilt", "diagnostics",
                                            "before_volume_mm3", "after_volume_mm3", "cleanup_errors")},
     "plane": {"const": "right"},
+    "definition": _object({"plane_type": INTEGER, "plane_matches": BOOL,
+                           "seed_count": INTEGER, "seed_matches": BOOL, "geometry_pattern": BOOL}),
     "verification": _object(_MIRROR_VERIFICATION, tuple(_MIRROR_VERIFICATION)),
 }
 _RESULT_FIELDS["feature.mirror"] = (_MIRROR_FIELDS, tuple(_MIRROR_FIELDS))
@@ -2236,6 +2238,13 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False},
                                              "issue_count": {"const": 0}, "issues": {"maxItems": 0}}},
             "cleanup_errors": {"maxItems": 0},
+        }
+    if name == "feature.mirror":
+        observed = {"plane_type": 1, "plane_matches": True, "seed_count": 1,
+                    "seed_matches": True, "geometry_pattern": False}
+        schema["then"]["properties"]["definition"] = {
+            "required": list(observed),
+            "properties": {key: {"const": value} for key, value in observed.items()},
         }
     if name in ("feature.fillet", "feature.chamfer"):
         fillet = name == "feature.fillet"

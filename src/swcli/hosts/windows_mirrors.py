@@ -81,18 +81,24 @@ def _verify_neighbors(app, document, feature, original):
                    for before, after in zip(original, existing)), "original feature tree changed")
 
 
-def _definition(app, document, feature, plane, seed, call, cleanup):
+def _definition(app, document, feature, plane, seed, call, cleanup, observed):
     definition = call("GetDefinition", lambda: get(feature, "GetDefinition"))
     _check(definition is not None, "MirrorPattern definition unavailable")
     _check(call("AccessSelections", lambda: definition.AccessSelections(document, _null_dispatch())) is True,
            "MirrorPattern definition access failed")
     try:
+        observed["plane_type"] = get(definition, "GetMirrorPlaneType")
+        _check(type(observed["plane_type"]) is int and observed["plane_type"] == 1,
+               "MirrorPattern definition is not a datum plane")
+        observed["plane_matches"] = _matches_datum(app, get(definition, "Plane"), plane)
         seeds = tuple(get(definition, "PatternFeatureArray") or ())
-        _check(get(definition, "GetMirrorPlaneType") == 1, "MirrorPattern definition is not a datum plane")
-        _check(_matches_datum(app, get(definition, "Plane"), plane), "MirrorPattern datum identity differs")
-        _check(len(seeds) == 1, "MirrorPattern seed count differs")
-        _check(_identity(app, seeds[0], seed), "MirrorPattern seed identity differs")
-        _check(get(definition, "GeometryPattern") is False, "MirrorPattern solve mode differs")
+        observed["seed_count"] = len(seeds)
+        observed["seed_matches"] = len(seeds) == 1 and _identity(app, seeds[0], seed)
+        observed["geometry_pattern"] = get(definition, "GeometryPattern")
+        _check(observed["plane_matches"], "MirrorPattern datum identity differs")
+        _check(observed["seed_count"] == 1, "MirrorPattern seed count differs")
+        _check(observed["seed_matches"], "MirrorPattern seed identity differs")
+        _check(observed["geometry_pattern"] is False, "MirrorPattern solve mode differs")
     finally:
         cleanup("ReleaseSelectionAccess", lambda: get(definition, "ReleaseSelectionAccess"))
 
@@ -155,7 +161,8 @@ def create_mirror(*, app, document, seed, plane, expected_update_stamp):
         document.ClearSelection2(True)
         _check(call("EditRebuild3", lambda: get(document, "EditRebuild3")) is True, "native rebuild failed")
         result["rebuilt"] = True
-        _definition(app, document, feature, datum, seed, call, cleanup)
+        result["definition"] = {}
+        _definition(app, document, feature, datum, seed, call, cleanup, result["definition"])
         _check(not result["cleanup_errors"], "native definition release failed")
         _verify_neighbors(app, document, feature, original)
         result["diagnostics"] = call("diagnose", lambda: _diagnose_features(document, 200))

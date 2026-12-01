@@ -108,3 +108,21 @@ class PartMirrorTests(unittest.TestCase):
             self.assertTrue(native._matches_datum(None, interface, datum))
             self.assertFalse(native._matches_datum(None, impostor, datum))
             self.assertFalse(native._matches_datum(None, None, datum))
+
+    def test_definition_preserves_observations_on_refusal(self):
+        wrong_plane = object()
+        released = []
+        definition = NS(AccessSelections=lambda *_: True, Plane=wrong_plane,
+                        GetMirrorPlaneType=1, PatternFeatureArray=(self.seed,),
+                        GeometryPattern=False, ReleaseSelectionAccess=lambda: released.append(True))
+        observed = {}
+        invoke = lambda name, function: function()
+        with patch.multiple(native, _null_dispatch=lambda: None,
+                            _same=lambda app, a, b: a is b,
+                            _matches_datum=lambda *args: False):
+            with self.assertRaisesRegex(RuntimeError, "datum identity"):
+                native._definition(None, self.document, NS(GetDefinition=definition),
+                                   self.datum, self.seed, invoke, invoke, observed)
+        self.assertEqual(observed, dict(plane_type=1, plane_matches=False, seed_count=1,
+                                        seed_matches=True, geometry_pattern=False))
+        self.assertEqual(released, [True])

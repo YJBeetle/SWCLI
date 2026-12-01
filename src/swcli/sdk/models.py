@@ -3572,6 +3572,14 @@ class FeatureMirrorParameters(TypedDict):
     plane: Literal['right']
 
 
+class FeatureMirrorResultDefinition(TypedDict, total=False):
+    plane_type: int
+    plane_matches: bool
+    seed_count: int
+    seed_matches: bool
+    geometry_pattern: bool
+
+
 class FeatureMirrorResultVerification(TypedDict):
     passed: Literal[True]
     seed_matches: Literal[True]
@@ -3601,6 +3609,7 @@ class FeatureMirrorResult(_FeatureMirrorResultRequired, total=False):
     diagnostics: DocumentCreateResultDiagnostics
     before_volume_mm3: float
     after_volume_mm3: float
+    definition: FeatureMirrorResultDefinition
     verification: FeatureMirrorResultVerification
 
 
