@@ -21,6 +21,8 @@ from gate_support import assembly_mate_creation_public as creation
 from gate_support import assembly_mate_mutation_public as mutation
 from gate_support.step_periodic_launch import verify_worker_identity, verify_worker_receipt, worker_python
 
+from gate_support import assembly_mate_configuration_probe as configuration_probe
+
 CASES = {
     "two-mates": ("coincident-aligned.SLDASM", "coincident-aligned-component.SLDPRT",
                   "concentric-aligned-component.SLDPRT"),
@@ -28,8 +30,9 @@ CASES = {
 }
 CASES.update({case: (creation.source_file(case),) for case in creation.CASES})
 CASES.update(dict.fromkeys(mutation.CASES, ()))
+CASES[configuration_probe.CASE] = (creation.SOURCE,)
 CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default"),
-                  **dict.fromkeys(mutation.CASES, "generated")}
+                  **dict.fromkeys(mutation.CASES, "generated"), configuration_probe.CASE: "Default"}
 OPERATION = "assembly.mates.list"
 PROHIBITED = ("CreateMate", "AddMate", "EditMate", "ModifyDefinition", "Save3", "SaveAs",
               "SaveSilent", "SetSaveFlag", "SetSuppression", "EntitiesToMate")
@@ -57,7 +60,8 @@ def plan(args):
             and data["configuration"] == CONFIGURATIONS[args.case]
             and type(data["admission_only"]) is bool
             and data["budgets_seconds"] == {"native": 600, "group": 1800, "outer": 1840}
-            and data["write_authorized"] is (args.case in creation.CASES or args.case in mutation.CASES)
+            and data["write_authorized"] is (args.case in creation.CASES or args.case in mutation.CASES
+                                        or args.case == configuration_probe.CASE)
             and not (data["write_authorized"] and data["admission_only"]), "packet scope differs")
     if args.case in mutation.CASES:
         require(data["fixture_recipe"] == mutation.RECIPE, "synthetic mate recipe differs")
@@ -322,6 +326,8 @@ class Run:
                 self.proxy.start()
                 if self.args.case in mutation.CASES:
                     self.report["mutation_evidence"] = mutation.run(self, fixture)
+                elif self.args.case == configuration_probe.CASE:
+                    self.report["configuration_probe"] = configuration_probe.run(self, fixture)
                 elif self.data["write_authorized"]:
                     self.report["creation"] = creation.run(self, fixture)
                 else:
@@ -342,6 +348,8 @@ class Run:
             require(self.report["files_before"] == self.report["files_after"], "fixture checksum changed")
             if self.args.case in mutation.CASES:
                 mutation.audit_trace(self.output, self.report)
+            elif self.args.case == configuration_probe.CASE:
+                pass  # Direct COM actions are scoped and journaled by the diagnostic.
             elif self.data["write_authorized"]:
                 creation.audit_trace(self.output, self.report)
             else:
@@ -424,6 +432,8 @@ def audit(output,data):
     if data["case"] in mutation.CASES:
         facts = mutation.audit(parent, report, data, result)
         facts["trace"] = mutation.audit_trace(parent, report)
+    elif data["case"] == configuration_probe.CASE:
+        facts = configuration_probe.audit(parent, report, data, result)
     elif data["write_authorized"]:
         facts = creation.audit(parent, report, data, result)
         facts["trace"] = creation.audit_trace(parent, report)

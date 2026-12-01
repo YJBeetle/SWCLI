@@ -155,11 +155,10 @@ def _close_source_after(run, label, source):
         run.close(label+"-source", current)
 
 
-def run(run, fixtures):
-    kind = CASES[run.args.case]
+def setup(run, fixtures, kind):
     require(run.args.output.resolve() / "parent" == run.output.resolve(),
             "work is outside the freshly admitted ticket")
-    filename = source_file(run.args.case)
+    filename = ANGLE_SOURCE if kind == "angle" else SOURCE
     source_path = fixtures / filename
     source_configuration = run.data["configuration"]
     work = run.output / "work"
@@ -194,7 +193,14 @@ def run(run, fixtures):
     durable(run.output/"baseline-files.json", dict(assembly_sha256=before, source_sha256=digest(source_path)))
     run.close("setup-close", assembly)
     _close_source_after(run, "setup-remainder", source)
+    return source_path, assembly_path, baseline, before
 
+
+def run(run, fixtures):
+    kind = CASES[run.args.case]
+    source_path, assembly_path, baseline, before = setup(run, fixtures, kind)
+    source_configuration = run.data["configuration"]
+    filename = source_path.name
     source = run.open("write-source", source_path, 1)
     opened = _command(run, "open-writable", ["document", "open", str(assembly_path)], "document.open",
                       {"path": str(assembly_path), "read_only": False, "configuration": ""})
