@@ -821,6 +821,27 @@ the same protocol parameters and context. Inspect operation schemas first.
 The existing `feature.list/inspect` scope remains part extrusions; revolve
 creation returns its exact feature handle and verified definition evidence.
 
+### Sheet-metal Base Flange/Tab
+
+On native Windows SOLIDWORKS 2025 SP5.0, create a new part with the exact
+calibrated GB `gb_part.prtdot` and add a centered 80 × 40 mm rectangle on the
+standard Front plane. Acquire a writer lease and use the document's current
+update stamp. The feature uses 1.5 mm thickness, a 1 mm bend radius and a
+K factor of 0.4.
+
+```sh
+swcli feature sheet-metal-base-flange SKETCH_ID --document DOCUMENT_ID \
+  --if-update-stamp STAMP --lease LEASE_ID
+```
+
+The receipt identifies the editable native Base Flange/Tab and reports native
+sheet-metal geometry and the suppressed FlatPattern. If a failed receipt
+reports `mutation.may_have_changed`, inspect the same part before deciding what
+to do next. Save using `document save-as`. Use
+`client.feature.sheet_metal_base_flange` in the Python SDK or
+`feature.sheet-metal-base-flange` with the MCP `execute` tool.
+
+
 ### Experimental document default tolerances
 
 `swcli document tolerances --document DOCUMENT_ID --json` reads the document's

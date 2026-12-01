@@ -214,20 +214,31 @@ def document_create(
     context: OperationContext, values: Dict[str, Any]
 ) -> Dict[str, Any]:
     from ..hosts.windows_drawings import create_drawing_windows_with_handle
+    from ..hosts.windows_sheet_metal import calibrated_part_template
 
     kind = values.get("type", "part")
+    template = values.get("template")
+    template_checks = []
+
+    def observe_template(path):
+        template_checks.append(calibrated_part_template(path))
+
     create = (
         create_drawing_windows_with_handle if kind == "drawing"
         else create_assembly_windows_with_handle
         if kind == "assembly"
         else create_part_windows_with_handle
     )
-    result, created_document = create(
-        app=context.app, template=values.get("template"),
-        **({"projection": values["projection"]} if kind == "drawing" else {}),
-    )
+    options = {}
+    if kind == "drawing":
+        options["projection"] = values["projection"]
+    if (kind == "part" and context.documents is not None and template
+            and Path(template).name.casefold() == "gb_part.prtdot"):
+        options["observe_template"] = observe_template
+    result, created_document = create(app=context.app, template=template, **options)
     if context.documents is not None and created_document is not None:
         context.entry = context.documents.register(created_document)
+        context.entry.calibrated_sheet_metal_template = result["ok"] and template_checks == [True, True]
         context.documents.set_current(context.entry, session_id=context.session_id)
         return _with_document(
             result, context.documents, context.entry, session_id=context.session_id
@@ -2047,6 +2058,39 @@ def feature_sweep(context: OperationContext, values: Dict[str, Any]) -> Dict[str
     return result
 
 
+def _sheet_metal_finalization_failure(result, exc, *, stage):
+    result["ok"] = False
+    result["cleanup_errors"].append({"stage": stage, "error": str(exc)})
+    result.setdefault("error", {"type": "SheetMetalFinalizationFailed", "message": str(exc)})
+    return result
+
+
+@_register_handler
+def feature_sheet_metal_base_flange(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_sheet_metal import create_sheet_metal_base_flange_windows
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    sketch = context.documents.resolve_sketch(context.entry, values["sketch_id"])
+    result, feature = create_sheet_metal_base_flange_windows(
+        app=context.app, document=context.entry.document, sketch_feature=sketch,
+        expected_update_stamp=context.expected_update_stamp,
+        template_verified=context.entry.calibrated_sheet_metal_template,
+    )
+    result["sketch_id"] = values["sketch_id"]
+    if context.entry.entities is not None and (result["mutation"]["may_have_changed"] or result["cleanup_errors"]):
+        try:
+            context.entry.entities.retire_scope()
+        except Exception as exc:
+            _sheet_metal_finalization_failure(result, exc, stage="retire-entity-scope")
+    if feature is not None:
+        try:
+            result.setdefault("feature", {})["feature_id"] = context.documents.register_feature(context.entry, feature)
+        except Exception as exc:
+            _sheet_metal_finalization_failure(result, exc, stage="register-created-feature")
+    return result
+
+
 @_register_handler
 def feature_revolve(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_revolves import create_revolve_windows_with_handle
@@ -2329,6 +2373,8 @@ def execute_operation(
                 result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})
                 result["cleanup_errors"].append({"stage": "describe-document", "error": str(exc)})
                 return result
+            if operation == "feature.sheet-metal-base-flange":
+                return _sheet_metal_finalization_failure(result, exc, stage="describe-document")
             if operation == "feature.loft":
                 return _loft_finalization_failure(result, exc, stage="describe-document")
             if operation == "feature.sweep":
