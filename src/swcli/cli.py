@@ -892,6 +892,15 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(chamfer_parser)
     chamfer_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    shell_parser = feature_commands.add_parser(
+        "shell", help="create a 2 mm inward shell through the fixed box's +Z face"
+    )
+    shell_parser.add_argument("entity_id")
+    shell_parser.add_argument("--thickness-mm", type=float, required=True)
+    add_document_selector(shell_parser, require_stamp=True)
+    add_lease_token(shell_parser, required=True)
+    shell_parser.add_argument("--json", action="store_true", dest="as_json")
+
     loft_parser = feature_commands.add_parser(
         "loft", help="loft two ordered coaxial 10 mm circles at model Y = 0 and +30 mm"
     )
@@ -1654,6 +1663,12 @@ def _typed_operation(
     if args.command == "feature" and args.feature_command == "mirror":
         return (
             "feature.mirror", {"feature_id": args.feature_id, "plane": args.plane},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "shell":
+        return (
+            "feature.shell",
+            {"entity_id": args.entity_id, "thickness_mm": args.thickness_mm},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "chamfer":
