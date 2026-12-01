@@ -285,3 +285,18 @@ class OffsetGateTests(unittest.TestCase):
                                           local_ref=entry.OFFSET_RECTANGLE_REF)
             self.assertTrue(supervisor.call_args.kwargs['offset_rectangle'])
             self.assertIn('--offset-rectangle',supervisor.call_args.args[0])
+
+
+class OffsetRevolveAngleEditOracleTests(unittest.TestCase):
+    def test_edited_quarter_annulus(self):
+        import math
+
+        expected = offset_rectangle_expectation(90)
+        self.assertAlmostEqual(expected["volume_mm3"], 700 * math.pi)
+        self.assertAlmostEqual(expected["surface_area_mm2"], 400 + 210 * math.pi)
+        centroid = expected["centroid_mm"]
+        self.assertAlmostEqual(centroid["x"], 344 / (21 * math.pi))
+        self.assertAlmostEqual(centroid["y"], 5)
+        self.assertAlmostEqual(centroid["z"], -344 / (21 * math.pi))
+        with self.assertRaises(ValueError):
+            offset_rectangle_expectation(45)
