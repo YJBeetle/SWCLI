@@ -122,6 +122,12 @@ def edit_revision_description(*, app, document, sheet_name, revision, expected, 
             desired["rows"][row][column] = replacement
             require(after == desired and _indexed(after_table, "Text2", row, column, True) == replacement,
                     "description did not round trip or another table value changed")
+            if _get(document, "GetSaveFlag") is False:
+                result["save_flag_attempted"] = True
+                _call(document, "SetSaveFlag")
+                marked_table, marked = _snapshot(_get(sheet, "RevisionTable"))
+                require(marked == desired and _indexed(marked_table, "Text2", row, column, True) == replacement,
+                        "description did not survive setting the drawing save flag")
             require(_get(document, "GetSaveFlag") is True, "revision description did not dirty drawing")
         result["ok"] = True
     except Exception as error:
