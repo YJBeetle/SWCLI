@@ -349,6 +349,10 @@ class Gate:
             raise
         return handle
 
+    def daemon_command(self, port):
+        return [*self.prefix[:1], "-u", *self.prefix[1:], "daemon", "serve", "--host", "127.0.0.1",
+                "--port", str(port), "--startup-timeout", "120", "--tray", "off"]
+
     def run_once(self):
         import win32event
         import win32process
@@ -370,8 +374,7 @@ class Gate:
             self.endpoint = f"127.0.0.1:{port}"
             self.client = Client(endpoint=self.endpoint, session_id=self.session, timeout_seconds=TIMEOUT)
             output = self.run / "daemon.stdout.log"
-            command = [*self.prefix[:1], "-u", *self.prefix[1:], "daemon", "serve", "--host", "127.0.0.1",
-                       "--port", str(port), "--startup-timeout", "120", "--tray", "off"]
+            command = self.daemon_command(port)
             self.event("daemon-start-intent", command)
             with output.open("xb") as stdout, self.trace.open("xb") as stderr:
                 launched = time.time()

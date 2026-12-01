@@ -10,13 +10,6 @@ from shutil import copyfile
 import uuid
 
 from swcli.document_diameter_precision import READ_PROFILE, SET_PRECISION
-from swcli.hosts.windows import _com_value
-from swcli.hosts.windows_diameter_precision import _context
-from swcli.hosts.windows_dimension_discovery import _displays, _profile
-from swcli.hosts.windows_dimension_format import _verify
-from swcli.hosts.windows_dimensions import _circle_geometry, _descriptor
-from swcli.hosts.windows_feature_inspection import _same
-from swcli.hosts.windows_sketch_inspection import _list_features
 from swcli.result_schemas import validate_operation_result
 
 spec = spec_from_file_location("diameter_public_read_harness", Path(__file__).with_name("verify-diameter-precision-public.py"))
@@ -25,47 +18,8 @@ spec.loader.exec_module(harness)
 require, digest = harness.require, harness.digest
 READ = "document.diameter-precision"
 NO_MUTATION = {"attempted": False, "may_have_changed": False}
-
-
-def witness(path, host, names):
-    import pythoncom
-    import win32com.client
-
-    pythoncom.CoInitialize()
-    app = document = features = sketch = dimension = displays = None
-    try:
-        app = win32com.client.GetActiveObject("SldWorks.Application")
-        require(_com_value(app, "GetProcessID") == host["process_id"] and _com_value(app, "RevisionNumber") == "33.5.0",
-                "native observer did not reconnect to the sole owned daemon host")
-        document = app.GetOpenDocumentByName(str(path))
-        require(document is not None and Path(_com_value(document, "GetPathName")) == path,
-                "native observer did not resolve the exact opened copy")
-        context = _context(app, document)
-        features = tuple(_list_features(app, document))
-        result = {}
-        for role, name in names.items():
-            selected = [feature for feature in features if _com_value(feature, "Name") == name]
-            require(len(selected) == 1, role + " exact sketch witness differs")
-            feature, sketch = _profile(app, document, selected[0])
-            displays = _displays(app, feature)
-            require(len(displays) == 1 and _com_value(displays[0], "Type2") == 6, role + " is not a single native Diameter")
-            dimension = displays[0].GetDimension2(0)
-            require(dimension is not None and _same(app, _com_value(dimension, "GetFeatureOwner"), feature),
-                    role + " is not owned by the exact sketch")
-            description = _descriptor(document, dimension)
-            name_parts = description["native_name"].rsplit("@", 1)
-            require(len(name_parts) == 2 and name_parts[0].endswith("@" + name), role + " native name differs")
-            description["native_name"] = name_parts[0]
-            precision = [_com_value(displays[0], getter) for getter in (
-                "GetPrimaryPrecision2", "GetAlternatePrecision2", "GetPrimaryTolPrecision2", "GetAlternateTolPrecision2",
-            )]
-            require(all(type(value) is int for value in precision), role + " raw override is unreadable")
-            result[role] = {"dimension": description, "geometry": list(_circle_geometry(sketch)[1:]), "precision": precision}
-        _verify(app, document, *context)
-        return result
-    finally:
-        selected = feature = sketch = dimension = displays = features = document = app = context = None
-        pythoncom.CoUninitialize()
+WITNESS_EVENT = "swcli.diameter-packet-witness"
+WITNESS_DRIVER = "observe-diameter-public-daemon.py"
 
 
 class Gate(harness.Gate):
@@ -75,6 +29,12 @@ class Gate(harness.Gate):
         super().__init__(packet, run)
         self.leases = {}
         self.report["cases"] = []
+
+    def daemon_command(self, port):
+        command = super().daemon_command(port)
+        start = command.index("-m")
+        require(command[start:start + 3] == ["-m", "swcli", "daemon"], "native daemon entry point changed")
+        return [*command[:start], str(self.packet / WITNESS_DRIVER), *command[start + 3:]]
 
     def capabilities(self, payload):
         require(payload.get("success") is True, "capability request failed")
@@ -200,12 +160,15 @@ class Gate(harness.Gate):
         self.write_trace(label, request, int(changed))
         return reply
 
-    async def profile(self, route, session, label, doc, snapshot):
-        _, reply = await self.transport(label, route, session, READ_PROFILE, doc)
+    async def profile(self, route, session, label, doc, snapshot, *, native=None):
+        request, reply = await self.transport(label, route, session, READ_PROFILE, doc)
         validate_operation_result(READ_PROFILE, reply)
         require(reply["ok"] is True and reply["profile"] == snapshot and reply["session_id"] == self.session
                 and reply["document"]["active"] is False and reply["document"]["document_id"] == doc,
                 label + " full profile differs")
+        if native is not None:
+            path, source = native
+            self.native_witness(label + "-native", request, doc, path, source)
         return reply["document"]
 
     async def scalar(self, route, session, label, doc, value):
@@ -222,11 +185,24 @@ class Gate(harness.Gate):
                 and actual[0]["sequence"] == actual[1]["sequence"], label + " has no complete native " + call + " call")
         return request
 
-    def native_witness(self, label, path, source):
-        result = witness(path, self.report["host"], source["sketch_names"])
-        self.event(label, result)
-        require(result == source["witness"], label + " inherited/local precision or geometry differs")
-        return result
+    def native_witness(self, label, request, doc, path, source):
+        rows = [json.loads(line) for line in self.trace.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+                if WITNESS_EVENT in line]
+        matches = [row for row in rows if row["event"] == WITNESS_EVENT and row["request_id"] == request]
+        require(len(matches) == 1, label + " missing or repeated in-worker observation")
+        receipt = matches[0]
+        self.event(label, receipt)
+        require(receipt.get("ok") is True, label + " in-worker observation failed: " + str(receipt.get("error")))
+        require(receipt["host_pid"] == self.report["host"]["process_id"] and receipt["document_id"] == doc
+                and Path(receipt["path"]) == path and receipt["witness"] == source["witness"],
+                label + " exact owned host, model, precision or geometry differs")
+        worker = receipt["worker_pid"]
+        require(type(worker) is int and worker > 0 and self.report.setdefault("worker_pid", worker) == worker,
+                label + " observation left the original native worker")
+        native = self.trace_rows(request)
+        require(native and all(row["worker_pid"] == worker and row["operation"] == READ_PROFILE for row in native)
+                and native[0]["phase"] == "begin" and native[-1]["phase"] == "end"
+                and not any(row["phase"] == "error" for row in native), label + " has no matching public profile trace")
 
     async def case(self, session, route, source, *, control_only=False):
         point = source["precision"]
@@ -241,7 +217,8 @@ class Gate(harness.Gate):
         peer = self.peer(prefix + "-peer")
         token = self.lease(prefix + "-lease", doc)
         expected = source["profile"]
-        before = await self.profile(route, session, prefix + "-profile-before", doc, expected)
+        before = await self.profile(route, session, prefix + "-profile-before", doc, expected,
+                                    native=None if control_only else (working, source))
         require(type(before["update_stamp"]) is int, prefix + " native stamp unavailable")
         stamp = before["update_stamp"]
         if not control_only:
@@ -253,7 +230,6 @@ class Gate(harness.Gate):
                         "raw MCP 7.0 reached the native worker or returned a different error")
                 self.report["raw_float_refusal"] = rid
             await self.scalar(route, session, prefix + "-legacy-before", doc, 3)
-            self.native_witness(prefix + "-native-before", working, source)
             await self.write(route, session, prefix + "-stale", doc, stamp + 1, token,
                                        expected, 7, expected_error="DocumentUpdateConflict", envelope_only=True)
             wrong = {**expected,"values":{**expected["values"],"radius":expected["values"]["radius"]+1}}
@@ -282,7 +258,8 @@ class Gate(harness.Gate):
                 prefix + " target same-value changed native state")
         await self.write(route, session, prefix + "-reverse", doc, updated_stamp, token, snapshot, 3,
                          expected_error="DiameterPrecisionNotCalibrated")
-        self.native_witness(prefix + "-native-after", working, source)
+        after = await self.profile(route, session, prefix + "-profile-after", doc, snapshot, native=(working, source))
+        require(after == updated["document"], prefix + " native after observation differs from the write receipt")
         label = prefix + "-save"
         envelope = self.sdk(label, self.client.document.save_as, output=str(saved), document_id=doc,
                             expected_update_stamp=updated_stamp, lease_id=token)
@@ -298,9 +275,8 @@ class Gate(harness.Gate):
         ro = self.open_copy(prefix + "-reopen", saved, readonly=True)
         ro_peer = self.peer(prefix + "-ro-peer")
         ro_token = self.lease(prefix + "-ro-lease", ro)
-        persisted = await self.profile(route, session, prefix + "-reopened-profile", ro, snapshot)
+        persisted = await self.profile(route, session, prefix + "-reopened-profile", ro, snapshot, native=(saved, source))
         await self.scalar(route, session, prefix + "-legacy-reopened", ro, 7)
-        self.native_witness(prefix + "-native-reopened", saved, source)
         refusal = await self.write(route, session, prefix + "-readonly", ro, persisted["update_stamp"], ro_token,
             snapshot, 3, expected_error="ValueError")
         require(refusal["error"]["message"] == "the selected document is not writable",
