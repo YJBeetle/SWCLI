@@ -45,7 +45,9 @@ from ..hosts.windows_document_detailing_part_slot import (
     read_part_slot_options_windows, set_assembly_option_windows, set_part_slot_option_windows,
 )
 from ..hosts.windows_document_line_font import read_document_line_font_windows, set_document_line_font_windows
-from ..hosts.windows_diameter_precision import read_diameter_precision_windows
+from ..hosts.windows_diameter_precision import (
+    read_diameter_precision_windows, read_diameter_precision_profile_windows, set_diameter_precision_windows,
+)
 from ..hosts.windows_dimension_format import read_dimension_format_windows, set_dimension_format_windows
 from ..hosts.windows_document_image_quality import read_document_image_quality_windows, set_document_image_quality_windows
 from ..hosts.windows_document_units import read_document_units_windows, set_document_units_windows
@@ -928,6 +930,30 @@ def document_diameter_precision(context: OperationContext, values: Dict[str, Any
 
 
 @_register_handler
+def document_diameter_precision_profile(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result = read_diameter_precision_profile_windows(app=context.app, document=context.entry.document)
+    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+
+
+@_register_handler
+def document_diameter_precision_set(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+
+    def check_binding():
+        entry = context.documents.resolve(context.document_id, session_id=context.session_id)
+        if entry is not context.entry or context.documents.require_lease(
+                entry, session_id=context.session_id, lease_id=context.lease_id) is None:
+            raise DocumentUpdateConflict("Diameter precision document or writer lease changed")
+
+    result = set_diameter_precision_windows(app=context.app, document=context.entry.document,
+        expected_update_stamp=context.expected_update_stamp, check_binding=check_binding, **values)
+    return _with_document_or_observation_error(result, context)
+
+
+@_register_handler
 def document_dimension_format(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
@@ -956,12 +982,12 @@ def document_dimension_format_set(context: OperationContext, values: Dict[str, A
         return result
 
 
-def _with_unit_profile_document(result: Dict[str, Any], context: OperationContext) -> Dict[str, Any]:
+def _with_document_or_observation_error(result: Dict[str, Any], context: OperationContext) -> Dict[str, Any]:
     # The adapter receipt is the mutation boundary. Descriptor failure must
     # never turn a possibly changed document into an unqualified worker error.
     try:
         if context.documents is None or context.entry is None:
-            raise RuntimeError("document registry unavailable during unit profile finalization")
+            raise RuntimeError("document registry unavailable during metadata finalization")
         return _with_document(result, context.documents, context.entry, session_id=context.session_id)
     except Exception as error:
         result['ok']=False
@@ -977,7 +1003,7 @@ def document_unit_profile(context: OperationContext, values: Dict[str, Any]) -> 
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
     result = read_document_unit_profile_windows(app=context.app, document=context.entry.document)
-    return _with_unit_profile_document(result, context)
+    return _with_document_or_observation_error(result, context)
 
 
 @_register_handler
@@ -986,7 +1012,7 @@ def document_unit_profile_set(context: OperationContext, values: Dict[str, Any])
         raise RuntimeError("document registry is unavailable")
     result = set_document_unit_profile_windows(app=context.app, document=context.entry.document,
         field=values["field"], value=values["value"], expected_snapshot=values["expected_snapshot"])
-    return _with_unit_profile_document(result, context)
+    return _with_document_or_observation_error(result, context)
 
 
 @_register_handler

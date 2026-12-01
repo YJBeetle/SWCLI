@@ -3725,6 +3725,67 @@ class PartCreateBoxResult(_PartCreateBoxResultRequired, total=False):
     feature: SketchListResultSketchesItemOwnerVariant2
 
 
+DocumentDiameterPrecisionProfileParameters = DocumentDiameterPrecisionParameters
+
+
+class DocumentDiameterPrecisionProfileResultProfileValues(TypedDict):
+    diameter: int
+    general: int
+    linear: int
+    radius: int
+    hole_callout: int
+    diameter_alternate: int
+    diameter_tolerance: int
+
+
+class DocumentDiameterPrecisionProfileResultProfileUnits(TypedDict):
+    length_unit: Literal['mm', 'inch', 'other']
+    decimal_places: int
+    native_units: DocumentUnitsResultUnitsNativeUnits
+
+
+class DocumentDiameterPrecisionProfileResultProfile(TypedDict):
+    values: DocumentDiameterPrecisionProfileResultProfileValues
+    units: DocumentDiameterPrecisionProfileResultProfileUnits
+    annotations: Dict[str, JSONValue]
+    general_format: DocumentDimensionFormatResultFormat
+
+
+class _DocumentDiameterPrecisionProfileResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.diameter-precision-profile']
+
+
+class DocumentDiameterPrecisionProfileResult(_DocumentDiameterPrecisionProfileResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    profile: DocumentDiameterPrecisionProfileResultProfile
+
+
+class DocumentDiameterPrecisionSetParameters(TypedDict):
+    value: int
+    expected_profile: DocumentDiameterPrecisionProfileResultProfile
+
+
+class _DocumentDiameterPrecisionSetResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.diameter-precision-set']
+
+
+class DocumentDiameterPrecisionSetResult(_DocumentDiameterPrecisionSetResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    before: DocumentDiameterPrecisionProfileResultProfile
+    profile: DocumentDiameterPrecisionProfileResultProfile
+    changed: bool
+    mutation: DrawingBomEditResultMutation
+    native_return: bool
+
+
 DocumentAnnotationFontParameters = DocumentLineFontParameters
 
 

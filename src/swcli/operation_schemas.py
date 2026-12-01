@@ -39,7 +39,8 @@ from .document_unit_profile import FIELDS as UNIT_PROFILE_FIELDS, target as unit
 from .document_unit_profile_schemas import UNIT_PROFILE_SCHEMA, target_schema as unit_profile_target_schema
 from .hosts.windows_custom_properties import WRITABLE_PROPERTY_TYPES
 from .hosts.windows_sketches import STANDARD_PLANES
-from .result_schemas import operation_result_schema
+from .result_schemas import DIAMETER_PRECISION_PROFILE, operation_result_schema
+from .document_diameter_precision import READ_PROFILE, SET_PRECISION
 from .polygon_geometry import validate_polygon
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
@@ -875,6 +876,16 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         },
         required=("output", "width_mm", "height_mm", "depth_mm"),
     ),
+    READ_PROFILE: _operation(
+        READ_PROFILE, document_id="required", expected_update_stamp="optional",
+        description="Read the complete Diameter primary precision compare-and-set profile.",
+    ),
+    SET_PRECISION: _operation(
+        SET_PRECISION, {"value": {"type": "integer", "minimum": 0, "maximum": 8},
+                        "expected_profile": DIAMETER_PRECISION_PROFILE},
+        required=("value", "expected_profile"), document_id="required", expected_update_stamp="required",
+        lease_id="required", description="Native Windows SOLIDWORKS 33.5.0 background parts: 3 to 7, or no change at 0, 3, 7 or 8.",
+    ),
 }
 
 
@@ -1125,6 +1136,13 @@ def validate_operation_request(
             raise ValueError("stl_options require .stl output")
     if operation == "document.line-font-set":
         validate_line_font_edit(parameters["field"], parameters["value"], parameters["expected_options"])
+    if operation == SET_PRECISION:
+        if type(document_id) is not str or fullmatch(r"d-[0-9a-hjkmnp-tv-z]{6}", document_id) is None:
+            raise ValueError("Diameter precision writes require an exact document ID")
+        if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+            raise ValueError("Diameter precision writes require a nonnegative update stamp")
+        if type(lease_id) is not str or fullmatch(r"l-[0-9a-hjkmnp-tv-z]{12}", lease_id) is None:
+            raise ValueError("Diameter precision writes require an exact writer lease")
     if operation == "document.dimension-format-set":
         validate_dimension_value(parameters["field"], parameters["value"])
         validate_format(parameters["expected_format"])

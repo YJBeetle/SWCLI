@@ -452,6 +452,16 @@ def build_parser() -> argparse.ArgumentParser:
     diameter_reader = document_commands.add_parser("diameter-precision", help="read the part Diameter primary precision default")
     add_document_selector(diameter_reader)
     diameter_reader.add_argument("--json", action="store_true", dest="as_json")
+    diameter_profile = document_commands.add_parser("diameter-precision-profile", help="read the complete Diameter CAS profile")
+    add_document_selector(diameter_profile)
+    diameter_profile.add_argument("--json", action="store_true", dest="as_json")
+    diameter_editor = document_commands.add_parser("diameter-precision-set", help="apply a calibrated Diameter precision edit")
+    add_document_selector(diameter_editor, require_stamp=True)
+    add_lease_token(diameter_editor, required=True)
+    diameter_editor.add_argument("value", type=int)
+    diameter_editor.add_argument("--if-profile", required=True, dest="expected_profile", type=_document_preference_json,
+                                 help="complete profile JSON from diameter-precision-profile")
+    diameter_editor.add_argument("--json", action="store_true", dest="as_json")
     format_reader = document_commands.add_parser("dimension-format", help="read bounded native dimension display settings")
     add_document_selector(format_reader)
     format_reader.add_argument("--json", action="store_true", dest="as_json")
@@ -1935,6 +1945,12 @@ def _typed_operation(
                 raise ValueError("diameter-precision requires --document")
             return ("document.diameter-precision", {}, args.as_json, args.document_id,
                     args.expected_update_stamp, None)
+        if command == "diameter-precision-profile":
+            return ("document.diameter-precision-profile", {}, args.as_json, args.document_id,
+                    args.expected_update_stamp, None)
+        if command == "diameter-precision-set":
+            return ("document.diameter-precision-set", {"value": args.value, "expected_profile": args.expected_profile},
+                    args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
         if command == "dimension-format":
             return ("document.dimension-format", {}, args.as_json, args.document_id,
                     args.expected_update_stamp, None)

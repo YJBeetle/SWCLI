@@ -36,6 +36,16 @@ Windows 手动 CI：现有 `ci.yml` 的 `dimension_format_calibration=true`，�
 
 `swcli document diameter-precision --document d-ab12cd --json` 返回文档级 `primary_precision`（整数 0–8）。SDK 通过 `client.document.diameter_precision(document_id="d-ab12cd")` 读取，MCP 通过 `execute` 调用 `document.diameter-precision`。支持原生 Windows SOLIDWORKS `33.5.0` 的零件以及可选更新戳。原生调用为 `IModelDocExtension.GetUserPreferenceInteger(swDetailingLinearDimPrecision=24, swDetailingDiameterDimension=204)`。单个尺寸的局部覆盖由该尺寸自身管理。
 
+### Diameter 写入候选
+
+先用 `swcli document diameter-precision-profile --document d-ab12cd --json` 读取完整 `profile` 和更新戳。获取该文件的写租约后，使用以下命令，其中 PROFILE 为上述响应的完整 `profile` JSON。
+
+```sh
+swcli document diameter-precision-set 7 --document d-ab12cd --lease "$LEASE" --if-update-stamp "$STAMP" --if-profile "$PROFILE" --json
+```
+
+SDK 使用 `client.document.diameter_precision_profile(...)` 和 `client.document.diameter_precision_set(...)`。MCP 通过 `execute` 调用对应操作。写入要求原生 Windows SOLIDWORKS 33.5.0、已注册且无活动草图的可写后台零件、精确文档 ID、同会话租约、当前更新戳及完整观察快照。支持一次 `3→7`，并支持 `0/3/7/8` 的同值操作。快照含相邻精度、单位、原生注解标量和总尺寸显示。写入成功后返回新的快照和文档状态，保存由独立的 `document.save-as` 或 `document.save` 发起。若原生调用已经尝试而后续验证失败，回执保留 `mutation.attempted` 和 `mutation.may_have_changed` 及首错。安装态 Windows 验收与合入单独记录。
+
 ## 公开验收路径（准备中）
 
 新增默认关闭的 `dimension_format_public` 手动模式；与内部校准互斥，不进入默认full/release共享concurrency。独立fixture准备报告与源文件摘要绑定后，通过安装的CLI驱动一个隐藏daemon，在同一worker中核三种文档的CAS拒绝、每项写入/同值、只读拒绝、保存重开、单位/零显示不变及几何。每个尺寸操作request_id与完整native trace边界关联，记录整个trace前缀摘要；SDK/MCP上下文另有定向契约测试。公开写入需同时匹配经过证据确认的文档类型与确切SOLIDWORKS revision；未知位置只能读取或同值观察。

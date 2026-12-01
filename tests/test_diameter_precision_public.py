@@ -7,7 +7,7 @@ import test_dimension_format as format_tests
 from swcli.cli import _typed_operation, build_parser
 from swcli.daemon.operations import DocumentUpdateConflict, execute_operation
 from swcli.hosts import windows_diameter_precision as adapter
-from swcli.operation_schemas import OPERATION_CATALOG, validate_operation_request
+from swcli.operation_schemas import validate_operation_request
 from swcli.result_schemas import validate_operation_result
 from swcli.sdk import Client
 
@@ -63,7 +63,7 @@ class DiameterPrecisionTests(unittest.TestCase):
             self.assertIs(self.read()["ok"], False)
         self.getter.assert_not_called()
 
-    def test_guard_context_and_missing_write(self):
+    def test_scalar_read_keeps_its_context_and_parameter_guards(self):
         with self.assertRaises(DocumentUpdateConflict):
             self.read(expected_update_stamp=6)
         for values, context in (({}, {}), ({"value": 3}, {"document_id": self.document_id}),
@@ -71,8 +71,6 @@ class DiameterPrecisionTests(unittest.TestCase):
             with self.subTest(values=values, context=context), self.assertRaises(ValueError):
                 validate_operation_request(OP, values, **context)
         self.getter.assert_not_called()
-        self.assertNotIn(OP + "-set", OPERATION_CATALOG)
-        self.assertFalse(hasattr(Client().document, "diameter_precision_set"))
 
     def test_cli_and_generated_sdk_send_exact_context(self):
         parser = build_parser()

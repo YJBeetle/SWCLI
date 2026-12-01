@@ -696,6 +696,20 @@ class DocumentOperations:
         return cast("Response[models.DocumentExportResult]", self._client._execute('document.export', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def diameter_precision_profile(self, *, document_id: str, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentDiameterPrecisionProfileResult]:
+        """document.diameter-precision-profile; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.DocumentDiameterPrecisionProfileResult]", self._client._execute('document.diameter-precision-profile', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
+    def diameter_precision_set(self, *, value: int, expected_profile: models.DocumentDiameterPrecisionProfileResultProfile, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentDiameterPrecisionSetResult]:
+        """document.diameter-precision-set; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['value'] = value
+        parameters['expected_profile'] = expected_profile
+        return cast("Response[models.DocumentDiameterPrecisionSetResult]", self._client._execute('document.diameter-precision-set', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def annotation_font(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentAnnotationFontResult]:
         """document.annotation-font; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

@@ -104,7 +104,7 @@ def _preserve_tolerance_receipt(response, operation, result, error):
 
 def _preserve_option_receipt(response, operation, result, error):
     """Keep known line/dimension mutations if worker restoration/validation fails."""
-    if (operation not in ("document.line-font-set", "document.dimension-format-set")
+    if (operation not in ("document.line-font-set", "document.dimension-format-set", "document.diameter-precision-set")
             or not isinstance(result, dict)):
         return response
     mutation = result.get("mutation")

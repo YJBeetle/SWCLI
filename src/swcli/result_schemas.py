@@ -25,6 +25,7 @@ from .document_font_scopes import (
 )
 from .font_snapshot import FONT_WRITABLE_FIELDS, font_unrequested_fields_match, validate_font_snapshot
 from .document_line_font import LINE_FONT_FIELDS, LINE_FONT_SNAPSHOT
+from .document_diameter_precision import BINDINGS as DIAMETER_BINDINGS, READ_PROFILE, SET_PRECISION, permits_transition
 from .document_dimension_format import DIMENSION_FORMAT_FIELDS, format_schema
 from .document_image_quality import IMAGE_QUALITY_FIELDS, exact_snapshot, linked_changes, quality_schema, validate_quality
 from .document_annotations import ANNOTATION_FIELDS
@@ -113,6 +114,24 @@ DOCUMENT_LENGTH_UNITS = _object(
         ),
     },
     ("length_unit", "decimal_places", "native_units"),
+)
+
+DIAMETER_PRECISION_PROFILE = _object(
+    {
+        "values": _object({name: ({"type": "integer", "minimum": 0, "maximum": 8} if name == "diameter" else INTEGER)
+                           for name in DIAMETER_BINDINGS}, tuple(DIAMETER_BINDINGS)),
+        "units": {**DOCUMENT_LENGTH_UNITS, "properties": {
+            **DOCUMENT_LENGTH_UNITS["properties"],
+            "length_unit": {"type": "string", **DOCUMENT_LENGTH_UNITS["properties"]["length_unit"]},
+        }},
+        "annotations": _object({
+            field: ({"type": "number", "exclusiveMinimum": 0} if spec["kind"] == "Double"
+                    else BOOL if spec["kind"] == "Toggle" else INTEGER)
+            for field, spec in ANNOTATION_FIELDS.items()
+        }, tuple(ANNOTATION_FIELDS)),
+        "general_format": format_schema(),
+    },
+    ("values", "units", "annotations", "general_format"),
 )
 
 DOCUMENT = _object(
@@ -791,6 +810,14 @@ _RESULT_FIELDS = {
     "document.diameter-precision": (
         {"primary_precision": {"type": "integer", "minimum": 0, "maximum": 8}},
         ("session_id", "document", "primary_precision"),
+    ),
+    READ_PROFILE: (
+        {"profile": DIAMETER_PRECISION_PROFILE}, ("session_id", "document", "profile"),
+    ),
+    SET_PRECISION: (
+        {"before": DIAMETER_PRECISION_PROFILE, "profile": DIAMETER_PRECISION_PROFILE, "changed": BOOL,
+         "mutation": METADATA_MUTATION, "native_return": BOOL},
+        ("session_id", "document", "before", "profile", "changed", "mutation"),
     ),
     "document.dimension-format": (
         {"format": format_schema()}, ("session_id", "document", "format"),
@@ -3582,6 +3609,17 @@ def validate_operation_result(name: str, result: Any) -> None:
                 or any(before[k] != after[k] for k in LINE_FONT_FIELDS if k != field)
                 or (changed and result["document"]["modified"] is not True)):
             raise OperationResultInvalid(name + ": inconsistent line font mutation")
+    if name == SET_PRECISION and result["ok"] is True:
+        before, after = result["before"], result["profile"]
+        old, new = before["values"]["diameter"], after["values"]["diameter"]
+        changed = old != new
+        expected = {**before, "values": {**before["values"], "diameter": new}}
+        if (not permits_transition(old, new) or not exact_snapshot(expected, after)
+                or result["changed"] is not changed or result["mutation"] != {"attempted": changed, "may_have_changed": changed}
+                or result["document"]["type"] != 1 or result["document"]["active"] is not False
+                or (changed and (result["document"]["modified"] is not True or result.get("native_return") is not True))
+                or (not changed and "native_return" in result)):
+            raise OperationResultInvalid(name + ": inconsistent Diameter precision lifecycle")
     if name == "document.dimension-format-set" and result["ok"] is True:
         before, after, field = result["before"], result["format"], result["field"]
         changed = before[field] != after[field]
