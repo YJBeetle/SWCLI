@@ -875,6 +875,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(pattern_parser)
     add_lease_token(pattern_parser)
     pattern_parser.add_argument("--json", action="store_true", dest="as_json")
+    mirror_parser = feature_commands.add_parser(
+        "mirror", help="mirror the verified blind cut across the standard right plane"
+    )
+    mirror_parser.add_argument("feature_id")
+    mirror_parser.add_argument("--plane", choices=("right",), required=True)
+    add_document_selector(mirror_parser)
+    add_lease_token(mirror_parser)
+    mirror_parser.add_argument("--json", action="store_true", dest="as_json")
     chamfer_parser = feature_commands.add_parser(
         "chamfer", help="create a fixed 2.54 mm / 45 degree chamfer on the verified box edge"
     )
@@ -1641,6 +1649,11 @@ def _typed_operation(
             "feature.circular-pattern",
             {"feature_id": args.feature_id, "entity_id": args.entity_id,
              "pitch_deg": args.pitch_deg, "total_instances": args.total_instances},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "mirror":
+        return (
+            "feature.mirror", {"feature_id": args.feature_id, "plane": args.plane},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "chamfer":

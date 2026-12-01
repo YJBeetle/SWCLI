@@ -1519,6 +1519,38 @@ def feature_circular_pattern(context: OperationContext, values: Dict[str, Any]) 
                                 ("feature_id", "pitch_deg", "total_instances"), create)
 
 
+def _mirror_finalization_failed(result, exc, stage):
+    result["ok"] = False
+    result["cleanup_errors"].append({"stage": stage, "error": str(exc)})
+    result.setdefault("error", {"type": "MirrorFinalizationFailed", "message": str(exc)})
+    return result
+
+
+@_register_handler
+def feature_mirror(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_mirrors import create_mirror
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    seed = context.documents.resolve_feature(context.entry, values["feature_id"])
+    result, feature = create_mirror(
+        app=context.app, document=context.entry.document, seed=seed, plane=values["plane"],
+        expected_update_stamp=context.expected_update_stamp,
+    )
+    result.update(feature_id=values["feature_id"], plane=values["plane"])
+    if context.entry.entities is not None and (result["mutation"]["may_have_changed"] or result["cleanup_errors"]):
+        try:
+            context.entry.entities.retire_scope()
+        except Exception as exc:
+            _mirror_finalization_failed(result, exc, "retire-entity-scope")
+    if feature is not None:
+        try:
+            result.setdefault("feature", {})["feature_id"] = context.documents.register_feature(context.entry, feature)
+        except Exception as exc:
+            _mirror_finalization_failed(result, exc, "register-created-feature")
+    return result
+
+
 def _create_edge_feature(context, values, action, fields, create):
     from ..hosts.windows_feature_inspection import _state
 
@@ -2271,6 +2303,8 @@ def execute_operation(
                     {"stage": "describe-drawing", "error": {"type": type(exc).__name__, "message": str(exc)}}
                 )
                 return result
+            if operation == "feature.mirror":
+                return _mirror_finalization_failed(result, exc, "describe-document")
             if operation == "feature.loft":
                 return _loft_finalization_failure(result, exc, stage="describe-document")
             if operation == "feature.sweep":
