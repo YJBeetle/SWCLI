@@ -21,7 +21,7 @@ from swcli.hosts.windows_native_files import save_as_native_windows
 from swcli.hosts.windows_parts import create_part_windows_with_handle
 from swcli.hosts.windows_shell_geometry import OPENING_FACE, THICKNESS_MM, matches_face
 from swcli.hosts.windows_shells import (
-    create_box_shell_windows_with_handle, observe_shell_geometry, shell_features,
+    create_box_shell_windows_with_handle, normalize_shell_direction, observe_shell_geometry, shell_features,
 )
 from swcli.hosts.windows_sketches import create_rectangle_sketch_windows_with_handle
 
@@ -109,9 +109,10 @@ def reader(app, root, report, live, persist):
             "saved shell feature was not rediscovered")
     definition = _com_value(features[0], "GetDefinition")
     prior = writer_report["shell"]["definition"]
+    report["direction_raw"] = _com_value(definition, "Direction")
     report["definition"] = {
         "thickness_m": _com_value(definition, "Thickness"),
-        "direction": _com_value(definition, "Direction"),
+        "direction": normalize_shell_direction(report["direction_raw"]),
     }
     require(report["definition"] == {key: prior[key] for key in report["definition"]},
             "saved thickness or direction changed")

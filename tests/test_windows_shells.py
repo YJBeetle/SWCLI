@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import pytest
+
 from swcli.hosts import windows_shells as shell
 from swcli.hosts.windows_entity_observation import FaceBinding
 
@@ -51,3 +53,12 @@ def test_wrong_face_never_selects_or_inserts():
     selection.CreateSelectData.assert_not_called()
     document.InsertFeatureShell.assert_not_called()
     document.ClearSelection2.assert_not_called()
+
+
+
+def test_native_direction_accepts_documented_int_and_observed_com_bool():
+    assert shell.normalize_shell_direction(False) == shell.normalize_shell_direction(0) == 0
+    assert shell.normalize_shell_direction(True) == shell.normalize_shell_direction(1) == 1
+    for value in (None, "0", 0.0, -1, 2):
+        with pytest.raises(RuntimeError, match="direction is unreadable"):
+            shell.normalize_shell_direction(value)

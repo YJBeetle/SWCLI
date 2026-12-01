@@ -37,6 +37,12 @@ def observe_shell_geometry(app, document, result):
            "solid volume differs from the expected inward shell")
 
 
+def normalize_shell_direction(value):
+    # The installed help specifies integers; SW2025 late-bound COM returns bool.
+    _check(type(value) in (bool, int) and value in (0, 1), "native shell direction is unreadable")
+    return int(value)
+
+
 def observe_shell_definition(app, document, feature, result, cleanup_errors, *, binding=None):
     call = lambda name, fn: native_call("feature-shell", name, fn)
     _check(_com_value(feature, "GetTypeName2") == "Shell", "feature is not a native shell")
@@ -47,7 +53,7 @@ def observe_shell_definition(app, document, feature, result, cleanup_errors, *, 
                "native shell selection access failed")
         result.update(
             thickness_m=_com_value(definition, "Thickness"),
-            direction=_com_value(definition, "Direction"),
+            direction_raw=_com_value(definition, "Direction"),
             removed_faces=_com_value(definition, "FacesRemovedCount"),
             multiple_thickness_faces=_com_value(definition, "GetMultipleThicknessFacesCount"),
         )
@@ -55,7 +61,8 @@ def observe_shell_definition(app, document, feature, result, cleanup_errors, *, 
         _check(type(thickness) in (int, float) and
                math.isclose(thickness, THICKNESS_MM / 1000, rel_tol=0, abs_tol=1e-12),
                "native wall thickness differs")
-        _check(type(result["direction"]) is int and result["direction"] == 0 and
+        result["direction"] = normalize_shell_direction(result["direction_raw"])
+        _check(result["direction"] == 0 and
                type(result["removed_faces"]) is int and result["removed_faces"] == 1 and
                type(result["multiple_thickness_faces"]) is int and result["multiple_thickness_faces"] == 0,
                "native shell direction or target counts are unreadable or out of scope")
