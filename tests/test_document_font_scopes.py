@@ -286,7 +286,8 @@ class FontScopeTests(unittest.TestCase):
         return dict(dict(scope="general_table", field="typeface", value="Arial", expected_fonts=before,
                          expected_general_table=font_snapshot(self.native["general_table"])), **overrides)
 
-    def prepare_linear_write(self, *, height_edit=False):
+    def prepare_linear_write(self, *, height_edit=False, point_edit=False):
+        height_edit = height_edit or point_edit
         before = self.prepare_general_write("fixture@draw.SLDDRW")
         self.constants.update(swDetailingDimensionTextFormat=1, swDetailingDimension=200,
                               swDetailingLinearDimension=206, swDisplayDimension=4, swHorLinearDimension=11)
@@ -332,7 +333,10 @@ class FontScopeTests(unittest.TestCase):
         def buffered(preference, option):
             obj = self.get_font(preference, option)
             if (preference, option) == (1, 206):
-                obj.__dict__["changed"] = lambda value: value.native.update(CharHeightInPts=17 if height_edit else 14)
+                if point_edit:
+                    obj.__dict__["changed"] = lambda value: value.native.update(CharHeight=0.005820833333333333)
+                else:
+                    obj.__dict__["changed"] = lambda value: value.native.update(CharHeightInPts=17 if height_edit else 14)
             return obj
 
         def commit(preference, option, obj):
@@ -341,7 +345,7 @@ class FontScopeTests(unittest.TestCase):
             self.inherited = dict(obj.native)
             self.inherited_display.face = obj.native["TypeFaceName"]
             if height_edit:
-                self.inherited_display.height = obj.native["CharHeight"]
+                self.inherited_display.height = 0.005820833333333332 if point_edit else obj.native["CharHeight"]
                 self.inherited_display.text = "1.57"
             return True
 
@@ -457,6 +461,95 @@ class FontScopeTests(unittest.TestCase):
                 self.document.SetSaveFlag.assert_not_called()
                 validate_operation_result("document.font-scope-set", result)
 
+    def test_linear_point_height_changes_mode_and_keeps_display_independent(self):
+        params = dict(self.prepare_linear_write(point_edit=True), field="height_points", value=22)
+        args = build_parser().parse_args([
+            "document", "font-scope-set", "linear", "height_points", "22",
+            "--if-fonts", json.dumps(params["expected_fonts"]), "--if-linear", json.dumps(params["expected_linear"]),
+            "--document", self.entry.document_id, "--if-update-stamp", "7", "--lease", self.lease["lease_id"], "--json",
+        ])
+        self.assertEqual(_typed_operation(args)[1], params)
+        context = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
+        for invalid in (21, 23, 22.0, True):
+            with self.assertRaises(ValueError):
+                validate_operation_request("document.font-scope-set", dict(params, value=invalid), **context)
+        result = self.operation("document.font-scope-set", params)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["before"], result["fonts"])
+        self.assertEqual([write for obj in self.objects for write in obj.writes], [("CharHeightInPts", 22)])
+        self.assertEqual(self.extension.SetUserPreferenceTextFormat.call_args.args[:2], (1, 206))
+        self.assertEqual((self.inherited["CharHeight"], self.inherited_display.height, self.inherited_display.text),
+                         (0.005820833333333333, 0.005820833333333332, "1.57"))
+        self.assertEqual(result["linear"], {**params["expected_linear"], "height_mode": "points",
+                                            "height_mm": 0.005820833333333333 * 1000, "height_points": 22})
+        validate_operation_result("document.font-scope-set", result)
+        params["expected_linear"] = result["linear"]
+        same = self.operation("document.font-scope-set", params)
+        self.assertTrue(same["ok"], same)
+        self.assertFalse(same["changed"])
+        validate_operation_result("document.font-scope-set", same)
+        for field, value in (("height_mm", 3.5), ("height_mm", 4.5), ("typeface", "Arial")):
+            refused = self.operation("document.font-scope-set", dict(params, field=field, value=value))
+            self.assertEqual(refused["error"]["type"], "DocumentFontScopeNotCalibrated")
+            self.assertEqual(refused["mutation"], {"attempted": False, "may_have_changed": False})
+        self.extension.SetUserPreferenceTextFormat.assert_called_once()
+        self.document.SetSaveFlag.assert_called_once()
+        for drift in ({"height_points": 13}, {"height_mode": "millimeters"}, {"height_mm": 5.82}):
+            forged = {**result["linear"], **drift}
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("document.font-scope-set", dict(result, linear=forged, observed_linear=forged))
+
+    def test_linear_point_height_other_start_profiles_and_cas_fail_before_mutation(self):
+        params = dict(self.prepare_linear_write(point_edit=True), field="height_points", value=22)
+        for unmeasured in (dict(CharHeight=0.0045, CharHeightInPts=17), dict(CharHeightInPts=22),
+                           dict(CharHeight=0.0058, CharHeightInPts=22, IsHeightSpecifiedInPts=True)):
+            with self.subTest(unmeasured=unmeasured), patch.dict(self.native["linear"], unmeasured), \
+                    patch.dict(self.inherited, unmeasured):
+                case = dict(params, expected_linear=font_snapshot(self.native["linear"]))
+                refused = self.operation("document.font-scope-set", case)
+                self.assertEqual(refused["error"]["type"], "DocumentFontScopeNotCalibrated")
+                self.assertEqual(refused["mutation"], {"attempted": False, "may_have_changed": False})
+        legacy = deepcopy(params["expected_fonts"])
+        legacy["dimensions"]["bold"] = not legacy["dimensions"]["bold"]
+        for bad in (dict(params, expected_fonts=legacy),
+                    dict(params, expected_linear={**params["expected_linear"], "bold": True})):
+            refused = self.operation("document.font-scope-set", bad)
+            self.assertEqual(refused["error"]["type"], "DocumentFontScopeConflict")
+            self.assertEqual(refused["mutation"], {"attempted": False, "may_have_changed": False})
+        self.assert_no_mutation()
+
+    def test_linear_point_height_rejects_drift_in_each_native_witness(self):
+        for drift in ("default", "annotation", "display_height", "display_text", "logical", "local", "neighbor"):
+            with self.subTest(drift=drift):
+                params = dict(self.prepare_linear_write(point_edit=True), field="height_points", value=22)
+                native_setter = self.extension.SetUserPreferenceTextFormat.side_effect
+
+                def commit(*args):
+                    native_setter(*args)
+                    if drift == "default":
+                        self.native["linear"]["CharHeight"] = 0.005820833333333332
+                    elif drift == "annotation":
+                        self.inherited["CharHeight"] = 0.005820833333333332
+                    elif drift == "display_height":
+                        self.inherited_display.height = 0.005820833333333333
+                    elif drift == "display_text":
+                        self.inherited_display.text = "1.57 "
+                    elif drift == "logical":
+                        self.inheriting_annotation.GetSpecificAnnotation().GetText = lambda member: " mm"
+                    elif drift == "local":
+                        self.local["Italic"] = True
+                    else:
+                        self.native["general_table"]["Italic"] = True
+                    return True
+
+                self.extension.SetUserPreferenceTextFormat.side_effect = commit
+                refused = self.operation("document.font-scope-set", params)
+                self.assertFalse(refused["ok"], refused)
+                self.assertEqual(refused["mutation"], {"attempted": True, "may_have_changed": True})
+                self.document.SetSaveFlag.assert_not_called()
+                validate_operation_result("document.font-scope-set", refused)
+
     def test_linear_refusals_before_any_assignment(self):
         params = self.prepare_linear_write()
         changed = deepcopy(params["expected_fonts"])
@@ -542,7 +635,7 @@ class FontScopeTests(unittest.TestCase):
         params = self.prepare_linear_write()
         context = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
         for invalid in (dict(params, expected_general_table=params["expected_linear"]),
-                        dict(params, scope="notes"), dict(params, field="height_points", value=22)):
+                        dict(params, scope="notes"), dict(params, field="height_points", value=21)):
             with self.assertRaises(ValueError):
                 validate_operation_request("document.font-scope-set", invalid, **context)
 

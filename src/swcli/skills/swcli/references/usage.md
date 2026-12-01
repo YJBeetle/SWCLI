@@ -876,7 +876,7 @@ same-value requests perform zero writes. The writer compares the table, cells an
 other defaults and records possible partial mutation from the first native
 assignment. On failure, inspect the receipt before saving or retrying.
 
-The `linear` scope accepts `typeface` and `height_mm` on native Windows SOLIDWORKS 33.5.0.
+The `linear` scope accepts `typeface`, `height_mm` and `height_points` on native Windows SOLIDWORKS 33.5.0.
 Pass the complete `expected_linear` snapshot from `font-scopes --include-linear`
 as `--if-linear`, together with the four snapshots in `--if-fonts`. The write
 receipt carries `before_linear` and `linear`, with `observed_linear` once the
@@ -899,7 +899,13 @@ precision, override state and complete logical text. For the inherited 1.57
 display segment, the recorded transition removes exactly one U+0020 at each
 end. It preserves the local Courier New 20 pt override and the other font
 defaults. The active mode stays millimeters, with inactive points 13 to 17.
-Linear point-height writes remain outside this profile.
+The separate point-height path accepts an active 3.5 mm source from the same
+Century Gothic profile and changes it to active 22 pt. A verified active 22 pt
+target is a no-op. The document default and inheriting annotation read back
+an inactive meter height of `0.005820833333333333`; the actual display height
+is checked separately at `0.005820833333333332` m. The same exact U+0020
+transition and persistence guards apply. Other point values and a return
+from active points to millimeters are outside the profile.
 
 Wine, unknown runtimes, other revisions and writes to the total `tables` or
 `dimensions` defaults remain outside the calibrated profile. The operation

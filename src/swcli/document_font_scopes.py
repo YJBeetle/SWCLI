@@ -13,6 +13,8 @@ GENERAL_TABLE_FONT_SCOPE = ("swDetailingGeneralTableTextFormat", "swDetailingNoO
 GENERAL_TABLE_SCOPE = "general_table"
 LINEAR_SCOPE = "linear"
 LINEAR_HEIGHT_MM_TRANSITION = (3.5, 4.5)
+LINEAR_TARGET_POINTS = 22
+LINEAR_TARGET_POINTS_HEIGHT_M = 0.005820833333333333
 LINEAR_DIMENSION_TEXT_PARTS = {
     "swDimensionTextPrefix": 1, "swDimensionTextSuffix": 2,
     "swDimensionTextCalloutAbove": 3, "swDimensionTextCalloutBelow": 4,
@@ -41,7 +43,10 @@ DRAWING_FONT_WRITE_VALUES = {
         "typeface": GENERAL_TABLE_TYPEFACES, "height_mm": GENERAL_TABLE_HEIGHT_MM_TRANSITION,
         "height_points": (GENERAL_TABLE_TARGET_POINTS,),
     },
-    LINEAR_SCOPE: {"typeface": GENERAL_TABLE_TYPEFACES, "height_mm": LINEAR_HEIGHT_MM_TRANSITION},
+    LINEAR_SCOPE: {
+        "typeface": GENERAL_TABLE_TYPEFACES, "height_mm": LINEAR_HEIGHT_MM_TRANSITION,
+        "height_points": (LINEAR_TARGET_POINTS,),
+    },
 }
 
 # Internal native evidence is audited independently from public CLI acceptance.
@@ -76,6 +81,10 @@ NATIVE_FONT_WRITE_PROFILES = {
             "native_evidence_head": "44a1e45bb0cc2b2f1b888a488db44c5695dd6b31",
             "native_artifact_sha256": "0460886d8bcf3a8e6e9aafefeeeaf1b4ec2dea0b4512750818bf4f74e7fbb4f6",
         },
+        "height_points_native_evidence": {
+            "native_evidence_head": "82661820e048a4a5f241458742b0fd2b44fa05db",
+            "native_artifact_sha256": "a76d88708997535c9f379a73ed444dcf192cf9453b2cbd0a560af4329797ab61",
+        },
     },
 }
 
@@ -105,6 +114,8 @@ def validate_font_edit(scope, field, value, expected_fonts, expected_general_tab
                     raise ValueError("General table supports only the calibrated typeface and millimeter height values")
                 if field == "height_mm":
                     raise ValueError("Linear supports only the calibrated millimeter height values")
+                if field == "height_points":
+                    raise ValueError("Linear point height supports only 22 pt")
                 raise ValueError(f"{label} supports only the calibrated typeface values")
             if snapshot is None:
                 raise ValueError(f"{label} requires {key}")
@@ -136,6 +147,17 @@ def linear_height_mm_snapshot_supported(font):
     return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
             and font["height_mode"] == "millimeters"
             and (font["height_mm"], font["height_points"]) in ((3.5, 13), (4.5, 17))
+            and all(font[field] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()))
+
+
+def linear_points_source_supported(font):
+    return linear_height_mm_snapshot_supported(font) and font["height_mm"] == LINEAR_HEIGHT_MM_TRANSITION[0]
+
+
+def linear_points_target_supported(font):
+    return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
+            and (font["height_mode"], font["height_points"], font["height_mm"]) ==
+                ("points", LINEAR_TARGET_POINTS, LINEAR_TARGET_POINTS_HEIGHT_M * 1000.0)
             and all(font[field] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()))
 
 

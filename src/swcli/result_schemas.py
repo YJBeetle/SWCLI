@@ -19,6 +19,7 @@ from .document_font_scopes import (
     DRAWING_FONT_CAS, DRAWING_FONT_WRITE_VALUES, FONT_SCOPES, GENERAL_TABLE_HEIGHT_MM_TRANSITION,
     GENERAL_TABLE_SCOPE, GENERAL_TABLE_TYPEFACES, FONT_WRITE_SCOPES, LINEAR_SCOPE, LINEAR_HEIGHT_MM_TRANSITION,
     drawing_typeface_snapshot_supported, linear_height_mm_snapshot_supported,
+    linear_points_source_supported, linear_points_target_supported,
     font_schema, font_scopes_schema, general_table_height_mm_snapshot_supported,
     general_table_points_source_supported, general_table_points_target_supported, validate_font_scopes,
 )
@@ -3500,10 +3501,12 @@ def validate_operation_result(name: str, result: Any) -> None:
             observed = "observed_" + scope
             values = (old[field], new[field])
             changed = values[0] != values[1]
-            if scope == GENERAL_TABLE_SCOPE and field == "height_points":
-                endpoints = (general_table_points_target_supported(new)
-                             and (general_table_points_source_supported(old) if changed
-                                  else general_table_points_target_supported(old)))
+            if field == "height_points":
+                if scope == GENERAL_TABLE_SCOPE:
+                    point_source, point_target = general_table_points_source_supported, general_table_points_target_supported
+                else:
+                    point_source, point_target = linear_points_source_supported, linear_points_target_supported
+                endpoints = point_target(new) and (point_source(old) if changed else point_target(old))
                 permits_change = endpoints
             else:
                 if scope == GENERAL_TABLE_SCOPE and field == "height_mm":
