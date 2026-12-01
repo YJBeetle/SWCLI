@@ -855,7 +855,7 @@ fields report document defaults.
 `expected_fonts` containing all four complete snapshots (`--if-fonts` in CLI).
 The Notes profile applies to part, assembly and drawing documents on native
 Windows SOLIDWORKS 33.5.0. The `general_table` scope accepts `typeface`,
-`height_mm`, `height_points` and `bold`. Supply the complete, separate 17-field
+`height_mm`, `height_points`, `bold` and `italic`. Supply the complete, separate 17-field
 `expected_general_table` snapshot from `font-scopes --include-general-table`,
 using `--if-general-table` in the CLI. The original four keys still go in
 `--if-fonts`. The receipt includes `before_general_table` and `general_table`,
@@ -874,8 +874,10 @@ Century Gothic 3.5 mm starting profile without pending rebuild and sets
 transition and an already matching 22 pt profile are accepted. The bold path
 requires the measured Century Gothic profile at active 3.5 mm and inactive 13 pt.
 It sets `bold=false` to `true` on a clean drawing without a pending rebuild.
-An already matching bold value performs zero writes in that profile. Supported
-same-value requests perform zero writes. The writer compares the table, cells and
+An already matching bold value performs zero writes in that profile. The
+separate italic path likewise permits only false to true in the measured
+Century Gothic 3.5 mm/13 pt profile, with bold and the other style flags
+unchanged and no pending rebuild. Supported same-value requests perform zero writes. The writer compares the table, cells and
 other defaults and records possible partial mutation from the first native
 assignment. On failure, inspect the receipt before saving or retrying.
 
