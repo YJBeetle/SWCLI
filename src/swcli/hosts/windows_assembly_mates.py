@@ -15,7 +15,7 @@ from .windows_assembly_mate_geometry import (
     LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, separation, signed_plane_angle,
 )
 from .windows_assembly_target_observation import (
-    AssemblyTargetCensus, OfficialInterfaces, _resolve, document_state, integer, observe_readonly_active_targets,
+    AssemblyTargetCensus, MAX_FACES, OfficialInterfaces, _observe_active_targets, _resolve, document_state, integer, observe_readonly_active_targets,
     observe_writable_active_targets, require as native_require, require_active_assembly, require_clean_readonly,
     require_writable_assembly, sequence, text, transform,
 )
@@ -298,12 +298,27 @@ class Inventory:
     features: tuple
 
 
-def observe(app, document, *, document_id, expected_update_stamp, writable=False, allow_modified=False):
+def observe(app, document, *, document_id, expected_update_stamp, writable=False, allow_modified=False,
+            configuration_state=None):
     require_active_assembly(app, document, stage=STAGE)
     require(read(app, "RevisionNumber") == "33.5.0", "only SOLIDWORKS 2025 SP5 is supported",
             "UnsupportedAssemblyMateScope")
-    state = (require_writable_assembly(document, allow_modified=allow_modified)
-             if writable else require_clean_readonly(document))
+    require(configuration_state is None or not writable, "configured mate observation is read-only")
+    state_reader = document_state
+    if configuration_state is not None:
+        active, ids = configuration_state
+
+        def configuration_reader(current):
+            require(read_configurations(current) == (active, ids), "assembly configurations changed", "AssemblyMateStale")
+            return active
+
+        def state_reader(current):
+            return document_state(current, configuration_reader=configuration_reader)
+
+        state = require_clean_readonly(document, configuration_reader=configuration_reader)
+    else:
+        state = (require_writable_assembly(document, allow_modified=allow_modified)
+                 if writable else require_clean_readonly(document))
     require(state["update_stamp"] == expected_update_stamp,
             "assembly update stamp changed before enumeration", "DocumentUpdateConflict")
     path = Path(state["path"])
@@ -311,7 +326,7 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
 
     def check_active():
         require_active_assembly(app, document, stage=STAGE)
-        require(document_state(document) == state, "assembly state changed during mate enumeration", "AssemblyMateStale")
+        require(state_reader(document) == state, "assembly state changed during mate enumeration", "AssemblyMateStale")
 
     _require_idle_edit(app, document)
     planned = sorted((_component(item) for item in _catalog(document)),
@@ -336,6 +351,10 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
         check_active()
 
     features, all_features = _mate_features(app, document, check_active)
+    if configuration_state is not None:
+        require(len(features) == 1 and features[0][0] == "MateParallel" and len(planned) == 2,
+                "configured mate observation requires one planar parallel mate and two instances",
+                "UnsupportedAssemblyMateScope")
     rows, expected = [], Counter()
     by_type = {native: (kind, surface) for native, kind, surface in KINDS.values()}
     angle_roles = None
@@ -346,9 +365,16 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
     if features or writable:
         require(len(planned) == 2, "one-part fixtures must have an empty MateGroup")
         names = [item.facts["name"] for item in planned]
-        census = (observe_writable_active_targets(app=app, document=document, components=names,
-                                                  allow_modified=allow_modified) if writable else
-                  observe_readonly_active_targets(app=app, document=document, components=names))
+        if configuration_state is not None:
+            census = _observe_active_targets(
+                app, document, names, MAX_FACES,
+                lambda current: require_clean_readonly(current, configuration_reader=configuration_reader),
+                state_reader=state_reader,
+            )
+        else:
+            census = (observe_writable_active_targets(app=app, document=document, components=names,
+                                                      allow_modified=allow_modified) if writable else
+                      observe_readonly_active_targets(app=app, document=document, components=names))
         offset = 0
         require(census.value["assembly"] == state, "face census assembly changed", "AssemblyMateStale")
         for index, (item, component) in enumerate(zip(planned, census.value["components"])):
@@ -453,3 +479,46 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
     sources = [dict(component_name=item.facts["name"], document=item.facts["state"]) for item in planned]
     return Inventory(state, sources, rows, check_context, census, tuple(planned),
                      tuple(feature for _, feature in features), tuple(all_features))
+
+
+
+def read_configurations(document):
+    names = sequence(read(document, "GetConfigurationNames"), "configuration names", 2)
+    require(len(names) == integer(read(document, "GetConfigurationCount"), "configuration count") == 2
+            and len(set(names)) == 2, "two distinct configurations required", "UnsupportedAssemblyMateScope")
+    active = read(read(document, "ConfigurationManager"), "ActiveConfiguration")
+    active_name = text(read(active, "Name"), "active configuration")
+    ids = {}
+    for name in names:
+        text(name, "configuration name")
+        configuration = read(document, "GetConfigurationByName", name)
+        require(configuration is not None and read(configuration, "Name") == name
+                and read(configuration, "GetParent") is None, "independent named configuration required",
+                "UnsupportedAssemblyMateScope")
+        ids[name] = integer(read(configuration, "GetID"), "configuration ID")
+    require(active_name in ids and ids[active_name] == integer(read(active, "GetID"), "active configuration ID")
+            and len(set(ids.values())) == 2 and all(value >= 0 for value in ids.values()),
+            "configuration IDs differ or collide", "AssemblyMateStale")
+    return active_name, ids
+
+
+def observe_configurations(app, document, *, document_id, expected_update_stamp):
+    import pythoncom
+    from win32com.client import VARIANT
+
+    require_active_assembly(app, document, stage=STAGE)
+    active, ids = read_configurations(document)
+    inventory = observe(app, document, document_id=document_id, expected_update_stamp=expected_update_stamp,
+                        configuration_state=(active, ids))
+    feature, = inventory.tree
+    configurations = []
+    for name, identifier in sorted(ids.items(), key=lambda item: item[1]):
+        inventory.verify_context()
+        names = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_BSTR, (name,))
+        result = sequence(read(feature, "IsSuppressed2", 3, names), "named mate suppression", 1)
+        inventory.verify_context()
+        require(len(result) == 1 and type(result[0]) is bool, "named mate suppression is unavailable")
+        suppressed, = result
+        require(name != active or suppressed is False, "named active suppression differs")
+        configurations.append(dict(name=name, configuration_id=identifier, suppressed=suppressed))
+    return inventory, configurations

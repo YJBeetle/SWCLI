@@ -32,9 +32,12 @@ CASES.update({case: (creation.source_file(case),) for case in creation.CASES})
 CASES.update(dict.fromkeys(mutation.CASES, ()))
 CASES[configuration_probe.CASE] = (creation.SOURCE,)
 CASES.update(dict.fromkeys(configuration_probe.SUPPRESSION_CASES, (creation.SOURCE, configuration_probe.SAVED_FIXTURE)))
+PUBLIC_CONFIGURATION_CASE = "list-mate-configurations"
+PUBLIC_CONFIGURATION_ASSEMBLY = "configured-parallel.SLDASM"
+CASES[PUBLIC_CONFIGURATION_CASE] = (creation.SOURCE, PUBLIC_CONFIGURATION_ASSEMBLY)
 CONFIGURATION_CASES = (configuration_probe.CASE, *configuration_probe.SUPPRESSION_CASES)
 CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default"),
-                  **dict.fromkeys(mutation.CASES, "generated"), **dict.fromkeys(CONFIGURATION_CASES, "Default")}
+                  **dict.fromkeys(mutation.CASES, "generated"), **dict.fromkeys(CONFIGURATION_CASES, "Default"), PUBLIC_CONFIGURATION_CASE: "Default"}
 OPERATION = "assembly.mates.list"
 PROHIBITED = ("CreateMate", "AddMate", "EditMate", "ModifyDefinition", "Save3", "SaveAs",
               "SaveSilent", "SetSaveFlag", "SetSuppression", "EntitiesToMate")
@@ -295,6 +298,34 @@ class Run:
             exact_docs(remaining,{source["document_id"]:source})
             self.close("close-source",source)
 
+    def read_configuration_case(self, fixture):
+        source = self.open("open-configured-source", fixture / creation.SOURCE, 1)
+        path = fixture / PUBLIC_CONFIGURATION_ASSEMBLY
+        opened = creation._command(
+            self, "open-configured-assembly",
+            ["document", "open", str(path), "--read-only", "--configuration", configuration_probe.ORIGINAL],
+            "document.open", {"path": str(path), "read_only": True, "configuration": configuration_probe.ORIGINAL},
+        )
+        doc = opened["document"]
+        require(opened["read_only"] is True and opened["api_errors"] == 0 and doc["type"] == 2
+                and doc["modified"] is False and creation.same_path(path, doc["path"]), "configured readonly open differs")
+        operation = "assembly.mates.configurations"
+        def query(label, stamp, expected=0):
+            argv = ["assembly", "mates", "configurations", "--document", doc["document_id"],
+                    "--if-update-stamp", str(stamp)]
+            return self.cli(label, argv, operation=operation, expected=expected, wire={
+                "document_id": doc["document_id"], "expected_update_stamp": stamp, "parameters": {},
+            })
+
+        matrix = query("configured-mates", doc["update_stamp"])
+        verify_configuration_matrix(matrix, doc, str(fixture / creation.SOURCE))
+        stale = query("wrong-stamp", doc["update_stamp"] + 1, expected=1)
+        require(stale["error"]["type"] == "DocumentUpdateConflict" and "configurations" not in stale,
+                "wrong stamp published state or crossed observation boundary")
+        self.close("close-configured-assembly", doc)
+        creation._close_source_after(self, "configured-remainder", source)
+        return matrix
+
     def execute(self):
         import win32event
         import win32process
@@ -337,6 +368,8 @@ class Run:
                     self.report["configuration_probe"] = configuration_probe.run(self, fixture)
                 elif self.data["write_authorized"]:
                     self.report["creation"] = creation.run(self, fixture)
+                elif self.args.case == PUBLIC_CONFIGURATION_CASE:
+                    self.report["configured_mates"] = self.read_configuration_case(fixture)
                 else:
                     self.read_case(fixture)
                 self.catalog("closed-catalog",())
@@ -418,6 +451,50 @@ def audit_trace(output,report):
     return totals
 
 
+def verify_configuration_matrix(value, document, source_path):
+    require(value["configuration"] == configuration_probe.ORIGINAL
+            and value["document"]["document_id"] == document["document_id"]
+            and value["update_stamp"] == document["update_stamp"]
+            and value["document"]["modified"] is False, "configured mate document identity differs")
+    require(value["configurations"] == [
+        {"name": configuration_probe.ORIGINAL, "configuration_id": 0, "suppressed": False},
+        {"name": configuration_probe.PEER, "configuration_id": 1, "suppressed": True},
+    ], "configured mate suppression matrix differs")
+    mate, = value["mates"]
+    require(mate["kind"] == "parallel" and mate["name"] == configuration_probe.MATE_NAME
+            and mate["alignment"] == "aligned" and mate["endpoints"] == [
+                {"component_name": f"coincident-aligned-component-{index}", "face_index": 2, "surface_kind": "plane"}
+                for index in (1, 2)
+            ], "configured mate endpoints differ")
+    gate = value["read_gate"]
+    require(gate["write_authorized"] is False and gate["component_relationships_verified"] is True,
+            "configured mate read gate differs")
+    for row in gate["sources"]:
+        require(creation.same_path(row["document"]["path"], source_path), "configured fixture source path differs")
+    for observed in (gate["assembly"], *(row["document"] for row in gate["sources"])):
+        require(observed["readonly"] is True and observed["view_only"] is observed["modified"] is False,
+                "configured observation needs actual clean readonly documents")
+
+
+def audit_public_configuration(parent, report, result):
+    source = result("open-configured-source")["document"]
+    assembly = result("open-configured-assembly")
+    require(assembly["read_only"] is True, "configured assembly open was not readonly")
+    matrix = result("configured-mates")
+    verify_configuration_matrix(matrix, assembly["document"], source["path"])
+    require(matrix == report["configured_mates"], "configured mate report differs from the wire")
+    require(result("wrong-stamp")["error"]["type"] == "DocumentUpdateConflict", "wrong stamp control differs")
+    trace = audit_trace(parent, report)
+    events = [json.loads(line) for line in (parent / "daemon.stderr").read_bytes().splitlines()
+              if line.startswith(b'{"event": "swcli.native-call"')]
+    for label, expected in (("configured-mates", 3), ("wrong-stamp", 0)):
+        calls = [row["call"] for row in events
+                 if row["request_id"] == report["requests"][label] and row["phase"] == "begin"]
+        require(calls.count("IsSuppressed2") == expected and "ShowConfiguration2" not in calls,
+                "named observation or stale rejection native trace differs")
+    return {"configured_mates": matrix, "trace": trace}
+
+
 def audit(output,data):
     supervisor = read(output/"supervisor-report.json")
     parent = output/"parent"
@@ -454,6 +531,8 @@ def audit(output,data):
         facts["trace"] = mutation.audit_trace(parent, report)
     elif data["case"] in CONFIGURATION_CASES:
         facts = configuration_probe.audit(parent, report, data, result)
+    elif data["case"] == PUBLIC_CONFIGURATION_CASE:
+        facts = audit_public_configuration(parent, report, result)
     elif data["write_authorized"]:
         facts = creation.audit(parent, report, data, result)
         facts["trace"] = creation.audit_trace(parent, report)

@@ -914,7 +914,7 @@ OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-prof
 
 # Append new operations so generated existing SDK model names stay stable.
 from .assembly_mate_contracts import (
-    ANGLE_DEG, CREATE, CREATE_SNAPSHOT, DELETE, DISTANCE_MM, EDIT, EDIT_MATE_ID,
+    ANGLE_DEG, CONFIGURATIONS, CREATE, CREATE_SNAPSHOT, DELETE, DISTANCE_MM, EDIT, EDIT_MATE_ID,
     OPERATIONS as ASSEMBLY_MATE_OPERATIONS, TARGETS,
 )
 
@@ -971,6 +971,12 @@ OPERATION_CATALOG.update({
         description="Delete only the exact mate feature selected from an active writable assembly snapshot.",
     ),
 })
+
+OPERATION_CATALOG[CONFIGURATIONS] = _operation(
+    CONFIGURATIONS, {}, document_id="required", expected_update_stamp="required", lease_id="optional",
+    description="Read named suppression states for one aligned planar parallel mate in an active clean readonly "
+                "assembly with two independent configurations, an unsuppressed active mate and two readonly sources.",
+)
 
 # Append shared schema shapes so existing generated SDK type names are preserved.
 OPERATION_CATALOG.update({

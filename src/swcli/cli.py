@@ -974,6 +974,7 @@ def build_parser() -> argparse.ArgumentParser:
     mates = assembly_commands.add_parser("mates", help="list, create, edit or delete mates in an already-active assembly")
     mates_commands = mates.add_subparsers(dest="mates_command", required=True)
     mates_list = mates_commands.add_parser("list", help="read the complete supported MateGroup")
+    mates_configurations = mates_commands.add_parser("configurations", help="read a parallel mate’s suppression by configuration")
     mates_targets = mates_commands.add_parser("targets", help="read writable fixed/floating face targets")
     mates_create = mates_commands.add_parser("create", help="create one aligned standard mate without saving")
     mates_create.add_argument("kind", choices=("coincident", "concentric", "distance", "angle", "parallel"))
@@ -989,10 +990,10 @@ def build_parser() -> argparse.ArgumentParser:
     for command in (mates_create, mates_edit):
         command.add_argument("--fixed-face-index", required=True, type=int)
         command.add_argument("--floating-face-index", required=True, type=int)
-    for mate_parser in (mates_list, mates_targets, mates_create, mates_edit, mates_delete):
+    for mate_parser in (mates_list, mates_configurations, mates_targets, mates_create, mates_edit, mates_delete):
         mate_parser.add_argument("--document", dest="document_id", required=True, help="exact d-... assembly document ID")
         mate_parser.add_argument("--if-update-stamp", type=int, dest="expected_update_stamp", required=True)
-        add_lease_token(mate_parser, required=mate_parser is not mates_list)
+        add_lease_token(mate_parser, required=mate_parser not in (mates_list, mates_configurations))
         mate_parser.add_argument("--json", action="store_true", dest="as_json")
 
     part_parser = subcommands.add_parser("part", help="create and modify part models")

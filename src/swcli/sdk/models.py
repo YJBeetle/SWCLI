@@ -4769,6 +4769,33 @@ class AssemblyMatesDeleteResult(_AssemblyMatesDeleteResultRequired, total=False)
     deleted: Literal[True]
 
 
+AssemblyMatesConfigurationsParameters = DrawingBomListParameters
+
+
+class AssemblyMatesConfigurationsResultConfigurationsItem(TypedDict):
+    name: str
+    configuration_id: int
+    suppressed: bool
+
+
+class _AssemblyMatesConfigurationsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.mates.configurations']
+
+
+class AssemblyMatesConfigurationsResult(_AssemblyMatesConfigurationsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['active-assembly-readonly-parallel-mate-configurations-v1']
+    configuration: str
+    update_stamp: int
+    mates: List[AssemblyMatesListResultMatesItem]
+    read_gate: AssemblyMatesListResultReadGate
+    configurations: List[AssemblyMatesConfigurationsResultConfigurationsItem]
+
+
 EntityReferenceSnapshotParameters = DocumentLineFontParameters
 
 

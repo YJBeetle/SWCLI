@@ -1384,6 +1384,12 @@ def assembly_mates_list(context: OperationContext, values: Dict[str, Any]) -> Di
 
 
 @_register_handler
+def assembly_mates_configurations(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .assembly_mate_operations import run
+    return run(context, values)
+
+
+@_register_handler
 def assembly_mates_targets(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .assembly_mate_operations import run_write
     return run_write(context, values)

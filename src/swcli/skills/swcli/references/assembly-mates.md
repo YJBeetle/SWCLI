@@ -140,3 +140,13 @@ save after a verified edit or delete.
 
 SDK calls use `client.assembly.mates.edit()` or `client.assembly.mates.delete()`.
 The same operations are available through MCP `execute`.
+
+## Read per-configuration suppression
+
+`sw-cli assembly mates configurations --document <d-id> --if-update-stamp <stamp> --json`
+reports the native IDs and suppression states of two independent configurations.
+The saved assembly and its two resolved source parts must be clean and actually
+read-only. The assembly must already be active with one aligned planar parallel
+mate that is unsuppressed in the active configuration. The command keeps that
+configuration active and grants no write authority. Mate creation continues to
+require a single-configuration assembly.

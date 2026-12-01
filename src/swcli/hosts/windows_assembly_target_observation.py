@@ -94,16 +94,16 @@ def transform(component):
     return data
 
 
-def document_state(document):
-    state = dict(configuration=configuration(document), update_stamp=integer(value(document, 'GetUpdateStamp'), 'update stamp'),
+def document_state(document, *, configuration_reader=configuration):
+    state = dict(configuration=configuration_reader(document), update_stamp=integer(value(document, 'GetUpdateStamp'), 'update stamp'),
                  path=text(value(document, 'GetPathName'), 'saved path'), modified=value(document, 'GetSaveFlag'),
                  readonly=value(document, 'IsOpenedReadOnly'), view_only=value(document, 'IsOpenedViewOnly'))
     require(all(type(state[key]) is bool for key in ('modified', 'readonly', 'view_only')), 'document flags are not native booleans')
     return state
 
 
-def require_clean_readonly(document):
-    state = document_state(document)
+def require_clean_readonly(document, *, configuration_reader=configuration):
+    state = document_state(document, configuration_reader=configuration_reader)
     require(state['modified'] is False and state['readonly'] is True and state['view_only'] is False,
             'this proof requires clean readonly non-view-only documents', 'UnsupportedAssemblyTargetScope')
     require(value(value(document, 'SketchManager'), 'ActiveSketch') is None, 'finish sketch editing first')
@@ -274,7 +274,7 @@ def observe_writable_active_targets(*, app, document, components, allow_modified
         lambda item: require_writable_assembly(item, allow_modified=allow_modified))
 
 
-def _observe_active_targets(app, document, components, max_faces, assembly_guard):
+def _observe_active_targets(app, document, components, max_faces, assembly_guard, *, state_reader=document_state):
     require_active_assembly(app, document)  # Before owner, references, binding or any write setup.
     require(type(max_faces) is int and 1 <= max_faces <= MAX_FACES, 'invalid face limit')
     require(isinstance(components, (tuple, list)) and len(components) == 2
@@ -347,7 +347,7 @@ def _observe_active_targets(app, document, components, max_faces, assembly_guard
         require(value(item['native'], 'IsFixed') is item['fixed']
                 and integer(value(item['native'], 'GetSuppression2'), 'post suppression') == item['suppression']
                 and value(item['native'], 'IsVirtual') is False, 'component fixed/suppression scope changed')
-    require(document_state(document) == state, 'assembly state changed during census')
+    require(state_reader(document) == state, 'assembly state changed during census')
     require(_same(app, value(document, 'GetEditTarget'), document)
             and value(value(document, 'SketchManager'), 'ActiveSketch') is None, 'assembly edit state changed')
     after_edit_component = value(document, 'GetEditTargetComponent')

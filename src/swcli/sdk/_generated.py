@@ -60,6 +60,12 @@ class AssemblyMatesOperations:
         return cast("Response[models.AssemblyMatesDeleteResult]", self._client._execute('assembly.mates.delete', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def configurations(self, *, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.AssemblyMatesConfigurationsResult]:
+        """assembly.mates.configurations; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.AssemblyMatesConfigurationsResult]", self._client._execute('assembly.mates.configurations', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class AssemblyTargetsOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
