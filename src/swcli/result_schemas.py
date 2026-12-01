@@ -4,6 +4,7 @@ from copy import deepcopy
 from functools import lru_cache
 import json
 from math import isclose, dist, radians
+from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .revolve_geometry import (
@@ -1985,6 +1986,27 @@ _RESULT_FIELDS["feature.sweep"] = (
      "feature", "definition", "metrics", "diagnostics"),
 )
 
+_RESULT_FIELDS[WELDMENT_OPERATION] = (
+    {
+        "mutation": _RESULT_FIELDS["feature.sweep"][0]["mutation"],
+        "cleanup_errors": _REVOLVE_CLEANUP,
+        "feature": _RESULT_FIELDS["feature.sweep"][0]["feature"],
+        "profile": _object({
+            "file": {"const": PROFILE_FILE},
+            "configuration": {"const": PROFILE_CONFIGURATION},
+            "sha256": {"const": PROFILE_SHA256},
+        }, ("file", "configuration", "sha256")),
+        "path_length_mm": {"const": PATH_LENGTH_MM},
+        "solid_bodies": {"const": 1},
+        "cut_list": _object({
+            "populated_folders": {"const": 1},
+            "body_count": {"const": 1},
+            "update_returned": BOOL,
+        }, ("populated_folders", "body_count", "update_returned")),
+    },
+    ("document", "mutation", "cleanup_errors", "feature", "profile", "path_length_mm", "solid_bodies", "cut_list"),
+)
+
 _LOFT_DEFINITION = _object({
     "ordered_profiles_match": {"const": True},
     "profile_count": {"const": 2},
@@ -2153,6 +2175,13 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         schema["required"].append("mutation")
     if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE):
         schema["required"].extend(("mutation", "cleanup_errors"))
+    if name == WELDMENT_OPERATION:
+        schema["required"].extend(("mutation", "cleanup_errors"))
+        schema["then"]["properties"] = {
+            "cleanup_errors": {"maxItems": 0},
+            "feature": {"required": ["name", "type", "feature_id"], "properties": {"type": {"const": "WeldMemberFeat"}}},
+            "mutation": {"properties": {key: {"const": True} for key in _SWEEP_MUTATION_KEYS}},
+        }
     if name == "feature.loft":
         schema["required"].extend(("sketch_id", "end_sketch_id", "mutation", "cleanup_errors"))
         schema["then"]["properties"] = {
