@@ -4593,7 +4593,7 @@ class AssemblyMatesListResultMatesItemEndpointsItem(TypedDict):
 class _AssemblyMatesListResultMatesItemRequired(TypedDict):
     mate_id: str
     name: str
-    kind: Literal['coincident', 'concentric', 'distance', 'angle']
+    kind: Literal['coincident', 'concentric', 'distance', 'angle', 'parallel']
     alignment: Literal['aligned']
     endpoints: List[AssemblyMatesListResultMatesItemEndpointsItem]
 
@@ -4683,7 +4683,7 @@ class AssemblyMatesTargetsResult(_AssemblyMatesTargetsResultRequired, total=Fals
 
 class _AssemblyMatesCreateParametersRequired(TypedDict):
     snapshot_id: str
-    kind: Literal['coincident', 'concentric', 'distance', 'angle']
+    kind: Literal['coincident', 'concentric', 'distance', 'angle', 'parallel']
     fixed_face_index: int
     floating_face_index: int
 

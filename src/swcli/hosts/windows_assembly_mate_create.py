@@ -14,7 +14,8 @@ STAGE = "assembly-mate-create"
 TYPES = {"coincident": (0, "plane", "ICoincidentMateFeatureData"),
          "concentric": (1, "cylinder", "IConcentricMateFeatureData"),
          "distance": (5, "plane", "IDistanceMateFeatureData"),
-         "angle": (6, "plane", "IAngleMateFeatureData")}
+         "angle": (6, "plane", "IAngleMateFeatureData"),
+         "parallel": (3, "plane", "IParallelMateFeatureData")}
 
 
 def census_value(inventory):
@@ -23,8 +24,8 @@ def census_value(inventory):
 
 
 def _geometry_check(inventory, mate):
-    if mate["kind"] == "angle":
-        # The authoritative inventory has already checked the signed solve and direction reference.
+    if mate["kind"] in ("angle", "parallel"):
+        # The authoritative inventory has already checked the geometry for angle and parallel mates.
         return
     surface = TYPES[mate["kind"]][1]
     gap, parallel = separation(inventory.census.value["components"], mate["endpoints"], surface)

@@ -936,14 +936,14 @@ OPERATION_CATALOG.update({
     ),
     "assembly.mates.list": _operation(
         "assembly.mates.list", {}, document_id="required", expected_update_stamp="required", lease_id="optional",
-        description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active clean readonly ASM with one or two resolved top-level parts in a single configuration. Supports aligned plane coincidences, aligned unlocked cylindrical concentrics, aligned fixed plane distances, directed fixed plane angles and empty inventories.",
+        description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active clean readonly ASM with one or two resolved top-level parts in a single configuration. Supports aligned plane parallel mates, aligned plane coincidences, aligned unlocked cylindrical concentrics, aligned fixed plane distances, directed fixed plane angles and empty inventories.",
     ),
     TARGETS: _operation(
         TARGETS, {}, document_id="required", expected_update_stamp="required", lease_id="required",
         description="Read fixed/floating face targets for mate creation in an active saved clean writable assembly with readonly sources.",
     ),
     CREATE: _operation(
-        CREATE, {"snapshot_id": CREATE_SNAPSHOT, "kind": _string(enum=["coincident", "concentric", "distance", "angle"]),
+        CREATE, {"snapshot_id": CREATE_SNAPSHOT, "kind": _string(enum=["coincident", "concentric", "distance", "angle", "parallel"]),
                  "distance_mm": DISTANCE_MM, "angle_deg": ANGLE_DEG,
                  "reference_face_index": _integer(minimum=0, maximum=63),
                  "fixed_face_index": _integer(minimum=0, maximum=63),
@@ -955,7 +955,7 @@ OPERATION_CATALOG.update({
             "then": {"required": fields},
             "else": {"not": {"anyOf": [{"required": [field]} for field in fields]}},
         } for kind, fields in (("distance", ["distance_mm"]), ("angle", ["angle_deg", "reference_face_index"]))],
-        description="Create one aligned plane coincident, unlocked cylinder concentric, fixed plane distance or directed planar angle mate. Uses a live lease and writable target snapshot. Leaves the verified assembly dirty for explicit save.",
+        description="Create one aligned plane coincident, unlocked cylinder concentric, fixed plane distance, directed planar angle or plane parallel mate. Uses a live lease and writable target snapshot. Leaves the verified assembly dirty for explicit save.",
     ),
     EDIT: _operation(
         EDIT, {"snapshot_id": CREATE_SNAPSHOT, "mate_id": EDIT_MATE_ID,

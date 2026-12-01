@@ -89,6 +89,32 @@ class AssemblyMateCreationTests(unittest.TestCase):
         return dict(kind=kind, snapshot_id=targets["snapshot_id"],
                     fixed_face_index=index, floating_face_index=index)
 
+    def test_aligned_parallel_planes_can_have_nonzero_separation(self):
+        feature = self.mates.features[0]
+        feature.GetTypeName2 = "MateParallel"
+        feature.GetSpecificFeature2.Type = 3
+        for rows in self.mates.returned:
+            rows[0].Type = 3
+
+        def create_parallel(draft):
+            self.assertEqual(draft.code, 3)
+            self.assertEqual(draft.MateAlignment, 0)
+            draft.code = 0
+            created = self.create_native(draft)
+            fixed, floating = self.mates.f.components
+            pose = list(fixed.Transform2.ArrayData)
+            pose[11] += 0.02
+            floating.Transform2 = SimpleNamespace(ArrayData=pose)
+            return created
+
+        self.doc.CreateMate.side_effect = create_parallel
+        result = self.call(CREATE, self.values(kind="parallel"))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["mate"]["kind"], "parallel")
+        self.assertEqual(result["mate"]["alignment"], "aligned")
+        self.assertEqual([endpoint["face_index"] for endpoint in result["mate"]["endpoints"]], [0, 0])
+        self.doc.Save3.assert_not_called()
+
     def test_one_aligned_plane_mate_then_one_unlocked_concentric_after_explicit_save(self):
         result = self.call(CREATE, self.values())
         self.assertTrue(result["ok"], result)
