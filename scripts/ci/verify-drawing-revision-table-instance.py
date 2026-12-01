@@ -73,6 +73,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("output-dir", "drawing-template", "revision-template", "expected-image"):
         parser.add_argument("--" + field, type=Path, required=True)
+    parser.add_argument("--admission", type=Path, required=True)
     args = parser.parse_args()
     args.output_dir.mkdir()
     import pythoncom
@@ -98,6 +99,12 @@ def main():
         handle, record["cad_identity"] = capture(_get(app, "GetProcessID"), launched, str(args.expected_image),
                                                 terminate_right=False)
         checkpoint()
+        deadline = time.monotonic() + 20
+        while not args.admission.is_file():
+            require(time.monotonic() < deadline, "external owned-handle admission timed out")
+            time.sleep(.1)
+        require(json.loads(args.admission.read_text(encoding="utf-8")) == record["cad_identity"],
+                "external CAD admission differs from worker identity")
         run(app, args, record, checkpoint)
         record["ok"] = True
     except Exception as error:
