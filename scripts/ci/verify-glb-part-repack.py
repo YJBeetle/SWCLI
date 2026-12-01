@@ -16,7 +16,8 @@ import time
 
 
 CAPTURE_ROOT = "SWCLI_GATE_GLB_CAPTURE_ROOT"
-CASES = ("cylinder", "box")
+DEFAULT_CASES = ("cylinder", "box")
+CASES = (*DEFAULT_CASES, "perforated-plate")
 
 
 def digest(path):
@@ -117,6 +118,12 @@ def save_as_trace(gate, trace):
 def geometry(gate, document, case):
     if case == "cylinder":
         return gate.measure(document, volume=2160 * math.pi, area=648 * math.pi)["metrics"]
+    if case == "perforated-plate":
+        face_area = 40 * 30 - 9 * math.pi
+        return gate.measure(
+            document, volume=10 * face_area,
+            area=2 * face_area + 10 * (2 * (40 + 30) + 6 * math.pi),
+        )["metrics"]
     return gate.measure(document, volume=17 * 9 * 6, area=2 * (17 * 9 + 17 * 6 + 9 * 6))["metrics"]
 
 
@@ -130,10 +137,16 @@ def run_case(gate, trace, case):
     if case == "cylinder":
         profile = gate.circle(document, radius=12)
         depth = 15
+    elif case == "perforated-plate":
+        profile = gate.rectangle(document, width=40, height=30)
+        depth = 10
     else:
         profile = gate.rectangle(document, width=17, height=9, x=2, y=-3)
         depth = 6
     gate.feature(document, profile["sketch"]["sketch_id"], depth=depth)
+    if case == "perforated-plate":
+        hole = gate.circle(document, radius=3)
+        gate.write("feature", "cut-extrude", hole["sketch"]["sketch_id"], "--through-all", document=document)
     geometry(gate, document, case)
     source = folder / "source.SLDPRT"
     row["save"] = gate.write("document", "save-as", str(source), document=document)
@@ -169,9 +182,18 @@ def run_case(gate, trace, case):
     gate.checkpoint(case + ".native-captured")
 
     packed = folder / "packed.glb"
+    overwrite = ()
+    if case == "perforated-plate":
+        packed.write_bytes(sentinel)
+        overwrite = ("--overwrite",)
     row["repack"] = gate.write(
-        "document", "export", str(packed), "--glb-mode", "gltf-repack", *guard, document=document,
+        "document", "export", str(packed), "--glb-mode", "gltf-repack", *overwrite, *guard, document=document,
+        allowed_error="ExportVerificationFailed" if overwrite else None,
     )
+    if overwrite and not row["repack"]["ok"]:
+        require(packed.read_bytes() == sentinel, "failed repack changed the previous target")
+        gate.checkpoint(case + ".repack-rejected")
+        raise RuntimeError("perforated plate repack failed after native capture")
     row["repack_trace"] = save_as_trace(gate, trace)
     require(row["repack"]["api_saved"] is True and row["repack"]["save_errors"] == 0 and
             row["repack"]["artifact"]["size_bytes"] == packed.stat().st_size,
@@ -201,7 +223,7 @@ def run_case(gate, trace, case):
     gate.checkpoint(case + ".native-pair-captured")
 
 
-def run(output):
+def run(output, cases):
     import win32api
     import win32con
     import win32event
@@ -259,11 +281,12 @@ def run(output):
                     "expected one owned visible SOLIDWORKS host")
             native_handle = win32api.OpenProcess(win32con.SYNCHRONIZE | 0x1000, False, host["process_id"])
             gate.require_empty()
-            for case in CASES:
+            for case in cases:
                 run_case(gate, trace, case)
+                if case == "cylinder":
+                    require("rejected_native_sha256" in gate.record["cases"][-1],
+                            "cylinder did not reproduce the rejected native GLB")
             require(gate.health()["host"]["process_id"] == host["process_id"], "owned host changed")
-            require("rejected_native_sha256" in gate.record["cases"][0],
-                    "cylinder did not reproduce the rejected native GLB")
             gate.record["success"] = True
         except Exception as exc:
             failed = next((event for event in gate.record["events"] if event["state"] == "failed"), {})
@@ -310,10 +333,11 @@ def main():
                          "--startup-timeout", "120"])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new local evidence directory with an existing parent")
+    parser.add_argument("--case", choices=CASES, help="run one fixture instead of the default ASCII pair")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("this gate requires a scheduled native Windows session")
-    return run(args.output.resolve())
+    return run(args.output.resolve(), (args.case,) if args.case else DEFAULT_CASES)
 
 
 if __name__ == "__main__":
