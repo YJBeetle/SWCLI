@@ -36,3 +36,25 @@ SDK callers use `client.feature.sweep` and MCP callers use `execute` with `opera
 Use two ordered, equal 10 mm coaxial circle sketches on parallel planes separated by 30 mm. The documented SOLIDWORKS 2025 loft example uses `InsertProtrusionBlend2` with profiles marked 1, and the 2025 `CreateDefinition` overload list does not include a loft boss. The follow-up should check the installed type library and verify the editable `ILoftFeatureData`, both ordered section identities, and cylindrical mass properties before and after a clean read-only reopen.
 
 [SOLIDWORKS 2025 loft example](https://help.solidworks.com/2025/English/api/sldworksapi/Insert_Protrusion_Blend_Example_VBNET.htm) · [SOLIDWORKS 2025 CreateDefinition](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~CreateDefinition.html)
+
+## Expanded part modeling candidate
+
+The sweep candidate adds a second directed straight path from the same origin to
+model (0, 40, 0) mm. Create a separate `SweepInput40.SLDPRT` using the same named
+sketches and a 40 mm line dimension. Run the existing sweep gate with
+`--path-length-mm 40` and a fresh output directory. Expected volume, area and
+centroid are 1000π mm³, 450π mm² and (0, 20, 0) mm. Retain the 30 mm fixture as a
+compatibility control and keep separate reports and saved parts for both lengths.
+
+| Operation | Next bounded candidate | Native fixture and readback |
+| --- | --- | --- |
+| Revolve | Edit the angle of an existing bounded revolve | Copy the accepted offset-axis part. Read exact feature, axis and angle before and after edit. Compare volume and centroid to the sector and reopen read-only. |
+| Sweep | Add one tangent arc path after the straight-path gate passes | Dimension a planar arc with an origin-normal 10 mm circle. Read profile/path bindings and centerline radius, compare volume and centroid, save and reopen read-only. |
+| Loft | Add one intermediate circular section | Use three named coaxial sections on parallel planes with a smaller middle section. Read ordered section identities and dimensions, measure the waist and body, save and reopen read-only. |
+| Chamfer | Edit one equal-distance width | Copy the accepted box and single-edge chamfer. Read the exact edge, width and angle, measure both setbacks and removed volume, save and reopen read-only. |
+| Linear pattern | Change spacing on the accepted single-direction seed | Copy the accepted seed part. Read exact seed, direction, spacing and count, measure instance offsets and body geometry, save and reopen read-only. |
+
+Use separate input copies and output directories for each case. Record the
+candidate commit, SOLIDWORKS revision, native feature and dimension readback,
+geometry, save receipt, actual read-only reopen, and exit status. Preserve the
+original fixture and first failure evidence for a failed attempt.

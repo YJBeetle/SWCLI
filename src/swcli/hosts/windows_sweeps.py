@@ -14,7 +14,7 @@ from .windows_feature_selections import _null_dispatch
 from .windows_measurements import measure_part_windows
 from .windows_sketch_inspection import inspect_sketch_windows
 from .windows_sketches import _unabsorbed_profile
-from ..sweep_geometry import verify_sweep_metrics
+from ..sweep_geometry import SWEEP_PATH_LENGTHS_MM, verify_sweep_metrics
 
 ROLES = {"profile": 1, "path": 4}
 
@@ -77,11 +77,13 @@ def verify_sweep_source_geometry(app, document, feature, role):
     if role == "profile":
         matches = (geometry.get("kind") == "arc" and geometry["complete_circle"] and
                    _near(geometry["radius_mm"], 5) and _point_matches(geometry["center_mm"], (0, 0, 0)))
-    else:
-        matches = (geometry.get("kind") == "line" and
-                   _point_matches(geometry["start_mm"], (0, 0, 0)) and
-                   _point_matches(geometry["end_mm"], (0, 30, 0)))
-    _require(matches, code, f"{role} geometry differs from the fixed sweep intent")
+        _require(matches, code, "profile must be an origin-centered 10 mm circle")
+        return None
+    if geometry.get("kind") == "line" and _point_matches(geometry["start_mm"], (0, 0, 0)):
+        for length in SWEEP_PATH_LENGTHS_MM:
+            if _point_matches(geometry["end_mm"], (0, length, 0)):
+                return length
+    raise _FeatureError(code, "path must start at the origin and end at 30 or 40 mm on model +Y")
 
 
 def _is_source(app, native, feature):
@@ -170,7 +172,9 @@ def create_sweep_windows_with_handle(*, app, document, profile, path, expected_u
         for role, source in sources.items():
             _require(_unabsorbed_profile(app, document, source) is not None, "SweepSourceUnavailable",
                      f"{role} must be an exact unabsorbed 2D sketch")
-            verify_sweep_source_geometry(app, document, source, role)
+            length = verify_sweep_source_geometry(app, document, source, role)
+            if role == "path":
+                path_length_mm = length
         ready, ready_edit, ready_foreground = _state(app, document)
         _require(ready == before and _same(app, edit, ready_edit) and _same(app, foreground, ready_foreground),
                  "DocumentUpdateConflict", "native state changed during sweep preflight")
@@ -225,7 +229,7 @@ def create_sweep_windows_with_handle(*, app, document, profile, path, expected_u
         _require(measured["metrics"]["solid_body_count"] == 1, "SweepGeometryMismatch",
                  "sweep must produce one solid body")
         result["metrics"] = measured["metrics"]
-        verify_sweep_metrics(result["metrics"])
+        verify_sweep_metrics(result["metrics"], path_length_mm)
     except Exception as exc:
         result["error"] = dict(type=exc.code, message=str(exc)) if isinstance(exc, _FeatureError) else _error(exc)
         result["error"]["stage"] = stage
