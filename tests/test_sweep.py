@@ -42,7 +42,7 @@ def make_host(test):
     replace("_is_source", lambda app, left, right: left is right)
     replace("_running_command", lambda app: dict(ui_active=False))
     replace("_unabsorbed_profile", lambda app, doc, feature: feature)
-    replace("verify_sweep_source_geometry", Mock())
+    replace("verify_sweep_source_geometry", lambda app, doc, source, role: 30 if role == "path" else None)
     return SimpleNamespace(document=document, profile=profile, path=path, manager=manager, feature=feature)
 
 
@@ -71,6 +71,23 @@ class SweepTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "centroid"):
             verify_sweep_metrics(dict(metrics, centroid_mm=dict(x=0, y=0, z=15)))
 
+
+    def test_40_mm_path_and_cylinder(self):
+        sketch = dict(ok=True, model_to_sketch_transform=(1, 0, 0, 0, 1, 0, 0, 0, 1,
+                                                        0, 0, 0, 1, 0, 0, 0),
+                      segments=[dict(construction=False, geometry=dict(
+                          kind="line", start_mm=dict(x=0, y=0, z=0), end_mm=dict(x=0, y=40, z=0)))])
+        with patch.object(native, "inspect_sketch_windows", return_value=sketch):
+            length = native.verify_sweep_source_geometry(None, None, None, "path")
+            self.assertEqual(length, 40)
+            sketch["segments"][0]["geometry"]["end_mm"]["y"] = 35
+            with self.assertRaisesRegex(native._FeatureError, "30 or 40 mm"):
+                native.verify_sweep_source_geometry(None, None, None, "path")
+        metrics = dict(solid_body_count=1, volume_mm3=1000 * math.pi,
+                       surface_area_mm2=450 * math.pi, centroid_mm=dict(x=0, y=20, z=0))
+        verify_sweep_metrics(metrics, length)
+        with self.assertRaisesRegex(ValueError, "volume"):
+            verify_sweep_metrics(metrics)
 
     def test_existing_body_rejects_before_selection_or_creation(self):
         host = make_host(self)
