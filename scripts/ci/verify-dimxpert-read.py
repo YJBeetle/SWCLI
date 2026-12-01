@@ -14,7 +14,11 @@ import time
 if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from swcli.hosts.windows import _com_value, _dispatch
+from swcli.daemon.documents import DocumentRegistry
+from swcli.daemon.operations import execute_operation
+from swcli.hosts.windows import _com_value
+from swcli.hosts.windows_dimxpert import ACTION, MANAGER_DISPID, PROPERTYGET
+from swcli.result_schemas import validate_operation_result
 from swcli.hosts.windows_documents import open_windows_document_with_handle
 from swcli.hosts.windows_features import extrude_sketch_windows_with_handle
 from swcli.hosts.windows_measurements import measure_part_windows
@@ -121,7 +125,7 @@ def geometry_matches(reference, observed):
     )
 
 
-def read_part(document, case, call, *, manager_signature, expect_features, control):
+def read_part(app, document, case, call, *, expect_features, control):
     kind = _com_value(document, "GetType")
     checked(type(kind) is int and kind == 1, "fixture is not a native part")
     checked(_com_value(document, "IsOpenedReadOnly") is True, "part must open read-only")
@@ -143,32 +147,18 @@ def read_part(document, case, call, *, manager_signature, expect_features, contr
     )
     checked(geometry_matches(measured, baseline), "control geometry measurement is not repeatable")
 
-    extension = _com_value(document, "Extension")
-    # Indexed PROPERTYGET. Explicit dispatch avoids pywin32 treating this as
-    # an argumentless property or sending DISPATCH_METHOD.
-    manager = call("IModelDocExtension.DimXpertManager", lambda: extension._oleobj_.Invoke(
-        manager_signature["dispid"], 0, manager_signature["invoke_kind"], True, name, False
+    registry = DocumentRegistry(app)
+    entry = registry.register(document)
+    result = case["query_result"] = call(ACTION, lambda: execute_operation(
+        app, ACTION, {}, documents=registry, document_id=entry.document_id, expected_update_stamp=stamp
     ))
-    if manager is not None:
-        manager = _dispatch(manager)
-    case["manager_present"] = manager is not None
-    if manager is not None:
-        part = call("IDimXpertManager.DimXpertPart", lambda: _com_value(manager, "DimXpertPart"))
-        case["dimxpert_part_present"] = part is not None
-        if part is not None:
-            part = _dispatch(part)
-            count = case["feature_count"] = call("IDimXpertPart.GetFeatureCount",
-                                                lambda: _com_value(part, "GetFeatureCount"))
-            checked(type(count) is int and count >= 0, "unexpected GetFeatureCount result")
-            features = call("IDimXpertPart.GetFeatures", lambda: _com_value(part, "GetFeatures"))
-            checked(features is None or isinstance(features, (list, tuple)), "unexpected GetFeatures result")
-            checked(len(features or ()) == count, "feature count and array length differ")
-            types = case["feature_types"] = []
-            for raw_feature in features or ():
-                feature = _dispatch(raw_feature)
-                kind = call("IDimXpertFeature.Type", lambda: _com_value(feature, "Type"))
-                checked(type(kind) is int, "DimXpert feature type is not an integer")
-                types.append(kind)
+    validate_operation_result(ACTION, result)
+    checked(result["ok"], f"DimXpert query failed: {result}")
+    case["dimxpert_part_present"] = result["dimxpert_part_present"]
+    case["feature_types"] = result["feature_types"]
+    checked(case["dimxpert_part_present"] is expect_features, "unexpected DimXpert part presence")
+    if expect_features:
+        checked(case["feature_types"] == [1, 2, 1, 7], "official fixture's feature types differ")
     checked(_com_value(document, "GetUpdateStamp") == stamp and _com_value(document, "GetSaveFlag") is False,
             "DimXpert reads changed the fixture stamp or dirty state")
     after = case["geometry_after"] = call(
@@ -219,7 +209,7 @@ def main(argv=None):
                 checked(set(observed["interfaces"][interface]) == names,
                         f"installed {interface} members differ from probe contract")
         manager = evidence[args.sldworks.name]["interfaces"]["IModelDocExtension"]["DimXpertManager"]
-        checked(manager["dispid"] == 195 and manager["invoke_kind"] == 2 and manager["argument_count"] == 2
+        checked(manager["dispid"] == MANAGER_DISPID and manager["invoke_kind"] == PROPERTYGET and manager["argument_count"] == 2
                 and manager["arguments"] == ("Configuration", "CreateSchema"),
                 "manager signature does not identify the no-create argument")
 
@@ -237,7 +227,7 @@ def main(argv=None):
         case["open"] = opened
         live["document"] = document
         checked(opened["ok"] and document is not None, "owned fixture failed to open")
-        read_part(document, case, call, manager_signature=manager,
+        read_part(app, document, case, call,
                   expect_features=args.expect_features, control=args.part_template is not None)
         call("close-owned-fixture", lambda: app.CloseDoc(_com_value(document, "GetTitle")))
         live["document"] = None

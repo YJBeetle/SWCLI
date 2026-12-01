@@ -1819,6 +1819,24 @@ class DocumentCloseResult(_DocumentCloseResultRequired, total=False):
     closed: bool
 
 
+DocumentDimxpertFeaturesParameters = DocumentLineFontParameters
+
+
+class _DocumentDimxpertFeaturesResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.dimxpert-features']
+
+
+class DocumentDimxpertFeaturesResult(_DocumentDimxpertFeaturesResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    configuration: str
+    dimxpert_part_present: bool
+    feature_types: List[int]
+
+
 class DocumentMeasureParameters(TypedDict, total=False):
     max_bodies: int
 

@@ -535,6 +535,9 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {"discard": _boolean()},
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    "document.dimxpert-features": _operation(
+        "document.dimxpert-features", {}, **_DOCUMENT_READ_CONTEXT,
+    ),
     "document.measure": _operation(
         "document.measure",
         {"max_bodies": _integer(minimum=1)},

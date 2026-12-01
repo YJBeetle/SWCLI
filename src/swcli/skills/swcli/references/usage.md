@@ -1026,3 +1026,12 @@ The SDK method is `client.feature.shell(...)`. For MCP, query
 reports the registered feature, verified opening, thickness, volume and native
 diagnostics. Save separately. If a failed result reports
 `mutation.may_have_changed`, inspect the part before continuing.
+
+
+### DimXpert feature types
+
+Run `sw-cli document dimxpert-features --document ID --json` on native Windows
+SOLIDWORKS 2025 SP5. The query reports the active configuration, whether it has
+a DimXpert Part, and the native `swDimXpertFeatureType_e` codes in enumeration
+order. A missing DimXpert Part returns `dimxpert_part_present: false` and an
+empty list. The query uses `CreateSchema=False` and reads feature types only.

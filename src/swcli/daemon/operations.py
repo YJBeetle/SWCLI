@@ -95,6 +95,7 @@ from ..hosts.windows_linear_dimensions import (
 from ..hosts.windows_polygons import create_polygon_sketch_windows_with_handle
 from ..hosts.windows_features import extrude_sketch_windows_with_handle
 from ..hosts.windows_native_files import save_as_native_windows
+from ..hosts.windows_dimxpert import read_dimxpert_features_windows
 from ..hosts.windows_measurements import measure_part_windows
 from ..hosts.windows_cuts import cut_extrude_sketch_windows_with_handle
 from ..hosts.windows_sketch_inspection import inspect_sketch_windows
@@ -1064,6 +1065,14 @@ def document_summary_set(context: OperationContext, values: Dict[str, Any]) -> D
         app=context.app, document=context.entry.document, field=values["field"],
         value=values["value"], expected_value=values.get("expected_value"),
     )
+    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+
+
+@_register_handler
+def document_dimxpert_features(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result = read_dimxpert_features_windows(app=context.app, document=context.entry.document)
     return _with_document(result, context.documents, context.entry, session_id=context.session_id)
 
 

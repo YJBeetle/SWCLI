@@ -611,6 +611,12 @@ class DocumentOperations:
         return cast("Response[models.DocumentCloseResult]", self._client._execute('document.close', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def dimxpert_features(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentDimxpertFeaturesResult]:
+        """document.dimxpert-features; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.DocumentDimxpertFeaturesResult]", self._client._execute('document.dimxpert-features', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
     def measure(self, *, max_bodies: Union[int, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentMeasureResult]:
         """document.measure; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

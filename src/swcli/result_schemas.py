@@ -590,6 +590,15 @@ _RESULT_FIELDS = {
             "document",
         ),
     ),
+    "document.dimxpert-features": (
+        {
+            "configuration": {"type": "string", "minLength": 1},
+            "dimxpert_part_present": BOOL,
+            "feature_types": {"type": "array", "items": INTEGER},
+            "document": DOCUMENT,
+        },
+        ("configuration", "dimxpert_part_present", "feature_types", "document"),
+    ),
     "document.measure": (
         {
             "scope": {"const": "sum-of-solid-bodies"},
