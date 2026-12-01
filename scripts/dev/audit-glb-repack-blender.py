@@ -1,13 +1,12 @@
 """Compare independently imported meshes and exact BIN bytes from one repack case."""
 
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
 import re
 import struct
 import sys
-
-import bpy
 
 
 def sha(data):
@@ -27,7 +26,50 @@ def embedded(path):
     return metadata, binary
 
 
-def imported(path):
+def verify_perforated_plate(points, triangles):
+    """Check the centered through-hole and both broad faces in fixture coordinates."""
+    bounds = [(min(axis), max(axis)) for axis in zip(*points)]
+    spans = [high - low for low, high in bounds]
+    depth, width, length = sorted(range(3), key=spans.__getitem__)
+    low, high = bounds[depth]
+    tolerance = max(spans) * 1e-6
+    if tolerance <= 0 or min(spans) <= tolerance:
+        raise ValueError("plate has degenerate bounds")
+
+    # glTF may split vertices at normal or material seams.
+    welded = [tuple(round((value - base) / tolerance) for value, (base, _) in zip(point, bounds))
+              for point in points]
+    center = [(a + b) / 2 for a, b in bounds]
+    edges = Counter()
+    face_areas = [0.0, 0.0]
+    for i, j, k, _ in triangles:
+        a, b, c = (welded[index] for index in (i, j, k))
+        if len({a, b, c}) != 3:
+            raise ValueError("plate has a collapsed triangle")
+        edges.update(((a, b), (b, c), (c, a)))
+        xyz = [points[index] for index in (i, j, k)]
+        u, v, w = [(p[width] - center[width], p[length] - center[length]) for p in xyz]
+        sides = [x1 * y2 - y1 * x2 for (x1, y1), (x2, y2) in ((u, v), (v, w), (w, u))]
+        twice_area = sum(sides)
+        if abs(twice_area) > tolerance ** 2:
+            if all(side >= -tolerance ** 2 for side in sides) or all(side <= tolerance ** 2 for side in sides):
+                raise ValueError("plate hole is obstructed along its centerline")
+            for index, level in enumerate((low, high)):
+                if all(abs(p[depth] - level) <= tolerance for p in xyz):
+                    face_areas[index] += abs(twice_area) / 2
+    if not edges or any(count != 1 or edges[b, a] != 1 for (a, b), count in edges.items()):
+        raise ValueError("plate boundary is open or inconsistently oriented")
+    fractions = [area / (spans[width] * spans[length]) for area in face_areas]
+    # The fixture removes a radius-3 circle from a 40 by 30 rectangle.
+    # Allow for the polygonal approximation of the circle.
+    if any(not 0.973 <= fraction <= 0.982 for fraction in fractions):
+        raise ValueError("plate top or bottom face area differs from the perforated fixture")
+    return fractions
+
+
+def imported(path, *, perforated_plate=False):
+    import bpy
+
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if bpy.ops.import_scene.gltf(filepath=str(path)) != {"FINISHED"}:
         raise RuntimeError(f"could not import {path.name}")
@@ -53,7 +95,11 @@ def imported(path):
             "uvs": [[list(value.vector) for value in layer.uv] for layer in mesh.uv_layers],
             "materials": materials,
         }
+        plate_faces = {}
+        if perforated_plate:
+            plate_faces["plate_face_fractions"] = verify_perforated_plate(geometry["points"], geometry["triangles"])
         meshes.append({
+            **plate_faces,
             "name": obj.name, "vertices": len(mesh.vertices), "triangles": len(mesh.loop_triangles),
             "materials": materials, "geometry_sha256": sha(json.dumps(geometry, allow_nan=False).encode()),
             "bounds": [[operation(point[axis] for point in geometry["points"]) for axis in range(3)]
@@ -65,6 +111,8 @@ def imported(path):
 
 
 def audit(case):
+    import bpy
+
     native_files = case / "native-files"
     original_dir = native_files if native_files.is_dir() else case
     if original_dir == native_files and (native_files / "mesh").is_dir():
@@ -80,7 +128,9 @@ def audit(case):
     binary = sidecar.read_bytes()
     if declared != sidecar.name or packed_metadata != metadata or packed_bin != binary + b"\0" * (-len(binary) % 4):
         raise ValueError("repack changed metadata or BIN payload")
-    before, after = imported(original), imported(packed)
+    plate = case.name == "perforated-plate"
+    before = imported(original, perforated_plate=plate)
+    after = imported(packed, perforated_plate=plate)
     if before != after:
         raise ValueError("independently imported geometry or materials changed")
     report = {
