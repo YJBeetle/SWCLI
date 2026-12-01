@@ -823,6 +823,12 @@ class DocumentOperations:
         return cast("Response[models.DocumentDraftingStandardSetResult]", self._client._execute('document.drafting-standard-set', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def drafting_standard_identity(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentDraftingStandardIdentityResult]:
+        """document.drafting-standard-identity; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.DocumentDraftingStandardIdentityResult]", self._client._execute('document.drafting-standard-identity', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
 class DrawingOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client

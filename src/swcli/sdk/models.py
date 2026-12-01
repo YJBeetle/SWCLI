@@ -4727,6 +4727,23 @@ class DocumentDraftingStandardSetResult(_DocumentDraftingStandardSetResultRequir
     changed: bool
 
 
+DocumentDraftingStandardIdentityParameters = DocumentLineFontParameters
+
+
+class _DocumentDraftingStandardIdentityResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.drafting-standard-identity']
+
+
+class DocumentDraftingStandardIdentityResult(_DocumentDraftingStandardIdentityResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    native_value: int
+    native_name: str
+
+
 class _WorkspaceUploadBeginParametersRequired(TypedDict):
     path: str
     size_bytes: int

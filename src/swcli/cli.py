@@ -482,6 +482,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("annotation-font", "read the complete document annotation font"),
         ("display-options", "read bounded document display options"),
         ("drafting-standard", "read the document drafting standard and observed defaults"),
+        ("drafting-standard-identity", "read the raw native drafting standard identity"),
     ):
         reader = document_commands.add_parser(name, help=help_text)
         add_document_selector(reader)
@@ -1998,7 +1999,7 @@ def _typed_operation(
         if command == "annotation-options":
             return ("document.annotation-options", {}, args.as_json, args.document_id,
                     args.expected_update_stamp, None)
-        if command in ("annotation-font", "display-options", "drafting-standard"):
+        if command in ("annotation-font", "display-options", "drafting-standard", "drafting-standard-identity"):
             return ("document." + command, {}, args.as_json, args.document_id,
                     args.expected_update_stamp, None)
         if command in ("annotation-font-set", "display-option-set", "drafting-standard-set"):
