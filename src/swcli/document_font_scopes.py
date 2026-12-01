@@ -12,6 +12,7 @@ LINEAR_FONT_SCOPE = ("swDetailingDimensionTextFormat", "swDetailingLinearDimensi
 GENERAL_TABLE_FONT_SCOPE = ("swDetailingGeneralTableTextFormat", "swDetailingNoOptionSpecified")
 GENERAL_TABLE_SCOPE = "general_table"
 LINEAR_SCOPE = "linear"
+LINEAR_BOLD_TRANSITION = (False, True)
 LINEAR_HEIGHT_MM_TRANSITION = (3.5, 4.5)
 LINEAR_TARGET_POINTS = 22
 LINEAR_TARGET_POINTS_HEIGHT_M = 0.005820833333333333
@@ -48,6 +49,7 @@ DRAWING_FONT_WRITE_VALUES = {
     LINEAR_SCOPE: {
         "typeface": GENERAL_TABLE_TYPEFACES, "height_mm": LINEAR_HEIGHT_MM_TRANSITION,
         "height_points": (LINEAR_TARGET_POINTS,),
+        "bold": LINEAR_BOLD_TRANSITION,
     },
 }
 
@@ -90,6 +92,10 @@ NATIVE_FONT_WRITE_PROFILES = {
         "height_points_native_evidence": {
             "native_evidence_head": "82661820e048a4a5f241458742b0fd2b44fa05db",
             "native_artifact_sha256": "a76d88708997535c9f379a73ed444dcf192cf9453b2cbd0a560af4329797ab61",
+        },
+        "bold_native_evidence": {
+            "native_evidence_head": "82661820e048a4a5f241458742b0fd2b44fa05db",
+            "native_artifact_sha256": "5bc24692f6e49099ae160cd9dd7d0bc37e20b763edd46e061ce4000bd2f6f753",
         },
     },
 }
@@ -154,6 +160,11 @@ def linear_height_mm_snapshot_supported(font):
             and font["height_mode"] == "millimeters"
             and (font["height_mm"], font["height_points"]) in ((3.5, 13), (4.5, 17))
             and all(font[field] == value for field, value in GENERAL_TABLE_STANDARD_STYLE.items()))
+
+
+def linear_bold_snapshot_supported(font):
+    return (font["typeface"] == GENERAL_TABLE_TYPEFACES[0]
+            and drawing_typeface_snapshot_supported({**font, "bold": False}))
 
 
 def linear_points_source_supported(font):

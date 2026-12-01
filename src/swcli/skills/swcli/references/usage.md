@@ -879,7 +879,8 @@ same-value requests perform zero writes. The writer compares the table, cells an
 other defaults and records possible partial mutation from the first native
 assignment. On failure, inspect the receipt before saving or retrying.
 
-The `linear` scope accepts `typeface`, `height_mm` and `height_points` on native Windows SOLIDWORKS 33.5.0.
+The `linear` scope accepts `typeface`, `height_mm`, `height_points` and `bold`
+on native Windows SOLIDWORKS 33.5.0.
 Pass the complete `expected_linear` snapshot from `font-scopes --include-linear`
 as `--if-linear`, together with the four snapshots in `--if-fonts`. The write
 receipt carries `before_linear` and `linear`, with `observed_linear` once the
@@ -909,6 +910,13 @@ an inactive meter height of `0.005820833333333333`; the actual display height
 is checked separately at `0.005820833333333332` m. The same exact U+0020
 transition and persistence guards apply. Other point values and a return
 from active points to millimeters are outside the profile.
+
+The separate Linear bold path accepts only standard Century Gothic, active
+3.5 mm and inactive 13 pt, from false to true on a clean drawing. Matching
+requests on either qualified endpoint make zero writes. It checks both
+persistent dimensions and keeps the exact D1 display fragment, including
+the single space on each end of `" 1.57 "`. The original D2 override and
+all other observed font defaults stay fixed.
 
 Wine, unknown runtimes, other revisions and writes to the total `tables` or
 `dimensions` defaults remain outside the calibrated profile. The operation
