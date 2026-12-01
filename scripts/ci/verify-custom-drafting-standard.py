@@ -3,11 +3,11 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import re
 import stat
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -18,6 +18,7 @@ CANDIDATE_SOURCES = (
     "src/swcli/_drafting_standard_calibration.py",
     "src/swcli/hosts/windows_document_drafting_standard.py",
     "scripts/ci/verify-custom-drafting-standard.py",
+    "scripts/ci/run-custom-drafting-standard-stages.py",
     OWNED_RUNNER,
     "scripts/ci/verify-through-all-calibration.py",
     "scripts/dev/calibrate-document-properties.py",
@@ -148,6 +149,20 @@ def run(args, output):
     return code
 
 
+def validate_output_path(output, workspace):
+    check(output.is_absolute() and workspace in output.parents and ".." not in output.parts
+          and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", output.name),
+          "output must be a new directory beneath the local workspace")
+    for parent in output.parents:
+        check(parent.exists() or parent.is_symlink(), "output parents must already exist")
+        info = parent.lstat()
+        check(stat.S_ISDIR(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400,
+              "output parent cannot be a symlink or reparse point")
+        if parent == workspace:
+            break
+    check(not output.exists() and not output.is_symlink(), "output directory must be unused")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected-head", required=True)
@@ -176,11 +191,8 @@ def main(argv=None):
     from swcli._drafting_standard_calibration import fixture_input
 
     workspace = Path(r"C:\Workspace")
-    flags = getattr(workspace.lstat(), "st_file_attributes", 0)
-    check(workspace.is_dir() and not flags & 0x400, "workspace must be an ordinary local directory")
     output = args.output_dir
-    check(output.parent == workspace and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", output.name),
-          "output must be a new direct child of C:\\Workspace")
+    validate_output_path(output, workspace)
     for path, suffix in ((args.swconst, ".tlb"), (args.drawing_template, ".drwdot")):
         info = path.lstat()
         check(path.is_absolute() and path.suffix.casefold() == suffix and stat.S_ISREG(info.st_mode)
