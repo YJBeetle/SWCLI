@@ -1991,6 +1991,26 @@ _RESULT_FIELDS["feature.loft"] = (
 )
 
 
+_RESULT_FIELDS["feature.sheet-metal-base-flange"] = (
+    {
+        "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
+        "mutation": _RESULT_FIELDS["feature.sweep"][0]["mutation"],
+        "cleanup_errors": _REVOLVE_CLEANUP,
+        "feature": _RESULT_FIELDS["feature.sweep"][0]["feature"],
+        "definition": _object({
+            "thickness_mm": {"type": "number", "minimum": 1.499999, "maximum": 1.500001},
+            "bend_radius_mm": {"type": "number", "minimum": 0.999999, "maximum": 1.000001},
+            "k_factor": {"type": "number", "minimum": 0.399999999, "maximum": 0.400000001},
+            "sheet_metal": {"const": True},
+            "flat_pattern_suppressed": {"const": True},
+        }, ("thickness_mm", "bend_radius_mm", "k_factor", "sheet_metal", "flat_pattern_suppressed")),
+        "metrics": _FEATURE_DEPTH_METRICS,
+        "diagnostics": DIAGNOSTICS,
+    },
+    ("document", "sketch_id", "mutation", "cleanup_errors", "feature", "definition", "metrics", "diagnostics"),
+)
+
+
 _RESULT_FIELDS["feature.revolve"] = (
     {
         "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
@@ -2122,6 +2142,16 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "feature": {"required": ["name", "type", "feature_id"], "properties": {"type": {"const": "Sweep"}}},
             "definition": {"required": list(_SWEEP_DEFINITION), "properties": _SWEEP_DEFINITION},
             "mutation": {"properties": {key: {"const": True} for key in _SWEEP_MUTATION_KEYS}},
+            "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False}}},
+        }
+    if name == "feature.sheet-metal-base-flange":
+        schema["required"].extend(("sketch_id", "mutation", "cleanup_errors"))
+        schema["then"]["properties"] = {
+            "cleanup_errors": {"maxItems": 0},
+            "feature": {"required": ["name", "type", "feature_id"], "properties": {"type": {"const": "SMBaseFlange"}}},
+            "mutation": {"properties": {key: {"const": True} for key in _SWEEP_MUTATION_KEYS}},
+            "metrics": {"properties": {"solid_body_count": {"const": 1},
+                                       "volume_mm3": {"minimum": 4799.99, "maximum": 4800.01}}},
             "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False}}},
         }
     if name == "feature.revolve":

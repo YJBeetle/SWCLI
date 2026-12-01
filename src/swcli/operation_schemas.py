@@ -795,6 +795,15 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="required",
     ),
+    "feature.sheet-metal-base-flange": _operation(
+        "feature.sheet-metal-base-flange",
+        {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$")},
+        required=("sketch_id",), temporary_activation=True,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Native Windows SOLIDWORKS 2025 SP5.0 Base Flange/Tab. Requires the calibrated GB "
+                    "part template and centered 80 x 40 mm rectangle on Front; creates 1.5 mm sheet metal "
+                    "with 1 mm bend radius and K factor 0.4.",
+    ),
     "feature.revolve": _operation(
         "feature.revolve",
         {
@@ -1119,7 +1128,10 @@ def validate_operation_request(
     )
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
-    if operation in ("feature.chamfer", "feature.linear-pattern", "feature.circular-pattern", "feature.mirror"):
+    if operation in (
+        "feature.chamfer", "feature.linear-pattern", "feature.circular-pattern",
+        "feature.mirror", "feature.sheet-metal-base-flange",
+    ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
         if type(expected_update_stamp) is not int or expected_update_stamp < 0:
