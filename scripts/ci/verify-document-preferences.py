@@ -16,7 +16,7 @@ import time
 from swcli import __version__
 from swcli.document_annotation_fonts import ANNOTATION_FONT_WRITABLE_FIELDS
 from swcli.document_display_options import DISPLAY_FIELDS
-from swcli.document_drafting_standard import DRAFTING_STANDARDS
+from swcli.document_drafting_standard import DRAFTING_STANDARDS, NAMED_DRAFTING_STANDARDS
 from swcli.result_schemas import validate_operation_result
 
 _spec = importlib.util.spec_from_file_location('_document_preferences_support', Path(__file__).with_name('verify-document-annotations.py'))
@@ -106,12 +106,17 @@ class PreferenceTrace:
             observed = response.get('options', response.get('before', {}))
             cycle = ['IModelDocExtension.GetUserPreference' + DISPLAY_FIELDS[field]['kind'] for field in DISPLAY_FIELDS if field in observed]
         else:
-            observed = response.get('observed_defaults', response.get('before', {}).get('observed_defaults', {}))
-            cycle = (['IModelDocExtension.GetUserPreferenceInteger']
-                     + ['IModelDocExtension.GetUserPreference' + spec['kind'] for spec in ANNOTATION_FIELDS.values()]
-                     + font_cycle + ['IModelDoc2.GetUnits']
-                     + ['IModelDocExtension.GetUserPreference' + DISPLAY_FIELDS[field]['kind'] for field in DISPLAY_FIELDS if field in observed.get('display', {})]
-                     + ['IModelDocExtension.GetUserPreferenceInteger'] * 4)
+            snapshot = response if 'standard' in response else response.get('before', {})
+            standard = snapshot.get('standard', {}).get('value')
+            observed = snapshot.get('observed_defaults', {})
+            cycle = ['IModelDocExtension.GetUserPreferenceInteger']
+            if standard in NAMED_DRAFTING_STANDARDS:
+                cycle.append('IModelDocExtension.GetUserPreferenceString')
+            cycle.extend('IModelDocExtension.GetUserPreference' + spec['kind'] for spec in ANNOTATION_FIELDS.values())
+            cycle.extend(font_cycle + ['IModelDoc2.GetUnits'])
+            cycle.extend('IModelDocExtension.GetUserPreference' + DISPLAY_FIELDS[field]['kind']
+                         for field in DISPLAY_FIELDS if field in observed.get('display', {}))
+            cycle.extend(['IModelDocExtension.GetUserPreferenceInteger'] * 4)
         tracked = [name for name in begins if name.startswith(('IModelDocExtension.GetUserPreference',
                    'IModelDocExtension.SetUserPreference', 'ITextFormat.')) or name in ('IModelDoc2.GetUnits', 'IModelDoc2.SetSaveFlag')]
         if changed:
