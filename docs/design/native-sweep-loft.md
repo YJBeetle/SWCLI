@@ -58,3 +58,58 @@ Use separate input copies and output directories for each case. Record the
 candidate commit, SOLIDWORKS revision, native feature and dimension readback,
 geometry, save receipt, actual read-only reopen, and exit status. Preserve the
 original fixture and first failure evidence for a failed attempt.
+
+## Quarter-arc sweep candidate
+
+Use a fresh writable, single-configuration empty part in SOLIDWORKS 2025 SP5.
+Keep the same origin-centered 10 mm circle and name it `SweepCircle`. In the
+same path frame used for the straight path, create one ordinary arc and name
+the sketch `SweepArc`. Constrain its center to (30, 0, 0) mm, start to the
+origin, and end to (30, 30, 0) mm. The radius is 30 mm. The 90° path leaves
+the origin in +Y. Save and close this fixture. In a second saved and closed
+fixture with the same two sketch names, use the complementary 270° arc with
+the same reported start, end, and center. The gate requires the complementary
+arc to reach the segment-length check. A fixture with reversed endpoint
+order fails earlier and does not satisfy this control.
+
+With the candidate wheel installed in the approved native Windows session,
+use the staged runner from the pinned checkout. It requires a fresh output
+directory for each invocation and an empty SOLIDWORKS process inventory.
+Provide the actual installed executable as `$swExe`.
+
+```powershell
+python -I scripts/ci/run-sweep-arc-native.py seed --solidworks-exe $swExe --output-dir C:\swcli-evidence\sweep-arc-seeds
+python -I scripts/ci/run-sweep-arc-native.py verify --solidworks-exe $swExe --fixture-dir C:\swcli-evidence\sweep-arc-seeds --output-dir C:\swcli-evidence\sweep-arc-staged
+```
+
+The seed phase generates both sketches and saves both empty parts. Its report
+records native arc geometry and measured length, file hashes, the retained
+process identity and native exit. The verify phase validates those hashes,
+copies the inputs, and runs the public CLI writes through an owned daemon.
+The writer closes the saved part and hands off its feature name, definition
+and SHA-256. The supervisor confirms the writer daemon exit and waits for
+the retained SOLIDWORKS process handle to signal a clean exit before launching
+the reader. The reader uses a new owned SOLIDWORKS instance and an exact
+document handle from an explicit resolved read-only open. It checks the saved
+feature, both sketch bindings, mass properties, and byte-for-byte artifact
+integrity after close. Its native exit also has to be confirmed. Retain both
+phase reports and the writer journal, stdout, trace and saved part.
+
+The single-daemon probe remains available for diagnostics in an already
+approved session. Its read-only reopen is evidence from that same process:
+
+```powershell
+python -I scripts/ci/verify-sweep-public.py --quarter-arc --path-name SweepArc --fixture C:\swcli-fixtures\SweepArc90.SLDPRT --major-arc-fixture C:\swcli-fixtures\SweepArc270.SLDPRT --output-dir C:\swcli-evidence\sweep-arc
+```
+
+The complementary arc must fail before mutation. The positive fixture must
+produce a named native sweep with the exact sketch bindings, one solid body,
+volume 375π² mm³, area 150π² + 50π mm², and centroid approximately
+(10.768777710, 19.231222290, 0) mm. The gate checks these properties before
+save and after actual resolved read-only reopen, including the reopened arc
+geometry and sweep definition. Retain the journal, JSON receipt, trace and
+saved part. Run the existing 30/40 mm straight controls in separate directories
+when accepting this branch. The arc candidate awaits native execution.
+
+The length check uses [ISketchSegment.GetLength](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketchSegment~GetLength.html)
+to distinguish two arcs with the same endpoints and center.
