@@ -894,7 +894,7 @@ def build_parser() -> argparse.ArgumentParser:
     loft_parser.add_argument("--json", action="store_true", dest="as_json")
 
     sweep_parser = feature_commands.add_parser(
-        "sweep", help="sweep a 10 mm top-frame circle along a 30 mm front-frame line"
+        "sweep", help="sweep a 10 mm top-frame circle along a 30 or 40 mm front-frame line"
     )
     sweep_parser.add_argument("sketch_id")
     sweep_parser.add_argument("path_sketch_id")

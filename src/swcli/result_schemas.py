@@ -3819,10 +3819,10 @@ def validate_operation_result(name: str, result: Any) -> None:
         except (ValueError, KeyError, TypeError) as exc:
             raise OperationResultInvalid("feature.loft: " + str(exc)) from exc
     if name == "feature.sweep" and result["ok"] is True:
-        from .sweep_geometry import verify_sweep_metrics
+        from .sweep_geometry import verify_supported_sweep_metrics
 
         try:
-            verify_sweep_metrics(result["metrics"])
+            verify_supported_sweep_metrics(result["metrics"])
             if result["sketch_id"] == result["path_sketch_id"]:
                 raise ValueError("sweep source IDs must be distinct")
         except (ValueError, KeyError, TypeError) as exc:
