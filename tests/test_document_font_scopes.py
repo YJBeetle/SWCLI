@@ -905,6 +905,34 @@ class FontScopeTests(unittest.TestCase):
         validate_operation_result("document.font-scope-set", result)
         self.document.SetSaveFlag.assert_not_called()
 
+    def test_general_underline_calibration_preserves_public_gate_and_local_format(self):
+        from swcli.hosts.windows_general_table_font import calibrate_general_table_style
+
+        before = self.prepare_general_height_edit()
+        self.extension.GetUserPreferenceTextFormat.side_effect = self.get_font
+        request = self.general_request(before, field="underline", value=True)
+        with self.assertRaises(ValueError):
+            validate_operation_request("document.font-scope-set", request, document_id=self.entry.document_id,
+                                       expected_update_stamp=7, lease_id=self.lease["lease_id"])
+        self.assert_no_mutation()
+        expected = request["expected_general_table"]
+        binding = Mock()
+        receipt = {"mutation": {"attempted": False, "may_have_changed": False}}
+        with self.assertRaises(adapter.DocumentFontScopeConflict):
+            calibrate_general_table_style(self.app, self.document, "underline", True, before,
+                                          {**expected, "strikeout": True}, 7, binding, receipt)
+        self.assert_no_mutation()
+
+        local = deepcopy(self.local)
+        result = calibrate_general_table_style(self.app, self.document, "underline", True, before,
+                                               expected, 7, binding, receipt)
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["general_table"], {**expected, "underline": True})
+        self.assertEqual(self.local, local)
+        self.assertEqual([write for obj in self.objects for write in obj.writes], [("Underline", True)])
+        self.extension.SetUserPreferenceTextFormat.assert_called_once()
+        self.document.SetSaveFlag.assert_called_once()
+
     def test_general_bold_via_cli_single_setter_and_both_same_value_guards(self):
         before = self.prepare_general_height_edit()
         self.extension.GetUserPreferenceTextFormat.side_effect = self.get_font

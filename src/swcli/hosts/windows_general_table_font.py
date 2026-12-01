@@ -115,6 +115,18 @@ def _check_bold(old, new):
         raise RuntimeError("General bold or a non-requested native font field differs from the measured transition")
 
 
+def calibrate_general_table_style(app, document, field, value, expected_fonts, expected_general_table,
+                                  expected_update_stamp, check_binding, result):
+    """Internal probe for a single changed decoration on the measured General fixture."""
+    if field not in ("underline", "strikeout") or type(value) is not bool:
+        raise ValueError("General style calibration requires a boolean underline or strikeout")
+    _require(fonts._native_windows_runtime() and get(app, "RevisionNumber") == "33.5.0"
+             and get(document, "GetType") == 3, "General style calibration requires native Windows drawing 33.5.0")
+    fonts.validate_font_scopes(expected_fonts)
+    return apply_general_table_font(app, document, field, value, expected_fonts, expected_general_table,
+                                    expected_update_stamp, check_binding, result, calibration=True)
+
+
 def _check_change(before, after, check_requested):
     check_requested(before["raw_general"], after["raw_general"])
     if before["raw_defaults"] != after["raw_defaults"] or before["related"] != after["related"]:
@@ -127,10 +139,10 @@ def _check_change(before, after, check_requested):
 
 
 def apply_general_table_font(app, document, field, value, expected_fonts, expected_general_table,
-                             expected_update_stamp, check_binding, result):
+                             expected_update_stamp, check_binding, result, *, calibration=False):
     """Reuse the regular font write receipt, bound to the selected foreground drawing."""
     include_linear = field != "typeface"
-    label = {"height_mm": "General millimeter height", "height_points": "General point height",
+    label = f"General {field}" if calibration else {"height_mm": "General millimeter height", "height_points": "General point height",
              "typeface": "General typeface", "bold": "General bold"}[field]
     _require(callable(check_binding) and type(expected_update_stamp) is int,
              f"{label} requires explicit document, lease and update stamp")
@@ -179,6 +191,12 @@ def apply_general_table_font(app, document, field, value, expected_fonts, expect
         _require(_native_height(before["raw_general"]) == (POINT_TARGET_HEIGHT if at_target else MEASURED_3_5_MM_HEIGHT),
                  "General raw height is outside the measured point profile")
         unchanged = at_target
+    elif calibration:
+        _qualified(before, lambda font: font["typeface"] == SOURCE_FACE
+                   and general_table_typeface_snapshot_supported({**font, field: False}))
+        _require(_native_height(before["raw_general"]) == MEASURED_3_5_MM_HEIGHT,
+                 "General raw height is outside the measured style profile")
+        unchanged = general[field] == value
     else:
         supported = {"bold": general_table_bold_snapshot_supported, "height_mm": general_table_height_mm_snapshot_supported,
                      "typeface": general_table_typeface_snapshot_supported}[field]
@@ -192,6 +210,8 @@ def apply_general_table_font(app, document, field, value, expected_fonts, expect
         return result
     if field == "height_points":
         _require(state[2] is False, "General point height change requires a clean drawing")
+    elif calibration:
+        _require(state[2] is False, f"{label} change requires a clean drawing")
     elif field == "bold":
         _require(state[2] is False and (general[field], value) == GENERAL_TABLE_BOLD_TRANSITION,
                  "General bold change requires a clean drawing and the measured false to true transition")
@@ -203,7 +223,11 @@ def apply_general_table_font(app, document, field, value, expected_fonts, expect
                  "General typeface change requires a clean drawing and the calibrated Century Gothic to Arial transition")
 
     member = FONT_MEMBERS[field]
-    check_requested = {"height_mm": _check_height_mm, "height_points": _check_height_points,
+    def check_style(old, new):
+        if new[member] is not value or old[member] is value or font_native_normalizations(old, new, member):
+            raise RuntimeError(f"{label} changed an unexpected native font field or did not round-trip")
+
+    check_requested = check_style if calibration else {"height_mm": _check_height_mm, "height_points": _check_height_points,
                        "typeface": _check_typeface, "bold": _check_bold}[field]
     native_value = value / 1000 if field == "height_mm" else value
     result["mutation"] = {"attempted": True, "may_have_changed": True}
