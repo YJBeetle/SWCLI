@@ -19,6 +19,49 @@ SPEC=importlib.util.spec_from_file_location('census_execution',ROOT/'scripts/dia
 execution=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(execution)
 
 
+class AtomicReportTests(unittest.TestCase):
+    def test_windows_sharing_conflict_preserves_report_and_retries_replace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "report.json"
+            target.write_text('{"previous": true}', encoding="utf-8")
+            replace = execution.os.replace
+            error = PermissionError("report is open")
+            error.winerror = 5
+
+            def replace_once(source, destination):
+                self.assertEqual(json.loads(source.read_text()), {"current": True})
+                self.assertEqual(json.loads(destination.read_text()), {"previous": True})
+                if attempted.call_count == 1:
+                    raise error
+                replace(source, destination)
+
+            with mock.patch.object(execution.os, "replace", side_effect=replace_once) as attempted, \
+                 mock.patch.object(execution.time, "sleep") as pause:
+                execution.atomic_json(target, {"current": True})
+
+            self.assertEqual(attempted.call_count, 2)
+            pause.assert_called_once_with(0.01)
+            self.assertEqual(json.loads(target.read_text()), {"current": True})
+            self.assertFalse(target.with_suffix(".json.tmp").exists())
+
+    def test_persistent_or_unrelated_replace_failure_keeps_existing_report(self):
+        for code, attempts in ((5, 6), (87, 1)):
+            with self.subTest(winerror=code), tempfile.TemporaryDirectory() as directory:
+                target = Path(directory) / "report.json"
+                target.write_text('{"previous": true}', encoding="utf-8")
+                error = PermissionError("replace denied")
+                error.winerror = code
+
+                with mock.patch.object(execution.os, "replace", side_effect=error) as replace, \
+                     mock.patch.object(execution.time, "sleep") as pause, self.assertRaises(PermissionError):
+                    execution.atomic_json(target, {"current": True})
+
+                self.assertEqual(replace.call_count, attempts)
+                self.assertEqual(pause.call_count, attempts - 1)
+                self.assertEqual(json.loads(target.read_text()), {"previous": True})
+                self.assertEqual(json.loads(target.with_suffix(".json.tmp").read_text()), {"current": True})
+
+
 class Process:
     pid=42
     _handle=object()
