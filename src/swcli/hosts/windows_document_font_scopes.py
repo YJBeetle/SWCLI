@@ -5,10 +5,11 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-from ..document_font_scopes import (FONT_SCOPES, GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_SCOPE,
-                                   GENERAL_TABLE_RELATED_PREFERENCES, LINEAR_FONT_SCOPE, LINEAR_SCOPE,
-                                   NATIVE_FONT_WRITE_PROFILES,
-                                   validate_font_scopes, validate_font_edit)
+from ..document_font_scopes import (
+    FONT_SCOPES, GENERAL_TABLE_FONT_SCOPE, GENERAL_TABLE_SCOPE, GENERAL_TABLE_RELATED_PREFERENCES,
+    LINEAR_DIMENSION_TEXT_PARTS, LINEAR_FONT_SCOPE, LINEAR_SCOPE, NATIVE_FONT_WRITE_PROFILES,
+    validate_font_scopes, validate_font_edit,
+)
 from ..font_snapshot import (FONT_MEMBERS, font_snapshot, font_requested_value_matches,
                              font_native_normalizations)
 from .native_trace import native_call
@@ -27,13 +28,16 @@ class DocumentFontScopeNotCalibrated(RuntimeError):
 
 
 def read_font_constants(pythoncom, path, *, include_linear=False, include_general_table=False,
-                        general_table_write=False, linear_write=False):
+                        general_table_write=False, linear_write=False, linear_height=False):
     """Resolve symbolic IDs from the official swconst type library, never guess."""
     wanted = {name for pair in FONT_SCOPES.values() for name in pair}
     if include_linear or linear_write:
         wanted.update(LINEAR_FONT_SCOPE)
     if linear_write:
         wanted.update(("swDisplayDimension", "swHorLinearDimension"))
+    if linear_height:
+        wanted.update(LINEAR_DIMENSION_TEXT_PARTS)
+        wanted.update(GENERAL_TABLE_RELATED_PREFERENCES)
     if include_general_table or general_table_write:
         wanted.update(GENERAL_TABLE_FONT_SCOPE)
     if general_table_write:
@@ -58,9 +62,9 @@ def read_font_constants(pythoncom, path, *, include_linear=False, include_genera
     return found
 
 
-@lru_cache(maxsize=5)
+@lru_cache(maxsize=6)
 def _installed_constants(*, include_linear=False, include_general_table=False,
-                         general_table_write=False, linear_write=False):
+                         general_table_write=False, linear_write=False, linear_height=False):
     import pythoncom
     import winreg
     registration = _discover_com_registration(winreg)
@@ -72,7 +76,7 @@ def _installed_constants(*, include_linear=False, include_general_table=False,
         raise RuntimeError("registered SOLIDWORKS swconst.tlb is unavailable")
     return read_font_constants(pythoncom, library, include_linear=include_linear,
                                include_general_table=include_general_table, general_table_write=general_table_write,
-                               linear_write=linear_write)
+                               linear_write=linear_write, linear_height=linear_height)
 
 
 def _read_member(font, member):
@@ -219,8 +223,8 @@ def set_document_font_scope_windows(*, app, document, scope, field, value, expec
             return apply_general_table_font(app, document, field, value, expected_fonts, expected_general_table,
                                             expected_update_stamp, check_binding, result)
         if scope == LINEAR_SCOPE:
-            from .windows_linear_dimension_font import apply_linear_typeface
-            return apply_linear_typeface(app, document, value, expected_fonts, expected_linear,
+            from .windows_linear_dimension_font import apply_linear_font
+            return apply_linear_font(app, document, field, value, expected_fonts, expected_linear,
                                          expected_update_stamp, check_binding, result)
         return _apply_document_font_scope(app=app, document=document, scope=scope, field=field,
                                          value=value, expected_fonts=expected_fonts)
