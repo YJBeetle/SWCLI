@@ -35,11 +35,20 @@ class DrawingHoleTableTests(unittest.TestCase):
             self.assertEqual(view.GetVisibleEntities2.call_count, 2)
 
     def test_rows_bind_by_coordinates_and_diameter_with_distinct_tags(self):
-        table = dict(rows=[["TAG", "X", "Y", "SIZE"], ["A2", "30", "20", "Ø6"],
-                           ["A1", "12,0", "12", "4 mm"]])
+        table = dict(rows=[["<FONT size=3.5>标签", "<FONT size=3.5>X 位置",
+                            "<FONT size=3.5>Y 位置", "<FONT size=3.5>大小"],
+                           ["B1", "1.18", "0.79", "<MOD-DIAM>0.24 贯穿"],
+                           ["A1", "0.47", "0.47", "<MOD-DIAM>0.16 贯穿"]],
+                     location_use_document_precision=False, location_precision=2)
+        profile = dict(values={"linear.unit": {"value": "inch"}, "linear.precision": {"value": 2}},
+                       native_units=dict(length_unit=3, round_to_fraction=0, significant_digits=2))
         holes = [(-.008, -.003, 0, .002), (.01, .005, 0, .003)]
         datum = (-.02, -.015, 0)
-        self.assertEqual(set(_hole_rows(table, datum, holes)), {"A1", "A2"})
-        table["rows"][2][3] = "Ø6"
-        with self.assertRaisesRegex(Exception, "match one selected hole"):
-            _hole_rows(table, datum, holes)
+        self.assertEqual(set(_hole_rows(table, datum, holes, profile)), {"A1", "B1"})
+        table["location_precision"] = 3
+        with self.assertRaisesRegex(RuntimeError, "location precision"):
+            _hole_rows(table, datum, holes, profile)
+        table["location_precision"] = 2
+        table["rows"][2][3] = "<MOD-DIAM>0.17 贯穿"
+        with self.assertRaisesRegex(RuntimeError, "match one selected hole"):
+            _hole_rows(table, datum, holes, profile)

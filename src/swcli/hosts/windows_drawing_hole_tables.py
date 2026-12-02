@@ -1,4 +1,5 @@
 """Native hole-table calibration for a front view of a drilled rectangular plate."""
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 import re
 
@@ -6,6 +7,8 @@ from .drawing_geometry import numbers, require
 from .native_trace import native_call
 from .windows import _dispatch, _error
 from .windows_drawing_bom import _displayed_text, _table_dispatch
+from .windows_drawing_bom_cell_edit import _indexed
+from .windows_document_unit_profile import _read_snapshot
 from .windows_drawing_details import _close, _same, _target
 from .windows_drawings import _active, _get, _healthy
 
@@ -99,31 +102,57 @@ def _select(app, document, view, plan):
             "selection contains an unexpected entity")
 
 
-def _snapshot(annotation):
-    feature = _get(_get(annotation, "HoleTable"), "GetFeature")
+def _snapshot(annotation, result):
+    hole_table = _get(annotation, "HoleTable")
+    feature = _get(hole_table, "GetFeature")
     require(feature is not None, "hole table feature unavailable")
     table = _table_dispatch(annotation)
     rows, columns = (_get(table, field) for field in ("RowCount", "ColumnCount"))
     require(type(rows) is int and 2 <= rows <= 16 and columns == 4,
             "expected an unsplit four-column hole table")
-    return dict(feature=_get(feature, "Name"), rows=_displayed_text(table, rows, columns))
+    result.update(feature=_get(feature, "Name"), rows=_displayed_text(table, rows, columns))
+    result["raw_rows"] = [[_indexed(table, "Text2", row, column, True) for column in range(columns)]
+                          for row in range(rows)]
+    result["location_use_document_precision"] = _get(hole_table, "GetHoleLocationUseDocPrecision")
+    result["location_precision"] = _get(hole_table, "GetHoleLocationPrecision")
 
 
+def _inch_precision(profile):
+    values = profile["values"]
+    units = profile["native_units"]
+    require(values["linear.unit"]["value"] == "inch" and units["length_unit"] == 3
+            and units["round_to_fraction"] == 0, "expected native decimal-inch drawing units")
+    document_precision = values["linear.precision"]["value"]
+    require(type(document_precision) is int and document_precision == 2
+            and units["significant_digits"] == document_precision,
+            "native drawing length precision must be two decimals")
+    return Decimal(".01")
 
-def _hole_rows(table, datum, holes):
+
+def _hole_rows(table, datum, holes, profile):
+    quantum = _inch_precision(profile)
+    using_doc, precision = table["location_use_document_precision"], table["location_precision"]
+    require(type(using_doc) is bool and (using_doc or type(precision) is int and precision == 2),
+            "unproven two-place hole location precision")
     expected = [((x - datum[0]) * 1000, (y - datum[1]) * 1000, radius * 2000)
                 for x, y, _, radius in holes]
     remaining = list(expected)
     matched = {}
-    for tag, x, y, size in table["rows"]:
-        if re.fullmatch(r"A[1-9][0-9]*", tag.strip()) is None:
-            continue
-        size_match = re.fullmatch(r"\s*[Øø⌀Φφ]?\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:mm)?\s*", size)
+    require(table["rows"][0] == ["<FONT size=3.5>标签", "<FONT size=3.5>X 位置",
+                                 "<FONT size=3.5>Y 位置", "<FONT size=3.5>大小"],
+            "unexpected calibrated hole table header")
+    for tag, x, y, size in table["rows"][1:]:
+        require(re.fullmatch(r"[A-Z][1-9][0-9]*", tag) is not None, f"invalid hole tag: {tag!r}")
+        size_match = re.fullmatch(r"<MOD-DIAM>([0-9]+\.[0-9]{2}) 贯穿", size)
         require(size_match is not None, f"unexpected diameter cell for {tag}: {size!r}")
-        point = tuple(float(value.strip().replace(",", ".")) for value in (x, y, size_match[1]))
-        candidates = [item for item in remaining if _close(item, point, tolerance=.02)]
+        require(all(re.fullmatch(r"-?[0-9]+\.[0-9]{2}", value) for value in (x, y)),
+                f"unexpected location display for {tag}: {(x, y)!r}")
+        displayed = (Decimal(x), Decimal(y), Decimal(size_match[1]))
+        candidates = [item for item in remaining if displayed == tuple(
+            (Decimal(str(value)) / Decimal("25.4")).quantize(quantum, rounding=ROUND_HALF_UP)
+            for value in item)]
         require(len(candidates) == 1 and tag not in matched,
-                f"row {tag} must match one selected hole geometry")
+                f"row {tag} must match one selected hole geometry at the witnessed display precision")
         matched[tag] = candidates[0]
         remaining.remove(candidates[0])
     require(not remaining and len(matched) == len(expected), "missing selected hole rows")
@@ -139,9 +168,10 @@ def observe_plate_hole_table(document, *, target, datum, holes, feature):
         if annotation is None:
             break
         if _get(annotation, "Type") == 1:  # swTableAnnotation_HoleChart
-            table = _snapshot(annotation)
+            table = {}
+            _snapshot(annotation, table)
             if table["feature"] == feature:
-                table["holes_by_tag"] = _hole_rows(table, datum, holes)
+                table["holes_by_tag"] = _hole_rows(table, datum, holes, _read_snapshot(document, 3))
                 return table
         annotation = _get(annotation, "GetNext")
     raise RuntimeError("persisted hole table not found on the selected view")
@@ -168,6 +198,8 @@ def insert_plate_hole_table(*, app, document, target, datum, x_endpoint, y_endpo
         x, y = position
         width, height = result["sheet"]["properties"][5:7]
         require(0 < x < width and 0 < y < height, "hole table position must be inside the sheet")
+        result["drawing_units"] = _read_snapshot(document, 3)
+        _inch_precision(result["drawing_units"])
         plan = _selection_plan(app, view, view_record, datum, x_endpoint, y_endpoint, holes)
         selection_started = True
         _select(app, document, view, plan)
@@ -176,8 +208,10 @@ def insert_plate_hole_table(*, app, document, target, datum, x_endpoint, y_endpo
         annotation = _call(view, "InsertHoleTable2", False, x, y, TOP_LEFT, "A", str(path))
         result["mutation"]["table_returned"] = annotation is not None
         require(annotation is not None, "InsertHoleTable2 returned null")
-        result["table"] = _snapshot(annotation)
-        result["table"]["holes_by_tag"] = _hole_rows(result["table"], datum, holes)
+        table = result["table"] = {}
+        _snapshot(annotation, table)
+        require(_read_snapshot(document, 3) == result["drawing_units"], "insertion changed drawing units")
+        table["holes_by_tag"] = _hole_rows(table, datum, holes, result["drawing_units"])
         _healthy(document)
         require(_get(document, "GetSaveFlag") is True, "insertion did not dirty the drawing")
         result["ok"] = True
