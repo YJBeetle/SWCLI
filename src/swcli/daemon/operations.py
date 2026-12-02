@@ -1683,6 +1683,13 @@ def feature_set_revolve_angle(context: OperationContext, values: Dict[str, Any])
     except Exception as exc:
         result["error"] = {"type": exc.code if isinstance(exc, _FeatureError) else type(exc).__name__,
                            "message": str(exc)}
+    # The native observer uses coordinate tuples. Publish arrays before the
+    # daemon's result validator runs, including observations on failed edits.
+    for phase in ("before", "after"):
+        definition = result.get(phase, {}).get("definition", {})
+        points = definition.get("axis_points_mm")
+        if points is not None:
+            definition["axis_points_mm"] = [list(point) for point in points]
     if result["mutation"]["setter_attempted"] and context.entry.entities is not None:
         try:
             context.entry.entities.retire_scope()

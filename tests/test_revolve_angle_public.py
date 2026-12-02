@@ -1,5 +1,6 @@
 """Portable contract checks for the public exact revolve angle mutation."""
 import math
+from types import SimpleNamespace
 import unittest
 
 from swcli.cli import _typed_operation, build_parser
@@ -123,3 +124,43 @@ class RevolveAnglePublicTests(unittest.TestCase):
                     self.assertTrue(response["success"], response)
                     schema = response["result"]["operation_schemas"][operation]
                     self.assertEqual(Draft202012Validator(schema).is_valid({"revolves": True}), accepted)
+
+
+    def test_daemon_handler_normalizes_native_axis_points_even_after_failure(self):
+        from unittest.mock import Mock, patch
+
+        from swcli.daemon.operations import OperationContext, feature_set_revolve_angle
+        from swcli.hosts.windows_feature_inspection import _FeatureError
+
+        def observation(angle):
+            return dict(definition=dict(cleanup_errors=[], angle_rad=math.radians(angle), reverse=False,
+                                        kind=0, boss=True, thin=False, merge=True, axis_type=10, contour_count=0,
+                                        axis_matches=True, axis_points_mm=[(0.0, -5.0, 0.0), (0.0, 15.0, 0.0)]),
+                        metrics=offset_rectangle_expectation(angle),
+                        diagnostics=dict(healthy=True, issues=[], issue_count=0, scanned_feature_count=22,
+                                         truncated=False, limit=500))
+
+        entry = SimpleNamespace(document=object(), entities=Mock())
+        documents = Mock()
+        context = OperationContext(app=object(), operation=OPERATION, documents=documents, session_id="test",
+                                   entry=entry, **CONTEXT)
+        for succeeds in (True, False):
+            with self.subTest(succeeds=succeeds):
+                def native_edit(app, document, feature, *, expected_update_stamp, angle_deg, evidence):
+                    evidence["before"] = observation(120)
+                    evidence["mutation"] = dict(setter_attempted=True, commit_attempted=True, committed=True)
+                    if not succeeds:
+                        raise _FeatureError("ModelInvalid", "first native rebuild error")
+                    evidence["after"] = observation(90)
+
+                with patch("swcli.hosts.windows_revolve_angle_edit.edit_offset_revolve_angle", side_effect=native_edit):
+                    receipt = feature_set_revolve_angle(context, dict(feature_id=FEATURE, angle_deg=90))
+                receipt["document"] = dict(title="Part", path="", type=1, modified=True, update_stamp=14)
+                validate_operation_result(OPERATION, receipt)
+                self.assertEqual(receipt["ok"], succeeds)
+                self.assertTrue(all(receipt["mutation"].values()))
+                self.assertEqual(receipt["before"]["definition"]["axis_points_mm"], [[0, -5, 0], [0, 15, 0]])
+                if succeeds:
+                    self.assertEqual(receipt["after"]["definition"]["axis_points_mm"], [[0, -5, 0], [0, 15, 0]])
+                else:
+                    self.assertEqual(receipt["error"], dict(type="ModelInvalid", message="first native rebuild error"))

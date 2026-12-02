@@ -1,6 +1,7 @@
 """Exercise the public angle edit through the CLI and reopen in a fresh native host."""
 import argparse
 import importlib.util
+import json
 from pathlib import Path
 import sys
 
@@ -124,7 +125,7 @@ def main():
             document = fixture_gate.open_part(app, output, True, reader, save)
             try:
                 reader["observed"], _ = observe_offset_revolve(app, document, fixture_gate.revolve(app, document), 90)
-                require(reader["observed"]["definition"] == artifact["definition"]
+                require(json.loads(json.dumps(reader["observed"]["definition"])) == artifact["definition"]
                         and not _com_value(document, "GetSaveFlag"), "reopened definition or dirty state differs")
             finally:
                 native.close_document(app, document, reader)
