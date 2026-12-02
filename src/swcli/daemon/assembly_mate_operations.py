@@ -2,7 +2,8 @@
 import hashlib
 
 from ..assembly_mate_contracts import (
-    CONFIGURATIONS, CONFIGURATION_SCOPE, CREATE, CREATE_SCOPE, DELETE, EDIT, EDIT_SCOPE, OPERATION, SCOPE, TARGETS,
+    CONFIGURATIONS, CONFIGURATION_SCOPE, CREATE, CREATE_SCOPE, DELETE, EDIT, EDIT_SCOPE, OPERATION, SCOPE,
+    SUPPRESS, SUPPRESSION_SCOPE, SUPPRESSION_TARGETS, TARGETS,
 )
 from ..assembly_target_contracts import canonical
 from ..hosts import windows_assembly_mate_create as creation
@@ -158,3 +159,83 @@ def run(context, values):
     inventory.verify_context()
     context.documents.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id)
     return result
+
+
+
+def run_suppression(context, values):
+    from ..result_schemas import validate_operation_result
+    from .operations import _with_document
+
+    operation, app, documents = context.operation, context.app, context.documents
+    session, lease = context.session_id, context.lease_id
+    receipt = dict(ok=False, action=operation, mutation=new_mutation(operation), cleanup_errors=[])
+    try:
+        entry = prepare_request(app, values, documents=documents, session_id=session,
+                                document_id=context.document_id, expected_update_stamp=context.expected_update_stamp,
+                                lease_id=lease, operation=operation)
+        registry, document = entry.assembly_targets, entry.document
+
+        def require_lease():
+            native.require(documents.require_lease(entry, session_id=session, lease_id=lease) is not None,
+                           "a live exclusive mate write lease is required", "DocumentLeaseNotFound")
+
+        def inspect(stamp, modified=False):
+            return native.observe_configurations(app, document, document_id=entry.document_id,
+                                                 expected_update_stamp=stamp, writable=True, allow_modified=modified)
+
+        def snapshot(inventory, rows):
+            binding = [SUPPRESSION_SCOPE, session, entry.document_id, lease, registry.mate_mutation_generation,
+                       creation.census_value(inventory), inventory.mates, rows]
+            return "mc-" + hashlib.sha256(canonical(binding).encode()).hexdigest()
+
+        stamp = context.expected_update_stamp
+        inventory, rows = inspect(stamp)
+        before = snapshot(inventory, rows)
+        fields = {"snapshot_id": before}
+        if operation == SUPPRESS:
+            original = inventory.assembly["configuration"]
+            native.require(values["snapshot_id"] == before, "mate suppression snapshot changed", "AssemblyMateStale")
+            native.require(values["mate_id"] == inventory.mates[0]["mate_id"], "mate identity differs", "AssemblyMateNotFound")
+            target = dict(name=values["configuration_name"], configuration_id=values["configuration_id"])
+            peers = [row for row in rows if row["name"] != original
+                     and all(row[key] == target[key] for key in target)]
+            native.require(len(peers) == 1, "target must identify the exact non-active configuration", "AssemblyMateTargetMismatch")
+            changed = not peers[0]["suppressed"]
+            fields = dict(receipt, target=target, changed=changed)
+            if changed:
+                current, current_rows = inspect(stamp)
+                native.require(snapshot(current, current_rows) == before
+                               and native.same(app, inventory.tree[0], current.tree[0]),
+                               "mate suppression snapshot changed during staging", "AssemblyMateStale")
+                def commit():
+                    current.verify_context()
+                    require_lease()
+                    registry.consume_mate_mutation_snapshot()
+
+                changes.suppress(app, document, current.tree[0], target["name"], receipt["mutation"], commit)
+                stamp = native.read(document, "GetUpdateStamp")
+                updated, observed = inspect(stamp, modified=True)
+                expected = [dict(row, suppressed=True) if row["name"] == target["name"] else row for row in rows]
+                native.require(stamp != context.expected_update_stamp and updated.assembly["modified"] is True
+                               and all(inventory.assembly[key] == updated.assembly[key] for key in ("path", "configuration"))
+                               and observed == expected and native.same(app, current.tree[0], updated.tree[0])
+                               and [item.facts for item in current.components] == [item.facts for item in updated.components]
+                               and all(native.same(app, old.native, new.native)
+                                       and native.same(app, old.source, new.source)
+                                       for old, new in zip(current.components, updated.components))
+                               and {key: val for key, val in current.mates[0].items() if key != "mate_id"}
+                               == {key: val for key, val in updated.mates[0].items() if key != "mate_id"},
+                               "suppression readback differs", "MateVerificationFailed")
+                inventory, rows = updated, observed
+        result = dict(fields, ok=True, action=operation, scope=SUPPRESSION_SCOPE,
+                      configuration=inventory.assembly["configuration"], configurations=rows,
+                      update_stamp=stamp, mate=inventory.mates[0])
+        result = _with_document(result, documents, entry, session_id=session)
+        validate_operation_result(operation, result)
+        inventory.verify_context()
+        require_lease()
+        return result
+    except Exception as error:
+        if operation == SUPPRESSION_TARGETS:
+            raise
+        return dict(receipt, error=dict(type=getattr(error, "code", type(error).__name__), message=str(error)))

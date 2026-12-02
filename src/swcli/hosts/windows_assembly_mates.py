@@ -303,7 +303,6 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
     require_active_assembly(app, document, stage=STAGE)
     require(read(app, "RevisionNumber") == "33.5.0", "only SOLIDWORKS 2025 SP5 is supported",
             "UnsupportedAssemblyMateScope")
-    require(configuration_state is None or not writable, "configured mate observation is read-only")
     state_reader = document_state
     if configuration_state is not None:
         active, ids = configuration_state
@@ -315,7 +314,13 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
         def state_reader(current):
             return document_state(current, configuration_reader=configuration_reader)
 
-        state = require_clean_readonly(document, configuration_reader=configuration_reader)
+        def assembly_guard(current):
+            if writable:
+                return require_writable_assembly(current, allow_modified=allow_modified,
+                                                 configuration_reader=configuration_reader)
+            return require_clean_readonly(current, configuration_reader=configuration_reader)
+
+        state = assembly_guard(document)
     else:
         state = (require_writable_assembly(document, allow_modified=allow_modified)
                  if writable else require_clean_readonly(document))
@@ -368,7 +373,7 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
         if configuration_state is not None:
             census = _observe_active_targets(
                 app, document, names, MAX_FACES,
-                lambda current: require_clean_readonly(current, configuration_reader=configuration_reader),
+                assembly_guard,
                 state_reader=state_reader,
             )
         else:
@@ -502,14 +507,14 @@ def read_configurations(document):
     return active_name, ids
 
 
-def observe_configurations(app, document, *, document_id, expected_update_stamp):
+def observe_configurations(app, document, *, document_id, expected_update_stamp, writable=False, allow_modified=False):
     import pythoncom
     from win32com.client import VARIANT
 
     require_active_assembly(app, document, stage=STAGE)
     active, ids = read_configurations(document)
     inventory = observe(app, document, document_id=document_id, expected_update_stamp=expected_update_stamp,
-                        configuration_state=(active, ids))
+                        configuration_state=(active, ids), writable=writable, allow_modified=allow_modified)
     feature, = inventory.tree
     configurations = []
     for name, identifier in sorted(ids.items(), key=lambda item: item[1]):

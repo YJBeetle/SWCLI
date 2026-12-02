@@ -110,8 +110,8 @@ def require_clean_readonly(document, *, configuration_reader=configuration):
     return state
 
 
-def require_writable_assembly(document, *, allow_modified=False):
-    state = document_state(document)
+def require_writable_assembly(document, *, allow_modified=False, configuration_reader=configuration):
+    state = document_state(document, configuration_reader=configuration_reader)
     require(state['readonly'] is False and state['view_only'] is False
             and (allow_modified or state['modified'] is False),
             'mate creation requires a saved writable non-view-only assembly in the expected save state',

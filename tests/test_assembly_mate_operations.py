@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from swcli import cli, mcp
-from swcli.assembly_mate_contracts import CONFIGURATIONS, OPERATION
+from swcli.assembly_mate_contracts import CONFIGURATIONS, OPERATION, SUPPRESS, SUPPRESSION_TARGETS
 from swcli.daemon import assembly_mate_operations as gate, server
 from swcli.daemon.documents import DocumentRegistry
 from swcli.daemon.operations import DocumentUpdateConflict, execute_operation
@@ -132,7 +132,7 @@ class MateListTests(unittest.TestCase):
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(OPERATION, changed)
 
-    def test_two_configuration_parallel_suppression_is_queried_by_name_without_writes(self):
+    def configured_parallel(self, peer_suppressed):
         import pythoncom
 
         pythoncom.VT_ARRAY, pythoncom.VT_BSTR = 8192, 8
@@ -146,14 +146,19 @@ class MateListTests(unittest.TestCase):
         feature.GetTypeName2 = "MateParallel"
         feature.GetNextSubFeature = None
         feature.GetSpecificFeature2.Type = 3
+        feature.peer_suppressed = peer_suppressed
         feature.IsSuppressed2 = mock.Mock(side_effect=lambda option, target: (
-            (False,) if option == 1 else (target.value == ("Peer",),)
+            (False,) if option == 1 else (target.value == ("Peer",) and feature.peer_suppressed,)
         ))
         self.all_features = self.top + [feature]
         for component, rows in zip(self.f.components, self.returned):
             rows[0].Type = 3
             component.GetMates.return_value = (rows[0],)
 
+        return feature
+
+    def test_two_configuration_parallel_suppression_is_queried_by_name_without_writes(self):
+        feature = self.configured_parallel(True)
         result = execute_operation(self.app, CONFIGURATIONS, {}, documents=self.documents, **self.context)
         self.assertEqual(result["configurations"], [
             {"name": "Original", "configuration_id": 0, "suppressed": False},
@@ -166,6 +171,103 @@ class MateListTests(unittest.TestCase):
         self.asm.Save3.assert_not_called()
         with self.assertRaises(AssemblyTargetObservationError):
             self.call()
+
+    def suppression_fixture(self, suppressed=False):
+        feature = self.configured_parallel(suppressed)
+        self.asm.IsOpenedReadOnly = False
+        lease = self.documents.acquire_lease(self.entry, session_id="mates", ttl_seconds=60)["lease_id"]
+        context = dict(self.context, lease_id=lease)
+        self.asm.EditRebuild3 = mock.Mock(spec=lambda: None, return_value=True)
+
+        def write(action, scope, names):
+            self.assertEqual((action, scope, names.value), (0, 3, ("Peer",)))
+            feature.peer_suppressed = True
+            self.asm.GetSaveFlag = True
+            self.asm.stamp_reader.return_value += 1
+            return True
+
+        feature.SetSuppression2 = mock.Mock(side_effect=write)
+        self.patch(gate.changes, "_idle", return_value=None)
+
+        def call(operation, values, **overrides):
+            return execute_operation(self.app, operation, values, documents=self.documents,
+                                     **dict(context, **overrides))
+
+        targets = call(SUPPRESSION_TARGETS, {})
+        self.assertFalse(targets["document"]["modified"])
+        params = dict(snapshot_id=targets["snapshot_id"], mate_id=targets["mate"]["mate_id"],
+                      configuration_name="Peer", configuration_id=1)
+        return feature, call, params
+
+    def test_configured_suppression_writes_only_the_named_peer_and_invalidates_snapshot(self):
+        feature, call, params = self.suppression_fixture()
+        generation = self.entry.assembly_targets.mate_mutation_generation
+        result = call(SUPPRESS, params)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["update_stamp"], 8)
+        self.assertEqual([row["suppressed"] for row in result["configurations"]], [False, True])
+        self.assertTrue(all(result["mutation"].values()))
+        feature.SetSuppression2.assert_called_once()
+        self.assertEqual(self.entry.assembly_targets.mate_mutation_generation, generation + 1)
+        self.asm.Save3.assert_not_called()
+
+    def test_configured_suppression_noop_preserves_clean_stamp_and_snapshot(self):
+        feature, call, params = self.suppression_fixture(True)
+        result = call(SUPPRESS, params)
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(result["changed"])
+        self.assertFalse(any(result["mutation"].values()))
+        self.assertEqual(result["update_stamp"], 7)
+        self.assertEqual(call(SUPPRESSION_TARGETS, {})["snapshot_id"], params["snapshot_id"])
+        feature.SetSuppression2.assert_not_called()
+        self.asm.EditRebuild3.assert_not_called()
+
+    def test_configured_suppression_rejects_stale_and_mismatched_targets(self):
+        feature, call, params = self.suppression_fixture()
+        cases = (
+            (dict(params, snapshot_id="mc-" + "0" * 64), {}, "AssemblyMateStale"),
+            (dict(params, mate_id="am-" + "0" * 64), {}, "AssemblyMateNotFound"),
+            (dict(params, configuration_id=0), {}, "AssemblyMateTargetMismatch"),
+            (dict(params, configuration_name="Original", configuration_id=0), {}, "AssemblyMateTargetMismatch"),
+            (params, {"expected_update_stamp": 8}, "DocumentUpdateConflict"),
+            (params, {"lease_id": "l-000000000000"}, "DocumentLeaseConflict"),
+        )
+        for values, context, code in cases:
+            with self.subTest(code=code, values=values):
+                rejected = call(SUPPRESS, values, **context)
+                self.assertFalse(rejected["ok"], rejected)
+                self.assertEqual(rejected["error"]["type"], code)
+                self.assertFalse(any(rejected["mutation"].values()))
+        feature.SetSuppression2.assert_not_called()
+        self.asm.EditRebuild3.assert_not_called()
+
+    def test_suppression_failure_preserves_possible_change_and_omits_verified_matrix(self):
+        feature, call, params = self.suppression_fixture()
+        feature.SetSuppression2.side_effect = None
+        feature.SetSuppression2.return_value = False
+        rejected = call(SUPPRESS, params)
+        self.assertFalse(rejected["ok"], rejected)
+        self.assertEqual(rejected["error"]["type"], "MateSuppressionFailed")
+        self.assertEqual(rejected["mutation"], dict(attempted=True, may_have_changed=True, native_succeeded=False))
+        self.assertNotIn("configurations", rejected)
+        self.asm.EditRebuild3.assert_not_called()
+
+    def test_suppression_readback_failure_keeps_native_success_receipt(self):
+        feature, call, params = self.suppression_fixture()
+        write = feature.SetSuppression2.side_effect
+
+        def mutate_without_target_readback(*args):
+            applied = write(*args)
+            feature.peer_suppressed = False
+            return applied
+
+        feature.SetSuppression2.side_effect = mutate_without_target_readback
+        rejected = call(SUPPRESS, params)
+        self.assertFalse(rejected["ok"], rejected)
+        self.assertEqual(rejected["error"]["type"], "MateVerificationFailed")
+        self.assertTrue(all(rejected["mutation"].values()))
+        self.assertNotIn("mate", rejected)
 
     def test_independent_empty_one_part_accepts_native_null_without_face_probing(self):
         self.asm.GetComponents.side_effect = lambda _: (self.f.components[0],)
