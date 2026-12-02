@@ -33,8 +33,11 @@ HEADER_PREFIX = "<FONT size=3.5>"
 
 
 def digest(path):
+    sha256 = hashlib.sha256()
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            sha256.update(block)
+    return sha256.hexdigest()
 
 
 def input_digests(directory, names):
