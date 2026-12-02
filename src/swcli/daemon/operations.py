@@ -1301,6 +1301,7 @@ def feature_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str,
         app=context.app,
         document=context.entry.document,
         max_features=values.get("max_features", 1000),
+        **({"revolves": True} if values.get("revolves") else {}),
     )
     result = _with_document(
         result, context.documents, context.entry, session_id=context.session_id
@@ -1663,6 +1664,32 @@ def feature_inspect(
     validate_feature_observation("feature.inspect", result)
     if result["ok"]:
         result["feature"]["feature_id"] = feature_id
+    return result
+
+
+@_register_handler
+def feature_set_revolve_angle(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_revolve_angle_edit import edit_offset_revolve_angle
+    from ..hosts.windows_feature_inspection import _FeatureError
+
+    feature_id = values["feature_id"]
+    feature = context.documents.resolve_feature(context.entry, feature_id)
+    result = dict(ok=False, action="feature.set-revolve-angle", feature_id=feature_id)
+    try:
+        edit_offset_revolve_angle(context.app, context.entry.document, feature,
+                                  expected_update_stamp=context.expected_update_stamp,
+                                  angle_deg=values["angle_deg"], evidence=result)
+        result["ok"] = True
+    except Exception as exc:
+        result["error"] = {"type": exc.code if isinstance(exc, _FeatureError) else type(exc).__name__,
+                           "message": str(exc)}
+    if result["mutation"]["setter_attempted"] and context.entry.entities is not None:
+        try:
+            context.entry.entities.retire_scope()
+        except Exception as exc:
+            result["ok"] = False
+            result.setdefault("error", {"type": "FeatureFinalizationFailed", "message": str(exc)})
+            result.setdefault("cleanup_error", str(exc))
     return result
 
 
@@ -2416,6 +2443,11 @@ def execute_operation(
                 return _weldment_finalization_failure(result, exc, stage="describe-document")
             if operation == "feature.loft":
                 return _loft_finalization_failure(result, exc, stage="describe-document")
+            if operation == "feature.set-revolve-angle":
+                result["ok"] = False
+                result.setdefault("error", {"type": "DocumentRegistrationFailed", "message": str(exc)})
+                result.setdefault("cleanup_error", str(exc))
+                return result
             if operation == "feature.sweep":
                 return preserve_sweep_failure(result, exc, stage="describe-document")
             if operation in ("document.save-as", "document.export"):

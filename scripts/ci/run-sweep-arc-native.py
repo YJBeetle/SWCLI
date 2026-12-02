@@ -218,7 +218,7 @@ def writer_host(daemon, log, endpoint):
     raise RuntimeError("writer daemon readiness timed out")
 
 
-def run_writer(directory, fixtures, image, record, save):
+def run_writer(directory, fixtures, image, record, save, *, probe_factory=None, artifact_name="sweep-output.SLDPRT"):
     require(solidworks_process_ids() == [], "an existing SOLIDWORKS process prevents the writer launch")
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
@@ -246,6 +246,8 @@ def run_writer(directory, fixtures, image, record, save):
                      "--fixture", str(fixtures / FILENAMES[90]), "--major-arc-fixture", str(fixtures / FILENAMES[270]),
                      "--profile-name", NAMES["profile"], "--path-name", NAMES["path"],
                      "--output-dir", str(writer), "--endpoint", endpoint]
+            if probe_factory is not None:
+                probe = probe_factory(writer, endpoint)
             with (directory / "writer-probe.stdout").open("xb") as probe_out, \
                     (directory / "writer-probe.stderr").open("xb") as probe_err:
                 record["probe_exit_code"] = subprocess.run(probe, stdout=probe_out, stderr=probe_err,
@@ -256,7 +258,7 @@ def run_writer(directory, fixtures, image, record, save):
             require(result["success"] is True and result["writer_host"]["process_id"] == host["process_id"],
                     "writer report is not from the retained native host")
             artifact = result["writer_output"]
-            output = writer / "sweep-output.SLDPRT"
+            output = writer / artifact_name
             require(Path(artifact["path"]) == output and digest(output) == artifact["sha256"],
                     "writer did not produce the expected saved artifact")
             return artifact

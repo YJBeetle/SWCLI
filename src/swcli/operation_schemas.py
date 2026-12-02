@@ -556,7 +556,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "document.diagnose": _operation(
         "document.diagnose",
-        {"max_features": _integer(minimum=1)},
+        {"max_features": _integer(minimum=1), "revolves": _boolean()},
         **_DOCUMENT_READ_CONTEXT,
     ),
     "document.rebuild": _operation(
@@ -662,6 +662,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {"feature_id": _string(pattern="^f-[a-z0-9]{6}$")},
         required=("feature_id",),
         **_DOCUMENT_READ_CONTEXT,
+    ),
+    "feature.set-revolve-angle": _operation(
+        "feature.set-revolve-angle",
+        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "angle_deg": _number(const=90)},
+        required=("feature_id", "angle_deg"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        temporary_activation=True,
     ),
     "feature.set-depth": _operation(
         "feature.set-depth",
@@ -1260,6 +1267,12 @@ def validate_operation_request(
         validate_detailing_options(parameters["expected_options"])
     if operation == "document.units-set" and not {"length_unit", "decimal_places"}.intersection(parameters):
         raise ValueError("document.units-set requires length_unit or decimal_places")
+    if operation == "feature.set-revolve-angle":
+        from .revolve_geometry import OFFSET_REVOLVE_EDIT_ANGLE
+
+        angle = parameters["angle_deg"]
+        if type(angle) not in (int, float) or angle != OFFSET_REVOLVE_EDIT_ANGLE:
+            raise ValueError("offset revolve editing requires a 90 degree target")
     if operation == "feature.revolve":
         from .revolve_geometry import validate_revolve_intent
         validate_revolve_intent(parameters["expected_profile_mm"], parameters["axis_mm"], parameters["angle_deg"])

@@ -839,6 +839,7 @@ def build_parser() -> argparse.ArgumentParser:
     feature_list_parser = feature_commands.add_parser(
         "list", help="discover solid boss/cut extrusions without changing the model"
     )
+    feature_list_parser.add_argument("--revolves", action="store_true", help="list native revolve handles")
     feature_list_parser.add_argument("--max-features", type=int, default=1000)
     add_document_selector(feature_list_parser)
     feature_list_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -857,6 +858,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(depth_parser)
     add_lease_token(depth_parser)
     depth_parser.add_argument("--json", action="store_true", dest="as_json")
+    angle_parser = feature_commands.add_parser(
+        "set-revolve-angle", help="edit the supported 120° offset revolve to 90°"
+    )
+    angle_parser.add_argument("feature_id")
+    angle_parser.add_argument("--angle-deg", type=float, required=True)
+    add_document_selector(angle_parser)
+    add_lease_token(angle_parser)
+    angle_parser.add_argument("--json", action="store_true", dest="as_json")
     fillet_parser = feature_commands.add_parser(
         "fillet", help="create a constant-radius circular fillet on one registered edge"
     )
@@ -1614,6 +1623,9 @@ def _typed_operation(
             args.expected_update_stamp,
             None,
         )
+    if args.command == "feature" and args.feature_command == "set-revolve-angle":
+        return ("feature.set-revolve-angle", {"feature_id": args.feature_id, "angle_deg": args.angle_deg},
+                args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "set-depth":
         return (
             "feature.set-depth",
@@ -1627,7 +1639,7 @@ def _typed_operation(
         return (
             f"feature.{args.feature_command}",
             (
-                {"max_features": args.max_features}
+                {"max_features": args.max_features, **({"revolves": True} if args.revolves else {})}
                 if args.feature_command == "list"
                 else {"feature_id": args.feature_id}
             ),

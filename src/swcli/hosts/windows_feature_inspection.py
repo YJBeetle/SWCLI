@@ -171,7 +171,7 @@ def _descriptor(feature: Any, displayed: str, underlying: str) -> Dict[str, Any]
         "name": _string(_com_value(feature, "Name"), "feature name"),
         "type": displayed,
         "native_type": underlying,
-        "kind": _KINDS[underlying],
+        "kind": "revolve" if underlying == "Revolution" else _KINDS[underlying],
     }
 
 
@@ -180,8 +180,9 @@ def list_extrusion_features_windows_with_handles(
     app: Any,
     document: Any,
     max_features: int = 1000,
+    revolves: bool = False,
 ) -> Tuple[Dict[str, Any], List[Any]]:
-    """Observe a complete bounded extrusion list, not an arbitrary feature tree."""
+    """Observe a complete bounded list of the selected feature family."""
     if (
         isinstance(max_features, bool)
         or not isinstance(max_features, int)
@@ -197,20 +198,21 @@ def list_extrusion_features_windows_with_handles(
         }, []
 
     def read():
+        kinds = ("Revolution",) if revolves else _KINDS
         descriptors, handles = [], []
         for feature in _list_features(app, document):
             displayed, underlying = _types(feature)
-            if underlying not in _KINDS:
+            if underlying not in kinds or (revolves and displayed != "Revolution"):
                 continue
             if len(handles) >= max_features:
                 raise _FeatureError(
                     "FeatureListLimitExceeded",
-                    "increase max_features to observe this part's complete extrusion list",
+                    "increase max_features to observe this part's complete feature list",
                 )
             descriptors.append(_descriptor(feature, displayed, underlying))
             handles.append(feature)
         return {
-            "scope": "part-extrusions",
+            "scope": "part-revolves" if revolves else "part-extrusions",
             "features": descriptors,
             "count": len(handles),
         }, handles

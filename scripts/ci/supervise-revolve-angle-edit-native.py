@@ -137,6 +137,7 @@ def main():
     parser.add_argument("--fixture", required=True, type=Path)
     parser.add_argument("--solidworks-exe", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--public", action="store_true", help="run the public CLI acceptance gate")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("native Windows is required")
@@ -157,7 +158,8 @@ def main():
 
     with (root / "gate.stdout").open("xb") as out, (root / "gate.stderr").open("xb") as err:
         started = time.time()
-        child = subprocess.Popen([sys.executable, "-I", str(HERE / "verify-revolve-angle-edit-native.py"),
+        gate_script = "verify-revolve-angle-edit-public.py" if args.public else "verify-revolve-angle-edit-native.py"
+        child = subprocess.Popen([sys.executable, "-I", str(HERE / gate_script),
                                   "--fixture", str(args.fixture.resolve(strict=True)),
                                   "--solidworks-exe", str(image), "--output-dir", str(gate)],
                                  stdout=out, stderr=err)
