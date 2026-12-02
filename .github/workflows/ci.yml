@@ -699,13 +699,13 @@ jobs:
         timeout-minutes: 10
         shell: powershell
         run: |
-          $templatesJson = & python -I scripts/ci/gate_support/document_property_templates.py --program-data $env:ProgramData --installation "C:\Program Files\SOLIDWORKS" --output "$env:SWCLI_SMOKE_ROOT\standards-template-selection.json"
+          $templatesJson = & python -I scripts/ci/gate_support/document_property_templates.py --program-data $env:ProgramData --installation "C:\Program Files\SOLIDWORKS" --hosted-mbd-standards --output "$env:SWCLI_SMOKE_ROOT\standards-template-selection.json"
           if ($LASTEXITCODE -ne 0) { throw "Exact GB templates unavailable; no fallback" }
           $templates = $templatesJson | ConvertFrom-Json
           python -I scripts/ci/prepare-annotation-fixtures.py `
             --output-dir "$env:SWCLI_SMOKE_ROOT\standards-gb-fixtures" `
             --swconst "C:\Program Files\SOLIDWORKS\swconst.tlb" `
-            --drawing-template $templates.drawing --part-template $templates.part --assembly-template $templates.assembly
+            --drawing-template $templates.drawing --part-template $templates.part --assembly-template $templates.assembly --initialize-gb-standards-fixtures
           if ($LASTEXITCODE -ne 0) { throw "GB standard fixture preparation failed; preserve original report" }
 
       - name: Calibrate document default tolerances internally
