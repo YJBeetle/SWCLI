@@ -45,15 +45,17 @@ def main(argv=None):
     parser.add_argument('--hosted-mbd-standards', action='store_true')
     args = parser.parse_args(argv)
     report = {'success': False, 'program_data': args.program_data, 'installation': args.installation}
+    if args.hosted_mbd_standards:
+        report['mode'] = 'hosted-mbd-standards'
     try:
         selected = (hosted_mbd_standards_templates(args.program_data, args.installation)
                     if args.hosted_mbd_standards else templates(args.program_data, args.installation))
-        report.update(success=True, selected=selected)
+        report["selected"] = selected
         if args.hosted_mbd_standards:
-            report["mode"] = "hosted-mbd-standards"
             report["sha256"] = {kind: hashlib.sha256(Path(path).read_bytes()).hexdigest()
                                 for kind, path in selected.items()}
-        print(json.dumps(selected))
+        print(json.dumps(selected), flush=True)
+        report["success"] = True
     except BaseException as error:
         report['failure'] = {'type': type(error).__name__, 'message': str(error)}
         raise

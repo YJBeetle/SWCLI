@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT=Path(__file__).resolve().parents[1]
 def load(name,path):
@@ -25,6 +25,25 @@ class HostedStandardsFixtureInit(unittest.TestCase):
             (mbd/'part 0001mm and smaller.prtdot').unlink();(mbd/'other.prtdot').write_bytes(b'test')
             with self.assertRaisesRegex(RuntimeError,'no arbitrary fallback'):
                 selector.hosted_mbd_standards_templates(root/'program',root/'install')
+    def test_hosted_template_digest_failure_keeps_report_failed(self):
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);mbd=root/'program/SOLIDWORKS/SOLIDWORKS 2025/templates/MBD';mbd.mkdir(parents=True)
+            install=root/'install/data/templates';install.mkdir(parents=True)
+            for path in (mbd/'part 0001mm and smaller.prtdot',mbd/'assembly 0250mm and smaller.asmdot',install/'gb.drwdot'):
+                path.write_bytes(b'test')
+            report=root/'selection.json'
+            with patch.object(Path,'read_bytes',side_effect=PermissionError('template read denied')):
+                with self.assertRaisesRegex(PermissionError,'template read denied'):
+                    selector.main(['--program-data',str(root/'program'),'--installation',str(root/'install'),
+                                   '--hosted-mbd-standards','--output',str(report)])
+            evidence=json.loads(report.read_text())
+            self.assertIs(evidence['success'],False)
+            self.assertEqual(evidence['mode'],'hosted-mbd-standards')
+            self.assertEqual(evidence['failure']['type'],'PermissionError')
+            self.assertEqual(evidence['failure']['message'],'template read denied')
+            self.assertEqual(Path(evidence['selected']['part']).name,'part 0001mm and smaller.prtdot')
+
     def make_doc(self,*,returns=True,after='GB'):
         state={'code':1,'name':'ANSI-MBD','dirty':False}
         def setter(pref,option,value):
