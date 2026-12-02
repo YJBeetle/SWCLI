@@ -6,12 +6,14 @@ from .assembly_target_contracts import CENSUS
 from .entity_contracts import _object
 
 OPERATION = "assembly.mates.list"
+CONFIGURATIONS = "assembly.mates.configurations"
+CONFIGURATION_SCOPE = "active-assembly-readonly-parallel-mate-configurations-v1"
 TARGETS = "assembly.mates.targets"
 CREATE = "assembly.mates.create"
 EDIT = "assembly.mates.edit"
 DELETE = "assembly.mates.delete"
 MUTATIONS = (CREATE, EDIT, DELETE)
-OPERATIONS = (OPERATION, TARGETS, *MUTATIONS)
+OPERATIONS = (OPERATION, CONFIGURATIONS, TARGETS, *MUTATIONS)
 EDIT_SCOPE = "active-assembly-standard-mate-edit-delete-v1"
 EDIT_MATE_ID = {"type": "string", "pattern": r"^am-[0-9a-f]{64}$(?![\s\S])",
                 "minLength": 67, "maxLength": 67}
@@ -77,6 +79,30 @@ _FIELDS = {
 
 def result_fields():
     return _FIELDS, ("document", "session_id", *_FIELDS)
+
+
+def configuration_result_fields():
+    fields = dict(_FIELDS, scope={"const": CONFIGURATION_SCOPE}, configurations={
+        "type": "array", "minItems": 2, "maxItems": 2, "items": _object({
+            "name": _TEXT, "configuration_id": _STAMP, "suppressed": {"type": "boolean"},
+        }),
+    })
+    return fields, ("document", "session_id", *fields)
+
+
+def validate_configuration_result(result):
+    validate_result(result)
+    if not result["ok"]:
+        if "configurations" in result:
+            raise ValueError("failed observation published a suppression matrix")
+        return
+    rows = result["configurations"]
+    active = result["configuration"]
+    if (len({row["name"] for row in rows}) != 2 or len({row["configuration_id"] for row in rows}) != 2
+            or [row["suppressed"] for row in rows if row["name"] == active] != [False]
+            or [mate["kind"] for mate in result["mates"]] != ["parallel"]
+            or len(result["read_gate"]["sources"]) != 2):
+        raise ValueError("parallel mate or its configuration suppression inventory differs")
 
 
 def creation_result_fields():

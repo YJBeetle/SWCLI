@@ -1848,6 +1848,31 @@ class DocumentCloseResult(_DocumentCloseResultRequired, total=False):
     closed: bool
 
 
+DocumentDimxpertFlatnessParameters = DocumentLineFontParameters
+
+
+class DocumentDimxpertFlatnessResultFlatness(TypedDict):
+    annotation_name: str
+    annotation_type: Literal[215]
+    feature_name: str
+    feature_type: Literal[1]
+    tolerance_mm: float
+
+
+class _DocumentDimxpertFlatnessResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.dimxpert-flatness']
+
+
+class DocumentDimxpertFlatnessResult(_DocumentDimxpertFlatnessResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    configuration: str
+    flatness: DocumentDimxpertFlatnessResultFlatness
+
+
 DocumentDimxpertFeaturesParameters = DocumentLineFontParameters
 
 
@@ -2272,15 +2297,17 @@ class SketchListResult(_SketchListResultRequired, total=False):
     count: int
 
 
-FeatureListParameters = DocumentDiagnoseParameters
+class FeatureListParameters(TypedDict, total=False):
+    max_features: int
+    revolves: bool
 
 
 class FeatureListResultFeaturesItem(TypedDict):
     feature_id: str
     name: str
     type: str
-    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut']
-    kind: Literal['boss-extrude', 'cut-extrude']
+    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution']
+    kind: Literal['boss-extrude', 'cut-extrude', 'revolve']
 
 
 class FeatureListResultObservationBefore(TypedDict):
@@ -2310,7 +2337,7 @@ class FeatureListResult(_FeatureListResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['part-extrusions']
+    scope: Literal['part-extrusions', 'part-revolves']
     features: List[FeatureListResultFeaturesItem]
     count: int
     observation: FeatureListResultObservation
@@ -2574,6 +2601,14 @@ class FeatureInspectParameters(TypedDict):
     feature_id: str
 
 
+class FeatureInspectResultFeature(TypedDict):
+    feature_id: str
+    name: str
+    type: str
+    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut']
+    kind: Literal['boss-extrude', 'cut-extrude']
+
+
 class FeatureInspectResultDefinitionVariant1(TypedDict):
     depth_mm: float
     end_condition: int
@@ -2608,9 +2643,64 @@ class FeatureInspectResult(_FeatureInspectResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    feature: FeatureListResultFeaturesItem
+    feature: FeatureInspectResultFeature
     definition: Union[FeatureInspectResultDefinitionVariant1, FeatureInspectResultDefinitionVariant2]
     observation: FeatureListResultObservation
+
+
+class FeatureSetRevolveAngleParameters(TypedDict):
+    feature_id: str
+    angle_deg: Literal[90]
+
+
+class FeatureSetRevolveAngleResultMutation(TypedDict):
+    setter_attempted: bool
+    commit_attempted: bool
+    committed: bool
+
+
+class FeatureSetRevolveAngleResultBeforeDefinition(TypedDict):
+    cleanup_errors: List[JSONValue]
+    angle_rad: float
+    reverse: Literal[False]
+    kind: Literal[0]
+    boss: Literal[True]
+    thin: Literal[False]
+    merge: Literal[True]
+    axis_type: Literal[10]
+    contour_count: Literal[0]
+    axis_matches: Literal[True]
+    axis_points_mm: List[List[float]]
+
+
+class FeatureSetRevolveAngleResultBeforeMetrics(TypedDict):
+    solid_body_count: Literal[1]
+    volume_mm3: float
+    surface_area_mm2: float
+    centroid_mm: AssemblyAddComponentResultPlacementRequestedCenter
+
+
+class FeatureSetRevolveAngleResultBefore(TypedDict):
+    definition: FeatureSetRevolveAngleResultBeforeDefinition
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
+    diagnostics: DocumentCreateResultDiagnostics
+
+
+class _FeatureSetRevolveAngleResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.set-revolve-angle']
+    feature_id: str
+    mutation: FeatureSetRevolveAngleResultMutation
+
+
+class FeatureSetRevolveAngleResult(_FeatureSetRevolveAngleResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    before: FeatureSetRevolveAngleResultBefore
+    after: FeatureSetRevolveAngleResultBefore
+    cleanup_error: str
 
 
 class FeatureSetDepthParameters(TypedDict):
@@ -2623,13 +2713,6 @@ class FeatureSetDepthResultMutation(TypedDict):
     configuration_scope_applied: bool
     commit_attempted: bool
     committed: bool
-
-
-class FeatureSetDepthResultMeasurementBefore(TypedDict):
-    solid_body_count: Literal[1]
-    volume_mm3: float
-    surface_area_mm2: float
-    centroid_mm: AssemblyAddComponentResultPlacementRequestedCenter
 
 
 class FeatureSetDepthResultVerification(TypedDict):
@@ -2683,14 +2766,14 @@ class FeatureSetDepthResult(_FeatureSetDepthResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    feature: FeatureListResultFeaturesItem
+    feature: FeatureInspectResultFeature
     requested_depth_mm: float
     before_depth_mm: float
     depth_changed: Union[bool, None]
     modification_may_have_happened: bool
     definition_after: Union[FeatureInspectResultDefinitionVariant1, FeatureInspectResultDefinitionVariant2]
-    measurement_before: FeatureSetDepthResultMeasurementBefore
-    measurement_after: FeatureSetDepthResultMeasurementBefore
+    measurement_before: FeatureSetRevolveAngleResultBeforeMetrics
+    measurement_after: FeatureSetRevolveAngleResultBeforeMetrics
     final_state: FeatureListResultObservationBefore
     rebuilt: bool
     verification: FeatureSetDepthResultVerification
@@ -3403,7 +3486,7 @@ class FeatureSweepResult(_FeatureSweepResultRequired, total=False):
     error: DocumentCreateResultError
     feature: FeatureSweepResultFeature
     definition: FeatureSweepResultDefinition
-    metrics: FeatureSetDepthResultMeasurementBefore
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
     diagnostics: DocumentCreateResultDiagnostics
 
 
@@ -3487,7 +3570,7 @@ class FeatureLoftResult(_FeatureLoftResultRequired, total=False):
     error: DocumentCreateResultError
     feature: FeatureSweepResultFeature
     definition: FeatureLoftResultDefinition
-    metrics: FeatureSetDepthResultMeasurementBefore
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
     bounding_box: FeatureLoftResultBoundingBox
     diagnostics: DocumentCreateResultDiagnostics
 
@@ -3519,7 +3602,7 @@ class FeatureSheetMetalBaseFlangeResult(_FeatureSheetMetalBaseFlangeResultRequir
     error: DocumentCreateResultError
     feature: FeatureSweepResultFeature
     definition: FeatureSheetMetalBaseFlangeResultDefinition
-    metrics: FeatureSetDepthResultMeasurementBefore
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
     diagnostics: DocumentCreateResultDiagnostics
 
 
@@ -3566,8 +3649,8 @@ class FeatureRevolveResult(_FeatureRevolveResultRequired, total=False):
     standard_origin_plane: Literal['top', 'right']
     definition: FeatureRevolveResultDefinition
     model_to_sketch_transform: List[float]
-    expected_metrics: FeatureSetDepthResultMeasurementBefore
-    metrics: FeatureSetDepthResultMeasurementBefore
+    expected_metrics: FeatureSetRevolveAngleResultBeforeMetrics
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
     diagnostics: DocumentCreateResultDiagnostics
     verified: bool
 
@@ -5016,6 +5099,33 @@ class AssemblyMatesDeleteResult(_AssemblyMatesDeleteResultRequired, total=False)
     update_stamp: int
     previous_mate: AssemblyMatesListResultMatesItem
     deleted: Literal[True]
+
+
+AssemblyMatesConfigurationsParameters = DrawingBomListParameters
+
+
+class AssemblyMatesConfigurationsResultConfigurationsItem(TypedDict):
+    name: str
+    configuration_id: int
+    suppressed: bool
+
+
+class _AssemblyMatesConfigurationsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.mates.configurations']
+
+
+class AssemblyMatesConfigurationsResult(_AssemblyMatesConfigurationsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['active-assembly-readonly-parallel-mate-configurations-v1']
+    configuration: str
+    update_stamp: int
+    mates: List[AssemblyMatesListResultMatesItem]
+    read_gate: AssemblyMatesListResultReadGate
+    configurations: List[AssemblyMatesConfigurationsResultConfigurationsItem]
 
 
 EntityReferenceSnapshotParameters = DocumentLineFontParameters

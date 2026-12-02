@@ -60,6 +60,12 @@ class AssemblyMatesOperations:
         return cast("Response[models.AssemblyMatesDeleteResult]", self._client._execute('assembly.mates.delete', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def configurations(self, *, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.AssemblyMatesConfigurationsResult]:
+        """assembly.mates.configurations; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.AssemblyMatesConfigurationsResult]", self._client._execute('assembly.mates.configurations', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class AssemblyTargetsOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
@@ -611,6 +617,12 @@ class DocumentOperations:
         return cast("Response[models.DocumentCloseResult]", self._client._execute('document.close', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def dimxpert_flatness(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentDimxpertFlatnessResult]:
+        """document.dimxpert-flatness; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.DocumentDimxpertFlatnessResult]", self._client._execute('document.dimxpert-flatness', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
     def dimxpert_features(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DocumentDimxpertFeaturesResult]:
         """document.dimxpert-features; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
@@ -942,11 +954,13 @@ class FeatureOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
 
-    def list(self, *, max_features: Union[int, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.FeatureListResult]:
+    def list(self, *, max_features: Union[int, Unset] = UNSET, revolves: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.FeatureListResult]:
         """feature.list; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         if max_features is not UNSET:
             parameters['max_features'] = max_features
+        if revolves is not UNSET:
+            parameters['revolves'] = revolves
         return cast("Response[models.FeatureListResult]", self._client._execute('feature.list', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
@@ -955,6 +969,14 @@ class FeatureOperations:
         parameters: Dict[str, object] = {}
         parameters['feature_id'] = feature_id
         return cast("Response[models.FeatureInspectResult]", self._client._execute('feature.inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
+    def set_revolve_angle(self, *, feature_id: str, angle_deg: Literal[90], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetRevolveAngleResult]:
+        """feature.set-revolve-angle; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['feature_id'] = feature_id
+        parameters['angle_deg'] = angle_deg
+        return cast("Response[models.FeatureSetRevolveAngleResult]", self._client._execute('feature.set-revolve-angle', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
     def set_depth(self, *, feature_id: str, depth_mm: float, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureSetDepthResult]:

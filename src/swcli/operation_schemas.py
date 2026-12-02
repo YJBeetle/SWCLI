@@ -541,6 +541,9 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {"discard": _boolean()},
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    "document.dimxpert-flatness": _operation(
+        "document.dimxpert-flatness", {}, **_DOCUMENT_READ_CONTEXT,
+    ),
     "document.dimxpert-features": _operation(
         "document.dimxpert-features", {}, **_DOCUMENT_READ_CONTEXT,
     ),
@@ -627,7 +630,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "feature.list": _operation(
         "feature.list",
-        {"max_features": _integer(minimum=1)},
+        {"max_features": _integer(minimum=1), "revolves": _boolean()},
         **_DOCUMENT_READ_CONTEXT,
     ),
     "entity.list": _operation(
@@ -668,6 +671,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {"feature_id": _string(pattern="^f-[a-z0-9]{6}$")},
         required=("feature_id",),
         **_DOCUMENT_READ_CONTEXT,
+    ),
+    "feature.set-revolve-angle": _operation(
+        "feature.set-revolve-angle",
+        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "angle_deg": _number(const=90)},
+        required=("feature_id", "angle_deg"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        temporary_activation=True,
     ),
     "feature.set-depth": _operation(
         "feature.set-depth",
@@ -978,7 +988,7 @@ OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-prof
 
 # Append new operations so generated existing SDK model names stay stable.
 from .assembly_mate_contracts import (
-    ANGLE_DEG, CREATE, CREATE_SNAPSHOT, DELETE, DISTANCE_MM, EDIT, EDIT_MATE_ID,
+    ANGLE_DEG, CONFIGURATIONS, CREATE, CREATE_SNAPSHOT, DELETE, DISTANCE_MM, EDIT, EDIT_MATE_ID,
     OPERATIONS as ASSEMBLY_MATE_OPERATIONS, TARGETS,
 )
 
@@ -1035,6 +1045,12 @@ OPERATION_CATALOG.update({
         description="Delete only the exact mate feature selected from an active writable assembly snapshot.",
     ),
 })
+
+OPERATION_CATALOG[CONFIGURATIONS] = _operation(
+    CONFIGURATIONS, {}, document_id="required", expected_update_stamp="required", lease_id="optional",
+    description="Read named suppression states for one aligned planar parallel mate in an active clean readonly "
+                "assembly with two independent configurations, an unsuppressed active mate and two readonly sources.",
+)
 
 # Append shared schema shapes so existing generated SDK type names are preserved.
 OPERATION_CATALOG.update({
@@ -1266,6 +1282,12 @@ def validate_operation_request(
         validate_detailing_options(parameters["expected_options"])
     if operation == "document.units-set" and not {"length_unit", "decimal_places"}.intersection(parameters):
         raise ValueError("document.units-set requires length_unit or decimal_places")
+    if operation == "feature.set-revolve-angle":
+        from .revolve_geometry import OFFSET_REVOLVE_EDIT_ANGLE
+
+        angle = parameters["angle_deg"]
+        if type(angle) not in (int, float) or angle != OFFSET_REVOLVE_EDIT_ANGLE:
+            raise ValueError("offset revolve editing requires a 90 degree target")
     if operation == "feature.revolve":
         from .revolve_geometry import validate_revolve_intent
         validate_revolve_intent(parameters["expected_profile_mm"], parameters["axis_mm"], parameters["angle_deg"])

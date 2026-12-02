@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from swcli import cli, mcp
-from swcli.assembly_mate_contracts import OPERATION
+from swcli.assembly_mate_contracts import CONFIGURATIONS, OPERATION
 from swcli.daemon import assembly_mate_operations as gate, server
 from swcli.daemon.documents import DocumentRegistry
 from swcli.daemon.operations import DocumentUpdateConflict, execute_operation
@@ -131,6 +131,41 @@ class MateListTests(unittest.TestCase):
         changed["mates"][1]["mate_id"] = changed["mates"][0]["mate_id"]
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(OPERATION, changed)
+
+    def test_two_configuration_parallel_suppression_is_queried_by_name_without_writes(self):
+        import pythoncom
+
+        pythoncom.VT_ARRAY, pythoncom.VT_BSTR = 8192, 8
+        names = ("Original", "Peer")
+        configs = {name: NS(Name=name, GetID=index, GetParent=None) for index, name in enumerate(names)}
+        self.asm.GetConfigurationNames = lambda: names
+        self.asm.GetConfigurationCount = 2
+        self.asm.ConfigurationManager.ActiveConfiguration = configs[names[0]]
+        self.asm.GetConfigurationByName = configs.get
+        feature = self.features[0]
+        feature.GetTypeName2 = "MateParallel"
+        feature.GetNextSubFeature = None
+        feature.GetSpecificFeature2.Type = 3
+        feature.IsSuppressed2 = mock.Mock(side_effect=lambda option, target: (
+            (False,) if option == 1 else (target.value == ("Peer",),)
+        ))
+        self.all_features = self.top + [feature]
+        for component, rows in zip(self.f.components, self.returned):
+            rows[0].Type = 3
+            component.GetMates.return_value = (rows[0],)
+
+        result = execute_operation(self.app, CONFIGURATIONS, {}, documents=self.documents, **self.context)
+        self.assertEqual(result["configurations"], [
+            {"name": "Original", "configuration_id": 0, "suppressed": False},
+            {"name": "Peer", "configuration_id": 1, "suppressed": True},
+        ])
+        self.assertEqual([row.args[1].value for row in feature.IsSuppressed2.call_args_list if row.args[0] == 3],
+                         [("Original",), ("Peer",)])
+        self.assertEqual(result["mates"][0]["kind"], "parallel")
+        self.app.ActivateDoc3.assert_not_called()
+        self.asm.Save3.assert_not_called()
+        with self.assertRaises(AssemblyTargetObservationError):
+            self.call()
 
     def test_independent_empty_one_part_accepts_native_null_without_face_probing(self):
         self.asm.GetComponents.side_effect = lambda _: (self.f.components[0],)

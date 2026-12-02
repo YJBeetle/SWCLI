@@ -1035,3 +1035,11 @@ SOLIDWORKS 2025 SP5. The query reports the active configuration, whether it has
 a DimXpert Part, and the native `swDimXpertFeatureType_e` codes in enumeration
 order. A missing DimXpert Part returns `dimxpert_part_present: false` and an
 empty list. The query uses `CreateSchema=False` and reads feature types only.
+
+### DimXpert flatness
+
+Use `swcli document dimxpert-flatness --document ID --json` on native Windows
+SOLIDWORKS 2025 SP5 with a millimeter part. The query requires one DimXpert
+flatness annotation in the active configuration, a single planar face, and a
+matching model PMI frame with one tolerance box in millimeters. It returns
+the native annotation name, associated feature name and tolerance in millimeters.
