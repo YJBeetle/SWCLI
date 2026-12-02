@@ -160,3 +160,19 @@ def delete(app, document, before, *, mate_id, inspect_again, commit, mutation, c
             cleanup_errors.append(dict(type=getattr(error, "code", type(error).__name__), message=str(error)))
     native.require(not cleanup_errors, "mate selection cleanup failed", "MateCleanupFailed")
     return _verify(app, document, current, index, None, inspect_again, removed=removed)
+
+
+
+def suppress(app, document, feature, configuration, mutation, commit):
+    import pythoncom
+    from win32com.client import VARIANT
+
+    _idle(app)
+    names = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_BSTR, (configuration,))
+    commit()
+    mutation.update(attempted=True, may_have_changed=True)
+    returned = native.read(feature, "SetSuppression2", 0, 3, names)
+    native.require(returned is True, "named mate suppression failed", "MateSuppressionFailed")
+    mutation["native_succeeded"] = True
+    native.require(native.read(document, "EditRebuild3") is True,
+                   "assembly rebuild after suppression failed", "MateSolveFailed")

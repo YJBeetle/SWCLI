@@ -1820,6 +1820,11 @@ from .assembly_mate_contracts import (
     creation_result_fields as assembly_mate_creation_result_fields, result_fields as assembly_mate_result_fields,
     edit_delete_result_fields as assembly_mate_edit_delete_result_fields,
 )
+from .assembly_mate_contracts import (
+    SUPPRESS as ASSEMBLY_MATE_SUPPRESS, SUPPRESSION_TARGETS as ASSEMBLY_MATE_SUPPRESSION_TARGETS,
+    suppression_result_fields, validate_suppression_result,
+)
+_RESULT_FIELDS.update(suppression_result_fields())
 _RESULT_FIELDS[ASSEMBLY_MATE_LIST] = assembly_mate_result_fields()
 _RESULT_FIELDS[ASSEMBLY_MATE_CONFIGURATIONS] = assembly_mate_configuration_result_fields()
 _RESULT_FIELDS.update(assembly_mate_creation_result_fields())
@@ -2069,7 +2074,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         }
     if name == ASSEMBLY_MATE_CREATE:
         schema["required"].append("mutation")
-    if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE):
+    if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE, ASSEMBLY_MATE_SUPPRESS):
         schema["required"].extend(("mutation", "cleanup_errors"))
     if name == "feature.loft":
         schema["required"].extend(("sketch_id", "end_sketch_id", "mutation", "cleanup_errors"))
@@ -3877,6 +3882,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         from .assembly_mate_contracts import validate_creation_result
         try:
             validate_creation_result(name, result)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name in (ASSEMBLY_MATE_SUPPRESS, ASSEMBLY_MATE_SUPPRESSION_TARGETS):
+        try:
+            validate_suppression_result(name, result)
         except (ValueError, KeyError, TypeError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE):

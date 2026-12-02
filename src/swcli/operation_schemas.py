@@ -915,7 +915,7 @@ OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-prof
 # Append new operations so generated existing SDK model names stay stable.
 from .assembly_mate_contracts import (
     ANGLE_DEG, CONFIGURATIONS, CREATE, CREATE_SNAPSHOT, DELETE, DISTANCE_MM, EDIT, EDIT_MATE_ID,
-    OPERATIONS as ASSEMBLY_MATE_OPERATIONS, TARGETS,
+    OPERATIONS as ASSEMBLY_MATE_OPERATIONS, SUPPRESS, SUPPRESSION_TARGETS, TARGETS,
 )
 
 OPERATION_CATALOG.update({
@@ -977,6 +977,21 @@ OPERATION_CATALOG[CONFIGURATIONS] = _operation(
     description="Read named suppression states for one aligned planar parallel mate in an active clean readonly "
                 "assembly with two independent configurations, an unsuppressed active mate and two readonly sources.",
 )
+
+OPERATION_CATALOG.update({
+    SUPPRESSION_TARGETS: _operation(
+        SUPPRESSION_TARGETS, {}, document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Observe a writable two-configuration assembly and issue a snapshot for one existing parallel mate.",
+    ),
+    SUPPRESS: _operation(
+        SUPPRESS, {"snapshot_id": CREATE_SNAPSHOT, "mate_id": EDIT_MATE_ID,
+                   "configuration_name": _string(minLength=1, pattern=r"\S"), "configuration_id": _integer(minimum=0)},
+        required=("snapshot_id", "mate_id", "configuration_name", "configuration_id"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Suppress one existing aligned planar parallel mate in one explicitly named non-active "
+                    "configuration with a matching native configuration ID. Leaves saving to the caller.",
+    ),
+})
 
 # Append shared schema shapes so existing generated SDK type names are preserved.
 OPERATION_CATALOG.update({

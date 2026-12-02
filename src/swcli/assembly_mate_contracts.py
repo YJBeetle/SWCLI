@@ -8,12 +8,15 @@ from .entity_contracts import _object
 OPERATION = "assembly.mates.list"
 CONFIGURATIONS = "assembly.mates.configurations"
 CONFIGURATION_SCOPE = "active-assembly-readonly-parallel-mate-configurations-v1"
+SUPPRESSION_TARGETS = "assembly.mates.suppression-targets"
+SUPPRESS = "assembly.mates.suppress"
+SUPPRESSION_SCOPE = "active-assembly-parallel-mate-peer-suppression-v1"
 TARGETS = "assembly.mates.targets"
 CREATE = "assembly.mates.create"
 EDIT = "assembly.mates.edit"
 DELETE = "assembly.mates.delete"
-MUTATIONS = (CREATE, EDIT, DELETE)
-OPERATIONS = (OPERATION, CONFIGURATIONS, TARGETS, *MUTATIONS)
+MUTATIONS = (CREATE, EDIT, DELETE, SUPPRESS)
+OPERATIONS = (OPERATION, CONFIGURATIONS, TARGETS, SUPPRESSION_TARGETS, *MUTATIONS)
 EDIT_SCOPE = "active-assembly-standard-mate-edit-delete-v1"
 EDIT_MATE_ID = {"type": "string", "pattern": r"^am-[0-9a-f]{64}$(?![\s\S])",
                 "minLength": 67, "maxLength": 67}
@@ -103,6 +106,48 @@ def validate_configuration_result(result):
             or [mate["kind"] for mate in result["mates"]] != ["parallel"]
             or len(result["read_gate"]["sources"]) != 2):
         raise ValueError("parallel mate or its configuration suppression inventory differs")
+
+
+def suppression_result_fields():
+    observed, _ = configuration_result_fields()
+    shared = dict(scope={"const": SUPPRESSION_SCOPE}, configuration=_TEXT, update_stamp=_STAMP,
+                  configurations=observed["configurations"], mate=_MATE)
+    targets = dict(shared, snapshot_id=CREATE_SNAPSHOT)
+    applied = dict(shared, changed={"type": "boolean"}, target=_object({
+        "name": _TEXT, "configuration_id": _STAMP,
+    }), mutation=_object({name: {"type": "boolean"} for name in (
+        "attempted", "native_succeeded", "may_have_changed",
+    )}), cleanup_errors={"type": "array", "maxItems": 0, "items": {"type": "object"}})
+    return {SUPPRESSION_TARGETS: (targets, ("document", "session_id", *targets)),
+            SUPPRESS: (applied, ("document", "session_id", *applied))}
+
+
+def validate_suppression_result(operation, result):
+    if operation == SUPPRESS:
+        flags = result["mutation"]
+        if flags["attempted"] is not flags["may_have_changed"] or flags["native_succeeded"] and not flags["attempted"]:
+            raise ValueError("inconsistent suppression mutation flags")
+        if not result["ok"]:
+            if {"configurations", "mate", "changed", "target", "update_stamp"} & result.keys():
+                raise ValueError("failed suppression published a verified result")
+            return
+        if any(value is not result["changed"] for value in flags.values()):
+            raise ValueError("suppression change does not match mutation flags")
+        target = result["target"]
+        if target["name"] == result["configuration"] or not any(
+            row == dict(target, suppressed=True) for row in result["configurations"]
+        ):
+            raise ValueError("suppression target is not a suppressed peer")
+    elif not result["ok"]:
+        return
+    document = result["document"]
+    rows = result["configurations"]
+    if (document["type"] != 2 or document["active"] is not True or document["update_stamp"] != result["update_stamp"]
+            or document["modified"] is not result.get("changed", False)
+            or len({row["name"] for row in rows}) != 2 or len({row["configuration_id"] for row in rows}) != 2
+            or [row["suppressed"] for row in rows if row["name"] == result["configuration"]] != [False]
+            or result["mate"]["kind"] != "parallel"):
+        raise ValueError("invalid configuration suppression observation")
 
 
 def creation_result_fields():

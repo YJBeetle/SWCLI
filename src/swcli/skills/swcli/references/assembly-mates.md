@@ -150,3 +150,17 @@ read-only. The assembly must already be active with one aligned planar parallel
 mate that is unsuppressed in the active configuration. The command keeps that
 configuration active and grants no write authority. Mate creation continues to
 require a single-configuration assembly.
+
+## Suppress a parallel mate in the other configuration
+
+Acquire an exclusive lease for an already-active, saved, clean writable
+assembly with two independent configurations. Use
+`assembly mates suppression-targets` with the assembly ID, update stamp and
+lease to obtain the current snapshot, mate ID and exact configuration IDs.
+
+Run `assembly mates suppress MATE_ID --snapshot-id SNAPSHOT --configuration-name NAME
+--configuration-id ID --document DOCUMENT_ID --if-update-stamp STAMP --lease LEASE`
+with the exact non-active configuration. A verified change leaves the assembly
+dirty for an explicit save. An already-suppressed target returns `changed=false`
+and does not rebuild or consume the snapshot. If an attempted write fails
+verification, inspect the mutation receipt before acquiring a new snapshot.

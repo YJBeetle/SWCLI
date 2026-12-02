@@ -4796,6 +4796,60 @@ class AssemblyMatesConfigurationsResult(_AssemblyMatesConfigurationsResultRequir
     configurations: List[AssemblyMatesConfigurationsResultConfigurationsItem]
 
 
+AssemblyMatesSuppressionTargetsParameters = AssemblyMatesTargetsParameters
+
+
+class _AssemblyMatesSuppressionTargetsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.mates.suppression-targets']
+
+
+class AssemblyMatesSuppressionTargetsResult(_AssemblyMatesSuppressionTargetsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['active-assembly-parallel-mate-peer-suppression-v1']
+    configuration: str
+    update_stamp: int
+    configurations: List[AssemblyMatesConfigurationsResultConfigurationsItem]
+    mate: AssemblyMatesListResultMatesItem
+    snapshot_id: str
+
+
+class AssemblyMatesSuppressParameters(TypedDict):
+    snapshot_id: str
+    mate_id: str
+    configuration_name: str
+    configuration_id: int
+
+
+class AssemblyMatesSuppressResultTarget(TypedDict):
+    name: str
+    configuration_id: int
+
+
+class _AssemblyMatesSuppressResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.mates.suppress']
+    mutation: AssemblyMatesEditResultMutation
+    cleanup_errors: List[Dict[str, JSONValue]]
+
+
+class AssemblyMatesSuppressResult(_AssemblyMatesSuppressResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['active-assembly-parallel-mate-peer-suppression-v1']
+    configuration: str
+    update_stamp: int
+    configurations: List[AssemblyMatesConfigurationsResultConfigurationsItem]
+    mate: AssemblyMatesListResultMatesItem
+    changed: bool
+    target: AssemblyMatesSuppressResultTarget
+
+
 EntityReferenceSnapshotParameters = DocumentLineFontParameters
 
 
