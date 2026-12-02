@@ -556,7 +556,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "document.diagnose": _operation(
         "document.diagnose",
-        {"max_features": _integer(minimum=1), "revolves": _boolean()},
+        {"max_features": _integer(minimum=1)},
         **_DOCUMENT_READ_CONTEXT,
     ),
     "document.rebuild": _operation(
@@ -621,7 +621,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "feature.list": _operation(
         "feature.list",
-        {"max_features": _integer(minimum=1)},
+        {"max_features": _integer(minimum=1), "revolves": _boolean()},
         **_DOCUMENT_READ_CONTEXT,
     ),
     "entity.list": _operation(

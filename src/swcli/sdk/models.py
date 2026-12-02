@@ -1934,7 +1934,6 @@ class DocumentSaveAsResult(_DocumentSaveAsResultRequired, total=False):
 
 class DocumentDiagnoseParameters(TypedDict, total=False):
     max_features: int
-    revolves: bool
 
 
 class _DocumentDiagnoseResultRequired(TypedDict):
@@ -2246,6 +2245,7 @@ class SketchListResult(_SketchListResultRequired, total=False):
 
 class FeatureListParameters(TypedDict, total=False):
     max_features: int
+    revolves: bool
 
 
 class FeatureListResultFeaturesItem(TypedDict):

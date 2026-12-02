@@ -9,14 +9,14 @@ from swcli.revolve_geometry import offset_rectangle_expectation
 
 OPERATION = "feature.set-revolve-angle"
 FEATURE = "f-revolv"
-CONTEXT = dict(document_id="d-native", expected_update_stamp=12, lease_id="l-abcdefghjkmn")
+CONTEXT = dict(document_id="d-abc123", expected_update_stamp=12, lease_id="l-abcdefghjkmn")
 
 
 class RevolveAnglePublicTests(unittest.TestCase):
     def test_cli_and_schema_require_exact_target_and_context(self):
         args = build_parser().parse_args([
             "feature", "set-revolve-angle", FEATURE, "--angle-deg", "90",
-            "--document", "d-native", "--if-update-stamp", "12", "--lease", "l-abcdefghjkmn", "--json",
+            "--document", "d-abc123", "--if-update-stamp", "12", "--lease", "l-abcdefghjkmn", "--json",
         ])
         parameters = dict(feature_id=FEATURE, angle_deg=90)
         self.assertEqual(_typed_operation(args), (OPERATION, parameters, True, *CONTEXT.values()))
@@ -57,5 +57,69 @@ class RevolveAnglePublicTests(unittest.TestCase):
         client._execute.assert_called_once_with(
             OPERATION, dict(feature_id=FEATURE, angle_deg=90), request_id=None, **CONTEXT)
         self.assertEqual(OPERATION_CATALOG[OPERATION].parameters["properties"]["angle_deg"]["const"], 90)
-        args = build_parser().parse_args(["feature", "list", "--revolves", "--document", "d-native", "--json"])
+        args = build_parser().parse_args(["feature", "list", "--revolves", "--document", "d-abc123", "--json"])
         self.assertEqual(_typed_operation(args)[1], dict(max_features=1000, revolves=True))
+
+    def test_cli_feature_list_envelope_passes_daemon_parser(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from unittest.mock import MagicMock, patch
+
+        from swcli import PROTOCOL_VERSION
+        from swcli.cli import main
+        from swcli.daemon.server import validate_request
+
+        received = []
+        connection = MagicMock()
+        connection.__enter__.return_value = connection
+        reader = io.BytesIO()
+        connection.makefile.return_value = reader
+
+        def receive(payload):
+            request = validate_request(json.loads(payload))
+            received.append(request)
+            response = dict(api_version=PROTOCOL_VERSION, request_id=request["request_id"], success=False,
+                            duration_ms=0, error=dict(code="FixtureTransportStop", message="request accepted"))
+            reader.write(json.dumps(response).encode() + b"\n")
+            reader.seek(0)
+
+        connection.sendall.side_effect = receive
+        with patch("swcli.daemon.client.socket.create_connection", return_value=connection), redirect_stdout(io.StringIO()) as output:
+            main(["--endpoint", "127.0.0.1:18495", "feature", "list", "--revolves",
+                  "--document", "d-abc123", "--json"])
+        self.assertEqual(len(received), 1, output.getvalue())
+        self.assertEqual(received[0]["operation"], "feature.list")
+        self.assertEqual(received[0]["parameters"], {"max_features": 1000, "revolves": True})
+        with self.assertRaisesRegex(ValueError, "unsupported document.diagnose parameters"):
+            validate_request(dict(received[0], operation="document.diagnose"))
+
+    def test_generated_sdk_and_mcp_capability_schema_use_right_operation(self):
+        from unittest.mock import Mock, patch
+
+        from jsonschema import Draft202012Validator
+        from swcli import PROTOCOL_VERSION
+        from swcli.daemon.server import WorkerManager
+        from swcli.mcp import DaemonBridge
+        from swcli.sdk._generated import DocumentOperations, FeatureOperations
+
+        client = Mock()
+        FeatureOperations(client).list(revolves=True, document_id="d-abc123")
+        self.assertEqual(client._execute.call_args.args, ("feature.list", {"revolves": True}))
+        with self.assertRaises(TypeError):
+            DocumentOperations(client).diagnose(revolves=True)
+        manager = Mock()
+        manager.health.return_value = {}
+        def capability(operation, parameters, **context):
+            self.assertEqual(operation, "daemon.capabilities")
+            return dict(api_version=PROTOCOL_VERSION, request_id=context["request_id"], success=True, duration_ms=0,
+                        result=WorkerManager.capabilities(manager, operation=parameters["operation"]))
+
+        with patch("swcli.mcp.call_daemon", side_effect=capability):
+            bridge = DaemonBridge()
+            for operation, accepted in (("feature.list", True), ("document.diagnose", False)):
+                with self.subTest(operation=operation):
+                    response = bridge.call("capabilities", {"operation": operation})
+                    self.assertTrue(response["success"], response)
+                    schema = response["result"]["operation_schemas"][operation]
+                    self.assertEqual(Draft202012Validator(schema).is_valid({"revolves": True}), accepted)
