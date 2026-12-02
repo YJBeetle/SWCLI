@@ -6,6 +6,9 @@
 - `293a9e54` 复用已保存 A 图的新副本。旧值冲突与同值请求无 setter；实际改写后显式 `SetSaveFlag`，全表和原始单元格重读一致，另存 `true/0/0`。
 - `ac448a06` 在独立自有进程中只读打开固定另存件，实际只读、非 view-only、非 Detailing、打开错误和警告均为 0。该图只有 sheet pseudo-view，因此公开分类保持 `actual=unknown`、`matches_request=null`。独立读回 A 行和完整说明，文件摘要一致。
 - 带四个模型视图的详图 B 对照中，仅另存的图纸正常导出 PDF；插入修订表及 A 行后，表和四个模型视图均持久化，同路径的 PDF 导出返回 `false/1/0`。指定页模式 3 已读回 `Sheet1`。可写打开同样返回 `false/1/0`，活动文档及四个引用均核对为预期原生对象。两份部分 PDF 经 Poppler 150 DPI 渲染像素相同，缺少修订表和部分详图线条。
+- 表级 `ITableAnnotation.SaveAsPDF` 的装机签名为 `FileName: VT_BSTR → VT_BOOL`。在独立自有会话实际 resolved 只读打开固定图纸后，注解可见性为 1，原生显示文本包含表头、修订 A 和日期 `2026/12/2`，说明单元格在此样件中按设计为空。该调用一次返回 true，生成 16,345 字节、含 EOF 的 PDF（SHA-256 `1cc445bf3b7cab4a72351a64c14eb30f866f6ca243a6c30dd0a1d6e51c0f438c`）。
+- 表级产物仍显示缺表的部分整页。表头、A 行和日期均未渲染，其 Poppler 150 DPI PNG 与指定页整页失败件完全相同（SHA-256 `cf8c43a6a261a7726fa26cb716dc1492ebe655e77169c4edaf7793b3888a3f46`）。输出内容未通过。绘图内存状态由干净变为待保存，磁盘图纸 SHA-256 保持 `f224907eebe13757e5f0104d603f0cb2ad737f0e5a51b76a7ed66e178aa51f72`。worker、CAD 和外层均实际退出 1，状态门禁保留失败。
+- 该私有实例切片的插入、已有行编辑和原生持久化已有证据，PDF 仍阻塞公开准入。
 - CAD 原始退出 1 按各轮实际记录保留。PDF 绘制的具体失败环节尚无原生证据。公开接口、导出成功判据和发布范围均未改变。
 
 | 原件目录 | ZIP SHA-256 |
@@ -16,3 +19,4 @@
 | `detail-save-only-run1/reader.zip` | `e4d2ce026950cf24eb64bbb2b87cc4973e2a88398857de7b9de9a04a9c3dc213` |
 | `revision-specified-sheet-run1/original.zip` | `f13dc2c1605f1c0f131ff495332f4768fdae21c275467fbbfe36afbf288f3b4d` |
 | `revision-writable-pdf-run1/original.zip` | `aed7dd1c668c3a5b6020161edcf2ab26b51223f1679209e5e5fbae7b38e71700` |
+| `revision-table-pdf-run1/original.zip` | `9fb6fa411fc74523198f388685034aeff9021e0ad9348811ca69755a1457cc0f` |
