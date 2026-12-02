@@ -8,6 +8,7 @@ param(
     [string]$Suite = "full",
     [string]$PropertyFixtureDirectory,
     [string]$AnnotationFixtureDirectory,
+    [string]$StandardsFixtureDirectory,
     [string]$ToleranceFixtureDirectory,
     [string]$DimensionFormatFixtureDirectory,
     [switch]$ImageQualityCalibration,
@@ -15,11 +16,12 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-if (($ImageQualityCalibration -or $ImageQualityPublicAcceptance) -and (-not $Hidden -or $VisibleSmoke -or $PropertyFixtureDirectory -or $AnnotationFixtureDirectory -or $ToleranceFixtureDirectory -or $DimensionFormatFixtureDirectory -or ($ImageQualityCalibration -and $ImageQualityPublicAcceptance))) {
+if (($ImageQualityCalibration -or $ImageQualityPublicAcceptance) -and (-not $Hidden -or $VisibleSmoke -or $PropertyFixtureDirectory -or $AnnotationFixtureDirectory -or $StandardsFixtureDirectory -or $ToleranceFixtureDirectory -or $DimensionFormatFixtureDirectory -or ($ImageQualityCalibration -and $ImageQualityPublicAcceptance))) {
     throw "Image-quality calibration requires only its own hidden host/profile"
 }
 if ($VisibleSmoke -and $Hidden) { throw "VisibleSmoke cannot use a hidden host" }
 if ($ToleranceFixtureDirectory -and -not $Hidden) { throw "Tolerance verification requires the initial hidden host" }
+if ($StandardsFixtureDirectory -and (-not $Hidden -or -not $AnnotationFixtureDirectory)) { throw "Standards fixtures require hidden annotation verification" }
 if ($AnnotationFixtureDirectory -and -not $Hidden) { throw "Annotation verification requires the initial hidden host" }
 if ($DimensionFormatFixtureDirectory -and -not $Hidden) { throw "Dimension format verification requires the initial hidden host" }
 if (-not $VisibleSmoke -and -not $Hidden) { throw "Business suites require -Hidden; use -VisibleSmoke for the lightweight visible check" }
@@ -521,10 +523,11 @@ try {
             --fixture-dir $AnnotationFixtureDirectory --native-trace $daemonStderr
         if ($LASTEXITCODE -ne 0) { throw "public document annotation CLI gate failed" }
         foreach ($preferenceProfile in @("fonts", "display", "standards")) {
+            $preferenceFixtures = if ($preferenceProfile -eq "standards" -and $StandardsFixtureDirectory) { $StandardsFixtureDirectory } else { $AnnotationFixtureDirectory }
             & python -I (Join-Path $PSScriptRoot "../verify-document-preferences.py") `
                 --profile $preferenceProfile `
                 --output-dir (Join-Path $Workspace ("document-preferences-" + $preferenceProfile)) `
-                --fixture-dir $AnnotationFixtureDirectory --native-trace $daemonStderr
+                --fixture-dir $preferenceFixtures --native-trace $daemonStderr
             if ($LASTEXITCODE -ne 0) { throw "public document preferences $preferenceProfile CLI gate failed" }
         }
     }

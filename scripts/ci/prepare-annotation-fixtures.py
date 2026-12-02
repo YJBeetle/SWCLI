@@ -37,17 +37,24 @@ def part_geometry(document, call):
 
 
 def prepare_case(app, output, constants, plane, reverse, call, case, report, live,
-                 *, profile_kind, drawing_template, filename_stem="annotations"):
+                 *, profile_kind, drawing_template, filename_stem="annotations", part_template=None, assembly_template=None):
     kind, suffix = KINDS[profile_kind]
     case.update(kind=profile_kind, document_type=kind, preparation_only=True, success=False)
+    explicit = part_template if kind == 1 else assembly_template if kind == 2 else None
+    if explicit is not None:
+        case["explicit_template"] = str(explicit)
     if profile_kind == "drawing":
         made, document = call("create-annotation-drawing", lambda: create_drawing_windows_with_handle(
             app=app, template=str(drawing_template), projection="first-angle"))
     else:
         creator = create_part_windows_with_handle if kind == 1 else create_assembly_windows_with_handle
-        made, document = call("create-annotation-" + profile_kind, lambda: creator(app=app))
+        made, document = call("create-annotation-" + profile_kind,
+                              lambda: creator(app=app, template=str(explicit)) if explicit else creator(app=app))
     live["document"] = document
     case["creation"] = made
+    if explicit is not None:
+        checked(made.get("template", {}).get("path") == str(explicit),
+                "explicit standard fixture template differs")
     checked(made["ok"] and document is not None and _com_value(document, "GetType") == kind,
             "annotation fixture creation failed or returned the wrong document type")
     if kind == 1:
@@ -121,15 +128,25 @@ def main(argv=None):
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--swconst", type=Path, required=True)
     parser.add_argument("--drawing-template", type=Path, required=True)
+    parser.add_argument("--part-template", type=Path)
+    parser.add_argument("--assembly-template", type=Path)
     args = parser.parse_args(argv)
     checked(args.swconst.is_file(), "official swconst type library is required")
     checked(args.drawing_template.is_file() and not args.drawing_template.is_symlink()
             and args.drawing_template.suffix.lower() == ".drwdot" and args.drawing_template.stat().st_size > 0,
             "an explicit regular nonempty drawing template is required")
+    for template, suffix in ((args.part_template, ".prtdot"), (args.assembly_template, ".asmdot")):
+        if template is not None:
+            checked(template.is_file() and not template.is_symlink() and template.suffix.lower() == suffix
+                    and template.stat().st_size > 0, "explicit model template must be a regular nonempty file")
+    checked((args.part_template is None) == (args.assembly_template is None),
+            "both explicit model templates are required together")
     args.output_dir.mkdir()
 
     def case_runner(*arguments, **keywords):
-        return prepare_case(*arguments, **keywords, drawing_template=args.drawing_template.resolve())
+        return prepare_case(*arguments, **keywords, drawing_template=args.drawing_template.resolve(),
+                            part_template=args.part_template.resolve() if args.part_template else None,
+                            assembly_template=args.assembly_template.resolve() if args.assembly_template else None)
 
     return harness.run(
         args.output_dir.resolve(), args.swconst.resolve(), False,
