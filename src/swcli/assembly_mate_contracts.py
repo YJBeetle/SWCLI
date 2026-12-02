@@ -128,7 +128,7 @@ def validate_suppression_result(operation, result):
         if flags["attempted"] is not flags["may_have_changed"] or flags["native_succeeded"] and not flags["attempted"]:
             raise ValueError("inconsistent suppression mutation flags")
         if not result["ok"]:
-            if {"configurations", "mate", "changed", "target", "update_stamp"} & result.keys():
+            if {"scope", "snapshot_id", "configurations", "mate", "changed", "target", "update_stamp"} & result.keys():
                 raise ValueError("failed suppression published a verified result")
             return
         if any(value is not result["changed"] for value in flags.values()):

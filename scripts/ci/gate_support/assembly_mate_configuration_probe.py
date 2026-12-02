@@ -16,7 +16,7 @@ SAVED_FIXTURE = "configuration-baseline.SLDASM"
 SAVED_SHA = "3406d8ce5fe9c447663bbf39a4a0f07104b21eed556900b9ad19a264db4cb4a9"
 ORIGINAL = "默认"
 MATE_NAME = "平行1"
-PHASES = ("write", "reopen", "reopen-target", "reopen-peer")
+PHASES = ("write", "public-baseline", "reopen", "reopen-target", "reopen-peer")
 PEER = "SWCLI-Isolation-Peer"
 
 
@@ -261,7 +261,11 @@ def worker(app, output, intent):
         require(saved_ids == ids, "saved configuration IDs changed")
 
     document = native.read(app, "ActiveDoc")
-    if phase == "write" and suppression:
+    if phase == "public-baseline":
+        require(intent.get("public_readback") is True and suppression, "unexpected public baseline phase")
+        original = ORIGINAL
+        observe(document, original, "public_baseline", False)
+    elif phase == "write" and suppression:
         from swcli.hosts.windows_feature_depth import _running_command
 
         original = ORIGINAL
@@ -364,7 +368,11 @@ def worker(app, output, intent):
         save(document, ids)
     else:
         require(phase in PHASES[1:], "unexpected configuration probe phase")
-        write = json.loads((output / "configuration-write.json").read_bytes())
+        if intent.get("public_readback"):
+            require(phase in ("reopen-target", "reopen-peer"), "unexpected public readback phase")
+            write = {"original_configuration": ORIGINAL, "saved_configuration_ids": {ORIGINAL: 0, PEER: 1}}
+        else:
+            write = json.loads((output / "configuration-write.json").read_bytes())
         original = write["original_configuration"]
         _, _, reopened_ids = examine(document)
         retain(f"{phase}-configuration_ids", reopened_ids)
@@ -403,7 +411,7 @@ def _worker_entry(output, *args, **kwargs):
                     continue
                 intent = json.loads(marker.read_bytes())
                 require(intent["phase"] == phase, "configuration trigger differs")
-                require(phase == "write" or "write" in seen, "configuration write was not attempted")
+                require(phase == "write" or "write" in seen or intent.get("public_readback") is True, "configuration write was not attempted")
                 seen.add(phase)
                 try:
                     worker(app, output, intent)

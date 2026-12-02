@@ -22,6 +22,7 @@ from gate_support import assembly_mate_mutation_public as mutation
 from gate_support.step_periodic_launch import verify_worker_identity, verify_worker_receipt, worker_python
 
 from gate_support import assembly_mate_configuration_probe as configuration_probe
+from gate_support import assembly_mate_suppression_public as suppression
 
 CASES = {
     "two-mates": ("coincident-aligned.SLDASM", "coincident-aligned-component.SLDPRT",
@@ -36,8 +37,10 @@ PUBLIC_CONFIGURATION_CASE = "list-mate-configurations"
 PUBLIC_CONFIGURATION_ASSEMBLY = "configured-parallel.SLDASM"
 CASES[PUBLIC_CONFIGURATION_CASE] = (creation.SOURCE, PUBLIC_CONFIGURATION_ASSEMBLY)
 CONFIGURATION_CASES = (configuration_probe.CASE, *configuration_probe.SUPPRESSION_CASES)
+CASES[suppression.CASE] = (creation.SOURCE, configuration_probe.SAVED_FIXTURE)
+WORKER_CASES = (*CONFIGURATION_CASES, suppression.CASE)
 CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default"),
-                  **dict.fromkeys(mutation.CASES, "generated"), **dict.fromkeys(CONFIGURATION_CASES, "Default"), PUBLIC_CONFIGURATION_CASE: "Default"}
+                  **dict.fromkeys(mutation.CASES, "generated"), **dict.fromkeys(WORKER_CASES, "Default"), PUBLIC_CONFIGURATION_CASE: "Default"}
 OPERATION = "assembly.mates.list"
 PROHIBITED = ("CreateMate", "AddMate", "EditMate", "ModifyDefinition", "Save3", "SaveAs",
               "SaveSilent", "SetSaveFlag", "SetSuppression", "EntitiesToMate")
@@ -66,7 +69,7 @@ def plan(args):
             and type(data["admission_only"]) is bool
             and data["budgets_seconds"] == {"native": 600, "group": 1800, "outer": 1840}
             and data["write_authorized"] is (args.case in creation.CASES or args.case in mutation.CASES
-                                        or args.case in CONFIGURATION_CASES)
+                                        or args.case in WORKER_CASES)
             and not (data["write_authorized"] and data["admission_only"]), "packet scope differs")
     if args.case in mutation.CASES:
         require(data["fixture_recipe"] == mutation.RECIPE, "synthetic mate recipe differs")
@@ -345,7 +348,7 @@ class Run:
             self.endpoint = f"127.0.0.1:{port}"
             command = [sys.executable,"-u","-I","-m","swcli","daemon","serve","--host","127.0.0.1",
                        "--port",str(port),"--startup-timeout","120","--tray","off"]
-            if self.args.case in CONFIGURATION_CASES:
+            if self.args.case in WORKER_CASES:
                 launcher = self.args.packet.resolve() / "run-assembly-mate-configuration-daemon.py"
                 command[3:5] = [str(launcher), str(self.output)]
             durable(self.output/"daemon-intent.json",dict(argv=command,packet_sha=self.args.packet_sha))
@@ -366,6 +369,8 @@ class Run:
                     self.report["mutation_evidence"] = mutation.run(self, fixture)
                 elif self.args.case in CONFIGURATION_CASES:
                     self.report["configuration_probe"] = configuration_probe.run(self, fixture)
+                elif self.args.case == suppression.CASE:
+                    self.report["public_suppression"] = suppression.run(self, fixture)
                 elif self.data["write_authorized"]:
                     self.report["creation"] = creation.run(self, fixture)
                 elif self.args.case == PUBLIC_CONFIGURATION_CASE:
@@ -390,6 +395,8 @@ class Run:
                 mutation.audit_trace(self.output, self.report)
             elif self.args.case in CONFIGURATION_CASES:
                 pass  # Direct COM actions are scoped and journaled by the diagnostic.
+            elif self.args.case == suppression.CASE:
+                suppression.audit_trace(self.output, self.report)
             elif self.data["write_authorized"]:
                 creation.audit_trace(self.output, self.report)
             else:
@@ -399,7 +406,7 @@ class Run:
             first = error
             self.report["first_error"] = self.report["first_error"] or dict(type=type(error).__name__,message=str(error))
         finally:
-            if self.args.case in CONFIGURATION_CASES and first is not None and handle is not None:
+            if self.args.case in WORKER_CASES and first is not None and handle is not None:
                 try:
                     configuration_probe.close_ticket_documents(self, fixture)
                     stop = self.cli("diagnostic-daemon-stop", ["daemon", "stop"])
@@ -510,7 +517,7 @@ def audit(output,data):
         code = read(parent/label/"exit.json")
         expected_failure = label in ("wrong-stamp", "background", "stale-snapshot", "wrong-mate")
         angle_control = data["case"] == "create-angle" and label == "wrong-direction-face"
-        expected = 1 if expected_failure or angle_control else 0
+        expected = 1 if expected_failure or angle_control or (data["case"] == suppression.CASE and label in suppression.NEGATIVES) else 0
         require(code == dict(exit=expected,unknown=False), "CLI exit differs: "+label)
         request_id = report["requests"][label]
         wire = parent/"wire"/request_id
@@ -531,6 +538,8 @@ def audit(output,data):
         facts["trace"] = mutation.audit_trace(parent, report)
     elif data["case"] in CONFIGURATION_CASES:
         facts = configuration_probe.audit(parent, report, data, result)
+    elif data["case"] == suppression.CASE:
+        facts = {"public_suppression": suppression.audit(parent, report, result)}
     elif data["case"] == PUBLIC_CONFIGURATION_CASE:
         facts = audit_public_configuration(parent, report, result)
     elif data["write_authorized"]:
