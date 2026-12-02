@@ -86,6 +86,47 @@ def supervise(child, gate_report, owned, image, started, save, report, timeout, 
                              and report["native_exit_codes"] == {"writer": 0, "reader": 0}
                              and not report["pids_after"] and "first_error" not in report)
         save()
+    except Exception as exc:
+        report.setdefault("first_error", {"type": type(exc).__name__, "message": str(exc)})
+        report["success"] = False
+        errors = report.setdefault("cleanup_errors", [])
+        worker_stopped = False
+        try:
+            if child.poll() is None:
+                child.kill()
+            report["child_exit"] = child.wait(timeout=15)
+            worker_stopped = True
+        except Exception as stop_error:
+            errors.append({"stage": "worker-stop", "message": str(stop_error)})
+        if worker_stopped:
+            report.setdefault("retained_exits", {})
+            report.setdefault("native_exit_codes", {})
+            for phase, (handle, identity) in retained.items():
+                try:
+                    if not owned.exited(handle):
+                        if owned.process_identity(handle) != identity:
+                            raise RuntimeError("retained CAD identity changed")
+                        owned.terminate(handle, identity)
+                        report.setdefault("forced_termination", []).append(phase)
+                    until = time.monotonic() + 15
+                    while not owned.exited(handle) and time.monotonic() < until:
+                        time.sleep(interval)
+                    exited = report["retained_exits"][phase] = owned.exited(handle)
+                    if exited:
+                        report["native_exit_codes"][phase] = native_exit_code(handle)
+                    else:
+                        errors.append({"stage": phase, "message": "retained CAD exit not observed"})
+                except Exception as cleanup_error:
+                    errors.append({"stage": phase, "message": str(cleanup_error)})
+        try:
+            report["pids_after"] = solidworks_process_ids()
+        except Exception as inventory_error:
+            errors.append({"stage": "inventory", "message": str(inventory_error)})
+        try:
+            save()
+        except Exception as persist_error:
+            errors.append({"stage": "persist", "message": str(persist_error)})
+            print(json.dumps(report, ensure_ascii=True), file=sys.stderr, flush=True)
     finally:
         for handle, _ in retained.values():
             handle.Close()

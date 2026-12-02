@@ -57,3 +57,29 @@ class SupervisorTests(unittest.TestCase):
         self.assertTrue(result["success"])
         child.kill.assert_not_called()
         owner.terminate.assert_not_called()
+
+    def test_persistence_failure_after_binding_stops_worker_before_cad(self):
+        identity = {"pid": 23}
+        handle = Mock()
+        calls = []
+        child = Mock()
+        child.poll.return_value = None
+        child.kill.side_effect = lambda: calls.append("kill-worker")
+        child.wait.side_effect = lambda **kwargs: calls.append("wait-worker") or 7
+        owner = Mock()
+        owner.capture.return_value = (handle, identity)
+        owner.process_identity.return_value = identity
+        owner.exited.side_effect = lambda _: "terminate-cad" in calls
+        owner.terminate.side_effect = lambda *_: calls.append("terminate-cad")
+        handle.Close.side_effect = lambda: calls.append("close-handle")
+        snapshot = {"writer": {"capture_observation": {"observed_identity": identity}}}
+        result = {}
+        with patch.object(gate, "candidates", return_value=snapshot), \
+                patch.object(gate, "solidworks_process_ids", side_effect=[[23], []]), \
+                patch.object(gate.sys, "stderr"):
+            gate.supervise(child, None, owner, "exe", 0, Mock(side_effect=OSError("disk full")),
+                           result, 5, lambda _: 1)
+        self.assertEqual(calls, ["kill-worker", "wait-worker", "terminate-cad", "close-handle"])
+        self.assertEqual(result["first_error"], {"type": "OSError", "message": "disk full"})
+        self.assertEqual(result["native_exit_codes"], {"writer": 1})
+        self.assertFalse(result["success"])
