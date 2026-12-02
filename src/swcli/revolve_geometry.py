@@ -24,11 +24,16 @@ OFFSET_RECTANGLE_AXIS_MM = (0, -5, 0, 15)
 OFFSET_RECTANGLE_POINTS_MM = ((0, -5, 0), (0, 15, 0))
 
 
-def offset_rectangle_expectation():
-    """Fixed front 120-degree annular sector, turning +X toward -Z."""
+OFFSET_REVOLVE_EDIT_ANGLE = 90
+
+
+def offset_rectangle_expectation(angle_deg=STANDARD_PLANE_REVOLVE_ANGLE):
+    """Front annular sector turning +X toward -Z for the create and edit fixtures."""
+    if angle_deg not in (STANDARD_PLANE_REVOLVE_ANGLE, OFFSET_REVOLVE_EDIT_ANGLE):
+        raise ValueError("the offset rectangle oracle supports only 120 and 90 degrees")
     inner, bottom, outer, top = OFFSET_RECTANGLE_BOUNDS_MM
     height = top - bottom
-    theta = math.radians(STANDARD_PLANE_REVOLVE_ANGLE)
+    theta = math.radians(angle_deg)
     annulus = outer**2 - inner**2
     radial_mean = 2 * (outer**3 - inner**3) / (3 * annulus)
     return dict(

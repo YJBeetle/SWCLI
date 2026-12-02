@@ -1,7 +1,9 @@
 """Active assembly mate dispatch, before generic document activation."""
 import hashlib
 
-from ..assembly_mate_contracts import CREATE, CREATE_SCOPE, DELETE, EDIT, EDIT_SCOPE, OPERATION, SCOPE, TARGETS
+from ..assembly_mate_contracts import (
+    CONFIGURATIONS, CONFIGURATION_SCOPE, CREATE, CREATE_SCOPE, DELETE, EDIT, EDIT_SCOPE, OPERATION, SCOPE, TARGETS,
+)
 from ..assembly_target_contracts import canonical
 from ..hosts import windows_assembly_mate_create as creation
 from ..hosts import windows_assembly_mates as native
@@ -134,17 +136,25 @@ def run(context, values):
 
     entry = prepare_request(context.app, values, documents=context.documents,
                             session_id=context.session_id, document_id=context.document_id,
-                            expected_update_stamp=context.expected_update_stamp, lease_id=context.lease_id)
-    inventory = native.observe(context.app, entry.document, document_id=entry.document_id,
-                               expected_update_stamp=context.expected_update_stamp)
+                            expected_update_stamp=context.expected_update_stamp, lease_id=context.lease_id,
+                            operation=context.operation)
+    args = dict(document_id=entry.document_id, expected_update_stamp=context.expected_update_stamp)
+    fields = {}
+    scope = SCOPE
+    if context.operation == CONFIGURATIONS:
+        inventory, configurations = native.observe_configurations(context.app, entry.document, **args)
+        fields["configurations"] = configurations
+        scope = CONFIGURATION_SCOPE
+    else:
+        inventory = native.observe(context.app, entry.document, **args)
     result = _with_document(
-        dict(ok=True, action=OPERATION, scope=SCOPE, configuration=inventory.assembly["configuration"],
+        dict(ok=True, action=context.operation, scope=scope, configuration=inventory.assembly["configuration"],
              update_stamp=inventory.assembly["update_stamp"], mates=inventory.mates,
              read_gate=dict(identity="assembly-mate-group", component_relationships_verified=True,
-                            write_authorized=False, assembly=inventory.assembly, sources=inventory.sources)),
+                            write_authorized=False, assembly=inventory.assembly, sources=inventory.sources), **fields),
         context.documents, entry, session_id=context.session_id,
     )
-    validate_operation_result(OPERATION, result)
+    validate_operation_result(context.operation, result)
     inventory.verify_context()
     context.documents.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id)
     return result

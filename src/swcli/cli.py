@@ -574,6 +574,11 @@ def build_parser() -> argparse.ArgumentParser:
     summary_editor.add_argument("value")
     summary_editor.add_argument("--if-value", dest="expected_value", help="require this previous value")
     summary_editor.add_argument("--json", action="store_true", dest="as_json")
+    flatness_parser = document_commands.add_parser(
+        "dimxpert-flatness", help="read a single verified millimeter DimXpert flatness tolerance"
+    )
+    add_document_selector(flatness_parser)
+    flatness_parser.add_argument("--json", action="store_true", dest="as_json")
     dimxpert_parser = document_commands.add_parser(
         "dimxpert-features", help="read existing DimXpert feature types in the selected part"
     )
@@ -842,6 +847,7 @@ def build_parser() -> argparse.ArgumentParser:
     feature_list_parser = feature_commands.add_parser(
         "list", help="discover solid boss/cut extrusions without changing the model"
     )
+    feature_list_parser.add_argument("--revolves", action="store_true", help="list native revolve handles")
     feature_list_parser.add_argument("--max-features", type=int, default=1000)
     add_document_selector(feature_list_parser)
     feature_list_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -860,6 +866,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(depth_parser)
     add_lease_token(depth_parser)
     depth_parser.add_argument("--json", action="store_true", dest="as_json")
+    angle_parser = feature_commands.add_parser(
+        "set-revolve-angle", help="edit the supported 120° offset revolve to 90°"
+    )
+    angle_parser.add_argument("feature_id")
+    angle_parser.add_argument("--angle-deg", type=float, required=True)
+    add_document_selector(angle_parser)
+    add_lease_token(angle_parser)
+    angle_parser.add_argument("--json", action="store_true", dest="as_json")
     fillet_parser = feature_commands.add_parser(
         "fillet", help="create a constant-radius circular fillet on one registered edge"
     )
@@ -1027,6 +1041,7 @@ def build_parser() -> argparse.ArgumentParser:
     mates = assembly_commands.add_parser("mates", help="list, create, edit or delete mates in an already-active assembly")
     mates_commands = mates.add_subparsers(dest="mates_command", required=True)
     mates_list = mates_commands.add_parser("list", help="read the complete supported MateGroup")
+    mates_configurations = mates_commands.add_parser("configurations", help="read a parallel mate’s suppression by configuration")
     mates_targets = mates_commands.add_parser("targets", help="read writable fixed/floating face targets")
     mates_create = mates_commands.add_parser("create", help="create one aligned standard mate without saving")
     mates_create.add_argument("kind", choices=("coincident", "concentric", "distance", "angle", "parallel"))
@@ -1042,10 +1057,10 @@ def build_parser() -> argparse.ArgumentParser:
     for command in (mates_create, mates_edit):
         command.add_argument("--fixed-face-index", required=True, type=int)
         command.add_argument("--floating-face-index", required=True, type=int)
-    for mate_parser in (mates_list, mates_targets, mates_create, mates_edit, mates_delete):
+    for mate_parser in (mates_list, mates_configurations, mates_targets, mates_create, mates_edit, mates_delete):
         mate_parser.add_argument("--document", dest="document_id", required=True, help="exact d-... assembly document ID")
         mate_parser.add_argument("--if-update-stamp", type=int, dest="expected_update_stamp", required=True)
-        add_lease_token(mate_parser, required=mate_parser is not mates_list)
+        add_lease_token(mate_parser, required=mate_parser not in (mates_list, mates_configurations))
         mate_parser.add_argument("--json", action="store_true", dest="as_json")
 
     part_parser = subcommands.add_parser("part", help="create and modify part models")
@@ -1617,6 +1632,9 @@ def _typed_operation(
             args.expected_update_stamp,
             None,
         )
+    if args.command == "feature" and args.feature_command == "set-revolve-angle":
+        return ("feature.set-revolve-angle", {"feature_id": args.feature_id, "angle_deg": args.angle_deg},
+                args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "set-depth":
         return (
             "feature.set-depth",
@@ -1630,7 +1648,7 @@ def _typed_operation(
         return (
             f"feature.{args.feature_command}",
             (
-                {"max_features": args.max_features}
+                {"max_features": args.max_features, **({"revolves": True} if args.revolves else {})}
                 if args.feature_command == "list"
                 else {"feature_id": args.feature_id}
             ),
@@ -2095,6 +2113,11 @@ def _typed_operation(
                 args.document_id,
                 args.expected_update_stamp,
                 args.lease_id,
+            )
+        if command == "dimxpert-flatness":
+            return (
+                "document.dimxpert-flatness", {}, args.as_json, args.document_id,
+                args.expected_update_stamp, None,
             )
         if command == "dimxpert-features":
             return (

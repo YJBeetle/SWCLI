@@ -595,6 +595,23 @@ _RESULT_FIELDS = {
             "document",
         ),
     ),
+    "document.dimxpert-flatness": (
+        {
+            "configuration": {"type": "string", "minLength": 1},
+            "flatness": _object(
+                {
+                    "annotation_name": {"type": "string", "minLength": 1},
+                    "annotation_type": {"const": 215},
+                    "feature_name": {"type": "string", "minLength": 1},
+                    "feature_type": {"const": 1},
+                    "tolerance_mm": {"type": "number", "exclusiveMinimum": 0},
+                },
+                ("annotation_name", "annotation_type", "feature_name", "feature_type", "tolerance_mm"),
+            ),
+            "document": DOCUMENT,
+        },
+        ("configuration", "flatness", "document"),
+    ),
     "document.dimxpert-features": (
         {
             "configuration": {"type": "string", "minLength": 1},
@@ -1228,10 +1245,13 @@ _FEATURE_DEFINITION_FIELDS = {
     "forward_draft": BOOL,
     "reverse_draft": BOOL,
 }
+_FEATURE_LIST_DESCRIPTOR = deepcopy(_FEATURE_DESCRIPTOR)
+_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].append("Revolution")
+_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].append("revolve")
 _RESULT_FIELDS["feature.list"] = (
     {
-        "scope": {"const": "part-extrusions"},
-        "features": {"type": "array", "items": _FEATURE_DESCRIPTOR},
+        "scope": {"enum": ["part-extrusions", "part-revolves"]},
+        "features": {"type": "array", "items": _FEATURE_LIST_DESCRIPTOR},
         "count": {"type": "integer", "minimum": 0},
         "observation": _FEATURE_OBSERVATION,
     },
@@ -1332,6 +1352,39 @@ _FEATURE_DEPTH_METRICS = _object(
         "centroid_mm": VECTOR,
     },
     ("solid_body_count", "volume_mm3", "surface_area_mm2", "centroid_mm"),
+)
+_ANGLE_EDIT_MUTATION = ("setter_attempted", "commit_attempted", "committed")
+_ANGLE_EDIT_OBSERVATION = _object(
+    {
+        "definition": _object({
+            "cleanup_errors": {"type": "array", "maxItems": 0},
+            "angle_rad": NUMBER,
+            "reverse": {"const": False},
+            "kind": {"const": 0},
+            "boss": {"const": True},
+            "thin": {"const": False},
+            "merge": {"const": True},
+            "axis_type": {"const": 10},
+            "contour_count": {"const": 0},
+            "axis_matches": {"const": True},
+            "axis_points_mm": {"type": "array", "minItems": 2, "maxItems": 2,
+                               "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": NUMBER}},
+        }, ("cleanup_errors", "angle_rad", "reverse", "kind", "boss", "thin", "merge",
+            "axis_type", "contour_count", "axis_matches", "axis_points_mm")),
+        "metrics": _FEATURE_DEPTH_METRICS,
+        "diagnostics": DIAGNOSTICS,
+    },
+    ("definition", "metrics", "diagnostics"),
+)
+_RESULT_FIELDS["feature.set-revolve-angle"] = (
+    {
+        "feature_id": _FEATURE_DESCRIPTOR["properties"]["feature_id"],
+        "mutation": _object({key: BOOL for key in _ANGLE_EDIT_MUTATION}, _ANGLE_EDIT_MUTATION),
+        "before": _ANGLE_EDIT_OBSERVATION,
+        "after": _ANGLE_EDIT_OBSERVATION,
+        "cleanup_error": STRING,
+    },
+    ("document", "feature_id", "mutation", "before", "after"),
 )
 _RESULT_FIELDS["feature.set-depth"] = (
     {
@@ -1833,11 +1886,13 @@ from .assembly_target_contracts import result_fields as assembly_target_result_f
 _RESULT_FIELDS.update(assembly_target_result_fields())
 from .assembly_mate_contracts import (
     CREATE as ASSEMBLY_MATE_CREATE, TARGETS as ASSEMBLY_MATE_TARGETS, OPERATION as ASSEMBLY_MATE_LIST,
-    EDIT as ASSEMBLY_MATE_EDIT, DELETE as ASSEMBLY_MATE_DELETE,
+    EDIT as ASSEMBLY_MATE_EDIT, DELETE as ASSEMBLY_MATE_DELETE, CONFIGURATIONS as ASSEMBLY_MATE_CONFIGURATIONS,
+    configuration_result_fields as assembly_mate_configuration_result_fields,
     creation_result_fields as assembly_mate_creation_result_fields, result_fields as assembly_mate_result_fields,
     edit_delete_result_fields as assembly_mate_edit_delete_result_fields,
 )
 _RESULT_FIELDS[ASSEMBLY_MATE_LIST] = assembly_mate_result_fields()
+_RESULT_FIELDS[ASSEMBLY_MATE_CONFIGURATIONS] = assembly_mate_configuration_result_fields()
 _RESULT_FIELDS.update(assembly_mate_creation_result_fields())
 _RESULT_FIELDS.update(assembly_mate_edit_delete_result_fields())
 from .topology_references import reference_result_fields
@@ -2171,6 +2226,12 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name == "feature.set-revolve-angle":
+        schema["required"].extend(("feature_id", "mutation"))
+        schema["then"]["properties"] = {
+            "mutation": {"properties": {key: {"const": True} for key in _ANGLE_EDIT_MUTATION}},
+        }
+        schema["then"]["not"] = {"anyOf": [{"required": ["error"]}, {"required": ["cleanup_error"]}]}
     if name == "drawing.bom.edit":
         schema["required"].append("mutation")
         schema["then"]["properties"] = {"tables": {"minItems": 1}, "cleanup_errors": {"maxItems": 0}}
@@ -3341,9 +3402,13 @@ def _validate_feature_state(name: str, result: Dict[str, Any]) -> None:
     features = result["features"] if name == "feature.list" else [result["feature"]]
     for feature in features:
         is_cut = feature["native_type"] == "Cut"
+        is_revolve = feature["native_type"] == "Revolution"
+        if name == "feature.list" and is_revolve != (result["scope"] == "part-revolves"):
+            raise OperationResultInvalid(f"{name}: feature does not match the requested family")
+        kind = "revolve" if is_revolve else ("cut-extrude" if is_cut else "boss-extrude")
         if (
-            feature["kind"] != ("cut-extrude" if is_cut else "boss-extrude")
-            or feature["type"] not in ("ICE", feature["native_type"])
+            feature["kind"] != kind
+            or feature["type"] not in (("Revolution",) if is_revolve else ("ICE", feature["native_type"]))
             or not feature["name"].strip()
             or (
                 name == "feature.inspect"
@@ -3954,6 +4019,27 @@ def validate_operation_result(name: str, result: Any) -> None:
     if name == "document.create" and result["ok"] is True and result["document"]["type"] == 3:
         if "sheet" not in result or result.get("cleanup_errors"):
             raise OperationResultInvalid("document.create: drawing requires sheet evidence and clean completion")
+    if name == "feature.set-revolve-angle":
+        mutation = result["mutation"]
+        if ((mutation["committed"] and not mutation["commit_attempted"])
+                or (mutation["commit_attempted"] and not mutation["setter_attempted"])):
+            raise OperationResultInvalid("feature.set-revolve-angle: inconsistent mutation order")
+        if result["ok"]:
+            from .revolve_geometry import OFFSET_RECTANGLE_POINTS_MM, offset_rectangle_expectation, verify_sector_metrics
+
+            try:
+                for field, angle in (("before", 120), ("after", 90)):
+                    observed = result[field]
+                    if (not isclose(observed["definition"]["angle_rad"], radians(angle), rel_tol=0, abs_tol=1e-12)
+                            or any(not isclose(actual, expected, rel_tol=0, abs_tol=1e-6)
+                                   for row, reference in zip(observed["definition"]["axis_points_mm"],
+                                                             OFFSET_RECTANGLE_POINTS_MM)
+                                   for actual, expected in zip(row, reference))
+                            or not observed["diagnostics"]["healthy"] or observed["diagnostics"]["truncated"]):
+                        raise ValueError("native angle, axis or diagnostics differ")
+                    verify_sector_metrics(observed["metrics"], offset_rectangle_expectation(angle))
+            except ValueError as exc:
+                raise OperationResultInvalid(f"feature.set-revolve-angle: {exc}") from exc
     if name == "feature.loft" and result["ok"] is True:
         from .loft_geometry import verify_loft_box, verify_loft_metrics
 
@@ -4095,10 +4181,11 @@ def validate_operation_result(name: str, result: Any) -> None:
             validate_result(name, result)
         except (ValueError, KeyError, TypeError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
-    if name == ASSEMBLY_MATE_LIST:
-        from .assembly_mate_contracts import validate_result
+    if name in (ASSEMBLY_MATE_LIST, ASSEMBLY_MATE_CONFIGURATIONS):
+        from .assembly_mate_contracts import validate_configuration_result, validate_result
+        validator = validate_result if name == ASSEMBLY_MATE_LIST else validate_configuration_result
         try:
-            validate_result(result)
+            validator(result)
         except (ValueError, KeyError, TypeError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in (ASSEMBLY_MATE_CREATE, ASSEMBLY_MATE_TARGETS):
