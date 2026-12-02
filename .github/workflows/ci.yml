@@ -911,7 +911,7 @@ jobs:
           scripts/ci/windows/cleanup-hosted-solidworks.ps1 -PrivateRoot $env:PRIVATE_ROOT -ProbeRoot $env:PROBE_ROOT @cleanupFlags
 
       - name: Summarize public test evidence
-        if: ${{ always() && needs.native-profile.outputs.profile != 'native_drawing_exit_targeted' }}
+        if: always() && needs.native-profile.outputs.profile != 'native_drawing_exit_targeted'
         continue-on-error: true
         shell: powershell
         run: |
@@ -1008,7 +1008,7 @@ jobs:
           retention-days: 14
 
       - name: Upload SWCLI-generated smoke evidence
-        if: ${{ always() && needs.native-profile.outputs.profile != 'native_drawing_exit_targeted' }}
+        if: always() && needs.native-profile.outputs.profile != 'native_drawing_exit_targeted'
         uses: actions/upload-artifact@v7
         with:
           name: swcli-windows-hosted-${{ github.run_id }}-${{ github.run_attempt }}
