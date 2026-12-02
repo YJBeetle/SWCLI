@@ -31,9 +31,9 @@ def units():
 
 
 def table():
-    rows = [[HOLE.HEADER_PREFIX + column for column in ("TAG", "XLOC", "YLOC", "SIZE")],
-            ["A1", "0.47", ".47", "<MOD-DIAM>0.16 THRU"],
-            ["B1", "1.18", "0.79", "<MOD-DIAM>.24 Through"]]
+    rows = [["TAG", "X LOC", "Y LOC", "SIZE"],
+            ["A1", "0.47", "0.47", "<MOD-DIAM>0.16 THRU"],
+            ["B1", "1.18", "0.79", "<MOD-DIAM>0.24 THRU"]]
     return {"feature": "Hole Table1", "annotation_type": 1, "rows": rows, "raw_rows": deepcopy(rows),
             "location_use_document_precision": True, "location_precision": 2}
 
@@ -47,15 +47,21 @@ class EnglishHoleTableTests(unittest.TestCase):
 
     def test_refuses_locale_template_tags_precision_and_physical_mismatch(self):
         for location, value in (
-            ((0, 0), "标签"), ((0, 1), "<FONT size=3.0>XLOC"), ((0, 2), "Y POSITION"),
+            ((0, 0), "标签"), ((0, 1), "XLOC"), ((0, 2), "YLOC"), ((0, 2), "<FONT size=3.5>Y LOC"),
             ((1, 0), "B1"), ((1, 0), "A2"), ((1, 1), "0.471"), ((1, 3), "<MOD-DIAM>0.16 贯穿"),
             ((1, 3), "<MOD-DIAM>0.16 THRU GUESS"), ((1, 3), "<MOD-DIAM>0.15 THRU"),
+            ((1, 3), "<MOD-DIAM>0.16 Through"), ((1, 3), "<MOD-DIAM>.16 THRU"),
         ):
             bad = table()
             row, column = location
             bad["rows"][row][column] = value
+            bad["raw_rows"][row][column] = value
             with self.subTest(location=location, value=value), self.assertRaises(RuntimeError):
                 HOLE.english_rows(bad, HOLE.HOLES, units())
+        raw_differs = table()
+        raw_differs["raw_rows"][1][3] = "0.16"
+        with self.assertRaisesRegex(RuntimeError, "raw and displayed"):
+            HOLE.english_rows(raw_differs, HOLE.HOLES, units())
         with self.assertRaises(RuntimeError):
             HOLE.english_rows(table(), (HOLE.HOLES[0], (*HOLE.HOLES[1][:3], .004)), units())
         wrong = units()
@@ -93,6 +99,21 @@ class EnglishHoleTableTests(unittest.TestCase):
             native.assert_called_once()
             template.assert_not_called()
             note.assert_called_once_with("hole-runtime-language", language="chinese-simplified")
+
+    def test_standard_filename_alone_cannot_admit_a_different_template(self):
+        receipt = {"name": HOLE.HOLE_TEMPLATE, "sha256": HOLE.HOLE_TEMPLATE_SHA256, "size": HOLE.HOLE_TEMPLATE_SIZE}
+        with ExitStack() as context:
+            context.enter_context(patch.object(HOLE, "_get", return_value="english"))
+            identity = context.enter_context(patch.object(HOLE, "template_identity"))
+            enums = context.enter_context(patch.object(HOLE, "_read_native_enum_constants"))
+            for change in ({"sha256": "0" * 64}, {"size": HOLE.HOLE_TEMPLATE_SIZE - 1}):
+                observed = {**receipt, **change}
+                identity.return_value = (Path(HOLE.HOLE_TEMPLATE), observed)
+                with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, "observed template"):
+                    note = Mock()
+                    HOLE.check_runtime(object(), Path("installed.exe"), note)
+                note.assert_called_with("hole-installed-template", template=observed)
+            enums.assert_not_called()
 
     def test_subfeature_requires_native_type_and_the_same_round_trip_feature(self):
         annotation = SimpleNamespace(Type=1)

@@ -24,12 +24,14 @@ PART = "drilled-plate.SLDPRT"
 DRAWING = "drilled-plate.SLDDRW"
 SAVED = "drilled-plate-with-hole-table.SLDDRW"
 HOLE_TEMPLATE = "standard hole table--letters.sldholtbt"
+HOLE_TEMPLATE_SHA256 = "d9829672ba256df6b16bd04af94ea0006a9691c0ff8afe01acf2de89b95a83f5"
+HOLE_TEMPLATE_SIZE = 6066
 HOLES = ((-.008, -.003, .008, .002), (.01, .005, .008, .003))
 DATUM = (-.02, -.015, .008)
 MARKS = [1, 4, 8, 2, 2]
-DECIMAL_2 = r"(?:0|[1-9][0-9]*)?\.[0-9]{2}"
-DIAMETER = re.compile(rf"<MOD-DIAM>({DECIMAL_2}) (?:THRU|THROUGH|Thru|Through)")
-HEADER_PREFIX = "<FONT size=3.5>"
+DECIMAL_2 = r"(?:0|[1-9][0-9]*)\.[0-9]{2}"
+DIAMETER = re.compile(rf"<MOD-DIAM>({DECIMAL_2}) THRU")
+ENGLISH_HEADER = ["TAG", "X LOC", "Y LOC", "SIZE"]
 
 
 def digest(path):
@@ -62,6 +64,8 @@ def check_runtime(app, image, note):
     require(language == "english", "English SOLIDWORKS runtime required")
     template, proof = template_identity(image)
     note("hole-installed-template", template=proof)
+    require(proof["sha256"] == HOLE_TEMPLATE_SHA256 and proof["size"] == HOLE_TEMPLATE_SIZE,
+            "installed English letters hole template differs from the observed template")
     tlb = image.resolve().with_name("swconst.tlb")
     expected = {"swViewEntityType_Edge": 1, "swViewEntityType_Vertex": 2, "swTableAnnotation_HoleChart": 1}
     observed = _read_native_enum_constants(tlb, {
@@ -90,8 +94,9 @@ def english_rows(table, circles, profile):
     rows, raw = table["rows"], table["raw_rows"]
     require(len(rows) == len(raw) == 3 and all(len(row) == 4 for row in (*rows, *raw)),
             "expected an unsplit four-column hole table with two rows")
-    require([cell.removeprefix(HEADER_PREFIX) for cell in rows[0]] == ["TAG", "XLOC", "YLOC", "SIZE"],
+    require(rows[0] == ENGLISH_HEADER and raw[0] == ENGLISH_HEADER,
             "unexpected standard English hole table header")
+    require(raw == rows, "native raw and displayed English hole table cells differ")
     mapped = {}
     for tag, x, y, size in rows[1:]:
         require(tag in ("A1", "B1") and tag not in mapped, "expected unique A1 and B1 hole tags")
