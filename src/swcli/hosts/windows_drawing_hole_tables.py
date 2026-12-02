@@ -6,7 +6,7 @@ from .drawing_geometry import numbers, require
 from .native_trace import native_call
 from .windows import _dispatch, _error
 from .windows_drawing_bom import _displayed_text, _table_dispatch
-from .windows_drawing_details import _close, _target
+from .windows_drawing_details import _close, _same, _target
 from .windows_drawings import _active, _get, _healthy
 
 VERTEX = 2
@@ -22,9 +22,8 @@ def _call(obj, name, *arguments):
     return native_call("drawing-hole-table", name, lambda: getattr(obj, name)(*arguments))
 
 
-def _entities(view, kind):
-    require(_get(view, "ReferencedDocument") is not None, "drawing view source is unresolved")
-    return [_dispatch(item) for item in (_call(view, "GetVisibleEntities2", None, kind) or ())]
+def _entities(view, component, kind):
+    return [_dispatch(item) for item in (_call(view, "GetVisibleEntities2", component, kind) or ())]
 
 
 def _point(vertex):
@@ -53,9 +52,24 @@ def _hole_matches(edge, expected):
     return _close((x, y, z, radius), expected) and _close((nx, ny, abs(nz)), (0, 0, 1))
 
 
-def _selection_plan(view, datum, x_endpoint, y_endpoint, holes):
-    vertices = _entities(view, VERTEX)
-    edges = _entities(view, EDGE)
+def _selection_plan(app, view, view_record, datum, x_endpoint, y_endpoint, holes):
+    model = _get(view, "ReferencedDocument")
+    require(model is not None, "drawing view source is unresolved")
+    components = _get(view, "GetVisibleComponents") or ()
+    require(len(components) == 1, "expected exactly one visible native component")
+    component = _dispatch(components[0])
+    require(_same(app, _get(component, "GetModelDoc2"), model),
+            "visible component does not reference the drawing view model")
+    transform = view_record["transform"]
+    require(view_record["scale"] == [2, 1] and _close((transform[12],), (2.0,)),
+            "expected the calibrated 2:1 front view")
+    tx, ty = transform[9:11]
+    # On the calibrated front view vertex points include the XY view origin
+    # without its scale. CircleParams still reports model-space geometry.
+    datum, x_endpoint, y_endpoint = [(x + tx, y + ty, z) for x, y, z in
+                                    (datum, x_endpoint, y_endpoint)]
+    vertices = _entities(view, component, VERTEX)
+    edges = _entities(view, component, EDGE)
     origin = _unique(vertices, lambda vertex: _close(_point(vertex), datum), "datum")
     x_axis = _unique(edges, lambda edge: _axis_matches(edge, datum, x_endpoint), "X direction")
     y_axis = _unique(edges, lambda edge: _axis_matches(edge, datum, y_endpoint), "Y direction")
@@ -65,16 +79,24 @@ def _selection_plan(view, datum, x_endpoint, y_endpoint, holes):
             *((HOLE_MARK, edge) for edge in hole_edges)]
 
 
-def _select(document, view, plan):
+def _select(app, document, view, plan):
     manager = _get(document, "SelectionManager")
     for index, (mark, entity) in enumerate(plan):
         data = _get(manager, "CreateSelectData")
         data.Mark = mark
         data.View = view
         require(_call(entity, "Select4", bool(index), data) is True, f"selection failed for mark {mark}")
-    for mark in {mark for mark, _ in plan}:
-        require(_call(manager, "GetSelectedObjectCount2", mark) == sum(m == mark for m, _ in plan),
+    for mark in dict.fromkeys(mark for mark, _ in plan):
+        expected = [entity for selected_mark, entity in plan if selected_mark == mark]
+        require(_call(manager, "GetSelectedObjectCount2", mark) == len(expected),
                 f"selection count differs for mark {mark}")
+        for index, entity in enumerate(expected, 1):
+            require(_same(app, _call(manager, "GetSelectedObject6", index, mark), entity),
+                    f"selection entity differs for mark {mark}, index {index}")
+            require(_same(app, _call(manager, "GetSelectedObjectsDrawingView2", index, mark), view),
+                    f"selection view differs for mark {mark}, index {index}")
+    require(_call(manager, "GetSelectedObjectCount2", -1) == len(plan),
+            "selection contains an unexpected entity")
 
 
 def _snapshot(annotation):
@@ -137,7 +159,7 @@ def insert_plate_hole_table(*, app, document, target, datum, x_endpoint, y_endpo
                 and _get(document, "IsOpenedViewOnly") is False
                 and _get(document, "GetEditSheet") is True,
                 "drawing must be writable in sheet mode")
-        _, view, _ = _target(document, result, **target)
+        _, view, view_record = _target(document, result, **target)
         manager = _get(document, "SelectionManager")
         require(_call(manager, "GetSelectedObjectCount2", -1) == 0, "selection must be empty")
         path = Path(template)
@@ -146,9 +168,10 @@ def insert_plate_hole_table(*, app, document, target, datum, x_endpoint, y_endpo
         x, y = position
         width, height = result["sheet"]["properties"][5:7]
         require(0 < x < width and 0 < y < height, "hole table position must be inside the sheet")
-        plan = _selection_plan(view, datum, x_endpoint, y_endpoint, holes)
+        plan = _selection_plan(app, view, view_record, datum, x_endpoint, y_endpoint, holes)
         selection_started = True
-        _select(document, view, plan)
+        _select(app, document, view, plan)
+        result["selection_marks"] = [mark for mark, _ in plan]
         result["mutation"]["attempted"] = True
         annotation = _call(view, "InsertHoleTable2", False, x, y, TOP_LEFT, "A", str(path))
         result["mutation"]["table_returned"] = annotation is not None

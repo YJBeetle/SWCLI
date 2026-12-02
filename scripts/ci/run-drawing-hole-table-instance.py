@@ -18,7 +18,8 @@ def run(args):
         sys.executable, "-E", "-s",
         str(Path(__file__).with_name("hole-table-instance-owned.py")),
         "--output-dir", str(artifacts), "--fixture-dir", str(args.fixture_dir),
-        "--hole-template", str(args.hole_template), "--face-z-mm", str(args.face_z_mm),
+        "--hole-template", str(args.hole_template), "--hole-template-sha256", args.hole_template_sha256,
+        "--face-z-mm", str(args.face_z_mm),
         "--expected-image", str(args.expected_image), "--admission", str(admission),
     ]
     record = dict(command=command, timeout_seconds=args.timeout, cleanup_errors=[])
@@ -89,11 +90,11 @@ def run(args):
 
 
 def monitor_worker(worker, record, artifacts, capture_cad, deadline, checkpoint):
-    report = artifacts / "hole-table.json"
+    report = artifacts / "hole-table-admission.json"
     while worker.poll() is None and time.monotonic() < deadline:
         try:
             snapshot = json.loads(report.read_text(encoding="utf-8"))
-        except FileNotFoundError:
+        except (FileNotFoundError, json.JSONDecodeError):
             snapshot = {}
         if snapshot.get("cad_identity") is not None and "cad_identity" not in record:
             capture_cad(snapshot["cad_identity"])
@@ -107,6 +108,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("output-dir", "fixture-dir", "hole-template", "expected-image"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--hole-template-sha256", required=True)
     parser.add_argument("--face-z-mm", type=int, choices=(0, 8), required=True)
     parser.add_argument("--timeout", type=int, default=180, choices=range(30, 601), metavar="30-600")
     return run(parser.parse_args())

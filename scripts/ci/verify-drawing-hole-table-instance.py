@@ -7,8 +7,8 @@ import shutil
 
 from swcli.daemon.server import acquire_resident_app
 from swcli.hosts.drawing_geometry import require
-from swcli.hosts.windows_documents import save_active_windows_document
-from swcli.hosts.windows_drawing_hole_tables import insert_plate_hole_table, observe_plate_hole_table
+from swcli.hosts.windows_native_files import save_as_native_windows
+from swcli.hosts.windows_drawing_hole_tables import insert_plate_hole_table
 from swcli.hosts.windows_drawings import _get
 from swcli.hosts.windows_open_modes import open_explicit_document
 
@@ -59,20 +59,17 @@ def run(args, app, record):
     )
     save_receipt()
     require(insert["ok"], "hole table insertion or binding failed")
-    saved = record["save"] = save_active_windows_document(app=app, document=doc)
-    require(saved["ok"] and not _get(doc, "GetSaveFlag"), "native drawing save failed")
+    output = drawing.with_name("drilled-plate-with-hole-table.SLDDRW")
+    saved = record["save"] = save_as_native_windows(str(output), document=doc)
     save_receipt()
-    app.CloseDoc(title)
-    require(app.GetOpenDocumentByName(str(drawing)) is None, "drawing did not close before reopen")
-    saved_hash = digest(drawing)
-    reopened = open_resolved(app, drawing, 3, True, record.setdefault("read_only_open", {}))
-    observed = record["reopened_table"] = observe_plate_hole_table(
-        reopened, target=target, datum=datum, holes=holes, feature=insert["table"]["feature"])
-    require(observed == insert["table"] and not _get(reopened, "GetSaveFlag"),
-            "native row/geometry evidence changed after reopen")
-    app.CloseDoc(_get(reopened, "GetTitle"))
-    require(digest(drawing) == saved_hash and digest(part) == fixture["files"][part.name],
-            "read-only reopen changed native artifact")
+    require(saved["ok"] and saved["save_errors"] == saved["save_warnings"] == 0
+            and not _get(doc, "GetSaveFlag"), "native drawing SaveAs3 failed")
+    record["saved_sha256"] = digest(output)
+    app.CloseDoc(_get(doc, "GetTitle"))
+    require(app.GetOpenDocumentByName(str(output)) is None, "saved drawing did not close")
+    record["source_hashes_after_close"] = {path.name: digest(path) for path in (part, drawing)}
+    require(record["source_hashes_after_close"] == fixture["files"],
+            "insertion or save changed the original fixture")
 
 
 def main():

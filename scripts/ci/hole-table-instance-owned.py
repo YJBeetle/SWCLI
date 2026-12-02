@@ -6,6 +6,7 @@ from pathlib import Path
 import time
 
 from gate_support.unit_owned_native import capture
+from swcli.hosts.windows_step_export import _read_native_enum_constants
 
 spec = importlib.util.spec_from_file_location(
     "hole_probe", Path(__file__).with_name("verify-drawing-hole-table-instance.py"))
@@ -17,6 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("fixture-dir", "output-dir", "hole-template", "expected-image", "admission"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--hole-template-sha256", required=True)
     parser.add_argument("--face-z-mm", type=int, choices=(0, 8), required=True)
     args = parser.parse_args()
     args.output_dir.mkdir()
@@ -41,13 +43,22 @@ def main():
         probe.require(owned, "expected an owned CAD")
         handle, record["cad_identity"] = capture(
             probe._get(app, "GetProcessID"), launch, str(args.expected_image), terminate_right=False)
-        checkpoint()
+        with (args.output_dir / "hole-table-admission.json").open("x", encoding="utf-8") as stream:
+            json.dump(record, stream, ensure_ascii=False)
         deadline = time.monotonic() + 20
         while not args.admission.is_file():
             probe.require(time.monotonic() < deadline, "CAD admission timed out")
             time.sleep(.1)
         probe.require(json.loads(args.admission.read_text(encoding="utf-8")) == record["cad_identity"],
                       "external CAD admission differs")
+        record["template_sha256"] = probe.digest(args.hole_template)
+        probe.require(record["template_sha256"] == args.hole_template_sha256,
+                      "installed hole table template hash differs")
+        swconst = args.expected_image.resolve().with_name("swconst.tlb")
+        record["swconst_sha256"] = probe.digest(swconst)
+        enums = {"swViewEntityType_Edge": 1, "swViewEntityType_Vertex": 2}
+        record["view_entity_enum"] = _read_native_enum_constants(swconst, {"swViewEntityType_e": set(enums)})
+        probe.require(record["view_entity_enum"] == enums, "installed drawing entity enums differ")
         probe.run(args, app, record)
         record["ok"] = True
     except Exception as error:
