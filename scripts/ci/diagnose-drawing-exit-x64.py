@@ -19,6 +19,7 @@ from gate_support.unit_owned_native import capture, terminate
 PART = "drilled-plate.SLDPRT"
 DRAWING = "drilled-plate.SLDDRW"
 CASES = ("generate", "part", "drawing")
+HOLE_CASES = ("hole-writer", "hole-reader")
 
 
 def require(value, message):
@@ -229,13 +230,23 @@ def observe_case(args):
         require(record["host"]["Visible"] is True and record["host"]["UserControl"] is True
                 and get(app, "GetDocumentCount") == 0, "expected empty foreground host")
         note("admitted-empty")
+        hole_expected = None
         if args.case == "generate":
             titles = generate_fixture(app, args.fixtures, args.drawing_template, note)
             expected = fixture_digests(args.fixtures)
         else:
             expected = load(args.output.parent / "fixture-sha256.json")
             require(fixture_digests(args.fixtures) == expected, "synthetic fixture bytes differ")
-            titles = reopen_fixtures(app, args.fixtures, args.case, note)
+            if args.case in HOLE_CASES:
+                from gate_support.drawing_hole_x64 import close_targets, input_digests, observe_english_case
+                try:
+                    hole_expected = observe_english_case(args, app, note)
+                except Exception as error:
+                    record["first_error"] = {"type": type(error).__name__, "message": str(error)}
+                    note("hole-first-error")
+                titles = close_targets(app, args.fixtures / args.case)
+            else:
+                titles = reopen_fixtures(app, args.fixtures, args.case, note)
         gc.collect()
         for name, title in titles:
             before = get(app, "GetDocumentCount")
@@ -249,7 +260,10 @@ def observe_case(args):
         require(get(app, "GetDocumentCount") == 0, "post-close CAD catalog is not empty")
         require(fixture_digests(args.fixtures) == expected, "fixture bytes changed during lifecycle")
         record["fixture_sha256"] = expected
-        record["business_complete"] = True
+        if hole_expected is not None:
+            record["hole_file_sha256_after_close"] = input_digests(args.fixtures / args.case, hole_expected)
+            require(record["hole_file_sha256_after_close"] == hole_expected, "English hole case bytes changed on close")
+        record["business_complete"] = "first_error" not in record
         note("empty-catalog")
         if args.case == "generate":
             persist(args.output.parent / "fixture-sha256.json", expected)
@@ -271,9 +285,10 @@ def observe_case(args):
                 break
         require(observe_exit("after-ExitApp"), "CAD did not naturally signal after ExitApp")
         record["cad_exit_code"] = win32process.GetExitCodeProcess(handle)
-        record["success"] = record["cad_exit_code"] == 0
+        record["success"] = record["business_complete"] and record["cad_exit_code"] == 0
     except Exception as error:
-        record["first_error"] = {"type": type(error).__name__, "message": str(error)}
+        key = "cleanup_error" if "first_error" in record else "first_error"
+        record[key] = {"type": type(error).__name__, "message": str(error)}
     finally:
         app = None
         gc.collect()
@@ -376,7 +391,8 @@ def main(argv=None):
     for name in ("output", "fixtures", "expected-image", "drawing-template"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--worker", action="store_true")
-    parser.add_argument("--case", choices=CASES)
+    parser.add_argument("--case", choices=(*CASES, *HOLE_CASES))
+    parser.add_argument("--english-hole-table", action="store_true")
     parser.add_argument("--admission", type=Path)
     args = parser.parse_args(argv)
     if args.worker:
@@ -395,7 +411,10 @@ def main(argv=None):
                "source_commit": os.environ["GITHUB_SHA"], "image_sha256": sha(args.expected_image),
                "python_version": sys.version, "runner_arch": os.environ["RUNNER_ARCH"],
                "drawing_template_sha256": sha(args.drawing_template), "success": False}
-    for case in CASES:
+    summary["scope"] = "english-hole-table-lifecycle-only" if args.english_hole_table else "drawing-exit-only"
+    for case in ((*CASES, *HOLE_CASES) if args.english_hole_table else CASES):
+        if case in HOLE_CASES and not all(row["success"] for row in summary["cases"].values()):
+            return 1
         result = summary["cases"][case] = run_case(args, case, args.output)
         persist(args.output / "matrix.json", summary)
         if not result["observation_complete"] or cad_processes():

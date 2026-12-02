@@ -109,6 +109,29 @@ class DrawingExitX64Tests(unittest.TestCase):
                     terminate.assert_called_once_with(handle, identity)
                     self.assertTrue(result["forced"])
 
+    def test_english_reader_is_never_started_after_nonzero_writer_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            image, template = root / "SLDWORKS.exe", root / "gb.drwdot"
+            image.write_bytes(b"installed")
+            template.write_bytes(b"standard")
+            flags = ["--english-hole-table", "--expected-image", str(image), "--drawing-template", str(template),
+                     "--fixtures", str(root / "fixtures"), "--output", str(root / "receipts")]
+            status = {"success": True, "observation_complete": True}
+            writer = {"success": False, "observation_complete": True, "cad_exit_code": 1}
+            with patch.dict(PROBE.os.environ, RUNNER_ARCH="X64", GITHUB_SHA="c" * 40), (
+                    patch.object(PROBE, "sys", SimpleNamespace(platform="win32", version_info=(3, 14), version="3.14"))), (
+                    patch.object(PROBE, "machine_type", return_value=(0, 0x8664))), (
+                    patch.object(PROBE, "cad_processes", return_value=[])), (
+                    patch.object(PROBE, "run_case", side_effect=[status, status, status, writer])) as phases:
+                self.assertEqual(PROBE.main(flags), 1)
+            self.assertEqual([call.args[1] for call in phases.call_args_list],
+                             ["generate", "part", "drawing", "hole-writer"])
+            summary = PROBE.load(root / "receipts" / "matrix.json")
+            self.assertEqual(summary["scope"], "english-hole-table-lifecycle-only")
+            self.assertEqual(summary["cases"]["hole-writer"]["cad_exit_code"], 1)
+            self.assertFalse(summary["success"])
+
     def test_workflow_never_uploads_cad_or_private_installer_files_from_this_route(self):
         try:
             import yaml
@@ -138,7 +161,7 @@ class DrawingExitX64Tests(unittest.TestCase):
             self.assertIn("profile != 'native_drawing_exit_targeted'", steps[name]["if"])
 
         cleanup = steps["Remove private test inputs and stop services"]["run"]
-        self.assertIn('if ($env:SWCLI_NATIVE_PROFILE -eq "native_drawing_exit_targeted")', cleanup)
+        self.assertIn('if ($env:SWCLI_NATIVE_PROFILE -in @("native_drawing_exit_targeted", "native_drawing_hole_table_targeted"))', cleanup)
         self.assertIn('$cleanupFlags["PrivateInputsOnly"] = $true', cleanup)
         self.assertIn('@cleanupFlags', cleanup)
 
