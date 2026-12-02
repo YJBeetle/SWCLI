@@ -56,6 +56,27 @@ class NativeProfileTests(unittest.TestCase):
             with self.subTest(event=event, ref=ref, inputs=inputs), self.assertRaises(ValueError):
                 PROFILE.resolve(event, ref, inputs)
 
+    def test_x64_drawing_exit_profile_is_exact_manual_and_exclusive(self):
+        ref = PROFILE.DRAWING_EXIT_REF
+        selector = {"native_topology_targeted": True}
+        event = "workflow_dispatch"
+        self.assertEqual(PROFILE.resolve(event, ref, selector), "native_drawing_exit_targeted")
+        self.assertEqual(PROFILE.resolve(event, ref, {}), "portable")
+        self.assertEqual(PROFILE.resolve("push", ref, {}), "portable")
+        self.assertEqual(PROFILE.resolve("push", "refs/tags/v0.2.99", {}), "full")
+        self.assertEqual(PROFILE.resolve(event, PROFILE.FEATURE_REFS["native_topology_targeted"],
+                                         selector), "native_topology_targeted")
+        for event, invalid_ref in (
+            ("push", ref), ("pull_request", ref), ("workflow_dispatch", "refs/tags/v0.2.99"),
+            ("workflow_dispatch", "refs/heads/main"),
+        ):
+            with self.subTest(event=event, ref=invalid_ref), self.assertRaises(ValueError):
+                PROFILE.resolve(event, invalid_ref, selector)
+        for flag in (*PROFILE.FLAGS, *PROFILE.UNITS_FLAGS):
+            if flag not in selector:
+                with self.subTest(flag=flag), self.assertRaises(ValueError):
+                    PROFILE.resolve("workflow_dispatch", ref, {**selector, flag: True})
+
     def test_drawing_lines_workflow_reuses_protected_job_with_exact_wheel(self):
         import yaml
         workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())

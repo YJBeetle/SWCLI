@@ -21,6 +21,7 @@ FEATURE_REFS = {
     "native_revolve_public": "refs/heads/codex/swcli-revolve-feature",
 }
 FLAGS = ("native_full", *FEATURE_REFS)
+DRAWING_EXIT_REF = "refs/heads/codex/drawing-exit-x64-20261202"
 DETAILING_LINES_REF = "refs/heads/codex/docprops-detailing-next"
 UNITS_FLAGS = ("units_calibration", "units_write_calibration", "units_public_acceptance")
 
@@ -61,6 +62,10 @@ def resolve(event, ref, inputs):
         if any(enabled(inputs.get(key, False)) for key in UNITS_FLAGS):
             raise ValueError("assembly readonly public scope is exclusive")
         return "assembly-targets-readonly-public"
+    if scope == "native_topology_targeted" and ref == DRAWING_EXIT_REF:
+        if any(enabled(inputs.get(key, False)) for key in UNITS_FLAGS):
+            raise ValueError("drawing exit diagnostic scope is exclusive")
+        return "native_drawing_exit_targeted"
     if scope in FEATURE_REFS and ref != FEATURE_REFS[scope]:
         raise ValueError("feature profile requires its exact development branch: " + scope)
     return {"native_full": "full", "calibrate_tolerances": "tolerances-calibration",

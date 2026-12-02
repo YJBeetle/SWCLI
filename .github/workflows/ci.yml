@@ -111,7 +111,7 @@ on:
         default: false
         type: boolean
       native_topology_targeted:
-        description: "Bounded readonly topology: original part-reference branch or assembly-targets-readonly-public (exact branch only)"
+        description: "Targeted native probe by exact branch: topology, assembly references, or x64 drawing exit"
         required: false
         default: false
         type: boolean
@@ -407,16 +407,16 @@ jobs:
         run: python scripts/ci/validate-units-route.py
 
   solidworks-e2e:
-    name: ${{ needs.native-profile.outputs.profile == 'assembly-targets-readonly-public' && 'assembly-targets-readonly-public (CLI SDK MCP)' || inputs.units_write_calibration && inputs.units_public_acceptance && 'Public finite units write acceptance' || inputs.units_write_calibration && 'Private finite units write calibration' || inputs.units_calibration && inputs.units_public_acceptance && 'Public units read/CAS acceptance' || inputs.units_calibration && 'Bounded units read/CAS calibration' || inputs.native_topology_targeted && 'Targeted topology reference verification' || inputs.image_quality_public_acceptance && 'Public document Image Quality acceptance' || inputs.image_quality_calibration && 'Internal Document Image Quality calibration' || inputs.line_font_public && 'Public drawing Line Font acceptance' || inputs.line_font_calibration && 'Internal drawing Line Font calibration' || inputs.stl_options_public && 'Public isolated STL options acceptance (bounded scope)' || inputs.stl_options_targeted && 'Isolated STL options calibration (not full acceptance)' || needs.native-profile.outputs.profile == 'tolerances-public' && 'Public document tolerance acceptance' || needs.native-profile.outputs.profile == 'tolerances-calibration' && 'Internal document tolerance calibration' || inputs.native_revolve_public && 'Bounded revolve public CLI acceptance' || inputs.native_revolve_calibration && 'Internal bounded revolve calibration' || 'Complete SOLIDWORKS functional verification' }}
+    name: ${{ needs.native-profile.outputs.profile == 'native_drawing_exit_targeted' && 'Drawing owned-process exit diagnostic (x64)' || needs.native-profile.outputs.profile == 'assembly-targets-readonly-public' && 'assembly-targets-readonly-public (CLI SDK MCP)' || inputs.units_write_calibration && inputs.units_public_acceptance && 'Public finite units write acceptance' || inputs.units_write_calibration && 'Private finite units write calibration' || inputs.units_calibration && inputs.units_public_acceptance && 'Public units read/CAS acceptance' || inputs.units_calibration && 'Bounded units read/CAS calibration' || inputs.native_topology_targeted && 'Targeted topology reference verification' || inputs.image_quality_public_acceptance && 'Public document Image Quality acceptance' || inputs.image_quality_calibration && 'Internal Document Image Quality calibration' || inputs.line_font_public && 'Public drawing Line Font acceptance' || inputs.line_font_calibration && 'Internal drawing Line Font calibration' || inputs.stl_options_public && 'Public isolated STL options acceptance (bounded scope)' || inputs.stl_options_targeted && 'Isolated STL options calibration (not full acceptance)' || needs.native-profile.outputs.profile == 'tolerances-public' && 'Public document tolerance acceptance' || needs.native-profile.outputs.profile == 'tolerances-calibration' && 'Internal document tolerance calibration' || inputs.native_revolve_public && 'Bounded revolve public CLI acceptance' || inputs.native_revolve_calibration && 'Internal bounded revolve calibration' || 'Complete SOLIDWORKS functional verification' }}
     needs: [test, package, tag-policy, native-profile, units-route]
-    if: ${{ always() && github.repository == 'YJBeetle/SWCLI' && needs.native-profile.result == 'success' && needs.test.result == 'success' && needs.package.result == 'success' && (github.event_name != 'workflow_dispatch' || needs.units-route.result == 'success') && ((github.event_name == 'workflow_dispatch' && needs.native-profile.outputs.profile == 'assembly-targets-readonly-public' && github.ref == 'refs/heads/codex/swcli-assembly-mates-active') || (github.event_name == 'workflow_dispatch' && inputs.units_calibration && github.ref == 'refs/heads/codex/docprops-units-expanded') || (github.event_name == 'workflow_dispatch' && inputs.native_topology_targeted && !inputs.native_full && github.ref == 'refs/heads/codex/swcli-topology-references') || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'full' || (github.ref == 'refs/heads/codex/docprops-tolerances' && (needs.native-profile.outputs.profile == 'tolerances-public' || needs.native-profile.outputs.profile == 'tolerances-calibration')))) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'image_quality_calibration' || needs.native-profile.outputs.profile == 'image_quality_public_acceptance')) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'line_font_public' || needs.native-profile.outputs.profile == 'line_font_calibration')) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'stl_options_public' || needs.native-profile.outputs.profile == 'stl_options_targeted')) || (github.event_name == 'workflow_dispatch' && (inputs.native_revolve_calibration || inputs.native_revolve_public) && github.ref == 'refs/heads/codex/swcli-revolve-feature') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.tag-policy.result == 'success')) }}
+    if: ${{ always() && github.repository == 'YJBeetle/SWCLI' && needs.native-profile.result == 'success' && needs.test.result == 'success' && needs.package.result == 'success' && (github.event_name != 'workflow_dispatch' || needs.units-route.result == 'success') && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/drawing-exit-x64-20261202' && needs.native-profile.outputs.profile == 'native_drawing_exit_targeted') || (github.event_name == 'workflow_dispatch' && needs.native-profile.outputs.profile == 'assembly-targets-readonly-public' && github.ref == 'refs/heads/codex/swcli-assembly-mates-active') || (github.event_name == 'workflow_dispatch' && inputs.units_calibration && github.ref == 'refs/heads/codex/docprops-units-expanded') || (github.event_name == 'workflow_dispatch' && inputs.native_topology_targeted && !inputs.native_full && github.ref == 'refs/heads/codex/swcli-topology-references') || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'full' || (github.ref == 'refs/heads/codex/docprops-tolerances' && (needs.native-profile.outputs.profile == 'tolerances-public' || needs.native-profile.outputs.profile == 'tolerances-calibration')))) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'image_quality_calibration' || needs.native-profile.outputs.profile == 'image_quality_public_acceptance')) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'line_font_public' || needs.native-profile.outputs.profile == 'line_font_calibration')) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'stl_options_public' || needs.native-profile.outputs.profile == 'stl_options_targeted')) || (github.event_name == 'workflow_dispatch' && (inputs.native_revolve_calibration || inputs.native_revolve_public) && github.ref == 'refs/heads/codex/swcli-revolve-feature') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.tag-policy.result == 'success')) }}
     runs-on: windows-2025
     permissions:
       contents: read
       actions: read
     timeout-minutes: 120
     concurrency:
-      group: ${{ github.event_name == 'workflow_dispatch' && inputs.units_calibration && format('swcli-units-read-cas-{0}', github.ref) || needs.native-profile.outputs.profile == 'assembly-targets-readonly-public' && format('swcli-assembly-targets-readonly-public-{0}', github.ref) || inputs.native_topology_targeted && format('swcli-topology-targeted-{0}', github.ref) || inputs.image_quality_calibration && format('swcli-image-quality-{0}', github.ref) || inputs.image_quality_public_acceptance && format('swcli-image-quality-public-{0}', github.ref) || inputs.line_font_public && format('swcli-line-font-public-{0}', github.ref) || inputs.line_font_calibration && format('swcli-line-font-calibration-{0}', github.ref) || inputs.stl_options_public && format('swcli-stl-options-public-{0}', github.ref) || inputs.stl_options_targeted && format('swcli-stl-options-{0}', github.ref) || startsWith(needs.native-profile.outputs.profile, 'tolerances-') && format('swcli-tolerance-calibration-{0}', github.ref) || inputs.native_revolve_public && format('swcli-revolve-public-{0}', github.ref) || inputs.native_revolve_calibration && format('swcli-revolve-calibration-{0}', github.ref) || 'swcli-hosted-windows-solidworks' }}
+      group: ${{ github.event_name == 'workflow_dispatch' && inputs.units_calibration && format('swcli-units-read-cas-{0}', github.ref) || needs.native-profile.outputs.profile == 'assembly-targets-readonly-public' && format('swcli-assembly-targets-readonly-public-{0}', github.ref) || needs.native-profile.outputs.profile == 'native_topology_targeted' && format('swcli-topology-targeted-{0}', github.ref) || inputs.image_quality_calibration && format('swcli-image-quality-{0}', github.ref) || inputs.image_quality_public_acceptance && format('swcli-image-quality-public-{0}', github.ref) || inputs.line_font_public && format('swcli-line-font-public-{0}', github.ref) || inputs.line_font_calibration && format('swcli-line-font-calibration-{0}', github.ref) || inputs.stl_options_public && format('swcli-stl-options-public-{0}', github.ref) || inputs.stl_options_targeted && format('swcli-stl-options-{0}', github.ref) || startsWith(needs.native-profile.outputs.profile, 'tolerances-') && format('swcli-tolerance-calibration-{0}', github.ref) || inputs.native_revolve_public && format('swcli-revolve-public-{0}', github.ref) || inputs.native_revolve_calibration && format('swcli-revolve-calibration-{0}', github.ref) || 'swcli-hosted-windows-solidworks' }}
       cancel-in-progress: false
     env:
       SWCLI_NATIVE_PROFILE: ${{ needs.native-profile.outputs.profile }}
@@ -569,6 +569,13 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Select Python for x64 drawing exit control
+        if: ${{ needs.native-profile.outputs.profile == 'native_drawing_exit_targeted' }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          architecture: "x64"
+
       - name: Install built SWCLI wheel
         id: client_install
         shell: powershell
@@ -584,6 +591,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "SWCLI wheel installation failed" }
           python -I scripts/ci/verify-installed.py
           if ($LASTEXITCODE -ne 0) { throw "Installed SWCLI resources are invalid" }
+
+      - name: Compare actual CAD exit codes for synthetic part and drawing
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/drawing-exit-x64-20261202' && needs.native-profile.outputs.profile == 'native_drawing_exit_targeted' }}
+        timeout-minutes: 15
+        shell: powershell
+        run: |
+          $installed = "C:\Program Files\SOLIDWORKS"
+          python -E -s scripts/ci/diagnose-drawing-exit-x64.py `
+            --expected-image "$installed\SLDWORKS.exe" `
+            --drawing-template "$installed\data\templates\gb.drwdot" `
+            --fixtures "$env:RUNNER_TEMP\swcli-drawing-exit-fixtures" `
+            --output "$env:RUNNER_TEMP\swcli-drawing-exit-evidence"
+          if ($LASTEXITCODE -ne 0) { throw "x64 drawing exit comparison failed; inspect actual CAD exit receipts" }
 
       - name: Calibrate bounded revolve candidate (internal evidence only)
         id: revolve_calibration
@@ -871,7 +891,7 @@ jobs:
             Tee-Object -FilePath "$env:PROBE_ROOT\cache-size.txt"
 
       - name: Upload private installer logs
-        if: failure()
+        if: ${{ failure() && needs.native-profile.outputs.profile != 'native_drawing_exit_targeted' }}
         uses: actions/upload-artifact@v7
         with:
           name: swcli-install-logs-${{ github.run_id }}-${{ github.run_attempt }}
@@ -883,10 +903,15 @@ jobs:
         id: native_cleanup
         if: always()
         shell: powershell
-        run: scripts/ci/windows/cleanup-hosted-solidworks.ps1 -PrivateRoot $env:PRIVATE_ROOT -ProbeRoot $env:PROBE_ROOT
+        run: |
+          $cleanupFlags = @{}
+          if ($env:SWCLI_NATIVE_PROFILE -eq "native_drawing_exit_targeted") {
+            $cleanupFlags["PrivateInputsOnly"] = $true
+          }
+          scripts/ci/windows/cleanup-hosted-solidworks.ps1 -PrivateRoot $env:PRIVATE_ROOT -ProbeRoot $env:PROBE_ROOT @cleanupFlags
 
       - name: Summarize public test evidence
-        if: always()
+        if: ${{ always() && needs.native-profile.outputs.profile != 'native_drawing_exit_targeted' }}
         continue-on-error: true
         shell: powershell
         run: |
@@ -969,8 +994,21 @@ jobs:
             --stage "units-public-acceptance=${{ steps.units_public_acceptance.outcome }}" `
             --stage "cleanup=${{ steps.native_cleanup.outcome }}"
 
+      - name: Upload synthetic drawing exit receipts
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/drawing-exit-x64-20261202' && needs.native-profile.outputs.profile == 'native_drawing_exit_targeted' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swcli-drawing-exit-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}\swcli-drawing-exit-evidence\matrix.json
+            ${{ runner.temp }}\swcli-drawing-exit-evidence\fixture-sha256.json
+            ${{ runner.temp }}\swcli-drawing-exit-evidence\*\worker.json
+            ${{ runner.temp }}\swcli-drawing-exit-evidence\*\supervisor.json
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload SWCLI-generated smoke evidence
-        if: always()
+        if: ${{ always() && needs.native-profile.outputs.profile != 'native_drawing_exit_targeted' }}
         uses: actions/upload-artifact@v7
         with:
           name: swcli-windows-hosted-${{ github.run_id }}-${{ github.run_attempt }}
