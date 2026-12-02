@@ -692,6 +692,58 @@ class FontScopeTests(unittest.TestCase):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result("document.font-scope-set", dict(result, linear=invalid, observed_linear=invalid))
 
+    def test_linear_decorations_preserve_display_and_allow_only_single_enable(self):
+        for field, member in (("underline", "Underline"), ("strikeout", "Strikeout")):
+            with self.subTest(field=field):
+                self.modified = False
+                self.objects.clear()
+                self.document.SetSaveFlag.reset_mock()
+                self.extension.SetUserPreferenceTextFormat.reset_mock()
+                request = dict(self.prepare_linear_write(style_edit=True), field=field, value=True)
+                args = build_parser().parse_args([
+                    "document", "font-scope-set", "linear", field, "true",
+                    "--if-fonts", json.dumps(request["expected_fonts"]), "--if-linear", json.dumps(request["expected_linear"]),
+                    "--document", self.entry.document_id, "--if-update-stamp", "7", "--lease", self.lease["lease_id"], "--json",
+                ])
+                self.assertEqual(_typed_operation(args)[1], request)
+                context = dict(document_id=self.entry.document_id, expected_update_stamp=7, lease_id=self.lease["lease_id"])
+                for invalid in (1, 0, "true"):
+                    with self.assertRaises(ValueError):
+                        validate_operation_request("document.font-scope-set", dict(request, value=invalid), **context)
+                initial = self.operation("document.font-scope-set", dict(request, value=False))
+                self.assertTrue(initial["ok"], initial)
+                self.assertFalse(initial["changed"])
+                validate_operation_result("document.font-scope-set", initial)
+                self.assert_no_mutation()
+
+                local = deepcopy(self.local)
+                result = self.operation("document.font-scope-set", request)
+                self.assertTrue(result["ok"], result)
+                self.assertTrue(result["changed"])
+                final = dict(request["expected_linear"], **{field: True})
+                self.assertEqual(result["linear"], final)
+                self.assertEqual(result["before"], result["fonts"])
+                self.assertEqual(self.local, local)
+                self.assertEqual((self.inherited_display.text, self.inherited_display.height), (" 1.57 ", 0.0035))
+                self.assertEqual([write for obj in self.objects for write in obj.writes], [(member, True)])
+                self.assertEqual(self.extension.SetUserPreferenceTextFormat.call_args.args[:2], (1, 206))
+                validate_operation_result("document.font-scope-set", result)
+                matching = self.operation("document.font-scope-set", dict(request, expected_linear=final))
+                self.assertTrue(matching["ok"], matching)
+                self.assertFalse(matching["changed"])
+                validate_operation_result("document.font-scope-set", matching)
+                self.modified = False
+                for rejected_field, value in ((field, False), ("height_mm", 4.5), ("height_points", 22), ("typeface", "Arial")):
+                    refused = self.operation("document.font-scope-set", dict(request, field=rejected_field, value=value, expected_linear=final))
+                    self.assertEqual(refused["error"]["type"], "DocumentFontScopeNotCalibrated")
+                    self.assertEqual(refused["mutation"], {"attempted": False, "may_have_changed": False})
+                self.extension.SetUserPreferenceTextFormat.assert_called_once()
+                self.document.SetSaveFlag.assert_called_once()
+                for drift in ({"height_points": 14}, {"height_mode": "points"}, {"bold": True}):
+                    invalid = dict(final, **drift)
+                    with self.assertRaises(OperationResultInvalid):
+                        validate_operation_result("document.font-scope-set", dict(result, linear=invalid, observed_linear=invalid))
+
     def test_linear_italic_requires_separate_cas_and_measured_persistent_profile(self):
         request = dict(self.prepare_linear_write(style_edit=True), field="italic", value=True)
         changed = deepcopy(request["expected_fonts"])

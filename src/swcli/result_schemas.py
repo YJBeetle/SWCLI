@@ -21,6 +21,7 @@ from .document_font_scopes import (
     DRAWING_FONT_CAS, DRAWING_FONT_WRITE_VALUES, FONT_SCOPES, GENERAL_TABLE_HEIGHT_MM_TRANSITION,
     GENERAL_TABLE_SCOPE, GENERAL_TABLE_TYPEFACES, FONT_WRITE_SCOPES, LINEAR_SCOPE, LINEAR_HEIGHT_MM_TRANSITION,
     drawing_typeface_snapshot_supported, linear_height_mm_snapshot_supported,
+    LINEAR_DECORATION_FIELDS, linear_decoration_snapshot_supported,
     LINEAR_BOLD_TRANSITION, LINEAR_ITALIC_TRANSITION, linear_bold_snapshot_supported,
     linear_italic_snapshot_supported, linear_points_source_supported, linear_points_target_supported,
     font_schema, font_scopes_schema, general_table_height_mm_snapshot_supported,
@@ -2172,7 +2173,7 @@ _RESULT_FIELDS["feature.revolve"] = (
 _DOCUMENT_PREFERENCE_OPERATIONS = (
     "document.annotation-font", "document.annotation-font-set",
     "document.display-options", "document.display-option-set",
-    "document.drafting-standard", "document.drafting-standard-set",
+    "document.drafting-standard", "document.drafting-standard-set", "document.drafting-standard-identity",
 )
 for _preference_operation in _DOCUMENT_PREFERENCE_OPERATIONS:
     _preference_fields, _preference_required = document_preference_result_fields(_preference_operation)
@@ -3853,6 +3854,10 @@ def validate_operation_result(name: str, result: Any) -> None:
                 elif scope == LINEAR_SCOPE and field == "bold":
                     supported = linear_bold_snapshot_supported
                     transition = LINEAR_BOLD_TRANSITION
+                elif scope == LINEAR_SCOPE and field in LINEAR_DECORATION_FIELDS:
+                    def supported(font):
+                        return linear_decoration_snapshot_supported(font, field)
+                    transition = (False, True)
                 elif scope == LINEAR_SCOPE and field == "italic":
                     supported = linear_italic_snapshot_supported
                     transition = LINEAR_ITALIC_TRANSITION
