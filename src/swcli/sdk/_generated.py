@@ -166,6 +166,66 @@ class DrawingBomOperations:
         return cast("Response[models.DrawingBomInsertResult]", self._client._execute('drawing.bom.insert', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+class DrawingHoleTableOperations:
+    def __init__(self, client: Dispatcher) -> None:
+        self._client = client
+
+    def inspect(self, *, sheet: str, parent_view: str, configuration: str, source_document_id: str, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DrawingHoleTableInspectResult]:
+        """drawing.hole-table.inspect; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sheet'] = sheet
+        parameters['parent_view'] = parent_view
+        parameters['configuration'] = configuration
+        parameters['source_document_id'] = source_document_id
+        return cast("Response[models.DrawingHoleTableInspectResult]", self._client._execute('drawing.hole-table.inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def insert(self, *, sheet: str, parent_view: str, configuration: str, source_document_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingHoleTableInsertResult]:
+        """drawing.hole-table.insert; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sheet'] = sheet
+        parameters['parent_view'] = parent_view
+        parameters['configuration'] = configuration
+        parameters['source_document_id'] = source_document_id
+        return cast("Response[models.DrawingHoleTableInsertResult]", self._client._execute('drawing.hole-table.insert', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+class DrawingRevisionTableOperations:
+    def __init__(self, client: Dispatcher) -> None:
+        self._client = client
+
+    def inspect(self, *, sheet: str, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DrawingRevisionTableInspectResult]:
+        """drawing.revision-table.inspect; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sheet'] = sheet
+        return cast("Response[models.DrawingRevisionTableInspectResult]", self._client._execute('drawing.revision-table.inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def insert(self, *, sheet: str, template: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingRevisionTableInsertResult]:
+        """drawing.revision-table.insert; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sheet'] = sheet
+        parameters['template'] = template
+        return cast("Response[models.DrawingRevisionTableInsertResult]", self._client._execute('drawing.revision-table.insert', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def edit(self, *, sheet: str, expected_text: str, replacement: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingRevisionTableEditResult]:
+        """drawing.revision-table.edit; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sheet'] = sheet
+        parameters['expected_text'] = expected_text
+        parameters['replacement'] = replacement
+        return cast("Response[models.DrawingRevisionTableEditResult]", self._client._execute('drawing.revision-table.edit', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def print_pdf(self, *, sheet: str, output: str, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DrawingRevisionTablePrintPdfResult]:
+        """drawing.revision-table.print-pdf; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sheet'] = sheet
+        parameters['output'] = output
+        return cast("Response[models.DrawingRevisionTablePrintPdfResult]", self._client._execute('drawing.revision-table.print-pdf', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class AssemblyOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
@@ -849,6 +909,8 @@ class DrawingOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
         self.bom = DrawingBomOperations(client)
+        self.hole_table = DrawingHoleTableOperations(client)
+        self.revision_table = DrawingRevisionTableOperations(client)
 
     def detail(self, *, sheet: str, parent_view: str, source_path: str, configuration: str, label: str, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.DrawingDetailResult]:
         """drawing.detail; runtime validation enforces bounds, conditions and context."""

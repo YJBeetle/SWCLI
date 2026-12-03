@@ -21,6 +21,7 @@ from .. import PROTOCOL_VERSION, __version__
 from ..secure_transport import ServerSecurity, HANDSHAKE_SECONDS
 from ..hosts.windows import PROG_ID, _com_value, wait_windows_host_ready
 from ..hosts.native_trace import trace_native_request
+from ..drawing_table_instances import REVISION_PRINT, WRITE_OPERATIONS as DRAWING_INSTANCE_WRITES
 from ..hosts.native_sequence import NativeCommandRestoreFailed, native_api_sequence
 from ..hosts.com_errors import (
     TRANSIENT_COM_HRESULTS,
@@ -159,7 +160,18 @@ def _preserve_preference_receipt(response, operation, result, error):
 
 def _preserve_table_or_detail_receipt(response, operation, result, error):
     """Retain this request's trusted table or detail mutation after a worker late fault."""
-    if (operation not in (*TABLE_WRITE_OPERATIONS, "drawing.bom.insert", "drawing.bom.edit",
+    if (operation == REVISION_PRINT and isinstance(result, dict) and result.get("action") == operation
+            and type(result.get("print_attempted")) is bool):
+        partial = dict(result, ok=False)
+        partial.setdefault("error", {"type": type(error).__name__, "message": _safe_error_text(error)})
+        try:
+            validate_operation_result(operation, partial)
+        except Exception:
+            partial = {"ok": False, "action": operation, "print_attempted": result["print_attempted"],
+                       "error": partial["error"]}
+        response["result"] = partial
+        return response
+    if (operation not in (*TABLE_WRITE_OPERATIONS, *DRAWING_INSTANCE_WRITES, "drawing.bom.insert", "drawing.bom.edit",
                           "drawing.detail-create", "drawing.section-create", "drawing.detail-label-set")
             or not isinstance(result, dict)
             or type(result.get("action")) is not str or result["action"] != operation):

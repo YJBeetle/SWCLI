@@ -8,6 +8,7 @@ from math import isfinite
 from re import fullmatch, search
 from typing import Any, Dict, Optional
 
+from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .revolve_geometry import OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, STANDARD_PLANE_REVOLVE_ANGLE
@@ -200,6 +201,23 @@ _DRAWING_SECTION_GEOMETRY = {
 }
 
 
+_REVISION_INSTANCE_TARGET = {"sheet": _string(minLength=1, maxLength=256)}
+_HOLE_INSTANCE_TARGET = {
+    **_REVISION_INSTANCE_TARGET,
+    "parent_view": _string(minLength=1, maxLength=256),
+    "configuration": _string(minLength=1, maxLength=256),
+    "source_document_id": _string(pattern=r"^d-[a-z0-9]{6}$"),
+}
+
+
+def _drawing_instance(name, properties, description):
+    writes = name in instance.WRITE_OPERATIONS
+    spec = _operation(name, properties, required=tuple(properties), document_id="required",
+                      expected_update_stamp="required", lease_id="required" if writes else "optional",
+                      temporary_activation=writes, description=description)
+    return replace(spec, lease_guarded=True)
+
+
 OPERATION_CATALOG: Dict[str, OperationSpec] = {
     "daemon.health": _operation("daemon.health"),
     "daemon.runtime-status": _operation("daemon.runtime-status"),
@@ -241,6 +259,31 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         document_id="required", expected_update_stamp="required", lease_id="required",
         temporary_activation=True,
         description="Insert one unsplit parts-only BOM using a named assembly view and explicit host template.",
+    ),
+    instance.HOLE_INSPECT: _drawing_instance(
+        instance.HOLE_INSPECT, _HOLE_INSTANCE_TARGET,
+        "Inspect the Simplified Chinese IPS hole table on the verified drilled plate front view.",
+    ),
+    instance.HOLE_INSERT: _drawing_instance(
+        instance.HOLE_INSERT, _HOLE_INSTANCE_TARGET,
+        "Insert one Simplified Chinese IPS hole table on the verified drilled plate front view.",
+    ),
+    instance.REVISION_INSPECT: _drawing_instance(
+        instance.REVISION_INSPECT, _REVISION_INSTANCE_TARGET,
+        "Inspect revision A and the native rows on the named A4 drawing sheet.",
+    ),
+    instance.REVISION_INSERT: _drawing_instance(
+        instance.REVISION_INSERT, {**_REVISION_INSTANCE_TARGET, "template": _string(minLength=1, maxLength=1024)},
+        "Insert one revision table and initial revision A using an explicit template at the lower sheet margin.",
+    ),
+    instance.REVISION_EDIT: _drawing_instance(
+        instance.REVISION_EDIT, {**_REVISION_INSTANCE_TARGET, "expected_text": _string(maxLength=128),
+                                 "replacement": _string(minLength=1, maxLength=128)},
+        "Replace the literal description of revision A after comparing its raw and displayed text.",
+    ),
+    instance.REVISION_PRINT: _drawing_instance(
+        instance.REVISION_PRINT, {**_REVISION_INSTANCE_TARGET, "output": _string(minLength=1, maxLength=1024)},
+        "Print a saved, resolved read-only revision drawing using the verified Microsoft Print to PDF queue.",
     ),
     "drawing.detail": _operation(
         "drawing.detail", _DRAWING_DETAIL_TARGET, required=tuple(_DRAWING_DETAIL_TARGET),
@@ -1356,6 +1399,13 @@ def validate_operation_request(
         array = parameters.get("components", parameters.get("target_ids", []))
         if len(set(array)) != len(array):
             raise ValueError("assembly target names/handles must be unique")
+    if operation in instance.OPERATIONS:
+        if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
+            raise ValueError("drawing table instances require an explicit d-... document_id")
+        if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+            raise ValueError("drawing table instances require a nonnegative integer expected_update_stamp")
+        if lease_id is not None and (type(lease_id) is not str or fullmatch(r"l-[a-z0-9]{12}", lease_id) is None):
+            raise ValueError("drawing table instances require an exact l-... lease token")
     if operation in ("drawing.bom.list", "drawing.bom.insert", "drawing.bom.edit"):
         if type(document_id) is not str or search(r"^d-[a-z0-9]{6}\Z", document_id) is None:
             raise ValueError("drawing BOM requires an explicit d-... document_id")

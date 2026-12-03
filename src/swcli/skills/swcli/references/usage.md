@@ -679,6 +679,42 @@ Save-as does not copy model references. Keep source files available, close and
 reopen the saved drawing with task authority, then check native state and export.
 No public view inspection/editing command is implied by creation support.
 
+## Hole and revision table instances
+
+Discover each operation through `capabilities --operation OPERATION --json`.
+The Python SDK exposes `client.drawing.hole_table` and
+`client.drawing.revision_table`. In MCP, use `capabilities` followed by
+`execute` with the same operation names and parameters.
+
+```bash
+swcli drawing hole-table insert PART_ID --document DRAWING_ID --sheet Sheet1 \
+  --parent-view FRONT_VIEW --configuration CONFIGURATION --if-update-stamp STAMP --lease LEASE_ID --json
+swcli drawing hole-table inspect PART_ID --document DRAWING_ID --sheet Sheet1 \
+  --parent-view FRONT_VIEW --configuration CONFIGURATION --if-update-stamp STAMP --json
+
+swcli drawing revision-table insert --document DRAWING_ID --sheet Sheet1 \
+  --template HOST_STANDARD_REVISION_BLOCK --if-update-stamp STAMP --lease LEASE_ID --json
+swcli drawing revision-table edit --document DRAWING_ID --sheet Sheet1 \
+  --expected-text "" --replacement "Checked" --if-update-stamp STAMP --lease LEASE_ID --json
+swcli drawing revision-table inspect --document DRAWING_ID --sheet Sheet1 --if-update-stamp STAMP --json
+swcli drawing revision-table print-pdf --document DRAWING_ID --sheet Sheet1 \
+  --output NEW_ABSOLUTE_HOST_PDF --if-update-stamp STAMP --json
+```
+
+These instances use native Windows x64 SOLIDWORKS 2025 SP5. The hole chart
+supports the verified Simplified Chinese two-hole rectangular plate in an
+IPS drawing with a 2:1 front view and three resolved views of the supplied
+part. The revision block supports a single A4 sheet with revision A and
+the installed Simplified Chinese standard revision block template. Writes
+return the current drawing stamp. Save explicitly before reopening.
+
+For revision PDF, first reopen the saved drawing and its source part
+resolved and read-only. The drawing must be active, with four resolved
+model views and the visible revision table clear of those views. Microsoft
+Print to PDF must already be the default, idle local queue. Give a fresh
+absolute output path. The receipt gives the PDF SHA-256 and records whether
+the transient print job was observed.
+
 ## Export and recover
 
 ### Single-edge fillet

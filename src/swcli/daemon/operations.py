@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from .. import drawing_table_instances as instance
 from ..weldment_contract import WELDMENT_OPERATION
 from ..revolve_geometry import (STANDARD_PLANE_REVOLVE_ANGLE, offset_revolve_intent,
                                public_revolve_intent_supported)
@@ -369,6 +370,46 @@ def drawing_bom_insert(context: OperationContext, values: Dict[str, Any]) -> Dic
             result.setdefault("error", error)
             result["cleanup_errors"].append({"stage": "refresh-drawing-key", "error": error})
     return result
+
+
+def _drawing_table_instance(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_drawing_table_instances import hole_table_windows, revision_table_windows
+    from ..hosts.windows_revision_virtual_print import print_revision_pdf_windows
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+
+    def check_target():
+        state = context.documents.describe(context.entry, session_id=context.session_id)
+        if state.get("update_stamp") != context.expected_update_stamp:
+            raise DocumentUpdateConflict("drawing update stamp changed before the table operation")
+        context.documents.require_lease(context.entry, session_id=context.session_id, lease_id=context.lease_id)
+
+    parameters = dict(values)
+    native = dict(app=context.app, document=context.entry.document)
+    if context.operation in instance.HOLE_OPERATIONS:
+        source = context.documents.resolve(parameters.pop("source_document_id"), session_id=context.session_id)
+        result = hole_table_windows(context.operation, source=source.document, check_target=check_target,
+                                    **native, **parameters)
+    elif context.operation == instance.REVISION_PRINT:
+        result = print_revision_pdf_windows(**native, **parameters)
+    else:
+        result = revision_table_windows(context.operation, check_target=check_target, **native, **parameters)
+    result["action"] = context.operation
+    if context.operation in instance.WRITE_OPERATIONS:
+        return result
+    try:
+        return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+    except Exception as exc:
+        if context.operation != instance.REVISION_PRINT:
+            raise
+        result["ok"] = False
+        result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})
+        return result
+
+
+for _table_operation in instance.OPERATIONS:
+    _HANDLERS[_table_operation.replace(".", "_").replace("-", "_")] = _drawing_table_instance
 
 
 @_register_handler
@@ -2392,7 +2433,7 @@ def execute_operation(
             documents.resolve_sketch(context.entry, values["path_sketch_id"])
         if "feature_id" in values:
             documents.resolve_feature(context.entry, values["feature_id"])
-        if operation in ("drawing.standard-views", "drawing.bom.insert"):
+        if operation in ("drawing.standard-views", "drawing.bom.insert", *instance.HOLE_OPERATIONS):
             from .documents import DocumentLeaseConflict
 
             source = documents.resolve(values["source_document_id"], session_id=session_id)
@@ -2475,6 +2516,10 @@ def execute_operation(
         try:
             return _with_document(result, documents, context.entry, session_id=session_id)
         except Exception as exc:
+            if operation in instance.WRITE_OPERATIONS:
+                result["ok"] = False
+                result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})
+                return result
             if operation in ("drawing.bom.insert", "drawing.bom.edit"):
                 result["ok"] = False
                 result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})

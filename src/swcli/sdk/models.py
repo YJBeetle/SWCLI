@@ -398,6 +398,168 @@ class DrawingBomInsertResult(_DrawingBomInsertResultRequired, total=False):
     cleanup_errors: List[DrawingBomEditResultCleanupErrorsItem]
 
 
+class DrawingHoleTableInspectParameters(TypedDict):
+    sheet: str
+    parent_view: str
+    configuration: str
+    source_document_id: str
+
+
+class DrawingHoleTableInspectResultTableHolesItem(TypedDict):
+    tag: str
+    x_mm: float
+    y_mm: float
+    diameter_mm: float
+
+
+class DrawingHoleTableInspectResultTable(TypedDict):
+    feature: str
+    rows: List[List[str]]
+    raw_rows: List[List[str]]
+    location_use_document_precision: bool
+    location_precision: int
+    holes: List[DrawingHoleTableInspectResultTableHolesItem]
+
+
+class _DrawingHoleTableInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.hole-table.inspect']
+
+
+class DrawingHoleTableInspectResult(_DrawingHoleTableInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet: str
+    view_name: str
+    table: DrawingHoleTableInspectResultTable
+
+
+class DrawingHoleTableInsertParameters(TypedDict):
+    sheet: str
+    parent_view: str
+    configuration: str
+    source_document_id: str
+
+
+class _DrawingHoleTableInsertResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.hole-table.insert']
+
+
+class DrawingHoleTableInsertResult(_DrawingHoleTableInsertResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet: str
+    view_name: str
+    table: DrawingHoleTableInspectResultTable
+    mutation: DrawingBomEditResultMutation
+    cleanup_errors: List[DocumentCreateResultError]
+
+
+class DrawingRevisionTableInspectParameters(TypedDict):
+    sheet: str
+
+
+class DrawingRevisionTableInspectResultTableRevisionsItem(TypedDict):
+    id: int
+    row: int
+    revision: str
+
+
+class DrawingRevisionTableInspectResultTable(TypedDict):
+    columns: List[int]
+    rows: List[List[str]]
+    revisions: List[DrawingRevisionTableInspectResultTableRevisionsItem]
+
+
+class _DrawingRevisionTableInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.revision-table.inspect']
+
+
+class DrawingRevisionTableInspectResult(_DrawingRevisionTableInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet: str
+    table: DrawingRevisionTableInspectResultTable
+
+
+class DrawingRevisionTableInsertParameters(TypedDict):
+    sheet: str
+    template: str
+
+
+class _DrawingRevisionTableInsertResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.revision-table.insert']
+
+
+class DrawingRevisionTableInsertResult(_DrawingRevisionTableInsertResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet: str
+    table: DrawingRevisionTableInspectResultTable
+    mutation: DrawingBomEditResultMutation
+    row_attempted: bool
+
+
+class DrawingRevisionTableEditParameters(TypedDict):
+    sheet: str
+    expected_text: str
+    replacement: str
+
+
+class _DrawingRevisionTableEditResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.revision-table.edit']
+
+
+class DrawingRevisionTableEditResult(_DrawingRevisionTableEditResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet: str
+    table: DrawingRevisionTableInspectResultTable
+    mutation: DrawingBomEditResultMutation
+    changed: bool
+    save_flag_attempted: bool
+
+
+class DrawingRevisionTablePrintPdfParameters(TypedDict):
+    sheet: str
+    output: str
+
+
+class _DrawingRevisionTablePrintPdfResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.revision-table.print-pdf']
+
+
+class DrawingRevisionTablePrintPdfResult(_DrawingRevisionTablePrintPdfResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet: str
+    output: str
+    printer: Literal['Microsoft Print to PDF']
+    print_attempted: bool
+    size_bytes: int
+    sha256: str
+    queue_evidence: Literal['matched_exact_job', 'no_job_seen']
+    queue_error: DocumentCreateResultError
+    source_unchanged: bool
+
+
 class DrawingDetailParameters(TypedDict):
     sheet: str
     parent_view: str

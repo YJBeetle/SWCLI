@@ -403,7 +403,48 @@ _BOM_TABLE = _object({
 }, ("name", "model", "configuration", "matching_views", "columns", "rows"))
 _BOM_OBSERVATION = {"sheet_name": STRING, "tables": {"type": "array", "items": _BOM_TABLE, "maxItems": 1}}
 
+_DRAWING_INSTANCE_MUTATION = _object(
+    {"attempted": BOOL, "may_have_changed": BOOL}, ("attempted", "may_have_changed"))
+_DRAWING_INSTANCE_ROWS = {"type": "array", "items": STRING_LIST, "maxItems": 16}
+_REVISION_INSTANCE_TABLE = _object({
+    "columns": {"type": "array", "items": INTEGER, "maxItems": 12},
+    "rows": _DRAWING_INSTANCE_ROWS,
+    "revisions": {"type": "array", "items": _object(
+        {"id": INTEGER, "row": INTEGER, "revision": STRING}, ("id", "row", "revision"))},
+}, ("columns", "rows", "revisions"))
+_HOLE_INSTANCE_TABLE = _object({
+    "feature": STRING, "rows": _DRAWING_INSTANCE_ROWS, "raw_rows": _DRAWING_INSTANCE_ROWS,
+    "location_use_document_precision": BOOL, "location_precision": INTEGER,
+    "holes": {"type": "array", "minItems": 2, "maxItems": 2, "items": _object(
+        {"tag": STRING, "x_mm": NUMBER, "y_mm": NUMBER, "diameter_mm": NUMBER},
+        ("tag", "x_mm", "y_mm", "diameter_mm"))},
+}, ("feature", "rows", "raw_rows", "location_use_document_precision", "location_precision", "holes"))
+_HOLE_INSTANCE = {"sheet": STRING, "view_name": STRING, "table": _HOLE_INSTANCE_TABLE}
+_REVISION_INSTANCE = {"sheet": STRING, "table": _REVISION_INSTANCE_TABLE}
+
 _RESULT_FIELDS = {
+    "drawing.hole-table.inspect": (_HOLE_INSTANCE, ("document", *_HOLE_INSTANCE)),
+    "drawing.hole-table.insert": ({
+        **_HOLE_INSTANCE, "mutation": _DRAWING_INSTANCE_MUTATION,
+        "cleanup_errors": {"type": "array", "items": ERROR},
+    }, ("document", *_HOLE_INSTANCE, "mutation")),
+    "drawing.revision-table.inspect": (_REVISION_INSTANCE, ("document", *_REVISION_INSTANCE)),
+    "drawing.revision-table.insert": ({
+        **_REVISION_INSTANCE, "mutation": _DRAWING_INSTANCE_MUTATION, "row_attempted": BOOL,
+    }, ("document", *_REVISION_INSTANCE, "mutation", "row_attempted")),
+    "drawing.revision-table.edit": ({
+        **_REVISION_INSTANCE, "mutation": _DRAWING_INSTANCE_MUTATION,
+        "changed": BOOL, "save_flag_attempted": BOOL,
+    }, ("document", *_REVISION_INSTANCE, "mutation", "changed")),
+    "drawing.revision-table.print-pdf": ({
+        "sheet": STRING, "output": STRING, "printer": {"const": "Microsoft Print to PDF"},
+        "print_attempted": BOOL, "size_bytes": {"type": "integer", "minimum": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "queue_evidence": {"enum": ["matched_exact_job", "no_job_seen"]}, "queue_error": ERROR,
+        "source_unchanged": BOOL,
+    }, ("document", "sheet", "output", "printer", "print_attempted", "size_bytes", "sha256",
+        "queue_evidence", "source_unchanged")),
+
     "drawing.bom.list": ({**_BOM_OBSERVATION, "read_only": BOOL}, ("document", "sheet_name", "tables", "read_only")),
     "drawing.bom.edit": ({
         **_BOM_OBSERVATION,
@@ -2232,6 +2273,14 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name in ("drawing.hole-table.insert", "drawing.revision-table.insert"):
+        schema["then"]["properties"] = {
+            "mutation": {"properties": {"attempted": {"const": True}, "may_have_changed": {"const": True}}},
+        }
+        if name == "drawing.revision-table.insert":
+            schema["then"]["properties"]["row_attempted"] = {"const": True}
+    if name == "drawing.revision-table.print-pdf":
+        schema["then"]["properties"] = {"source_unchanged": {"const": True}, "print_attempted": {"const": True}}
     if name == "feature.set-revolve-angle":
         schema["required"].extend(("feature_id", "mutation"))
         schema["then"]["properties"] = {

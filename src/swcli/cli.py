@@ -251,7 +251,7 @@ def build_parser() -> argparse.ArgumentParser:
             help="active l-... lease token for this document operation",
         )
 
-    drawing_parser = subcommands.add_parser("drawing", help="work with drawing views and BOMs")
+    drawing_parser = subcommands.add_parser("drawing", help="work with drawing views and table instances")
     drawing_commands = drawing_parser.add_subparsers(dest="drawing_command", required=True)
     views_parser = drawing_commands.add_parser("standard-views", help="insert verified standard views of a saved model")
     views_parser.add_argument("source_document_id", help="explicit source d-... document ID")
@@ -282,6 +282,29 @@ def build_parser() -> argparse.ArgumentParser:
     bom_insert.add_argument("--template", required=True)
     bom_insert.add_argument("--x-mm", type=float, required=True)
     bom_insert.add_argument("--y-mm", type=float, required=True)
+
+    for family, actions in (("hole-table", ("inspect", "insert")),
+                            ("revision-table", ("inspect", "insert", "edit", "print-pdf"))):
+        table = drawing_commands.add_parser(family, help=f"work with native {family} instances")
+        table_actions = table.add_subparsers(dest="table_action", required=True)
+        for action in actions:
+            entry = table_actions.add_parser(action)
+            entry.add_argument("--document", dest="document_id", required=True)
+            entry.add_argument("--if-update-stamp", type=int, required=True, dest="expected_update_stamp")
+            entry.add_argument("--sheet", required=True)
+            entry.add_argument("--json", action="store_true", dest="as_json")
+            add_lease_token(entry, required=action in ("insert", "edit"))
+            if family == "hole-table":
+                entry.add_argument("source_document_id", help="explicit referenced part d-... document ID")
+                entry.add_argument("--parent-view", required=True)
+                entry.add_argument("--configuration", required=True)
+            elif action == "insert":
+                entry.add_argument("--template", required=True, help="absolute native revision-table template path")
+            elif action == "edit":
+                entry.add_argument("--expected-text", required=True)
+                entry.add_argument("--replacement", required=True)
+            elif action == "print-pdf":
+                entry.add_argument("--output", required=True, help="new absolute PDF path on the host")
 
     for command in ("detail", "detail-create", "detail-label-set", "section", "section-create"):
         detail_parser = drawing_commands.add_parser(command)
@@ -1833,6 +1856,16 @@ def _typed_operation(
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "drawing":
+        if args.drawing_command in ("hole-table", "revision-table"):
+            fields = ("sheet",)
+            if args.drawing_command == "hole-table":
+                fields += ("source_document_id", "parent_view", "configuration")
+            else:
+                fields += {"inspect": (), "insert": ("template",),
+                           "edit": ("expected_text", "replacement"), "print-pdf": ("output",)}[args.table_action]
+            parameters = {key: getattr(args, key) for key in fields}
+            return (f"drawing.{args.drawing_command}.{args.table_action}", parameters, args.as_json,
+                    args.document_id, args.expected_update_stamp, args.lease_id)
         if args.drawing_command == "bom":
             fields = {
                 "list": (),
