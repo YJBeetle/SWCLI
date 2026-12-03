@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 from runpy import run_path
 import shutil
@@ -232,7 +233,7 @@ def main():
     cli = (sys.executable, "-I", "-X", "utf8", "-B", "-m", "swcli")
     gate = TableGate(directory=args.output_dir, host_directory=str(args.output_dir), cli=cli,
                      endpoint=args.endpoint, request_timeout_seconds=60)
-    gate.record.update(phase=args.phase, source_head=args.source_head, native_suite=args.suite)
+    gate.record.update(phase=args.phase, source_head=args.source_head, native_suite=args.suite, gate_pid=os.getpid())
     gate.record_path.touch(exist_ok=False)
     try:
         host = gate.record["host"] = gate.health()["host"]

@@ -42,7 +42,14 @@ def invoke(args):
 
     daemon = gate = handle = identity = None
     endpoint = port = None
-    python = [sys.executable, "-I", "-X", "utf8", "-B"]
+    venv_executable = Path(sys.executable).resolve(strict=True)
+    base_executable = Path(sys._base_executable).resolve(strict=True)
+    require(not base_executable.samefile(venv_executable)
+            and venv_executable.parent == (Path(sys.prefix) / "Scripts").resolve(),
+            "expected the installed Windows venv and its separate base interpreter")
+    python = [str(base_executable), "-I", "-X", "utf8", "-B"]
+    launch_environment = {**os.environ, "__PYVENV_LAUNCHER__": str(venv_executable)}
+    report["base_python"], report["venv_python"] = str(base_executable), str(venv_executable)
     try:
         require(solidworks_process_ids() == [], "preexisting SOLIDWORKS prevents owned admission")
         with socket.socket() as reservation:
@@ -50,7 +57,7 @@ def invoke(args):
             port = reservation.getsockname()[1]
         endpoint = f"127.0.0.1:{port}"
         launch = time.time()
-        env = {**os.environ, "SWCLI_TRACE_NATIVE_CALLS": "1"}
+        env = {**launch_environment, "SWCLI_TRACE_NATIVE_CALLS": "1"}
         daemon = start([*python, "-u", "-m", "swcli", "daemon", "serve", "--host", "127.0.0.1",
                         "--port", str(port), "--startup-timeout", "120", "--tray", "off", "--visible"],
                        "daemon", env=env)
@@ -80,10 +87,13 @@ def invoke(args):
             command.extend(("--revision-template", str(args.revision_template)))
         if args.writer_directory is not None:
             command.extend(("--writer-directory", str(args.writer_directory)))
-        gate = start(command, "gate")
+        gate = start(command, "gate", env=launch_environment)
+        report["gate_pid"] = gate.pid
         report["gate_exit"] = gate.wait(timeout=480)
-        require(report["gate_exit"] == 0 and json.loads((gate_dir / "modeling.json").read_text(encoding="utf-8"))["success"],
-                "public drawing table gate failed, see the gate's original receipt")
+        require(report["gate_exit"] == 0, "public drawing table gate failed, see the gate's original receipt")
+        receipt = json.loads((gate_dir / "modeling.json").read_text(encoding="utf-8"))
+        require(receipt["success"] and receipt["gate_pid"] == gate.pid,
+                "gate receipt did not bind to the retained worker PID")
     except Exception as error:
         record_error("business", error)
     finally:
