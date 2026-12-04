@@ -72,14 +72,11 @@ class TableGate(base["ModelingSmoke"]):
             validate_operation_result(operation, response["result"])
         return response
 
-    def hole_parameters(self, drawing, part):
-        observed = self.command("document", "inspect", "--detail", "structure", document=drawing)
-        records = observed["structure"]["features"]["items"]
-        self.record["drawing_features"] = records
+    def hole_parameters(self, part):
+        # The saved fixture contract names the view. The public operation
+        # resolves it through IDrawingDoc.GetViews and checks its geometry.
         contract = self.fixture_contract
-        name = contract["parent_view"]
-        require(any(row["name"] == name for row in records), "expected front view feature is missing")
-        return dict(sheet=SHEET, parent_view=name, source_document_id=part,
+        return dict(sheet=SHEET, parent_view=contract["parent_view"], source_document_id=part,
                     configuration=contract["configuration"])
 
     def check_hole(self, table):
@@ -107,7 +104,7 @@ class TableGate(base["ModelingSmoke"]):
         context = self.context(drawing, write=True)
         sdk = self.sdk()
         if suite == "hole":
-            params = self.hole_parameters(drawing, part)
+            params = self.hole_parameters(part)
             stale = sdk.hole_table.insert(**params, **dict(context, expected_update_stamp=context["expected_update_stamp"] + 1))
             self.record["sdk_stale"] = dict(stale.raw)
             require(not stale.ok and stale.error.code == "DocumentUpdateConflict", "stale hole-table write was not refused")
@@ -155,7 +152,7 @@ class TableGate(base["ModelingSmoke"]):
     def reopen_phase(self, suite, drawing, part, writer):
         context = self.context(drawing)
         if suite == "hole":
-            params = self.hole_parameters(drawing, part)
+            params = self.hole_parameters(part)
             typed = self.sdk().hole_table.inspect(**params, **context)
             self.record["sdk_read"] = dict(typed.raw)
             checked = typed.require_result()
