@@ -1,4 +1,23 @@
-# 固定角度—距离倒角 Windows 公开验收
+# 固定直边倒角的 Windows 公开验收
+
+## 2026-12-09 等距倒角及角度倒角回归
+
+产品提交 `a1e95234cd714be595a20ecfb57208ea71e2c191`。验收在 Parallels 的
+Windows ARM64 来宾中运行，使用 SOLIDWORKS 2025 SP5（33.5.0）和 AMD64 Python。
+等距倒角使用的 wheel 与该提交的 CI wheel 内 197 个产品文件逐字节一致。
+[候选 CI](https://github.com/YJBeetle/SWCLI/actions/runs/48306284702) ·
+[主线 CI](https://github.com/YJBeetle/SWCLI/actions/runs/48308340673)
+
+| 公开参数 | 原生创建与几何复核 | 保存件 SHA-256 |
+| --- | --- | --- |
+| `--distance-mm 2` | 一条目标边，两侧各 2 mm，无切线传播，单实体 11,980 mm³ | `80c69612d8ddcba0f8b9be5c9f83c33eed181ce1aeb7e3dd61ba8af3262d1f50` |
+| `--distance-mm 2.54` | 一条目标边，2.54 mm／45°，开启切线传播，单实体 11,967.742 mm³ | `d7905fdeabb87a0dfca92d1db3e95fe2278cf00c06320d791bd07e1910dfdc55` |
+
+两种模式均显式保存，再由另一个 SOLIDWORKS 进程实际以 resolved、只读、非
+view-only 模式重开。只读重开后验证了 Chamfer 特征、斜面、单实体体积和文件
+SHA-256。两次验收的写入端、读取端、各自 daemon 和外层进程均退出 0。
+
+## 2026-12-01 角度倒角原验收
 
 2026-12-01 在原生 Windows Console 1、简中 SOLIDWORKS 33.5.0 验收。
 产品提交为 `4e099ecf05c2b967b42e10c8d375f9ecc928e35d`，基线为

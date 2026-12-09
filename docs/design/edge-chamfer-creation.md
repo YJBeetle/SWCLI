@@ -42,6 +42,7 @@ reopens with native OpenDoc7 in resolved mode. It requires the returned
 document's actual read-only state and rechecks the feature tree, bevel,
 volume and unchanged file SHA-256. Save the JSON, JSONL and SLDPRT as
 evidence. Use `--distance-mm 2.54` for the angle-distance regression.
+[Windows acceptance results](edge-chamfer-windows-evidence.md).
 
 The method is documented in
 [InsertFeatureChamfer](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertFeatureChamfer.html)

@@ -114,7 +114,8 @@ The flags do not grant permission to stop or modify a user's host/documents.
 For supported hosts, SWCLI provides origin-plane (`front`, `top`, `right`) rectangle and
 full-circle sketches, boxes, blind boss/cut extrusions and the documented narrow
 dimension/depth edits. It has no general offset-plane, spline/3D-sketch,
-loft/sweep command. The narrow `feature.fillet` scope is described below. Assembly insertion accepts approximate-center
+loft/sweep command. The narrow fillet and chamfer scopes are described below.
+Assembly insertion accepts approximate-center
 coordinates, not a verified exact transform or mates. Entity observation does
 not imply entity-targeted editing. These are CLI limits, not SOLIDWORKS limits;
 check the actual advertised version before proposing a workflow. A voxel-style
@@ -750,6 +751,31 @@ never select the nearest match automatically. Fillet feature IDs do not make
 the extrusion-only `feature.inspect/set-depth` adapters applicable; their depth
 semantics do not describe a fillet. Save/reopen requires fresh document/entity
 handles; general fillet-radius discovery/editing remains unsupported.
+
+### Fixed single-edge chamfer
+
+Check `capabilities --operation feature.chamfer --json` before using the command.
+On native Windows SOLIDWORKS 2025 SP5 (33.5.0), the operation accepts the
+centered 40 × 30 × 10 mm box at Z=0–10 mm and its vertical edge at
+X=20 mm, Y=15 mm. Discover the edge with
+`entity list --kind edge --document DOCUMENT_ID --json`, and use the returned
+document update stamp and the lease held by the same session.
+
+```bash
+swcli --session model feature chamfer EDGE_ID --distance-mm 2 \
+  --document DOCUMENT_ID --lease LEASE_ID --if-update-stamp STAMP --json
+```
+
+`--distance-mm 2` creates a 2 mm setback on each side. Successful readback
+reports `verification.distance_mm` and `verification.second_distance_mm`.
+`--distance-mm 2.54` creates the fixed 2.54 mm / 45° angle-distance profile
+and reports `verification.distance_mm` and `verification.angle_deg`.
+SDK callers use `client.feature.chamfer(...)`. MCP callers use `execute`
+with operation `feature.chamfer`.
+
+Creation leaves the part unsaved. A possible topology change retires old
+face and edge handles. On failure, inspect the `mutation` receipt and the
+document state before issuing another write.
 
 ### File exports
 
