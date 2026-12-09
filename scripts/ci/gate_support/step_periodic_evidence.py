@@ -1,4 +1,4 @@
-"""Offline oracles for a single r10/h30 cylinder; not general STEP or native acceptance."""
+"""STEP topology and mass oracles for the fixed radius-10 cylinder fixtures."""
 import math
 from .step_wire_evidence import Node, Ref, parse_periodic, references
 
@@ -48,14 +48,14 @@ def audit_cylinder_topology(raw, split_periodic_faces):
                 face_count=len(faces),face_surface_counts=counts,split_periodic_faces=split_periodic_faces)
 
 
-def verify_cylinder_mass(observation):
+def verify_cylinder_mass(observation, *, depth_mm=30):
     require(observation.get('ok') is True and observation.get('method')=='native-body-mass-properties', 'native mass evidence required')
     metrics=observation['metrics'];bodies=observation['bodies']
     require(type(metrics['solid_body_count']) is int and metrics['solid_body_count']==len(bodies)==1, 'cylinder body count differs')
     for row in (metrics,bodies[0]):
-        for key,target in (('volume_mm3',3000*math.pi),('surface_area_mm2',800*math.pi)):
+        for key,target in (('volume_mm3',100 * depth_mm * math.pi),('surface_area_mm2',(200 + 20 * depth_mm) * math.pi)):
             value=row[key];require(type(value) in (int,float) and math.isfinite(value) and math.isclose(value,target,rel_tol=1e-7,abs_tol=1e-5),'cylinder '+key+' differs')
-        for axis,target in zip('xyz',(0,0,15)):
+        for axis,target in zip('xyz',(0, 0, depth_mm / 2)):
             value=row['centroid_mm'][axis]
             require(type(value) in (int,float) and math.isfinite(value) and math.isclose(value,target,rel_tol=0,abs_tol=1e-9),'cylinder centroid differs')
     return observation

@@ -1,5 +1,6 @@
 """Portable public periodic-face gate contracts and independent-reader routing."""
 import json
+import math
 from pathlib import Path
 import tempfile
 import unittest
@@ -60,6 +61,27 @@ class PeriodicPublicTests(unittest.TestCase):
             result["error"]["type"] = "StepSplitCalibrationRequired"
             with self.assertRaisesRegex(ValueError, "dedicated language"):
                 periodic.check_refusal(result, target, b"kept")
+
+    def test_lossy_geometry_refusal_binds_measurement_source_and_trace(self):
+        metrics = dict(solid_body_count=1, volume_mm3=2000 * math.pi,
+                       surface_area_mm2=600 * math.pi, centroid_mm=dict(x=0, y=0, z=10))
+        measured = dict(ok=True, method="native-body-mass-properties", metrics=metrics, bodies=[metrics])
+        calls = [("read", "GetCurrentLanguage"), ("step-export", "measure-lossy-id-source")]
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            source = directory / "cylinder-h20.SLDPRT"
+            source.write_bytes(b"fixture")
+            evidence = dict(request_id="geometry", measured=measured, source_sha256=periodic.digest(source))
+            trace = request("geometry", calls)
+            periodic.check_geometry_refusal(trace, evidence, directory)
+            with self.assertRaisesRegex(ValueError, "stop at source measurement"):
+                periodic.check_geometry_refusal(
+                    request("geometry", calls + [("document-export", periodic.SAVE_CALL)]), evidence, directory)
+            with self.assertRaisesRegex(ValueError, "stop at source measurement"):
+                periodic.check_geometry_refusal(request("geometry", list(reversed(calls))), evidence, directory)
+            (directory / "cylinder-h20.step").touch()
+            with self.assertRaisesRegex(ValueError, "created export files"):
+                periodic.check_geometry_refusal(trace, evidence, directory)
 
     def test_mixed_native_stderr_ignores_only_non_json_lines(self):
         case = dict(mode="refusal", request_id="zh")

@@ -299,6 +299,7 @@ def main(argv=None):
                 report["trace_observations"] = [periodic.check_export_trace(trace_bytes, row)
                                                 for row in report["trace_cases"]]
                 if args.periodic_lossy_chinese:
+                    periodic.check_geometry_refusal(trace_bytes, report["geometry_refusal"], output)
                     report["lossy_control_observations"] = periodic.check_lossy_controls(trace_bytes, report["lossy_controls"])
             except Exception as exc:
                 report["success"] = False

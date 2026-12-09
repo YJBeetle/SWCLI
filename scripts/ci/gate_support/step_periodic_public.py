@@ -182,6 +182,24 @@ def check_normalization(metadata, target, protocol, split):
     return dict(receipt=metadata, manifest_sha256=digest(manifest_path))
 
 
+def check_geometry_refusal(raw, evidence, directory):
+    from swcli.hosts.step_normalization_artifacts import evidence_path
+
+    verify_cylinder_mass(evidence["measured"], depth_mm=20)
+    require(digest(directory / "cylinder-h20.SLDPRT") == evidence["source_sha256"],
+            "out-of-scope cylinder source changed")
+    target = directory / "cylinder-h20.step"
+    require(not target.exists() and not evidence_path(target).exists(),
+            "out-of-scope cylinder refusal created export files")
+    calls = request_trace(raw, evidence["request_id"])
+    language_reads = [i for i, (_, call) in enumerate(calls) if call == "GetCurrentLanguage"]
+    step_calls = [(i, call) for i, (stage, call) in enumerate(calls) if stage == "step-export"]
+    require(len(language_reads) == len(step_calls) == 1 and step_calls[0][1] == "measure-lossy-id-source"
+            and language_reads[0] < step_calls[0][0]
+            and not any("UserPreference" in call or "SaveAs" in call for _, call in calls),
+            "out-of-scope cylinder refusal did not stop at source measurement")
+
+
 def check_lossy_controls(raw, cases):
     require(len(cases) == 3 and len(set(cases)) == 3, "lossy STEP conflict control count differs")
     results = []
@@ -193,23 +211,53 @@ def check_lossy_controls(raw, cases):
     return results
 
 
-def run_writer(output, report, cli, stamp, context, documents, persist, *, legacy_only=False, lossy=False):
-    language = report["host"]["language"]
-    source = output / "public-cylinder.SLDPRT"
-    doc = cli("create-cylinder", "document", "create", "--type", "part",
+def create_cylinder(output, cli, documents, *, depth_mm):
+    name = f"cylinder-h{depth_mm}"
+    source = output / ("public-cylinder.SLDPRT" if depth_mm == 30 else f"{name}.SLDPRT")
+    # Keep the original case labels in existing English and Chinese reports.
+    labels = ("create-cylinder", "cylinder-lease", "circle-r10", "extrude-h30", "save-cylinder", "measure-cylinder")
+    create, acquire, sketch, extrude, save, measure = (
+        labels if depth_mm == 30 else tuple(f"{action}-{name}" for action in ("create", "lease", "circle", "extrude", "save", "measure"))
+    )
+    doc = cli(create, "document", "create", "--type", "part",
               operation="document.create")["document"]["document_id"]
     documents[doc] = None
-    lease = cli("cylinder-lease", "document", "lease", "acquire", "--document", doc,
+    lease = cli(acquire, "document", "lease", "acquire", "--document", doc,
                 "--ttl-seconds", "1800")["lease"]["lease_id"]
     documents[doc] = lease
     document_args = ["--document", doc, "--lease", lease]
-    circle = cli("circle-r10", "sketch", "circle", "--plane", "front", "--radius-mm", "10",
+    circle = cli(sketch, "sketch", "circle", "--plane", "front", "--radius-mm", "10",
                  *document_args, operation="sketch.circle")
-    cli("extrude-h30", "feature", "extrude", circle["sketch"]["sketch_id"], "--depth-mm", "30",
+    cli(extrude, "feature", "extrude", circle["sketch"]["sketch_id"], "--depth-mm", str(depth_mm),
         *document_args, operation="feature.extrude")
-    cli("save-cylinder", "document", "save-as", str(source), *document_args, operation="document.save-as")
-    verify_cylinder_mass(cli("measure-cylinder", "document", "measure", "--document", doc,
-                             operation="document.measure"))
+    cli(save, "document", "save-as", str(source), *document_args, operation="document.save-as")
+    measured = verify_cylinder_mass(cli(measure, "document", "measure", "--document", doc,
+                                        operation="document.measure"), depth_mm=depth_mm)
+    return doc, lease, source, measured
+
+
+def run_writer(output, report, cli, stamp, context, documents, persist, *, legacy_only=False, lossy=False):
+    language = report["host"]["language"]
+    if lossy:
+        from swcli.hosts.step_normalization_artifacts import evidence_path
+
+        control, control_lease, control_source, measured = create_cylinder(output, cli, documents, depth_mm=20)
+        source_sha256 = digest(control_source)
+        target = output / "cylinder-h20.step"
+        result = cli("refuse-cylinder-h20", *export_arguments(target, "ap214", False),
+                     "--step-normalize-ids", "lossy-default-ids",
+                     *context(control, control_lease, stamp(control)), error="StepNormalizationSourceUnsupported")
+        require(result.get("mutation") == {"attempted": False, "may_have_changed": False}
+                and all(key not in result for key in ("step_preferences", "save_attempted", "step_normalization"))
+                and not target.exists() and not evidence_path(target).exists()
+                and digest(control_source) == source_sha256, "out-of-scope cylinder refusal changed files or attempted a write")
+        report["geometry_refusal"] = dict(request_id=result["request_id"], source_sha256=source_sha256,
+                                          measured=measured)
+        persist()
+        cli("close-cylinder-h20", "document", "close", "--discard", "--document", control, "--lease", control_lease)
+        del documents[control]
+
+    doc, lease, source, _ = create_cylinder(output, cli, documents, depth_mm=30)
     report["source_sha256"] = digest(source)
     peer = cli("create-background-peer", "document", "create", "--type", "part",
                operation="document.create")["document"]["document_id"]
@@ -310,6 +358,10 @@ def writer_inputs(binding, expected_head):
     require([check_export_trace(trace, row) for row in report["trace_cases"]] == report["trace_observations"],
             "public writer recorded trace comparison differs")
     if lossy:
+        # Historical receipts predate the geometry control. A new successful
+        # writer always records it; the bound reader replays it when present.
+        if "geometry_refusal" in report:
+            check_geometry_refusal(trace, report["geometry_refusal"], path.parent)
         require(check_lossy_controls(trace, report["lossy_controls"]) == report["lossy_control_observations"],
                 "lossy STEP conflict trace replay differs")
     require(digest(path.parent / "public-cylinder.SLDPRT") == report["source_sha256"], "public writer source changed")
