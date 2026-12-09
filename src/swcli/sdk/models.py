@@ -4023,7 +4023,7 @@ class FeatureShellResult(_FeatureShellResultRequired, total=False):
 
 class FeatureChamferParameters(TypedDict):
     entity_id: str
-    distance_mm: float
+    distance_mm: Union[Literal[2], float]
 
 
 class FeatureChamferResultVerification(TypedDict, total=False):
@@ -4031,6 +4031,7 @@ class FeatureChamferResultVerification(TypedDict, total=False):
     distance_mm: float
     edge_count: int
     angle_deg: float
+    second_distance_mm: float
     tangent_propagation: bool
 
 

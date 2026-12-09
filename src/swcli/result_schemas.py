@@ -1984,6 +1984,7 @@ def _edge_feature_fields(size_field, shape_fields):
 _RESULT_FIELDS["feature.fillet"] = _edge_feature_fields("radius_mm", {"profile": {"const": "circular"}})
 _RESULT_FIELDS["feature.chamfer"] = _edge_feature_fields("distance_mm", {
     "angle_deg": {"type": "number", "exclusiveMinimum": 0},
+    "second_distance_mm": {"type": "number", "exclusiveMinimum": 0},
 })
 
 _SHELL_MUTATION = ("attempted", "may_have_changed", "feature_identified")
@@ -2500,7 +2501,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         }
     if name in ("feature.fillet", "feature.chamfer"):
         fillet = name == "feature.fillet"
-        mode_fields = ["radius_mm", "profile"] if fillet else ["distance_mm", "angle_deg"]
+        mode_fields = ["radius_mm", "profile"] if fillet else ["distance_mm"]
         schema["required"].append("entity_id")
         schema["then"]["properties"] = {
             "feature": {"required": ["name", "type", "feature_id"],
@@ -2508,9 +2509,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "mutation": {"properties": {key: {"const": True} for key in
                          ("attempted", "creation_returned", "may_have_changed")}},
             "verification": {
-                "required": ["passed", mode_fields[0], "edge_count", mode_fields[1], "tangent_propagation"],
-                "properties": {"passed": {"const": True}, "edge_count": {"const": 1},
-                               "tangent_propagation": {"const": not fillet}},
+                "required": ["passed", *mode_fields, "edge_count", "tangent_propagation"],
+                "properties": {"passed": {"const": True}, "edge_count": {"const": 1}},
             },
             "rebuilt": {"const": True},
             "diagnostics": {"properties": {"healthy": {"const": True},
@@ -2519,6 +2519,24 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "bodies": {"const": 1},
             "cleanup_errors": {"maxItems": 0},
         }
+        if fillet:
+            schema["then"]["properties"]["verification"]["properties"]["tangent_propagation"] = {"const": False}
+        else:
+            schema["then"]["properties"]["distance_mm"] = {"enum": [2, 2.54]}
+            schema["then"]["allOf"] = [
+                {
+                    "if": {"properties": {"distance_mm": {"const": distance}}},
+                    "then": {"properties": {"verification": {
+                        "required": [measure],
+                        "properties": {"tangent_propagation": {"const": tangent}},
+                        "not": {"required": [other_measure]},
+                    }}},
+                }
+                for distance, measure, other_measure, tangent in (
+                    (2, "second_distance_mm", "angle_deg", False),
+                    (2.54, "angle_deg", "second_distance_mm", True),
+                )
+            ]
     if name in (
         "document.lease.acquire",
         "document.lease.renew",
@@ -4222,11 +4240,13 @@ def validate_operation_result(name: str, result: Any) -> None:
             raise OperationResultInvalid("feature.shell: inconsistent wall thickness or volume")
     if name == "feature.chamfer" and result["ok"] is True:
         proof = result["verification"]
-        if (result["distance_mm"] != 2.54
-                or not isclose(proof["distance_mm"], 2.54, rel_tol=0, abs_tol=1e-9)
-                or not isclose(proof["angle_deg"], 45, rel_tol=0, abs_tol=1e-8)
+        distance = result["distance_mm"]
+        symmetric = distance == 2
+        other_measure = proof["second_distance_mm"] if symmetric else proof["angle_deg"]
+        if (not isclose(proof["distance_mm"], distance, rel_tol=0, abs_tol=1e-9)
+                or not isclose(other_measure, 2 if symmetric else 45, rel_tol=0, abs_tol=1e-8)
                 or not isclose(result["before_volume_mm3"], 12000, rel_tol=0, abs_tol=1e-5)
-                or not isclose(result["after_volume_mm3"], 11967.742, rel_tol=0, abs_tol=1e-5)):
+                or not isclose(result["after_volume_mm3"], 12000 - 5 * distance ** 2, rel_tol=0, abs_tol=1e-5)):
             raise OperationResultInvalid("feature.chamfer: inconsistent fixture or definition evidence")
     if name in ("entity.reference-create", "entity.reference-resolve"):
         from .topology_references import validate_reference_result

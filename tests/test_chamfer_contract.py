@@ -1,4 +1,4 @@
-"""Chamfer exposes typed evidence for the fixed angle-distance chamfer."""
+"""Chamfer exposes typed evidence for the fixed equal-distance and angle-distance chamfers."""
 import unittest
 
 from swcli.cli import build_parser, _typed_operation
@@ -19,7 +19,7 @@ class ChamferContractTests(unittest.TestCase):
             "d-ab12cd", 12, "l-ab12cd34ef56"))
         spec = OPERATION_CATALOG["feature.chamfer"]
         self.assertTrue(spec.selected_document and spec.lease_guarded and spec.temporary_activation)
-        for token, distance in (("f-ab12cd", 2.54), ("e-ab12cd", 0), ("e-ab12cd", float("inf")), ("e-ab12cd", 2)):
+        for token, distance in (("f-ab12cd", 2.54), ("e-ab12cd", 0), ("e-ab12cd", float("inf")), ("e-ab12cd", 2.1)):
             with self.assertRaises(ValueError):
                 validate_operation_request("feature.chamfer", {"entity_id": token, "distance_mm": distance},
                                            document_id="d-ab12cd", expected_update_stamp=12, lease_id="l-ab12cd34ef56")
@@ -50,3 +50,21 @@ class ChamferContractTests(unittest.TestCase):
         del result["verification"]["angle_deg"]
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result("feature.chamfer", result)
+
+
+    def test_equal_distance_requires_both_readbacks(self):
+        parameters = {"entity_id": "e-ab12cd", "distance_mm": 2}
+        validate_operation_request("feature.chamfer", parameters, document_id="d-ab12cd",
+                                   expected_update_stamp=12, lease_id="l-ab12cd34ef56")
+        result = success()
+        del result["radius_mm"]
+        result.update(action="feature.chamfer", distance_mm=2, after_volume_mm3=11980)
+        result["feature"].update(name="Chamfer1", type="Chamfer")
+        result["verification"] = dict(passed=True, distance_mm=2, second_distance_mm=2,
+                                       edge_count=1, tangent_propagation=False)
+        validate_operation_result("feature.chamfer", result)
+        for wrong_proof in (dict(result["verification"], second_distance_mm=2.54),
+                            dict(result["verification"], tangent_propagation=True),
+                            dict(result["verification"], angle_deg=45)):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("feature.chamfer", dict(result, verification=wrong_proof))

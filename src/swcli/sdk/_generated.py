@@ -1158,7 +1158,7 @@ class FeatureOperations:
         return cast("Response[models.FeatureShellResult]", self._client._execute('feature.shell', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def chamfer(self, *, entity_id: str, distance_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureChamferResult]:
+    def chamfer(self, *, entity_id: str, distance_mm: Union[Literal[2], float], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureChamferResult]:
         """feature.chamfer; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['entity_id'] = entity_id

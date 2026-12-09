@@ -951,7 +951,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         "feature.chamfer",
         {
             "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
-            "distance_mm": _number(minimum=2.54, maximum=2.54),
+            "distance_mm": {**_number(), "enum": [2, 2.54]},
         },
         required=("entity_id", "distance_mm"),
         temporary_activation=True,
@@ -1199,7 +1199,7 @@ def _validate_parameter(name: str, value: Any, schema: Dict[str, Any]) -> None:
     if "pattern" in schema and search(schema["pattern"], value) is None:
         raise ValueError(f"{name} must match {schema['pattern']}")
     if "enum" in schema and value not in schema["enum"]:
-        raise ValueError(f"{name} must be one of {', '.join(schema['enum'])}")
+        raise ValueError(f"{name} must be one of {', '.join(map(str, schema['enum']))}")
     if "minimum" in schema and value < schema["minimum"]:
         raise ValueError(f"{name} must be at least {schema['minimum']}")
     if "maximum" in schema and value > schema["maximum"]:

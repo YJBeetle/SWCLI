@@ -16,7 +16,7 @@ class FilletTests(unittest.TestCase):
                  editing=False, inactive=False, observation=False, membership=False,
                  reference=False, native_settings=None, clear_error=False, stamp=False,
                  document_type=1, marked_count=1, chamfer=False, straight=True,
-                 native_width=.00254, supported=True):
+                 native_width=.00254, supported=True, equal=False):
         edge, body = object(), object()
         binding = EdgeBinding(edge, body, b"edge")
         selection = NS(GetSelectedObjectCount2=Mock(return_value=initial_selection),
@@ -31,10 +31,10 @@ class FilletTests(unittest.TestCase):
                   ReleaseSelectionAccess=Mock(side_effect=release_error),
                   Edges=[object() if wrong_target else edge])
         if chamfer:
-            data.Type, data.EqualDistance, data.TangentPropagation = 1, False, True
+            data.Type, data.EqualDistance, data.TangentPropagation = (2, True, False) if equal else (1, False, True)
             data.EdgeChamferAngle = math.pi / 4
             data.GetEdgeCount, data.GetFaceCount, data.LoopCount = 1, 0, 0
-            data.GetEdgeChamferDistance = Mock(return_value=native_width)
+            data.GetEdgeChamferDistance = Mock(return_value=.002 if equal else native_width)
         release = data.ReleaseSelectionAccess
         data.ReleaseSelectionAccess = lambda: release()
         data.release_mock = release
@@ -46,7 +46,8 @@ class FilletTests(unittest.TestCase):
             for name, value in (native_settings or {}).items():
                 setattr(data, name, value)
             return None if missing else feature
-        manager = NS(CreateDefinition=lambda value: data, CreateFeature=Mock(side_effect=create))
+        manager = NS(CreateDefinition=Mock(return_value=data), CreateFeature=Mock(side_effect=create))
+        data.Initialize = Mock(return_value=True)
         manager.InsertFeatureChamfer = Mock(side_effect=lambda *args: create(None))
         names = ["Default"] if configurations is None else configurations
         document = NS(IsOpenedReadOnly=readonly, IsOpenedViewOnly=viewonly, GetType=document_type,
@@ -73,10 +74,12 @@ class FilletTests(unittest.TestCase):
                         *sorted(module._CHAMFER_BOX_LINES - {module._CHAMFER_EDGE}))]
         if not straight:
             before_edges[0]["curve_kind"] = "arc"
-        after_edges = [row(((x, y, 0), (x, y, 10))) for x, y in ((17.46, 15), (20, 12.46))]
+        setback = 2 if equal else 2.54
+        after_edges = [row(((x, y, 0), (x, y, 10))) for x, y in ((20 - setback, 15), (20, 15 - setback))]
         def observe(*args):
             return (dict(ok=not observation, edges=before_edges), [] if membership else [binding])
         observe_edges = Mock(side_effect=[observe(), (dict(ok=True, edges=after_edges), [])]) if chamfer else observe
+        after_volume = 12000 - 5 * setback ** 2 if chamfer else 11991.
         with ExitStack() as stack:
             for name, value in {
                 "_state": Mock(side_effect=states), "_same": lambda a, b, c: b is c,
@@ -85,14 +88,14 @@ class FilletTests(unittest.TestCase):
                 "observe_part_edges_with_handles": observe_edges,
                 "_supported_chamfer_host": lambda app: supported,
                 "capture_verified_reference": lambda a, e, item: b"edge" if item is edge and not reference else b"wrong",
-                "_volume": Mock(side_effect=[12000., 12000. if unchanged else (11967.742 if chamfer else 11991.)]),
+                "_volume": Mock(side_effect=[12000., 12000. if unchanged else after_volume]),
                 "_diagnose_features": lambda *a: dict(healthy=not unhealthy, truncated=False),
                 "_null_dispatch": lambda: None,
             }.items():
                 stack.enter_context(patch.object(module, name, value))
             if chamfer:
                 result, returned = module.create_edge_chamfer_windows_with_handle(
-                    app=app, document=document, binding=binding, distance_mm=2.54)
+                    app=app, document=document, binding=binding, distance_mm=setback)
             else:
                 result, returned = module.create_edge_fillet_windows_with_handle(
                     app=app, document=document, binding=binding, radius_mm=radius)
@@ -108,6 +111,18 @@ class FilletTests(unittest.TestCase):
         self.assertEqual([call.args for call in data.GetEdgeChamferDistance.call_args_list], [(0,)])
         self.assertEqual(result["verification"], dict(passed=True, edge_count=1, distance_mm=2.54,
             angle_deg=45., tangent_propagation=True))
+
+    def test_equal_chamfer_uses_recorded_initialization_and_two_native_distances(self):
+        result, returned, feature, data, manager, _ = self.run_case(chamfer=True, equal=True)
+        self.assertTrue(result["ok"], result)
+        self.assertIs(returned, feature)
+        manager.CreateDefinition.assert_called_once_with(1)
+        data.Initialize.assert_called_once_with(0)
+        manager.InsertFeatureChamfer.assert_called_once_with(2, 2, .002, 0., .002, 0., 0., 0.)
+        manager.CreateFeature.assert_not_called()
+        self.assertEqual([call.args for call in data.GetEdgeChamferDistance.call_args_list], [(0,), (1,)])
+        self.assertEqual(result["verification"], dict(passed=True, edge_count=1, distance_mm=2.,
+            second_distance_mm=2., tangent_propagation=False))
 
     def test_chamfer_nonlinear_target_is_rejected_before_selection_or_mutation(self):
         result, _, _, _, manager, document = self.run_case(chamfer=True, straight=False)
