@@ -137,6 +137,46 @@ not require a second CAD run.
 [SOLIDWORKS angle mate alignment and reference entity](https://help.solidworks.com/2025/english/SolidWorks/sldworks/c_reference_entity_for_angle_mates.htm)
 [SOLIDWORKS angle mate reference entity types](https://help.solidworks.com/2019/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IAngleMateFeatureData~ReferenceEntity.html)
 
+## Peer-only suppression on the same saved assembly
+
+Three SOLIDWORKS 2025 SP5 tickets establish the write and both reopen
+observations for one saved assembly. The writer output and the inputs
+and observed assembly copies in both reopen tickets share SHA-256
+`3ebdf256a5fbc1c4fa31971e5af54c56b3fa089a98b9fbeef21fa0e075201bdf`.
+The source part SHA-256 remained
+`7a2867363b3e6022916cf039c0ddfab9f60df4dcf2e18064dac9a66dd8f629d8`.
+
+| Phase | Native source commit | Original archive SHA-256 | Bootstrap / supervisor / parent exits | Daemon / CAD exits |
+| --- | --- | --- | --- | --- |
+| Suppress the peer and save | `16908c87457c188caf16650800625024148c0c64` | `1033b1894625184dc1c364db1f1a0491a29da5e96a1ea5ca3f7f8217862aefe0` | 1 / 1 / 1 | 0 / 0 |
+| Reopen the default configuration | `cb5ef0d44ad1d9424e61d5ccbd73a85707085be8` | `e5f5429157c5f9bc7aba5e9d5090f00ab1c889de26a53718d8c1c2dc561da737` | 1 / 1 / 1 | 0 / 0 |
+| Reopen the peer configuration | `04c918efcb7e7307993e216211eb329d26f95691` | `11912001cd03fce4f99994c599399146a47174794a033d9c188037d28ee671eb` | 0 / 0 / 0 | 0 / 0 |
+
+The writer suppressed the aligned planar parallel mate in
+`SWCLI-Isolation-Peer` (native configuration ID 1) while the active
+`默认` configuration (ID 0) stayed unsuppressed. Explicit `Save3`
+returned true with zero errors and warnings. Six rejection controls
+reached no mutation. A repeated suppression returned `changed=false`
+with the snapshot, update stamp and saved bytes unchanged.
+
+The independently opened default configuration reported
+`readonly=true`, `view_only=false` and `modified=false`. The mate
+was unsuppressed, and the assembly closed cleanly. The independently
+opened peer used explicit resolved mode and reported `readonly=true`,
+`view_only=false` and `modified=true` at open. The native diagnostic
+observed the persisted suppressed state with an unchanged update stamp.
+The ticket discarded that in-memory dirty state on close, with the
+saved bytes unchanged. The read-only evidence covers these native
+observations, and the public configuration list retains its clean
+open and unsuppressed active-configuration requirements.
+
+The writer and default reopen tickets each reached their business
+observations before the runner hit `WinError 183` from an existing
+receipt directory during source-document cleanup. Their outer exits
+remain 1, and their separate cleanup receipts record normal daemon
+and CAD exits of 0. The peer reopen ticket completed the full exit
+chain at 0.
+
 ## Subassembly and configuration identity
 
 The first probe is read-only. Begin with the active root assembly document
