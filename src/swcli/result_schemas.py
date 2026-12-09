@@ -1288,11 +1288,11 @@ _FEATURE_DEFINITION_FIELDS = {
     "reverse_draft": BOOL,
 }
 _FEATURE_LIST_DESCRIPTOR = deepcopy(_FEATURE_DESCRIPTOR)
-_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].append("Revolution")
-_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].append("revolve")
+_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].extend(("Revolution", "Chamfer"))
+_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].extend(("revolve", "chamfer"))
 _RESULT_FIELDS["feature.list"] = (
     {
-        "scope": {"enum": ["part-extrusions", "part-revolves"]},
+        "scope": {"enum": ["part-extrusions", "part-revolves", "part-chamfers"]},
         "features": {"type": "array", "items": _FEATURE_LIST_DESCRIPTOR},
         "count": {"type": "integer", "minimum": 0},
         "observation": _FEATURE_OBSERVATION,
@@ -1395,7 +1395,7 @@ _FEATURE_DEPTH_METRICS = _object(
     },
     ("solid_body_count", "volume_mm3", "surface_area_mm2", "centroid_mm"),
 )
-_ANGLE_EDIT_MUTATION = ("setter_attempted", "commit_attempted", "committed")
+_FEATURE_EDIT_MUTATION = ("setter_attempted", "commit_attempted", "committed")
 _ANGLE_EDIT_OBSERVATION = _object(
     {
         "definition": _object({
@@ -1421,9 +1421,33 @@ _ANGLE_EDIT_OBSERVATION = _object(
 _RESULT_FIELDS["feature.set-revolve-angle"] = (
     {
         "feature_id": _FEATURE_DESCRIPTOR["properties"]["feature_id"],
-        "mutation": _object({key: BOOL for key in _ANGLE_EDIT_MUTATION}, _ANGLE_EDIT_MUTATION),
+        "mutation": _object({key: BOOL for key in _FEATURE_EDIT_MUTATION}, _FEATURE_EDIT_MUTATION),
         "before": _ANGLE_EDIT_OBSERVATION,
         "after": _ANGLE_EDIT_OBSERVATION,
+        "cleanup_error": STRING,
+    },
+    ("document", "feature_id", "mutation", "before", "after"),
+)
+_CHAMFER_EDIT_OBSERVATION = _object(
+    {
+        "definition": _object({
+            "native_type": {"const": 2},
+            "equal_distance": {"const": False},
+            "edge_count": {"const": 1},
+            "tangent_propagation": {"const": False},
+            "distance_mm": NUMBER,
+            "second_distance_mm": NUMBER,
+        }, ("native_type", "equal_distance", "edge_count", "tangent_propagation", "distance_mm", "second_distance_mm")),
+        "volume_mm3": NUMBER,
+    },
+    ("definition", "volume_mm3"),
+)
+_RESULT_FIELDS["feature.set-chamfer-width"] = (
+    {
+        "feature_id": _FEATURE_DESCRIPTOR["properties"]["feature_id"],
+        "mutation": _object({key: BOOL for key in _FEATURE_EDIT_MUTATION}, _FEATURE_EDIT_MUTATION),
+        "before": _CHAMFER_EDIT_OBSERVATION,
+        "after": _CHAMFER_EDIT_OBSERVATION,
         "cleanup_error": STRING,
     },
     ("document", "feature_id", "mutation", "before", "after"),
@@ -2282,10 +2306,10 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             schema["then"]["properties"]["row_attempted"] = {"const": True}
     if name == "drawing.revision-table.print-pdf":
         schema["then"]["properties"] = {"source_unchanged": {"const": True}, "print_attempted": {"const": True}}
-    if name == "feature.set-revolve-angle":
+    if name in ("feature.set-revolve-angle", "feature.set-chamfer-width"):
         schema["required"].extend(("feature_id", "mutation"))
         schema["then"]["properties"] = {
-            "mutation": {"properties": {key: {"const": True} for key in _ANGLE_EDIT_MUTATION}},
+            "mutation": {"properties": {key: {"const": True} for key in _FEATURE_EDIT_MUTATION}},
         }
         schema["then"]["not"] = {"anyOf": [{"required": ["error"]}, {"required": ["cleanup_error"]}]}
     if name == "drawing.bom.edit":
@@ -3475,13 +3499,14 @@ def _validate_feature_state(name: str, result: Dict[str, Any]) -> None:
     features = result["features"] if name == "feature.list" else [result["feature"]]
     for feature in features:
         is_cut = feature["native_type"] == "Cut"
-        is_revolve = feature["native_type"] == "Revolution"
-        if name == "feature.list" and is_revolve != (result["scope"] == "part-revolves"):
+        native = feature["native_type"]
+        family = {"Revolution": ("part-revolves", "revolve"), "Chamfer": ("part-chamfers", "chamfer")}.get(native)
+        scope, kind = family or ("part-extrusions", "cut-extrude" if is_cut else "boss-extrude")
+        if name == "feature.list" and result["scope"] != scope:
             raise OperationResultInvalid(f"{name}: feature does not match the requested family")
-        kind = "revolve" if is_revolve else ("cut-extrude" if is_cut else "boss-extrude")
         if (
             feature["kind"] != kind
-            or feature["type"] not in (("Revolution",) if is_revolve else ("ICE", feature["native_type"]))
+            or feature["type"] not in ((native,) if family else ("ICE", native))
             or not feature["name"].strip()
             or (
                 name == "feature.inspect"
@@ -4096,11 +4121,21 @@ def validate_operation_result(name: str, result: Any) -> None:
     if name == "document.create" and result["ok"] is True and result["document"]["type"] == 3:
         if "sheet" not in result or result.get("cleanup_errors"):
             raise OperationResultInvalid("document.create: drawing requires sheet evidence and clean completion")
-    if name == "feature.set-revolve-angle":
+    if name in ("feature.set-revolve-angle", "feature.set-chamfer-width"):
         mutation = result["mutation"]
         if ((mutation["committed"] and not mutation["commit_attempted"])
                 or (mutation["commit_attempted"] and not mutation["setter_attempted"])):
-            raise OperationResultInvalid("feature.set-revolve-angle: inconsistent mutation order")
+            raise OperationResultInvalid(f"{name}: inconsistent mutation order")
+    if name == "feature.set-chamfer-width" and result["ok"]:
+        if result["document"]["type"] != 1 or result["document"]["modified"] is not True:
+            raise OperationResultInvalid(f"{name}: inconsistent edited document")
+        for phase, width, volume in (("before", 2, 11980), ("after", 3, 11955)):
+            observed = result[phase]
+            if (not isclose(observed["volume_mm3"], volume, rel_tol=0, abs_tol=1e-5)
+                    or any(not isclose(observed["definition"][key], width, rel_tol=0, abs_tol=1e-9)
+                           for key in ("distance_mm", "second_distance_mm"))):
+                raise OperationResultInvalid(f"{name}: inconsistent distance or geometry evidence")
+    if name == "feature.set-revolve-angle":
         if result["ok"]:
             from .revolve_geometry import OFFSET_RECTANGLE_POINTS_MM, offset_rectangle_expectation, verify_sector_metrics
 

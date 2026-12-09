@@ -869,12 +869,22 @@ def build_parser() -> argparse.ArgumentParser:
         dest="feature_command", required=True
     )
     feature_list_parser = feature_commands.add_parser(
-        "list", help="discover solid boss/cut extrusions without changing the model"
+        "list", help="discover exact part feature handles without changing the model"
     )
-    feature_list_parser.add_argument("--revolves", action="store_true", help="list native revolve handles")
+    feature_family = feature_list_parser.add_mutually_exclusive_group()
+    feature_family.add_argument("--revolves", action="store_true", help="list native revolve handles")
+    feature_family.add_argument("--chamfers", action="store_true", help="list native chamfer handles")
     feature_list_parser.add_argument("--max-features", type=int, default=1000)
     add_document_selector(feature_list_parser)
     feature_list_parser.add_argument("--json", action="store_true", dest="as_json")
+    chamfer_width_parser = feature_commands.add_parser(
+        "set-chamfer-width", help="resize the supported single-edge 2 mm chamfer to 3 mm"
+    )
+    chamfer_width_parser.add_argument("feature_id")
+    chamfer_width_parser.add_argument("--distance-mm", type=float, required=True)
+    add_document_selector(chamfer_width_parser)
+    add_lease_token(chamfer_width_parser)
+    chamfer_width_parser.add_argument("--json", action="store_true", dest="as_json")
     feature_inspect_parser = feature_commands.add_parser(
         "inspect", help="read an exact extrusion definition without selection access"
     )
@@ -1663,6 +1673,9 @@ def _typed_operation(
             args.expected_update_stamp,
             None,
         )
+    if args.command == "feature" and args.feature_command == "set-chamfer-width":
+        return ("feature.set-chamfer-width", {"feature_id": args.feature_id, "distance_mm": args.distance_mm},
+                args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "set-revolve-angle":
         return ("feature.set-revolve-angle", {"feature_id": args.feature_id, "angle_deg": args.angle_deg},
                 args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
@@ -1679,7 +1692,8 @@ def _typed_operation(
         return (
             f"feature.{args.feature_command}",
             (
-                {"max_features": args.max_features, **({"revolves": True} if args.revolves else {})}
+                {"max_features": args.max_features,
+                 **{family: True for family in ("revolves", "chamfers") if getattr(args, family)}}
                 if args.feature_command == "list"
                 else {"feature_id": args.feature_id}
             ),

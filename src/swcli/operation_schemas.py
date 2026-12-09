@@ -673,7 +673,9 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "feature.list": _operation(
         "feature.list",
-        {"max_features": _integer(minimum=1), "revolves": _boolean()},
+        {"max_features": _integer(minimum=1), "revolves": _boolean(), "chamfers": _boolean()},
+        parameter_conditions=[{"not": {"required": ["revolves", "chamfers"],
+                                      "properties": {"revolves": {"const": True}, "chamfers": {"const": True}}}}],
         **_DOCUMENT_READ_CONTEXT,
     ),
     "entity.list": _operation(
@@ -721,6 +723,14 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         required=("feature_id", "angle_deg"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         temporary_activation=True,
+    ),
+    "feature.set-chamfer-width": _operation(
+        "feature.set-chamfer-width",
+        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "distance_mm": _number(enum=[3.0])},
+        required=("feature_id", "distance_mm"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        temporary_activation=True,
+        description="Resize the supported single-edge 2 mm chamfer to 3 mm on native Windows SOLIDWORKS 33.5.0.",
     ),
     "feature.set-depth": _operation(
         "feature.set-depth",
@@ -1235,7 +1245,7 @@ def validate_operation_request(
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
     if operation in (
-        "feature.chamfer", "feature.linear-pattern", "feature.circular-pattern",
+        "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
         WELDMENT_OPERATION,
     ):
@@ -1341,6 +1351,8 @@ def validate_operation_request(
         validate_detailing_options(parameters["expected_options"])
     if operation == "document.units-set" and not {"length_unit", "decimal_places"}.intersection(parameters):
         raise ValueError("document.units-set requires length_unit or decimal_places")
+    if operation == "feature.list" and parameters.get("revolves") and parameters.get("chamfers"):
+        raise ValueError("feature.list requires one feature family")
     if operation == "feature.set-revolve-angle":
         from .revolve_geometry import OFFSET_REVOLVE_EDIT_ANGLE
 

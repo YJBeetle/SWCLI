@@ -1369,7 +1369,7 @@ def feature_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str,
         app=context.app,
         document=context.entry.document,
         max_features=values.get("max_features", 1000),
-        **({"revolves": True} if values.get("revolves") else {}),
+        **{family: True for family in ("revolves", "chamfers") if values.get(family)},
     )
     result = _with_document(
         result, context.documents, context.entry, session_id=context.session_id
@@ -1776,6 +1776,32 @@ def feature_set_revolve_angle(context: OperationContext, values: Dict[str, Any])
         points = definition.get("axis_points_mm")
         if points is not None:
             definition["axis_points_mm"] = [list(point) for point in points]
+    if result["mutation"]["setter_attempted"] and context.entry.entities is not None:
+        try:
+            context.entry.entities.retire_scope()
+        except Exception as exc:
+            result["ok"] = False
+            result.setdefault("error", {"type": "FeatureFinalizationFailed", "message": str(exc)})
+            result.setdefault("cleanup_error", str(exc))
+    return result
+
+
+@_register_handler
+def feature_set_chamfer_width(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_chamfer_width_edit import edit_chamfer_width
+    from ..hosts.windows_feature_inspection import _FeatureError
+
+    feature_id = values["feature_id"]
+    feature = context.documents.resolve_feature(context.entry, feature_id)
+    result = dict(ok=False, action="feature.set-chamfer-width", feature_id=feature_id)
+    try:
+        edit_chamfer_width(context.app, context.entry.document, feature,
+                           expected_update_stamp=context.expected_update_stamp,
+                           distance_mm=values["distance_mm"], evidence=result)
+        result["ok"] = True
+    except Exception as exc:
+        result["error"] = {"type": exc.code if isinstance(exc, _FeatureError) else type(exc).__name__,
+                           "message": str(exc)}
     if result["mutation"]["setter_attempted"] and context.entry.entities is not None:
         try:
             context.entry.entities.retire_scope()
@@ -2540,7 +2566,7 @@ def execute_operation(
                 return _weldment_finalization_failure(result, exc, stage="describe-document")
             if operation == "feature.loft":
                 return _loft_finalization_failure(result, exc, stage="describe-document")
-            if operation == "feature.set-revolve-angle":
+            if operation in ("feature.set-revolve-angle", "feature.set-chamfer-width"):
                 result["ok"] = False
                 result.setdefault("error", {"type": "DocumentRegistrationFailed", "message": str(exc)})
                 result.setdefault("cleanup_error", str(exc))

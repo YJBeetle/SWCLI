@@ -72,6 +72,7 @@ def _prepare_fillet(manager, radius_mm, call):
 # Proven with SOLIDWORKS 2025 SP5.0 on the fixed box fixture.
 _ANGLE_CHAMFER_MM = 2.54
 _EQUAL_CHAMFER_MM = 2.0
+_EDITED_CHAMFER_MM = 3.0
 _CHAMFER_ANGLE_RAD = math.pi / 4
 _CHAMFER_VERTICES = tuple(product((-20, 20), (-15, 15), (0, 10)))
 _CHAMFER_BOX_LINES = {
@@ -119,7 +120,7 @@ def _prepare_equal_chamfer(manager, distance_m, call):
 
 
 def _chamfer_settings(data, distance_mm, call):
-    symmetric = distance_mm == _EQUAL_CHAMFER_MM
+    symmetric = distance_mm in (_EQUAL_CHAMFER_MM, _EDITED_CHAMFER_MM)
     chamfer_type = _com_value(data, "Type")
     equal_distance = _com_value(data, "EqualDistance")
     tangent = _com_value(data, "TangentPropagation")

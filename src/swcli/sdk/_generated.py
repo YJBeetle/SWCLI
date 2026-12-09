@@ -1040,13 +1040,15 @@ class FeatureOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
 
-    def list(self, *, max_features: Union[int, Unset] = UNSET, revolves: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.FeatureListResult]:
+    def list(self, *, max_features: Union[int, Unset] = UNSET, revolves: Union[bool, Unset] = UNSET, chamfers: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.FeatureListResult]:
         """feature.list; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         if max_features is not UNSET:
             parameters['max_features'] = max_features
         if revolves is not UNSET:
             parameters['revolves'] = revolves
+        if chamfers is not UNSET:
+            parameters['chamfers'] = chamfers
         return cast("Response[models.FeatureListResult]", self._client._execute('feature.list', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
@@ -1063,6 +1065,14 @@ class FeatureOperations:
         parameters['feature_id'] = feature_id
         parameters['angle_deg'] = angle_deg
         return cast("Response[models.FeatureSetRevolveAngleResult]", self._client._execute('feature.set-revolve-angle', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def set_chamfer_width(self, *, feature_id: str, distance_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetChamferWidthResult]:
+        """feature.set-chamfer-width; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['feature_id'] = feature_id
+        parameters['distance_mm'] = distance_mm
+        return cast("Response[models.FeatureSetChamferWidthResult]", self._client._execute('feature.set-chamfer-width', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
     def set_depth(self, *, feature_id: str, depth_mm: float, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureSetDepthResult]:

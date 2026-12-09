@@ -171,7 +171,7 @@ def _descriptor(feature: Any, displayed: str, underlying: str) -> Dict[str, Any]
         "name": _string(_com_value(feature, "Name"), "feature name"),
         "type": displayed,
         "native_type": underlying,
-        "kind": "revolve" if underlying == "Revolution" else _KINDS[underlying],
+        "kind": {"Revolution": "revolve", "Chamfer": "chamfer", **_KINDS}[underlying],
     }
 
 
@@ -181,6 +181,7 @@ def list_extrusion_features_windows_with_handles(
     document: Any,
     max_features: int = 1000,
     revolves: bool = False,
+    chamfers: bool = False,
 ) -> Tuple[Dict[str, Any], List[Any]]:
     """Observe a complete bounded list of the selected feature family."""
     if (
@@ -198,11 +199,15 @@ def list_extrusion_features_windows_with_handles(
         }, []
 
     def read():
-        kinds = ("Revolution",) if revolves else _KINDS
+        if revolves and chamfers:
+            raise _FeatureError("InvalidArgument", "choose one feature family")
+        native_type = "Revolution" if revolves else ("Chamfer" if chamfers else None)
+        kinds = (native_type,) if native_type is not None else _KINDS
+        scope = {"Revolution": "part-revolves", "Chamfer": "part-chamfers"}.get(native_type, "part-extrusions")
         descriptors, handles = [], []
         for feature in _list_features(app, document):
             displayed, underlying = _types(feature)
-            if underlying not in kinds or (revolves and displayed != "Revolution"):
+            if underlying not in kinds or (native_type is not None and displayed != native_type):
                 continue
             if len(handles) >= max_features:
                 raise _FeatureError(
@@ -212,7 +217,7 @@ def list_extrusion_features_windows_with_handles(
             descriptors.append(_descriptor(feature, displayed, underlying))
             handles.append(feature)
         return {
-            "scope": "part-revolves" if revolves else "part-extrusions",
+            "scope": scope,
             "features": descriptors,
             "count": len(handles),
         }, handles

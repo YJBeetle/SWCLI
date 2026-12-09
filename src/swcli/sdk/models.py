@@ -2462,14 +2462,15 @@ class SketchListResult(_SketchListResultRequired, total=False):
 class FeatureListParameters(TypedDict, total=False):
     max_features: int
     revolves: bool
+    chamfers: bool
 
 
 class FeatureListResultFeaturesItem(TypedDict):
     feature_id: str
     name: str
     type: str
-    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution']
-    kind: Literal['boss-extrude', 'cut-extrude', 'revolve']
+    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer']
+    kind: Literal['boss-extrude', 'cut-extrude', 'revolve', 'chamfer']
 
 
 class FeatureListResultObservationBefore(TypedDict):
@@ -2499,7 +2500,7 @@ class FeatureListResult(_FeatureListResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['part-extrusions', 'part-revolves']
+    scope: Literal['part-extrusions', 'part-revolves', 'part-chamfers']
     features: List[FeatureListResultFeaturesItem]
     count: int
     observation: FeatureListResultObservation
@@ -2862,6 +2863,42 @@ class FeatureSetRevolveAngleResult(_FeatureSetRevolveAngleResultRequired, total=
     error: DocumentCreateResultError
     before: FeatureSetRevolveAngleResultBefore
     after: FeatureSetRevolveAngleResultBefore
+    cleanup_error: str
+
+
+class FeatureSetChamferWidthParameters(TypedDict):
+    feature_id: str
+    distance_mm: float
+
+
+class FeatureSetChamferWidthResultBeforeDefinition(TypedDict):
+    native_type: Literal[2]
+    equal_distance: Literal[False]
+    edge_count: Literal[1]
+    tangent_propagation: Literal[False]
+    distance_mm: float
+    second_distance_mm: float
+
+
+class FeatureSetChamferWidthResultBefore(TypedDict):
+    definition: FeatureSetChamferWidthResultBeforeDefinition
+    volume_mm3: float
+
+
+class _FeatureSetChamferWidthResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.set-chamfer-width']
+    feature_id: str
+    mutation: FeatureSetRevolveAngleResultMutation
+
+
+class FeatureSetChamferWidthResult(_FeatureSetChamferWidthResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    before: FeatureSetChamferWidthResultBefore
+    after: FeatureSetChamferWidthResultBefore
     cleanup_error: str
 
 

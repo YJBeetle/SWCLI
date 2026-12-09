@@ -777,6 +777,21 @@ Creation leaves the part unsaved. A possible topology change retires old
 face and edge handles. On failure, inspect the `mutation` receipt and the
 document state before issuing another write.
 
+To resize the supported saved 2 mm chamfer to 3 mm, open a writable copy,
+discover its chamfer handle, and pass the observed update stamp and session
+lease. The part must be clean and have one configuration.
+
+```bash
+swcli --session model feature list --chamfers --document DOCUMENT_ID --json
+swcli --session model feature set-chamfer-width FEATURE_ID --distance-mm 3 \
+  --document DOCUMENT_ID --lease LEASE_ID --if-update-stamp STAMP --json
+```
+
+Use `client.feature.set_chamfer_width(...)` in the SDK or
+`feature.set-chamfer-width` through MCP `execute`. The result records both
+setbacks and volume before and after the edit. Save explicitly to persist
+the change, and rediscover face and edge handles after a write attempt.
+
 ### File exports
 
 ```bash
