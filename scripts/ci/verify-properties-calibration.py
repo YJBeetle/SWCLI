@@ -133,12 +133,12 @@ def calibrate_case(app, output, constants, plane, reverse, call, case, report, l
     validate_operation_result("document.properties", reopened)
     checked(reopened["ok"] and reopened["properties"] == case["listing"]["properties"],
             "saved/reopened properties differ")
-    case["reopened_file_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-    checked(_com_value(document, "GetSaveFlag") is False and case["reopened_file_sha256"] == digest,
-            "readonly property observation changed saved file/state")
+    checked(_com_value(document, "GetSaveFlag") is False, "readonly property observation modified the fixture")
     call("close-reopened-properties", lambda: app.CloseDoc(_com_value(document, "GetTitle")))
     live["document"] = None
     require_empty(app, "prove-fixture-cleanup", call, case, "final_document_count")
+    case["reopened_file_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    checked(case["reopened_file_sha256"] == digest, "readonly reopen/read/close changed saved file bytes")
     case["success"] = True
 
 

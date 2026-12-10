@@ -86,7 +86,7 @@ def verify_case(root, case, kind, native_type, suffix):
             "independent native read-only reopen not recorded: " + kind)
     listing, reopened = case["listing"], case["reopened_properties"]
     before, after = listing["document"], reopened["document"]
-    require(all(re.fullmatch(r"d-[0-9a-f]+", doc["document_id"]) for doc in (before, after))
+    require(all(re.fullmatch(r"d-[0-9a-hjkmnp-tv-z]{6}", doc["document_id"]) for doc in (before, after))
             and before["document_id"] != after["document_id"], "missing fresh registration: " + kind)
     require(before["active"] is False and before["current"] is False
             and case["state_before"] == case["state_after"], "background state changed: " + kind)
@@ -103,7 +103,9 @@ def audit(root):
     root = Path(root)
     result = dict(scope="evidence-structure-only", structure_complete=False,
                   source_provenance_verified=False, native_acceptance_verified=False,
-                  full_acceptance_eligible=False, first_failure=None, errors=[])
+                  full_acceptance_eligible=False,
+                  owned_process_wait_recorded=False, process_exit_code_measured=False,
+                  first_failure=None, errors=[])
     report = {}
     try:
         report = json.loads((root / "report.json").read_text(encoding="utf-8"))
@@ -113,6 +115,7 @@ def audit(root):
         result["errors"].append(str(error))
     try:
         verify_trace(root / "trace.jsonl", result)
+        result["owned_process_wait_recorded"] = True
     except (OSError, ValueError, KeyError, TypeError) as error:
         result["errors"].append(str(error))
     if not result["errors"]:

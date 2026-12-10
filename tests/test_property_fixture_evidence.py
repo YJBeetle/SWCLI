@@ -40,8 +40,8 @@ class FixtureEvidenceTests(unittest.TestCase):
                 closed_document_count=0, final_document_count=0,
                 reopen=dict(ok=True, read_only=True, api_errors=0, api_warnings=0, document=dict(path=path)),
                 reopened_native_state=dict(path=path, type=native_type, read_only=True, modified=False),
-                listing=dict(ok=True, document=dict(document_id="d-123", active=False, current=False), properties=rows),
-                reopened_properties=dict(ok=True, document=dict(document_id="d-456"), properties=rows),
+                listing=dict(ok=True, document=dict(document_id="d-14nc9q", active=False, current=False), properties=rows),
+                reopened_properties=dict(ok=True, document=dict(document_id="d-jq2ckw"), properties=rows),
                 state_before=[native_type, 5, False, "Default"], state_after=[native_type, 5, False, "Default"],
             ))
         self.records = [dict(call=call, phase=phase, time=index * 2 + int(phase == "end"))
@@ -108,6 +108,105 @@ class FixtureEvidenceTests(unittest.TestCase):
         result = evidence.audit(self.root)
         self.assertFalse(result["structure_complete"])
         self.assertFalse(result["native_acceptance_verified"])
+
+
+class PreparationEntryPointTests(unittest.TestCase):
+    def run_preparation(self, *, mutate_on_close):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            output = root / "fixture-receipts"
+            swconst = root / "mock.tlb"
+            swconst.touch()
+            open_docs = {}
+            ids = iter(("d-14nc9q", "d-jq2ckw", "d-d47q9s", "d-e9zcsf", "d-0amq7s", "d-f9q3sx"))
+            rows = [dict(name=name, type_code=code, raw_value=value, evaluated_value=value)
+                    for name, (code, value) in evidence.FIXTURE.items()]
+            events = []
+            manager = SimpleNamespace(Add3=lambda *_: 0)
+
+            def make_document(title, kind, *, path=None, saved_file=None):
+                document = SimpleNamespace(
+                    Extension=SimpleNamespace(CustomPropertyManager=lambda _: manager),
+                    GetTitle=title, GetType=kind, GetPathName=path, GetSaveFlag=False,
+                    GetUpdateStamp=7, IsOpenedReadOnly=saved_file is not None, saved_file=saved_file,
+                )
+                open_docs[title] = document
+                return document
+
+            def create_part(*, app):
+                title = "Foreground" if open_docs else "New part"
+                return {"ok": True}, make_document(title, 1)
+
+            def save(target, *, document):
+                saved = Path(target)
+                raw = b"synthetic fixture data" * 32
+                saved.write_bytes(raw)
+                native_path = "C:\\generated\\" + saved.name
+                return dict(ok=True, api_saved=True, save_errors=0, save_warnings=0,
+                            document=dict(path=native_path), artifact=dict(size_bytes=len(raw)))
+
+            def close(title):
+                document = open_docs.pop(title)
+                events.append(("close", title))
+                if mutate_on_close and document.saved_file is not None:
+                    document.saved_file.write_bytes(b"changed only on close" * 32)
+
+            def reopen(target, *, app, read_only):
+                self.assertFalse(open_docs)
+                self.assertTrue(read_only)
+                saved = Path(target)
+                path = "C:\\generated\\" + saved.name
+                kind = 1 if saved.suffix == ".SLDPRT" else 2
+                return (dict(ok=True, read_only=True, document=dict(path=path), api_errors=0, api_warnings=0),
+                        make_document(saved.name, kind, path=path, saved_file=saved))
+
+            def read(app, operation, parameters, *, document_id, **kwargs):
+                name = parameters.get("name")
+                return dict(ok=True, scope="document", requested_name=name,
+                            document=dict(document_id=document_id, active=False, current=False),
+                            properties=rows if name is None else [row for row in rows if row["name"] == name])
+
+            def new_registry(_):
+                registry = Mock()
+                registry.register.side_effect = lambda _: SimpleNamespace(document_id=next(ids))
+                return registry
+
+            app = SimpleNamespace(GetProcessID=17, RevisionNumber="33.5.0", GetDocumentCount=lambda: len(open_docs),
+                                  CloseDoc=close, ExitApp=lambda: events.append(("exit", 17)))
+            pythoncom, client, win32com = Mock(), Mock(), Mock()
+            win32com.client = client
+            with patch.dict("sys.modules", {"pythoncom": pythoncom, "win32com": win32com, "win32com.client": client}), \
+                    patch.multiple(calibration.harness, read_constants=Mock(return_value={}),
+                                   acquire_resident_app=Mock(return_value=(app, True)), wait_windows_host_ready=Mock(),
+                                   capture_process=Mock(return_value=Mock()), wait_process=Mock()), \
+                    patch.multiple(calibration, create_part_windows_with_handle=create_part,
+                                   create_assembly_windows_with_handle=lambda **_: ({"ok": True}, make_document("New assembly", 2)),
+                                   active_configuration_name=lambda _: "Default", DocumentRegistry=new_registry,
+                                   _state=lambda doc: (doc.GetType, 7, False, "Default"), execute_operation=read,
+                                   validate_operation_result=Mock(), save_as_native_windows=save,
+                                   open_windows_document_with_handle=reopen):
+                status = calibration.main(["--output-dir", str(output), "--swconst", str(swconst)])
+            report = json.loads((output / "report.json").read_text(encoding="utf-8"))
+            self.assertFalse(open_docs)
+            self.assertEqual(events[-1], ("exit", 17))
+            if mutate_on_close:
+                self.assertEqual(status, 1)
+                self.assertIn("reopen/read/close changed saved file bytes", report["failure"]["message"])
+                self.assertEqual(len(report["cases"]), 1)
+            else:
+                self.assertEqual(status, 0)
+                audit = json.loads((output / "structure-audit.json").read_text(encoding="utf-8"))
+                self.assertTrue(audit["structure_complete"])
+                self.assertTrue(audit["owned_process_wait_recorded"])
+                self.assertFalse(audit["process_exit_code_measured"])
+                self.assertFalse(audit["native_acceptance_verified"])
+                self.assertEqual([case["kind"] for case in report["cases"]], ["part", "assembly"])
+
+    def test_entrypoint_emits_full_trace_and_receipts(self):
+        self.run_preparation(mutate_on_close=False)
+
+    def test_entrypoint_detects_bytes_changed_only_on_close(self):
+        self.run_preparation(mutate_on_close=True)
 
 
 class PreparationFailureTests(unittest.TestCase):
