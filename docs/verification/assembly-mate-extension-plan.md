@@ -177,6 +177,17 @@ remain 1, and their separate cleanup receipts record normal daemon
 and CAD exits of 0. The peer reopen ticket completed the full exit
 chain at 0.
 
+Replay the three unmodified original ZIPs offline:
+
+```sh
+python scripts/ci/audit-assembly-mate-peer-suppression.py \
+  --writer WRITER_ORIGINAL.zip --default DEFAULT_ORIGINAL.zip --peer PEER_ORIGINAL.zip
+```
+
+The audit verifies the archive hashes, native call trace, wire receipts,
+saved copies and independent read-only observations. It preserves the
+recorded exit codes and first errors for all three tickets.
+
 ## Subassembly and configuration identity
 
 The first probe is read-only. Begin with the active root assembly document
