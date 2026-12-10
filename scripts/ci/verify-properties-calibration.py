@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 
 from swcli.hosts.windows_configurations import active_configuration_name
@@ -23,13 +24,23 @@ harness = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(harness)
 checked = harness.checked
 
-FIXTURE = {
-    "Chinese Name": (30, "测试零件"),
-    "English Name": (30, "Property fixture"),
-    "Drawing No": (30, ""),
-    "Quantity": (3, "42"),
-    "Approved": (11, "Yes"),
-}
+# The existing CI entry runs with -I, so resolve the sibling script explicitly.
+evidence_spec = importlib.util.spec_from_file_location(
+    "_property_fixture_evidence", Path(__file__).with_name("gate_support") / "property_fixture_evidence.py",
+)
+evidence = importlib.util.module_from_spec(evidence_spec)
+evidence_spec.loader.exec_module(evidence)
+FIXTURE = evidence.FIXTURE
+
+
+def observe_reopened(document):
+    return dict(path=_com_value(document, "GetPathName"), type=_com_value(document, "GetType"),
+                read_only=_com_value(document, "IsOpenedReadOnly"), modified=_com_value(document, "GetSaveFlag"))
+
+
+def require_empty(app, name, call, case, field):
+    count = case[field] = call(name, lambda: _com_value(app, "GetDocumentCount"))
+    checked(type(count) is int and count == 0, "owned document catalog is not empty: " + name)
 
 
 def calibrate_case(app, output, constants, plane, reverse, call, case, report, live, *, profile_kind):
@@ -48,6 +59,7 @@ def calibrate_case(app, output, constants, plane, reverse, call, case, report, l
     checked(call("seed-configuration-shadow", lambda: scoped.Add3("Drawing No", 30, "configuration-only", 0)) == 0,
             "configuration shadow fixture failed")
     foreground = None
+    first_error = None
     try:
         foreground_result, foreground = call("create-foreground", lambda: create_part_windows_with_handle(app=app))
         checked(foreground_result["ok"] and foreground is not None, "foreground creation failed")
@@ -85,20 +97,32 @@ def calibrate_case(app, output, constants, plane, reverse, call, case, report, l
         case["state_before"], case["state_after"] = before, _state(document)
         checked(before == case["state_after"], "reads modified fixture state")
         checked(_com_value(app, "GetProcessID") == report["host"]["process_id"], "owned host changed")
+    except BaseException as error:
+        first_error = error
+        raise
     finally:
         if foreground is not None:
-            call("close-foreground", lambda: app.CloseDoc(_com_value(foreground, "GetTitle")))
+            try:
+                call("close-foreground", lambda: app.CloseDoc(_com_value(foreground, "GetTitle")))
+            except Exception as error:
+                if first_error is None:
+                    raise
+                report["cleanup_errors"].append(dict(stage="close-foreground", error=str(error)))
 
     path = output / ("properties." + ("SLDPRT" if profile_kind == "part" else "SLDASM"))
     case["save"] = call("save-properties", lambda: save_as_native_windows(str(path), document=document))
     checked(case["save"]["ok"], "native property fixture save failed")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    case["file_sha256"] = digest = hashlib.sha256(path.read_bytes()).hexdigest()
     call("close-properties-fixture", lambda: app.CloseDoc(_com_value(document, "GetTitle")))
     live["document"] = document = None
+    require_empty(app, "prove-fixture-closed", call, case, "closed_document_count")
     opened, document = call("reopen-properties-readonly", lambda: open_windows_document_with_handle(str(path), app=app, read_only=True))
     live["document"] = document
     case["reopen"] = opened
     checked(opened["ok"] and opened["api_errors"] == opened["api_warnings"] == 0, "fixture reopen failed")
+    native = case["reopened_native_state"] = call("observe-reopened-native-state", lambda: observe_reopened(document))
+    checked(native["read_only"] is True and native["modified"] is False,
+            "reopened fixture is not actually read-only and clean")
     registry = DocumentRegistry(app)
     entry = registry.register(document)
     reopened = call("read-reopened-properties", lambda: execute_operation(
@@ -109,12 +133,12 @@ def calibrate_case(app, output, constants, plane, reverse, call, case, report, l
     validate_operation_result("document.properties", reopened)
     checked(reopened["ok"] and reopened["properties"] == case["listing"]["properties"],
             "saved/reopened properties differ")
-    checked(not _com_value(document, "GetSaveFlag") and hashlib.sha256(path.read_bytes()).hexdigest() == digest,
+    case["reopened_file_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    checked(_com_value(document, "GetSaveFlag") is False and case["reopened_file_sha256"] == digest,
             "readonly property observation changed saved file/state")
-    case["file_sha256"] = digest
     call("close-reopened-properties", lambda: app.CloseDoc(_com_value(document, "GetTitle")))
     live["document"] = None
-    checked(_com_value(app, "GetDocumentCount") == 0, "fixture documents remain")
+    require_empty(app, "prove-fixture-cleanup", call, case, "final_document_count")
     case["success"] = True
 
 
@@ -125,11 +149,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     checked(args.swconst.is_file(), "official swconst type library is required")
     args.output_dir.mkdir()
-    return harness.run(
-        args.output_dir.resolve(), args.swconst.resolve(), False,
+    output = args.output_dir.resolve()
+    status = harness.run(
+        output, args.swconst.resolve(), False,
         case_runner=calibrate_case, case_plan=[("part", "front", False), ("assembly", "front", False)],
         diagnostic_case="document-properties-calibration",
     )
+    # The harness's native error remains the exit result. A failed capture can
+    # still be inspected offline without overwriting either original receipt.
+    if status != 0:
+        return status
+    audit = evidence.audit(output)
+    (output / "structure-audit.json").write_text(json.dumps(audit, indent=2) + "\n", encoding="utf-8")
+    return 0 if audit["structure_complete"] else 1
 
 
 if __name__ == "__main__":
