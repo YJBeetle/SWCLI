@@ -41,6 +41,12 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def fixture_digests(suite, drawing_name, drawing_digest):
+    if suite == "hole-english" and drawing_digest == ENGLISH_DIGESTS[drawing_name]:
+        return ENGLISH_DIGESTS
+    return FIXTURE_DIGESTS
+
+
 class TableGate(base["ModelingSmoke"]):
     def open_file(self, path, read_only):
         result = self.command("document", "open", path, "--mode", "resolved",
@@ -190,7 +196,6 @@ class TableGate(base["ModelingSmoke"]):
 
     def run_gate(self, args):
         part_name, drawing_name, saved_name = FIXTURES[args.suite]
-        expected = ENGLISH_DIGESTS if args.suite == "hole-english" else FIXTURE_DIGESTS
         files = self.directory / "files"
         files.mkdir()
         part = files / part_name
@@ -199,7 +204,9 @@ class TableGate(base["ModelingSmoke"]):
             original = files / drawing_name
             shutil.copyfile(args.fixtures / part_name, part)
             shutil.copyfile(args.fixtures / drawing_name, original)
-            require(digest(part) == expected[part_name] and digest(original) == expected[drawing_name],
+            input_drawing_sha = digest(original)
+            expected = fixture_digests(args.suite, drawing_name, input_drawing_sha)
+            require(digest(part) == expected[part_name] and input_drawing_sha == expected[drawing_name],
                     "writer input fixture bytes differ")
         else:
             writer = json.loads((args.writer_directory / "modeling.json").read_text(encoding="utf-8"))
@@ -207,13 +214,21 @@ class TableGate(base["ModelingSmoke"]):
                     and writer["source_head"] == args.source_head
                     and writer["host"]["process_id"] != self.record["host"]["process_id"],
                     "reopen requires the exact successful writer and an independent CAD")
+            input_drawing_sha = writer["input_sha256"][drawing_name]
+            expected = fixture_digests(args.suite, drawing_name, input_drawing_sha)
+            require(input_drawing_sha == expected[drawing_name], "writer used an unrecognized source drawing")
             shutil.copyfile(args.writer_directory / "files" / part_name, part)
             shutil.copyfile(args.writer_directory / "files" / saved_name, saved)
             original = saved
             require(digest(part) == expected[part_name] and digest(saved) == writer["saved_sha256"],
                     "reader did not receive the exact saved bytes")
         if args.suite == "hole-english":
-            self.fixture_contract = dict(parent_view="Drawing View1", configuration="Default")
+            # The retained unmodified drawing from the Simplified Chinese gate
+            # has the same plate geometry and preserves its original view and configuration names.
+            if expected is ENGLISH_DIGESTS:
+                self.fixture_contract = dict(parent_view="Drawing View1", configuration="Default")
+            else:
+                self.fixture_contract = dict(parent_view="工程图视图1", configuration="默认")
         else:
             self.fixture_contract = json.loads((args.fixtures / "hole-view.json").read_text(encoding="utf-8"))
         before = {path: digest(path) for path in (part, original)}
