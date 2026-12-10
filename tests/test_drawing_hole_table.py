@@ -1,7 +1,11 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from swcli.drawing_table_instances import HOLE_INSERT
+from swcli.hosts import windows_drawing_table_instances as public
 from swcli.hosts.windows_drawing_hole_tables import _hole_rows, _selection_plan
 
 
@@ -52,3 +56,47 @@ class DrawingHoleTableTests(unittest.TestCase):
         table["rows"][2][3] = "<MOD-DIAM>0.17 贯穿"
         with self.assertRaisesRegex(RuntimeError, "match one selected hole"):
             _hole_rows(table, datum, holes, profile)
+
+    def test_english_rows_require_exact_header_token_and_plate_geometry(self):
+        table = dict(rows=[["TAG", "X LOC", "Y LOC", "SIZE"],
+                           ["A1", "0.47", "0.47", "<MOD-DIAM>0.16 THRU"],
+                           ["B1", "1.18", "0.79", "<MOD-DIAM>0.24 THRU"]],
+                     location_use_document_precision=True, location_precision=2)
+        profile = dict(values={"linear.unit": {"value": "inch"}, "linear.precision": {"value": 2}},
+                       native_units=dict(length_unit=3, round_to_fraction=0, significant_digits=2))
+        datum = (-.02, -.015, .008)
+        holes = [(-.008, -.003, .008, .002), (.01, .005, .008, .003)]
+        self.assertEqual(_hole_rows(table, datum, holes, profile, language="english"),
+                         {"A1": (12, 12, 4), "B1": (30, 20, 6)})
+        with self.assertRaisesRegex(RuntimeError, "calibrated hole table header"):
+            _hole_rows(table, datum, holes, profile, language="chinese-simplified")
+        with self.assertRaisesRegex(RuntimeError, "unsupported hole table language"):
+            _hole_rows(table, datum, holes, profile, language="german")
+        table["rows"][2][-1] = "<MOD-DIAM>0.24 贯穿"
+        with self.assertRaisesRegex(RuntimeError, "unexpected diameter cell"):
+            _hole_rows(table, datum, holes, profile, language="english")
+
+
+    def test_public_insert_refuses_unknown_language_and_untrusted_english_template(self):
+        with TemporaryDirectory() as directory:
+            install = Path(directory)
+            template = install / "lang" / "english" / public.HOLE_TEMPLATE
+            template.parent.mkdir(parents=True)
+            template.write_bytes(b"untrusted template")
+            app = SimpleNamespace(GetCurrentLanguage="german", GetExecutablePath=str(install / "SLDWORKS.exe"))
+            document, source, check_target = Mock(), Mock(), Mock()
+            inputs = dict(app=app, document=document, source=source, sheet="Sheet1",
+                          parent_view="Drawing View1", configuration="Default", check_target=check_target)
+            with patch.object(public, "require_table_runtime"), patch.object(public.hole, "insert_plate_hole_table") as insert:
+                result = public.hole_table_windows(HOLE_INSERT, **inputs)
+                self.assertIn("verified English or Simplified Chinese", result["error"]["message"])
+                self.assertFalse(result["mutation"]["attempted"])
+                self.assertEqual(source.mock_calls, [])
+                app.GetCurrentLanguage = "english"
+                with patch.object(public, "_hole_context", return_value=({}, {}, {}, "english")), patch.object(
+                        public, "_hole_features", return_value=[]):
+                    result = public.hole_table_windows(HOLE_INSERT, **inputs)
+                self.assertIn("installed english drawing-table template differs", result["error"]["message"])
+                self.assertFalse(result["mutation"]["attempted"])
+                check_target.assert_not_called()
+                insert.assert_not_called()

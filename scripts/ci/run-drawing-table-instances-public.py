@@ -143,7 +143,7 @@ def invoke(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phase", choices=("save", "reopen"), required=True)
-    parser.add_argument("--suite", choices=("hole", "revision"), required=True)
+    parser.add_argument("--suite", choices=("hole", "hole-english", "revision"), required=True)
     parser.add_argument("--source-head", required=True)
     for name in ("output-dir", "image", "fixtures"):
         parser.add_argument("--" + name, type=Path, required=True)

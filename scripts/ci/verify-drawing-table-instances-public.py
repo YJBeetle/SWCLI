@@ -24,6 +24,11 @@ FIXTURES = {
     "hole": ("drilled-plate.SLDPRT", "drilled-plate.SLDDRW", "drilled-plate-with-hole-table.SLDDRW"),
     "revision": ("detail-fixture.SLDPRT", "detail-label-B.SLDDRW", "revision-public.SLDDRW"),
 }
+FIXTURES["hole-english"] = FIXTURES["hole"]
+ENGLISH_DIGESTS = {
+    "drilled-plate.SLDPRT": "6c2790edf01d03f567170c6d5376a555203182a286a0a75c58f7f849c77b0482",
+    "drilled-plate.SLDDRW": "5532e0cbca6dc97e2d37089a501679165c931640217bee7d55acf50c15996945",
+}
 FIXTURE_DIGESTS = {
     "drilled-plate.SLDPRT": "c2d1ebf72c23be59dfc2e987f89f4d40b2221d9c7a323414ee293d4e76b38452",
     "drilled-plate.SLDDRW": "bde7a86d9a2ded20c892c53975fd44fed232802eb28ba07b5d1c777dba79a4fc",
@@ -79,18 +84,24 @@ class TableGate(base["ModelingSmoke"]):
         return dict(sheet=SHEET, parent_view=contract["parent_view"], source_document_id=part,
                     configuration=contract["configuration"])
 
-    def check_hole(self, table):
-        require(table["feature"] == "孔表1" and table["raw_rows"] == table["rows"]
-                and table["rows"][0] == ["<FONT size=3.5>标签", "<FONT size=3.5>X 位置",
-                                        "<FONT size=3.5>Y 位置", "<FONT size=3.5>大小"],
-                "hole table identity or Simplified Chinese formatting differs")
+    def check_hole(self, table, suite):
+        if suite == "hole-english":
+            feature, header, through = "Hole Table1", ["TAG", "X LOC", "Y LOC", "SIZE"], "THRU"
+        else:
+            feature, through = "孔表1", "贯穿"
+            header = ["<FONT size=3.5>标签", "<FONT size=3.5>X 位置",
+                      "<FONT size=3.5>Y 位置", "<FONT size=3.5>大小"]
+        require(table["feature"] == feature and table["raw_rows"] == table["rows"]
+                and table["rows"][0] == header, "hole table identity or locale formatting differs")
+        require(table["location_use_document_precision"] is True
+                or table["location_precision"] == 2, "hole table location precision differs")
         expected = {"A1": (12, 12, 4), "B1": (30, 20, 6)}
         require(len(table["holes"]) == 2, "hole table has the wrong number of rows")
         for row in table["holes"]:
             for name, value in zip(("x_mm", "y_mm", "diameter_mm"), expected.pop(row["tag"])):
                 base["near"](row[name], value, "hole geometry differs from the fixture")
         require(not expected and [row[-1] for row in table["rows"][1:]] ==
-                ["<MOD-DIAM>0.16 贯穿", "<MOD-DIAM>0.24 贯穿"], "Chinese diameter callouts differ")
+                [f"<MOD-DIAM>0.16 {through}", f"<MOD-DIAM>0.24 {through}"], "diameter callouts differ")
 
     def save_drawing(self, drawing, target):
         result = self.write("document", "save-as", target, document=drawing)
@@ -103,7 +114,7 @@ class TableGate(base["ModelingSmoke"]):
         self.command("document", "lease", "acquire", "--ttl-seconds", 600, document=drawing)
         context = self.context(drawing, write=True)
         sdk = self.sdk()
-        if suite == "hole":
+        if suite in ("hole", "hole-english"):
             params = self.hole_parameters(part)
             stale = sdk.hole_table.insert(**params, **dict(context, expected_update_stamp=context["expected_update_stamp"] + 1))
             self.record["sdk_stale"] = dict(stale.raw)
@@ -113,7 +124,7 @@ class TableGate(base["ModelingSmoke"]):
                        "--configuration", params["configuration"], "--if-update-stamp", context["expected_update_stamp"])
             request_id = uuid4().hex
             written = self.write("drawing", "hole-table", "insert", *options, document=drawing, request_id=request_id)
-            self.check_hole(written["table"])
+            self.check_hole(written["table"], suite)
             require(all(written["mutation"].values()), "hole insertion omitted the mutation receipt")
             replay = self.write("drawing", "hole-table", "insert", *options, document=drawing, request_id=request_id)
             require(self.record["events"][-1]["result"]["replayed"] is True
@@ -151,12 +162,12 @@ class TableGate(base["ModelingSmoke"]):
 
     def reopen_phase(self, suite, drawing, part, writer):
         context = self.context(drawing)
-        if suite == "hole":
+        if suite in ("hole", "hole-english"):
             params = self.hole_parameters(part)
             typed = self.sdk().hole_table.inspect(**params, **context)
             self.record["sdk_read"] = dict(typed.raw)
             checked = typed.require_result()
-            self.check_hole(checked["table"])
+            self.check_hole(checked["table"], suite)
             mcp = self.mcp(instance.HOLE_INSPECT, params, context, "read-hole")
         else:
             typed = self.sdk().revision_table.inspect(sheet=SHEET, **context)
@@ -179,6 +190,7 @@ class TableGate(base["ModelingSmoke"]):
 
     def run_gate(self, args):
         part_name, drawing_name, saved_name = FIXTURES[args.suite]
+        expected = ENGLISH_DIGESTS if args.suite == "hole-english" else FIXTURE_DIGESTS
         files = self.directory / "files"
         files.mkdir()
         part = files / part_name
@@ -187,7 +199,7 @@ class TableGate(base["ModelingSmoke"]):
             original = files / drawing_name
             shutil.copyfile(args.fixtures / part_name, part)
             shutil.copyfile(args.fixtures / drawing_name, original)
-            require(digest(part) == FIXTURE_DIGESTS[part_name] and digest(original) == FIXTURE_DIGESTS[drawing_name],
+            require(digest(part) == expected[part_name] and digest(original) == expected[drawing_name],
                     "writer input fixture bytes differ")
         else:
             writer = json.loads((args.writer_directory / "modeling.json").read_text(encoding="utf-8"))
@@ -198,9 +210,12 @@ class TableGate(base["ModelingSmoke"]):
             shutil.copyfile(args.writer_directory / "files" / part_name, part)
             shutil.copyfile(args.writer_directory / "files" / saved_name, saved)
             original = saved
-            require(digest(part) == FIXTURE_DIGESTS[part_name] and digest(saved) == writer["saved_sha256"],
+            require(digest(part) == expected[part_name] and digest(saved) == writer["saved_sha256"],
                     "reader did not receive the exact saved bytes")
-        self.fixture_contract = json.loads((args.fixtures / "hole-view.json").read_text(encoding="utf-8"))
+        if args.suite == "hole-english":
+            self.fixture_contract = dict(parent_view="Drawing View1", configuration="Default")
+        else:
+            self.fixture_contract = json.loads((args.fixtures / "hole-view.json").read_text(encoding="utf-8"))
         before = {path: digest(path) for path in (part, original)}
         model = self.open_file(part, True)
         drawing = self.open_file(original, args.phase == "reopen")

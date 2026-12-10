@@ -26,7 +26,7 @@ ZH_MSI_SHA256 = "5cec107018e93ed039ead54b71ff805c1d0a237424e636f4b11b278c06ce5de
 ZH_MSI_SIZE = 11633152
 ZH_MSI_THUMBPRINT = "DCBFBB4055B20974CBADAF823B98037E985026FB"
 PRODUCT_RELATIVE = Path("src/swcli/hosts/windows_drawing_hole_tables.py")
-PRODUCT_SHA256 = "3b7a0bf5a253236a462dfdba3b818b54f9963ea72bf8e27981ea2225c3bc7162"
+PRODUCT_SHA256 = "2e8b3922c3d70fdb252b0ff92b8324a7bda259394d3392849fefa5670b9f039c"
 ACCEPTANCE_FILES = (
     "scripts/ci/diagnose-drawing-exit-x64.py",
     "scripts/ci/gate_support/drawing_hole_zh_cn_x64.py",

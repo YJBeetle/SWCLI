@@ -22,6 +22,7 @@ HOLE_Y_END = (-.020, .015, .008)
 HOLE_CIRCLES = ((-.008, -.003, .008, .002), (.010, .005, .008, .003))
 HOLE_TEMPLATE = "standard hole table--letters.sldholtbt"
 HOLE_TEMPLATE_SHA256 = "c94e1c77183df2b25b9f982c96be04fa501dd7ee18d5e4b5d4366f96eac77dbd"
+ENGLISH_HOLE_TEMPLATE_SHA256 = "d9829672ba256df6b16bd04af94ea0006a9691c0ff8afe01acf2de89b95a83f5"
 REVISION_TEMPLATE = "standard revision block.sldrevtbt"
 REVISION_TEMPLATE_SHA256 = "0839ab3750340cf7fb4befd5cc5da896dea2cfc327eedcd84842327f039ff2af"
 
@@ -36,13 +37,17 @@ def require_table_runtime(app):
 def _installed_chinese_template(app, name, checksum):
     require(_get(app, "GetCurrentLanguage") == "chinese-simplified",
             "table insertion requires the verified Simplified Chinese SOLIDWORKS environment")
+    return _installed_template(app, "chinese-simplified", name, checksum)
+
+
+def _installed_template(app, language, name, checksum):
     install = Path(_get(app, "GetExecutablePath"))
     if install.name.casefold() == "sldworks.exe":
         install = install.parent
-    path = install / "lang" / "chinese-simplified" / name
+    path = install / "lang" / language / name
     require(path.is_absolute() and path.is_file() and not path.is_symlink()
             and sha256(path.read_bytes()).hexdigest() == checksum,
-            "installed Simplified Chinese drawing-table template differs")
+            f"installed {language} drawing-table template differs")
     return path
 
 
@@ -60,7 +65,7 @@ def _hole_features(document, name):
     raise RuntimeError("drawing view feature chain exceeds its supported bound")
 
 
-def _bound_hole_table(app, features, units):
+def _bound_hole_table(app, features, units, language):
     require(len(features) == 1, "expected exactly one hole table on the requested view")
     feature = features[0]
     native = _get(feature, "GetSpecificFeature2")
@@ -76,7 +81,7 @@ def _bound_hole_table(app, features, units):
     result = {}
     hole._snapshot(annotation, result)
     require(result["rows"] == result["raw_rows"], "native raw and displayed hole table cells differ")
-    sizes = hole._hole_rows(result, HOLE_DATUM, HOLE_CIRCLES, units)
+    sizes = hole._hole_rows(result, HOLE_DATUM, HOLE_CIRCLES, units, language=language)
     result["holes"] = [
         dict(tag=tag, x_mm=x, y_mm=y, diameter_mm=diameter)
         for tag, (x, y, diameter) in sizes.items()
@@ -86,8 +91,8 @@ def _bound_hole_table(app, features, units):
 
 def _hole_context(app, document, source, sheet, parent_view, configuration):
     require_table_runtime(app)
-    require(_get(app, "GetCurrentLanguage") == "chinese-simplified",
-            "hole table requires the verified Simplified Chinese SOLIDWORKS environment")
+    language = _get(app, "GetCurrentLanguage")
+    require(language in hole.HOLE_FORMATS, "hole table requires a verified English or Simplified Chinese environment")
     state = _source(source)
     require(state["type"] == 1 and state["modified"] is False and state["needs_rebuild"] == 0
             and state["configuration"] == configuration and bool(state["path"]),
@@ -104,7 +109,7 @@ def _hole_context(app, document, source, sheet, parent_view, configuration):
     require(units["values"]["system"] == {"value": "ips", "native_value": 3}
             and units["linkage"]["swUnitsDecimalRounding"] == 0, "hole table requires IPS drawing units")
     hole._selection_plan(app, front, record, HOLE_DATUM, HOLE_X_END, HOLE_Y_END, HOLE_CIRCLES)
-    return state, target, units
+    return state, target, units, language
 
 
 def hole_table_windows(operation, *, app, document, source, sheet, parent_view, configuration, check_target):
@@ -112,16 +117,17 @@ def hole_table_windows(operation, *, app, document, source, sheet, parent_view, 
     if operation == HOLE_INSERT:
         result["mutation"] = dict(attempted=False, may_have_changed=False)
     try:
-        state, target, units = _hole_context(app, document, source, sheet, parent_view, configuration)
+        state, target, units, language = _hole_context(app, document, source, sheet, parent_view, configuration)
         features = _hole_features(document, parent_view)
         if operation == HOLE_INSERT:
             require(not features, "the requested view already has a hole table")
-            template = _installed_chinese_template(app, HOLE_TEMPLATE, HOLE_TEMPLATE_SHA256)
+            checksum = ENGLISH_HOLE_TEMPLATE_SHA256 if language == "english" else HOLE_TEMPLATE_SHA256
+            template = _installed_template(app, language, HOLE_TEMPLATE, checksum)
             check_target()
             inserted = hole.insert_plate_hole_table(
                 app=app, document=document, target=target, datum=HOLE_DATUM,
                 x_endpoint=HOLE_X_END, y_endpoint=HOLE_Y_END, holes=HOLE_CIRCLES,
-                template=template, position=(.2, .19))
+                template=template, position=(.2, .19), language=language)
             attempted = inserted["mutation"]["attempted"]
             result["mutation"] = dict(attempted=attempted, may_have_changed=attempted)
             if inserted["cleanup_errors"]:
@@ -131,7 +137,7 @@ def hole_table_windows(operation, *, app, document, source, sheet, parent_view, 
                                                         "message": "native selection cleanup failed"})
                 return result
             features = _hole_features(document, parent_view)
-        result["table"] = _bound_hole_table(app, features, units)
+        result["table"] = _bound_hole_table(app, features, units, language)
         if operation == HOLE_INSERT:
             require(all(result["table"][field] == inserted["table"][field]
                         for field in ("feature", "rows", "raw_rows")),

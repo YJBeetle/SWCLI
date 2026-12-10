@@ -703,9 +703,10 @@ swcli drawing revision-table print-pdf --document DRAWING_ID --sheet Sheet1 \
 ```
 
 These instances use native Windows x64 SOLIDWORKS 2025 SP5. The hole chart
-supports the verified Simplified Chinese two-hole rectangular plate in an
-IPS drawing with a 2:1 front view and three resolved views of the supplied
-part. The revision block supports a single A4 sheet with revision A and
+supports the verified two-hole rectangular plate in an English or Simplified
+Chinese environment. It requires an IPS drawing with two decimal places, a
+2:1 front view, and three resolved views of the supplied part. Insertion uses
+the exact installed standard letters hole-table template for the active language. The revision block supports a single A4 sheet with revision A and
 the installed Simplified Chinese standard revision block template. Writes
 return the current drawing stamp. Save explicitly before reopening.
 

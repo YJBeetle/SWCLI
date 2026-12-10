@@ -19,6 +19,13 @@ HOLE_MARK = 2
 X_DIRECTION_MARK = 4
 Y_DIRECTION_MARK = 8
 TOP_LEFT = 1
+HOLE_FORMATS = {
+    "chinese-simplified": (
+        ["<FONT size=3.5>标签", "<FONT size=3.5>X 位置", "<FONT size=3.5>Y 位置", "<FONT size=3.5>大小"],
+        "贯穿",
+    ),
+    "english": (["TAG", "X LOC", "Y LOC", "SIZE"], "THRU"),
+}
 
 
 def _call(obj, name, *arguments):
@@ -129,7 +136,7 @@ def _inch_precision(profile):
     return Decimal(".01")
 
 
-def _hole_rows(table, datum, holes, profile):
+def _hole_rows(table, datum, holes, profile, *, language="chinese-simplified"):
     quantum = _inch_precision(profile)
     using_doc, precision = table["location_use_document_precision"], table["location_precision"]
     require(type(using_doc) is bool and (using_doc or type(precision) is int and precision == 2),
@@ -138,12 +145,12 @@ def _hole_rows(table, datum, holes, profile):
                 for x, y, _, radius in holes]
     remaining = list(expected)
     matched = {}
-    require(table["rows"][0] == ["<FONT size=3.5>标签", "<FONT size=3.5>X 位置",
-                                 "<FONT size=3.5>Y 位置", "<FONT size=3.5>大小"],
-            "unexpected calibrated hole table header")
+    require(language in HOLE_FORMATS, "unsupported hole table language")
+    header, through = HOLE_FORMATS[language]
+    require(table["rows"][0] == header, "unexpected calibrated hole table header")
     for tag, x, y, size in table["rows"][1:]:
         require(re.fullmatch(r"[A-Z][1-9][0-9]*", tag) is not None, f"invalid hole tag: {tag!r}")
-        size_match = re.fullmatch(r"<MOD-DIAM>([0-9]+\.[0-9]{2}) 贯穿", size)
+        size_match = re.fullmatch(rf"<MOD-DIAM>([0-9]+\.[0-9]{{2}}) {re.escape(through)}", size)
         require(size_match is not None, f"unexpected diameter cell for {tag}: {size!r}")
         require(all(re.fullmatch(r"-?[0-9]+\.[0-9]{2}", value) for value in (x, y)),
                 f"unexpected location display for {tag}: {(x, y)!r}")
@@ -179,7 +186,7 @@ def observe_plate_hole_table(document, *, target, datum, holes, feature):
 
 
 def insert_plate_hole_table(*, app, document, target, datum, x_endpoint, y_endpoint, holes,
-                            template, position):
+                            template, position, language="chinese-simplified"):
     """Calibrate insertion on an owned drawing copy and retain partial mutation receipts."""
     result = dict(ok=False, mutation=dict(attempted=False, table_returned=False), cleanup_errors=[])
     selection_started = False
@@ -211,7 +218,7 @@ def insert_plate_hole_table(*, app, document, target, datum, x_endpoint, y_endpo
         table = result["table"] = {}
         _snapshot(annotation, table)
         require(_read_snapshot(document, 3) == result["drawing_units"], "insertion changed drawing units")
-        table["holes_by_tag"] = _hole_rows(table, datum, holes, result["drawing_units"])
+        table["holes_by_tag"] = _hole_rows(table, datum, holes, result["drawing_units"], language=language)
         _healthy(document)
         require(_get(document, "GetSaveFlag") is True, "insertion did not dirty the drawing")
         result["ok"] = True
