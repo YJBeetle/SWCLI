@@ -6,6 +6,7 @@ import interface and not acceptance for other files, revisions or workflows.
 import argparse
 from collections import Counter
 import hashlib
+import io
 import json
 import ntpath
 from pathlib import Path
@@ -121,8 +122,9 @@ def audit_records(outer, report, driver, outer_trace, child_trace, files):
 
 
 def audit_archive(path):
-    require(sha256(path.read_bytes()) == ARCHIVE_SHA256, 'historical archive SHA differs')
-    with zipfile.ZipFile(path) as archive:
+    data = path.read_bytes()
+    require(sha256(data) == ARCHIVE_SHA256, 'historical archive SHA differs')
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
         names = {}
         for item in archive.infolist():
             name = item.filename.replace('\\', '/')

@@ -99,8 +99,13 @@ class CustomUppercaseRecordAudit(unittest.TestCase):
                      audit.PREFIX+'custom/test-custom-export-replay-changed.SLDDRW':self.files['drawing1']}
             with zipfile.ZipFile(path,'w') as z:
                 for name,data in members.items():z.writestr(name.replace('/','\\'),data)
-            with patch.object(audit,'ARCHIVE_SHA256',audit.sha256(path.read_bytes())):
+            original=path.read_bytes()
+            # A subsequent path read returns unrelated bytes; the auditor must
+            # use only the exact buffer whose digest it already verified.
+            with patch.object(audit,'ARCHIVE_SHA256',audit.sha256(original)), \
+                 patch.object(Path,'read_bytes',side_effect=[original,b'unrelated']) as reads:
                 result=audit.audit_archive(path)
+            self.assertEqual(reads.call_count,1)
             self.assertTrue(result['success'])
             self.assertEqual(result['cases'][1]['input_sha256'],audit.EXPORT_SHA256)
             self.assertFalse(result['host_numeric_exit_code_verified'])
