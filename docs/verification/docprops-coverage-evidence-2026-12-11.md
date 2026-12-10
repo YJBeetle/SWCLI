@@ -15,3 +15,9 @@
 便携复现（仓库根运行）：`python -m unittest discover -s tests -p test_property_fixture_evidence.py -v`。检查已保存的同版本准备回执：`python scripts/ci/gate_support/property_fixture_evidence.py /path/to/properties-calibration`。样件准备成功时现有入口会输出 `structure-audit.json`，structure 不完整时返回非零。离线审计只读原报告、trace 和文件；`native_acceptance_verified`、`source_provenance_verified`、`full_acceptance_eligible` 始终为 false。普通 CI 可证明便携断言。原生结果需独立核对实际运行来源和原产物。
 
 历史分支 `codex/docprops-coverage-ci` 的 `dcd6d3093db011b2324c925a77c4fa2055a2c99c` 与该提交下 `artifacts/docprops-coverage-ci/` 保留。旧运行 `42260050176` 已取消且零原生步骤，启动和运行元数据留作历史。旧原件仍应按其当时的证据合同审阅。以 `42405530053` 保留的真实旧准备回执离线试读，新审计准确拒绝缺少新增边界的旧结构。该结果不重判原运行。
+
+## VM 首轮与显式模板复核
+
+候选 `778a31d7` 的一次 Windows ARM64（Python win-amd64）／SOLIDWORKS 33.5.0 试验停在旧的五行列表断言。安装发现选择的 `gb_part.prtdot` 原带 28 项文档属性，列表完整返回 28+5 项。未进入保存或独立重开。原始 ZIP SHA‑256 为 `802602920f8f1b743f08f93780782ba17717c3b232250ed55470a90324e1ca0a`。清场和进程退出等待有原件，数值退出码未采集。
+
+`42405530053` 的实际成功准备报告使用安装目录下 MBD 的 `part 0001mm and smaller.prtdot`、`assembly 0250mm and smaller.asmdot`，两件各只有已种入的五项。短验收可通过 `--part-template` 与 `--assembly-template` 同时显式使用这对模板。两种入口在任何种入前都确认文档级和活动配置级属性列表为空，带既有属性或同名种子则停止。保留公开流程的完整五行、配置遮蔽和完整只读重开比对。显式模板回执保留开始／结束摘要。

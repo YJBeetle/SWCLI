@@ -17,7 +17,8 @@ FIXTURE = {
 }
 CASES = (("part", 1, "SLDPRT"), ("assembly", 2, "SLDASM"))
 CASE_CALLS = (
-    ["create-properties-fixture", "document-property-manager"]
+    ["create-properties-fixture", "document-property-manager", "read-template-document-properties",
+     "read-template-configuration-properties"]
     + ["seed-document-property-" + name for name in FIXTURE]
     + ["seed-configuration-shadow", "create-foreground", "list-properties"]
     + ["lookup-" + name for name in FIXTURE]
@@ -65,6 +66,14 @@ def verify_trace(path, result):
 def verify_case(root, case, kind, native_type, suffix):
     path = root / ("properties." + suffix)
     require(case["kind"] == kind and case["success"] is True, "fixture plan failed or differs: " + kind)
+    require(case["template_document_properties"] == case["template_configuration_properties"] == [],
+            "empty template property baselines missing: " + kind)
+    if "template_input" in case:
+        template = case["template_input"]
+        require(template["path"] == case["creation"]["template"]["path"]
+                and re.fullmatch(r"[0-9a-f]{64}", template["sha256"])
+                and template["sha256"] == case["template_final_sha256"],
+                "explicit fixture template receipt differs: " + kind)
     require(path.is_file() and not path.is_symlink(), "saved copy missing or linked: " + kind)
     raw = path.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()

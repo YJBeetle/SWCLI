@@ -1,6 +1,7 @@
 """Owned native fixture proof for a15 property reads, followed by the existing full gate."""
 
 import argparse
+from functools import partial
 import hashlib
 import importlib.util
 import json
@@ -14,7 +15,7 @@ from swcli.hosts.windows_assemblies import create_assembly_windows_with_handle
 from swcli.hosts.windows_documents import open_windows_document_with_handle
 from swcli.hosts.windows_native_files import save_as_native_windows
 from swcli.hosts.windows_parts import create_part_windows_with_handle
-from swcli.hosts.windows_custom_properties import _state
+from swcli.hosts.windows_custom_properties import _read_properties, _state
 from swcli.result_schemas import validate_operation_result
 
 spec = importlib.util.spec_from_file_location(
@@ -43,19 +44,36 @@ def require_empty(app, name, call, case, field):
     checked(type(count) is int and count == 0, "owned document catalog is not empty: " + name)
 
 
-def calibrate_case(app, output, constants, plane, reverse, call, case, report, live, *, profile_kind):
+def calibrate_case(app, output, constants, plane, reverse, call, case, report, live, *, profile_kind,
+                   templates=None):
     creator = create_part_windows_with_handle if profile_kind == "part" else create_assembly_windows_with_handle
-    made, document = call("create-properties-fixture", lambda: creator(app=app))
+    template = (templates or {}).get(profile_kind)
+    create_args = {"app": app}
+    if template is not None:
+        template_path, template_sha256 = template
+        checked(hashlib.sha256(template_path.read_bytes()).hexdigest() == template_sha256,
+                "explicit fixture template changed")
+        case["template_input"] = dict(path=str(template_path), sha256=template_sha256)
+        create_args["template"] = str(template_path)
+    made, document = call("create-properties-fixture", lambda: creator(**create_args))
     live["document"] = document
     case.update(kind=profile_kind, creation=made)
     checked(made["ok"] and document is not None, "fixture creation failed")
     extension = _com_value(document, "Extension")
     manager = call("document-property-manager", lambda: extension.CustomPropertyManager(""))
+    baseline = case["template_document_properties"] = call(
+        "read-template-document-properties", lambda: _read_properties(manager, None),
+    )
+    checked(baseline == [], "property fixture requires an empty document-property template")
+    configuration = active_configuration_name(document)
+    scoped = extension.CustomPropertyManager(configuration)
+    baseline = case["template_configuration_properties"] = call(
+        "read-template-configuration-properties", lambda: _read_properties(scoped, None),
+    )
+    checked(baseline == [], "property fixture requires an empty configuration-property template")
     for name, (type_code, value) in FIXTURE.items():
         status = call("seed-document-property-" + name, lambda: manager.Add3(name, type_code, value, 0))
         checked(status == 0 and type(status) is int, "fixture property creation failed")
-    configuration = active_configuration_name(document)
-    scoped = extension.CustomPropertyManager(configuration)
     checked(call("seed-configuration-shadow", lambda: scoped.Add3("Drawing No", 30, "configuration-only", 0)) == 0,
             "configuration shadow fixture failed")
     foreground = None
@@ -139,6 +157,9 @@ def calibrate_case(app, output, constants, plane, reverse, call, case, report, l
     require_empty(app, "prove-fixture-cleanup", call, case, "final_document_count")
     case["reopened_file_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
     checked(case["reopened_file_sha256"] == digest, "readonly reopen/read/close changed saved file bytes")
+    if template is not None:
+        final_sha256 = case["template_final_sha256"] = hashlib.sha256(template_path.read_bytes()).hexdigest()
+        checked(final_sha256 == template_sha256, "explicit fixture template changed during preparation")
     case["success"] = True
 
 
@@ -146,13 +167,25 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--swconst", type=Path, required=True)
+    parser.add_argument("--part-template", type=Path, help="explicit empty .prtdot for this fixture")
+    parser.add_argument("--assembly-template", type=Path, help="explicit empty .asmdot for this fixture")
     args = parser.parse_args(argv)
+    if (args.part_template is None) != (args.assembly_template is None):
+        parser.error("supply both explicit fixture templates or neither")
+    templates = {}
+    if args.part_template is not None:
+        for kind, path, extension in (("part", args.part_template, ".prtdot"),
+                                      ("assembly", args.assembly_template, ".asmdot")):
+            path = path.resolve()
+            if not path.is_file() or path.suffix.casefold() != extension:
+                parser.error("explicit " + kind + " fixture template must be an existing " + extension)
+            templates[kind] = path, hashlib.sha256(path.read_bytes()).hexdigest()
     checked(args.swconst.is_file(), "official swconst type library is required")
     args.output_dir.mkdir()
     output = args.output_dir.resolve()
     status = harness.run(
         output, args.swconst.resolve(), False,
-        case_runner=calibrate_case, case_plan=[("part", "front", False), ("assembly", "front", False)],
+        case_runner=partial(calibrate_case, templates=templates), case_plan=[("part", "front", False), ("assembly", "front", False)],
         diagnostic_case="document-properties-calibration",
     )
     # The harness's native error remains the exit result. A failed capture can

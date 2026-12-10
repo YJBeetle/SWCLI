@@ -35,6 +35,7 @@ class FixtureEvidenceTests(unittest.TestCase):
                     for key, (code, value) in evidence.FIXTURE.items()]
             self.report["cases"].append(dict(
                 kind=kind, success=True, file_sha256=digest, reopened_file_sha256=digest,
+                template_document_properties=[], template_configuration_properties=[],
                 save=dict(ok=True, api_saved=True, save_errors=0, save_warnings=0,
                           document=dict(path=path), artifact=dict(size_bytes=len(raw))),
                 closed_document_count=0, final_document_count=0,
@@ -111,18 +112,25 @@ class FixtureEvidenceTests(unittest.TestCase):
 
 
 class PreparationEntryPointTests(unittest.TestCase):
-    def run_preparation(self, *, mutate_on_close):
+    def run_preparation(self, *, mutate_on_close=False, inherited=False):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             output = root / "fixture-receipts"
             swconst = root / "mock.tlb"
             swconst.touch()
+            part_template = root / "empty.prtdot"
+            assembly_template = root / "empty.asmdot"
+            part_template.write_bytes(b"synthetic part template")
+            assembly_template.write_bytes(b"synthetic assembly template")
             open_docs = {}
             ids = iter(("d-14nc9q", "d-jq2ckw", "d-d47q9s", "d-e9zcsf", "d-0amq7s", "d-f9q3sx"))
             rows = [dict(name=name, type_code=code, raw_value=value, evaluated_value=value)
                     for name, (code, value) in evidence.FIXTURE.items()]
             events = []
-            manager = SimpleNamespace(Add3=lambda *_: 0)
+            manager = SimpleNamespace(Count=0, GetNames=None, Add3=Mock(return_value=0))
+
+            def read_baseline(_, name):
+                return [{"name": "Description"}, {"name": "Weight"}, {"name": "Material"}] if inherited else []
 
             def make_document(title, kind, *, path=None, saved_file=None):
                 document = SimpleNamespace(
@@ -133,9 +141,15 @@ class PreparationEntryPointTests(unittest.TestCase):
                 open_docs[title] = document
                 return document
 
-            def create_part(*, app):
+            def create_part(*, app, template=None):
+                if not open_docs:
+                    self.assertEqual(template, str(part_template.resolve()))
                 title = "Foreground" if open_docs else "New part"
-                return {"ok": True}, make_document(title, 1)
+                return {"ok": True, "template": {"path": template}}, make_document(title, 1)
+
+            def create_assembly(*, app, template):
+                self.assertEqual(template, str(assembly_template.resolve()))
+                return {"ok": True, "template": {"path": template}}, make_document("New assembly", 2)
 
             def save(target, *, document):
                 saved = Path(target)
@@ -180,16 +194,25 @@ class PreparationEntryPointTests(unittest.TestCase):
                                    acquire_resident_app=Mock(return_value=(app, True)), wait_windows_host_ready=Mock(),
                                    capture_process=Mock(return_value=Mock()), wait_process=Mock()), \
                     patch.multiple(calibration, create_part_windows_with_handle=create_part,
-                                   create_assembly_windows_with_handle=lambda **_: ({"ok": True}, make_document("New assembly", 2)),
+                                   create_assembly_windows_with_handle=create_assembly, _read_properties=read_baseline,
                                    active_configuration_name=lambda _: "Default", DocumentRegistry=new_registry,
                                    _state=lambda doc: (doc.GetType, 7, False, "Default"), execute_operation=read,
                                    validate_operation_result=Mock(), save_as_native_windows=save,
                                    open_windows_document_with_handle=reopen):
-                status = calibration.main(["--output-dir", str(output), "--swconst", str(swconst)])
+                status = calibration.main(["--output-dir", str(output), "--swconst", str(swconst),
+                                           "--part-template", str(part_template),
+                                           "--assembly-template", str(assembly_template)])
             report = json.loads((output / "report.json").read_text(encoding="utf-8"))
             self.assertFalse(open_docs)
             self.assertEqual(events[-1], ("exit", 17))
-            if mutate_on_close:
+            if inherited:
+                self.assertEqual(status, 1)
+                self.assertIn("empty document-property template", report["failure"]["message"])
+                self.assertEqual(len(report["cases"]), 1)
+                self.assertEqual([row["name"] for row in report["cases"][0]["template_document_properties"]],
+                                 ["Description", "Weight", "Material"])
+                manager.Add3.assert_not_called()
+            elif mutate_on_close:
                 self.assertEqual(status, 1)
                 self.assertIn("reopen/read/close changed saved file bytes", report["failure"]["message"])
                 self.assertEqual(len(report["cases"]), 1)
@@ -201,17 +224,22 @@ class PreparationEntryPointTests(unittest.TestCase):
                 self.assertFalse(audit["process_exit_code_measured"])
                 self.assertFalse(audit["native_acceptance_verified"])
                 self.assertEqual([case["kind"] for case in report["cases"]], ["part", "assembly"])
+                for template, case in zip((part_template, assembly_template), report["cases"]):
+                    self.assertEqual(case["template_input"]["sha256"], hashlib.sha256(template.read_bytes()).hexdigest())
 
     def test_entrypoint_emits_full_trace_and_receipts(self):
-        self.run_preparation(mutate_on_close=False)
+        self.run_preparation()
 
     def test_entrypoint_detects_bytes_changed_only_on_close(self):
         self.run_preparation(mutate_on_close=True)
 
+    def test_inherited_template_properties_stop_before_first_seed(self):
+        self.run_preparation(inherited=True)
+
 
 class PreparationFailureTests(unittest.TestCase):
     def test_failed_live_read_keeps_first_exception_over_foreground_close_error(self):
-        property_manager = SimpleNamespace(Add3=lambda *_: 0)
+        property_manager = SimpleNamespace(Count=0, GetNames=None, Add3=lambda *_: 0)
         document = SimpleNamespace(
             Extension=SimpleNamespace(CustomPropertyManager=lambda _: property_manager),
             GetUpdateStamp=3,
