@@ -1,5 +1,7 @@
 # SW2025 现代 SaveAs3 迁移交接
 
+组合运行 42405530053 的范围、首失败原字节与后续 full 对照见[旧导出原件索引](../verification/legacy-export-evidence-2026-12-11.md#现代-saveas3-与两个-getter-的组合运行)。
+
 ## 当前结论（2026-11-08 原件审计）
 
 精确产品head `5a1b48dd1e6abb43560c63466c7bed2b55bf91d3` 的 [必要full 42369257219](https://github.com/YJBeetle/SWCLI/actions/runs/42369257219) 已结束failure。现代API已真实返回bool/errors/warnings，PRT/ASM/DRW三类保存重开及公共回执通过；整套full未通过，GLB仍未解决。未派发同head重跑，未改该次原件。

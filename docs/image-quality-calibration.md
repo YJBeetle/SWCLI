@@ -101,6 +101,8 @@ GLB on assembly fixtures. See the [GLB scope and fallback](roadmap.md#glb-export
 
 ## Historical GLB experiment
 
+The old native ZIPs and the replayed part/assembly comparison are indexed in [Legacy export evidence](verification/legacy-export-evidence-2026-12-11.md#文档显示品质与历史-glb).
+
 Run 42301795947 completed the property group and stopped at its first GLB
 export. A single `SaveAs3` call with an ASCII staging name produced the exact
 same 3816 bytes as the earlier multi-dot filename. The file declared 3696
