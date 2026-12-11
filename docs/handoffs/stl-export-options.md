@@ -4,7 +4,7 @@
 
 # STL export options handoff
 
-## Native Windows / Wine guard correction — new-head public gate pending
+## 历史：Windows / Wine 宿主修复与最终公开验收前的状态
 
 - Coordinator found that the previous implementation trusted `GITHUB_ACTIONS`/`RUNNER_OS` labels and a matching tasklist/revision without checking the actual worker platform. The old run and all originals remain genuine evidence for its exact old head, but do **not** accept this correction or clear the merge blocker.
 - Minimal runtime correction: require actual `sys.platform == "win32"`; query the already loaded `ntdll.dll` with Windows APIs, require its known `NtClose` export to resolve, then reject a present `wine_get_version` export. Only an absent Wine export with explicit `ERROR_PROC_NOT_FOUND` (127) is accepted. Missing DLL/API, exception, or any other/unknown result refuses writes. Environment labels alone never establish the platform.

@@ -2,13 +2,18 @@
   "source_head": "f22b7a1d7a2963a62d432879a53233a999995ceb",
   "integration_base": "be82ac29576d6cb08327e27108ef6676adebb4cd",
   "public_run": 42302254750,
+  "integration_commit": "6c1dab885d3eca7df91f2c395b2c65f05bccd3fb",
   "artifact_verified": {
     "native": {
       "id": 13545532008,
+      "filename": "original-42302254750-native.zip",
+      "size_bytes": 163156,
       "digest": "sha256:dbed6adca425dbc853e4b263606aa5bd51e639ff7033f73dd91b30855d437564"
     },
     "dist": {
       "id": 13544477442,
+      "filename": "original-42302254750-dist.zip",
+      "size_bytes": 1567686,
       "digest": "sha256:6e37ebf7b913a1a451a4ec34f7989298ea0d6008535bdf473afa43171f474a44"
     }
   },
@@ -28,6 +33,12 @@
     "platform": "windows"
   },
   "original_wheel_source_files_verified": 96,
+  "independent_public_audit": {
+    "filename": "independent-public-audit-42302254750.json",
+    "sha256": "5505dc2f78e6e44ef45989091d354e4299df1de99593f06bccb55acdbd9d60cf",
+    "script": "scripts/ci/audit-stl-evidence.py",
+    "phase": "public"
+  },
   "public_outputs": [
     {
       "name": "coarse",

@@ -68,4 +68,15 @@ Native original ZIP SHA256: `54a228101376c5ec081100045460b8a474aedee3b5490f3fedf
 
 Acceptance is limited to the explicit environment and exact tuples above. It is not general desktop/Wine/assembly/continuous-range support or overall series/release acceptance. Final review/integration remains coordinator-owned; the series must meet its complete frozen scope before a release.
 
-The coordinator identified a missing actual Windows/Wine probe after the old public run. The original run remains evidence for its old head; the added fail-closed platform probe requires a new matching-head public gate before integration. See the current status at the top of `WORK_HANDOFF.md`.
+The actual Windows/Wine probe was subsequently verified at
+`f22b7a1d7a2963a62d432879a53233a999995ceb` by public run
+[42302254750](https://github.com/YJBeetle/SWCLI/actions/runs/42302254750)
+and integrated in [6c1dab8](https://github.com/YJBeetle/SWCLI/commit/6c1dab885d3eca7df91f2c395b2c65f05bccd3fb).
+The final run established six exact standalone-part profiles on an explicitly
+isolated native Windows SOLIDWORKS 33.5.0 runner. It produced eight outputs and
+verified restoration and refusal paths. All 96 installed wheel package files
+matched the tested source. The [final evidence index](evidence/stl-main-integration-2026-11-07.json)
+identifies the original archives, trace, report, source and independent audit.
+Replay the retained native archive with [the evidence auditor](../scripts/ci/audit-stl-evidence.py)
+in the `public` phase at the tested source revision. The older calibration and
+first public run above record their respective revisions.
