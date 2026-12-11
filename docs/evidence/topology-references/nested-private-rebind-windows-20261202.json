@@ -1,0 +1,49 @@
+{
+  "candidate": "7b29846254a2cefba025df862ee977237c5a6eac",
+  "scope": "private readonly fixed fixture; one external subassembly with two leaves of the same part/configuration; two archived snapshots; no public resolve change",
+  "archives": {
+    "nested-b5c094f-run1/original.zip": "9e96e79fae2fba0a5f6c242dacc66cde7978988308741aa0be81438ce4a0e610",
+    "nested-196c565-whole-run1/original.zip": "493cfcfdc32b3550ae73ca328ece5c9002c8227fc138471470cad9e091775790",
+    "nested-preopen-7b29846-run1/original.zip": "45c5594e130248bd51ed43f874b863dab1935712aa3d67633f57e933e4f59352"
+  },
+  "inputs": {
+    "nested-root.SLDASM": "47fec41e93fb5bafa55277184c64b7e144c604458d3e282c6f283d72b81147e1",
+    "nested-child.SLDASM": "708dde61109eb418681bced62ec51d396eac74b1caa6e62c9ed5b623add17c03",
+    "notch.SLDPRT": "a44c65bbae96f26f0dba68b0f758b7d926cd4eb5644f10e4be93be00c7bd7665",
+    "notch-mutated-content.SLDPRT": "5b44d3a8f6e7158116df4ed33950624f0f871b25922c47cb777f48a93f9f339a"
+  },
+  "phases": {
+    "whole": {
+      "pid": 5740,
+      "cad_exit": 0,
+      "source_sha256": "a44c65bbae96f26f0dba68b0f758b7d926cd4eb5644f10e4be93be00c7bd7665",
+      "report_sha256": "da84ce27d26e5a71b1d9f8281cd0fb2f9103b7688286cc2534bb818996ac8809",
+      "api_warnings_part_child_root": [
+        0,
+        1,
+        0
+      ]
+    },
+    "split": {
+      "pid": 5012,
+      "cad_exit": 0,
+      "source_sha256": "5b44d3a8f6e7158116df4ed33950624f0f871b25922c47cb777f48a93f9f339a",
+      "report_sha256": "452a1b2d2b66bd302af5b47b96135d0235e021bba2f0cd2698cb271c90cb6191",
+      "api_warnings_part_child_root": [
+        0,
+        1,
+        0
+      ]
+    }
+  },
+  "native_backed_positive_relations": 4,
+  "boundary_rejections": 4,
+  "cross_leaf_rejections": 4,
+  "worker_exit": 0,
+  "external_exit": 0,
+  "bundle_sha256": "d269c9f6d5cc48b67de7fa99ab085dcb0970a7ffdae6649b83e6e337be583e28",
+  "failures": {
+    "b5c094f": "subassembly clean/readonly/non-view-only combined refusal, no raw flags",
+    "196c565": "subassembly modified=false readonly=false view_only=false; whole-only"
+  }
+}

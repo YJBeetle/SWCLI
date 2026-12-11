@@ -178,8 +178,19 @@ Independent replay verified all five ordered outer loops, the split and merge
 at `(-10, 5)` mm, and both refusals at `(-3, 5)` mm. Five existing
 strict-reference resolutions rejected changed topology without returning
 a bound entity. Worker, owned CAD and outer runner each exited 0 without
-forced cleanup. This is a single-part owned-fixture result. The nested-instance
-relation checks remain offline.
+forced cleanup. This ticket covers the single-part fixture.
+
+A separate private Windows ticket, `nested-preopen-7b29846-run1`, exercised
+both archived part snapshots under one external subassembly with two leaves
+of the same part and configuration. Explicitly opening the part, child
+assembly and root assembly in dependency order preserved actual resolved,
+clean, read-only, non-view-only state. Native identity checks matched the
+child and both leaves to the preopened documents. Independent replay verified
+four relations, four boundary refusals and four cross-leaf refusals. Both
+CAD processes, the worker and the outer launcher exited zero. The source
+snapshots and assembly fixture digests are indexed in
+[nested private Windows evidence](../evidence/topology-references/nested-private-rebind-windows-20261202.json).
+The fixed-fixture replay adds no public resolve behavior.
 
 The frozen [dispatch workflow](https://github.com/YJBeetle/SWCLI/blob/896fa73dab7c8326edbda354282f106397edd938/.github/workflows/ci.yml)
 and [profile selector](https://github.com/YJBeetle/SWCLI/blob/896fa73dab7c8326edbda354282f106397edd938/scripts/ci/validate-native-profile.py)
