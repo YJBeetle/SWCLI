@@ -1,5 +1,8 @@
 # 文档级尺寸公差默认设置交接
 
+> 此页保留合并前的历史记录。最终公开验收 42277528349 已在产品提交 `59f29e8` 通过，
+> 由 `6cc94598` 合入 main。原件索引、归档位置和离线回放见[文档公差验收](../document-tolerances.md)。
+
 ## 状态与范围
 
 - 独立工作树：`/Users/YJBeetle/.codex/worktrees/docprops-tolerances/SWCLI`
