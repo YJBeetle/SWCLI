@@ -30,11 +30,11 @@ other versions, weight 2, custom and layer sentinels remain closed. The adapter'
 internal calibration flag is not a protocol or CLI parameter.
 
 Public CLI/daemon save/reopen validation is a separate gate; internal
-calibration does not establish public acceptance. Public run [42282239432](https://github.com/YJBeetle/SWCLI/actions/runs/42282239432)
-passed at product head `80b61334537d9394b19da03dee9d7baa08da58e8`. Its original ZIP,
-metadata, trace, file hashes and foreground observations passed local first-level
-artifact checks; final integration review belongs to the orchestrator. This is
-the bounded subset described here, not full-series release acceptance. Dispatch `line_font_public=true`
+calibration does not establish public acceptance. Public run [42361465979](https://github.com/YJBeetle/SWCLI/actions/runs/42361465979)
+passed at repaired product head `85ae6c1ec49baba86b2ee66d1aea84bb066bb3e6`.
+The [integration evidence](../evidence/line-font-main-integration-2026-11-07.json)
+records the original ZIP, trace and fixture hashes for this bounded subset.
+Dispatch `line_font_public=true`
 on this branch only, with `line_font_calibration=false`, `native_full=false`.
 It has an independent concurrency group and skips unrelated full gates.
 SDK typed read/noop and MCP live bridge execute/noop are included; MCP stdio
@@ -115,13 +115,11 @@ establishes this host boundary. Read requests retain their previous state
 protection and do not invoke this host probe. All existing CAS, lease/stamp,
 foreground, identity/access, edit-context and partial-receipt guards remain.
 
-The earlier successful public run at `80b6133` predates this host fix and does
-not establish acceptance for the changed product. The single exact-head public
-gate [42361465979](https://github.com/YJBeetle/SWCLI/actions/runs/42361465979)
-was dispatched at fix head `85ae6c1ec49baba86b2ee66d1aea84bb066bb3e6`; the
-one recorded snapshot was in progress. Its original evidence and final
-integration review remain pending. Portable OS-probe tests
-are fault-injection evidence, not native Windows acceptance.
+Run `42361465979` covers the repaired Windows host path at `85ae6c1`.
+Wine and unknown-host rejection are covered by portable fault-injection tests.
+The earlier run at `80b6133` predates the probe. The [handoff](../handoffs/line-font.md)
+indexes the exact-commit original and its offline audit. Historical traces use
+that source commit's audit, including its configuration observation calls.
 
 Official Win32 references: [GetModuleHandleW](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-getmodulehandlew),
 [GetProcAddress](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-getprocaddress),
