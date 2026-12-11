@@ -5,6 +5,23 @@
 `d3ab7177059b4943e878f3ffed93f1fda0cbe8bb`。
 普通 CI 绑定该产品提交。 [CI 46563046313](https://github.com/YJBeetle/SWCLI/actions/runs/46563046313)
 
+## 早期私有探针首错
+
+早期探针固定在 `ab6e5a733648d920542cfb7e5e12bc133837df58`，批次首项为
+`linear-height_mm`。SOLIDWORKS 33.5.0 上有一次字体缓冲赋值和一次文档
+setter，setter 返回 true。旧探针把 D1 的显示片段纳入身份比较。原报告中它从
+`" 1.57 "` 变为 `"1.57"`，显示高度从 3.5 mm 变为 4.5 mm，D2 完整覆盖和
+受保护默认值保持。比较在 `set-document-default` 拒绝，标脏和保存调用均为
+零，外层退出 1，后续字段未运行。下文公开验收另行核对尺寸系统值、逻辑文字和
+独立只读重开。
+
+旧工作树证据根为 `artifacts/font-scopes/drawing-font-field-probes/`。
+`windows-dec1-size/02-wts-native/windows-original.zip` 的 SHA-256 为
+`362cf0dcd3a3791677d2ee1abce9d5a914ca2bd8376e6eb81c54d2004d578e20`。
+ZIP 内 `linear-height_mm/case/report.json` 的 SHA-256 为
+`29685f62d99c3fa8956aeb67b615539bdb4fdc36a4512ab38942c194bf6aaf3b`，
+与旧工作树解包件逐字节一致。
+
 ## 精确包和两次原件
 
 | 文件 | SHA-256 |
