@@ -78,3 +78,49 @@ artifact ID `13537375331`、六份保存件的摘要及集成检查。
 - 120 个唯一请求包括 45 次读取、21 次变更、21 次同值及 33 次拒绝。变更各触发一次属性及一次文档 setter，同值和拒绝均未触发 setter。
 - 三种文档共六份保存件覆盖毫米和磅值。独立 SOLIDWORKS 进程以只读方式打开保存件，核对完整字体快照。使用文档字体的 Notes 跟随默认值，局部 20 pt Notes 的字体和覆盖标志保持原样。
 - 原件记录了三阶段清理及 daemon stop 成功。验收范围是三种文档的 Notes 七字段，覆盖字段及宿主限制见集成索引。
+
+## 2026-12-11 私有总维度观察与工程图退出对照
+
+### 总维度保存与独立只读读回
+
+SOLIDWORKS 33.5.0 运行在 Parallels Windows ARM64 客体，Python 和 CAD 实际均为
+AMD64 ABI，使用活动 Console 1。一次私有总维度 `(1,200)` setter 将字体从
+Century Gothic 改为 Arial，SaveAs3 成功。写前图 SHA-256 为
+`e6f442b605320ac1209d80a4893bf2e00591ae0616c12a3f6311fe3d84b0a35e`，
+保存件为 `6152217f4825cc2f42e9716bc331f7387f12a5c60fceae5f2f6e50739e8f9e30`。
+
+最终 VM reader 用 OpenDoc6 依次打开两图，证实两图均实际只读，且保持普通纸面
+与文件 SHA-256。记录 20 次默认字体 getter、零 setter 和零保存。保存件读回
+总维度为 Arial，Linear `(1,206)`、D1 注解和显示均保持 Century Gothic，
+D1 高度保持 3.5 mm。D2 注解与显示均保留局部 Courier New。该样件的总维度
+默认变化已持久化，Linear 和 D1 未跟随。
+
+| 原始运行 | 首错与边界 | 原始 ZIP SHA-256 |
+| --- | --- | --- |
+| VM writer | `close-writer`：父留柄记录 CAD 自然退出 1，保存已完成 | `f11a62b1ffb321d5226370ed2b0e7050dbe183f62221c35674b4cd1a36e3a2ae` |
+| 原生 AMD64 RDP reader | `start-reader`：COM `0x80080005`，未开图，无已确认 CAD PID 或数值退出 | `5f26536817cb6eb322ab743bf72086ec365e541fc0bf5e13c9460223ee5a76c8` |
+| 较早 VM reader | 证据写入遇到 `CDispatch` JSON 序列化错误，第二图未打开；CAD 退出 1 来自强制清理 | `ad7ed5be801e8235db6473b537e16bfb83d8ba7f4d28f028a715e56dac383a8f` |
+| 最终 VM reader | `exit-reader`：双图只读观察通过，父留柄记录 CAD 自然退出 1，整票失败 | `f15ab4d0fc06cc654534f4e4e7f3db8ba4564c28672646478ffc3b0a714de0df` |
+
+### 独立 OpenDoc7 对照
+
+同一 VM、版本、ABI 和会话，三组各启动一个独立隐藏 CAD，由父进程验证身份并
+保持进程句柄。两张图各用 OpenDoc7 只读打开，核对实际访问方式、活动文档身份
+和文件 SHA-256，随后 CloseDoc。三组均在空文档目录调用 ExitApp，调用正常返回，
+进程自然信号，未触发强制清理。对照没有读取字体、调用 setter 或保存。
+
+| 组 | 打开与关闭证据 | CAD / worker / 外层 / 计划任务退出 |
+| --- | --- | --- |
+| 空宿主 | 未开图 | 0 / 0 / 0 / 0 |
+| 普通无表工程图 | 实际只读、resolved；三个视图均解析到同目录归档配套零件 | 1 / 1 / 1 / 1 |
+| 总维度写前原图 | 实际只读，单个无模型视图的正常纸面；OpenDoc7 原始模式字段为 `unknown` | 1 / 1 / 1 / 1 |
+
+两张图的首错均为 `natural-exit`：独立 CAD 自然退出非零。原始 ZIP SHA-256 为
+`59349b8457bc62c6a05347715fa4e9d7af6393979758c3634ae26ed8eb78038f`。
+独立解包重放验证了各组同 STA 时序、原生返回、留柄数值退出、文件摘要及清场。
+三个有界 Application/WER 查询均无相关候选。
+
+在本次对照中，只读开关普通图已复现退出 1，复现无需总维度样件或字体读取。
+OpenDoc7 对照无法归因旧 OpenDoc6 的退出，也未确定崩溃、故障模块或 ABI 因果。
+这些回执只支撑样件上的私有观察。公开范围见
+[Linear](../handoffs/font-scopes-linear.md) 与 [General](../handoffs/font-scopes-general-table.md)。
