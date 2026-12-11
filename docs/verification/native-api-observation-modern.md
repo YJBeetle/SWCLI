@@ -1,4 +1,4 @@
-# Native API观察入口迁移（尚待2025原生验证）
+# Native API 观察入口迁移
 
 基线 `2d83afdc6c5c56b1a72157a84d54ee15cde770ab`，独立分支
 `codex/native-api-observation-modern`。不新增功能或旧版本兼容，不切换配置、不回退弃用接口。
@@ -16,11 +16,20 @@
 ActiveConfiguration、Name；getter/setter和几何计数不放宽。历史原件及原有audit输出不改写，
 历史trace审阅须使用其来源提交对应的审计器，不能用本版白名单改造旧报告或翻绿。
 
-## 验证边界
+## SOLIDWORKS 2025 原生证据
 
-便携Mock不是2025COM校准。关联+完整portable、SDK、安装资源检查完成后记录精确提交和日志。
-待统筹与SaveAs3线程协调最终精确组合head的一次full/gate，避免重复安装。
-已有full `42369257219` 不变更、不重复dispatch。发布仍需用户最终确认。
+组合运行 [44791882510](https://github.com/YJBeetle/SWCLI/actions/runs/44791882510)
+在 `d1a0f08f21cc06fd47b61531e06cefbb75a58b95` 通过。原生 ZIP 的 artifact ID 为
+`14661293914`，SHA256 为 `ffd69ce5f6291941154f9680e9a52e0f588d96a2da0446e1a51ecf5b368872e6`。
+
+| 前置门禁 | 从原件复核的结果 |
+| --- | --- |
+| `getter-two-configurations` | 同一零件保存后及只读重开后，`Default` 均为 16 mm，`Getter_B` 均为 20 mm。四个读取窗口各调用一次 `IDimension.GetSystemValue3`，接收当前配置名并返回单元素 tuple。前后配置对象、前台对象和文档状态一致，文件 SHA256 保持一致。 |
+| `stl-configuration-observation` | CLI 6 例、SDK 和 MCP 各 1 例。每个请求前后源配置及状态一致，trace 各出现两组 `ConfigurationManager → ActiveConfiguration → Name` 和一次 `SaveAs3`，旧配置 getter 零次。四个拒绝对照也符合预期。 |
+
+这些前置由当时 `codex/modern-api-integration` 的手动 full 路由执行。运行结论归于上面的精确提交。
+早期单配置组合运行和旧版 STL 公开验收各自保留独立原件及适用范围。
+[旧组合运行原件索引](legacy-export-evidence-2026-12-11.md) · [旧版 STL 公开验收](../evidence/stl-main-integration-2026-11-07.json)
 
 ## 尺寸观察：GetSystemValue3
 
@@ -28,7 +37,7 @@ ActiveConfiguration、Name；getter/setter和几何计数不放宽。历史原�
 要求改用GetSystemValue3。2025 GetSystemValue3/enum动态页面在本次浏览只返回shell或抓取失败，
 没有据此虚构已读正文；具体契约核对[官方GetSystemValue3正文（2023）](https://help.solidworks.com/2023/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IDimension~GetSystemValue3.html)，
 枚举ID核对[官方swInConfigurationOpts_e正文（2022）](https://help.solidworks.com/2022/English/api/swconst/SOLIDWORKS.Interop.swconst~SolidWorks.Interop.swconst.swInConfigurationOpts_e.html)。
-SOLIDWORKS2025实际typelib与pywin32绑定形状仍列原生必验，不宣称这些便携测试完成了它。
+上方的原生组合运行记录了 SOLIDWORKS 2025 上 Get3 的实参和 pywin32 返回形状。
 
 调用用已严格读取的当前Name，`swSpecifyConfiguration=3`，Config_names采用官方OLE允许的单BSTR。
 该指定模式保留原GetSystemValue2按配置名查询语义；不使用忽略Config_names的swThisConfiguration，
@@ -38,7 +47,7 @@ SOLIDWORKS2025实际typelib与pywin32绑定形状仍列原生必验，不宣称�
 原生读用单次`IDimension.GetSystemValue3` trace边界，异常不调用Get2或其他绑定重试。
 既有故障fixture只改Get3的双参数/单值返回形状，不改原几何断言。
 
-## 一次最终组合原生验证方案（由统筹决定，不在本路重复dispatch）
+## 原分支的组合门禁设计
 
 1. 将本分支两个逻辑提交与SaveAs3修复组合到精确候选head，先关联+完整portable/SDK，
    再用已有full/gate单次运行。保留现有42369257219原始source/run，不取消、不追认到新head。
@@ -52,10 +61,7 @@ SOLIDWORKS2025实际typelib与pywin32绑定形状仍列原生必验，不宣称�
 5. 原report/trace/worker stdout/stderr/保存副本hash、实际宿主/清理与首次失败均持久留存。
    600秒native、1800秒组、首失败停止，不API重试/回滚/组内重启；正常CI只记链接/head后结束等待。
 
-现阶段本分支没有2025原生通过证据、没有发布授权；正式发布仍须用户最终确认。
-
-
-## 本机最终便携结果
+## 原分支的便携测试结果
 
 Python3.15：完整2144项、28项环境跳过；尺寸关联202项，配置helper4项、文档197项、
 line-font/trace42项、STL24项均通过。SDK生成一致、严格实现6文件及11个消费者拒绝例通过；
