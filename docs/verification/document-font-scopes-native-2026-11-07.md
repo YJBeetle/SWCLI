@@ -1,6 +1,6 @@
 # 默认字体范围原生验证记录
 
-状态：**尚未验收、尚非 merge-ready，仅用户明确批准的精确 Notes 原生 profile 开放，其他写入保持 fail closed**。
+状态：原生 Windows SOLIDWORKS 33.5.0 上，零件、装配体和工程图的 Notes 七字段已通过公开 CLI 与继承验收，随后合入主线。下文依次保留早期校准及最终验收。
 
 ## 首轮：42262037827
 
@@ -62,3 +62,19 @@
 - 审查修复三：CI 首先执行无机密 dispatch-policy；错误分支、font+native_full、未选择字体入口的 public-notes 都明确失败，合法请求只进入一个验证路由，避免全部跳过的绿色运行。
 - 字体专项 64 项通过；完整便携回归 1,883 项通过、32 项跳过、57.981 秒，日志 `artifacts/font-scopes/portable-postreview-final.log`；SDK 生成检查与 actionlint 通过。
 - 下一步在修复后的精确 head 执行 public-notes 门禁，当前仍非 merge-ready；首失败不能升级为公开验收。
+
+## 最终公开 Notes 验收
+
+[公开验收 42279469524](https://github.com/YJBeetle/SWCLI/actions/runs/42279469524)
+在精确提交 `15d32ceea38b123c3cd3503b34d86663a65f5f3c` 通过，随后由
+[be82ac29](https://github.com/YJBeetle/SWCLI/commit/be82ac29) 合入主线。
+[集成证据索引](../evidence/font-scopes-main-integration-2026-11-07.json) 记录原始 GitHub
+artifact ID `13537375331`、六份保存件的摘要及集成检查。
+
+原始 ZIP 的 SHA-256 为
+`67fec36badcdfd5cb9d29218efbad91aa601aad4d4a6ca9e24fe35b86ef942c3`。
+从旧工作树持久归档恢复原始 ZIP 后，重放现存审计脚本所得 JSON 与历史审计完全一致。
+
+- 120 个唯一请求包括 45 次读取、21 次变更、21 次同值及 33 次拒绝。变更各触发一次属性及一次文档 setter，同值和拒绝均未触发 setter。
+- 三种文档共六份保存件覆盖毫米和磅值。独立 SOLIDWORKS 进程以只读方式打开保存件，核对完整字体快照。使用文档字体的 Notes 跟随默认值，局部 20 pt Notes 的字体和覆盖标志保持原样。
+- 原件记录了三阶段清理及 daemon stop 成功。验收范围是三种文档的 Notes 七字段，覆盖字段及宿主限制见集成索引。

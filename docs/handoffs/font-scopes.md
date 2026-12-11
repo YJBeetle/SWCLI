@@ -1,5 +1,7 @@
 # 字体范围分支交接
 
+以下为原分支阶段交接。Notes 最终验收、主线合入及原件摘要见[原生验证记录](../verification/document-font-scopes-native-2026-11-07.md#最终公开-notes-验收)。
+
 - 工作树：`/Users/YJBeetle/.codex/worktrees/docprops-font-scopes/SWCLI`
 - 分支：`codex/docprops-font-scopes`
 - 基线：`3bda2c00489dde6a3d1e4521c548f751b1d1c197`

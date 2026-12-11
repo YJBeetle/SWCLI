@@ -1,10 +1,10 @@
 # 文档默认字体范围（开发分支）
 
 本分支基线为 `3bda2c00489dde6a3d1e4521c548f751b1d1c197`。
-状态：便携契约与保护测试通过；原生校准、对象继承及公开验收尚未完成。
+范围说明：本页记录最初的文档默认字体设计。Notes 的最终公开结果见[原生验证记录](../verification/document-font-scopes-native-2026-11-07.md)。
 用户已批准精确范围：`document.font-scope-set` 只对原生 Windows、SOLIDWORKS `33.5.0`、
 PRT/ASM/DRW 的 `notes` 七字段开放；Wine、其他版本、dimensions/tables 继续 fail closed。
-内部原生证据 run `42266956658` 已独立核验；公开 CLI/Notes 对象继承门禁仍待本轮验证。
+内部原生验证运行 `42266956658` 已独立核验。后续公开 CLI 与 Notes 继承门禁在 `42279469524` 通过。
 不由环境变量或 JSON 参数打开额外范围。
 内部校准使用独立的 Python 入口，保留相同 dispatcher 的文档身份、lease、stamp 与完整值 CAS。
 
