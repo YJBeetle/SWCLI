@@ -6,7 +6,7 @@
 
 - [公开 run 42361465979](https://github.com/YJBeetle/SWCLI/actions/runs/42361465979) 在上述修复提交成功，artifact `13570840145`，原 ZIP 186157 字节，SHA256 `477dda40f31f1bf691543f78b719761d4e8d3c117484a9743637dfb682fb3e43`。
 - 本地归档根相对于 SWCLI 主工作区为 `.task-evidence/completed-worktrees/2026-12-11/docprops-line-style/`。`manifest.json` 记录文件哈希、分支恢复命令与归档范围。`line-font/internal-public-42361465979/` 保存 `original.zip`、官方 artifact/run metadata、解包文件和现有离线审计。
-- 从归档根运行 `python3 line-font/internal-public-42361465979/audit.py`。该审计按 `85ae6c1` 的原始 trace 验证 30 个请求、四次写入、前台状态和保存重开。后续主线改用 `ConfigurationManager.ActiveConfiguration` 观察配置，保留旧原件及其对应审计器。
+- 将 `line-font/internal-public-42361465979/` 复制到新的临时目录，再运行副本中的 `python3 audit.py`。脚本会写入同目录的 `audit.json`。该审计按 `85ae6c1` 的原始 trace 验证 30 个请求、四次写入、前台状态和保存重开。后续主线改用 `ConfigurationManager.ActiveConfiguration` 观察配置，保留旧原件及其对应审计器。
 
 ## Native host 修复
 
