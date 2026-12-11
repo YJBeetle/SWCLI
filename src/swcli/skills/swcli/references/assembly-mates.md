@@ -11,8 +11,10 @@ and a distinct fixed/floating pair of resolved parts. For a nonempty pair, the
 complete face census requires one solid per part with plane or cylinder faces.
 The list supports healthy aligned plane coincidences and aligned unlocked
 cylindrical concentric mates, with a limit of 16 mates. It also supports an
-assembly whose only mate is a supported fixed plane distance or directed fixed
-plane angle. Unknown,
+assembly whose only mate is a supported fixed plane distance, directed fixed
+plane angle, or anti-aligned plane coincidence. For anti-alignment, the two
+resolved planar faces must have opposing outward normals and a negligible
+gap in the assembly pose. Unknown,
 suppressed, ambiguous or drifting objects fail the complete read.
 
 ```text

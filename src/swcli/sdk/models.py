@@ -5143,7 +5143,7 @@ class _AssemblyMatesListResultMatesItemRequired(TypedDict):
     mate_id: str
     name: str
     kind: Literal['coincident', 'concentric', 'distance', 'angle', 'parallel']
-    alignment: Literal['aligned']
+    alignment: Literal['aligned', 'anti-aligned']
     endpoints: List[AssemblyMatesListResultMatesItemEndpointsItem]
 
 
@@ -5214,6 +5214,22 @@ class AssemblyMatesTargetsResultCensus(TypedDict):
     all_faces_observed: Literal[True]
 
 
+class _AssemblyMatesTargetsResultMatesItemRequired(TypedDict):
+    mate_id: str
+    name: str
+    kind: Literal['coincident', 'concentric', 'distance', 'angle', 'parallel']
+    alignment: Literal['aligned']
+    endpoints: List[AssemblyMatesListResultMatesItemEndpointsItem]
+
+
+class AssemblyMatesTargetsResultMatesItem(_AssemblyMatesTargetsResultMatesItemRequired, total=False):
+    distance_mm: float
+    solved_distance_mm: float
+    angle_deg: float
+    solved_angle_deg: float
+    direction_reference: AssemblyMatesListResultMatesItemEndpointsItem
+
+
 class _AssemblyMatesTargetsResultRequired(TypedDict):
     ok: bool
     action: Literal['assembly.mates.targets']
@@ -5227,7 +5243,7 @@ class AssemblyMatesTargetsResult(_AssemblyMatesTargetsResultRequired, total=Fals
     scope: Literal['active-assembly-standard-mate-create-v1']
     census: AssemblyMatesTargetsResultCensus
     snapshot_id: str
-    mates: List[AssemblyMatesListResultMatesItem]
+    mates: List[AssemblyMatesTargetsResultMatesItem]
 
 
 class _AssemblyMatesCreateParametersRequired(TypedDict):
@@ -5256,7 +5272,7 @@ class AssemblyMatesCreateResult(_AssemblyMatesCreateResultRequired, total=False)
     error: DocumentCreateResultError
     scope: Literal['active-assembly-standard-mate-create-v1']
     update_stamp: int
-    mate: AssemblyMatesListResultMatesItem
+    mate: AssemblyMatesTargetsResultMatesItem
 
 
 class AssemblyMatesEditParameters(TypedDict):
@@ -5291,8 +5307,8 @@ class AssemblyMatesEditResult(_AssemblyMatesEditResultRequired, total=False):
     error: DocumentCreateResultError
     scope: Literal['active-assembly-standard-mate-edit-delete-v1']
     update_stamp: int
-    previous_mate: AssemblyMatesListResultMatesItem
-    mate: AssemblyMatesListResultMatesItem
+    previous_mate: AssemblyMatesTargetsResultMatesItem
+    mate: AssemblyMatesTargetsResultMatesItem
 
 
 class AssemblyMatesDeleteParameters(TypedDict):
@@ -5314,7 +5330,7 @@ class AssemblyMatesDeleteResult(_AssemblyMatesDeleteResultRequired, total=False)
     error: DocumentCreateResultError
     scope: Literal['active-assembly-standard-mate-edit-delete-v1']
     update_stamp: int
-    previous_mate: AssemblyMatesListResultMatesItem
+    previous_mate: AssemblyMatesTargetsResultMatesItem
     deleted: Literal[True]
 
 
@@ -5340,7 +5356,7 @@ class AssemblyMatesConfigurationsResult(_AssemblyMatesConfigurationsResultRequir
     scope: Literal['active-assembly-readonly-parallel-mate-configurations-v1']
     configuration: str
     update_stamp: int
-    mates: List[AssemblyMatesListResultMatesItem]
+    mates: List[AssemblyMatesTargetsResultMatesItem]
     read_gate: AssemblyMatesListResultReadGate
     configurations: List[AssemblyMatesConfigurationsResultConfigurationsItem]
 
@@ -5362,7 +5378,7 @@ class AssemblyMatesSuppressionTargetsResult(_AssemblyMatesSuppressionTargetsResu
     configuration: str
     update_stamp: int
     configurations: List[AssemblyMatesConfigurationsResultConfigurationsItem]
-    mate: AssemblyMatesListResultMatesItem
+    mate: AssemblyMatesTargetsResultMatesItem
     snapshot_id: str
 
 
@@ -5394,7 +5410,7 @@ class AssemblyMatesSuppressResult(_AssemblyMatesSuppressResultRequired, total=Fa
     configuration: str
     update_stamp: int
     configurations: List[AssemblyMatesConfigurationsResultConfigurationsItem]
-    mate: AssemblyMatesListResultMatesItem
+    mate: AssemblyMatesTargetsResultMatesItem
     changed: bool
     target: AssemblyMatesSuppressResultTarget
 

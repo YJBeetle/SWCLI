@@ -25,14 +25,15 @@ CASES = {
     "two-mates": ("coincident-aligned.SLDASM", "coincident-aligned-component.SLDPRT",
                   "concentric-aligned-component.SLDPRT"),
     "zero-mates": ("generated.SLDASM", "component.SLDPRT"),
+    "anti-coincident": ("coincident-anti-aligned.SLDASM", "coincident-anti-aligned-component.SLDPRT"),
 }
 CASES.update({case: (creation.source_file(case),) for case in creation.CASES})
 CASES.update(dict.fromkeys(mutation.CASES, ()))
-CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", **dict.fromkeys(creation.CASES, "Default"),
+CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", "anti-coincident": "Default", **dict.fromkeys(creation.CASES, "Default"),
                   **dict.fromkeys(mutation.CASES, "generated")}
 OPERATION = "assembly.mates.list"
 PROHIBITED = ("CreateMate", "AddMate", "EditMate", "ModifyDefinition", "Save3", "SaveAs",
-              "SaveSilent", "SetSaveFlag", "SetSuppression", "EntitiesToMate")
+              "SaveSilent", "SetSaveFlag", "SetSuppression", "DeleteSelection2", "EntitiesToMate")
 
 
 def read(path):
@@ -145,8 +146,8 @@ def verify_mates(value, assembly, source, *, case):
     gate = value["read_gate"]
     require(gate["identity"] == "assembly-mate-group" and gate["component_relationships_verified"] is True
             and gate["write_authorized"] is False, "mate read proof flags differ")
-    names = (["coincident-aligned-component-1", "coincident-aligned-component-2"] if case == "two-mates"
-             else ["component-1"])
+    stem = Path(CASES[case][1]).stem
+    names = ["component-1"] if case == "zero-mates" else [f"{stem}-1", f"{stem}-2"]
     state = gate["assembly"]
     require(state["path"] == assembly["path"] and state["update_stamp"] == assembly["update_stamp"],
             "native ASM proof differs from the opened document")
@@ -156,13 +157,17 @@ def verify_mates(value, assembly, source, *, case):
     for doc in [state, *(row["document"] for row in gate["sources"])]:
         require(doc["readonly"] is True and doc["modified"] is doc["view_only"] is False
                 and doc["configuration"] == CONFIGURATIONS[case], "actual SOLIDWORKS open/state flags differ")
-    expected = {"coincident": (2,"plane"), "concentric": (0,"cylinder")} if case == "two-mates" else {}
+    expected = {
+        "two-mates": {"coincident": (2, "plane", "aligned"), "concentric": (0, "cylinder", "aligned")},
+        "anti-coincident": {"coincident": (2, "plane", "anti-aligned")},
+        "zero-mates": {},
+    }[case]
     mates = value["mates"]
     require(set(mate["kind"] for mate in mates) == set(expected) and len(mates) == len(expected)
             and len({mate["mate_id"] for mate in mates}) == len(expected), "fixed fixture mate inventory differs")
     for mate in mates:
-        index, surface = expected[mate["kind"]]
-        require(mate["alignment"] == "aligned" and mate["endpoints"] == [
+        index, surface, alignment = expected[mate["kind"]]
+        require(mate["alignment"] == alignment and mate["endpoints"] == [
             dict(component_name=name, face_index=index, surface_kind=surface) for name in names],
             "fixed fixture mate endpoints differ")
     return dict(open_state=gate, mates=mates)
@@ -384,7 +389,8 @@ def audit_trace(output,report):
         require(not any("ActivateDoc" in row["call"] for row in calls), "mate request called activation")
         getmates = sum(row["stage"] == "assembly-mates" and row["call"] == "GetMates" for row in calls)
         owners = sum(row["call"] == "GetComponent" and row["stage"] == "read" for row in calls)
-        expected = ((2,14) if report["case"] == "two-mates" else (1,0)) if label == "list-mates" else (0,0)
+        list_counts = {"two-mates": (2, 14), "zero-mates": (1, 0), "anti-coincident": (2, 10)}
+        expected = list_counts[report["case"]] if label == "list-mates" else (0, 0)
         require((getmates,owners) == expected, "exact GetMates/owner count differs: "+label)
         totals[label] = dict(get_mates=getmates,owners=owners,native_call_count=len(calls))
     return totals

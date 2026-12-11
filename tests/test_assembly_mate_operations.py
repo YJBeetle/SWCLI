@@ -107,6 +107,47 @@ class MateListTests(unittest.TestCase):
         self.asm.Save3.assert_not_called()
         self.asm.CreateMateData.assert_not_called()
 
+    def _single_anti_coincident(self):
+        self.features[0].GetNextSubFeature = None
+        self.all_features = self.top + self.features[:1]
+        self.features[0].GetSpecificFeature2.Alignment = 1
+        moving = self.f.components[1]
+        moving.Transform2.ArrayData = [-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0]
+        for component, rows in zip(self.f.components, self.returned):
+            rows[0].Alignment = 1
+            component.GetMates.return_value = (rows[0],)
+
+    def test_single_anti_coincident_read_requires_same_relationship_and_opposing_normals(self):
+        self._single_anti_coincident()
+        result = self.call()
+        self.assertEqual(result["mates"][0]["alignment"], "anti-aligned")
+        self.assertIs(result["read_gate"]["write_authorized"], False)
+        validate_operation_result(OPERATION, result)
+        wrong_kind = deepcopy(result)
+        wrong_kind["mates"][0]["kind"] = "concentric"
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OPERATION, wrong_kind)
+        wrong_count = deepcopy(result)
+        wrong_count["mates"].append(dict(result["mates"][0], alignment="aligned", mate_id="am-"+"9"*64))
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OPERATION, wrong_count)
+        self.returned[1][0].Alignment = 0
+        self.expect_native_failure("relationship is unexpected")
+        self.returned[1][0].Alignment = 1
+        self.f.components[1].Transform2.ArrayData = self.f.components[0].Transform2.ArrayData
+        self.expect_native_failure("opposing outward normals")
+
+    def test_anti_alignment_still_refuses_multi_mate_and_writable_inventory(self):
+        self.features[0].GetSpecificFeature2.Alignment = 1
+        self.expect_native_failure("only aligned mates")
+        self._single_anti_coincident()
+        self.asm.IsOpenedReadOnly = False
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "only aligned mates"):
+            gate.native.observe(self.app, self.asm, document_id=self.entry.document_id,
+                                expected_update_stamp=7, writable=True)
+        self.asm.CreateMate.assert_not_called()
+        self.asm.Save3.assert_not_called()
+
     def test_two_endpoint_sources_can_reorder_without_redefining_authoritative_identity(self):
         self.f.components[1].GetMates.return_value = tuple(reversed(self.returned[1]))
         result = self.call()

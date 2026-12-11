@@ -81,7 +81,19 @@ _FIELDS = {
 
 
 def result_fields():
-    return _FIELDS, ("document", "session_id", *_FIELDS)
+    mate = deepcopy(_MATE)
+    mate["properties"]["alignment"] = {"enum": ["aligned", "anti-aligned"]}
+    mate["allOf"].append({
+        "if": {"properties": {"alignment": {"const": "anti-aligned"}}},
+        "then": {"properties": {"kind": {"const": "coincident"}}},
+    })
+    mates = dict(_FIELDS["mates"], items=mate)
+    mates["allOf"] = [{
+        "if": {"contains": {"properties": {"alignment": {"const": "anti-aligned"}}}},
+        "then": {"maxItems": 1},
+    }]
+    fields = dict(_FIELDS, mates=mates)
+    return fields, ("document", "session_id", *fields)
 
 
 def configuration_result_fields():

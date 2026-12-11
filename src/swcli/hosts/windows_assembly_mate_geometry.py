@@ -32,20 +32,26 @@ def separation(components, endpoints, surface):
     return error, parallel
 
 
+def _plane_normal(component, index):
+    local = component["faces"][index]["geometry"]["surface_geometry"]["plane"]["outward_normal"]
+    pose = component["transform"]
+    return [sum(local[j] * pose[j * 3 + i] for j in range(3)) for i in range(3)]
+
+
+def _dot(left, right):
+    return sum(a * b for a, b in zip(left, right))
+
+
+def opposite_plane_residual(components, indices):
+    fixed, floating = components
+    return abs(1 + _dot(_plane_normal(fixed, indices[0]), _plane_normal(floating, indices[1])))
+
+
 def signed_plane_angle(components, indices, reference_index):
     """Right-hand angle from fixed to floating outward normals around the fixed face normal."""
     fixed, moving = components
-
-    def normal(component, index):
-        local = component["faces"][index]["geometry"]["surface_geometry"]["plane"]["outward_normal"]
-        pose = component["transform"]
-        return [sum(local[j] * pose[j * 3 + i] for j in range(3)) for i in range(3)]
-
-    def dot(a, b):
-        return sum(x * y for x, y in zip(a, b))
-
-    left, right = normal(fixed, indices[0]), normal(moving, indices[1])
-    axis = normal(fixed, reference_index)
+    left, right = _plane_normal(fixed, indices[0]), _plane_normal(moving, indices[1])
+    axis = _plane_normal(fixed, reference_index)
     cross = [left[(i + 1) % 3] * right[(i + 2) % 3] - left[(i + 2) % 3] * right[(i + 1) % 3]
              for i in range(3)]
-    return math.degrees(math.atan2(dot(axis, cross), dot(left, right))), max(abs(dot(axis, n)) for n in (left, right))
+    return math.degrees(math.atan2(_dot(axis, cross), _dot(left, right))), max(abs(_dot(axis, n)) for n in (left, right))

@@ -12,7 +12,7 @@ from ..assembly_mate_contracts import (
 from .native_trace import native_call
 from .windows import _com_value
 from .windows_assembly_mate_geometry import (
-    LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, separation, signed_plane_angle,
+    LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, opposite_plane_residual, separation, signed_plane_angle,
 )
 from .windows_assembly_target_observation import (
     AssemblyTargetCensus, MAX_FACES, OfficialInterfaces, _observe_active_targets, _resolve, document_state, integer, observe_readonly_active_targets,
@@ -216,8 +216,11 @@ def _component_mate(obj, interfaces):
     return interfaces.bind(obj, "IMate2")
 
 
-def _endpoints(app, mate, components, faces, surface, interfaces, check_active, *, check_returned_owner):
-    require(integer(read(mate, "Alignment"), "mate alignment") == 0, "only aligned mates are supported")
+def _endpoints(app, mate, components, faces, surface, interfaces, check_active, *,
+               check_returned_owner, allow_anti_aligned=False):
+    alignment = integer(read(mate, "Alignment"), "mate alignment")
+    require(alignment == 0 or (alignment == 1 and allow_anti_aligned),
+            "only aligned mates are supported in this inventory")
     count = integer(read(mate, "GetMateEntityCount"), "mate endpoint count")
     require(count == 2, f"mate must have exactly two endpoints, native count was {count}")
     ends = []
@@ -241,7 +244,7 @@ def _endpoints(app, mate, components, faces, surface, interfaces, check_active, 
         ends.append((owner_index, face[1], face[2]))
     require({end[0] for end in ends} == {0, 1}, "mate does not join both planned instances")
     check_active()
-    return tuple(sorted(ends))
+    return tuple(sorted(ends)), alignment
 
 
 @dataclass(frozen=True)
@@ -363,6 +366,7 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
     rows, expected = [], Counter()
     by_type = {native: (kind, surface) for native, kind, surface in KINDS.values()}
     angle_roles = None
+    anti_aligned_read = not writable and configuration_state is None and len(features) == 1
     anchors = [item.native for item in planned]
     faces = []
     interfaces = None
@@ -418,6 +422,7 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
             require(specific is not None, "mate feature has no native definition")
             mate = interfaces.bind(specific, "IMate2")
             require(integer(read(mate, "Type"), "tree mate type") == native_type, "tree mate type differs from feature")
+            alignment = 0
             if kind == "angle":
                 options = definition.pop("angle_definition")
                 angle_roles = native_call(STAGE, "AngleMateFeatureData.EntityRoles", lambda: _angle_definition_faces(
@@ -426,15 +431,22 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
                     app, mate, angle_roles, faces, anchors, interfaces, check_active))
                 endpoints, _ = angle_roles
             else:
-                endpoints = _endpoints(app, mate, anchors, faces, surface, interfaces, check_active,
-                                       check_returned_owner=False)
-            relation = (native_type, endpoints)
+                endpoints, alignment = _endpoints(
+                    app, mate, anchors, faces, surface, interfaces, check_active, check_returned_owner=False,
+                    allow_anti_aligned=anti_aligned_read and kind == "coincident")
+            relation = (native_type, alignment, endpoints)
             require(expected[relation] == 0, "authoritative mates have a repeated endpoint relationship")
             expected[relation] += 1
             row = dict(mate_id=identity, name=text(read(feature, "Name"), "mate name"), kind=kind,
-                       alignment="aligned", endpoints=[
+                       alignment="anti-aligned" if alignment == 1 else "aligned", endpoints=[
                            dict(component_name=names[owner], face_index=face, surface_kind=geometry)
                            for owner, face, geometry in endpoints], **definition)
+            if alignment == 1:
+                components = census.value["components"]
+                gap, _ = separation(components, row["endpoints"], "plane")
+                residual = opposite_plane_residual(components, tuple(end[1] for end in endpoints))
+                require(gap <= LINEAR_TOLERANCE_MM and residual <= PARALLEL_TOLERANCE,
+                        "anti-aligned coincident planes are not solved with opposing outward normals", "MateSolveFailed")
             if kind == "parallel":
                 _, residual = separation(census.value["components"], row["endpoints"], surface)
                 require(residual <= PARALLEL_TOLERANCE, "mate planes are not parallel", "MateSolveFailed")
@@ -457,15 +469,17 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
             native_type = integer(read(mate, "Type"), "component mate type")
             require(native_type in by_type, "unsupported component mate type")
             kind, surface = by_type[native_type]
+            alignment = 0
             if kind == "angle":
                 require(angle_roles is not None, "component angle has no authoritative angle definition")
                 native_call(STAGE, "Angle.IMate2.EntityRoles", lambda: _angle_mate_faces(
                     app, mate, angle_roles, faces, anchors, interfaces, check_active))
                 endpoints, _ = angle_roles
             else:
-                endpoints = _endpoints(app, mate, anchors, faces, surface, interfaces, check_active,
-                                       check_returned_owner=True)
-            relation = (native_type, endpoints)
+                endpoints, alignment = _endpoints(
+                    app, mate, anchors, faces, surface, interfaces, check_active, check_returned_owner=True,
+                    allow_anti_aligned=anti_aligned_read and kind == "coincident")
+            relation = (native_type, alignment, endpoints)
             actual[relation] += 1
             require(actual[relation] <= expected[relation], "component mate relationship is unexpected or repeated")
         require(actual == expected, "component mate relationships differ from MateGroup")

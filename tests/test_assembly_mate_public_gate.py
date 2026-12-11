@@ -21,17 +21,21 @@ class PacketTests(unittest.TestCase):
     def mock_result(self, case, configuration):
         assembly = dict(document_id="d-aaaaaa",path=gate.CASES[case][0],update_stamp=12)
         source = dict(document_id="d-bbbbbb",path=gate.CASES[case][1],update_stamp=10)
-        names = (["coincident-aligned-component-1","coincident-aligned-component-2"]
-                 if case == "two-mates" else ["component-1"])
+        stem = Path(source["path"]).stem
+        names = ["component-1"] if case == "zero-mates" else [f"{stem}-1", f"{stem}-2"]
         def state(doc):
             return dict(path=doc["path"],configuration=configuration,update_stamp=doc["update_stamp"],
                         readonly=True,modified=False,view_only=False)
         mates = []
-        if case == "two-mates":
-            for kind, face, surface in (("coincident",2,"plane"),("concentric",0,"cylinder")):
-                mates.append(dict(kind=kind,alignment="aligned",mate_id="am-"+str(face)*64,
-                                  endpoints=[dict(component_name=name,face_index=face,surface_kind=surface)
-                                             for name in names]))
+        expected = {
+            "two-mates": (("coincident", 2, "plane", "aligned"), ("concentric", 0, "cylinder", "aligned")),
+            "anti-coincident": (("coincident", 2, "plane", "anti-aligned"),),
+            "zero-mates": (),
+        }
+        for kind, face, surface, alignment in expected[case]:
+            mates.append(dict(kind=kind,alignment=alignment,mate_id="am-"+str(face)*64,
+                              endpoints=[dict(component_name=name,face_index=face,surface_kind=surface)
+                                         for name in names]))
         value = dict(ok=True,action=gate.OPERATION,document=assembly,update_stamp=12,
                      session_id="assembly-mate-public",mates=mates,
                      read_gate=dict(identity="assembly-mate-group",component_relationships_verified=True,
@@ -62,7 +66,7 @@ class PacketTests(unittest.TestCase):
                              {"expected_image": str(image), "observed_identity": identity})
 
     def test_distinct_frozen_configuration_names_and_native_state(self):
-        for case, configuration in (("two-mates","Default"),("zero-mates","默认")):
+        for case, configuration in (("two-mates","Default"),("zero-mates","默认"),("anti-coincident","Default")):
             with self.subTest(case=case):
                 value,assembly,source = self.mock_result(case,configuration)
                 self.assertEqual(gate.verify_mates(value,assembly,source,case=case)["mates"],value["mates"])
@@ -73,6 +77,18 @@ class PacketTests(unittest.TestCase):
                 bad,assembly,source = self.mock_result(case,other)
                 with self.assertRaisesRegex(RuntimeError,"actual SOLIDWORKS open/state flags"):
                     gate.verify_mates(bad,assembly,source,case=case)
+
+    def test_anti_fixture_rejects_aligned_or_mismatched_endpoint_readback(self):
+        case = "anti-coincident"
+        value, assembly, source = self.mock_result(case, "Default")
+        mate = value["mates"][0]
+        mate["alignment"] = "aligned"
+        with self.assertRaisesRegex(RuntimeError, "fixed fixture mate endpoints differ"):
+            gate.verify_mates(value, assembly, source, case=case)
+        mate["alignment"] = "anti-aligned"
+        mate["endpoints"][1]["face_index"] = 1
+        with self.assertRaisesRegex(RuntimeError, "fixed fixture mate endpoints differ"):
+            gate.verify_mates(value, assembly, source, case=case)
 
     def test_owner_trace_counts_physical_reads_once_and_rejects_background_activation(self):
         with TemporaryDirectory() as tmp:
@@ -91,6 +107,14 @@ class PacketTests(unittest.TestCase):
             dump()
             with self.assertRaisesRegex(RuntimeError,"called activation"):
                 gate.audit_trace(output,report)
+            report = dict(case="anti-coincident", requests={"list-mates": "observed"})
+            events = [event("assembly-mates", "GetMates")]*2 + [event("read", "GetComponent")]*10
+            dump()
+            self.assertEqual(gate.audit_trace(output, report)["list-mates"]["owners"], 10)
+            events.pop()
+            dump()
+            with self.assertRaisesRegex(RuntimeError, "exact GetMates/owner count differs"):
+                gate.audit_trace(output, report)
 
     def test_audit_retains_native_first_error_and_partial_exit_chain(self):
         sha="a"*64
