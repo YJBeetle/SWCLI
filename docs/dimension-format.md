@@ -1,4 +1,4 @@
-# 尺寸显示格式（公开验收候选）
+# 尺寸显示格式
 
 本批限定选项 → 文档属性 → 尺寸中的三项：
 
@@ -19,9 +19,11 @@ swcli document dimension-format-set dual_position top --document d-ab12cd --leas
 
 读取 `format` 为完整的原生三字段快照；未知位置整数保留原值用于完整 CAS。setter 每次最多改变一项，要求显式 `document_id`、`expected_update_stamp`、`lease_id` 和 `expected_format`。公开字段不接受内部校准开关。文档身份、前台、活动配置/草图/图纸上下文、readonly/viewonly 均受保护。真正写入前再次观察完整快照；写入后精确读取全部三字段，同时保护原有单位元组与注解/零显示配置。setter 失败保留 `mutation.attempted/may_have_changed`，不重试、不回滚。
 
-**当前仅为开发分支的公开验收候选。** 内部运行42277961301支持原生Windows、SOLIDWORKS revision `33.5.0`、part/assembly/drawing三种文档，候选白名单仅包含该范围；其他环境实际变更返回 `DimensionFormatNotCalibrated`。CAS 成功的同值调用不触碰 setter、不置脏。内部校准不能代替安装后公开CLI/daemon验收，公开gate完整通过前不可据此合并或宣称完成。
+**公开验收已通过。** [运行 42361878938](https://github.com/YJBeetle/SWCLI/actions/runs/42361878938) 在主线已包含的提交 `e1d18709587f5c62e6757caad81bd188c027dd99` 上，验证了原生 Windows SOLIDWORKS `33.5.0` 的零件、装配体和工程图。其他环境的实际变更返回 `DimensionFormatNotCalibrated`。CAS 成功的同值调用保持文档清洁。
 
-Windows 手动 CI：现有 `ci.yml` 的 `dimension_format_calibration=true`，仅 `codex/docprops-dimension-format` 可运行；默认 false，不接收 PR 事件，不触发完整 native suite。内部校准在独立隐藏 host 中顺序运行 part/assembly/drawing，核安装 `swconst.tlb`，验证背景读写、全部位置、true/false、保存重开、单位/零显示/全局偏好不变及零件几何。单个原生操作600秒、整组1800秒、首失败停止，无失败 API 重试/自动回滚/组内重启。原始报告、trace、stdout/stderr、原生文件由专属 artifact 保留。
+验收原始 ZIP SHA-256 为 `7a6401569d8ca703e81d4b2f498be12f76664318349393c2a0c5cbf53b7596a1`。归档审计复核了 78 条尺寸请求、39 次原生 setter、三种文档的保存和只读重开、零件边界和原生几何测量，以及 daemon 退出 0。内部运行 `42277961301` 单独记录。
+
+历史 Windows 校准入口：`ci.yml` 的 `dimension_format_calibration=true`，仅 `codex/docprops-dimension-format` 可运行；默认 false，不接收 PR 事件，不触发完整 native suite。内部校准在独立隐藏 host 中顺序运行 part/assembly/drawing，核安装 `swconst.tlb`，验证背景读写、全部位置、true/false、保存重开、单位/零显示/全局偏好不变及零件几何。单个原生操作600秒、整组1800秒、首失败停止，无失败 API 重试/自动回滚/组内重启。原始报告、trace、stdout/stderr、原生文件由专属 artifact 保留。
 
 官方来源（2026-11-07 核对）：
 
