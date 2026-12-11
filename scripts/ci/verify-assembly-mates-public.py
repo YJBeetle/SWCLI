@@ -32,6 +32,7 @@ CASES.update(dict.fromkeys(mutation.CASES, ()))
 CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", "anti-coincident": "Default", **dict.fromkeys(creation.CASES, "Default"),
                   **dict.fromkeys(mutation.CASES, "generated")}
 OPERATION = "assembly.mates.list"
+MATE_TRANSPORTS = ("sdk", "mcp")
 PROHIBITED = ("CreateMate", "AddMate", "EditMate", "ModifyDefinition", "Save3", "SaveAs",
               "SaveSilent", "SetSaveFlag", "SetSuppression", "DeleteSelection2", "EntitiesToMate")
 
@@ -60,6 +61,11 @@ def plan(args):
             and data["budgets_seconds"] == {"native": 600, "group": 1800, "outer": 1840}
             and data["write_authorized"] is (args.case in creation.CASES or args.case in mutation.CASES)
             and not (data["write_authorized"] and data["admission_only"]), "packet scope differs")
+    if args.case == "anti-coincident":
+        deps = data.get("frontend_wheels")
+        require(isinstance(deps, dict) and "mcp" in deps and all(
+            isinstance(path, str) and path.startswith("frontend/") and path.endswith(".whl")
+            and path in data["files"] for path in deps.values()), "exact frontend wheel inventory required")
     if args.case in mutation.CASES:
         require(data["fixture_recipe"] == mutation.RECIPE, "synthetic mate recipe differs")
     for name, expected in data["files"].items():
@@ -106,6 +112,11 @@ def check_installation(args, data):
             "installed Python identity differs")
     require(all(version(name) == value for name, value in data["dependencies"].items()),
             "installed runtime dependencies differ")
+    if args.case == "anti-coincident":
+        from mcp.client.stdio import stdio_client
+        require(callable(stdio_client) and all(
+            version(name) == Path(path).name.split("-")[1] for name, path in data["frontend_wheels"].items()),
+            "installed frontend dependencies differ")
     require(digest(args.expected_image) == data["host"]["exe"]
             and digest(args.expected_image.with_name("sldworks.tlb")) == data["host"]["tlb"],
             "SOLIDWORKS executable or owning TLB differs")
@@ -173,6 +184,20 @@ def verify_mates(value, assembly, source, *, case):
     return dict(open_state=gate, mates=mates)
 
 
+def check_frontend_reply(label, raw, request_id, *, negative, presentation=None):
+    require(raw.get("request_id") == request_id and raw.get("success") is (not negative)
+            and not raw.get("outcome_unknown") and not raw.get("replayed"), label + " response differs")
+    if presentation is not None:
+        texts = [entry["text"] for entry in presentation["content"] if entry["type"] == "text"]
+        require(presentation["structuredContent"] == raw and presentation["isError"] is negative
+                and len(texts) == 1 and json.loads(texts[0]) == raw, label + " MCP presentation differs")
+    if negative:
+        require(raw["error"]["code"] == "DocumentUpdateConflict" and "mates" not in (raw.get("result") or {}),
+                label + " stale stamp did not reject")
+        return None
+    return raw["result"]
+
+
 class Run:
     def __init__(self, output, data, args):
         self.output, self.data, self.args = output, data, args
@@ -183,6 +208,7 @@ class Run:
         self.endpoint = None
         self.proxy = None
         self.planned = {}
+        self.mcp = None
 
     def remaining(self):
         now = time.monotonic()
@@ -266,6 +292,42 @@ class Run:
             observe=lambda value: durable(self.output/"cad-os-identity.json", value),
         )
 
+    def list_frontend(self, transport, assembly, *, negative):
+        from swcli.sdk import Client
+        from gate_support.unit_public_transports import MCPStdio
+
+        label = transport + ("-wrong-stamp" if negative else "-list-mates")
+        directory = self.output/label
+        directory.mkdir()
+        request_id = str(uuid.uuid4())
+        context = dict(document_id=assembly["document_id"], request_id=request_id,
+                       expected_update_stamp=assembly["update_stamp"] + int(negative))
+        wire = dict(parameters={}, document_id=context["document_id"], expected_update_stamp=context["expected_update_stamp"])
+        durable(directory/"intent.json", dict(transport=transport, operation=OPERATION, **context))
+        self.report["requests"][label] = request_id
+        self.planned[request_id] = (OPERATION, wire)
+        presentation = None
+        if transport == "sdk":
+            client = Client(endpoint=self.proxy.endpoint, session_id="assembly-mate-public",
+                            timeout_seconds=min(600, self.remaining()))
+            raw = dict(client.assembly.mates.list(**context).raw)
+        else:
+            if self.mcp is None:
+                self.mcp = MCPStdio(self.proxy.endpoint, "assembly-mate-public", self.output)
+                self.mcp.start()
+            self.remaining()
+            try:
+                raw, presentation = self.mcp.call("execute", dict(operation=OPERATION, parameters={}, **context))
+            except RuntimeError as error:
+                if hasattr(error, "mcp_reply"):
+                    durable(directory/"presentation.json", error.mcp_reply)
+                raise
+            durable(directory/"presentation.json", presentation)
+        durable(directory/"response.json", raw)
+        if raw.get("success") is False and not negative:
+            self.report["first_error"] = dict(label=label, native_error=raw.get("error"))
+        return check_frontend_reply(label, raw, request_id, negative=negative, presentation=presentation)
+
     def read_case(self, fixture):
         asm, prt, *peer_name = CASES[self.args.case]
         source = self.open("open-source",fixture/prt,1)
@@ -274,6 +336,12 @@ class Run:
         bad_stamp = self.list_mates("wrong-stamp",assembly,stamp=assembly["update_stamp"]+1,expected=1)
         require(bad_stamp["error"]["type"] == "DocumentUpdateConflict" and "mates" not in bad_stamp,
                 "wrong-stamp request did not reject before list")
+        if self.args.case == "anti-coincident":
+            for transport in MATE_TRANSPORTS:
+                value = self.list_frontend(transport, assembly, negative=False)
+                require(verify_mates(value, assembly, source, case=self.args.case) == self.report["mate_read"],
+                        transport + " did not return the same native snapshot")
+                self.list_frontend(transport, assembly, negative=True)
         if peer_name:
             peer = self.open("open-peer",fixture/peer_name[0],1)
             opened = (source,assembly,peer)
@@ -356,7 +424,7 @@ class Run:
             first = error
             self.report["first_error"] = self.report["first_error"] or dict(type=type(error).__name__,message=str(error))
         finally:
-            cleanups = [resource.close for resource in (self.proxy,) if resource is not None]
+            cleanups = [resource.close for resource in (self.mcp, self.proxy) if resource is not None]
             if handle is not None:
                 cleanups.append(handle.Close)
             for cleanup in cleanups:
@@ -365,6 +433,8 @@ class Run:
                 except BaseException as error:
                     self.report["cleanup_errors"].append(dict(type=type(error).__name__,message=str(error)))
                     first = first or error
+            if self.mcp is not None:
+                self.report["mcp_stdio"] = self.mcp.info
             self.report["success"] = first is None and self.report["success"]
             durable(self.output/"parent-report.json",self.report)
         if first:
@@ -381,7 +451,11 @@ def audit_trace(output,report):
     require(not any(any(token in row["call"] for token in PROHIBITED) for row in events),
             "trace shows a model write, mate write or save")
     totals = {}
-    for label in ("list-mates","wrong-stamp","background"):
+    labels = ("list-mates", "wrong-stamp", "background")
+    if report["case"] == "anti-coincident":
+        labels += tuple(f"{transport}-{stage}" for transport in MATE_TRANSPORTS
+                        for stage in ("list-mates", "wrong-stamp"))
+    for label in labels:
         if label not in report["requests"]:
             continue
         request = report["requests"][label]
@@ -390,7 +464,7 @@ def audit_trace(output,report):
         getmates = sum(row["stage"] == "assembly-mates" and row["call"] == "GetMates" for row in calls)
         owners = sum(row["call"] == "GetComponent" and row["stage"] == "read" for row in calls)
         list_counts = {"two-mates": (2, 14), "zero-mates": (1, 0), "anti-coincident": (2, 10)}
-        expected = list_counts[report["case"]] if label == "list-mates" else (0, 0)
+        expected = list_counts[report["case"]] if label.endswith("list-mates") else (0, 0)
         require((getmates,owners) == expected, "exact GetMates/owner count differs: "+label)
         totals[label] = dict(get_mates=getmates,owners=owners,native_call_count=len(calls))
     return totals
@@ -461,7 +535,38 @@ def audit_readonly(parent, report, data, result):
         require(result("background")["error"]["type"] == "AssemblyNotActive"
                 and result("before-background")["documents"] == result("after-background")["documents"],
                 "background control differs")
-    return dict(read=report["mate_read"], trace=audit_trace(parent,report))
+    facts = dict(read=report["mate_read"], trace=audit_trace(parent,report))
+    if data["case"] == "anti-coincident":
+        verify_read_frontends(parent, report, assembly, source)
+        facts["frontends"] = ["cli", *MATE_TRANSPORTS]
+    return facts
+
+
+def verify_read_frontends(parent, report, assembly, source):
+    session = report["mcp_stdio"]
+    require(session["closed"] is True and session["initialize"]["serverInfo"]["name"] == "swcli"
+            and {"execute", "capabilities"} <= {tool["name"] for tool in session["tools"]["tools"]},
+            "original MCP session or close differs")
+    for transport in MATE_TRANSPORTS:
+        for negative in (False, True):
+            label = transport + ("-wrong-stamp" if negative else "-list-mates")
+            request_id = report["requests"][label]
+            wire = parent/"wire"/request_id
+            request, raw, route = (read(wire/name) for name in ("request.bin", "response.bin", "receipt.json"))
+            require(request["request_id"] == request_id and request["operation"] == OPERATION
+                    and request["parameters"] == {} and request.get("lease_id") is None
+                    and request["session_id"] == "assembly-mate-public"
+                    and request["document_id"] == assembly["document_id"]
+                    and request["expected_update_stamp"] == assembly["update_stamp"] + int(negative)
+                    and route["forward_attempts"] == 1 and route["request_sha256"] == digest(wire/"request.bin")
+                    and route["response_sha256"] == digest(wire/"response.bin"), label + " original public wire differs")
+            directory = parent/label
+            require(read(directory/"response.json") == raw, label + " frontend differs from raw daemon reply")
+            presentation = read(directory/"presentation.json") if transport == "mcp" else None
+            value = check_frontend_reply(label, raw, request_id, negative=negative, presentation=presentation)
+            if not negative:
+                require(verify_mates(value, assembly, source, case="anti-coincident") == report["mate_read"],
+                        label + " result differs from the CLI snapshot")
 
 
 def audit_ticket(root, data, packet_sha):

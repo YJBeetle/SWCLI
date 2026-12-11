@@ -90,6 +90,22 @@ class PacketTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "fixed fixture mate endpoints differ"):
             gate.verify_mates(value, assembly, source, case=case)
 
+    def test_frontend_receipt_proves_result_and_fail_closed_stale_stamp(self):
+        success = dict(request_id="read", success=True, result={"mates": []})
+        presentation = dict(structuredContent=success, isError=False,
+                            content=[dict(type="text", text=json.dumps(success))])
+        self.assertEqual(gate.check_frontend_reply("mcp", success, "read", negative=False,
+                                                  presentation=presentation), {"mates": []})
+        with self.assertRaisesRegex(RuntimeError, "MCP presentation differs"):
+            gate.check_frontend_reply("mcp", success, "read", negative=False,
+                                      presentation=dict(presentation, isError=True))
+        with self.assertRaisesRegex(RuntimeError, "response differs"):
+            gate.check_frontend_reply("sdk", dict(success, success=1), "read", negative=False)
+        refusal = dict(request_id="stale", success=False, error={"code": "DocumentUpdateConflict"})
+        self.assertIsNone(gate.check_frontend_reply("sdk", refusal, "stale", negative=True))
+        with self.assertRaisesRegex(RuntimeError, "stale stamp did not reject"):
+            gate.check_frontend_reply("sdk", dict(refusal, result={"mates": []}), "stale", negative=True)
+
     def test_owner_trace_counts_physical_reads_once_and_rejects_background_activation(self):
         with TemporaryDirectory() as tmp:
             output=Path(tmp)

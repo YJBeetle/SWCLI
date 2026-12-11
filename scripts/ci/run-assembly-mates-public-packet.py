@@ -88,6 +88,13 @@ def main():
         require(launch("install",[str(python),"-I","-m","pip","--disable-pip-version-check","install",
                                   "--no-index","--no-deps","--ignore-installed",str(packet/data["wheel"])],timeout=60)==0,
                 "exact SWCLI wheel installation failed")
+        if data["case"] == "anti-coincident":
+            frontend = data["frontend_wheels"]
+            require("mcp" in frontend and all(name in data["files"] for name in frontend.values()),
+                    "frontend install must use exactly frozen wheels")
+            require(launch("install-frontend",[str(python),"-I","-m","pip","--disable-pip-version-check","install",
+                        "--no-index","--no-deps","--ignore-installed",*(str(packet/name) for name in frontend.values())],
+                        timeout=90)==0, "exact SDK/MCP frontend dependency installation failed")
         require(time.monotonic()<started+1810,"window expired before native supervisor")
         check_console()
         receipt["install_only"]=False
