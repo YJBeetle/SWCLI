@@ -40,6 +40,22 @@ AMD64 SOLIDWORKS 2025 SP5 上只读打开完整装配。一次 `document export 
 含 `BLEND` 材质的两个兄弟节点也交换了相对顺序。这份验收覆盖实际几何和材质，像素级渲染等价未验证。
 [历史圆柱实验](../image-quality-calibration.md#historical-glb-experiment) · [独立零件合包验收](../evidence/glb-part-repack-native-20261130.md)
 
+## 私有装配图物性与 XR 细分证据
+
+- 私有只读图运行 24 在跨窗口物性比较处失败，零导出。运行 29 在
+  `6e00795d465c7a9e5967baa2808593b5b9c88639` 使用显式的 solid、density=1 策略才通过。
+  原生 trace 及回执记录了 104 次 `GetMassProperties(1.0)` 完成和 18 组组件体配对，仍为零导出。
+  运行 29 的原报告 SHA256 为 `b83dc5bb70f5b4f2cf2a4ee95a7855dfff373f79a328f74aa1191401812c0c89`。
+  该比较覆盖当时已加载图的有限物性，未验证原始保存引用、完整 B-rep 同一性或公共物性能力。
+- 私有 GLB41 写得有效网格，原 worker 退出 0、监督器退出 1。原监督报告 SHA256 为
+  `0e74225407fe32626ef7f3e3d840cc896a39ab0c969307d9b6f97cdbfbcb78d2`。旧分支后续修正了
+  保存轨迹与暂存路径身份的判断，离线重放通过。GLB41 原退出与上文独立的公开 CLI 回执各自保留。
+- SOLIDWORKS 2025 SP5 的已归档 XR 选项实拍和安装类型库定向扫描，尚未建立公开的 GLB 密度、
+  弦偏差或角偏差设置入口。类型库扫描 SHA256 为
+  `0495a9dcefebfd2a2ff200ed57618316f96bf62f9f4e045d4a5de0b460f6338b`。
+  圆柱原生对照在第一次 GLB 的空 BIN 处停止，未进行 coarse/fine 比较。显示品质读回和保存重开
+  的证据只覆盖文档属性。 [图像品质校准范围](../image-quality-calibration.md)
+
 ## 现代 SaveAs3 与两个 getter 的组合运行
 
 `88f67067` 补充的历史审计对应 [42405530053](https://github.com/YJBeetle/SWCLI/actions/runs/42405530053)
