@@ -26,7 +26,18 @@ GLB 导出细分控制仍无证据。 [主线图像品质验收](../evidence/ima
 `be886c6cb8853fc6e4c516531ed08a874894749bf0e375e7337f434a104e9c51`，
 声明 3,696 字节、实际 BIN 为 0。由这些观测无法确定 SOLIDWORKS 内部丢失数据的原因。
 当前独立零件已有显式 `--glb-mode gltf-repack` 验收，标准装配的默认 GLB 门禁实际解码网格。
-同一 MarkingJig 私有装配与配置仍缺公开 CLI 验收。
+同一 MarkingJig 私有装配与 `默认` 配置已通过公开 CLI 的默认 GLB 导出与发布。
+运行使用 `864a240f06666d3bfe903c7c2046c4b465e0c4d2` 的安装 wheel，在 ARM64 Windows 客体的
+AMD64 SOLIDWORKS 2025 SP5 上只读打开完整装配。一次 `document export --strict` 退出 0，
+原生 trace 成对记录一次 `IModelDocExtension.SaveAs3`，返回 true / 0 / 0。前后同一 STA 的图读取
+和输入 SHA256 保持一致，daemon 与 CAD 经独立进程句柄核实实际退出均为 0。
+
+这次原始私有 ZIP 的 SHA256 为 `3be5d745ea95481cdd90636cad5c92812d8038d54c1fee66f6f49fd4fe5efc5b`，
+公开 GLB 的 SHA256 为 `1ec5812e591fcf34119d7da8920b45a3a531197960dcea2994eda18506662965`。
+原记录中的私有 worker 和外层均退出 1，首错是逐数组位置比较几何和场景失败。按原件实际节点和引用
+重索引后，6 个网格、8 个图元、42,432 个三角面的坐标、法线与索引字节逐一一致，节点变换、父子关系、
+场景根、相机和所绑定材质一致。节点、网格、访问器、材质表与二进制布局的次序不同。
+含 `BLEND` 材质的两个兄弟节点也交换了相对顺序。这份验收覆盖实际几何和材质，像素级渲染等价未验证。
 [历史圆柱实验](../image-quality-calibration.md#historical-glb-experiment) · [独立零件合包验收](../evidence/glb-part-repack-native-20261130.md)
 
 ## 现代 SaveAs3 与两个 getter 的组合运行
