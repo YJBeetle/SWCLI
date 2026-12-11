@@ -10,6 +10,7 @@ from swcli.hosts.export_validation import export_file_valid
 from swcli.result_schemas import validate_operation_result
 
 
+from gate_support.glb_mesh import inspect_glb
 from gate_support.model_checks import (
     host_directory,
     LEASE_TTL_SECONDS,
@@ -132,8 +133,8 @@ class NativeFileCases:
         """Exercise mesh exports within the verified scope of each document type.
 
         Evidence stays in the modeling directory, outside the host project's
-        six formal delivery exports. Structural validation is not a claim of
-        tessellation accuracy, watertightness or material fidelity.
+        six formal delivery exports. The generated assembly also requires
+        decoded triangles from its native GLB.
         """
         proofs = self.record.setdefault("model_exports", [])
         before = self.command("document", "inspect", document=document)
@@ -175,12 +176,15 @@ class NativeFileCases:
             require(all(hashlib.sha256(Path(path).read_bytes()).hexdigest() == digest
                         for path, digest in source_hashes.items()),
                     f"{format_name} export changed native source bytes")
-            proofs.append({"document_id": document, "document_type": descriptor["type"],
-                           "artifact": artifact,
-                           "sha256": hashlib.sha256(artifact_file.read_bytes()).hexdigest(),
-                           "strict": True, "source_state_unchanged": True,
-                           "source_bytes_unchanged": True,
-                           "verification_scope": "bounded-mesh-container-structure"})
+            proof = {"document_id": document, "document_type": descriptor["type"],
+                     "artifact": artifact,
+                     "sha256": hashlib.sha256(artifact_file.read_bytes()).hexdigest(),
+                     "strict": True, "source_state_unchanged": True,
+                     "source_bytes_unchanged": True,
+                     "verification_scope": "bounded-mesh-container-structure"}
+            if format_name == "GLB":
+                proof["decoded_mesh"] = inspect_glb(artifact_file)
+            proofs.append(proof)
             self.checkpoint(f"{stem}-export.{format_name}.verified")
 
     def generated_assembly(self):

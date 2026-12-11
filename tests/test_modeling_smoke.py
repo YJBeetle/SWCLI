@@ -22,7 +22,7 @@ gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
 
-def mesh_fixture(format_name):
+def mesh_fixture(format_name, *, incomplete_glb=False):
     """Small real containers, not proof of native translator geometry."""
     if format_name == "STL":
         return b"SWCLI triangle".ljust(80, b"\0") + struct.pack("<I12fH", 1,
@@ -53,7 +53,8 @@ def mesh_fixture(format_name):
         manifest = json.dumps({"asset": {"version": "2.0"},
             "buffers": [{"byteLength": len(positions)}],
             "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(positions)}],
-            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3,
+            "accessors": [{"bufferView": 0, "componentType": 5126,
+                           "count": 6 if incomplete_glb else 3,
                            "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]}],
             "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
             "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}], "scene": 0
@@ -553,8 +554,10 @@ class FakeCLI:
                     target.write_bytes(b"damaged")
                 return self.failure("OutputExists")
             format_name = target.suffix[1:].upper()
-            target.write_bytes(mesh_fixture(format_name) if subcommand == "export"
-                               else bytes(1024))
+            target.write_bytes(
+                mesh_fixture(format_name, incomplete_glb=self.defect == "glb-accessor-exceeds-bin")
+                if subcommand == "export" else bytes(1024)
+            )
             if "垫片" in target.name and self.defect == "unicode-truncated":
                 target.write_bytes(b"truncated")
             if subcommand == "export":
@@ -1500,7 +1503,21 @@ class ModelingSmokeTests(unittest.TestCase):
             path = self.directory / gate.PureWindowsPath(artifact["path"]).name
             self.assertTrue(gate.export_file_valid(artifact["format"], path))
             self.assertEqual(path.stat().st_size, artifact["size_bytes"])
+        decoded, = [proof["decoded_mesh"] for proof in proofs if "decoded_mesh" in proof]
+        self.assertEqual(decoded["triangles"], 1)
+        self.assertEqual(decoded["sha256"], proofs[-1]["sha256"])
         self.assertEqual(smoke.record["cleanup_errors"], [])
+
+    def test_assembly_glb_gate_rejects_accessor_outside_valid_container(self):
+        with self.assertRaisesRegex(ValueError, "GLB accessor exceeds buffer"):
+            self.generated_gate("glb-accessor-exceeds-bin")
+        path = self.directory / "assembly-export.GLB"
+        self.assertTrue(gate.export_file_valid("GLB", path))
+        exports = [call for call in self.fake.calls
+                   if call.command == "document" and call.document_command == "export"]
+        self.assertEqual(len(exports), 7)
+        self.assertEqual(sum(call.output.upper().endswith(".GLB") for call in exports), 1)
+        self.assertFalse(self.fake.documents)
 
     def test_mesh_export_gate_rejects_translator_metadata_state_and_byte_failures(self):
         for defect, message in (
