@@ -183,7 +183,10 @@ class NativeFileCases:
                      "source_bytes_unchanged": True,
                      "verification_scope": "bounded-mesh-container-structure"}
             if format_name == "GLB":
-                proof["decoded_mesh"] = inspect_glb(artifact_file)
+                mesh = inspect_glb(artifact_file)
+                require(mesh["sha256"] == proof["sha256"] and mesh["size_bytes"] == artifact["size_bytes"],
+                        "decoded GLB identity differs from export evidence")
+                proof["decoded_mesh"] = mesh
             proofs.append(proof)
             self.checkpoint(f"{stem}-export.{format_name}.verified")
 

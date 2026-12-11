@@ -1508,6 +1508,19 @@ class ModelingSmokeTests(unittest.TestCase):
         self.assertEqual(decoded["sha256"], proofs[-1]["sha256"])
         self.assertEqual(smoke.record["cleanup_errors"], [])
 
+    def test_assembly_glb_gate_binds_decoded_identity_to_export_evidence(self):
+        from gate_support.glb_mesh import inspect_glb
+
+        for field, value in (("sha256", "0" * 64), ("size_bytes", 0)):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+                self.directory = Path(directory)
+                self.fake = FakeCLI(self.directory)
+                with mock.patch("gate_support.model_files.inspect_glb",
+                                side_effect=lambda path: {**inspect_glb(path), field: value}):
+                    with self.assertRaisesRegex(RuntimeError, "decoded GLB identity differs"):
+                        self.generated_gate()
+                self.assertFalse(self.fake.documents)
+
     def test_assembly_glb_gate_rejects_accessor_outside_valid_container(self):
         with self.assertRaisesRegex(ValueError, "GLB accessor exceeds buffer"):
             self.generated_gate("glb-accessor-exceeds-bin")
