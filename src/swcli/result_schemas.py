@@ -9,7 +9,7 @@ from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FI
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .contour_geometry import match_contour_segments, validate_public_contour
-from . import contour_schemas
+from . import contour_schemas, two_hole_plate
 from .revolve_geometry import (
     STANDARD_PLANE_REVOLVE_ANGLE, STANDARD_REVOLVE_FRAMES, PARTIAL_REVOLVE_ANGLES,
     PARTIAL_REVOLVE_BOUNDS_MM, REVOLVE_FRAME_TOLERANCE, OFFSET_RECTANGLE_BOUNDS_MM, OFFSET_RECTANGLE_AXIS_MM,
@@ -1413,6 +1413,18 @@ _FEATURE_DEPTH_METRICS = _object(
     },
     ("solid_body_count", "volume_mm3", "surface_area_mm2", "centroid_mm"),
 )
+_PLATE_FIELDS = {
+    "sketch_id": _RESULT_FIELDS["feature.extrude"][0]["sketch_id"],
+    "feature_id": _FEATURE_DESCRIPTOR["properties"]["feature_id"],
+    "dimensions": _object(two_hole_plate.properties(), tuple(two_hole_plate.properties())),
+    "metrics": _FEATURE_DEPTH_METRICS,
+    "closed_contours": {"const": 3},
+    "rebuilt": {"const": True},
+    "topology_verified": {"const": True},
+    "update_stamp": {"type": "integer", "minimum": 0},
+    "modification_may_have_happened": BOOL,
+}
+_RESULT_FIELDS[two_hole_plate.OPERATION] = (_PLATE_FIELDS, ("document", *_PLATE_FIELDS))
 _FEATURE_EDIT_MUTATION = ("setter_attempted", "commit_attempted", "committed")
 _ANGLE_EDIT_OBSERVATION = _object(
     {
@@ -3901,6 +3913,18 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name == two_hole_plate.OPERATION and result["ok"]:
+        try:
+            expected = two_hole_plate.validate(**result["dimensions"])
+            two_hole_plate.verify_metrics(result["metrics"], expected)
+            doc = result["document"]
+            if (not result["modification_may_have_happened"] or result.get("warnings")
+                    or not doc.get("document_id") or doc["type"] != 1 or doc["path"]
+                    or doc["update_stamp"] != result["update_stamp"] or not doc["modified"]
+                    or not doc.get("active")):
+                raise ValueError("inconsistent plate document or mutation")
+        except (KeyError, TypeError, RuntimeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name.startswith("drawing.sheet.") and result["ok"]:
         names = result["sheet_names"]
         doc = result["document"]

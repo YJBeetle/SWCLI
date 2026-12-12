@@ -5,11 +5,10 @@ from dataclasses import asdict
 import hashlib
 import importlib.util
 import json
-import math
 from pathlib import Path
 
-from swcli.hosts.windows import _com_value as read, _dispatch
-from swcli.hosts.windows_contours import _mm, _point
+from swcli.hosts.windows import _com_value as read
+from swcli.hosts.windows_contours import _mm
 from swcli.hosts.windows_dimension_discovery import _state
 from swcli.hosts.windows_documents import _diagnose_features, open_windows_document_with_handle
 from swcli.hosts.windows_entity_observation import observe_part_faces_with_handles
@@ -19,7 +18,7 @@ from swcli.hosts.windows_features import extrude_sketch_windows_with_handle
 from swcli.hosts.windows_measurements import measure_part_windows
 from swcli.hosts.windows_native_files import save_as_native_windows
 from swcli.hosts.windows_parts import create_part_windows_with_handle
-from swcli.hosts.windows_shell_geometry import matches_faces
+from swcli.hosts.windows_two_hole_plate import create_segments, observe_sketch, verify_solid
 from swcli.hosts.windows_sketches import (
     _create_profile_sketch_windows_with_handle, _create_without_inference, _features,
 )
@@ -55,97 +54,6 @@ def preflight():
         else:
             raise RuntimeError("invalid fixture accepted: " + name)
     return dict(input=fixture(), analytic=asdict(expected), rejected=rejected)
-
-
-def edges(expected):
-    vertices = expected.outer.vertices_mm
-    return list(zip(vertices, vertices[1:] + vertices[:1]))
-
-
-def create_segments(manager, expected, call):
-    created = []
-    for index, (a, b) in enumerate(edges(expected)):
-        segment = call(f"CreateLine[{index}]", lambda: manager.CreateLine(
-            a[0] / 1000, a[1] / 1000, 0., b[0] / 1000, b[1] / 1000, 0.))
-        checked(segment is not None, "failed to create outer line")
-        created.append(segment)
-    for index, hole in enumerate(expected.holes):
-        x, y = hole.center_mm
-        segment = call(f"CreateCircleByRadius[{index}]", lambda: manager.CreateCircleByRadius(
-            x / 1000, y / 1000, 0., hole.radius_mm / 1000))
-        checked(segment is not None, "failed to create inner circle")
-        created.append(segment)
-    return created
-
-
-def observe_sketch(sketch, expected):
-    checked(read(sketch, "Is3D") is False, "expected a 2D sketch")
-    segments = tuple(read(sketch, "GetSketchSegments") or ())
-    loops = tuple(read(sketch, "GetSketchContours") or ())
-    checked(len(segments) == 6 and len(loops) == 3
-            and all(read(_dispatch(loop), "IsClosed") is True for loop in loops),
-            "expected six segments and three closed contours")
-    lines, holes = edges(expected), list(expected.holes)
-    rows = []
-    for raw in segments:
-        segment = _dispatch(raw)
-        kind = read(segment, "GetType")
-        checked(type(kind) is int and kind in (0, 1) and read(segment, "ConstructionGeometry") is False,
-                "unexpected sketch segment")
-        if kind == 0:
-            a, b = (_point(segment, key) for key in ("GetStartPoint2", "GetEndPoint2"))
-            matches = [(p, q) for p, q in lines if any(
-                max(math.dist(a, x), math.dist(b, y)) <= TOLERANCE_MM
-                for x, y in ((p, q), (q, p)))]
-            checked(len(matches) == 1, "wrong or repeated frame edge")
-            lines.remove(matches[0])
-            rows.append(dict(start_mm=a, end_mm=b))
-        else:
-            circle = read(segment, "IsCircle")
-            center = _point(segment, "GetCenterPoint2")
-            radius = _mm(read(segment, "GetRadius"))
-            matches = [h for h in holes if math.dist(center, h.center_mm) <= TOLERANCE_MM
-                       and abs(radius - h.radius_mm) <= TOLERANCE_MM]
-            checked(type(circle) in (bool, int) and circle == 1 and len(matches) == 1,
-                    "wrong, partial or repeated circle")
-            holes.remove(matches[0])
-            rows.append(dict(center_mm=center, radius_mm=radius))
-    checked(not lines and not holes, "incomplete three-loop profile")
-    return dict(passed=True, closed_contours=len(loops), segments=rows)
-
-
-def verify_solid(metrics, faces, expected):
-    def near(actual, target):
-        return type(actual) in (int, float) and math.isclose(actual, target, rel_tol=0, abs_tol=1e-5)
-
-    area = expected.area_mm2
-    checked(type(metrics["solid_body_count"]) is int and metrics["solid_body_count"] == 1
-            and near(metrics["volume_mm3"], area * 10)
-            and near(metrics["surface_area_mm2"], 2 * area + 10 * expected.perimeter_mm),
-            "wrong body count, volume or surface area")
-    checked(all(near(metrics["centroid_mm"][axis], value)
-                for axis, value in zip("xyz", (*expected.centroid_mm, 5))), "wrong centroid")
-
-    planes = [f for f in faces if f["surface_kind"] == "plane"]
-    cylinders = [f for f in faces if f["surface_kind"] == "cylinder"]
-    checked(len(faces) == 8 and len(cylinders) == 2 and matches_faces(planes, (
-        (0, -1, -10, 100), (0, 1, 10, 100), (1, -1, -5, 200), (1, 1, 5, 200),
-        (2, -1, 0, area), (2, 1, 10, area))), "unexpected planar boundaries")
-    for face in planes:
-        normal = face["surface_geometry"]["plane"]["outward_normal"]
-        loops = face["loop_count"]
-        checked(type(loops) is int and loops == (3 if abs(normal[2]) > .5 else 1),
-                "expected two holes on each end face and none on the sides")
-    for hole in expected.holes:
-        def matches(face):
-            cylinder = face["surface_geometry"]["cylinder"]
-            axis = cylinder["axis_direction"]
-            return (abs(axis[0]) <= 1e-8 and abs(axis[1]) <= 1e-8
-                    and abs(abs(axis[2]) - 1) <= 1e-8
-                    and math.dist(cylinder["axis_point_mm"][:2], hole.center_mm) <= TOLERANCE_MM
-                    and abs(cylinder["radius_mm"] - hole.radius_mm) <= TOLERANCE_MM
-                    and abs(face["area_mm2"] - math.tau * hole.radius_mm * 10) <= 1e-4)
-        checked(sum(matches(f) for f in cylinders) == 1, "through-hole wall differs")
 
 
 def verify_stage(app, document, expected, transform, constants, call, evidence, *, created=None):

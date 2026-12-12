@@ -47,7 +47,7 @@ from .result_schemas import DIAMETER_PRECISION_PROFILE, operation_result_schema
 from .document_diameter_precision import READ_PROFILE, SET_PRECISION
 from .polygon_geometry import validate_polygon
 from .contour_geometry import validate_public_contour
-from . import contour_schemas
+from . import contour_schemas, two_hole_plate
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
 from . import assembly_reference_contracts
@@ -1014,6 +1014,14 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="required",
     ),
+    two_hole_plate.OPERATION: _operation(
+        two_hole_plate.OPERATION, two_hole_plate.properties(),
+        required=("plane", "lower_left_mm", "upper_right_mm", "holes", "depth_mm"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Create one front-plane rectangular sketch with two circular holes and a 10 mm "
+                    "blind boss in an active, blank unsaved part on native SOLIDWORKS 2025 SP5. "
+                    "Corners (-10,-5), (10,5), holes (4,2,r1), (-3,-1,r2) in mm.",
+    ),
     "feature.extrude": _operation(
         "feature.extrude",
         {
@@ -1299,7 +1307,7 @@ def validate_operation_request(
     if operation in (
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
-        WELDMENT_OPERATION, "sketch.contour",
+        WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION,
     ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
@@ -1414,6 +1422,8 @@ def validate_operation_request(
     if operation == "feature.revolve":
         from .revolve_geometry import validate_revolve_intent
         validate_revolve_intent(parameters["expected_profile_mm"], parameters["axis_mm"], parameters["angle_deg"])
+    if operation == two_hole_plate.OPERATION:
+        two_hole_plate.validate(**parameters)
     if operation == "sketch.contour":
         validate_public_contour(**parameters)
     if operation == "sketch.polygon":

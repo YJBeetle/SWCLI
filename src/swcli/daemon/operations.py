@@ -2432,6 +2432,44 @@ def feature_revolve(context: OperationContext, values: Dict[str, Any]) -> Dict[s
 
 
 @_register_handler
+def feature_two_hole_plate(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_two_hole_plate import create_plate
+
+    registry, entry = context.documents, context.entry
+    if registry is None or entry is None:
+        raise RuntimeError("document registry is unavailable")
+
+    def check_target(stamp):
+        if registry.resolve(context.document_id, session_id=context.session_id) is not entry:
+            raise DocumentUpdateConflict("plate document changed")
+        state = registry.describe(entry, session_id=context.session_id)
+        if not state["active"] or type(state["update_stamp"]) is not int or state["update_stamp"] != stamp:
+            raise DocumentUpdateConflict("active plate document or stamp changed")
+        if registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None:
+            raise DocumentUpdateConflict("plate writer lease expired")
+
+    result, sketch, boss = create_plate(app=context.app, document=entry.document,
+                                        expected_stamp=context.expected_update_stamp,
+                                        check_target=check_target, values=values)
+    for key, handle, register in (("sketch_id", sketch, registry.register_sketch),
+                                  ("feature_id", boss, registry.register_feature)):
+        if handle is not None:
+            try:
+                result[key] = register(entry, handle)
+            except Exception as exc:
+                result["ok"] = False
+                result.setdefault("error", dict(type="PlateRegistrationFailed", message=str(exc)))
+                result.setdefault("warnings", []).append(dict(code=key + "-unavailable", message=str(exc)))
+    result = _with_document_or_observation_error(result, context)
+    if result["ok"]:
+        doc = result["document"]
+        if (doc["document_id"] != context.document_id or not doc["active"] or doc["path"]
+                or not doc["modified"] or doc["update_stamp"] != result["update_stamp"]):
+            result.update(ok=False, error=dict(type="DocumentUpdateConflict", message="plate document changed"))
+    return result
+
+
+@_register_handler
 def feature_extrude(
     context: OperationContext, values: Dict[str, Any]
 ) -> Dict[str, Any]:

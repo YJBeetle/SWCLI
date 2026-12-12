@@ -14,6 +14,13 @@ def planned(name):
             ("circle-move-x", "SetSystemValue3.x"),
             ("circle-move-y", "SetSystemValue3.y"),
         ]
+    if name == "plate":
+        return "two-hole-plate", [
+            ("plate-" + route + "-create-plate", method)
+            for route in ("cli", "sdk", "mcp")
+            for method in ("CreateLine[0]", "CreateLine[1]", "CreateLine[2]", "CreateLine[3]",
+                           "CreateCircleByRadius[0]", "CreateCircleByRadius[1]", "blind-boss")
+        ]
     require(name == "contour", "unknown trace scope")
     return "contour", [
         ("contour-" + route + "-profile", method + "[" + str(index) + "]")
