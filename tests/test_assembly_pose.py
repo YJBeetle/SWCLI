@@ -230,6 +230,45 @@ class PoseTests(TestCase):
         self.assertIsNone(advance(state, dict(operation="document.list", session_id="someone", parameters={}),
                                   dict(ok=True)))
 
+    def test_public_control_cli_matches_entire_typed_failure(self):
+        from gate_support import assembly_pose_public as trial
+        for label, code in zip(trial.NEGATIVE, ("DocumentUpdateConflict", "AssemblyTargetStale",
+                                                "AssemblyTargetsUnavailable", "AssemblyTargetStale")):
+            rid = "request-" + label
+            op = trial.PREVIEW if label == "pose-fixed" else trial.MOVE
+            wire = dict(success=False, request_id=rid, error=dict(code=code, message="refused"))
+            if op == trial.MOVE:
+                wire["result"] = dict(ok=False, action=op, error=dict(type=code, message="refused"),
+                                      mutation=dict(attempted=False, may_have_changed=False, native_succeeded=False),
+                                      cleanup_errors=[])
+            value = cli._typed_payload(op, wire)
+            trial._check_refusal(label, rid, wire, value, code)
+            mutated = dict(attempted=False, may_have_changed=True, native_succeeded=True)
+            for change in (dict(ok=True), dict(ok=0), dict(request_id="other"), dict(mutation=mutated),
+                           dict(action=trial.MOVE if op == trial.PREVIEW else trial.PREVIEW),
+                           dict(error=dict(type=code, message="different")), dict(extra=True)):
+                with self.subTest(label=label, change=change), self.assertRaises(RuntimeError):
+                    trial._check_refusal(label, rid, wire, dict(value, **change), code)
+            if op == trial.MOVE:
+                # Even a matching CLI and daemon must not report mutation on these controls.
+                both = dict(wire, result=dict(wire["result"], mutation=mutated))
+                with self.assertRaises(RuntimeError):
+                    trial._check_refusal(label, rid, both, cli._typed_payload(op, both), code)
+
+    def test_mcp_pose_preview_checks_text_and_structured_content(self):
+        import json
+        from gate_support import assembly_pose_public as trial
+        wire = dict(success=True, request_id="preview")
+        block = dict(type="text", text=json.dumps(wire))
+        shown = dict(structuredContent=wire, content=[block], isError=False)
+        trial._check_mcp(shown, wire)
+        for bad in ([], [block, block], [dict(block, type="image")], [dict(block, text="not json")],
+                    [dict(block, text='{"success":false}')], [dict(block, text=json.dumps(dict(wire, success=1)))]):
+            with self.subTest(content=bad), self.assertRaises(RuntimeError):
+                trial._check_mcp(dict(shown, content=bad), wire)
+        with self.assertRaises(RuntimeError):
+            trial._check_mcp(dict(shown, structuredContent={}), wire)
+
     def test_native_trace_extra_setter_and_wrong_reopen_pose_reject(self):
         import json
         from gate_support import assembly_pose_public as trial
@@ -240,7 +279,17 @@ class PoseTests(TestCase):
         rows = []
 
         def operation(label, op, spans):
-            report["requests"][label] = "request-" + label
+            rid = report["requests"][label] = "request-" + label
+            wire = root/"wire"/rid
+            wire.mkdir(parents=True)
+            (root/label).mkdir()
+            intent = dict(request_id=rid, operation=op, session_id="assembly-mate-public")
+            trial.durable(root/label/"intent.json", intent)
+            trial.durable(wire/"request.bin", intent)
+            trial.durable(wire/"response.bin", dict(request_id=rid))
+            trial.durable(wire/"receipt.json", dict(**intent, forward_attempts=1,
+                          request_sha256=trial.digest(wire/"request.bin"),
+                          response_sha256=trial.digest(wire/"response.bin")))
 
             def emit(seq, stage, call, phase):
                 rows.append(dict(event="swcli.native-call", worker_pid=7120, request_id=report["requests"][label], operation=op,
@@ -256,6 +305,7 @@ class PoseTests(TestCase):
         operation("extrude", "feature.extrude", pair(1, "read", rebuild))
         for label in ("part-save", "baseline-save"):
             operation(label, "document.save-as", pair(1, "native-save-as", save))
+        operation("preview", trial.PREVIEW, pair(1, "read", "Transform2"))
         outer = pair(3, "assembly-mates", rebuild)
         operation("move", trial.MOVE, [*pair(1, "component-pose", setter), *pair(2, "read", "Transform2"),
                                        outer[0], *pair(4, "read", rebuild), outer[1]])
@@ -266,6 +316,12 @@ class PoseTests(TestCase):
             return trial.audit_trace(root, report)
 
         self.assertEqual(check(rows), dict(setters=1, saves=3))
+        # Replacing an entire operation preserves its nesting and sequences.
+        swapped = [dict(row, operation=trial.MOVE,
+                        call=trial.MOVE if row["sequence"] == 0 else row["call"])
+                   if row["request_id"] == "request-preview" else row for row in rows]
+        with self.assertRaisesRegex(RuntimeError, "native operation differs from wire"):
+            check(swapped)
         index = next(i for i, r in enumerate(rows) if r["stage"] == "assembly-mates")
         for field, wrong in (("worker_pid", 7121), ("request_id", "request-extrude"), ("operation", "assembly.pose.preview"),
                              ("sequence", 3), ("stage", "assembly-mates"), ("phase", "error")):
