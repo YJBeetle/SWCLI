@@ -315,6 +315,23 @@ def observe_case(args):
                     record["first_error"] = {"type": type(error).__name__, "message": str(error)}
                     note("hole-first-error")
                 titles = close_targets(app, args.fixtures / args.case)
+            elif args.case == "view-reader":
+                from gate_support.drawing_view_preflight import study
+                from gate_support.drawing_hole_x64 import close_targets
+                part = drawing = None
+                try:
+                    rows = load(args.output.parent / "generate" / "worker.json")["events"]
+                    generated, = [row["result"] for row in rows if row["event"] == "three-standard-views"]
+                    part, _ = open_fixture(app, args.fixtures, PART, note)
+                    drawing, _ = open_fixture(app, args.fixtures, DRAWING, note)
+                    study(app, drawing, part, (args.fixtures / DRAWING).resolve(),
+                          (args.fixtures / PART).resolve(), generated, note)
+                except Exception as error:
+                    record["first_error"] = {"type": type(error).__name__, "message": str(error)}
+                    note("view-first-error")
+                finally:
+                    part = drawing = None
+                titles = close_targets(app, args.fixtures)
             else:
                 titles = reopen_fixtures(app, args.fixtures, args.case, note)
         gc.collect()
@@ -475,8 +492,10 @@ def main(argv=None):
     for name in ("output", "fixtures", "expected-image", "drawing-template"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--worker", action="store_true")
-    parser.add_argument("--case", choices=(*CASES, *HOLE_CASES))
+    parser.add_argument("--case", choices=(*CASES, *HOLE_CASES, "view-reader"))
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--view-preflight", action="store_true",
+                      help="generate a new plate, then observe position and scale read-only in a fresh host")
     mode.add_argument("--english-hole-table", action="store_true")
     mode.add_argument("--chinese-hole-table", action="store_true")
     parser.add_argument("--source-commit", help="exact checkout commit for the preinstalled Chinese x64 lane")
@@ -532,8 +551,11 @@ def main(argv=None):
         summary.update(source_commit=os.environ["GITHUB_SHA"], runner_arch=os.environ["RUNNER_ARCH"],
                        scope="english-hole-table-lifecycle-only" if args.english_hole_table else "drawing-exit-only")
         cases = (*CASES, *HOLE_CASES) if args.english_hole_table else CASES
+        if args.view_preflight:
+            summary["scope"] = "generated-drawing-view-read-only"
+            cases = ("generate", "view-reader")
     for case in cases:
-        if case in HOLE_CASES and not all(row["success"] for row in summary["cases"].values()):
+        if case in (*HOLE_CASES, "view-reader") and not all(row["success"] for row in summary["cases"].values()):
             return 1
         result = summary["cases"][case] = run_case(args, case, args.output)
         persist(args.output / "matrix.json", summary)
