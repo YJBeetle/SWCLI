@@ -1,0 +1,40 @@
+# Generated plate view preflight
+
+This opt-in diagnostic studies position and scale on the same generated A4
+third-angle plate used by the x64 drawing exit control. It adds no public
+operation, workflow dispatch, view setter, or drawing save in the reader.
+
+Use an idle native AMD64 Windows runner with SOLIDWORKS 33.5.0, CPython 3.14
+and the matching installed SWCLI wheel and pywin32. The existing supervisor
+requires `RUNNER_ARCH=X64` and records `GITHUB_SHA` from the runner. Supply
+absolute paths to the installed executable and trusted A4 template. Both
+destinations must be new sibling directories under an existing private root.
+
+```powershell
+python -E -s scripts/ci/diagnose-drawing-exit-x64.py --view-preflight `
+  --expected-image "$image" --drawing-template "$template" `
+  --fixtures "$root\plate" --output "$root\view-evidence"
+```
+
+1. The generator creates and saves a new plate and drawing. Its worker and
+   retained CAD handle must both exit successfully before the reader starts.
+2. A fresh owned process opens both files resolved and read-only. It checks
+   the active drawing, sheet, stamp, part identity and configuration, and
+   compares the three named orientations with the generator. Two inventories
+   must agree in values and native identities. The worker also exercises a
+   stale stamp and an off-sheet position for each view.
+3. Inspect `view-reader/worker.json` events `view-read` and `view-preflight`.
+   Absolute targets are a 1 mm rightward move and a separate 90% scale
+   relative to each current view. Positions and outlines use sheet meters.
+   The target calculations run in memory. An empty `blocked_by` only means
+   that the measured constraints and estimated rectangle passed this screen.
+   A changed scale can affect annotations and actual view margins. No test
+   here certifies printable margins, title-block clearance or persistence.
+4. Check the after-close fixture digests, per-case `supervisor.json` and
+   `matrix.json`. An observed frame can contain blocked targets. A nonzero
+   exit remains a failed run even with a complete frame.
+
+The screen conservatively blocks derived views, base views with dependents,
+locked positions and any [alignment restrictions](https://help.solidworks.com/2025/english/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swViewAlignment_e.html).
+It also blocks scaling when inherited. Numeric equality with the sheet
+ratio alone does not establish [UseSheetScale](https://help.solidworks.com/2021/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~UseSheetScale.html).
