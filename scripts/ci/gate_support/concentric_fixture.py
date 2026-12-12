@@ -58,9 +58,12 @@ def _close_pair(app, assembly, part, source, call, live, frame):
     require(integer(read(app, "GetDocumentCount"), "final count") == 0, "catalog not empty")
 
 
-def probe(app, output, constants, plane, reverse, call, case, report, live, **kwargs):
+def run_pairs(app, output, call, case, live, *, fixtures, check):
+    """Generate new fixture files. check runs only after a resolved read-only open."""
     from gate_support.assembly_target_public_plan import durable
 
+    require(fixtures in ((("aligned", 0), ("anti-aligned", 1)), (("free", None), ("mated", 0))),
+            "unexpected pair plan")
     source = output / "cylinder.SLDPRT"
 
     def close(doc):
@@ -102,7 +105,7 @@ def probe(app, output, constants, plane, reverse, call, case, report, live, **kw
     close(part)
     empty()
     controls = []
-    for index, label in enumerate(("aligned", "anti-aligned")):
+    for label, alignment in fixtures:
         path = output / (label + ".SLDASM")
         frame = case[label] = {}
         part = opened(source, frame)
@@ -113,7 +116,11 @@ def probe(app, output, constants, plane, reverse, call, case, report, live, **kw
             added = frame["insert" + str(i)] = add_part_component_windows(
                 app=app, document=asm, path=str(source), configuration=configuration(part), z_mm=i*30.)
             require(added["ok"] and added["component_count_after"] == i + 1, "insert failed")
-        names = frame["names"] = create_mate(app, part, asm, index, call)
+        if alignment is None:
+            names = [frame["insert" + str(i)]["component"]["name"] for i in range(2)]
+        else:
+            names = create_mate(app, part, asm, alignment, call)
+        frame["names"] = names
         config = configuration(asm)
         assembly_hash = save(asm, path, frame)
         _close_pair(app, asm, part, source, call, live, frame)
@@ -125,23 +132,35 @@ def probe(app, output, constants, plane, reverse, call, case, report, live, **kw
             asm = opened(path, row)
             stamp = read(asm, "GetUpdateStamp")
             args = dict(assembly_path=path, source_path=source, configuration=config,
-                        component_names=names, expected_stamp=stamp, expected_alignment=label)
-            for control, changes, message in (
-                ("stale", dict(expected_stamp=stamp + 1), "stale update stamp"),
-                ("swapped", dict(component_names=names[::-1]), "expected fixed and floating instances in that order"),
-            ):
-                try:
-                    observe(app, asm, **{**args, **changes})
-                except AssemblyTargetObservationError as exc:
-                    require(str(exc) == message, "unexpected refusal: " + str(exc))
-                    row[control] = str(exc)
-                else:
-                    raise RuntimeError("invalid control accepted")
-            row["result"], previous = observe(app, asm, **args, previous=previous)
+                        component_names=names, expected_stamp=stamp)
+            row["result"], previous = check(app, asm, part, label, args, row, previous)
             _close_pair(app, asm, part, source, call, live, row)
             del asm, part
             require((_sha(source), _sha(path)) == (source_hash, assembly_hash), "fixture changed")
             durable(output / (label + "-" + phase + ".json"), row)
         controls.append(frame["reopen"]["result"])
+    return controls
+
+
+def _check_alignment(app, asm, part, label, args, row, previous):
+    args["expected_alignment"] = label
+    stamp, names = args["expected_stamp"], args["component_names"]
+    for control, changes, message in (
+        ("stale", dict(expected_stamp=stamp + 1), "stale update stamp"),
+        ("swapped", dict(component_names=names[::-1]), "expected fixed and floating instances in that order"),
+    ):
+        try:
+            observe(app, asm, **{**args, **changes})
+        except AssemblyTargetObservationError as exc:
+            require(str(exc) == message, "unexpected refusal: " + str(exc))
+            row[control] = str(exc)
+        else:
+            raise RuntimeError("invalid control accepted")
+    return observe(app, asm, **args, previous=previous)
+
+
+def probe(app, output, constants, plane, reverse, call, case, report, live, **kwargs):
+    controls = run_pairs(app, output, call, case, live,
+                         fixtures=(("aligned", 0), ("anti-aligned", 1)), check=_check_alignment)
     case["comparison"] = compare_controls(*controls)
     case["success"] = True
