@@ -1,6 +1,6 @@
 # One closed line and arc contour
 
-The public candidate `sketch.contour` creates one fresh, horizontal capsule in
+The public operation `sketch.contour` creates one fresh, horizontal capsule in
 a writable part on the front plane. Start at the lower left tangent point and
 supply the bottom line, right CCW semicircle, top line and left CCW semicircle,
 in that order. The centers lie halfway up their respective ends. Position,
@@ -85,7 +85,7 @@ the new stamp. Verify the result before saving. If a native write fails,
 inspect the returned sketch handle and document state before retrying.
 A partially created sketch may remain.
 
-The installed public gate in `scripts/ci/gate_support/public_contour.py`
+The [verified public gate](../verification/public-modeling-sheets-2026-12-12.md) in `scripts/ci/gate_support/public_contour.py`
 checks the sample boss, a 5 mm blind cut in a 40 × 30 × 10 mm block and
 a translated capsule centered at (3, 2) with span 16 mm and radius 3 mm.
 It compares geometry, volume, area and centroid across a read-only reopen.

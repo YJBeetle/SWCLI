@@ -418,7 +418,7 @@ swcli dimension inspect $found.dimension.dimension_id --document DOCUMENT_ID --j
 
 Windows 已安装 wheel、全新托管可见/隐藏双模式验证，以及独立的 DockerSW 隐藏 Wine 交付通过记录，见 [a5 验证记录](docs/verification/a5-2026-10-07.md)。[a5 发行说明](docs/releases/v0.1.0a5.md) 区分开发候选与正式版本验证；两者都不代表 MacSW 实际运行验证。
 
-## 贯穿孔圆心驱动尺寸（公开入口待原生验证）
+## 贯穿孔圆心驱动尺寸
 
 先用 capabilities 确认支持[圆心定位指南](docs/verification/circle-position.md)中的三项操作。使用 daemon 独占的隐藏 SOLIDWORKS 2025 SP5（33.5.0），只打开一个活动的单配置零件。在未保存的新零件中，从前视基准面以原点为中心拉伸 40 × 30 × 10 mm 板。在同一基准面 (4, 5) mm 处画半径 3 mm 的完整圆，再用 `sketch dimension-diameter` 标注 Ø6 mm。下例使用该圆草图及其直径 ID，各更新戳取自上一步返回的 `document.update_stamp`，任一步失败即停止。
 
@@ -621,9 +621,9 @@ SWCLI 采用 [MIT License](LICENSE) 开源。
 a13 已通过安装后的 Windows/Wine 验收。a14 开发分支增加三角形和轴对齐凹 L 形的
 定深编辑，贯穿切除仍按独立的圆和矩形轮廓规则处理。
 
-### 水平长圆轮廓（开发候选）
+### 水平长圆轮廓
 
-公开接口待原生验证。确认宿主提供 `sketch.contour` 后，在可写零件的前视基准面上新建一个草图。
+[Windows 验证记录](docs/verification/public-modeling-sheets-2026-12-12.md)。确认宿主提供 `sketch.contour` 后，在可写零件的前视基准面上新建一个草图。
 在同一 `modeler` 会话中，将 `DOC` 设为文档 ID，`LEASE` 设为已取得的租约 ID，
 `STAMP` 设为最近一次检查得到的文档更新戳。下例使用草图局部 XY 坐标，直线长 20 mm，半径 5 mm。
 

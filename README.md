@@ -689,8 +689,7 @@ and axis-aligned concave L profiles. Through-all cuts use the separate circle
 and rectangle scope.
 This development capability awaits separate public Windows/Wine acceptance.
 
-**Horizontal capsule (development candidate).** Public native verification
-is pending. On a host advertising `sketch.contour`, create one new front-plane
+**[Horizontal capsule](docs/verification/public-modeling-sheets-2026-12-12.md).** On a host advertising `sketch.contour`, create one new front-plane
 sketch in a writable part. In session `modeler`, set `DOC` to the document ID,
 `LEASE` to the acquired lease ID and `STAMP` to the latest inspected update
 stamp. This example uses a 20 mm straight span and 5 mm radius in sketch-local XY.
@@ -805,7 +804,7 @@ independent DockerSW hidden Wine delivery pass, are recorded in the
 [a5 release notes](docs/releases/v0.1.0a5.md) distinguish development proofs
 from final-version verification. Neither claims MacSW runtime proof.
 
-## Driving a through-hole center (public native verification pending)
+## Driving a through-hole center
 
 Check capabilities for all three operations in the [circle position guide](docs/verification/circle-position.md).
 Use a daemon-owned hidden SOLIDWORKS 2025 SP5 (33.5.0) instance with one active,

@@ -64,7 +64,7 @@ paths, file hashes and instance names independently before opening.
    swapped component identities without making any CAD writes.
 
 The portable controls in `tests/test_concentric_mate_inventory.py` simulate
-native objects. Windows receipts for this pair are still pending. Before any
+native objects. The [Windows controls and public sheet results](../verification/public-modeling-sheets-2026-12-12.md) include both alignments. Before any
 public read change, review the two native inventory paths and result schema,
 then verify CLI, SDK and MCP reads and their refusal cases. No alignment write
 or suppression path is authorized by this diagnostic.

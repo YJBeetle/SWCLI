@@ -1,6 +1,6 @@
 # 圆心 X/Y 驱动尺寸原生验证
 
-**公开 CLI、SDK、MCP 三项操作待 Windows 原生验收。** [已通过的 Windows x64 验证](next-native-2026-12-12.md)使用私有脚本直接调用适配器。公开流程还要验证 daemon 内的文档绑定、更新戳、客户端返回值和拒绝路径。
+[Windows 公开入口验收](public-modeling-sheets-2026-12-12.md)已验证 CLI 创建、SDK 和 MCP 分轴修改，以及三端只读重开识别。[早期原生验证](next-native-2026-12-12.md)使用私有脚本直接调用适配器。
 
 ## 公开调用顺序
 
@@ -35,7 +35,7 @@ swcli dimension discover-circle-position NEW_SKETCH_ID --document NEW_DOC_ID --i
 
 三者均要求 `document_id` 和 `expected_update_stamp`。MCP 业务参数放在 `parameters` 中。创建操作给已有 Ø6 驱动直径的圆加上两个偏移尺寸。移动操作要求原绑定存活、圆草图已由正向贯穿切除吸收且重建完成。偏移量为绝对毫米值，X、Y 均须大于 0.000002 mm，X 小于 16.999999 mm，Y 小于 11.999999 mm。拒绝无变化、零偏移、跨象限和触边。重新发现只读已保存且干净的零件，不建立移动绑定。
 
-公开验收用例见 [public_circle.py](../../scripts/ci/gate_support/public_circle.py)。核对 CLI 创建、SDK 改 X、MCP 改 Y 后的 `dimensions`、`geometry_mm`、`metrics`，并要求只读重开后三端观察一致。过期戳、X = 17 mm 和重开后写入均须在修改前拒绝。原生验收还需核对板和孔草图的前视坐标变换、切除父草图身份、实体质心及关闭后的文件摘要。
+公开验收用例见 [public_circle.py](../../scripts/ci/gate_support/public_circle.py)。核对 CLI 创建、SDK 改 X、MCP 改 Y 后的 `dimensions`、`geometry_mm`、`metrics`，并要求只读重开后三端观察一致。过期戳、X = 17 mm 和重开后写入均须在修改前拒绝。本轮原生验收已核对板和孔草图的前视坐标变换、切除父草图身份、实体质心及关闭后的文件摘要。
 
 ## 私有脚本在专用 Windows 会话验证
 

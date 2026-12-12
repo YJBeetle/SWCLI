@@ -383,7 +383,7 @@ mutation. These commands are available since a5, not in the older a4 package.
 
 ### Driving a through-hole center
 
-Public native verification is pending. Check capabilities for all three names.
+Check capabilities for all three names.
 Use one active single-configuration part in a daemon-owned hidden SOLIDWORKS
 33.5.0 instance. Clear selections and leave sketch edit mode. Each command
 requires the exact document ID and current update stamp. Preserve any required
@@ -414,7 +414,7 @@ swcli dimension set-circle-position SKETCH_ID --axis y --value-mm 7 --document D
 
 ### Horizontal capsule
 
-Public native verification is pending. Check that the daemon advertises
+Check that the daemon advertises
 `sketch.contour` and the intended feature operation. Use a writable part in
 session `modeler`. Set `DOC` to its explicit document ID, `LEASE` to
 `lease.lease_id` from `document lease acquire` and `STAMP` to
