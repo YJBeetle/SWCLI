@@ -222,6 +222,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && '0' || '1' }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -251,7 +253,13 @@ jobs:
 
       - name: Run unit tests
         id: unit_tests
-        run: python -m unittest discover -s tests -v
+        shell: powershell
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF.StartsWith("refs/heads/")) {
+            python scripts/ci/run-portable-tests.py
+          } else {
+            python -m unittest discover -s tests -v
+          }
 
       - name: Verify typed Python SDK
         id: sdk_types
