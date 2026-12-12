@@ -100,9 +100,13 @@ def verify_references(reply, requests, responses, context, initial_stamp):
                     and prop["raw_value"] == prop["evaluated_value"] == "persisted",
                     "source or copied property differs")
         else:
+            # The native post-save snapshot may lack the daemon catalog ID.
+            after = result["document_after"]
             require(result["api_saved"] is True and result["save_errors"] == result["save_warnings"] == 0
-                    and result["document_after"]["document_id"] == context["document_id"]
-                    and result["document_after"]["modified"] is False, "reference batch save failed")
+                    and after.get("document_id", doc["document_id"]) == context["document_id"]
+                    and doc["path"] and doc["title"] and doc["type"] == 1
+                    and all(after[key] == doc[key] for key in ("path", "title", "type"))
+                    and after["modified"] is False, "reference batch save failed")
 
 
 def drive_references(root, endpoint, session, cli):
@@ -149,6 +153,9 @@ def drive(root, endpoint, session, cli, *, references=False):
                  for r in requests]
     verifier = verify_references if references else verify_batch
     verifier(reply, requests, responses, context, stamp)
+    if references:
+        require(os.path.samefile(part, responses[-1]["result"]["document_after"]["path"]),
+                "save returned a different part")
     require(cli("close", "document", "close", *target, "--lease", token)["closed"], "close failed")
     require(cli("closed", "document", "list")["count"] == 0, "fixture still open")
     saved_hash = digest(part)
