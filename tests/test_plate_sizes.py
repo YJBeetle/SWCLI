@@ -78,6 +78,26 @@ class PlateSizeTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(ValueError):
                 legacy.validate_operation_request(legacy.OP, params, **legacy.CTX)
 
+    def test_native_meter_conversion_preserves_nonzero_coordinates_and_order(self):
+        high, low = 0.031000000000000003, 0.031
+        self.assertGreater(high, low)
+        self.assertEqual(high / 1000, low / 1000)
+        for first, second, reason in (
+                ((1e-321, 5, 3), (0, -5, 3), "underflows"),
+                ((12, 0, 3), (-12, -5e-324, 3), "underflows"),
+                ((high, -5, 3), (low, 5, 3), "order changes")):
+            params = trial.plate(40, 20, first, second)
+            with self.subTest(params=params), self.assertRaisesRegex(ValueError, reason):
+                legacy.validate_operation_request(legacy.OP, params, **legacy.CTX)
+        # Rounding X to a tie is safe when Y already preserves the requested order.
+        for x in (high, low, 0.0311):
+            params = trial.plate(40, 20, (x, 5, 3), (low, -5, 3))
+            expected = validate(**params)
+            manager = mock.Mock()
+            legacy.adapter.create_segments(manager, expected, lambda name, action: action())
+            a, b = manager.CreateCircleByRadius.call_args_list
+            self.assertGreater(a.args[:2], b.args[:2])
+
     def test_cli_round_trip_and_rejection_before_transport(self):
         parser = legacy.cli.build_parser()
         params = trial.cases()["cli"]

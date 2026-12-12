@@ -58,6 +58,11 @@ class ScadPlateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compile_plate(SAMPLE.replace(b"0.5", b"0.25").replace(b"20, 1", b"20, 0.5"), unit="mm")
 
+    def test_reject_order_change_after_canonical_sort_and_meter_conversion(self):
+        source = SAMPLE.replace(b"[12, 0,", b"[0.031, 5,").replace(b"[-12, 0,", b"[0.031000000000000003, -5,")
+        with self.assertRaisesRegex(ValueError, "order changes"):
+            compile_plate(source, unit="mm")
+
     def test_reject_unsupported_language(self):
         hole = SAMPLE.splitlines(keepends=True)[-2]
         for source in [b"", SAMPLE.replace(hole, b""), SAMPLE.replace(hole, hole * 2),

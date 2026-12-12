@@ -31,6 +31,17 @@ def validate(plane, lower_left_mm, upper_right_mm, holes, depth_mm):
     first, second = expected.holes
     if first.center_mm <= second.center_mm:
         raise ValueError("order hole centers by descending X, then descending Y")
+
+    # Match CreateCircleByRadius's unit conversion before any native edit.
+    def center_m(hole):
+        point = tuple(value / 1000 for value in hole.center_mm)
+        if any(mm != 0 and m == 0 for mm, m in zip(hole.center_mm, point)):
+            raise ValueError("nonzero hole center coordinate underflows in meters")
+        return point
+
+    if center_m(first) <= center_m(second):
+        raise ValueError("hole center order changes when converted to meters")
+
     # Test the exact decimal values represented by the public JSON numbers.
     # Rounding the distance first can accept a web just under one millimetre.
     def number(v):

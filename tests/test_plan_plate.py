@@ -100,6 +100,14 @@ class PlatePlanTests(unittest.TestCase):
                 self.assertEqual((code, text), (2, ""))
                 self.assertIn("Cannot plan plate", error)
 
+    def test_rejects_reversed_native_order_without_printing_a_plan(self):
+        params = trial.cases()["cli"]
+        params["holes"][0]["center_mm"] = dict(x=0.031000000000000003, y=-5)
+        params["holes"][1]["center_mm"] = dict(x=0.031, y=5)
+        code, text, error = self.command(params)
+        self.assertEqual((code, text), (2, ""))
+        self.assertIn("order changes", error)
+
     def test_exact_decimal_values_at_depth_limits(self):
         for token, expected in (("1.0000", 1), ("5.0e1", 50)):
             raw = json.dumps(parameters()).replace('"depth_mm": 10', '"depth_mm": ' + token)
