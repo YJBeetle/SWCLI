@@ -130,7 +130,8 @@ class HostedViewTests(unittest.TestCase):
             path.write_bytes(before)
         path = folder / "worker.stderr.log"
         before = path.read_bytes()
-        for data in (before.replace(b"PositionLocked", b"SetPosition"), before.splitlines()[0]):
+        for data in (before.replace(b"PositionLocked", b"SetPosition"),
+                     before.replace(b"GetSheetNames", b"Position.put"), before.splitlines()[0]):
             path.write_bytes(data)
             with self.assertRaises(ValueError):
                 audit.audit(*args)

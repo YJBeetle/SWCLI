@@ -68,7 +68,7 @@ def trace(path, case, pid):
         for member in ("PositionLocked", "GetAlignment", "ScaleDecimal", "UseParentScale",
                        "UseSheetScale", "ScaleRatio", "Position", "GetBaseView"):
             check(counts["read", member] == 6, member)
-        check(not any(re.search("SaveAs|SetPosition|SetScale|ActivateSheet|Rebuild3", call)
+        check(not any(re.search(r"SaveAs|SetPosition|SetScale|ActivateSheet|Rebuild3|\.put$", call)
                       for _, call in calls), "reader write")
     else:
         check(counts["native-save-as", "IModelDocExtension.SaveAs3"] == 2, "generator saves")

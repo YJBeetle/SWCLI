@@ -24,6 +24,7 @@ PART = "drilled-plate.SLDPRT"
 DRAWING = "drilled-plate.SLDDRW"
 CASES = ("generate", "part", "drawing")
 HOLE_CASES = ("hole-writer", "hole-reader")
+MOVE_CASES = ("view-move", "view-reopen")
 
 
 def require(value, message):
@@ -318,6 +319,16 @@ def observe_case(args):
                     record["first_error"] = {"type": type(error).__name__, "message": str(error)}
                     note("hole-first-error")
                 titles = close_targets(app, args.fixtures / args.case)
+            elif args.case in MOVE_CASES:
+                from gate_support import drawing_view_move as trial
+                try:
+                    trial.run(args, app, note, expected)
+                except Exception as error:
+                    record["first_error"] = {"type": type(error).__name__, "message": str(error)}
+                    labels = [row["event"] for row in record["events"]]
+                    note("move-first-error", put_attempted="position-put-intent" in labels,
+                         save_attempted="moved-save-intent" in labels)
+                titles = trial.close_targets(app, args.fixtures)
             elif args.case == "view-reader":
                 from gate_support.drawing_view_preflight import study
                 from gate_support.drawing_hole_x64 import close_targets
@@ -351,6 +362,10 @@ def observe_case(args):
         if expected is not None:
             require(fixture_digests(args.fixtures) == expected, "fixture bytes changed during lifecycle")
             record["fixture_sha256"] = expected
+            if args.case in MOVE_CASES and "first_error" not in record:
+                moved, = [r["sha256"] for r in record["events"] if r["event"] == "moved-artifact"]
+                require(trial.digest(args.fixtures / trial.MOVED) == moved, "moved file changed on close")
+                record["moved_sha256"] = moved
         if hole_expected is not None:
             record["hole_file_sha256_after_close"] = input_digests(args.fixtures / args.case, hole_expected)
             require(record["hole_file_sha256_after_close"] == hole_expected, "English hole case bytes changed on close")
@@ -426,10 +441,11 @@ def run_case(args, case, base):
                "--output", str(out), "--fixtures", str(args.fixtures),
                "--expected-image", str(args.expected_image), "--drawing-template", str(args.drawing_template),
                "--admission", str(admission)]
-    view = getattr(args, "view_preflight", False)
+    moving = getattr(args, "view_move_trial", False)
+    view = getattr(args, "view_preflight", False) or moving
     if view:
         command[1:3] = ["-I", "-B"]
-        command.append("--view-preflight")
+        command.append("--view-move-trial" if moving else "--view-preflight")
     spawn = {"env": {**os.environ, "SWCLI_TRACE_NATIVE_CALLS": "1"}} if view else {}
     if view and sys.prefix != sys.base_prefix:
         command[0] = sys._base_executable
@@ -507,8 +523,10 @@ def main(argv=None):
     for name in ("output", "fixtures", "expected-image", "drawing-template"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--worker", action="store_true")
-    parser.add_argument("--case", choices=(*CASES, *HOLE_CASES, "view-reader"))
+    parser.add_argument("--case", choices=(*CASES, *HOLE_CASES, "view-reader", *MOVE_CASES))
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--view-move-trial", action="store_true",
+                      help="private generated right-view trial after the mandatory read-only study")
     mode.add_argument("--view-preflight", action="store_true",
                       help="generate a new plate, then observe position and scale read-only in a fresh host")
     mode.add_argument("--english-hole-table", action="store_true")
@@ -521,9 +539,10 @@ def main(argv=None):
     parser.add_argument("--view-venv", type=Path)
     args = parser.parse_args(argv)
     if args.worker:
-        if args.view_preflight:
+        require(args.case not in MOVE_CASES or args.view_move_trial, "missing private move trial selection")
+        if args.view_preflight or args.view_move_trial:
             from swcli.hosts.native_trace import trace_native_request
-            require(args.case in ("generate", "view-reader"), "invalid view probe phase")
+            require(args.case in ("generate", "view-reader", *MOVE_CASES), "invalid view probe phase")
             if args.view_venv:
                 require(args.view_venv.samefile(sys.prefix) and Path(sysconfig.get_path("purelib")).resolve()
                         .is_relative_to(args.view_venv.resolve()), "view worker venv mismatch")
@@ -579,8 +598,11 @@ def main(argv=None):
         if args.view_preflight:
             summary["scope"] = "generated-drawing-view-read-only"
             cases = ("generate", "view-reader")
+        if args.view_move_trial:
+            summary["scope"] = "generated-drawing-view-move-trial"
+            cases = ("generate", "view-reader", *MOVE_CASES)
     for case in cases:
-        if case in (*HOLE_CASES, "view-reader") and not all(row["success"] for row in summary["cases"].values()):
+        if case in (*HOLE_CASES, "view-reader", *MOVE_CASES) and not all(row["success"] for row in summary["cases"].values()):
             return 1
         result = summary["cases"][case] = run_case(args, case, args.output)
         persist(args.output / "matrix.json", summary)
