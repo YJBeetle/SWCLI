@@ -654,5 +654,7 @@ swcli --session modeler feature cut-extrude "$SKETCH" --depth-mm 5 \
   --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
 ```
 
-此轮廓不支持贯穿切除或修改特征深度。失败后先检查文档和可能留下的草图，再决定是否重试。
+改深候选仅支持上述居中样件作为首个成体且位于特征树末尾的正向合并凸台，从 10 mm 改至 15 mm。
+使用准确的特征 ID、显式文档 ID、租约和刷新后的更新戳，见[验证说明](docs/design/contour-depth-check.md)。
+此轮廓仍不支持贯穿切除。失败后先检查文档和可能留下的草图，再决定是否重试。
 [轮廓指南](docs/design/mixed-contour-sketch.md) 另列 SDK、MCP 用法和支持更多形状的离线预览。

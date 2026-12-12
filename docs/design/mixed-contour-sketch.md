@@ -113,7 +113,9 @@ process health or save/reopen behavior.
 
 Before expanding beyond this family, verify both windings on front, top and right planes, include
 minor, major and concave fixtures, independently measure the resulting solids
-and verify save plus fresh read-only reopen, source integrity and cleanup. Existing polygon, through-all and depth-edit eligibility is unchanged.
+and verify save plus fresh read-only reopen, source integrity and cleanup. Polygon and through-all eligibility is unchanged.
+The [separate depth experiment](contour-depth-check.md) covers a single
+10 to 15 mm transition on the centered boss.
 
 ### One supervised save and reopen smoke
 

@@ -386,7 +386,7 @@ class FeatureDepthDispatchTests(unittest.TestCase):
         result = self.call(expected_update_stamp=12)
         validate_operation_result("feature.set-depth", result)
         self.writer.assert_called_once_with(
-            app=self.app, document=self.document, feature=self.feature, depth_mm=25
+            app=self.app, document=self.document, feature=self.feature, depth_mm=25, check_target=mock.ANY
         )
         self.assertEqual(result["feature_id"], self.feature_id)
         self.assertEqual(result["feature"]["feature_id"], self.feature_id)
