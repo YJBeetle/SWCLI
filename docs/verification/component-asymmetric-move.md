@@ -44,3 +44,26 @@ poses and physical witnesses must survive close and resolved read-only reopen
 in the same CAD process. Clean original hashes and zero lifecycle exits are
 required. The previous cylinder experiment remains separate. This gate does
 not authorize edits to user assemblies or expose a public command.
+
+## 2026-12-12 private Windows result
+
+Passed once at `bdb4eb75c96ae35fae9e02ced0538b93cbe51c09`, SOLIDWORKS 33.5.0
+on Windows ARM64 with AMD64 processes in session 1. This covers only the
+generated free pair in `默认` and a same-process reopen. The mated pair was
+rejected. No public component edit or general placement is qualified.
+
+Of 25,474 paired calls, trace 18264 assigned Transform2 once and 18269
+rebuilt the move. The floating origin stayed at (40, −12, 25) mm. Its bore
+moved from (44, −7, 30) to (35, −8, 30) mm. The signed XY angle about that
+origin was +90° after rebuild, save and reopen. The fixed pose and bore
+remained unchanged. SaveAs3 at 21757 returned true with zero errors and
+warnings. Both saved instance references resolved on actual read-only
+reopen. CAD 1712, worker 9512, launcher 9540 and task exited 0 without
+forced cleanup.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| `v03-component-bdb4eb75c96a.zip` | `b0f726d4acf3adb246e1de36e0b1c4ef7de6e6391117a1004b7104df1eedd560` |
+| Candidate wheel | `80ba8937ea765a8a755fb98b5e0205507abb90cd266bdd27cf433f9627f0bd57` |
+| `v03-component-bdb4eb75c96a-01-original.zip` | `d5457adf2070fbbde7944ade631cc9db27ff87b61ee49e6f870ac08f416837cc` |
+| `moved.SLDASM` | `05776db8646abb3d1a443497cbb8583cedfb73bce80bd96d3e1744fcb0f5a7e6` |
