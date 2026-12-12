@@ -1,4 +1,4 @@
-"""Create both controls from one new cylinder, then observe each twice read-only."""
+"""Create both controls from one generated part, then observe each twice read-only."""
 from pathlib import Path
 
 from swcli.hosts import windows_assembly_mates as mates
@@ -58,13 +58,15 @@ def _close_pair(app, assembly, part, source, call, live, frame):
     require(integer(read(app, "GetDocumentCount"), "final count") == 0, "catalog not empty")
 
 
-def run_pairs(app, output, call, case, live, *, fixtures, check):
+def run_pairs(app, output, call, case, live, *, fixtures, check, asymmetric=False):
     """Generate new fixture files. check runs only after a resolved read-only open."""
     from gate_support.assembly_target_public_plan import durable
 
     require(fixtures in ((("aligned", 0), ("anti-aligned", 1)), (("free", None), ("mated", 0))),
             "unexpected pair plan")
-    source = output / "cylinder.SLDPRT"
+    if asymmetric:
+        require(fixtures == (("free", None), ("mated", 0)), "unexpected plate plan")
+    source = output / ("plate.SLDPRT" if asymmetric else "cylinder.SLDPRT")
 
     def close(doc):
         title = read(doc, "GetTitle")
@@ -94,14 +96,19 @@ def run_pairs(app, output, call, case, live, *, fixtures, check):
     case["part"], part = create_part_windows_with_handle(app=app)
     live["document"] = part
     require(case["part"]["ok"], "part creation failed")
-    case["circle"], sketch = create_circle_sketch_windows_with_handle(
-        app=app, document=part, plane="front", radius_mm=4, center_x_mm=0, center_y_mm=0)
-    require(case["circle"]["ok"], "sketch creation failed")
-    case["boss"], boss = extrude_sketch_windows_with_handle(
-        app=app, document=part, sketch_feature=sketch, depth_mm=10)
-    require(case["boss"]["ok"] and boss is not None, "cylinder failed")
+    if asymmetric:
+        from .asymmetric_move import build_plate
+        build_plate(app, part, call, case)
+    else:
+        case["circle"], sketch = create_circle_sketch_windows_with_handle(
+            app=app, document=part, plane="front", radius_mm=4, center_x_mm=0, center_y_mm=0)
+        require(case["circle"]["ok"], "sketch creation failed")
+        case["boss"], boss = extrude_sketch_windows_with_handle(
+            app=app, document=part, sketch_feature=sketch, depth_mm=10)
+        require(case["boss"]["ok"] and boss is not None, "cylinder failed")
     source_hash = save(part, source, case)
-    del sketch, boss
+    if not asymmetric:
+        del sketch, boss
     close(part)
     empty()
     controls = []
@@ -114,7 +121,8 @@ def run_pairs(app, output, call, case, live, *, fixtures, check):
         require(frame["new"]["ok"], "assembly creation failed")
         for i in range(2):
             added = frame["insert" + str(i)] = add_part_component_windows(
-                app=app, document=asm, path=str(source), configuration=configuration(part), z_mm=i*30.)
+                app=app, document=asm, path=str(source), configuration=configuration(part), z_mm=i*30.,
+                **(dict(x_mm=40., y_mm=-12.) if asymmetric and i and alignment is None else {}))
             require(added["ok"] and added["component_count_after"] == i + 1, "insert failed")
         if alignment is None:
             names = [frame["insert" + str(i)]["component"]["name"] for i in range(2)]

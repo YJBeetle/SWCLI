@@ -25,7 +25,22 @@ def points(actual, pose):
         vector(actual[i+1], [pose[9+j] + .01*pose[3*i+j] for j in range(3)])
 
 
-def check_motion(preview, move):
+def check_plate(plate, turned):
+    # Analytic check in mm. The plate and bore retain their common mid-plane.
+    hole = math.pi * 9
+    area = 1200 - hole
+    axis = plate["cylinder_m"]
+    require(len(axis) == 7 and all(type(n) in (float, int) and math.isfinite(n) for n in axis),
+            "invalid bore")
+    vector([axis[0], axis[1], *axis[3:5], abs(axis[5]), axis[6]], [.004, .005, 0, 0, 1, .003])
+    vector(plate["centroid_m"], [-.004*hole/area, -.005*hole/area, .005])
+    vector([plate["volume_m3"]], [area * 1e-8])
+    fixed, floating = plate["world_bores_m"]
+    vector(fixed, [.004, .005, 0])
+    vector(floating, [.035, -.008, .030] if turned else [.044, -.007, .030])
+
+
+def check_motion(preview, move, *, asymmetric=False):
     require(all(move[k] is True for k in ("success", "attempted", "returned", "rebuild"))
             and move["public_acceptance"] is False, "incomplete move")
     require(move["writer"]["fixed"] == "fixed target" and move["writer"]["stale"] == "stale writer stamp",
@@ -38,6 +53,14 @@ def check_motion(preview, move):
     anchor = [1,0,0,0,1,0,0,0,1,0,0,-.005,1,0,0,0]
     start = [*anchor[:11],.025,1,0,0,0]
     end = [0,1,0,-1,0,0,0,0,1,.005,-.002,.026,1,0,0,0]
+    if asymmetric:
+        start[9:11] = [.040, -.012]
+        end[9:12] = start[9:12]
+        vector(preview["root_translation_mm"], [0, 0, 0])
+        require(preview["root_z_deg_about_instance_origin"] == 90 and preview["mates"] == 0
+                and preview["write_authorized"] is False, "wrong preview request")
+        points(preview["current_points_m"], start)
+        points(preview["proposed_points_m"], end)
     vector(fixed["pose"], anchor)
     vector(moving["pose"], start)
     for pose in (preview["proposed_transform"], move["expected"], move["immediate"]):
@@ -69,14 +92,17 @@ def check_motion(preview, move):
         vector(left["pose"], anchor)
         vector(right["pose"], goal)
         points(row["points_m"], goal)
+        if asymmetric:
+            check_plate(row["plate"], phase not in ("before", "commit"))
 
 
-def check_trace(lines, pid):
+def check_trace(lines, pid, *, asymmetric=False):
+    label = "asymmetric-move" if asymmetric else "component-transform"
     stack, calls = [], []
     for line in lines:
         row = json.loads(line)
-        require(row["worker_pid"] == pid and row["request_id"] == "component-transform"
-                and row["operation"] == "private.component-transform" and row["event"] == "swcli.native-call",
+        require(row["worker_pid"] == pid and row["request_id"] == label
+                and row["operation"] == "private." + label and row["event"] == "swcli.native-call",
                 "unexpected trace context")
         token = row["sequence"], row["stage"], row["call"]
         if row["phase"] == "begin":
@@ -85,6 +111,10 @@ def check_trace(lines, pid):
             stack.append(token)
         else:
             require(row["phase"] == "end" and stack and stack.pop() == token, "trace boundaries")
+            if asymmetric and row["call"].startswith("plate-witness."):
+                geometry = calls[row["sequence"]+1:]
+                require(geometry.count("GetMassProperties") == 1 and "CylinderParams" in geometry
+                        and geometry.count("MultiplyTransform") == 2, "missing native plate geometry")
     require(not stack, "incomplete trace")
     save, opened, setter = "IModelDocExtension.SaveAs3", "SldWorks.OpenDoc7", "IComponent2.Transform2.set"
     events = [c for c in calls if c in (save, opened, "detached-preview") or
@@ -93,12 +123,20 @@ def check_trace(lines, pid):
                        "detached-preview", opened, save] + [opened]*6 + [setter, save, opened, opened],
             "unexpected write, open or save sequence")
     between = calls[calls.index(setter):calls.index(save, calls.index(setter))]
-    require(between.count("EditRebuild3") == 1 and calls.count("MultiplyTransform") == 40
+    require(between.count("EditRebuild3") == 1 and calls.count("MultiplyTransform") == (50 if asymmetric else 40)
             and calls.count("CreateTransform") == 3, "rebuild or native point count")
+    if asymmetric:
+        timeline = [c for c in calls if c.startswith("plate-witness.") or c in (setter, save, opened)]
+        require(timeline == [c for c in events[:-4] if c != "detached-preview"] + [
+            "plate-witness.before", "plate-witness.commit", setter, "plate-witness.rebuilt",
+            save, "plate-witness.saved", opened, opened, "plate-witness.reopen"], "plate sequence")
+        require(calls[calls.index(setter):].count("EditRebuild3") == 1, "plate rebuild count")
     return len(calls)
 
 
-def audit(read):
+def audit(read, *, asymmetric=False):
+    source = "plate.SLDPRT" if asymmetric else "cylinder.SLDPRT"
+
     def data(name):
         return json.loads(read(name + ".json"))
 
@@ -113,7 +151,7 @@ def audit(read):
     move = data("move")
     require(case["success"] is True and move == case["move"], "move report mismatch")
     files = {}
-    for frame, name in ((case, "cylinder.SLDPRT"), (case["free"], "free.SLDASM"),
+    for frame, name in ((case, source), (case["free"], "free.SLDASM"),
                         (case["mated"], "mated.SLDASM"), (move, "moved.SLDASM")):
         raw = read(name)
         files[name] = sha256(raw).hexdigest()
@@ -125,7 +163,7 @@ def audit(read):
     require(move["moved_sha256"] == files["moved.SLDASM"] and len(set(files.values())) == 4,
             "saved bytes differ")
     for label, asm, readonly in (("writer", "free.SLDASM", False), ("reader", "moved.SLDASM", True)):
-        for name in ("cylinder.SLDPRT", asm):
+        for name in (source, asm):
             entry = move[label][name]
             mode = entry["open_mode"]
             require(entry["ok"] is True and entry["api_errors"] == 0 and mode["actual"] == "resolved"
@@ -144,23 +182,25 @@ def audit(read):
                         and row["swapped"] == "expected fixed and floating instances in that order"
                         and preview["prior_references_checked"] is (phase == "reopen")
                         and preview["assembly_sha256"] == files["free.SLDASM"]
-                        and preview["source_sha256"] == files["cylinder.SLDPRT"], "preview controls")
-                check_motion(preview, move)
-    count = check_trace(read("native-call.jsonl").splitlines(), status["worker_pid"])
+                        and preview["source_sha256"] == files[source], "preview controls")
+                check_motion(preview, move, asymmetric=asymmetric)
+    count = check_trace(read("native-call.jsonl").splitlines(), status["worker_pid"], asymmetric=asymmetric)
     return dict(models=files, worker_pid=status["worker_pid"], native_calls=count,
                 moves=1, read_only_reopen=True, public_acceptance=False)
 
 
-def verify(path):
+def verify(path, *, asymmetric=False):
     if path.is_dir():
-        return audit(lambda name: (path / name).read_bytes())
+        return audit(lambda name: (path / name).read_bytes(), asymmetric=asymmetric)
     with zipfile.ZipFile(path) as z:
         members = {name.replace(chr(92), "/"): name for name in z.namelist()}
         require(len(members) == len(z.namelist()) and z.testzip() is None, "archive members")
-        return audit(lambda name: z.read(members["receipt/output/" + name]))
+        return audit(lambda name: z.read(members["receipt/output/" + name]), asymmetric=asymmetric)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path, help="native output directory or original VM receipt ZIP")
-    print(json.dumps(verify(parser.parse_args().path), indent=2))
+    parser.add_argument("--asymmetric", action="store_true")
+    args = parser.parse_args()
+    print(json.dumps(verify(args.path, asymmetric=args.asymmetric), indent=2))
