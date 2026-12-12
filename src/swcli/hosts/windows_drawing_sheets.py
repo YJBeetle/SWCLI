@@ -66,7 +66,7 @@ def _check_navigation(app, document):
                "cannot activate a sheet during sketch editing")
 
 
-def drawing_sheet(app, document, operation, *, path, stamp, sheet=None, expected_current_sheet=None):
+def drawing_sheet(app, document, operation, *, path, stamp, check_lease, sheet=None, expected_current_sheet=None):
     """Only the activate route may call ActivateSheet. Never retry or save."""
     result = {"ok": False, "action": operation}
     activate = operation == "drawing.sheet.activate"
@@ -83,6 +83,8 @@ def drawing_sheet(app, document, operation, *, path, stamp, sheet=None, expected
                 _check_navigation(app, document)
                 _check(observe(app, document, expected_path=path, expected_stamp=stamp) == before,
                        "sheet state changed before activation")
+                # A short lease may expire during the native preflight reads.
+                check_lease()
                 result["mutation"] = {"attempted": True, "may_have_changed": True}
                 activated = native_call("drawing-sheet", "ActivateSheet", lambda: document.ActivateSheet(sheet))
                 _check(activated is True, "ActivateSheet did not return true")

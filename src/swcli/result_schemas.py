@@ -2358,6 +2358,9 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
     }
     if name == "drawing.sheet.activate":
         schema["required"].append("mutation")
+        schema["else"]["properties"] = {"mutation": {
+            "enum": [{"attempted": flag, "may_have_changed": flag} for flag in (False, True)],
+        }}
     if name in ("drawing.hole-table.insert", "drawing.revision-table.insert"):
         schema["then"]["properties"] = {
             "mutation": {"properties": {"attempted": {"const": True}, "may_have_changed": {"const": True}}},

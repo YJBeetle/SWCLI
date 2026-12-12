@@ -86,6 +86,30 @@ class DrawingSheets(unittest.TestCase):
             self.activate(lease_id="l-000000000000")
         self.doc.ActivateSheet.assert_not_called()
 
+    def test_lease_expires_during_native_preflight(self):
+        clock = self.registry._clock
+
+        def expire(mark):
+            self.registry._clock = lambda: clock() + 61
+            return 0
+
+        self.doc.SelectionManager.GetSelectedObjectCount2 = expire
+        result = self.activate()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], "DocumentLeaseNotFound")
+        self.assertEqual(result["mutation"], {"attempted": False, "may_have_changed": False})
+        self.doc.ActivateSheet.assert_not_called()
+
+    def test_failed_switch_rejects_contradictory_mutation(self):
+        result = self.activate(current="Sheet1")
+        operation = result["action"]
+        for flag in (False, True):
+            invalid = dict(result, mutation={"attempted": flag, "may_have_changed": not flag})
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(operation, invalid)
+            response = _preserve_table_or_detail_receipt({}, operation, invalid, RuntimeError("late"))
+            self.assertNotIn("result", response)
+
     def test_no_guessing_or_editing(self):
         for result in (self.activate(target="review-3"), self.activate(current="Sheet1")):
             self.assertFalse(result["ok"])
