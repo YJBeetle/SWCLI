@@ -233,3 +233,55 @@ def validate_contour(start_mm, segments):
     if abs(area) <= TOLERANCE_MM * perimeter:
         raise ValueError("contour area is zero or tolerance-ambiguous")
     return ContourGeometry(tuple(edges), area, perimeter)
+
+
+def validate_public_contour(plane, start_mm, segments):
+    """Keep writes within the front-plane horizontal capsule family."""
+    geometry = validate_contour(start_mm, segments)
+    if plane != "front" or len(geometry.segments) != 4:
+        raise ValueError("sketch.contour requires a four-segment front-plane capsule")
+    bottom, right, top, left = geometry.segments
+    if (bottom.center is not None or top.center is not None
+            or right.center is None or left.center is None
+            or right.sweep <= 0 or left.sweep <= 0):
+        raise ValueError("expected line, ccw semicircle, line, ccw semicircle")
+    x0, y0 = bottom.start
+    x1, y1 = top.start
+    mid = (y0 + y1) / 2
+    if (x1 <= x0 or y1 <= y0 or bottom.end != (x1, y0) or top.end != (x0, y1)
+            or right.center[0] != x1 or left.center[0] != x0
+            or abs(right.center[1] - mid) > TOLERANCE_MM / 20
+            or abs(left.center[1] - mid) > TOLERANCE_MM / 20):
+        raise ValueError("expected a horizontal capsule beginning at its lower left tangent point")
+    return geometry
+
+
+def match_contour_segments(rows, expected):
+    """Match undirected lines and oriented arcs to the unique requested cycle."""
+    found = {}
+    edges = expected.segments
+    if len(rows) != len(edges):
+        raise ValueError("wrong segment count")
+    for row in rows:
+        kind, start, end = row["kind"], row["start_mm"], row["end_mm"]
+        matches = []
+        for index, edge in enumerate(edges):
+            if kind != int(edge.center is not None) or abs(row["length_mm"] - edge.length) > TOLERANCE_MM:
+                continue
+            for sign, (first, last) in ((1, (start, end)), (-1, (end, start))):
+                if (math.dist(first, edge.start) > TOLERANCE_MM
+                        or math.dist(last, edge.end) > TOLERANCE_MM):
+                    continue
+                if kind and (math.dist(row["center_mm"], edge.center) > TOLERANCE_MM
+                             or abs(row["radius_mm"] - edge.radius) > TOLERANCE_MM
+                             or sign * row["rotation"] * edge.sweep <= 0):
+                    continue
+                matches.append((index, first, last))
+        if len(matches) != 1 or matches[0][0] in found:
+            raise ValueError("unexpected or duplicate segment")
+        index, first, last = matches[0]
+        found[index] = first, last, row
+    for i in range(len(edges)):
+        if math.dist(found[i][1], found[(i + 1) % len(edges)][0]) > TOLERANCE_MM:
+            raise ValueError("solved endpoints disagree")
+    return [found[i][2] for i in range(len(edges))]

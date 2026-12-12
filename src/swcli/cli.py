@@ -750,6 +750,18 @@ def build_parser() -> argparse.ArgumentParser:
     rectangle_parser.add_argument("--center-y-mm", type=float, default=0.0)
     rectangle_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    contour_parser = sketch_commands.add_parser(
+        "contour", help="create a closed front-plane capsule from two lines and two semicircles"
+    )
+    add_document_selector(contour_parser, require_stamp=True, require_id=True)
+    add_lease_token(contour_parser, required=True)
+    contour_parser.add_argument("--plane", choices=("front",), required=True)
+    contour_parser.add_argument("--start-mm", type=_strict_json, required=True,
+                                help='lower-left tangent point as JSON {"x":-10,"y":-5}')
+    contour_parser.add_argument("--segments", type=_strict_json, required=True,
+                                help="JSON array of line, ccw arc, line, ccw arc ending at start-mm")
+    contour_parser.add_argument("--json", action="store_true", dest="as_json")
+
     polygon_parser = sketch_commands.add_parser(
         "polygon", help="create a simple closed polygon from ordered sketch-local vertices"
     )
@@ -1908,6 +1920,14 @@ def _typed_operation(
             args.expected_update_stamp,
             args.lease_id,
         )
+    if args.command == "sketch" and args.sketch_command == "contour":
+        from .operation_schemas import validate_operation_request
+
+        parameters = dict(plane=args.plane, start_mm=args.start_mm, segments=args.segments)
+        validate_operation_request("sketch.contour", parameters, document_id=args.document_id,
+                                   expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
+        return ("sketch.contour", parameters, args.as_json, args.document_id,
+                args.expected_update_stamp, args.lease_id)
     if args.command == "sketch" and args.sketch_command == "polygon":
         return (
             "sketch.polygon", {"plane": args.plane, "vertices_mm": args.vertices_mm},

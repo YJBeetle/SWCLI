@@ -3157,6 +3157,80 @@ class SketchPolygonResult(_SketchPolygonResultRequired, total=False):
     editing: bool
 
 
+class SketchContourParametersStartMm(TypedDict):
+    x: float
+    y: float
+
+
+class SketchContourParametersSegmentsItemVariant1(TypedDict):
+    kind: Literal['line']
+    end_mm: SketchContourParametersStartMm
+
+
+class SketchContourParametersSegmentsItemVariant2(TypedDict):
+    kind: Literal['arc']
+    end_mm: SketchContourParametersStartMm
+    center_mm: SketchContourParametersStartMm
+    direction: Literal['ccw']
+
+
+class SketchContourParameters(TypedDict):
+    plane: Literal['front']
+    start_mm: SketchContourParametersStartMm
+    segments: List[Union[SketchContourParametersSegmentsItemVariant1, SketchContourParametersSegmentsItemVariant2]]
+
+
+class SketchContourResultDimensions(TypedDict):
+    unit: Literal['millimeter']
+    start_mm: SketchContourParametersStartMm
+    segments: List[Union[SketchContourParametersSegmentsItemVariant1, SketchContourParametersSegmentsItemVariant2]]
+    signed_area_mm2: float
+    perimeter_mm: float
+
+
+class SketchContourResultGeometryVerificationSegmentsItemVariant1(TypedDict):
+    kind: Literal[0]
+    start_mm: List[float]
+    end_mm: List[float]
+    length_mm: float
+
+
+class SketchContourResultGeometryVerificationSegmentsItemVariant2(TypedDict):
+    kind: Literal[1]
+    start_mm: List[float]
+    end_mm: List[float]
+    length_mm: float
+    center_mm: List[float]
+    radius_mm: float
+    rotation: Literal[-1, 1]
+
+
+class SketchContourResultGeometryVerification(TypedDict):
+    passed: Literal[True]
+    native_closed: Literal[True]
+    absolute_tolerance_mm: float
+    segments: List[Union[SketchContourResultGeometryVerificationSegmentsItemVariant1, SketchContourResultGeometryVerificationSegmentsItemVariant2]]
+
+
+class _SketchContourResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.contour']
+
+
+class SketchContourResult(_SketchContourResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    plane: Literal['front']
+    coordinate_system: Literal['sketch-local']
+    model_to_sketch_transform: List[float]
+    dimensions: SketchContourResultDimensions
+    sketch: SketchPolygonResultSketch
+    geometry_verification: SketchContourResultGeometryVerification
+    editing: bool
+
+
 class _SketchCircleParametersRequired(TypedDict):
     plane: Literal['front', 'top', 'right']
     radius_mm: float
