@@ -1,4 +1,5 @@
 """Fixture preparation faults are portable control checks, never native evidence."""
+import base64
 import copy
 import hashlib
 import importlib.util
@@ -279,7 +280,7 @@ class PreparedWorkerAuthorization(unittest.TestCase):
     def test_prepared_manifest_is_bound_to_exact_worker_argv(self):
         from test_document_properties_calibration_watchdog import driver
         args = SimpleNamespace(attach_pid=3140, stage='standards', output='owned-output', isolated_host=True,
-            owned_interface_data=b'private', swconst='installed.tlb', drawing_template='gb.drwdot',
+            owned_interface_data=b'owned-interface-secret-92041', swconst='installed.tlb', drawing_template='gb.drwdot',
             prepared_inputs='owned-manifest.json', part_template=None, assembly_template=None, font_typeface=None)
         with patch.object(driver, 'driver_site_packages', return_value=['site']):
             config = driver.worker_config(args, Path('calibrator.py'), Path('src'), Path('driver'))
@@ -289,4 +290,8 @@ class PreparedWorkerAuthorization(unittest.TestCase):
         changed = copy.deepcopy(expected)
         changed['script_args'][index+1] = 'foreign-manifest.json'
         self.assertFalse(driver.exact_json(expected, changed))
-        self.assertNotIn('private', json.dumps(config))
+        # The checkout itself can be under /private or .private on macOS.
+        payload = args.owned_interface_data
+        self.assertEqual(config['owned_interface_size'], len(payload))
+        for marker in (payload.decode(), payload.hex(), base64.b64encode(payload).decode()):
+            self.assertNotIn(marker, json.dumps(config))
