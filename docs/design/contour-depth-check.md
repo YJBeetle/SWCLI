@@ -33,15 +33,35 @@ Increasing d from 10 to 15 must increase volume by 5A and move the centroid
 2.5 mm in +Z. Each stage checks absolute predictions independently.
 The historical archive confirms these geometry checks at d = 10 only.
 
-## Proposed Windows sequence, not executed
+## Private Windows entry, not executed
+
+On an exclusive hosted Windows runner with the reviewed wheel installed,
+invoke once from the approved checkout. Use a fresh directory within the
+job's evidence root, under the job's existing external timeout.
+
+```powershell
+python -I scripts/ci/verify-contour-depth.py --write-generated-part --output "$env:RUNNER_TEMP/contour-depth"
+```
+
+The entry checks installed Python source bytes, then runs the existing
+`verify-circle-position.py` supervisor serially for writer and reader.
+Each phase has a separate CAD process in the same Python worker. Archive
+both directories, including admission, `report.json`, `trace.jsonl`,
+`native-call.jsonl`, `exit.json` and the writer's `Capsule.SLDPRT`.
+A successful case alone does not establish either process exit. Failures
+stop the sequence. No customer model, dispatch or public route is accepted.
+
+For portable controls run
+`PYTHONPATH=src:tests python -m unittest test_contour_depth_trial`.
+The simulated two-host lifecycle checks sequencing and assertions only.
 
 1. Verify the reviewed SHA and installed wheel. Use an exclusive new hidden
    host with a retained process handle and one fresh generated part. Reuse
    `probe_capsule` on front with `clockwise=False`. Retain the original
-   sketch and boss handles from creation in the future harness. Record
+   sketch and boss handles from creation in the private harness. Record
    `observe_capsule_depth(phase="before", ...)` before any selection access.
    First establish the new parent and readback assertions on Windows.
-2. Only in a separately reviewed private writer, apply the existing
+2. In the private writer, apply the existing
    [depth guards](feature-depth-editing.md) for exact document, stamp,
    configuration, controls, selection scope and restoration. Reject extra
    selected contours and direction references. Recheck the live profile

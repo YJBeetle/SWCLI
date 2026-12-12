@@ -76,6 +76,7 @@ def probe_capsule(*, app, admitted_pid, plane, clockwise, call, case, live):
     _require(measured["ok"] and not measured.get("warnings"), "measurement failed")
     _check_metrics(measured["metrics"])
     case["geometry_verified"] = True
+    return profile, boss
 
 
 def _check_metrics(metrics):
