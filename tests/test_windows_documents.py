@@ -566,7 +566,7 @@ class WindowsDocumentTests(unittest.TestCase):
                 self.export_path = Path(path)
                 self.export_path.write_bytes(b"%PDF-1.7\npartial export")
                 errors.value = self.save_error
-                warnings.value = 0
+                warnings.value = self.save_warning
                 return errors.value == 0
 
         Document.Extension = Extension()
@@ -595,9 +595,10 @@ class WindowsDocumentTests(unittest.TestCase):
                     return_value=description,
                 ),
             ):
-                for suffix, code, expect_hint in (("PDF", 1, True), ("PDF", 2, False), ("DWG", 1, False)):
-                    with self.subTest(suffix=suffix, code=code):
+                for suffix, code, warning in (("PDF", 1, 0), ("PDF", 1, 4), ("PDF", 2, 0), ("DWG", 1, 0)):
+                    with self.subTest(suffix=suffix, code=code, warning=warning):
                         document.save_error = code
+                        document.save_warning = warning
                         output = Path(temporary_directory) / f"drawing.{suffix}"
                         output.write_bytes(b"existing artifact")
                         result = windows_documents.export_active_windows_document(
@@ -611,9 +612,13 @@ class WindowsDocumentTests(unittest.TestCase):
                         self.assertFalse(result["ok"])
                         self.assertFalse(result["api_saved"])
                         self.assertEqual(result["save_errors"], code)
-                        self.assertEqual(result["save_warnings"], 0)
-                        self.assertEqual(result["error"]["type"], "ExportFailed")
-                        self.assertEqual("ARIALUNI.TTF" in result["error"]["message"], expect_hint)
+                        self.assertEqual(result["save_warnings"], warning)
+                        self.assertEqual(result["error"], {
+                            "type": "ExportFailed",
+                            "message": "SOLIDWORKS failed to export the active document",
+                            "save_errors": code,
+                            "save_warnings": warning,
+                        })
 
     def test_permissive_export_replaces_existing_target_after_verification(self):
         pythoncom = ModuleType("pythoncom")

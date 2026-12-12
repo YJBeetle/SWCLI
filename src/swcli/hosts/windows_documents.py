@@ -214,6 +214,15 @@ def _export_format(document_type: int, output: Path) -> Optional[str]:
     return extension.removeprefix(".").upper()
 
 
+def _export_failure(receipt: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "type": "ExportFailed",
+        "message": "SOLIDWORKS failed to export the active document",
+        "save_errors": receipt["save_errors"],
+        "save_warnings": receipt["save_warnings"],
+    }
+
+
 def _export_signature_valid(export_format: str, header: bytes) -> bool:
     if export_format == "PDF":
         return header.startswith(b"%PDF-")
@@ -943,25 +952,16 @@ def export_active_windows_document(
                 raise
             save_error = result["save_errors"]
             if not saved or save_error != 0:
-                result["error"] = {"type": "ExportFailed", "message": "SOLIDWORKS failed to export the active document",
-                                   "save_errors": save_error, "save_warnings": result["save_warnings"]}
+                result["error"] = _export_failure(result)
         if stl_options is not None and not evidence.get("restored"):
             result.setdefault("error", {"type": "ExportPreferenceRestoreFailed",
                                        "message": "STL preferences could not be restored; worker is closed to further option writes"})
             return result
-        if not saved or save_error != 0 or (not repack and not export_path.is_file()):
-            message = "SOLIDWORKS failed to export the active document"
-            if export_format == "PDF" and save_error == 1:
-                message += (
-                    ". For drawings with non-English text, check that Arial Unicode MS "
-                    "(ARIALUNI.TTF) is installed in the SOLIDWORKS environment before startup. "
-                    "A partial PDF can have the correct page count but omit tables or text."
-                )
-            result["error"] = {
-                "type": "ExportFailed",
-                "message": message,
-                "save_errors": save_error,
-            }
+
+        if not saved or save_error != 0:
+            return result
+        if not repack and not export_path.is_file():
+            result["error"] = _export_failure(result)
             return result
 
         if repack_directory is not None:
