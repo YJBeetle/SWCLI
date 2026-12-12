@@ -212,6 +212,14 @@ nonnegative integer `expected_update_stamp`. The first step must agree with
 successful response's `result.document.update_stamp` for that same ID.
 A missing or mismatched document stamp blocks the next dependent step.
 
+A text property plan may copy an earlier result into a later `value` using
+`{"$ref":{"step":1,"field":"property.evaluated_value"}}`. Count steps from 1.
+Use only `document.property-add` and `document.property-set` in such a plan,
+optionally followed by one `document.save`. Provide a literal `expected_value`
+for every set. Keep both properties in the same scope and configuration.
+A failed, cached, linked or unresolved source blocks the copy. Check the
+[SDK example](sdk.md#ordered-batches) before using a reference.
+
 The CLI uses [the SDK batch dispatcher](sdk.md#ordered-batches). It validates
 the entire plan locally before sending requests. Each step has a separate
 request ID and timeout. The daemon checks session, lease and stamp on each

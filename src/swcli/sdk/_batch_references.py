@@ -1,0 +1,160 @@
+"""Client-side validation and materialization of explicit property references."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from re import fullmatch
+from types import MappingProxyType
+from typing import Mapping, Optional, Sequence
+
+from jsonschema import Draft202012Validator
+
+from ..operation_schemas import OPERATION_CATALOG
+from ..result_schemas import OperationResultInvalid, validate_operation_result
+from .client import BatchReceipt, BatchStep, _envelope_validator
+
+
+@dataclass(frozen=True)
+class _Prepared:
+    step: BatchStep
+    request_id: str
+    source: Optional[int]
+
+    def preflight(self) -> BatchStep:
+        """Use a schema-valid text placeholder only for static envelope validation."""
+        if self.source is None:
+            return self.step
+        return BatchStep(self.step.operation, {**self.step.parameters, "value": ""}, self.step.expected_update_stamp)
+
+    def materialize(self, values: list[str]) -> BatchStep:
+        params = dict(self.step.parameters)
+        if self.source is not None:
+            params["value"] = values[self.source]
+        return BatchStep(self.step.operation, params, self.step.expected_update_stamp)
+
+
+def _text(value: object) -> bool:
+    if type(value) is not str or "\0" in value:
+        return False
+    value.encode("utf-8")
+    return True
+
+
+def _prepare(step: BatchStep, request_id: str, prior: list[_Prepared], *, last: bool) -> _Prepared:
+    operation = step.operation
+    final_save = last and operation == "document.save"
+    if type(operation) is not str or (not final_save and operation not in ("document.property-add", "document.property-set")):
+        raise ValueError("references require property add/set steps with an optional final save")
+    stamp = step.expected_update_stamp
+    if stamp is not None and (type(stamp) is not int or stamp < 0):
+        raise ValueError("invalid literal update stamp")
+    if not isinstance(step.parameters, Mapping):
+        raise ValueError("expected a parameters object")
+    params = dict(step.parameters)
+    value = params.get("value")
+    source = None
+    if isinstance(value, dict) and not final_save:
+        ref = value.get("$ref")
+        if (set(value) != {"$ref"} or not isinstance(ref, dict)
+                or set(ref) != {"step", "field"} or ref["field"] != "property.evaluated_value"):
+            raise ValueError("expected an exact property.evaluated_value reference")
+        number = ref["step"]
+        if type(number) is not int or not 1 <= number <= len(prior):
+            raise ValueError("references require a strictly earlier one-based step")
+        source = number - 1
+        if prior[source].step.parameters.get("configuration") != params.get("configuration"):
+            raise ValueError("cannot copy across property scopes")
+        # Only this required free-text slot is deferred. Never dispatch a placeholder.
+        del params["value"]
+    if (not all(_text(v) for v in params.values())
+            or params.get("type", "text") != "text"
+            or (operation == "document.property-set" and "expected_value" not in params)):
+        raise ValueError("expected literal text parameters and a literal previous value for set")
+    item = _Prepared(BatchStep(operation, MappingProxyType(params), stamp), request_id, source)
+    if not Draft202012Validator(OPERATION_CATALOG[operation].parameters).is_valid(dict(item.preflight().parameters)):
+        raise ValueError("invalid property parameters")
+    return item
+
+
+def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
+          document_id: str, session_id: str) -> str:
+    response = receipt.response
+    if (receipt.status != "succeeded" or receipt.error is not None
+            or receipt.request_id != item.request_id or receipt.operation != sent.operation
+            or response is None or not _envelope_validator("response").is_valid(response.raw)
+            or response.request_id != item.request_id or not response.ok or response.raw.get("replayed")):
+        raise ValueError("missing or mismatched successful batch receipt")
+    result = response.result
+    try:
+        validate_operation_result(sent.operation, result)
+    except OperationResultInvalid as exc:
+        raise ValueError("invalid property receipt") from exc
+    if not isinstance(result, dict) or result.get("ok") is not True:
+        raise ValueError("property operation did not succeed")
+    doc = result["document"]
+    stamp = doc.get("update_stamp") if isinstance(doc, dict) else None
+    prop = result["property"]
+    config = sent.parameters.get("configuration")
+    name = sent.parameters["name"]
+    if (not isinstance(doc, dict) or doc.get("document_id") != document_id
+            or type(stamp) is not int or stamp < 0
+            or result["session_id"] != session_id or result["name"] != name
+            or result["scope"] != ("document" if config is None else "configuration")
+            or result.get("configuration") != config):
+        raise ValueError("property receipt outside the requested document or scope")
+    before = result["before"]
+    if sent.operation == "document.property-add":
+        if before is not None:
+            raise ValueError("unexpected existing property")
+    elif (not isinstance(before, dict) or before["name"] != name
+          or before["raw_value"] != sent.parameters["expected_value"] or before["linked"] is not False):
+        raise ValueError("unexpected previous property")
+    if (not isinstance(prop, dict) or prop["name"] != name or prop["type"] != "text"
+            or prop["type_code"] != 30 or prop["linked"] is not False
+            or prop["raw_value"] != sent.parameters["value"]
+            or prop["resolution"] != "resolved" or prop["was_resolved"] is not True):
+        raise ValueError("missing or unresolved property readback")
+    value = prop["evaluated_value"]
+    if not isinstance(value, str) or not _text(value):
+        raise ValueError("invalid evaluated text")
+    return value
+
+
+@dataclass(frozen=True)
+class _Plan:
+    document_id: str
+    session_id: str
+    steps: tuple[_Prepared, ...]
+
+    def advance(self, values: list[str], receipt: BatchReceipt) -> BatchStep:
+        """Consume exactly one previous receipt and produce the next concrete step."""
+        index = len(values)
+        item = self.steps[index]
+        values.append(_read(item, receipt, item.materialize(values), self.document_id, self.session_id))
+        return self.steps[index + 1].materialize(values)
+
+    def resolve_next(self, receipts: Sequence[BatchReceipt]) -> BatchStep:
+        """Validate the contiguous prefix, including steps not directly referenced."""
+        if len(receipts) >= len(self.steps):
+            raise ValueError("no pending step")
+        values: list[str] = []
+        step = self.steps[0].materialize(values)
+        for receipt in receipts:
+            step = self.advance(values, receipt)
+        return step
+
+
+def prepare_references(steps: Sequence[BatchStep], *, request_ids: Sequence[str],
+                       document_id: str, session_id: str) -> _Plan:
+    """Bind a whole plan to IDs generated by the dispatcher, never supplied by plan JSON."""
+    if (type(document_id) is not str or not fullmatch(r"d-[a-z0-9]{6}", document_id)
+            or not _text(session_id) or not 1 <= len(session_id) <= 256):
+        raise ValueError("invalid batch context")
+    if (not 1 <= len(steps) <= 256 or len(request_ids) != len(steps)
+            or isinstance(request_ids, str) or not all(_text(r) and r.strip() for r in request_ids)
+            or len(set(request_ids)) != len(steps)):
+        raise ValueError("expected one unique request ID for each of 1–256 steps")
+    prepared: list[_Prepared] = []
+    for step, request_id in zip(steps, request_ids):
+        prepared.append(_prepare(step, request_id, prepared, last=len(prepared) + 1 == len(steps)))
+    return _Plan(document_id, session_id, tuple(prepared))

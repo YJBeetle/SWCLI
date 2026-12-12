@@ -12,7 +12,7 @@ from typing import Callable, Dict, Literal, Mapping, Optional, Sequence, TypedDi
 import uuid
 from re import fullmatch
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 
 from .. import PROTOCOL_VERSION
 from ..daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint
@@ -122,6 +122,8 @@ class Client(GeneratedAPI):
 
         A step without its own stamp uses the initial stamp (first step) or the
         prior successful receipt's document stamp. Each step has a fresh request ID.
+        Text property plans may bind value to an earlier property.evaluated_value
+        using {"$ref": {"step": 1, "field": "property.evaluated_value"}}.
         """
         if (not isinstance(document_id, str) or not fullmatch(r"d-[a-z0-9]{6}", document_id)
                 or not isinstance(lease_id, str) or not fullmatch(r"l-[a-z0-9]{12}", lease_id)
@@ -129,20 +131,40 @@ class Client(GeneratedAPI):
             raise ValueError("batch requires an explicit document ID, lease ID and nonnegative update stamp")
 
         # Snapshot and validate all requests before the first potentially mutating call.
-        prepared = []
+        from ._batch_references import prepare_references
+
+        snapshot = []
         for step in steps:
+            if not isinstance(step.parameters, Mapping):
+                raise ValueError("batch step parameters must be an object")
+            snapshot.append(BatchStep(step.operation, deepcopy(dict(step.parameters)), step.expected_update_stamp))
+        references = None
+        if any(isinstance(value, dict) and "$ref" in value
+               for step in snapshot for value in step.parameters.values()):
+            references = prepare_references(snapshot, request_ids=[str(uuid.uuid4()) for _ in snapshot],
+                                            document_id=document_id, session_id=self.session_id)
+            if snapshot[0].expected_update_stamp not in (None, expected_update_stamp):
+                raise ValueError("first reference step conflicts with initial stamp")
+        prepared = []
+        for index, step in enumerate(snapshot):
+            planned_id = None
+            if references is not None:
+                item = references.steps[index]
+                step = item.preflight()
+                planned_id = item.request_id
             spec = OPERATION_CATALOG.get(step.operation)
             if spec is None or not (spec.selected_document and spec.lease_guarded):
                 raise ValueError(f"batch requires a lease-guarded document operation: {step.operation}")
             stamp = step.expected_update_stamp
             if stamp is not None and (type(stamp) is not int or stamp < 0):
                 raise ValueError("batch step update stamp must be a nonnegative integer")
-            envelope = self._prepare(step.operation, dict(step.parameters), request_id=None,
+            envelope = self._prepare(step.operation, dict(step.parameters), request_id=planned_id,
                 document_id=document_id, expected_update_stamp=expected_update_stamp if stamp is None else stamp,
                 lease_id=lease_id)
             prepared.append((envelope, stamp))
 
-        receipts = []
+        receipts: list[BatchReceipt] = []
+        values: list[str] = []
         stamp = expected_update_stamp
         stopped = False
         for envelope, explicit_stamp in prepared:
@@ -158,6 +180,20 @@ class Client(GeneratedAPI):
                 receipts.append(BatchReceipt(operation, request_id, "not_executed", error=missing_stamp))
                 stopped = True
                 continue
+            if references is not None and receipts:
+                try:
+                    if self.session_id != references.session_id:
+                        raise ValueError("batch session changed")
+                    concrete = references.advance(values, receipts[-1])
+                    envelope = self._prepare(operation, dict(concrete.parameters), request_id=request_id,
+                        document_id=document_id, expected_update_stamp=stamp, lease_id=lease_id)
+                except (ValueError, ValidationError) as exc:
+                    # A prior write may already have succeeded. Never report a preflight failure here.
+                    error_message = exc.message if isinstance(exc, ValidationError) else str(exc)
+                    receipts.append(BatchReceipt(operation, request_id, "not_executed",
+                        error=ValueError("batch reference blocked: " + error_message)))
+                    stopped = True
+                    continue
             envelope["expected_update_stamp"] = stamp
             try:
                 response = self._dispatch(envelope)
