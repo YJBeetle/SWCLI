@@ -488,6 +488,7 @@ def _create_profile_sketch_windows_with_handle(
     dimensions: Dict[str, Any],
     create_segments: Callable[[Any], Any],
     verify_sketch: Callable[[Any], Dict[str, Any]],
+    check_target: Optional[Callable[[], None]] = None,
     failure_context: Optional[Dict[str, str]] = None,
 ) -> Tuple[Dict[str, Any], Optional[Any]]:
     """Own the fresh sketch edit lifecycle and return its exact feature handle."""
@@ -519,6 +520,8 @@ def _create_profile_sketch_windows_with_handle(
                 "message": f"no origin plane aligned with '{plane}' was found",
             }
             return result, None
+        if check_target is not None:
+            check_target()
         _mark(failure_context, "plane-select", "ClearSelection2")
         native_call(
             "plane-select", "ClearSelection2", lambda: document.ClearSelection2(True)
@@ -530,6 +533,18 @@ def _create_profile_sketch_windows_with_handle(
                 "message": "SOLIDWORKS could not select the requested plane",
             }
             return result, None
+        if check_target is not None:
+            # Selection can block. Never close a sketch we did not enter.
+            try:
+                check_target()
+            except Exception:
+                try:
+                    native_call("cleanup", "ClearSelection2", lambda: document.ClearSelection2(True))
+                except Exception as cleanup:
+                    result.setdefault("warnings", []).append(
+                        {"code": "sketch-cleanup-failed", "message": str(cleanup)}
+                    )
+                raise
         entered = True
         _mark(failure_context, "sketch-enter", "InsertSketch")
         native_call(

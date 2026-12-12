@@ -1857,8 +1857,20 @@ def sketch_contour(context: OperationContext, values: Dict[str, Any]) -> Dict[st
 
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
+
+    def check_target():
+        entry = context.documents.resolve(context.document_id, session_id=context.session_id)
+        if entry is not context.entry:
+            raise DocumentUpdateConflict("contour document changed")
+        state = context.documents.describe(entry, session_id=context.session_id)
+        if not state["active"] or state["update_stamp"] != context.expected_update_stamp:
+            raise DocumentUpdateConflict("active document or update stamp changed before sketch creation")
+        if context.documents.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None:
+            raise DocumentUpdateConflict("contour writer lease expired")
+
     result, feature = create_contour_sketch_windows_with_handle(
-        app=context.app, document=context.entry.document, expected_stamp=context.expected_update_stamp, **values)
+        app=context.app, document=context.entry.document, expected_stamp=context.expected_update_stamp,
+        check_target=check_target, **values)
     if feature is not None:
         result.setdefault("sketch", {})["sketch_id"] = context.documents.register_sketch(
             context.entry, feature
