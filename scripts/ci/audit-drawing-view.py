@@ -109,6 +109,21 @@ def phase(root, case, summary, hashes):
     return events
 
 
+def view_constraints(row):
+    for field in ("use_sheet_scale", "use_parent_scale"):
+        check(type(row[field]) in (bool, int) and row[field] in (0, 1), "scale inheritance flag")
+    check(type(row["native_type"]) is int and type(row["position_locked"]) is bool
+          and type(row["alignment"]) is int and row["alignment"] in range(4)
+          and type(row["dependent_count"]) is int and row["dependent_count"] in range(3),
+          "native view constraint type or range")
+    check(type(row["scale_decimal"]) in (int, float) and row["scale_decimal"] > 0,
+          "scale decimal type or range")
+    for field, size in (("scale", 2), ("position", 2), ("outline", 4), ("transform", 16)):
+        values = row[field]
+        check(type(values) is list and len(values) == size and all(
+            type(v) in (int, float) and math.isfinite(v) for v in values), "numeric " + field)
+
+
 def frames(generated, events):
     opened = [row for row in events if row["event"] == "OpenDoc7.return"]
     check([row["file"] for row in opened] == ["drilled-plate.SLDPRT", "drilled-plate.SLDDRW"], "reopen order")
@@ -128,7 +143,11 @@ def frames(generated, events):
     expect(source, modified=False, needs_rebuild=0, type=1, configuration=generated["source"]["configuration"])
     check(ntpath.basename(source["path"]) == "drilled-plate.SLDPRT", "source path")
     rows = frame["views"]
-    check([r["view"] for r in events if r["event"] == "view-read"] == rows * 2, "two inventories")
+    readings = [r["view"] for r in events if r["event"] == "view-read"]
+    for view in rows + readings:
+        view_constraints(view)
+    # Python's equality considers true, 1 and 1.0 equal. Preserve raw VARIANT projections.
+    check(json.dumps(readings, sort_keys=True) == json.dumps(rows * 2, sort_keys=True), "two raw inventories")
     check(len(rows) == 3 and len({r["name"].casefold() for r in rows}) == 3 and
           {r["role"] for r in rows} == {"front", "right", "top"} and len(event["targets"]) == 6, "views")
     original = {r["name"]: r for r in generated["views"]}
@@ -136,8 +155,6 @@ def frames(generated, events):
         prior = original[row["name"]]
         expect(row, role=prior["role"], configuration=source["configuration"])
         check(ntpath.normcase(row["path"]) == ntpath.normcase(source["path"]), "reference")
-        for field in ("use_sheet_scale", "use_parent_scale"):
-            check(type(row[field]) in (bool, int) and row[field] in (0, 1), "scale inheritance flag")
         a, b = row["scale"]
         check(min(a, b) > 0 and math.isclose(row["scale_decimal"], a/b)
               and math.isclose(row["transform"][12], a/b), "view scale")

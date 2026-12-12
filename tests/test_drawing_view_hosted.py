@@ -140,6 +140,24 @@ class HostedViewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "fixture hashes"):
             audit.audit(*args)
 
+    def test_raw_types_are_checked_in_each_observation_and_final_snapshot(self):
+        args = self.sample()
+        path = self.root / "evidence" / "view-reader" / "worker.json"
+        original = path.read_bytes()
+        for occurrence in (0, 1, 2):
+            for field, bad in (("use_sheet_scale", 1.0), ("use_sheet_scale", True),
+                               ("use_parent_scale", 0.0), ("alignment", False),
+                               ("position_locked", 0), ("dependent_count", False),
+                               ("native_type", 6.0)):
+                with self.subTest(occurrence=occurrence, field=field, bad=bad):
+                    worker = audit.decode(original)
+                    rows = [r["view"] for r in worker["events"] if r["event"] == "view-read"]
+                    final = next(r["snapshot"] for r in worker["events"] if r["event"] == "view-preflight")
+                    (rows[2], rows[5], final["views"][2])[occurrence][field] = bad
+                    save(path, worker)
+                    with self.assertRaises(ValueError):
+                        audit.audit(*args)
+
     def test_wheel_bytes_and_strict_json(self):
         package = self.root / "swcli"
         package.mkdir()
