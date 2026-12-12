@@ -4366,6 +4366,58 @@ class FeatureChamferResult(_FeatureChamferResultRequired, total=False):
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
+class FeatureTwoHolePlateParametersLowerLeftMm(TypedDict):
+    x: Literal[-10]
+    y: Literal[-5]
+
+
+class FeatureTwoHolePlateParametersUpperRightMm(TypedDict):
+    x: Literal[10]
+    y: Literal[5]
+
+
+class FeatureTwoHolePlateParametersHolesItem(TypedDict):
+    center_mm: SketchContourParametersStartMm
+    radius_mm: float
+
+
+class FeatureTwoHolePlateParameters(TypedDict):
+    plane: Literal['front']
+    lower_left_mm: FeatureTwoHolePlateParametersLowerLeftMm
+    upper_right_mm: FeatureTwoHolePlateParametersUpperRightMm
+    holes: List[FeatureTwoHolePlateParametersHolesItem]
+    depth_mm: Literal[10]
+
+
+class FeatureTwoHolePlateResultDimensions(TypedDict):
+    plane: Literal['front']
+    lower_left_mm: FeatureTwoHolePlateParametersLowerLeftMm
+    upper_right_mm: FeatureTwoHolePlateParametersUpperRightMm
+    holes: List[FeatureTwoHolePlateParametersHolesItem]
+    depth_mm: Literal[10]
+
+
+class _FeatureTwoHolePlateResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.two-hole-plate']
+
+
+class FeatureTwoHolePlateResult(_FeatureTwoHolePlateResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    feature_id: str
+    dimensions: FeatureTwoHolePlateResultDimensions
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
+    closed_contours: Literal[3]
+    rebuilt: Literal[True]
+    topology_verified: Literal[True]
+    update_stamp: int
+    modification_may_have_happened: bool
+
+
 class _FeatureExtrudeParametersRequired(TypedDict):
     sketch_id: str
     depth_mm: float

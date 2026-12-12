@@ -1067,6 +1067,18 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(revolve_parser)
     revolve_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    plate = feature_commands.add_parser(
+        "two-hole-plate", help="create a front 20 x 10 mm two-hole profile and 10 mm blind boss")
+    add_document_selector(plate, require_stamp=True, require_id=True)
+    add_lease_token(plate, required=True)
+    plate.add_argument("--plane", choices=("front",), required=True)
+    plate.add_argument("--lower-left-mm", type=_strict_json, required=True, help='{"x":-10,"y":-5}')
+    plate.add_argument("--upper-right-mm", type=_strict_json, required=True, help='{"x":10,"y":5}')
+    plate.add_argument("--holes", type=_strict_json, required=True,
+                       help="JSON array of center_mm and radius_mm for (4,2,r1), (-3,-1,r2)")
+    plate.add_argument("--depth-mm", type=float, required=True)
+    plate.add_argument("--json", action="store_true", dest="as_json")
+
     extrude_parser = feature_commands.add_parser(
         "extrude", help="extrude a registered 2D sketch"
     )
@@ -1947,6 +1959,15 @@ def _typed_operation(
              "axis_mm": args.axis_mm, "angle_deg": args.angle_deg},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "feature" and args.feature_command == "two-hole-plate":
+        from .operation_schemas import validate_operation_request
+
+        params = dict(plane=args.plane, lower_left_mm=args.lower_left_mm, upper_right_mm=args.upper_right_mm,
+                      holes=args.holes, depth_mm=args.depth_mm)
+        validate_operation_request("feature.two-hole-plate", params, document_id=args.document_id,
+                                   expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
+        return ("feature.two-hole-plate", params, args.as_json, args.document_id,
+                args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "extrude":
         return (
             "feature.extrude",
