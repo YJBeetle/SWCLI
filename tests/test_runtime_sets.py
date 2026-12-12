@@ -213,6 +213,36 @@ class RuntimeSetsTests(unittest.TestCase):
         self.assertEqual(self.args.sample_drawing_local.read_bytes(), b"fixture")
         self.assertEqual(list(self.args.fixture_work_dir.iterdir()), [])
 
+    def test_fixture_is_removed_only_after_host_stop(self):
+        runner = gate.Runner(self.args)
+        events, patches = self.simulate(runner)
+        real_cleanup = tempfile.TemporaryDirectory.cleanup
+        observed = []
+
+        def cleanup(directory):
+            observed.append(events[-1][0])
+            return real_cleanup(directory)
+
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patch.object(
+                tempfile.TemporaryDirectory, "cleanup", cleanup):
+            runner.run()
+        self.assertEqual(observed, ["stop"] * len(runner.plan))
+        self.assertEqual(list(self.args.fixture_work_dir.iterdir()), [])
+
+    def test_fixture_cleanup_error_fails_set_and_preserves_first_failure(self):
+        for native_failure in (False, True):
+            self.args.output_dir = Path(self.temp.name) / ("cleanup-" + str(native_failure))
+            runner = gate.Runner(self.args)
+            events, patches = self.simulate(runner, failure_at="verify-native-model.py" if native_failure else None)
+            expected = "original native failure" if native_failure else "directory busy"
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patch.object(
+                    tempfile.TemporaryDirectory, "cleanup", side_effect=PermissionError("directory busy")
+            ), self.assertRaisesRegex(Exception, expected):
+                runner.run()
+            self.assertEqual(events[-1][0], "stop")
+            self.assertFalse(runner.record["sets"][0]["success"])
+            self.assertEqual(runner.record["sets"][0]["cleanup_errors"], ["PermissionError"])
+
     def test_failure_is_not_retried_or_hidden_by_shutdown_failure(self):
         runner = gate.Runner(self.args)
         events, patches = self.simulate(runner, failure_at="verify-native-model.py", cleanup_failure=True)

@@ -337,47 +337,50 @@ class Runner:
             self.checkpoint()
             print("Runtime sets: " + test_set.name + " starting", flush=True)
             failure = None
+            temporary = None
             try:
-                with tempfile.TemporaryDirectory(prefix="drawing-", dir=self.args.fixture_work_dir) as temporary:
-                    fixture = Path(temporary)
-                    host_fixture = host_join(self.args.host_fixture_work_dir, fixture.name)
-                    if test_set.name.startswith("drawing-"):
-                        shutil.copytree(self.args.sample_drawing_local.parent, fixture, dirs_exist_ok=True)
-                    self.start(item)
-                    set_deadline = time.monotonic() + self.args.set_timeout
-                    for step in test_set.steps:
-                        arguments, output = self.step_args(test_set, step, fixture, host_fixture)
-                        remaining = set_deadline - time.monotonic()
-                        require(remaining > 0, "Functional test-set budget exhausted")
-                        self.command(arguments, timeout=remaining,
-                                     label=test_set.name + "-" + step.kind)
-                        filename = {"modeling": "modeling.json", "driving": "driving-dimensions.json",
-                                    "toolbox": "toolbox.json"}[step.kind]
-                        if test_set.name == "drawings":
-                            filename = "drawings.json"
-                        proof = json.loads((output / filename).read_text())
-                        if step.kind == "toolbox":
-                            require(proof.get("completed") is True and proof.get("native_test") == "passed"
-                                    and proof.get("cleanup_errors") == [], "Toolbox set did not pass")
+                # Close the owned host before removing its working directory.
+                # Windows can retain a directory handle even with no documents open.
+                temporary = tempfile.TemporaryDirectory(prefix="drawing-", dir=self.args.fixture_work_dir)
+                fixture = Path(temporary.name)
+                host_fixture = host_join(self.args.host_fixture_work_dir, fixture.name)
+                if test_set.name.startswith("drawing-"):
+                    shutil.copytree(self.args.sample_drawing_local.parent, fixture, dirs_exist_ok=True)
+                self.start(item)
+                set_deadline = time.monotonic() + self.args.set_timeout
+                for step in test_set.steps:
+                    arguments, output = self.step_args(test_set, step, fixture, host_fixture)
+                    remaining = set_deadline - time.monotonic()
+                    require(remaining > 0, "Functional test-set budget exhausted")
+                    self.command(arguments, timeout=remaining,
+                                 label=test_set.name + "-" + step.kind)
+                    filename = {"modeling": "modeling.json", "driving": "driving-dimensions.json",
+                                "toolbox": "toolbox.json"}[step.kind]
+                    if test_set.name == "drawings":
+                        filename = "drawings.json"
+                    proof = json.loads((output / filename).read_text())
+                    if step.kind == "toolbox":
+                        require(proof.get("completed") is True and proof.get("native_test") == "passed"
+                                and proof.get("cleanup_errors") == [], "Toolbox set did not pass")
+                    else:
+                        require(proof.get("success") is True and proof.get("state") == "completed"
+                                and proof.get("cleanup_errors") == [], "Functional set did not pass")
+                        require(proof.get("suite") == self.args.suite and proof.get("host") == item["host"]
+                                and proof.get("host_after") == item["host"], "Incorrect functional coverage/host proof")
+                        if step.kind == "modeling":
+                            require(proof.get("cases"), "Empty modeling proof")
                         else:
-                            require(proof.get("success") is True and proof.get("state") == "completed"
-                                    and proof.get("cleanup_errors") == [], "Functional set did not pass")
-                            require(proof.get("suite") == self.args.suite and proof.get("host") == item["host"]
-                                    and proof.get("host_after") == item["host"], "Incorrect functional coverage/host proof")
-                            if step.kind == "modeling":
-                                require(proof.get("cases"), "Empty modeling proof")
-                            else:
-                                plane = step.args[step.args.index("--plane") + 1]
-                                require(proof.get("selection", {}).get("plane") == plane
-                                        and proof.get("case_cleanup", [])[-1:]
-                                        and proof["case_cleanup"][-1].get("empty") is True,
-                                        "Incomplete driving selection/cleanup proof")
-                        after = self.exclusive(self.health(test_set.name + "-" + step.kind + "-after"))
-                        require(after == item["host"], "SW was replaced INSIDE a functional set")
-                        self.empty(test_set.name + "-" + step.kind + "-documents")
-                        item["steps"].append({"script": step.script, "record": str(output / filename), "success": True})
-                        self.checkpoint()
-                    item["success"] = True
+                            plane = step.args[step.args.index("--plane") + 1]
+                            require(proof.get("selection", {}).get("plane") == plane
+                                    and proof.get("case_cleanup", [])[-1:]
+                                    and proof["case_cleanup"][-1].get("empty") is True,
+                                    "Incomplete driving selection/cleanup proof")
+                    after = self.exclusive(self.health(test_set.name + "-" + step.kind + "-after"))
+                    require(after == item["host"], "SW was replaced INSIDE a functional set")
+                    self.empty(test_set.name + "-" + step.kind + "-documents")
+                    item["steps"].append({"script": step.script, "record": str(output / filename), "success": True})
+                    self.checkpoint()
+                item["success"] = True
             except BaseException as error:
                 failure = error
                 item["error"] = {"type": type(error).__name__, "message": str(error)}
@@ -389,6 +392,15 @@ class Runner:
                     item["cleanup_errors"].append(type(cleanup_error).__name__)
                     if failure is None:
                         failure = cleanup_error
+                if temporary is not None:
+                    try:
+                        temporary.cleanup()
+                    except BaseException as cleanup_error:
+                        item["success"] = False
+                        item["cleanup_errors"].append(type(cleanup_error).__name__)
+                        item["fixture_cleanup_error"] = str(cleanup_error)
+                        if failure is None:
+                            failure = cleanup_error
                 self.record["active_set"] = None
                 item["finished_utc"] = datetime.now(timezone.utc).isoformat()
                 item["seconds"] = time.monotonic() - started
