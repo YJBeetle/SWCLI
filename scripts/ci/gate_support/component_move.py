@@ -49,17 +49,25 @@ def _put(component, detached):
     component.Transform2 = detached
 
 
-def move_once(app, output, call, case, live, baseline):
+def move_once(app, output, call, case, live, baseline, *, asymmetric=False):
     """No externally selected source, component, angle, transform or destination."""
     require(isinstance(baseline, Witness) and "move" not in case, "missing or consumed observation")
-    free, source, moved = (output / name for name in ("free.SLDASM", "cylinder.SLDPRT", "moved.SLDASM"))
+    filename = "plate.SLDPRT" if asymmetric else "cylinder.SLDPRT"
+    free, source, moved = (output / name for name in ("free.SLDASM", filename, "moved.SLDASM"))
+    motion = (0., 0., 0.) if asymmetric else (5., -2., 1.)
     assembly, part_path, hashes, config, part_config, names, target, delta, angle = baseline.key
     preview = case["free"]["reopen"]["result"]
     require(assembly == free and part_path == source and target == names[1]
-            and tuple(case["free"]["names"]) == names and delta == (5., -2., 1.) and angle == 90.
+            and tuple(case["free"]["names"]) == names and delta == motion and angle == 90.
             and preview["prior_references_checked"] is True and case["mated"]["reopen"]["result"]["refused"] is True
             and hashes == (preview["assembly_sha256"], preview["source_sha256"]), "unexpected generated fixture")
+    if asymmetric:
+        identity = [1., 0., 0., 0., 1., 0., 0., 0., 1.]
+        _match(baseline.poses[0], identity + [0., 0., -.005, 1., 0., 0., 0.])
+        _match(baseline.poses[1], identity + [.040, -.012, .025, 1., 0., 0., 0.])
     expected = _propose(list(baseline.poses[1]), delta, angle)
+    if asymmetric:
+        _match(expected, [0., 1., 0., -1., 0., 0., 0., 0., 1., .040, -.012, .025, 1., 0., 0., 0.])
     require(expected == preview["proposed_transform"], "candidate changed")
     frame = case["move"] = dict(attempted=False, expected=expected, target=target, public_acceptance=False)
 
@@ -94,6 +102,10 @@ def move_once(app, output, call, case, live, baseline):
         goal = baseline.poses[1] if phase in ("before", "commit") else expected
         _match(pair[1].facts["pose"], goal)
         points = _points(utility, mates.read(pair[1].native, "Transform2"), goal)
+        if asymmetric:
+            from .asymmetric_move import witness
+            bore = native_call("asymmetric-move", "plate-witness." + phase,
+                               lambda: witness(utility, part, pair, phase not in ("before", "commit")))
         if phase in ("commit", "rebuilt"):
             again = _free_pair(app, doc, names, control_target, source, part, part_config, active)
             for old, late in zip(pair, again):
@@ -104,6 +116,8 @@ def move_once(app, output, call, case, live, baseline):
         frame[phase] = dict(assembly=state, components=[p.facts for p in pair], points_m=points,
                             refs_sha256=[hashlib.sha256(r).hexdigest() for r in references],
                             previous_resolved=refs is not None)
+        if asymmetric:
+            frame[phase]["plate"] = bore
         return pair, references
 
     inputs()
