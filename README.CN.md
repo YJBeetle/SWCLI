@@ -620,3 +620,39 @@ SWCLI 采用 [MIT License](LICENSE) 开源。
 不自动修复、不含孔/弧、不新增驱动尺寸；返回精确草图句柄，可用于现有定深拉伸/切除。
 a13 已通过安装后的 Windows/Wine 验收。a14 开发分支增加三角形和轴对齐凹 L 形的
 定深编辑，贯穿切除仍按独立的圆和矩形轮廓规则处理。
+
+### 水平长圆轮廓（开发候选）
+
+公开接口待原生验证。确认宿主提供 `sketch.contour` 后，在可写零件的前视基准面上新建一个草图。
+在同一 `modeler` 会话中，将 `DOC` 设为文档 ID，`LEASE` 设为已取得的租约 ID，
+`STAMP` 设为最近一次检查得到的文档更新戳。下例使用草图局部 XY 坐标，直线长 20 mm，半径 5 mm。
+
+```bash
+swcli --session modeler sketch contour --plane front \
+  --start-mm '{"x":-10,"y":-5}' \
+  --segments '[
+    {"kind":"line","end_mm":{"x":10,"y":-5}},
+    {"kind":"arc","center_mm":{"x":10,"y":0},"end_mm":{"x":10,"y":5},"direction":"ccw"},
+    {"kind":"line","end_mm":{"x":-10,"y":5}},
+    {"kind":"arc","center_mm":{"x":-10,"y":0},"end_mm":{"x":-10,"y":-5},"direction":"ccw"}
+  ]' --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+从左下切点出发，依次给出底边、右侧逆时针半圆、顶边和左侧逆时针半圆，末点必须精确回到起点。
+创建成功后，将 `SKETCH` 设为返回的 `sketch.sketch_id`，并用 `document.update_stamp` 更新 `STAMP`。
+对同一个未吸收草图，以下两种特征只选一种。要拉伸 10 mm，运行
+
+```bash
+swcli --session modeler feature extrude "$SKETCH" --depth-mm 10 \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+若已有相交实体，要盲切 5 mm，改用
+
+```bash
+swcli --session modeler feature cut-extrude "$SKETCH" --depth-mm 5 \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+此轮廓不支持贯穿切除或修改特征深度。失败后先检查文档和可能留下的草图，再决定是否重试。
+[轮廓指南](docs/design/mixed-contour-sketch.md) 另列 SDK、MCP 用法和支持更多形状的离线预览。

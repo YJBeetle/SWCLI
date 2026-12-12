@@ -689,6 +689,46 @@ and axis-aligned concave L profiles. Through-all cuts use the separate circle
 and rectangle scope.
 This development capability awaits separate public Windows/Wine acceptance.
 
+**Horizontal capsule (development candidate).** Public native verification
+is pending. On a host advertising `sketch.contour`, create one new front-plane
+sketch in a writable part. In session `modeler`, set `DOC` to the document ID,
+`LEASE` to the acquired lease ID and `STAMP` to the latest inspected update
+stamp. This example uses a 20 mm straight span and 5 mm radius in sketch-local XY.
+
+```bash
+swcli --session modeler sketch contour --plane front \
+  --start-mm '{"x":-10,"y":-5}' \
+  --segments '[
+    {"kind":"line","end_mm":{"x":10,"y":-5}},
+    {"kind":"arc","center_mm":{"x":10,"y":0},"end_mm":{"x":10,"y":5},"direction":"ccw"},
+    {"kind":"line","end_mm":{"x":-10,"y":5}},
+    {"kind":"arc","center_mm":{"x":-10,"y":0},"end_mm":{"x":-10,"y":-5},"direction":"ccw"}
+  ]' --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+Start at the lower left tangent point. Follow the bottom line, right CCW
+semicircle, top line and left CCW semicircle back to the exact start.
+After success, set `SKETCH` to `sketch.sketch_id` and replace `STAMP` with
+`document.update_stamp`. Choose one feature for the unused sketch.
+For a 10 mm boss, run
+
+```bash
+swcli --session modeler feature extrude "$SKETCH" --depth-mm 10 \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+For a 5 mm blind cut into an existing intersecting solid, use this instead.
+
+```bash
+swcli --session modeler feature cut-extrude "$SKETCH" --depth-mm 5 \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+Through-all cuts and depth edits exclude this profile. On failure, inspect
+the document and any surviving sketch before retrying. See the
+[contour guide](docs/design/mixed-contour-sketch.md) for SDK, MCP and the
+broader offline preview.
+
 `sketch inspect SKETCH_ID --json` reads a registered 2D sketch without entering
 edit mode, selecting geometry, rebuilding, saving or activating its document.
 It works even if the sketch was subsequently absorbed by a boss/cut and reports
