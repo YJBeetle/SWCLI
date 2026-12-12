@@ -249,3 +249,93 @@ class PublicCircleTests(unittest.TestCase):
         self.assertEqual(len(f.writes), 2)
         self.assertEqual(len(report["rejections"]), 3)
         self.assertEqual(report["geometry_mm"], dict(diameter=6, center_x=8, center_y=7))
+
+    def worker(self, operation, *, restore_error=False, malformed=False):
+        from contextlib import contextmanager
+        from swcli.daemon import server
+        from swcli.hosts.native_sequence import NativeCommandRestoreFailed
+
+        f = self.fixture
+        f.app.Visible, f.app.RevisionNumber, f.app.GetProcessID = False, "33.5.0", 1234
+        values = dict(diameter_id=self.diameter) if operation == CREATE else dict(axis="x", value_mm=8)
+        request = dict(request_id="circle-worker", operation=operation, document_id=self.entry.document_id,
+                       parameters=dict(sketch_id=self.sketch, **values), expected_update_stamp=11)
+
+        @contextmanager
+        def sequence(*args, **kwargs):
+            yield
+            if restore_error:
+                raise NativeCommandRestoreFailed(RuntimeError("command restore failed"), None)
+
+        def execute(*args, **kwargs):
+            result = operations.execute_operation(*args, **kwargs)
+            if malformed:
+                result["document"]["type"] = "invalid"
+            return result
+
+        responses, lifecycle, client = mock.Mock(), mock.Mock(), mock.Mock()
+        with mock.patch.dict("sys.modules", {"pythoncom": mock.Mock(), "win32com": mock.Mock(client=client),
+                                             "win32com.client": client}), \
+                mock.patch.object(server, "acquire_resident_app", return_value=(f.app, True)), \
+                mock.patch.object(server, "wait_windows_host_ready", return_value=0), \
+                mock.patch.object(server, "DocumentRegistry", return_value=self.registry), \
+                mock.patch.object(server, "_describe_app", return_value={"process_id": 1234}), \
+                mock.patch.object(server, "_wait_for_worker_request", side_effect=[request, None]) as wait, \
+                mock.patch.object(server, "native_api_sequence", side_effect=sequence), \
+                mock.patch.object(server, "execute_operation", side_effect=execute):
+            server._worker_main(mock.Mock(), responses, lifecycle, False, 120, False)
+        responses.put.assert_called_once()
+        reply = responses.put.call_args.args[0]
+        self.assertFalse(reply["success"])
+        self.assertFalse(reply["result"]["ok"])
+        self.assertTrue(reply["result"]["modification_may_have_happened"])
+        validate_operation_result(operation, reply["result"])
+        self.assertFalse(self.entry.circle_positions)
+        retired = lifecycle.put.call_args.args[0].get("event") == "host-disconnected"
+        self.assertEqual(wait.call_count, 1 if retired else 2)
+        return reply, retired
+
+    def test_prompt_restore_failure_retires_worker_after_preserving_first_error(self):
+        f = self.fixture
+        toggle = f.app.SetUserPreferenceToggle
+
+        def fail_restore(key, value):
+            if value:
+                raise RuntimeError("cannot restore prompt")
+            return toggle(key, value)
+
+        f.app.SetUserPreferenceToggle = fail_restore
+        f.document.AddVerticalDimension2.side_effect = RuntimeError("failed Y")
+        reply, retired = self.worker(CREATE)
+        self.assertTrue(retired)
+        self.assertFalse(f.preference)
+        self.assertEqual(reply["result"]["error"]["message"], "failed Y")
+        self.assertEqual(reply["result"]["cleanup_errors"][0]["stage"], "restore-prompt")
+        self.assertEqual(set(reply["result"]["created"]), {"center_x"})
+
+    def test_command_restore_failure_revokes_successful_create(self):
+        reply, retired = self.worker(CREATE, restore_error=True)
+        self.assertTrue(retired)
+        self.assertEqual(reply["error"]["code"], "NativeCommandRestoreFailed")
+        self.assertEqual(set(reply["result"]["created"]), {"center_x", "center_y"})
+
+    def test_move_postflight_preserves_native_rejection_and_late_error(self):
+        self.cut()
+        self.fixture.displays[1].GetDimension2(0).SetSystemValue3.side_effect = lambda *args: 5
+        reply, retired = self.worker(MOVE, restore_error=True)
+        self.assertTrue(retired)
+        result = reply["result"]
+        self.assertEqual(result["native_status"], 5)
+        self.assertEqual(result["error"]["type"], "DimensionVerificationFailed")
+        self.assertEqual(result["error"]["worker_error"]["type"], "NativeCommandRestoreFailed")
+        self.fixture.document.EditRebuild3.assert_not_called()
+
+    def test_invalid_move_descriptor_revokes_binding_without_retry(self):
+        self.cut()
+        reply, retired = self.worker(MOVE, malformed=True)
+        self.assertFalse(retired)
+        self.assertEqual(reply["error"]["code"], "OperationResultInvalid")
+        self.assertEqual(reply["result"]["native_status"], 0)
+        self.assertNotIn("document", reply["result"])
+        self.assertFalse(self.invoke(MOVE, axis="y", value_mm=7)["ok"])
+        self.assertEqual(self.fixture.writes, [("X", .008, 1)])
