@@ -252,6 +252,35 @@ def document_create(
 
 
 @_register_handler
+def drawing_sheet_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_drawing_sheets import drawing_sheet
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    before = context.documents.describe(context.entry, session_id=context.session_id)
+    result = drawing_sheet(context.app, context.entry.document, context.operation,
+                           path=before["path"], stamp=context.expected_update_stamp, **values)
+    result = _with_document_or_observation_error(result, context)
+    if result["ok"]:
+        doc = result["document"]
+        if (doc["path"] != before["path"] or doc["type"] != 3 or not doc["active"]
+                or doc["modified"] or doc["update_stamp"] != context.expected_update_stamp):
+            result.update(ok=False, error={"type": "DocumentUpdateConflict",
+                                           "message": "drawing changed during sheet observation"})
+    return result
+
+
+@_register_handler
+def drawing_sheet_current(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_sheet_list(context, values)
+
+
+@_register_handler
+def drawing_sheet_activate(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_sheet_list(context, values)
+
+
+@_register_handler
 def drawing_detail(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_drawing_details import drawing_detail_windows
 

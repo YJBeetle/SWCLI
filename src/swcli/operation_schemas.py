@@ -285,6 +285,21 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         instance.REVISION_PRINT, {**_REVISION_INSTANCE_TARGET, "output": _string(minLength=1, maxLength=1024)},
         "Print a saved, resolved read-only revision drawing using the verified Microsoft Print to PDF queue.",
     ),
+    "drawing.sheet.list": _operation(
+        "drawing.sheet.list", document_id="required", expected_update_stamp="required",
+        description="List native sheet names in tab order on the active, saved read-only drawing.",
+    ),
+    "drawing.sheet.current": _operation(
+        "drawing.sheet.current", document_id="required", expected_update_stamp="required",
+        description="Read the exact current sheet and its tab inventory without activating another sheet.",
+    ),
+    "drawing.sheet.activate": _operation(
+        "drawing.sheet.activate", {key: _string(minLength=1, maxLength=256)
+                                   for key in ("sheet", "expected_current_sheet")},
+        required=("sheet", "expected_current_sheet"), document_id="required",
+        expected_update_stamp="required", lease_id="required",
+        description="Activate an exact tab on the active read-only drawing if the current tab still matches.",
+    ),
     "drawing.detail": _operation(
         "drawing.detail", _DRAWING_DETAIL_TARGET, required=tuple(_DRAWING_DETAIL_TARGET),
         document_id="required", expected_update_stamp="required",
@@ -1370,6 +1385,16 @@ def validate_operation_request(
                 raise ValueError("drawing creation requires explicit template and projection")
         elif "projection" in parameters:
             raise ValueError("projection is only supported for drawing creation")
+    if operation.startswith("drawing.sheet."):
+        if type(document_id) is not str or not fullmatch(r"d-[0-9a-hjkmnp-tv-z]{6}", document_id):
+            raise ValueError("sheet operations require an explicit document ID")
+        if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+            raise ValueError("sheet operations require a nonnegative integer update stamp")
+        if operation == "drawing.sheet.activate":
+            if type(lease_id) is not str or not fullmatch(r"l-[0-9a-hjkmnp-tv-z]{12}", lease_id):
+                raise ValueError("sheet activation requires a writer lease")
+            if any(not name.strip() or len(name) > 256 or "\0" in name for name in parameters.values()):
+                raise ValueError("invalid sheet name")
     if operation in ("drawing.detail", "drawing.detail-create", "drawing.detail-label-set",
                      "drawing.section", "drawing.section-create"):
         import ntpath

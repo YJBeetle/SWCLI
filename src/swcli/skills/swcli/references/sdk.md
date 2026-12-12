@@ -217,3 +217,21 @@ or an unusable reply after sending can produce `outcome_unknown`. Inspect
 the affected document before issuing another write. Each operation is a
 separate daemon request, so the lease and stamp are checked again on every
 step. Earlier effects can persist after the batch stops.
+
+## Navigate drawing sheets
+
+For a clean foreground drawing opened read-only, use live document and lease
+IDs from this client. Verify the target and current tab before switching.
+
+```python
+sheets = client.drawing.sheet
+context = dict(document_id=document_id, expected_update_stamp=stamp)
+inventory = sheets.list(**context).require_result()
+current = sheets.current(**context).require_result()
+if "Review-3" in inventory["sheet_names"] and current["current_sheet"] == "定位-2":
+    change = sheets.activate(sheet="Review-3", expected_current_sheet="定位-2",
+                             lease_id=lease_id, **context).require_result()
+    print(change["current_sheet"], change["changed"])
+```
+
+See [navigation guards](usage.md#navigate-drawing-sheets) before handling a failed switch.

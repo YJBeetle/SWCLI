@@ -159,7 +159,7 @@ def _preserve_preference_receipt(response, operation, result, error):
 
 
 def _preserve_table_or_detail_receipt(response, operation, result, error):
-    """Retain this request's trusted table or detail mutation after a worker late fault."""
+    """Retain this request's trusted table or drawing mutation after a worker late fault."""
     if (operation == REVISION_PRINT and isinstance(result, dict) and result.get("action") == operation
             and type(result.get("print_attempted")) is bool):
         partial = dict(result, ok=False)
@@ -172,7 +172,8 @@ def _preserve_table_or_detail_receipt(response, operation, result, error):
         response["result"] = partial
         return response
     if (operation not in (*TABLE_WRITE_OPERATIONS, *DRAWING_INSTANCE_WRITES, "drawing.bom.insert", "drawing.bom.edit",
-                          "drawing.detail-create", "drawing.section-create", "drawing.detail-label-set")
+                          "drawing.detail-create", "drawing.section-create", "drawing.detail-label-set",
+                          "drawing.sheet.activate")
             or not isinstance(result, dict)
             or type(result.get("action")) is not str or result["action"] != operation):
         return response

@@ -226,6 +226,30 @@ class DrawingRevisionTableOperations:
         return cast("Response[models.DrawingRevisionTablePrintPdfResult]", self._client._execute('drawing.revision-table.print-pdf', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+class DrawingSheetOperations:
+    def __init__(self, client: Dispatcher) -> None:
+        self._client = client
+
+    def list(self, *, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.DrawingSheetListResult]:
+        """drawing.sheet.list; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.DrawingSheetListResult]", self._client._execute('drawing.sheet.list', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
+    def current(self, *, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.DrawingSheetCurrentResult]:
+        """drawing.sheet.current; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.DrawingSheetCurrentResult]", self._client._execute('drawing.sheet.current', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
+    def activate(self, *, sheet: str, expected_current_sheet: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingSheetActivateResult]:
+        """drawing.sheet.activate; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sheet'] = sheet
+        parameters['expected_current_sheet'] = expected_current_sheet
+        return cast("Response[models.DrawingSheetActivateResult]", self._client._execute('drawing.sheet.activate', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class AssemblyOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
@@ -913,6 +937,7 @@ class DrawingOperations:
         self.bom = DrawingBomOperations(client)
         self.hole_table = DrawingHoleTableOperations(client)
         self.revision_table = DrawingRevisionTableOperations(client)
+        self.sheet = DrawingSheetOperations(client)
 
     def detail(self, *, sheet: str, parent_view: str, source_path: str, configuration: str, label: str, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.DrawingDetailResult]:
         """drawing.detail; runtime validation enforces bounds, conditions and context."""

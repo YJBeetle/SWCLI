@@ -265,3 +265,24 @@ Example `execute` arguments (replace example context with current daemon IDs):
   "document_id": "d-ab12cd"
 }
 ```
+
+## Navigate drawing sheets
+
+Use the existing `execute` tool with `drawing.sheet.list` or
+`drawing.sheet.current`, empty `parameters`, an explicit `document_id` and
+`expected_update_stamp`. On the active, clean read-only drawing, use exact
+names and a writer lease from the same session for a switch. Substitute live
+values for all example fields.
+
+```json
+{
+  "operation": "drawing.sheet.activate",
+  "parameters": {"sheet": "Review-3", "expected_current_sheet": "定位-2"},
+  "document_id": "d-ab12cd",
+  "expected_update_stamp": 7,
+  "lease_id": "l-123456789abc"
+}
+```
+
+Check `result.ok` and `result.current_sheet`. Follow the
+[navigation guards](usage.md#navigate-drawing-sheets) on failure.

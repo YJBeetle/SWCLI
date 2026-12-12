@@ -418,6 +418,12 @@ paths) translation is skipped entirely. DockerSW ships a helper that calls
 
 ## Document operations
 
+On the active, saved, unmodified read-only drawing, use `drawing sheet list` and
+`drawing sheet current` with an explicit document ID and update stamp.
+`drawing sheet activate` also requires the session's writer lease and exact
+current name. It changes the active tab without saving or rebuilding.
+See [drawing sheet examples](src/swcli/skills/swcli/references/usage.md#navigate-drawing-sheets).
+
 Since `v0.1.0a4`, `document create` creates an **unsaved
 part** using a real `.PRTDOT` template. It does not build geometry, rebuild,
 or save a file. The exact `NewDocument` handle becomes this session's current

@@ -275,6 +275,17 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(views_parser)
     add_lease_token(views_parser)
 
+    sheet_parser = drawing_commands.add_parser("sheet", help="inspect or activate tabs on a read-only drawing")
+    sheet_actions = sheet_parser.add_subparsers(dest="sheet_command", required=True)
+    for action in ("list", "current", "activate"):
+        command = sheet_actions.add_parser(action)
+        add_document_selector(command, require_stamp=True, require_id=True)
+        command.add_argument("--json", action="store_true", dest="as_json")
+        if action == "activate":
+            command.add_argument("sheet", help="exact native sheet name")
+            command.add_argument("--if-current-sheet", required=True, dest="expected_current_sheet")
+            add_lease_token(command, required=True)
+
     bom_parser = drawing_commands.add_parser("bom", help="inspect, insert or edit a parts-only BOM")
     bom_commands = bom_parser.add_subparsers(dest="bom_command", required=True)
     bom_list = bom_commands.add_parser("list", help="read BOM rows and column bindings")
@@ -1983,6 +1994,11 @@ def _typed_operation(
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "drawing":
+        if args.drawing_command == "sheet":
+            parameters = ({"sheet": args.sheet, "expected_current_sheet": args.expected_current_sheet}
+                          if args.sheet_command == "activate" else {})
+            return (f"drawing.sheet.{args.sheet_command}", parameters, args.as_json,
+                    args.document_id, args.expected_update_stamp, getattr(args, "lease_id", None))
         if args.drawing_command in ("hole-table", "revision-table"):
             fields = ("sheet",)
             if args.drawing_command == "hole-table":
@@ -2437,6 +2453,12 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         return
     state = "ok" if payload["ok"] else "failed"
     print(f"SWCLI {payload['action']}: {state}")
+    if payload["ok"] and payload["action"].startswith("drawing.sheet."):
+        if payload["action"] == "drawing.sheet.list":
+            for name in payload["sheet_names"]:
+                print(("* " if name == payload["current_sheet"] else "  ") + name)
+        else:
+            print("Current sheet: " + payload["current_sheet"])
     if payload.get("open_mode"):
         mode = payload["open_mode"]
         print(f"Open mode: {mode['actual']} (requested: {mode['requested']})")

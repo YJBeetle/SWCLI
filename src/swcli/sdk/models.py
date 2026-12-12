@@ -560,6 +560,70 @@ class DrawingRevisionTablePrintPdfResult(_DrawingRevisionTablePrintPdfResultRequ
     source_unchanged: bool
 
 
+class DrawingSheetListParameters(TypedDict):
+    pass
+
+
+class _DrawingSheetListResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.sheet.list']
+
+
+class DrawingSheetListResult(_DrawingSheetListResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet_names: List[str]
+    current_sheet: str
+    read_only: Literal[True]
+    update_stamp: int
+
+
+DrawingSheetCurrentParameters = DrawingSheetListParameters
+
+
+class _DrawingSheetCurrentResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.sheet.current']
+
+
+class DrawingSheetCurrentResult(_DrawingSheetCurrentResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet_names: List[str]
+    current_sheet: str
+    read_only: Literal[True]
+    update_stamp: int
+
+
+class DrawingSheetActivateParameters(TypedDict):
+    sheet: str
+    expected_current_sheet: str
+
+
+class _DrawingSheetActivateResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.sheet.activate']
+    mutation: DrawingBomEditResultMutation
+
+
+class DrawingSheetActivateResult(_DrawingSheetActivateResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sheet_names: List[str]
+    current_sheet: str
+    read_only: Literal[True]
+    update_stamp: int
+    previous_sheet: str
+    requested_sheet: str
+    changed: bool
+
+
 class DrawingDetailParameters(TypedDict):
     sheet: str
     parent_view: str
