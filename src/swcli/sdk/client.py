@@ -229,6 +229,9 @@ class Client(GeneratedAPI):
         except Exception as exc:
             raise TransportError(operation, request_id, exc) from exc
         try:
+            # Schema validation alone accepts non-finite numbers and unpaired
+            # surrogates. A bad envelope must stop a batch before its next write.
+            json.dumps(response, ensure_ascii=False, allow_nan=False).encode("utf-8")
             _envelope_validator("response").validate(response)
             if response["request_id"] != request_id:
                 raise ValueError("Daemon response request_id differs from the submitted ID")

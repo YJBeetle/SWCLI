@@ -70,7 +70,7 @@ def _strict_json(text):
         result = {}
         for key, value in pairs:
             if key in result:
-                raise ValueError("duplicate JSON key: " + key)
+                raise ValueError("duplicate JSON key: " + repr(key))
             result[key] = value
         return result
 

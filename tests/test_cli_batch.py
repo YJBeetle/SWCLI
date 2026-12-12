@@ -164,6 +164,49 @@ class BatchCliTests(unittest.TestCase):
             self.assertEqual(result["receipts"][0]["request_id"], wire.call_args.kwargs["request_id"])
             wire.assert_called_once()
 
+    @patch("swcli.sdk.client.call_daemon")
+    def test_bad_second_reply_preserves_first_success_and_stops(self, wire):
+        first = []
+
+        def send(operation, parameters, **context):
+            request_id = context["request_id"]
+            if wire.call_count == 1:
+                first.append(saved(request_id))
+                return first[-1]
+            if failure == "timeout":
+                raise TimeoutError("lost response")
+            if failure == "duration":
+                return {**saved(request_id), "duration_ms": float("nan")}
+            error = {"code": "WorkerTimeout", "message": "lost response"}
+            if failure == "message":
+                error["message"] = "\ud800"
+            else:
+                error["details"] = {"invalid": float("inf")}
+            return envelope(success=False, request_id=request_id, error=error)
+
+        wire.side_effect = send
+        for failure in ("duration", "message", "details", "timeout"):
+            wire.reset_mock()
+            with self.subTest(failure=failure):
+                code, result = self.run_plan([SAVE] * 3)
+                self.assertEqual(wire.call_count, 2)
+                self.assertEqual(code, 1)
+                self.assertEqual([r["status"] for r in result["receipts"]],
+                                 ["succeeded", "outcome_unknown", "not_executed"])
+                self.assertEqual(result["receipts"][0]["response"], first[-1])
+                self.assertEqual(result["error"]["step"], 2)
+                self.assertEqual(result["error"]["type"],
+                                 "TransportError" if failure == "timeout" else "ProtocolError")
+                json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_duplicate_invalid_unicode_key_still_returns_utf8_error(self, wire):
+        code, result = self.run_plan(b'[{"operation":"document.save","\\ud800":1,"\\ud800":2}]')
+        self.assertEqual(code, 2)
+        self.assertIn("duplicate JSON key", result["error"]["message"])
+        result["error"]["message"].encode("utf-8")
+        wire.assert_not_called()
+
     def test_bad_tls_configuration_does_not_fall_back_to_plaintext(self):
         with patch.dict(os.environ, {"SWCLI_TLS": "1"}), patch("socket.create_connection") as connect:
             code, result = self.run_plan([SAVE, SAVE])
