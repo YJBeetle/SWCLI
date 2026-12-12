@@ -950,9 +950,16 @@ def export_active_windows_document(
                                        "message": "STL preferences could not be restored; worker is closed to further option writes"})
             return result
         if not saved or save_error != 0 or (not repack and not export_path.is_file()):
+            message = "SOLIDWORKS failed to export the active document"
+            if export_format == "PDF" and save_error == 1:
+                message += (
+                    ". For drawings with non-English text, check that Arial Unicode MS "
+                    "(ARIALUNI.TTF) is installed in the SOLIDWORKS environment before startup. "
+                    "A partial PDF can have the correct page count but omit tables or text."
+                )
             result["error"] = {
                 "type": "ExportFailed",
-                "message": "SOLIDWORKS failed to export the active document",
+                "message": message,
                 "save_errors": save_error,
             }
             return result

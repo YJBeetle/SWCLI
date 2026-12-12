@@ -593,6 +593,13 @@ verification and any strict checks pass. This core operation selects format
 only from the explicit output extension and does not interpret source naming
 conventions.
 
+For PDF export of multilingual drawings, check that SOLIDWORKS has access to
+Arial Unicode MS (`ARIALUNI.TTF`) before it starts. On Wine, install a licensed
+copy in the same prefix's `drive_c/windows/Fonts` before launching SOLIDWORKS.
+Missing glyphs can cause `SaveAs3` to return generic error 1 even when the
+temporary PDF has every page. Tables or labels may be missing. SWCLI rejects
+that output. Error 1 can also have other causes.
+
 GLB export defaults to the native SOLIDWORKS GLB translator. Container
 verification rejects missing or short embedded BIN data.
 

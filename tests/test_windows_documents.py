@@ -564,8 +564,8 @@ class WindowsDocumentTests(unittest.TestCase):
 
             def SaveAs3(self, path, version, options, export_data, advanced_options, errors, warnings):
                 self.export_path = Path(path)
-                self.export_path.write_bytes(b"partial export")
-                errors.value = 1
+                self.export_path.write_bytes(b"%PDF-1.7\npartial export")
+                errors.value = self.save_error
                 warnings.value = 0
                 return errors.value == 0
 
@@ -579,8 +579,6 @@ class WindowsDocumentTests(unittest.TestCase):
         }
 
         with tempfile.TemporaryDirectory() as temporary_directory:
-            output = Path(temporary_directory) / "drawing.PDF"
-            output.write_bytes(b"existing artifact")
             with (
                 mock.patch.object(windows_documents.sys, "platform", "win32"),
                 mock.patch.dict(
@@ -597,18 +595,25 @@ class WindowsDocumentTests(unittest.TestCase):
                     return_value=description,
                 ),
             ):
-                result = windows_documents.export_active_windows_document(
-                    str(output),
-                    overwrite=True,
-                    app=mock.Mock(ActiveDoc=document),
-                )
-
-            self.assertEqual(output.read_bytes(), b"existing artifact")
-            self.assertNotEqual(document.export_path, output)
-            self.assertFalse(document.export_path.exists())
-
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["error"]["type"], "ExportFailed")
+                for suffix, code, expect_hint in (("PDF", 1, True), ("PDF", 2, False), ("DWG", 1, False)):
+                    with self.subTest(suffix=suffix, code=code):
+                        document.save_error = code
+                        output = Path(temporary_directory) / f"drawing.{suffix}"
+                        output.write_bytes(b"existing artifact")
+                        result = windows_documents.export_active_windows_document(
+                            str(output),
+                            overwrite=True,
+                            app=mock.Mock(ActiveDoc=document),
+                        )
+                        self.assertEqual(output.read_bytes(), b"existing artifact")
+                        self.assertNotEqual(document.export_path, output)
+                        self.assertFalse(document.export_path.exists())
+                        self.assertFalse(result["ok"])
+                        self.assertFalse(result["api_saved"])
+                        self.assertEqual(result["save_errors"], code)
+                        self.assertEqual(result["save_warnings"], 0)
+                        self.assertEqual(result["error"]["type"], "ExportFailed")
+                        self.assertEqual("ARIALUNI.TTF" in result["error"]["message"], expect_hint)
 
     def test_permissive_export_replaces_existing_target_after_verification(self):
         pythoncom = ModuleType("pythoncom")
