@@ -163,7 +163,7 @@ def session(pid):
     return value.value
 
 
-def run(output, swconst, image):
+def run(output, swconst, image, *, scenario=None, label="circle-position"):
     import win32process
 
     handle = None
@@ -185,14 +185,14 @@ def run(output, swconst, image):
         checked(receipt["cad_session"] == receipt["worker_session"]
                 and not owned.exited(handle), "CAD session differs or target already exited")
         (output / "admission.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-        return run_case(app, *args, **kwargs)
+        return (scenario or run_case)(app, *args, **kwargs)
 
     try:
         with (output / "native-call.jsonl").open("x", encoding="utf-8") as trace:
-            with redirect_stderr(trace), trace_native_request("circle-position", "private.circle-position"):
+            with redirect_stderr(trace), trace_native_request(label, "private." + label):
                 rc = receipt["harness_exit"] = harness.run(
                     output, swconst, False, case_runner=admitted,
-                    case_plan=[("circle", "front", False)], diagnostic_case="circle-position")
+                    case_plan=[("circle", "front", False)], diagnostic_case=label)
         if handle is not None and owned.exited(handle):
             receipt["cad_exit"] = win32process.GetExitCodeProcess(handle)
         receipt["success"] = rc == 0 and type(receipt["cad_exit"]) is int and receipt["cad_exit"] == 0
