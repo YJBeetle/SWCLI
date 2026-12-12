@@ -10,6 +10,7 @@ Read the relevant section rather than the entire guide:
 
 - [Connect and discover](#connect-and-discover): host identity, JSON envelopes and supported scope.
 - [Select documents and coordinate writers](#select-documents-and-coordinate-writers): sessions, leases and stamps.
+- [Navigate drawing sheets](#navigate-drawing-sheets) under a guarded read-only open.
 - [Run an ordered batch](#run-an-ordered-batch) on one leased document.
 - [Model and verify](#model-and-verify): sketches and parameterized geometry.
 - [Read and edit file metadata](#read-and-edit-file-metadata): properties and document options.
@@ -154,6 +155,33 @@ release after the guarded work; a crashed holder blocks cooperating writers
 until TTL expiry. Leases are per daemon, not distributed/file locks. Reads and
 human GUI actions are not prevented. A stamp conflict means re-inspect and
 re-plan; do not blindly replace the stamp to force the original action.
+
+### Navigate drawing sheets
+
+Use a saved, clean, active drawing opened read-only, outside detailing and
+view-only modes. Replace the IDs and update stamp below with live values
+from the same daemon and session. Check the current sheet before switching.
+
+```sh
+swcli --session review document open drawing.SLDDRW --read-only --json
+swcli --session review drawing sheet list --document d-ab12cd --if-update-stamp 7 --json
+swcli --session review drawing sheet current --document d-ab12cd --if-update-stamp 7 --json
+swcli --session review document lease acquire --document d-ab12cd --ttl-seconds 600 --json
+swcli --session review drawing sheet activate Review-3 --if-current-sheet 定位-2 --document d-ab12cd --if-update-stamp 7 --lease l-123456789abc --json
+swcli --session review document close --document d-ab12cd --lease l-123456789abc --json
+```
+
+Both reads return `sheet_names` in native tab order, `current_sheet` and
+`update_stamp` without selecting anything. Names must be exact, nonblank,
+unique ignoring case and at most 256 characters. Up to 256 tabs are supported.
+The document must already be in the foreground. Activation changes the
+shared foreground tab, so it requires a lease even on a read-only file.
+Leave no selection, active drawing view, format edit or custom sketch edit.
+An exact same-tab request returns `changed=false` without calling ActivateSheet.
+A switch calls it once and checks the active tab, order, stamp and clean state.
+No save, rebuild, retry or automatic rollback is requested. If
+`mutation.may_have_changed` is true on failure or the response is lost,
+inspect the drawing and its active tab again before deciding how to proceed.
 
 ### Run an ordered batch
 

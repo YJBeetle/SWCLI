@@ -387,6 +387,15 @@ DRAWING_SECTION_FIELDS["native_section_line_observation"] = _object({
 
 DRAWING_DETAIL_REQUIRED = ("document", *DRAWING_DETAIL_FIELDS)
 
+_SHEET_NAME = {"type": "string", "minLength": 1, "maxLength": 256}
+_SHEET_FIELDS = {
+    "sheet_names": {"type": "array", "items": _SHEET_NAME, "uniqueItems": True,
+                    "minItems": 1, "maxItems": 256},
+    "current_sheet": _SHEET_NAME, "read_only": {"const": True},
+    "update_stamp": {"type": "integer", "minimum": 0},
+}
+_SHEET_REQUIRED = ("document", "session_id", *_SHEET_FIELDS)
+
 _BOM_TABLE = _object({
     "name": STRING, "model": STRING, "configuration": STRING,
     "matching_views": {"type": "array", "items": STRING, "maxItems": 32},
@@ -445,6 +454,12 @@ _RESULT_FIELDS = {
     }, ("document", "sheet", "output", "printer", "print_attempted", "size_bytes", "sha256",
         "queue_evidence", "source_unchanged")),
 
+    "drawing.sheet.list": (_SHEET_FIELDS, _SHEET_REQUIRED),
+    "drawing.sheet.current": (_SHEET_FIELDS, _SHEET_REQUIRED),
+    "drawing.sheet.activate": ({
+        **_SHEET_FIELDS, "previous_sheet": _SHEET_NAME, "requested_sheet": _SHEET_NAME,
+        "changed": BOOL, "mutation": METADATA_MUTATION,
+    }, (*_SHEET_REQUIRED, "previous_sheet", "requested_sheet", "changed", "mutation")),
     "drawing.bom.list": ({**_BOM_OBSERVATION, "read_only": BOOL}, ("document", "sheet_name", "tables", "read_only")),
     "drawing.bom.edit": ({
         **_BOM_OBSERVATION,
@@ -2298,6 +2313,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name == "drawing.sheet.activate":
+        schema["required"].append("mutation")
     if name in ("drawing.hole-table.insert", "drawing.revision-table.insert"):
         schema["then"]["properties"] = {
             "mutation": {"properties": {"attempted": {"const": True}, "may_have_changed": {"const": True}}},
@@ -3829,6 +3846,21 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name.startswith("drawing.sheet.") and result["ok"]:
+        names = result["sheet_names"]
+        doc = result["document"]
+        if (len(set(n.casefold() for n in names)) != len(names)
+                or any(not n.strip() or "\0" in n for n in names)
+                or result["current_sheet"] not in names or doc["type"] != 3 or not doc["path"]
+                or not doc.get("document_id") or doc.get("active") is not True or doc["modified"]
+                or type(result["update_stamp"]) is not int or result["update_stamp"] != doc["update_stamp"]):
+            raise OperationResultInvalid(name + ": inconsistent drawing sheet observation")
+        if name == "drawing.sheet.activate":
+            changed = result["previous_sheet"] != result["current_sheet"]
+            if (result["previous_sheet"] not in names or result["current_sheet"] != result["requested_sheet"]
+                    or result["changed"] is not changed
+                    or result["mutation"] != {"attempted": changed, "may_have_changed": changed}):
+                raise OperationResultInvalid(name + ": inconsistent sheet activation evidence")
     if name in ("drawing.detail", "drawing.detail-create", "drawing.detail-label-set",
                 "drawing.section", "drawing.section-create") and result["ok"] is True:
         create = name.endswith("-create")

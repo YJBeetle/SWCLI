@@ -263,6 +263,11 @@ swcli capabilities --full --json
 
 ## 文档操作
 
+已保存、未修改且以只读方式打开的前台工程图可用 `drawing sheet list` 和
+`drawing sheet current` 查询页序与当前页。两者都要求显式文档 ID 和更新戳。
+`drawing sheet activate` 还需同会话写租约和当前页的准确名称，切换只影响会话，
+不调用保存或重建。参见[工程图页操作示例](src/swcli/skills/swcli/references/usage.md#navigate-drawing-sheets)。
+
 `v0.1.0a4` 新增 `document create`，通过真实 `.PRTDOT` 模板创建**未保存的零件**，不生成几何、不重建、不隐式保存。daemon 登记 `NewDocument` 返回的准确对象，为尚无文件路径的文档分配短期 ID，并设为本 session 的 `current`。a8 发行版支持 `--type part`（默认值）；当前源码还支持通过真实 `.ASMDOT` 模板执行 `--type assembly`。模板解析与 `part create-box` 一致：显式路径、配置的默认模板、已安装模板搜索；模板不可用时返回错误，不弹出模板选择对话框。
 
 ```powershell
