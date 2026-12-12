@@ -14,21 +14,52 @@ def request():
                        dict(center_mm=dict(x=-3, y=-1), radius_mm=2)], depth_mm=10)
 
 
-def verify_metrics(actual):
-    area = 200 - 5 * math.pi
-    require(actual["solid_body_count"] == 1 and near(actual["volume_mm3"], 10 * area)
-            and near(actual["surface_area_mm2"], 1000 + 50 * math.pi)
+def geometry(params):
+    low, high = params["lower_left_mm"], params["upper_right_mm"]
+    holes = [(h["center_mm"]["x"], h["center_mm"]["y"], h["radius_mm"]) for h in params["holes"]]
+    return low["x"], low["y"], high["x"], high["y"], holes
+
+
+def verify_metrics(actual, params=None):
+    params = request() if params is None else params
+    depth = params["depth_mm"]
+    left, bottom, right, top, holes = geometry(params)
+    width, height = right-left, top-bottom
+    gross = width * height
+    area = gross - math.pi * sum(r*r for _, _, r in holes)
+    perimeter = 2*(width+height) + math.tau * sum(r for _, _, r in holes)
+    cx = (gross*(left+right)/2 - math.pi*sum(x*r*r for x, _, r in holes)) / area
+    cy = (gross*(bottom+top)/2 - math.pi*sum(y*r*r for _, y, r in holes)) / area
+    require(actual["solid_body_count"] == 1 and near(actual["volume_mm3"], depth * area)
+            and near(actual["surface_area_mm2"], 2*area + depth*perimeter)
             and all(near(actual["centroid_mm"][key], value)
-                    for key, value in zip("xyz", (8 * math.pi / area, 2 * math.pi / area, 5))),
-            "plate volume, surface or centroid differs")
+                    for key, value in zip("xyz", (cx, cy, depth / 2))), "plate volume, surface or centroid differs")
 
 
-def verify_faces(observation):
+def verify_faces(observation, params=None):
+    params = request() if params is None else params
+    depth = params["depth_mm"]
+    left, bottom, right, top, holes = geometry(params)
+    width, height = right-left, top-bottom
+    area = width*height - math.pi*sum(r*r for _, _, r in holes)
     faces = observation["entities"]
     walls = [f for f in faces if f["surface_kind"] == "cylinder"]
+    planes = [f for f in faces if f["surface_kind"] == "plane"]
     require(len(faces) == observation["face_count"] == 8 and len(walls) == 2
-            and sum(f["surface_kind"] == "plane" for f in faces) == 6, "plate face count differs")
-    for x, y, radius in [(4, 2, 1), (-3, -1, 2)]:
+            and len(planes) == 6, "plate face count differs")
+    for axis, sign, offset, size in (
+            (0, -1, left, depth*height), (0, 1, right, depth*height),
+            (1, -1, bottom, depth*width), (1, 1, top, depth*width),
+            (2, -1, 0, area), (2, 1, depth, area)):
+        normal = [sign if i == axis else 0 for i in range(3)]
+        matches = []
+        for face in planes:
+            data = face["surface_geometry"]["plane"]
+            if (near(data["point_mm"][axis], offset) and math.dist(data["outward_normal"], normal) <= 1e-8
+                    and abs(face["area_mm2"] - size) <= 1e-4):
+                matches.append(face)
+        require(len(matches) == 1, "plate planar boundary differs")
+    for x, y, radius in holes:
         matches = []
         for wall in walls:
             data = wall["surface_geometry"]["cylinder"]
@@ -36,20 +67,20 @@ def verify_faces(observation):
             if (near(a, 0) and near(b, 0) and near(abs(z), 1)
                     and math.dist(data["axis_point_mm"][:2], (x, y)) <= 1e-6
                     and near(data["radius_mm"], radius)
-                    and abs(wall["area_mm2"] - math.tau * radius * 10) <= 1e-4):
+                    and abs(wall["area_mm2"] - math.tau * radius * depth) <= 1e-4):
                 matches.append(wall)
         require(len(matches) == 1, "through-hole wall differs")
 
 
-def verify_sketch(observed, doc, sketch, owner):
+def verify_sketch(observed, doc, sketch, owner, params=None):
     require(observed["geometry_complete"] and not observed["editing"]
             and observed["document"]["document_id"] == doc
             and observed["sketch"]["sketch_id"] == sketch and observed["sketch"]["absorbed"]
             and observed["sketch"]["owner"] == owner and observed["segment_count"] ==
             observed["profile_segment_count"] == len(observed["segments"]) == 6, "wrong plate profile")
-    edges = [((-10, -5), (10, -5)), ((10, -5), (10, 5)),
-             ((10, 5), (-10, 5)), ((-10, 5), (-10, -5))]
-    holes = [(4, 2, 1), (-3, -1, 2)]
+    x0, y0, x1, y1, holes = geometry(request() if params is None else params)
+    corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    edges = list(zip(corners, corners[1:] + corners[:1]))
 
     def match(point, x, y):
         return near(point["x"], x) and near(point["y"], y) and near(point["z"], 0)
@@ -71,7 +102,8 @@ def verify_sketch(observed, doc, sketch, owner):
             holes.remove(matches[0])
 
 
-def exercise(client, output, route):
+def exercise(client, output, route, params=None):
+    params = request() if params is None else params
     prefix = "plate-" + route + "-"
     path = output / (prefix + "part.SLDPRT")
     require(not path.exists(), "refuse existing part")
@@ -96,14 +128,14 @@ def exercise(client, output, route):
         require((sketch["sketch_id"] == sketch_id) is (label == "writer")
                 and (boss["feature_id"] == feature_id) is (label == "writer"), "unexpected handle reuse")
         profile = cli(label + "-inspect", "sketch", "inspect", sketch["sketch_id"], *target)
-        verify_sketch(profile, target[1], sketch["sketch_id"], dict(name=boss["name"], type=boss["type"]))
+        verify_sketch(profile, target[1], sketch["sketch_id"], dict(name=boss["name"], type=boss["type"]), params)
         definition = cli(label + "-definition", "feature", "inspect", boss["feature_id"], *target)["definition"]
-        require(near(definition["depth_mm"], 10) and definition["end_condition"] == 0
+        require(near(definition["depth_mm"], params["depth_mm"]) and definition["end_condition"] == 0
                 and not definition["reverse_direction"] and not definition["both_directions"]
                 and not definition["thin"], "wrong blind boss")
-        verify_faces(cli(label + "-faces", "entity", "list", *target))
+        verify_faces(cli(label + "-faces", "entity", "list", *target), params)
         measured = cli(label + "-metrics", "document", "measure", *target)["metrics"]
-        verify_metrics(measured)
+        verify_metrics(measured, params)
         return measured
 
     try:
@@ -115,9 +147,8 @@ def exercise(client, output, route):
         pending.extend(["--lease", lease["lease_id"]])
         before = cli("before", "document", "inspect", *target)["document"]
         stamp = before["update_stamp"]
-        params = request()
         if route == "cli":
-            args = ["feature", "two-hole-plate", "--plane", "front", "--depth-mm", "10",
+            args = ["feature", "two-hole-plate", "--plane", "front", "--depth-mm", str(params["depth_mm"]),
                     "--lower-left-mm", json.dumps(params["lower_left_mm"]),
                     "--upper-right-mm", json.dumps(params["upper_right_mm"]),
                     "--holes", json.dumps(params["holes"]), *pending, "--if-update-stamp"]

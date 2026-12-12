@@ -44,7 +44,7 @@ class Clients:
 
 def scenario(root, endpoint, session, cli):
     name = root.name.removeprefix("public-")
-    require(name in ("circle", "contour", "drawing", "plate"), "unknown scenario")
+    require(name in ("circle", "contour", "drawing", "plate", "constraints"), "unknown scenario")
     probe = importlib.import_module("gate_support.public_" + name)
     if name == "drawing":
         fixture = root.parent / "drawing-fixture" / "drawing-3.SLDDRW"

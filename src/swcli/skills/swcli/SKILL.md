@@ -27,7 +27,9 @@ retry writes or refresh leases/CAS implicitly.
 
 ## Working rules
 
-- With MCP, first call `status`; explicitly use `daemon_start` if a
+- Use MCP `batch_check` directly for [offline plan review](references/mcp.md#check-a-batch-offline).
+  It performs no daemon queries and executes no steps.
+- For live MCP operations, first call `status`. Explicitly use `daemon_start` if a
   host is needed, then `capabilities`. Daemon and SW startup takes time;
   wait for readiness and inspect status after a timeout before another start. Request the
   selected operation schema before `execute`. For a new CLI connection, run

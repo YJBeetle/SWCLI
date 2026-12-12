@@ -127,7 +127,7 @@ CAD failed; preserve the CAD result and inspect the transfer.
 ## MCP file tools
 
 Configuring a client workspace adds `upload_file` and `download_file` to tool
-discovery. Without that setting, the existing five tools remain. The optional
+discovery. Without that setting, only the default MCP tools are available. The optional
 file tools accept `source`, `destination`, `overwrite` and `request_id`;
 `upload_file` also accepts `resume_transfer`. All paths are relative to the
 configured roots, which AI tool arguments cannot broaden. Progress reports

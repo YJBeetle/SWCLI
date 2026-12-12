@@ -1,6 +1,7 @@
 """Explicit lifecycle, protocol preservation and official-SDK stdio interoperability."""
 
 import contextlib
+from copy import deepcopy
 from datetime import timedelta
 import importlib.util
 import io
@@ -21,6 +22,16 @@ from swcli.protocol import load_schema
 from swcli.runtime_state import snapshot
 
 SDK_AVAILABLE = sys.version_info >= (3, 10) and importlib.util.find_spec("mcp") is not None
+
+
+def modeling_plan():
+    return [
+        {"operation": "sketch.rectangle", "parameters": {"plane": "front", "width_mm": 40, "height_mm": 30}},
+        {"operation": "feature.extrude", "parameters": {
+            "sketch_id": {"$ref": {"step": 1, "field": "sketch.sketch_id"}}, "depth_mm": 10,
+        }},
+        {"operation": "document.save"},
+    ]
 
 
 def response(request_id="request-1", **fields):
@@ -46,9 +57,10 @@ class MCPBridgeTests(unittest.TestCase):
 
     def test_small_stable_tool_contract_and_shared_context(self):
         tools=tool_definitions()
-        self.assertEqual([t["name"] for t in tools],["status","daemon_start","daemon_stop","capabilities","execute"])
+        self.assertEqual([t["name"] for t in tools],["status","daemon_start","daemon_stop","capabilities","execute","batch_check"])
         self.assertLess(len(json.dumps(tools)),7500)
-        for name,field in tools[-1]["inputSchema"]["properties"].items():
+        execute = next(t for t in tools if t["name"] == "execute")
+        for name,field in execute["inputSchema"]["properties"].items():
             self.assertEqual(field,load_schema("request")["properties"][name])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])
         self.assertFalse(tools[1]["annotations"]["readOnlyHint"])
@@ -56,15 +68,57 @@ class MCPBridgeTests(unittest.TestCase):
         self.assertEqual(tools[1]["inputSchema"]["properties"]["tray"]["enum"],
                          ["auto", "on", "off"])
         self.assertEqual(tools[1]["inputSchema"]["properties"]["tray"]["default"], "auto")
-        tools[-1]["inputSchema"]["properties"].clear()
-        self.assertIn("document_id",tool_definitions()[-1]["inputSchema"]["properties"])
+        execute["inputSchema"]["properties"].clear()
+        fresh = next(t for t in tool_definitions() if t["name"] == "execute")
+        self.assertIn("document_id", fresh["inputSchema"]["properties"])
 
     def test_only_short_tool_names_dispatch_and_old_names_have_no_side_effects(self):
-        for name in ("status", "daemon_start", "daemon_stop", "capabilities", "execute"):
+        for name in ("status", "daemon_start", "daemon_stop", "capabilities", "execute", "batch_check"):
             self.assertFalse(self.bridge.call("swcli_" + name, {})["success"])
         self.call.assert_not_called()
         self.manager.start.assert_not_called(); self.manager.stop.assert_not_called()
         self.manager.status.assert_not_called()
+
+    def test_batch_check_only_accepts_inline_plans_and_never_dispatches(self):
+        from swcli.sdk.batch_check import check_batch, parse_batch_plan
+        for transfer in (False, True):
+            tool, = (t for t in tool_definitions(file_transfer=transfer) if t["name"] == "batch_check")
+            self.assertEqual(tool["annotations"], {
+                "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False,
+            })
+            self.assertEqual(tool["inputSchema"]["required"], ["plan"])
+        plan = modeling_plan()
+        before = deepcopy(plan)
+        with mock.patch("swcli.cli.translate_parameter_paths") as translate:
+            report = self.bridge.call("batch_check", {"plan": plan})
+            self.assertTrue(report["success"], report)
+            self.assertEqual(report["result"], check_batch(parse_batch_plan(before)))
+            self.assertEqual(plan, before)
+            properties = [
+                {"operation": "document.property-add", "parameters": {"name": "来源", "value": "甲"}},
+                {"operation": "document.property-add", "parameters": {
+                    "name": "副本", "value": {"$ref": {"step": 1, "field": "property.evaluated_value"}},
+                }},
+            ]
+            copied = self.bridge.call("batch_check", {"plan": properties})
+            self.assertTrue(copied["success"], copied)
+            self.assertEqual(copied["result"]["steps"][1]["bindings"], [
+                {"parameter": "value", "step": 1, "field": "property.evaluated_value"},
+            ])
+            invalid = (
+                {}, {"plan": []}, {"plan": "plan.json"}, {"plan": plan, "document_id": "d-ab12cd"},
+                {"plan": plan, "execute": True}, {"plan": [{"operation": "daemon.shutdown"}]},
+                {"plan": plan + [{"operation": "document.save"}]},
+                {"plan": [{"operation": "document.save", "lease_id": "l-ab12cd34ef56"}]},
+            )
+            for arguments in invalid:
+                with self.subTest(arguments=arguments):
+                    refused = self.bridge.call("batch_check", arguments)
+                    self.assertFalse(refused["success"])
+                    self.assertFalse(refused["outcome_unknown"])
+            translate.assert_not_called()
+        self.call.assert_not_called()
+        self.assertEqual(self.manager.mock_calls, [])
 
     def test_native_operations_preserve_write_context(self):
         from swcli.operation_schemas import validate_operation_request
@@ -223,6 +277,34 @@ class MCPStdioIntegrationTests(unittest.IsolatedAsyncioTestCase):
             env.pop(key,None)
         return StdioServerParameters(command=sys.executable,args=["-m","swcli","--endpoint",f"127.0.0.1:{daemon.server_address[1]}","mcp","serve"],env=env)
 
+    async def test_batch_check_stdio_reports_bindings_and_rejects_without_daemon_traffic(self):
+        from mcp import ClientSession
+        from mcp.client.stdio import stdio_client
+        daemon, captured = self.fake_daemon()
+        async with stdio_client(self.parameters(daemon)) as streams:
+            async with ClientSession(*streams, read_timeout_seconds=timedelta(seconds=15)) as session:
+                initialized = await session.initialize()
+                self.assertIn("batch_check", initialized.instructions)
+                plan = modeling_plan()
+                checked = await session.call_tool("batch_check", {"plan": plan})
+                self.assertFalse(checked.isError, checked.content)
+                self.assertEqual(json.loads(checked.content[0].text), checked.structuredContent)
+                report = checked.structuredContent["result"]
+                self.assertTrue(report["offline"])
+                self.assertFalse(report["executed"])
+                self.assertFalse(report["live_state_checked"])
+                self.assertEqual(report["step_count"], 3)
+                self.assertEqual(report["steps"][1]["bindings"], [
+                    {"parameter": "sketch_id", "step": 1, "field": "sketch.sketch_id"},
+                ])
+                plan[1]["parameters"]["sketch_id"]["$ref"]["step"] = 2
+                refused = await session.call_tool("batch_check", {"plan": plan})
+                self.assertTrue(refused.isError)
+                self.assertFalse(refused.structuredContent["outcome_unknown"])
+                self.assertTrue((await session.call_tool("batch_check", {"plan": "file.json"})).isError)
+                await session.send_ping()
+        self.assertEqual(captured, [])
+
     async def test_official_sdk_discovery_lifecycle_progress_errors_and_eof(self):
         from mcp import ClientSession
         from mcp.client.stdio import stdio_client
@@ -235,7 +317,7 @@ class MCPStdioIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     initialized=await session.initialize();self.assertEqual(initialized.serverInfo.name,"swcli")
                     discovered=(await session.list_tools()).tools
                     self.assertEqual([tool.name for tool in discovered],
-                                     ["status", "daemon_start", "daemon_stop", "capabilities", "execute"])
+                                     ["status", "daemon_start", "daemon_stop", "capabilities", "execute", "batch_check"])
                     self.assertEqual(discovered[1].inputSchema["properties"]["tray"]["enum"],
                                      ["auto", "on", "off"])
                     self.assertNotIn("swcli_", initialized.instructions)

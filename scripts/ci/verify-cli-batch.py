@@ -10,7 +10,7 @@ import time
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gate_support import unit_owned_native as owned
+from gate_support import batch_model_references, unit_owned_native as owned
 from gate_support.assembly_target_public_evidence import WireProxy
 from gate_support.assembly_target_public_plan import digest, durable, require
 from gate_support.step_periodic_launch import worker_python
@@ -113,7 +113,22 @@ def drive_references(root, endpoint, session, cli):
     return drive(root, endpoint, session, cli, references=True)
 
 
-def drive(root, endpoint, session, cli, *, references=False):
+def drive_model_references(root, endpoint, session, cli):
+    return drive(root, endpoint, session, cli, model=True)
+
+
+def drive_feature_references(root, endpoint, session, cli):
+    return drive(root, endpoint, session, cli, model=True, inspect_feature=True)
+
+
+def drive_polygon_references(root, endpoint, session, cli):
+    return drive(root, endpoint, session, cli, model=True, polygon=True)
+
+
+def drive(root, endpoint, session, cli, *, references=False, model=False, inspect_feature=False,
+          polygon=False, profile_gate=None):
+    if model:
+        batch_model_references._plan(inspect_feature, polygon, profile_gate)
     part = root / "batch.SLDPRT"
     require(cli("initial", "document", "list")["count"] == 0, "initial catalog not empty")
     created = cli("create", "document", "create", "--type", "part")["document"]
@@ -129,6 +144,10 @@ def drive(root, endpoint, session, cli, *, references=False):
     require(lease["document_id"] == doc and lease["session_id"] == session, "lease holder differs")
     token = lease["lease_id"]
     context = dict(document_id=doc, lease_id=token, session_id=session)
+    if model:
+        return batch_model_references.drive(root, endpoint, cli, part, context, stamp,
+                                            inspect_feature=inspect_feature, polygon=polygon,
+                                            profile_gate=profile_gate)
     wire_plan = REFERENCE_WIRE if references else PLAN
     durable(root / "plan.json", REFERENCE_PLAN if references else PLAN)
     requests = []
@@ -196,7 +215,7 @@ def native_x64(handle):
     return dict(process_machine=process.value, native_machine=native.value)
 
 
-def run_host(root, scenario, prefix):
+def run_host(root, scenario, prefix, *, cleanup_batch=False):
     import win32api
     import win32event
     import win32process
@@ -227,7 +246,9 @@ def run_host(root, scenario, prefix):
         durable(root / (label + ".intent.json"), cmd)
         path = root / (label + ".json")
         with path.open("xb") as out, (root / (label + ".stderr")).open("xb") as err:
-            code = subprocess.run(cmd, env=env, stdout=out, stderr=err, timeout=410 if label == "batch" else 140).returncode
+            batch_timeout = 530 if scenario is drive_feature_references else 410
+            code = subprocess.run(cmd, env=env, stdout=out, stderr=err,
+                                  timeout=batch_timeout if label == "batch" else 140).returncode
         durable(root / (label + ".exit.json"), code)
         value = json.loads(path.read_bytes())
         require((code == expected or (expected is None and code == 1))
@@ -276,7 +297,8 @@ def run_host(root, scenario, prefix):
         errors = report["cleanup_errors"]
         if ready:
             # On a failed verification discard only our own known document.
-            if "first_error" in report and scenario in (drive, drive_references):
+            if "first_error" in report and (cleanup_batch or scenario in (
+                    drive, drive_references, drive_model_references, drive_feature_references, drive_polygon_references)):
                 try:
                     for opened, closed in (("create", "close"), ("reopen", "finish")):
                         receipt = root / (opened + ".json")
@@ -330,8 +352,12 @@ def run_host(root, scenario, prefix):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--references", action="store_true", help="verify text property references and save/reopen")
+    cases = parser.add_mutually_exclusive_group()
+    cases.add_argument("--model-references", action="store_true", help="verify rectangle ID binding and persisted boss")
+    cases.add_argument("--references", action="store_true", help="verify text property references and save/reopen")
     args = parser.parse_args()
+    if args.model_references:
+        return run_host(args.output, drive_model_references, "batch")
     return run_host(args.output, drive_references if args.references else drive, "batch")
 
 

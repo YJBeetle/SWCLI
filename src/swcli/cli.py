@@ -12,7 +12,7 @@ import uuid
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
-from . import PROTOCOL_VERSION, __version__, assembly_pose
+from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view
 from .hosts import (
     RENDER_VIEWS,
     doctor_windows_host,
@@ -256,11 +256,20 @@ def build_parser() -> argparse.ArgumentParser:
             help="active l-... lease token for this document operation",
         )
 
+    batch_check = subcommands.add_parser(
+        "batch-check", help="check a rectangle, polygon, capsule or text property plan offline, without sending requests",
+        description="Check a front rectangle, polygon or horizontal capsule extrusion plan or text property plan offline. "
+                    "No execution, document lookup, lease or live state check.",
+    )
+    batch_check.add_argument("plan", help="local UTF-8 JSON file or - for standard input")
+    batch_check.add_argument("--json", action="store_true", dest="as_json")
+
     batch = subcommands.add_parser(
-        "batch", help="run lease-guarded operations on one document, stopping on first error",
+        "batch", help="run a batch under one document lease, stopping on first error",
         description="Run a JSON array of {operation, parameters?, expected_update_stamp?} "
-                    "in order under one existing lease. Text property plans can reference an earlier "
-                    "property.evaluated_value with $ref. No retries or rollback.",
+                    "in order under one existing lease. Use $ref for an earlier property.evaluated_value "
+                    "or a front rectangle or polygon's sketch.sketch_id in the next extrusion. Only a rectangle "
+                    "plan may bind feature.feature_id to feature.inspect. No retries or rollback.",
     )
     batch.add_argument("plan", help="local UTF-8 JSON file or - for standard input")
     add_document_selector(batch, require_id=True, require_stamp=True)
@@ -269,6 +278,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     drawing_parser = subcommands.add_parser("drawing", help="work with drawing views and table instances")
     drawing_commands = drawing_parser.add_subparsers(dest="drawing_command", required=True)
+    view_actions = drawing_commands.add_parser("view", help="one generated plate right view").add_subparsers(
+        dest="view_action", required=True)
+    for action in ("insert", "position", "move"):
+        view_parser = view_actions.add_parser(action)
+        view_parser.add_argument("source_document_id", help="read-only source part document ID")
+        if action == "move":
+            view_parser.add_argument("--sheet", required=True)
+            view_parser.add_argument("--view", required=True)
+            view_parser.add_argument("--snapshot-id", required=True)
+        add_document_selector(view_parser, require_stamp=True, require_id=True)
+        add_lease_token(view_parser, required=True)
+        view_parser.add_argument("--json", action="store_true", dest="as_json")
     views_parser = drawing_commands.add_parser("standard-views", help="insert verified standard views of a saved model")
     views_parser.add_argument("source_document_id", help="explicit source d-... document ID")
     views_parser.add_argument("--configuration", required=True)
@@ -741,6 +762,17 @@ def build_parser() -> argparse.ArgumentParser:
     sketch_list_parser.add_argument("--max-sketches", type=int, default=1000)
     add_document_selector(sketch_list_parser)
     sketch_list_parser.add_argument("--json", action="store_true", dest="as_json")
+    constrained = sketch_commands.add_parser(
+        "line-constraints", help="create the fixed front two-line sketch with horizontal and vertical relations")
+    add_document_selector(constrained, require_stamp=True, require_id=True)
+    add_lease_token(constrained, required=True)
+    constrained.add_argument("--plane", choices=("front",), required=True)
+    constrained.add_argument("--json", action="store_true", dest="as_json")
+    directions = sketch_commands.add_parser(
+        "line-constraints-inspect", help="check the fixed two-line profile and read its solved endpoints")
+    directions.add_argument("sketch_id")
+    add_document_selector(directions, require_id=True)
+    directions.add_argument("--json", action="store_true", dest="as_json")
     sketch_inspect_parser = sketch_commands.add_parser(
         "inspect", help="read a registered sketch without editing it"
     )
@@ -1069,15 +1101,15 @@ def build_parser() -> argparse.ArgumentParser:
     revolve_parser.add_argument("--json", action="store_true", dest="as_json")
 
     plate = feature_commands.add_parser(
-        "two-hole-plate", help="create a front 20 x 10 mm two-hole profile and 10 mm blind boss")
+        "two-hole-plate", help="create a centered front two-hole plate, sides 10 to 200 mm, depth 1 to 50 mm")
     add_document_selector(plate, require_stamp=True, require_id=True)
     add_lease_token(plate, required=True)
     plate.add_argument("--plane", choices=("front",), required=True)
     plate.add_argument("--lower-left-mm", type=_strict_json, required=True, help='{"x":-10,"y":-5}')
     plate.add_argument("--upper-right-mm", type=_strict_json, required=True, help='{"x":10,"y":5}')
     plate.add_argument("--holes", type=_strict_json, required=True,
-                       help="JSON array of center_mm and radius_mm for (4,2,r1), (-3,-1,r2)")
-    plate.add_argument("--depth-mm", type=float, required=True)
+                       help="two center_mm and radius_mm entries, descending X then Y, radii 1 to 25, minimum gap 1 mm")
+    plate.add_argument("--depth-mm", type=float, required=True, help="blind depth from 1 through 50 mm")
     plate.add_argument("--json", action="store_true", dest="as_json")
 
     extrude_parser = feature_commands.add_parser(
@@ -1226,6 +1258,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(json.dumps(load_schema(args.schema), ensure_ascii=False, indent=2))
         return 0
 
+    if args.command == "batch-check":
+        return _check_batch(args)
+
     if args.command == "batch":
         return _run_batch(args)
 
@@ -1300,10 +1335,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "error": {"type": error_type, "message": error_message},
             }
         else:
-            if operation in assembly_pose.OPERATIONS:
+            if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS):
                 from .daemon.documents import DEFAULT_SESSION_ID
                 try:
-                    assembly_pose.validate_reply(operation, response, dict(
+                    (drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, response, dict(
                         request_id=request_id, parameters=parameters, session_id=args.session or DEFAULT_SESSION_ID,
                         document_id=document_id, expected_update_stamp=expected_update_stamp))
                 except Exception as exc:
@@ -1358,45 +1393,49 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     return 2
 
 
-_MAX_BATCH_BYTES = 1024 * 1024
-_MAX_BATCH_STEPS = 256
-
-
 def _read_batch(args: argparse.Namespace):
-    from .sdk import BatchStep
+    from .sdk.batch_check import MAX_BATCH_BYTES, parse_batch_plan
 
     if args.request_id is not None:
         raise ValueError("--request-id is for a single request. Batch steps get independent IDs")
     if args.plan == "-":
-        raw = sys.stdin.buffer.read(_MAX_BATCH_BYTES + 1)
+        raw = sys.stdin.buffer.read(MAX_BATCH_BYTES + 1)
     else:
         with open(args.plan, "rb") as stream:
-            raw = stream.read(_MAX_BATCH_BYTES + 1)
-    if len(raw) > _MAX_BATCH_BYTES:
+            raw = stream.read(MAX_BATCH_BYTES + 1)
+    if len(raw) > MAX_BATCH_BYTES:
         raise ValueError("batch plan exceeds 1 MiB")
     plan = _strict_json(raw.decode("utf-8-sig"))
     # Reject escaped, unpaired surrogates before translating any paths.
     json.dumps(plan, ensure_ascii=False).encode("utf-8")
-    if not isinstance(plan, list) or not 1 <= len(plan) <= _MAX_BATCH_STEPS:
-        raise ValueError(f"expected an array of 1–{_MAX_BATCH_STEPS} batch steps")
-
-    steps = []
-    for number, item in enumerate(plan, 1):
-        if not isinstance(item, dict) or set(item) - {"operation", "parameters", "expected_update_stamp"}:
-            raise ValueError(f"step {number}: expected an object with only operation, parameters, expected_update_stamp")
-        operation = item.get("operation")
-        parameters = item.get("parameters", {})
-        if not isinstance(operation, str) or not operation or not isinstance(parameters, dict):
-            raise ValueError(f"step {number}: expected an operation name and a parameters object")
-        stamp = item.get("expected_update_stamp")
-        if "expected_update_stamp" in item:
-            if type(stamp) is not int or stamp < 0:
-                raise ValueError(f"step {number}: expected_update_stamp must be a nonnegative integer")
-            if number == 1 and stamp != args.expected_update_stamp:
-                raise ValueError("step 1: expected_update_stamp conflicts with --if-update-stamp")
-        translate_parameter_paths(parameters)
-        steps.append(BatchStep(operation, parameters, stamp))
+    steps = parse_batch_plan(plan)
+    if args.command == "batch":
+        if steps[0].expected_update_stamp not in (None, args.expected_update_stamp):
+            raise ValueError("step 1: expected_update_stamp conflicts with --if-update-stamp")
+        for step in steps:
+            translate_parameter_paths(step.parameters)
     return steps
+
+
+def _check_batch(args: argparse.Namespace) -> int:
+    from .sdk import check_batch
+
+    try:
+        summary = check_batch(_read_batch(args))
+    except (ValueError, TypeError, OverflowError, RecursionError, OSError) as exc:
+        _print_action_result(dict(action="batch.check", ok=False, offline=True, executed=False,
+                                  live_state_checked=False, error=dict(type="InvalidBatch", message=str(exc))),
+                             args.as_json)
+        return 2
+    if args.as_json:
+        print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        print("Offline batch check passed. No requests sent or live state checked.")
+        for step in summary["steps"]:
+            print(f"{step['step']}. {step['operation']} (stamp: {step['stamp_source']})")
+            for binding in step["bindings"]:
+                print(f"   {binding['parameter']} <- step {binding['step']} {binding['field']}")
+    return 0
 
 
 def _run_batch(args: argparse.Namespace) -> int:
@@ -1826,6 +1865,16 @@ def _typed_operation(
             args.expected_update_stamp,
             getattr(args, "lease_id", None),
         )
+    if args.command == "sketch" and args.sketch_command in ("line-constraints", "line-constraints-inspect"):
+        from .operation_schemas import validate_operation_request
+
+        operation = "sketch." + args.sketch_command
+        writing = args.sketch_command == "line-constraints"
+        params = dict(plane=args.plane) if writing else dict(sketch_id=args.sketch_id)
+        lease = args.lease_id if writing else None
+        validate_operation_request(operation, params, document_id=args.document_id,
+                                   expected_update_stamp=args.expected_update_stamp, lease_id=lease)
+        return operation, params, args.as_json, args.document_id, args.expected_update_stamp, lease
     if args.command == "sketch" and args.sketch_command == "inspect":
         return (
             "sketch.inspect",
@@ -2089,6 +2138,12 @@ def _typed_operation(
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "drawing":
+        if args.drawing_command == "view":
+            parameters = dict(source_document_id=args.source_document_id)
+            if args.view_action == "move":
+                parameters.update(sheet=args.sheet, view=args.view, snapshot_id=args.snapshot_id)
+            return (f"drawing.view.{args.view_action}", parameters, args.as_json,
+                    args.document_id, args.expected_update_stamp, args.lease_id)
         if args.drawing_command == "sheet":
             parameters = ({"sheet": args.sheet, "expected_current_sheet": args.expected_current_sheet}
                           if args.sheet_command == "activate" else {})
@@ -2548,6 +2603,10 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         return
     state = "ok" if payload["ok"] else "failed"
     print(f"SWCLI {payload['action']}: {state}")
+    if payload["ok"] and payload["action"] in drawing_view.OPERATIONS:
+        print(f"{payload['sheet']} / {payload['view']} (m): {payload['position_m']}")
+        if payload.get("snapshot_id") and payload["action"] == drawing_view.POSITION:
+            print("Snapshot:", payload["snapshot_id"])
     if payload["ok"] and payload["action"].startswith("drawing.sheet."):
         if payload["action"] == "drawing.sheet.list":
             for name in payload["sheet_names"]:
@@ -2559,6 +2618,9 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         print(f"Open mode: {mode['actual']} (requested: {mode['requested']})")
     if payload.get("error"):
         print(f"{payload['error']['type']}: {payload['error']['message']}")
+        if payload["action"] in drawing_view.WRITES and (
+                payload.get("mutation", {}).get("may_have_changed") or payload.get("outcome_unknown")):
+            print("SOLIDWORKS may have modified the open drawing.")
         if (payload["action"] in ("assembly.pose.move", "assembly.mates.create", "assembly.mates.edit", "assembly.mates.delete", "assembly.mates.suppress")
                 and (payload.get("mutation", {}).get("may_have_changed") or payload.get("outcome_unknown"))):
             print("SOLIDWORKS may have modified the open assembly.")

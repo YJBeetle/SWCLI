@@ -49,8 +49,14 @@ def _put(component, detached):
     component.Transform2 = detached
 
 
-def move_once(app, output, call, case, live, baseline, *, asymmetric=False):
+def move_once(app, output, call, case, live, baseline, *, asymmetric=False, gate=None):
     """No externally selected source, component, angle, transform or destination."""
+    if gate is None:
+        require(case["mated"]["reopen"]["result"]["refused"] is True, "missing mate control")
+    else:
+        from .reopened_pose import Guard
+        require(type(gate) is Guard and gate.witness is baseline and not asymmetric and "mated" not in case,
+                "invalid reopen authority")
     require(isinstance(baseline, Witness) and "move" not in case, "missing or consumed observation")
     filename = "plate.SLDPRT" if asymmetric else "cylinder.SLDPRT"
     free, source, moved = (output / name for name in ("free.SLDASM", filename, "moved.SLDASM"))
@@ -59,7 +65,7 @@ def move_once(app, output, call, case, live, baseline, *, asymmetric=False):
     preview = case["free"]["reopen"]["result"]
     require(assembly == free and part_path == source and target == names[1]
             and tuple(case["free"]["names"]) == names and delta == motion and angle == 90.
-            and preview["prior_references_checked"] is True and case["mated"]["reopen"]["result"]["refused"] is True
+            and preview["prior_references_checked"] is True
             and hashes == (preview["assembly_sha256"], preview["source_sha256"]), "unexpected generated fixture")
     if asymmetric:
         identity = [1., 0., 0., 0., 1., 0., 0., 0., 1.]
@@ -140,12 +146,17 @@ def move_once(app, output, call, case, live, baseline, *, asymmetric=False):
         else:
             raise RuntimeError("invalid writer control accepted")
     pair, refs = sample(doc, part, free, "before", baseline.references, stamp=stamp)
+    if gate is not None:
+        ticket = gate.issue(app, doc, part, stamp, pair, frame)
     detached = mates.read(utility, "CreateTransform", _variant("double-array", tuple(expected)))
     frame["candidate_points_m"] = _points(utility, detached, expected)
 
     def commit():
         _match(_numbers(mates.read(detached, "ArrayData"), 16, "move transform"), expected)
         current, _ = sample(doc, part, free, "commit", refs, prior=pair, stamp=stamp)
+        if gate is not None:
+            gate.consume(ticket, app, doc, part, stamp, current, frame)
+            inputs()
         destination()
         frame["attempted"] = True
         native_call("component-move", SETTER, lambda: _put(current[1].native, detached))
@@ -159,6 +170,10 @@ def move_once(app, output, call, case, live, baseline, *, asymmetric=False):
 
     def save():
         sample(doc, part, free, "rebuilt", refs, prior=pair)
+        if gate is not None:
+            rebuilt = frame["rebuilt"]["assembly"]
+            require(rebuilt["modified"] is True and rebuilt["update_stamp"] > stamp,
+                    "reopened writer did not advance")
         destination()
         inputs()
         require_active_assembly(app, doc)

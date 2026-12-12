@@ -186,6 +186,12 @@ inspect the drawing and its active tab again before deciding how to proceed.
 
 ### Run an ordered batch
 
+For text property plans and front-plane extrusions of a centered
+rectangle, a simple polygon or a horizontal capsule, use
+`swcli batch-check PLAN.json --json` first. This offline check reports the
+reference edges and stamp sources without accessing the daemon. It does
+not check live state, create a lease or authorize execution.
+
 Use `swcli batch` with a trusted local plan and an existing document lease.
 For example, save this UTF-8 JSON array as `review.json` to add a document
 property and save the document. Replace the sample handles and stamp below
@@ -204,7 +210,7 @@ swcli --session bracket batch review.json --document d-ab12cd --lease l-ab12cd34
 
 Pass `-` instead of the filename to read standard input. A CLI plan contains
 1–256 steps and is limited to 1 MiB. Each step names one catalog operation
-that supports both a selected document and a lease. Check its parameter
+that supports a selected document. Writes must support a lease. Check its parameter
 schema with `swcli capabilities --operation NAME --json`. Omitted
 `parameters` default to `{}`. The only other step field is an optional
 nonnegative integer `expected_update_stamp`. The first step must agree with
@@ -220,10 +226,30 @@ for every set. Keep both properties in the same scope and configuration.
 A failed, cached, linked or unresolved source blocks the copy. Check the
 [SDK example](sdk.md#ordered-batches) before using a reference.
 
+For a separate modeling plan, a centered front `sketch.rectangle` may supply
+`{"$ref":{"step":1,"field":"sketch.sketch_id"}}` as the next
+`feature.extrude` step's `sketch_id`. Specify only `plane`, `width_mm` and
+`height_mm` for the rectangle and `sketch_id` and `depth_mm` for the boss.
+An optional third step `feature.inspect` accepts only
+`{"$ref":{"step":2,"field":"feature.feature_id"}}` as its `feature_id`.
+The read must confirm the same boss, blind depth and unchanged state.
+Let later stamps chain automatically. Either path may end with `document.save`.
+
+A second modeling plan starts with `sketch.polygon` on `front`. Use an
+ordered `vertices_mm` array of 3–64 objects with literal `x` and `y` in mm.
+Use one simple cycle without repeating the first vertex. Follow it with
+the same referenced `feature.extrude` and optionally `document.save`.
+Only the rectangle plan allows the extra inspection step.
+
+A [horizontal capsule](#horizontal-capsule) may also supply its sketch ID
+to the immediately following blind extrusion. Use `sketch.contour` with
+`plane`, `start_mm` and `segments` as step 1 and the same sketch binding
+and literal depth in step 2. Only an optional save may follow.
+
 The CLI uses [the SDK batch dispatcher](sdk.md#ordered-batches). It validates
 the entire plan locally before sending requests. Each step has a separate
-request ID and timeout. The daemon checks session, lease and stamp on each
-call. Global `--request-id` is unavailable for a batch. The CLI never renews
+request ID and timeout. The daemon checks session and stamp on every
+call. Only writes send the lease token. Global `--request-id` is unavailable for a batch. The CLI never renews
 the lease, refreshes a stale stamp or retries a step. Release the lease when
 finished. Other clients and GUI actions can still affect the session.
 

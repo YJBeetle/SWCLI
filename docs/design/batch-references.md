@@ -1,4 +1,6 @@
-# Batch property references
+# Batch references
+
+## Text properties
 
 The development CLI and `Client.execute_batch` resolve these references locally.
 For example, the following plan creates Source and copies its evaluated text into
@@ -21,7 +23,7 @@ number starts at one and must point strictly backwards. The field name is
 fixed. The entire value is replaced once, without interpreting strings as
 templates. The daemon receives only normal operation requests.
 
-## Limits and failure behavior
+### Property limits and failure behavior
 
 - A reference plan accepts 1–256 property add/set steps including an optional
   final save. Adds use text. A set requires a literal `expected_value`. Check
@@ -48,6 +50,137 @@ templates. The daemon receives only normal operation requests.
   steps `not_executed`. An earlier change may persist. The dispatcher never
   retries a request or rolls back. Plans without references retain the existing
   batch behavior.
+
+## Document identity for modeling plans
+
+The first verified sketch binds the part path and title for the rest of
+the plan. A plan ending in `document.save` requires an existing path. If
+the sketch reports an unnamed part, the sketch may already exist in
+memory and the client stops before extrusion. Omit the save to model an
+unnamed part. Offline validation cannot inspect the part's path.
+
+The extrusion must report the same part. The optional inspection and the
+save's **pre-save** `document` snapshot must match the verified boss's
+part and update stamp. A conflicting save receipt is retained with
+`outcome_unknown`. Check the part before attempting further writes.
+The clean `document_after` snapshot may have a different update stamp.
+
+## Rectangle to blind boss
+
+Use an already open, writable part. Acquire its lease and read its update
+stamp in the same session. For an optional final save the part must already
+have a native path. A save persists all outstanding changes to that part.
+For a first trial use a blank part saved to a new file.
+
+```json
+[
+  {"operation":"sketch.rectangle","parameters":{"plane":"front","width_mm":40,"height_mm":30}},
+  {"operation":"feature.extrude","parameters":{
+    "sketch_id":{"$ref":{"step":1,"field":"sketch.sketch_id"}},"depth_mm":10}},
+  {"operation":"feature.inspect","parameters":{
+    "feature_id":{"$ref":{"step":2,"field":"feature.feature_id"}}}},
+  {"operation":"document.save"}
+]
+```
+
+Run `swcli --session SESSION batch PLAN.json --document DOC --lease LEASE --if-update-stamp STAMP --json`.
+The two writes must appear first in this order with exactly the parameters
+shown. Width, height and depth are positive numeric literals in millimeters.
+The rectangle is centered at the origin. The extrusion uses the normal
+direction and default merge behavior. Inspection and save are independently
+optional. The original direct extrusion-to-save path remains available.
+
+The daemon receives the sketch handle from the first verified response.
+Each later operation must use its predecessor's observed stamp. Later literal
+stamps are rejected during preflight. Session, document, endpoint and lease
+remain fixed. The client verifies the rectangle bounds and returned handle,
+then checks the consumed sketch ID, new boss ID, native definition and rebuild
+before allowing another step. A failure can leave a sketch or boss in memory.
+Inspect the individual responses before recovery. The document ID is always
+literal. Property copies and modeling use separate plans.
+
+The only allowed batch read is step 3 above. It takes just the second
+step's returned `feature.feature_id`, never a literal ID, another field,
+a nested path or a handle from another batch. The client sends the same
+session, document and post-extrusion stamp. The read contract excludes a
+lease token. The client compares the observed ID, name and boss type with
+the extrusion receipt and checks a merged blind depth (within 0.000001 mm),
+normal direction, sketch start, no draft and no thin wall. The observation
+must show the same configuration and unedited state before and after reading,
+with the original dirty part and unchanged stamp. The optional save uses
+this stamp and the original lease. If inspection fails validation, no save
+is sent. A read does not renew the lease or guarantee a subsequent save.
+
+On a dedicated hosted Windows x64 runner, use the installed wheel and
+`python -I scripts/ci/verify-cli-batch.py --model-references --output OUTPUT`
+with a fresh direct child of `RUNNER_TEMP`. This trial records the three
+public requests, closes the saved part, reopens it read-only in the same
+daemon and rejects the old handles. It verifies newly discovered sketch
+ownership, four edges, blind depth, volume, area and centroid. Portable
+tests simulate this trial and provide no native acceptance on their own.
+
+To run the four-step trial separately, use
+`python -I scripts/ci/verify-batch-feature-reference.py --output OUTPUT`
+in the same hosted environment with a different fresh directory. Its wire
+observer checks the inspection request against the live extrusion receipt
+and verifies the native definition before forwarding the save. The reader
+rediscovers the boss and compares the persisted definition and identity
+fields under a fresh handle. Keep `wire/`, `batch.json`, `definition.json`,
+the part and `report.json` together for review.
+
+## Front polygon to blind boss
+
+Use the same explicit document, lease and stamp as the rectangle plan.
+For example, save this L-shaped profile plan as `ell.json`.
+
+```json
+[
+  {"operation":"sketch.polygon","parameters":{"plane":"front","vertices_mm":[
+    {"x":-10,"y":-5},{"x":10,"y":-5},{"x":10,"y":0},
+    {"x":-5,"y":0},{"x":-5,"y":10},{"x":-10,"y":10}
+  ]}},
+  {"operation":"feature.extrude","parameters":{
+    "sketch_id":{"$ref":{"step":1,"field":"sketch.sketch_id"}},"depth_mm":10}},
+  {"operation":"document.save"}
+]
+```
+
+Run `swcli batch-check ell.json --json` offline. The Python SDK accepts
+`check_batch(parse_batch_plan(plan))` and the MCP `batch_check` tool takes
+the decoded array in `plan`. Only the guarded live batch runs the writes.
+
+Supply 3–64 ordered `{"x": …, "y": …}` vertices in sketch-local mm on the
+front plane. The last edge closes implicitly. Either winding and concave
+corners are supported. The [polygon validator](polygon-sketch.md) rejects
+self-intersections, touching edges, repeated or redundant collinear corners
+and tolerance-ambiguous geometry. Multiple loops, holes, arbitrary paths
+and a subsequent batch `feature.inspect` are outside this plan. Only the
+final save may be omitted.
+
+The client checks the exact vertex order echoed by the native polygon
+operation and its single closed edge cycle before forwarding its sketch ID.
+As for rectangles, the next operation uses the previous document stamp.
+A rejected receipt blocks further steps without undoing earlier writes.
+
+For the dedicated Windows x64 trial, run
+`python -I scripts/ci/verify-batch-polygon-reference.py --output OUTPUT`
+with the installed wheel and a new direct child of `RUNNER_TEMP`.
+The gate verifies the three public requests, closes the saved part, reopens
+it read-only and checks six profile edges, ownership, fresh handles, the
+blind boss definition, document health and unchanged saved bytes. The
+two arms have a combined area of 150 mm² and perimeter of 70 mm. For a
+10 mm depth the expected single solid has volume 1500 mm³, surface area
+1000 mm² and centroid (−2.5, 0, 5) mm. Earlier [polygon trials](../releases/v0.1.0a14.md)
+cover the individual operations. Keep the native batch results separate
+from those earlier trials.
+
+## Horizontal capsule to blind boss
+
+Use the [capsule reference plan](batch-contour.md) for a front-plane
+`sketch.contour` with two straight sides and two semicircular ends.
+It supplies `sketch.sketch_id` to the immediately following blind
+extrusion. Only an optional save may follow. The rectangle inspection
+step is unavailable in this sequence.
 
 ## Verification
 

@@ -14,6 +14,13 @@ def planned(name):
             ("circle-move-x", "SetSystemValue3.x"),
             ("circle-move-y", "SetSystemValue3.y"),
         ]
+    if name == "constraints":
+        return "line-constraints", [
+            ("constraints-" + route + "-create-lines", method + "-" + role)
+            for route in ("cli", "sdk", "mcp")
+            for method in ("CreateLine", "AddRelation")
+            for role in ("horizontal", "vertical")
+        ]
     if name == "plate":
         return "two-hole-plate", [
             ("plate-" + route + "-create-plate", method)

@@ -143,6 +143,7 @@ class DocumentRegistry:
     ) -> None:
         self.app = app
         self._clock = clock
+        self.view_generation: Optional[Dict[str, Any]] = None
         self.pose_generation: Optional[Dict[str, Any]] = None
         self._entries: Dict[str, DocumentEntry] = {}
         self._ids_by_key: Dict[tuple[Any, ...], str] = {}

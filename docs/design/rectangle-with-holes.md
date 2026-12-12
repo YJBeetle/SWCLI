@@ -83,9 +83,33 @@ exited 0 with no forced cleanup. This run predates the public operation.
 
 ## Public candidate
 
-`feature.two-hole-plate` creates the example sketch and its blind boss in
-one request. Only the exact ordered dimensions below are accepted. Start
-with an active, blank, unsaved, writable single-configuration part on native
+`feature.two-hole-plate` creates the sketch and its blind boss in one
+request. The original example below remains valid. CLI, SDK and MCP share
+the same millimeter parameters and geometric limits.
+
+* Use the front plane and specify a finite blind depth from 1 through 50 mm
+  inclusive. Fractional millimeters are allowed. Center the rectangle on the
+  origin. For width W and height H use corners (−W/2, −H/2) and (W/2, H/2).
+  Each side can range from 10 through 200 mm.
+* Supply exactly two circular holes with radii from 1 through 25 mm.
+  List the larger X coordinate first. For equal X, list the larger Y first.
+* Keep each center at least its radius plus 1 mm from all four edges.
+  The center distance must be at least the sum of the radii plus 1 mm.
+  For a symmetric pair with center distance S, use (S/2, 0) and (−S/2, 0).
+  Unequal radii, vertical pairs and offset pairs are supported too.
+
+Use `--depth-mm` on the CLI or `depth_mm` in SDK and MCP requests. This
+parameter is required. The examples below use 10 mm. To create the same
+profile at a different depth, change that value before creation on a fresh
+blank part. This range applies only to creation, with extrusion along +Z.
+
+For net sketch area A, perimeter P including both circles and requested
+depth d, the expected volume is Ad and the surface area is 2A + Pd.
+The XY centroid stays at the sketch centroid and Z is d/2. The far plane
+must be at Z = d, and each cylindrical wall must have area 2πrd for its
+own radius r. All four side areas must scale with depth.
+
+Start with an active, blank, unsaved, writable single-configuration part on native
 Windows SOLIDWORKS 2025 SP5. Clear selections and finish any active command
 or sketch edit. In the same session, take `DOC` from `document create --type
 part`, `LEASE` from `document lease acquire --document "$DOC"`, and `STAMP`
@@ -132,3 +156,47 @@ request, binds native calls to each successful request, inspects the
 absorbed sketch, boss, faces and solid metrics, saves once and rediscovers
 the model after a read-only reopen. Check the supervisor's daemon and CAD
 exit codes separately. Public Windows execution remains pending.
+
+### Parameterized Windows verification
+
+The original size matrix keeps the 10 mm depth. Run this separately with
+a new directory under the runner temporary root.
+
+```powershell
+python -I scripts/ci/verify-public-plate-sizes.py --output "$env:RUNNER_TEMP\public-plate-sizes"
+```
+
+| Client | Width × height (mm) | First hole (x, y, radius) | Second hole (x, y, radius) |
+| --- | --- | --- | --- |
+| CLI | 40 × 20 | (12, 0, 3) | (−12, 0, 3) |
+| SDK | 57.5 × 32 | (15, 6, 4.5) | (−9, −5, 2.5) |
+| MCP | 30 × 50 | (0, 14, 5) | (0, −10, 4) |
+
+The CLI first sends a stale update stamp. MCP first tries a 0.5 mm
+web and a 0.5 mm edge clearance. Each refusal must leave the document
+unchanged. The three valid requests must account for all 21 traced
+geometry edits in one worker. The verifier independently recomputes the
+expected sketch, plane and cylinder locations, areas, volume and centroid
+before saving and after reopening each part read-only. Inspect the raw
+client replies and host exits alongside the three case summaries. The
+parameterized cases still require native execution.
+
+### Blind depth verification
+
+Use a separate new directory and the matching installed wheel on the same
+kind of idle native x64 Windows runner with MCP dependencies.
+
+```powershell
+python -I scripts/ci/verify-public-plate-depths.py --output "$env:RUNNER_TEMP\public-plate-depths"
+```
+
+Each route repeats the size matrix geometry above with only depth changed.
+CLI and MCP exercise the lower limit of 1 mm on different plates. The
+typed SDK exercises the upper limit of 50 mm. MCP also submits depths of
+0.99 and 50.01 mm. Both must fail without changing the document. The
+stale-stamp, web and edge controls still run. All 21 native geometry edits
+must belong to the three successful requests. Check the blind depth in
+the feature definition, mass properties and faces before saving and on
+actual read-only reopen. Require clean daemon and CAD exits separately.
+These depth cases are prepared for Windows verification. Offline checks
+alone do not establish native results.

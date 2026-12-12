@@ -1,0 +1,440 @@
+{
+  "single/generate": {
+    "worker_sha256": "b787e60813b74eae0fd26c95dea9726781b7552aab706400f8b56224337cc3ec",
+    "excerpt": {
+      "case": "generate",
+      "business_complete": true,
+      "success": true,
+      "fixture_sha256": {
+        "drilled-plate.SLDPRT": "7b6e8067536fe74e81337556ee6f7ea91372ad1c882cbe6d5e3b7f7c36133a60",
+        "drilled-plate.SLDDRW": "b0048abb19bd1807b0cbb40b4f8991d032f593a6af4d7694f18ba5fd51c79186"
+      },
+      "events": [
+        {
+          "event": "single-right-view",
+          "result": {
+            "sheet": {
+              "name": "Sheet1",
+              "properties": [
+                6.0,
+                13.0,
+                2.0,
+                1.0,
+                0,
+                0.297,
+                0.21,
+                1
+              ],
+              "unit": "meter",
+              "format_path": "*.drt",
+              "format_available": false,
+              "projection": "third-angle"
+            },
+            "views": [
+              {
+                "name": "Drawing View1",
+                "path": "D:\\a\\_temp\\v03-view-next\\single\\fixtures\\drilled-plate.SLDPRT",
+                "unit": "meter",
+                "coordinate_system": "sheet",
+                "configuration": "Default",
+                "position": [
+                  0.1485,
+                  0.125
+                ],
+                "scale": [
+                  2.0,
+                  1.0
+                ],
+                "role": "right"
+              }
+            ]
+          }
+        },
+        {
+          "event": "save-drawing",
+          "result": {
+            "output": "D:\\a\\_temp\\v03-view-next\\single\\fixtures\\drilled-plate.SLDDRW",
+            "api_saved": true
+          }
+        }
+      ]
+    }
+  },
+  "single/view-reader": {
+    "worker_sha256": "4d9e3de1de6ec9bc1b5f104cd0d75b951f464f6c140eea27a611edcf5866b7f3",
+    "excerpt": {
+      "case": "view-reader",
+      "business_complete": true,
+      "success": true,
+      "fixture_sha256": {
+        "drilled-plate.SLDPRT": "7b6e8067536fe74e81337556ee6f7ea91372ad1c882cbe6d5e3b7f7c36133a60",
+        "drilled-plate.SLDDRW": "b0048abb19bd1807b0cbb40b4f8991d032f593a6af4d7694f18ba5fd51c79186"
+      },
+      "events": [
+        {
+          "event": "OpenDoc7.return",
+          "file": "drilled-plate.SLDDRW",
+          "receipt": {
+            "open_mode": {
+              "actual_read_only": true
+            }
+          }
+        },
+        {
+          "event": "view-preflight",
+          "snapshot": {
+            "sheet": {
+              "name": "Sheet1",
+              "properties": [
+                6.0,
+                13.0,
+                2.0,
+                1.0,
+                0,
+                0.297,
+                0.21,
+                1
+              ],
+              "unit": "meter",
+              "format_path": "*.drt",
+              "format_available": false,
+              "projection": "third-angle"
+            },
+            "views": [
+              {
+                "name": "Drawing View1",
+                "path": "D:\\a\\_temp\\v03-view-next\\single\\fixtures\\drilled-plate.SLDPRT",
+                "unit": "meter",
+                "coordinate_system": "sheet",
+                "configuration": "Default",
+                "position": [
+                  0.1485,
+                  0.125
+                ],
+                "scale": [
+                  2.0,
+                  1.0
+                ],
+                "role": "right",
+                "native_type": 7,
+                "position_locked": false,
+                "alignment": 0,
+                "base": null,
+                "dependent_count": 0,
+                "use_sheet_scale": true,
+                "use_parent_scale": false,
+                "scale_decimal": 2.0
+              }
+            ]
+          },
+          "context": {
+            "tabs": {
+              "sheet_names": [
+                "Sheet1"
+              ],
+              "current_sheet": "Sheet1",
+              "update_stamp": 103
+            }
+          }
+        }
+      ]
+    }
+  },
+  "single/view-reopen": {
+    "worker_sha256": "96af0d46c5fa459d9e0acdfbeac68d30eddb753090a9a2abd9d0ba9fefa1262c",
+    "excerpt": {
+      "case": "view-reopen",
+      "business_complete": true,
+      "success": true,
+      "fixture_sha256": {
+        "drilled-plate.SLDPRT": "7b6e8067536fe74e81337556ee6f7ea91372ad1c882cbe6d5e3b7f7c36133a60",
+        "drilled-plate.SLDDRW": "b0048abb19bd1807b0cbb40b4f8991d032f593a6af4d7694f18ba5fd51c79186"
+      },
+      "moved_sha256": "904ad7fbf07a793ff9e8a6099e98f20d6d2efcbe76a7d827ba82601dfa2f1f87",
+      "events": [
+        {
+          "event": "move-open",
+          "file": "drilled-plate-right-1mm.SLDDRW",
+          "receipt": {
+            "open_mode": {
+              "actual_read_only": true
+            }
+          }
+        },
+        {
+          "event": "moved-read-only",
+          "frame": {
+            "sheet": {
+              "name": "Sheet1",
+              "properties": [
+                6.0,
+                13.0,
+                2.0,
+                1.0,
+                0,
+                0.297,
+                0.21,
+                1
+              ],
+              "unit": "meter",
+              "format_path": "*.drt",
+              "format_available": false,
+              "projection": "third-angle"
+            },
+            "views": [
+              {
+                "name": "Drawing View1",
+                "path": "D:\\a\\_temp\\v03-view-next\\single\\fixtures\\drilled-plate.SLDPRT",
+                "unit": "meter",
+                "coordinate_system": "sheet",
+                "configuration": "Default",
+                "position": [
+                  0.1495,
+                  0.125
+                ],
+                "scale": [
+                  2.0,
+                  1.0
+                ],
+                "role": "right",
+                "native_type": 7,
+                "position_locked": false,
+                "alignment": 0,
+                "base": null,
+                "dependent_count": 0,
+                "use_sheet_scale": true,
+                "use_parent_scale": false,
+                "scale_decimal": 2.0
+              }
+            ]
+          }
+        },
+        {
+          "event": "moved-artifact",
+          "sha256": "904ad7fbf07a793ff9e8a6099e98f20d6d2efcbe76a7d827ba82601dfa2f1f87"
+        }
+      ]
+    }
+  },
+  "refusal/generate": {
+    "worker_sha256": "5c78a6896c7bd7a1d8f952117a1a6499a5126d84ce4d6ea8cb3977dc9c9b2d88",
+    "excerpt": {
+      "case": "generate",
+      "business_complete": true,
+      "success": true,
+      "fixture_sha256": {
+        "drilled-plate.SLDPRT": "cad4c5c66d493f911ee901226432033c2c6416bcb8f6a123108f17c769ce674b",
+        "drilled-plate.SLDDRW": "270746129910f2acdd2b21c9a5695e2974310d4773f3b36c56709c215e6bba8f"
+      },
+      "events": [
+        {
+          "event": "three-standard-views",
+          "result": {
+            "sheet": {
+              "name": "Sheet1",
+              "properties": [
+                6.0,
+                13.0,
+                2.0,
+                1.0,
+                0,
+                0.297,
+                0.21,
+                1
+              ],
+              "unit": "meter",
+              "format_path": "*.drt",
+              "format_available": false,
+              "projection": "third-angle"
+            },
+            "views": [
+              {
+                "name": "Drawing View1",
+                "path": "D:\\a\\_temp\\v03-view-next\\refusal\\fixtures\\drilled-plate.SLDPRT",
+                "unit": "meter",
+                "coordinate_system": "sheet",
+                "configuration": "Default",
+                "position": [
+                  0.06682500000000001,
+                  0.08399999999999999
+                ],
+                "scale": [
+                  2.0,
+                  1.0
+                ],
+                "role": "front"
+              },
+              {
+                "name": "Drawing View2",
+                "path": "D:\\a\\_temp\\v03-view-next\\refusal\\fixtures\\drilled-plate.SLDPRT",
+                "unit": "meter",
+                "coordinate_system": "sheet",
+                "configuration": "Default",
+                "position": [
+                  0.06682500000000001,
+                  0.168
+                ],
+                "scale": [
+                  2.0,
+                  1.0
+                ],
+                "role": "top"
+              },
+              {
+                "name": "Drawing View3",
+                "path": "D:\\a\\_temp\\v03-view-next\\refusal\\fixtures\\drilled-plate.SLDPRT",
+                "unit": "meter",
+                "coordinate_system": "sheet",
+                "configuration": "Default",
+                "position": [
+                  0.170775,
+                  0.08399999999999999
+                ],
+                "scale": [
+                  2.0,
+                  1.0
+                ],
+                "role": "right"
+              }
+            ]
+          }
+        },
+        {
+          "event": "save-drawing",
+          "result": {
+            "output": "D:\\a\\_temp\\v03-view-next\\refusal\\fixtures\\drilled-plate.SLDDRW",
+            "api_saved": true
+          }
+        }
+      ]
+    }
+  },
+  "refusal/view-reader": {
+    "worker_sha256": "7a1721dc1dfcce4549880f9052a72a5f3886dfd32caf9332b3c99311adfdde85",
+    "excerpt": {
+      "case": "view-reader",
+      "business_complete": true,
+      "success": true,
+      "fixture_sha256": {
+        "drilled-plate.SLDPRT": "cad4c5c66d493f911ee901226432033c2c6416bcb8f6a123108f17c769ce674b",
+        "drilled-plate.SLDDRW": "270746129910f2acdd2b21c9a5695e2974310d4773f3b36c56709c215e6bba8f"
+      },
+      "events": [
+        {
+          "event": "OpenDoc7.return",
+          "file": "drilled-plate.SLDDRW",
+          "receipt": {
+            "open_mode": {
+              "actual_read_only": true
+            }
+          }
+        },
+        {
+          "event": "view-preflight",
+          "snapshot": {
+            "sheet": {
+              "name": "Sheet1",
+              "properties": [
+                6.0,
+                13.0,
+                2.0,
+                1.0,
+                0,
+                0.297,
+                0.21,
+                1
+              ],
+              "unit": "meter",
+              "format_path": "*.drt",
+              "format_available": false,
+              "projection": "third-angle"
+            },
+            "views": [
+              {
+                "name": "Drawing View1",
+                "path": "D:\\a\\_temp\\v03-view-next\\refusal\\fixtures\\drilled-plate.SLDPRT",
+                "unit": "meter",
+                "coordinate_system": "sheet",
+                "configuration": "Default",
+                "position": [
+                  0.06682500000000001,
+                  0.08399999999999999
+                ],
+                "scale": [
+                  2.0,
+                  1.0
+                ],
+                "role": "front",
+                "native_type": 7,
+                "position_locked": false,
+                "alignment": 1,
+                "base": null,
+                "dependent_count": 2,
+                "use_sheet_scale": true,
+                "use_parent_scale": false,
+                "scale_decimal": 2.0
+              },
+              {
+                "name": "Drawing View2",
+                "path": "D:\\a\\_temp\\v03-view-next\\refusal\\fixtures\\drilled-plate.SLDPRT",
+                "unit": "meter",
+                "coordinate_system": "sheet",
+                "configuration": "Default",
+                "position": [
+                  0.06682500000000001,
+                  0.168
+                ],
+                "scale": [
+                  2.0,
+                  1.0
+                ],
+                "role": "top",
+                "native_type": 4,
+                "position_locked": false,
+                "alignment": 2,
+                "base": "Drawing View1",
+                "dependent_count": 0,
+                "use_sheet_scale": false,
+                "use_parent_scale": true,
+                "scale_decimal": 2.0
+              },
+              {
+                "name": "Drawing View3",
+                "path": "D:\\a\\_temp\\v03-view-next\\refusal\\fixtures\\drilled-plate.SLDPRT",
+                "unit": "meter",
+                "coordinate_system": "sheet",
+                "configuration": "Default",
+                "position": [
+                  0.170775,
+                  0.08399999999999999
+                ],
+                "scale": [
+                  2.0,
+                  1.0
+                ],
+                "role": "right",
+                "native_type": 4,
+                "position_locked": false,
+                "alignment": 2,
+                "base": "Drawing View1",
+                "dependent_count": 0,
+                "use_sheet_scale": false,
+                "use_parent_scale": true,
+                "scale_decimal": 2.0
+              }
+            ]
+          },
+          "context": {
+            "tabs": {
+              "sheet_names": [
+                "Sheet1"
+              ],
+              "current_sheet": "Sheet1",
+              "update_stamp": 103
+            }
+          }
+        }
+      ]
+    }
+  }
+}

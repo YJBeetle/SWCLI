@@ -123,4 +123,7 @@ Its audit result preserves `native_matrix_success=false`. An unrelated
 error cannot qualify. The positive case requires four successful phases,
 one put, one rebuild, one new native save and a fresh read-only reopen.
 The audit checks the trace, raw observations and independent file digests.
-The two controls have only been exercised with simulated move receipts.
+Both private controls ran on Windows x64 in
+[run 48998737128](https://github.com/YJBeetle/SWCLI/actions/runs/48998737128).
+The [public commands](drawing-view-public.md) have their own verification
+entry point and use same-session generation for edits.

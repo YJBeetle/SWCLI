@@ -186,7 +186,7 @@ document state and snapshot identifiers.
 
 Use `Client.execute_batch` to run catalog operations that support a selected
 document and its writer lease. All steps use the client's session, the same
-explicit document ID and the same lease. The SDK validates the entire plan
+explicit document ID and, for writes, the same lease. The SDK validates the entire plan
 before sending its first request.
 
 ```python
@@ -218,15 +218,58 @@ steps = [
 ]
 ```
 
-A reference plan allows at most 256 steps. It accepts only property add/set
+A property reference plan allows at most 256 steps. It accepts only property add/set
 and an optional final save. References must point to an earlier step in the
 same scope and configuration. Use text properties and supply a literal
 `expected_value` for each set. A local resolution failure preserves previous
 receipts and leaves the remaining steps unsent.
 
+For a separate modeling plan, use a writable part under the same lease.
+The following example saves all changes to an already named part.
+
+```python
+steps = [
+    BatchStep("sketch.rectangle", {"plane": "front", "width_mm": 40, "height_mm": 30}),
+    BatchStep("feature.extrude", {
+        "sketch_id": {"$ref": {"step": 1, "field": "sketch.sketch_id"}},
+        "depth_mm": 10,
+    }),
+    BatchStep("feature.inspect", {
+        "feature_id": {"$ref": {"step": 2, "field": "feature.feature_id"}},
+    }),
+    BatchStep("document.save"),
+]
+```
+
+Modeling plans bind the path and title from the first sketch receipt.
+For an unnamed part, omit the final save. Otherwise the batch stops after
+the sketch, which may remain in memory. A save receipt must show the same
+part and boss update stamp in its pre-save `document` snapshot. The clean
+`document_after` snapshot may have a different stamp.
+
+Keep exactly those operation and parameter names. Use positive literal
+dimensions in mm. Either inspection or save, or both, may be omitted. This
+plan requires automatic stamp chaining after the first step. The sketch
+reference is valid only in the immediately following extrusion. The only
+batch read accepts the preceding extrusion's feature ID. It carries the
+document and stamp without a lease token. The client checks the same boss,
+unchanged state and blind extrusion definition before any final save,
+which uses the original lease.
+
+Alternatively, replace step 1 with a front polygon and omit the inspection
+step. Keep the same extrusion reference and optional save. For example,
+`BatchStep("sketch.polygon", {"plane": "front", "vertices_mm": [{"x": 0, "y": 0}, {"x": 20, "y": 0}, {"x": 0, "y": 15}]})`
+defines a triangle. Use 3–64 ordered vertices without repeating the first
+point. The client verifies the closed cycle before using its sketch ID.
+
+For a horizontal capsule, use `BatchStep("sketch.contour", parameters)` with
+the [front capsule parameters](usage.md#horizontal-capsule) as the first step.
+Use the same step 1 sketch ID binding in the extrusion and omit the inspection.
+Only an optional save can follow.
+
 The first step defaults to the supplied initial stamp. A later step defaults
 to the stamp in the preceding successful receipt's `document` for the same
-document ID. Supply `expected_update_stamp` on a step when you already know
+document ID. Outside the modeling plan, supply `expected_update_stamp` on a step when you already know
 the required stamp. A missing or mismatched receipt stamp stops the batch
 before the next dependent request is sent.
 
@@ -236,8 +279,8 @@ Statuses are `succeeded`, `failed`, `outcome_unknown`, and `not_executed`.
 A refused operation with a possible native side effect, a worker timeout,
 or an unusable reply after sending can produce `outcome_unknown`. Inspect
 the affected document before issuing another write. Each operation is a
-separate daemon request, so the lease and stamp are checked again on every
-step. Earlier effects can persist after the batch stops.
+separate daemon request. The daemon checks the stamp on every step and
+the lease on writes. Earlier effects can persist after the batch stops.
 
 ## Navigate drawing sheets
 

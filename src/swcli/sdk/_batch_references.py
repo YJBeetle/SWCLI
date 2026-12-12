@@ -1,11 +1,11 @@
-"""Client-side validation and materialization of explicit property references."""
+"""Client-side validation and materialization of explicit property, sketch and feature references."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from re import fullmatch
 from types import MappingProxyType
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence, Union
 
 from jsonschema import Draft202012Validator
 
@@ -15,21 +15,59 @@ from .client import BatchReceipt, BatchStep, _envelope_validator
 
 
 @dataclass(frozen=True)
+class _Boss:
+    feature_id: str
+    name: str
+    native_type: str
+    depth_mm: float
+    stamp: int
+    path: str
+    title: str
+
+
+@dataclass(frozen=True)
+class _Sketch:
+    sketch_id: str
+    path: str
+    title: str
+
+
+_Value = Union[str, _Sketch, _Boss]
+_MODEL_STARTS = ("sketch.rectangle", "sketch.polygon", "sketch.contour")
+
+
+@dataclass(frozen=True)
 class _Prepared:
     step: BatchStep
     request_id: str
     source: Optional[int]
 
     def preflight(self) -> BatchStep:
-        """Use a schema-valid text placeholder only for static envelope validation."""
+        """Use a schema-valid placeholder only for static envelope validation."""
         if self.source is None:
             return self.step
+        if self.step.operation == "feature.extrude":
+            return BatchStep(self.step.operation, {**self.step.parameters, "sketch_id": "s-000000"})
+        if self.step.operation == "feature.inspect":
+            return BatchStep(self.step.operation, {"feature_id": "f-000000"})
         return BatchStep(self.step.operation, {**self.step.parameters, "value": ""}, self.step.expected_update_stamp)
 
-    def materialize(self, values: list[str]) -> BatchStep:
+    def materialize(self, values: list[_Value]) -> BatchStep:
         params = dict(self.step.parameters)
         if self.source is not None:
-            params["value"] = values[self.source]
+            value = values[self.source]
+            if self.step.operation == "feature.inspect":
+                if not isinstance(value, _Boss):
+                    raise ValueError("expected a verified boss")
+                params["feature_id"] = value.feature_id
+            elif self.step.operation == "feature.extrude":
+                if not isinstance(value, _Sketch):
+                    raise ValueError("expected a verified sketch")
+                params["sketch_id"] = value.sketch_id
+            else:
+                if not isinstance(value, str):
+                    raise ValueError("expected a verified text property")
+                params["value"] = value
         return BatchStep(self.step.operation, params, self.step.expected_update_stamp)
 
 
@@ -101,8 +139,26 @@ def _verified(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
 
 
 def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
-          document_id: str, session_id: str) -> str:
+          document_id: str, session_id: str, values: list[_Value]) -> _Value:
     result = _verified(item, receipt, sent, document_id, session_id)
+    if sent.operation == "feature.inspect":
+        from ._batch_model import read_boss
+        boss = values[-1]
+        if not isinstance(boss, _Boss):
+            raise ValueError("expected a verified boss")
+        read_boss(sent, result, session_id, boss)
+        return boss
+    if sent.operation in _MODEL_STARTS or sent.operation == "feature.extrude":
+        from ._batch_model import read_model
+        model = read_model(sent, result, session_id)
+        if isinstance(model, str):
+            doc = result["document"]
+            return _Sketch(model, doc["path"], doc["title"])
+        sketch = values[-1]
+        if (not isinstance(sketch, _Sketch) or not isinstance(model, _Boss)
+                or model.path != sketch.path or model.title != sketch.title):
+            raise ValueError("extrusion document differs from the referenced sketch")
+        return model
     prop = result["property"]
     config = sent.parameters.get("configuration")
     name = sent.parameters["name"]
@@ -141,24 +197,34 @@ class _Plan:
     session_id: str
     steps: tuple[_Prepared, ...]
 
-    def advance(self, values: list[str], receipt: BatchReceipt) -> BatchStep:
+    def advance(self, values: list[_Value], receipt: BatchReceipt) -> BatchStep:
         """Consume exactly one previous receipt and produce the next concrete step."""
         index = len(values)
         item = self.steps[index]
-        values.append(_read(item, receipt, item.materialize(values), self.document_id, self.session_id))
+        value = _read(item, receipt, item.materialize(values), self.document_id, self.session_id, values)
+        if isinstance(value, _Sketch) and self.steps[-1].step.operation == "document.save" and not value.path:
+            raise ValueError("a modeling batch with a final save requires a part with an existing path")
+        values.append(value)
         return self.steps[index + 1].materialize(values)
 
-    def finish(self, values: list[str], receipt: BatchReceipt) -> None:
+    def finish(self, values: list[_Value], receipt: BatchReceipt) -> None:
         """The final response has no following advance to check it."""
         if len(values) != len(self.steps) - 1:
             raise ValueError("missing batch prefix")
         item = self.steps[-1]
         sent = item.materialize(values)
         if sent.operation != "document.save":
-            _read(item, receipt, sent, self.document_id, self.session_id)
+            _read(item, receipt, sent, self.document_id, self.session_id, values)
             return
         result = _verified(item, receipt, sent, self.document_id, self.session_id)
         doc, after = result["document"], result["document_after"]
+        if self.steps[0].step.operation in _MODEL_STARTS:
+            # Save3 captures document before saving. The stamp may change in document_after.
+            boss = values[-1]
+            if (not isinstance(boss, _Boss) or result.get("session_id") != self.session_id
+                    or doc["type"] != 1 or not doc["path"] or doc["path"] != boss.path
+                    or doc["title"] != boss.title or doc["update_stamp"] != boss.stamp):
+                raise ValueError("pre-save document differs from the verified boss or update stamp")
         # The native post-save snapshot can lack the daemon's catalog ID.
         if (result["api_saved"] is not True or result["save_errors"] != 0 or result["save_error_names"]
                 or after.get("document_id", self.document_id) != self.document_id
@@ -170,7 +236,7 @@ class _Plan:
         """Validate the contiguous prefix, including steps not directly referenced."""
         if len(receipts) >= len(self.steps):
             raise ValueError("no pending step")
-        values: list[str] = []
+        values: list[_Value] = []
         step = self.steps[0].materialize(values)
         for receipt in receipts:
             step = self.advance(values, receipt)
@@ -187,6 +253,9 @@ def prepare_references(steps: Sequence[BatchStep], *, request_ids: Sequence[str]
             or isinstance(request_ids, str) or not all(_text(r) and r.strip() for r in request_ids)
             or len(set(request_ids)) != len(steps)):
         raise ValueError("expected one unique request ID for each of 1–256 steps")
+    if steps[0].operation in _MODEL_STARTS:
+        from ._batch_model import prepare_model
+        return prepare_model(steps, request_ids, document_id, session_id)
     prepared: list[_Prepared] = []
     for step, request_id in zip(steps, request_ids):
         prepared.append(_prepare(step, request_id, prepared, last=len(prepared) + 1 == len(steps)))

@@ -1,7 +1,7 @@
 """Opt-in, flushed call boundaries on the owning worker thread.
 
-Diagnostics contain correlation/method names, never native argument/result
-payloads. Logging failure must not replace a CAD return value or exception.
+Diagnostics contain correlation/method names and selected guard evidence,
+never document data or COM objects. Logging failure must not replace a CAD return value or exception.
 """
 
 from __future__ import annotations
@@ -28,7 +28,8 @@ _STATE: ContextVar[Optional[_TraceState]] = ContextVar("swcli_native_trace", def
 
 
 def _emit(state: _TraceState, sequence: int, stage: str, call: str,
-          phase: str, started: float, error: Optional[BaseException] = None) -> None:
+          phase: str, started: float, error: Optional[BaseException] = None,
+          result: Any = None) -> None:
     if not state.native_calls:
         return
     try:
@@ -46,6 +47,17 @@ def _emit(state: _TraceState, sequence: int, stage: str, call: str,
         }
         if phase != "begin":
             record["duration_ms"] = max(0.0, (now - started) * 1000)
+        if (stage == "view-insert-selection" and phase == "end" and
+                call in {"GetSelectedObjectCount2", "GetSelectedObjectType3", "IsSame", "DeSelect2"}):
+            record["return_type"] = type(result).__name__
+            record["value"] = result if type(result) in (int, bool) else None
+        if stage == "view-standard" and phase == "end" and isinstance(result, (tuple, list)):
+            if call == "IModelDoc2.GetModelViewNames":
+                # Never log user-defined view names.
+                record["right_matches"] = [v for v in result if type(v) is str and v in ("*Right", "*右视")]
+            elif call in ("GetStandardViewRotation(4)", "GetStandardViewRotation(1)"):
+                if len(result) == 9 and all(type(v) is float for v in result):
+                    record["rotation"] = list(result)
         if error is not None:
             record["exception_type"] = type(error).__name__
         sys.stderr.write(json.dumps(record, ensure_ascii=True, allow_nan=False) + "\n")
@@ -68,7 +80,7 @@ def native_call(stage: str, call: str, function: Callable[[], Any]) -> Any:
     except BaseException as exc:
         _emit(state, sequence, stage, call, "error", started, exc)
         raise
-    _emit(state, sequence, stage, call, "end", started)
+    _emit(state, sequence, stage, call, "end", started, result=result)
     if (stage == "read" and call == "GetDefinition" and
             os.environ.get("SWCLI_TRACE_DEFINITION_INTERFACES") == "1"):
         try:

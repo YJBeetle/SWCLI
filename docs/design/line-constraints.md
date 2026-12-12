@@ -1,8 +1,81 @@
-# Private horizontal and vertical line experiment
+# Horizontal and vertical line constraints
+
+## Public candidate
+
+The candidate is limited to one front-plane sketch on native Windows
+SOLIDWORKS 2025 SP5 (33.5.0). The [private trial](../verification/line-constraints-fd472ec9.md)
+verified this geometry. Public Windows validation remains pending.
+
+Use a fresh, active, unsaved, writable part without existing geometry or
+selection. Acquire its lease and read its update stamp. Supply the explicit
+document ID, stamp and lease from that same session. The create operation adds
+a sketch with these two independent lines and applies one relation to each.
+
+| Direction | Original endpoints (mm) | Expected solved endpoints (mm, rounded) |
+| --- | --- | --- |
+| Horizontal | (2,3) → (12,4) | (2,3) → (12.0498756211,3) |
+| Vertical | (22,13) → (23,24) | (22,13) → (22,24.0453610172) |
+
+No dimensions fix the endpoints. The sketch remains underconstrained
+(`constraint_status=2`). The operation checks the two solved lines within
+0.000001 mm, verifies both relation bindings and returns the new sketch ID.
+It does not save the part. On a failure with `modification_may_have_happened`,
+inspect the partial sketch before making another change. There is no automatic
+retry or rollback.
+
+With the CLI, set `DOC`, `LEASE`, and `STAMP` to values from your modeler session.
+Set `SKETCH` to the returned `sketch_id` before inspecting.
+
+```sh
+swcli --session modeler sketch line-constraints --plane front \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+swcli --session modeler sketch line-constraints-inspect "$SKETCH" --document "$DOC" --json
+```
+
+The read-only query requires an active part containing just the matching
+free sketch and no bodies. It supports an actual read-only reopen. Obtain a
+fresh document ID and rediscover the sketch using `sketch list` after reopening.
+
+```python
+import os
+from swcli.sdk import Client
+
+client = Client(session_id="modeler")
+context = dict(document_id=os.environ["DOC"], lease_id=os.environ["LEASE"],
+               expected_update_stamp=int(os.environ["STAMP"]))
+created = client.sketch.line_constraints(plane="front", **context).result
+query = dict(document_id=context["document_id"], expected_update_stamp=created["update_stamp"])
+observed = client.sketch.line_constraints_inspect(sketch_id=created["sketch_id"], **query).result
+```
+
+For MCP use `execute` with `session_id="modeler"`. For creation supply
+`operation="sketch.line-constraints"`, `parameters={"plane":"front"}` and
+the three fields from `context`. For inspection supply
+`operation="sketch.line-constraints-inspect"`, `parameters={"sketch_id":created["sketch_id"]}`
+and the two fields from `query`. These examples are separate alternatives.
+No operation accepts an arbitrary line ID for mutation.
+
+### Public Windows verification
+
+Use the matching installed wheel with MCP dependencies on an exclusive,
+idle native x64 Windows host. The final directory name selects this scenario
+and must be new.
+
+```powershell
+python -I scripts/ci/verify-public-next.py --output "$env:RUNNER_TEMP\public-constraints"
+```
+
+CLI, SDK and MCP each create and inspect their own generated part. The CLI
+also checks stale and duplicate rejections. The verifier checks the native
+write trace against request IDs, saves each part once, closes and reopens it
+read-only, then checks fresh sketch handles, geometry, relations and file
+hashes. Require the separate daemon and held CAD process exits to be zero.
+
+## Private horizontal and vertical line experiment
 
 This Windows experiment creates one new unsaved part, then saves only its generated
-`LineConstraints.SLDPRT`. There is no public write operation, input model, target
-selection, or general sketch solver. The [private Windows trial](../verification/line-constraints-fd472ec9.md) passed for the generated fixture only.
+`LineConstraints.SLDPRT`. The private entry accepts no existing model or target.
+It exercises the host directly. The [private Windows trial](../verification/line-constraints-fd472ec9.md) passed for the generated fixture only.
 
 The existing [center evidence](../verification/rectangle-dimensions-2026-10-08.md)
 covers FIXED and COINCIDENT. This experiment reuses its owner, line and endpoint

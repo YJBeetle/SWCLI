@@ -81,14 +81,18 @@ def observe_sketch(sketch, expected):
     return dict(passed=True, closed_contours=len(loops), segments=rows)
 
 
-def verify_solid(metrics, faces, expected):
-    verify_metrics(metrics, expected)
+def verify_solid(metrics, faces, expected, *, depth_mm):
+    verify_metrics(metrics, expected, depth_mm=depth_mm)
     area = expected.area_mm2
+    left, bottom = expected.outer.vertices_mm[0]
+    right, top = expected.outer.vertices_mm[2]
+    width, height = right - left, top - bottom
     planes = [f for f in faces if f["surface_kind"] == "plane"]
     cylinders = [f for f in faces if f["surface_kind"] == "cylinder"]
     checked(len(faces) == 8 and len(cylinders) == 2 and matches_faces(planes, (
-        (0, -1, -10, 100), (0, 1, 10, 100), (1, -1, -5, 200), (1, 1, 5, 200),
-        (2, -1, 0, area), (2, 1, 10, area))), "unexpected planar boundaries")
+        (0, -1, left, height * depth_mm), (0, 1, right, height * depth_mm),
+        (1, -1, bottom, width * depth_mm), (1, 1, top, width * depth_mm),
+        (2, -1, 0, area), (2, 1, depth_mm, area))), "unexpected planar boundaries")
     for face in planes:
         normal = face["surface_geometry"]["plane"]["outward_normal"]
         loops = face["loop_count"]
@@ -102,7 +106,7 @@ def verify_solid(metrics, faces, expected):
                     and abs(abs(axis[2]) - 1) <= 1e-8
                     and math.dist(cylinder["axis_point_mm"][:2], hole.center_mm) <= TOLERANCE_MM
                     and abs(cylinder["radius_mm"] - hole.radius_mm) <= TOLERANCE_MM
-                    and abs(face["area_mm2"] - math.tau * hole.radius_mm * 10) <= 1e-4)
+                    and abs(face["area_mm2"] - math.tau * hole.radius_mm * depth_mm) <= 1e-4)
         checked(sum(matches(f) for f in cylinders) == 1, "through-hole wall differs")
 
 
@@ -121,6 +125,7 @@ def create_plate(*, app, document, expected_stamp, check_target, values):
 
     try:
         expected = validate(**values)
+        depth = values["depth_mm"]
         checked(_native_windows() and read(app, "RevisionNumber") == "33.5.0",
                 "requires native SOLIDWORKS 2025 SP5")
         checked(read(document, "GetType") == 1 and not _running_command(app)["ui_active"],
@@ -156,7 +161,7 @@ def create_plate(*, app, document, expected_stamp, check_target, values):
         checked(not document.GetBodies2(-1, False), "body appeared during sketch creation")
         writable(current["update_stamp"])
         built, boss = call("blind-boss", lambda: extrude_sketch_windows_with_handle(
-            app=app, document=document, sketch_feature=profile, depth_mm=10, reverse=False))
+            app=app, document=document, sketch_feature=profile, depth_mm=depth, reverse=False))
         if built.get("warnings"):
             result["warnings"] = built["warnings"]
         if not built["ok"] or boss is None or built.get("warnings"):
@@ -174,7 +179,7 @@ def create_plate(*, app, document, expected_stamp, check_target, values):
         for row, binding in zip(observation["faces"], bindings):
             if row["surface_kind"] == "plane":
                 row["loop_count"] = read(binding.face, "GetLoopCount")
-        verify_solid(measured["metrics"], observation["faces"], expected)
+        verify_solid(measured["metrics"], observation["faces"], expected, depth_mm=depth)
         final = _state(document)[0]
         checked(final["configuration"] == before["configuration"] and not final["editing"],
                 "configuration or sketch state changed")

@@ -13,11 +13,12 @@ from typing import Any, Dict, Optional
 
 from jsonschema import Draft202012Validator
 
-from . import __version__, assembly_pose
+from . import __version__, assembly_pose, drawing_view
 from .daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint
 from .daemon.timeouts import validate_timeout
 from .daemon_manager import DaemonManager
 from .protocol import load_schema
+from .sdk.batch_check import MAX_BATCH_STEPS, check_batch, parse_batch_plan
 
 STARTUP_MESSAGE = (
     "Starting swclid and SOLIDWORKS can take tens of seconds to several minutes. "
@@ -31,6 +32,7 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
     execute = {name: deepcopy(fields[name]) for name in (
         "operation", "parameters", "session_id", "document_id", "expected_update_stamp", "lease_id", "request_id",
     )}
+    required = {"execute": ["operation", "parameters"], "batch_check": ["plan"]}
     definitions = (
         ("status", "Observe daemon availability, SW ownership, user/other instances and window visibility without starting anything. Unknown and startup-cached observations are explicit.", {}),
         ("daemon_start", STARTUP_MESSAGE + " Explicitly start or reuse the selected local host. The host launcher owns Wine/Python selection. visible affects only a newly owned SW; attach_existing explicitly shares a user SW and preserves its window.", {
@@ -46,6 +48,21 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
             "operation": {"type": "string", "minLength": 1},
         }),
         ("execute", "Execute one advertised SWCLI operation with exact parameters and session/document/lease/CAS context. Read its schema first. Does not start or recover SW. Writes/save/close require task authority. Host paths, native errors and partial-state rules are preserved. Render/export automatically request inline content when supported; parameters.include_content=false keeps metadata only. Up to 8 MiB is attached as PNG preview or a file resource; check artifact.content.status separately from CAD success. Use the explicit daemon tools for lifecycle.", execute),
+        ("batch_check", "Check an inline text property plan or a front rectangle, polygon or horizontal capsule followed by an extrusion offline. "
+         "Validates parameters and one-based $ref bindings with the installed SDK. "
+         "Never connects to swclid, executes steps, or verifies live capabilities, leases, stamps or geometry.", {
+            "plan": {
+                "type": "array", "minItems": 1, "maxItems": MAX_BATCH_STEPS,
+                "items": {
+                    "type": "object", "additionalProperties": False, "required": ["operation"],
+                    "properties": {
+                        "operation": {"type": "string", "minLength": 1},
+                        "parameters": {"type": "object"},
+                        "expected_update_stamp": {"type": "integer", "minimum": 0},
+                    },
+                },
+            },
+        }),
     )
     if file_transfer:
         for direction in ("upload", "download"):
@@ -56,6 +73,7 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
                       "request_id": {"type": "string", "minLength": 1, "maxLength": 128}}
             if direction == "upload":
                 fields["resume_transfer"] = {"type": "string", "pattern": "^[0-9a-f]{48}$"}
+            required[direction + "_file"] = ["source", "destination"]
             definitions += ((direction + "_file",
                 f"Stream a file from the configured {source_side} workspace to the configured {target_side} workspace. "
                 "Paths must be relative to those roots. Does not start SW or rerun CAD. Uses bounded chunks, SHA256 and atomic publication; "
@@ -64,10 +82,11 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
     return [{
         "name": name, "description": description,
         "inputSchema": {"type": "object", "additionalProperties": False, "properties": properties,
-                        "required": ["operation", "parameters"] if name == "execute" else (["source", "destination"] if name.endswith("_file") else [])},
-        "annotations": {"readOnlyHint": name in ("status", "capabilities"),
+                        "required": required.get(name, [])},
+        "annotations": {"readOnlyHint": name in ("status", "capabilities", "batch_check"),
                         "destructiveHint": name in ("execute", "daemon_stop", "upload_file", "download_file"),
-                        "idempotentHint": name in ("status", "capabilities"), "openWorldHint": True},
+                        "idempotentHint": name in ("status", "capabilities", "batch_check"),
+                        "openWorldHint": name != "batch_check"},
     } for name, description, properties in definitions]
 
 
@@ -98,6 +117,9 @@ class DaemonBridge:
             if name not in self.schemas:
                 raise ValueError(f"unknown MCP tool: {name}")
             Draft202012Validator(self.schemas[name]).validate(arguments)
+            if name == "batch_check":
+                report = check_batch(parse_batch_plan(arguments["plan"]))
+                return {"success": True, "request_id": request_id, "result": report}
             arguments = deepcopy(arguments)
             request_id = arguments.pop("request_id", request_id)
             if name in ("upload_file", "download_file"):
@@ -145,8 +167,8 @@ class DaemonBridge:
                     session_id=arguments.get("session_id", self.session_id) if name == "execute" else self.session_id,
                     **{key: arguments[key] for key in ("document_id", "expected_update_stamp", "lease_id") if key in arguments},
                 )
-                if operation in assembly_pose.OPERATIONS:
-                    assembly_pose.validate_reply(operation, result, dict(
+                if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS):
+                    (drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, result, dict(
                         arguments, request_id=request_id, parameters=parameters,
                         session_id=arguments.get("session_id", self.session_id)))
                 else:
@@ -166,7 +188,8 @@ def create_server(bridge: DaemonBridge):
     from mcp.server.lowlevel import Server
     import anyio
     server = Server("swcli", version=__version__, instructions=(
-        "No lazy startup. First status; if necessary explicitly call daemon_start. "
+        "Use batch_check for offline plan validation without status or startup. "
+        "For live CAD, first call status and explicitly call daemon_start if needed. "
         + STARTUP_MESSAGE + " Then query capabilities for one operation schema and call execute. "
         "Use explicit document IDs, leases and fresh stamps for writes. Check success and result/error in "
         "structuredContent; visibility_current=false is a startup report, not a live window observation. "

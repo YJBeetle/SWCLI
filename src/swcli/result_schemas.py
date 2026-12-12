@@ -1,5 +1,6 @@
 """Contracts for operation results, distinct from transport error envelopes."""
 
+from . import line_constraints
 from . import circle_position
 from copy import deepcopy
 from functools import lru_cache
@@ -1413,6 +1414,17 @@ _FEATURE_DEPTH_METRICS = _object(
     },
     ("solid_body_count", "volume_mm3", "surface_area_mm2", "centroid_mm"),
 )
+_SOLVED_LINE = _object({"start_mm": VECTOR, "end_mm": VECTOR}, ("start_mm", "end_mm"))
+_LINE_FIELDS = {
+    "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
+    "plane": {"const": "front"}, "constraint_status": {"type": "integer", "const": 2},
+    "relation_count": {"type": "integer", "const": 2},
+    "horizontal": _SOLVED_LINE, "vertical": _SOLVED_LINE,
+    "update_stamp": {"type": "integer", "minimum": 0},
+    "modification_may_have_happened": BOOL,
+}
+for _line_operation in (line_constraints.CREATE, line_constraints.INSPECT):
+    _RESULT_FIELDS[_line_operation] = (_LINE_FIELDS, ("document", "session_id", *_LINE_FIELDS))
 _PLATE_FIELDS = {
     "sketch_id": _RESULT_FIELDS["feature.extrude"][0]["sketch_id"],
     "feature_id": _FEATURE_DESCRIPTOR["properties"]["feature_id"],
@@ -2020,7 +2032,8 @@ _RESULT_FIELDS["dimension.set"] = (
 _RESULT_FIELDS.update(entity_result_fields())
 from .assembly_target_contracts import result_fields as assembly_target_result_fields
 _RESULT_FIELDS.update(assembly_target_result_fields())
-from . import assembly_pose
+from . import assembly_pose, drawing_view
+_RESULT_FIELDS.update(drawing_view.result_fields())
 _RESULT_FIELDS.update(assembly_pose.result_fields())
 from .assembly_mate_contracts import (
     CREATE as ASSEMBLY_MATE_CREATE, TARGETS as ASSEMBLY_MATE_TARGETS, OPERATION as ASSEMBLY_MATE_LIST,
@@ -2409,7 +2422,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         }
     if name == ASSEMBLY_MATE_CREATE:
         schema["required"].append("mutation")
-    if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE, ASSEMBLY_MATE_SUPPRESS, assembly_pose.MOVE):
+    if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE, ASSEMBLY_MATE_SUPPRESS, assembly_pose.MOVE, *drawing_view.WRITES):
         schema["required"].extend(("mutation", "cleanup_errors"))
     if name == WELDMENT_OPERATION:
         schema["required"].extend(("mutation", "cleanup_errors"))
@@ -3915,10 +3928,22 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name in (line_constraints.CREATE, line_constraints.INSPECT) and result["ok"]:
+        try:
+            line_constraints.check_lines(result)
+            doc = result["document"]
+            writing = name == line_constraints.CREATE
+            if (result["modification_may_have_happened"] is not writing or result.get("warnings")
+                    or not doc.get("document_id") or doc["type"] != 1 or not doc.get("active")
+                    or doc["update_stamp"] != result["update_stamp"]
+                    or (writing and (doc["path"] or not doc["modified"]))):
+                raise ValueError("inconsistent constraint document or mutation")
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name == two_hole_plate.OPERATION and result["ok"]:
         try:
             expected = two_hole_plate.validate(**result["dimensions"])
-            two_hole_plate.verify_metrics(result["metrics"], expected)
+            two_hole_plate.verify_metrics(result["metrics"], expected, depth_mm=result["dimensions"]["depth_mm"])
             doc = result["document"]
             if (not result["modification_may_have_happened"] or result.get("warnings")
                     or not doc.get("document_id") or doc["type"] != 1 or doc["path"]
@@ -4424,6 +4449,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         try:
             validate_result(name, result)
         except (ValueError, KeyError, TypeError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name in drawing_view.OPERATIONS:
+        try:
+            drawing_view.validate(name, result)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in assembly_pose.OPERATIONS:
         try:

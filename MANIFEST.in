@@ -3,4 +3,8 @@ recursive-include docs *.md
 recursive-include examples *.ps1
 recursive-include scripts *.py *.ps1
 recursive-include scripts *.SLDPRT *.md
+include scripts/dev/scad-rectangle-40x30x10.scad
 recursive-include tests/typing_sdk *.py
+include tests/data/drawing-view-48998737128.json
+include tests/data/drawing-outlines-48998737128.json
+include scripts/dev/scad-plate.scad

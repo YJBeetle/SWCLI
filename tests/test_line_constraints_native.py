@@ -7,6 +7,7 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest import mock
 
+from swcli.hosts import windows_line_constraints as adapter
 from swcli.hosts.windows_dimensions import _DimensionError
 
 spec = importlib.util.spec_from_file_location(
@@ -52,7 +53,7 @@ class Fixture:
 
     def create(self):
         evidence = {}
-        with mock.patch.object(gate, "_variant", side_effect=lambda name, items: items):
+        with mock.patch.object(adapter, "_variant", side_effect=lambda name, items: items):
             gate.create(self.app, self.drawing, call, evidence)
         return evidence
 

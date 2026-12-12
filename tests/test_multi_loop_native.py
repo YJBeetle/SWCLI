@@ -104,7 +104,7 @@ class MultiLoopNativeTests(unittest.TestCase):
 
     def test_wrong_solid_and_topology_rejected(self):
         expected = gate.validate_rectangle_with_holes(**gate.fixture())
-        gate.verify_solid(metrics(), faces()[::-1], expected)
+        gate.verify_solid(metrics(), faces()[::-1], expected, depth_mm=10)
         for change in (
             lambda m, f: m.update(solid_body_count=True),
             lambda m, f: m.update(volume_mm3=2000),
@@ -120,7 +120,7 @@ class MultiLoopNativeTests(unittest.TestCase):
             data, rows = metrics(), faces()
             change(data, rows)
             with self.subTest(change=change), self.assertRaises(RuntimeError):
-                gate.verify_solid(data, rows, expected)
+                gate.verify_solid(data, rows, expected, depth_mm=10)
 
     def test_single_sketch_save_reopen_and_first_failure(self):
         for error in (None, "circle", "identity", "save", "writable", "depth", "readback", "bytes"):

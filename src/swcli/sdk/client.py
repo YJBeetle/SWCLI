@@ -14,7 +14,7 @@ from re import fullmatch
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from .. import PROTOCOL_VERSION, assembly_pose
+from .. import PROTOCOL_VERSION, assembly_pose, drawing_view
 from ..daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint
 from ..daemon.timeouts import validate_timeout
 from ..file_transfer import FileTransferClient
@@ -125,12 +125,16 @@ class Client(GeneratedAPI):
 
     def execute_batch(self, steps: Sequence[BatchStep], *, document_id: str, lease_id: str,
                       expected_update_stamp: int) -> tuple[BatchReceipt, ...]:
-        """Run selected-document, lease-guarded operations in order, stopping at the first failure.
+        """Run selected-document operations under one writer lease in order, stopping at the first failure.
 
         A step without its own stamp uses the initial stamp (first step) or the
         prior successful receipt's document stamp. Each step has a fresh request ID.
         Text property plans may bind value to an earlier property.evaluated_value
         using {"$ref": {"step": 1, "field": "property.evaluated_value"}}.
+        A front rectangle, polygon or horizontal capsule can feed the next extrusion's sketch_id
+        using {"$ref": {"step": 1, "field": "sketch.sketch_id"}}.
+        Only the rectangle plan may immediately read the returned feature_id
+        using {"$ref": {"step": 2, "field": "feature.feature_id"}} without sending the lease.
         """
         if (not isinstance(document_id, str) or not fullmatch(r"d-[a-z0-9]{6}", document_id)
                 or not isinstance(lease_id, str) or not fullmatch(r"l-[a-z0-9]{12}", lease_id)
@@ -138,7 +142,7 @@ class Client(GeneratedAPI):
             raise ValueError("batch requires an explicit document ID, lease ID and nonnegative update stamp")
 
         # Snapshot and validate all requests before the first potentially mutating call.
-        from ._batch_references import prepare_references
+        from ._batch_references import _Value, prepare_references
 
         snapshot = []
         for step in steps:
@@ -163,14 +167,16 @@ class Client(GeneratedAPI):
                 step = item.preflight()
                 planned_id = item.request_id
             spec = OPERATION_CATALOG.get(step.operation)
-            if spec is None or not (spec.selected_document and spec.lease_guarded):
+            # Only the statically bound read may omit the writer lease.
+            inspection = references is not None and step.operation == "feature.inspect"
+            if spec is None or not spec.selected_document or not (spec.lease_guarded or inspection):
                 raise ValueError(f"batch requires a lease-guarded document operation: {step.operation}")
             stamp = step.expected_update_stamp
             if stamp is not None and (type(stamp) is not int or stamp < 0):
                 raise ValueError("batch step update stamp must be a nonnegative integer")
             envelope = self._prepare(step.operation, dict(step.parameters), request_id=planned_id,
                 document_id=document_id, expected_update_stamp=expected_update_stamp if stamp is None else stamp,
-                lease_id=lease_id)
+                lease_id=None if inspection else lease_id)
             prepared.append((envelope, stamp))
 
         if references is not None:
@@ -180,7 +186,7 @@ class Client(GeneratedAPI):
             transport = _ReferenceTransport(endpoint, ClientSecurity.from_environment()
                                             if security is None else replace(security))
         receipts: list[BatchReceipt] = []
-        values: list[str] = []
+        values: list[_Value] = []
         stamp = expected_update_stamp
         stopped = False
         for envelope, explicit_stamp in prepared:
@@ -203,7 +209,8 @@ class Client(GeneratedAPI):
                     if receipts:
                         concrete = references.advance(values, receipts[-1])
                         envelope = self._prepare(operation, dict(concrete.parameters), request_id=request_id,
-                            document_id=document_id, expected_update_stamp=stamp, lease_id=lease_id)
+                            document_id=document_id, expected_update_stamp=stamp,
+                            lease_id=cast(Optional[str], envelope.get("lease_id")))
                     if envelope["session_id"] != references.session_id:
                         raise ValueError("batch session changed")
                     if self.endpoint != transport.endpoint:
@@ -305,8 +312,8 @@ class Client(GeneratedAPI):
             _envelope_validator("response").validate(response)
             if response["request_id"] != request_id:
                 raise ValueError("Daemon response request_id differs from the submitted ID")
-            if operation in assembly_pose.OPERATIONS:
-                assembly_pose.validate_reply(operation, response, envelope)
+            if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS):
+                (drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, response, envelope)
             elif response["success"]:
                 validate_operation_result(operation, response["result"])
         except Exception as exc:

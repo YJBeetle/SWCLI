@@ -84,7 +84,7 @@ def verify_stage(app, document, expected, transform, constants, call, evidence, 
     for row, binding in zip(observation["faces"], bindings):
         if row["surface_kind"] == "plane":
             row["loop_count"] = read(binding.face, "GetLoopCount")
-    verify_solid(measured["metrics"], observation["faces"], expected)
+    verify_solid(measured["metrics"], observation["faces"], expected, depth_mm=10)
     diagnostic = evidence["diagnostics"] = _diagnose_features(document, 500)
     evidence["needs_rebuild"] = read(document.Extension, "NeedsRebuild2")
     evidence["after"] = _state(document)[0]

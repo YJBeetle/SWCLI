@@ -19,7 +19,8 @@ from ..weldment_contract import WELDMENT_OPERATION
 from ..document_tables import TABLE_WRITE_OPERATIONS
 from .. import assembly_pose
 from .assembly_pose_operations import pose_host
-from . import pose_generation
+from . import pose_generation, view_generation
+from .. import drawing_view
 from .. import PROTOCOL_VERSION, __version__, circle_position
 from ..secure_transport import ServerSecurity, HANDSHAKE_SECONDS
 from ..hosts.windows import PROG_ID, _com_value, wait_windows_host_ready
@@ -669,6 +670,17 @@ def _worker_main(
                             session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
                             document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"), operation=request["operation"])
+                    if request["operation"] in drawing_view.OPERATIONS:
+                        from ..hosts.windows_document_preferences_guard import require_native_windows
+                        require_native_windows()
+                        if not owned_by_daemon or visible:
+                            raise ValueError("drawing views require a daemon-owned hidden worker")
+                    track_view = owned_by_daemon and not visible and request["operation"] not in (
+                        drawing_view.POSITION, drawing_view.MOVE)
+                    if track_view:
+                        view_state = view_generation.pending(getattr(documents, "view_generation", None), request)
+                        if request["operation"] != drawing_view.INSERT:
+                            documents.view_generation = None
                     track_pose = owned_by_daemon and not visible and request["operation"] not in assembly_pose.OPERATIONS
                     if track_pose:
                         generation = pose_generation.pending(getattr(documents, "pose_generation", None), request)
@@ -696,6 +708,8 @@ def _worker_main(
                             )
                 command_state_failed = command_state_failed or bool(result.get("preference_restore_errors"))
                 validate_operation_result(str(request["operation"]), result)
+                if track_view:
+                    documents.view_generation = view_generation.advance(view_state, request, result)
                 if track_pose:
                     documents.pose_generation = pose_generation.advance(generation, request, result)
                 preference_state = result.get("stl_preferences", {})
@@ -733,6 +747,9 @@ def _worker_main(
                 response = _preserve_option_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_preference_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_table_or_detail_receipt(response, str(request["operation"]), result, exc)
+                if request["operation"] in drawing_view.WRITES:
+                    documents.view_generation = None
+                    _preserve_mate_mutation_receipt(response, request["operation"], result, exc)
                 if request["operation"] in (*ASSEMBLY_MATE_MUTATIONS, assembly_pose.MOVE):
                     _preserve_mate_mutation_receipt(response, request["operation"], result, exc)
                 if (request["operation"] == "document.font-scope-set"

@@ -62,7 +62,8 @@ def run_pairs(app, output, call, case, live, *, fixtures, check, asymmetric=Fals
     """Generate new fixture files. check runs only after a resolved read-only open."""
     from gate_support.assembly_target_public_plan import durable
 
-    require(fixtures in ((("aligned", 0), ("anti-aligned", 1)), (("free", None), ("mated", 0))),
+    require(fixtures in ((("aligned", 0), ("anti-aligned", 1)), (("free", None), ("mated", 0)),
+                         (("free", None),)),
             "unexpected pair plan")
     if asymmetric:
         require(fixtures == (("free", None), ("mated", 0)), "unexpected plate plan")

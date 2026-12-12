@@ -47,7 +47,7 @@ from .result_schemas import DIAMETER_PRECISION_PROFILE, operation_result_schema
 from .document_diameter_precision import READ_PROFILE, SET_PRECISION
 from .polygon_geometry import validate_polygon
 from .contour_geometry import validate_public_contour
-from . import assembly_pose
+from . import assembly_pose, drawing_view
 from . import contour_schemas, two_hole_plate
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
@@ -327,6 +327,23 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         "drawing.section-create", {**_DRAWING_SECTION_TARGET, **_DRAWING_SECTION_GEOMETRY},
         required=(*_DRAWING_SECTION_TARGET, *_DRAWING_SECTION_GEOMETRY), temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    drawing_view.INSERT: _operation(
+        drawing_view.INSERT, {"source_document_id": drawing_view.SOURCE}, required=("source_document_id",),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Insert one independent right view of this session's generated drilled plate into a new blank A4 drawing.",
+    ),
+    drawing_view.POSITION: _operation(
+        drawing_view.POSITION, {"source_document_id": drawing_view.SOURCE}, required=("source_document_id",),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Read one calibrated right view in sheet meters. Only the newly generated writable pair gets a move ticket.",
+    ),
+    drawing_view.MOVE: _operation(
+        drawing_view.MOVE, {"source_document_id": drawing_view.SOURCE, "snapshot_id": drawing_view.TICKET,
+                            "sheet": _string(minLength=1, maxLength=256), "view": _string(minLength=1, maxLength=256)},
+        required=("source_document_id", "snapshot_id", "sheet", "view"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Consume one fresh position ticket to shift the generated independent right view +1 mm in sheet X without saving.",
     ),
     "drawing.standard-views": _operation(
         "drawing.standard-views",
@@ -761,6 +778,17 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    "sketch.line-constraints": _operation(
+        "sketch.line-constraints", {"plane": _string(enum=["front"])}, required=("plane",),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Create two fixed-input lines (2,3)-(12,4) and (22,13)-(23,24) mm in a blank part, "
+                    "then apply horizontal and vertical relations respectively. Native Windows 33.5.0 only.",
+    ),
+    "sketch.line-constraints-inspect": _operation(
+        "sketch.line-constraints-inspect", {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$")},
+        required=("sketch_id",), document_id="required", expected_update_stamp="optional",
+        description="Verify the fixed front two-line sketch and report its solved horizontal and vertical endpoints.",
+    ),
     "sketch.inspect": _operation(
         "sketch.inspect",
         {
@@ -1019,9 +1047,11 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         two_hole_plate.OPERATION, two_hole_plate.properties(),
         required=("plane", "lower_left_mm", "upper_right_mm", "holes", "depth_mm"),
         document_id="required", expected_update_stamp="required", lease_id="required",
-        description="Create one front-plane rectangular sketch with two circular holes and a 10 mm "
+        description="Create one front-plane rectangular sketch with two circular holes and a 1 to 50 mm "
                     "blind boss in an active, blank unsaved part on native SOLIDWORKS 2025 SP5. "
-                    "Corners (-10,-5), (10,5), holes (4,2,r1), (-3,-1,r2) in mm.",
+                    "Center the rectangle at the origin, each side 10 to 200 mm. Order holes by descending "
+                    "X, then descending Y. Use radii 1 to 25 mm and leave at least 1 mm of material "
+                    "between holes and at every edge.",
     ),
     "feature.extrude": _operation(
         "feature.extrude",
@@ -1318,7 +1348,8 @@ def validate_operation_request(
     if operation in (
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
-        WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION,
+        "sketch.line-constraints",
+        WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, *drawing_view.OPERATIONS,
     ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
@@ -1326,6 +1357,11 @@ def validate_operation_request(
             raise ValueError(f"{operation} requires a nonnegative integer update stamp")
         if type(lease_id) is not str or fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
             raise ValueError(f"{operation} requires an exact l-... lease token")
+    if operation == "sketch.line-constraints-inspect":
+        if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
+            raise ValueError("constraint inspection requires explicit document_id")
+        if expected_update_stamp is not None and (type(expected_update_stamp) is not int or expected_update_stamp < 0):
+            raise ValueError("constraint inspection requires a nonnegative integer update stamp")
     if operation == "feature.cut-extrude":
         resolve_cut_termination(parameters)
     if operation == SET_PRECISION and type(parameters["value"]) is not int:

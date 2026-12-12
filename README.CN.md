@@ -43,6 +43,9 @@ SWCLI 目前处于 pre-alpha 阶段，但已实现带版本的本地协议、常
 
 开发分支新增只读、已保存路径/配置限定的 face/edge 持久引用：`entity reference-create` / `entity reference-resolve`。它要求完整拓扑可唯一对应，保留原短 ID 失效规则；不承诺任意修改后继续稳定。见[范围与原生校准边界](docs/design/topology-references.md)。
 
+用 `swcli batch-check PLAN.json --json` 或 [Python `check_batch`](docs/design/batch-check.md)
+离线检查矩形拉伸或文本属性计划。无需打开文档或取得租约，预检不发送请求。
+
 开发版 CLI 新增 `swcli batch PLAN.json`，可在同一文档租约下顺序执行多项操作。
 客户端先校验完整计划，执行时遇到首个错误即停止，并逐项返回结果。已完成的修改不会自动回滚。
 参见[批处理示例与失败恢复说明](src/swcli/skills/swcli/references/usage.md#run-an-ordered-batch)。
@@ -66,9 +69,10 @@ TypedDict 输入／输出类型。SDK 复用 daemon、TLS 和 session／lease／
 {"mcpServers":{"swcli":{"command":"swcli","args":["mcp","serve"]}}}
 ```
 
-五个工具 `status`、`daemon_start`、`daemon_stop`、
+`status`、`daemon_start`、`daemon_stop`、
 `capabilities`、`execute` 复用原有会话、租约、CAS、
-操作与错误处理；详细配置和返回结构见随包 [MCP 指南](src/swcli/skills/swcli/references/mcp.md)。
+操作与错误处理。`batch_check` 直接校验请求中的批处理计划，不连接 daemon，也不执行任何步骤。
+详细配置和返回结构见随包 [MCP 指南](src/swcli/skills/swcli/references/mcp.md)。
 基础 CLI 仍支持 Python 3.9，MCP 入口没有 HTTP 监听，也不提供任意 COM/Python 执行接口。
 
 自 0.2.2 起，MCP 支持直接返回渲染 PNG 预览、导出文件的原始二进制资源（单文件不超过 8 MiB）。

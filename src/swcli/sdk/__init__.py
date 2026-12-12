@@ -1,9 +1,11 @@
 """Typed Python client for the existing resident SWCLI daemon."""
 
 from .client import BatchReceipt, BatchStep, Client, FileReceipt, WorkspaceFiles
+from .batch_check import BatchCheck, check_batch, parse_batch_plan
 from .runtime import (JSONValue, Error, ProtocolError, RemoteError, Response,
                       TLSConfig, TransportError, UNSET)
 from ..file_transfer import TransferError
 
-__all__ = ["BatchReceipt", "BatchStep", "Client", "Error", "FileReceipt", "JSONValue", "ProtocolError", "RemoteError", "Response",
+__all__ = ["BatchCheck", "check_batch", "parse_batch_plan",
+           "BatchReceipt", "BatchStep", "Client", "Error", "FileReceipt", "JSONValue", "ProtocolError", "RemoteError", "Response",
            "TLSConfig", "TransferError", "TransportError", "UNSET", "WorkspaceFiles"]

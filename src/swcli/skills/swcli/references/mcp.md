@@ -30,8 +30,11 @@ starts the adapter and manages its stdin/stdout. Do not pipe interactive logs
 or shell banners into it. SWCLI protocol output stays on stdout; diagnostics
 use stderr.
 
+For offline plan review, call [`batch_check`](#check-a-batch-offline) directly.
+Skip `status`, `daemon_start` and `capabilities` for this check.
+
 Initialization, tool discovery, status, capability queries and CAD calls never
-start SOLIDWORKS implicitly. Call `status`, explicitly call
+start SOLIDWORKS implicitly. For live CAD work, call `status`, explicitly call
 `daemon_start` if the task needs a host, then discover and execute CAD
 operations. There is no lazy startup or `--auto-start` option.
 
@@ -168,9 +171,45 @@ available. Explicit `on` reports `TrayUnavailable` before starting SW. MacSW
 and DockerSW can pass `off`; their existing host UI remains responsible for
 lifecycle presentation. No tray interaction starts or restarts SW implicitly.
 
+## Check a batch offline
+
+Pass a JSON array of 1–256 steps in the `plan` argument of `batch_check`.
+The SDK limits the normalized plan to 1 MiB. It checks text property
+add/set plans and front-plane extrusions of a centered rectangle, a
+simple polygon or a [horizontal capsule](usage.md#horizontal-capsule).
+Each plan permits an optional final save. The polygon uses 3–64 ordered
+`{"x": …, "y": …}` vertices in millimeters with implicit closure. Only
+rectangle plans may also inspect the referenced boss. This tool covers
+a subset of the operations you can execute with the CLI.
+
+This example checks whether a front rectangle can supply a sketch ID to
+the next extrusion under the installed SDK's [batch rules](sdk.md#ordered-batches).
+
+```json
+{
+  "plan": [
+    {"operation": "sketch.rectangle", "parameters": {"plane": "front", "width_mm": 40, "height_mm": 30}},
+    {"operation": "feature.extrude", "parameters": {
+      "sketch_id": {"$ref": {"step": 1, "field": "sketch.sketch_id"}}, "depth_mm": 10
+    }},
+    {"operation": "document.save"}
+  ]
+}
+```
+
+The tool accepts inline data only. It never reads a plan file, translates
+paths, contacts swclid or executes any step, including `document.save`.
+On success, `structuredContent.result` reports the step order, update stamp
+sources and one-based bindings, with `offline: true`, `executed: false` and
+`live_state_checked: false`. For example, the second step binds `sketch_id`
+to step 1's `sketch.sketch_id`. If `isError` is true, correct the plan before
+proceeding. A valid plan grants no authority to write. Live support, document
+state, lease ownership, actual stamps and resulting geometry remain unchecked.
+Use [the CLI or SDK](usage.md#run-an-ordered-batch) for authorized batch execution.
+
 ## Discover, execute and check results
 
-The five stable MCP tools are:
+MCP exposes these tools by default.
 
 | Tool | Arguments and result |
 | --- | --- |
@@ -178,6 +217,7 @@ The five stable MCP tools are:
 | `daemon_start` | Optional `visible`, `tray`, `attach_existing`, `startup_timeout_seconds`; explicit start or reuse of the configured local host. |
 | `daemon_stop` | Optional stable `request_id`; explicit shared-endpoint shutdown with existing document/ownership guards. |
 | `capabilities` | `{}` for the small live operation/export summary; `{"operation":"document.properties"}` for that operation's exact input/result schemas and `x-swcli-context`. |
+| `batch_check` | `plan` array for local validation only. Returns an offline step and binding report. |
 | `execute` | `operation`, `parameters`, plus the existing optional `session_id`, `document_id`, `expected_update_stamp`, `lease_id`, `request_id` context. |
 
 Read the live operation schema before executing. Do not load all schemas by
@@ -248,7 +288,7 @@ attachment is unavailable or too large, retain the successful result and host
 path; do not repeat the export just to recover a missing attachment. General
 workspace transfer and authenticated remote connections use the separately
 configured [workspace file tools](remote-files.md). Use `parameters.include_content=false` for metadata-only
-render/export results. Other operations and the five MCP tools stay unchanged.
+render/export results.
 Document/session/lease/CAS requirements still come from the live schema.
 
 Example `execute` arguments (replace example context with current daemon IDs):

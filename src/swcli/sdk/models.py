@@ -786,6 +786,112 @@ class DrawingSectionCreateResult(_DrawingSectionCreateResultRequired, total=Fals
     native_section_line_observation: DrawingSectionResultNativeSectionLineObservation
 
 
+class DrawingViewInsertParameters(TypedDict):
+    source_document_id: str
+
+
+class DrawingViewInsertResultMutation(TypedDict):
+    attempted: bool
+    may_have_changed: bool
+    native_succeeded: bool
+
+
+class DrawingViewInsertResultCleanupErrorsItem(TypedDict):
+    type: str
+    message: str
+
+
+class _DrawingViewInsertResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.view.insert']
+    mutation: DrawingViewInsertResultMutation
+    cleanup_errors: List[DrawingViewInsertResultCleanupErrorsItem]
+
+
+class DrawingViewInsertResult(_DrawingViewInsertResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['single-right-drilled-plate-v1']
+    source_document_id: str
+    sheet: str
+    view: str
+    configuration: str
+    position_m: List[float]
+    outline_m: List[float]
+    transform: List[float]
+    scale_ratio: List[float]
+    use_sheet_scale: Literal[True]
+    use_parent_scale: Literal[False]
+    read_only: bool
+    update_stamp: int
+
+
+DrawingViewPositionParameters = DrawingViewInsertParameters
+
+
+class _DrawingViewPositionResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.view.position']
+
+
+class DrawingViewPositionResult(_DrawingViewPositionResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['single-right-drilled-plate-v1']
+    source_document_id: str
+    sheet: str
+    view: str
+    configuration: str
+    position_m: List[float]
+    outline_m: List[float]
+    transform: List[float]
+    scale_ratio: List[float]
+    use_sheet_scale: Literal[True]
+    use_parent_scale: Literal[False]
+    read_only: bool
+    update_stamp: int
+    snapshot_id: str
+
+
+class DrawingViewMoveParameters(TypedDict):
+    source_document_id: str
+    snapshot_id: str
+    sheet: str
+    view: str
+
+
+class _DrawingViewMoveResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.view.move']
+    mutation: DrawingViewInsertResultMutation
+    cleanup_errors: List[DrawingViewInsertResultCleanupErrorsItem]
+
+
+class DrawingViewMoveResult(_DrawingViewMoveResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['single-right-drilled-plate-v1']
+    source_document_id: str
+    sheet: str
+    view: str
+    configuration: str
+    position_m: List[float]
+    outline_m: List[float]
+    transform: List[float]
+    scale_ratio: List[float]
+    use_sheet_scale: Literal[True]
+    use_parent_scale: Literal[False]
+    read_only: bool
+    update_stamp: int
+    snapshot_id: str
+
+
 class DrawingStandardViewsParameters(TypedDict):
     source_document_id: str
     configuration: str
@@ -3043,6 +3149,59 @@ class FeatureSetDepthResult(_FeatureSetDepthResultRequired, total=False):
     selection_checks: FeatureSetDepthResultSelectionChecks
 
 
+class SketchLineConstraintsParameters(TypedDict):
+    plane: Literal['front']
+
+
+class SketchLineConstraintsResultHorizontal(TypedDict):
+    start_mm: AssemblyAddComponentResultPlacementRequestedCenter
+    end_mm: AssemblyAddComponentResultPlacementRequestedCenter
+
+
+class _SketchLineConstraintsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.line-constraints']
+
+
+class SketchLineConstraintsResult(_SketchLineConstraintsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    plane: Literal['front']
+    constraint_status: Literal[2]
+    relation_count: Literal[2]
+    horizontal: SketchLineConstraintsResultHorizontal
+    vertical: SketchLineConstraintsResultHorizontal
+    update_stamp: int
+    modification_may_have_happened: bool
+
+
+class SketchLineConstraintsInspectParameters(TypedDict):
+    sketch_id: str
+
+
+class _SketchLineConstraintsInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.line-constraints-inspect']
+
+
+class SketchLineConstraintsInspectResult(_SketchLineConstraintsInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    plane: Literal['front']
+    constraint_status: Literal[2]
+    relation_count: Literal[2]
+    horizontal: SketchLineConstraintsResultHorizontal
+    vertical: SketchLineConstraintsResultHorizontal
+    update_stamp: int
+    modification_may_have_happened: bool
+
+
 class _SketchInspectParametersRequired(TypedDict):
     sketch_id: str
 
@@ -4367,13 +4526,13 @@ class FeatureChamferResult(_FeatureChamferResultRequired, total=False):
 
 
 class FeatureTwoHolePlateParametersLowerLeftMm(TypedDict):
-    x: Literal[-10]
-    y: Literal[-5]
+    x: float
+    y: float
 
 
 class FeatureTwoHolePlateParametersUpperRightMm(TypedDict):
-    x: Literal[10]
-    y: Literal[5]
+    x: float
+    y: float
 
 
 class FeatureTwoHolePlateParametersHolesItem(TypedDict):
@@ -4386,7 +4545,7 @@ class FeatureTwoHolePlateParameters(TypedDict):
     lower_left_mm: FeatureTwoHolePlateParametersLowerLeftMm
     upper_right_mm: FeatureTwoHolePlateParametersUpperRightMm
     holes: List[FeatureTwoHolePlateParametersHolesItem]
-    depth_mm: Literal[10]
+    depth_mm: float
 
 
 class FeatureTwoHolePlateResultDimensions(TypedDict):
@@ -4394,7 +4553,7 @@ class FeatureTwoHolePlateResultDimensions(TypedDict):
     lower_left_mm: FeatureTwoHolePlateParametersLowerLeftMm
     upper_right_mm: FeatureTwoHolePlateParametersUpperRightMm
     holes: List[FeatureTwoHolePlateParametersHolesItem]
-    depth_mm: Literal[10]
+    depth_mm: float
 
 
 class _FeatureTwoHolePlateResultRequired(TypedDict):
@@ -5481,22 +5640,11 @@ class AssemblyPoseMoveParameters(TypedDict):
     snapshot_id: str
 
 
-class AssemblyPoseMoveResultMutation(TypedDict):
-    attempted: bool
-    may_have_changed: bool
-    native_succeeded: bool
-
-
-class AssemblyPoseMoveResultCleanupErrorsItem(TypedDict):
-    type: str
-    message: str
-
-
 class _AssemblyPoseMoveResultRequired(TypedDict):
     ok: bool
     action: Literal['assembly.pose.move']
-    mutation: AssemblyPoseMoveResultMutation
-    cleanup_errors: List[AssemblyPoseMoveResultCleanupErrorsItem]
+    mutation: DrawingViewInsertResultMutation
+    cleanup_errors: List[DrawingViewInsertResultCleanupErrorsItem]
 
 
 class AssemblyPoseMoveResult(_AssemblyPoseMoveResultRequired, total=False):

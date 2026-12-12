@@ -43,7 +43,7 @@ def _point_segment_distance(p, a, b):
     return abs(_cross(a, b, p)) / length
 
 
-def validate_polygon(vertices_mm):
+def validate_polygon(vertices_mm: object) -> PolygonGeometry:
     """Accept 3–64 distinct ordered {x,y} objects, with implicit closure.
 
     Both windings and concavity are supported. No duplicate closing point,

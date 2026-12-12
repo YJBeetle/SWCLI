@@ -269,6 +269,34 @@ class DrawingSheetOperations:
         return cast("Response[models.DrawingSheetActivateResult]", self._client._execute('drawing.sheet.activate', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+class DrawingViewOperations:
+    def __init__(self, client: Dispatcher) -> None:
+        self._client = client
+
+    def insert(self, *, source_document_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingViewInsertResult]:
+        """drawing.view.insert; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['source_document_id'] = source_document_id
+        return cast("Response[models.DrawingViewInsertResult]", self._client._execute('drawing.view.insert', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def position(self, *, source_document_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingViewPositionResult]:
+        """drawing.view.position; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['source_document_id'] = source_document_id
+        return cast("Response[models.DrawingViewPositionResult]", self._client._execute('drawing.view.position', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def move(self, *, source_document_id: str, snapshot_id: str, sheet: str, view: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingViewMoveResult]:
+        """drawing.view.move; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['source_document_id'] = source_document_id
+        parameters['snapshot_id'] = snapshot_id
+        parameters['sheet'] = sheet
+        parameters['view'] = view
+        return cast("Response[models.DrawingViewMoveResult]", self._client._execute('drawing.view.move', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class AssemblyOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
@@ -974,6 +1002,7 @@ class DrawingOperations:
         self.hole_table = DrawingHoleTableOperations(client)
         self.revision_table = DrawingRevisionTableOperations(client)
         self.sheet = DrawingSheetOperations(client)
+        self.view = DrawingViewOperations(client)
 
     def detail(self, *, sheet: str, parent_view: str, source_path: str, configuration: str, label: str, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.DrawingDetailResult]:
         """drawing.detail; runtime validation enforces bounds, conditions and context."""
@@ -1237,7 +1266,7 @@ class FeatureOperations:
         return cast("Response[models.FeatureChamferResult]", self._client._execute('feature.chamfer', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def two_hole_plate(self, *, plane: Literal['front'], lower_left_mm: models.FeatureTwoHolePlateParametersLowerLeftMm, upper_right_mm: models.FeatureTwoHolePlateParametersUpperRightMm, holes: List[models.FeatureTwoHolePlateParametersHolesItem], depth_mm: Literal[10], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureTwoHolePlateResult]:
+    def two_hole_plate(self, *, plane: Literal['front'], lower_left_mm: models.FeatureTwoHolePlateParametersLowerLeftMm, upper_right_mm: models.FeatureTwoHolePlateParametersUpperRightMm, holes: List[models.FeatureTwoHolePlateParametersHolesItem], depth_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureTwoHolePlateResult]:
         """feature.two-hole-plate; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['plane'] = plane
@@ -1301,6 +1330,20 @@ class SketchOperations:
         if max_sketches is not UNSET:
             parameters['max_sketches'] = max_sketches
         return cast("Response[models.SketchListResult]", self._client._execute('sketch.list', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
+    def line_constraints(self, *, plane: Literal['front'], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchLineConstraintsResult]:
+        """sketch.line-constraints; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['plane'] = plane
+        return cast("Response[models.SketchLineConstraintsResult]", self._client._execute('sketch.line-constraints', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def line_constraints_inspect(self, *, sketch_id: str, document_id: str, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.SketchLineConstraintsInspectResult]:
+        """sketch.line-constraints-inspect; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        return cast("Response[models.SketchLineConstraintsInspectResult]", self._client._execute('sketch.line-constraints-inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
     def inspect(self, *, sketch_id: str, max_segments: Union[int, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.SketchInspectResult]:

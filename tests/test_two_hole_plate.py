@@ -46,7 +46,7 @@ class PlateTests(unittest.TestCase):
         for key, invalid in (("document_id", "active"), ("expected_update_stamp", True), ("lease_id", None)):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 validate_operation_request(OP, parameters(), **{**CTX, key: invalid})
-        for mutate in (lambda p: p.update(plane="top"), lambda p: p.update(depth_mm=11),
+        for mutate in (lambda p: p.update(plane="top"), lambda p: p.update(depth_mm=51),
                        lambda p: p.update(reverse=True), lambda p: p["lower_left_mm"].update(x=-11),
                        lambda p: p["holes"].reverse(), lambda p: p["holes"][0].update(radius_mm=True),
                        lambda p: p["holes"][0]["center_mm"].update(x=9), lambda p: p["holes"].pop()):
@@ -155,7 +155,7 @@ class PlateTests(unittest.TestCase):
                 self.assertEqual(result["sketch_id"], "s-111111")
                 return
             adapter.extrude_sketch_windows_with_handle.assert_called_once_with(
-                app=app, document=doc, sketch_feature=doc.features[-1], depth_mm=10, reverse=False)
+                app=app, document=doc, sketch_feature=doc.features[-1], depth_mm=parameters()["depth_mm"], reverse=False)
             registry.register_feature.assert_called_once_with(registry.resolve.return_value, boss)
             self.assertEqual(result["feature_id"], "f-111111")
             if error is None:
@@ -205,7 +205,7 @@ class PlateTests(unittest.TestCase):
                             segment_count=6, profile_segment_count=6)
             return dict(count=0, closed=True, document=doc, sketches=[sketch], metrics=metrics(),
                         features=[dict(owner, feature_id="f-222222" if reader else "f-111111", kind="boss-extrude")],
-                        definition=dict(depth_mm=10, end_condition=0, reverse_direction=False,
+                        definition=dict(depth_mm=parameters()["depth_mm"], end_condition=0, reverse_direction=False,
                                         both_directions=False, thin=False),
                         diagnostics=dict(healthy=True, truncated=False), needs_rebuild=0)
 

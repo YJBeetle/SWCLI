@@ -96,8 +96,9 @@ def check_motion(preview, move, *, asymmetric=False):
             check_plate(row["plate"], phase not in ("before", "commit"))
 
 
-def check_trace(lines, pid, *, asymmetric=False):
-    label = "asymmetric-move" if asymmetric else "component-transform"
+def check_trace(lines, pid, *, asymmetric=False, reopened=False):
+    require(not (asymmetric and reopened), "conflicting studies")
+    label = "reopened-pose" if reopened else "asymmetric-move" if asymmetric else "component-transform"
     stack, calls = [], []
     for line in lines:
         row = json.loads(line)
@@ -119,9 +120,13 @@ def check_trace(lines, pid, *, asymmetric=False):
     save, opened, setter = "IModelDocExtension.SaveAs3", "SldWorks.OpenDoc7", "IComponent2.Transform2.set"
     events = [c for c in calls if c in (save, opened, "detached-preview") or
               "SetTransform" in c or "Transform2.set" in c]
-    require(events == [save, opened, save, opened, opened, "detached-preview", opened, opened,
-                       "detached-preview", opened, save] + [opened]*6 + [setter, save, opened, opened],
+    previews = [save, opened, save, opened, opened, "detached-preview", opened, opened, "detached-preview"]
+    control = [] if reopened else [opened, save] + [opened]*4
+    require(events == previews + control + [opened, opened, setter, save, opened, opened],
             "unexpected write, open or save sequence")
+    if reopened:
+        require(calls.count("consume-reopened-ticket") == 1 and calls[calls.index(setter)-1] == "consume-reopened-ticket"
+                and "CreateMate" not in calls, "missing ticket or unexpected mate")
     between = calls[calls.index(setter):calls.index(save, calls.index(setter))]
     require(between.count("EditRebuild3") == 1 and calls.count("MultiplyTransform") == (50 if asymmetric else 40)
             and calls.count("CreateTransform") == 3, "rebuild or native point count")
@@ -134,7 +139,7 @@ def check_trace(lines, pid, *, asymmetric=False):
     return len(calls)
 
 
-def audit(read, *, asymmetric=False):
+def audit(read, *, asymmetric=False, reopened=False):
     source = "plate.SLDPRT" if asymmetric else "cylinder.SLDPRT"
 
     def data(name):
@@ -151,8 +156,10 @@ def audit(read, *, asymmetric=False):
     move = data("move")
     require(case["success"] is True and move == case["move"], "move report mismatch")
     files = {}
-    for frame, name in ((case, source), (case["free"], "free.SLDASM"),
-                        (case["mated"], "mated.SLDASM"), (move, "moved.SLDASM")):
+    outputs = [(case, source), (case["free"], "free.SLDASM"), (move, "moved.SLDASM")]
+    if not reopened:
+        outputs.append((case["mated"], "mated.SLDASM"))
+    for frame, name in outputs:
         raw = read(name)
         files[name] = sha256(raw).hexdigest()
         save = frame["save"]
@@ -160,7 +167,7 @@ def audit(read, *, asymmetric=False):
                 and save["save_errors"] == save["save_warnings"] == 0
                 and PureWindowsPath(save["artifact"]["path"]).name == name
                 and save["artifact"]["size_bytes"] == len(raw) >= 512, "unverified save")
-    require(move["moved_sha256"] == files["moved.SLDASM"] and len(set(files.values())) == 4,
+    require(move["moved_sha256"] == files["moved.SLDASM"] and len(set(files.values())) == len(outputs),
             "saved bytes differ")
     for label, asm, readonly in (("writer", "free.SLDASM", False), ("reader", "moved.SLDASM", True)):
         for name in (source, asm):
@@ -171,7 +178,7 @@ def audit(read, *, asymmetric=False):
                     and mode["view_only"] is False and entry["document"]["modified"] is False
                     and PureWindowsPath(entry["document"]["path"]).name == name, "bad open evidence")
     for phase in ("initial", "reopen"):
-        for label in ("free", "mated"):
+        for label in (("free",) if reopened else ("free", "mated")):
             row = data(label + "-" + phase)
             require(row == case[label][phase], "control report mismatch")
             if label == "mated":
@@ -184,7 +191,7 @@ def audit(read, *, asymmetric=False):
                         and preview["assembly_sha256"] == files["free.SLDASM"]
                         and preview["source_sha256"] == files[source], "preview controls")
                 check_motion(preview, move, asymmetric=asymmetric)
-    count = check_trace(read("native-call.jsonl").splitlines(), status["worker_pid"], asymmetric=asymmetric)
+    count = check_trace(read("native-call.jsonl").splitlines(), status["worker_pid"], asymmetric=asymmetric, reopened=reopened)
     return dict(models=files, worker_pid=status["worker_pid"], native_calls=count,
                 moves=1, read_only_reopen=True, public_acceptance=False)
 

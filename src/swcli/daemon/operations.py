@@ -253,6 +253,22 @@ def document_create(
 
 
 @_register_handler
+def drawing_view_insert(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .drawing_view_operations import run
+    return run(context, values)
+
+
+@_register_handler
+def drawing_view_position(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_view_insert(context, values)
+
+
+@_register_handler
+def drawing_view_move(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_view_insert(context, values)
+
+
+@_register_handler
 def drawing_sheet_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_drawing_sheets import drawing_sheet
 
@@ -1904,6 +1920,57 @@ def feature_set_depth(
             native["ok"] = False
             native.setdefault("error", {"type": "FeatureFinalizationFailed", "message": str(exc)})
     return feature_depth_result(native, feature_id)
+
+
+def _line_result(context, result, *, writing):
+    result = _with_document_or_observation_error(result, context)
+    if result["ok"]:
+        doc = result["document"]
+        if (doc["document_id"] != context.document_id or not doc["active"]
+                or doc["update_stamp"] != result["update_stamp"]
+                or (writing and (doc["path"] or not doc["modified"]))):
+            result.update(ok=False, error=dict(type="DocumentUpdateConflict", message="constraint document changed"))
+    return result
+
+
+@_register_handler
+def sketch_line_constraints(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_line_constraints import create_constraints
+
+    registry, entry = context.documents, context.entry
+    if registry is None or entry is None:
+        raise RuntimeError("document registry is unavailable")
+
+    def check_target(stamp):
+        if registry.resolve(context.document_id, session_id=context.session_id) is not entry:
+            raise DocumentUpdateConflict("constraint document changed")
+        state = registry.describe(entry, session_id=context.session_id)
+        if not state["active"] or type(state["update_stamp"]) is not int or state["update_stamp"] != stamp:
+            raise DocumentUpdateConflict("active constraint document or stamp changed")
+        if registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None:
+            raise DocumentUpdateConflict("constraint writer lease expired")
+
+    result, profile = create_constraints(context.app, entry.document, context.expected_update_stamp, check_target)
+    if profile is not None:
+        try:
+            result["sketch_id"] = registry.register_sketch(entry, profile)
+        except Exception as exc:
+            result["ok"] = False
+            result.setdefault("error", dict(type="SketchRegistrationFailed", message=str(exc)))
+            result.setdefault("warnings", []).append(dict(code="sketch-id-unavailable", message=str(exc)))
+    return _line_result(context, result, writing=True)
+
+
+@_register_handler
+def sketch_line_constraints_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_line_constraints import inspect_constraints
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    profile = context.documents.resolve_sketch(context.entry, values["sketch_id"])
+    result = inspect_constraints(context.app, context.entry.document, profile)
+    result["sketch_id"] = values["sketch_id"]
+    return _line_result(context, result, writing=False)
 
 
 @_register_handler

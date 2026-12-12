@@ -85,7 +85,9 @@ running; `daemon_stop` is explicit and respects open-document guards.
 
 `status`, `daemon_start`, `daemon_stop`,
 `capabilities` and `execute` reuse the existing
-protocol, sessions, leases, CAS and native error handling. See the packaged
+protocol, sessions, leases, CAS and native error handling. Use `batch_check`
+to validate an inline plan offline without contacting swclid or executing any
+steps. See the packaged
 [MCP agent guide](src/swcli/skills/swcli/references/mcp.md) for exact arguments,
 response envelopes and lifecycle. The base CLI keeps Python 3.9 compatibility;
 this is not an HTTP listener or a new raw-COM execution surface.
@@ -99,6 +101,10 @@ optional MCP `upload_file` / `download_file` tools for explicitly configured
 workspaces. See [TLS authentication and file transfer](src/swcli/skills/swcli/references/remote-files.md).
 
 The development branch adds bounded read-only face/edge persistence with `entity reference-create` / `entity reference-resolve`. Saved path/configuration scope and complete native topology correspondence are required; existing short-ID expiry remains. See [scope and native calibration boundaries](docs/design/topology-references.md).
+
+Check a front rectangle or polygon extrusion plan or a text property plan offline with
+`swcli batch-check PLAN.json --json` or [Python `check_batch`](docs/design/batch-check.md).
+No document or lease is required. The check sends no requests.
 
 The development CLI adds `swcli batch PLAN.json` for ordered operations on
 one leased document. It checks the plan before sending any request, stops at

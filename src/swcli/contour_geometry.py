@@ -235,7 +235,7 @@ def validate_contour(start_mm, segments):
     return ContourGeometry(tuple(edges), area, perimeter)
 
 
-def validate_public_contour(plane, start_mm, segments):
+def validate_public_contour(plane: object, start_mm: object, segments: object) -> ContourGeometry:
     """Keep writes within the front-plane horizontal capsule family."""
     geometry = validate_contour(start_mm, segments)
     if plane != "front" or len(geometry.segments) != 4:
