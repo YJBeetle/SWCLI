@@ -2,7 +2,7 @@
 
 This Windows experiment creates one new unsaved part, then saves only its generated
 `LineConstraints.SLDPRT`. There is no public write operation, input model, target
-selection, or general sketch solver. Native validation is pending.
+selection, or general sketch solver. The [private Windows trial](../verification/line-constraints-fd472ec9.md) passed for the generated fixture only.
 
 The existing [center evidence](../verification/rectangle-dimensions-2026-10-08.md)
 covers FIXED and COINCIDENT. This experiment reuses its owner, line and endpoint
