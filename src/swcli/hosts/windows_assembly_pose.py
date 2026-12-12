@@ -66,10 +66,15 @@ def _check_refs(app, document, pair):
 
 
 def observe(app, document, part, path, source, part_stamp, names, *, stamp, moved=False, capture=None):
+    configuration = None
+
     def active():
+        nonlocal configuration
         require_active_assembly(app, document)
         state = require_writable_assembly(document, allow_modified=moved)
-        require(Path(state["path"]) == path
+        if configuration is None:
+            configuration = state["configuration"]
+        require(state["configuration"] == configuration and Path(state["path"]) == path
                 and state["modified"] is moved and state["update_stamp"] == stamp,
                 "assembly pose observation drift")
     active()
@@ -87,7 +92,7 @@ def observe(app, document, part, path, source, part_stamp, names, *, stamp, move
     active()
     if capture is not None:
         capture.extend(late)
-    return [item.facts for item in late]
+    return dict(configuration=configuration, components=[item.facts for item in late])
 
 
 def _basis(utility, detached):
@@ -124,12 +129,15 @@ def apply(params, detached, before, mutation, pair):
     require(stamp > before["stamp"], "assembly stamp did not advance")
     current = []
     final = observe(*params, stamp=stamp, moved=True, capture=current)
+    require(final["configuration"] == before["facts"]["configuration"], "assembly configuration changed")
+    components = final["components"]
     for index, (old, new) in enumerate(zip(pair, current)):
         require(mates.same(app, old.native, new.native) and
-                dict(before["facts"][index], pose=final[index]["pose"] if index else old.facts["pose"]) == final[index],
+                dict(before["facts"]["components"][index], pose=components[index]["pose"] if index else old.facts["pose"])
+                == components[index],
                 "unrelated assembly change")
     utility = mates.read(app, "GetMathUtility")
     utility._FlagAsMethod("CreatePoint")
     _basis(utility, mates.read(current[1].native, "Transform2"))
     mutation["native_succeeded"] = True
-    return final[1]["pose"], stamp
+    return components[1]["pose"], stamp

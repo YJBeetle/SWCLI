@@ -12,7 +12,7 @@ import uuid
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
-from . import PROTOCOL_VERSION, __version__
+from . import PROTOCOL_VERSION, __version__, assembly_pose
 from .hosts import (
     RENDER_VIEWS,
     doctor_windows_host,
@@ -1300,6 +1300,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "error": {"type": error_type, "message": error_message},
             }
         else:
+            if operation in assembly_pose.OPERATIONS:
+                from .daemon.documents import DEFAULT_SESSION_ID
+                try:
+                    assembly_pose.validate_reply(operation, response, dict(
+                        request_id=request_id, parameters=parameters, session_id=args.session or DEFAULT_SESSION_ID,
+                        document_id=document_id, expected_update_stamp=expected_update_stamp))
+                except Exception as exc:
+                    _print_action_result(dict(ok=False, action=operation, request_id=request_id,
+                        outcome_unknown=True, error=dict(type="ProtocolError", message=str(exc))), as_json)
+                    return 1
             payload = _typed_payload(operation, response)
         _print_action_result(payload, as_json)
         return 0 if payload.get("ok") else 1
@@ -2550,5 +2560,5 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
     if payload.get("error"):
         print(f"{payload['error']['type']}: {payload['error']['message']}")
         if (payload["action"] in ("assembly.pose.move", "assembly.mates.create", "assembly.mates.edit", "assembly.mates.delete", "assembly.mates.suppress")
-                and payload.get("mutation", {}).get("may_have_changed")):
+                and (payload.get("mutation", {}).get("may_have_changed") or payload.get("outcome_unknown"))):
             print("SOLIDWORKS may have modified the open assembly.")
