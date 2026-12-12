@@ -113,7 +113,8 @@ The flags do not grant permission to stop or modify a user's host/documents.
 ### Current modeling limits
 
 For supported hosts, SWCLI provides origin-plane (`front`, `top`, `right`) rectangle and
-full-circle sketches, boxes, blind boss/cut extrusions and the documented narrow
+full-circle sketches, polygons, the [front-plane capsule](#horizontal-capsule)
+development candidate, boxes, blind boss/cut extrusions and the documented narrow
 dimension/depth edits. It has no general offset-plane, spline/3D-sketch,
 loft/sweep command. The narrow fillet and chamfer scopes are described below.
 Assembly insertion accepts approximate-center
@@ -351,6 +352,54 @@ Neither adding a diameter nor changing its value fully constrains the center.
 Failure may leave a partial dimension with a usable handle. Foreground recovery
 failure is an error with retained native evidence, not permission to repeat the
 mutation. These commands are available since a5, not in the older a4 package.
+
+### Horizontal capsule
+
+Public native verification is pending. Check that the daemon advertises
+`sketch.contour` and the intended feature operation. Use a writable part in
+session `modeler`. Set `DOC` to its explicit document ID, `LEASE` to
+`lease.lease_id` from `document lease acquire` and `STAMP` to
+`document.update_stamp` from `document inspect` in that session.
+
+Only one new horizontal capsule on `front` is accepted. Use sketch-local
+millimeters, positive span and radius. Start at the lower left tangent point,
+go right, trace the right semicircle counterclockwise, go left, then trace
+the left semicircle counterclockwise. Each center lies midway between the
+arc endpoints. The last endpoint must exactly match `start_mm`.
+
+```bash
+swcli --session modeler sketch contour --plane front \
+  --start-mm '{"x":-10,"y":-5}' \
+  --segments '[
+    {"kind":"line","end_mm":{"x":10,"y":-5}},
+    {"kind":"arc","center_mm":{"x":10,"y":0},"end_mm":{"x":10,"y":5},"direction":"ccw"},
+    {"kind":"line","end_mm":{"x":-10,"y":5}},
+    {"kind":"arc","center_mm":{"x":-10,"y":0},"end_mm":{"x":-10,"y":-5},"direction":"ccw"}
+  ]' --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+Check exit status and `ok`, verify the target document and inspect the
+four segments. Set `SKETCH` to the returned `sketch.sketch_id` and update
+`STAMP` from the creation result's `document.update_stamp`. Choose one
+operation per unused sketch. For a 10 mm boss use `feature.extrude`.
+
+```bash
+swcli --session modeler feature extrude "$SKETCH" --depth-mm 10 \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+For a 5 mm blind cut use `feature.cut-extrude` on a part with material
+in the cut direction, for example a centered 40 × 30 mm front rectangle
+already extruded 10 mm along the sketch normal.
+
+```bash
+swcli --session modeler feature cut-extrude "$SKETCH" --depth-mm 5 \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+Check rebuild diagnostics and measure the solid before any authorized save.
+Do not request through-all or depth edits for this profile. On failure,
+inspect the document and any surviving sketch handle before another write.
 
 ### Parameterized rectangle
 
