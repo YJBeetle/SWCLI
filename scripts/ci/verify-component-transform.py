@@ -1,4 +1,4 @@
-"""Opt-in private component preview. Only generated fixtures are saved."""
+"""Opt-in private component preview or one generated move. Only generated fixtures are saved."""
 import argparse
 import importlib.util
 from pathlib import Path
@@ -36,18 +36,43 @@ def check(app, asm, part, label, args, row, previous):
     return observe(app, asm, **options, previous=previous)
 
 
-def probe(app, output, constants, plane, reverse, call, case, report, live, **kwargs):
+def _generate(app, output, call, case, live):
     from gate_support.concentric_fixture import run_pairs
 
+    for name in ("free.SLDASM", "mated.SLDASM", "cylinder.SLDPRT", "moved.SLDASM"):
+        require(not (output / name).exists() and not (output / name).is_symlink(), "existing fixture path")
+    baseline = None
+
+    def capture(app, asm, part, label, args, row, previous):
+        nonlocal baseline
+        result, current = check(app, asm, part, label, args, row, previous)
+        if label == "free" and previous is not None:
+            baseline = current
+        return result, current
+
     free, mated = run_pairs(app, output, call, case, live,
-                            fixtures=(("free", None), ("mated", 0)), check=check)
+                            fixtures=(("free", None), ("mated", 0)), check=capture)
     require(free["prior_references_checked"] and mated["refused"], "incomplete preview controls")
+    return baseline
+
+
+def probe(app, output, constants, plane, reverse, call, case, report, live, **kwargs):
+    _generate(app, output, call, case, live)
+    case["success"] = True
+
+
+def move_probe(app, output, constants, plane, reverse, call, case, report, live, **kwargs):
+    from gate_support.component_move import move_once
+
+    baseline = _generate(app, output, call, case, live)
+    move_once(app, output, call, case, live, baseline)
     case["success"] = True
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--generate", action="store_true", required=True)
+    parser.add_argument("--move-generated", action="store_true")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -57,4 +82,4 @@ if __name__ == "__main__":
     image = Path(runner.owned.EXPECTED_CI_IMAGE)
     args.output.mkdir()
     raise SystemExit(runner.run(args.output.resolve(), image.with_name("swconst.tlb"), image,
-                                scenario=probe, label="component-transform"))
+                                scenario=move_probe if args.move_generated else probe, label="component-transform"))

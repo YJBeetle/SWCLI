@@ -74,6 +74,43 @@ def _preview(app, moving, candidate):
     return dict(current_points_m=before, proposed_points_m=_points(utility, detached, candidate))
 
 
+def _free_pair(app, document, names, target, source, source_document, source_configuration, active):
+    active()
+    mates._require_idle_edit(app, document)
+    pair = _instances(app, document, names, source)
+    require(target == pair[1].facts["name"], "fixed target")
+    require(mates.same(app, source_document, pair[0].source), "unexpected loaded part")
+    require(pair[0].facts["state"] == pair[1].facts["state"]
+            and pair[0].facts["state"]["configuration"] == text(source_configuration, "source configuration"),
+            "unexpected source configuration or state")
+    require(all(mates.read(c.native, "IsSpeedPak") is False for c in pair), "SpeedPak unsupported")
+    features, _ = mates._mate_features(app, document, active)
+    require(not features, "mated assembly")
+    for item in pair:
+        active()
+        require(not sequence(mates.read(item.native, "GetMates"), "component mates", 32),
+                "component has mates")
+    active()
+    return pair
+
+
+def _references(app, document, pair, previous_refs, active):
+    interfaces = mates.OfficialInterfaces(app)
+    interfaces.check_resolver()
+    extension = interfaces.bind(mates.read(document, "Extension"), "IModelDocExtension")
+    refs = []
+    for i, item in enumerate(pair):
+        active()
+        refs.append(_reference_bytes(mates.read(extension, "GetPersistReference3", item.native)))
+        # Compare native objects, never reference bytes across save/reopen.
+        for raw in ([refs[i]] if previous_refs is None else [refs[i], previous_refs[i]]):
+            instance = _resolve(extension, _reference_bytes(raw), stage="component-transform")
+            require(mates.unique_index(app, instance, [p.native for p in pair], "instance reference") == i,
+                    "wrong persistent instance")
+    require(refs[0] != refs[1], "duplicate instance references")
+    return tuple(refs)
+
+
 def observe(app, document, *, assembly_path, source_path, expected_stamp, configuration,
             source_document, source_configuration, component_names, target, translation_mm, rotation_z_deg,
             previous=None):
@@ -104,41 +141,13 @@ def observe(app, document, *, assembly_path, source_path, expected_stamp, config
         require(require_clean_readonly(document) == state, "assembly state changed")
 
     def inventory():
-        active()
-        mates._require_idle_edit(app, document)
-        pair = _instances(app, document, names, source)
-        require(target == pair[1].facts["name"], "fixed target")
-        require(mates.same(app, source_document, pair[0].source), "unexpected loaded part")
-        require(pair[0].facts["state"] == pair[1].facts["state"]
-                and pair[0].facts["state"]["configuration"] == text(source_configuration, "source configuration"),
-                "unexpected source configuration or state")
-        require(all(mates.read(c.native, "IsSpeedPak") is False for c in pair), "SpeedPak unsupported")
-        features, _ = mates._mate_features(app, document, active)
-        require(not features, "mated assembly")
-        for item in pair:
-            active()
-            require(not sequence(mates.read(item.native, "GetMates"), "component mates", 32),
-                    "component has mates")
-        active()
-        return pair
+        return _free_pair(app, document, names, target, source, source_document, source_configuration, active)
 
     pair = inventory()
     poses = tuple(tuple(c.facts["pose"]) for c in pair)
     if previous is not None:
         require(previous.poses == poses, "reopened pose changed")
-    interfaces = mates.OfficialInterfaces(app)
-    interfaces.check_resolver()
-    extension = interfaces.bind(mates.read(document, "Extension"), "IModelDocExtension")
-    refs = []
-    for i, item in enumerate(pair):
-        active()
-        refs.append(_reference_bytes(mates.read(extension, "GetPersistReference3", item.native)))
-        # Compare native objects, never reference bytes across save/reopen.
-        for raw in ([refs[i]] if previous is None else [refs[i], previous.references[i]]):
-            instance = _resolve(extension, _reference_bytes(raw), stage="component-transform")
-            require(mates.unique_index(app, instance, [p.native for p in pair], "instance reference") == i,
-                    "wrong persistent instance")
-    require(refs[0] != refs[1], "duplicate instance references")
+    refs = _references(app, document, pair, previous.references if previous is not None else None, active)
     active()
     candidate = _propose(pair[1].facts["pose"], delta, angle)
     evidence = native_call("component-transform", "detached-preview",

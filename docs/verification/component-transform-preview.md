@@ -1,8 +1,8 @@
 # Private component transform preview
 
 The public assembly insert operation passes an approximate center in millimeters to
-`AddComponent5`. Existing mate and reference readers report `Transform2`. This
-probe uses that observed pose as the starting point. It adds no public operation
+`AddComponent5`. Existing mate and reference readers report `Transform2`. The
+default preview uses that observed pose as the starting point. It adds no public operation
 and never assigns a component transform, solves a move or saves a preview.
 
 The scope is one clean, read-only, active assembly with two resolved instances
@@ -48,5 +48,78 @@ python -I scripts/ci/verify-component-transform.py --generate --output component
    error, and independent worker and retained CAD exit codes of zero. Preserve
    the first failure. Recovery or partial observations cannot pass this gate.
 
-Only portable simulations have been run for this preview. The shared concentric
-probe keeps its aligned and anti-aligned controls.
+## Preview evidence and separate move trial
+
+The earlier preview at `f72b9a87f26b6d7bcf60c4e953aff37547ad1a65` passed on
+the private Windows ARM64 VM running AMD64 SOLIDWORKS 33.5.0. Original receipt
+ZIP SHA-256 `0410525f0413faa1a3c3d623f4e85614aa7f8a5bfa3d0ed11d6728ac1747b42a`.
+The two actual origins were (0, 0, −5) and (0, 0, 25) mm. The detached preview
+gave (5, −2, 26) mm with +90° rotation about Z. The trace contained two
+detached previews and 16 point mappings. Worker and CAD exited 0. No component
+was moved in that run.
+
+A second, explicitly selected private trial adds one actual move to the same
+generation and control sequence. It takes no existing model or user motion.
+Use the same isolated host and admission requirements, with a new output path.
+
+```powershell
+python -I scripts/ci/verify-component-transform.py --generate --move-generated --output component-move
+python -I scripts/ci/audit-component-move.py component-move
+```
+
+The writer opens only its own `free.SLDASM` writable with its source read-only.
+It checks the previous observation against the files, component references,
+both native poses, empty mate inventories and the current open stamp. It
+rejects stale and fixed targets and checks the pair again immediately before
+one [Transform2 assignment](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IComponent2~Transform2.html).
+The setter has no success flag. Check actual pose immediately and after one
+EditRebuild3, including the fixed anchor, then save exclusively to a new
+`moved.SLDASM`. Capture new references against the same live objects after
+Save As. Close the pair and resolve those references after fresh read-only
+opens of the part and moved assembly in the same CAD process. No retries.
+
+Retain `move.json` and all prior outputs. The offline audit also accepts a
+VM ZIP with the `receipt/output/` layout and checks the exact cylinder geometry
+expectations, native trace, file contents by SHA-256, report consistency and
+owned host exit. Check packet, grant, wheel, launch and task status separately.
+Neither trial authorizes a public write operation.
+
+## Private Windows move result, 2026-12-12
+
+The generated move passed at commit `165a59dffe2d399d0b0d6285246fbc5471475975`
+on SOLIDWORKS 33.5.0, hidden, Console 1. The guest was Windows ARM64.
+Python and SOLIDWORKS each reported AMD64 via ProcessMachineTypeInfo and
+the executable PE header. IsWow64Process2 returned (0, 0xAA64) for each.
+This run used the private Python harness, with no public CLI, SDK or MCP move.
+
+| Check | Observed result |
+| --- | --- |
+| Controls | Both read-only passes refused the mated pair, fixed and swapped targets and stale stamps. The writable pass also refused a fixed target and stale stamp. |
+| Before | Both components resolved to one read-only cylinder in configuration `默认`. The active writable assembly was clean at stamp 144. The anchor origin was (0, 0, −5) mm and the floating origin was (0, 0, 25) mm. |
+| Motion | Trace sequence 16939 assigned Transform2 once. The immediate readback and EditRebuild3 at 16944 confirmed a +90° Z rotation with origin (5, −2, 26) mm. The assembly became modified at stamp 145. The anchor stayed fixed. |
+| Save and reopen | SaveAs3 at 20371 returned true with zero errors and warnings. The new assembly was 71,883 bytes, clean at stamp 145. In the same CAD process, both files reopened resolved and read-only with zero errors and warnings. Both saved instance references resolved. The four basis points matched, with local +X along root +Y and local +Y along root −X. |
+| Lifecycle | Closing the assembly left zero documents in both phases. Retained CAD PID 10092, worker PID 6628, launcher PID 324 and task all exited 0. No forced cleanup or cleanup errors. |
+
+The complete trace has 23,966 paired calls including 14 OpenDoc7, four
+SaveAs3 (three generated inputs and one result), three CreateTransform and
+40 MultiplyTransform calls. The original cylinder and free assembly hashes
+matched their read-only observations after closing the result. A cylinder is
+rotationally symmetric, so the rotation proof comes from the native basis
+and transformed points. This result is limited to the tested motion,
+single configuration, empty mate inventory and same-process reopen.
+
+| Local evidence | SHA-256 |
+| --- | --- |
+| `v03-component-165a59dffe2d.zip` | `5dd9508ed97810218d80dcf4786425e98f0c84acbe2affb4d860fcada5c1d03d` |
+| `manifest.json` | `13be99c385ac0c047a23de9d11008166991d6d7cfc24c6b0e83d10f5cc3a9ed5` |
+| Installed candidate wheel | `35699dfb8156f78dca484a7e423129ab3afbb67d76fdaa8f5670514db2c3171f` |
+| `v03-component-165a59dffe2d-01-original.zip` | `cb53931d27614f38185ce2dbdc3a500cfa811bbb13fa1973bb8bbf8fe495b6b2` |
+| `cylinder.SLDPRT` | `ce9f677e1d35af182ec82ab3058f9e761ad7429e56b9e4c7a8bb02104ceea3a0` |
+| `free.SLDASM` | `8cf4bc83a57443f83fb580be70af046ab2fcd6d0e87f6ff502d7e412714f94b6` |
+| `mated.SLDASM` | `39c17bcbddfd0ec43491d0d2fe8453b703f6f1cd232df74d5464648b50f5bfdb` |
+| `moved.SLDASM` | `9c629a45acc7a40623f83ef029ec4776cbe4cac5ba76f85b20bb798c4b4ea657` |
+
+Replay the original ZIP off-line with
+`python -I scripts/ci/audit-component-move.py v03-component-165a59dffe2d-01-original.zip`.
+The separate packet audit also checked the pinned source and wheel, parent and
+child identities, grants, process architectures and final task result.
