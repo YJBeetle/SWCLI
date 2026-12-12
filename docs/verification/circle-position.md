@@ -1,8 +1,43 @@
 # 圆心 X/Y 驱动尺寸原生验证
 
-此实验入口仅生成一件前视基准面零件，不接受现成文件，也未注册 CLI、SDK、MCP 或 daemon 操作。该样件已完成 [Windows x64 原生验证](next-native-2026-12-12.md)。正向范围是单配置、第一象限、一个完整圆。零偏移、跨象限、已有任意草图、从历史模型发现后写入及批量移动均不在本次范围。
+**公开 CLI、SDK、MCP 三项操作待 Windows 原生验收。** [已通过的 Windows x64 验证](next-native-2026-12-12.md)使用私有脚本直接调用适配器。公开流程还要验证 daemon 内的文档绑定、更新戳、客户端返回值和拒绝路径。
 
-## 在专用 Windows 会话验证
+## 公开调用顺序
+
+使用 daemon 独占的隐藏 SOLIDWORKS 2025 SP5（33.5.0）。只打开一个活动、单配置、非仅查看的零件，退出草图编辑并清空选择。创建与移动只允许在同一未保存的可写零件中完成。下面的 ID 均替换为实际返回值，各 `STAMP` 取对应操作的 `document.update_stamp`。如已持有写租约，写操作带上相应租约。任何一步失败即停止，保留可能已发生的修改。
+
+```powershell
+swcli document create --type part --json
+swcli sketch rectangle --plane front --width-mm 40 --height-mm 30 --document DOC_ID --json
+swcli feature extrude RECT_ID --depth-mm 10 --document DOC_ID --json
+swcli sketch circle --plane front --radius-mm 3 --center-x-mm 4 --center-y-mm 5 --document DOC_ID --json
+swcli sketch dimension-diameter SKETCH_ID --diameter-mm 6 --document DOC_ID --json
+swcli sketch dimension-circle-position SKETCH_ID --diameter-id DIAMETER_ID --document DOC_ID --if-update-stamp DIAMETER_STAMP --json
+swcli feature cut-extrude SKETCH_ID --through-all --document DOC_ID --json
+swcli document rebuild --document DOC_ID --json
+swcli dimension set-circle-position SKETCH_ID --axis x --value-mm 8 --document DOC_ID --if-update-stamp REBUILD_STAMP --json
+swcli dimension set-circle-position SKETCH_ID --axis y --value-mm 7 --document DOC_ID --if-update-stamp X_STAMP --json
+swcli document save-as NEW_PATH.SLDPRT --document DOC_ID --if-update-stamp Y_STAMP --json
+swcli document close --document DOC_ID --json
+swcli document open NEW_PATH.SLDPRT --read-only --json
+swcli sketch list --document NEW_DOC_ID --if-update-stamp OPEN_STAMP --json
+swcli sketch inspect CANDIDATE_ID --document NEW_DOC_ID --if-update-stamp OPEN_STAMP --json
+swcli dimension discover-circle-position NEW_SKETCH_ID --document NEW_DOC_ID --if-update-stamp OPEN_STAMP --json
+```
+
+`RECT_ID` 是矩形草图 ID，`SKETCH_ID` 是未吸收圆草图 ID，`DIAMETER_ID` 取自该草图的 `dimension.dimension_id`。保存目标须为全新路径。重开后逐一检查候选草图，只将唯一已吸收、单段完整圆的 ID 用作 `NEW_SKETCH_ID`。沿用新文档的 ID 与更新戳。
+
+| MCP `execute` 的 operation | Python SDK 方法 | 业务参数 |
+| --- | --- | --- |
+| `sketch.dimension-circle-position` | `client.sketch.dimension_circle_position` | `sketch_id`, `diameter_id` |
+| `dimension.set-circle-position` | `client.dimension.set_circle_position` | `sketch_id`, `axis`（`x` 或 `y`）, `value_mm` |
+| `dimension.discover-circle-position` | `client.dimension.discover_circle_position` | `sketch_id` |
+
+三者均要求 `document_id` 和 `expected_update_stamp`。MCP 业务参数放在 `parameters` 中。创建操作给已有 Ø6 驱动直径的圆加上两个偏移尺寸。移动操作要求原绑定存活、圆草图已由正向贯穿切除吸收且重建完成。偏移量为绝对毫米值，X、Y 均须大于 0.000002 mm，X 小于 16.999999 mm，Y 小于 11.999999 mm。拒绝无变化、零偏移、跨象限和触边。重新发现只读已保存且干净的零件，不建立移动绑定。
+
+公开验收用例见 [public_circle.py](../../scripts/ci/gate_support/public_circle.py)。核对 CLI 创建、SDK 改 X、MCP 改 Y 后的 `dimensions`、`geometry_mm`、`metrics`，并要求只读重开后三端观察一致。过期戳、X = 17 mm 和重开后写入均须在修改前拒绝。原生验收还需核对板和孔草图的前视坐标变换、切除父草图身份、实体质心及关闭后的文件摘要。
+
+## 私有脚本在专用 Windows 会话验证
 
 使用经过核对的同一提交脚本和已安装 wheel，记录完整提交、脚本与 wheel 摘要、Python 环境及 SOLIDWORKS 版本。确认没有既有 CAD，只在独占会话、受外层限时监督时执行一次。脚本复用已有 through-all 的独占宿主入口，另持有校验过进程创建时间、映像路径和同一文件身份的句柄取得退出码。脚本自身不负责在 COM 调用挂起时终止进程。示例采用 Windows-2025 托管安装路径，须预建环境变量 SWCLI_SMOKE_ROOT 指向的父目录，输出子目录必须全新。脚本核对 worker 与 CAD 的实际会话相同，不限定具体编号。
 
@@ -20,4 +55,4 @@ python -I scripts/ci/verify-circle-position.py --write-generated-part `
 
 ## 便携复核
 
-在已装项目依赖的仓库根目录运行 `PYTHONPATH=src:tests python -m unittest test_circle_position`。覆盖模拟写入顺序、失败停止、状态漂移和重开条件。原点特征返回的原生点、点选择读回、尺寸类型与重建后 COM 身份仍需在目标版本上核实。
+在已装项目依赖的仓库根目录运行 `PYTHONPATH=.:src:tests python -m unittest test_circle_position test_public_circle_position`。覆盖模拟写入顺序、失败停止、状态漂移、重开条件及公开请求与返回契约。模拟板件和实体测量无法证明真实 SOLIDWORKS 运行结果。
