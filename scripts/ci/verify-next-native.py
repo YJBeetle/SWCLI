@@ -56,13 +56,32 @@ def drawing(app, output, constants, plane, reverse, call, case, report, live, **
                     name, paper, 13, 1., 1., bool(props[4]), "", props[5], props[6], "")),
                     "adding test sheet failed")
                 names.append(name)
+            frame["rebuilt"] = []
+            for name in names:
+                if read(read(doc, "GetCurrentSheet"), "GetName") != name:
+                    checked(doc.ActivateSheet(name), "sheet activation failed")
+                checked(read(read(doc, "GetCurrentSheet"), "GetName") == name,
+                        "rebuilding unexpected sheet")
+                checked(call("rebuild-generated-sheet", lambda: read(doc, "EditRebuild3")) is True,
+                        "generated sheet rebuild failed")
+                frame["rebuilt"].append(name)
             checked(doc.ActivateSheet(names[1]), "fixture activation failed")
+        frame["before_save_order"] = list(read(doc, "GetSheetNames"))
+        checked(frame["before_save_order"] == names, "generated tab order differs")
         frame["expected"] = names
         selected = names[count // 2]
         checked(read(read(doc, "GetCurrentSheet"), "GetName") == selected, "fixture active sheet differs")
         receipt = frame["save"] = {}
         checked(not path.exists() and save_as3(doc, str(path), receipt=receipt)
                 and receipt["save_errors"] == receipt["save_warnings"] == 0, "fixture save failed")
+        try:
+            observe(app, doc, expected_path=str(path), expected_stamp=read(doc, "GetUpdateStamp"))
+        except ValueError as exc:
+            checked(str(exc) == "unsafe drawing state" and read(doc, "IsOpenedReadOnly") is False,
+                    "wrong writable refusal")
+            frame["writable_rejected"] = True
+        else:
+            raise RuntimeError("writable drawing accepted")
         close()
         digest = frame["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
         opened, doc = call("reopen", lambda: open_windows_document_with_handle(
@@ -71,6 +90,8 @@ def drawing(app, output, constants, plane, reverse, call, case, report, live, **
         frame["open"] = opened
         checked(opened["ok"] and opened["api_errors"] == 0 and doc is not None, "reopen failed")
         stamp = read(doc, "GetUpdateStamp")
+        frame["entry"] = {key: read(doc, key) for key in
+                          ("IsOpenedReadOnly", "IsOpenedViewOnly", "IsDetailingMode", "GetSaveFlag")}
         actual = frame["actual"] = observe(app, doc, expected_path=str(path), expected_stamp=stamp)
         checked(actual["sheet_names"] == names and actual["current_sheet"] == selected, "sheet order differs")
         try:
