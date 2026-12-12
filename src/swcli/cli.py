@@ -813,6 +813,15 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(diameter_parser)
     diameter_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    circle_position = sketch_commands.add_parser(
+        "dimension-circle-position", help="add driving X/Y dimensions to a Ø6 circle at (4,5) on a 40×30×10 plate"
+    )
+    circle_position.add_argument("sketch_id")
+    circle_position.add_argument("--diameter-id", required=True)
+    add_document_selector(circle_position, require_stamp=True, require_id=True)
+    add_lease_token(circle_position)
+    circle_position.add_argument("--json", action="store_true", dest="as_json")
+
     rectangle_dimension_parser = sketch_commands.add_parser(
         "dimension-rectangle",
         help="add verified driving width/height without implicitly fixing the center",
@@ -832,6 +841,18 @@ def build_parser() -> argparse.ArgumentParser:
     dimension_commands = dimension_parser.add_subparsers(
         dest="dimension_command", required=True
     )
+    for command, help_text in (
+        ("discover-circle-position", "read Ø6 through-hole offsets on a reopened read-only plate"),
+        ("set-circle-position", "set one positive through-hole offset and verify the rebuilt plate"),
+    ):
+        position = dimension_commands.add_parser(command, help=help_text)
+        position.add_argument("sketch_id")
+        add_document_selector(position, require_stamp=True, require_id=True)
+        if command == "set-circle-position":
+            position.add_argument("--axis", choices=("x", "y"), required=True)
+            position.add_argument("--value-mm", type=float, required=True)
+            add_lease_token(position)
+        position.add_argument("--json", action="store_true", dest="as_json")
     dimension_discover_parser = dimension_commands.add_parser(
         "discover-diameter",
         help="recover an observable diameter from an exact circle sketch without editing",
@@ -1719,6 +1740,12 @@ def _typed_operation(
             args.expected_update_stamp,
             None,
         )
+    if args.command == "sketch" and args.sketch_command == "dimension-circle-position":
+        return (
+            "sketch.dimension-circle-position",
+            {"sketch_id": args.sketch_id, "diameter_id": args.diameter_id},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
     if args.command == "sketch" and args.sketch_command == "dimension-diameter":
         return (
             "sketch.dimension-diameter",
@@ -1753,9 +1780,12 @@ def _typed_operation(
     if args.command == "dimension":
         parameters = (
             {"sketch_id": args.sketch_id}
-            if args.dimension_command in ("discover-diameter", "discover-rectangle")
+            if args.dimension_command in ("discover-diameter", "discover-rectangle",
+                                          "discover-circle-position", "set-circle-position")
             else {"dimension_id": args.dimension_id}
         )
+        if args.dimension_command == "set-circle-position":
+            parameters.update(axis=args.axis, value_mm=args.value_mm)
         if args.dimension_command == "set":
             parameters["value_mm"] = args.value_mm
         return (

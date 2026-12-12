@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, Optional
 
 from ..weldment_contract import WELDMENT_OPERATION
 from ..document_tables import TABLE_WRITE_OPERATIONS
-from .. import PROTOCOL_VERSION, __version__
+from .. import PROTOCOL_VERSION, __version__, circle_position
 from ..secure_transport import ServerSecurity, HANDSHAKE_SECONDS
 from ..hosts.windows import PROG_ID, _com_value, wait_windows_host_ready
 from ..hosts.native_trace import trace_native_request
@@ -616,6 +616,9 @@ def _worker_main(
                     )
                     break
                 with trace_native_request(request_id, str(request["operation"])):
+                    if request["operation"] in circle_position.OPERATIONS:
+                        from ..hosts.windows_positioned_hole import require_position_host
+                        require_position_host(app, owned=owned_by_daemon, visible=visible)
                     if request["operation"] in ("assembly.targets.list", "assembly.targets.validate"):
                         from .assembly_target_operations import prepare_request
                         prepare_request(app, str(request["operation"]), dict(request["parameters"]),

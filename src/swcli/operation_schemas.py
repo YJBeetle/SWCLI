@@ -8,6 +8,7 @@ from math import isfinite
 from re import fullmatch, search
 from typing import Any, Dict, Optional
 
+from . import circle_position
 from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
@@ -833,6 +834,24 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    circle_position.CREATE: _operation(
+        circle_position.CREATE,
+        {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$"), "diameter_id": _string(pattern="^m-[a-z0-9]{6}$")},
+        required=("sketch_id", "diameter_id"), document_id="required", expected_update_stamp="required",
+        lease_id="optional", description="Dimension a front-plane Ø6 circle at (4,5) on a fresh 40×30×10 plate.",
+    ),
+    circle_position.MOVE: _operation(
+        circle_position.MOVE,
+        {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$"), "axis": _string(enum=["x", "y"]),
+         "value_mm": _number(exclusiveMinimum=0)},
+        required=("sketch_id", "axis", "value_mm"), document_id="required", expected_update_stamp="required",
+        lease_id="optional", description="Drive one positive offset of the bound Ø6 through-hole and rebuild.",
+    ),
+    circle_position.DISCOVER: _operation(
+        circle_position.DISCOVER, {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$")},
+        required=("sketch_id",), document_id="required", expected_update_stamp="required",
+        description="Read the diameter and both offsets on a read-only reopened plate without edit authority.",
+    ),
     "sketch.dimension-rectangle": _operation(
         "sketch.dimension-rectangle",
         {
@@ -1259,6 +1278,11 @@ def validate_operation_request(
     schema = OPERATION_SCHEMAS.get(operation)
     if schema is None:
         raise ValueError(f"unsupported operation: {operation}")
+    if operation in circle_position.OPERATIONS:
+        if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
+            raise ValueError("circle position requires explicit document_id")
+        if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+            raise ValueError("circle position requires nonnegative integer expected_update_stamp")
     if operation in _DOCUMENT_PREFERENCE_OPERATIONS:
         validate_document_preference_request(operation, parameters)
         if expected_update_stamp is not None and type(expected_update_stamp) is not int:

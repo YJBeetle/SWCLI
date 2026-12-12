@@ -3436,6 +3436,139 @@ class SketchDimensionDiameterResult(_SketchDimensionDiameterResultRequired, tota
     editing: bool
 
 
+class SketchDimensionCirclePositionParameters(TypedDict):
+    sketch_id: str
+    diameter_id: str
+
+
+class SketchDimensionCirclePositionResultDimensionsDiameter(TypedDict):
+    kind: Literal['diameter']
+    value: float
+    unit: Literal['millimeter']
+    native_name: str
+    read_only: bool
+    driven_state: Literal[2]
+    configuration: str
+
+
+class SketchDimensionCirclePositionResultDimensionsCenterX(TypedDict):
+    kind: Literal['center_x']
+    value: float
+    unit: Literal['millimeter']
+    native_name: str
+    read_only: bool
+    driven_state: Literal[2]
+    configuration: str
+
+
+class SketchDimensionCirclePositionResultDimensionsCenterY(TypedDict):
+    kind: Literal['center_y']
+    value: float
+    unit: Literal['millimeter']
+    native_name: str
+    read_only: bool
+    driven_state: Literal[2]
+    configuration: str
+
+
+class SketchDimensionCirclePositionResultDimensions(TypedDict):
+    diameter: SketchDimensionCirclePositionResultDimensionsDiameter
+    center_x: SketchDimensionCirclePositionResultDimensionsCenterX
+    center_y: SketchDimensionCirclePositionResultDimensionsCenterY
+
+
+class SketchDimensionCirclePositionResultGeometryMm(TypedDict):
+    diameter: float
+    center_x: float
+    center_y: float
+
+
+class SketchDimensionCirclePositionResultCreated(TypedDict, total=False):
+    center_x: SketchDimensionCirclePositionResultDimensionsCenterX
+    center_y: SketchDimensionCirclePositionResultDimensionsCenterY
+
+
+class SketchDimensionCirclePositionResultCleanupErrorsItem(TypedDict):
+    stage: str
+    message: str
+
+
+class _SketchDimensionCirclePositionResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.dimension-circle-position']
+
+
+class SketchDimensionCirclePositionResult(_SketchDimensionCirclePositionResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    dimensions: SketchDimensionCirclePositionResultDimensions
+    geometry_mm: SketchDimensionCirclePositionResultGeometryMm
+    configuration: str
+    update_stamp: int
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
+    before_mm: SketchDimensionCirclePositionResultGeometryMm
+    modification_may_have_happened: Literal[True]
+    created: SketchDimensionCirclePositionResultCreated
+    cleanup_errors: List[SketchDimensionCirclePositionResultCleanupErrorsItem]
+
+
+class DimensionSetCirclePositionParameters(TypedDict):
+    sketch_id: str
+    axis: Literal['x', 'y']
+    value_mm: float
+
+
+class _DimensionSetCirclePositionResultRequired(TypedDict):
+    ok: bool
+    action: Literal['dimension.set-circle-position']
+
+
+class DimensionSetCirclePositionResult(_DimensionSetCirclePositionResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    dimensions: SketchDimensionCirclePositionResultDimensions
+    geometry_mm: SketchDimensionCirclePositionResultGeometryMm
+    configuration: str
+    update_stamp: int
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
+    before_mm: SketchDimensionCirclePositionResultGeometryMm
+    modification_may_have_happened: Literal[True]
+    axis: Literal['x', 'y']
+    value_mm: float
+    native_status: Union[int, bool, None]
+    rebuilt: bool
+    needs_rebuild: int
+    diagnostics: DocumentCreateResultDiagnostics
+
+
+class DimensionDiscoverCirclePositionParameters(TypedDict):
+    sketch_id: str
+
+
+class _DimensionDiscoverCirclePositionResultRequired(TypedDict):
+    ok: bool
+    action: Literal['dimension.discover-circle-position']
+
+
+class DimensionDiscoverCirclePositionResult(_DimensionDiscoverCirclePositionResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    dimensions: SketchDimensionCirclePositionResultDimensions
+    geometry_mm: SketchDimensionCirclePositionResultGeometryMm
+    configuration: str
+    update_stamp: int
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
+
+
 class SketchDimensionRectangleParameters(TypedDict):
     sketch_id: str
     width_mm: float

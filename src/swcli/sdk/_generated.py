@@ -322,6 +322,22 @@ class DimensionOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
 
+    def set_circle_position(self, *, sketch_id: str, axis: Literal['x', 'y'], value_mm: float, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DimensionSetCirclePositionResult]:
+        """dimension.set-circle-position; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        parameters['axis'] = axis
+        parameters['value_mm'] = value_mm
+        return cast("Response[models.DimensionSetCirclePositionResult]", self._client._execute('dimension.set-circle-position', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def discover_circle_position(self, *, sketch_id: str, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.DimensionDiscoverCirclePositionResult]:
+        """dimension.discover-circle-position; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        return cast("Response[models.DimensionDiscoverCirclePositionResult]", self._client._execute('dimension.discover-circle-position', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
     def discover_diameter(self, *, sketch_id: str, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DimensionDiscoverDiameterResult]:
         """dimension.discover-diameter; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
@@ -1320,6 +1336,14 @@ class SketchOperations:
         parameters['sketch_id'] = sketch_id
         parameters['diameter_mm'] = diameter_mm
         return cast("Response[models.SketchDimensionDiameterResult]", self._client._execute('sketch.dimension-diameter', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def dimension_circle_position(self, *, sketch_id: str, diameter_id: str, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.SketchDimensionCirclePositionResult]:
+        """sketch.dimension-circle-position; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        parameters['diameter_id'] = diameter_id
+        return cast("Response[models.SketchDimensionCirclePositionResult]", self._client._execute('sketch.dimension-circle-position', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
     def dimension_rectangle(self, *, sketch_id: str, width_mm: float, height_mm: float, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.SketchDimensionRectangleResult]:
