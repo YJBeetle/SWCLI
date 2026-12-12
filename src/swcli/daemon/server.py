@@ -184,6 +184,8 @@ def _preserve_table_or_detail_receipt(response, operation, result, error):
     if (not isinstance(mutation, dict) or set(mutation) != keys
             or any(type(value) is not bool for value in mutation.values())):
         return response
+    if operation == "drawing.sheet.activate" and mutation["attempted"] != mutation["may_have_changed"]:
+        return response
     partial = dict(result)
     partial["ok"] = False
     partial["mutation"] = dict(mutation)

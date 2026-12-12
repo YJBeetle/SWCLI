@@ -257,9 +257,16 @@ def drawing_sheet_list(context: OperationContext, values: Dict[str, Any]) -> Dic
 
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
+
+    def check_lease():
+        if context.documents.require_lease(
+                context.entry, session_id=context.session_id, lease_id=context.lease_id) is None:
+            raise DocumentUpdateConflict("Drawing sheet writer lease changed")
+
     before = context.documents.describe(context.entry, session_id=context.session_id)
     result = drawing_sheet(context.app, context.entry.document, context.operation,
-                           path=before["path"], stamp=context.expected_update_stamp, **values)
+                           path=before["path"], stamp=context.expected_update_stamp,
+                           check_lease=check_lease, **values)
     result = _with_document_or_observation_error(result, context)
     if result["ok"]:
         doc = result["document"]
