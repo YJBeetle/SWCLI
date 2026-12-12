@@ -380,6 +380,37 @@ Failure may leave a partial dimension with a usable handle. Foreground recovery
 failure is an error with retained native evidence, not permission to repeat the
 mutation. These commands are available since a5, not in the older a4 package.
 
+### Driving a through-hole center
+
+Public native verification is pending. Check capabilities for all three names.
+Use one active single-configuration part in a daemon-owned hidden SOLIDWORKS
+33.5.0 instance. Clear selections and leave sketch edit mode. Each command
+requires the exact document ID and current update stamp. Preserve any required
+lease on writes. Stop on failure, since partial dimensions can remain.
+
+1. On an unsaved 40 × 30 × 10 mm plate centered in X/Y on the Front plane,
+   draw a radius 3 mm circle at (4, 5) mm on that plane. Drive its diameter
+   to 6 mm. Pass the returned IDs to `sketch.dimension-circle-position`.
+2. Cut through all with the same profile and rebuild. Use
+   `dimension.set-circle-position` once per axis with the latest stamp.
+   Change only the requested offset. Keep X and Y positive and the hole clear
+   of every edge. Verify the diameter, other axis, rebuild and solid centroid.
+
+```powershell
+swcli sketch dimension-circle-position SKETCH_ID --diameter-id DIAMETER_ID --document DOC_ID --if-update-stamp DIAMETER_STAMP --json
+swcli feature cut-extrude SKETCH_ID --through-all --document DOC_ID --json
+swcli document rebuild --document DOC_ID --json
+swcli dimension set-circle-position SKETCH_ID --axis x --value-mm 8 --document DOC_ID --if-update-stamp REBUILD_STAMP --json
+swcli dimension set-circle-position SKETCH_ID --axis y --value-mm 7 --document DOC_ID --if-update-stamp X_STAMP --json
+```
+
+3. After authorized save, close and clean read-only reopen, find the new
+   absorbed circle ID with `sketch list` and `sketch inspect`. Call
+   `dimension.discover-circle-position` using
+   `swcli dimension discover-circle-position NEW_SKETCH_ID --document NEW_DOC_ID --if-update-stamp OPEN_STAMP --json`.
+   Compare `dimensions`, `geometry_mm` and `metrics`. Expect (8, 7) mm and
+   Ø6 mm here. Never reuse old IDs or infer edit permission from these values.
+
 ### Parameterized rectangle
 
 On a matching host advertising `sketch.fix-center`, `sketch.dimension-rectangle`

@@ -765,6 +765,31 @@ independent DockerSW hidden Wine delivery pass, are recorded in the
 [a5 release notes](docs/releases/v0.1.0a5.md) distinguish development proofs
 from final-version verification. Neither claims MacSW runtime proof.
 
+## Driving a through-hole center (public native verification pending)
+
+Check capabilities for all three operations in the [circle position guide](docs/verification/circle-position.md).
+Use a daemon-owned hidden SOLIDWORKS 2025 SP5 (33.5.0) instance with one active,
+single-configuration part. Start with a new unsaved 40 × 30 × 10 mm plate
+centered in X/Y on the Front plane. Create a full circle there at (4, 5) mm
+with radius 3 mm and drive its diameter to 6 mm using `sketch dimension-diameter`.
+Use that sketch and diameter ID. Replace each stamp below with the preceding
+result's `document.update_stamp` and stop at the first error.
+
+```powershell
+swcli sketch dimension-circle-position SKETCH_ID --diameter-id DIAMETER_ID --document DOC_ID --if-update-stamp DIAMETER_STAMP --json
+swcli feature cut-extrude SKETCH_ID --through-all --document DOC_ID --json
+swcli document rebuild --document DOC_ID --json
+swcli dimension set-circle-position SKETCH_ID --axis x --value-mm 8 --document DOC_ID --if-update-stamp REBUILD_STAMP --json
+swcli dimension set-circle-position SKETCH_ID --axis y --value-mm 7 --document DOC_ID --if-update-stamp X_STAMP --json
+```
+
+The first command creates both driving offsets before the cut. After the cut,
+change one axis at a time, keeping the circle inside the plate in the positive
+quadrant. After saving, closing and reopening read-only, use `sketch list` and
+`sketch inspect` to identify the absorbed circle again. Run
+`swcli dimension discover-circle-position NEW_SKETCH_ID --document NEW_DOC_ID --if-update-stamp OPEN_STAMP --json`
+to read the diameter and both offsets. Discovery grants no edit handle.
+
 ## Rectangle positioning and driving sizes (since v0.1.0a6)
 
 These commands require a matching daemon advertising the a6 operations; the a5

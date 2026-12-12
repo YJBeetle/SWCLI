@@ -418,6 +418,20 @@ swcli dimension inspect $found.dimension.dimension_id --document DOCUMENT_ID --j
 
 Windows 已安装 wheel、全新托管可见/隐藏双模式验证，以及独立的 DockerSW 隐藏 Wine 交付通过记录，见 [a5 验证记录](docs/verification/a5-2026-10-07.md)。[a5 发行说明](docs/releases/v0.1.0a5.md) 区分开发候选与正式版本验证；两者都不代表 MacSW 实际运行验证。
 
+## 贯穿孔圆心驱动尺寸（公开入口待原生验证）
+
+先用 capabilities 确认支持[圆心定位指南](docs/verification/circle-position.md)中的三项操作。使用 daemon 独占的隐藏 SOLIDWORKS 2025 SP5（33.5.0），只打开一个活动的单配置零件。在未保存的新零件中，从前视基准面以原点为中心拉伸 40 × 30 × 10 mm 板。在同一基准面 (4, 5) mm 处画半径 3 mm 的完整圆，再用 `sketch dimension-diameter` 标注 Ø6 mm。下例使用该圆草图及其直径 ID，各更新戳取自上一步返回的 `document.update_stamp`，任一步失败即停止。
+
+```powershell
+swcli sketch dimension-circle-position SKETCH_ID --diameter-id DIAMETER_ID --document DOC_ID --if-update-stamp DIAMETER_STAMP --json
+swcli feature cut-extrude SKETCH_ID --through-all --document DOC_ID --json
+swcli document rebuild --document DOC_ID --json
+swcli dimension set-circle-position SKETCH_ID --axis x --value-mm 8 --document DOC_ID --if-update-stamp REBUILD_STAMP --json
+swcli dimension set-circle-position SKETCH_ID --axis y --value-mm 7 --document DOC_ID --if-update-stamp X_STAMP --json
+```
+
+切孔前一次创建 X、Y 两个驱动尺寸，贯穿切除并重建后每次只改一轴，圆心保持在第一象限且圆周不得触边。保存、关闭并只读重开后，用 `sketch list` 和 `sketch inspect` 重新识别已吸收的圆草图。执行 `swcli dimension discover-circle-position NEW_SKETCH_ID --document NEW_DOC_ID --if-update-stamp OPEN_STAMP --json` 读取直径和两个偏移量。此次读取不提供编辑句柄。
+
 ## 矩形定位与驱动宽高（自 v0.1.0a6 起）
 
 这些命令需要匹配且通过 capabilities 发布 a6 操作的 daemon；a5 wheel 不包含它们。正式版本已通过 Windows 可见/隐藏双模式及 DockerSW 隐藏 Wine 门禁。各宿主的证据与限制见 [a6 发行说明](docs/releases/v0.1.0a6.md)。
