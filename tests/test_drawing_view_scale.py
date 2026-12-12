@@ -29,8 +29,11 @@ def fixture():
 
 
 def put(view, name, value):
-    setattr(view, name, bool(value) if name == "UseSheetScale" else value)
-    if name == "ScaleDecimal":
+    if name != "ScaleDecimal":
+        raise AssertionError("unexpected property")
+    view.ScaleDecimal = value
+    view.UseSheetScale = False
+    if value == 1.:
         view.ScaleRatio = [1., 1.]
         view.ModelToViewTransform.ArrayData[9:13] = [.1525, .125, 0., 1.]
         view.GetOutline = [.1403, .1058, .1567, .1442]
@@ -194,6 +197,7 @@ class ScaleReplayTests(unittest.TestCase):
         result = self.sample(True)
         self.assertTrue(result["native_matrix_success"])
         self.assertEqual(result["cad_exits"], [0]*4)
+        self.assertEqual((result["detach_puts"], result["scale_puts"], result["scaled_saves"]), (0, 1, 1))
         for case in ("view-scale", "view-scale-reopen"):
             folder = self.evidence / case
             for change in (lambda w: w["events"][2]["receipt"]["open_mode"].update(actual_read_only=case == "view-scale"),
@@ -212,6 +216,14 @@ class ScaleReplayTests(unittest.TestCase):
         writer = self.evidence / "view-scale/worker.json"
         self.reject(writer, lambda w: audit.one(w["events"], "scaled-save-return")["receipt"].update(save_errors=False))
         self.reject(writer, lambda w: audit.one(w["events"], "scale-intent").update(ratio=[1, 2]))
+        self.reject(writer, lambda w: audit.one(w["events"], "scale-readback").update(use_sheet_scale=True))
+        self.reject(writer, lambda w: audit.one(w["events"], "scale-readback").update(scale_decimal=True))
+        trace = writer.with_name("worker.stderr.log")
+        data = trace.read_bytes()
+        trace.write_bytes(data.replace(b"ScaleDecimal.put", b"UseSheetScale.put"))
+        with self.assertRaisesRegex(RuntimeError, "scale write"):
+            audit.audit(*self.args)
+        trace.write_bytes(data)
         (self.root / "fixtures" / scale.SCALED).write_bytes(b"new"*255 + b"bad")
         with self.assertRaises((ValueError, RuntimeError)):
             audit.audit(*self.args)
@@ -246,12 +258,25 @@ class ScaleBoundaryTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "return lost"):
             self.execute(fail)
-        self.assertEqual(self.calls, [("UseSheetScale", 0), ("ScaleDecimal", 1.)])
+        self.assertEqual(self.calls, [("ScaleDecimal", 1.)])
 
-    def test_detach_must_be_observed_before_second_put(self):
-        with self.assertRaisesRegex(RuntimeError, "failed to detach"):
-            self.execute(lambda *_: None)
-        self.assertEqual(self.calls, [("UseSheetScale", 0)])
+    def test_inheritance_or_wrong_raw_type_after_rebuild_stops_before_save(self):
+        for key, actual in (("UseSheetScale", True), ("UseSheetScale", 0), ("UseParentScale", True),
+                            ("ScaleDecimal", 2.), ("ScaleDecimal", True)):
+            self.setUp()
+
+            def ineffective(view, name, value):
+                put(view, name, value)
+                setattr(view, key, actual)
+
+            with self.subTest(key=key, actual=actual), self.assertRaisesRegex(RuntimeError, "independent 1:1"):
+                self.execute(ineffective)
+            self.assertEqual(self.calls, [("ScaleDecimal", 1.)])
+
+    def test_no_standalone_detachment_or_other_ratio(self):
+        for name, value in (("UseSheetScale", 0), ("ScaleRatio", [1, 1]), ("ScaleDecimal", 1.5)):
+            with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, "invalid scale write"):
+                scale._put(None, name, value)
 
     def test_writable_original_still_requires_fresh_stamp(self):
         def drift():
@@ -301,7 +326,7 @@ class ScaleBoundaryTests(unittest.TestCase):
                     data[index] += 1e-4
             with self.subTest(key=key), self.assertRaises(RuntimeError):
                 self.execute(drift)
-            self.assertEqual(len(self.calls), 2)
+            self.assertEqual(self.calls, [("ScaleDecimal", 1.)])
 
     def test_manual_first_attempt_and_matching_workflow_ref(self):
         import tempfile

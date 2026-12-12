@@ -8,9 +8,13 @@
 
 1. 先生成带投影依赖的三视图。用独立只读进程复核一主两从、对齐关系和缩放阻塞。拒绝阶段须在空宿主内停止，不能打开文件、写入或另存。该阶段 worker 和矩阵退出 1，三次 CAD 必须全部自然退出 0。只有首错、原件、调用轨迹、清场和数值退出都通过离线审计，才继续。
 2. 重新生成带孔板及没有投影关系的单个右视图。生成、只读预检、写入、只读重开各使用独立 CAD 进程。预检中的 90% 假设目标仍因继承而拒绝。私有写入只允许无锁定、无对齐、无依赖、无父视图、无标注与模板障碍的已知样件。写前连续两次核对引用、活动文档、图纸、模型路径、视图身份、更新戳及原件 SHA。
-3. 一次设置 [UseSheetScale](https://help.solidworks.com/2021/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~UseSheetScale.html) 为 0，读回解除继承并再次确认目标后，一次设置 ScaleDecimal 为 1.0。一次 EditRebuild3 后同时验证 [ScaleRatio](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~ScaleRatio.html) 为 1:1、变换比例为 1、图纸仍为 2:1。无位置写入，任何不确定结果均停止且不重试。
+3. 按官方 [Set View Scale 示例](https://help.solidworks.com/2010/english/api/sldworksapi/set_view_scale_example_vb.htm)，直接设置一次 ScaleDecimal 为 1.0，让比例变化解除图纸比例继承。只执行一次 EditRebuild3，随后须读回 UseSheetScale 和 UseParentScale 均为 false、ScaleDecimal 为 1.0，再用完整视图清单核 [ScaleRatio](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~ScaleRatio.html) 为 1:1、变换比例为 1、图纸仍为 2:1。禁止单独写继承开关、写位置或重试。
 4. 对 8 × 30 mm 的右向投影，检查视图中心、方向矩阵、零件及配置保持不变，变换 X 平移量由 156.5 变为 152.5 mm。历史 GetOutline 每边比理论投影多 4.2 mm。本试验假设该 A4 边距固定，故目标外框为 (140.3, 105.8, 156.7, 144.2) mm，长度容差 1e-8 m。此处是可被实测否定的预期，不是任意图纸的通用公式。
 5. 仅通过 SaveAs3 另存一次至全新 drilled-plate-right-1to1.SLDDRW。原图和零件字节不变，另存件关闭前后哈希相同，新的只读宿主再读两次，四次 CAD 均须自然退出 0。采集原始 worker、父进程留柄身份、原生调用、文件及所有失败回执。
+
+## 已保留的首轮失败
+
+[运行 49018559827](https://github.com/YJBeetle/SWCLI/actions/runs/49018559827) 执行提交 `8c63cc74f41ea52f415dcc009bd2d89b373bdd96`。原件 16636034177 的 ZIP SHA-256 为 `7bf3f409072d8fd4c595c101034beb70d0401d30cd03bf50326af0621730f136`。三视图按预期拒绝。单视图先尝试写入 UseSheetScale=0，序号 409 的调用完成，随后 410/411 读取仍为布尔 true。该轮因此失败，未调用 ScaleDecimal 写入、重建或保存，未进入重开阶段。该阶段 worker 3792 退出 1，CAD 9552 自然退出 0。两份原件的摘要不变。此结果只证明当次即时读回没有解除继承，未确定内部原因。直接设置比例的后续试验需另行验证。
 
 ## 执行与复核
 

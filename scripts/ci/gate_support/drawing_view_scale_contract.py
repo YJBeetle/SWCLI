@@ -78,21 +78,22 @@ def trace_scale(calls, counts, *, writing):
     reads = 3 if writing else 2
     for member in ("PositionLocked", "GetAlignment", "ScaleDecimal", "UseParentScale",
                    "UseSheetScale", "ScaleRatio", "Position", "GetBaseView"):
-        extra = writing and member in ("UseSheetScale", "PositionLocked", "GetBaseView",
-                                        "UseParentScale", "GetAlignment")
-        require(counts["read", member] == reads + int(extra), member)
+        before = member in ("UseSheetScale", "PositionLocked", "GetBaseView", "UseParentScale", "GetAlignment")
+        after = member in ("UseSheetScale", "UseParentScale", "ScaleDecimal")
+        require(counts["read", member] == reads + (int(before) + int(after) if writing else 0), member)
     inventory = [("view-preflight", "GetDependentViewCount"), ("view-move", "GetOLEObjectCount")]
     sequence = [("document-open", "SldWorks.OpenDoc7")]*2 + inventory*2
     if writing:
-        sequence += [("view-scale", "UseSheetScale.put"),
-                     ("view-scale", "ScaleDecimal.put"), ("drawing", "EditRebuild3"),
-                     ("read", "EditRebuild3")] + inventory + [("native-save-as", "IModelDocExtension.SaveAs3")]
-    selected = [pair for pair in calls if pair in inventory or pair[1] == "SldWorks.OpenDoc7"
+        sequence += [("view-scale", "GetDependentViewCount"), ("view-scale", "ScaleDecimal.put"),
+                     ("drawing", "EditRebuild3"), ("read", "EditRebuild3")] + inventory + [
+                     ("native-save-as", "IModelDocExtension.SaveAs3")]
+    selected = [pair for pair in calls if pair in inventory or pair == ("view-scale", "GetDependentViewCount")
+                or pair[1] == "SldWorks.OpenDoc7"
                 or re.search(r"SaveAs|^Save[0-9]*$|SetPosition|SetScale|ActivateSheet|Rebuild3|\.(?:put|set)$", pair[1])]
     require(selected == sequence, "scale write or inventory order")
     if writing:
-        start = calls.index(("view-scale", "UseSheetScale.put"))
-        end = calls.index(("view-scale", "ScaleDecimal.put"))
-        between = calls[start+1:end]
-        require(between.count(("read", "UseSheetScale")) == 1
-                and between.count(("view-scale", "GetDependentViewCount")) == 1, "missing detachment readback")
+        rebuild = calls.index(("read", "EditRebuild3"))
+        end = calls.index(("native-save-as", "IModelDocExtension.SaveAs3"))
+        for member in ("UseSheetScale", "UseParentScale", "ScaleDecimal"):
+            require(calls[rebuild+1:end].count(("read", member)) == 2,
+                    "missing post-rebuild readback: " + member)

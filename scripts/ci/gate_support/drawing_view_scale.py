@@ -17,6 +17,7 @@ from swcli.hosts.windows_open_modes import open_explicit_document
 
 
 def _put(view, name, value):
+    require(name == "ScaleDecimal" and type(value) is float and value == 1., "invalid scale write")
     import pythoncom
 
     dispatch = view._oleobj_
@@ -55,24 +56,31 @@ def execute(app, drawing, part, path, generated, proof, note, *, reopen, check_f
         note("scaled-read-only", frame=frame, stamp=initial)
         return
 
-    note("detach-intent", original_stamp=initial, view=frame["views"][0]["name"], use_sheet_scale=0)
-    native_call("view-scale", "UseSheetScale.put", lambda: _put(view, "UseSheetScale", 0))
-    inherited = _get(view, "UseSheetScale")
-    note("detach-return", use_sheet_scale=inherited)
-    require(inherited is False, "failed to detach sheet scale")
+    # Set View Scale (VBA): changing ScaleDecimal itself releases sheet inheritance.
+    # No independent UseSheetScale setter, no fallback if the scale change fails.
     check_files()
     require(_same(app, drawing, _get(app, "ActiveDoc")) and _same(app, sheet, _get(drawing, "GetCurrentSheet"))
             and _same(app, part, _get(view, "ReferencedDocument")) and _source(part) == source
             and _get(view, "GetName2") == frame["views"][0]["name"]
             and _get(view, "PositionLocked") is False and _get(view, "GetBaseView") is None
-            and _get(view, "UseParentScale") is False and _get(view, "GetAlignment") == 0
+            and _get(view, "UseSheetScale") is True and _get(view, "UseParentScale") is False
+            and _get(view, "GetAlignment") == 0
             and native_call("view-scale", "GetDependentViewCount",
                             lambda: view.GetDependentViewCount(True, 0)) == 0,
-            "target changed while detaching")
-    note("scale-intent", scale_decimal=1., ratio=[1., 1.])
+            "target changed before scale assignment")
+    require(_context(app, drawing, part, path, sheet, source, read_only=False, dirty=False) == initial,
+            "stale drawing stamp at scale assignment")
+    note("scale-intent", original_stamp=initial, view=frame["views"][0]["name"],
+         use_sheet_scale_before=True, scale_decimal=1., ratio=[1., 1.])
     native_call("view-scale", "ScaleDecimal.put", lambda: _put(view, "ScaleDecimal", 1.))
     note("scale-return")
     require(_get(drawing, "EditRebuild3") is True, "rebuild after scaling failed")
+    observed = dict(use_sheet_scale=_get(view, "UseSheetScale"), use_parent_scale=_get(view, "UseParentScale"),
+                    scale_decimal=_get(view, "ScaleDecimal"))
+    note("scale-readback", **observed)
+    require(observed["use_sheet_scale"] is False and observed["use_parent_scale"] is False
+            and type(observed["scale_decimal"]) is float and observed["scale_decimal"] == 1.,
+            "expected independent 1:1 after rebuild")
     stamp = _context(app, drawing, part, path, sheet, source, read_only=False, dirty=True)
     frame, _ = observe(True, view, True, stamp)
     output = path.parent / SCALED

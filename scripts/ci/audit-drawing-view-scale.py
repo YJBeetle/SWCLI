@@ -49,7 +49,7 @@ def validate_refusal(proof, worker, events, folder):
 
 def validate_scaled(events, worker, proof, original, scaled, sha, size, reopen):
     actions = (["scaled-read-only"] if reopen else
-               ["detach-intent", "detach-return", "scale-intent", "scale-return",
+               ["scale-intent", "scale-return", "scale-readback",
                 "view-read", "scaled-save-intent", "scaled-save-return"])
     close = ["CloseDoc.begin", "CloseDoc.return", "CloseDoc.after", "CloseDoc.catalog"]
     check([e["event"] for e in events] == ["admitted-empty", "scale-open", "scale-open", "view-read",
@@ -78,12 +78,11 @@ def validate_scaled(events, worker, proof, original, scaled, sha, size, reopen):
     check(type(last["stamp"]) is int and last["stamp"] >= 0, "drawing stamp")
     equal(last["frame"], {"views": [readings[-1]], "sheet": proof["snapshot"]["sheet"]}, "final frame")
     if not reopen:
-        intent = one(events, "detach-intent")
+        intent = one(events, "scale-intent")
         check(type(intent["original_stamp"]) is int and intent["original_stamp"] >= 0, "original stamp")
-        expect(intent, view=before["name"], use_sheet_scale=0)
-        expect(one(events, "detach-return"), use_sheet_scale=False)
-        expect(one(events, "scale-intent"), scale_decimal=1.)
-        equal(one(events, "scale-intent")["ratio"], [1., 1.], "target ratio")
+        expect(intent, view=before["name"], use_sheet_scale_before=True, scale_decimal=1.)
+        expect(one(events, "scale-readback"), use_sheet_scale=False, use_parent_scale=False, scale_decimal=1.)
+        equal(intent["ratio"], [1., 1.], "target ratio")
         saved = one(events, "scaled-save-return")["receipt"]
         expect(saved, action="document.save-as", output=scaled, ok=True, save_attempted=True,
                api_saved=True, save_errors=0, save_warnings=0)
@@ -145,7 +144,7 @@ def audit(root, head, wheel, run_id, control, ref):
             validate_scaled(events[case], read(folder / case / "worker.json"), proof,
                            ntpath.join(directory, DRAWING), ntpath.join(directory, SCALED),
                            sha, size, case == "view-scale-reopen")
-        result.update(scaled_sha256=sha, position_puts=0, detach_puts=1, scale_puts=1, scaled_saves=1)
+        result.update(scaled_sha256=sha, position_puts=0, detach_puts=0, scale_puts=1, scaled_saves=1)
     else:
         reason = validate_refusal(proof, read(folder / "view-scale/worker.json"), events["view-scale"], folder)
         result.update(refusal=reason, position_puts=0, detach_puts=0, scale_puts=0, scaled_saves=0)
