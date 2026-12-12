@@ -93,6 +93,8 @@ the same millimeter parameters and geometric limits.
   Each side can range from 10 through 200 mm.
 * Supply exactly two circular holes with radii from 1 through 25 mm.
   List the larger X coordinate first. For equal X, list the larger Y first.
+  Converting the centers to meters for SOLIDWORKS must preserve that order
+  and keep every nonzero coordinate nonzero.
 * Keep each center at least its radius plus 1 mm from all four edges.
   The center distance must be at least the sum of the radii plus 1 mm.
   For a symmetric pair with center distance S, use (S/2, 0) and (−S/2, 0).
