@@ -1881,6 +1881,21 @@ def sketch_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[st
 
 
 @_register_handler
+def sketch_contour(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_contours import create_contour_sketch_windows_with_handle
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    result, feature = create_contour_sketch_windows_with_handle(
+        app=context.app, document=context.entry.document, expected_stamp=context.expected_update_stamp, **values)
+    if feature is not None:
+        result.setdefault("sketch", {})["sketch_id"] = context.documents.register_sketch(
+            context.entry, feature
+        )
+    return result
+
+
+@_register_handler
 def sketch_polygon(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")

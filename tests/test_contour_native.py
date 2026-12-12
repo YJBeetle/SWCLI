@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from swcli.contour_geometry import validate_contour
+from swcli.hosts import windows_contours as adapter
 
 
 spec = importlib.util.spec_from_file_location(
@@ -76,14 +77,14 @@ class ContourNativeTests(unittest.TestCase):
         for clockwise, sign in ((False, 1), (True, -1)):
             manager = mock.Mock()
             expected = validate_contour(**native.capsule(clockwise))
-            native._create_segments(manager, expected, call)
+            adapter._create_segments(manager, expected, call)
             self.assertEqual(manager.CreateArc.call_count, 2)
             self.assertEqual(manager.CreateLine.call_count, 2)
             self.assertEqual(manager.CreateArc.call_args_list[0], mock.call(
                 .01, 0, 0, .01, -.005 * sign, 0, .01, .005 * sign, 0, sign))
         manager = NS(AddToDB=False, CreateLine=mock.Mock(), CreateArc=mock.Mock(return_value=None))
         with self.assertRaisesRegex(ValueError, "CreateArc"):
-            native._create_without_inference(manager, lambda: native._create_segments(manager, expected, call),
+            adapter._create_without_inference(manager, lambda: adapter._create_segments(manager, expected, call),
                                              [], native_method="CreateArc", shape="contour")
         self.assertFalse(manager.AddToDB)
         self.assertEqual(manager.CreateLine.call_count, 1)
@@ -99,8 +100,8 @@ class ContourNativeTests(unittest.TestCase):
         def restore_error(manager, action, warnings, **kwargs):
             warnings.append(dict(code="sketch-creation-mode-restore-failed"))
 
-        with mock.patch.object(native, "_create_without_inference", side_effect=restore_error), \
-             mock.patch.object(native, "_create_profile_sketch_windows_with_handle", side_effect=lifecycle):
+        with mock.patch.object(adapter, "_create_without_inference", side_effect=restore_error), \
+             mock.patch.object(adapter, "_create_profile_sketch_windows_with_handle", side_effect=lifecycle):
             result, actual = native._create_profile(None, None, "front", validate_contour(**native.capsule(True)), call)
         self.assertIs(actual, feature)
         self.assertFalse(result["ok"])

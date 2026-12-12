@@ -1286,6 +1286,15 @@ class SketchOperations:
         return cast("Response[models.SketchPolygonResult]", self._client._execute('sketch.polygon', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def contour(self, *, plane: Literal['front'], start_mm: models.SketchContourParametersStartMm, segments: List[Union[models.SketchContourParametersSegmentsItemVariant1, models.SketchContourParametersSegmentsItemVariant2]], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchContourResult]:
+        """sketch.contour; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['plane'] = plane
+        parameters['start_mm'] = start_mm
+        parameters['segments'] = segments
+        return cast("Response[models.SketchContourResult]", self._client._execute('sketch.contour', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def circle(self, *, plane: Literal['front', 'top', 'right'], radius_mm: float, center_x_mm: Union[float, Unset] = UNSET, center_y_mm: Union[float, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.SketchCircleResult]:
         """sketch.circle; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

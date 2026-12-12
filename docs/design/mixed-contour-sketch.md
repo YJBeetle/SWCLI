@@ -1,7 +1,16 @@
 # One closed line and arc contour
 
-The development preview validates a fresh 2D profile offline. No public operation
-is registered. It cannot edit an existing sketch or connect to SOLIDWORKS.
+The public candidate `sketch.contour` creates one fresh, horizontal capsule in
+a writable part on the front plane. Start at the lower left tangent point and
+supply the bottom line, right CCW semicircle, top line and left CCW semicircle,
+in that order. The centers lie halfway up their respective ends. Position,
+positive straight span and radius use sketch-local millimeters. Supply the
+exact closing endpoint. Existing sketches are never edited by this operation.
+
+## Offline preview
+
+The development preview accepts a broader family of analytic loops. It
+does not connect to SOLIDWORKS or grant permission to write those shapes.
 
 From the checkout root, run this example to check a 20 mm straight span with
 two 5 mm semicircular ends.
@@ -38,7 +47,53 @@ disjoint subarcs of one circle. It uses the polygon observation tolerance of
 1e-6 mm and a two-tolerance vertex clearance. There is no snapping, automatic
 closure, tessellation, hole, constraint or dimension creation.
 
-## Private native proof still required
+## Public interfaces
+
+Save the example JSON above as `capsule.json`. Use the same named session
+for creation or selection, lease acquisition and writes. Set `DOC` to the
+explicit document ID from `document create --type part` or `document list`,
+`LEASE` to the token from `document lease acquire --document "$DOC"`, and
+`STAMP` to the latest `document inspect --document "$DOC"` update stamp.
+
+```sh
+swcli --session modeler sketch contour --plane front \
+  --start-mm "$(jq -c .start_mm capsule.json)" \
+  --segments "$(jq -c .segments capsule.json)" \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+Alternatively call the SDK with the same context.
+
+```python
+import json, os
+from pathlib import Path
+from swcli.sdk import Client
+
+params = dict(plane="front", **json.loads(Path("capsule.json").read_text()))
+context = dict(document_id=os.environ["DOC"], lease_id=os.environ["LEASE"],
+               expected_update_stamp=int(os.environ["STAMP"]))
+profile = Client(session_id="modeler").sketch.contour(**params, **context).result
+```
+
+The MCP `execute` tool accepts `{"operation": "sketch.contour", "parameters":
+params, "session_id": "modeler", **context}` in Python notation. Use one
+interface per creation. From the successful result take `sketch.sketch_id`
+and `document.update_stamp`. Pass that ID to `feature extrude ID --depth-mm 10`
+for a boss or `feature cut-extrude ID --depth-mm 5` for a blind cut into an
+existing intersecting solid. Keep the same document and lease and supply
+the new stamp. Verify the result before saving. If a native write fails,
+inspect the returned sketch handle and document state before retrying.
+A partially created sketch may remain.
+
+The installed public gate in `scripts/ci/gate_support/public_contour.py`
+checks the sample boss, a 5 mm blind cut in a 40 × 30 × 10 mm block and
+a translated capsule centered at (3, 2) with span 16 mm and radius 3 mm.
+It compares geometry, volume, area and centroid across a read-only reopen.
+See [the private Windows run](../verification/next-native-2026-12-12.md)
+for the original sample boss. That run did not exercise the public routes,
+the translated profile or the cut.
+
+## Private native probe
 
 `scripts/ci/gate_support/contour_native.py` supplies a single fixed
 `probe_capsule` case to an external owned-host supervisor. No launch route is
@@ -56,11 +111,9 @@ It checks the absorbed sketch's native identity and geometry again after a
 800 + 150π mm². A successful geometry observation alone cannot establish
 process health or save/reopen behavior.
 
-Before public writes, verify both windings on front, top and right planes, include
+Before expanding beyond this family, verify both windings on front, top and right planes, include
 minor, major and concave fixtures, independently measure the resulting solids
-and verify save plus fresh read-only reopen, source integrity and cleanup. Add
-the public document lease, CAS, partial failure and installed interface tests
-separately. Existing polygon, through-all and depth-edit eligibility is unchanged.
+and verify save plus fresh read-only reopen, source integrity and cleanup. Existing polygon, through-all and depth-edit eligibility is unchanged.
 
 ### One supervised save and reopen smoke
 

@@ -7,6 +7,8 @@ from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
+from .contour_geometry import match_contour_segments, validate_public_contour
+from . import contour_schemas
 from .revolve_geometry import (
     STANDARD_PLANE_REVOLVE_ANGLE, STANDARD_REVOLVE_FRAMES, PARTIAL_REVOLVE_ANGLES,
     PARTIAL_REVOLVE_BOUNDS_MM, REVOLVE_FRAME_TOLERANCE, OFFSET_RECTANGLE_BOUNDS_MM, OFFSET_RECTANGLE_AXIS_MM,
@@ -1620,6 +1622,11 @@ _POLYGON_FIELDS["geometry_verification"] = _object({
     "actual_vertices_mm", "signed_area_mm2", "perimeter_mm", "centroid_mm", "absolute_tolerance_mm"))
 _RESULT_FIELDS["sketch.polygon"] = (_POLYGON_FIELDS, _POLYGON_REQUIRED)
 
+_CONTOUR_FIELDS = deepcopy(_POLYGON_FIELDS)
+_CONTOUR_FIELDS.update(plane={"const": "front"}, dimensions=contour_schemas.DIMENSIONS,
+                       geometry_verification=contour_schemas.PROOF)
+_RESULT_FIELDS["sketch.contour"] = (_CONTOUR_FIELDS, _POLYGON_REQUIRED)
+
 _RECTANGLE_GEOMETRY = _object(
     {
         "width_mm": {"type": "number", "exclusiveMinimum": 0},
@@ -2673,13 +2680,13 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                         "absolute_depth_tolerance_mm": {"type": "number"}}},
                 }},
             }]
-    if name in ("sketch.rectangle", "sketch.circle", "sketch.polygon"):
+    if name in ("sketch.rectangle", "sketch.circle", "sketch.polygon", "sketch.contour"):
         schema["then"]["properties"] = {
             "editing": {"const": False},
             "sketch": {"required": ["sketch_id"]},
             "geometry_verification": {"properties": {"passed": {"const": True}}},
         }
-        if name == "sketch.polygon":
+        if name in ("sketch.polygon", "sketch.contour"):
             schema["then"]["properties"]["sketch"]["required"] = [
                 "sketch_id", "name", "type", "constraint_status", "dimensions_created"]
         if name == "sketch.circle":
@@ -4116,6 +4123,18 @@ def validate_operation_result(name: str, result: Any) -> None:
                     or any(before[key] != after[key] for key in ANNOTATION_FIELDS if key != field)
                     or (changed and result["document"]["modified"] is not True)):
                 raise OperationResultInvalid(name + ": inconsistent annotation edit lifecycle")
+    if name == "sketch.contour" and result["ok"] is True:
+        try:
+            dimensions = result["dimensions"]
+            expected = validate_public_contour(result["plane"], dimensions["start_mm"], dimensions["segments"])
+            rows = result["geometry_verification"]["segments"]
+            if (match_contour_segments(rows, expected) != rows
+                    or not isclose(expected.signed_area_mm2, dimensions["signed_area_mm2"], rel_tol=0, abs_tol=1e-9)
+                    or not isclose(expected.perimeter_mm, dimensions["perimeter_mm"], rel_tol=0, abs_tol=1e-9)
+                    or result["document"]["type"] != 1 or result.get("warnings")):
+                raise ValueError("inconsistent contour evidence")
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid("sketch.contour: " + str(exc)) from exc
     if name == "sketch.polygon" and result["ok"] is True:
         try:
             expected = validate_polygon(result["dimensions"]["vertices_mm"])

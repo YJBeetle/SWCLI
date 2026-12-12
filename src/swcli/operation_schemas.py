@@ -45,6 +45,8 @@ from .hosts.windows_sketches import STANDARD_PLANES
 from .result_schemas import DIAMETER_PRECISION_PROFILE, operation_result_schema
 from .document_diameter_precision import READ_PROFILE, SET_PRECISION
 from .polygon_geometry import validate_polygon
+from .contour_geometry import validate_public_contour
+from . import contour_schemas
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
 from . import assembly_reference_contracts
@@ -791,6 +793,17 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    "sketch.contour": _operation(
+        "sketch.contour",
+        {"plane": _string(enum=["front"]), "start_mm": contour_schemas.POINT,
+         "segments": contour_schemas.SEGMENTS},
+        required=("plane", "start_mm", "segments"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        temporary_activation=True,
+        description="Create a horizontal capsule on the front plane starting at the lower left "
+                    "tangent point. Supply a line, ccw semicircle, line and ccw semicircle "
+                    "in sketch-local millimeters, explicitly returning to start_mm.",
+    ),
     "sketch.circle": _operation(
         "sketch.circle",
         {
@@ -1262,7 +1275,7 @@ def validate_operation_request(
     if operation in (
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
-        WELDMENT_OPERATION,
+        WELDMENT_OPERATION, "sketch.contour",
     ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
@@ -1377,6 +1390,8 @@ def validate_operation_request(
     if operation == "feature.revolve":
         from .revolve_geometry import validate_revolve_intent
         validate_revolve_intent(parameters["expected_profile_mm"], parameters["axis_mm"], parameters["angle_deg"])
+    if operation == "sketch.contour":
+        validate_public_contour(**parameters)
     if operation == "sketch.polygon":
         validate_polygon(parameters["vertices_mm"])
     if operation == "document.create":

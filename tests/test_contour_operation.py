@@ -1,0 +1,259 @@
+"""Protocol, CLI and native boundary checks for sketch.contour."""
+import contextlib
+import importlib.util
+import io
+import json
+import math
+from pathlib import Path
+from types import SimpleNamespace as NS
+import unittest
+from unittest import mock
+
+import test_daemon
+from test_contour_native import fixture, native
+from swcli import cli
+from swcli.contour_geometry import validate_public_contour
+from swcli.daemon import operations, server
+from swcli.daemon.documents import DocumentRegistry
+from swcli.hosts import windows_contours as adapter
+from swcli.operation_schemas import validate_operation_request
+from swcli.result_schemas import validate_operation_result, OperationResultInvalid
+
+spec = importlib.util.spec_from_file_location(
+    "public_contour", Path(__file__).resolve().parents[1] / "scripts/ci/gate_support/public_contour.py")
+gate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gate)
+
+OP = "sketch.contour"
+CTX = dict(document_id="d-ab12cd", expected_update_stamp=0, lease_id="l-ab12cd34ef56")
+
+
+def parameters():
+    return gate.request(0, 0, 20, 5)
+
+
+def receipt():
+    params = parameters()
+    shape = validate_public_contour(**params)
+    return dict(action=OP, ok=True, plane=params.pop("plane"), coordinate_system="sketch-local",
+                model_to_sketch_transform=[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+                dimensions=dict(unit="millimeter", **params, signed_area_mm2=shape.signed_area_mm2,
+                                perimeter_mm=shape.perimeter_mm),
+                sketch=dict(sketch_id="s-ab12cd", name="Sketch1", type="ProfileFeature",
+                            constraint_status=2, dimensions_created=False), editing=False,
+                geometry_verification=adapter.observe_contour(fixture(), shape),
+                document=dict(title="Part1", path="", type=1, modified=True, update_stamp=1,
+                              document_id=CTX["document_id"], active=True, current=True))
+
+
+def argv(params, document_id=CTX["document_id"], stamp=0, lease=CTX["lease_id"]):
+    return ["sketch", "contour", "--plane", params["plane"], "--start-mm", json.dumps(params["start_mm"]),
+            "--segments", json.dumps(params["segments"]), "--document", document_id, "--lease", lease,
+            "--if-update-stamp", str(stamp), "--json"]
+
+
+class ContourOperationTests(unittest.TestCase):
+    def test_cli_stale_actual_handler_and_envelope(self):
+        doc = test_daemon.DaemonProtocolTests.FakeDocument("Part1", "")
+        doc.GetUpdateStamp = lambda: 0
+        app = test_daemon.DaemonProtocolTests.FakeApp([doc], doc)
+        registry = DocumentRegistry(app)
+        entry = registry.register(doc)
+        lease = registry.acquire_lease(entry, session_id="agent", ttl_seconds=60)
+
+        def transport(name, values, **options):
+            try:
+                operations.execute_operation(app, name, values, documents=registry,
+                    **{key: options[key] for key in (*CTX, "session_id")})
+            except operations.DocumentUpdateConflict as exc:
+                return server._error_response("stale", type(exc).__name__, str(exc))
+            self.fail("stale operation accepted")
+
+        output = io.StringIO()
+        with mock.patch("swcli.cli.call_daemon", transport), contextlib.redirect_stdout(output), \
+             mock.patch.object(adapter, "_create_profile") as create:
+            code = cli.main(["--session", "agent", *argv(parameters(), entry.document_id, 1, lease["lease_id"])])
+        create.assert_not_called()
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(output.getvalue())["error"]["type"], "DocumentUpdateConflict")
+
+    def test_geometry_and_context_required_before_transport(self):
+        valid = parameters()
+        self.assertEqual(validate_operation_request(OP, valid, **CTX), valid)
+        self.assertEqual(cli._typed_operation(cli.build_parser().parse_args(argv(valid))),
+                         (OP, valid, True, *CTX.values()))
+        for key, value in (("document_id", "active"), ("expected_update_stamp", None), ("lease_id", None)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_operation_request(OP, valid, **{**CTX, key: value})
+        for mutate in (lambda p: p.update(plane="top"), lambda p: p["start_mm"].update(x=True),
+                       lambda p: p["segments"][1].update(direction="cw"),
+                       lambda p: p["segments"][1].update(extra=True),
+                       lambda p: p["segments"][-1]["end_mm"].update(y=-4),
+                       lambda p: p["segments"][0]["end_mm"].update(x=math.inf),
+                       lambda p: p["segments"].reverse(), lambda p: p["segments"].pop()):
+            params = parameters()
+            mutate(params)
+            with self.subTest(params=params), self.assertRaises(ValueError):
+                validate_operation_request(OP, params, **CTX)
+            with contextlib.redirect_stderr(io.StringIO()), mock.patch("swcli.cli.call_daemon") as transport, \
+                 self.assertRaises(SystemExit):
+                cli.main(argv(params))
+            transport.assert_not_called()
+
+    def test_solved_proof_checked(self):
+        validate_operation_result(OP, receipt())
+        for mutate in (lambda r: r["geometry_verification"]["segments"][1].update(rotation=1),
+                       lambda r: r["geometry_verification"]["segments"][1].update(radius_mm=6),
+                       lambda r: r["geometry_verification"].update(native_closed=False),
+                       lambda r: r["dimensions"].update(signed_area_mm2=1),
+                       lambda r: r["dimensions"].update(perimeter_mm=1),
+                       lambda r: r["sketch"].pop("name"), lambda r: r.update(editing=True)):
+            result = receipt()
+            mutate(result)
+            with self.subTest(mutate=mutate), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, result)
+        validate_operation_result(OP, dict(action=OP, ok=False, error=dict(type="NativeFailure", message="arc"),
+                                           sketch=dict(sketch_id="s-ab12cd")))
+
+    def test_before_first_mutation_after_activation(self):
+        for change in (dict(IsOpenedReadOnly=True), dict(IsOpenedViewOnly=True), dict(GetType=2),
+                       dict(GetUpdateStamp=1), dict(GetUpdateStamp=False)):
+            doc = NS(**{**dict(GetType=1, IsOpenedReadOnly=False, IsOpenedViewOnly=False, GetUpdateStamp=0),
+                        **change})
+            app = NS(ActiveDoc=doc, IsSame=lambda a, b: int(a is b))
+            with mock.patch.object(adapter, "_create_profile") as create:
+                result, feature = adapter.create_contour_sketch_windows_with_handle(
+                    app=app, document=doc, expected_stamp=0, **parameters())
+            create.assert_not_called()
+            self.assertFalse(result["ok"])
+            self.assertIsNone(feature)
+
+    def test_sdk_and_mcp_forward_id_lease_stamp_and_native_receipt(self):
+        from swcli.sdk import Client
+        from swcli.mcp import DaemonBridge
+        envelope = dict(api_version="swcli/v1", request_id="contour-1", duration_ms=100,
+                        success=True, result=receipt())
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=envelope) as sdk:
+            result = Client(session_id="agent").sketch.contour(
+                **parameters(), **CTX, request_id="contour-1")
+            self.assertEqual(result.result, receipt())
+        with mock.patch("swcli.mcp.call_daemon", return_value=envelope) as mcp:
+            result = DaemonBridge(session_id="agent").call(
+                "execute", dict(operation=OP, parameters=parameters(), request_id="contour-1", **CTX))
+            self.assertEqual(result, envelope)
+        for wire in (sdk, mcp):
+            wire.assert_called_once()
+            self.assertEqual(wire.call_args.args, (OP, parameters()))
+            for key, value in dict(session_id="agent", **CTX).items():
+                self.assertEqual(wire.call_args.kwargs[key], value)
+
+    def test_exact_handle_survives_native_partial_failure(self):
+        from test_windows_sketches import Document
+        for success in (True, False):
+            doc = Document()
+            doc.IsOpenedReadOnly = doc.IsOpenedViewOnly = False
+            doc.GetUpdateStamp = 0
+            app = NS(ActiveDoc=doc, IsSame=lambda a, b: int(a is b))
+            manager = doc.SketchManager
+            manager.CreateLine = mock.Mock(return_value=object())
+            manager.CreateArc = mock.Mock(return_value=object() if success else None)
+            manager.on_close = lambda: vars(manager.ActiveSketch).update(vars(fixture()))
+            registry = mock.Mock()
+            registry.register_sketch.return_value = "s-ab12cd"
+            context = NS(app=app, entry=NS(document=doc), documents=registry, expected_update_stamp=0)
+            result = operations.sketch_contour(context, parameters())
+            self.assertEqual(result["ok"], success, result)
+            self.assertEqual(result["sketch"]["sketch_id"], "s-ab12cd")
+            registry.register_sketch.assert_called_once_with(context.entry, doc.features[-1])
+            self.assertFalse(manager.AddToDB)
+            self.assertIsNone(manager.ActiveSketch)
+            self.assertEqual(manager.CreateArc.call_count, 2 if success else 1)
+            self.assertEqual(manager.CreateLine.call_count, 2 if success else 1)
+            result["document"] = receipt()["document"]
+            validate_operation_result(OP, result)
+
+
+class PublicContourGateTests(unittest.TestCase):
+    def test_gate_arguments_and_oracles(self):
+        import tempfile
+        parser = cli.build_parser()
+        labels = set()
+        cut = False
+        state = {}
+
+        def profile(label, operation, params, **context):
+            nonlocal cut
+            self.assertEqual(operation, OP)
+            self.assertEqual(context, CTX)
+            cut = "sdk" in label
+            shape = validate_public_contour(**params)
+            made = receipt()
+            made["dimensions"].update(start_mm=params["start_mm"], segments=params["segments"],
+                                      perimeter_mm=shape.perimeter_mm, signed_area_mm2=shape.signed_area_mm2)
+            rows, observations = [], []
+            for edge in shape.segments:
+                row = dict(kind=int(edge.center is not None), length_mm=edge.length,
+                           start_mm=list(edge.start), end_mm=list(edge.end))
+                g = dict(kind="line", start_mm=dict(x=edge.start[0], y=edge.start[1], z=0),
+                         end_mm=dict(x=edge.end[0], y=edge.end[1], z=0))
+                if edge.center:
+                    radius = math.dist(edge.center, edge.start)
+                    row.update(center_mm=list(edge.center), rotation=1, radius_mm=radius)
+                    g.update(kind="arc", complete_circle=False, radius_mm=radius,
+                             center_mm=dict(x=edge.center[0], y=edge.center[1], z=0))
+                rows.append(row)
+                observations.append(dict(geometry=g, construction=False))
+            made["geometry_verification"]["segments"] = rows
+            state["inspection"] = dict(geometry_complete=True, editing=False, segment_count=4,
+                                       profile_segment_count=4, segments=observations)
+            a, p = shape.signed_area_mm2, shape.perimeter_mm
+            cx, cy = (3, 2) if "mcp" in label else (0, 0)
+            state["metrics"] = dict(solid_body_count=1, volume_mm3=(12000 - 5*a if cut else 10*a),
+                                    surface_area_mm2=(3800 + 5*p if cut else 2*a + 10*p),
+                                    centroid_mm=dict(x=cx, y=cy, z=(60000-12.5*a)/(12000-5*a) if cut else 5))
+            return made
+
+        def command(label, *args, expected=0):
+            self.assertNotIn(label, labels)
+            labels.add(label)
+            name, params, _, *context = cli._typed_operation(parser.parse_args([*args, "--json"]))
+            doc = dict(type=1, path="", document_id=CTX["document_id"], modified=False, update_stamp=0)
+            if name == OP:
+                if expected == 1:
+                    self.assertEqual(context[1], 1)
+                    return dict(error=dict(type="DocumentUpdateConflict"))
+                return profile(label, name, params, **dict(zip(CTX, context)))
+            if name == "document.lease.acquire":
+                return dict(lease=dict(document_id=doc["document_id"], session_id="agent", lease_id=CTX["lease_id"]))
+            if name == "document.save-as":
+                Path(args[2]).write_bytes(bytes(1024))
+                return dict(api_saved=True, save_errors=0, save_warnings=0, document=doc)
+            if name == "document.open":
+                doc.update(document_id="d-222222", path=args[2])
+                return dict(api_errors=0, document=doc, open_mode=dict(actual_read_only=True, actual="resolved",
+                                                                      matches_request=True, view_only=False))
+            if name == "sketch.inspect":
+                return state["inspection"]
+            if name == "document.measure":
+                return dict(metrics=state["metrics"])
+            if name == "feature.inspect":
+                return dict(definition=dict(depth_mm=5 if cut else 10, end_condition=0,
+                                            reverse_direction=cut, both_directions=False, thin=False))
+            if name == "feature.list":
+                features = [dict(feature_id="f-111111", kind="boss-extrude")]
+                if cut:
+                    features.append(dict(feature_id="f-222222", kind="cut-extrude"))
+                return dict(features=features)
+            return dict(document=doc, count=0, needs_rebuild=0, closed=True, rebuilt=True,
+                        diagnostics=dict(healthy=True, truncated=False), sketch=dict(sketch_id="s-111111"),
+                        sketches=[dict(name="Sketch1", sketch_id="s-222222")])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            report = gate.run(NS(cli=command, sdk=profile, mcp=profile, session="agent"), Path(tmp))
+            self.assertEqual([case["route"] for case in report["cases"]], ["cli", "sdk", "mcp"])
+        state["metrics"]["centroid_mm"]["x"] = -3
+        with self.assertRaises(RuntimeError):
+            gate.verify_metrics(state["metrics"], False, 3, 2, 16, 3)
+        state["inspection"]["segments"][1]["geometry"]["complete_circle"] = True
+        with self.assertRaises(RuntimeError):
+            gate.verify_sketch(state["inspection"], gate.request(3, 2, 16, 3))
