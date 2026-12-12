@@ -238,6 +238,24 @@ class ModelBatchTests(unittest.TestCase):
             self.assertEqual(len(self.requests), 2)
             self.assertEqual(self.run_plan(PLAN[:2])[-1].status, "outcome_unknown")
 
+    def test_contradictory_extrusion_proof_blocks_followup(self):
+        issue = dict(index=1, name="Boss1", type="Boss", code=1, severity="error")
+        changes = {
+            "healthy_with_issue": lambda r: r["diagnostics"].update(issue_count=1, issues=[issue]),
+            "nonzero_count": lambda r: r["diagnostics"].update(issue_count=1),
+            "unreported_issue": lambda r: r["diagnostics"].update(issues=[issue]),
+            "sheet_named_solid": lambda r: r["bodies"]["items"][0]["type"].update(code=1),
+        }
+        for name, alter in changes.items():
+            self.alter = lambda i, reply: alter(reply["result"]) if i == 2 else None
+            for plan in SAVING_PLANS:
+                with self.subTest(change=name, plan=plan):
+                    receipts = self.run_plan(plan)
+                    self.assertEqual(len(self.requests), 2)
+                    self.assertEqual(receipts[1].response.raw, self.replies[1])
+                    self.assertEqual([r.status for r in receipts[2:]], ["not_executed"] * (len(plan) - 2))
+                    self.assertEqual(self.run_plan(plan[:2])[-1].status, "outcome_unknown")
+
     def test_lease_refusal_stops_before_save(self):
         def refuse(i, reply):
             if i == 2:
