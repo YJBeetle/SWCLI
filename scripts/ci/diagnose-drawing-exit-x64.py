@@ -141,7 +141,7 @@ def fixture_digests(fixtures):
     return {name: sha(fixtures / name) for name in (PART, DRAWING)}
 
 
-def generate_fixture(app, fixtures, template, note):
+def generate_fixture(app, fixtures, template, note, *, single=False):
     from swcli.hosts.windows import _com_value as get
     from swcli.hosts.windows_cuts import cut_extrude_sketch_windows_with_handle
     from swcli.hosts.windows_drawings import create_drawing_windows_with_handle, insert_standard_views_windows
@@ -182,10 +182,14 @@ def generate_fixture(app, fixtures, template, note):
     configuration = get(get(get(part, "ConfigurationManager"), "ActiveConfiguration"), "Name")
     result, drawing = create_drawing_windows_with_handle(app=app, template=str(template), projection="third-angle")
     verify("create-drawing", result)
-    views = insert_standard_views_windows(
-        app=app, document=drawing, source_document=part, configuration=configuration)
-    verify("three-standard-views", views)
-    require(len(views["views"]) == 3, "expected three generated model views")
+    if single:
+        from gate_support.drawing_view_move import generate_single
+        verify("single-right-view", generate_single(app, drawing, part))
+    else:
+        views = insert_standard_views_windows(
+            app=app, document=drawing, source_document=part, configuration=configuration)
+        verify("three-standard-views", views)
+        require(len(views["views"]) == 3, "expected three generated model views")
     verify("save-drawing", save_as_native_windows(str(fixtures / DRAWING), document=drawing))
     require(get(part, "GetSaveFlag") is False and get(drawing, "GetSaveFlag") is False,
             "synthetic documents are dirty after save")
@@ -302,7 +306,7 @@ def observe_case(args):
                     record["first_error"] = {"type": type(error).__name__, "message": str(error)}
                     note("hole-first-error")
             if "first_error" not in record:
-                titles = generate_fixture(app, args.fixtures, args.drawing_template, note)
+                titles = generate_fixture(app, args.fixtures, args.drawing_template, note, single=args.view_single_move)
                 expected = fixture_digests(args.fixtures)
         else:
             expected = load(args.output.parent / "fixture-sha256.json")
@@ -335,11 +339,12 @@ def observe_case(args):
                 part = drawing = None
                 try:
                     rows = load(args.output.parent / "generate" / "worker.json")["events"]
-                    generated, = [row["result"] for row in rows if row["event"] == "three-standard-views"]
+                    label = "single-right-view" if args.view_single_move else "three-standard-views"
+                    generated, = [row["result"] for row in rows if row["event"] == label]
                     part, _ = open_fixture(app, args.fixtures, PART, note)
                     drawing, _ = open_fixture(app, args.fixtures, DRAWING, note)
                     study(app, drawing, part, (args.fixtures / DRAWING).resolve(),
-                          (args.fixtures / PART).resolve(), generated, note)
+                          (args.fixtures / PART).resolve(), generated, note, single=args.view_single_move)
                 except Exception as error:
                     record["first_error"] = {"type": type(error).__name__, "message": str(error)}
                     note("view-first-error")
@@ -442,10 +447,11 @@ def run_case(args, case, base):
                "--expected-image", str(args.expected_image), "--drawing-template", str(args.drawing_template),
                "--admission", str(admission)]
     moving = getattr(args, "view_move_trial", False)
-    view = getattr(args, "view_preflight", False) or moving
+    single = getattr(args, "view_single_move", False)
+    view = getattr(args, "view_preflight", False) or moving or single
     if view:
         command[1:3] = ["-I", "-B"]
-        command.append("--view-move-trial" if moving else "--view-preflight")
+        command.append("--view-single-move" if single else "--view-move-trial" if moving else "--view-preflight")
     spawn = {"env": {**os.environ, "SWCLI_TRACE_NATIVE_CALLS": "1"}} if view else {}
     if view and sys.prefix != sys.base_prefix:
         command[0] = sys._base_executable
@@ -525,8 +531,10 @@ def main(argv=None):
     parser.add_argument("--worker", action="store_true")
     parser.add_argument("--case", choices=(*CASES, *HOLE_CASES, "view-reader", *MOVE_CASES))
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--view-single-move", action="store_true",
+                      help="generate a separate, unlinked right view for a private one-move trial")
     mode.add_argument("--view-move-trial", action="store_true",
-                      help="private generated right-view trial after the mandatory read-only study")
+                      help="three-view refusal control only, never writes a view")
     mode.add_argument("--view-preflight", action="store_true",
                       help="generate a new plate, then observe position and scale read-only in a fresh host")
     mode.add_argument("--english-hole-table", action="store_true")
@@ -539,8 +547,8 @@ def main(argv=None):
     parser.add_argument("--view-venv", type=Path)
     args = parser.parse_args(argv)
     if args.worker:
-        require(args.case not in MOVE_CASES or args.view_move_trial, "missing private move trial selection")
-        if args.view_preflight or args.view_move_trial:
+        require(args.case not in MOVE_CASES or args.view_move_trial or args.view_single_move, "missing private move trial selection")
+        if args.view_preflight or args.view_move_trial or args.view_single_move:
             from swcli.hosts.native_trace import trace_native_request
             require(args.case in ("generate", "view-reader", *MOVE_CASES), "invalid view probe phase")
             if args.view_venv:
@@ -600,6 +608,9 @@ def main(argv=None):
             cases = ("generate", "view-reader")
         if args.view_move_trial:
             summary["scope"] = "generated-drawing-view-move-trial"
+            cases = ("generate", "view-reader", "view-move")
+        if args.view_single_move:
+            summary["scope"] = "generated-single-view-move-trial"
             cases = ("generate", "view-reader", *MOVE_CASES)
     for case in cases:
         if case in (*HOLE_CASES, "view-reader", *MOVE_CASES) and not all(row["success"] for row in summary["cases"].values()):

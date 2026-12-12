@@ -43,7 +43,7 @@ def expect(row, **fields):
         check(type(row[key]) is type(value) and row[key] == value, key)
 
 
-def trace(path, case, pid):
+def trace(path, case, pid, *, single=False):
     stack, calls = [], []
     for line in path.read_bytes().splitlines():
         if b"swcli.native-call" not in line:
@@ -63,18 +63,23 @@ def trace(path, case, pid):
     check(not stack and calls and calls[0] == ("operation", "private.view." + case), "incomplete trace")
     counts = Counter(calls)
     if case == "view-reader":
+        reads = 2 if single else 6
         check(counts["document-open", "SldWorks.OpenDoc7"] == 2
-              and counts["view-preflight", "GetDependentViewCount"] == 6, "open and dependencies")
+              and counts["view-preflight", "GetDependentViewCount"] == reads, "open and dependencies")
         for member in ("PositionLocked", "GetAlignment", "ScaleDecimal", "UseParentScale",
                        "UseSheetScale", "ScaleRatio", "Position", "GetBaseView"):
-            check(counts["read", member] == 6, member)
+            check(counts["read", member] == reads, member)
         check(not any(re.search(r"SaveAs|SetPosition|SetScale|ActivateSheet|Rebuild3|\.put$", call)
                       for _, call in calls), "reader write")
     else:
+        if single:
+            check(counts["view-fixture", "CreateDrawViewFromModelView3"] == 1
+                  and not any(call in ("Create1stAngleViews2", "Create3rdAngleViews2")
+                              for _, call in calls), "single creation trace")
         check(counts["native-save-as", "IModelDocExtension.SaveAs3"] == 2, "generator saves")
 
 
-def phase(root, case, summary, hashes):
+def phase(root, case, summary, hashes, *, single=False):
     folder = root / case
     supervisor = read(folder / "supervisor.json")
     worker = read(folder / "worker.json")
@@ -105,7 +110,7 @@ def phase(root, case, summary, hashes):
     check([r["count"] for r in events if r["event"] == "CloseDoc.catalog"] == [1, 0]
           and events[-1]["event"] == "after-ExitApp", "close/exit events")
     expect(events[-1], signaled=True, code=0)
-    trace(folder / "worker.stderr.log", case, worker["worker_pid"])
+    trace(folder / "worker.stderr.log", case, worker["worker_pid"], single=single)
     return events
 
 
@@ -124,14 +129,15 @@ def view_constraints(row):
             type(v) in (int, float) and math.isfinite(v) for v in values), "numeric " + field)
 
 
-def frames(generated, events):
+def frames(generated, events, *, single=False):
+    count = 1 if single else 3
     opened = [row for row in events if row["event"] == "OpenDoc7.return"]
     check([row["file"] for row in opened] == ["drilled-plate.SLDPRT", "drilled-plate.SLDDRW"], "reopen order")
     for row in opened:
         expect(row["receipt"], api_errors=0)
         expect(row["receipt"]["open_mode"], actual="resolved", actual_read_only=True, view_only=False)
     event, = [r for r in events if r["event"] == "view-preflight"]
-    expect(event, off_sheet_rejections=3, write_authorized=False)
+    expect(event, off_sheet_rejections=count, write_authorized=False)
     sheet = generated["sheet"]["name"]
     frame = event["snapshot"]
     expect(frame["sheet"], name=sheet, projection="third-angle")
@@ -148,8 +154,9 @@ def frames(generated, events):
         view_constraints(view)
     # Python's equality considers true, 1 and 1.0 equal. Preserve raw VARIANT projections.
     check(json.dumps(readings, sort_keys=True) == json.dumps(rows * 2, sort_keys=True), "two raw inventories")
-    check(len(rows) == 3 and len({r["name"].casefold() for r in rows}) == 3 and
-          {r["role"] for r in rows} == {"front", "right", "top"} and len(event["targets"]) == 6, "views")
+    check(len(rows) == count and len({r["name"].casefold() for r in rows}) == count and
+          {r["role"] for r in rows} == ({"right"} if single else {"front", "right", "top"})
+          and len(event["targets"]) == 2*count, "views")
     original = {r["name"]: r for r in generated["views"]}
     for i, row in enumerate(rows):
         prior = original[row["name"]]

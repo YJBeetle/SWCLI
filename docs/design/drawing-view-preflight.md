@@ -64,28 +64,40 @@ diagnostics only. The result does not authorize view editing.
 
 ## Private generated-only move trial (offline preparation)
 
-A separate `--view-move-trial` switch on `diagnose-drawing-exit-x64.py`
-replaces `--view-preflight` in the first command. There is no workflow or
-public operation enabling it. Use two new directories for every run. It
-creates a new part and drawing, runs the original read-only study, then
-requires both supervised workers and both CAD exits to succeed. A failed
-phase stops the sequence. The move worker replays those two receipts and
-checks all three position targets. A scale-only refusal does not authorize
-or require changing scale.
+For these private controls replace `--view-preflight` in the first command
+with exactly one switch below. Use new evidence and fixture directories
+for each run. Neither switch is exposed by a workflow or public operation.
 
-The sole target is the generated right view, shifted right by 1 mm.
-The trial requires an unobstructed landscape A4 sheet. Its conservative
-test reserves the bottom 55 mm, 10 mm around the other edges and over
-2 mm between the swept outline and other views. These are fixture policy
-values. They do not establish printable margins for a real drawing.
-A title block, named sheet format, annotations, tables, OLE objects,
-pictures, sheet or format sketch geometry or an unreadable required
-property blocks this experiment. There is no removal of geometry, breaking
-of alignments or unlocking to make the trial pass.
+* `--view-move-trial` keeps the three standard views as a refusal control.
+  It evaluates the position targets, including alignment, dependencies,
+  overlap and swept clearance. Even a clean three-view plan cannot open
+  the drawing for writing. Expect a failed trial with the first rejection.
+* `--view-single-move` generates one independent `*Right` view on a new
+  drawing using [CreateDrawViewFromModelView3](https://help.solidworks.com/2020/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IDrawingDoc~CreateDrawViewFromModelView3.html)
+  at (148.5, 125) mm. The worker verifies right orientation, reference
+  identity and configuration, no parent or dependents, unlocked position
+  and [no alignment restrictions](https://help.solidworks.com/2025/english/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swViewAlignment_e.html).
+  It never breaks dependencies, unlocks the view or changes scale.
+
+The move worker requires successful generation and read-only observation
+in separate supervised CAD processes, including successful native exits.
+It checks both receipts and raw field types before opening a writable
+drawing. A scale-only refusal is recorded separately. Repeated observations
+must agree on actual scale and the original inheritance flags.
+
+Only the single right view may move, by 1 mm to the right. The entire
+swept outline must clear the bottom 55 mm and the other edges by 10 mm
+on landscape A4. These distances are conservative fixture policy.
+[GetProperties2](https://help.solidworks.com/2018/english/api/sldworksapi/solidworks.interop.sldworks~solidworks.interop.sldworks.isheet~getproperties2.html)
+must report [swDwgTemplateNone](https://help.solidworks.com/2025/English/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swDwgTemplates_e.html)
+at index 1, with no available format and only an empty path or `*.drt`.
+Title blocks, annotations, tables, OLE objects, pictures, sheet or format
+sketch geometry and unreadable required properties block the trial.
 
 The worker records the intent before one position property put, calls
-EditRebuild3, checks the shift, transformed origin, outlines, unchanged
-siblings, references and scale modes, and attempts one native SaveAs3 to
+EditRebuild3, checks the 1 mm X increments in Position and transform
+translation separately, verifies the outline, references and scale modes,
+and attempts one native SaveAs3 to
 `drilled-plate-right-1mm.SLDDRW`. A fourth isolated CAD process must
 reopen the new drawing resolved and genuinely read-only and repeat the
 checks. Original hashes must match throughout. Review `matrix.json` and

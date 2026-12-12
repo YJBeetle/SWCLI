@@ -6,12 +6,12 @@ import math
 import os
 from pathlib import Path
 
-from gate_support.drawing_view_preflight import _snapshot, preflight
+from gate_support.drawing_view_preflight import _snapshot, preflight, single_layout
 from swcli.hosts.drawing_geometry import require, standard_layout
 from swcli.hosts.native_trace import native_call
 from swcli.hosts.windows import _dispatch
 from swcli.hosts.windows_drawing_sheets import _check_navigation, _names
-from swcli.hosts.windows_drawings import _get, _source
+from swcli.hosts.windows_drawings import _empty_target, _get, _healthy, _observe, _source
 from swcli.hosts.windows_feature_inspection import _same
 from swcli.hosts.windows_native_files import save_as_native_windows
 from swcli.hosts.windows_open_modes import open_explicit_document
@@ -28,11 +28,49 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def plan(frame):
+def generate_single(app, drawing, part):
+    """Insert one right view directly, without creating or detaching any projection."""
+    source = _source(part)
+    frame = {"source": source}
+    require(source["type"] == 1 and not source["modified"] and source["needs_rebuild"] == 0
+            and source["configuration"] and _get(_get(part, "SketchManager"), "ActiveSketch") is None
+            and _same(app, _get(app, "ActiveDoc"), drawing), "unexpected source or inactive drawing")
+    _empty_target(drawing, frame)
+    _healthy(part)
+    created = native_call("view-fixture", "CreateDrawViewFromModelView3",
+                          lambda: drawing.CreateDrawViewFromModelView3(
+                              source["path"], "*Right", .1485, .125, 0.))
+    require(created is not None and _get(drawing, "EditRebuild3") is True, "single view creation failed")
+    handles = _observe(drawing, frame)
+    single_layout(frame)
+    row = frame["views"][0]
+    require(_same(app, handles[0], created) and _same(app, part, _get(created, "ReferencedDocument"))
+            and row["configuration"] == source["configuration"]
+            and Path(row["path"]).resolve() == Path(source["path"]).resolve()
+            and _source(part) == source, "generated view or source changed")
+    kind = _get(created, "Type")
+    require(type(kind) is int and kind in (6, 7)
+            and _get(created, "GetBaseView") is None and _get(created, "PositionLocked") is False,
+            "unexpected base or lock")
+    _zero(_get(created, "GetAlignment"), "view alignment")
+    _zero(native_call("view-fixture", "GetDependentViewCount", lambda: created.GetDependentViewCount(True, 0)),
+          "view dependencies")
+    obstacles(drawing, _get(drawing, "GetCurrentSheet"), handles, single=True)
+    frame["diagnostics"] = _healthy(drawing)
+    row["role"] = "right"
+    frame["ok"] = True
+    return frame
+
+
+def plan(frame, *, single=False):
     """Require the original controls, plus clearance over the swept rectangle."""
-    standard_layout(frame, "third-angle")
     rows = frame["views"]
-    require(len(rows) == 3 and {r["role"] for r in rows} == {"front", "right", "top"}, "unexpected roles")
+    if single:
+        single_layout(frame)
+        require(rows[0]["role"] == "right", "unexpected single role")
+    else:
+        standard_layout(frame, "third-angle")
+        require(len(rows) == 3 and {r["role"] for r in rows} == {"front", "right", "top"}, "unexpected roles")
     targets = []
     for row in rows:
         key = dict(sheet=frame["sheet"]["name"], view=row["name"])
@@ -62,9 +100,12 @@ def _zero(count, label):
     require(type(count) is int and count == 0, f"occupied or unknown {label}")
 
 
-def obstacles(drawing, sheet, handles):
+def obstacles(drawing, sheet, handles, *, single=False):
     # No assumptions about embedded formats or annotation bounding boxes.
-    require(_get(sheet, "TitleBlock") is None and _get(sheet, "GetTemplateName") == "",
+    if single:
+        require(_get(sheet, "GetProperties2")[1] == 13, "native template type changed")
+    allowed = ("", "*.drt") if single else ("",)
+    require(_get(sheet, "TitleBlock") is None and _get(sheet, "GetTemplateName") in allowed,
             "title block or sheet format present")
     extension = _get(drawing, "Extension")
     _zero(native_call("view-move", "GetOLEObjectCount", lambda: extension.GetOLEObjectCount(0)), "OLE count")
@@ -103,17 +144,22 @@ def verify_frame(original, actual, index, moved):
     expected = deepcopy(original)
     if moved:
         target = expected["views"][index]
+        observed = actual["views"][index]
+        for field, x in (("position", 0), ("transform", 9)):
+            delta = observed[field][x] - target[field][x]
+            require(abs(delta - SHIFT) <= 1e-8, f"unexpected {field} x increment")
         target["position"][0] += SHIFT
         target["outline"][0] += SHIFT
         target["outline"][2] += SHIFT
         target["transform"][9] += SHIFT
-    require(actual["sheet"] == expected["sheet"] and len(actual["views"]) == 3, "sheet or view count differs")
+    require(actual["sheet"] == expected["sheet"] and len(actual["views"]) == len(expected["views"]), "sheet or view count differs")
     for prior, row in zip(expected["views"], actual["views"]):
         for key in ("position", "outline", "transform"):
             values = prior.pop(key)
             require(len(values) == len(row[key]) and all(abs(a-b) <= 1e-8 for a, b in zip(values, row[key])),
                     f"unexpected {key} for {row['name']}")
-        require(prior == {k: v for k, v in row.items() if k not in ("position", "outline", "transform")},
+        require(all(type(prior[k]) is type(row[k]) for k in ("use_sheet_scale", "use_parent_scale"))
+                and prior == {k: v for k, v in row.items() if k not in ("position", "outline", "transform")},
                 "view identity, constraints, reference or scale changed")
 
 
@@ -131,8 +177,8 @@ def execute(app, drawing, part, path, generated, proof, note, *, reopen, check_f
     """Single STA. Never retry a put or save, even on an ambiguous COM return."""
     require(path.name == (MOVED if reopen else DRAWING), "unexpected trial file")
     original = proof["snapshot"]
-    targets, index = plan(original)
-    require(proof["targets"] == targets and proof["off_sheet_rejections"] == 3
+    targets, index = plan(original, single=True)
+    require(proof["targets"] == targets and proof["off_sheet_rejections"] == len(original["views"])
             and proof["write_authorized"] is False, "read-only preflight differs")
     source = _source(part)
     require(source["type"] == 1 and source["modified"] is False and source["needs_rebuild"] == 0
@@ -142,9 +188,9 @@ def execute(app, drawing, part, path, generated, proof, note, *, reopen, check_f
     initial = _context(app, drawing, part, path, sheet, source, read_only=reopen, dirty=False)
     before = None
     for _ in range(2):
-        frame, handles = _snapshot(app, drawing, part, context, generated, note)
+        frame, handles = _snapshot(app, drawing, part, context, generated, note, single=True)
         verify_frame(original, frame, index, moved=reopen)
-        obstacles(drawing, sheet, handles)
+        obstacles(drawing, sheet, handles, single=True)
         if before is not None:
             require(all(_same(app, a, b) for a, b in zip(before, handles)), "view handle changed")
         before = handles
@@ -160,10 +206,10 @@ def execute(app, drawing, part, path, generated, proof, note, *, reopen, check_f
     note("position-put-return")
     require(_get(drawing, "EditRebuild3") is True, "rebuild after move failed")
     stamp = _context(app, drawing, part, path, sheet, source, read_only=False, dirty=True)
-    frame, after = _snapshot(app, drawing, part, context, generated, note)
+    frame, after = _snapshot(app, drawing, part, context, generated, note, single=True)
     require(all(_same(app, a, b) for a, b in zip(handles, after)), "view handle changed after move")
     verify_frame(original, frame, index, moved=True)
-    obstacles(drawing, sheet, after)
+    obstacles(drawing, sheet, after, single=True)
     check_files()
     require(_context(app, drawing, part, path, sheet, source, read_only=False, dirty=True) == stamp,
             "post-move stamp drift")
@@ -177,15 +223,16 @@ def execute(app, drawing, part, path, generated, proof, note, *, reopen, check_f
     note("moved-artifact", sha256=digest(output))
 
 
-def prior(evidence, fixtures, hashes):
+def prior(evidence, fixtures, hashes, *, single=False):
     spec = importlib.util.spec_from_file_location(
         "plate_audit", Path(__file__).resolve().parents[1] / "audit-drawing-view.py")
     audit = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(audit)
     matrix = audit.read(evidence / "matrix.json")
-    audit.expect(matrix, scope="generated-drawing-view-move-trial", source_commit=os.environ["GITHUB_SHA"],
+    scope = "generated-single-view-move-trial" if single else "generated-drawing-view-move-trial"
+    audit.expect(matrix, scope=scope, source_commit=os.environ["GITHUB_SHA"],
                  runner_arch="X64")
-    generated, observed = [audit.phase(evidence, tag, matrix["cases"][tag], hashes)
+    generated, observed = [audit.phase(evidence, tag, matrix["cases"][tag], hashes, single=single)
                            for tag in ("generate", "view-reader")]
     require(matrix["cases"]["generate"]["cad_identity"] != matrix["cases"]["view-reader"]["cad_identity"],
             "missing independent reader")
@@ -193,18 +240,21 @@ def prior(evidence, fixtures, hashes):
         receipt, = [r["result"] for r in generated if r["event"] == event]
         audit.expect(receipt, ok=True, api_saved=True, save_attempted=True, save_errors=0, save_warnings=0)
         require(Path(receipt["output"]).resolve() == fixtures / filename, "wrong generated path")
-    creation, = [r["result"] for r in generated if r["event"] == "three-standard-views"]
+    label = "single-right-view" if single else "three-standard-views"
+    creation, = [r["result"] for r in generated if r["event"] == label]
     audit.expect(creation, ok=True)
     proof, = [r for r in observed if r["event"] == "view-preflight"]
-    targets, _ = plan(proof["snapshot"])
-    require(audit.frames(creation, observed) == targets, "preflight replay differs")
+    targets, _ = plan(proof["snapshot"], single=single)
+    require(audit.frames(creation, observed, single=single) == targets, "preflight replay differs")
     return creation, proof
 
 
 def run(args, app, note, hashes):
     fixtures, evidence = args.fixtures, args.output.parent
     require(fixtures.resolve() == fixtures and not fixtures.is_symlink(), "unexpected fixture location")
-    generated, proof = prior(evidence, fixtures, hashes)
+    single = args.view_single_move
+    generated, proof = prior(evidence, fixtures, hashes, single=single)
+    require(single, "three-view refusal control never authorizes a move")
     reopen = args.case == "view-reopen"
     saved = fixtures / MOVED
     if reopen:

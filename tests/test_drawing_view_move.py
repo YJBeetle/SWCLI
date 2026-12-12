@@ -19,7 +19,7 @@ class TrialTests(unittest.TestCase):
     def setUp(self):
         f = self.f = fixture.ViewStudy()
         f.setUp()
-        self.proof = f.run_study()
+        self.three = f.run_study()
         f.doc.IsOpenedReadOnly = False
         f.doc.Extension.GetOLEObjectCount = lambda _: 0
         f.doc.EditRebuild3 = True
@@ -31,13 +31,40 @@ class TrialTests(unittest.TestCase):
         pseudo.GetSketch = Obj(GetSketchBlockInstanceCount=0, GetSketchPictureCount=0, GetSketchSegments=None)
         for view in f.doc.GetViews[0]:
             view.GetTableAnnotationCount = view.GetAnnotationCount = view.GetSketchPictureCount = 0
+        sheet.GetTemplateName = "*.drt"
+        sheet.GetProperties2[1] = 13
+        right = f.views[2]
+        right.Position = [.1485, .125]
+        right.GetOutline = [.1363, .0908, .1607, .1592]
+        right.ModelToViewTransform.ArrayData[9:11] = [.1565, .125]
+        f.doc.GetViews = [[pseudo]]
+        def create(path, name, x, y, z):
+            self.assertEqual((path, name, x, y, z), (str(f.part_path), "*Right", .1485, .125, 0.))
+            f.doc.GetViews[0].append(right)
+            return right
+        f.doc.CreateDrawViewFromModelView3 = Mock(side_effect=create)
+        f.part.SketchManager = Obj(ActiveSketch=None)
+        with patch.object(move, "_healthy", return_value={"healthy": True}) as healthy:
+            f.generated = move.generate_single(f.app, f.doc, f.part)
+            self.assertEqual(healthy.call_count, 2)
+        f.doc.CreateDrawViewFromModelView3.assert_called_once()
+        self.proof = self.observe_single()
         self.events = []
         self.put = Mock(side_effect=self.position)
         self.save = Mock(side_effect=self.saved)
 
+    def observe_single(self):
+        f = self.f
+        events = {}
+        f.doc.IsOpenedReadOnly = True
+        fixture.study(f.app, f.doc, f.part, f.path, f.part_path, f.generated,
+                      lambda key, **row: events.update({key: row}), single=True)
+        f.doc.IsOpenedReadOnly = False
+        return events["view-preflight"]
+
     def position(self, handle, coords):
         self.assertIs(handle, self.f.views[2])
-        self.assertAlmostEqual(coords[0], .181)
+        self.assertAlmostEqual(coords[0], .1495)
         handle.Position = list(coords)
         handle.GetOutline[0] += .001
         handle.GetOutline[2] += .001
@@ -71,8 +98,8 @@ class TrialTests(unittest.TestCase):
     def test_sheet_scale_alone_is_not_a_move_blocker_and_must_be_preserved(self):
         self.f.doc.IsOpenedReadOnly = True
         self.f.views[2].UseSheetScale = 1
-        self.proof = self.f.run_study()
-        self.assertEqual(self.proof["targets"][5]["blocked_by"], ["inherited-scale"])
+        self.proof = self.observe_single()
+        self.assertEqual(self.proof["targets"][1]["blocked_by"], ["inherited-scale"])
         self.f.doc.IsOpenedReadOnly = False
         self.execute()
         self.f.doc.IsOpenedReadOnly = True
@@ -105,7 +132,7 @@ class TrialTests(unittest.TestCase):
         self.put.assert_not_called()
         self.save.assert_not_called()
 
-    def test_no_retry_or_save_on_ambiguous_put_or_other_view_motion(self):
+    def test_no_retry_or_save_on_ambiguous_put_or_wrong_outline(self):
         self.put.side_effect = RuntimeError("unconfirmed")
         with self.assertRaisesRegex(RuntimeError, "unconfirmed"):
             self.execute()
@@ -114,7 +141,7 @@ class TrialTests(unittest.TestCase):
 
         def coupled(handle, coords):
             self.position(handle, coords)
-            self.f.views[1].GetOutline[1] += .00001
+            self.f.views[2].GetOutline[1] += .00001
 
         self.put.reset_mock()
         self.put.side_effect = coupled
@@ -128,10 +155,44 @@ class TrialTests(unittest.TestCase):
                                ([.16, .054, .20, .10], "title strip"),
                                ([.0915, .06, .20, .10], "clearance"),
                                ([.08, .06, .20, .10], "overlap")):
-            frame = deepcopy(self.proof["snapshot"])
+            frame = deepcopy(self.three["snapshot"])
             frame["views"][2]["outline"] = bounds
             with self.subTest(bounds=bounds), self.assertRaisesRegex(RuntimeError, reason):
                 move.plan(frame)
+
+    def test_three_view_receipts_never_get_a_writable_open(self):
+        with patch.object(move, "prior", return_value=({}, self.three)), patch.object(
+                move, "open_explicit_document") as opened:
+            args = Obj(case="view-move", view_single_move=False, fixtures=Path.cwd(), output=Path.cwd())
+            with self.assertRaisesRegex(RuntimeError, "three-view refusal"):
+                move.run(args, self.f.app, Mock(), {})
+            opened.assert_not_called()
+        self.proof = self.three
+        with self.assertRaisesRegex(RuntimeError, "one independent"):
+            self.execute()
+        self.put.assert_not_called()
+        self.save.assert_not_called()
+
+    def test_position_and_transform_must_both_move_by_one_mm_despite_initial_offset(self):
+        def wrong_transform(handle, coords):
+            self.position(handle, coords)
+            handle.ModelToViewTransform.ArrayData[9] = handle.Position[0]
+        self.put.side_effect = wrong_transform
+        with self.assertRaisesRegex(RuntimeError, "transform x increment"):
+            self.execute()
+        self.put.assert_called_once()
+        self.save.assert_not_called()
+
+    def test_single_layout_refuses_nonblank_or_uncertain_formats(self):
+        for key, value in (("format_path", "some.drt"), ("format_available", True)):
+            frame = deepcopy(self.proof["snapshot"])
+            frame["sheet"][key] = value
+            with self.assertRaisesRegex(RuntimeError, "swDwgTemplateNone"):
+                move.plan(frame, single=True)
+        frame = deepcopy(self.proof["snapshot"])
+        frame["sheet"]["properties"][1] = 12
+        with self.assertRaisesRegex(RuntimeError, "swDwgTemplateNone"):
+            move.plan(frame, single=True)
 
     def test_save_failure_has_one_attempt_and_no_success_claim(self):
         self.save.side_effect = None
@@ -149,7 +210,7 @@ class TrialTests(unittest.TestCase):
             root = Path(directory).resolve()
             fixtures = root / "fixtures"
             fixtures.mkdir()
-            args = Obj(case="view-move", fixtures=fixtures, output=root / "view-move")
+            args = Obj(case="view-move", view_single_move=True, fixtures=fixtures, output=root / "view-move")
             for name in (move.PART, move.DRAWING):
                 (fixtures / name).write_bytes(name.encode()*100)
             hashes = {name: move.digest(fixtures / name) for name in (move.PART, move.DRAWING)}
@@ -172,15 +233,42 @@ class TrialTests(unittest.TestCase):
         self.f.doc.IsOpenedReadOnly = True
         with self.assertRaisesRegex(RuntimeError, "position"):
             self.execute(reopen=True)
-        self.position(self.f.views[2], [.181, .08])
+        self.position(self.f.views[2], [.1495, .125])
         self.f.doc.GetSaveFlag = False
-        view = self.f.views[1]
+        view = self.f.views[2]
         view.ScaleRatio = [3, 1]
         view.ScaleDecimal = view.ModelToViewTransform.ArrayData[12] = 3
         with self.assertRaisesRegex(RuntimeError, "transform"):
             self.execute(reopen=True)
         self.put.assert_not_called()
         self.save.assert_not_called()
+
+    def test_single_control_is_audited_with_distinct_counts_and_generation_trace(self):
+        self.f.doc.IsOpenedReadOnly = True
+        sample = hosted.HostedViewTests()
+        sample.setUp()
+        self.addCleanup(sample.doCleanups)
+        sample.fixture = self.f
+        root, head, _, _ = sample.sample(single=True)
+        evidence, fixtures = root.resolve() / "evidence", root.resolve() / "fixtures"
+        matrix = hosted.audit.read(evidence / "matrix.json")
+        matrix["scope"] = "generated-single-view-move-trial"
+        hosted.save(evidence / "matrix.json", matrix)
+        data = hosted.audit.read(evidence / "generate/worker.json")
+        for row in data["events"]:
+            if row["event"] in ("save-part", "save-drawing"):
+                row["result"]["output"] = str(fixtures / row["result"]["output"])
+        hosted.save(evidence / "generate/worker.json", data)
+        hashes = hosted.audit.read(evidence / "fixture-sha256.json")
+        with patch.dict(os.environ, GITHUB_SHA=head):
+            _, proof = move.prior(evidence, fixtures, hashes, single=True)
+            self.assertEqual(len(proof["targets"]), 2)
+            with self.assertRaisesRegex(ValueError, "scope"):
+                move.prior(evidence, fixtures, hashes)
+            trace = evidence / "generate/worker.stderr.log"
+            trace.write_bytes(trace.read_bytes().replace(b"CreateDrawViewFromModelView3", b"Create3rdAngleViews2"))
+            with self.assertRaisesRegex(ValueError, "single creation trace"):
+                move.prior(evidence, fixtures, hashes, single=True)
 
     def test_replay_requires_the_original_clean_reader_and_generation(self):
         sample = hosted.HostedViewTests()
@@ -219,7 +307,7 @@ class TrialTests(unittest.TestCase):
             image.touch()
             template = root / "a.drwdot"
             template.touch()
-            args = ["--view-move-trial", "--expected-image", str(image), "--drawing-template", str(template),
+            args = ["--view-single-move", "--expected-image", str(image), "--drawing-template", str(template),
                     "--fixtures", str(root / "fixtures"), "--output"]
             phases = ("generate", "view-reader", "view-move", "view-reopen")
             for stop in range(5):
