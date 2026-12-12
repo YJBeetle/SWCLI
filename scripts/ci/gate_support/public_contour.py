@@ -3,6 +3,8 @@
 import hashlib
 import json
 import math
+import re
+import sys
 
 from swcli.result_schemas import validate_operation_result
 
@@ -73,7 +75,33 @@ def verify_sketch(observed, parameters):
         start = end
 
 
+def verify_profile(observed, params, doc, profile_id, transform, owner=None):
+    sketch = observed["sketch"]
+    actual = observed["model_to_sketch_transform"]
+    require(observed["document"]["document_id"] == doc and sketch["sketch_id"] == profile_id
+            and len(actual) == len(transform) == 16
+            and all(math.isclose(a, b, rel_tol=0, abs_tol=1e-9) for a, b in zip(actual, transform)),
+            "sketch handle, document or transform changed")
+    require(sketch["absorbed"] is (owner is not None) and sketch["owner"] == owner,
+            "contour ownership differs")
+    verify_sketch(observed, params)
+
+
 def _case(client, output, route, cut, shape):
+    pending = []
+    try:
+        return _exercise(client, output, route, cut, shape, pending)
+    except Exception:
+        if pending:
+            try:
+                cleanup = client.cli("contour-" + route + "-cleanup", "document", "close", *pending, "--discard")
+                require(cleanup["closed"], "cleanup did not close the remaining part")
+            except Exception as cleanup_error:
+                print(f"contour cleanup failed: {cleanup_error}", file=sys.stderr)
+        raise
+
+
+def _exercise(client, output, route, cut, shape, pending):
     params = request(*shape)
     path = output / ("contour-" + route + ".SLDPRT")
     require(not path.exists(), "output already exists")
@@ -85,11 +113,14 @@ def _case(client, output, route, cut, shape):
     created = cli("create", "document", "create", "--type", "part")["document"]
     require(created["type"] == 1 and not created["path"], "expected a fresh part")
     doc = created["document_id"]
+    require(re.fullmatch(r"d-[a-z0-9]{6}", doc), "missing created document ID")
     target = ["--document", doc]
+    pending[:] = target
     lease = cli("lease", "document", "lease", "acquire", *target, "--ttl-seconds", "600")["lease"]
     require(lease["document_id"] == doc and lease["session_id"] == client.session, "wrong lease")
     token = lease["lease_id"]
     guard = [*target, "--lease", token]
+    pending[:] = guard
     if cut:
         base = cli("rectangle", "sketch", "rectangle", "--plane", "front", "--width-mm", "40",
                    "--height-mm", "30", *guard)
@@ -112,47 +143,71 @@ def _case(client, output, route, cut, shape):
             and all(made["dimensions"][key] == params[key] for key in ("start_mm", "segments")),
             "contour request binding differs")
     sketch = made["sketch"]
-    verify_sketch(cli("raw", "sketch", "inspect", sketch["sketch_id"], *target), params)
+    transform = made["model_to_sketch_transform"]
+    verify_profile(cli("raw", "sketch", "inspect", sketch["sketch_id"], *target),
+                   params, doc, sketch["sketch_id"], transform)
     depth = 5 if cut else 10
     feature = cli("solid", "feature", "cut-extrude" if cut else "extrude", sketch["sketch_id"],
                   "--depth-mm", str(depth), *guard, "--if-update-stamp", str(made["document"]["update_stamp"]))
-    require(feature["rebuilt"] and feature["diagnostics"]["healthy"] and not feature["diagnostics"]["truncated"]
+    require(feature["sketch_id"] == sketch["sketch_id"] and feature["rebuilt"]
+            and feature["diagnostics"]["healthy"] and not feature["diagnostics"]["truncated"]
             and not feature.get("warnings"), "feature rebuild failed or warned")
     initial = cli("measure", "document", "measure", *target)["metrics"]
     verify_metrics(initial, cut, *shape)
     saved = cli("save", "document", "save-as", str(path), *guard)
     require(saved["api_saved"] and saved["save_errors"] == saved["save_warnings"] == 0
             and not saved["document"]["modified"] and path.stat().st_size >= 512, "save failed")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    pending.clear()
     require(cli("close", "document", "close", *guard)["closed"], "writer close failed")
     require(cli("empty", "document", "list")["count"] == 0, "writer still open")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    require(hashlib.sha256(path.read_bytes()).hexdigest() == digest, "writer close changed saved bytes")
     reopened = cli("open", "document", "open", str(path), "--read-only", "--mode", "resolved")
     mode, fresh = reopened["open_mode"], reopened["document"]
-    require(reopened["api_errors"] == 0 and mode["actual_read_only"] is True
-            and mode["actual"] == "resolved" and mode["matches_request"] and not mode["view_only"]
-            and fresh["document_id"] != doc and not fresh["modified"] and path.samefile(fresh["path"]),
-            "reopen identity or read-only check failed")
+    require(re.fullmatch(r"d-[a-z0-9]{6}", fresh["document_id"]) and fresh["document_id"] != doc
+            and path.samefile(fresh["path"]), "wrong reopened part")
     target = ["--document", fresh["document_id"]]
-    profiles = cli("profiles", "sketch", "list", *target)["sketches"]
-    matches = [s for s in profiles if s["name"] == sketch["name"]]
-    require(len(matches) == 1 and matches[0]["sketch_id"] != sketch["sketch_id"], "fresh profile missing")
-    verify_sketch(cli("persisted", "sketch", "inspect", matches[0]["sketch_id"], *target), params)
-    items = cli("features", "feature", "list", *target)["features"]
+    pending[:] = target
+    require(reopened["api_errors"] == 0 and reopened["api_warnings"] in (0, 2)
+            and mode["actual_read_only"] is True
+            and mode["actual"] == "resolved" and mode["matches_request"] and not mode["view_only"]
+            and not fresh["modified"],
+            "reopen identity or read-only check failed")
+    listed = cli("features", "feature", "list", *target)
+    items = listed["features"]
     candidates = [f for f in items if f["kind"] == ("cut-extrude" if cut else "boss-extrude")]
-    require(len(items) == (2 if cut else 1) and len(candidates) == 1, "ambiguous feature")
-    definition = cli("definition", "feature", "inspect", candidates[0]["feature_id"], *target)["definition"]
+    require(listed["count"] == len(items) == (2 if cut else 1) and len(candidates) == 1
+            and all(f["feature_id"] != feature["feature"]["feature_id"] for f in items),
+            "ambiguous or stale feature")
+    current = candidates[0]
+    # Compare the two native descriptors in this reopen only. Neither name
+    # nor ICE display type is assumed stable across save and close.
+    owner = dict(name=current["name"], type=current["type"])
+    profiles = cli("profiles", "sketch", "list", *target)["sketches"]
+    matches = [s for s in profiles if s["absorbed"] and s["owner"] == owner]
+    require(len(matches) == 1 and all(s["sketch_id"] != sketch["sketch_id"] for s in profiles),
+            "fresh owned profile missing or ambiguous")
+    profile_id = matches[0]["sketch_id"]
+    verify_profile(cli("persisted", "sketch", "inspect", profile_id, *target),
+                   params, fresh["document_id"], profile_id, transform, owner)
+    definition = cli("definition", "feature", "inspect", current["feature_id"], *target)["definition"]
     require(near(definition["depth_mm"], depth) and definition["end_condition"] == 0
             and definition["reverse_direction"] is cut and not definition["both_directions"]
             and not definition["thin"], "wrong persisted feature")
     final = cli("remeasure", "document", "measure", *target)["metrics"]
     verify_metrics(final, cut, *shape)
+    health = cli("health", "document", "diagnose", *target)
+    require(health["diagnostics"]["healthy"] and not health["diagnostics"]["truncated"]
+            and health["needs_rebuild"] == 0, "unhealthy persisted contour")
     after = cli("after", "document", "inspect", *target)
     require(not after["document"]["modified"] and after["needs_rebuild"] == 0, "dirty reader")
+    pending.clear()
     require(cli("finish", "document", "close", *target)["closed"], "reader close failed")
     require(cli("final", "document", "list")["count"] == 0 and hashlib.sha256(path.read_bytes()).hexdigest() == digest,
             "changed file or residual document")
     return dict(route=route, cut=cut, sha256=digest, profile=sketch["sketch_id"],
-                initial=initial, reopened=final, stale_rejected=route == "cli")
+                initial=initial, reopened=final, reopen_warnings=reopened["api_warnings"],
+                stale_rejected=route == "cli")
 
 
 def run(client, output):

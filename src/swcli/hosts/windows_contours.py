@@ -79,7 +79,8 @@ def _create_segments(manager, expected, call):
     return created
 
 
-def _create_profile(app, document, plane, expected, call, *, action="private.contour-calibration", parameters=None):
+def _create_profile(app, document, plane, expected, call, *, action="private.contour-calibration",
+                    parameters=None, check_target=None):
     warnings = []
     result, feature = _create_profile_sketch_windows_with_handle(
         app=app, document=document, plane=plane, action=action,
@@ -88,7 +89,7 @@ def _create_profile(app, document, plane, expected, call, *, action="private.con
         create_segments=lambda manager: _create_without_inference(
             manager, lambda: _create_segments(manager, expected, call), warnings,
             native_method="CreateLine/CreateArc", shape="mixed contour"),
-        verify_sketch=lambda sketch: observe_contour(sketch, expected),
+        verify_sketch=lambda sketch: observe_contour(sketch, expected), check_target=check_target,
     )
     if warnings:
         result.setdefault("warnings", []).extend(warnings)
@@ -98,7 +99,8 @@ def _create_profile(app, document, plane, expected, call, *, action="private.con
     return result, feature
 
 
-def create_contour_sketch_windows_with_handle(*, app, document, plane, start_mm, segments, expected_stamp):
+def create_contour_sketch_windows_with_handle(*, app, document, plane, start_mm, segments, expected_stamp,
+                                              check_target):
     try:
         expected = validate_public_contour(plane, start_mm, segments)
     except (ValueError, OverflowError, TypeError) as exc:
@@ -123,4 +125,4 @@ def create_contour_sketch_windows_with_handle(*, app, document, plane, start_mm,
         return native_call("contour", label, function)
 
     return _create_profile(app, document, plane, expected, call, action="sketch.contour",
-                           parameters=dict(start_mm=start_mm, segments=segments))
+                           parameters=dict(start_mm=start_mm, segments=segments), check_target=check_target)

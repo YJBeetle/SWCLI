@@ -123,7 +123,7 @@ class ContourOperationTests(unittest.TestCase):
             app = NS(ActiveDoc=doc, IsSame=lambda a, b: int(a is b))
             with mock.patch.object(adapter, "_create_profile") as create:
                 result, feature = adapter.create_contour_sketch_windows_with_handle(
-                    app=app, document=doc, expected_stamp=0, **parameters())
+                    app=app, document=doc, expected_stamp=0, check_target=mock.Mock(), **parameters())
             create.assert_not_called()
             self.assertFalse(result["ok"])
             self.assertIsNone(feature)
@@ -147,6 +147,25 @@ class ContourOperationTests(unittest.TestCase):
             for key, value in dict(session_id="agent", **CTX).items():
                 self.assertEqual(wire.call_args.kwargs[key], value)
 
+    def test_lease_loss_before_select_or_before_insert(self):
+        from test_windows_sketches import Document
+        from swcli.daemon.documents import DocumentLeaseNotFound
+        for selected in (False, True):
+            doc = Document()
+            doc.IsOpenedReadOnly = doc.IsOpenedViewOnly = False
+            doc.GetUpdateStamp = 0
+            app = NS(ActiveDoc=doc, IsSame=lambda a, b: int(a is b))
+            registry = mock.Mock()
+            context = NS(app=app, entry=NS(document=doc), documents=registry, session_id="agent", **CTX)
+            registry.resolve.return_value = context.entry
+            registry.describe.return_value = dict(active=True, update_stamp=0)
+            registry.require_lease.side_effect = ([{}] if selected else []) + [DocumentLeaseNotFound("expired")]
+            result = operations.sketch_contour(context, parameters())
+            self.assertEqual(result["error"]["type"], "DocumentLeaseNotFound")
+            doc.SketchManager.InsertSketch.assert_not_called()
+            self.assertEqual(doc.ClearSelection2.call_count, 2 if selected else 0)
+            registry.register_sketch.assert_not_called()
+
     def test_exact_handle_survives_native_partial_failure(self):
         from test_windows_sketches import Document
         for success in (True, False):
@@ -160,7 +179,9 @@ class ContourOperationTests(unittest.TestCase):
             manager.on_close = lambda: vars(manager.ActiveSketch).update(vars(fixture()))
             registry = mock.Mock()
             registry.register_sketch.return_value = "s-ab12cd"
-            context = NS(app=app, entry=NS(document=doc), documents=registry, expected_update_stamp=0)
+            context = NS(app=app, entry=NS(document=doc), documents=registry, session_id="agent", **CTX)
+            registry.resolve.return_value = context.entry
+            registry.describe.return_value = dict(active=True, update_stamp=0)
             result = operations.sketch_contour(context, parameters())
             self.assertEqual(result["ok"], success, result)
             self.assertEqual(result["sketch"]["sketch_id"], "s-ab12cd")
@@ -230,10 +251,14 @@ class PublicContourGateTests(unittest.TestCase):
                 return dict(api_saved=True, save_errors=0, save_warnings=0, document=doc)
             if name == "document.open":
                 doc.update(document_id="d-222222", path=args[2])
-                return dict(api_errors=0, document=doc, open_mode=dict(actual_read_only=True, actual="resolved",
+                return dict(api_errors=0, api_warnings=2, document=doc, open_mode=dict(actual_read_only=True, actual="resolved",
                                                                       matches_request=True, view_only=False))
+            owner = dict(name="Reopened", type="ICE" if cut else "Extrusion")
             if name == "sketch.inspect":
-                return state["inspection"]
+                persisted = label.endswith("-persisted")
+                sketch = dict(sketch_id=args[2], absorbed=persisted, owner=owner if persisted else None)
+                return dict(**state["inspection"], sketch=sketch, document=dict(document_id=context[0]),
+                            model_to_sketch_transform=receipt()["model_to_sketch_transform"])
             if name == "document.measure":
                 return dict(metrics=state["metrics"])
             if name == "feature.inspect":
@@ -243,17 +268,60 @@ class PublicContourGateTests(unittest.TestCase):
                 features = [dict(feature_id="f-111111", kind="boss-extrude")]
                 if cut:
                     features.append(dict(feature_id="f-222222", kind="cut-extrude"))
-                return dict(features=features)
+                features[-1].update(owner)
+                return dict(features=features, count=len(features))
             return dict(document=doc, count=0, needs_rebuild=0, closed=True, rebuilt=True,
                         diagnostics=dict(healthy=True, truncated=False), sketch=dict(sketch_id="s-111111"),
-                        sketches=[dict(name="Sketch1", sketch_id="s-222222")])
+                        sketch_id="s-ab12cd", feature=dict(feature_id="f-ab12cd"),
+                        sketches=[dict(name="Renamed", sketch_id="s-222222", absorbed=True, owner=owner)])
 
         with tempfile.TemporaryDirectory() as tmp:
             report = gate.run(NS(cli=command, sdk=profile, mcp=profile, session="agent"), Path(tmp))
             self.assertEqual([case["route"] for case in report["cases"]], ["cli", "sdk", "mcp"])
+            self.assertEqual([case["reopen_warnings"] for case in report["cases"]], [2, 2, 2])
+
+        def faulty(label, *args, expected=0):
+            if label.endswith("-cleanup"):
+                cleanups.append(args)
+                raise RuntimeError("secondary failure")
+            result = command(label, *args, expected=expected)
+            if label == "contour-cli-" + stage:
+                if stage == "raw":
+                    result["sketch"]["sketch_id"] = "s-333333"
+                elif stage == "close":
+                    (Path(tmp) / "contour-cli.SLDPRT").write_bytes(bytes(1025))
+                elif stage == "open":
+                    result["api_warnings"] = 4
+                elif stage == "profiles":
+                    result["sketches"][0]["absorbed"] = False
+                elif stage == "persisted":
+                    result["model_to_sketch_transform"][9] += 0.1
+                elif stage == "health":
+                    result["diagnostics"]["truncated"] = True
+                elif stage == "finish":
+                    raise RuntimeError("reader close error")
+            return result
+
+        for stage, message in (("raw", "handle"), ("close", "writer close changed"),
+                               ("open", "read-only check"), ("profiles", "owned profile"),
+                               ("persisted", "transform"), ("health", "unhealthy"),
+                               ("finish", "reader close error")):
+            labels.clear()
+            cleanups = []
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as tmp, \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(RuntimeError, message):
+                gate.run(NS(cli=faulty, session="agent"), Path(tmp))
+            if stage in ("close", "finish"):
+                self.assertEqual(cleanups, [])
+            elif stage == "raw":
+                self.assertEqual(cleanups, [("document", "close", "--document", CTX["document_id"],
+                                             "--lease", CTX["lease_id"], "--discard")])
+            else:
+                self.assertEqual(cleanups, [("document", "close", "--document", "d-222222", "--discard")])
+
         state["metrics"]["centroid_mm"]["x"] = -3
         with self.assertRaises(RuntimeError):
-            gate.verify_metrics(state["metrics"], False, 3, 2, 16, 3)
+            gate.verify_metrics(state["metrics"], False, 0, 0, 20, 5)
         state["inspection"]["segments"][1]["geometry"]["complete_circle"] = True
         with self.assertRaises(RuntimeError):
-            gate.verify_sketch(state["inspection"], gate.request(3, 2, 16, 3))
+            gate.verify_sketch(state["inspection"], parameters())
