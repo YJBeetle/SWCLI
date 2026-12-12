@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       table_defaults_calibration:
-        description: Run only bounded table-default internal/public verification on its own branch
+        description: Run only bounded table-default internal/public verification on main
         required: false
         default: false
         type: boolean
@@ -26,7 +26,7 @@ on:
           - internal
           - public
       table_defaults_head:
-        description: Exact table-default branch head (required for calibration)
+        description: Exact 40-character main HEAD (required when opted in)
         required: false
         default: ""
         type: string
@@ -36,7 +36,7 @@ permissions:
 
 jobs:
   table-defaults-calibration:
-    if: ${{ github.repository == 'YJBeetle/SWCLI' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/docprops-table-defaults' && inputs.table_defaults_calibration && inputs.table_defaults_head == github.sha }}
+    if: ${{ github.repository == 'YJBeetle/SWCLI' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.table_defaults_calibration && inputs.table_defaults_head == github.sha }}
     permissions:
       contents: read
       actions: read
@@ -49,10 +49,21 @@ jobs:
       SW_MEDIA_PATH: Share/Software/DS.SolidWorks.2025.SP5.0.Premium-SSQ/SolidWorks.2025.SP5.0.Premium.DVD.iso
       SW_ASSETS_PATH: Share/Software/DS.SolidWorks.2025.SP5.0.Premium-SSQ/crack
     steps:
-      - name: Check out the requested branch head
+      - name: Check out the dispatch commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.table_defaults_head }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact main checkout before installation
+        shell: powershell
+        env:
+          TABLE_DEFAULTS_EXPECTED_HEAD: ${{ inputs.table_defaults_head }}
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $env:TABLE_DEFAULTS_EXPECTED_HEAD -cnotmatch '^[0-9a-f]{40}$' -or
+              $actual -cne $env:TABLE_DEFAULTS_EXPECTED_HEAD -or $actual -cne $env:GITHUB_SHA) {
+            throw 'Table-default dispatch/checkout/expected head mismatch'
+          }
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'

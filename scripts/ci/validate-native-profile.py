@@ -3,7 +3,6 @@ import json
 import os
 
 FEATURE_REFS = {
-    "native_topology_targeted": "refs/heads/codex/swcli-topology-references",
     "image_quality_calibration": "refs/heads/codex/docprops-export-options",
     "image_quality_public_acceptance": "refs/heads/codex/docprops-export-options",
     "dimension_format_public": "refs/heads/codex/docprops-dimension-format",
@@ -21,7 +20,7 @@ FEATURE_REFS = {
     "native_revolve_public": "refs/heads/codex/swcli-revolve-feature",
 }
 FLAGS = ("native_full", *FEATURE_REFS)
-DETAILING_LINES_REF = "refs/heads/codex/docprops-detailing-next"
+MAIN_REF = "refs/heads/main"
 UNITS_FLAGS = ("units_calibration", "units_write_calibration", "units_public_acceptance")
 
 
@@ -42,25 +41,33 @@ def resolve(event, ref, inputs):
     if font_profile != "internal" and not enabled(inputs.get("calibrate_font_scopes", False)):
         raise ValueError("font public profile requires font validation")
     selected = [key for key in FLAGS if enabled(inputs.get(key, False))]
-    if event != "workflow_dispatch":
+    variant = inputs.get("main_acceptance", "none")
+    units = any(enabled(inputs.get(key, False)) for key in UNITS_FLAGS)
+    if enabled(inputs.get("native_topology_targeted", False)):
+        raise ValueError("use main_acceptance to select topology or assembly-targets")
+    if variant != "none":
+        if event != "workflow_dispatch" or ref != MAIN_REF or units:
+            raise ValueError("main acceptance requires an exclusive manual dispatch on main")
+        if variant == "modern-api" and selected == ["native_full"]:
+            return "full"
         if selected:
+            raise ValueError("conflicting main acceptance flags")
+        if variant == "topology":
+            return "native_topology_targeted"
+        if variant == "assembly-targets":
+            return "assembly-targets-readonly-public"
+        raise ValueError("invalid main acceptance or missing native_full for modern-api")
+    if event != "workflow_dispatch":
+        if selected or units:
             raise ValueError("native scope flags require workflow_dispatch")
         return "full" if event == "push" and ref.startswith("refs/tags/v") else "portable"
-    if len(selected) > 1:
+    if len(selected) > 1 or (selected and units):
         raise ValueError("choose one native scope; full and feature profiles are mutually exclusive")
     if not selected:
         return "portable"
     scope = selected[0]
-    if scope == "detailing_public_gate" and ref == DETAILING_LINES_REF:
-        if any(enabled(inputs.get(key, False)) for key in UNITS_FLAGS):
-            raise ValueError("drawing line defaults public scope is exclusive")
+    if scope == "detailing_public_gate" and ref == MAIN_REF:
         return "detailing-lines-public"
-    # Explicit second branch of the bounded readonly topology selector. The
-    # original part-topology branch/profile remains unchanged below.
-    if scope == "native_topology_targeted" and ref == "refs/heads/codex/swcli-assembly-mates-active":
-        if any(enabled(inputs.get(key, False)) for key in UNITS_FLAGS):
-            raise ValueError("assembly readonly public scope is exclusive")
-        return "assembly-targets-readonly-public"
     if scope in FEATURE_REFS and ref != FEATURE_REFS[scope]:
         raise ValueError("feature profile requires its exact development branch: " + scope)
     return {"native_full": "full", "calibrate_tolerances": "tolerances-calibration",

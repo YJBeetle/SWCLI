@@ -10,6 +10,10 @@ import subprocess
 
 from swcli.document_table_profiles import INTERNAL_PROOF, PROFILES
 
+HISTORICAL_INTERNAL_RUN = 42415716434
+HISTORICAL_INTERNAL_ROUTE = ('codex/docprops-table-defaults', 362005755, '.github/workflows/ci.yml')
+MAIN_INTERNAL_ROUTE = ('main', 412361702, '.github/workflows/table-defaults.yml')
+
 spec = importlib.util.spec_from_file_location('_table_internal_auditor', Path(__file__).with_name('gate_support') / 'table_defaults_evidence.py')
 auditor = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(auditor)
@@ -39,12 +43,17 @@ def api(path):
 
 def check_remote(env_output):
     pinned = proof()
-    run = api('/repos/YJBeetle/SWCLI/actions/runs/' + str(pinned['run_id']))
-    require(run['head_sha'] == pinned['head'] and run['conclusion'] == 'success'
-            and run['event'] == 'workflow_dispatch' and run['head_branch'] == 'codex/docprops-table-defaults', 'internal run provenance mismatch')
+    run_id = pinned['run_id']
+    route = HISTORICAL_INTERNAL_ROUTE if run_id == HISTORICAL_INTERNAL_RUN else MAIN_INTERNAL_ROUTE
+    run = api('/repos/YJBeetle/SWCLI/actions/runs/' + str(run_id))
+    require(run['id'] == run_id and run['head_sha'] == pinned['head'] and run['status'] == 'completed'
+            and run['conclusion'] == 'success' and run['event'] == 'workflow_dispatch' and run['run_attempt'] == 1
+            and (run['head_branch'], run['workflow_id'], run['path']) == route, 'internal run provenance mismatch')
     artifact = api('/repos/YJBeetle/SWCLI/actions/artifacts/' + str(pinned['artifact_id']))
-    require(artifact['name'] == pinned['artifact_name'] and artifact['digest'] == pinned['artifact_digest']
-            and artifact['expired'] is False and artifact['workflow_run']['id'] == pinned['run_id'], 'original artifact provenance/digest mismatch')
+    require(artifact['id'] == pinned['artifact_id'] and artifact['name'] == pinned['artifact_name']
+            and artifact['digest'] == pinned['artifact_digest'] and artifact['expired'] is False
+            and artifact['workflow_run']['id'] == run_id and artifact['workflow_run']['head_sha'] == pinned['head'],
+            'original artifact provenance/digest mismatch')
     if env_output:
         with Path(env_output).open('a', encoding='utf-8') as stream:
             for name, key in (('TABLE_INTERNAL_RUN', 'run_id'), ('TABLE_INTERNAL_HEAD', 'head'),

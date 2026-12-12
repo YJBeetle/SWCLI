@@ -12,13 +12,18 @@ spec=importlib.util.spec_from_file_location('preference_public_audit',ROOT/'scri
 audit=importlib.util.module_from_spec(spec);spec.loader.exec_module(audit)
 
 class PublicAuditIntegrity(unittest.TestCase):
-    def fixture(self,root):
+    def fixture(self,root,main=False):
         extracted=root/'original';public=extracted/'public';public.mkdir(parents=True)
         context={'public_context':{'run_id':'123','run_attempt':'1'}}
+        if main:
+            context['public_context'].update(ref='refs/heads/main', source_head='a'*40)
         (public/'context.json').write_text(json.dumps(context))
         archive=root/'original.zip'
         with zipfile.ZipFile(archive,'w') as z:z.write(public/'context.json','public/context.json')
-        run={'status':'completed','conclusion':'success','head_sha':'a'*40,'run_attempt':1,'event':'workflow_dispatch','workflow_id':362005755,'repository':{'full_name':'YJBeetle/SWCLI'},'head_branch':'codex/docprops-calibration-performance','id':123}
+        run={'status':'completed','conclusion':'success','head_sha':'a'*40,'run_attempt':1,'event':'workflow_dispatch','id':123,
+             'repository':{'full_name':'YJBeetle/SWCLI'},'head_branch':'main' if main else 'codex/docprops-calibration-performance',
+             'workflow_id':410607907 if main else 362005755,
+             'path':'.github/workflows/document-preferences.yml' if main else '.github/workflows/ci.yml'}
         artifact={'id':456,'name':'swcli-docprops-public-123-1','workflow_run':{'head_sha':'a'*40,'id':123},'digest':'sha256:'+audit.sha(archive),'size_in_bytes':archive.stat().st_size}
         run_path=root/'run.json';run_path.write_text(json.dumps(run))
         artifact_path=root/'artifacts.json';artifact_path.write_text(json.dumps({'artifacts':[artifact]}))
@@ -30,6 +35,23 @@ class PublicAuditIntegrity(unittest.TestCase):
             self.assertTrue(audit.verify_download(args[0],'a'*40,*args[1:])['official_digest_verified'])
             (args[0]/'context.json').write_text('{}')
             with self.assertRaisesRegex(ValueError,'extracted bytes'):audit.verify_download(args[0],'a'*40,*args[1:])
+
+    def test_main_audit_binds_workflow_and_original_dispatch_context(self):
+        for fault in (None, 'workflow', 'context'):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as folder:
+                public, archive, run_path, artifact_path = self.fixture(Path(folder), main=fault != 'context')
+                run = json.loads(run_path.read_text())
+                if fault == 'workflow':
+                    run['path'] = '.github/workflows/ci.yml'
+                if fault == 'context':
+                    run.update(head_branch='main', workflow_id=410607907, path='.github/workflows/document-preferences.yml')
+                run_path.write_text(json.dumps(run))
+                args = (public, 'a'*40, archive, run_path, artifact_path)
+                if fault is None:
+                    self.assertTrue(audit.verify_download(*args)['official_digest_verified'])
+                else:
+                    with self.assertRaisesRegex(ValueError, 'official run scope' if fault == 'workflow' else 'main dispatch context'):
+                        audit.verify_download(*args)
 
     def test_wrong_head_digest_or_unlisted_original_refused(self):
         for fault in ('head','digest','unlisted'):

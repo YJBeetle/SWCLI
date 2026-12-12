@@ -38,12 +38,12 @@ on:
         type: boolean
 
       docprops_calibration:
-        description: Dedicated branch internal standards-36 performance calibration only
+        description: Main-only internal standards-36 performance calibration
         required: false
         default: false
         type: boolean
       docprops_public:
-        description: Dedicated branch public standard CLI daemon SDK MCP gate (requires committed audited native proof)
+        description: Main-only public standard CLI daemon SDK MCP gate (requires committed audited native proof)
         required: false
         default: false
         type: boolean
@@ -57,7 +57,7 @@ on:
           - fonts-display
           - batch
       docprops_expected_head:
-        description: Exact 40-character head for dedicated calibration (required when opted in)
+        description: Exact 40-character main HEAD (required when opted in)
         required: false
         default: ""
         type: string
@@ -68,7 +68,7 @@ permissions:
 jobs:
   docprops-calibration:
     name: ${{ inputs.docprops_public && 'Public standard CLI daemon SDK MCP verification' || 'Internal owned standards-36 performance calibration' }}
-    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'YJBeetle/SWCLI' && github.ref == 'refs/heads/codex/docprops-calibration-performance' && (inputs.docprops_calibration != inputs.docprops_public) && !inputs.native_full && inputs.docprops_expected_head == github.sha }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'YJBeetle/SWCLI' && github.ref == 'refs/heads/main' && (inputs.docprops_calibration != inputs.docprops_public) && !inputs.native_full && inputs.docprops_expected_head == github.sha }}
     runs-on: windows-2025
     timeout-minutes: ${{ inputs.docprops_public && (inputs.docprops_public_scope == 'batch' && 230 || 170) || 110 }}
     permissions:
@@ -93,7 +93,7 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Validate manual branch and exact source before private inputs
+      - name: Validate manual main dispatch and exact source before private inputs
         shell: powershell
         env:
           DOC_PROPS_EXPECTED_HEAD: ${{ inputs.docprops_expected_head }}

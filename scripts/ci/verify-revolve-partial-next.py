@@ -15,8 +15,7 @@ CI = Path(__file__).resolve().parent
 sys.path.insert(0,str(CI))
 from gate_support.revolve_direction import PLANES, Evidence, durable, plane_plan, require, run_direction
 
-NEXT_REF = "refs/heads/codex/swcli-revolve-feature-next"
-PLANE_OBSERVATION_REF = "refs/heads/codex/revolve-120-three-planes-20261130"
+MAIN_REF = "refs/heads/main"
 OFFSET_RECTANGLE_REF = "refs/heads/codex/revolve-offset-main-20261201"
 
 
@@ -73,7 +72,7 @@ def verify_local_wheel(root, head, installed, wheel_path, wheel_sha256):
                 package_files_verified=len(members), installed_version=dist.version)
 
 
-def exact_source(expected_head, *, local_wheel=None, wheel_sha256=None, local_ref=NEXT_REF):
+def exact_source(expected_head, *, local_wheel=None, wheel_sha256=None, local_ref=MAIN_REF):
     if local_wheel is None:
         require_ci_route(expected_head)
     else:
@@ -83,7 +82,7 @@ def exact_source(expected_head, *, local_wheel=None, wheel_sha256=None, local_re
     require(checked==expected_head,"checkout head differs from declared source")
     if local_wheel is not None:
         branch_head = subprocess.check_output(["git", "rev-parse", "--verify", local_ref], cwd=root, text=True).strip()
-        require(branch_head == expected_head, "local next branch differs from the declared source")
+        require(branch_head == expected_head, f"local source ref {local_ref} differs from the declared source")
     dirty=subprocess.check_output(["git","status","--porcelain","--untracked-files=all","--","src","scripts",".github/workflows"],cwd=root,text=True)
     require(not dirty.strip(),"native source/harness worktree is not clean")
     import swcli
@@ -304,7 +303,6 @@ def main(argv=None):
         source_options = {}
         if args.observe_plane:
             local_args.extend(("--observe-120-plane-reference", args.observe_plane))
-            source_options["local_ref"] = PLANE_OBSERVATION_REF
         if args.offset_public_fixtures:
             from gate_support.revolve_offset_fixtures import REF
             local_args.append("--offset-public-fixtures")

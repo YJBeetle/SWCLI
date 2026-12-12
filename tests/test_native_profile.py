@@ -24,6 +24,7 @@ class NativeProfileTests(unittest.TestCase):
             selected = [key for key, value in inputs.items() if value]
             valid = (not selected if event != "workflow_dispatch" else
                      len(selected) <= 1 and (not selected or selected[0] == "native_full"
+                       or (selected == ["detailing_public_gate"] and ref == PROFILE.MAIN_REF)
                        or PROFILE.FEATURE_REFS[selected[0]] == ref))
             with self.subTest(event=event, ref=ref, inputs=inputs):
                 if not valid:
@@ -34,10 +35,47 @@ class NativeProfileTests(unittest.TestCase):
                     expected = (selected[0] if selected else "portable") if event == "workflow_dispatch" else (
                         "full" if event == "push" and ref.startswith("refs/tags/v") else "portable")
                     expected = {"native_full": "full", "calibrate_tolerances": "tolerances-calibration", "accept_tolerances": "tolerances-public"}.get(expected, expected)
+                    if ref == PROFILE.MAIN_REF and expected == "detailing_public_gate":
+                        expected = "detailing-lines-public"
                     self.assertEqual(result, expected)
 
+    def test_main_acceptance_is_explicit_and_exclusive(self):
+        import yaml
+        workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        inputs = workflow[True]["workflow_dispatch"]["inputs"]
+        self.assertEqual(inputs["main_acceptance"]["default"], "none")
+        self.assertEqual(inputs["main_acceptance"]["options"],
+                         ["none", "topology", "assembly-targets", "modern-api"])
+        self.assertNotIn("native_topology_targeted", inputs)
+        routes = {"topology": "native_topology_targeted",
+                  "assembly-targets": "assembly-targets-readonly-public", "modern-api": "full"}
+        for choice, expected in routes.items():
+            args = {"main_acceptance": choice, "native_full": choice == "modern-api"}
+            self.assertEqual(PROFILE.resolve("workflow_dispatch", PROFILE.MAIN_REF, args), expected)
+            for event, ref, values in [
+                ("push", PROFILE.MAIN_REF, args),
+                ("workflow_dispatch", "refs/heads/other", args),
+                ("workflow_dispatch", PROFILE.MAIN_REF, dict(args, native_full=not args["native_full"])),
+                ("workflow_dispatch", PROFILE.MAIN_REF, dict(args, units_calibration=True)),
+                ("workflow_dispatch", PROFILE.MAIN_REF, dict(args, detailing_public_gate=True)),
+            ]:
+                with self.subTest(choice=choice, event=event, ref=ref, values=values), self.assertRaises(ValueError):
+                    PROFILE.resolve(event, ref, values)
+        for invalid in ({"main_acceptance": "unknown"}, {"native_topology_targeted": True}):
+            with self.assertRaises(ValueError):
+                PROFILE.resolve("workflow_dispatch", PROFILE.MAIN_REF, invalid)
+        steps = workflow["jobs"]["solidworks-e2e"]["steps"]
+        modern = [step for step in steps if "inputs.main_acceptance == 'modern-api'" in step.get("if", "")]
+        self.assertEqual(len(modern), 3)
+        for step in modern:
+            for guard in ("workflow_dispatch", "inputs.native_full", PROFILE.MAIN_REF):
+                self.assertIn(guard, step["if"])
+        for key in ("SWCLI_TRACE_NATIVE_CALLS", "SWCLI_TRACE_DEFINITION_INTERFACES", "SWCLI_PRESERVE_REJECTED_GLB"):
+            expr = next(step["env"][key] for step in steps if step.get("id") == "native_tests")
+            self.assertIn("inputs.main_acceptance == 'modern-api'", expr)
+
     def test_drawing_lines_public_is_exclusive_and_keeps_legacy_routes(self):
-        candidate = PROFILE.DETAILING_LINES_REF
+        candidate = PROFILE.MAIN_REF
         legacy = PROFILE.FEATURE_REFS["detailing_public_gate"]
         public = {"detailing_public_gate": True}
         self.assertEqual(PROFILE.resolve("workflow_dispatch", candidate, public), "detailing-lines-public")
@@ -46,7 +84,7 @@ class NativeProfileTests(unittest.TestCase):
         self.assertEqual(PROFILE.resolve("push", candidate, {}), "portable")
         invalid = [
             ("push", candidate, public),
-            ("workflow_dispatch", "refs/heads/main", public),
+            ("workflow_dispatch", "refs/heads/codex/docprops-detailing-next", public),
             ("workflow_dispatch", "refs/heads/codex/other-detailing", public),
             ("workflow_dispatch", candidate, {"detailing_calibration": True}),
         ]
@@ -64,7 +102,7 @@ class NativeProfileTests(unittest.TestCase):
         job = jobs["detailing-calibration"]
         self.assertIn("needs.native-profile.result == 'success'", job["if"])
         self.assertIn("github.event_name == 'workflow_dispatch'", job["if"])
-        self.assertIn(PROFILE.DETAILING_LINES_REF, job["if"])
+        self.assertIn(PROFILE.MAIN_REF, job["if"])
         self.assertIn("needs.native-profile.outputs.profile == 'detailing-lines-public'", job["if"])
         self.assertNotIn("detailing-lines-public", jobs["solidworks-e2e"]["if"])
         steps = job["steps"]
@@ -96,7 +134,7 @@ class NativeProfileTests(unittest.TestCase):
 
     def test_cli_invalid_inputs_fail_and_valid_tag_keeps_full(self):
         for event, ref, inputs, success in (
-            ("workflow_dispatch", "refs/heads/main", {"detailing_public_gate": True}, False),
+            ("workflow_dispatch", "refs/heads/codex/docprops-detailing-next", {"detailing_public_gate": True}, False),
             ("workflow_dispatch", PROFILE.FEATURE_REFS["native_revolve_public"],
              {"native_revolve_public": True, "native_full": True}, False),
             ("push", "refs/tags/v0.2.4", {}, True),

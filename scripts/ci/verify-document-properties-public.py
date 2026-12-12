@@ -21,7 +21,9 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 PROOF = ROOT / 'docs/calibration/docprops-performance-windows.json'
 REPOSITORY = 'YJBeetle/SWCLI'
-WORKFLOW_ID = 362005755
+HISTORICAL_INTERNAL_RUN = 42281734865
+HISTORICAL_INTERNAL_ROUTE = ('codex/docprops-calibration-performance', 362005755, '.github/workflows/ci.yml')
+MAIN_INTERNAL_ROUTE = ('main', 410607907, '.github/workflows/document-preferences.yml')
 
 
 def checked(ok, message):
@@ -73,17 +75,21 @@ def gh_json(route):
 
 
 def validate_dependency(proof):
-    run = gh_json('actions/runs/' + str(proof['run_id']))
-    checked(run['status'] == 'completed' and run['conclusion'] == 'success'
-            and run['event'] == 'workflow_dispatch' and run['workflow_id'] == WORKFLOW_ID
+    run_id = proof['run_id']
+    route = HISTORICAL_INTERNAL_ROUTE if run_id == HISTORICAL_INTERNAL_RUN else MAIN_INTERNAL_ROUTE
+    run = gh_json('actions/runs/' + str(run_id))
+    checked(run['id'] == run_id and run['status'] == 'completed' and run['conclusion'] == 'success'
+            and run['event'] == 'workflow_dispatch'
             and run['head_sha'] == proof['source_head'] and run['run_attempt'] == proof['run_attempt'] == 1
-            and run['head_branch'] == 'codex/docprops-calibration-performance', 'native provenance run/head/scope mismatch')
-    artifacts = gh_json('actions/runs/' + str(proof['run_id']) + '/artifacts')['artifacts']
+            and (run['head_branch'], run['workflow_id'], run['path']) == route,
+            'native provenance run/head/scope mismatch')
+    artifacts = gh_json('actions/runs/' + str(run_id) + '/artifacts')['artifacts']
     matches = [row for row in artifacts if row['id'] == proof['artifact_id']]
     checked(len(matches) == 1, 'exact native artifact ID missing/ambiguous')
     artifact = matches[0]
     checked(sum(row['name'] == artifact['name'] for row in artifacts) == 1, 'native artifact name is ambiguous')
     checked(artifact['expired'] is False and artifact['digest'] == 'sha256:' + proof['artifact_sha256']
+            and artifact['workflow_run']['id'] == run_id
             and artifact['workflow_run']['head_sha'] == proof['source_head']
             and artifact['name'] == f"swcli-docprops-performance-{proof['run_id']}-1", 'native artifact digest/head differs')
     return {'run_id': run['id'], 'source_head': run['head_sha'], 'artifact_id': artifact['id'],

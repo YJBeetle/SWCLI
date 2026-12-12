@@ -10,7 +10,7 @@ route=importlib.util.module_from_spec(spec);spec.loader.exec_module(route)
 
 class UnitsRouteTests(unittest.TestCase):
     def test_all_switches_on_correct_and_wrong_refs(self):
-        for ref in (route.UNITS_REF,'refs/heads/main','refs/tags/v1.0'):
+        for ref in (route.UNITS_REF,'refs/heads/codex/docprops-units-expanded','refs/tags/v1.0'):
             for full,units,public in itertools.product((False,True),repeat=3):
                 with self.subTest(ref=ref,full=full,units=units,public=public):
                     invalid=(full and (units or public)) or (public and not units) or ((units or public) and ref!=route.UNITS_REF)
@@ -37,7 +37,7 @@ class UnitsRouteTests(unittest.TestCase):
         self.assertNotIn('pull_request_target',w)
 
     def test_write_profile_route_is_bounded_and_requires_calibration(self):
-        for ref in (route.UNITS_REF,'refs/heads/main','refs/tags/v1'):
+        for ref in (route.UNITS_REF,'refs/heads/codex/docprops-units-expanded','refs/tags/v1'):
             for full,units,public,writes in itertools.product((False,True),repeat=4):
                 invalid=(full and (units or public or writes)) or ((public or writes) and not units) or ((units or public or writes) and ref!=route.UNITS_REF)
                 args=dict(event='workflow_dispatch',ref=ref,native_full=full,units_calibration=units,units_public_acceptance=public,units_write_calibration=writes)

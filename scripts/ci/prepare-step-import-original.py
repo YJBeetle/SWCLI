@@ -16,10 +16,13 @@ import zipfile
 
 REPOSITORY = 'YJBeetle/SWCLI'
 REPOSITORY_ID = 1377028326
-BRANCH = 'codex/swcli-step-export-options'
-REF = 'refs/heads/' + BRANCH
-WORKFLOW = '.github/workflows/ci.yml'
-WORKFLOW_ID = 362005755
+DIAGNOSTIC_BRANCH = 'main'
+DIAGNOSTIC_REF = 'refs/heads/' + DIAGNOSTIC_BRANCH
+DIAGNOSTIC_WORKFLOW = '.github/workflows/step-export.yml'
+DIAGNOSTIC_WORKFLOW_ID = 416664268
+SOURCE_BRANCH = 'codex/swcli-step-export-options'
+SOURCE_WORKFLOW = '.github/workflows/ci.yml'
+SOURCE_WORKFLOW_ID = 362005755
 SOURCE_RUN = 42413805736
 SOURCE_HEAD = '060f26178b4deabc330ef0959b9ec0f1704159cf'
 ARTIFACT_ID = 13591430613
@@ -52,10 +55,12 @@ def digest(raw):
 def current_context(env, expected_head, checkout_head):
     require(re.fullmatch('[0-9a-f]{40}', expected_head or '') is not None, 'Expected diagnostic head must be a full SHA')
     require(env.get('GITHUB_REPOSITORY') == REPOSITORY and env.get('GITHUB_REPOSITORY_ID') == str(REPOSITORY_ID), 'Diagnostic repository differs')
-    require(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('GITHUB_REF') == REF, 'Diagnostic requires its exact manual branch')
+    require(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('GITHUB_REF') == DIAGNOSTIC_REF,
+            'Diagnostic requires an exact manual dispatch on main')
     require(env.get('GITHUB_SHA') == checkout_head == expected_head and env.get('DIAGNOSTIC_WORKFLOW_SHA') == expected_head,
             'Diagnostic checkout/run/workflow SHA differs from reviewed head')
-    require(env.get('GITHUB_WORKFLOW_REF') == REPOSITORY + '/' + WORKFLOW + '@' + REF, 'Diagnostic workflow/ref differs')
+    require(env.get('GITHUB_WORKFLOW_REF') == REPOSITORY + '/' + DIAGNOSTIC_WORKFLOW + '@' + DIAGNOSTIC_REF,
+            'Diagnostic workflow/ref differs')
     require(env.get('GITHUB_RUN_ATTEMPT') == '1' and re.fullmatch('[1-9][0-9]*', env.get('GITHUB_RUN_ID', '')) is not None,
             'Diagnostic requires one original run attempt, never a rerun')
     require(PureWindowsPath(env.get('RUNNER_TEMP', '')) == ORIGINAL_TEMP, 'Runner temp differs from immutable original file paths')
@@ -67,15 +72,19 @@ def current_context(env, expected_head, checkout_head):
             and all(inputs.get(key, False) in (False, 'false') for key in
                     ('native_full', 'native_step_targeted', 'native_step_public_targeted')),
             'Diagnostic profile is not exclusive or head differs')
-    return {'run_id': int(env['GITHUB_RUN_ID']), 'run_attempt': 1, 'head_sha': expected_head, 'ref': REF,
-            'event': 'workflow_dispatch', 'repository': REPOSITORY, 'workflow': WORKFLOW,
+    return {'run_id': int(env['GITHUB_RUN_ID']), 'run_attempt': 1, 'head_sha': expected_head, 'ref': DIAGNOSTIC_REF,
+            'event': 'workflow_dispatch', 'repository': REPOSITORY, 'workflow': DIAGNOSTIC_WORKFLOW,
             'full_acceptance_eligible': False, 'production_public_acceptance': False}
 
 
 def validate_run(run, *, run_id, head, source=False):
+    if source:
+        branch, workflow, workflow_id = SOURCE_BRANCH, SOURCE_WORKFLOW, SOURCE_WORKFLOW_ID
+    else:
+        branch, workflow, workflow_id = DIAGNOSTIC_BRANCH, DIAGNOSTIC_WORKFLOW, DIAGNOSTIC_WORKFLOW_ID
     require(run.get('id') == run_id and run.get('event') == 'workflow_dispatch'
-            and run.get('path') == WORKFLOW and run.get('workflow_id') == WORKFLOW_ID
-            and run.get('head_sha') == head and run.get('head_branch') == BRANCH
+            and run.get('path') == workflow and run.get('workflow_id') == workflow_id
+            and run.get('head_sha') == head and run.get('head_branch') == branch
             and run.get('run_attempt') == 1, 'GitHub workflow run identity differs')
     for field in ('repository', 'head_repository'):
         require(run.get(field, {}).get('id') == REPOSITORY_ID and run.get(field, {}).get('full_name') == REPOSITORY,
@@ -89,7 +98,7 @@ def validate_artifact(artifact):
             and artifact.get('expired') is False and artifact.get('digest') == 'sha256:' + ZIP_SHA256,
             'GitHub original artifact identity/digest differs')
     run = artifact.get('workflow_run', {})
-    require(run.get('id') == SOURCE_RUN and run.get('head_sha') == SOURCE_HEAD and run.get('head_branch') == BRANCH
+    require(run.get('id') == SOURCE_RUN and run.get('head_sha') == SOURCE_HEAD and run.get('head_branch') == SOURCE_BRANCH
             and run.get('repository_id') == run.get('head_repository_id') == REPOSITORY_ID,
             'GitHub artifact source differs')
 
@@ -215,7 +224,7 @@ def prepare(output, context, api):
     return context
 
 
-def verify(output, context):
+def verify(output, context, api):
     output = Path(output)
     plain_path(output)
     saved = json.loads((output / 'context.json').read_text(encoding='utf-8'))
@@ -225,8 +234,11 @@ def verify(output, context):
                      run_id=SOURCE_RUN if source else context['run_id'], head=SOURCE_HEAD if source else context['head_sha'], source=source)
     artifact = json.loads((output / 'source-artifact.json').read_text(encoding='utf-8'))
     validate_artifact(artifact)
+    live_artifact = api.api('actions/artifacts/' + str(ARTIFACT_ID))
+    validate_artifact(live_artifact)
     raw = (output / 'original.zip').read_bytes()
-    require(len(raw) == artifact.get('size_in_bytes'), 'Retained ZIP byte size differs')
+    require(len(raw) == artifact.get('size_in_bytes') == live_artifact.get('size_in_bytes'),
+            'Retained ZIP byte size differs')
     report, files = validate_zip(raw)
     require((output / 'source-public-report.json').read_bytes() == report, 'Original report bytes changed')
     require(saved.get('zip_sha256') == ZIP_SHA256 and saved.get('report_sha256') == digest(report)
@@ -248,7 +260,7 @@ def main(argv=None):
     if args.mode == 'prepare':
         prepare(args.output_dir, context, GitHub())
     else:
-        verify(args.output_dir, context)
+        verify(args.output_dir, context, GitHub())
     print('Verified immutable original8 STEP files; diagnostic only, no production acceptance')
     return 0
 

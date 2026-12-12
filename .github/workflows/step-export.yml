@@ -153,11 +153,11 @@ jobs:
         if-no-files-found: ignore
         retention-days: 14
   solidworks-e2e:
-    name: Public STEP export and independent native readback
+    name: ${{ (inputs.native_step_import_diagnostic || inputs.native_step_import_head != '') && 'Original STEP import diagnostic' || 'Public STEP export and independent native readback' }}
     needs:
     - test
     - package
-    if: ${{ always() && github.repository == 'YJBeetle/SWCLI' && github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/swcli-step-export-options')
+    if: ${{ always() && github.repository == 'YJBeetle/SWCLI' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
       && needs.test.result == 'success' && needs.package.result == 'success' }}
     runs-on: windows-2025
     timeout-minutes: 120
@@ -168,11 +168,27 @@ jobs:
       group: swcli-step-public-${{ github.ref }}
       cancel-in-progress: false
     env:
+      DIAGNOSTIC_WORKFLOW_SHA: ${{ github.workflow_sha }}
       SW_MEDIA_PATH: ${{ inputs.media_path || 'Share/Software/DS.SolidWorks.2025.SP5.0.Premium-SSQ/SolidWorks.2025.SP5.0.Premium.DVD.iso' }}
       SW_ASSETS_PATH: ${{ inputs.assets_path || 'Share/Software/DS.SolidWorks.2025.SP5.0.Premium-SSQ/crack' }}
     steps:
     - name: Check out repository
       uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: Verify fixed original STEP source ZIP and all eight outputs
+      id: step_original_preflight
+      if: ${{ inputs.native_step_import_diagnostic || inputs.native_step_import_head != '' }}
+      timeout-minutes: 5
+      shell: powershell
+      env:
+        GH_TOKEN: ${{ github.token }}
+        EXPECTED_DIAGNOSTIC_HEAD: ${{ inputs.native_step_import_head }}
+      run: |
+        python -I scripts/ci/prepare-step-import-original.py prepare `
+          --output-dir "$env:RUNNER_TEMP\swcli-step-import-original" `
+          --expected-head "$env:EXPECTED_DIAGNOSTIC_HEAD"
+        if ($LASTEXITCODE -ne 0) { throw "Original STEP authentication failed before private inputs or CAD" }
     - name: Download built SWCLI distributions
       id: native_distribution
       uses: actions/download-artifact@v8
@@ -181,6 +197,7 @@ jobs:
         path: ${{ runner.temp }}/swcli-dist
         digest-mismatch: error
     - name: Initialize private paths
+      id: native_paths
       shell: powershell
       run: |
         "PROBE_ROOT=$env:RUNNER_TEMP\swcli-hosted-media" >> $env:GITHUB_ENV
@@ -293,6 +310,7 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw "Installed SWCLI resources are invalid" }
     - name: Accept public STEP CLI daemon SDK and MCP contracts
       id: step_public
+      if: ${{ !inputs.native_step_import_diagnostic && inputs.native_step_import_head == '' }}
       timeout-minutes: 31
       shell: powershell
       run: |
@@ -301,6 +319,7 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw "Public STEP gate failed; original CLI/daemon evidence is preserved" }
     - name: Read back actual public STEP geometry and native save reopen
       id: step_public_readback
+      if: ${{ !inputs.native_step_import_diagnostic && inputs.native_step_import_head == '' }}
       timeout-minutes: 31
       shell: powershell
       env:
@@ -312,8 +331,34 @@ jobs:
           --output-dir "$env:SWCLI_SMOKE_ROOT\step-public-readback" `
           --swconst "C:\Program Files\SOLIDWORKS\swconst.tlb"
         if ($LASTEXITCODE -ne 0) { throw "Actual public STEP output readback failed; original evidence is preserved" }
+    - name: Reverify original STEP provenance and bytes before opening CAD
+      id: step_original_verify
+      if: ${{ inputs.native_step_import_diagnostic && steps.step_original_preflight.outcome == 'success' }}
+      timeout-minutes: 5
+      shell: powershell
+      env:
+        GH_TOKEN: ${{ github.token }}
+        EXPECTED_DIAGNOSTIC_HEAD: ${{ inputs.native_step_import_head }}
+      run: |
+        python -I scripts/ci/prepare-step-import-original.py verify `
+          --output-dir "$env:RUNNER_TEMP\swcli-step-import-original" `
+          --expected-head "$env:EXPECTED_DIAGNOSTIC_HEAD"
+        if ($LASTEXITCODE -ne 0) { throw "Original STEP bytes or diagnostic context changed before reader" }
+    - name: Diagnose original STEP imports once without exporting
+      id: step_original_diagnostic
+      if: ${{ inputs.native_step_import_diagnostic && steps.step_original_verify.outcome == 'success' }}
+      timeout-minutes: 31
+      shell: powershell
+      env:
+        SWCLI_TRACE_NATIVE_CALLS: '1'
+      run: |
+        python -I scripts/ci/verify-step-export-calibration.py `
+          --export-report "$env:RUNNER_TEMP\swcli-step-import-original\source-public-report.json" `
+          --output-dir "$env:SWCLI_SMOKE_ROOT\step-original-import-diagnostic" `
+          --swconst "C:\Program Files\SOLIDWORKS\swconst.tlb"
+        if ($LASTEXITCODE -ne 0) { throw "Original STEP reader failed; preserve first error and partial evidence, no retry" }
     - name: Measure streamed data and remaining disk
-      if: always()
+      if: ${{ always() && steps.native_paths.outcome == 'success' }}
       shell: powershell
       run: |
         scripts/ci/windows/measure-runner.ps1 -OutputPath "$env:PROBE_ROOT\after-smoke.json"
@@ -323,7 +368,7 @@ jobs:
         "Rclone VFS cache: {0:N2} GiB" -f ($cacheBytes / 1GB) |
           Tee-Object -FilePath "$env:PROBE_ROOT\cache-size.txt"
     - name: Upload private installer logs
-      if: failure()
+      if: ${{ failure() && steps.native_paths.outcome == 'success' }}
       uses: actions/upload-artifact@v7
       with:
         name: swcli-install-logs-${{ github.run_id }}-${{ github.run_attempt }}
@@ -332,7 +377,7 @@ jobs:
         retention-days: 14
     - name: Remove private test inputs and stop services
       id: native_cleanup
-      if: always()
+      if: ${{ always() && steps.native_paths.outcome == 'success' }}
       shell: powershell
       run: scripts/ci/windows/cleanup-hosted-solidworks.ps1 -PrivateRoot $env:PRIVATE_ROOT -ProbeRoot $env:PROBE_ROOT
     - name: Summarize public test evidence
@@ -344,10 +389,13 @@ jobs:
         python scripts/ci/summarize-tests.py `
           --evidence-root "$env:RUNNER_TEMP\swcli-native-smoke" `
           --output-dir "$env:RUNNER_TEMP\swcli-test-summary" `
-          --host windows --scope windows-step-public-acceptance `
+          --host windows --scope "${{ (inputs.native_step_import_diagnostic || inputs.native_step_import_head != '') && 'windows-step-original-import-diagnostic' || 'windows-step-public-acceptance' }}" `
           --source-commit "$env:GITHUB_SHA" --client-version "$clientVersion" `
           --stage "step-public=${{ steps.step_public.outcome }}" `
           --stage "step-public-readback=${{ steps.step_public_readback.outcome }}" `
+          --stage "step-original-authentication=${{ steps.step_original_preflight.outcome }}" `
+          --stage "step-original-verification=${{ steps.step_original_verify.outcome }}" `
+          --stage "step-original-diagnostic=${{ steps.step_original_diagnostic.outcome }}" `
           --stage "cleanup=${{ steps.native_cleanup.outcome }}"
         if ($LASTEXITCODE -ne 0) { throw "STEP summary failed" }
     - name: Upload SWCLI-generated smoke evidence
@@ -364,9 +412,29 @@ jobs:
           ${{ runner.temp }}\swcli-hosted-media\winfsp\winfsp-install.log
         if-no-files-found: warn
         retention-days: 14
+    - name: Retain immutable original STEP and diagnostic provenance
+      if: ${{ always() && (inputs.native_step_import_diagnostic || inputs.native_step_import_head != '') }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: swcli-step-original-import-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+        path: |
+          ${{ runner.temp }}/swcli-step-import-original
+          ${{ runner.temp }}/swcli-native-smoke/step-original-import-diagnostic
+        if-no-files-found: warn
+        retention-days: 14
 'on':
   workflow_dispatch:
     inputs:
+      native_step_import_diagnostic:
+        description: Read back the fixed original STEP artifact once on main without exporting
+        required: false
+        default: false
+        type: boolean
+      native_step_import_head:
+        description: Reviewed full main SHA required only for the original STEP diagnostic
+        required: false
+        default: ''
+        type: string
       media_path:
         description: Google Drive path to the SOLIDWORKS ISO
         required: true

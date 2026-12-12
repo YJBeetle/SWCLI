@@ -26,7 +26,7 @@ class UnitCalibrationTests(unittest.TestCase):
             self.assertIn('false',p.read_text())
     def test_workflow_dispatch_only_branch_and_full_gate_is_skipped(self):
         workflow=(ROOT/'.github/workflows/ci.yml').read_text()
-        self.assertIn("inputs.units_calibration && github.ref == 'refs/heads/codex/docprops-units-expanded'",workflow)
+        self.assertIn("inputs.units_calibration && github.ref == 'refs/heads/main'",workflow)
         self.assertNotIn('pull_request_target',workflow)
         self.assertIn('default: false',workflow.split('units_calibration:',1)[1].split('permissions:',1)[0])
         import yaml
@@ -44,7 +44,7 @@ class UnitCalibrationTests(unittest.TestCase):
         self.assertIn("group: ${{ github.event_name == 'workflow_dispatch' && inputs.units_calibration && format('swcli-units-read-cas-{0}', github.ref) ||",native)
         self.assertIn("|| 'swcli-hosted-windows-solidworks' }}",native)
         self.assertIn('cancel-in-progress: false',native)
-        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.units_calibration && github.ref == 'refs/heads/codex/docprops-units-expanded'",native)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.units_calibration && github.ref == 'refs/heads/main'",native)
         # Full/tag/release keeps its existing global group; units gets profile+ref.
         self.assertEqual(workflow.count("format('swcli-units-read-cas-{0}', github.ref)"),1)
         self.assertIn('group: swcli-release-${{ github.ref }}',workflow)
@@ -53,7 +53,7 @@ class UnitCalibrationTests(unittest.TestCase):
         workflow=(ROOT/'.github/workflows/ci.yml').read_text()
         self.assertIn('default: false',workflow.split('units_public_acceptance:',1)[1].split('permissions:',1)[0])
         block=workflow.split('      - name: Verify public document unit profile CLI',1)[1].split('      - name:',1)[0]
-        self.assertIn("success() && github.event_name == 'workflow_dispatch' && inputs.units_calibration && inputs.units_public_acceptance && github.ref == 'refs/heads/codex/docprops-units-expanded'",block)
+        self.assertIn("success() && github.event_name == 'workflow_dispatch' && inputs.units_calibration && inputs.units_public_acceptance && github.ref == 'refs/heads/main'",block)
         self.assertIn('timeout-minutes: 32',block)
         self.assertIn('python -I scripts/ci/run-unit-profile-public.py',block)
         self.assertLess(workflow.index('name: Calibrate bounded document unit profile'),workflow.index('name: Verify public document unit profile CLI'))

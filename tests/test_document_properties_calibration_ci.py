@@ -18,7 +18,7 @@ class BranchContext(unittest.TestCase):
     def setUp(self):
         self.head = 'a' * 40
         self.env = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REPOSITORY': 'YJBeetle/SWCLI',
-                    'GITHUB_REF': ci.BRANCH_REF, 'GITHUB_SHA': self.head, 'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '1'}
+                    'GITHUB_REF': 'refs/heads/main', 'GITHUB_SHA': self.head, 'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '1'}
 
     def test_exact_manual_branch_context_is_internal_with_fixed_budgets(self):
         result = ci.source_context(self.head, self.env, self.head)
@@ -29,7 +29,8 @@ class BranchContext(unittest.TestCase):
     def test_pr_other_repo_ref_or_head_never_enters_calibration(self):
         for key, value in [('GITHUB_EVENT_NAME', 'pull_request'), ('GITHUB_EVENT_NAME', 'pull_request_target'),
                            ('GITHUB_EVENT_NAME', 'push'), ('GITHUB_REPOSITORY', 'fork/SWCLI'),
-                           ('GITHUB_REF', 'refs/heads/main'), ('GITHUB_SHA', 'b' * 40)]:
+                           ('GITHUB_REF', 'refs/heads/codex/docprops-calibration-performance'),
+                           ('GITHUB_REF', 'refs/tags/main'), ('GITHUB_SHA', 'b' * 40)]:
             env = {**self.env, key: value}
             with self.subTest(key=key, value=value), self.assertRaises(RuntimeError):
                 ci.source_context(self.head, env, self.head)

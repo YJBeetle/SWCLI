@@ -321,14 +321,14 @@ class TopologyCalibrationTests(unittest.TestCase):
 
     def test_targeted_is_manual_default_off_branch_guarded_and_preserves_default_gates(self):
         text = (ROOT/".github/workflows/ci.yml").read_text()
-        inputs = text.split("      native_topology_targeted:", 1)[1].split("      native_full:", 1)[0]
-        self.assertIn("default: false", inputs)
-        self.assertIn("type: boolean", inputs)
+        inputs = text.split("      main_acceptance:", 1)[1].split("      native_full:", 1)[0]
+        self.assertIn("default: none", inputs)
+        self.assertIn("type: choice", inputs)
         native = text.split("  solidworks-e2e:", 1)[1].split("  release:", 1)[0]
         guard = native.split("    if:", 1)[1].split("    runs-on:", 1)[0]
         self.assertIn("needs.native-profile.outputs.profile == 'full'", guard)
-        self.assertIn("inputs.native_topology_targeted && !inputs.native_full", guard)
-        self.assertIn("github.ref == 'refs/heads/codex/swcli-topology-references'", guard)
+        self.assertIn("needs.native-profile.outputs.profile == 'native_topology_targeted' && !inputs.native_full", guard)
+        self.assertIn("github.ref == 'refs/heads/main'", guard)
         self.assertIn("needs.test.result == 'success'", guard)
         self.assertIn("needs.package.result == 'success'", guard)
         self.assertNotIn("pull_request", guard)

@@ -1,4 +1,4 @@
-"""Branch-only owned Windows standards calibration; internal evidence, never acceptance.
+"""Main-only owned Windows standards calibration; internal evidence, never acceptance.
 
 One new owned host; optional separate GB fixture group then original standards
 group of 36 planned transitions. Each group retains its own 600/1800s limits.
@@ -19,7 +19,7 @@ import time
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
-BRANCH_REF = 'refs/heads/codex/docprops-calibration-performance'
+BRANCH_REF = 'refs/heads/main'
 
 
 def checked(condition, message):
@@ -31,7 +31,7 @@ def source_context(expected_head, environ=None, checkout_head=None):
     env = os.environ if environ is None else environ
     checked(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch', 'manual dispatch required')
     checked(env.get('GITHUB_REPOSITORY') == 'YJBeetle/SWCLI', 'unexpected repository')
-    checked(env.get('GITHUB_REF') == BRANCH_REF, 'dedicated branch required')
+    checked(env.get('GITHUB_REF') == BRANCH_REF, 'main branch required')
     checked(re.fullmatch('[0-9a-f]{40}', expected_head or '') is not None, 'exact expected head required')
     actual = (subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
               if checkout_head is None else checkout_head)

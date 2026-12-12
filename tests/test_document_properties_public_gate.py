@@ -53,18 +53,33 @@ class NativePrerequisites(unittest.TestCase):
     def test_metadata_checks_pin_success_run_head_attempt_and_digest(self):
         proof = self.proof()
         run = {'id': 42, 'status': 'completed', 'conclusion': 'success', 'event': 'workflow_dispatch',
-               'workflow_id': public.WORKFLOW_ID, 'head_sha': proof['source_head'], 'run_attempt': 1,
-               'head_branch': 'codex/docprops-calibration-performance'}
+               'workflow_id': 410607907, 'head_sha': proof['source_head'], 'run_attempt': 1,
+               'head_branch': 'main', 'path': '.github/workflows/document-preferences.yml'}
         artifact = {'id': 777, 'expired': False, 'digest': 'sha256:' + proof['artifact_sha256'],
-                    'workflow_run': {'head_sha': proof['source_head']}, 'name': 'swcli-docprops-performance-42-1'}
+                    'workflow_run': {'head_sha': proof['source_head'], 'id': 42}, 'name': 'swcli-docprops-performance-42-1'}
         def check(r, a):
             with patch.object(public, 'gh_json', side_effect=[r, {'artifacts': [a]}]):
                 return public.validate_dependency(proof)
         self.assertEqual(check(run, artifact)['artifact_id'], 777)
-        for key, value in [('conclusion', 'failure'), ('event', 'pull_request'), ('head_sha', 'c' * 40), ('run_attempt', 2)]:
+        for key, value in [('conclusion', 'failure'), ('event', 'pull_request'), ('head_sha', 'c' * 40), ('run_attempt', 2),
+                           ('head_branch', 'codex/docprops-calibration-performance'), ('path', '.github/workflows/ci.yml'),
+                           ('workflow_id', 362005755)]:
             with self.subTest(key=key), self.assertRaises(RuntimeError): check({**run, key: value}, artifact)
         for key, value in [('expired', True), ('digest', 'sha256:' + 'c' * 64), ('id', 778)]:
             with self.subTest(key=key), self.assertRaises(RuntimeError): check(run, {**artifact, key: value})
+
+        historical = public.read_json(public.PROOF)
+        historical_run = {**run, 'id': 42281734865, 'head_sha': historical['source_head'],
+                          'head_branch': 'codex/docprops-calibration-performance', 'workflow_id': 362005755,
+                          'path': '.github/workflows/ci.yml'}
+        historical_artifact = {**artifact, 'id': historical['artifact_id'], 'name': historical['artifact_name'],
+                               'digest': 'sha256:' + historical['artifact_sha256'],
+                               'workflow_run': {'id': 42281734865, 'head_sha': historical['source_head']}}
+        with patch.object(public, 'gh_json', side_effect=[historical_run, {'artifacts': [historical_artifact]}]):
+            self.assertEqual(public.validate_dependency(historical)['run_id'], 42281734865)
+        with patch.object(public, 'gh_json', return_value={**historical_run, 'head_branch': 'main'}):
+            with self.assertRaisesRegex(RuntimeError, 'provenance'):
+                public.validate_dependency(historical)
 
 
 class PreparedNativeInputs(unittest.TestCase):

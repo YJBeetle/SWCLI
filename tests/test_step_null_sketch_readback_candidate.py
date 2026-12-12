@@ -136,7 +136,7 @@ class NullSketchCandidateTests(unittest.TestCase):
         job=workflow['jobs']['solidworks-e2e']
         block=next(step for step in job['steps'] if step.get('id')=='step_public_readback')
         self.assertIn('--neutral-free-null-sketch-candidate',block['run'])
-        self.assertNotIn('if',block)
+        self.assertEqual(block['if'], "${{ !inputs.native_step_import_diagnostic && inputs.native_step_import_head == '' }}")
         self.assertIn("github.event_name == 'workflow_dispatch'",job['if'])
 
 

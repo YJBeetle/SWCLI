@@ -571,15 +571,19 @@ class DirectionNativeBackendOfflineTests(unittest.TestCase):
         head = "a" * 40
         cases = [
             (["b" * 40], "checkout head"),
-            ([head, "b" * 40], "local next branch"),
+            ([head, "b" * 40], "local source ref refs/heads/main differs"),
             ([head, head, " M scripts/example.py"], "not clean"),
         ]
         for outputs, message in cases:
             with self.subTest(message=message), mock.patch.object(entry, "require_local_route"), \
-                 mock.patch.object(entry.subprocess, "check_output", side_effect=outputs), \
+                 mock.patch.object(entry.subprocess, "check_output", side_effect=outputs) as git, \
                  mock.patch.object(entry, "verify_local_wheel") as verify:
                 with self.assertRaisesRegex(RuntimeError, message):
                     entry.exact_source(head, local_wheel=Path("candidate.whl"), wheel_sha256="c" * 64)
+                self.assertEqual(git.call_args_list[0].args[0], ["git", "rev-parse", "HEAD"])
+                if len(outputs) > 1:
+                    self.assertEqual(git.call_args_list[1].args[0],
+                                     ["git", "rev-parse", "--verify", "refs/heads/main"])
                 verify.assert_not_called()
 
 

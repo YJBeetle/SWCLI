@@ -36,7 +36,6 @@ def load(name, filename):
 modeling = load('_revolve_public_modeling', 'verify-modeling.py')
 require = modeling.require
 
-STANDARD_120_PUBLIC_REF = 'refs/heads/codex/revolve-120-three-planes-20261130'
 STANDARD_120_NEGATIVES = {
     'foreign-document': 'SketchNotFound',
     'lease': 'DocumentLeaseConflict',
@@ -828,7 +827,7 @@ def main(argv=None):
         entry = load('_revolve_local_source','verify-revolve-partial-next.py')
         args.wheel = args.wheel.resolve()
         args.wheel_sha256 = args.wheel_sha256.lower()
-        source_options = {'local_ref': STANDARD_120_PUBLIC_REF} if args.plane_120 else {}
+        source_options = {}
         if args.front_offset_120:
             from gate_support.revolve_offset_fixtures import REF
             source_options['local_ref'] = REF

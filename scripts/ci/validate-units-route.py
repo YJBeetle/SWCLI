@@ -2,7 +2,7 @@
 import json
 import os
 
-UNITS_REF='refs/heads/codex/docprops-units-expanded'
+UNITS_REF='refs/heads/main'
 
 
 def validate_route(*,event,ref,native_full,units_calibration,units_public_acceptance,units_write_calibration=False):

@@ -25,7 +25,8 @@ class TableCalibrationTests(unittest.TestCase):
         self.assertIn('- assembly-drawing', source)
         self.assertIn('- part', source)
         job = source.split('  table-defaults-calibration:', 1)[1]
-        for guard in ("github.event_name == 'workflow_dispatch'", "refs/heads/codex/docprops-table-defaults",
+        for guard in ("github.event_name == 'workflow_dispatch'", "github.repository == 'YJBeetle/SWCLI'",
+                      "github.ref == 'refs/heads/main'",
                       'inputs.table_defaults_calibration', 'inputs.table_defaults_head == github.sha'):
             self.assertIn(guard, job)
         self.assertNotIn('pull_request:', source)
@@ -37,7 +38,11 @@ class TableCalibrationTests(unittest.TestCase):
         upload = job.split('      - name: Upload original calibration evidence', 1)[1].split('  release:', 1)[0]
         for private in ('PRIVATE_ROOT', 'PROBE_ROOT', 'rclone', 'install-logs', 'vba-runtime'):
             self.assertNotIn(private, upload)
-        self.assertIn('ref: ${{ inputs.table_defaults_head }}', job)
+        self.assertIn('ref: ${{ github.sha }}', job)
+        self.assertIn('persist-credentials: false', job)
+        self.assertIn("-cnotmatch '^[0-9a-f]{40}$'", job)
+        self.assertIn('$actual -cne $env:TABLE_DEFAULTS_EXPECTED_HEAD -or $actual -cne $env:GITHUB_SHA', job)
+        self.assertLess(job.index('git rev-parse HEAD'), job.index('Install candidate SWCLI'))
         primary = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertNotIn('table_defaults_', primary)
         self.assertNotIn('  release:', source)

@@ -48,17 +48,22 @@ class TableProofPreflightTests(unittest.TestCase):
             remote.assert_not_called()
 
     def test_remote_checks_exact_head_branch_event_success_artifact_digest_and_ownership(self):
-        for defect in (None, 'head', 'branch', 'event', 'failed', 'digest', 'expired', 'run'):
+        for defect in (None, 'head', 'branch', 'event', 'failed', 'digest', 'expired', 'run', 'workflow', 'path', 'attempt'):
             pinned = self.pinned()
-            run = dict(head_sha=pinned['head'], conclusion='success', event='workflow_dispatch', head_branch='codex/docprops-table-defaults')
-            artifact = dict(name=pinned['artifact_name'], digest=pinned['artifact_digest'], expired=False, workflow_run={'id': 1})
+            run = dict(id=1, head_sha=pinned['head'], status='completed', conclusion='success', event='workflow_dispatch',
+                       head_branch='main', workflow_id=412361702, path='.github/workflows/table-defaults.yml', run_attempt=1)
+            artifact = dict(id=2, name=pinned['artifact_name'], digest=pinned['artifact_digest'], expired=False,
+                            workflow_run={'id': 1, 'head_sha': pinned['head']})
             if defect == 'head': run['head_sha'] = 'f' * 40
-            if defect == 'branch': run['head_branch'] = 'main'
+            if defect == 'branch': run['head_branch'] = 'codex/docprops-table-defaults'
             if defect == 'event': run['event'] = 'pull_request'
             if defect == 'failed': run['conclusion'] = 'failure'
             if defect == 'digest': artifact['digest'] = 'sha256:' + 'f' * 64
             if defect == 'expired': artifact['expired'] = True
             if defect == 'run': artifact['workflow_run']['id'] = 3
+            if defect == 'workflow': run['workflow_id'] = 362005755
+            if defect == 'path': run['path'] = '.github/workflows/ci.yml'
+            if defect == 'attempt': run['run_attempt'] = 2
             with self.subTest(defect=defect), mock.patch.object(proof, 'INTERNAL_PROOF', pinned), \
                  mock.patch.object(proof, 'api', side_effect=[run, artifact]) as remote, redirect_stdout(io.StringIO()):
                 if defect:
@@ -72,6 +77,19 @@ class TableProofPreflightTests(unittest.TestCase):
                         self.assertNotIn('TOKEN', content)
                     self.assertEqual(remote.call_args_list[0].args, ('/repos/YJBeetle/SWCLI/actions/runs/1',))
                     self.assertEqual(remote.call_args_list[1].args, ('/repos/YJBeetle/SWCLI/actions/artifacts/2',))
+
+    def test_pinned_historical_run_keeps_its_original_route(self):
+        pinned = proof.proof()
+        run = dict(id=42415716434, head_sha=pinned['head'], status='completed', conclusion='success',
+                   event='workflow_dispatch', head_branch='codex/docprops-table-defaults', workflow_id=362005755,
+                   path='.github/workflows/ci.yml', run_attempt=1)
+        artifact = dict(id=pinned['artifact_id'], name=pinned['artifact_name'], digest=pinned['artifact_digest'],
+                        expired=False, workflow_run={'id': 42415716434, 'head_sha': pinned['head']})
+        with mock.patch.object(proof, 'api', side_effect=[run, artifact]), redirect_stdout(io.StringIO()):
+            proof.check_remote(None)
+        with mock.patch.object(proof, 'api', return_value={**run, 'head_branch': 'main'}):
+            with self.assertRaisesRegex(RuntimeError, 'provenance'):
+                proof.check_remote(None)
 
     def test_local_profile_cannot_broaden_independently_audited_scope(self):
         pinned = self.pinned()

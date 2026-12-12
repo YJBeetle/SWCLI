@@ -212,10 +212,12 @@ def audit(root, head):
 
 def verify_download(root, head, archive, run_metadata, artifact_metadata):
     run = read(run_metadata); artifacts = read(artifact_metadata)['artifacts']
+    route = (run['head_branch'], run['workflow_id'], run['path'])
     check(run['status']=='completed' and run['conclusion']=='success' and run['head_sha']==head
           and run['run_attempt']==1 and run['event']=='workflow_dispatch'
-          and run['workflow_id']==362005755 and run['repository']['full_name']=='YJBeetle/SWCLI'
-          and run['head_branch']=='codex/docprops-calibration-performance','official run scope differs')
+          and run['repository']['full_name']=='YJBeetle/SWCLI'
+          and route in (('codex/docprops-calibration-performance', 362005755, '.github/workflows/ci.yml'),
+                        ('main', 410607907, '.github/workflows/document-preferences.yml')), 'official run scope differs')
     check(len(artifacts)==1,'ambiguous artifact catalog'); artifact=artifacts[0]
     check(artifact['workflow_run']['head_sha']==head and artifact['workflow_run']['id']==run['id']
           and artifact['name']==f"swcli-docprops-public-{run['id']}-1"
@@ -235,6 +237,9 @@ def verify_download(root, head, archive, run_metadata, artifact_metadata):
     check(listed=={p.relative_to(extracted).as_posix() for p in extracted.rglob('*') if p.is_file()},'original extraction file catalog differs')
     context=read(root/'context.json')['public_context']
     check(str(run['id'])==context['run_id'] and context['run_attempt']=='1','artifact context/run differs')
+    if run['head_branch'] == 'main':
+        check(context.get('ref') == 'refs/heads/main' and context.get('source_head') == head,
+              'artifact main dispatch context differs')
     return {'official_digest_verified':True,'zip_matches_all_extracted_files':True,'original_file_count':len(listed),
             'run_id':run['id'],'run_attempt':1,'artifact_id':artifact['id'],'artifact_sha256':sha(archive)}
 

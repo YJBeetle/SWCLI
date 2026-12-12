@@ -636,18 +636,17 @@ class PublicGateOfflineTests(unittest.TestCase):
         self.assertEqual(len(workflow['on']['workflow_dispatch']['inputs']),25)
         job=workflow['jobs']['solidworks-e2e'];old=original['jobs']['solidworks-e2e']
         part=lambda job:next(step for step in job['steps'] if step.get('id')=='topology_targeted')
-        self.assertEqual(part(job),{'name': 'Run targeted topology reference calibration and public proof', 'id': 'topology_targeted', 'if': "${{ github.event_name == 'workflow_dispatch' && inputs.native_topology_targeted && !inputs.native_full && github.ref == 'refs/heads/codex/swcli-topology-references' }}", 'timeout-minutes': '65', 'shell': 'powershell', 'run': 'python -I scripts/ci/run-topology-targeted.py `\n  --output-dir "$env:SWCLI_SMOKE_ROOT\\topology-targeted" `\n  --swconst "C:\\Program Files\\SOLIDWORKS\\swconst.tlb"\nif ($LASTEXITCODE -ne 0) { throw "Targeted topology proof failed; retain original report, traces and native files" }\n'})
+        self.assertEqual(part(job),{'name': 'Run targeted topology reference calibration and public proof', 'id': 'topology_targeted', 'if': "${{ github.event_name == 'workflow_dispatch' && needs.native-profile.outputs.profile == 'native_topology_targeted' && !inputs.native_full && github.ref == 'refs/heads/main' }}", 'timeout-minutes': '65', 'shell': 'powershell', 'run': 'python -I scripts/ci/run-topology-targeted.py `\n  --output-dir "$env:SWCLI_SMOKE_ROOT\\topology-targeted" `\n  --swconst "C:\\Program Files\\SOLIDWORKS\\swconst.tlb"\nif ($LASTEXITCODE -ne 0) { throw "Targeted topology proof failed; retain original report, traces and native files" }\n'})
         self.assertIn('assembly-targets-readonly-public',job['name'])
         scope={"__name__":"offline_proposed_profile"}
         exec(compile(proposed['scripts/ci/validate-native-profile.py'],'proposed','exec'),scope)
-        selector=dict(native_topology_targeted=True)
-        self.assertEqual(scope['resolve']('workflow_dispatch','refs/heads/codex/swcli-topology-references',selector),'native_topology_targeted')
-        self.assertEqual(scope['resolve']('workflow_dispatch','refs/heads/codex/swcli-assembly-mates-active',selector),'assembly-targets-readonly-public')
+        selector=dict(main_acceptance='assembly-targets')
+        self.assertEqual(scope['resolve']('workflow_dispatch','refs/heads/main',dict(main_acceptance='topology')),'native_topology_targeted')
+        self.assertEqual(scope['resolve']('workflow_dispatch','refs/heads/main',selector),'assembly-targets-readonly-public')
         for conflict in ['native_full','units_calibration','units_write_calibration','units_public_acceptance',*scope['FEATURE_REFS']]:
-            if conflict=='native_topology_targeted':continue
             with self.subTest(conflict=conflict),self.assertRaises(ValueError):
-                scope['resolve']('workflow_dispatch','refs/heads/codex/swcli-assembly-mates-active',{**selector,conflict:True})
-        for event,ref in [('push','refs/heads/codex/swcli-assembly-mates-active'),('workflow_dispatch','refs/heads/main')]:
+                scope['resolve']('workflow_dispatch','refs/heads/main',{**selector,conflict:True})
+        for event,ref in [('push','refs/heads/main'),('workflow_dispatch','refs/heads/codex/swcli-assembly-mates-active')]:
             with self.assertRaises(ValueError):scope['resolve'](event,ref,selector)
         native=next(step['run'] for step in job['steps'] if step.get('id')=='assembly_targets_public')
         self.assertNotIn('ROOT_REVIEWED_FINAL_HEAD_REQUIRED',native)

@@ -92,6 +92,18 @@ class PlaneObservationTests(TestCase):
         backend.observe.assert_called_once()
         backend.cleanup.assert_called_once()
 
+    def test_local_probe_uses_default_main_source(self):
+        head, digest = "a" * 40, "b" * 64
+        wheel = (self.output / "swcli.whl").resolve()
+        with mock.patch.object(entry, "exact_source", side_effect=RuntimeError("source rejected")) as exact, \
+             mock.patch.object(entry, "require_local_installation") as installation:
+            with self.assertRaisesRegex(RuntimeError, "source rejected"):
+                entry.main(["--local-windows", "--observe-120-plane-reference", "right",
+                            "--expected-head", head, "--wheel", str(wheel), "--wheel-sha256", digest,
+                            "--output-dir", str(self.output / "run")])
+        exact.assert_called_once_with(head, local_wheel=wheel, wheel_sha256=digest)
+        installation.assert_not_called()
+
     def test_hosted_route_refuses_probe_before_any_source_or_native_access(self):
         with mock.patch.object(entry,"exact_source") as exact,mock.patch.object(sys,"stderr"):
             with self.assertRaises(SystemExit):

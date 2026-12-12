@@ -127,7 +127,7 @@ class SavedProfileOracleTests(unittest.TestCase):
             with self.subTest(update=update),self.assertRaises(RuntimeError):
                 gate.verify_native_read_only(dict(observed,**update))
 
-    def test_120_route_binds_exact_branch_and_does_not_share_partial_matrix(self):
+    def test_120_route_uses_default_main_source_and_does_not_share_partial_matrix(self):
         with tempfile.TemporaryDirectory() as directory:
             output=Path(directory).resolve()/'run'
             wheel=output.parent/'swcli.whl'
@@ -145,8 +145,7 @@ class SavedProfileOracleTests(unittest.TestCase):
                     gate.main([*args,'--partial-plane','front'])
                 popen.return_value.wait.return_value=0
                 self.assertEqual(gate.main(args),0)
-            entry.exact_source.assert_called_once_with(head,local_wheel=wheel,wheel_sha256=digest,
-                                                       local_ref=gate.STANDARD_120_PUBLIC_REF)
+            entry.exact_source.assert_called_once_with(head,local_wheel=wheel,wheel_sha256=digest)
             self.assertIn('--angle-120-plane',popen.call_args.args[0])
             self.assertIn('right',popen.call_args.args[0])
             self.assertNotIn('--partial-plane',popen.call_args.args[0])
