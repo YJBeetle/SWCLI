@@ -259,7 +259,8 @@ def build_parser() -> argparse.ArgumentParser:
     batch = subcommands.add_parser(
         "batch", help="run lease-guarded operations on one document, stopping on first error",
         description="Run a JSON array of {operation, parameters?, expected_update_stamp?} "
-                    "in order under one existing lease. No retries or rollback.",
+                    "in order under one existing lease. Text property plans can reference an earlier "
+                    "property.evaluated_value with $ref. No retries or rollback.",
     )
     batch.add_argument("plan", help="local UTF-8 JSON file or - for standard input")
     add_document_selector(batch, require_id=True, require_stamp=True)

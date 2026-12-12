@@ -1,8 +1,9 @@
-# Offline batch result references
+# Batch property references
 
-The private module `swcli.sdk._batch_references` is a design experiment. Existing CLI,
-SDK and daemon contracts remain unchanged. This example is parser input for a future
-adapter and cannot be submitted to today's CLI.
+The development CLI and `Client.execute_batch` resolve these references locally.
+For example, the following plan creates Source and copies its evaluated text into
+an existing Label whose current raw value must be `old`. The save runs only
+after both writes return usable receipts.
 
 ```json
 [
@@ -10,32 +11,40 @@ adapter and cannot be submitted to today's CLI.
   {"operation": "document.property-set", "parameters": {
     "name": "Label", "expected_value": "old",
     "value": {"$ref": {"step": 1, "field": "property.evaluated_value"}}
-  }}
+  }},
+  {"operation": "document.save"}
 ]
 ```
 
-Only text property add/set steps participate. A set always requires a literal
-`expected_value`. The entire `value` slot can copy one earlier step's resolved,
-unlinked text in the same property scope. Step numbers start at one. There are
-no selectors, fallbacks, merges, interpolation or recursive substitutions.
-A string that looks like a reference stays a string.
+Use the same object for `BatchStep.parameters["value"]` in Python. The step
+number starts at one and must point strictly backwards. The field name is
+fixed. The entire value is replaced once, without interpreting strings as
+templates. The daemon receives only normal operation requests.
 
-## Integration boundary
+## Limits and failure behavior
 
-1. Keep strict JSON parsing, duplicate-key rejection, plan size and context checks.
-   Generate distinct request IDs inside the dispatcher. Before sending anything,
-   pass the parsed `BatchStep` sequence, those IDs, document ID and session ID to
-   `prepare_references`. Preserve the existing literal-only path separately.
-2. Call `plan.resolve_next(receipts)` with the dispatcher's complete ordered prefix
-   from this batch, initially empty. Never accept user-provided receipts. Each
-   prior step must match its request ID, operation, session, document, property
-   scope, name and readback. A cached, failed, ambiguous or malformed result
-   blocks further steps. The copied value is the observation at that step.
-3. Pass the concrete step through normal SDK request validation with its original
-   request ID, batch lease and existing stamp rules. References never choose or
-   refresh those credentials. On resolution failure keep previous receipts and
-   mark pending steps unexecuted. No retries or rollback.
+- A reference plan accepts 1–256 property add/set steps including an optional
+  final save. Adds use text. A set requires a literal `expected_value`. Check
+  the target type before planning a set. The native operation preserves the
+  existing type and the client cannot establish it before sending the write.
+- The client preflights all static inputs, generates unique request IDs and
+  applies the existing session, lease and update stamp checks. Only a free-text
+  value slot can be deferred. The resolved request is validated again before
+  dispatch. The first explicit stamp must match the batch's initial stamp.
+- Before advancing, the client checks each property receipt against the request,
+  session, document, scope, property name and raw value. Only resolved, unlinked
+  text in the same configuration or document scope can be copied. A later edit
+  never refreshes an earlier observation.
+- A local resolution failure leaves previous receipts intact and marks remaining
+  steps `not_executed`. An earlier change may persist. The dispatcher never
+  retries a request or rolls back. Plans without references retain the existing
+  batch behavior.
 
-This only validates a plan and derives the next request parameters. Native
-property types on existing targets, authorization, actual mutation and lifecycle
-outcomes still require normal execution and native verification.
+## Verification
+
+`tests/test_batch_reference_wire.py` exercises the SDK, CLI and wire verifier
+against a loopback daemon. The optional Windows check is
+`python -I scripts/ci/verify-cli-batch.py --references --output OUTPUT` with the
+installed wheel and a new direct child of `RUNNER_TEMP` on the dedicated hosted
+x64 machine. It checks two adds, a final save and both values after read-only
+reopen. The default check still exercises the intentional stale-value refusal.

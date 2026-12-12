@@ -86,7 +86,7 @@ class ReferenceTests(unittest.TestCase):
         for step in (BatchStep(SET, {"name": "B", "value": ref()}),
                      BatchStep(SET, {"name": "B", "value": ref(), "expected_value": ref()}),
                      BatchStep("document.property-delete", {"name": ref()}),
-                     BatchStep("document.save"), add("B", ref(), type="double")):
+                     BatchStep("document.save", {"value": ref()}), add("B", ref(), type="double")):
             with self.subTest(step=step), self.assertRaises(ValueError):
                 prepare(add(), step)
 

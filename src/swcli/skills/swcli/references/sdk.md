@@ -203,6 +203,27 @@ receipts = client.execute_batch(
 )
 ```
 
+For a text property copy, use this sequence as the first argument to
+`execute_batch`. The second request carries the first property's evaluated
+text. The client checks the actual readback before advancing.
+
+```python
+steps = [
+    BatchStep("document.property-add", {"name": "Source", "value": "Yes"}),
+    BatchStep("document.property-add", {
+        "name": "Copy",
+        "value": {"$ref": {"step": 1, "field": "property.evaluated_value"}},
+    }),
+    BatchStep("document.save"),
+]
+```
+
+A reference plan allows at most 256 steps. It accepts only property add/set
+and an optional final save. References must point to an earlier step in the
+same scope and configuration. Use text properties and supply a literal
+`expected_value` for each set. A local resolution failure preserves previous
+receipts and leaves the remaining steps unsent.
+
 The first step defaults to the supplied initial stamp. A later step defaults
 to the stamp in the preceding successful receipt's `document` for the same
 document ID. Supply `expected_update_stamp` on a step when you already know

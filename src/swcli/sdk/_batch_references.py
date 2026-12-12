@@ -1,4 +1,4 @@
-"""Offline prototype. Nothing here sends requests or extends the public batch API."""
+"""Client-side validation and materialization of explicit property references."""
 
 from __future__ import annotations
 
@@ -20,6 +20,12 @@ class _Prepared:
     request_id: str
     source: Optional[int]
 
+    def preflight(self) -> BatchStep:
+        """Use a schema-valid text placeholder only for static envelope validation."""
+        if self.source is None:
+            return self.step
+        return BatchStep(self.step.operation, {**self.step.parameters, "value": ""}, self.step.expected_update_stamp)
+
     def materialize(self, values: list[str]) -> BatchStep:
         params = dict(self.step.parameters)
         if self.source is not None:
@@ -34,10 +40,11 @@ def _text(value: object) -> bool:
     return True
 
 
-def _prepare(step: BatchStep, request_id: str, prior: list[_Prepared]) -> _Prepared:
+def _prepare(step: BatchStep, request_id: str, prior: list[_Prepared], *, last: bool) -> _Prepared:
     operation = step.operation
-    if type(operation) is not str or operation not in ("document.property-add", "document.property-set"):
-        raise ValueError("references support only custom property add/set")
+    final_save = last and operation == "document.save"
+    if type(operation) is not str or (not final_save and operation not in ("document.property-add", "document.property-set")):
+        raise ValueError("references require property add/set steps with an optional final save")
     stamp = step.expected_update_stamp
     if stamp is not None and (type(stamp) is not int or stamp < 0):
         raise ValueError("invalid literal update stamp")
@@ -46,7 +53,7 @@ def _prepare(step: BatchStep, request_id: str, prior: list[_Prepared]) -> _Prepa
     params = dict(step.parameters)
     value = params.get("value")
     source = None
-    if isinstance(value, dict):
+    if isinstance(value, dict) and not final_save:
         ref = value.get("$ref")
         if (set(value) != {"$ref"} or not isinstance(ref, dict)
                 or set(ref) != {"step", "field"} or ref["field"] != "property.evaluated_value"):
@@ -63,10 +70,10 @@ def _prepare(step: BatchStep, request_id: str, prior: list[_Prepared]) -> _Prepa
             or params.get("type", "text") != "text"
             or (operation == "document.property-set" and "expected_value" not in params)):
         raise ValueError("expected literal text parameters and a literal previous value for set")
-    shape = params if source is None else {**params, "value": ""}
-    if not Draft202012Validator(OPERATION_CATALOG[operation].parameters).is_valid(shape):
+    item = _Prepared(BatchStep(operation, MappingProxyType(params), stamp), request_id, source)
+    if not Draft202012Validator(OPERATION_CATALOG[operation].parameters).is_valid(dict(item.preflight().parameters)):
         raise ValueError("invalid property parameters")
-    return _Prepared(BatchStep(operation, MappingProxyType(params), stamp), request_id, source)
+    return item
 
 
 def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
@@ -119,15 +126,22 @@ class _Plan:
     session_id: str
     steps: tuple[_Prepared, ...]
 
+    def advance(self, values: list[str], receipt: BatchReceipt) -> BatchStep:
+        """Consume exactly one previous receipt and produce the next concrete step."""
+        index = len(values)
+        item = self.steps[index]
+        values.append(_read(item, receipt, item.materialize(values), self.document_id, self.session_id))
+        return self.steps[index + 1].materialize(values)
+
     def resolve_next(self, receipts: Sequence[BatchReceipt]) -> BatchStep:
         """Validate the contiguous prefix, including steps not directly referenced."""
         if len(receipts) >= len(self.steps):
             raise ValueError("no pending step")
         values: list[str] = []
-        for item, receipt in zip(self.steps, receipts):
-            sent = item.materialize(values)
-            values.append(_read(item, receipt, sent, self.document_id, self.session_id))
-        return self.steps[len(values)].materialize(values)
+        step = self.steps[0].materialize(values)
+        for receipt in receipts:
+            step = self.advance(values, receipt)
+        return step
 
 
 def prepare_references(steps: Sequence[BatchStep], *, request_ids: Sequence[str],
@@ -142,5 +156,5 @@ def prepare_references(steps: Sequence[BatchStep], *, request_ids: Sequence[str]
         raise ValueError("expected one unique request ID for each of 1–256 steps")
     prepared: list[_Prepared] = []
     for step, request_id in zip(steps, request_ids):
-        prepared.append(_prepare(step, request_id, prepared))
+        prepared.append(_prepare(step, request_id, prepared, last=len(prepared) + 1 == len(steps)))
     return _Plan(document_id, session_id, tuple(prepared))

@@ -58,7 +58,58 @@ def verify_batch(reply, requests, responses, context, initial_stamp):
             "third step did not refuse the stale property value before writing")
 
 
-def drive(root, endpoint, session, cli):
+COPY = NAME + "_Copy"
+REFERENCE_PLAN = [
+    PLAN[0],
+    {"operation": "document.property-add", "parameters": {
+        "name": COPY, "value": {"$ref": {"step": 1, "field": "property.evaluated_value"}}}},
+    PLAN[1],
+]
+REFERENCE_WIRE = [
+    PLAN[0],
+    {"operation": "document.property-add", "parameters": {"name": COPY, "value": "persisted"}},
+    PLAN[1],
+]
+
+
+def verify_references(reply, requests, responses, context, initial_stamp):
+    items = reply["receipts"]
+    require(reply["ok"] is True and len(items) == len(requests) == len(responses) == 3
+            and len({r["request_id"] for r in requests}) == 3, "reference batch incomplete")
+    stamp = initial_stamp
+    for index, (step, item, request, response) in enumerate(zip(REFERENCE_WIRE, items, requests, responses)):
+        result = response["result"]
+        doc = result["document"]
+        require(item["status"] == "succeeded" and item["response"] == response
+                and response["request_id"] == item["request_id"] == request["request_id"]
+                and item["operation"] == request["operation"] == result["action"] == step["operation"]
+                and request["parameters"] == step.get("parameters", {})
+                and all(request[k] == v for k, v in context.items())
+                and type(stamp) is int and type(request["expected_update_stamp"]) is int
+                and request["expected_update_stamp"] == stamp and doc["document_id"] == context["document_id"]
+                and response["success"] is True and not response.get("replayed") and result["ok"] is True,
+                "reference batch wire mismatch at step " + str(index + 1))
+        stamp = doc["update_stamp"]
+        if index < 2:
+            prop = result["property"]
+            require(result["session_id"] == context["session_id"] and result["changed"] is True
+                    and result["scope"] == "document" and result["before"] is None
+                    and result["name"] == prop["name"] == step["parameters"]["name"]
+                    and prop["type"] == "text" and prop["type_code"] == 30 and prop["linked"] is False
+                    and prop["was_resolved"] is True and prop["resolution"] == "resolved"
+                    and prop["raw_value"] == prop["evaluated_value"] == "persisted",
+                    "source or copied property differs")
+        else:
+            require(result["api_saved"] is True and result["save_errors"] == result["save_warnings"] == 0
+                    and result["document_after"]["document_id"] == context["document_id"]
+                    and result["document_after"]["modified"] is False, "reference batch save failed")
+
+
+def drive_references(root, endpoint, session, cli):
+    return drive(root, endpoint, session, cli, references=True)
+
+
+def drive(root, endpoint, session, cli, *, references=False):
     part = root / "batch.SLDPRT"
     require(cli("initial", "document", "list")["count"] == 0, "initial catalog not empty")
     created = cli("create", "document", "create", "--type", "part")["document"]
@@ -74,13 +125,14 @@ def drive(root, endpoint, session, cli):
     require(lease["document_id"] == doc and lease["session_id"] == session, "lease holder differs")
     token = lease["lease_id"]
     context = dict(document_id=doc, lease_id=token, session_id=session)
-    durable(root / "plan.json", PLAN)
+    wire_plan = REFERENCE_WIRE if references else PLAN
+    durable(root / "plan.json", REFERENCE_PLAN if references else PLAN)
     requests = []
 
     def authorize(request):
         index = len(requests)
-        require(index < 3 and request["operation"] == PLAN[index]["operation"]
-                and request["parameters"] == PLAN[index].get("parameters", {})
+        require(index < 3 and request["operation"] == wire_plan[index]["operation"]
+                and request["parameters"] == wire_plan[index].get("parameters", {})
                 and all(request[k] == v for k, v in context.items()), "unplanned batch request")
         requests.append(request)
 
@@ -88,14 +140,15 @@ def drive(root, endpoint, session, cli):
     proxy.start()
     try:
         reply = cli("batch", "batch", str(root / "plan.json"), *target, "--lease", token,
-                    "--if-update-stamp", str(stamp), address=proxy.endpoint, expected=1)
+                    "--if-update-stamp", str(stamp), address=proxy.endpoint, expected=0 if references else 1)
     finally:
         proxy.close()
         durable(root / "wire.json", dict(records=proxy.records, errors=proxy.errors))
     require(not proxy.errors and len(proxy.records) == 3, "unexpected batch traffic")
     responses = [json.loads((proxy.directory / r["request_id"] / "response.bin").read_bytes())
                  for r in requests]
-    verify_batch(reply, requests, responses, context, stamp)
+    verifier = verify_references if references else verify_batch
+    verifier(reply, requests, responses, context, stamp)
     require(cli("close", "document", "close", *target, "--lease", token)["closed"], "close failed")
     require(cli("closed", "document", "list")["count"] == 0, "fixture still open")
     saved_hash = digest(part)
@@ -108,9 +161,16 @@ def drive(root, endpoint, session, cli):
     props = cli("properties", "document", "properties", "--document", fresh["document_id"], "--name", NAME)
     require(len(props["properties"]) == 1 and props["properties"][0]["name"] == NAME
             and props["properties"][0]["raw_value"] == "persisted", "saved property differs")
+    if references:
+        copied = cli("copied", "document", "properties", "--document", fresh["document_id"], "--name", COPY)
+        require(len(copied["properties"]) == 1 and copied["properties"][0]["name"] == COPY
+                and copied["properties"][0]["raw_value"] == "persisted", "saved copy differs")
     require(cli("finish", "document", "close", "--document", fresh["document_id"])["closed"], "reader not closed")
     require(cli("final", "document", "list")["count"] == 0 and digest(part) == saved_hash,
             "reader changed part or left documents open")
+    if references:
+        return dict(part_sha256=saved_hash, sent=[r["request_id"] for r in requests],
+                    persisted=True, copied=True)
     return dict(part_sha256=saved_hash, sent=[r["request_id"] for r in requests],
                 skipped=reply["receipts"][-1]["request_id"], persisted=True)
 
@@ -209,7 +269,7 @@ def run_host(root, scenario, prefix):
         errors = report["cleanup_errors"]
         if ready:
             # On a failed verification discard only our own known document.
-            if "first_error" in report and scenario is drive:
+            if "first_error" in report and scenario in (drive, drive_references):
                 try:
                     for opened, closed in (("create", "close"), ("reopen", "finish")):
                         receipt = root / (opened + ".json")
@@ -263,7 +323,9 @@ def run_host(root, scenario, prefix):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    return run_host(parser.parse_args().output, drive, "batch")
+    parser.add_argument("--references", action="store_true", help="verify text property references and save/reopen")
+    args = parser.parse_args()
+    return run_host(args.output, drive_references if args.references else drive, "batch")
 
 
 if __name__ == "__main__":
