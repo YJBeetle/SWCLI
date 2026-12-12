@@ -1,8 +1,8 @@
 # Private component transform preview
 
 The public assembly insert operation passes an approximate center in millimeters to
-`AddComponent5`. Existing mate and reference readers report `Transform2`. This
-probe uses that observed pose as the starting point. It adds no public operation
+`AddComponent5`. Existing mate and reference readers report `Transform2`. The
+default preview uses that observed pose as the starting point. It adds no public operation
 and never assigns a component transform, solves a move or saves a preview.
 
 The scope is one clean, read-only, active assembly with two resolved instances
@@ -48,5 +48,39 @@ python -I scripts/ci/verify-component-transform.py --generate --output component
    error, and independent worker and retained CAD exit codes of zero. Preserve
    the first failure. Recovery or partial observations cannot pass this gate.
 
-Only portable simulations have been run for this preview. The shared concentric
-probe keeps its aligned and anti-aligned controls.
+## Preview evidence and separate move trial
+
+The earlier preview at `f72b9a87f26b6d7bcf60c4e953aff37547ad1a65` passed on
+the private Windows ARM64 VM running AMD64 SOLIDWORKS 33.5.0. Original receipt
+ZIP SHA-256 `0410525f0413faa1a3c3d623f4e85614aa7f8a5bfa3d0ed11d6728ac1747b42a`.
+The two actual origins were (0, 0, −5) and (0, 0, 25) mm. The detached preview
+gave (5, −2, 26) mm with +90° rotation about Z. The trace contained two
+detached previews and 16 point mappings. Worker and CAD exited 0. No component
+was moved in that run.
+
+A second, explicitly selected private trial adds one actual move to the same
+generation and control sequence. It takes no existing model or user motion.
+Use the same isolated host and admission requirements, with a new output path.
+
+```powershell
+python -I scripts/ci/verify-component-transform.py --generate --move-generated --output component-move
+python -I scripts/ci/audit-component-move.py component-move
+```
+
+The writer opens only its own `free.SLDASM` writable with its source read-only.
+It checks the previous observation against the files, component references,
+both native poses, empty mate inventories and the current open stamp. It
+rejects stale and fixed targets and checks the pair again immediately before
+one [Transform2 assignment](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IComponent2~Transform2.html).
+The setter has no success flag. Check actual pose immediately and after one
+EditRebuild3, including the fixed anchor, then save exclusively to a new
+`moved.SLDASM`. Capture new references against the same live objects after
+Save As. Close the pair and resolve those references after fresh read-only
+opens of the part and moved assembly in the same CAD process. No retries.
+
+Retain `move.json` and all prior outputs. The offline audit also accepts a
+VM ZIP with the `receipt/output/` layout and checks the exact cylinder geometry
+expectations, native trace, file contents by SHA-256, report consistency and
+owned host exit. Check packet, grant, wheel, launch and task status separately.
+Only portable tests have run for the move trial. Neither trial authorizes a
+public write operation.
