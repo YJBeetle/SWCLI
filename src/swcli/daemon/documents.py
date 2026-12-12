@@ -562,6 +562,12 @@ class DocumentRegistry:
         for document_id in closed_ids:
             self.forget(document_id)
 
+    def revoke_circle_position(self, document_id: str, sketch_id: str) -> None:
+        """Discard edit authority without querying a possibly disconnected host."""
+        entry = self._entries.get(document_id)
+        if entry is not None:
+            entry.circle_positions.pop(sketch_id, None)
+
     def forget(self, document_id: str) -> None:
         entry = self._entries.pop(document_id, None)
         if entry is None:
@@ -572,6 +578,7 @@ class DocumentRegistry:
             entry.assembly_targets.close()
         entry.features.clear()
         entry.feature_ids_by_native_id.clear()
+        entry.circle_positions.clear()
         entry.sketches.clear()
         entry.sketch_ids_by_native_id.clear()
         entry.dimensions.clear()

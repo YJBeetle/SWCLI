@@ -205,6 +205,39 @@ def _preserve_table_or_detail_receipt(response, operation, result, error):
     return response
 
 
+def _preserve_circle_worker_receipt(response, request, result, error, documents):
+    """Postflight cannot undo an attempted dimension write or grant edit authority."""
+    operation = request["operation"]
+    if (operation not in (circle_position.CREATE, circle_position.MOVE)
+            or not isinstance(result, dict) or result.get("action") != operation
+            or result.get("modification_may_have_happened") is not True):
+        return
+    sketch_id = request["parameters"]["sketch_id"]
+    documents.revoke_circle_position(request["document_id"], sketch_id)
+    detail = {"type": type(error).__name__, "message": _safe_error_text(error)}
+    previous = result.get("error")
+    if (isinstance(previous, dict) and isinstance(previous.get("type"), str)
+            and isinstance(previous.get("message"), str)):
+        detail = {"type": _safe_error_text(previous["type"]),
+                  "message": _safe_error_text(previous["message"]), "worker_error": detail}
+    partial = dict(result, ok=False, error=detail)
+    try:
+        validate_operation_result(operation, partial)
+    except Exception:
+        # A malformed descriptor must not erase the mutation boundary.
+        partial = dict(ok=False, action=operation, sketch_id=sketch_id,
+                       modification_may_have_happened=True, error=detail)
+        for key in ("created", "cleanup_errors", "native_status"):
+            if key in result:
+                candidate = dict(partial, **{key: result[key]})
+                try:
+                    validate_operation_result(operation, candidate)
+                except Exception:
+                    continue
+                partial = candidate
+    response["result"] = partial
+
+
 def _preserve_profile_feature_worker_receipt(response, request, result, error):
     """Retain the profile-feature mutation boundary after a worker postflight fault."""
     operation = request["operation"]
@@ -646,7 +679,12 @@ def _worker_main(
                             expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"),
                         )
-                command_state_failed = bool(result.get("preference_restore_errors"))
+                        if request["operation"] == circle_position.CREATE:
+                            command_state_failed = any(
+                                item.get("stage") == "restore-prompt"
+                                for item in result.get("cleanup_errors", ())
+                            )
+                command_state_failed = command_state_failed or bool(result.get("preference_restore_errors"))
                 validate_operation_result(str(request["operation"]), result)
                 preference_state = result.get("stl_preferences", {})
                 if preference_state.get("mutation_attempted") and not preference_state.get("restored"):
@@ -712,6 +750,7 @@ def _worker_main(
                     response["result"] = preserve_image_quality_finalization_failure(
                         str(request["operation"]), result, exc,
                         session_id=str(request.get("session_id") or DEFAULT_SESSION_ID))
+                _preserve_circle_worker_receipt(response, request, result, exc, documents)
                 _preserve_profile_feature_worker_receipt(response, request, result, exc)
                 if _preserve_step_receipt(response, request, result, exc):
                     command_state_failed = True
