@@ -1,0 +1,47 @@
+      - name: Select isolated interpreter for the view reader
+        id: view_python
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/v03-native-x64' && needs.native-profile.outputs.profile == 'full'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          architecture: x64
+          update-environment: false
+
+      - name: Observe generated drawing views on native AMD64
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/v03-native-x64' && needs.native-profile.outputs.profile == 'full'
+        shell: powershell
+        timeout-minutes: 15
+        env:
+          VIEW_PYTHON: ${{ steps.view_python.outputs.python-path }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $root = Join-Path $env:RUNNER_TEMP "v03-view"
+          New-Item -ItemType Directory -Path $root | Out-Null
+          if (Get-Process SLDWORKS -ErrorAction SilentlyContinue) { throw "CAD occupied before view study" }
+          $wheels = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP\swcli-dist" -Filter *.whl -File)
+          if ($wheels.Count -ne 1) { throw "Expected exactly one SWCLI wheel" }
+          $wheel = $wheels[0].FullName
+          $venv = Join-Path $env:RUNNER_TEMP "v03-view-venv"
+          if (Test-Path -LiteralPath $venv) { throw "Expected a fresh view venv" }
+          & $env:VIEW_PYTHON -I -m venv $venv
+          if ($LASTEXITCODE) { throw "Creating view venv failed" }
+          $python = Join-Path $venv "Scripts\python.exe"
+          & $python -I -m pip install --disable-pip-version-check $wheel
+          if ($LASTEXITCODE) { throw "View wheel install failed" }
+          & $python -I scripts/ci/verify-installed.py
+          if ($LASTEXITCODE) { throw "View wheel verification failed" }
+          & $python -I -B scripts/ci/hosted-drawing-view.py --root $root --wheel $wheel
+          $status = $LASTEXITCODE
+          "$status" | Set-Content -Encoding ASCII "$root\status.txt"
+          if ($status -ne 0) { throw "View study failed with $status" }
+          if (Get-Process SLDWORKS -ErrorAction SilentlyContinue) { throw "CAD remained after view study" }
+          & $python -I -B scripts/ci/audit-drawing-view.py $root --head $env:GITHUB_SHA --wheel $wheel --run-id $env:GITHUB_RUN_ID
+          if ($LASTEXITCODE) { throw "View receipt verification failed" }
+
+      - name: Preserve generated view study independently
+        if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/v03-native-x64' && needs.native-profile.outputs.profile == 'full'
+        uses: actions/upload-artifact@v7
+        with:
+          name: swcli-v03-view-${{ github.run_id }}
+          path: ${{ runner.temp }}/v03-view
+          if-no-files-found: error
