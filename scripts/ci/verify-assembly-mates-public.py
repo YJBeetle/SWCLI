@@ -17,11 +17,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gate_support.assembly_target_public_evidence import WireProxy, trace_budget
 from gate_support.assembly_target_public_plan import digest, durable, require
 from gate_support import unit_owned_native as owned
+from gate_support import assembly_pose_public as pose
 from gate_support import assembly_mate_creation_public as creation
 from gate_support import assembly_mate_mutation_public as mutation
 from gate_support.step_periodic_launch import verify_worker_identity, verify_worker_receipt, worker_python
 
 CASES = {
+    pose.CASE: (),
     "two-mates": ("coincident-aligned.SLDASM", "coincident-aligned-component.SLDPRT",
                   "concentric-aligned-component.SLDPRT"),
     "zero-mates": ("generated.SLDASM", "component.SLDPRT"),
@@ -29,7 +31,7 @@ CASES = {
 }
 CASES.update({case: (creation.source_file(case),) for case in creation.CASES})
 CASES.update(dict.fromkeys(mutation.CASES, ()))
-CONFIGURATIONS = {"two-mates": "Default", "zero-mates": "默认", "anti-coincident": "Default", **dict.fromkeys(creation.CASES, "Default"),
+CONFIGURATIONS = {pose.CASE: "generated", "two-mates": "Default", "zero-mates": "默认", "anti-coincident": "Default", **dict.fromkeys(creation.CASES, "Default"),
                   **dict.fromkeys(mutation.CASES, "generated")}
 OPERATION = "assembly.mates.list"
 MATE_TRANSPORTS = ("sdk", "mcp")
@@ -59,13 +61,15 @@ def plan(args):
             and data["configuration"] == CONFIGURATIONS[args.case]
             and type(data["admission_only"]) is bool
             and data["budgets_seconds"] == {"native": 600, "group": 1800, "outer": 1840}
-            and data["write_authorized"] is (args.case in creation.CASES or args.case in mutation.CASES)
+            and data["write_authorized"] is (args.case in creation.CASES or args.case in mutation.CASES or args.case == pose.CASE)
             and not (data["write_authorized"] and data["admission_only"]), "packet scope differs")
-    if args.case == "anti-coincident":
+    if args.case in ("anti-coincident", pose.CASE):
         deps = data.get("frontend_wheels")
         require(isinstance(deps, dict) and "mcp" in deps and all(
             isinstance(path, str) and path.startswith("frontend/") and path.endswith(".whl")
             and path in data["files"] for path in deps.values()), "exact frontend wheel inventory required")
+    if args.case == pose.CASE:
+        require(data["fixture_recipe"] == pose.RECIPE, "generated pose recipe differs")
     if args.case in mutation.CASES:
         require(data["fixture_recipe"] == mutation.RECIPE, "synthetic mate recipe differs")
     for name, expected in data["files"].items():
@@ -112,7 +116,7 @@ def check_installation(args, data):
             "installed Python identity differs")
     require(all(version(name) == value for name, value in data["dependencies"].items()),
             "installed runtime dependencies differ")
-    if args.case == "anti-coincident":
+    if args.case in ("anti-coincident", pose.CASE):
         from mcp.client.stdio import stdio_client
         require(callable(stdio_client) and all(
             version(name) == Path(path).name.split("-")[1] for name, path in data["frontend_wheels"].items()),
@@ -393,7 +397,9 @@ class Run:
                 self.report["host"] = identity
                 self.proxy = WireProxy(("127.0.0.1",port),self.output/"wire",authorize=self.authorize)
                 self.proxy.start()
-                if self.args.case in mutation.CASES:
+                if self.args.case == pose.CASE:
+                    self.report["pose"] = pose.run(self)
+                elif self.args.case in mutation.CASES:
                     self.report["mutation_evidence"] = mutation.run(self, fixture)
                 elif self.data["write_authorized"]:
                     self.report["creation"] = creation.run(self, fixture)
@@ -413,7 +419,9 @@ class Run:
                 require(not self.proxy.errors and not self.planned, "wire capture has incomplete requests")
             self.report["files_after"] = check_fixture(fixture,self.data)
             require(self.report["files_before"] == self.report["files_after"], "fixture checksum changed")
-            if self.args.case in mutation.CASES:
+            if self.args.case == pose.CASE:
+                pose.audit_trace(self.output, self.report)
+            elif self.args.case in mutation.CASES:
                 mutation.audit_trace(self.output, self.report)
             elif self.data["write_authorized"]:
                 creation.audit_trace(self.output, self.report)
@@ -484,6 +492,7 @@ def audit(output,data):
         value = read(parent/label/"stdout.bin")
         code = read(parent/label/"exit.json")
         expected_failure = label in ("wrong-stamp", "background", "stale-snapshot", "wrong-mate")
+        expected_failure |= data["case"] == pose.CASE and label in pose.NEGATIVE
         angle_control = data["case"] == "create-angle" and label == "wrong-direction-face"
         expected = 1 if expected_failure or angle_control else 0
         require(code == dict(exit=expected,unknown=False), "CLI exit differs: "+label)
@@ -501,7 +510,9 @@ def audit(output,data):
         else:
             require(response["error"]["code"] == value["error"]["type"], "CLI failure differs from daemon")
         return value
-    if data["case"] in mutation.CASES:
+    if data["case"] == pose.CASE:
+        facts = pose.audit(parent, report, result)
+    elif data["case"] in mutation.CASES:
         facts = mutation.audit(parent, report, data, result)
         facts["trace"] = mutation.audit_trace(parent, report)
     elif data["write_authorized"]:

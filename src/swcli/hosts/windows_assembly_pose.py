@@ -1,0 +1,135 @@
+"""Bounded STA observation and one attempt. No activation, selection or save."""
+import hashlib
+import math
+from pathlib import Path
+
+from .. import assembly_pose as pose
+from . import windows_assembly_mates as mates
+from .native_trace import native_call
+from .windows_assembly_target_observation import (
+    _component_inputs, _resolve, integer, require, require_active_assembly, require_writable_assembly, sequence, transform,
+)
+from .windows_dimensions import _variant
+from .windows_entity_observation import _geometry
+from .windows_entity_geometry import _numbers
+from .windows_entity_references import _reference_bytes
+
+_IDENTITY = (1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0.)
+_ANCHOR = _IDENTITY + (-.005, 1., 0., 0., 0.)
+_START = _IDENTITY + (.025, 1., 0., 0., 0.)
+
+
+def _match(actual, expected):
+    require(len(actual) == len(expected) and all(abs(a-b) <= 1e-10 for a, b in zip(actual, expected)),
+            "unexpected component pose")
+
+
+def _cylinder(app, instance, name):
+    inputs = _component_inputs(app, instance, name, 3)
+    faces = [_geometry(face) for face in inputs["source_faces"]]
+    planes = [face["surface_geometry"]["plane"] for face in faces if face["surface_kind"] == "plane"]
+    walls = [face["surface_geometry"]["cylinder"] for face in faces if face["surface_kind"] == "cylinder"]
+    require(len(planes) == 2 and len(walls) == 1, "expected one generated cylinder")
+    wall, = walls
+    _match([*wall["axis_point_mm"][:2], abs(wall["axis_direction"][2]), wall["radius_mm"]], [0, 0, 1, 4])
+    for sign, plane in zip((-1, 1), sorted(planes, key=lambda p: p["point_mm"][2])):
+        _match([*plane["outward_normal"], plane["point_mm"][2]], [0, 0, sign, 5*(1+sign)])
+    for face in faces:
+        expected = math.pi * (16 if face["surface_kind"] == "plane" else 80)
+        require(math.isclose(face["area_mm2"], expected, rel_tol=1e-5), "unexpected face area")
+
+
+def _pair(app, document, part, source, part_stamp, names, moved):
+    pair = sorted((mates._component(c) for c in mates._catalog(document)), key=lambda c: not c.facts["fixed"])
+    require(len(pair) == 2 and not mates.same(app, pair[0].native, pair[1].native), "expected two instances")
+    for index, item in enumerate(pair):
+        facts = item.facts
+        require(facts["fixed"] is (index == 0) and facts["name"] == names[index]
+                and mates.same(app, item.source, part) and Path(facts["path"]) == source
+                and facts["state"]["update_stamp"] == part_stamp
+                and mates.read(item.native, "IsSpeedPak") is False, "instance identity or state changed")
+        require(not sequence(mates.read(item.native, "GetMates"), "component mates", 32), "component has mates")
+        _match(facts["pose"], _ANCHOR if index == 0 else pose.FINAL if moved else _START)
+    return pair
+
+
+def _check_refs(app, document, pair):
+    interfaces = mates.OfficialInterfaces(app)
+    interfaces.check_resolver()
+    extension = interfaces.bind(mates.read(document, "Extension"), "IModelDocExtension")
+    for index, item in enumerate(pair):
+        raw = _reference_bytes(mates.read(extension, "GetPersistReference3", item.native))
+        item.facts["reference_sha256"] = hashlib.sha256(raw).hexdigest()
+        resolved = _resolve(extension, raw, stage="component-pose")
+        require(mates.unique_index(app, resolved, [c.native for c in pair], "instance reference") == index,
+                "wrong resolved instance")
+
+
+def observe(app, document, part, path, source, part_stamp, names, *, stamp, moved=False, capture=None):
+    def active():
+        require_active_assembly(app, document)
+        state = require_writable_assembly(document, allow_modified=moved)
+        require(Path(state["path"]) == path
+                and state["modified"] is moved and state["update_stamp"] == stamp,
+                "assembly pose observation drift")
+    active()
+    mates._require_idle_edit(app, document)
+    pair = _pair(app, document, part, source, part_stamp, names, moved)
+    for item in pair:
+        _cylinder(app, item.native, item.facts["name"])
+    _check_refs(app, document, pair)
+    features, _ = mates._mate_features(app, document, active)
+    require(not features, "mated assembly")
+    late = _pair(app, document, part, source, part_stamp, names, moved)
+    _check_refs(app, document, late)
+    for old, current in zip(pair, late):
+        require(old.facts == current.facts and mates.same(app, old.native, current.native), "instance drift")
+    active()
+    if capture is not None:
+        capture.extend(late)
+    return [item.facts for item in late]
+
+
+def _basis(utility, detached):
+    for axis in (-1, 0, 1, 2):
+        point = tuple(.01 if i == axis else 0. for i in range(3))
+        local = mates.read(utility, "CreatePoint", _variant("double-array", point))
+        mapped = mates.read(local, "MultiplyTransform", detached)
+        expected = [.005 - point[1], -.002 + point[0], .026 + point[2]]
+        _match(_numbers(mates.read(mapped, "ArrayData"), 3, "basis point"), expected)
+
+
+def candidate(app):
+    utility = mates.read(app, "GetMathUtility")
+    utility._FlagAsMethod("CreateTransform")
+    utility._FlagAsMethod("CreatePoint")
+    detached = mates.read(utility, "CreateTransform", _variant("double-array", pose.FINAL))
+    verify_candidate(detached)
+    _basis(utility, detached)
+    return detached
+
+
+def verify_candidate(detached):
+    _match(_numbers(mates.read(detached, "ArrayData"), 16, "detached transform"), pose.FINAL)
+
+
+def apply(params, detached, before, mutation, pair):
+    app, document, *_ = params
+    mutation.update(attempted=True, may_have_changed=True)
+    native_call("component-pose", "IComponent2.Transform2.set",
+                lambda: setattr(pair[1].native, "Transform2", detached))
+    _match(transform(pair[1].native), pose.FINAL)
+    require(mates.read(document, "EditRebuild3") is True, "pose rebuild failed")
+    stamp = integer(mates.read(document, "GetUpdateStamp"), "rebuilt stamp")
+    require(stamp > before["stamp"], "assembly stamp did not advance")
+    current = []
+    final = observe(*params, stamp=stamp, moved=True, capture=current)
+    for index, (old, new) in enumerate(zip(pair, current)):
+        require(mates.same(app, old.native, new.native) and
+                dict(before["facts"][index], pose=final[index]["pose"] if index else old.facts["pose"]) == final[index],
+                "unrelated assembly change")
+    utility = mates.read(app, "GetMathUtility")
+    utility._FlagAsMethod("CreatePoint")
+    _basis(utility, mates.read(current[1].native, "Transform2"))
+    mutation["native_succeeded"] = True
+    return final[1]["pose"], stamp

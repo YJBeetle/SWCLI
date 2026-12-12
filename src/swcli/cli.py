@@ -1146,6 +1146,13 @@ def build_parser() -> argparse.ArgumentParser:
         add_lease_token(target_parser, required=target_parser is targets_validate)
         target_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    poses = assembly_commands.add_parser("pose", help="preview or move the newly generated cylinder pair")
+    pose_commands = poses.add_subparsers(dest="pose_command", required=True)
+    preview = pose_commands.add_parser("preview", help="preview +5/-2/+1 mm and a +90 degree Z turn")
+    move = pose_commands.add_parser("move", help="apply one preview without saving")
+    move.add_argument("--snapshot-id", required=True)
+    for pose_parser in (preview, move):
+        pose_parser.add_argument("--target", required=True)
     mates = assembly_commands.add_parser("mates", help="list, create, edit or delete mates in an already-active assembly")
     mates_commands = mates.add_subparsers(dest="mates_command", required=True)
     mates_list = mates_commands.add_parser("list", help="read the complete supported MateGroup")
@@ -1169,7 +1176,7 @@ def build_parser() -> argparse.ArgumentParser:
     for command in (mates_create, mates_edit):
         command.add_argument("--fixed-face-index", required=True, type=int)
         command.add_argument("--floating-face-index", required=True, type=int)
-    for mate_parser in (mates_list, mates_configurations, mates_targets, mates_create, mates_edit, mates_delete,
+    for mate_parser in (preview, move, mates_list, mates_configurations, mates_targets, mates_create, mates_edit, mates_delete,
                         suppression_targets, mates_suppress):
         mate_parser.add_argument("--document", dest="document_id", required=True, help="exact d-... assembly document ID")
         mate_parser.add_argument("--if-update-stamp", type=int, dest="expected_update_stamp", required=True)
@@ -2034,6 +2041,12 @@ def _typed_operation(
                 parameters["nested"] = True
             return (f"assembly.{args.assembly_command}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
+        if args.assembly_command == "pose":
+            parameters = {"target": args.target}
+            if args.pose_command == "move":
+                parameters["snapshot_id"] = args.snapshot_id
+            return (f"assembly.pose.{args.pose_command}", parameters, args.as_json,
+                    args.document_id, args.expected_update_stamp, args.lease_id)
         if args.assembly_command == "mates":
             parameters = {}
             if args.mates_command in ("create", "edit", "delete", "suppress"):
@@ -2536,6 +2549,6 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         print(f"Open mode: {mode['actual']} (requested: {mode['requested']})")
     if payload.get("error"):
         print(f"{payload['error']['type']}: {payload['error']['message']}")
-        if (payload["action"] in ("assembly.mates.create", "assembly.mates.edit", "assembly.mates.delete", "assembly.mates.suppress")
+        if (payload["action"] in ("assembly.pose.move", "assembly.mates.create", "assembly.mates.edit", "assembly.mates.delete", "assembly.mates.suppress")
                 and payload.get("mutation", {}).get("may_have_changed")):
             print("SOLIDWORKS may have modified the open assembly.")

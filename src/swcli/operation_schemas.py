@@ -47,6 +47,7 @@ from .result_schemas import DIAMETER_PRECISION_PROFILE, operation_result_schema
 from .document_diameter_precision import READ_PROFILE, SET_PRECISION
 from .polygon_geometry import validate_polygon
 from .contour_geometry import validate_public_contour
+from . import assembly_pose
 from . import contour_schemas, two_hole_plate
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
@@ -1116,6 +1117,16 @@ OPERATION_CATALOG.update({
         required=("snapshot_id", "target_ids"), document_id="required", expected_update_stamp="required", lease_id="required",
         description="Readonly complete-census compare of old session/document/worker typed handles. Requires already-active clean READONLY ASM/sources and a live lease. No replacement tokens; excludes mate tree and grants no write authority.",
     ),
+    assembly_pose.PREVIEW: _operation(
+        assembly_pose.PREVIEW, {"target": _string(minLength=1, maxLength=255)}, required=("target",),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Preview only the newly generated pair, +5/-2/+1 mm in root axes and +90 degrees around Z through the moving origin.",
+    ),
+    assembly_pose.MOVE: _operation(
+        assembly_pose.MOVE, {"target": _string(minLength=1, maxLength=255), "snapshot_id": assembly_pose.TICKET},
+        required=("target", "snapshot_id"), document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Consume one preview ticket for the newly generated cylinder pair. Leaves the assembly modified without saving.",
+    ),
     "assembly.mates.list": _operation(
         "assembly.mates.list", {}, document_id="required", expected_update_stamp="required", lease_id="optional",
         description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active clean readonly ASM with one or two resolved top-level parts in a single configuration. Supports aligned plane parallel mates, aligned plane coincidences, aligned unlocked cylindrical concentrics, aligned fixed plane distances, directed fixed plane angles and empty inventories.",
@@ -1505,14 +1516,15 @@ def validate_operation_request(
                 raise ValueError(f"{field} is required exactly for {owner} mates")
         if kind == "angle" and parameters["reference_face_index"] == parameters["fixed_face_index"]:
             raise ValueError("reference_face_index must identify a distinct fixed-instance plane")
-    if operation in ASSEMBLY_MATE_OPERATIONS:
+    if operation in (*ASSEMBLY_MATE_OPERATIONS, *assembly_pose.OPERATIONS):
         import re
+        scope = "assembly pose" if operation in assembly_pose.OPERATIONS else "assembly mates"
         if type(document_id) is not str or re.fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
-            raise ValueError("assembly mates require an explicit d-... document_id")
+            raise ValueError(scope + " require an explicit d-... document_id")
         if type(expected_update_stamp) is not int or expected_update_stamp < 0:
-            raise ValueError("assembly mates require a nonnegative integer expected_update_stamp")
+            raise ValueError(scope + " require a nonnegative integer expected_update_stamp")
         if lease_id is not None and (type(lease_id) is not str or re.fullmatch(r"l-[a-z0-9]{12}", lease_id) is None):
-            raise ValueError("assembly mates require an exact l-... lease token")
+            raise ValueError(scope + " require an exact l-... lease token")
     if operation == assembly_reference_contracts.COMPARE:
         assembly_reference_contracts.decode_snapshot(parameters["reference"])
     if operation == COMPARE:

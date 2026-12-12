@@ -5453,6 +5453,66 @@ class AssemblyTargetsValidateResult(_AssemblyTargetsValidateResultRequired, tota
     unchanged: Literal[True]
 
 
+class AssemblyPosePreviewParameters(TypedDict):
+    target: str
+
+
+class _AssemblyPosePreviewResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.pose.preview']
+
+
+class AssemblyPosePreviewResult(_AssemblyPosePreviewResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['generated-cylinder-pair-v1']
+    target: str
+    snapshot_id: str
+    update_stamp: int
+    root_translation_mm: List[float]
+    root_z_deg_about_instance_origin: Literal[90]
+    transform: List[float]
+
+
+class AssemblyPoseMoveParameters(TypedDict):
+    target: str
+    snapshot_id: str
+
+
+class AssemblyPoseMoveResultMutation(TypedDict):
+    attempted: bool
+    may_have_changed: bool
+    native_succeeded: bool
+
+
+class AssemblyPoseMoveResultCleanupErrorsItem(TypedDict):
+    type: str
+    message: str
+
+
+class _AssemblyPoseMoveResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.pose.move']
+    mutation: AssemblyPoseMoveResultMutation
+    cleanup_errors: List[AssemblyPoseMoveResultCleanupErrorsItem]
+
+
+class AssemblyPoseMoveResult(_AssemblyPoseMoveResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['generated-cylinder-pair-v1']
+    target: str
+    snapshot_id: str
+    update_stamp: int
+    root_translation_mm: List[float]
+    root_z_deg_about_instance_origin: Literal[90]
+    transform: List[float]
+
+
 AssemblyMatesListParameters = DrawingBomListParameters
 
 
