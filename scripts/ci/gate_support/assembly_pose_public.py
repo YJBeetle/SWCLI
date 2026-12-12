@@ -138,22 +138,68 @@ def check_final(census, listing):
     _match(floating["transform"], FINAL)
 
 
+def _native_events(path):
+    for line in path.read_bytes().splitlines():
+        if b"swcli.native-call" in line:
+            row = json.loads(line)
+            require(row.get("event") == "swcli.native-call", "malformed native trace")
+            yield row
+
+
 def audit_trace(parent, report):
-    stages = {"IComponent2.Transform2.set": ["move"], "IModelDocExtension.SaveAs3":
-              ["part-save","baseline-save","moved-save"]}
-    events = [json.loads(line) for line in (parent/"daemon.stderr").read_bytes().splitlines()
-              if line.startswith(b'{"event": "swcli.native-call"')]
-    require(events and len({row["worker_pid"] for row in events}) == 1, "expected one STA worker")
-    for call, labels in stages.items():
-        rows = [row for row in events if row["call"] == call]
-        require([(r["request_id"],r["phase"]) for r in rows] ==
-                [(report["requests"][label], phase) for label in labels for phase in ("begin","end")],
-                "unexpected native attempts: " + call)
-    moved = [r for r in events if r["request_id"] == report["requests"]["move"]
-             and r["call"] in ("IComponent2.Transform2.set", "EditRebuild3")]
-    require([(r["call"],r["phase"]) for r in moved] == [(name, phase) for name in
-            ("IComponent2.Transform2.set","EditRebuild3") for phase in ("begin","end")],
-            "single setter and rebuild required")
+    # Each request owns a fresh sequence space. The outer operation is 0.
+    # Validate complete nesting before projecting the write boundaries.
+    labels = {rid: label for label, rid in report["requests"].items()}
+    require(len(labels) == len(report["requests"]), "duplicate request ID")
+    stack, seen, boundaries = [], set(), []
+    pid = None
+    setter, save, rebuild = "IComponent2.Transform2.set", "IModelDocExtension.SaveAs3", "EditRebuild3"
+    for offset, row in enumerate(_native_events(parent/"daemon.stderr")):
+        worker, request, operation = row["worker_pid"], row["request_id"], row["operation"]
+        seq, stage, name, phase = row["sequence"], row["stage"], row["call"], row["phase"]
+        if pid is None:
+            pid = worker
+        require(type(worker) is int and worker == pid and pid > 0 and request in labels
+                and type(seq) is int and seq >= 0, "invalid native worker, request or sequence")
+        label = labels[request]
+        key = request, operation, seq, stage, name
+        if phase == "begin":
+            if not stack:
+                require(seq == 0 and stage == "operation" and name == operation
+                        and request not in seen, "invalid native operation start")
+                seen.add(request)
+                next_seq = 0
+            else:
+                require(stage != "operation" and key[:2] == stack[0][:2], "cross-request native call")
+            require(seq == next_seq, "duplicate or missing native sequence")
+            next_seq += 1
+            stack.append(key)
+        else:
+            require(stack and stack.pop() == key, "unpaired or crossed native trace")
+            require(phase == "end" or (phase == "error" and seq == 0 and label in NEGATIVE),
+                    "unexpected native error")
+        if name in (setter, save, rebuild):
+            boundaries.append((label, operation, stage, name, phase, offset))
+
+    traced = {rid for rid, label in labels.items() if label not in ("host-identity", "daemon-stop")}
+    require(not stack and seen == traced, "incomplete native request trace")
+    # The extrude has its own rebuild. During the move, mates.read wraps a
+    # single _com_value read. Both spans must be present, nested and distinct.
+    expected = []
+
+    def span(label, op, stage, name):
+        expected.extend((label, op, stage, name, phase) for phase in ("begin", "end"))
+
+    span("extrude", "feature.extrude", "read", rebuild)
+    for label in ("part-save", "baseline-save"):
+        span(label, "document.save-as", "native-save-as", save)
+    span("move", MOVE, "component-pose", setter)
+    expected.extend(("move", MOVE, stage, rebuild, phase) for stage, phase in (
+        ("assembly-mates", "begin"), ("read", "begin"), ("read", "end"), ("assembly-mates", "end")))
+    span("moved-save", "document.save-as", "native-save-as", save)
+    require([entry[:-1] for entry in boundaries] == expected, "unexpected pose write or rebuild trace")
+    offsets = [entry[-1] for entry in boundaries if entry[0] == "move" and entry[3] == rebuild]
+    require(offsets == list(range(offsets[0], offsets[0] + 4)), "expected direct nested rebuild read")
     return dict(setters=1, saves=3)
 
 

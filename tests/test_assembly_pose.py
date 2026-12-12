@@ -235,17 +235,52 @@ class PoseTests(TestCase):
         from gate_support import assembly_pose_public as trial
         root = self.fx.f.f.folder
         trace = root/"daemon.stderr"
-        calls = [("part-save", "IModelDocExtension.SaveAs3"), ("baseline-save", "IModelDocExtension.SaveAs3"),
-                 ("move", "IComponent2.Transform2.set"), ("move", "EditRebuild3"),
-                 ("moved-save", "IModelDocExtension.SaveAs3")]
-        report = dict(requests={label: label for label, _ in calls})
-        rows = [json.dumps(dict(event="swcli.native-call", worker_pid=1, request_id=label, call=name, phase=phase))
-                for label, name in calls for phase in ("begin", "end")]
-        trace.write_text("\n".join(rows))
-        self.assertEqual(trial.audit_trace(root, report), dict(setters=1, saves=3))
-        trace.write_text("\n".join(rows+rows[4:6]))
-        with self.assertRaises(RuntimeError):
-            trial.audit_trace(root, report)
+        save, setter, rebuild = "IModelDocExtension.SaveAs3", "IComponent2.Transform2.set", "EditRebuild3"
+        report = dict(requests={"host-identity": "host-id", "daemon-stop": "stop-id"})
+        rows = []
+
+        def operation(label, op, spans):
+            report["requests"][label] = "request-" + label
+
+            def emit(seq, stage, call, phase):
+                rows.append(dict(event="swcli.native-call", worker_pid=7120, request_id=report["requests"][label], operation=op,
+                                 sequence=seq, stage=stage, call=call, phase=phase))
+            emit(0, "operation", op, "begin")
+            for span in spans:
+                emit(*span)
+            emit(0, "operation", op, "end")
+
+        def pair(seq, stage, call):
+            return [(seq, stage, call, phase) for phase in ("begin", "end")]
+
+        operation("extrude", "feature.extrude", pair(1, "read", rebuild))
+        for label in ("part-save", "baseline-save"):
+            operation(label, "document.save-as", pair(1, "native-save-as", save))
+        outer = pair(3, "assembly-mates", rebuild)
+        operation("move", trial.MOVE, [*pair(1, "component-pose", setter), *pair(2, "read", "Transform2"),
+                                       outer[0], *pair(4, "read", rebuild), outer[1]])
+        operation("moved-save", "document.save-as", pair(1, "native-save-as", save))
+
+        def check(events):
+            trace.write_text("\n".join(map(json.dumps, events)))
+            return trial.audit_trace(root, report)
+
+        self.assertEqual(check(rows), dict(setters=1, saves=3))
+        index = next(i for i, r in enumerate(rows) if r["stage"] == "assembly-mates")
+        for field, wrong in (("worker_pid", 7121), ("request_id", "request-extrude"), ("operation", "assembly.pose.preview"),
+                             ("sequence", 3), ("stage", "assembly-mates"), ("phase", "error")):
+            with self.subTest(field=field), self.assertRaises(RuntimeError):
+                check(rows[:index+1]+[dict(rows[index+1], **{field:wrong})]+rows[index+2:])
+        for malformed in (rows[:index+1]+rows[index+3:], rows[:index]+rows[index+1:],
+                          rows[:index+2]+[rows[index+3],rows[index+2]]+rows[index+4:],
+                          rows[:index]+rows[index-4:index-2]+rows[index:], rows[:-1]):
+            with self.assertRaises(RuntimeError):
+                check(malformed)
+        # Well-paired extra native reads must also fail despite correct sequencing.
+        for call in (setter, rebuild):
+            with self.subTest(extra=call), self.assertRaises(RuntimeError):
+                check(rows[:index+4]+[dict(row, sequence=5, call=call) for row in rows[index+1:index+3]]
+                      +rows[index+4:])
         census = dict(assembly=dict(readonly=True, modified=False), face_count=6, components=[
             dict(fixed=True, name="cylinder-1", transform=trial.ANCHOR, source_state=dict(readonly=True)),
             dict(fixed=False, name=trial.TARGET, transform=trial.FINAL, source_state=dict(readonly=True))])

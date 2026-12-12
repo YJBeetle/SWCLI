@@ -186,3 +186,18 @@ closes the pair, then opens both read-only and checks the independent
 Replay the ticket with the supervisor's `audit` role. Preserve raw requests,
 native trace, first errors, original and saved digests, worker identity,
 daemon and retained CAD exit codes. A partial receipt cannot qualify this route.
+
+### Public trial 298a752a, failed ticket
+
+Retain `v03-pose-298a752ac2e0-01-original.zip` (SHA-256
+`37d2749d07f14d50b49b80679f41a320a31399e0a197a3692a9e28eb698e5e63`).
+The original audit stopped at `single setter and rebuild required`.
+Supervisor, bootstrap and task exited 1. Retained CAD and daemon handles
+recorded 0 with no forced cleanup.
+
+The corrected offline audit replayed 44,034 native events from worker
+7120. Within the move request, setter 3871 preceded one rebuild with
+outer assembly-mates span 3876 enclosing read span 3877. The earlier
+extrusion had a separate rebuild. The three saves covered the part,
+baseline and moved assembly. Read-only reopen checks passed offline.
+The original ticket remains failed pending a fresh supervised trial.
