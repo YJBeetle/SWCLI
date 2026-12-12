@@ -244,8 +244,9 @@ def prior(evidence, fixtures, hashes, *, single=False):
     creation, = [r["result"] for r in generated if r["event"] == label]
     audit.expect(creation, ok=True)
     proof, = [r for r in observed if r["event"] == "view-preflight"]
+    reviewed = audit.frames(creation, observed, single=single)
     targets, _ = plan(proof["snapshot"], single=single)
-    require(audit.frames(creation, observed, single=single) == targets, "preflight replay differs")
+    require(reviewed == targets, "preflight replay differs")
     return creation, proof
 
 

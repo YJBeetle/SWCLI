@@ -104,5 +104,23 @@ checks. Original hashes must match throughout. Review `matrix.json` and
 each phase's worker, supervisor, admission and stderr logs. A preflight
 rejection must have no move put or moved save intent. A put exception is
 ambiguous and is never retried. The earlier generator saves remain separate.
-The existing standalone two-phase auditor is used for the prerequisite
-receipts only. The four-phase experiment has no native result yet.
+For the temporary hosted `codex/v03-parallel-x64` experiment, use trusted
+checkout code to replay each extracted control with its exact package job
+wheel, commit and run ID. The auditor does not import code from the artifact.
+
+```powershell
+foreach ($control in @("refusal", "single")) {
+  python -I -B scripts/ci/audit-drawing-view-move.py "$root\$control" `
+    --control $control --head $head --wheel $wheel --run-id $runId
+  if ($LASTEXITCODE) { throw "View audit failed for $control" }
+}
+```
+
+The refusal requires a specific reconstructed dependency or alignment
+block, no document opened in the move phase, no put, no moved save,
+a failed worker and outer status 1, and three natural CAD exits of 0.
+Its audit result preserves `native_matrix_success=false`. An unrelated
+error cannot qualify. The positive case requires four successful phases,
+one put, one rebuild, one new native save and a fresh read-only reopen.
+The audit checks the trace, raw observations and independent file digests.
+The two controls have only been exercised with simulated move receipts.
