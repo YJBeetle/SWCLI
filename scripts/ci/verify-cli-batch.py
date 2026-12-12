@@ -129,20 +129,18 @@ def native_x64(handle):
     return dict(process_machine=process.value, native_machine=native.value)
 
 
-def main():
+def run_host(root, scenario, prefix):
     import win32api
     import win32event
     import win32process
     import swcli
     from swcli.host_processes import solidworks_process_ids
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True)
-    root = parser.parse_args().output.resolve()
+    root = root.resolve()
     require(root.parent == Path(os.environ["RUNNER_TEMP"]).resolve() and sys.flags.isolated,
             "use python -I and a new directory directly under RUNNER_TEMP")
     root.mkdir()
-    session = "batch-" + uuid.uuid4().hex
+    session = prefix + "-" + uuid.uuid4().hex
     report = dict(session=session, version=swcli.__version__, installed=swcli.__file__,
                   cli_sha256=digest(Path(swcli.__file__).with_name("cli.py")), cleanup_errors=[],
                   forced_cad=False, forced_daemon=False, success=False)
@@ -165,7 +163,8 @@ def main():
             code = subprocess.run(cmd, env=env, stdout=out, stderr=err, timeout=410 if label == "batch" else 140).returncode
         durable(root / (label + ".exit.json"), code)
         value = json.loads(path.read_bytes())
-        require(code == expected and value.get("ok", value.get("success")) is (expected == 0),
+        require((code == expected or (expected is None and code == 1))
+                and value.get("ok", value.get("success")) is (code == 0),
                 f"{label} exit {code}: {value.get('error')}")
         return value
 
@@ -203,14 +202,14 @@ def main():
         health = cli("health", "daemon", "status")["result"]
         require(health["host"] == host and health["host_connected"] is True, "live daemon host differs")
         durable(root / "admitted.json", report)
-        report["business"] = drive(root, endpoint, session, cli)
+        report["business"] = scenario(root, endpoint, session, cli)
     except Exception as exc:
         report["first_error"] = f"{type(exc).__name__}: {exc}"
     finally:
         errors = report["cleanup_errors"]
         if ready:
             # On a failed verification discard only our own known document.
-            if "first_error" in report:
+            if "first_error" in report and scenario is drive:
                 try:
                     for opened, closed in (("create", "close"), ("reopen", "finish")):
                         receipt = root / (opened + ".json")
@@ -259,6 +258,12 @@ def main():
         durable(root / "report.json", report)
         print(json.dumps(report), flush=True)
     return 0 if report["success"] else 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    return run_host(parser.parse_args().output, drive, "batch")
 
 
 if __name__ == "__main__":
