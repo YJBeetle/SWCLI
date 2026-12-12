@@ -88,7 +88,7 @@ def main():
         require(launch("install",[str(python),"-I","-m","pip","--disable-pip-version-check","install",
                                   "--no-index","--no-deps","--ignore-installed",str(packet/data["wheel"])],timeout=60)==0,
                 "exact SWCLI wheel installation failed")
-        if data["case"] == "anti-coincident":
+        if data["case"] in ("anti-coincident", "pose-cylinder"):
             frontend = data["frontend_wheels"]
             require("mcp" in frontend and all(name in data["files"] for name in frontend.values()),
                     "frontend install must use exactly frozen wheels")

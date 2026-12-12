@@ -82,6 +82,25 @@ class AssemblyMatesOperations:
         return cast("Response[models.AssemblyMatesSuppressResult]", self._client._execute('assembly.mates.suppress', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+class AssemblyPoseOperations:
+    def __init__(self, client: Dispatcher) -> None:
+        self._client = client
+
+    def preview(self, *, target: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyPosePreviewResult]:
+        """assembly.pose.preview; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['target'] = target
+        return cast("Response[models.AssemblyPosePreviewResult]", self._client._execute('assembly.pose.preview', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def move(self, *, target: str, snapshot_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyPoseMoveResult]:
+        """assembly.pose.move; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['target'] = target
+        parameters['snapshot_id'] = snapshot_id
+        return cast("Response[models.AssemblyPoseMoveResult]", self._client._execute('assembly.pose.move', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class AssemblyTargetsOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
@@ -254,6 +273,7 @@ class AssemblyOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
         self.mates = AssemblyMatesOperations(client)
+        self.pose = AssemblyPoseOperations(client)
         self.targets = AssemblyTargetsOperations(client)
 
     def add_component(self, *, path: str, configuration: Union[str, Unset] = UNSET, x_mm: Union[float, Unset] = UNSET, y_mm: Union[float, Unset] = UNSET, z_mm: Union[float, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.AssemblyAddComponentResult]:

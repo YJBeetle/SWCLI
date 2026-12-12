@@ -17,6 +17,9 @@ from typing import Any, Callable, Dict, Optional
 
 from ..weldment_contract import WELDMENT_OPERATION
 from ..document_tables import TABLE_WRITE_OPERATIONS
+from .. import assembly_pose
+from .assembly_pose_operations import pose_host
+from . import pose_generation
 from .. import PROTOCOL_VERSION, __version__, circle_position
 from ..secure_transport import ServerSecurity, HANDSHAKE_SECONDS
 from ..hosts.windows import PROG_ID, _com_value, wait_windows_host_ready
@@ -660,13 +663,18 @@ def _worker_main(
                             documents=documents, session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
                             document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"))
-                    if request["operation"] in ASSEMBLY_MATE_OPERATIONS:
+                    if request["operation"] in (*ASSEMBLY_MATE_OPERATIONS, *assembly_pose.OPERATIONS):
                         from .assembly_mate_operations import prepare_request as prepare_mate_request
                         prepare_mate_request(app, dict(request["parameters"]), documents=documents,
                             session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
                             document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"), operation=request["operation"])
+                    track_pose = owned_by_daemon and not visible and request["operation"] not in assembly_pose.OPERATIONS
+                    if track_pose:
+                        generation = pose_generation.pending(getattr(documents, "pose_generation", None), request)
+                        documents.pose_generation = None
                     with native_api_sequence(app, enabled=owned_by_daemon), \
+                            pose_host(app, isolated=owned_by_daemon and not visible), \
                             step_host_scope(app, isolated=owned_by_daemon and not visible), \
                             open_modes_host_scope(owned_by_daemon):
                         result = execute_operation(
@@ -688,6 +696,8 @@ def _worker_main(
                             )
                 command_state_failed = command_state_failed or bool(result.get("preference_restore_errors"))
                 validate_operation_result(str(request["operation"]), result)
+                if track_pose:
+                    documents.pose_generation = pose_generation.advance(generation, request, result)
                 preference_state = result.get("stl_preferences", {})
                 if preference_state.get("mutation_attempted") and not preference_state.get("restored"):
                     # Preserve the first operation response, then retire this
@@ -710,7 +720,7 @@ def _worker_main(
             except Exception as exc:
                 command_state_failed = command_state_failed or isinstance(exc, NativeCommandRestoreFailed)
                 code = type(exc).__name__
-                if request["operation"] in ("assembly.targets.list", "assembly.targets.validate", *ASSEMBLY_MATE_OPERATIONS):
+                if request["operation"] in ("assembly.targets.list", "assembly.targets.validate", *ASSEMBLY_MATE_OPERATIONS, *assembly_pose.OPERATIONS):
                     from .assembly_target_operations import error_code
                     code = error_code(exc)
                 response = _error_response(
@@ -723,7 +733,7 @@ def _worker_main(
                 response = _preserve_option_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_preference_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_table_or_detail_receipt(response, str(request["operation"]), result, exc)
-                if request["operation"] in ASSEMBLY_MATE_MUTATIONS:
+                if request["operation"] in (*ASSEMBLY_MATE_MUTATIONS, assembly_pose.MOVE):
                     _preserve_mate_mutation_receipt(response, request["operation"], result, exc)
                 if (request["operation"] == "document.font-scope-set"
                         and isinstance(result, dict)

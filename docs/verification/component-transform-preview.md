@@ -123,3 +123,66 @@ Replay the original ZIP off-line with
 `python -I scripts/ci/audit-component-move.py v03-component-165a59dffe2d-01-original.zip`.
 The separate packet audit also checked the pinned source and wheel, parent and
 child identities, grants, process architectures and final task result.
+
+## Public generated-pair candidate
+
+The public route is pending installed-wheel Windows verification. It accepts
+one motion on a newly generated pair. It does not take an input assembly,
+a stored digest, an arbitrary matrix or caller claims of generation.
+
+On an owned hidden SOLIDWORKS 33.5.0 Windows worker, use an explicit session
+and exact registered document IDs throughout. Use new absolute local paths.
+The worker observes the following successful public operations in order.
+
+1. Create a part with the default template. Sketch a front circle of radius
+   4 mm at (0, 0). Extrude its exact sketch forward by 10 mm with merge on.
+2. Save As to a new part, close it, then reopen that file with
+   `--read-only --mode resolved`. The worker checks the same file identity
+   and SHA-256 at creation, before and after open and during pose operations.
+3. Create a new default assembly. Insert the loaded part at approximate
+   centers (0, 0, 0) and (0, 0, 30) mm. Keep the returned second instance
+   name. Save As to a new assembly and leave it active, clean and writable.
+4. Acquire an exclusive assembly lease. Use the current update stamp,
+   document ID and second name. The CLI examples use PowerShell variables
+   from these receipts. Request JSON to capture the single-use ticket.
+
+```powershell
+$preview = swcli --session $session assembly pose preview --target $name --document $asm --lease $lease --if-update-stamp $stamp --json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$preview.ok) { throw "pose preview failed" }
+swcli --session $session assembly pose move --target $name --snapshot-id $preview.snapshot_id --document $asm --lease $lease --if-update-stamp $stamp --json
+```
+
+Python uses `client.assembly.pose.preview` and `client.assembly.pose.move`.
+MCP uses `execute` with `assembly.pose.preview` or `assembly.pose.move`.
+The motion is (+5, −2, +1) mm in the root frame and +90° about the
+root-parallel Z axis through the moving origin. The returned Transform2
+array uses metres. The result remains dirty for an explicit Save As.
+
+The worker keeps provenance in memory. Document list and lease acquire or
+release can interleave. Other unrelated operations discard generation.
+A new preview supersedes the old one. A move ticket lasts at most 120 seconds
+and requires the same session, document, lease, stamp, target, geometry,
+component references, both poses and empty mate inventory. The first write
+attempt retires the related snapshots even on failure. Inspect
+`mutation.may_have_changed` before recovery and never retry a write blindly.
+No collision or general assembly solver guarantee is provided.
+
+### Windows proof plan
+
+Freeze the installed wheel and dependencies with the existing
+`run-assembly-mates-public-packet.py` and
+`verify-assembly-mates-public.py` supervisor. Include
+`gate_support/assembly_pose_public.py` and the SDK/MCP frontend dependencies.
+Choose case `pose-cylinder`, configuration `generated`, empty fixtures,
+`fixture_recipe` equal to that module's `RECIPE`, `admission_only=false`
+and explicit write authorization bound to the packet digest. Require an
+empty catalog on entry and exit. Run once under the existing Console 1
+admission. No fixture from the prior private archive is required.
+
+The case checks CLI, SDK and MCP previews, fixed target, superseded ticket,
+wrong stamp, one CLI move and replay refusal. It saves to a separate file,
+closes the pair, then opens both read-only and checks the independent
+`assembly.targets.list` transforms and empty `assembly.mates.list`.
+Replay the ticket with the supervisor's `audit` role. Preserve raw requests,
+native trace, first errors, original and saved digests, worker identity,
+daemon and retained CAD exit codes. A partial receipt cannot qualify this route.

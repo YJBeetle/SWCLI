@@ -2020,6 +2020,8 @@ _RESULT_FIELDS["dimension.set"] = (
 _RESULT_FIELDS.update(entity_result_fields())
 from .assembly_target_contracts import result_fields as assembly_target_result_fields
 _RESULT_FIELDS.update(assembly_target_result_fields())
+from . import assembly_pose
+_RESULT_FIELDS.update(assembly_pose.result_fields())
 from .assembly_mate_contracts import (
     CREATE as ASSEMBLY_MATE_CREATE, TARGETS as ASSEMBLY_MATE_TARGETS, OPERATION as ASSEMBLY_MATE_LIST,
     EDIT as ASSEMBLY_MATE_EDIT, DELETE as ASSEMBLY_MATE_DELETE, CONFIGURATIONS as ASSEMBLY_MATE_CONFIGURATIONS,
@@ -2407,7 +2409,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         }
     if name == ASSEMBLY_MATE_CREATE:
         schema["required"].append("mutation")
-    if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE, ASSEMBLY_MATE_SUPPRESS):
+    if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE, ASSEMBLY_MATE_SUPPRESS, assembly_pose.MOVE):
         schema["required"].extend(("mutation", "cleanup_errors"))
     if name == WELDMENT_OPERATION:
         schema["required"].extend(("mutation", "cleanup_errors"))
@@ -4421,6 +4423,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         from .assembly_target_contracts import validate_result
         try:
             validate_result(name, result)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name in assembly_pose.OPERATIONS:
+        try:
+            assembly_pose.validate(name, result)
         except (ValueError, KeyError, TypeError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in (ASSEMBLY_MATE_LIST, ASSEMBLY_MATE_CONFIGURATIONS):

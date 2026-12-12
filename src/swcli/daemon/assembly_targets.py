@@ -47,6 +47,7 @@ class AssemblyTargetRegistry:
         self.stale = set()
         self.closed = False
         self.mate_mutation_generation = 0
+        self.pose_ticket = None
 
     def live(self):
         if threading.get_ident() != self.thread_id:
@@ -72,6 +73,7 @@ class AssemblyTargetRegistry:
         if self.closed:
             return
         self.live()
+        self.pose_ticket = None
         for session in tuple(self.snapshots):
             self.retire(session)
 
@@ -97,6 +99,7 @@ class AssemblyTargetRegistry:
         if self.closed:
             return
         self.live()
+        self.pose_ticket = None
         for session in tuple(self.snapshots):
             self.retire(session)
         self.snapshots.clear()

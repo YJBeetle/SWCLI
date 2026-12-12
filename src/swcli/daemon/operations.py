@@ -11,6 +11,7 @@ from .. import drawing_table_instances as instance
 from ..weldment_contract import WELDMENT_OPERATION
 from ..revolve_geometry import (STANDARD_PLANE_REVOLVE_ANGLE, offset_revolve_intent,
                                public_revolve_intent_supported)
+from .. import assembly_pose
 from ..assembly_mate_contracts import OPERATIONS as ASSEMBLY_MATE_OPERATIONS
 from ..operation_schemas import (
     OPERATIONS,
@@ -1504,6 +1505,18 @@ def assembly_targets_validate(context: OperationContext, values: Dict[str, Any])
 
 
 @_register_handler
+def assembly_pose_preview(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .assembly_pose_operations import run
+    return run(context, values)
+
+
+@_register_handler
+def assembly_pose_move(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .assembly_pose_operations import run
+    return run(context, values)
+
+
+@_register_handler
 def assembly_mates_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .assembly_mate_operations import run
     return run(context, values)
@@ -2602,7 +2615,7 @@ def execute_operation(
         app, operation, documents, session_id, document_id, lease_id,
         expected_update_stamp=expected_update_stamp
     )
-    if operation in ("assembly.targets.list", "assembly.targets.validate", *ASSEMBLY_MATE_OPERATIONS):
+    if operation in ("assembly.targets.list", "assembly.targets.validate", *ASSEMBLY_MATE_OPERATIONS, *assembly_pose.OPERATIONS):
         return _HANDLERS[spec.handler](context, values)
     registered_sketch = None
     if spec.selected_document and documents is not None:
