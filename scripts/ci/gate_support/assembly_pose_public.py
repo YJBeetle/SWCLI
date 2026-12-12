@@ -146,11 +146,31 @@ def _native_events(path):
             yield row
 
 
+def _wire_operations(parent, labels):
+    operations = {}
+    for rid, label in labels.items():
+        if label in ("host-identity", "daemon-stop"):
+            continue
+        wire = parent/"wire"/rid
+        route = json.loads((wire/"receipt.json").read_bytes())
+        request = json.loads((wire/"request.bin").read_bytes())
+        intent = json.loads((parent/label/"intent.json").read_bytes())
+        require(request["request_id"] == route["request_id"] == intent["request_id"] == rid
+                and request["operation"] == route["operation"] == intent["operation"]
+                and request["session_id"] == route["session_id"] == "assembly-mate-public"
+                and route["forward_attempts"] == 1 and route["request_sha256"] == digest(wire/"request.bin")
+                and route["response_sha256"] == digest(wire/"response.bin"),
+                "native operation wire binding differs: " + label)
+        operations[rid] = request["operation"]
+    return operations
+
+
 def audit_trace(parent, report):
     # Each request owns a fresh sequence space. The outer operation is 0.
     # Validate complete nesting before projecting the write boundaries.
     labels = {rid: label for label, rid in report["requests"].items()}
     require(len(labels) == len(report["requests"]), "duplicate request ID")
+    operations = _wire_operations(parent, labels)
     stack, seen, boundaries = [], set(), []
     pid = None
     setter, save, rebuild = "IComponent2.Transform2.set", "IModelDocExtension.SaveAs3", "EditRebuild3"
@@ -161,6 +181,7 @@ def audit_trace(parent, report):
             pid = worker
         require(type(worker) is int and worker == pid and pid > 0 and request in labels
                 and type(seq) is int and seq >= 0, "invalid native worker, request or sequence")
+        require(request in operations and operation == operations[request], "native operation differs from wire")
         label = labels[request]
         key = request, operation, seq, stage, name
         if phase == "begin":
@@ -181,8 +202,7 @@ def audit_trace(parent, report):
         if name in (setter, save, rebuild):
             boundaries.append((label, operation, stage, name, phase, offset))
 
-    traced = {rid for rid, label in labels.items() if label not in ("host-identity", "daemon-stop")}
-    require(not stack and seen == traced, "incomplete native request trace")
+    require(not stack and seen == operations.keys(), "incomplete native request trace")
     # The extrude has its own rebuild. During the move, mates.read wraps a
     # single _com_value read. Both spans must be present, nested and distinct.
     expected = []
@@ -201,6 +221,41 @@ def audit_trace(parent, report):
     offsets = [entry[-1] for entry in boundaries if entry[0] == "move" and entry[3] == rebuild]
     require(offsets == list(range(offsets[0], offsets[0] + 4)), "expected direct nested rebuild read")
     return dict(setters=1, saves=3)
+
+
+def _same_json(left, right):
+    # Plain Python equality would also accept 0/1 for false/true.
+    return json.dumps(left, sort_keys=True, allow_nan=False) == json.dumps(right, sort_keys=True, allow_nan=False)
+
+
+def _check_refusal(label, rid, response, value, code):
+    operation = PREVIEW if label == "pose-fixed" else MOVE
+    error = response["error"]
+    require(response["request_id"] == rid and response["success"] is False
+            and error["code"] == code and not response.get("replayed", False),
+            "unexpected control refusal: " + label)
+    # Reconstruct the exact typed CLI projection independently of the product.
+    fault = dict(type=code, message=error["message"])
+    expected = dict(ok=False, action=operation, error=fault)
+    if operation == MOVE:
+        expected.update(mutation=dict(attempted=False, may_have_changed=False, native_succeeded=False),
+                        cleanup_errors=[])
+        require(_same_json(response.get("result"), expected), "pose refusal mutation or error differs: " + label)
+    else:
+        require("result" not in response, "unexpected fixed-target mutation result")
+    require(_same_json(value, dict(expected, request_id=rid)), "pose CLI refusal differs from wire: " + label)
+
+
+def _check_mcp(present, raw):
+    content = present.get("content")
+    require(present["isError"] is False and _same_json(present["structuredContent"], raw)
+            and isinstance(content, list) and len(content) == 1 and content[0].get("type") == "text"
+            and isinstance(content[0].get("text"), str), "MCP reply differs")
+    try:
+        text = json.loads(content[0]["text"])
+    except ValueError as exc:
+        raise RuntimeError("invalid MCP text response") from exc
+    require(_same_json(text, raw), "MCP text differs from wire")
 
 
 def audit(parent, report, result):
@@ -227,15 +282,15 @@ def audit(parent, report, result):
                 "original pose preview wire differs")
         if label == "mcp":
             present = json.loads((parent/label/"presentation.json").read_bytes())
-            require(present["structuredContent"] == raw and present["isError"] is False, "MCP reply differs")
+            _check_mcp(present, raw)
         _match(raw["result"]["transform"], FINAL)
         tokens.append(raw["result"]["snapshot_id"])
     for label, code in zip(NEGATIVE, ("DocumentUpdateConflict", "AssemblyTargetStale",
                                       "AssemblyTargetsUnavailable", "AssemblyTargetStale")):
         refused = result(label)
-        require(refused["error"]["type"] == code, "unexpected control refusal: " + label)
-        if label != "pose-fixed":
-            require(refused["mutation"]["attempted"] is False, "invalid move was attempted")
+        rid = report["requests"][label]
+        response = json.loads((parent/"wire"/rid/"response.bin").read_bytes())
+        _check_refusal(label, rid, response, refused, code)
     preview, changed = result("preview"), result("move")
     require(len(set([*tokens, preview["snapshot_id"]])) == 3 and preview["snapshot_id"] == changed["snapshot_id"]
             and changed["update_stamp"] > preview["update_stamp"] and all(changed["mutation"].values())
