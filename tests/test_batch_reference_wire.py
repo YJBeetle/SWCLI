@@ -165,7 +165,15 @@ class ReferenceWireTests(unittest.TestCase):
                 self.assertNotIn("response", items[-1])
 
     def test_cli_reference_gate_with_proxy_and_readonly_reopen(self):
-        with tempfile.TemporaryDirectory() as tmp, daemon() as (endpoint, requests, responses):
+        def native_save_shape(index, reply):
+            if index == 3:
+                result = reply["result"]
+                for field in ("document", "document_after"):
+                    result[field].update(path=str(part), title="batch")
+                for field in ("document_id", "current", "active"):
+                    del result["document_after"][field]
+
+        with tempfile.TemporaryDirectory() as tmp, daemon(native_save_shape) as (endpoint, requests, responses):
             root = Path(tmp)
             part = root / "batch.SLDPRT"
             observed = []
@@ -197,6 +205,15 @@ class ReferenceWireTests(unittest.TestCase):
             self.assertEqual([r["parameters"] for r in requests],
                              [s.get("parameters", {}) for s in gate["REFERENCE_WIRE"]])
             self.assertEqual([r["expected_update_stamp"] for r in requests], [10, 11, 12])
+            self.assertNotIn("document_id", responses[-1]["result"]["document_after"])
+            for field, value in (("document_id", "d-others"), ("title", "wrong"), ("type", 2),
+                                 ("path", "other.SLDPRT"), ("modified", True)):
+                altered = deepcopy(received)
+                altered["receipts"][-1]["response"]["result"]["document_after"][field] = value
+                raw = [r["response"] for r in altered["receipts"]]
+                with self.subTest(field=field), self.assertRaises(RuntimeError):
+                    gate["verify_references"](altered, requests, raw,
+                                              dict(document_id=DOC, lease_id=LEASE, session_id="test"), 10)
             for field, value in (("parameters", COPY.parameters), ("session_id", "other"),
                                  ("lease_id", "other"), ("expected_update_stamp", 10)):
                 changed = deepcopy(requests)
