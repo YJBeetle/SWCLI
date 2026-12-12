@@ -22,6 +22,12 @@ def pose_host(app, *, isolated):
         _OWNER.reset(token)
 
 
+def _verify_files(recipe):
+    for key in ("source_file", "assembly_file"):
+        expected = recipe[key]
+        require(fingerprint(expected[0]) == expected, "generated files changed")
+
+
 def _pair(context, entry, values):
     registry, app = entry.assembly_targets, context.app
     require(_OWNER.get() is app and app is not None and native.read(app, "Visible") is False
@@ -33,7 +39,7 @@ def _pair(context, entry, values):
             and recipe["stamp"] == context.expected_update_stamp and registry.mate_mutation_generation == 0,
             "expected this session's newly generated free pair")
     source, assembly = recipe["source_file"], recipe["assembly_file"]
-    require(fingerprint(source[0]) == source and fingerprint(assembly[0]) == assembly, "generated files changed")
+    _verify_files(recipe)
     part = context.documents.resolve(recipe["source"], session_id=context.session_id)
     require(native.same(app, part.document, part.assembly_targets.document), "source identity changed")
     return part, assembly[0], source[0], recipe["part_stamp"], recipe["names"]
@@ -52,13 +58,17 @@ def run(context, values):
                                 document_id=context.document_id, expected_update_stamp=context.expected_update_stamp,
                                 lease_id=context.lease_id, operation=operation)
         reg = entry.assembly_targets
-        previous, reg.pose_ticket = reg.pose_ticket, None
+        previous = reg.pose_ticket
         token = "pm-" + secrets.token_hex(32) if preview else values["snapshot_id"]
         binding = (context.session_id, entry.document_id, context.lease_id, context.expected_update_stamp,
                    reg.mate_mutation_generation, values["target"], pose.FINAL)
         if not preview:
             require(previous is not None and previous[:2] == (token, binding) and time.monotonic() < previous[2],
                     "missing, consumed or stale move ticket", "AssemblyTargetStale")
+
+        # A superseded token must not revoke a later preview. Consume the
+        # matched token even if subsequent native checks or the setter fail.
+        reg.pose_ticket = None
 
         def live():
             reg.live()
@@ -67,6 +77,7 @@ def run(context, values):
 
         live()
         part, path, source, part_stamp, names = _pair(context, entry, values)
+        recipe = context.documents.pose_generation
         params = (app, entry.document, part.document, path, source, part_stamp, names)
         before = host.observe(*params, stamp=context.expected_update_stamp)
         if not preview:
@@ -76,6 +87,7 @@ def run(context, values):
         require(_pair(context, entry, values)[0] is part, "source registry changed before commit")
         host.verify_candidate(detached)
         require(host.observe(*params, stamp=context.expected_update_stamp, capture=pair) == before, "late pose drift")
+        _verify_files(recipe)
         live()
         stamp = context.expected_update_stamp
         transform = list(pose.FINAL)
@@ -91,6 +103,7 @@ def run(context, values):
             result.update(mutation=receipt["mutation"], cleanup_errors=[])
         result = _with_document(result, context.documents, entry, session_id=context.session_id)
         validate_operation_result(operation, result)
+        _verify_files(recipe)
         live()
         if preview:
             reg.pose_ticket = (token, binding, time.monotonic()+120, before)

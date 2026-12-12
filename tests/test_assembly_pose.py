@@ -1,4 +1,7 @@
 """Generated-only assembly motion, real daemon handler and mock native objects."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 from pathlib import Path
 import tempfile
 import math
@@ -12,6 +15,7 @@ from swcli.daemon.pose_generation import advance
 from swcli.hosts.windows_assembly_target_observation import AssemblyTargetObservationError
 from swcli.operation_schemas import validate_operation_request
 from swcli.sdk import Client
+from swcli.sdk.runtime import ProtocolError
 import test_component_transform as base
 
 
@@ -133,6 +137,68 @@ class PoseTests(TestCase):
                 self.assertFalse(self.call(token)["mutation"]["attempted"])
         self.asm.EditRebuild3.assert_not_called()
 
+    def test_stale_ticket_does_not_consume_latest_preview(self):
+        old = self.call()["snapshot_id"]
+        current = self.call()["snapshot_id"]
+        self.assertFalse(self.call(old)["mutation"]["attempted"])
+        self.assertTrue(self.call(current)["ok"])
+        self.assertFalse(self.call(current)["mutation"]["attempted"])
+        self.asm.EditRebuild3.assert_called_once()
+
+    def test_configuration_name_is_bound_even_without_stamp_change(self):
+        token = self.call()["snapshot_id"]
+        self.asm.GetConfigurationNames = ["Changed"]
+        self.asm.ConfigurationManager.ActiveConfiguration.Name = "Changed"
+        result = self.call(token)
+        self.assertFalse(result["mutation"]["attempted"])
+        self.asm.EditRebuild3.assert_not_called()
+
+    def test_rebuild_configuration_drift_preserves_attempt(self):
+        token = self.call()["snapshot_id"]
+
+        def change_configuration():
+            self.asm.GetConfigurationNames = ["Changed"]
+            self.asm.ConfigurationManager.ActiveConfiguration.Name = "Changed"
+            return self.rebuild()
+
+        self.asm.EditRebuild3.side_effect = change_configuration
+        result = self.call(token)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["mutation"]["may_have_changed"])
+        self.assertFalse(result["mutation"]["native_succeeded"])
+
+    def test_late_source_change_before_commit_rejects_without_setting(self):
+        from swcli.hosts import windows_assembly_pose as host
+        token = self.call()["snapshot_id"]
+        original = host.observe
+        initial = list(self.fx.moving.Transform2.ArrayData)
+
+        def swap(*args, **kwargs):
+            value = original(*args, **kwargs)
+            if kwargs.get("capture") is not None:
+                Path(self.part.GetPathName).write_bytes(b"late source change")
+            return value
+
+        with mock.patch.object(host, "observe", side_effect=swap):
+            result = self.call(token)
+        self.assertFalse(result["mutation"]["attempted"])
+        self.assertEqual(self.fx.moving.Transform2.ArrayData, initial)
+        self.asm.EditRebuild3.assert_not_called()
+
+    def test_file_drift_after_rebuild_cannot_publish_verified_pose(self):
+        token = self.call()["snapshot_id"]
+
+        def change_baseline():
+            Path(self.asm.GetPathName).write_bytes(b"other assembly")
+            return self.rebuild()
+
+        self.asm.EditRebuild3.side_effect = change_baseline
+        result = self.call(token)
+        self.assertFalse(result["ok"])
+        self.assertNotIn("transform", result)
+        self.assertTrue(all(result["mutation"].values()))
+        self.asm.EditRebuild3.assert_called_once()
+
     def test_superseded_and_expired(self):
         old = self.call()["snapshot_id"]
         self.call()
@@ -182,6 +248,74 @@ class PoseTests(TestCase):
                     "execute", dict(operation=name, parameters=values, request_id=verb, **ctx))["success"])
                 self.assertEqual(wire.call_args.args, (name, values))
             values["snapshot_id"] = result["snapshot_id"]
+
+    def check_frontends(self, name, result, *, ticket=None, valid=False):
+        ctx = dict(self.context, request_id="pose-reply")
+        session = ctx.pop("session_id")
+        reply = dict(api_version="swcli/v1", request_id=ctx["request_id"], success=result["ok"],
+                     duration_ms=1, result=result)
+        if not result["ok"]:
+            fault = result["error"]
+            reply["error"] = dict(code=fault["type"], message=fault["message"])
+        params = dict(target=self.fx.moving.Name2)
+        verb = name.split(".")[-1]
+        flags = []
+        if ticket:
+            params["snapshot_id"] = ticket
+            flags = ["--snapshot-id", ticket]
+        with mock.patch.object(cli, "call_daemon", return_value=reply) as wire, redirect_stdout(StringIO()) as out:
+            rc = cli.main(["--session", session, "--request-id", ctx["request_id"], "assembly", "pose", verb,
+                           "--target", params["target"], "--document", ctx["document_id"],
+                           "--if-update-stamp", "7", "--lease", ctx["lease_id"], "--json", *flags])
+        wire.assert_called_once()
+        command = json.loads(out.getvalue())
+        self.assertEqual(rc, 0 if valid and result["ok"] else 1)
+        with mock.patch.object(mcp, "call_daemon", return_value=reply) as wire:
+            bridge = mcp.DaemonBridge(session_id=session)
+            tool = bridge.call("execute", dict(operation=name, parameters=params, **ctx))
+        wire.assert_called_once()
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=reply) as wire:
+            method = getattr(Client(session_id=session).assembly.pose, verb)
+            if valid:
+                self.assertEqual(method(**ctx, **params).result, result)
+                self.assertEqual(command, dict(result, request_id=ctx["request_id"]))
+                self.assertEqual(tool, reply)
+            else:
+                with self.assertRaises(ProtocolError) as error:
+                    method(**ctx, **params)
+                self.assertTrue(error.exception.outcome_unknown)
+                self.assertFalse(command["ok"])
+                self.assertFalse(tool["success"])
+                for payload in (command, tool):
+                    self.assertTrue(payload["outcome_unknown"])
+                    self.assertNotIn("snapshot_id", payload)
+                    self.assertNotIn("result", payload)
+        wire.assert_called_once()
+
+    def test_frontends_bind_preview_and_move_replies_to_request(self):
+        preview = self.call()
+        token = preview["snapshot_id"]
+        moved = self.call(token)
+        self.check_frontends(pose.PREVIEW, preview, valid=True)
+        self.check_frontends(pose.MOVE, moved, ticket=token, valid=True)
+        self.check_frontends(pose.MOVE, preview, ticket=token)
+        self.check_frontends(pose.PREVIEW, moved)
+        for changes in (dict(target="other"), dict(session_id="other"), dict(snapshot_id="pm-"+"0"*64),
+                        dict(document=dict(moved["document"], document_id="d-999999")),
+                        dict(update_stamp=7, document=dict(moved["document"], update_stamp=7))):
+            with self.subTest(changes=changes):
+                self.check_frontends(pose.MOVE, dict(moved, **changes), ticket=token)
+        self.check_frontends(pose.PREVIEW, dict(preview, update_stamp=8,
+            document=dict(preview["document"], update_stamp=8)))
+
+    def test_frontends_preserve_real_partial_move_and_reject_swapped_failure(self):
+        token = self.call()["snapshot_id"]
+        self.asm.EditRebuild3.side_effect = RuntimeError("broken")
+        failed = self.call(token)
+        self.assertTrue(failed["mutation"]["may_have_changed"])
+        self.check_frontends(pose.MOVE, failed, ticket=token, valid=True)
+        self.check_frontends(pose.PREVIEW, failed)
+        self.check_frontends(pose.MOVE, dict(failed, action=pose.PREVIEW), ticket=token)
 
     def test_mutated_cylinder_and_lease_loss_during_staging(self):
         token = self.call()["snapshot_id"]

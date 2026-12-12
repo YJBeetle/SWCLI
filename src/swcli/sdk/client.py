@@ -14,7 +14,7 @@ from re import fullmatch
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from .. import PROTOCOL_VERSION
+from .. import PROTOCOL_VERSION, assembly_pose
 from ..daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint
 from ..daemon.timeouts import validate_timeout
 from ..file_transfer import FileTransferClient
@@ -305,7 +305,9 @@ class Client(GeneratedAPI):
             _envelope_validator("response").validate(response)
             if response["request_id"] != request_id:
                 raise ValueError("Daemon response request_id differs from the submitted ID")
-            if response["success"]:
+            if operation in assembly_pose.OPERATIONS:
+                assembly_pose.validate_reply(operation, response, envelope)
+            elif response["success"]:
                 validate_operation_result(operation, response["result"])
         except Exception as exc:
             raise ProtocolError(operation, request_id, response, exc) from exc
