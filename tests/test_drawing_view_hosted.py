@@ -43,7 +43,7 @@ class HostedViewTests(unittest.TestCase):
         self.fixture.views[0].PositionLocked = True
         self.fixture.views[2].UseSheetScale = 1
 
-    def make_case(self, folder, case, hashes, pid):
+    def make_case(self, folder, case, hashes, pid, *, single=False):
         folder.mkdir()
         identity = dict(pid=pid, image="short", creation_timestamp=42)
         save(folder / "offer.json", identity)
@@ -73,13 +73,15 @@ class HostedViewTests(unittest.TestCase):
                 for event, filename in (("save-part", fixture.runner.PART), ("save-drawing", fixture.runner.DRAWING)):
                     note(event, result=dict(ok=True, api_saved=True, save_attempted=True, save_errors=0,
                                             save_warnings=0, output=filename))
-                note("three-standard-views", result=dict(f.generated, ok=True))
+                if single:
+                    native_call("view-fixture", "CreateDrawViewFromModelView3", lambda: True)
+                note("single-right-view" if single else "three-standard-views", result=dict(f.generated, ok=True))
             else:
                 for name in (fixture.runner.PART, fixture.runner.DRAWING):
                     native_call("document-open", "SldWorks.OpenDoc7", lambda: None)
                     note("OpenDoc7.return", file=name, receipt=dict(api_errors=0, open_mode=dict(
                         actual="resolved", actual_read_only=True, view_only=False)))
-                fixture.study(f.app, f.doc, f.part, f.path, f.part_path, f.generated, note)
+                fixture.study(f.app, f.doc, f.part, f.path, f.part_path, f.generated, note, single=single)
         for count in (1, 0):
             note("CloseDoc.catalog", count=count)
         note("after-ExitApp", signaled=True, code=0)
@@ -87,7 +89,7 @@ class HostedViewTests(unittest.TestCase):
              host=dict(RevisionNumber="33.5.0", UserControl=True, Visible=True), fixture_sha256=hashes))
         return supervisor
 
-    def sample(self):
+    def sample(self, *, single=False):
         root = self.root
         evidence = root / "evidence"
         evidence.mkdir()
@@ -98,7 +100,7 @@ class HostedViewTests(unittest.TestCase):
             path.write_bytes(name.encode() * 64)
             hashes[name] = audit.digest(path)
         save(evidence / "fixture-sha256.json", hashes)
-        cases = {case: self.make_case(evidence / case, case, hashes, pid)
+        cases = {case: self.make_case(evidence / case, case, hashes, pid, single=single)
                  for pid, case in enumerate(("generate", "view-reader"), 47)}
         common = dict(source_commit="a"*40, image_sha256="b"*64, drawing_template_sha256="c"*64)
         save(evidence / "matrix.json", dict(common, cases=cases, scope="generated-drawing-view-read-only",
@@ -130,7 +132,8 @@ class HostedViewTests(unittest.TestCase):
             path.write_bytes(before)
         path = folder / "worker.stderr.log"
         before = path.read_bytes()
-        for data in (before.replace(b"PositionLocked", b"SetPosition"), before.splitlines()[0]):
+        for data in (before.replace(b"PositionLocked", b"SetPosition"),
+                     before.replace(b"GetSheetNames", b"Position.put"), before.splitlines()[0]):
             path.write_bytes(data)
             with self.assertRaises(ValueError):
                 audit.audit(*args)
@@ -138,6 +141,24 @@ class HostedViewTests(unittest.TestCase):
         (self.root / "fixtures" / fixture.runner.PART).write_bytes(b"drift")
         with self.assertRaisesRegex(ValueError, "fixture hashes"):
             audit.audit(*args)
+
+    def test_raw_types_are_checked_in_each_observation_and_final_snapshot(self):
+        args = self.sample()
+        path = self.root / "evidence" / "view-reader" / "worker.json"
+        original = path.read_bytes()
+        for occurrence in (0, 1, 2):
+            for field, bad in (("use_sheet_scale", 1.0), ("use_sheet_scale", True),
+                               ("use_parent_scale", 0.0), ("alignment", False),
+                               ("position_locked", 0), ("dependent_count", False),
+                               ("native_type", 6.0)):
+                with self.subTest(occurrence=occurrence, field=field, bad=bad):
+                    worker = audit.decode(original)
+                    rows = [r["view"] for r in worker["events"] if r["event"] == "view-read"]
+                    final = next(r["snapshot"] for r in worker["events"] if r["event"] == "view-preflight")
+                    (rows[2], rows[5], final["views"][2])[occurrence][field] = bad
+                    save(path, worker)
+                    with self.assertRaises(ValueError):
+                        audit.audit(*args)
 
     def test_wheel_bytes_and_strict_json(self):
         package = self.root / "swcli"

@@ -24,19 +24,44 @@ def _context(app, drawing, part, path, part_path, stamp):
     return dict(tabs=tabs, source=state)
 
 
-def _snapshot(app, drawing, part, context, generated, note):
+def single_layout(frame):
+    """Accept only one native right orientation on an A4 sheet without a format."""
+    require(len(frame["views"]) == 1, "expected one independent right view")
+    sheet = frame["sheet"]
+    props = numbers(sheet["properties"], 8, "single sheet")
+    require(props[0] == 6 and props[1] == 13 and props[4] == 0
+            and math.isclose(props[5], .297) and math.isclose(props[6], .210)
+            and sheet["format_path"] in ("", "*.drt") and sheet["format_available"] is False,
+            "expected landscape A4 with swDwgTemplateNone")
+    row = frame["views"][0]
+    transform = numbers(row["transform"], 16, "single view transform")
+    scale = numbers(row["scale"], 2, "single view scale")
+    require(min(scale) > 0 and math.isclose(transform[12], scale[0]/scale[1]), "single scale mismatch")
+    require(all(abs(a-b) <= 1e-9 for a, b in zip(transform, (0,0,1,0,1,0,-1,0,0))),
+            "not the right model orientation")
+    x, y = numbers(row["position"], 2, "single view position")
+    l, d, r, t = numbers(row["outline"], 4, "single view outline")
+    require(.010 < l < x < r < props[5]-.010 and .055 < d < y < t < props[6]-.010,
+            "single view enters margin or reserved title strip")
+
+
+def _snapshot(app, drawing, part, context, generated, note, *, single=False):
     frame = {}
     handles = _observe(drawing, frame)
     sheet = frame["sheet"]
     require(sheet["name"] == context["tabs"]["current_sheet"] == generated["sheet"]["name"],
             "generated sheet identity changed")
     require(sheet["projection"] == "third-angle", "expected third-angle projection")
-    standard_layout(frame, "third-angle")
+    count = 1 if single else 3
+    if single:
+        single_layout(frame)
+    else:
+        standard_layout(frame, "third-angle")
     names = [row["name"] for row in frame["views"]]
     require(all(isinstance(n, str) and n.strip() for n in names)
-            and len({n.casefold() for n in names}) == 3, "ambiguous view name")
+            and len({n.casefold() for n in names}) == count, "ambiguous view name")
     original = {row["name"]: row for row in generated["views"]}
-    require(len(generated["views"]) == 3 and set(original) == set(names), "generated views changed")
+    require(len(generated["views"]) == count and set(original) == set(names), "generated views changed")
     source = context["source"]
     require(source["configuration"] == generated["source"]["configuration"]
             and source["configuration"], "generated configuration changed")
@@ -138,7 +163,7 @@ def preflight(frame, *, sheet, view, position_m=None, ratio=None):
                 estimated_outline_m=projected, blocked_by=reasons, write_authorized=False)
 
 
-def study(app, drawing, part, path, part_path, generated, note):
+def study(app, drawing, part, path, part_path, generated, note, *, single=False):
     stamp = _get(drawing, "GetUpdateStamp")
     context = _context(app, drawing, part, path, part_path, stamp)
     sheet = _get(drawing, "GetCurrentSheet")
@@ -150,7 +175,7 @@ def study(app, drawing, part, path, part_path, generated, note):
         note("stale-stamp-rejected", expected_stamp=stamp + 1)
     else:
         raise RuntimeError("stale stamp accepted")
-    frame, views = _snapshot(app, drawing, part, context, generated, note)
+    frame, views = _snapshot(app, drawing, part, context, generated, note, single=single)
     targets = []
     for row in frame["views"]:
         x, y = row["position"]
@@ -159,9 +184,9 @@ def study(app, drawing, part, path, part_path, generated, note):
         targets.append(preflight(frame, **key, ratio=[row["scale"][0] * .9, row["scale"][1]]))
         require("outside-sheet" in preflight(frame, **key, position_m=[-1., -1.])["blocked_by"],
                 "off-sheet control unexpectedly accepted")
-    again, handles = _snapshot(app, drawing, part, context, generated, note)
+    again, handles = _snapshot(app, drawing, part, context, generated, note, single=single)
     require(again == frame and all(_same(app, a, b) for a, b in zip(views, handles))
             and _same(app, sheet, _get(drawing, "GetCurrentSheet")), "native view or sheet drift")
     require(_context(app, drawing, part, path, part_path, stamp) == context, "fixture state drift")
     note("view-preflight", context=context, snapshot=frame, targets=targets,
-         off_sheet_rejections=3, write_authorized=False)
+         off_sheet_rejections=len(views), write_authorized=False)
