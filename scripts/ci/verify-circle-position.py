@@ -1,13 +1,18 @@
 """Private one-shot front-plane hole experiment. Never accepts an input model."""
 
 import argparse
+from contextlib import redirect_stderr
+import ctypes
+from ctypes import wintypes
 import hashlib
 import importlib.util
 import json
 import math
+import os
 from pathlib import Path
 import time
 
+from swcli.hosts.native_trace import trace_native_request
 from swcli.hosts.windows import _com_value
 from swcli.hosts.windows_circle_positions import (
     create_circle_position_dimensions, inspect_reopened_circle, move_circle_axis,
@@ -148,28 +153,54 @@ def run_case(app, output, constants, plane, reverse, call, case, report, live, *
     case["success"] = True
 
 
+def session(pid):
+    query = ctypes.WinDLL("kernel32", use_last_error=True).ProcessIdToSessionId
+    query.argtypes = (wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
+    query.restype = wintypes.BOOL
+    value = wintypes.DWORD()
+    if not query(pid, ctypes.byref(value)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return value.value
+
+
 def run(output, swconst, image):
     import win32process
 
     handle = None
-    receipt = {"cad_exit": None, "success": False}
+    receipt = {"cad_exit": None, "success": False, "worker_pid": os.getpid(),
+               "worker_session": session(os.getpid())}
+    original_trace = os.environ.get("SWCLI_TRACE_NATIVE_CALLS")
+    os.environ["SWCLI_TRACE_NATIVE_CALLS"] = "1"
     launched = time.time()
 
     def admitted(app, *args, **kwargs):
         nonlocal handle
-        handle, identity = owned.capture(_com_value(app, "GetProcessID"), launched,
-                                         str(image), terminate_right=False)
-        receipt["cad"] = identity
+        pid = _com_value(app, "GetProcessID")
+        checked(type(pid) is int and pid > 0, "invalid claimed CAD process ID")
+        handle, identity = owned.capture(
+            pid, launched, str(image), terminate_right=False,
+            observe=lambda item: (output / "identity.json").write_text(
+                json.dumps(item, indent=2) + "\n", encoding="utf-8"))
+        receipt.update(cad=identity, cad_session=session(pid))
+        checked(receipt["cad_session"] == receipt["worker_session"]
+                and not owned.exited(handle), "CAD session differs or target already exited")
+        (output / "admission.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
         return run_case(app, *args, **kwargs)
 
     try:
-        rc = receipt["harness_exit"] = harness.run(
-            output, swconst, False, case_runner=admitted,
-            case_plan=[("circle", "front", False)], diagnostic_case="circle-position")
+        with (output / "native-call.jsonl").open("x", encoding="utf-8") as trace:
+            with redirect_stderr(trace), trace_native_request("circle-position", "private.circle-position"):
+                rc = receipt["harness_exit"] = harness.run(
+                    output, swconst, False, case_runner=admitted,
+                    case_plan=[("circle", "front", False)], diagnostic_case="circle-position")
         if handle is not None and owned.exited(handle):
             receipt["cad_exit"] = win32process.GetExitCodeProcess(handle)
-        receipt["success"] = rc == 0 and receipt["cad_exit"] == 0
+        receipt["success"] = rc == 0 and type(receipt["cad_exit"]) is int and receipt["cad_exit"] == 0
     finally:
+        if original_trace is None:
+            os.environ.pop("SWCLI_TRACE_NATIVE_CALLS", None)
+        else:
+            os.environ["SWCLI_TRACE_NATIVE_CALLS"] = original_trace
         if handle is not None:
             handle.Close()
         (output / "exit.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")

@@ -366,7 +366,9 @@ class GateTests(unittest.TestCase):
                 "sys.modules", win32process=NS(GetExitCodeProcess=lambda h: status)
             ), mock.patch.object(gate.harness, "run", harness), mock.patch.object(
                 gate.owned, "capture", return_value=(handle, {"pid": 9})
-            ), mock.patch.object(gate.owned, "exited", return_value=status is not None), mock.patch.object(
+            ), mock.patch.object(gate.owned, "exited", side_effect=[False, status is not None]), mock.patch.object(
+                gate, "session", return_value=17
+            ), mock.patch.object(
                 gate, "run_case"
             ):
                 root = Path(directory)
@@ -375,3 +377,32 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(receipt["cad_exit"], status)
                 self.assertEqual(receipt["harness_exit"], rc)
                 handle.Close.assert_called_once()
+                admission = json.loads((root / "admission.json").read_text())
+                self.assertEqual(admission["worker_session"], 17)
+                self.assertEqual(admission["cad_session"], 17)
+                trace = (root / "native-call.jsonl").read_text().splitlines()
+                self.assertEqual([json.loads(row)["phase"] for row in trace],
+                                 ["begin", "begin", "end", "end"])
+
+    def test_foreign_session_never_admitted(self):
+        import tempfile
+        gate = load_gate()
+        handle = mock.Mock()
+
+        def harness(*args, case_runner, **kwargs):
+            with self.assertRaisesRegex(RuntimeError, "session differs"):
+                case_runner(NS(GetProcessID=9))
+            return 1
+
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
+            "sys.modules", win32process=NS(GetExitCodeProcess=lambda h: 0)
+        ), mock.patch.object(gate.harness, "run", harness), mock.patch.object(
+            gate.owned, "capture", return_value=(handle, {"pid": 9})
+        ), mock.patch.object(gate.owned, "exited", return_value=True), mock.patch.object(
+            gate, "session", side_effect=(17, 2)
+        ), mock.patch.object(gate, "run_case") as run_case:
+            root = Path(directory)
+            self.assertEqual(gate.run(root, "swconst", "image"), 1)
+            run_case.assert_not_called()
+            self.assertFalse((root / "admission.json").exists())
+            handle.Close.assert_called_once()
