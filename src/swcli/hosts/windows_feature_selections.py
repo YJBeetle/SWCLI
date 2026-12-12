@@ -11,6 +11,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from .native_trace import native_call
 from .windows import _com_value, _error
+from .windows_capsule_depth import is_capsule
 from .windows_documents import _diagnose_features
 from .windows_feature_depth_profiles import (
     prepare_profiled_extrusion_depth_edit_windows_with_definition,
@@ -247,7 +248,7 @@ def _failure(result: Dict[str, Any], exc: Exception, warning: str = "") -> None:
 
 
 def observe_extrusion_selection_scope_windows_with_definition(
-    *, app: Any, document: Any, feature: Any
+    *, app: Any, document: Any, feature: Any, capsule_guard=None
 ) -> Tuple[Dict[str, Any], Optional[Any]]:
     """Own access/release, prove restored model state and return fresh data.
 
@@ -290,6 +291,10 @@ def observe_extrusion_selection_scope_windows_with_definition(
             )
         measured = _measurement(document)
         _healthy(document)
+        if is_capsule(before):
+            if capsule_guard is None:
+                raise _FeatureError("UnsupportedDepthProfile", "capsule requires a guarded 10 to 15 mm edit")
+            capsule_guard(before, measured, snapshot)
         ready, ready_edit, ready_foreground = _state(app, document)
         if (
             ready != snapshot
@@ -325,6 +330,8 @@ def observe_extrusion_selection_scope_windows_with_definition(
         result["scope"] = _selection_scope(
             app, document, definition, before["feature"]["kind"]
         )
+        if is_capsule(before) and result["scope"]["rollback_solid_body_count"] != 0:
+            raise _FeatureError("UnsupportedDepthBodyScope", "capsule must be the first solid boss")
     except Exception as exc:
         _failure(result, exc)
     finally:

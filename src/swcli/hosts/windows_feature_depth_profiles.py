@@ -11,6 +11,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from ..polygon_geometry import TOLERANCE_MM
 from .windows import _com_value
+from .windows_capsule_depth import capsule_geometry
 from .windows_dimensions import _DimensionError, _circle_geometry
 from .windows_feature_depth import prepare_extrusion_depth_edit_windows_with_definition
 from .windows_feature_inspection import (
@@ -101,6 +102,7 @@ def _profile_transform(sketch: Any):
 def _profile(app: Any, document: Any, feature: Any) -> Dict[str, Any]:
     profile, identities, sketch = _owned_profile(app, document, feature)
     segments = _array(_com_value(sketch, "GetSketchSegments"), "profile segments", 64)
+    transform = _profile_transform(sketch)
     try:
         if len(segments) == 1:
             _, radius, x, y, z = _circle_geometry(sketch)
@@ -135,6 +137,10 @@ def _profile(app: Any, document: Any, feature: Any) -> Dict[str, Any]:
                 "edges_mm": edges,
                 "area_mm2": abs(polygon.signed_area_mm2),
             }
+        elif len(segments) == 4 and any(
+            _integer(_com_value(item, "GetType"), "sketch segment type") == 1 for item in segments
+        ):
+            geometry = capsule_geometry(document, feature, profile, identities, sketch, transform)
         else:
             rectangle = observe_rectangle_profile(sketch)
             geometry = {
@@ -161,7 +167,6 @@ def _profile(app: Any, document: Any, feature: Any) -> Dict[str, Any]:
         raise _FeatureError(
             "FeatureObservationUnavailable", "native profile area is unrepresentable"
         )
-    transform = _profile_transform(sketch)
     # This is a current native identity fingerprint, never a persistent/public ID.
     return {
         "native_profile_id": _feature_id(profile),

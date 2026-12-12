@@ -723,7 +723,11 @@ swcli --session modeler feature cut-extrude "$SKETCH" --depth-mm 5 \
   --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
 ```
 
-Through-all cuts and depth edits exclude this profile. On failure, inspect
+The depth-edit candidate accepts only the centered sample above as a
+forward merged first and final boss, from 10 to 15 mm. Use its exact feature
+ID, explicit document, lease and refreshed stamp. See the
+[depth check](docs/design/contour-depth-check.md) for commands and evidence.
+Through-all cuts remain unsupported for this profile. On failure, inspect
 the document and any surviving sketch before retrying. See the
 [contour guide](docs/design/mixed-contour-sketch.md) for SDK, MCP and the
 broader offline preview.

@@ -1859,12 +1859,37 @@ def feature_set_depth(
         raise RuntimeError("document registry is unavailable")
     feature_id = values["feature_id"]
     feature = context.documents.resolve_feature(context.entry, feature_id)
+
+    capsule = False
+
+    def check_target(stamp, *, initial):
+        nonlocal capsule
+        capsule = True
+        if (context.document_id != context.entry.document_id or not context.lease_id
+                or context.expected_update_stamp is None):
+            raise DocumentUpdateConflict("capsule depth requires explicit document, lease and update stamp")
+        entry = context.documents.resolve(context.document_id, session_id=context.session_id)
+        if entry is not context.entry or context.documents.resolve_feature(entry, feature_id) is not feature:
+            raise DocumentUpdateConflict("capsule document or feature binding changed")
+        state = context.documents.describe(entry, session_id=context.session_id)
+        if (not state["active"] or state["update_stamp"] != stamp
+                or (initial and context.expected_update_stamp != stamp)):
+            raise DocumentUpdateConflict("capsule document changed during depth edit")
+        context.documents.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id)
+
     native = set_extrusion_depth_windows(
         app=context.app,
         document=context.entry.document,
         feature=feature,
         depth_mm=values["depth_mm"],
+        check_target=check_target,
     )
+    if capsule and native["mutation"]["staging_attempted"] and context.entry.entities is not None:
+        try:
+            context.entry.entities.retire_scope()
+        except Exception as exc:
+            native["ok"] = False
+            native.setdefault("error", {"type": "FeatureFinalizationFailed", "message": str(exc)})
     return feature_depth_result(native, feature_id)
 
 

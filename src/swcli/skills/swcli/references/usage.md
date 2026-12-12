@@ -465,8 +465,22 @@ swcli --session modeler feature cut-extrude "$SKETCH" --depth-mm 5 \
 ```
 
 Check rebuild diagnostics and measure the solid before any authorized save.
-Do not request through-all or depth edits for this profile. On failure,
-inspect the document and any surviving sketch handle before another write.
+Through-all remains unsupported. The development depth candidate accepts
+only the centered profile shown above, as the first solid and final feature,
+with forward merged blind depth 10 mm and target 15 mm. Use the exact boss
+ID from creation or a fresh `feature list` after writable reopen. Verify the
+feature and geometry first. Supply the explicit document, lease and a current
+stamp. Public Windows validation is pending.
+
+```bash
+swcli --session modeler feature set-depth "$BOSS" --depth-mm 15 \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+A successful result must show a committed rebuild, depth 15 mm and volume
+about 4178.097245 mm³. No other target, equal-depth request or blind cut
+qualifies for this capsule edit. On failure inspect the mutation flags and
+the model before any further write.
 
 ### Parameterized rectangle
 
@@ -721,7 +735,9 @@ The setter supports writable, single-configuration parts with one solid, an
 exact absorbed profile and a simple one-direction solid blind boss/cut.
 Supported profiles are a full circle or axis-aligned rectangle. Starting in
 a14, a simple triangle or six-edge axis-aligned concave L also qualifies when
-its native sketch has exactly one closed contour and no construction segments. Equations/design tables, ongoing edits,
+its native sketch has exactly one closed contour and no construction segments.
+The [horizontal capsule](#horizontal-capsule) candidate is limited to the exact
+10 to 15 mm transition described above. Equations/design tables, ongoing edits,
 suppression/freeze/rollback, thin/draft/nonblind/reference-start features,
 explicit direction/contour references and unsupported body scopes are refused,
 not removed or silently normalized. A supported depth read is not permission

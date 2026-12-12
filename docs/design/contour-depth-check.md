@@ -1,12 +1,64 @@
-# Private depth check for one front-plane capsule
+# Depth editing for one front-plane capsule
 
 The [Windows creation run](../verification/next-native-2026-12-12.md)
 already covers a 10 mm blind extrusion and its same-process read-only reopen.
 The [creation suite](mixed-contour-sketch.md) also has separate cases for a
 translated profile and a cut. This experiment isolates one depth change.
-The public `feature.set-depth` implementation still classifies four segments
-through its rectangle guard. The synthetic capsule must yield
-`UnsupportedDepthProfile` before selection access, staging or commit.
+The public candidate extends the existing `feature.set-depth` operation.
+It accepts only the centered fixture as the first solid and final feature,
+with forward merged blind depth 10 mm and requested depth 15 mm.
+A translated sketch, another radius or span, a cut, a following feature or
+any other depth transition is outside this experiment.
+
+## Public invocation
+
+Use one interface per change. Set `BOSS` from the extrusion result or a fresh
+`feature list` after writable reopen. Check the feature, its absorbed sketch
+and the document before editing. Use the explicit document ID, active lease
+and current update stamp from the same session.
+
+```bash
+swcli --session modeler feature set-depth "$BOSS" --depth-mm 15 \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+The SDK call is `client.feature.set_depth(feature_id=boss, depth_mm=15,
+document_id=doc, lease_id=lease, expected_update_stamp=stamp)`. MCP uses
+`execute` with operation `feature.set-depth`, parameters `feature_id` and
+`depth_mm`, and the same document, lease, stamp and session context.
+Selection access can advance the stamp. Refresh it after every attempt.
+Check `mutation`, `selection_checks`, the rebuilt depth and measured geometry.
+The command never saves or retries a change.
+
+## Windows evidence
+
+The **private** run at `6e1a6af364cd254b3e34dea4073bc80ab006f0d8` used
+SOLIDWORKS 33.5.0 in a Windows ARM64 VM. Writer PID 4436 changed the boss
+once and saved it. Reader PID 9964 reopened the saved bytes read-only.
+Both measured 4178.097245 mm³, 1628.318531 mm² and centroid (0, 0, 7.5) mm
+within the stated tolerances. Both CAD processes, worker and launcher exited
+0 without forced cleanup. The two direct parents were the primary front plane
+and the absorbed sketch. The archive records these SHA-256 values.
+
+- Archive `v03-depth-6e1a6af364cd-01-original.zip` — `a590a1f84c6879659ebe0502250969e293524376899b7b420a8e1f084d6a8c3b`
+- Wheel — `36827ca7059144a31181fd7983a218c0fc9ccbe5b685dd005b3b5e539ec68894`
+- Part — `e99481b2d0212d5d642169691c2e7df2886f8ed56e8ea35b733192c5a099e04b`
+
+Public native validation is pending. On an exclusive hosted x64 Windows runner
+with the reviewed wheel and MCP dependencies installed, run once under the
+job timeout and retain the whole output directory.
+
+```powershell
+python -I scripts/ci/verify-public-contour-depth.py --output "$env:RUNNER_TEMP/public-contour-depth"
+```
+
+Three new parts exercise CLI, typed SDK and MCP in the same owned daemon.
+The SDK case first saves and reopens the original writable part to require
+fresh feature discovery. All three edited parts are reopened read-only in
+that daemon. Each edit must have one matching setter, scope assignment,
+commit and rebuild pair in the native trace. Check the final report for
+independent numeric CAD and daemon exits. The portable checks are
+`PYTHONPATH=src:tests python -m unittest test_public_capsule_depth`.
 
 ## Available offline
 
@@ -21,8 +73,8 @@ Run the mocks from the checkout with
 The fixed CCW fixture has centers (−10, 0) and (10, 0) mm and radius 5 mm.
 Both native reads must resolve the exact live extrusion, the same absorbed
 profile and its owner, and exactly two direct parents including the primary
-front plane. The historical reopen records parent IDs [2, 42]. Identifying the
-non-profile parent by native plane geometry is a new hypothesis to test. Stop if
+front plane. The historical reopen records parent IDs [2, 42]. The depth probe resolves the
+non-profile parent by native plane geometry. Stop if
 the actual parent set differs. Never infer a plane from those IDs or names.
 
 Check the native closed loop, two tangent lines, two oriented semicircles,
@@ -33,7 +85,7 @@ Increasing d from 10 to 15 must increase volume by 5A and move the centroid
 2.5 mm in +Z. Each stage checks absolute predictions independently.
 The historical archive confirms these geometry checks at d = 10 only.
 
-## Private Windows entry, not executed
+## Private Windows reproduction
 
 On an exclusive hosted Windows runner with the reviewed wheel installed,
 invoke once from the approved checkout. Use a fresh directory within the
@@ -81,6 +133,4 @@ The simulated two-host lifecycle checks sequencing and assertions only.
    worker, CAD and supervisor exits separately. Forced or missing exits and
    partial files fail the experiment.
 
-A successful experiment would cover this generated boss only. Arbitrary
-opened sketches, inferred contour families, cuts, multiple configurations
-and public depth editing need independent evidence.
+The private experiment covers only this generated boss.
