@@ -1,5 +1,6 @@
 """Contracts for operation results, distinct from transport error envelopes."""
 
+from . import circle_position
 from copy import deepcopy
 from functools import lru_cache
 import json
@@ -1753,6 +1754,41 @@ _RECTANGLE_SIZE_VERIFICATION = deepcopy(
 )
 _RECTANGLE_SIZE_VERIFICATION["properties"]["actual"] = _RECTANGLE_SIZE_GEOMETRY
 _LINEAR_PAIR = _object({kind: _linear_dimension(kind) for kind in ("width", "height")})
+def _circle_position_fields(action):
+    roles = circle_position.ROLES
+    geometry = _object({role: NUMBER for role in roles}, roles)
+    dimensions = {}
+    for role in roles:
+        descriptor = {
+            "kind": {"const": role}, "value": NUMBER, "unit": {"const": "millimeter"},
+            "native_name": {"type": "string", "minLength": 1}, "read_only": BOOL,
+            "driven_state": {"const": 2}, "configuration": {"type": "string", "minLength": 1},
+        }
+        dimensions[role] = _object(descriptor, tuple(descriptor))
+    fields = {
+        "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
+        "dimensions": _object(dimensions, roles), "geometry_mm": geometry,
+        "configuration": STRING, "update_stamp": INTEGER, "metrics": _FEATURE_DEPTH_METRICS,
+    }
+    if action != circle_position.DISCOVER:
+        fields.update(before_mm=geometry, modification_may_have_happened={"const": True})
+    if action == circle_position.MOVE:
+        fields.update(axis={"enum": ["x", "y"]}, value_mm=NUMBER,
+                      native_status={"type": ["integer", "boolean", "null"]},
+                      rebuilt=BOOL, needs_rebuild=INTEGER, diagnostics=DIAGNOSTICS)
+    required = ("document", "session_id", *fields)
+    if action == circle_position.CREATE:
+        fields["created"] = _object({role: dimensions[role] for role in roles[1:]})
+        fields["cleanup_errors"] = {"type": "array", "items": _object(
+            {"stage": STRING, "message": STRING}, ("stage", "message"))}
+        required += ("created",)
+    return fields, required
+
+
+for _position_action in circle_position.OPERATIONS:
+    _RESULT_FIELDS[_position_action] = _circle_position_fields(_position_action)
+
+
 _RESULT_FIELDS["sketch.dimension-rectangle"] = (
     {
         "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
@@ -2715,6 +2751,15 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                 }
             },
         )
+    if name in circle_position.OPERATIONS:
+        checks = {"document": {"required": ["document_id", "active"]}}
+        if name == circle_position.CREATE:
+            checks["created"] = {"required": ["center_x", "center_y"]}
+            checks["cleanup_errors"] = {"maxItems": 0}
+        if name == circle_position.MOVE:
+            checks.update(native_status={"const": 0}, rebuilt={"const": True}, needs_rebuild={"const": 0},
+                          diagnostics={"properties": {"healthy": {"const": True}, "truncated": {"const": False}}})
+        schema["then"]["properties"] = checks
     if name == "sketch.dimension-rectangle":
         verified = {
             "properties": {
@@ -3829,6 +3874,11 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name in circle_position.OPERATIONS and result["ok"]:
+        try:
+            circle_position.verify_success(name, result)
+        except (TypeError, ValueError, OverflowError, KeyError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name in ("drawing.detail", "drawing.detail-create", "drawing.detail-label-set",
                 "drawing.section", "drawing.section-create") and result["ok"] is True:
         create = name.endswith("-create")

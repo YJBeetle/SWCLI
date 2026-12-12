@@ -100,6 +100,7 @@ class DocumentEntry:
     feature_ids_by_native_id: Dict[int, str] = field(default_factory=dict)
     entities: Optional[EntityRegistry] = None
     assembly_targets: Optional[AssemblyTargetRegistry] = None
+    circle_positions: Dict[str, Any] = field(default_factory=dict)
     calibrated_sheet_metal_template: bool = False
 
 
@@ -440,6 +441,7 @@ class DocumentRegistry:
             )
             if not any(token in item.sketches for item in self._entries.values()):
                 if expired_id is not None:
+                    entry.circle_positions.pop(expired_id, None)
                     del entry.sketches[expired_id]
                     del entry.sketch_ids_by_native_id[native_id]
                     for dimension_id in entry.dimensions_by_sketch.pop(expired_id, {}):

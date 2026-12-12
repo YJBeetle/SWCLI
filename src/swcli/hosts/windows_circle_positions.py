@@ -1,8 +1,8 @@
-"""Private positive-quadrant hole-position experiment on one owned STA.
+"""Native positive-quadrant hole positioning on one owned STA.
 
 Only the generated, unsaved front-plane fixture may be edited. The caller
 retains the native handles from creation through both edits. Fresh discovery
-after read-only reopen confers no edit authority. No public operation is wired.
+after read-only reopen confers no edit authority.
 """
 
 from __future__ import annotations

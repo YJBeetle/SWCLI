@@ -1919,6 +1919,55 @@ def sketch_fix_center(
     return result
 
 
+def _circle_position(context, values):
+    from ..circle_position import CREATE, MOVE, verify_success
+    from ..hosts.windows_positioned_hole import position_hole
+
+    documents, entry = context.documents, context.entry
+    if documents is None or entry is None:
+        raise RuntimeError("document registry is unavailable")
+    action, sketch_id = context.operation, values["sketch_id"]
+    diameter = None
+    if action == CREATE:
+        item = documents.resolve_dimension(entry, values["diameter_id"])
+        if (item.sketch_id, item.kind, item.profile_kind) != (sketch_id, "diameter", "circle"):
+            raise UnsupportedDimensionKind("expected the exact registered circle diameter")
+        diameter = item.dimension
+    result, binding = position_hole(
+        app=context.app, document=entry.document, feature=documents.resolve_sketch(entry, sketch_id),
+        action=action, expected_stamp=context.expected_update_stamp, diameter=diameter,
+        binding=entry.circle_positions.get(sketch_id), axis=values.get("axis"), value_mm=values.get("value_mm"),
+    )
+    result["sketch_id"] = sketch_id
+    try:
+        _with_document(result, documents, entry, session_id=context.session_id)
+        if result["ok"]:
+            verify_success(action, result)
+            if action == CREATE:
+                entry.circle_positions[sketch_id] = binding
+    except Exception as exc:
+        result["ok"] = False
+        result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})
+    if action == MOVE and not result["ok"] and result.get("modification_may_have_happened"):
+        entry.circle_positions.pop(sketch_id, None)
+    return result
+
+
+@_register_handler
+def sketch_dimension_circle_position(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return _circle_position(context, values)
+
+
+@_register_handler
+def dimension_set_circle_position(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return _circle_position(context, values)
+
+
+@_register_handler
+def dimension_discover_circle_position(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return _circle_position(context, values)
+
+
 @_register_handler
 def sketch_dimension_diameter(
     context: OperationContext, values: Dict[str, Any]
