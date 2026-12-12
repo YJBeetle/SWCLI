@@ -135,7 +135,14 @@ def read_model(sent: BatchStep, result: dict[str, Any], session_id: str) -> _Val
         return str(sketch["sketch_id"])
     feature, depth = result["feature"], _size(params["depth_mm"])
     bodies = result["bodies"]
-    solid_count = sum(item["type"]["name"] == "solid" for item in bodies["items"])
+    diagnostics = result["diagnostics"]
+    solid_count = 0
+    for item in bodies["items"]:
+        body_type = item["type"]
+        is_solid = body_type["code"] == 0
+        if is_solid != (body_type["name"] == "solid"):
+            raise ValueError("extrusion body type code and solid classification disagree")
+        solid_count += int(is_solid)
     if (result["sketch_id"] != params["sketch_id"] or not feature["name"].strip()
             or not fullmatch(r"f-[a-z0-9]{6}", feature["feature_id"])
             or feature["type"] not in ("Boss", "Extrusion", "BaseBody")
@@ -145,7 +152,7 @@ def read_model(sent: BatchStep, result: dict[str, Any], session_id: str) -> _Val
             or geometry["both_directions"] or geometry["end_condition"] != 0
             or not bodies["applicable"] or bodies["count"] != len(bodies["items"])
             or geometry["solid_body_count"] != solid_count or solid_count < 1
-            or result["diagnostics"]["truncated"]):
+            or diagnostics["truncated"] or diagnostics["issue_count"] != 0 or diagnostics["issues"]):
         raise ValueError("extrusion receipt differs from the referenced sketch or boss")
     return _Boss(feature["feature_id"], feature["name"], feature["type"], depth,
                  doc["update_stamp"], doc["path"], doc["title"])
