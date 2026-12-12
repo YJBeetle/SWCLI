@@ -28,13 +28,43 @@ before and after observation. Record application exit separately. Reject a stale
 stamp, a background document and a writable document without changing state.
 A successful list provides no guarantee that tables render in PDF output.
 
-## First assembly probe to plan
+## Private concentric alignment probe
 
 The list result contract permits one anti-aligned coincident mate. It does not
-admit anti-aligned concentric mates. Use two independently identified cylindrical
-faces on a saved pair of components. Compare an aligned control with an
-anti-aligned specimen in the same configuration. Require endpoint ownership,
-axis direction in assembly coordinates, native alignment and stable component
-identity across read-only reopen. Retain a negative control with swapped or
-ambiguous component identities. Do not generalize the existing coincident
-exception or expose an alignment write from a read-only result.
+admit anti-aligned concentric mates. The read adapter rejects that combination
+both in MateGroup and in the component GetMates cross-check. Neither public
+gate changes here. The historical [native37 face census](../verification/assembly-mates-mate37-complete-readonly-success-2026-11-15.md)
+and the separate anti-aligned plane read do not verify reversed cylinders.
+
+On the owning STA, call `scripts/ci/gate_support/concentric_mate_inventory.py`
+with two distinct saved assembly copies. One must contain a single aligned
+concentric mate and the other a single anti-aligned concentric mate. Use the
+same source part bytes, configuration and source cylinder on both copies.
+Each assembly needs two distinct instances, one fixed and one floating, with
+one unambiguous cylindrical face on each. Rotation must be unlocked. Confirm expected
+paths, file hashes and instance names independently before opening.
+
+1. With the active assembly and source already clean and actually read-only,
+   call `observe(app, document, assembly_path=asm, source_path=part,
+   expected_stamp=stamp, configuration=config, component_names=(fixed, floating),
+   expected_alignment=alignment)`. Use the explicit value `aligned` or
+   `anti-aligned`. Save the JSON observation and retain the private witness
+   in memory. No COM objects are returned.
+2. Close both documents under the external supervisor and record the empty
+   catalog. Reopen the very same copies read-only and supply their independently
+   read new stamp plus `previous=witness`. Verify the previous feature and
+   each exact assembly-context face against the new native census. Persistent
+   reference bytes are resolved rather than compared for byte stability.
+   The probe cannot prove that the caller closed or reopened a document.
+3. Run `compare_controls(aligned, anti)` on the two second observations. Check
+   the signed axis dot products (+1 and −1) and radial separation alongside
+   the three native mate observations. Signs only apply to these matching
+   source cylinders. Capture final file hashes, native call traces, cleanup
+   and numeric CAD and worker exits separately. Exercise a stale stamp and
+   swapped component identities without making any CAD writes.
+
+The portable controls in `tests/test_concentric_mate_inventory.py` simulate
+native objects. Windows receipts for this pair are still pending. Before any
+public read change, review the two native inventory paths and result schema,
+then verify CLI, SDK and MCP reads and their refusal cases. No alignment write
+or suppression path is authorized by this diagnostic.
