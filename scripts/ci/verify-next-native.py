@@ -107,12 +107,16 @@ def drawing(app, output, constants, plane, reverse, call, case, report, live, **
 
 
 if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from gate_support.concentric_fixture import probe as concentric
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--generate", required=True, choices=("contour", "drawing"))
+    parser.add_argument("--generate", required=True, choices=("contour", "drawing", "concentric"))
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     image = Path(runner.owned.EXPECTED_CI_IMAGE)
     args.output.mkdir()
     raise SystemExit(runner.run(args.output.resolve(), image.with_name("swconst.tlb"), image,
-                                scenario={"drawing": drawing, "contour": contour}[args.generate],
+                                scenario={"drawing": drawing, "contour": contour, "concentric": concentric}[args.generate],
                                 label=args.generate))
