@@ -68,6 +68,29 @@ class ViewStudy(unittest.TestCase):
         self.assertEqual(self.views[0].Position, [.07, .08])
         self.assertEqual(self.views[0].ScaleRatio, [2, 1])
 
+    def test_sheet_scale_native_boolean_and_integer_bindings(self):
+        # Hosted 48989239460 returned a boolean for the 2:1 front view.
+        front = self.views[0]
+        front.Type, front.GetAlignment = 7, 1
+        front.GetDependentViewCount = lambda *args: 2
+        for flag in (True, False, 1, 0):
+            with self.subTest(flag=repr(flag)):
+                front.UseSheetScale = flag
+                move, scale = self.run_study()["targets"][:2]
+                self.assertEqual(move["blocked_by"], ["dependent-views", "alignment"])
+                self.assertEqual("inherited-scale" in scale["blocked_by"], bool(flag))
+                self.assertFalse(scale["write_authorized"])
+        for flag in (1.0, -1, 2, "true", None):
+            with self.subTest(flag=repr(flag)), self.assertRaises(RuntimeError):
+                front.UseSheetScale = flag
+                self.run_study()
+
+        front.UseSheetScale = True
+        front.ScaleDecimal, front.ScaleRatio = 1., [1, 1]
+        front.ModelToViewTransform.ArrayData[12] = 1.
+        with self.assertRaisesRegex(RuntimeError, "sheet scale differs"):
+            self.run_study()
+
     def test_locked_inherited_and_derived_are_observable_but_blocked(self):
         front, top, right = self.views
         front.GetAlignment = 1

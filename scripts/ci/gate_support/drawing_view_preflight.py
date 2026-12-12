@@ -68,7 +68,7 @@ def _snapshot(app, drawing, part, context, generated, note):
         require(type(row["native_type"]) is int and type(row["position_locked"]) is bool
                 and type(row["alignment"]) is int and row["alignment"] in range(4)
                 and type(row["dependent_count"]) is int and row["dependent_count"] in range(3)
-                and type(row["use_sheet_scale"]) is int and row["use_sheet_scale"] in (0, 1)
+                and type(row["use_sheet_scale"]) in (int, bool) and row["use_sheet_scale"] in (0, 1)
                 and type(row["use_parent_scale"]) in (int, bool) and row["use_parent_scale"] in (0, 1),
                 "invalid native view constraints")
         decimal = numbers([row["scale_decimal"]], 1, "scale decimal")[0]

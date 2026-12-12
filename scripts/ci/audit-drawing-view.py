@@ -136,6 +136,8 @@ def frames(generated, events):
         prior = original[row["name"]]
         expect(row, role=prior["role"], configuration=source["configuration"])
         check(ntpath.normcase(row["path"]) == ntpath.normcase(source["path"]), "reference")
+        for field in ("use_sheet_scale", "use_parent_scale"):
+            check(type(row[field]) in (bool, int) and row[field] in (0, 1), "scale inheritance flag")
         a, b = row["scale"]
         check(min(a, b) > 0 and math.isclose(row["scale_decimal"], a/b)
               and math.isclose(row["transform"][12], a/b), "view scale")
