@@ -245,11 +245,11 @@ def _descriptor(
 ) -> Dict[str, Any]:
     """Read length facts for an explicitly verified kind, never infer its role.
 
-    Callers establish native type, exact ownership and profile geometry. Width
-    and height are internal adapter roles, not new public dimension support.
+    Callers establish native type, exact ownership and profile geometry. Linear
+    roles are internal adapter metadata, not new public dimension support.
     Unknown native controls never imply writable.
     """
-    if kind not in ("diameter", "width", "height"):
+    if kind not in ("diameter", "width", "height", "center_x", "center_y"):
         raise ValueError("unsupported length dimension kind")
     configuration = _configuration(document)
     driven_state = _integer(dimension, "DrivenState")
