@@ -14,6 +14,9 @@ import sysconfig
 import time
 from ctypes import wintypes
 
+if __name__ == "__main__" and sys.flags.isolated:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from gate_support.unit_owned_native import capture, terminate
 
 
@@ -398,11 +401,11 @@ def complete_observation(record, worker):
             and not worker.get("first_error"))
 
 
-def retain_worker_cad(proposal, worker_pid, launched, image):
+def retain_worker_cad(proposal, worker_pid, launched, image, *, observe=None):
     pid = proposal.get("pid")
     require(type(pid) is int and pid > 0, "invalid offered CAD PID")
     require(session(pid) == session(worker_pid), "offered CAD session differs")
-    handle, observed = capture(pid, launched, str(image))
+    handle, observed = capture(pid, launched, str(image), observe=observe)
     if proposal != observed:
         handle.Close()
         raise RuntimeError("worker and supervisor CAD identity differ")
@@ -423,7 +426,15 @@ def run_case(args, case, base):
                "--output", str(out), "--fixtures", str(args.fixtures),
                "--expected-image", str(args.expected_image), "--drawing-template", str(args.drawing_template),
                "--admission", str(admission)]
-    spawn = {}
+    view = getattr(args, "view_preflight", False)
+    if view:
+        command[1:3] = ["-I", "-B"]
+        command.append("--view-preflight")
+    spawn = {"env": {**os.environ, "SWCLI_TRACE_NATIVE_CALLS": "1"}} if view else {}
+    if view and sys.prefix != sys.base_prefix:
+        command[0] = sys._base_executable
+        spawn["env"]["__PYVENV_LAUNCHER__"] = sys.executable
+        command.extend(("--view-venv", sys.prefix))
     chinese_python = getattr(args, "chinese_python", None)
     if chinese_python is not None:
         supervisor_pid = os.getpid()
@@ -446,7 +457,11 @@ def run_case(args, case, base):
                         offer = out / "offer.json"
                         if handle is None and offer.is_file():
                             proposal = load(offer)
-                            handle, identity = retain_worker_cad(proposal, child.pid, launched, args.expected_image)
+                            evidence = {}
+                            if view:
+                                evidence["observe"] = lambda data: persist(out / "identity.json", data)
+                            handle, identity = retain_worker_cad(
+                                proposal, child.pid, launched, args.expected_image, **evidence)
                             record["cad_identity"] = identity
                             record["cad_machine"] = validate_native_x64(machine_type(handle))
                             if chinese_python is not None:
@@ -503,8 +518,18 @@ def main(argv=None):
     parser.add_argument("--source-manifest-sha256", help="externally approved source package manifest SHA-256")
     parser.add_argument("--admission", type=Path)
     parser.add_argument("--worker-parent-pid", type=int)
+    parser.add_argument("--view-venv", type=Path)
     args = parser.parse_args(argv)
     if args.worker:
+        if args.view_preflight:
+            from swcli.hosts.native_trace import trace_native_request
+            require(args.case in ("generate", "view-reader"), "invalid view probe phase")
+            if args.view_venv:
+                require(args.view_venv.samefile(sys.prefix) and Path(sysconfig.get_path("purelib")).resolve()
+                        .is_relative_to(args.view_venv.resolve()), "view worker venv mismatch")
+            require(os.environ.get("SWCLI_TRACE_NATIVE_CALLS") == "1", "missing view trace switch")
+            with trace_native_request("plate-" + args.case, "private.view." + args.case):
+                return observe_case(args)
         return observe_case(args)
     require(sys.platform == "win32" and sys.version_info[:2] == (3, 14)
             and (args.chinese_hole_table or os.environ.get("RUNNER_ARCH") == "X64"),

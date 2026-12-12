@@ -38,3 +38,26 @@ The screen conservatively blocks derived views, base views with dependents,
 locked positions and any [alignment restrictions](https://help.solidworks.com/2025/english/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swViewAlignment_e.html).
 It also blocks scaling when inherited. Numeric equality with the sheet
 ratio alone does not establish [UseSheetScale](https://help.solidworks.com/2021/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~UseSheetScale.html).
+
+## Hosted full job
+
+For a reviewed manual run on main, insert the steps in
+`scripts/ci/windows/hosted-view.steps.yml` after the wheel install in
+`solidworks-e2e`. Keep the exact workflow_dispatch, branch and full-profile
+conditions. The fragment selects x64 CPython 3.14 without altering PATH,
+creates an unactivated venv outside the upload root and installs the single
+package-job wheel. The existing full interpreter can be 3.12. The wrapper
+uses the installation's `data/templates/gb.drwdot`, verifies the loaded
+packages and checks every installed wheel payload under `swcli/`.
+
+Verify the source run and original ZIP digest separately. Extract
+`swcli-v03-view-RUN_ID` into a fresh directory and retain the matching
+`swcli-dist` wheel outside it. Use the auditor from the reviewed checkout.
+
+```powershell
+python -I -B scripts/ci/audit-drawing-view.py $extracted --head $commit --wheel $wheel --run-id $runId
+```
+
+The audit checks the two workers, CAD identity and exits, call boundaries,
+fixture hashes, six target calculations and refusals. The reader writes
+diagnostics only. The result does not authorize view editing.
