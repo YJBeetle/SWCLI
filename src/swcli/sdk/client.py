@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from functools import lru_cache
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import os
 from pathlib import Path
@@ -21,6 +21,7 @@ from ..file_transfer import FileTransferClient
 from ..operation_schemas import OPERATION_CATALOG, validate_operation_request
 from ..protocol import load_schema
 from ..result_schemas import validate_operation_result
+from ..secure_transport import ClientSecurity
 from ._generated import GeneratedAPI
 from .runtime import JSONValue, ProtocolError, Response, TLSConfig, TransportError
 
@@ -53,6 +54,12 @@ class BatchReceipt:
     status: Literal["succeeded", "failed", "outcome_unknown", "not_executed"]
     response: Optional[Response[JSONValue]] = None
     error: Optional[Exception] = None
+
+
+@dataclass(frozen=True)
+class _ReferenceTransport:
+    endpoint: str
+    security: ClientSecurity
 
 
 class WorkspaceFiles:
@@ -139,8 +146,11 @@ class Client(GeneratedAPI):
                 raise ValueError("batch step parameters must be an object")
             snapshot.append(BatchStep(step.operation, deepcopy(dict(step.parameters)), step.expected_update_stamp))
         references = None
+        transport = None
         if any(isinstance(value, dict) and "$ref" in value
                for step in snapshot for value in step.parameters.values()):
+            endpoint = self.endpoint
+            parse_endpoint(endpoint)
             references = prepare_references(snapshot, request_ids=[str(uuid.uuid4()) for _ in snapshot],
                                             document_id=document_id, session_id=self.session_id)
             if snapshot[0].expected_update_stamp not in (None, expected_update_stamp):
@@ -163,6 +173,12 @@ class Client(GeneratedAPI):
                 lease_id=lease_id)
             prepared.append((envelope, stamp))
 
+        if references is not None:
+            # Never forward an earlier daemon's evaluated text or lease to a newly
+            # selected endpoint. Resolve environment credentials once, before IO.
+            security = self._security
+            transport = _ReferenceTransport(endpoint, ClientSecurity.from_environment()
+                                            if security is None else replace(security))
         receipts: list[BatchReceipt] = []
         values: list[str] = []
         stamp = expected_update_stamp
@@ -180,13 +196,18 @@ class Client(GeneratedAPI):
                 receipts.append(BatchReceipt(operation, request_id, "not_executed", error=missing_stamp))
                 stopped = True
                 continue
-            if references is not None and receipts:
+            if references is not None and transport is not None:
                 try:
                     if self.session_id != references.session_id:
                         raise ValueError("batch session changed")
-                    concrete = references.advance(values, receipts[-1])
-                    envelope = self._prepare(operation, dict(concrete.parameters), request_id=request_id,
-                        document_id=document_id, expected_update_stamp=stamp, lease_id=lease_id)
+                    if receipts:
+                        concrete = references.advance(values, receipts[-1])
+                        envelope = self._prepare(operation, dict(concrete.parameters), request_id=request_id,
+                            document_id=document_id, expected_update_stamp=stamp, lease_id=lease_id)
+                    if envelope["session_id"] != references.session_id:
+                        raise ValueError("batch session changed")
+                    if self.endpoint != transport.endpoint:
+                        raise ValueError("batch endpoint changed")
                 except (ValueError, ValidationError) as exc:
                     # A prior write may already have succeeded. Never report a preflight failure here.
                     error_message = exc.message if isinstance(exc, ValidationError) else str(exc)
@@ -196,7 +217,7 @@ class Client(GeneratedAPI):
                     continue
             envelope["expected_update_stamp"] = stamp
             try:
-                response = self._dispatch(envelope)
+                response = self._dispatch(envelope) if transport is None else self._dispatch(envelope, transport)
             except (TransportError, ProtocolError) as exc:
                 receipts.append(BatchReceipt(operation, request_id,
                     "outcome_unknown" if exc.outcome_unknown else "failed", error=exc))
@@ -218,7 +239,17 @@ class Client(GeneratedAPI):
                 stopped = True
                 continue
 
-            receipts.append(BatchReceipt(operation, request_id, "succeeded", response=response))
+            success = BatchReceipt(operation, request_id, "succeeded", response=response)
+            if references is not None and len(receipts) + 1 == len(prepared):
+                try:
+                    references.finish(values, success)
+                except ValueError as exc:
+                    # There is no next step to block. Keep the response: the write
+                    # may already have happened even though its proof is invalid.
+                    invalid = ProtocolError(operation, request_id, response.raw, exc)
+                    receipts.append(BatchReceipt(operation, request_id, "outcome_unknown", response, invalid))
+                    break
+            receipts.append(success)
             result = response.result
             document = result.get("document") if isinstance(result, dict) else None
             observed_stamp = document.get("update_stamp") if isinstance(document, dict) else None
@@ -251,13 +282,16 @@ class Client(GeneratedAPI):
         Draft202012Validator(OPERATION_CATALOG[operation].parameters).validate(values)
         return envelope
 
-    def _dispatch(self, envelope: Dict[str, object]) -> Response[JSONValue]:
+    def _dispatch(self, envelope: Dict[str, object],
+                  transport: Optional[_ReferenceTransport] = None) -> Response[JSONValue]:
         operation = cast(str, envelope["operation"])
         request_id = cast(str, envelope["request_id"])
         try:
-            options = {"security": self._security} if self._security is not None else {}
+            security = self._security if transport is None else transport.security
+            options = {"security": security} if security is not None else {}
             response = call_daemon(operation, cast(Dict[str, object], envelope["parameters"]),
-                endpoint=self.endpoint, session_id=cast(str, envelope["session_id"]),
+                endpoint=self.endpoint if transport is None else transport.endpoint,
+                session_id=cast(str, envelope["session_id"]),
                 timeout_seconds=self.timeout_seconds, connect_timeout_seconds=self.connect_timeout_seconds,
                 request_id=request_id, document_id=cast(Optional[str], envelope.get("document_id")),
                 expected_update_stamp=cast(Optional[int], envelope.get("expected_update_stamp")),

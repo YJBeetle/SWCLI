@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from re import fullmatch
 from types import MappingProxyType
-from typing import Mapping, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 from jsonschema import Draft202012Validator
 
@@ -76,8 +76,8 @@ def _prepare(step: BatchStep, request_id: str, prior: list[_Prepared], *, last: 
     return item
 
 
-def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
-          document_id: str, session_id: str) -> str:
+def _verified(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
+              document_id: str, session_id: str) -> dict[str, Any]:
     response = receipt.response
     if (receipt.status != "succeeded" or receipt.error is not None
             or receipt.request_id != item.request_id or receipt.operation != sent.operation
@@ -88,17 +88,25 @@ def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
     try:
         validate_operation_result(sent.operation, result)
     except OperationResultInvalid as exc:
-        raise ValueError("invalid property receipt") from exc
+        raise ValueError("invalid batch receipt") from exc
     if not isinstance(result, dict) or result.get("ok") is not True:
-        raise ValueError("property operation did not succeed")
+        raise ValueError("batch operation did not succeed")
     doc = result["document"]
     stamp = doc.get("update_stamp") if isinstance(doc, dict) else None
+    if (not isinstance(doc, dict) or doc.get("document_id") != document_id
+            or type(stamp) is not int or stamp < 0
+            or result.get("session_id", session_id) != session_id):
+        raise ValueError("batch receipt outside the requested document or session")
+    return result
+
+
+def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
+          document_id: str, session_id: str) -> str:
+    result = _verified(item, receipt, sent, document_id, session_id)
     prop = result["property"]
     config = sent.parameters.get("configuration")
     name = sent.parameters["name"]
-    if (not isinstance(doc, dict) or doc.get("document_id") != document_id
-            or type(stamp) is not int or stamp < 0
-            or result["session_id"] != session_id or result["name"] != name
+    if (result["name"] != name
             or result["scope"] != ("document" if config is None else "configuration")
             or result.get("configuration") != config):
         raise ValueError("property receipt outside the requested document or scope")
@@ -107,8 +115,15 @@ def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
         if before is not None:
             raise ValueError("unexpected existing property")
     elif (not isinstance(before, dict) or before["name"] != name
+          or before["type"] != "text" or before["type_code"] != 30
           or before["raw_value"] != sent.parameters["expected_value"] or before["linked"] is not False):
         raise ValueError("unexpected previous property")
+    # Set2 is skipped only for an exact raw-value no-op. Add3 always mutates.
+    changed = before is None or before["raw_value"] != sent.parameters["value"]
+    mutation = result["mutation"]
+    if (result["changed"] is not changed or mutation["attempted"] is not changed
+            or mutation["may_have_changed"] is not changed or (not changed and before != prop)):
+        raise ValueError("inconsistent property mutation receipt")
     if (not isinstance(prop, dict) or prop["name"] != name or prop["type"] != "text"
             or prop["type_code"] != 30 or prop["linked"] is not False
             or prop["raw_value"] != sent.parameters["value"]
@@ -132,6 +147,24 @@ class _Plan:
         item = self.steps[index]
         values.append(_read(item, receipt, item.materialize(values), self.document_id, self.session_id))
         return self.steps[index + 1].materialize(values)
+
+    def finish(self, values: list[str], receipt: BatchReceipt) -> None:
+        """The final response has no following advance to check it."""
+        if len(values) != len(self.steps) - 1:
+            raise ValueError("missing batch prefix")
+        item = self.steps[-1]
+        sent = item.materialize(values)
+        if sent.operation != "document.save":
+            _read(item, receipt, sent, self.document_id, self.session_id)
+            return
+        result = _verified(item, receipt, sent, self.document_id, self.session_id)
+        doc, after = result["document"], result["document_after"]
+        # The native post-save snapshot can lack the daemon's catalog ID.
+        if (result["api_saved"] is not True or result["save_errors"] != 0 or result["save_error_names"]
+                or after.get("document_id", self.document_id) != self.document_id
+                or any(after[k] != doc[k] for k in ("path", "title", "type"))
+                or after["modified"] is not False):
+            raise ValueError("inconsistent final save receipt")
 
     def resolve_next(self, receipts: Sequence[BatchReceipt]) -> BatchStep:
         """Validate the contiguous prefix, including steps not directly referenced."""

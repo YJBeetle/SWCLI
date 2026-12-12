@@ -31,10 +31,19 @@ templates. The daemon receives only normal operation requests.
   applies the existing session, lease and update stamp checks. Only a free-text
   value slot can be deferred. The resolved request is validated again before
   dispatch. The first explicit stamp must match the batch's initial stamp.
-- Before advancing, the client checks each property receipt against the request,
+- The SDK pins the endpoint and resolves transport security once for the whole
+  reference plan. Changing the selected endpoint or session between steps
+  stops the batch before sending the next request.
+- The client checks each property receipt, including the last, against the request,
   session, document, scope, property name and raw value. Only resolved, unlinked
   text in the same configuration or document scope can be copied. A later edit
-  never refreshes an earlier observation.
+  never refreshes an earlier observation. Adds and changed sets must report
+  a mutation. A set with identical raw text must report an unchanged property
+  and no mutation attempt.
+- A final save must report native success with zero errors and a clean snapshot
+  of the same document. Warnings remain visible. A contradictory final success
+  receipt is retained with status `outcome_unknown`. Check the document before
+  taking further action.
 - A local resolution failure leaves previous receipts intact and marks remaining
   steps `not_executed`. An earlier change may persist. The dispatcher never
   retries a request or rolls back. Plans without references retain the existing
