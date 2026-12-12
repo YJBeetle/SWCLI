@@ -57,8 +57,11 @@ class ComparePlateTests(unittest.TestCase):
             result = replay()
             self.assertEqual(result["measured"]["volume_mm3"], READBACK[route][1])
             self.assertAlmostEqual(result["volume_over_depth_mm2"], plan["estimate"]["section_area_mm2"])
-            for key in ("hole_wall_gap_mm", "hole_edge_clearances_mm"):
-                self.assertEqual(result["derived_from_sketch"][key], plan["estimate"][key])
+            derived = result["derived_from_sketch"]
+            # Independent distance calculations can differ by one ULP on Windows 3.9.
+            self.assertAlmostEqual(derived["hole_wall_gap_mm"], plan["estimate"]["hole_wall_gap_mm"],
+                                   delta=1e-12)
+            self.assertEqual(derived["hole_edge_clearances_mm"], plan["estimate"]["hole_edge_clearances_mm"])
             self.assertNotIn("mass_kg", result["measured"])
 
     def test_reject_incomplete_mixed_or_drifted_measurements(self):
