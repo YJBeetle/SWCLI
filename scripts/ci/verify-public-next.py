@@ -8,6 +8,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from gate_support.assembly_target_public_plan import digest, durable, require
+from gate_support.public_next_trace import verify_edits
 from gate_support.unit_public_transports import MCPStdio
 from swcli.sdk import Client
 
@@ -56,6 +57,7 @@ def scenario(root, endpoint, session, cli):
         result = probe.run(client, root)
         require(client.surfaces == {"sdk", "mcp"} and result, "missing public surface evidence")
         require(cli("catalog-after", "document", "list")["count"] == 0, "documents remain")
+        result["native_edits"] = verify_edits(root, name)
         return result
     finally:
         try:
