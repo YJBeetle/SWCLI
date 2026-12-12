@@ -43,6 +43,10 @@ SWCLI 目前处于 pre-alpha 阶段，但已实现带版本的本地协议、常
 
 开发分支新增只读、已保存路径/配置限定的 face/edge 持久引用：`entity reference-create` / `entity reference-resolve`。它要求完整拓扑可唯一对应，保留原短 ID 失效规则；不承诺任意修改后继续稳定。见[范围与原生校准边界](docs/design/topology-references.md)。
 
+开发版 CLI 新增 `swcli batch PLAN.json`，可在同一文档租约下顺序执行多项操作。
+客户端先校验完整计划，执行时遇到首个错误即停止，并逐项返回结果。已完成的修改不会自动回滚。
+参见[批处理示例与失败恢复说明](src/swcli/skills/swcli/references/usage.md#run-an-ordered-batch)。
+
 ## Typed Python SDK
 
 0.2.4 提供 `from swcli.sdk import Client`，从同一协议 Schema 生成当前全部操作的方法和

@@ -64,8 +64,8 @@ def _polygon_vertices(text):
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
-def _document_preference_json(text):
-    """Parse a complete JSON observation without duplicate or non-finite values."""
+def _strict_json(text):
+    """Parse JSON without duplicate keys or non-finite values."""
     def object_pairs(pairs):
         result = {}
         for key, value in pairs:
@@ -87,11 +87,16 @@ def _document_preference_json(text):
             for child in value:
                 check_finite(child)
 
+    result = json.loads(text, object_pairs_hook=object_pairs, parse_constant=reject_constant)
+    check_finite(result)
+    return result
+
+
+def _document_preference_json(text):
     try:
-        result = json.loads(text, object_pairs_hook=object_pairs, parse_constant=reject_constant)
+        result = _strict_json(text)
         if type(result) is not dict:
             raise ValueError("expected a complete JSON object observation")
-        check_finite(result)
         return result
     except (ValueError, TypeError, OverflowError, RecursionError) as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
@@ -250,6 +255,16 @@ def build_parser() -> argparse.ArgumentParser:
             required=required,
             help="active l-... lease token for this document operation",
         )
+
+    batch = subcommands.add_parser(
+        "batch", help="run lease-guarded operations on one document, stopping on first error",
+        description="Run a JSON array of {operation, parameters?, expected_update_stamp?} "
+                    "in order under one existing lease. No retries or rollback.",
+    )
+    batch.add_argument("plan", help="local UTF-8 JSON file or - for standard input")
+    add_document_selector(batch, require_id=True, require_stamp=True)
+    add_lease_token(batch, required=True)
+    batch.add_argument("--json", action="store_true", dest="as_json", help="include full per-step receipts")
 
     drawing_parser = subcommands.add_parser("drawing", help="work with drawing views and table instances")
     drawing_commands = drawing_parser.add_subparsers(dest="drawing_command", required=True)
@@ -1147,6 +1162,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(json.dumps(load_schema(args.schema), ensure_ascii=False, indent=2))
         return 0
 
+    if args.command == "batch":
+        return _run_batch(args)
+
     if args.command == "transfer":
         from .file_transfer import run as run_transfer
         return run_transfer(args)
@@ -1264,6 +1282,95 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     return 2
+
+
+_MAX_BATCH_BYTES = 1024 * 1024
+_MAX_BATCH_STEPS = 256
+
+
+def _read_batch(args: argparse.Namespace):
+    from .sdk import BatchStep
+
+    if args.request_id is not None:
+        raise ValueError("--request-id is for a single request. Batch steps get independent IDs")
+    if args.plan == "-":
+        raw = sys.stdin.buffer.read(_MAX_BATCH_BYTES + 1)
+    else:
+        with open(args.plan, "rb") as stream:
+            raw = stream.read(_MAX_BATCH_BYTES + 1)
+    if len(raw) > _MAX_BATCH_BYTES:
+        raise ValueError("batch plan exceeds 1 MiB")
+    plan = _strict_json(raw.decode("utf-8-sig"))
+    # Reject escaped, unpaired surrogates before translating any paths.
+    json.dumps(plan, ensure_ascii=False).encode("utf-8")
+    if not isinstance(plan, list) or not 1 <= len(plan) <= _MAX_BATCH_STEPS:
+        raise ValueError(f"expected an array of 1–{_MAX_BATCH_STEPS} batch steps")
+
+    steps = []
+    for number, item in enumerate(plan, 1):
+        if not isinstance(item, dict) or set(item) - {"operation", "parameters", "expected_update_stamp"}:
+            raise ValueError(f"step {number}: expected an object with only operation, parameters, expected_update_stamp")
+        operation = item.get("operation")
+        parameters = item.get("parameters", {})
+        if not isinstance(operation, str) or not operation or not isinstance(parameters, dict):
+            raise ValueError(f"step {number}: expected an operation name and a parameters object")
+        stamp = item.get("expected_update_stamp")
+        if "expected_update_stamp" in item:
+            if type(stamp) is not int or stamp < 0:
+                raise ValueError(f"step {number}: expected_update_stamp must be a nonnegative integer")
+            if number == 1 and stamp != args.expected_update_stamp:
+                raise ValueError("step 1: expected_update_stamp conflicts with --if-update-stamp")
+        translate_parameter_paths(parameters)
+        steps.append(BatchStep(operation, parameters, stamp))
+    return steps
+
+
+def _run_batch(args: argparse.Namespace) -> int:
+    from jsonschema import ValidationError
+    from .daemon.documents import DEFAULT_SESSION_ID
+    from .sdk import Client
+
+    try:
+        client = Client(endpoint=args.endpoint, session_id=args.session or DEFAULT_SESSION_ID,
+                        timeout_seconds=args.request_timeout, connect_timeout_seconds=args.connect_timeout)
+        receipts = client.execute_batch(_read_batch(args), document_id=args.document_id,
+                                        lease_id=args.lease_id, expected_update_stamp=args.expected_update_stamp)
+    except (ValueError, TypeError, OverflowError, RecursionError, OSError,
+            subprocess.SubprocessError, ValidationError) as exc:
+        # Schema exceptions can include the entire request, including the lease.
+        if isinstance(exc, ValidationError) and list(exc.path) == ["lease_id"]:
+            message = "invalid lease ID"
+        else:
+            message = exc.message if isinstance(exc, ValidationError) else str(exc)
+        _print_action_result({"action": "batch", "ok": False, "receipts": [],
+                              "error": {"type": "InvalidBatch", "message": message}}, args.as_json)
+        return 2
+
+    items = []
+    failure = None
+    for number, receipt in enumerate(receipts, 1):
+        item: Dict[str, Any] = {
+            "operation": receipt.operation, "request_id": receipt.request_id, "status": receipt.status,
+        }
+        if receipt.response is not None:
+            item["response"] = receipt.response.raw
+        if receipt.error is not None:
+            item["error"] = {"type": type(receipt.error).__name__, "message": str(receipt.error)}
+        if receipt.status != "succeeded" and failure is None:
+            remote = receipt.response.error if receipt.response is not None else None
+            failure = {"step": number, "type": "BatchStopped", "message": receipt.status}
+            if remote is not None:
+                failure.update(type=remote.code, message=remote.message)
+            elif "error" in item:
+                failure.update(item["error"])
+        items.append(item)
+        if not args.as_json:
+            print(f"{number}. {receipt.operation}: {receipt.status} ({receipt.request_id})")
+    payload = {"action": "batch", "ok": failure is None, "receipts": items}
+    if failure is not None:
+        payload["error"] = failure
+    _print_action_result(payload, args.as_json)
+    return 0 if failure is None else 1
 
 
 def _run_capabilities(args: argparse.Namespace) -> int:

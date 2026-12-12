@@ -100,6 +100,11 @@ workspaces. See [TLS authentication and file transfer](src/swcli/skills/swcli/re
 
 The development branch adds bounded read-only face/edge persistence with `entity reference-create` / `entity reference-resolve`. Saved path/configuration scope and complete native topology correspondence are required; existing short-ID expiry remains. See [scope and native calibration boundaries](docs/design/topology-references.md).
 
+The development CLI adds `swcli batch PLAN.json` for ordered operations on
+one leased document. It checks the plan before sending any request, stops at
+the first error and reports each step. Earlier changes can persist. See the
+[batch example and recovery guidance](src/swcli/skills/swcli/references/usage.md#run-an-ordered-batch).
+
 ## Typed Python SDK
 
 SWCLI 0.2.4 includes `from swcli.sdk import Client` with generated typed

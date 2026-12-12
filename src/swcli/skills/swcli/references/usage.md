@@ -10,6 +10,7 @@ Read the relevant section rather than the entire guide:
 
 - [Connect and discover](#connect-and-discover): host identity, JSON envelopes and supported scope.
 - [Select documents and coordinate writers](#select-documents-and-coordinate-writers): sessions, leases and stamps.
+- [Run an ordered batch](#run-an-ordered-batch) on one leased document.
 - [Model and verify](#model-and-verify): sketches and parameterized geometry.
 - [Read and edit file metadata](#read-and-edit-file-metadata): properties and document options.
 - [Observe features and edit depth](#observe-features-and-edit-depth): feature guards.
@@ -153,6 +154,54 @@ release after the guarded work; a crashed holder blocks cooperating writers
 until TTL expiry. Leases are per daemon, not distributed/file locks. Reads and
 human GUI actions are not prevented. A stamp conflict means re-inspect and
 re-plan; do not blindly replace the stamp to force the original action.
+
+### Run an ordered batch
+
+Use `swcli batch` with a trusted local plan and an existing document lease.
+For example, save this UTF-8 JSON array as `review.json` to add a document
+property and save the document. Replace the sample handles and stamp below
+with the lease holder's session, document ID, token and observed update stamp.
+
+```json
+[
+  {"operation": "document.property-add", "parameters": {"name": "Reviewed", "value": "Yes"}},
+  {"operation": "document.save"}
+]
+```
+
+```bash
+swcli --session bracket batch review.json --document d-ab12cd --lease l-ab12cd34ef56 --if-update-stamp 0 --json
+```
+
+Pass `-` instead of the filename to read standard input. A CLI plan contains
+1–256 steps and is limited to 1 MiB. Each step names one catalog operation
+that supports both a selected document and a lease. Check its parameter
+schema with `swcli capabilities --operation NAME --json`. Omitted
+`parameters` default to `{}`. The only other step field is an optional
+nonnegative integer `expected_update_stamp`. The first step must agree with
+`--if-update-stamp`. Later steps without an explicit stamp use the preceding
+successful response's `result.document.update_stamp` for that same ID.
+A missing or mismatched document stamp blocks the next dependent step.
+
+The CLI uses [the SDK batch dispatcher](sdk.md#ordered-batches). It validates
+the entire plan locally before sending requests. Each step has a separate
+request ID and timeout. The daemon checks session, lease and stamp on each
+call. Global `--request-id` is unavailable for a batch. The CLI never renews
+the lease, refreshes a stale stamp or retries a step. Release the lease when
+finished. Other clients and GUI actions can still affect the session.
+
+With `--json`, read `.ok` and the ordered `.receipts` array. Every entry has
+`operation`, `request_id` and `status`. Inspect `response` for the daemon
+envelope, including any partial result, or `error` for a local failure.
+
+- Exit 0 means every step `succeeded`.
+- Exit 1 means execution stopped. `.error.step` is the first unsuccessful
+  step, numbered from 1. A refusal can be `failed` or `outcome_unknown`.
+  Unsent requests are `not_executed`, including a step blocked by a missing
+  stamp. Earlier changes and saves persist. Inspect the document and output
+  files before deciding whether another write is safe.
+- Exit 2 indicates invalid arguments or a rejected plan. Plan validation
+  failures return an empty receipt list and send no daemon requests.
 
 ### Native document open modes
 
