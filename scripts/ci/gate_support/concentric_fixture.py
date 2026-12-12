@@ -6,7 +6,7 @@ from swcli.hosts.windows import _com_value as read
 from swcli.hosts.windows_assemblies import add_part_component_windows, create_assembly_windows_with_handle
 from swcli.hosts.windows_assembly_mate_create import stage_entities, verify_staged_entities
 from swcli.hosts.windows_assembly_target_observation import (
-    AssemblyTargetObservationError, configuration, require,
+    AssemblyTargetObservationError, configuration, integer, require, sequence, text,
 )
 from swcli.hosts.windows_documents import open_windows_document_with_handle
 from swcli.hosts.windows_features import extrude_sketch_windows_with_handle
@@ -34,6 +34,28 @@ def create_mate(app, part, assembly, alignment, call):
     feature = call("CreateMate", lambda: assembly.CreateMate(data))
     require(feature is not None and read(assembly, "EditRebuild3") is True, "create or solve failed")
     return [read(item, "Name2") for item in components]
+
+
+def _close_pair(app, assembly, part, source, call, live, frame):
+    """Closing the assembly may also invalidate the source COM proxy."""
+    title = text(read(assembly, "GetTitle"), "assembly title")
+    call("close-assembly", lambda: app.CloseDoc(title))
+    live["document"] = None
+    count = integer(call("remaining-count", lambda: read(app, "GetDocumentCount")), "remaining count")
+    frame["remaining_after_assembly_close"] = count
+    require(count <= 1, "unexpected documents remain after closing assembly")
+    if not count:
+        return
+    documents = sequence(call("remaining-documents", lambda: read(app, "GetDocuments")),
+                         "remaining documents", 1)
+    require(len(documents) == 1, "incomplete remaining catalog")
+    current, = documents
+    require(Path(read(current, "GetPathName")) == source and mates.same(app, current, part)
+            and read(current, "IsOpenedReadOnly") is True and read(current, "GetSaveFlag") is False,
+            "remaining document differs from clean read-only source")
+    title = text(read(current, "GetTitle"), "source title")
+    call("close-source", lambda: app.CloseDoc(title))
+    require(integer(read(app, "GetDocumentCount"), "final count") == 0, "catalog not empty")
 
 
 def probe(app, output, constants, plane, reverse, call, case, report, live, **kwargs):
@@ -94,9 +116,8 @@ def probe(app, output, constants, plane, reverse, call, case, report, live, **kw
         names = frame["names"] = create_mate(app, part, asm, index, call)
         config = configuration(asm)
         assembly_hash = save(asm, path, frame)
-        close(asm)
-        close(part)
-        empty()
+        _close_pair(app, asm, part, source, call, live, frame)
+        del asm, part
         previous = None
         for phase in ("initial", "reopen"):
             row = frame[phase] = {}
@@ -117,9 +138,8 @@ def probe(app, output, constants, plane, reverse, call, case, report, live, **kw
                 else:
                     raise RuntimeError("invalid control accepted")
             row["result"], previous = observe(app, asm, **args, previous=previous)
-            close(asm)
-            close(part)
-            empty()
+            _close_pair(app, asm, part, source, call, live, row)
+            del asm, part
             require((_sha(source), _sha(path)) == (source_hash, assembly_hash), "fixture changed")
             durable(output / (label + "-" + phase + ".json"), row)
         controls.append(frame["reopen"]["result"])
