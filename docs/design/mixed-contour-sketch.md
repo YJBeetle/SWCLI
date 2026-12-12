@@ -61,3 +61,35 @@ minor, major and concave fixtures, independently measure the resulting solids
 and verify save plus fresh read-only reopen, source integrity and cleanup. Add
 the public document lease, CAS, partial failure and installed interface tests
 separately. Existing polygon, through-all and depth-edit eligibility is unchanged.
+
+### One supervised save and reopen smoke
+
+The installed-wheel supervisor may invoke the following hook from its own
+`python -I` worker after independently admitting an exclusive, empty CAD
+process. Use the exact PID from that admission and a fresh existing evidence
+directory. The hook has no host launcher and does not accept an existing model.
+
+```python
+import importlib.util
+
+spec = importlib.util.spec_from_file_location("contour_smoke", contour_native_path)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+report = module.run_smoke(app, output_dir, admitted_pid=admitted_pid)
+```
+
+Supply the path to `scripts/ci/gate_support/contour_native.py` as
+`contour_native_path`. The optional third positional argument `swconst` is
+unused. Keep stderr when setting `SWCLI_TRACE_NATIVE_CALLS=1` inside an
+outer native request trace.
+
+The hook exclusively creates `contour-smoke`, runs the front-plane CCW case,
+saves `Contour.SLDPRT` once, closes it, checks an empty catalog and reopens it
+read-only in the same process. It rediscovers the extrusion and its absorbed
+profile, checks geometry, definition, document state and file SHA-256 and
+closes the reader. The original OpenDoc6 warning mask is retained independently
+of the actual read-only and view-only checks. Inspect `report.json` and
+`trace.jsonl` for the first failure and cleanup. The hook raises on failure.
+The outer supervisor remains responsible for timeouts, native process identity,
+natural numeric exit, and residual process checks. The smoke does not establish
+separate-process reopen or public write acceptance.

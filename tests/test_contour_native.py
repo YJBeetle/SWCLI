@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import math
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace as NS
 import unittest
@@ -141,3 +142,96 @@ class ContourNativeTests(unittest.TestCase):
                 self.assertFalse(case["full_acceptance_eligible"])
                 self.assertIs(live["document"], doc)
                 json.dumps(case, allow_nan=False)
+
+
+class ContourSmokeTests(unittest.TestCase):
+    def test_wrong_host_and_existing_output_refused_before_creation(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(native, "probe_capsule") as probe:
+            with self.assertRaisesRegex(ValueError, "PID changed"):
+                native.run_smoke(NS(GetProcessID=99), root, admitted_pid=10)
+            with self.assertRaises(FileExistsError):
+                native.run_smoke(None, root, admitted_pid=10)
+            probe.assert_not_called()
+
+    def test_save_close_reopen_controls(self):
+        for error in (None, "save", "close", "read_only", "direction", "bytes", "metric", "cleanup"):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as root:
+                self.exercise(Path(root).resolve(), error)
+
+    def exercise(self, root, error):
+        output = root / "contour-smoke"
+        target = output / "Contour.SLDPRT"
+        docs = []
+        transform = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+        sketch = fixture()
+        sketch.ModelToSketchTransform = NS(ArrayData=transform)
+        if error == "direction":
+            sketch.GetSketchSegments[0].GetRotationDir = 1
+        boss = NS(GetTypeName2="Extrusion", GetNextFeature=None,
+                  GetDefinition=NS(GetDepth=lambda forward: .01, GetEndCondition=lambda forward: 0,
+                                   ReverseDirection=False, BothDirections=False))
+
+        def document():
+            return NS(GetTitle="Contour", GetUpdateStamp=42, ConfigurationManager=NS(
+                ActiveConfiguration=NS(Name="Default")), SketchManager=NS(ActiveSketch=None),
+                FirstFeature=boss, Extension=NS(NeedsRebuild2=0), GetSaveFlag=False,
+                IsOpenedReadOnly=error != "read_only", IsOpenedViewOnly=False, GetPathName=str(target))
+
+        def create(case, live, **kwargs):
+            docs.append(document())
+            live["document"] = docs[0]
+            case.update(profile=dict(model_to_sketch_transform=transform), input=native.capsule(False))
+
+        def save(path, *, document):
+            self.assertIs(document, docs[0])
+            self.assertEqual(Path(path), target)
+            target.write_bytes(b"X" * 1024)
+            return dict(ok=True, api_saved=True, save_errors=0, save_warnings=int(error in ("save", "cleanup")))
+
+        def close(title):
+            self.assertEqual(title, "Contour")
+            if error == "cleanup":
+                raise RuntimeError("secondary error")
+            if error != "close":
+                docs.pop()
+            if error == "bytes" and opened.called:
+                target.write_bytes(b"Y" * 1024)
+
+        def reopen(path, *, app, read_only):
+            self.assertFalse(docs)
+            self.assertTrue(read_only)
+            self.assertEqual(Path(path), target)
+            docs.append(document())
+            return dict(ok=True, api_errors=0, api_warnings=2), docs[0]
+
+        app = NS(GetProcessID=13, GetDocumentCount=lambda: len(docs), GetDocuments=lambda: docs,
+                 IsSame=lambda a, b: int(a is b), CloseDoc=mock.Mock(side_effect=close))
+        metrics = dict(volume_mm3=2000 + 250 * math.pi + int(error == "metric"),
+                       surface_area_mm2=800 + 150 * math.pi, solid_body_count=1)
+        opened = mock.Mock(side_effect=reopen)
+        with mock.patch.multiple(native, probe_capsule=create, save_as_native_windows=mock.Mock(side_effect=save),
+            open_windows_document_with_handle=opened,
+            _owned_profile=mock.Mock(return_value=(object(), [1], sketch)),
+            _diagnose_features=mock.Mock(return_value=dict(healthy=True, truncated=False)),
+            measure_part_windows=mock.Mock(return_value=dict(ok=True, metrics=metrics))):
+            if error:
+                with self.assertRaises(ValueError):
+                    native.run_smoke(app, root, admitted_pid=13)
+            else:
+                result = native.run_smoke(app, root, admitted_pid=13)
+                self.assertTrue(result["success"])
+                self.assertFalse(result["full_acceptance_eligible"])
+                self.assertEqual(result["case"]["sha256"], result["case"]["final_sha256"])
+                self.assertEqual(result["case"]["open"]["api_warnings"], 2)
+                self.assertTrue(result["case"]["readback"]["contour"]["native_closed"])
+                self.assertFalse(docs)
+            native.save_as_native_windows.assert_called_once()
+            self.assertEqual(opened.call_count, int(error not in ("save", "close", "cleanup")))
+            self.assertEqual(app.CloseDoc.call_count, opened.call_count + 1)
+        report = json.loads((output / "report.json").read_text())
+        self.assertEqual(report["success"], not error)
+        if error == "cleanup":
+            self.assertIn("save failed", report["failure"]["message"])
+            self.assertEqual(report["cleanup_errors"], ["secondary error"])
+        trace = [json.loads(row) for row in (output / "trace.jsonl").read_text().splitlines()]
+        self.assertEqual(sum(r["call"] == "save" and r["phase"] == "begin" for r in trace), 1)
