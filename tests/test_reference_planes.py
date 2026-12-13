@@ -340,26 +340,50 @@ class NativeTests(unittest.TestCase):
                 setattr(data, field, originals[field])
         self.assertEqual(data.AccessSelections.call_count, data.ReleaseSelectionAccess.call_count)
 
+    def test_inspection_never_enters_rollback_even_for_missing_reference(self):
+        plane = self.create()
+        data = plane.GetDefinition
+        data.AccessSelections.reset_mock()
+        data.ReleaseSelectionAccess.reset_mock()
+        for available in (True, False):
+            if not available:
+                data.Reference = lambda i: None
+            result, _, _ = self.run_op(c.INSPECT, {"feature_id": "f-abcdef"}, plane=plane)
+            self.assertEqual(result["ok"], available, result)
+            self.assertFalse(result["mutation"]["may_have_changed"])
+            data.AccessSelections.assert_not_called()
+            data.ReleaseSelectionAccess.assert_not_called()
+
     def test_access_refusal_does_not_release_unowned_access(self):
         plane = self.create()
         data = plane.GetDefinition
         data.AccessSelections.return_value = False
-        data.ReleaseSelectionAccess.reset_mock()
-        result, _, _ = self.run_op(c.INSPECT, {"feature_id": "f-abcdef"}, plane=plane)
-        self.assertFalse(result["ok"])
-        data.ReleaseSelectionAccess.assert_not_called()
+        cleanup = Mock()
+        with self.assertRaisesRegex(ValueError, "refused selection access"):
+            h.definition(self.host.app, self.host, plane, self.host.base, cleanup, postwrite=True)
+        cleanup.assert_not_called()
 
     def test_definition_first_error_survives_release_failure(self):
         plane = self.create()
         plane.GetDefinition.Constraint = Mock(side_effect=RuntimeError("definition first"))
         plane.GetDefinition.ReleaseSelectionAccess.side_effect = RuntimeError("release second")
-        result, _, _ = self.run_op(c.INSPECT, {"feature_id": "f-abcdef"}, plane=plane)
-        self.assertEqual(result["error"]["message"], "definition first")
-        self.assertEqual(result["cleanup_errors"][0]["error"], "release second")
+        failures = []
+        def cleanup(stage, fn):
+            try:
+                fn()
+            except RuntimeError as error:
+                failures.append((stage, str(error)))
+        with self.assertRaisesRegex(RuntimeError, "definition first"):
+            h.definition(self.host.app, self.host, plane, self.host.base, cleanup, postwrite=True)
+        self.assertEqual(failures, [("ReleaseSelectionAccess", "release second")])
 
     def test_observation_stamp_drift_is_refusal_not_calibrated_away(self):
         plane = self.create()
-        plane.GetDefinition.ReleaseSelectionAccess.side_effect = self.host.dirty
+        original = plane.GetDefinition.AngleOrDistance
+        def dirty_read(index):
+            self.host.dirty()
+            return original(index)
+        plane.GetDefinition.AngleOrDistance = dirty_read
         result, _, _ = self.run_op(c.INSPECT, {"feature_id": "f-abcdef"}, plane=plane)
         self.assertFalse(result["ok"])
         self.assertTrue(result["mutation"]["may_have_changed"])

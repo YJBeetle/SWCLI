@@ -79,13 +79,16 @@ def base_plane(document):
     return matches[0]
 
 
-def definition(app, document, feature, base, cleanup):
+def definition(app, document, feature, base, cleanup, *, postwrite=False):
     data = _com_value(feature, "GetDefinition")
     require(data is not None, "plane definition unavailable")
     accessed = False
     try:
-        accessed = data.AccessSelections(document, _null_dispatch()) is True
-        require(accessed, "plane definition refused selection access")
+        # Selection rollback advanced the stamp during native read-only inspection.
+        # Do not fall back to rollback if a passive reference is unavailable.
+        if postwrite:
+            accessed = data.AccessSelections(document, _null_dispatch()) is True
+            require(accessed, "plane definition refused selection access")
         constraints = [data.Constraint(index) for index in range(3)]
         require(all(type(value) is int for value in constraints) and constraints == [8, 0, 0],
                 "only the single distance constraint mask 8 is supported")
@@ -111,14 +114,14 @@ def definition(app, document, feature, base, cleanup):
             cleanup("ReleaseSelectionAccess", lambda: _com_value(data, "ReleaseSelectionAccess"))
 
 
-def observe_plane(app, document, feature, cleanup):
+def observe_plane(app, document, feature, cleanup, *, postwrite=False):
     feature = member(app, document, feature)
     base = base_plane(document)
     require(not same(app, feature, base) and len(inventory(document)) == 4,
             "P7 requires exactly the three standard planes and one offset plane")
     values = frame(feature)
     contract.near(values, contract.PLANE_FRAME)
-    data = definition(app, document, feature, base, cleanup)
+    data = definition(app, document, feature, base, cleanup, postwrite=postwrite)
     name = _com_value(feature, "Name")
     require(type(name) is str and name.strip(), "unreadable plane display name")
     return dict(type="RefPlane", name=name, plane_to_model=values, definition=data,
@@ -323,7 +326,7 @@ def run(*, app, document, operation, values, expected_stamp, check_live,
             require(diagnostics["healthy"] is True and diagnostics["truncated"] is False,
                     "native diagnostics unhealthy or truncated")
             stage = "postwrite-observe-plane"
-            receipt["plane"], _ = observe_plane(app, document, plane, cleanup)
+            receipt["plane"], _ = observe_plane(app, document, plane, cleanup, postwrite=True)
             if operation == contract.CIRCLE:
                 receipt.update(support(app, document, new_sketch, plane))
         require(not receipt["cleanup_errors"], "native cleanup failed")

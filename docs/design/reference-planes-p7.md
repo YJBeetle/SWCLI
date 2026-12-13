@@ -7,7 +7,8 @@
 - 基线 `docs/status.md` 的 P7 私有观察只证明了 Top 沿 +Y 偏置 30 mm、放样与保存、只读新进程解析旧引用这一条试验路径；同时存在选择访问与读取清场问题。不能据此宣称公开入口、任意距离、任意面或无损读取已通过。
 - 旧放样材料 `docs/evidence/loft-equal-sections-windows-20261201.json` 覆盖 Top 与偏置面上的原点半径 5 mm 圆。旧文档/合成验收不扩展为本候选的产品验收。
 - 依据 `InsertRefPlane` 距离约束 API，候选只调用 `InsertRefPlane(8, 0.03, 0, 0.0, 0, 0.0)` 一次。**8 只作为唯一候选约束掩码，不开放用户枚举**。不使用旧 `CreatePlaneAtOffset3`；不使用一般 `Distance` 属性冒充约束式面的 `AngleOrDistance`。
-- `AccessSelections`、`Constraint(index)`、`Reference(index)`、`ReversedReferenceDirection(index)` 的具体 COM 包装及读后状态尚待本候选 Windows 验收。返回未知类型、非预期值、无法释放或读取改变更新戳/dirty 状态均失败关闭。不为适配假对象而添加真实宿主回退。
+- 仅在写后核验时调用 `AccessSelections` 并释放。只读与写前检查直接读取定义，缺少源面身份时拒绝，禁止回退到选择回滚。
+- `Constraint(index)`、`Reference(index)`、`ReversedReferenceDirection(index)` 的具体 COM 包装及读后状态尚待本候选 Windows 验收。返回未知类型、非预期值、无法释放或读取改变更新戳/dirty 状态均失败关闭。不为适配假对象而添加真实宿主回退。
 - 从未把 IFeature 与 IRefPlane 的 `IsSame` 非 1 值视为成功。几何只是验收，不作为身份回退。不同接口层先显式归一到 IRefPlane 才比较；持久化仅使用 **IFeature 层**，解析必须仍是 RefPlane 类型的 IFeature 并属于目标文档。
 
 ## 公开合同
