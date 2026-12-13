@@ -2,12 +2,21 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
-## 2026-12-14 · 新一轮建模
+## 2026-12-14 原生验收交接
 
-主线基线 `bfa9cc75`，托盘已合入，[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49139066433) 与 [完整回归](https://github.com/YJBeetle/SWCLI/actions/runs/49139068694) 通过。保持未发版。
+基线 `bfa9cc75`。Codex 负责整合、复核和清理。Terra 串行使用虚拟机。当前暂停向 Lark 派单，Codex 接回开发、脚本、失败分析和验收调度。复用已交付的分支、原件及 N1 的离线报告，不等待外部回执。SSH 工作站已有交互实例，不接管。GitHub Windows x64 与本机独立执行。未发版。
 
-- D11 由主导者开发、整合与清理。在 `codex/d11-depth-1214` 扩展指定双孔板改深至 5 mm，原 10 mm 路径保留，详见[三入口验证](../scripts/ci/verify-public-plate-edit.md)。候选需通过 Windows 专项及 CI 才可合并。
-- A12 阵列编辑、P7 偏置面、H8 直孔优先，其他 16 项并行。Lark 独立主对话各自负责候选与测试。Windows 由主导者统一安排，原生探针和候选公开接口分开验收。
+托盘已合入基线，[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49139066433) 与 [完整回归](https://github.com/YJBeetle/SWCLI/actions/runs/49139068694) 通过。
+
+D11 [产品提交 3f727693 的 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49170423099) 通过。[验收分支](https://github.com/YJBeetle/SWCLI/compare/3f727693...a6777f44) 仅增补临时工作流，集成分支保留基线工作流。参见[三入口验证](../scripts/ci/verify-public-plate-edit.md)。原生专项 wheel 的 SHA-256 为 `b68fc83491a51c1f049b81157854dfaf1b976f749ccfa242da86e6a79fb588aa`。
+
+| 任务 | 已有结果 | 下一步 |
+| --- | --- | --- |
+| D11 双孔板改深 | a6777f44 的 [Windows x64 专项](https://github.com/YJBeetle/SWCLI/actions/runs/49173162373) 原件核验通过。同一 wheel 运行 5 和 10 mm 各三路，保存重开、负控、CAD 和 daemon 退出 0 | 仍需完整回归终态。私有脚本早期质心比较失败保留 |
+| A12 线性阵列 | b2788c75 在编辑前读定义时戳 150→152。改为被动读取后 [b858e78c](https://github.com/YJBeetle/SWCLI/actions/runs/49176897057) 明确缺失 D1Axis，戳 150。未改值，CAD 自然退出 | 需证明方向边属于该阵列且读取不破坏状态。私有保存件的 8/10 mm 补读不替代公开验收 |
+| P7 偏置面 | 40bd6578 通过过期戳负控。02cfa866 已创建平面，写后验证报接口不支持，内层强制清理，禁止复用该件 | [8acd272d](https://github.com/YJBeetle/SWCLI/actions/runs/49177281266) 先双向核对定义特征身份。普通 CI 通过，重新检查磁盘空间并用新件验证 SDK、CLI、MCP |
+| H8 简单直孔 | 直径 6 mm 的 SketchHole 作用范围为真、自动选择为假、原生范围实体数为 -1 | [7bdf4c4b 普通 CI 通过](https://github.com/YJBeetle/SWCLI/actions/runs/49176396348)，异常计数立即停止。仍需证明唯一作用实体、增厚后贯穿与重开 |
+| D9 工程图关联尺寸 | [b8314336 普通 CI 通过](https://github.com/YJBeetle/SWCLI/actions/runs/49174735193)，28 项复跑通过，wheel 230 文件一致。只读预检已接线，创建固定拒绝 | 核实视图、选择标记和附着身份后才实现创建，再验证源边变化、干扰边、移动视图和独立重开 |
 
 ## Windows 托盘专项
 
@@ -74,7 +83,7 @@ Codex 已将 P7 偏置基准面与放样输入、H8 原生简单直孔分别派�
 
 以下为静态审查结论。实现前核对所列约束，尚未取得新增范围的原生通过记录。
 
-- **双孔板改深**。D11 [写前检查与重建后复核](../src/swcli/hosts/windows_feature_depth_edits.py)候选允许从新建 1 mm 源件改到 5 或 10 mm，保留单次编辑和生成件身份绑定。写前、重建后、结果和保存重开要使用一致的目标值。反例应包含相同形状的外来件和第二次编辑。
+- **双孔板改深**。现有[写前检查与重建后复核](../src/swcli/hosts/windows_feature_depth_edits.py)都限定 1→10 mm。下一步从同一 1 mm 源件增加一个经验证的目标值，保留单次编辑和生成件身份绑定。写前、重建后、结果和保存重开要使用一致的目标值。反例应包含相同形状的外来件和第二次编辑。
 - **偏置基准面与放样**。现有[持久引用](../src/swcli/topology_references.py)只接受面和边。先在隔离样件中验证基准面自身的身份、偏距、法向和草图归属，再决定如何开放创建。验证同名同位的不同面、删除重建、跨文档与配置、新进程重开的行为。单凭坐标一致不能复用旧引用。
 - **原生简单直孔**。从单孔样件入手，核实原生孔类型和专用参数，保存后重开检查特征树、直径、孔位与贯穿。圆形拉伸切除作为反例。
 - **关联尺寸标注**。先验证视图、几何目标及纸面坐标的对应。移动视图或修改源件后须能验证关联仍然成立，不能只比较显示文字。
