@@ -23,6 +23,10 @@
 | 模具 | 0 / 11 | — | 插入模具文件夹、分型线、关闭曲面、分型面、切削分割、型心、缩放比例、延展曲面、直纹曲面、分割、型腔 |
 | 网格 | 0 / 6 | — | 转换为网格实体、导入网格实体的线段、将网格转换为标准、从网格创建曲面、3D 纹理、取网格实体的十分之一 |
 
+## H8 分支候选（不计入覆盖）
+
+[简单直孔候选](design/simple-hole-candidate.md)已实现 `feature.simple-hole` → `SimpleHole2` → `SketchHole`，三路入口可测；原生范围、贯穿增厚和保存重开尚未验收。上述 **14/160、13 个创建操作、特征 3/31** 维持已验收口径，不因分支代码或旧私有单次创建观测增计。禁止以拉伸 Cut 替代。
+
 ## 操作与限制
 
 - 实体凸台按表中顺序对应 `feature.extrude`、`feature.revolve`、`feature.sweep`、`feature.loft`。参见[扫描与放样输入](design/native-sweep-loft.md)。切除仅对应 `feature.cut-extrude`。同名曲面操作另计。

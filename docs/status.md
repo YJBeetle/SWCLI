@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 · H8 隔离产品候选（未原生验收）
+
+分支 `codex/astra-h8-1214` 基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`。[实现和原件边界](design/simple-hole-candidate.md)包含专用 SimpleHole2/SketchHole 创建与只读发现、CLI/生成 SDK/MCP 合同、单实体 FeatureScope 分支核验、贯穿 BREP/物性及失败 mutation 证据。不调用 Cut。原件已纠正 IFace2 显式 QI/方法分派、最近点 XYZ+UV 五项返回和 23 参数；只有六项已知定义的旧记录仍被拒绝，不能补造 AutoSelect 作为成功证据。
+
+本轮仅本地便携开发，未运行 CAD、VM、SSH 或派发原生，未修改工作流。30 项 H8 定向测试、SDK 生成检查、strict 类型及 46 个既有类型负控、安装能力自检通过；wheel 构建包含全部 5 个 H8 模块。完整回归/普通 CI 状态在候选交接中更新。新增 [Windows 专项脚本](../scripts/ci/verify-public-simple-hole.py)，只连接统筹既有宿主，逐路创建/检查/只读重开；增厚、宿主身份及退出证据留给 Codex。原生验收、真实树完整类型、类型化定义、范围读回、10→25 贯穿保持与保存重开仍是合入阻塞。菜单计数维持原值。Codex 负责复核整合及最终清理。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。

@@ -4,6 +4,10 @@
 
 见[进度与交接](status.md)和[完整插入菜单对照](insert-menu.zh-CN.md)。本页跟踪开发主线。三批可以并行，已合入不代表已经发版。已安装版本以运行中的 daemon 公布的能力为准。[产品路线图](roadmap.md#native-modeling-roadmap)另列平台和发布边界。
 
+## H8 独立候选 · 原生验收待完成
+
+`codex/astra-h8-1214` 新增 [SimpleHole2 / SketchHole 专用创建与检查](design/simple-hole-candidate.md)，支持受限单体 6 mm 贯穿孔，已接 CLI/SDK/MCP 和便携负控。仅为可测试候选；FeatureScope、贯穿增厚保持、保存和只读重开须由统筹取得完整原生证据。不是 Cut 替代，不计入已验证覆盖；下方菜单计数不变。
+
 ## 第一批 · 计划内四项已完成
 
 | 方向 | 已验证范围 |
