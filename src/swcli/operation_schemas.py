@@ -8,7 +8,7 @@ from math import isfinite
 from re import fullmatch, search
 from typing import Any, Dict, Optional
 
-from . import circle_position
+from . import circle_position, fillet_radius_contract
 from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from . import linear_pattern
@@ -776,6 +776,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         description="Resize the supported single-edge 2 mm chamfer to 3 mm on native Windows SOLIDWORKS 33.5.0.",
     ),
+    fillet_radius_contract.OPERATION: _operation(
+        fillet_radius_contract.OPERATION,
+        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "radius_mm": _number(enum=[3.0])},
+        required=("feature_id", "radius_mm"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description=fillet_radius_contract.DESCRIPTION,
+    ),
     "feature.set-depth": _operation(
         "feature.set-depth",
         {
@@ -1375,7 +1382,7 @@ def validate_operation_request(
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
     if operation in (
-        "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
+        "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length",
         WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, *drawing_view.OPERATIONS,

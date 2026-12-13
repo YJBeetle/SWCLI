@@ -1,0 +1,156 @@
+"""Analytic F17 geometry fakes exercise actual boundary/normal/identity checks."""
+from contextlib import ExitStack
+from copy import deepcopy
+import math
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import patch
+
+from swcli.fillet_radius_contract import area, volume, expected_edges
+from swcli.hosts import windows_fillet_geometry as geometry
+from swcli.hosts.windows_feature_inspection import _FeatureError
+
+
+class FilletGeometryTests(unittest.TestCase):
+    def setUp(self):
+        self.radius = 2
+        self.app = NS(IsSame=lambda a, b: int(a is b))
+        self.document = object()
+        self.body = NS(GetMassProperties=lambda density: [0, 0, 0, volume(2)/1e9, area(2)/1e6])
+        self.roles, self.face_rows, self.fb = {}, [], []
+        for role, (normal, offset) in geometry.PLANES.items():
+            surface = NS()
+            face = NS(GetBody=self.body, GetSurface=surface, FaceInSurfaceSense=False)
+            face.GetClosestPointOn = lambda x, y, z: [x, y, z, x, y]
+            def evaluate(u, v, nu, nv, n=normal):
+                # z set by the face's last closest-point observation below.
+                return [u, v, self.sample_z, *n]
+            surface.Evaluate = evaluate
+            row = dict(surface_kind="plane", surface_geometry=dict(available=True, plane=dict(
+                outward_normal=normal, point_mm=[v*offset for v in normal])))
+            self.roles[role] = face
+            self.face_rows.append(row)
+            self.fb.append(NS(face=face, body=self.body))
+        surface = NS()
+        face = NS(GetBody=self.body, GetSurface=surface, FaceInSurfaceSense=False)
+        surface.Evaluate = lambda u, v, a, b: [u, v, self.sample_z,
+            *([1, 0, 0] if abs(u-.020) < 1e-10 else [0, 1, 0])]
+        self.roles["round"] = face
+        self.face_rows.append(dict(surface_kind="cylinder", surface_geometry=dict(available=True,
+            cylinder=dict(radius_mm=2, axis_point_mm=[18, 13, 0], axis_direction=[0, 0, 1]))))
+        self.fb.append(NS(face=face, body=self.body))
+        for face in self.roles.values():
+            def closest(x, y, z):
+                self.sample_z = z
+                return [x, y, z, x, y]
+            face.GetClosestPointOn = closest
+        self.vertices = {}
+        self.edge_rows, self.eb = [], []
+        for role, ends, adjacent, kind in expected_edges(2):
+            for end in ends:
+                self.vertices.setdefault(tuple(end), NS(GetPoint=[v/1000 for v in end]))
+            curve = dict(available=True)
+            if kind == "line":
+                delta = [b-a for a, b in zip(*ends)]
+                length = math.hypot(*delta)
+                curve["line"] = dict(root_point_mm=list(ends[0]), direction=[v/length for v in delta])
+            else:
+                curve["circle"] = dict(center_mm=[18, 13, ends[0][2]], radius_mm=2, axis_direction=[0, 0, 1])
+            row = dict(curve_kind=kind, parameter_data=dict(start_point_mm=list(ends[0]), end_point_mm=list(ends[1])),
+                       curve_geometry=curve)
+            edge = NS(GetBody=self.body, GetTwoAdjacentFaces2=[self.roles[r] for r in adjacent],
+                      GetStartVertex=self.vertices[tuple(ends[0])], GetEndVertex=self.vertices[tuple(ends[1])],
+                      GetClosestPointOn=lambda x, y, z: [x, y, z, 0, None])
+            self.edge_rows.append(row)
+            self.eb.append(NS(edge=edge, body=self.body))
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.object(geometry, "_single_body", return_value=self.body))
+        self.faces = stack.enter_context(patch.object(geometry, "observe_part_faces_with_handles", return_value=(
+            dict(ok=True, face_count=7, faces=self.face_rows), self.fb)))
+        self.edges = stack.enter_context(patch.object(geometry, "observe_part_edges_with_handles", return_value=(
+            dict(ok=True, edge_count=15, edges=self.edge_rows), self.eb)))
+        self.state = stack.enter_context(patch.object(geometry, "_state", return_value=({"stamp": 1}, None, self.document)))
+
+    def observe(self):
+        return geometry.observe_fillet_geometry(self.app, self.document, 2)
+
+    def test_complete_geometry_and_reordered_native_enumeration(self):
+        first = self.observe()
+        self.assertEqual(first["tangent_sample_count"], 6)
+        self.assertTrue(first["adjacency_verified"])
+        self.edge_rows.reverse(); self.eb.reverse()
+        self.face_rows.reverse(); self.fb.reverse()
+        self.assertEqual(self.observe(), first)
+
+    def test_cylinder_axis_can_reverse_or_move_along_axis(self):
+        cylinder = self.face_rows[-1]["surface_geometry"]["cylinder"]
+        cylinder.update(axis_point_mm=[18, 13, 350], axis_direction=[0, 0, -1])
+        self.observe()
+
+    def test_equal_volume_wrong_adjacency_or_foreign_face_fails(self):
+        first = self.eb[0].edge
+        for adjacent in ([self.roles["x+"], self.roles["x-"]], [self.roles["x+"], self.roles["x+"]],
+                         [self.roles["x+"], None], [self.roles["x+"], NS(GetBody=self.body)]):
+            first.GetTwoAdjacentFaces2 = adjacent
+            with self.subTest(adjacent=adjacent), self.assertRaises(_FeatureError):
+                self.observe()
+
+    def test_wrong_radius_axis_and_plane_detected_without_volume_fallback(self):
+        for key, value in (("radius_mm", 3), ("axis_point_mm", [18, -13, 0]), ("axis_direction", [1, 0, 0])):
+            cylinder = self.face_rows[-1]["surface_geometry"]["cylinder"]
+            old = cylinder[key]
+            cylinder[key] = value
+            with self.subTest(key=key), self.assertRaises(_FeatureError):
+                self.observe()
+            cylinder[key] = old
+        self.face_rows[0]["surface_geometry"]["plane"]["outward_normal"] = [1, 0, 0]
+        with self.assertRaises(_FeatureError):
+            self.observe()
+
+    def test_complementary_arc_and_absent_vertex_reject(self):
+        circle = next(binding.edge for row, binding in zip(self.edge_rows, self.eb) if row["curve_kind"] == "circle")
+        circle.GetClosestPointOn = lambda x, y, z: [.020, .013, z, 0, None]
+        with self.assertRaisesRegex(_FeatureError, "midpoint"):
+            self.observe()
+        circle.GetClosestPointOn = lambda x, y, z: [x, y, z, 0, None]
+        circle.GetEndVertex = None
+        with self.assertRaisesRegex(_FeatureError, "vertex"):
+            self.observe()
+
+    def test_face_sense_and_normal_sign_are_not_ignored(self):
+        self.roles["round"].FaceInSurfaceSense = True
+        with self.assertRaisesRegex(_FeatureError, "normal"):
+            self.observe()
+        self.roles["round"].FaceInSurfaceSense = 0
+        with self.assertRaisesRegex(_FeatureError, "sense"):
+            self.observe()
+
+    def test_missing_or_malformed_evaluation_never_normalized(self):
+        self.roles["round"].GetSurface.Evaluate = lambda *args: [0] * 6
+        with self.assertRaises(_FeatureError):
+            self.observe()
+
+    def test_extra_faces_missing_edges_and_changed_state_rejected(self):
+        self.faces.return_value[0]["face_count"] = 8
+        with self.assertRaises(_FeatureError):
+            self.observe()
+        self.faces.return_value[0]["face_count"] = 7
+        self.edges.return_value[0]["edge_count"] = 14
+        with self.assertRaises(_FeatureError):
+            self.observe()
+        self.edges.return_value[0]["edge_count"] = 15
+        self.state.side_effect = [({"stamp": 1}, None, self.document), ({"stamp": 2}, None, self.document)]
+        with self.assertRaisesRegex(_FeatureError, "state"):
+            self.observe()
+
+    def test_mass_or_area_boolean_nonfinite_or_wrong_reject(self):
+        for mass in ([0, 0, 0, True, area(2)/1e6], [0, 0, 0, volume(2)/1e9, float("nan")],
+                     [0, 0, 0, volume(2)/1e9, .001]):
+            self.body.GetMassProperties = lambda density: mass
+            with self.subTest(mass=mass), self.assertRaises(_FeatureError):
+                self.observe()
+
+
+if __name__ == "__main__":
+    unittest.main()

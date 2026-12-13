@@ -3103,6 +3103,71 @@ class FeatureSetChamferWidthResult(_FeatureSetChamferWidthResultRequired, total=
     cleanup_error: str
 
 
+class FeatureSetFilletRadiusParameters(TypedDict):
+    feature_id: str
+    radius_mm: float
+
+
+class FeatureSetFilletRadiusResultMutation(TypedDict):
+    selection_access_attempted: bool
+    setter_attempted: bool
+    commit_attempted: bool
+    committed: bool
+    may_have_changed: bool
+
+
+class FeatureSetFilletRadiusResultBeforeDefinition(TypedDict):
+    radius_mm: float
+    type: Literal[0]
+    profile: Literal['circular']
+    edge_count: Literal[1]
+    asymmetric: Literal[False]
+    multiple_radius: Literal[False]
+    constant_width: Literal[False]
+    curvature_continuous: Literal[False]
+    partial_edge: Literal[False]
+    tangent_propagation: Literal[False]
+
+
+class FeatureSetFilletRadiusResultBeforeGeometry(TypedDict):
+    radius_mm: float
+    volume_mm3: float
+    area_mm2: float
+    face_count: Literal[7]
+    edge_count: Literal[15]
+    vertex_count: Literal[10]
+    tangent_sample_count: Literal[6]
+    complete: Literal[True]
+    adjacency_verified: Literal[True]
+    tangency_verified: Literal[True]
+
+
+class FeatureSetFilletRadiusResultBefore(TypedDict):
+    definition: FeatureSetFilletRadiusResultBeforeDefinition
+    geometry: FeatureSetFilletRadiusResultBeforeGeometry
+
+
+class _FeatureSetFilletRadiusResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.set-fillet-radius']
+    feature_id: str
+    radius_mm: Literal[3]
+    native_acceptance: Literal[False]
+    mutation: FeatureSetFilletRadiusResultMutation
+    ticket_consumed: bool
+    rollback_restored: Union[bool, None]
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureSetFilletRadiusResult(_FeatureSetFilletRadiusResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    before: FeatureSetFilletRadiusResultBefore
+    after: FeatureSetFilletRadiusResultBefore
+
+
 class FeatureSetDepthParameters(TypedDict):
     feature_id: str
     depth_mm: float

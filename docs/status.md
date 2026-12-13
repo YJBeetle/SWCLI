@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 · F17 圆角半径候选（未原生验收）
+
+基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，分支 `codex/astra-f17-1214`；隔离检出可移植位置 `DockerSW/.private/swcli-dev-1214/F17/SWCLI`。已实现 [`feature.set-fillet-radius`](design/fillet-radius-edit.md)：同会话/租约创建的准确单边圆角一次 2→3 mm，CLI/SDK/MCP共享合同，独立原边/支撑面身份、完整边面邻接/相切观察、部分失败及一次性绑定。公共文件仅注册接线和生成 SDK。
+
+定向回归 83 项通过（含 F17 专项 34 项）、SDK 生成/严格类型与 46 项消费者负控通过，wheel 构建成功；完整便携回归及普通 CI 终态跟踪在私有 `F17-status.md`。Windows 专项脚本已提供但本轮未运行，也未修改工作流。getter/回滚戳/引用存活和完整独立只读重开尚待原生校准；未知行为严格拒绝，不增加菜单覆盖，不宣称已通过原生验收。Codex 是原生调度、独立复核、整合及唯一清理人；本对话不合 main、不发布、不清理。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。

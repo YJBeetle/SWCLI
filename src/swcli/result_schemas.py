@@ -1,7 +1,7 @@
 """Contracts for operation results, distinct from transport error envelopes."""
 
 from . import line_constraints, line_length
-from . import circle_position
+from . import circle_position, fillet_radius_contract
 from copy import deepcopy
 from functools import lru_cache
 import json
@@ -1509,6 +1509,9 @@ _RESULT_FIELDS["feature.set-chamfer-width"] = (
     },
     ("document", "feature_id", "mutation", "before", "after"),
 )
+_RESULT_FIELDS[fillet_radius_contract.OPERATION] = (
+    fillet_radius_contract.RESULT_FIELDS, fillet_radius_contract.SUCCESS_REQUIRED,
+)
 _RESULT_FIELDS["feature.set-depth"] = (
     {
         "feature_id": _FEATURE_DESCRIPTOR["properties"]["feature_id"],
@@ -2398,6 +2401,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name == fillet_radius_contract.OPERATION:
+        fillet_radius_contract.refine_result_schema(schema)
     if name == "drawing.sheet.activate":
         schema["required"].append("mutation")
         schema["else"]["properties"] = {"mutation": {
@@ -4307,6 +4312,13 @@ def validate_operation_result(name: str, result: Any) -> None:
         if ((mutation["committed"] and not mutation["commit_attempted"])
                 or (mutation["commit_attempted"] and not mutation["setter_attempted"])):
             raise OperationResultInvalid(f"{name}: inconsistent mutation order")
+    if name == fillet_radius_contract.OPERATION:
+        try:
+            fillet_radius_contract.validate_result(result)
+            if result["ok"] and (result["document"]["type"] != 1 or result["document"]["modified"] is not True):
+                raise ValueError("edited fillet document must be a modified part")
+        except ValueError as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name == "feature.set-chamfer-width" and result["ok"]:
         if result["document"]["type"] != 1 or result["document"]["modified"] is not True:
             raise OperationResultInvalid(f"{name}: inconsistent edited document")

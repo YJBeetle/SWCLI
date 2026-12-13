@@ -1,0 +1,115 @@
+"""F17 candidate contract; portable checks are not native acceptance evidence."""
+import math
+
+OPERATION = "feature.set-fillet-radius"
+SOURCE_RADIUS_MM = 2.0
+TARGET_RADIUS_MM = 3.0
+DESCRIPTION = (
+    "Candidate: edit once the generated single-edge 2 mm circular fillet to 3 mm. "
+    "Requires the creation session/lease, exact native identities, a clean active "
+    "40 x 30 x 10 mm part and complete geometry checks. Native Windows 33.5.0 only; "
+    "Windows acceptance pending. No retry, save, target repair or general radius editing."
+)
+MUTATION_KEYS = ("selection_access_attempted", "setter_attempted", "commit_attempted",
+                 "committed", "may_have_changed")
+
+
+def volume(radius):
+    return 12000 - (1 - math.pi / 4) * radius * radius * 10
+
+
+def area(radius):
+    return 2 * (1200 - (1 - math.pi / 4) * radius * radius) + 10 * (140 - 2 * radius + math.pi * radius / 2)
+
+
+def number(value):
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def close(value, expected, tolerance=1e-5):
+    return number(value) and abs(value - expected) <= tolerance
+
+
+def vector(value, expected, tolerance=1e-5):
+    return isinstance(value, (list, tuple)) and len(value) == len(expected) and all(
+        close(a, b, tolerance) for a, b in zip(value, expected))
+
+
+def expected_edges(radius):
+    """Analytic prism boundary, not a topology identity selector."""
+    points = [(-20, -15), (20, -15), (20, 15-radius), (20-radius, 15), (-20, 15)]
+    sides = ["y-", "x+", "round", "y+", "x-"]
+    rows = []
+    for z, cap in ((0, "z-"), (10, "z+")):
+        for i, side in enumerate(sides):
+            rows.append((f"{side}@{z}", [(*points[i], z), (*points[(i+1) % 5], z)],
+                         {side, cap}, "circle" if side == "round" else "line"))
+    for i, point in enumerate(points):
+        rows.append((f"vertical-{i}", [(*point, 0), (*point, 10)],
+                     {sides[(i-1) % 5], sides[i]}, "line"))
+    return rows
+
+
+def _object(fields, required=None):
+    return {"type": "object", "additionalProperties": False, "properties": fields,
+            "required": list(fields if required is None else required)}
+
+
+DEFINITION_SCHEMA = _object({
+    "radius_mm": {"type": "number"}, "type": {"type": "integer", "const": 0},
+    "profile": {"const": "circular"}, "edge_count": {"type": "integer", "const": 1},
+    **{key: {"const": False} for key in ("asymmetric", "multiple_radius", "constant_width",
+        "curvature_continuous", "partial_edge", "tangent_propagation")},
+})
+GEOMETRY_SCHEMA = _object({
+    "radius_mm": {"type": "number"}, "volume_mm3": {"type": "number"}, "area_mm2": {"type": "number"},
+    **{key: {"type": "integer", "const": value} for key, value in
+       (("face_count", 7), ("edge_count", 15), ("vertex_count", 10), ("tangent_sample_count", 6))},
+    **{key: {"const": True} for key in ("complete", "adjacency_verified", "tangency_verified")},
+})
+OBSERVATION_SCHEMA = _object({"definition": DEFINITION_SCHEMA, "geometry": GEOMETRY_SCHEMA})
+RESULT_FIELDS = {
+    "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"},
+    "radius_mm": {"type": "number", "const": 3},
+    "native_acceptance": {"const": False},
+    "mutation": _object({key: {"type": "boolean"} for key in MUTATION_KEYS}),
+    "ticket_consumed": {"type": "boolean"},
+    "rollback_restored": {"type": ["boolean", "null"]},
+    "cleanup_errors": {"type": "array", "items": _object({"stage": {"type": "string"}, "error": {"type": "string"}})},
+    "before": OBSERVATION_SCHEMA, "after": OBSERVATION_SCHEMA,
+}
+SUCCESS_REQUIRED = ("document", "feature_id", "radius_mm", "native_acceptance", "mutation",
+                    "ticket_consumed", "rollback_restored", "cleanup_errors", "before", "after")
+
+
+def refine_result_schema(schema):
+    schema["required"].extend(SUCCESS_REQUIRED[1:8])
+    schema["then"]["properties"] = {
+        "mutation": {"properties": {key: {"const": True} for key in MUTATION_KEYS}},
+        "ticket_consumed": {"const": True}, "rollback_restored": {"const": True},
+        "cleanup_errors": {"maxItems": 0},
+    }
+
+
+def validate_result(result):
+    m = result["mutation"]
+    if m["committed"] and not m["commit_attempted"]:
+        raise ValueError("fillet commit cannot precede commit attempt")
+    if m["commit_attempted"] and not m["setter_attempted"]:
+        raise ValueError("fillet commit cannot precede radius setter")
+    if m["setter_attempted"] and not (m["selection_access_attempted"] and m["may_have_changed"] and result["ticket_consumed"]):
+        raise ValueError("fillet possible write requires consumed authority and mutation evidence")
+    if result["cleanup_errors"] and not m["may_have_changed"]:
+        raise ValueError("fillet cleanup failure cannot claim no possible change")
+    if result["ok"]:
+        for key, radius in (("before", 2), ("after", 3)):
+            observation = result[key]
+            geometry = observation["geometry"]
+            if not (close(observation["definition"]["radius_mm"], radius, 1e-9)
+                    and close(geometry["radius_mm"], radius, 1e-9)
+                    and close(geometry["volume_mm3"], volume(radius))
+                    and close(geometry["area_mm2"], area(radius))):
+                raise ValueError("fillet result differs from the fixed analytic fixture")

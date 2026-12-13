@@ -1,0 +1,119 @@
+"""F17 process-local provenance, dispatch guards and failure finalization."""
+from contextlib import ExitStack
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock, patch
+
+from swcli.daemon.documents import DocumentEntry
+from swcli.daemon.operations import OperationContext, execute_operation, DocumentUpdateConflict
+from swcli.daemon import fillet_radius_edits as wiring
+from swcli.fillet_radius_contract import MUTATION_KEYS, OPERATION
+from swcli.hosts.windows_fillet_radius_edit import FilletEditBinding
+from test_fillet_radius_edit import CONTEXT, PARAMS
+
+
+class FilletRadiusDaemonTests(unittest.TestCase):
+    def setUp(self):
+        self.app = NS(IsSame=lambda a, b: int(a is b))
+        self.doc, self.feature = object(), object()
+        self.entry = DocumentEntry(CONTEXT["document_id"], self.doc)
+        self.entry.entities = Mock()
+        self.registry = Mock()
+        self.registry.resolve.return_value = self.entry
+        self.registry.resolve_feature.return_value = self.feature
+        self.registry.describe.return_value = dict(active=True, update_stamp=12)
+        self.registry.require_lease.return_value = {"lease_id": CONTEXT["lease_id"]}
+        self.binding = FilletEditBinding(self.feature, self.doc, "Default", "writer", CONTEXT["lease_id"],
+                                         b"edge", (b"x", b"y"), (self.feature,))
+        self.entry.fillet_radius_bindings[PARAMS["feature_id"]] = self.binding
+        self.context = OperationContext(self.app, OPERATION, self.registry, "writer", CONTEXT["document_id"],
+                                        CONTEXT["lease_id"], expected_update_stamp=12)
+        self.context.entry = self.entry
+        self.finish = Mock(side_effect=lambda result, *a, **k: result)
+
+    def test_external_same_shape_other_session_new_lease_and_consumed_source_rejected(self):
+        for mode in ("absent", "session", "lease", "consumed"):
+            with self.subTest(mode=mode), patch.object(wiring, "edit_fillet_radius") as native:
+                self.entry.fillet_radius_bindings = {PARAMS["feature_id"]: self.binding}
+                self.binding.consumed = mode == "consumed"
+                self.binding.session_id = "other" if mode == "session" else "writer"
+                self.binding.lease_id = "l-000000000000" if mode == "lease" else CONTEXT["lease_id"]
+                if mode == "absent":
+                    self.entry.fillet_radius_bindings.clear()
+                result = wiring.set_fillet_radius(self.context, PARAMS, self.finish)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["error"]["type"], "FilletEditSourceMismatch")
+                native.assert_not_called()
+                self.entry.entities.retire_scope.assert_not_called()
+
+    def test_real_dispatch_has_stamp_lease_guards_and_no_activation(self):
+        with patch.object(wiring, "edit_fillet_radius", side_effect=RuntimeError("native first")) as native:
+            self.registry.describe.return_value = dict(active=True, update_stamp=11)
+            with self.assertRaises(DocumentUpdateConflict):
+                execute_operation(self.app, OPERATION, PARAMS, documents=self.registry, session_id="writer", **CONTEXT)
+            native.assert_not_called()
+            self.registry.describe.return_value = dict(active=True, update_stamp=12)
+            result = execute_operation(self.app, OPERATION, PARAMS, documents=self.registry, session_id="writer", **CONTEXT)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["error"]["message"], "native first")
+            self.registry.require_lease.assert_called()
+            self.registry.temporarily_activate.assert_not_called()
+
+    def test_may_have_changed_retires_entities_and_preserves_first_error(self):
+        def native(*a, **k):
+            k["result"]["mutation"].update(selection_access_attempted=True, setter_attempted=True, may_have_changed=True)
+            k["consume"]()
+            k["result"]["ticket_consumed"] = True
+            raise RuntimeError("first error")
+        self.entry.entities.retire_scope.side_effect = RuntimeError("retire error")
+        self.finish.side_effect = RuntimeError("describe error")
+        with patch.object(wiring, "edit_fillet_radius", side_effect=native):
+            result = wiring.set_fillet_radius(self.context, PARAMS, self.finish)
+        self.assertEqual(result["error"]["message"], "first error")
+        self.assertEqual([e["stage"] for e in result["cleanup_errors"]], ["describe-document", "retire-entity-scope"])
+        self.assertTrue(self.binding.consumed)
+        self.entry.entities.retire_scope.assert_called_once()
+
+    def test_immediate_prewrite_callback_requires_active_stamp_identity_and_lease(self):
+        def native(*a, **k):
+            k["check_target"](12)
+            self.registry.describe.return_value = dict(active=True, update_stamp=13)
+            k["check_target"](12)
+            self.fail("late stale guard should prevent consume")
+        with patch.object(wiring, "edit_fillet_radius", side_effect=native):
+            result = wiring.set_fillet_radius(self.context, PARAMS, self.finish)
+        self.assertEqual(result["error"]["type"], "DocumentUpdateConflict")
+        self.assertFalse(self.binding.consumed)
+
+    def test_successful_creation_issues_authority_only_from_exact_private_capture(self):
+        self.entry.fillet_radius_bindings.clear()
+        values = dict(entity_id="e-abc123", radius_mm=2)
+        native = Mock(return_value=({"ok": True}, self.feature))
+        edge_binding = object()
+        def create_entity(ctx, values, action, fields, create):
+            result, feature = create(app=ctx.app, document=ctx.entry.document, binding=edge_binding, radius_mm=2)
+            self.assertIs(feature, self.feature)
+            result["feature"] = {"feature_id": PARAMS["feature_id"]}
+            return result
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(wiring, "supported_host", return_value=True))
+            capture = stack.enter_context(patch.object(wiring, "capture_source", return_value=(b"edge", (b"x", b"y"))))
+            stack.enter_context(patch.object(wiring, "_state", return_value=({"configuration": "Default"}, None, self.doc)))
+            stack.enter_context(patch.object(wiring, "_list_features", return_value=[self.feature]))
+            result = wiring.create_bound_fillet(self.context, values, create_entity, native)
+            self.assertTrue(result["ok"])
+            capture.assert_called_once_with(self.app, self.doc, edge_binding)
+            binding = self.entry.fillet_radius_bindings[PARAMS["feature_id"]]
+            self.assertIs(binding.feature, self.feature)
+            self.assertEqual(binding.support_references, (b"x", b"y"))
+            self.assertFalse(binding.consumed)
+            self.entry.fillet_radius_bindings.clear()
+            capture.side_effect = RuntimeError("source reference unknown")
+            result = wiring.create_bound_fillet(self.context, values, create_entity, native)
+            self.assertTrue(result["ok"])  # existing creation contract, no authority
+            self.assertEqual(self.entry.fillet_radius_bindings, {})
+            self.assertEqual(result["warnings"][0]["code"], "fillet-edit-authority-unavailable")
+
+
+if __name__ == "__main__":
+    unittest.main()

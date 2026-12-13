@@ -1662,8 +1662,14 @@ def entity_reference_compare(context: OperationContext, values: Dict[str, Any]) 
 @_register_handler
 def feature_fillet(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_fillets import create_edge_fillet_windows_with_handle
-    return _create_entity_feature(context, values, "feature.fillet", ("radius_mm",),
-                                create_edge_fillet_windows_with_handle)
+    from .fillet_radius_edits import create_bound_fillet
+    return create_bound_fillet(context, values, _create_entity_feature, create_edge_fillet_windows_with_handle)
+
+
+@_register_handler
+def feature_set_fillet_radius(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .fillet_radius_edits import set_fillet_radius
+    return set_fillet_radius(context, values, _with_document)
 
 
 @_register_handler

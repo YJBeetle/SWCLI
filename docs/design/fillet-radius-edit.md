@@ -1,0 +1,71 @@
+# F17：圆角 2→3 mm 单次编辑候选
+
+状态：**已实现可执行产品候选，Windows 原生校准/验收未执行，不可据此合入或发版。**
+基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，候选分支 `codex/astra-f17-1214`。本次由一个独立对话直接开发，不使用子代理；Codex 负责原生调度、独立复核、整合及唯一清理。本功能不增加插入菜单创建项计数。
+
+## 实际入口
+
+```sh
+swcli --session f17 feature set-fillet-radius FEATURE_ID --radius-mm 3 \
+  --document DOCUMENT_ID --if-update-stamp STAMP --lease LEASE_ID --json
+```
+
+Python SDK 使用 `client.feature.set_fillet_radius(feature_id=..., radius_mm=3, document_id=..., expected_update_stamp=..., lease_id=...)`。MCP 使用通用 `execute`，操作名 `feature.set-fillet-radius`，parameters 为 `feature_id` 和 `radius_mm`，上下文在顶层。三路共享请求/结果合同；不会自动启动 daemon、激活背景文档、保存、删除重建或重试。
+
+1. 用公开创建链在活动零件中生成中心 40×30×10 mm 长方体，完整列出边。
+2. 在明确文档 ID、更新戳及租约下，对 `(20,15,0)→(20,15,10)` mm 那条原边调用 `feature.fillet` 创建 2 mm 圆角。保留返回的准确 `feature_id`。创建前捕获原边及两支撑面的验证持久引用，成功后在该文档注册私有一次性绑定。
+3. **保持同一 daemon、创建会话及同一有效租约**，显式保存 2 mm 基准，再读取当前更新戳。操作要求 clean、可写、活动、单配置、单实体、无选择、无活动命令和草图编辑。
+4. 调用上述编辑一次。成功后显式保存。旧边/面短句柄已退役，必须重新发现。
+
+几何同形的外来 Fillet、`feature.list` 重新发现的对象、关闭重开/新进程对象不能获得写授权；不从名字、坐标、体积或请求 JSON 恢复票据。只允许生成时的特征树及准确圆角身份。零/负/bool/非有限/错误单位以及 2、30 或其他非 3 mm 目标在请求层拒绝；此限制不是一般几何半径范围。
+
+## 实现与未知行为边界
+
+- 独立模块：`fillet_radius_contract.py`、`daemon/fillet_radius_edits.py`、`hosts/windows_fillet_radius_edit.py`、`hosts/windows_fillet_geometry.py`。公共文件仅增加注册、一个文档私有绑定字段、CLI 路由及生成 SDK。
+- 候选平台限定 native Windows 33.5.0，不外推 Wine、其他版本或 Windows ARM64 原生 Python。版本匹配**不代表 F17 已校准**。
+- 完整读取 `Type`、profile、asymmetric/multiple/constant-width/curvature/partial/propagation 和 edge/face/loop/feature/hold-line/setback 数量。缺字段、整数冒充 BOOL、BOOL 冒充整数、未支持枚举全部拒绝，不默认 False。
+- `GetDefinition → AccessSelections → 完整定义与原边/支撑身份 → 最后上下文/租约检查 → 消耗票据 → DefaultRadius=.003 → 回读 → 一次 ModifyDefinition → 一次 EditRebuild3 → 全树 GetErrorCode2 → 独立定义/几何后验`。
+- AccessSelections 的回滚过程中若更新戳改变，当前实现**写前拒绝**，不猜测或归一化戳。这是必须原生校准的行为，不为让测试通过而放宽。
+- 成功 commit 后不释放旧 data；独立后验访问用新 GetDefinition 并释放。未 commit 且确认获得的访问释放一次。AccessSelections False/非 BOOL/异常和失败/异常 commit 的访问所有权未知，不猜测释放、不强制重建修复；保留 `rollback_restored=null`、可能影响及消费票据。
+- setter 前即标记可能写入并消费票据。setter、commit、后验或清理失败均保留首错与部分特征；清理错误独立列出。没有自动回滚、修复 missing references、重放、删除特征或隐式保存。
+- 成功回执含 before/after 定义和几何摘要、mutation、ticket_consumed、rollback_restored、cleanup_errors。`native_acceptance` 固定 False，表示回执不能自认证整套原生验收。
+
+## 真实观察而非只比体积
+
+完整原生 face/edge 枚举和准确 body 身份；7 面、15 边、10 个不同原生顶点；六平面、一解析圆柱；每条边的两个准确相邻面与解析边界匹配，枚举顺序无关。两端边是圆弧，利用 **IEdge.GetClosestPointOn 的裁剪边中点**区分 90° 小弧与补弧，不猜测 Sense/U 区间，也不调用不存在的 IEdge 长度接口。
+
+两条纵向相切线上各采 z=1/5/9 mm：IFace2.GetClosestPointOn 返回 xyzuv，再用 ISurface.Evaluate(u,v,0,0) 取得点/法向；按 FaceInSurfaceSense 校正外法向，不以绝对点积掩盖反向。圆弧与端平面不要求相切。同时核解析体积和表面积；轴反向/沿轴平移允许，错角、错邻接、补弧、分裂面、异常法向或只有正确体积均拒绝。
+
+长度 1e-5 mm、方向 1e-7、定义半径 1e-12 m、体积/面积各 1e-5（mm³/mm²）均是候选阈值。未经真实返回校准，不宣称适用于任意模型。
+
+## 便携测试与 Windows 专项
+
+```sh
+PYTHONPATH=src:tests python -B -m unittest test_fillet_radius_edit test_fillet_radius_geometry test_fillet_radius_daemon -v
+python -IB scripts/ci/verify-sdk-types.py
+PYTHONPATH=src:tests python -B -m unittest discover -s tests
+```
+
+模拟覆盖三路接线、当前戳/租约/来源/重复编辑、完整模式和 BOOL 类型、错原边与支撑、邻接/法向/补弧/拓扑/物性反例、setter/commit/access 不明结果、首错及清理记账。它们不是原生证据。
+
+专用脚本 `scripts/ci/verify-public-fillet-radius.py` **不接入或修改工作流**。由 Codex 在经授权的隔离 Windows x64 runner 上安装对应候选 wheel 和 MCP 依赖，核对 SHA 后运行：
+
+```powershell
+python -IB scripts/ci/verify-public-fillet-radius.py --expected-head FULL_CANDIDATE_SHA --output "$env:RUNNER_TEMP\f17-radius"
+```
+
+脚本验证安装代码与检出逐文件一致，拒绝任何已有 CAD/共享用户宿主和已存在输出目录。复用既有 owned-host harness：三路各自创建、保存 2 mm 基准、单次改 3 mm、拒绝过期/越界/重复请求和旧拓扑句柄，检查原生日志只有一次 setter/commit，然后保存关闭；writer 自然退出通过后才启动全新 reader daemon/CAD，实际 resolved/read-only 重开，检查半径/体积/文件摘要/状态不变。首错与自然/强制退出沿用 harness 原件，强制退出不算 smoke 通过。发生失败不会重试产品调用。
+
+**专项 smoke 仍不是完整原生验收**：reader 当前通过公开 entity/document 读口核半径、面数及物性，不声称已在只读新进程中重新读取全部圆角定义、持久原边/支撑身份、全邻接或切向采样。必须由 Codex 补独立 collector/原始返回值映射及 TLB 校准；脚本成功仍输出 native_acceptance=False。旧离线 F17 synthetic JSON 不被导入为产品证据，也不认证任何真实日志。
+
+## API 依据与交接遗留
+
+官方 2025 接口语义（文档支持候选路线，不等于 late-bound 返回已校准）：
+
+- [ISimpleFilletFeatureData2 members](https://help.solidworks.com/2025/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ISimpleFilletFeatureData2_members.html)：模式、目标数及半径访问。
+- [swFeatureFilletProfileType_e](https://help.solidworks.com/2025/english/api/swconst/SOLIDWORKS.Interop.swconst~SOLIDWORKS.Interop.swconst.swFeatureFilletProfileType_e.html)：枚举 0 在 symmetric 下是圆形、asymmetric 下是椭圆，因此必须同时拒绝 AsymmetricFillet。
+- [IFace2.GetClosestPointOn](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFace2~GetClosestPointOn.html)：五元素 xyzuv。
+- [ISurface.Evaluate](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISurface~Evaluate.html)：零阶六元素点/法向，模型点单位米。
+- [IEdge.GetClosestPointOn](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IEdge~GetClosestPointOn.html)：五元素结果，第五项未使用。
+
+待 Codex：核 mode getter/返回封送及回滚前后戳；验证 source 引用跨创建/回滚存活；完整三路原始调用与负控；补完整新进程只读重开和错误路径访问所有权；复核证据后再决定整合。开发对话未触碰 VM/SSH/CAD、未原生派发、未合 main、未发布或清理。

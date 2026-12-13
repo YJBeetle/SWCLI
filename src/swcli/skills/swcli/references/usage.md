@@ -1000,6 +1000,23 @@ Use `client.feature.set_chamfer_width(...)` in the SDK or
 setbacks and volume before and after the edit. Save explicitly to persist
 the change, and rediscover face and edge handles after a write attempt.
 
+### Candidate single-edit fillet radius (F17)
+
+`feature set-fillet-radius FEATURE_ID --radius-mm 3 --document DOCUMENT_ID
+--if-update-stamp STAMP --lease LEASE_ID` edits a generated 2 mm fillet once.
+Use `client.feature.set_fillet_radius(...)` or MCP `execute` with operation
+`feature.set-fillet-radius` and identical explicit context. Native Windows
+33.5.0 candidate only; **Windows acceptance is pending**.
+
+Create the 2 mm fillet with explicit document, stamp and lease on the positive
+X/Y vertical edge of the centered 40 x 30 x 10 mm box; retain its returned feature
+handle. Save the baseline, keep the same daemon, creation session and lease,
+and use the current stamp on the clean active part. Reopened/external features,
+other radii, unknown modes, stale context and a second edit are refused. No
+implicit activation, save, repair or retry. Mutation uncertainty consumes the
+private one-shot authority and retires old topology handles. A successful local
+receipt still has `native_acceptance=false`; it is not a complete Windows gate.
+
 ### File exports
 
 ```bash
