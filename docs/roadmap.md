@@ -35,12 +35,12 @@ Release details belong in [versioned release notes](releases/).
 
 ## Tooling priorities
 
-- Finish 0.2.3 publication independently of the already published 0.2.4.
 - Keep ordinary and recovery publication on the same artifact-source checks,
   including publish-only retries. Do not replace successful CAD gates with mocks.
 - Keep SDK, MCP and skills aligned when the operation catalog changes.
-- Consider batch orchestration with per-item receipts and stop-on-failure.
-  This is a future design, not a native transaction or rollback guarantee.
+- Extend the supported [batch references](design/batch-references.md) while
+  preserving per-step receipts and stopping on failure. Completed native writes
+  remain in effect if a later step fails.
 - Independent SW instances remain deferred and low priority because of their
   memory cost and unproven isolation. Existing-host guards remain in place.
 
@@ -51,9 +51,33 @@ entity/topology references, assembly and drawing editing belong to the separate
 native API workstream. Add capabilities only with request/result schemas,
 context guards and appropriate real Windows verification.
 
-Editable native models from supported OpenSCAD descriptions remain a long-term
-application direction, not a reason to add arbitrary COM or Python execution
-into the public protocol.
+The goal is to let people and agents create, inspect and edit native SOLIDWORKS
+features through the CLI, Python SDK and MCP. Use OpenSCAD as a reference for
+identifying missing modeling operations. An automatic importer is optional.
+Prioritize editable sketches, dimensions and features over new parser syntax.
+The public protocol does not accept arbitrary COM calls or Python programs.
+
+## Native modeling roadmap
+
+[中文进度与下一步](modeling-roadmap.zh-CN.md)
+
+These stages can overlap. **Public** denotes a supported operation on the
+development branch within the linked limits. **Trial** denotes an observed
+native behavior with no public operation for that case. **Offline** tools
+can prepare or check plans without opening SOLIDWORKS. Check the running
+daemon for operations available in an installed release.
+
+| Stage | Delivered scope | Remaining work |
+| --- | --- | --- |
+| 1 · Initial operations and native trials | [Through-hole center X/Y, horizontal line-and-arc capsule, sheet list, active sheet and switching](verification/public-modeling-sheets-2026-12-12.md) are public. The anti-aligned concentric case passed its private read-only trial. | Public anti-aligned concentric edits require separate evidence. |
+| 2 · Editable parts | [Two-hole plate](design/rectangle-with-holes.md), [line constraints](design/line-constraints.md), [bounded depth edits](design/feature-depth-editing.md) and [8 or 10 mm linear patterns](design/fixed-linear-pattern.md). | Extend supported dimensions and profiles. Verify multibody booleans against an independent geometry check. |
+| 2 · Assemblies and drawings | [Generated component rotation and translation after reopening](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358), [standalone right-view movement](design/drawing-view-public.md). | Expand target selection and mate editing. Add drawing dimensions with verified attachment and placement. |
+| 3 · Plan execution | [Backward result references](design/batch-references.md), [offline validation](design/batch-check.md), [sketch previews](design/batch-sketch-preview.md) and [plate planning](design/plan-plate.md). | Support more parameterized feature sequences and compare predicted geometry with saved, reopened models. |
+
+For each new operation, document the supported inputs and refusal cases.
+Verify the public clients on Windows, check the saved result where applicable
+and require passing CI before merging. Update this table and the linked
+evidence when scope changes. Releases are a separate decision.
 
 ## Acceptance boundaries
 

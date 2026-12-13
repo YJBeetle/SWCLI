@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[English](README.md) | [简体中文](README.CN.md) | [Main acceptance routes (中文)](docs/verification/main-acceptance.md)
+[English](README.md) | [简体中文](README.CN.md) | [Main acceptance routes (中文)](docs/verification/main-acceptance.md) | [Contributor instructions](AGENTS.md) | [Project status](docs/status.md) | [Modeling roadmap](docs/roadmap.md#native-modeling-roadmap)
 
 SWCLI is an independent, cross-platform automation protocol, command-line
 client, and agent runtime for controlling SOLIDWORKS on native Windows and
