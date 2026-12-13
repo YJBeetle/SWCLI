@@ -94,8 +94,14 @@ def definition(app, document, feature, base, cleanup):
         reverse = data.ReversedReferenceDirection(0)
         require(reverse is False, "reversed or unreadable plane reference direction is unsupported")
         actual = data.Reference(0)
-        require(same(app, as_plane(actual), as_plane(_com_value(base, "GetSpecificFeature2"))),
-                "plane definition refers to a different base")
+        require(actual is not None, "plane definition lacks a base reference")
+        # Compare feature identities before requesting a specific plane interface.
+        forward = _same(app, actual, base)
+        reverse_match = _same(app, base, actual)
+        require(forward == reverse_match, "asymmetric base feature identity")
+        if not forward:
+            require(same(app, as_plane(actual), as_plane(_com_value(base, "GetSpecificFeature2"))),
+                    "plane definition refers to a different base")
         require(data.Reference(1) is None and data.Reference(2) is None,
                 "additional native plane references are unsupported")
         return dict(constraints=constraints, angle_or_distance_m=distance,
@@ -310,10 +316,13 @@ def run(*, app, document, operation, values, expected_stamp, check_live,
                 entered_sketch = None
             stage = "postwrite-verification"
             document.ClearSelection2(True)
+            stage = "postwrite-rebuild"
             require(_com_value(document, "EditRebuild3") is True, "native rebuild failed")
+            stage = "postwrite-diagnostics"
             diagnostics = _diagnose_features(document, 500)
             require(diagnostics["healthy"] is True and diagnostics["truncated"] is False,
                     "native diagnostics unhealthy or truncated")
+            stage = "postwrite-observe-plane"
             receipt["plane"], _ = observe_plane(app, document, plane, cleanup)
             if operation == contract.CIRCLE:
                 receipt.update(support(app, document, new_sketch, plane))

@@ -312,6 +312,17 @@ class NativeTests(unittest.TestCase):
         self.assertTrue(all(result["mutation"].values()))
         self.host.FeatureManager.InsertRefPlane.assert_called_once()
 
+    def test_definition_accepts_exact_base_feature_without_plane_cast(self):
+        plane = self.create()
+        data = plane.GetDefinition
+        data.Reference = lambda i: self.host.base if i == 0 else None
+        with patch.object(h, "as_plane", side_effect=AssertionError("feature cast")):
+            h.definition(self.host.app, self.host, plane, self.host.base, lambda name, fn: fn())
+        with patch.object(h, "_same", side_effect=[True, False]), self.assertRaisesRegex(
+                ValueError, "asymmetric"):
+            h.definition(self.host.app, self.host, plane, self.host.base, lambda name, fn: fn())
+        self.assertEqual(data.AccessSelections.call_count, data.ReleaseSelectionAccess.call_count)
+
     def test_definition_unknown_mask_distance_direction_and_base_refuse(self):
         plane = self.create()
         data = plane.GetDefinition
