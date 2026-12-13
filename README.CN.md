@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[English](README.md) | [简体中文](README.CN.md) | [主线专项验收](docs/verification/main-acceptance.md)
+[English](README.md) | [简体中文](README.CN.md) | [主线专项验收](docs/verification/main-acceptance.md) | [协作约定](AGENTS.md) | [当前进度](docs/status.md) | [建模路线](docs/modeling-roadmap.zh-CN.md) | [插入菜单覆盖](docs/insert-menu.zh-CN.md)
 
 SWCLI 是一个独立、跨平台的自动化协议、命令行客户端与智能体运行时，用于控制原生 Windows 或基于 Wine 的主机上的 SOLIDWORKS。
 
