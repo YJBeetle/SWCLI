@@ -926,8 +926,16 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {
             "sketch_id": _string(pattern="^s-[a-z0-9]{6}$",
                                  description="Origin-centered 10 mm circle on the top frame."),
-            "path_sketch_id": _string(pattern="^s-[a-z0-9]{6}$",
-                                      description="Front-frame line from (0,0,0) to (0,30,0) mm."),
+            "path_sketch_id": _string(
+                pattern="^s-[a-z0-9]{6}$",
+                description=(
+                    "Exact unabsorbed 2D sketch on the front origin frame, containing one non-construction "
+                    "segment: a 30 or 40 mm +Y line from (0,0,0) to (0,30,0) or (0,40,0) mm; "
+                    "or the 90 degree minor quarter arc with radius 30 mm, center (30,0,0) mm, "
+                    "start (0,0,0) mm and end (30,30,0) mm, tangent to +Y at the origin "
+                    "(length 15*pi mm). No other path geometry is supported."
+                ),
+            ),
         },
         required=("sketch_id", "path_sketch_id"),
         temporary_activation=True,

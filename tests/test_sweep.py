@@ -64,6 +64,36 @@ class SweepTests(unittest.TestCase):
             validate_operation_request("feature.sweep", PARAMETERS, document_id="d-target")
 
 
+    def test_path_schema_describes_only_the_bounded_runtime_geometry(self):
+        schema = OPERATION_CATALOG["feature.sweep"].parameters["properties"]["path_sketch_id"]
+        self.assertEqual({key: value for key, value in schema.items() if key != "description"},
+                         {"type": "string", "pattern": "^s-[a-z0-9]{6}$"})
+        for constraint in (
+            "Exact unabsorbed 2D sketch", "front origin frame", "one non-construction segment",
+            "30 or 40 mm +Y line", "from (0,0,0) to (0,30,0) or (0,40,0) mm",
+            "90 degree minor quarter arc", "radius 30 mm", "center (30,0,0) mm",
+            "start (0,0,0) mm and end (30,30,0) mm", "tangent to +Y at the origin",
+            "length 15*pi mm", "No other path geometry is supported",
+        ):
+            with self.subTest(constraint=constraint):
+                self.assertIn(constraint, schema["description"])
+
+    def test_path_description_is_published_without_starting_a_native_worker(self):
+        from swcli.daemon.server import WorkerManager
+        from swcli.operation_schemas import operation_schemas
+
+        expected = OPERATION_CATALOG["feature.sweep"].parameters
+        with patch.object(WorkerManager, "_start_worker") as start:
+            manager = WorkerManager()
+            start.reset_mock()  # Ignore mocked initialization; discovery must not start COM work.
+            for query in ({"operation": "feature.sweep"}, {"include_schemas": True}):
+                with self.subTest(query=query):
+                    capabilities = manager.capabilities(**query)
+                    validate_operation_result("daemon.capabilities", capabilities)
+                    self.assertEqual(capabilities["operation_schemas"]["feature.sweep"], expected)
+            self.assertEqual(operation_schemas()["feature.sweep"], expected)
+            start.assert_not_called()
+
     def test_cylinder_oracle(self):
         metrics = dict(solid_body_count=1, volume_mm3=750 * math.pi,
                        surface_area_mm2=350 * math.pi, centroid_mm=dict(x=0, y=15, z=0))
