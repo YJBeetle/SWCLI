@@ -2,6 +2,17 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 原生验收交接
+
+基线 `bfa9cc75`。Codex 负责整合、复核和清理。Terra 串行使用虚拟机，Lark Astra 的独立分析对话 N1 先核 D11、H8 和 P7 的原件。GitHub Windows x64 与本机独立执行。以下均未完成公开原生验收。
+
+| 任务 | 已有结果 | 下一步 |
+| --- | --- | --- |
+| D11 双孔板改深 | 外来件拒绝后质心 X 出现约 7×10⁻¹⁷ mm 的差异，严格比较中止。首次托管试验在导入阶段失败 | 核对浮点比较和写入状态，跟踪[修正解释器顺序后的试验](https://github.com/YJBeetle/SWCLI/actions/runs/49173162373) |
+| A12 线性阵列 | 写入端保存 8 和 10 mm 文件并自然退出，独立读取超时 | 对原件副本只读补证，保留原超时结论 |
+| P7 偏置面 | 私有放样读取在 AccessSelections 传入 None 时类型不匹配。公开候选另用显式空 COM 接口 | 用独立宿主按 SDK、CLI、MCP 分别写入和重开，核对原始引用、支撑及退出 |
+| H8 简单直孔 | 已生成直径 6 mm 的 SketchHole，范围为真、自动选择为假、范围实体数为 -1 | 确认目标实体的有效证明方法，未通过前不宣称贯穿与保存重开成功 |
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。
