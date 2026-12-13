@@ -7,6 +7,7 @@ from functools import lru_cache
 import json
 from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
+from . import linear_pattern
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .contour_geometry import match_contour_segments, validate_public_contour
@@ -2128,14 +2129,14 @@ _PATTERN_VERIFICATION = ("passed", "seed_matches", "direction_matches", "pitch_m
 _PATTERN_FIELDS = {
     "entity_id": {"type": "string", "pattern": "^e-[a-z0-9]{6}$"},
     "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"},
-    "pitch_mm": {"const": 10},
+    "pitch_mm": {"type": "number", "enum": list(linear_pattern.PITCHES_MM)},
     "total_instances": {"const": 3},
     "mutation": _object({key: BOOL for key in _PATTERN_MUTATION}, _PATTERN_MUTATION),
     "feature": _object({"name": STRING, "type": STRING,
                         "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"}}),
     "verification": _object({
         **{key: {"const": True} for key in _PATTERN_VERIFICATION[:3]},
-        "pitch_mm": {"const": 10},
+        "pitch_mm": {"type": "number", "enum": list(linear_pattern.PITCHES_MM)},
         "total_instances": {"const": 3},
         "hole_centers_x_mm": {"type": "array", "minItems": 3, "maxItems": 3, "items": NUMBER},
     }, _PATTERN_VERIFICATION),
@@ -2577,6 +2578,12 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                                              "issue_count": {"const": 0}, "issues": {"maxItems": 0}}},
             "cleanup_errors": {"maxItems": 0},
         }
+    if name == "feature.linear-pattern":
+        schema["allOf"] = [
+            {"if": {"required": ["pitch_mm"], "properties": {"pitch_mm": {"const": pitch}}},
+             "then": {"properties": {"verification": {"properties": {"pitch_mm": {"const": pitch}}}}}}
+            for pitch in linear_pattern.PITCHES_MM
+        ]
     if name == "feature.circular-pattern":
         schema["description"] = CIRCULAR_PATTERN_DESCRIPTION
         schema["allOf"] = [
@@ -4387,9 +4394,10 @@ def validate_operation_result(name: str, result: Any) -> None:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name == "feature.linear-pattern" and result["ok"] is True:
         from math import pi
+        pitch = result["pitch_mm"]
         if (result["feature_id"] == result["feature"]["feature_id"]
                 or any(not isclose(actual, expected, rel_tol=0, abs_tol=1e-5)
-                       for actual, expected in zip(result["verification"]["hole_centers_x_mm"], (0, 10, 20)))
+                       for actual, expected in zip(result["verification"]["hole_centers_x_mm"], (0, pitch, 2*pitch)))
                 or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
                 or not isclose(result["after_volume_mm3"], 18000 - 48 * pi, rel_tol=0, abs_tol=1e-5)):
             raise OperationResultInvalid("feature.linear-pattern: inconsistent seed, centers or volume")

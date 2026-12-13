@@ -4323,7 +4323,7 @@ class FeatureFilletResult(_FeatureFilletResultRequired, total=False):
 class FeatureLinearPatternParameters(TypedDict):
     feature_id: str
     entity_id: str
-    pitch_mm: float
+    pitch_mm: Literal[8, 10]
     total_instances: int
 
 
@@ -4331,7 +4331,7 @@ class FeatureLinearPatternResultVerification(TypedDict):
     passed: Literal[True]
     seed_matches: Literal[True]
     direction_matches: Literal[True]
-    pitch_mm: Literal[10]
+    pitch_mm: Literal[8, 10]
     total_instances: Literal[3]
     hole_centers_x_mm: List[float]
 
@@ -4348,7 +4348,7 @@ class FeatureLinearPatternResult(_FeatureLinearPatternResultRequired, total=Fals
     error: DocumentCreateResultError
     entity_id: str
     feature_id: str
-    pitch_mm: Literal[10]
+    pitch_mm: Literal[8, 10]
     total_instances: Literal[3]
     mutation: FeatureSweepResultMutation
     feature: FeatureSweepResultFeature

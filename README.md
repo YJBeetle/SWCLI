@@ -892,6 +892,13 @@ Exact formal-version evidence is in the
 
 ## Feature operations (since v0.1.0a4)
 
+For [one-direction linear patterns](docs/design/fixed-linear-pattern.md),
+use `feature linear-pattern CUT_ID EDGE_ID --pitch-mm 8 --total-instances 3`
+with document, update stamp and lease. The only other pitch is 10 mm. Both
+require the central Ø4 mm blind Cut, depth 4 mm, on the 60 × 30 × 10 mm plate
+and its +X direction edge at Y=15, Z=0. The same limits apply to SDK
+`client.feature.linear_pattern` and MCP `execute` with `feature.linear-pattern`.
+
 The current Windows daemon supports `feature circular-pattern` for the verified
 4 mm diameter, 4 mm deep blind cut centered at (−19, −12) mm in the
 single-solid 60 × 30 × 10 mm fixture.
