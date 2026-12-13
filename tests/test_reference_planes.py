@@ -479,6 +479,29 @@ class ContractTests(unittest.TestCase):
         for raw in ("swref1.x", token() + "=", "swplane1." + "x" * 240000):
             with self.assertRaises(ValueError): c.decode_reference(raw)
 
+    def test_stale_write_is_rejected_before_lease_activation_or_host(self):
+        for op, params in ((c.OFFSET, dict(base_plane="top", distance_mm=30)),
+                           (c.CIRCLE, dict(feature_id="f-abcdef", radius_mm=5))):
+            with self.subTest(operation=op), patch.object(h, "run") as host:
+                registry = Mock()
+                registry.describe.return_value = dict(update_stamp=11)
+                result = operations.execute_operation(object(), op, params, documents=registry, **CONTEXT)
+                validate_operation_result(op, result)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["error"]["type"], "DocumentUpdateConflict")
+                self.assertEqual(result["mutation"], dict(attempted=False, creation_returned=False,
+                                                        may_have_changed=False))
+                self.assertEqual(result["cleanup_errors"], [])
+                registry.require_lease.assert_not_called()
+                registry.temporarily_activate.assert_not_called()
+                registry.resolve_feature.assert_not_called()
+                host.assert_not_called()
+
+    def test_missing_postflight_evidence_stays_uncertain_even_for_conflict(self):
+        result = preserve_failure(c.OFFSET, None, operations.DocumentUpdateConflict("late conflict"))
+        self.assertTrue(result["mutation"]["may_have_changed"])
+        self.assertTrue(result["mutation"]["attempted"])
+
     def test_foreign_handle_rejected_before_activation(self):
         registry = Mock()
         registry.describe.return_value = dict(update_stamp=12)

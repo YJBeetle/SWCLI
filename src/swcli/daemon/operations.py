@@ -2732,7 +2732,7 @@ def part_create_box(
 
 
 # P7 is isolated from the common modeling implementation.
-from ..reference_planes import OPERATIONS as _PLANE_OPERATIONS
+from ..reference_planes import OPERATIONS as _PLANE_OPERATIONS, WRITES as _PLANE_WRITES
 from .reference_plane_operations import run as _plane_operation
 for _plane_name in _PLANE_OPERATIONS:
     _HANDLERS[_plane_name.replace(".", "_").replace("-", "_")] = _plane_operation
@@ -2788,10 +2788,20 @@ def execute_operation(
                     "the selected document does not expose GetUpdateStamp"
                 )
             if actual != expected_update_stamp:
-                raise DocumentUpdateConflict(
+                conflict = DocumentUpdateConflict(
                     "the selected document changed: expected update stamp "
                     f"{expected_update_stamp}, found {actual}"
                 )
+                # This check precedes dispatch. A later conflict cannot prove zero writes.
+                if operation in _PLANE_WRITES:
+                    return {
+                        "ok": False, "action": operation,
+                        "error": {"type": type(conflict).__name__, "message": str(conflict)},
+                        "mutation": {"attempted": False, "creation_returned": False,
+                                     "may_have_changed": False},
+                        "cleanup_errors": [],
+                    }
+                raise conflict
         if spec.lease_guarded:
             documents.require_lease(
                 context.entry, session_id=session_id, lease_id=lease_id
