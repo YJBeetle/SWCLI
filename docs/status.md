@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 · T18 抽壳单次编辑候选（未合入）
+
+基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，独立分支 `codex/astra-t18-1214`。[实现与验收边界](design/shell-edit-t18.md)。新增 `feature.set-shell-thickness` 与只读 `feature.inspect-shell`，三路共享合同，仅绑定本会话成功创建的固定抽壳，2→3 mm 一次；未知原生返回拒绝，不重试、不删除重建。创建操作仍固定 2 mm。
+
+当前为可执行、可便携测试的产品候选，不是原生通过：Windows setter/访问恢复、Check3 返回形态、原始开口跨新进程解析与只读戳不变仍待实测。专项脚本已提供，未派发或运行 CAD；普通 CI 另随候选提交核对。Codex 负责原生调度、独立复核、整合和唯一清理；无工作流、main 合并、发布或清理变更。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。
