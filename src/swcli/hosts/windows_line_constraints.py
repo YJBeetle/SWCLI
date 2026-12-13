@@ -57,7 +57,7 @@ def relation_role(app, sketch, relation, lines):
     return role
 
 
-def observe(app, sketch, solved, evidence, *, original=None, reference=None):
+def _census(app, sketch, solved, evidence, expected_count, *, original=None, reference=None):
     checked(read(sketch, "Is3D") is False, "not planar")
     status = evidence["constraint_status"] = _integer(sketch, "GetConstrainedStatus")
     checked(status == 2, "expected underconstrained, autosolved sketch")
@@ -65,7 +65,7 @@ def observe(app, sketch, solved, evidence, *, original=None, reference=None):
     counts = evidence["counts"] = {key: manager.GetRelationsCount(value)
                                     for key, value in FILTERS.items()}
     checked(all(type(n) is int for n in counts.values())
-            and counts == dict(swAll=len(solved), swExternal=0, swDangling=0, swOverDefining=0),
+            and counts == dict(swAll=expected_count, swExternal=0, swDangling=0, swOverDefining=0),
             "duplicate, missing, external, dangling or overdefining relation")
     lines, rows = {}, {}
     evidence["lines"] = rows
@@ -86,10 +86,16 @@ def observe(app, sketch, solved, evidence, *, original=None, reference=None):
             and len({k for _, _, ends in lines.values() for k, _ in ends}) == 4,
             "expected two independent lines and four distinct endpoints")
     relations = manager.GetRelations(FILTERS["swAll"])
-    if relations is None and not solved:
+    if relations is None and not expected_count:
         relations = ()
-    checked(isinstance(relations, (tuple, list)) and len(relations) == len(solved)
+    checked(isinstance(relations, (tuple, list)) and len(relations) == expected_count
             and all(r is not None for r in relations), "relation count mismatch")
+    return lines, relations
+
+
+def observe(app, sketch, solved, evidence, *, original=None, reference=None):
+    lines, relations = _census(app, sketch, solved, evidence, len(solved),
+                               original=original, reference=reference)
     evidence["relations"] = [relation_role(app, sketch, _dispatch(r), lines) for r in relations]
     checked(sorted(evidence["relations"]) == sorted(solved), "wrong or duplicate direction")
     evidence["passed"] = True
@@ -141,9 +147,7 @@ def _ready(app, document):
     return state
 
 
-def _observe_part(app, document, profile):
-    before = _ready(app, document)
-    dirty = read(document, "GetSaveFlag")
+def _front_profile(app, document, profile):
     profiles = [f for f in _features(document) if read(f, "GetTypeName2") == "ProfileFeature"]
     bodies = document.GetBodies2(-1, False)
     checked(len(profiles) == 1 and _same(app, profiles[0], profile)
@@ -154,19 +158,35 @@ def _observe_part(app, document, profile):
     sketch = read(profile, "GetSpecificFeature2")
     front = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
     checked(math.dist(_profile_transform(sketch), front) <= 1e-9, "unsupported sketch transform")
-    frame = {}
-    observe(app, sketch, KINDS, frame)
+    return sketch
+
+
+def _line_result(frame, before):
     result = dict(plane="front", constraint_status=frame["constraint_status"],
                   relation_count=frame["counts"]["swAll"], update_stamp=before["update_stamp"])
     for role in KINDS:
         a, b = sorted(frame["lines"][role]["points_mm"], key=lambda p: p[1 if role == "vertical" else 0])
         result[role] = dict(start_mm=dict(zip("xyz", a)), end_mm=dict(zip("xyz", b)))
-    check_lines(result)
+    return result
+
+
+def _check_observation(app, document, before, dirty):
     diagnostic = _diagnose_features(document, 500)
     checked(diagnostic["healthy"] and not diagnostic["truncated"]
             and _integer(document.Extension, "NeedsRebuild2") == 0, "unhealthy or pending rebuild")
     checked(before == _ready(app, document) and type(dirty) is bool and read(document, "GetSaveFlag") is dirty,
             "document changed during constraint observation")
+
+
+def _observe_part(app, document, profile):
+    before = _ready(app, document)
+    dirty = read(document, "GetSaveFlag")
+    sketch = _front_profile(app, document, profile)
+    frame = {}
+    observe(app, sketch, KINDS, frame)
+    result = _line_result(frame, before)
+    check_lines(result)
+    _check_observation(app, document, before, dirty)
     return result
 
 
