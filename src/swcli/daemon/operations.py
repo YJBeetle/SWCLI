@@ -127,6 +127,7 @@ from .documents import (
     DEFAULT_SESSION_ID,
     DocumentEntry,
     DocumentRegistry,
+    LineLengthBinding,
     PlateDepthBinding,
 )
 
@@ -1983,7 +1984,59 @@ def sketch_line_constraints(context: OperationContext, values: Dict[str, Any]) -
             result["ok"] = False
             result.setdefault("error", dict(type="SketchRegistrationFailed", message=str(exc)))
             result.setdefault("warnings", []).append(dict(code="sketch-id-unavailable", message=str(exc)))
+    result = _line_result(context, result, writing=True)
+    if result["ok"] and profile is not None and context.lease_id:
+        validate_operation_result(context.operation, result)
+        entry.line_length_binding = LineLengthBinding(
+            result["sketch_id"], context.session_id, context.lease_id, result["update_stamp"]
+        )
+    return result
+
+
+@_register_handler
+def sketch_line_length(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_line_length import drive_line_length
+
+    registry, entry = context.documents, context.entry
+    if registry is None or entry is None:
+        raise RuntimeError("document registry is unavailable")
+    sketch_id = values["sketch_id"]
+    binding = entry.line_length_binding
+    if (binding is None or binding.sketch_id != sketch_id or binding.session_id != context.session_id
+            or binding.lease_id != context.lease_id or binding.update_stamp != context.expected_update_stamp):
+        raise DocumentUpdateConflict("expected the original generated sketch, session, lease and creation stamp")
+    profile = registry.resolve_sketch(entry, sketch_id)
+
+    def check_target(stamp):
+        if (registry.resolve(context.document_id, session_id=context.session_id) is not entry
+                or registry.resolve_sketch(entry, sketch_id) is not profile):
+            raise DocumentUpdateConflict("line length target changed")
+        state = registry.describe(entry, session_id=context.session_id)
+        if (state["document_id"] != context.document_id or state["active"] is not True or state["type"] != 1
+                or state["path"] or state["modified"] is not True
+                or type(state["update_stamp"]) is not int or state["update_stamp"] != stamp):
+            raise DocumentUpdateConflict("expected the active unsaved part and matching update stamp")
+        if registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None:
+            raise DocumentUpdateConflict("line length writer lease expired")
+
+    check_target(binding.update_stamp)
+    # Consume before entering native code, even if the adapter raises after a partial edit.
+    entry.line_length_binding = None
+    result = drive_line_length(context.app, entry.document, profile, binding.update_stamp, check_target)
+    result["sketch_id"] = sketch_id
     return _line_result(context, result, writing=True)
+
+
+@_register_handler
+def sketch_line_length_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_line_length import inspect_line_length
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    profile = context.documents.resolve_sketch(context.entry, values["sketch_id"])
+    result = inspect_line_length(context.app, context.entry.document, profile)
+    result["sketch_id"] = values["sketch_id"]
+    return _line_result(context, result, writing=False)
 
 
 @_register_handler

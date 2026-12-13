@@ -1349,6 +1349,20 @@ class SketchOperations:
         return cast("Response[models.SketchLineConstraintsResult]", self._client._execute('sketch.line-constraints', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def line_length(self, *, sketch_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchLineLengthResult]:
+        """sketch.line-length; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        return cast("Response[models.SketchLineLengthResult]", self._client._execute('sketch.line-length', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def line_length_inspect(self, *, sketch_id: str, document_id: str, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.SketchLineLengthInspectResult]:
+        """sketch.line-length-inspect; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        return cast("Response[models.SketchLineLengthInspectResult]", self._client._execute('sketch.line-length-inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
     def line_constraints_inspect(self, *, sketch_id: str, document_id: str, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.SketchLineConstraintsInspectResult]:
         """sketch.line-constraints-inspect; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

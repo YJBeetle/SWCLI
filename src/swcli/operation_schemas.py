@@ -792,6 +792,18 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         description="Create two fixed-input lines (2,3)-(12,4) and (22,13)-(23,24) mm in a blank part, "
                     "then apply horizontal and vertical relations respectively. Native Windows 33.5.0 only.",
     ),
+    "sketch.line-length": _operation(
+        "sketch.line-length", {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$")},
+        required=("sketch_id",), document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Add a horizontal driving dimension and set it to 11 mm once on the unsaved "
+                    "sketch.line-constraints result with its original session, lease and creation stamp. "
+                    "Requires dimension input prompts already disabled.",
+    ),
+    "sketch.line-length-inspect": _operation(
+        "sketch.line-length-inspect", {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$")},
+        required=("sketch_id",), document_id="required", expected_update_stamp="optional",
+        description="Check the dimensioned two-line sketch, its 11 mm driving length and solved endpoints.",
+    ),
     "sketch.line-constraints-inspect": _operation(
         "sketch.line-constraints-inspect", {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$")},
         required=("sketch_id",), document_id="required", expected_update_stamp="optional",
@@ -1357,7 +1369,7 @@ def validate_operation_request(
     if operation in (
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
-        "sketch.line-constraints",
+        "sketch.line-constraints", "sketch.line-length",
         WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, *drawing_view.OPERATIONS,
     ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
@@ -1366,7 +1378,10 @@ def validate_operation_request(
             raise ValueError(f"{operation} requires a nonnegative integer update stamp")
         if type(lease_id) is not str or fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
             raise ValueError(f"{operation} requires an exact l-... lease token")
-    if operation == "sketch.line-constraints-inspect":
+    if operation in ("sketch.line-length", "sketch.line-length-inspect"):
+        if type(parameters["sketch_id"]) is not str or fullmatch(r"s-[a-z0-9]{6}", parameters["sketch_id"]) is None:
+            raise ValueError("line length requires an exact sketch ID")
+    if operation in ("sketch.line-constraints-inspect", "sketch.line-length-inspect"):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError("constraint inspection requires explicit document_id")
         if expected_update_stamp is not None and (type(expected_update_stamp) is not int or expected_update_stamp < 0):

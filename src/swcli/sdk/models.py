@@ -3209,8 +3209,62 @@ class SketchLineConstraintsResult(_SketchLineConstraintsResultRequired, total=Fa
     modification_may_have_happened: bool
 
 
-class SketchLineConstraintsInspectParameters(TypedDict):
+class SketchLineLengthParameters(TypedDict):
     sketch_id: str
+
+
+class _SketchLineLengthResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.line-length']
+
+
+class SketchLineLengthResult(_SketchLineLengthResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    plane: Literal['front']
+    constraint_status: Literal[2]
+    relation_count: Literal[3]
+    horizontal: SketchLineConstraintsResultHorizontal
+    vertical: SketchLineConstraintsResultHorizontal
+    update_stamp: int
+    modification_may_have_happened: bool
+    length_mm: float
+    driving: Literal[True]
+    initial_length_mm: float
+    setter_status: Literal[0]
+    rebuilt: Literal[True]
+
+
+class SketchLineLengthInspectParameters(TypedDict):
+    sketch_id: str
+
+
+class _SketchLineLengthInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.line-length-inspect']
+
+
+class SketchLineLengthInspectResult(_SketchLineLengthInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    plane: Literal['front']
+    constraint_status: Literal[2]
+    relation_count: Literal[3]
+    horizontal: SketchLineConstraintsResultHorizontal
+    vertical: SketchLineConstraintsResultHorizontal
+    update_stamp: int
+    modification_may_have_happened: bool
+    length_mm: float
+    driving: Literal[True]
+
+
+SketchLineConstraintsInspectParameters = SketchLineLengthInspectParameters
 
 
 class _SketchLineConstraintsInspectResultRequired(TypedDict):
@@ -4235,8 +4289,7 @@ class FeatureLoftResult(_FeatureLoftResultRequired, total=False):
     diagnostics: DocumentCreateResultDiagnostics
 
 
-class FeatureSheetMetalBaseFlangeParameters(TypedDict):
-    sketch_id: str
+FeatureSheetMetalBaseFlangeParameters = SketchLineLengthParameters
 
 
 class FeatureSheetMetalBaseFlangeResultDefinition(TypedDict):
