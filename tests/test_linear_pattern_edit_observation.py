@@ -73,34 +73,36 @@ class GeometryTests(unittest.TestCase):
 
 
 class AccessTests(unittest.TestCase):
-    def test_access_released_before_geometry_and_no_double_release(self):
-        for access,definition_error,release_error in ((True,False,False),(False,False,False),(True,True,False),(True,True,True)):
-            events=[];errors=[];obj=object()
-            data=NS(D1Spacing=.008,AccessSelections=lambda *a:events.append("access") or access)
-            def release():
-                events.append("release")
-                if release_error: raise RuntimeError("release failed")
-            data.ReleaseSelectionAccess=release
-            pattern=NS(GetDefinition=lambda:data)
-            def definition(*a):
-                events.append("definition")
-                if definition_error: raise ValueError("first-definition-error")
-                return fixture()["definition"]
-            def geometry(*a): events.append("geometry");return fixture()["geometry"]
-            patchers=dict(ready=lambda *a,**k:dict(configuration="Default",update_stamp=12,modified=True),
-                census=lambda *a,**k:(fixture()["tree"],[pattern],obj),
-                direction=lambda *a:(obj,False,{},[]),reference_identity=lambda *a:(REFS,{r:[1,1] for r in REFS}),
-                definition=definition,geometry=geometry,_null_dispatch=lambda:None)
-            with self.subTest(access=access,definition_error=definition_error,release_error=release_error),patch.multiple(native,**patchers):
-                if not access or definition_error:
-                    with self.assertRaises(ValueError) as caught: native.snapshot(None,None,pattern,errors,pitch=8)
-                    if definition_error:self.assertIn("first-definition-error",str(caught.exception))
-                    self.assertNotIn("geometry",events)
-                else:
-                    native.snapshot(None,None,pattern,errors,pitch=8)
-                    self.assertLess(events.index("release"),events.index("geometry"))
-            self.assertEqual(events.count("release"),1)
-            self.assertEqual(bool(errors),release_error)
+    def test_passive_definition_never_rolls_back_or_accepts_stamp_drift(self):
+        for mode in ("success", "missing identity", "stamp drift"):
+            with self.subTest(mode=mode):
+                errors = []
+                data = NS(D1Spacing=.008, AccessSelections=Mock(return_value=True),
+                          ReleaseSelectionAccess=Mock())
+                pattern = NS(GetDefinition=lambda: data)
+                state = dict(configuration="Default", update_stamp=12, modified=True)
+                observed = dict(state, update_stamp=13) if mode == "stamp drift" else state
+                definition = Mock(return_value=fixture()["definition"])
+                if mode == "missing identity":
+                    definition.side_effect = ValueError("unsupported seed array")
+                geometry = Mock(return_value=fixture()["geometry"])
+                with patch.multiple(native, ready=Mock(side_effect=[state, observed, observed]),
+                        census=lambda *a: (fixture()["tree"], [pattern], object()),
+                        direction=lambda *a: (object(), False, {}, []),
+                        reference_identity=lambda *a: (REFS, {r: [1, 1] for r in REFS}),
+                        definition=definition, geometry=geometry):
+                    if mode == "success":
+                        native.snapshot(None, None, pattern, errors)
+                        geometry.assert_called_once()
+                    else:
+                        reason = "unsupported seed array" if mode == "missing identity" else "changed native state"
+                        with self.assertRaisesRegex(ValueError, reason):
+                            native.snapshot(None, None, pattern, errors)
+                        geometry.assert_not_called()
+                data.AccessSelections.assert_not_called()
+                data.ReleaseSelectionAccess.assert_not_called()
+                self.assertEqual(errors, [])
+
 
 
 class EvidenceTests(unittest.TestCase):

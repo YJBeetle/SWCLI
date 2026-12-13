@@ -1,4 +1,4 @@
-"""Fail-closed A12 observation; definitions are released before final geometry reads.
+"""Fail-closed A12 observation; read definitions without entering selection rollback.
 
 Native feature references are checked live, not promoted to a general feature
 reference API. Unknown COM shapes/statuses fail; no names or coordinates rebind.
@@ -207,19 +207,15 @@ def snapshot(app, document, pattern, cleanup_errors, *, pitch=None, references=N
     refs, identities = reference_identity(app, document, objects, references)
     data = call("IFeature.GetDefinition", lambda: get(pattern, "GetDefinition"))
     require(data is not None, "native pattern definition absent")
-    try:
-        require(call("ILinearPatternFeatureData.AccessSelections", lambda: data.AccessSelections(document, _null_dispatch())) is True,
-                "definition selection access failed")
-        spacing = get(data, "D1Spacing")
-        if pitch is None:
-            candidates = [p for p in (8, 10) if near(spacing, p/1000, 1e-12)]
-            require(len(candidates) == 1, "only native 8 or 10 mm pitch is observable")
-            pitch = candidates[0]
-        values = definition(data, app, document, objects, pitch, reverse, refs)
-    finally:
-        release(data, cleanup_errors)
-    require(not cleanup_errors, "definition release failed")
-    # Never measure final three-hole geometry in selection-access rollback.
+    # AccessSelections can change the document stamp even after release.
+    # Reject unavailable identities rather than entering rollback on a read.
+    require(not cleanup_errors, "prior cleanup failure")
+    spacing = get(data, "D1Spacing")
+    if pitch is None:
+        candidates = [p for p in (8, 10) if near(spacing, p/1000, 1e-12)]
+        require(len(candidates) == 1, "only native 8 or 10 mm pitch is observable")
+        pitch = candidates[0]
+    values = definition(data, app, document, objects, pitch, reverse, refs)
     require(ready(app, document, pattern) == initial, "definition access changed native state")
     measured = geometry(app, document, pitch, edges, edge_handles)
     reference_identity(app, document, objects, refs)
