@@ -3287,6 +3287,69 @@ class SketchLineConstraintsInspectResult(_SketchLineConstraintsInspectResultRequ
     modification_may_have_happened: bool
 
 
+SketchPerpendicularLinesParameters = SketchLineConstraintsParameters
+
+
+class _SketchPerpendicularLinesResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.perpendicular-lines']
+
+
+class SketchPerpendicularLinesResult(_SketchPerpendicularLinesResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    plane: Literal['front']
+    constraint_status: Literal[2]
+    relation_count: Literal[1]
+    relation_type: Literal[8]
+    relation_entity_count: Literal[2]
+    dimension_count: Literal[0]
+    point_count: Literal[4]
+    line_a: SketchLineConstraintsResultHorizontal
+    line_b: SketchLineConstraintsResultHorizontal
+    perpendicular_residual: float
+    update_stamp: int
+    modification_may_have_happened: bool
+    native_verified: Literal[False]
+    full_acceptance_eligible: Literal[False]
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    rebuilt: Literal[True]
+
+
+SketchPerpendicularLinesInspectParameters = SketchLineLengthInspectParameters
+
+
+class _SketchPerpendicularLinesInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.perpendicular-lines-inspect']
+
+
+class SketchPerpendicularLinesInspectResult(_SketchPerpendicularLinesInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    plane: Literal['front']
+    constraint_status: Literal[2]
+    relation_count: Literal[1]
+    relation_type: Literal[8]
+    relation_entity_count: Literal[2]
+    dimension_count: Literal[0]
+    point_count: Literal[4]
+    line_a: SketchLineConstraintsResultHorizontal
+    line_b: SketchLineConstraintsResultHorizontal
+    perpendicular_residual: float
+    update_stamp: int
+    modification_may_have_happened: bool
+    native_verified: Literal[False]
+    full_acceptance_eligible: Literal[False]
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
 class _SketchInspectParametersRequired(TypedDict):
     sketch_id: str
 

@@ -1960,6 +1960,49 @@ def _line_result(context, result, *, writing):
 
 
 @_register_handler
+def sketch_perpendicular_lines(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_perpendicular_lines import create_perpendicular
+
+    registry, entry = context.documents, context.entry
+    if registry is None or entry is None:
+        raise RuntimeError("document registry is unavailable")
+
+    def check_target(stamp):
+        if registry.resolve(context.document_id, session_id=context.session_id) is not entry:
+            raise DocumentUpdateConflict("perpendicular document changed")
+        state = registry.describe(entry, session_id=context.session_id)
+        if (state["document_id"] != context.document_id or state["type"] != 1
+                or state["active"] is not True or state["path"]
+                or type(state["update_stamp"]) is not int or state["update_stamp"] != stamp):
+            raise DocumentUpdateConflict("expected active unsaved perpendicular part and matching stamp")
+        if registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None:
+            raise DocumentUpdateConflict("perpendicular writer lease expired")
+
+    result, profile = create_perpendicular(context.app, entry.document, context.expected_update_stamp, check_target)
+    if profile is not None:
+        try:
+            result["sketch_id"] = registry.register_sketch(entry, profile)
+        except Exception as exc:
+            result["ok"] = False
+            result.setdefault("error", dict(type="SketchRegistrationFailed", message=str(exc)))
+            result.setdefault("warnings", []).append(dict(code="sketch-id-unavailable", message=str(exc)))
+    # No continuation token: only creation in an empty part is supported.
+    return _line_result(context, result, writing=True)
+
+
+@_register_handler
+def sketch_perpendicular_lines_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_perpendicular_lines import inspect_perpendicular
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    profile = context.documents.resolve_sketch(context.entry, values["sketch_id"])
+    result = inspect_perpendicular(context.app, context.entry.document, profile)
+    result["sketch_id"] = values["sketch_id"]
+    return _line_result(context, result, writing=False)
+
+
+@_register_handler
 def sketch_line_constraints(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_line_constraints import create_constraints
 

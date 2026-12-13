@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 · G19 二线垂直约束产品候选
+
+基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，独立分支 `codex/astra-g19-1214`。新增 [perpendicular-lines 创建与只读检查](design/perpendicular-lines.md)，CLI/SDK/MCP 同合同；真实类型 8 二元关系加双数组原生绑定及归一化残差检查，不修改旧 H/V 语义。任意写 ID、重复关系、未知 native 形态、外部/过定义/悬空图和清理异常严格拒绝。
+
+本地专项和旧 H/V/线长兼容测试 47 项通过；SDK 严格类型与 46 个消费者类型拒绝通过。全量便携回归、该分支普通 CI 的具体终态以本轮私有回执及对应 SHA 的运行记录为准。[Windows 专项脚本](../scripts/ci/verify-public-perpendicular-lines.md)已补齐但**未执行、未派发**。候选回执固定 `native_verified=false`、`full_acceptance_eligible=false`，普通 CI 不代替 native 验收。未改工作流、未合 main、未发布。Codex 统一原生调度、复核整合与清理。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。
