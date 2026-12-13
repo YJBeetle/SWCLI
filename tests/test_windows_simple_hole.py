@@ -40,6 +40,25 @@ class NativeTests(unittest.TestCase):
                 self.assertEqual(f.clear_count,0)
                 validate_operation_result(INSPECT,f.public(result))
 
+    def test_explicit_scope_requires_consistent_raw_count(self):
+        f = Fixture(True)
+        f.definition.FeatureScope, f.definition.AutoSelect = True, False
+        with f.patches():
+            result, _ = f.inspect()
+        valid = f.public(result)
+        validate_operation_result(INSPECT, valid)
+        for value, label in ((-1, "int"), (0, "int"), (2, "int"), (True, "bool"),
+                             (1.0, "float"), (1, "bool"), (None, None)):
+            with self.subTest(value=value, label=label):
+                candidate = copy.deepcopy(valid)
+                raw = candidate["native_evidence"]["definition_readback"]
+                if label is None:
+                    del raw["GetFeatureScopeBodiesCount"]
+                else:
+                    raw["GetFeatureScopeBodiesCount"] = dict(value=value, python_type=label)
+                with self.assertRaises(OperationResultInvalid):
+                    validate_operation_result(INSPECT, candidate)
+
     def test_unknown_scope_refuses(self):
         cases = [dict(FeatureScope=1),dict(FeatureScope=None),dict(AutoSelect=None),dict(AutoSelect=1),
                  dict(AutoSelect=False,GetFeatureScopeBodiesCount=0,FeatureScopeBodies=[]),

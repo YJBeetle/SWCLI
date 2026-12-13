@@ -171,6 +171,11 @@ def verify_success(operation, result):
                 and type(entry["value"]) is type(value) and entry["value"] == value, "native evidence differs from definition")
     if data["feature_scope"]:
         require(raw["AutoSelect"]["value"] is data["auto_select"], "missing native AutoSelect")
+        if data["auto_select"] is False:
+            count = raw.get("GetFeatureScopeBodiesCount")
+            require(isinstance(count, dict) and count.get("python_type") == "int"
+                    and type(count.get("value")) is int and count["value"] == data["scope_body_count"],
+                    "missing or inconsistent native feature scope count")
     if write:
         require(result["rebuilt"] is True and result["selection_verified"] is True
                 and geometry["thickness_mm"] == 10, "incomplete creation verification")
