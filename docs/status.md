@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## M15 · 镜像 seed 动态传播候选（2026-12-14）
+
+基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，独立分支 `codex/astra-m15-1214` 实现受限 `feature.set-mirror-seed-depth`，CLI / SDK / MCP 共用精确 seed、镜像、更新戳与租约合同，只允许指定两孔镜像 4→6→4 mm。见[产品范围、拒绝与 Windows 三路专项](design/mirror-seed-depth.md)。未使用原生环境，**不记为原生通过或菜单覆盖增加**。Codex 负责原生调度、独立复核、整合和唯一清理；候选不合 main、不发版、不改工作流。
+
+本地 M15/专项/旧镜像与深度目标集 107 项通过，SDK 生成一致性、严格类型及 46 项消费者拒绝检查通过；全量便携回归与普通 CI 在交接时另记完整 SHA 和终态。原生定义形态、释放/恢复、动态传播、独立只读重开和自然退出仍待专项；未知行为严格拒绝，不以离线或几何相同代替原生身份和传播证据。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。

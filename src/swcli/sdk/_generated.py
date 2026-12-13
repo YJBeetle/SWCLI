@@ -1252,6 +1252,15 @@ class FeatureOperations:
         return cast("Response[models.FeatureCircularPatternResult]", self._client._execute('feature.circular-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def set_mirror_seed_depth(self, *, feature_id: str, mirror_id: str, depth_mm: Literal[4, 6], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetMirrorSeedDepthResult]:
+        """feature.set-mirror-seed-depth; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['feature_id'] = feature_id
+        parameters['mirror_id'] = mirror_id
+        parameters['depth_mm'] = depth_mm
+        return cast("Response[models.FeatureSetMirrorSeedDepthResult]", self._client._execute('feature.set-mirror-seed-depth', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def mirror(self, *, feature_id: str, plane: Literal['right'], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureMirrorResult]:
         """feature.mirror; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

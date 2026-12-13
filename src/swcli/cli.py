@@ -1040,6 +1040,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(pattern_parser)
     add_lease_token(pattern_parser)
     pattern_parser.add_argument("--json", action="store_true", dest="as_json")
+    mirror_depth_parser = feature_commands.add_parser(
+        "set-mirror-seed-depth", help="candidate: verify seed-only Right mirror propagation, 4 to 6 or 6 to 4 mm")
+    mirror_depth_parser.add_argument("feature_id")
+    mirror_depth_parser.add_argument("--mirror", dest="mirror_id", required=True)
+    mirror_depth_parser.add_argument("--depth-mm", type=float, choices=(4, 6), required=True)
+    add_document_selector(mirror_depth_parser, require_stamp=True, require_id=True)
+    add_lease_token(mirror_depth_parser, required=True)
+    mirror_depth_parser.add_argument("--json", action="store_true", dest="as_json")
     mirror_parser = feature_commands.add_parser(
         "mirror", help="mirror the verified blind cut across the standard right plane"
     )
@@ -2007,6 +2015,12 @@ def _typed_operation(
             "feature.circular-pattern",
             {"feature_id": args.feature_id, "entity_id": args.entity_id,
              "pitch_deg": args.pitch_deg, "total_instances": args.total_instances},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "set-mirror-seed-depth":
+        return (
+            "feature.set-mirror-seed-depth",
+            {"feature_id": args.feature_id, "mirror_id": args.mirror_id, "depth_mm": args.depth_mm},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "mirror":

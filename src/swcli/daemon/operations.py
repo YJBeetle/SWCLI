@@ -1722,6 +1722,13 @@ def _mirror_finalization_failed(result, exc, stage):
 
 
 @_register_handler
+def feature_set_mirror_seed_depth(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .mirror_seed_depth import execute
+
+    return execute(context, values)
+
+
+@_register_handler
 def feature_mirror(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_mirrors import create_mirror
 
@@ -2800,6 +2807,8 @@ def execute_operation(
             documents.resolve_sketch(context.entry, values["path_sketch_id"])
         if "feature_id" in values:
             documents.resolve_feature(context.entry, values["feature_id"])
+        if operation == "feature.set-mirror-seed-depth":
+            documents.resolve_feature(context.entry, values["mirror_id"])
         if operation in ("drawing.standard-views", "drawing.bom.insert", *instance.HOLE_OPERATIONS):
             from .documents import DocumentLeaseConflict
 
