@@ -4,16 +4,37 @@ Unrelated operations can never be rejected by this passive recorder. They
 discard a partial recipe. Only a previewed generated pair can survive a close cycle.
 """
 from hashlib import sha256
+import os
 from pathlib import Path
+import stat
+
+
+def _identity(info):
+    # Windows path and handle views can differ in ctime and permission bits.
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 < info.st_size <= 8 * 1024 * 1024
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise ValueError("expected a local regular generated file")
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _path_identity(path):
+    if not path.is_absolute() or path.resolve(strict=True) != path or path.is_symlink() or path.drive.startswith("\\\\"):
+        raise ValueError("expected a local regular generated file")
+    return _identity(path.stat())
 
 
 def fingerprint(path):
-    info = path.stat()
-    if (not path.is_absolute() or path.resolve(strict=True) != path or path.is_symlink()
-            or not path.is_file() or info.st_nlink != 1 or not 0 < info.st_size <= 8 * 1024 * 1024
-            or getattr(info, "st_file_attributes", 0) & 1024 or path.drive.startswith("\\\\")):
-        raise ValueError("expected a local regular generated file")
-    return path, info.st_dev, info.st_ino, info.st_mtime_ns, sha256(path.read_bytes()).hexdigest()
+    expected = _path_identity(path)
+    dev, ino, size, mtime = expected
+    with path.open("rb") as stream:
+        if _identity(os.fstat(stream.fileno())) != expected:
+            raise ValueError("generated file changed before reading")
+        data = stream.read(size + 1)
+        digest = sha256(data).hexdigest()
+        if (len(data) != size or _identity(os.fstat(stream.fileno())) != expected
+                or _path_identity(path) != expected):
+            raise ValueError("generated file changed during reading")
+    return path, dev, ino, mtime, digest
 
 
 _SEQUENCE = ("document.create", "sketch.circle", "feature.extrude", "document.save-as",
