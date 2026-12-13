@@ -143,6 +143,27 @@ class DistanceTrial(unittest.TestCase):
         self.assertEqual(part.case["reopened"]["parameter"]["value"], 11)
         json.dumps(part.case, allow_nan=False)
 
+    def test_hosted_prompt_restored_before_length_set(self):
+        part = Part()
+        part.app.GetUserPreferenceToggle.return_value = True
+        part.case.update(host_pid=42, hosted={"head": "a" * 40}, input_on_create={"preflight": True})
+
+        def toggle(key, value):
+            part.app.GetUserPreferenceToggle.return_value = value
+
+        part.app.SetUserPreferenceToggle = mock.Mock(side_effect=toggle)
+
+        def setter(*args):
+            self.assertIs(part.app.GetUserPreferenceToggle(10), True)
+            return part.set_value(*args)
+
+        part.dimension.SetSystemValue3.side_effect = setter
+        with mock.patch.object(gate, "hosted_runtime", return_value=part.case["hosted"]):
+            gate.drive(part.app, part.doc, part.case, call, hosted=("a" * 40, Path("output")))
+        self.assertEqual(part.case["input_on_create"], dict(preflight=True, before_add=True, before_disable=True,
+                                                           disabled=False, restored=True, before_set=True))
+        part.dimension.SetSystemValue3.assert_called_once_with(.011, 1, None)
+
     def test_unsafe_edit_stops_before_add(self):
         for issue in ("prompt", "wrong-selection", "saved", "already-dimensioned"):
             with self.subTest(issue=issue):
@@ -233,3 +254,130 @@ class DistanceTrial(unittest.TestCase):
         p.h.GetEndPoint2.X -= .0001
         with self.assertRaisesRegex(RuntimeError, "persisted geometry"):
             gate.snapshot(p.app, p.doc, p.case, "reopened", 11, readonly=True)
+
+
+class HostedRouteTests(unittest.TestCase):
+    head = "a" * 40
+
+    def test_first_attempt_official_dispatch_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "new"
+            env = dict(gate.HOSTED_ROUTE, GITHUB_SHA=self.head, GITHUB_WORKFLOW_SHA=self.head,
+                       GITHUB_RUN_ID="123", RUNNER_TEMP=tmp)
+            proof = gate.hosted_route(env, self.head, output, self.head)
+            self.assertEqual(proof["head"], self.head)
+            self.assertEqual(proof["GITHUB_REF"], "refs/heads/codex/v03-dim-x64-1213")
+            for key in env:
+                with self.subTest(key=key), self.assertRaises(RuntimeError):
+                    gate.hosted_route({**env, key: "wrong"}, self.head, output, self.head)
+            for head, checkout, path in ((self.head, "b" * 40, output), ("a" * 7, self.head, output),
+                                         (self.head, self.head, root), (self.head, self.head, root / ".." / "new")):
+                with self.subTest(path=path), self.assertRaises(RuntimeError):
+                    gate.hosted_route(env, head, path, checkout)
+            for ref in ("refs/heads/main", gate.HOSTED_REF + "-other"):
+                fork = dict(env, GITHUB_REF=ref, GITHUB_WORKFLOW_REF="YJBeetle/SWCLI/.github/workflows/ci.yml@" + ref)
+                with self.assertRaises(RuntimeError):
+                    gate.hosted_route(fork, self.head, output, self.head)
+
+    def test_refusal_before_output_or_cad(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(gate.os.environ, {"RUNNER_ENVIRONMENT": "self-hosted"}), \
+                mock.patch.object(gate.lines.runner, "run") as run:
+            output = Path(tmp) / "new"
+            with self.assertRaises((RuntimeError, KeyError)):
+                gate.main(["--write-generated-part", "--output-dir", str(output),
+                           "--hosted-temporary-prompt-head", self.head])
+            self.assertFalse(output.exists())
+            run.assert_not_called()
+
+class HostedPromptTrial(unittest.TestCase):
+    head = "a" * 40
+
+    def setUp(self):
+        self.app = NS(GetProcessID=42, prompt=True, GetUserPreferenceToggle=lambda key: self.app.prompt)
+        self.app.SetUserPreferenceToggle = mock.Mock(side_effect=lambda key, value: setattr(self.app, "prompt", value))
+        self.case = dict(hosted={"head": self.head}, host_pid=42, input_on_create={"preflight": True})
+        self.add = mock.Mock(return_value="display")
+        self.hosted = self.head, Path("output")
+        patch = mock.patch.object(gate, "hosted_runtime", return_value=dict(head=self.head))
+        self.runtime = patch.start()
+        self.addCleanup(patch.stop)
+
+    def apply(self):
+        return gate.add_with_prompt_guard(self.app, self.case, self.add, self.hosted)
+
+    def test_off_stays_off(self):
+        self.case["input_on_create"]["preflight"] = self.app.prompt = False
+        self.assertEqual(self.apply(), "display")
+        self.app.SetUserPreferenceToggle.assert_not_called()
+
+    def test_scope_and_restore(self):
+        def add():
+            self.assertIs(self.app.prompt, False)
+            return "display"
+
+        self.add.side_effect = add
+        self.assertEqual(self.apply(), "display")
+        self.assertIs(self.app.prompt, True)
+        self.assertEqual(self.app.SetUserPreferenceToggle.call_args_list, [mock.call(10, False), mock.call(10, True)])
+        self.assertTrue(self.case["prompt_change"]["restored"])
+        self.assertEqual(self.case["prompt_change"]["restore_errors"], [])
+
+    def test_no_implicit_authorization_or_changed_target(self):
+        with self.assertRaises(RuntimeError):
+            gate.add_with_prompt_guard(self.app, self.case, self.add, None)
+        self.runtime.return_value = dict(head="b" * 40)
+        with self.assertRaisesRegex(RuntimeError, "authorization changed"):
+            self.apply()
+        self.runtime.return_value = self.case["hosted"]
+        self.app.GetProcessID = 43
+        with self.assertRaisesRegex(RuntimeError, "owned CAD"):
+            self.apply()
+        self.app.GetProcessID = 42
+        self.app.prompt = False
+        with self.assertRaisesRegex(RuntimeError, "prompt changed"):
+            self.apply()
+        self.app.SetUserPreferenceToggle.assert_not_called()
+        self.add.assert_not_called()
+
+    def test_disable_raises_after_mutation_still_restores(self):
+        def toggle(key, value):
+            self.app.prompt = value
+            if not value:
+                raise RuntimeError("uncertain setter")
+
+        self.app.SetUserPreferenceToggle.side_effect = toggle
+        with self.assertRaisesRegex(RuntimeError, "uncertain setter"):
+            self.apply()
+        self.assertIs(self.app.prompt, True)
+        self.assertTrue(self.case["prompt_change"]["restored"])
+        self.add.assert_not_called()
+
+    def test_disable_ignored_no_add(self):
+        self.app.SetUserPreferenceToggle.side_effect = None
+        with self.assertRaisesRegex(RuntimeError, "suppression failed"):
+            self.apply()
+        self.add.assert_not_called()
+        self.assertTrue(self.case["prompt_change"]["restored"])
+
+    def test_restore_mismatch_fails_after_successful_add(self):
+        self.app.SetUserPreferenceToggle.side_effect = lambda key, value: setattr(self.app, "prompt", False)
+        with self.assertRaisesRegex(RuntimeError, "restoration mismatch"):
+            self.apply()
+        self.add.assert_called_once()
+        self.assertFalse(self.case["prompt_change"]["restored"])
+
+    def test_restore_exception_preserves_add_failure_and_records_readback(self):
+        self.add.side_effect = RuntimeError("original error")
+
+        def toggle(key, value):
+            self.app.prompt = value
+            if value:
+                raise RuntimeError("restore error")
+
+        self.app.SetUserPreferenceToggle.side_effect = toggle
+        with self.assertRaisesRegex(RuntimeError, "original error"):
+            self.apply()
+        self.assertIs(self.case["input_on_create"]["restored"], True)
+        self.assertEqual(self.case["prompt_change"]["restore_errors"],
+                         [dict(stage="restore", error="restore error")])

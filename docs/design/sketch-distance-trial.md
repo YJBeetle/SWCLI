@@ -6,8 +6,8 @@ operation. It accepts neither an existing file nor an identifier.
 
 Use an exclusive idle Windows installation with SOLIDWORKS 2025 SP5 and an
 installed wheel matching this checkout. The existing line trial's retained
-handle checks apply. The dedicated installation must already have the
-dimension input prompt (`swInputDimValOnCreate`) disabled. The script only
+handle checks apply. The default entry requires the
+dimension input prompt (`swInputDimValOnCreate`) disabled. This entry only
 reads that setting. An enabled prompt or an unreadable value stops the trial
 before creating the part. Use a fresh output directory under an existing parent.
 
@@ -55,3 +55,37 @@ Run the portable controls from the repository root with dependencies installed.
 ```sh
 PYTHONPATH=src:tests python -m unittest test_sketch_distance_trial
 ```
+
+## Disposable hosted prompt control
+
+Run 49018559827 stopped at `input_on_create.preflight=true` before creating a
+part. The retained CAD exit was 0 and the harness exit was 1. That result
+leaves the dimension operation untested.
+
+Only the following explicit mode can temporarily suppress the prompt. Use
+the first manual `full` dispatch of `YJBeetle/SWCLI/.github/workflows/ci.yml`
+on `refs/heads/codex/v03-dim-x64-1213` in the `solidworks-e2e` job. Require
+an isolated Windows x64 interpreter on a GitHub-hosted runner. The command
+below assumes a fresh directory under `RUNNER_TEMP`.
+
+```powershell
+python -I -B scripts/ci/verify-sketch-distance.py --write-generated-part --hosted-temporary-prompt-head $env:GITHUB_SHA --output-dir "$env:RUNNER_TEMP\sketch-distance"
+```
+
+The entry checks the GitHub Actions environment, workspace, run ID,
+attempt, workflow ref, `SWCLI_NATIVE_PROFILE=full`, and a clean source
+checkout. The requested full SHA, Git HEAD, `GITHUB_SHA` and
+`GITHUB_WORKFLOW_SHA` must agree. The usual owned CAD admission still
+applies. No preference change is authorized on a workstation or VM.
+
+If the original value is false the trial performs zero preference writes.
+Otherwise it checks the route, PID and original value again immediately
+before suppression. It requires a false readback before the single
+`AddHorizontalDimension2` call and restores the original setting in
+`finally`, even if the disable call raises. The case records all reads in
+`input_on_create` and restoration outcomes in `prompt_change`. Any restore
+exception, unconfirmed readback or mismatch fails the run before the length
+setter. A simultaneous add failure remains the primary error. Check the
+original value again before setting the length, before saving and after
+the final close. A hard kill can interrupt cleanup, so the temporary mode
+is confined to the disposable job.
