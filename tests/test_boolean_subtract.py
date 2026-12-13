@@ -194,6 +194,12 @@ class SubtractTests(SubtractFixture):
         self.assertFalse(self.call()["ok"])
         self.insert.assert_not_called()
 
+    def test_face_tolerance_does_not_inherit_shell_looser_coordinates(self):
+        face = self.original[1].GetFaces[0]
+        face.geometry["surface_geometry"]["plane"]["point_mm"][0] += 5e-6
+        self.assertFalse(self.call()["ok"])
+        self.insert.assert_not_called()
+
     def test_protected_controls_no_mutation(self):
         for field in self.controls:
             self.controls[field] = True

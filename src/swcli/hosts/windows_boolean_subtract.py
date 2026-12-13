@@ -19,7 +19,6 @@ from .windows_entity_observation import _sequence, _integer, _identical, _geomet
 from .windows_entity_references import capture_verified_reference, resolve_verified_reference
 from .windows_multibody_references import observe_census, confirm_census, _members, _unique_index
 from .windows_edge_geometry import observe_edge_geometry
-from .windows_shell_geometry import matches_faces
 
 CREATE_ENUM = 15902                 # swBodyOperationType_e.SWBODYCUT
 DEFINITION_ENUM = 1                 # swCombineBodiesOperationType_e.Subtract
@@ -82,7 +81,18 @@ def _edge_matches(actual, expected):
 
 
 def _shape(app, row, faces, edges):
-    require(matches_faces([_geometry(face) for face in row.faces], faces),
+    geometries = [_geometry(face) for face in row.faces]
+    def matches(observed, expected):
+        axis, sign, position, area = expected
+        plane = observed.get("surface_geometry", {}).get("plane", {})
+        normal, point = plane.get("outward_normal"), plane.get("point_mm")
+        return (observed.get("surface_kind") == "plane" and close(observed.get("area_mm2"), area) and
+                isinstance(normal, (tuple, list)) and isinstance(point, (tuple, list)) and
+                len(normal) == len(point) == 3 and close(point[axis], position, 1e-6) and
+                all(close(value, sign if i == axis else 0, 1e-6) for i, value in enumerate(normal)))
+    # Keep B10's analytic tolerances; shell's looser plane tolerance is not authority.
+    require(len(geometries) == len(faces) and
+            all(sum(matches(observed, expected) for observed in geometries) == 1 for expected in faces),
             "complete planar face set differs from the fixture")
     locations = [_edge_points(edge) for edge in row.edges]
     require(len(locations) == len(edges) and
