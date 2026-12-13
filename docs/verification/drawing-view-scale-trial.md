@@ -31,3 +31,12 @@ for c in refusal single; do
   python -IB scripts/ci/audit-drawing-view-scale.py "$root/$c" --control "$c" --head "$head" --wheel "$wheel" --run-id "$run" --ref "$ref" || exit 1
 done
 ```
+
+## 直接设置比例的实测结果
+
+[Windows x64 原生试验](https://github.com/YJBeetle/SWCLI/actions/runs/49078352300)
+在 `0fd90bd3c86fa2caea6901d5b55d60b65bb74636` 通过。三视图对照拒绝且零写入。
+独立右视图仅写一次 ScaleDecimal，从 2:1 改为 1:1，另存后在独立只读宿主复核通过。
+两组共七次 CAD 自然退出码均为 0。仅覆盖本次生成件，保留前轮单独写继承开关的失败记录。
+试验 ZIP 的 SHA-256 为
+`9472c9246ee9de522ecfba735e1bab4c476d6b2f7ffcda6e3d73cc81ba8d7155`。

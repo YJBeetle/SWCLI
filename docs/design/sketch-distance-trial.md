@@ -1,6 +1,22 @@
 # Private driving length trial for two independent lines
 
-Windows validation is pending. The [earlier line trial](../verification/line-constraints-fd472ec9.md)
+[Hosted Windows x64 trial](https://github.com/YJBeetle/SWCLI/actions/runs/49087913418)
+at `dc6993bb422a974abeb042f7884d3ccb6087b918` passed on the generated part.
+The initial horizontal length was √101 mm. A single edit changed it to
+11 mm, retained after rebuild, save and read-only reopen. The three relations
+were horizontal, vertical and distance. The distance referenced the two
+horizontal endpoints and the display dimension matched the driving parameter.
+The input prompt was restored before editing. CAD and the harness exited 0.
+The trial ZIP SHA-256 was
+`167d3e6bf889c576e8ce191cc3ad94e106db419f7c79c49bcdb71e550f81337c`.
+
+[The previous run](https://github.com/YJBeetle/SWCLI/actions/runs/49078652527)
+restored the prompt but stopped before editing because the direction-only
+check expected two relations. That run recorded a count of three without
+identifying the third relation. The extra relation is checked only in this
+private trial.
+
+The [earlier line trial](../verification/line-constraints-fd472ec9.md)
 established only the direction constraints. This experiment adds no public
 operation. It accepts neither an existing file nor an identifier.
 
