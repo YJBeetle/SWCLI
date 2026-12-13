@@ -1160,6 +1160,8 @@ from .assembly_mate_contracts import (
     OPERATIONS as ASSEMBLY_MATE_OPERATIONS, SUPPRESS, SUPPRESSION_TARGETS, TARGETS,
 )
 
+from . import assembly_distance_edit_contracts as distance_edit
+
 OPERATION_CATALOG.update({
     "assembly.targets.list": _operation(
         "assembly.targets.list",
@@ -1212,10 +1214,12 @@ OPERATION_CATALOG.update({
     EDIT: _operation(
         EDIT, {"snapshot_id": CREATE_SNAPSHOT, "mate_id": EDIT_MATE_ID,
                "fixed_face_index": _integer(minimum=0, maximum=63),
-               "floating_face_index": _integer(minimum=0, maximum=63)},
-        required=("snapshot_id", "mate_id", "fixed_face_index", "floating_face_index"),
+               "floating_face_index": _integer(minimum=0, maximum=63),
+               "distance_mm": distance_edit.DISTANCE},
+        required=("snapshot_id", "mate_id"),
         document_id="required", expected_update_stamp="required", lease_id="required",
-        description="Replace analytic face endpoints of one aligned standard mate in an active writable assembly.",
+        parameter_conditions=distance_edit.PARAMETER_CONDITIONS,
+        description="Replace analytic endpoints of an aligned standard mate, OR candidate distance_mm=10 from 7.5 mm: same-source two instances, same plane, one aligned unflipped ordinary distance. No endpoint replacement in distance mode. Native acceptance/DOF/persistence pending; no save or retry.",
     ),
     DELETE: _operation(
         DELETE, {"snapshot_id": CREATE_SNAPSHOT, "mate_id": EDIT_MATE_ID}, required=("snapshot_id", "mate_id"),
@@ -1577,6 +1581,8 @@ def validate_operation_request(
             raise ValueError("drawing BOM requires an explicit d-... document_id")
         if type(expected_update_stamp) is not int:
             raise ValueError("drawing BOM requires an integer expected_update_stamp")
+    if operation == EDIT:
+        distance_edit.validate_parameters(parameters)
     if operation == CREATE:
         kind = parameters["kind"]
         for field, owner in (("distance_mm", "distance"), ("angle_deg", "angle"), ("reference_face_index", "angle")):

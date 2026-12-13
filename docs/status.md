@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 · J23 距离改值候选（未原生验收）
+
+基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，分支 `codex/astra-j23-1214`，仅独立检出开发。已实现 CLI/SDK/MCP 共用的 `assembly.mates.edit distance_mm=10`：同源双实例、同原平面、唯一普通 aligned 距离配合 7.5→10 mm；与换面参数互斥。setter 前消费快照并标记可能写入，严格旧引用、身份、符号间距与特征健康复核，失败不重试/修复/保存。
+
+新增产品负控、Windows connection-only writer/reader 驱动和 trace 计数审计；[专项说明与待验清单](verification/assembly-distance-edit-candidate.md)。便携结果不证明 COM/DOF/保存重开，原生验收未执行。候选状态、完整提交 SHA 和 CI 以开发任务独立状态文件为准。Codex 统一原生调度、复核整合与清理；未合并、未发布，不增加菜单覆盖。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。
