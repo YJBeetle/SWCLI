@@ -8,10 +8,10 @@
 
 | 任务 | 已有结果 | 下一步 |
 | --- | --- | --- |
-| D11 双孔板改深 | 外来件拒绝后质心 X 出现约 7×10⁻¹⁷ mm 的差异，严格比较中止。首次托管试验在导入阶段失败 | 核对浮点比较和写入状态，跟踪[修正解释器顺序后的试验](https://github.com/YJBeetle/SWCLI/actions/runs/49173162373) |
-| A12 线性阵列 | 私有补读核实 8 和 10 mm 两份保存件与原引用，原超时保留。公开 b2788c75 在编辑前观察时更新戳 150→152，未执行改值 | [c6c59b37](https://github.com/YJBeetle/SWCLI/actions/runs/49176171757) 只读时直接获取定义，保留完整种子、方向和状态检查。42 项本地测试通过，待验证无需选择访问能否读取身份 |
-| P7 偏置面 | 私有放样 AccessSelections 类型不匹配，原件无法确认实参。公开 7d92cdee 在旧更新戳负控误报可能写入 | [40bd6578](https://github.com/YJBeetle/SWCLI/actions/runs/49175958825) 仅在分派前过期时报告零写入，116 项本地测试通过。按 SDK、CLI、MCP 各自写入和独立重开验证 |
-| H8 简单直孔 | 已生成直径 6 mm 的 SketchHole，范围为真、自动选择为假、范围实体数为 -1 | [59eead60 普通 CI 通过](https://github.com/YJBeetle/SWCLI/actions/runs/49174836912)。[7bdf4c4](https://github.com/YJBeetle/SWCLI/actions/runs/49176396348) 在计数异常时停止读取数组，32 项本地测试通过。仍需证明唯一作用实体、增厚后贯穿与重开 |
+| D11 双孔板改深 | a6777f44 的 [Windows x64 专项](https://github.com/YJBeetle/SWCLI/actions/runs/49173162373) 原件核验通过。同一 wheel 运行 5 和 10 mm 各三路，保存重开、负控、CAD 和 daemon 退出 0 | 仍需完整回归终态。私有脚本早期质心比较失败保留 |
+| A12 线性阵列 | b2788c75 在编辑前读定义时戳 150→152。改为被动读取后 [b858e78c](https://github.com/YJBeetle/SWCLI/actions/runs/49176897057) 明确缺失 D1Axis，戳 150。未改值，CAD 自然退出 | 需证明方向边属于该阵列且读取不破坏状态。私有保存件的 8/10 mm 补读不替代公开验收 |
+| P7 偏置面 | 40bd6578 通过过期戳负控。02cfa866 已创建平面，写后验证报接口不支持，内层强制清理，禁止复用该件 | [8acd272d](https://github.com/YJBeetle/SWCLI/actions/runs/49177281266) 先双向核对定义特征身份。普通 CI 通过，等待空间恢复后用新件验证 SDK、CLI、MCP |
+| H8 简单直孔 | 直径 6 mm 的 SketchHole 作用范围为真、自动选择为假、原生范围实体数为 -1 | [7bdf4c4b 普通 CI 通过](https://github.com/YJBeetle/SWCLI/actions/runs/49176396348)，异常计数立即停止。仍需证明唯一作用实体、增厚后贯穿与重开 |
 | D9 工程图关联尺寸 | [b8314336 普通 CI 通过](https://github.com/YJBeetle/SWCLI/actions/runs/49174735193)，28 项复跑通过，wheel 230 文件一致。只读预检已接线，创建固定拒绝 | 核实视图、选择标记和附着身份后才实现创建，再验证源边变化、干扰边、移动视图和独立重开 |
 
 ## Windows 托盘专项
