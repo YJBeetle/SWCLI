@@ -2,6 +2,9 @@ from swcli.sdk import Client
 from swcli.sdk.models import DocumentListParameters
 
 client = Client()
+client.feature.sweep_cut(sketch_id="s-circle", path_sketch_id="s-tangen")  # E: call-arg
+client.feature.sweep_cut(sketch_id="s-circle", path_sketch_id="s-tangen", document_id="d-ab12cd", expected_update_stamp=7, lease_id="l-ab12cd34ef56", force=True)  # E: call-arg
+client.feature.sweep_cut(sketch_id="s-circle", path_sketch_id=7, document_id="d-ab12cd", expected_update_stamp=7, lease_id="l-ab12cd34ef56")  # E: arg-type
 client.document.open(path=42)  # E: arg-type
 client.document.open(path="part.SLDPRT", document_id="d-ab12cd")  # E: call-arg
 client.document.units_set(length_unit="yard")  # E: arg-type

@@ -1,7 +1,7 @@
 """Contracts for operation results, distinct from transport error envelopes."""
 
 from . import line_constraints, line_length
-from . import circle_position
+from . import circle_position, sweep_cut
 from copy import deepcopy
 from functools import lru_cache
 import json
@@ -2227,6 +2227,8 @@ _RESULT_FIELDS["feature.sweep"] = (
      "feature", "definition", "metrics", "diagnostics"),
 )
 
+_RESULT_FIELDS[sweep_cut.OPERATION] = sweep_cut.result_fields()
+
 _RESULT_FIELDS[WELDMENT_OPERATION] = (
     {
         "mutation": _RESULT_FIELDS["feature.sweep"][0]["mutation"],
@@ -2454,6 +2456,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "mutation": {"properties": {key: {"const": True} for key in _SWEEP_MUTATION_KEYS}},
             "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False}}},
         }
+    if name == sweep_cut.OPERATION:
+        sweep_cut.constrain_result(schema)
     if name == "feature.sweep":
         schema["required"].extend(("sketch_id", "path_sketch_id", "mutation", "cleanup_errors"))
         schema["then"]["properties"] = {
@@ -3949,6 +3953,11 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name == sweep_cut.OPERATION:
+        try:
+            sweep_cut.validate_result(result)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name in (line_constraints.CREATE, line_constraints.INSPECT, line_length.CREATE, line_length.INSPECT) and result["ok"]:
         try:
             if name in (line_length.CREATE, line_length.INSPECT):

@@ -28,6 +28,9 @@ def workflows(client: Client) -> FileReceipt:
     client.feature.revolve(sketch_id="s-ab12cd", expected_profile_mm=[0.0, -5.0, 10.0, 15.0],
                            axis_mm=[0.0, -5.0, 0.0, 15.0], angle_deg=360.0,
                            document_id="d-ab12cd", expected_update_stamp=12)
+    cut = client.feature.sweep_cut(sketch_id="s-circle", path_sketch_id="s-tangen",
+        document_id="d-ab12cd", expected_update_stamp=12, lease_id="l-ab12cd34ef56").require_result()
+    attempted: bool = cut["mutation"]["attempted"]
     client.workspace.download_begin(path="models/part.SLDPRT")
     return client.files.download("models/part.SLDPRT", "received/part.SLDPRT")
 

@@ -2512,6 +2512,12 @@ def feature_loft(context: OperationContext, values: Dict[str, Any]) -> Dict[str,
 
 
 @_register_handler
+def feature_sweep_cut(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .sweep_cut_operations import execute_sweep_cut
+    return execute_sweep_cut(context, values, describe=_with_document)
+
+
+@_register_handler
 def feature_sweep(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_sweeps import create_sweep_windows_with_handle
 
@@ -2796,7 +2802,7 @@ def execute_operation(
             registered_sketch = documents.resolve_sketch(context.entry, values["sketch_id"])
         if operation == "feature.loft":
             documents.resolve_sketch(context.entry, values["end_sketch_id"])
-        if operation == "feature.sweep":
+        if operation in ("feature.sweep", "feature.sweep-cut"):
             documents.resolve_sketch(context.entry, values["path_sketch_id"])
         if "feature_id" in values:
             documents.resolve_feature(context.entry, values["feature_id"])

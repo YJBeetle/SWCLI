@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 · S14 两段相切扫描切除候选
+
+基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`；独立分支 `codex/astra-s14-1214`。[实现与边界](design/tangent-sweep-cut.md)已接入 CLI、SDK、MCP、严格文档/CAS/租约、两段路径与精确母体核验、单次写入和失败回执。49 项 S14/脚本/既有扫描专项通过；生成检查、SDK 严格类型及 49 个类型拒绝用例通过（mypy 1.19.1）。全量回归和普通 CI 待本候选收尾更新。
+
+**原生启用阻塞**：生产门禁固定 `SweepCutNativeContractUnverified`，在选择/创建前拒绝，无用户解锁选项。mock 管线通过不算 native PASS；Windows 脚本仅交付类型库取证与三路门禁拒绝检查，未运行。本候选不增加菜单覆盖。尚待安装合同/方向/作用域校准、公开只读再发现和新进程保存重开成功 runner。Codex 统一原生调度、复核整合和清理；本轮未操作 CAD/VM/SSH、工作流、合并、发布或清理。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。
