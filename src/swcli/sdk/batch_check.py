@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 from typing import Literal, Mapping, Sequence, TypedDict
 
+from ..batch_preflight import MAX_PLAN_BYTES, decode_plan_json
 from ..operation_schemas import validate_operation_request
 from ._batch_model import prepare_model_steps
 from ._batch_references import _MODEL_STARTS, _prepare, _Prepared
 from .client import BatchStep
 
 MAX_BATCH_STEPS = 256
-MAX_BATCH_BYTES = 1024 * 1024
+MAX_BATCH_BYTES = MAX_PLAN_BYTES
 
 
 class Binding(TypedDict):
@@ -37,8 +38,17 @@ class BatchCheck(TypedDict):
     steps: list[CheckedStep]
 
 
+def parse_batch_json(raw: object) -> list[BatchStep]:
+    """Parse bounded raw UTF-8 JSON, rejecting lossy float tokens before checking.
+
+    Returns structural steps, not a checked or authorized execution plan.
+    Call check_batch for geometry and reference validation.
+    """
+    return parse_batch_plan(decode_plan_json(raw))
+
+
 def parse_batch_plan(plan: object) -> list[BatchStep]:
-    """Decode step objects shared by batch execution and offline checking."""
+    """Decode step objects; original numeric tokens are unavailable here."""
     if not isinstance(plan, list) or not 1 <= len(plan) <= MAX_BATCH_STEPS:
         raise ValueError(f"expected an array of 1–{MAX_BATCH_STEPS} batch steps")
     steps = []

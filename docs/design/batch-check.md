@@ -4,7 +4,19 @@ Use `swcli batch-check PLAN.json --json` to review a supported plan before
 opening a document. Use `-` for standard input. Omitting `--json` prints a
 step list. A valid plan exits 0. An invalid plan exits 2 and reports
 `InvalidBatch`. The CLI accepts a local UTF-8 JSON array with 1–256 steps,
-up to 1 MiB. Duplicate keys and nonfinite values are rejected.
+up to 1 MiB. Duplicate keys, nonfinite values and lossy floating-point JSON
+tokens are rejected. `parse_batch_json(raw)` exposes the same bounded raw
+bytes/text decoder in the SDK; call `check_batch` on its returned steps.
+Already decoded SDK/MCP inputs cannot recover discarded original tokens.
+
+Model plans also require bounded, nondegenerate analytic geometry: rectangle
+width/height and extrusion depth in `(2e-6, 1e6] mm`, profile coordinates and
+conservative capsule arc envelopes within `+/- 1e6 mm`, and no nonzero coordinate
+lost on conversion to metres. These are offline policy limits, not native kernel
+guarantees. The shared reference executor rejects these cases before sending its
+first request; unrelated single operations and non-reference batches retain their
+own guards. Text property support and the report shape are unchanged. See the
+[Z26 verification and evidence boundaries](../verification/batch-numeric-preflight.md).
 
 Save this example as `box.json`.
 

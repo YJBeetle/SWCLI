@@ -1408,7 +1408,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 def _read_batch(args: argparse.Namespace):
-    from .sdk.batch_check import MAX_BATCH_BYTES, parse_batch_plan
+    from .sdk.batch_check import MAX_BATCH_BYTES, parse_batch_json
 
     if args.request_id is not None:
         raise ValueError("--request-id is for a single request. Batch steps get independent IDs")
@@ -1417,12 +1417,7 @@ def _read_batch(args: argparse.Namespace):
     else:
         with open(args.plan, "rb") as stream:
             raw = stream.read(MAX_BATCH_BYTES + 1)
-    if len(raw) > MAX_BATCH_BYTES:
-        raise ValueError("batch plan exceeds 1 MiB")
-    plan = _strict_json(raw.decode("utf-8-sig"))
-    # Reject escaped, unpaired surrogates before translating any paths.
-    json.dumps(plan, ensure_ascii=False).encode("utf-8")
-    steps = parse_batch_plan(plan)
+    steps = parse_batch_json(raw)
     if args.command == "batch":
         if steps[0].expected_update_stamp not in (None, args.expected_update_stamp):
             raise ValueError("step 1: expected_update_stamp conflicts with --if-update-stamp")

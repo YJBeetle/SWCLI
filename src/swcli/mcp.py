@@ -49,7 +49,8 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
         }),
         ("execute", "Execute one advertised SWCLI operation with exact parameters and session/document/lease/CAS context. Read its schema first. Does not start or recover SW. Writes/save/close require task authority. Host paths, native errors and partial-state rules are preserved. Render/export automatically request inline content when supported; parameters.include_content=false keeps metadata only. Up to 8 MiB is attached as PNG preview or a file resource; check artifact.content.status separately from CAD success. Use the explicit daemon tools for lifecycle.", execute),
         ("batch_check", "Check an inline text property plan or a front rectangle, polygon or horizontal capsule followed by an extrusion offline. "
-         "Validates parameters and one-based $ref bindings with the installed SDK. "
+         "Validates bounded, nondegenerate analytic plan geometry and one-based $ref bindings with the installed SDK. "
+         "Decoded numbers cannot recover original JSON token rounding; dimensions are millimetres, never inferred units. "
          "Never connects to swclid, executes steps, or verifies live capabilities, leases, stamps or geometry.", {
             "plan": {
                 "type": "array", "minItems": 1, "maxItems": MAX_BATCH_STEPS,
