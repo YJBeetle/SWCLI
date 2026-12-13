@@ -1,6 +1,6 @@
 """Contracts for operation results, distinct from transport error envelopes."""
 
-from . import line_constraints
+from . import line_constraints, line_length
 from . import circle_position
 from copy import deepcopy
 from functools import lru_cache
@@ -1426,6 +1426,20 @@ _LINE_FIELDS = {
 }
 for _line_operation in (line_constraints.CREATE, line_constraints.INSPECT):
     _RESULT_FIELDS[_line_operation] = (_LINE_FIELDS, ("document", "session_id", *_LINE_FIELDS))
+_LENGTH_FIELDS = {
+    **_LINE_FIELDS,
+    "relation_count": {"type": "integer", "const": 3},
+    "length_mm": NUMBER,
+    "driving": {"const": True},
+}
+_LENGTH_WRITE_FIELDS = {
+    **_LENGTH_FIELDS,
+    "initial_length_mm": NUMBER,
+    "setter_status": {"type": "integer", "const": 0},
+    "rebuilt": {"const": True},
+}
+_RESULT_FIELDS[line_length.CREATE] = (_LENGTH_WRITE_FIELDS, ("document", "session_id", *_LENGTH_WRITE_FIELDS))
+_RESULT_FIELDS[line_length.INSPECT] = (_LENGTH_FIELDS, ("document", "session_id", *_LENGTH_FIELDS))
 _PLATE_FIELDS = {
     "sketch_id": _RESULT_FIELDS["feature.extrude"][0]["sketch_id"],
     "feature_id": _FEATURE_DESCRIPTOR["properties"]["feature_id"],
@@ -3935,11 +3949,16 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
-    if name in (line_constraints.CREATE, line_constraints.INSPECT) and result["ok"]:
+    if name in (line_constraints.CREATE, line_constraints.INSPECT, line_length.CREATE, line_length.INSPECT) and result["ok"]:
         try:
-            line_constraints.check_lines(result)
+            if name in (line_length.CREATE, line_length.INSPECT):
+                line_length.check_length(result)
+                if name == line_length.CREATE and type(result["setter_status"]) is not int:
+                    raise ValueError("expected native integer dimension setter status")
+            else:
+                line_constraints.check_lines(result)
             doc = result["document"]
-            writing = name == line_constraints.CREATE
+            writing = name in (line_constraints.CREATE, line_length.CREATE)
             if (result["modification_may_have_happened"] is not writing or result.get("warnings")
                     or not doc.get("document_id") or doc["type"] != 1 or not doc.get("active")
                     or doc["update_stamp"] != result["update_stamp"]

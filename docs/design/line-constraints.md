@@ -55,6 +55,48 @@ the three fields from `context`. For inspection supply
 and the two fields from `query`. These examples are separate alternatives.
 No operation accepts an arbitrary line ID for mutation.
 
+### Drive the horizontal length once
+
+With the SOLIDWORKS input prompt for dimension creation **already off**, use
+the sketch ID and **returned** update stamp from the creation above. Keep the
+same session, worker, lease and single active unsaved part. SWCLI never changes
+that preference. An enabled prompt stops the operation before sketch editing.
+
+```sh
+swcli --session modeler sketch line-length "$SKETCH" --document "$DOC" \
+  --lease "$LEASE" --if-update-stamp "$CREATED_STAMP" --json
+swcli --session modeler sketch line-length-inspect "$SKETCH" --document "$DOC" --json
+```
+
+Alternatively, continue the SDK example in the same session.
+
+```python
+profile = dict(sketch_id=created["sketch_id"], document_id=context["document_id"])
+edited = client.sketch.line_length(**profile, lease_id=context["lease_id"],
+                                   expected_update_stamp=created["update_stamp"]).result
+measured = client.sketch.line_length_inspect(
+    **profile, expected_update_stamp=edited["update_stamp"]).result
+```
+
+MCP `execute` takes `operation="sketch.line-length"` with
+`parameters={"sketch_id":created["sketch_id"]}`, the same document ID,
+creation stamp and lease. For `sketch.line-length-inspect`, use the updated
+stamp or omit it, and omit the lease.
+
+The edit creates one horizontal driving dimension at √101 mm, changes it to
+11 mm, and rebuilds. The verified profile has horizontal, vertical and distance
+relations. Its horizontal left endpoint moves to approximately (1.049876, 3)
+mm and the other three endpoints stay fixed. Inspect this profile with
+`line-length-inspect`. The original `line-constraints-inspect` requires
+exactly two relations.
+
+Entering the native adapter consumes the edit opportunity, including when
+the prompt prevents creation. A stale update stamp is rejected before entry.
+There is no automatic save, retry or rollback. Check
+`modification_may_have_happened` on failure. After saving and reopening
+read-only, rediscover the sketch ID with `sketch list` for inspection.
+Discovery never grants permission to create a dimension.
+
 ### Public Windows verification
 
 Use the matching installed wheel with MCP dependencies on an exclusive,

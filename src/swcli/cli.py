@@ -773,6 +773,17 @@ def build_parser() -> argparse.ArgumentParser:
     directions.add_argument("sketch_id")
     add_document_selector(directions, require_id=True)
     directions.add_argument("--json", action="store_true", dest="as_json")
+    length = sketch_commands.add_parser(
+        "line-length", help="drive the generated two-line sketch to 11 mm once with dimension prompts off")
+    length.add_argument("sketch_id")
+    add_document_selector(length, require_stamp=True, require_id=True)
+    add_lease_token(length, required=True)
+    length.add_argument("--json", action="store_true", dest="as_json")
+    inspect_length = sketch_commands.add_parser(
+        "line-length-inspect", help="check the 11 mm driving dimension and solved two-line geometry")
+    inspect_length.add_argument("sketch_id")
+    add_document_selector(inspect_length, require_id=True)
+    inspect_length.add_argument("--json", action="store_true", dest="as_json")
     sketch_inspect_parser = sketch_commands.add_parser(
         "inspect", help="read a registered sketch without editing it"
     )
@@ -1865,13 +1876,14 @@ def _typed_operation(
             args.expected_update_stamp,
             getattr(args, "lease_id", None),
         )
-    if args.command == "sketch" and args.sketch_command in ("line-constraints", "line-constraints-inspect"):
+    if args.command == "sketch" and args.sketch_command in (
+            "line-constraints", "line-constraints-inspect", "line-length", "line-length-inspect"):
         from .operation_schemas import validate_operation_request
 
         operation = "sketch." + args.sketch_command
-        writing = args.sketch_command == "line-constraints"
-        params = dict(plane=args.plane) if writing else dict(sketch_id=args.sketch_id)
-        lease = args.lease_id if writing else None
+        params = (dict(plane=args.plane) if args.sketch_command == "line-constraints"
+                  else dict(sketch_id=args.sketch_id))
+        lease = getattr(args, "lease_id", None)
         validate_operation_request(operation, params, document_id=args.document_id,
                                    expected_update_stamp=args.expected_update_stamp, lease_id=lease)
         return operation, params, args.as_json, args.document_id, args.expected_update_stamp, lease

@@ -97,6 +97,16 @@ class PlateDepthBinding:
     update_stamp: int
 
 
+@dataclass(frozen=True)
+class LineLengthBinding:
+    """Authority for one edit of a generated two-line sketch in its creation session."""
+
+    sketch_id: str
+    session_id: str
+    lease_id: str = field(repr=False)
+    update_stamp: int
+
+
 @dataclass
 class DocumentEntry:
     document_id: str
@@ -114,6 +124,7 @@ class DocumentEntry:
     circle_positions: Dict[str, Any] = field(default_factory=dict)
     calibrated_sheet_metal_template: bool = False
     plate_depth_binding: Optional[PlateDepthBinding] = None
+    line_length_binding: Optional[LineLengthBinding] = None
 
 
 @dataclass
@@ -456,6 +467,8 @@ class DocumentRegistry:
             if not any(token in item.sketches for item in self._entries.values()):
                 if expired_id is not None:
                     entry.circle_positions.pop(expired_id, None)
+                    if entry.line_length_binding and entry.line_length_binding.sketch_id == expired_id:
+                        entry.line_length_binding = None
                     del entry.sketches[expired_id]
                     del entry.sketch_ids_by_native_id[native_id]
                     for dimension_id in entry.dimensions_by_sketch.pop(expired_id, {}):

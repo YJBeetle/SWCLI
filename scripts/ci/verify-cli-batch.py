@@ -215,7 +215,7 @@ def native_x64(handle):
     return dict(process_machine=process.value, native_machine=native.value)
 
 
-def run_host(root, scenario, prefix, *, cleanup_batch=False):
+def run_host(root, scenario, prefix, *, cleanup_batch=False, hosted_length_head=None):
     import win32api
     import win32event
     import win32process
@@ -260,7 +260,14 @@ def run_host(root, scenario, prefix, *, cleanup_batch=False):
         report["python_machine"] = native_x64(win32api.GetCurrentProcess())
         require(solidworks_process_ids() == [], "CAD already running")
         require(Path(owned.EXPECTED_CI_IMAGE).is_file(), "missing hosted CAD executable")
-        cmd = [*base, "daemon", "serve", "--host", endpoint[0], "--port", str(endpoint[1]), "--tray", "off"]
+        daemon_base = base
+        if hosted_length_head is not None:
+            # Only the disposable length gate wraps the worker's STA context.
+            entry = Path(__file__).with_name("verify-public-line-length.py")
+            daemon_base = [executable, "-I", "-B", "-u", str(entry),
+                           "--prompt-daemon", hosted_length_head, str(root)]
+            env = dict(env, SWCLI_NATIVE_PROFILE=os.environ["SWCLI_NATIVE_PROFILE"])
+        cmd = [*daemon_base, "daemon", "serve", "--host", endpoint[0], "--port", str(endpoint[1]), "--tray", "off"]
         durable(root / "daemon.intent.json", cmd)
         path = root / "daemon.stdout"
         with path.open("xb") as out, (root / "daemon.stderr").open("xb") as err:
