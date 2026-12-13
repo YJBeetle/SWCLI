@@ -1,10 +1,10 @@
 # Horizontal and vertical line constraints
 
-## Public candidate
+## Scope
 
-The candidate is limited to one front-plane sketch on native Windows
+The operation is limited to one front-plane sketch on native Windows
 SOLIDWORKS 2025 SP5 (33.5.0). The [private trial](../verification/line-constraints-fd472ec9.md)
-verified this geometry. Public Windows validation remains pending.
+verified this geometry. The [public driving-length check](#driving-length-verification) also verifies the two starting lines.
 
 Use a fresh, active, unsaved, writable part without existing geometry or
 selection. Acquire its lease and read its update stamp. Supply the explicit
@@ -155,3 +155,21 @@ Review `report.json`, both trace files, `identity.json`, `admission.json` and
 `exit.json` together. Require successful business checks, empty cleanup errors,
 zero harness and retained CAD exit codes, and independent worker/launcher success.
 Keep failures and partial files in their original directory.
+
+## Driving length verification
+
+[Run 49111975895](https://github.com/YJBeetle/SWCLI/actions/runs/49111975895)
+used the installed wheel on Windows x64 at `8928d59de8b1012833773262cb7c481a4fb35696`.
+CLI, Python SDK and MCP each created a separate part, added the driving
+dimension, changed it to 11 mm and verified the endpoints in memory and
+after a read-only reopen in the same CAD process. The stale stamp and
+duplicate edit were refused. CAD and the daemon exited naturally with code 0.
+The original trial ZIP SHA-256 is
+`9ce5175ed1b56c23d6d2e27edd90269894cfa458d99a117dff2495991fddf961`.
+
+The dedicated hosted test script temporarily disabled the dimension prompt
+on the owning thread for three specific write requests. It restored and
+checked the original setting after each request. This setup applies only
+to the disposable test host. On a normal installation, check the setting
+**before** creating the part. The public operation refuses to edit while
+the prompt is enabled.
