@@ -41,6 +41,9 @@ class PhaseRunner(TestCase):
         calls=[]
         def invoke(label, op, p, ctx, *, expected=True):
             calls.append((label,op))
+            if op == "document.inspect":
+                self.assertEqual(ctx, dict(document_id=f.source_entry.document_id))
+                return dict(document=f.docs.describe(f.source_entry, session_id="v21"))
             if op == "document.save":
                 f.doc.GetSaveFlag = False
                 f.file.write_bytes(b"synthetic-saved-projected")
@@ -50,7 +53,7 @@ class PhaseRunner(TestCase):
             return result
         runner.run_phase(args,report,invoke)
         self.assertTrue(report["phase_completed"])
-        self.assertEqual([label for label,_ in calls], ["old-inspection","inspection","stale-refused","create",
+        self.assertEqual([label for label,_ in calls], ["old-inspection","inspection","source-identity","stale-refused","create",
                                                        "repeat-refused","save","saved-inspection"])
         f.native_create.assert_called_once()
         with tempfile.TemporaryDirectory() as tmp:
@@ -66,6 +69,22 @@ class PhaseRunner(TestCase):
             f.file.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError,"files changed"):
                 runner.run_phase(args,{},invoke)
+
+    def test_writer_rejects_hashes_of_files_unrelated_to_document_ids(self):
+        f = self.fixture()
+        def invoke(label, op, p, ctx, **kw):
+            if op == "document.inspect":
+                return dict(document=f.docs.describe(f.source_entry, session_id="v21"))
+            self.assertEqual(op, contract.INSPECT)
+            return f.call()
+        for source_path, drawing_path in ((f.file, f.file), (f.source, f.source)):
+            args = Obj(phase="writer", source_document=f.source_entry.document_id, document=f.entry.document_id,
+                stamp=7, lease=f.ctx["lease_id"], source_path=source_path, drawing_path=drawing_path,
+                projection="third-angle")
+            with self.assertRaisesRegex(ValueError, "fingerprinted file"):
+                runner.run_phase(args, {}, invoke)
+        f.native_create.assert_not_called()
+        f.select_mock.assert_not_called()
 
     def test_runner_refuses_claiming_fresh_reader_from_same_session(self):
         f=self.fixture()

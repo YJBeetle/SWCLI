@@ -98,11 +98,22 @@ def run_phase(args, report, caller):
     p = dict(source_document_id=args.source_document)
     before_source, before_drawing = digest(args.source_path), digest(args.drawing_path)
     report.update(source_sha256_before=before_source, drawing_sha256_before=before_drawing)
+
+    def check_paths(observed):
+        require(observed["document"]["document_id"] == args.document and
+                os.path.samefile(observed["document"]["path"], args.drawing_path),
+                "drawing ID does not identify the fingerprinted file")
+        source = caller("source-identity", "document.inspect", {}, dict(document_id=args.source_document))
+        require(source["document"]["document_id"] == args.source_document and
+                os.path.samefile(source["document"]["path"], args.source_path),
+                "source ID does not identify the fingerprinted file")
+
     if args.phase == "writer":
         old = caller("old-inspection", contract.INSPECT, p, ctx)
         fresh = caller("inspection", contract.INSPECT, p, ctx)
         require(old["state"] == fresh["state"] == "front-only" and not fresh["read_only"] and
                 fresh["projection"] == args.projection, "not the supplied single-front writer fixture")
+        check_paths(fresh)
         token = lambda result: {key: result[key] for key in ("sheet", "parent_view", "snapshot_id")}
         caller("stale-refused", contract.CREATE, dict(p, **token(old)), ctx, expected=False)
         create_parameters = dict(p, **token(fresh))
@@ -135,6 +146,7 @@ def run_phase(args, report, caller):
         observed = caller("reopened-inspection", contract.INSPECT, p, ctx)
         require(observed["read_only"] is True and "snapshot_id" not in observed and
                 frame(observed) == prior["saved_frame"], "fresh read-only relation differs")
+        check_paths(observed)
         old = dict(prior["old_parameters"], source_document_id=args.source_document)
         caller("old-ticket-refused", contract.CREATE, old, ctx, expected=False)
         report["reopened_frame"] = frame(observed)
