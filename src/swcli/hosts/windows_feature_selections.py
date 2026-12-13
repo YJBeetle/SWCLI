@@ -296,7 +296,7 @@ def observe_extrusion_selection_scope_windows_with_definition(
             raise _FeatureError("UnsupportedDepthProfile", "generated plate profile changed")
         if is_plate(before):
             if plate_guard is None:
-                raise _FeatureError("UnsupportedDepthProfile", "plate requires a guarded 1 to 10 mm edit")
+                raise _FeatureError("UnsupportedDepthProfile", "plate requires its original single-use creation binding")
             plate_guard(before, measured, snapshot)
         if is_capsule(before):
             if capsule_guard is None:

@@ -1,4 +1,4 @@
-"""Additional native guards for the generated 1 -> 10 mm three-loop boss."""
+"""Additional native guards for the generated 1 -> 5 or 10 mm three-loop boss."""
 
 import math
 

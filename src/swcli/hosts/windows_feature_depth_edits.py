@@ -121,8 +121,8 @@ def set_extrusion_depth_windows(
             check_target(state["update_stamp"], initial=True)
 
         def guard_plate(snapshot, metrics, state):
-            if target != 10:
-                raise _FeatureError("UnsupportedDepthProfile", "only a 1 to 10 mm plate change is supported")
+            if target not in (5, 10):
+                raise _FeatureError("UnsupportedDepthProfile", "a generated 1 mm plate can be changed once to 5 or 10 mm")
             check_plate(app, document, snapshot, metrics, 1)
             check_target(state["update_stamp"], initial=True)
 
@@ -246,7 +246,7 @@ def set_extrusion_depth_windows(
                 "ModelInvalid", "modified depth did not rebuild successfully"
             )
         if plate:
-            options["plate_guard"] = lambda snapshot, metrics, state: check_plate(app, document, snapshot, metrics, 10)
+            options["plate_guard"] = lambda snapshot, metrics, state: check_plate(app, document, snapshot, metrics, target)
         if capsule:
             options["capsule_guard"] = lambda snapshot, metrics, state: check_capsule(snapshot, metrics, 15)
         after, _ = observe_extrusion_selection_scope_windows_with_definition(
@@ -273,7 +273,7 @@ def set_extrusion_depth_windows(
                 "depth, non-depth parameters, profile, body or configuration scope changed unexpectedly",
             )
         if plate:
-            check_plate(app, document, after, after["measurement_after"], 10)
+            check_plate(app, document, after, after["measurement_after"], target)
         if capsule:
             check_capsule(after, after["measurement_after"], 15)
         result.update(

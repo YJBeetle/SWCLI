@@ -21,6 +21,8 @@ with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "scrip
 
 
 class GeneratedPlateTests(unittest.TestCase):
+    target = 10
+
     def setUp(self):
         host = self.host = test_public_capsule_depth.CapsuleDispatchTests()
         host.setUp()
@@ -69,28 +71,28 @@ class GeneratedPlateTests(unittest.TestCase):
         data = self.trial.definition()
         def stage(forward, depth):
             self.assertTrue(forward)
-            self.assertEqual(depth, .010)
+            self.assertEqual(depth, self.target / 1000)
             data.GetDepth = lambda direction: depth
         data.SetDepth = stage
         return data
 
     def commit(self, data, doc, null):
         self.assertFalse(self.trial.rollback)
-        self.assertEqual(data.GetDepth(True), .010)
-        self.set_depth(10)
+        self.assertEqual(data.GetDepth(True), self.target / 1000)
+        self.set_depth(self.target)
         self.part.fixture.stamp += 1
         return True
 
     def test_refuse_other_targets_and_unbound_source(self):
-        for target in (1, 9, 10.00000001, 11):
+        for target in (1, 4.99999999, 5.00000001, 9, 10.00000001, 11):
             self.assertEqual(self.host.invoke(target)["error"]["type"], "UnsupportedDepthProfile")
         with self.assertRaises(DocumentUpdateConflict):
-            self.host.invoke(10, expected_update_stamp=18)
-        self.assertFalse(self.host.invoke(10, expected_update_stamp=None)["ok"])
+            self.host.invoke(self.target, expected_update_stamp=18)
+        self.assertFalse(self.host.invoke(self.target, expected_update_stamp=None)["ok"])
         self.host.entry.plate_depth_binding = None
         self.create(dict(source_plate(), depth_mm=2))
         self.assertIsNone(self.host.entry.plate_depth_binding)
-        self.assertFalse(self.host.invoke(10)["ok"])
+        self.assertFalse(self.host.invoke(self.target)["ok"])
         self.trial.access.assert_not_called()
 
     def test_refuse_drift_before_access(self):
@@ -103,9 +105,9 @@ class GeneratedPlateTests(unittest.TestCase):
             (self.part.fixture, "stamp", 18),
         ):
             with self.subTest(name=name), patch.object(obj, name, value):
-                self.assertFalse(self.host.invoke(10)["ok"])
+                self.assertFalse(self.host.invoke(self.target)["ok"])
         self.part.document.IsOpenedReadOnly.return_value = True
-        self.assertFalse(self.host.invoke(10)["ok"])
+        self.assertFalse(self.host.invoke(self.target)["ok"])
         self.trial.access.assert_not_called()
         self.part.feature.ModifyDefinition.assert_not_called()
 
@@ -119,10 +121,10 @@ class GeneratedPlateTests(unittest.TestCase):
     def test_sketch_binding_and_contour_selection(self):
         binding = self.host.entry.plate_depth_binding
         with patch.dict(self.host.entry.sketches, {binding.sketch_id: self.part.plane}):
-            self.assertEqual(self.host.invoke(10)["error"]["type"], "DocumentUpdateConflict")
+            self.assertEqual(self.host.invoke(self.target)["error"]["type"], "DocumentUpdateConflict")
         self.trial.access.assert_not_called()
         self.trial.contours = 1
-        self.assertFalse(self.host.invoke(10)["ok"])
+        self.assertFalse(self.host.invoke(self.target)["ok"])
         self.trial.release.assert_called_once()
         self.part.feature.ModifyDefinition.assert_not_called()
 
@@ -131,7 +133,7 @@ class GeneratedPlateTests(unittest.TestCase):
             self.host.entry.plate_depth_binding = None
             return True
         self.trial.configure.side_effect = expire
-        result = self.host.invoke(10)
+        result = self.host.invoke(self.target)
         self.assertTrue(result["mutation"]["staging_attempted"])
         self.assertFalse(result["mutation"]["commit_attempted"])
         self.part.feature.ModifyDefinition.assert_not_called()
@@ -142,7 +144,7 @@ class GeneratedPlateTests(unittest.TestCase):
             self.drift = True
             return True
         self.part.feature.ModifyDefinition.side_effect = drift
-        result = self.host.invoke(10)
+        result = self.host.invoke(self.target)
         self.assertFalse(result["ok"])
         self.assertTrue(result["mutation"]["committed"])
         self.assertIsNone(self.host.entry.plate_depth_binding)
@@ -178,9 +180,9 @@ class GeneratedPlateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch("swcli.sdk.client.call_daemon", side_effect=wire), \
                 patch("swcli.mcp.call_daemon", side_effect=wire):
             client = NS(cli=cli, client=Client(session_id="writer"), root=Path(directory), mcp=mcp)
-            gate.edit(client, route, host.feature_id, host.entry.document_id, host.lease, 17, source_plate())
+            gate.edit(client, route, host.feature_id, host.entry.document_id, host.lease, 17, source_plate(), depth=self.target)
         self.assertIsNone(host.entry.plate_depth_binding)
-        self.assertFalse(host.invoke(10)["ok"])
+        self.assertFalse(host.invoke(5 if self.target == 10 else 10)["ok"])
         self.assertEqual(self.trial.release.call_count, 2)
         self.part.feature.ModifyDefinition.assert_called_once()
 
@@ -192,3 +194,19 @@ class GeneratedPlateTests(unittest.TestCase):
 
     def test_mcp(self):
         self.transport("mcp")
+
+
+class FiveMillimetrePlateTests(GeneratedPlateTests):
+    target = 5
+
+    def test_wrong_allowed_depth_after_commit_is_rejected(self):
+        def wrong_depth(*args):
+            self.commit(*args)
+            self.set_depth(10)
+            return True
+        self.part.feature.ModifyDefinition.side_effect = wrong_depth
+        result = self.host.invoke(self.target)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["mutation"]["committed"])
+        self.assertIsNone(self.host.entry.plate_depth_binding)
+        self.part.feature.ModifyDefinition.assert_called_once()

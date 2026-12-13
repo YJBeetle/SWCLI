@@ -4,7 +4,7 @@
 
 ## 目标和限制
 
-只允许同一工作进程、会话和租约中由 `feature.two-hole-plate` 刚创建、未保存的前视面零件。板宽 40 mm、高 20 mm，中心在原点，沿 +Z 盲拉伸 1 mm。孔心依次为 (12, 0) 和 (−12, 0) mm，半径均为 3 mm。目标深度只能为 10 mm。
+只允许同一工作进程、会话和租约中由 `feature.two-hole-plate` 刚创建、未保存的前视面零件。板宽 40 mm、高 20 mm，中心在原点，沿 +Z 盲拉伸 1 mm。孔心依次为 (12, 0) 和 (−12, 0) mm，半径均为 3 mm。每个新生成件仅能从 1 mm 改至 5 mm 或 10 mm 一次。两个值分别用新零件验证，禁止串联修改。
 
 CLI 使用创建回执中的原拉伸 ID、精确文档 ID、原租约和创建后的更新戳。
 
@@ -19,7 +19,8 @@ SDK 调用 `client.feature.set_depth(feature_id=..., depth_mm=10, document_id=..
 在已准备好的 Windows x64 33.5.0 验收环境中，确认无现有 CAD，使用新目录并启用 MCP stdio 依赖。
 
 ```powershell
-python -IB scripts/ci/verify-public-plate-edit.py --output "$env:RUNNER_TEMP\public-plate-edit"
+python -IB scripts/ci/verify-public-plate-edit.py --depth-mm 5 --output "$env:RUNNER_TEMP\public-plate-edit-5"
+python -IB scripts/ci/verify-public-plate-edit.py --depth-mm 10 --output "$env:RUNNER_TEMP\public-plate-edit"
 ```
 
 沿用 `verify-cli-batch.py` 的 `run_host`、持柄核验和清场。三个入口分别创建空白件与双孔板，CLI 先验证过期戳和 9 mm 请求拒绝。各件分别改深、保存为新文件、关图并核目录为空，在同一宿主用新文档及特征、草图 ID 实际只读解析重开。此项不证明跨进程重开。三次测量均校验一个实体、四线两圆、六平面与两孔壁。若厚度为 d，截面积 A = 800 − 18π，体积 A·d，表面积 2A + (120 + 12π)·d，质心 (0, 0, d/2)，采用毫米单位。
