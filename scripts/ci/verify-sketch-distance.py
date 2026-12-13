@@ -22,14 +22,14 @@ from swcli.hosts.windows_dimensions import (
 )
 from swcli.hosts.windows_documents import _diagnose_features, open_windows_document_with_handle
 from swcli.hosts.windows_feature_depth_profiles import _profile_transform
-from swcli.hosts.windows_line_constraints import observe, points_match
+from swcli.hosts.windows_line_constraints import classify, observe, points_match, relation_role
 from swcli.hosts.windows_native_files import save_as_native_windows
 from swcli.hosts.windows_parts import create_part_windows_with_handle
-from swcli.hosts.windows_rectangle_center import _collection, _line
+from swcli.hosts.windows_rectangle_center import _collection, _line, _point
 from swcli.hosts.windows_rectangle_dimensions import _prompt
 from swcli.hosts.windows_sketches import _features
 from swcli.hosts.windows_weldments import _require_empty_part
-from swcli.line_constraints import KINDS, SOLVED, TOL
+from swcli.line_constraints import FILTERS, KINDS, SOLVED, TOL
 
 
 spec = importlib.util.spec_from_file_location(
@@ -168,6 +168,84 @@ def parameter(app, document, feature, display, configuration, expected, readonly
     return dimension
 
 
+# swConstraintType_DISTANCE and swSketchRelationEntityTypes_e, SW 2025 SP5.
+DISTANCE, POINT, LINE = 1, 2, 3
+
+
+def bind_distance(app, sketch, relation, horizontal, dimension, evidence):
+    evidence["suppressed"] = read(relation, "Suppressed")
+    evidence["count"] = _integer(relation, "GetEntitiesCount")
+    types = evidence["types"] = _collection(relation, "GetEntitiesType")
+    checked(evidence["suppressed"] is False and evidence["count"] == len(types)
+            and all(type(t) is int for t in types) and types in ((LINE,), (POINT, POINT)),
+            "invalid distance relation entities")
+    raw = read(relation, "GetDisplayDimension")
+    checked(raw is not None, "missing distance display")
+    display = _dispatch(raw)
+    evidence["display_type"] = _integer(display, "Type2")
+    native = display.GetDimension2(0)
+    evidence["same_dimension"] = native is not None and _same_dimension(app, native, dimension)
+    checked(evidence["display_type"] == 11 and evidence["same_dimension"],
+            "distance does not reference the sole horizontal dimension")
+    for member in ("GetEntities", "GetDefinitionEntities2"):
+        entities = _collection(relation, member)
+        evidence[member + "_count"] = len(entities)
+        if member == "GetEntities":
+            checked(len(entities) == len(types), "distance entity count mismatch")
+        if len(entities) == 1:
+            checked(_line(app, sketch, _dispatch(entities[0])) == horizontal,
+                    "distance attached to another line")
+            evidence[member] = "line"
+        else:
+            checked(len(entities) == 2, "invalid distance attachment count")
+            ends = tuple(sorted(_point(app, sketch, _dispatch(e)) for e in entities))
+            checked(ends == horizontal[2], "distance attached to different endpoints")
+            evidence[member] = "endpoints"
+
+
+def observe_dimensioned(app, sketch, dimension, frame):
+    # Keep the production two-relation census intact. Only this generated
+    # dimensioned specimen can admit a third, positively identified relation.
+    checked(read(sketch, "Is3D") is False, "not planar")
+    frame["constraint_status"] = _integer(sketch, "GetConstrainedStatus")
+    checked(frame["constraint_status"] == 2, "expected underconstrained sketch")
+    manager = read(sketch, "RelationManager")
+    counts = frame["counts"] = {name: manager.GetRelationsCount(code) for name, code in FILTERS.items()}
+    checked(all(type(n) is int for n in counts.values())
+            and counts == dict(swAll=3, swExternal=0, swDangling=0, swOverDefining=0),
+            "unexpected dimensioned relation census")
+    raw = manager.GetRelations(FILTERS["swAll"])
+    checked(isinstance(raw, (tuple, list)) and len(raw) == 3 and all(r is not None for r in raw),
+            "relation count mismatch")
+    relations = [_dispatch(r) for r in raw]
+    kinds = frame["relation_types"] = [_integer(r, "GetRelationType") for r in relations]
+    checked(sorted(kinds) == sorted([*KINDS.values(), DISTANCE]), "wrong dimensioned relation types")
+    segments = {}
+    rows = frame["lines"] = {}
+    for raw in _collection(sketch, "GetSketchSegments"):
+        line = _line(app, sketch, _dispatch(raw))
+        key, construction, ends = line
+        points = [point for _, point in ends]
+        role = classify(points, KINDS)
+        checked(not construction and role not in segments, "unexpected or duplicate line")
+        rows[role] = dict(line_id=key, point_ids=[k for k, _ in ends], points_mm=points)
+        segments[role] = line
+    checked(set(segments) == set(KINDS) and len({line[0] for line in segments.values()}) == 2
+            and len({k for _, _, ends in segments.values() for k, _ in ends}) == 4,
+            "expected two independent lines and four distinct endpoints")
+    roles = frame["relations"] = []
+    for kind, relation in zip(kinds, relations):
+        if kind == DISTANCE:
+            bind_distance(app, sketch, relation, segments["horizontal"], dimension,
+                          frame.setdefault("distance_relation", {}))
+            roles.append("distance")
+        else:
+            role = relation_role(app, sketch, relation, segments)
+            checked(KINDS[role] == kind, "direction relation changed")
+            roles.append(role)
+    frame["passed"] = True
+
+
 def snapshot(app, document, case, phase, expected, *, binding=None, readonly=False):
     frame = case[phase] = {}
     before = frame["before"] = _guard(app, document, readonly=readonly)
@@ -177,8 +255,6 @@ def snapshot(app, document, case, phase, expected, *, binding=None, readonly=Fal
     sketch = read(feature, "GetSpecificFeature2")
     transform = frame["transform"] = _profile_transform(sketch)
     checked(math.dist(transform, case["initial"]["transform"]) <= 1e-9, "sketch transform changed")
-    observe(app, sketch, KINDS, frame)
-    check_geometry(frame, expected, case["edited"]["lines"] if readonly else None)
     display = read(feature, "GetFirstDisplayDimension")
     dimension = parameter(app, document, feature, display, before["configuration"], expected, readonly, frame)
     checked(feature.GetNextDisplayDimension(display) is None, "extra or cyclic dimension display")
@@ -186,6 +262,8 @@ def snapshot(app, document, case, phase, expected, *, binding=None, readonly=Fal
         owner, native = binding
         checked(_same(app, owner, feature) and _same_dimension(app, native, dimension),
                 "live dimension identity changed")
+    observe_dimensioned(app, sketch, dimension, frame)
+    check_geometry(frame, expected, case["edited"]["lines"] if readonly else None)
     health = frame["diagnostics"] = _diagnose_features(document, 500)
     checked(health["healthy"] and not health["truncated"] and _integer(document.Extension, "NeedsRebuild2") == 0,
             "part unhealthy or pending rebuild")

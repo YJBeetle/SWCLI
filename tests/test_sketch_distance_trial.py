@@ -59,6 +59,10 @@ class Part(Fixture):
 
     def add_dimension(self, *args):
         self.feature.GetFirstDisplayDimension = self.display
+        self.distance = NS(_oleobj_=True, GetRelationType=1, Suppressed=False, GetEntitiesCount=1,
+                           GetEntitiesType=(3,), GetEntities=(self.h,), GetDefinitionEntities2=(self.h,),
+                           GetDisplayDimension=NS(_oleobj_=True, Type2=11, GetDimension2=lambda i: self.dimension))
+        self.relations.append(self.distance)
         return self.display
 
     def set_value(self, value, which, options):
@@ -216,6 +220,70 @@ class DistanceTrial(unittest.TestCase):
                 else:
                     other = NS(**vars(p.dimension))
                     p.display.GetDimension2 = mock.Mock(side_effect=[p.dimension, other])
+                with self.assertRaises(RuntimeError):
+                    p.drive()
+                p.dimension.SetSystemValue3.assert_not_called()
+
+    def test_reordered_distance_and_exact_endpoints_only_in_private_trial(self):
+        p = Part()
+        p.drive()
+        ends = (p.h.GetEndPoint2, p.h.GetStartPoint2)
+        for endpoint in ends:
+            endpoint._oleobj_ = True
+        p.distance.GetEntitiesCount = 2
+        p.distance.GetEntitiesType = (2, 2)
+        p.distance.GetEntities = ends
+        p.relations.reverse()
+        frame = {}
+        gate.observe_dimensioned(p.app, p.sketch, p.dimension, frame)
+        self.assertEqual(frame["relation_types"], [1, 5, 4])
+        self.assertEqual(frame["relations"], ["distance", "vertical", "horizontal"])
+        self.assertEqual(frame["distance_relation"]["GetEntities"], "endpoints")
+        self.assertEqual(frame["distance_relation"]["GetDefinitionEntities2"], "line")
+        with self.assertRaisesRegex(RuntimeError, "duplicate"):
+            gate.observe(p.app, p.sketch, gate.KINDS, {})
+
+    def test_third_relation_requires_exact_binding_before_set(self):
+        for issue in ("wrong-kind", "suppressed", "wrong-line", "wrong-definition", "wrong-end",
+                      "missing-display", "vertical-display", "foreign-dimension", "bad-type",
+                      "external", "duplicate", "missing", "bad-direction"):
+            with self.subTest(issue=issue):
+                p = Part()
+
+                def damaged(*args):
+                    display = p.add_dimension()
+                    r = p.distance
+                    if issue == "wrong-kind":
+                        r.GetRelationType = 17
+                    elif issue == "suppressed":
+                        r.Suppressed = True
+                    elif issue == "wrong-line":
+                        r.GetEntities = (p.v,)
+                    elif issue == "wrong-definition":
+                        r.GetDefinitionEntities2 = (p.v,)
+                    elif issue == "wrong-end":
+                        r.GetDefinitionEntities2 = (p.h.GetStartPoint2, p.v.GetEndPoint2)
+                        for endpoint in r.GetDefinitionEntities2:
+                            endpoint._oleobj_ = True
+                    elif issue == "missing-display":
+                        r.GetDisplayDimension = None
+                    elif issue == "vertical-display":
+                        r.GetDisplayDimension.Type2 = 12
+                    elif issue == "foreign-dimension":
+                        r.GetDisplayDimension.GetDimension2 = lambda i: NS(**vars(p.dimension))
+                    elif issue == "bad-type":
+                        r.GetEntitiesType = (True,)
+                    elif issue == "external":
+                        p.counts[3] = 1
+                    elif issue == "duplicate":
+                        p.relations[0] = r
+                    elif issue == "missing":
+                        p.relations.pop()
+                    else:
+                        p.relations[0].GetEntities = (p.v,)
+                    return display
+
+                p.doc.AddHorizontalDimension2.side_effect = damaged
                 with self.assertRaises(RuntimeError):
                     p.drive()
                 p.dimension.SetSystemValue3.assert_not_called()

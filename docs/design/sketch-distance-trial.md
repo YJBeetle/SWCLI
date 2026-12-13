@@ -38,9 +38,21 @@ All distances use a tolerance of 0.000001 mm. The horizontal line stays at
 y = 3 mm. Either or both free ends may move outward to account for the
 length increment. The vertical line must retain both original solved
 endpoints. Both lines must match their post-rebuild positions on reopen.
-The trial expects exactly two direction relations in the relation manager,
-a separate display dimension and an underconstrained sketch. A different
-native census or unreadable display chain fails the trial and needs review.
+Before dimension creation, require the original two direction relations.
+After creation, after the length edit and on read-only reopen, require one
+horizontal (4), one vertical (5) and one distance (1) relation in any order.
+The sketch must remain underconstrained. The distance relation must be
+unsuppressed and its `GetDisplayDimension` parameter must match the single
+horizontal driving parameter by live native identity. Both the actual and
+definition entities must identify the horizontal line or its two distinct
+endpoints in this sketch. Any missing or ambiguous binding fails the trial.
+The public two-line observer still rejects additional relations.
+
+Hosted run 49078652527 created a horizontal parameter of √101 mm and
+restored the original prompt. The next census was three, with zero external,
+dangling or overdefining relations. The old guard stopped there before
+checking their types, editing the length or saving. The third relation's
+identity remains unverified in that run.
 
 Retain `identity.json`, `admission.json`, `report.json`, `trace.jsonl`,
 `native-call.jsonl`, `exit.json`, the generated file and the outer process
