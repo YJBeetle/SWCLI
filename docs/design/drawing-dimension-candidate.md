@@ -74,10 +74,10 @@ python -IB scripts/ci/verify-sdk-types.py
 
 协调者先安装固定候选 wheel，独立核对产品 SHA、安装内容和 wheel 摘要，准备唯一前向视图及源零件，在同会话明确发现源边，取得绘图租约。既有 `drawing.view.insert` 只创建右视图，不能假称它已经提供此前向视图夹具。如何生成 D9 原生夹具仍由 G0 专项决定。
 
-请求文件仅含 `session_id/document_id/expected_update_stamp/lease_id/parameters`；parameters 与上文一致。重复键、NaN/Inf、未知顶层字段与超大输入拒绝。示例：
+请求文件仅含 `session_id/document_id/expected_update_stamp/lease_id/parameters`；parameters 与上文一致。重复键、NaN/Inf、未知顶层字段与超大输入拒绝。endpoint 使用既有 `HOST:PORT` 格式，不带 `tcp://`；示例中的 `$candidateSha` 由协调者设置为待验收的完整 40 位 SHA：
 
 ```powershell
-python -IB scripts/ci/verify-drawing-dimension-candidate.py --request D9-request.json --output D9-evidence-new --endpoint tcp://127.0.0.1:47650 --product-sha <40位候选SHA>
+python -IB scripts/ci/verify-drawing-dimension-candidate.py --request D9-request.json --output D9-evidence-new --endpoint 127.0.0.1:18495 --product-sha $candidateSha
 ```
 
 输出目录必须不存在，父目录须已存在；不覆盖失败原件。脚本依次通过实际 CLI 子进程、SDK、MCP DaemonBridge 执行 `preflight → create拒绝 → preflight`，对所有预检上下文和源/图纸摘要逐项一致比较。这里的 MCP 是产品 bridge，不宣称已验证 MCP stdio 握手。任一步失败即停，不重试修复。

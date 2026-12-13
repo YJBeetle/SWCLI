@@ -41,7 +41,9 @@ class D9TrialTests(TestCase):
                 trial.load_request(path)
 
     def test_cli_uses_only_explicit_installed_entry_and_current_session(self):
-        args = trial.cli_arguments(self.request,d9.PREFLIGHT,"tcp://127.0.0.1:1234","once")
+        args = trial.cli_arguments(self.request,d9.PREFLIGHT,"127.0.0.1:1234","once")
+        from swcli.daemon.client import parse_endpoint
+        self.assertEqual(parse_endpoint(args[args.index("--endpoint")+1]),("127.0.0.1",1234))
         self.assertEqual(args[1:4],["-IB","-m","swcli"])
         self.assertNotIn("start",args)
         self.assertIn(self.request["session_id"],args)
@@ -62,7 +64,7 @@ class D9TrialTests(TestCase):
         report = dict(status="blocked",completed=[],cli_exit_codes={},native_verified=False,full_acceptance_eligible=False)
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(trial.subprocess,"run",side_effect=cli) as command, \
                 mock.patch("swcli.sdk.client.call_daemon",side_effect=sdk), mock.patch("swcli.mcp.call_daemon",side_effect=sdk):
-            trial.run(self.request,"tcp://127.0.0.1:1234",Path(directory),report)
+            trial.run(self.request,"127.0.0.1:1234",Path(directory),report)
         self.assertEqual(command.call_count,3)
         self.assertEqual(len(report["completed"]),9)
         self.assertEqual(report["status"],"candidate-guards-pass/native-association-blocked")
@@ -73,7 +75,7 @@ class D9TrialTests(TestCase):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(trial.subprocess,"run",
                 return_value=Obj(stdout='{}',stderr='',returncode=0)) as command:
             with self.assertRaises(ValueError):
-                trial.run(self.request,"tcp://127.0.0.1:1234",Path(directory),dict(completed=[],cli_exit_codes={}))
+                trial.run(self.request,"127.0.0.1:1234",Path(directory),dict(completed=[],cli_exit_codes={}))
             command.assert_called_once()
 
     def test_trial_rejects_wrong_binding_even_when_preflight_shape_is_valid(self):
@@ -86,7 +88,7 @@ class D9TrialTests(TestCase):
         with mock.patch.object(trial.sys,"platform","linux"), mock.patch.object(trial.Path,"mkdir") as mkdir, \
                 mock.patch.object(trial,"run") as run, mock.patch("sys.stderr"):
             with self.assertRaises(SystemExit) as error:
-                trial.main(["--request","not-read.json","--output","not-created","--endpoint","tcp://127.0.0.1:1234",
+                trial.main(["--request","not-read.json","--output","not-created","--endpoint","127.0.0.1:1234",
                             "--product-sha","b"*40])
         self.assertEqual(error.exception.code,2)
         mkdir.assert_not_called()
