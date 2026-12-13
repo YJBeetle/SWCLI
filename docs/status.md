@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 · D9 候选（原生创建仍阻塞）
+
+基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，独立分支 `codex/astra-d9-1214`。[D9 产品候选](design/drawing-dimension-candidate.md)已接入 CLI/SDK/MCP：只读预检当前绘图、视图、源件和精确模型边，创建入口在原生探测/setter 前明确拒绝。预检成功始终 `ready=false/native_verified=false/association_verified=false`；无写票据、无解锁标志，不增加菜单覆盖。实际创建、动态传播和独立只读重开尚缺原生 G0 校准，不能作为已实现的关联尺寸验收。
+
+本地新增 27 项 D9 测试通过，安装项目后复测的 87 项针对性/相关回归通过；SDK 严格类型与 48 个消费者类型负控通过，独立 wheel 安装/CLI/SDK/零 COM 拒绝冒烟通过。首轮全量因未安装项目和缺 PyYAML 出现环境错误，已补齐隔离环境并重跑；全量回归、候选完整 SHA 和普通 CI 终态以派单指定的 D9 状态文件及私有日志索引为准。本轮未接触 CAD/Windows/VM/SSH，未改工作流、未合并、未发布、未清理。Codex 负责后续原生调度、独立复核整合和唯一清理。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。

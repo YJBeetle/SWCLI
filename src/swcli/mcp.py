@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional
 
 from jsonschema import Draft202012Validator
 
-from . import __version__, assembly_pose, drawing_view
+from . import __version__, assembly_pose, drawing_view, drawing_dimension
 from .daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint
 from .daemon.timeouts import validate_timeout
 from .daemon_manager import DaemonManager
@@ -167,7 +167,11 @@ class DaemonBridge:
                     session_id=arguments.get("session_id", self.session_id) if name == "execute" else self.session_id,
                     **{key: arguments[key] for key in ("document_id", "expected_update_stamp", "lease_id") if key in arguments},
                 )
-                if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS):
+                if operation in drawing_dimension.OPERATIONS:
+                    drawing_dimension.validate_reply(operation, result, dict(
+                        arguments, request_id=request_id, parameters=parameters,
+                        session_id=arguments.get("session_id", self.session_id)))
+                elif operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS):
                     (drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, result, dict(
                         arguments, request_id=request_id, parameters=parameters,
                         session_id=arguments.get("session_id", self.session_id)))

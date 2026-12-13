@@ -2,6 +2,8 @@ from swcli.sdk import Client
 from swcli.sdk.models import DocumentListParameters
 
 client = Client()
+client.drawing.dimension.preflight(source_document_id="d-654321", source_update_stamp=5, entity_id="e-123456", configuration="Default", sheet="Sheet1", view="Front", x_mm=137., y_mm=91., document_id="d-123456", expected_update_stamp=7)  # E: call-arg
+client.drawing.dimension.create(source_document_id="d-654321", source_update_stamp=5, entity_id="e-123456", configuration="Default", sheet="Sheet1", view="Front", x_mm="137", y_mm=91., document_id="d-123456", expected_update_stamp=7, lease_id="l-ab12cd34ef56")  # E: arg-type
 client.document.open(path=42)  # E: arg-type
 client.document.open(path="part.SLDPRT", document_id="d-ab12cd")  # E: call-arg
 client.document.units_set(length_unit="yard")  # E: arg-type

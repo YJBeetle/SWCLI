@@ -26,6 +26,8 @@
 
 ## 第三批 · 让模型按计划生成并可核验
 
+D9 分支新增[模型关联尺寸候选预检](design/drawing-dimension-candidate.md)及 CLI/SDK/MCP 创建拒绝路径。它只读核上下文，不证明关联、不开放原生尺寸创建，亦不增加菜单覆盖；动态传播与独立重开待 Codex 调度原生校准。
+
 - 已支持[批处理引用前一步的结果](design/batch-references.md)，仅允许已定义的字段和步骤组合。失败时停止，已完成的写入不会自动撤销。
 - 可离线[检查计划](design/batch-check.md)、[预览草图](design/batch-sketch-preview.md)、[计算双孔板参数](design/plan-plate.md)。离线检查不能证明模型可在 CAD 中生成。
 - 下一步扩展可组合的特征序列，核对计划值、实际测量值和保存重开后的读数。

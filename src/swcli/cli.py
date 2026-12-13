@@ -12,7 +12,7 @@ import uuid
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
-from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view
+from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view, drawing_dimension
 from .hosts import (
     RENDER_VIEWS,
     doctor_windows_host,
@@ -278,6 +278,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     drawing_parser = subcommands.add_parser("drawing", help="work with drawing views and table instances")
     drawing_commands = drawing_parser.add_subparsers(dest="drawing_command", required=True)
+    dimension_actions = drawing_commands.add_parser(
+        "dimension", help="D9 model-edge candidate; native creation is disabled").add_subparsers(
+            dest="drawing_dimension_action", required=True)
+    for action in ("preflight", "create"):
+        command = dimension_actions.add_parser(action, help=(
+            "observe native context only; not association proof" if action == "preflight"
+            else "refuse uncalibrated native creation without touching COM"))
+        command.add_argument("source_document_id")
+        for field in ("entity-id", "configuration", "sheet", "view"):
+            command.add_argument("--" + field, required=True)
+        command.add_argument("--source-update-stamp", type=int, required=True)
+        command.add_argument("--x-mm", type=float, required=True)
+        command.add_argument("--y-mm", type=float, required=True)
+        add_document_selector(command, require_stamp=True, require_id=True)
+        add_lease_token(command, required=True)
+        command.add_argument("--json", action="store_true", dest="as_json")
     view_actions = drawing_commands.add_parser("view", help="one generated plate right view").add_subparsers(
         dest="view_action", required=True)
     for action in ("insert", "position", "move", "scale"):
@@ -1349,7 +1365,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "error": {"type": error_type, "message": error_message},
             }
         else:
-            if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS):
+            if operation in drawing_dimension.OPERATIONS:
+                from .daemon.documents import DEFAULT_SESSION_ID
+                try:
+                    drawing_dimension.validate_reply(operation, response, dict(
+                        request_id=request_id, parameters=parameters, session_id=args.session or DEFAULT_SESSION_ID,
+                        document_id=document_id, expected_update_stamp=expected_update_stamp))
+                except Exception as exc:
+                    _print_action_result(dict(ok=False, action=operation, request_id=request_id,
+                        outcome_unknown=True, error=dict(type="ProtocolError", message=str(exc))), as_json)
+                    return 1
+            elif operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS):
                 from .daemon.documents import DEFAULT_SESSION_ID
                 try:
                     (drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, response, dict(
@@ -2153,6 +2179,10 @@ def _typed_operation(
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "drawing":
+        if args.drawing_command == "dimension":
+            parameters = {key: getattr(args, key) for key in drawing_dimension.parameters()}
+            return (f"drawing.dimension.{args.drawing_dimension_action}", parameters, args.as_json,
+                    args.document_id, args.expected_update_stamp, args.lease_id)
         if args.drawing_command == "view":
             parameters = dict(source_document_id=args.source_document_id)
             if args.view_action in ("move", "scale"):

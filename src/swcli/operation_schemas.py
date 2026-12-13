@@ -48,7 +48,7 @@ from .result_schemas import DIAMETER_PRECISION_PROFILE, operation_result_schema
 from .document_diameter_precision import READ_PROFILE, SET_PRECISION
 from .polygon_geometry import validate_polygon
 from .contour_geometry import validate_public_contour
-from . import assembly_pose, drawing_view
+from . import assembly_pose, drawing_view, drawing_dimension
 from . import contour_schemas, two_hole_plate
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
@@ -328,6 +328,16 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         "drawing.section-create", {**_DRAWING_SECTION_TARGET, **_DRAWING_SECTION_GEOMETRY},
         required=(*_DRAWING_SECTION_TARGET, *_DRAWING_SECTION_GEOMETRY), temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    drawing_dimension.PREFLIGHT: _operation(
+        drawing_dimension.PREFLIGHT, drawing_dimension.parameters(), required=tuple(drawing_dimension.parameters()),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="D9 candidate: read a saved front-view/model-edge context without selection or creation. Always ready=false; not association proof or a write ticket.",
+    ),
+    drawing_dimension.CREATE: _operation(
+        drawing_dimension.CREATE, drawing_dimension.parameters(), required=tuple(drawing_dimension.parameters()),
+        document_id="required", expected_update_stamp="required", lease_id="required", selected_document=False,
+        description="D9 candidate: creation is disabled pending reviewed native calibration. Always refuses before COM access; no caller flag can enable it.",
     ),
     drawing_view.INSERT: _operation(
         drawing_view.INSERT, {"source_document_id": drawing_view.SOURCE}, required=("source_document_id",),
@@ -1378,7 +1388,7 @@ def validate_operation_request(
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length",
-        WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, *drawing_view.OPERATIONS,
+        WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, *drawing_view.OPERATIONS, *drawing_dimension.OPERATIONS,
     ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
@@ -1386,6 +1396,8 @@ def validate_operation_request(
             raise ValueError(f"{operation} requires a nonnegative integer update stamp")
         if type(lease_id) is not str or fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
             raise ValueError(f"{operation} requires an exact l-... lease token")
+    if operation in drawing_dimension.OPERATIONS:
+        drawing_dimension.validate_request(parameters, document_id)
     if operation in ("sketch.line-length", "sketch.line-length-inspect"):
         if type(parameters["sketch_id"]) is not str or fullmatch(r"s-[a-z0-9]{6}", parameters["sketch_id"]) is None:
             raise ValueError("line length requires an exact sketch ID")

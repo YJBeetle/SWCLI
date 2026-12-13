@@ -2047,7 +2047,8 @@ _RESULT_FIELDS["dimension.set"] = (
 _RESULT_FIELDS.update(entity_result_fields())
 from .assembly_target_contracts import result_fields as assembly_target_result_fields
 _RESULT_FIELDS.update(assembly_target_result_fields())
-from . import assembly_pose, drawing_view
+from . import assembly_pose, drawing_view, drawing_dimension
+_RESULT_FIELDS.update(drawing_dimension.result_fields())
 _RESULT_FIELDS.update(drawing_view.result_fields())
 _RESULT_FIELDS.update(assembly_pose.result_fields())
 from .assembly_mate_contracts import (
@@ -2398,6 +2399,10 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name in drawing_dimension.OPERATIONS:
+        schema["required"].extend(key for key in drawing_dimension.result_fields()[name][0] if key != "observation")
+        if name == drawing_dimension.CREATE:
+            schema["properties"]["ok"] = {"const": False}
     if name == "drawing.sheet.activate":
         schema["required"].append("mutation")
         schema["else"]["properties"] = {"mutation": {
@@ -4476,6 +4481,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         try:
             validate_result(name, result)
         except (ValueError, KeyError, TypeError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name in drawing_dimension.OPERATIONS:
+        try:
+            drawing_dimension.validate_result(name, result)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in drawing_view.OPERATIONS:
         try:

@@ -255,6 +255,17 @@ def document_create(
 
 
 @_register_handler
+def drawing_dimension_preflight(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .drawing_dimension_operations import run
+    return run(context, values)
+
+
+@_register_handler
+def drawing_dimension_create(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_dimension_preflight(context, values)
+
+
+@_register_handler
 def drawing_view_insert(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .drawing_view_operations import run
     return run(context, values)
