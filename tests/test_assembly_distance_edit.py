@@ -328,6 +328,25 @@ class DistanceEditTests(unittest.TestCase):
         self.assertTrue(all(result["mutation"].values()))
         self.doc.Save3.assert_not_called()
 
+    def test_correct_distance_cannot_hide_tangential_drift_or_in_plane_rotation(self):
+        for pose in ([1, 0, 0, 0, 1, 0, 0, 0, 1, .010, .001, 0, 1, 0, 0, 0],
+                     [1, 0, 0, 0, 0, 1, 0, -1, 0, .010, 0, 0, 1, 0, 0, 0]):
+            probe = DistanceEditTests()
+            probe.setUp()
+            try:
+                def drift(*args):
+                    probe.solve(*args)
+                    probe.floating.Transform2.ArrayData = pose
+                    return True
+                probe.feature.ModifyDefinition.side_effect = drift
+                result = probe.call()
+                self.assertFalse(result["ok"], result)
+                self.assertIn("normal translation", result["error"]["message"])
+                self.assertTrue(result["mutation"]["may_have_changed"])
+                probe.doc.Save3.assert_not_called()
+            finally:
+                probe.doCleanups()
+
     def test_rebuild_failure_preserves_mutation(self):
         self.doc.EditRebuild3.return_value = False
         result = self.call()

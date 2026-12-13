@@ -36,7 +36,7 @@ SDK 本地和 daemon 共用运行时参数校验；MCP 将请求交给 daemon �
 4. 读取官方 `IDistanceMateFeatureData`；逐一检查原 `EntitiesToMate`、原生 owner、alignment/advanced/flip。原定义端点顺序可正反，但不重写 EntitiesToMate。
 5. 捕获原 mate、两 component、两 assembly-context face 的持久引用；在 setter 前和求解后解析**原始引用**，要求原生整数 status=0、非 NULL 和双向唯一 IsSame。新 census 自己能自洽不等于旧对象还在。
 6. 重核 snapshot、lease、上下文后消费 generation；**先标记 attempted/may_have_changed，再调用一次 Distance setter（0.010 m）**，一次原 feature `ModifyDefinition(data, document, null dispatch)`，一次 `EditRebuild3`。不自动重试、Create/Delete/Select、SetTransform、ForceRebuild 或保存。
-7. ModifyDefinition true 不是成功判据。完整 mate tree/feature inventory、原组件/源/固定姿态、源面、原端点、typed 定义、signed gap、dirty/new stamp、根诊断都须复核。全部特征 GetErrorCode2 必须严格整数 0，warning 输出必须明确 false；未写输出、布尔冒充错误码均拒绝。
+7. ModifyDefinition true 不是成功判据。完整 mate tree/feature inventory、原组件/源/固定姿态、源面、原端点、typed 定义、signed gap、dirty/new stamp、根诊断都须复核。浮动件只准沿固定面原法向平移到新间距：完整 Transform2 与该预期差不超过 1e-10（平移单位 m），任何额外切向漂移或旋转均拒绝；这是一次姿态观测，不是 DOF 探针或锁定其他自由方向。全部特征 GetErrorCode2 必须严格整数 0，warning 输出必须明确 false；未写输出、布尔冒充错误码均拒绝。
 8. 失败保留首错、`cleanup_errors` 和 `mutation`；setter 抛错也视为可能写入。旧 snapshot 已消费。成功产物再次取 fresh snapshot 仍因初值已为 10 mm 拒绝。不是跨任意外部编辑的永久一次性锁。
 
 返回 `scope=active-assembly-distance-7.5-to-10-candidate-v1`，附 `distance_edit.before_signed_gap_mm/after_signed_gap_mm`。

@@ -167,6 +167,18 @@ def edit(app, document, before, *, mate_id, distance_mm, inspect_again, commit, 
     native.require(mutation_helpers._meaning(prior) == mutation_helpers._meaning(new)
                    and new_indices == indices and before_gap * after_gap > 0,
                    "distance edit changed endpoints or flipped the signed side", "MateVerificationFailed")
+    # A value-only edit must not silently drift in the remaining free directions.
+    # This observes one solved pose, NOT a measurement of the assembly's DOF.
+    fixed, floating = current.census.value["components"]
+    normal = fixed["faces"][indices[0]]["geometry"]["surface_geometry"]["plane"]["outward_normal"]
+    pose = fixed["transform"]
+    world_normal = [sum(normal[j] * pose[j*3+i] for j in range(3)) for i in range(3)]
+    expected_pose = list(floating["transform"])
+    for index in range(3):
+        expected_pose[9+index] += world_normal[index] * (after_gap - before_gap) / 1000
+    native.require(all(abs(a-b) <= 1e-10 for a, b in
+                       zip(expected_pose, after.census.value["components"][1]["transform"])),
+                   "distance edit changed orientation or drifted outside its normal translation", "MateVerificationFailed")
     _definition(app, after.tree[0], after, new, indices, contract.AFTER_MM)
     _resolve_anchors(app, extension, refs, (after.tree[0], *(c.native for c in after.components),
                                          *common._bindings(after, indices, "plane")))
