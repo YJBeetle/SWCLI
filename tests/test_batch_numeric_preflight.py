@@ -60,6 +60,10 @@ def invalid_geometry():
         yield f"polygon-coordinate={x}", polygon(((x, 0), (10, 0), (10, 10), (0, 10)))
     for shift in (999989, -999989):
         yield f"capsule-envelope={shift}", capsule(x=shift)
+    for shift, arc in ((999985, 1), (-999985, 3)):
+        plan = capsule(x=shift)
+        plan[0]["parameters"]["segments"][arc]["center_mm"]["y"] = 1e-16
+        yield f"capsule-rounded-radius={shift}", plan
     for axis in ("x", "y"):
         plan = capsule()
         plan[0]["parameters"]["segments"][1]["center_mm"][axis] = 5e-324

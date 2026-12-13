@@ -116,12 +116,18 @@ def validate_model_geometry(operation: str, parameters: dict, depth_mm: object) 
                 _point(segment["center_mm"], f"segments[{index}].center_mm")
         section = validate_public_contour(**parameters)
         # Check full circle envelopes conservatively, not just arc endpoints.
-        # Exact decimal sums prevent a just-outside extent rounding to 1e6.
+        # Compare exact decimal squared distances: hypot() can round a slightly
+        # oversized radius down to the boundary. Both endpoints matter when
+        # their radii differ within the existing contour observation tolerance.
         for arc in section.segments:
             if arc.center is not None:
-                radius = Fraction(str(arc.radius))
-                for center in arc.center:
-                    if abs(Fraction(str(center))) + radius > int(MAX_MM):
+                center = tuple(Fraction(str(value)) for value in arc.center)
+                radius_squared = max(sum((Fraction(str(value)) - origin) ** 2
+                                         for value, origin in zip(point, center))
+                                     for point in (arc.start, arc.end))
+                for coordinate in center:
+                    room = int(MAX_MM) - abs(coordinate)
+                    if room < 0 or radius_squared > room ** 2:
                         raise ValueError("capsule arc envelope exceeds +/- 1e6 mm working domain")
         metrics = capsule_boss(**parameters, depth_mm=depth_mm)
     else:
