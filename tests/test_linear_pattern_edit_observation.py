@@ -73,6 +73,17 @@ class GeometryTests(unittest.TestCase):
 
 
 class AccessTests(unittest.TestCase):
+    def test_unavailable_definition_identity_names_the_missing_member(self):
+        seed, axis = object(), object()
+        app = NS(IsSame=lambda a, b: int(a is b))
+        for member, value in (("PatternFeatureArray", [None]), ("D1Axis", None)):
+            data = NS(PatternFeatureArray=[seed], D1Axis=axis)
+            setattr(data, member, value)
+            with self.subTest(member=member), patch.object(native, "_check_settings"), patch.object(
+                    native, "get", side_effect=lambda obj, key: getattr(obj, key, False)):
+                with self.assertRaisesRegex(ValueError, "missing native identity: " + member):
+                    native.definition(data, app, None, dict(seed=seed, direction=axis), 8, False, REFS)
+
     def test_passive_definition_never_rolls_back_or_accepts_stamp_drift(self):
         for mode in ("success", "missing identity", "stamp drift"):
             with self.subTest(mode=mode):

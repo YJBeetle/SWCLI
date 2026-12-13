@@ -25,11 +25,11 @@ def call(name, function):
     return native_call(STAGE, name, function)
 
 
-def same(app, a, b):
-    require(a is not None and b is not None, "missing native identity")
+def same(app, a, b, role="object"):
+    require(a is not None and b is not None, f"missing native identity: {role} ({'first' if a is None else 'second'})")
     results = [call("ISldWorks.IsSame", lambda: app.IsSame(a, b)),
                call("ISldWorks.IsSame", lambda: app.IsSame(b, a))]
-    require(all(type(v) is int and v == 1 for v in results), "native identity differs or is unknown")
+    require(all(type(v) is int and v == 1 for v in results), f"native identity differs or is unknown: {role}")
     return results
 
 
@@ -37,7 +37,7 @@ def ready(app, document, pattern, *, writing=False):
     require(_supported_chamfer_host(app), "A12 requires native SOLIDWORKS 33.5.0")
     require(type(get(document, "GetType")) is int and get(document, "GetType") == 1, "part required")
     state, _, foreground = _state(app, document)
-    same(app, document, foreground)
+    same(app, document, foreground, "active document")
     require(not state["editing"], "active edit is unsupported")
     controls = _controls(app, document, pattern)
     require(controls["configurations"] == [state["configuration"]]
@@ -71,11 +71,11 @@ def census(app, document, pattern, original=None):
     patterns = [h for h, row in zip(handles, rows) if row["native_type"] == "LPattern"]
     seeds = [h for h, row in zip(handles, rows) if row["native_type"] == "Cut"]
     require(len(patterns) == len(seeds) == 1, "expected sole LPattern and sole Cut")
-    same(app, pattern, patterns[0])
+    same(app, pattern, patterns[0], "pattern census")
     if original is not None:
         require(len(handles) == len(original), "feature tree size changed")
         for a, b in zip(handles, original):
-            same(app, a, b)
+            same(app, a, b, "tree member")
     return rows, handles, seeds[0]
 
 
@@ -98,7 +98,7 @@ def reference_identity(app, document, objects, references=None):
     extension = get(document, "Extension")
     raw = decode_references(references) if references is not None else {
         role: capture_verified_reference(app, extension, objects[role]) for role in ROLES}
-    identities = {role: same(app, objects[role], resolve_verified_reference(extension, raw[role])) for role in ROLES}
+    identities = {role: same(app, objects[role], resolve_verified_reference(extension, raw[role]), f"persistent {role}") for role in ROLES}
     return {role: base64.b64encode(raw[role]).decode("ascii") for role in ROLES}, identities
 
 
@@ -109,8 +109,8 @@ def definition(data, app, document, objects, pitch, reverse, references):
     _check_settings(data, expected)
     seeds = get(data, "PatternFeatureArray")
     require(type(seeds) in (list, tuple) and len(seeds) == 1, "unsupported seed array")
-    same(app, seeds[0], objects["seed"])
-    same(app, get(data, "D1Axis"), objects["direction"])
+    same(app, seeds[0], objects["seed"], "PatternFeatureArray[0]")
+    same(app, get(data, "D1Axis"), objects["direction"], "D1Axis")
     reference_identity(app, document, objects, references)
     cut = get(objects["seed"], "GetDefinition")
     require(cut is not None and type(cut.GetEndCondition(True)) is int and cut.GetEndCondition(True) == 0
@@ -134,7 +134,7 @@ def geometry(app, document, pitch, edges, edge_handles):
     require(len(faces) == len(face_handles) == 12, "incomplete faces")
     visible = call("IModelDoc2.GetBodies2(visible-solids)", lambda: document.GetBodies2(0, True))
     require(type(visible) in (list, tuple) and len(visible) == 1, "hidden or unreadable solid scope")
-    same(app, visible[0], face_handles[0].body)
+    same(app, visible[0], face_handles[0].body, "solid body")
     planes = [i for i, f in enumerate(faces) if f["surface_kind"] == "plane"]
     walls = [i for i, f in enumerate(faces) if f["surface_kind"] == "cylinder"]
     require(len(planes) == 9 and len(walls) == 3, "wrong face types")
@@ -175,7 +175,7 @@ def geometry(app, document, pitch, edges, edge_handles):
                     status = app.IsSame(face, h.face)
                     require(type(status) is int and status in (0, 1), "unknown adjacent face identity")
                     if status == 1:
-                        same(app, face, h.face)
+                        same(app, face, h.face, "adjacent face")
                         hits.append(i)
                 require(len(hits) == 1, "adjacent face not in exact complete body")
                 indices.extend(hits)
@@ -203,7 +203,7 @@ def snapshot(app, document, pattern, cleanup_errors, *, pitch=None, references=N
     objects = dict(pattern=pattern, seed=seed, direction=axis)
     if bound is not None:
         for role in ROLES:
-            same(app, objects[role], bound[role])
+            same(app, objects[role], bound[role], f"bound {role}")
     refs, identities = reference_identity(app, document, objects, references)
     data = call("IFeature.GetDefinition", lambda: get(pattern, "GetDefinition"))
     require(data is not None, "native pattern definition absent")
