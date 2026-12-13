@@ -59,16 +59,20 @@ def trace(path, case, pid, *, single=False):
             calls.append(key[1:])
         else:
             check(stack and stack.pop() == key and row["phase"] in ("end", "error"), "trace pair")
-            if key[0] == 0 or case in ("view-reader", "view-move", "view-reopen") or key[2] == "IModelDocExtension.SaveAs3":
+            if (key[0] == 0 or case in ("view-reader", "view-move", "view-reopen", "view-scale",
+                                        "view-scale-reopen") or key[2] == "IModelDocExtension.SaveAs3"):
                 expect(row, phase="end")
     check(not stack and calls and calls[0] == ("operation", "private.view." + case), "incomplete trace")
     counts = Counter(calls)
-    if case == "view-move" and not single:
+    if case in ("view-move", "view-scale") and not single:
         allowed = {"GetProcessID", "StartupProcessCompleted", "RevisionNumber", "Visible", "UserControl",
                    "UserControlBackground", "GetDocumentCount", "GetDocuments", "ExitApp"}
         check(all(stage in ("drawing", "read") and name in allowed for stage, name in calls[1:]),
               "refusal opened or touched a document")
         check(("read", "GetDocuments") in calls and ("read", "ExitApp") in calls, "refusal cleanup")
+    elif case in ("view-scale", "view-scale-reopen"):
+        from gate_support.drawing_view_scale_contract import trace_scale
+        trace_scale(calls, counts, writing=case == "view-scale")
     elif case in ("view-reader", "view-move", "view-reopen"):
         writing = case == "view-move"
         reads = 3 if writing else 2 if single else 6
@@ -102,7 +106,7 @@ def phase(root, case, summary, hashes, *, single=False):
     folder = root / case
     supervisor = read(folder / "supervisor.json")
     worker = read(folder / "worker.json")
-    refused = case == "view-move" and not single
+    refused = case in ("view-move", "view-scale") and not single
     check(json.dumps(supervisor, sort_keys=True) == json.dumps(summary, sort_keys=True), "supervisor summary")
     expect(supervisor, case=case, success=not refused, forced=False, observation_complete=not refused,
            naturally_signaled=True, worker_exit_code=int(refused), cad_exit_code=0)

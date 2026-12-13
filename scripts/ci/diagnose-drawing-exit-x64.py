@@ -24,6 +24,7 @@ PART = "drilled-plate.SLDPRT"
 DRAWING = "drilled-plate.SLDDRW"
 CASES = ("generate", "part", "drawing")
 HOLE_CASES = ("hole-writer", "hole-reader")
+SCALE_CASES = ("view-scale", "view-scale-reopen")
 MOVE_CASES = ("view-move", "view-reopen")
 
 
@@ -296,6 +297,7 @@ def observe_case(args):
                 and get(app, "GetDocumentCount") == 0, "expected empty foreground host")
         note("admitted-empty")
         hole_expected = expected = None
+        single_view = args.view_single_move or getattr(args, "scale_control", None) == "single"
         if args.case == "generate":
             titles = []
             if args.chinese_hole_table:
@@ -306,7 +308,7 @@ def observe_case(args):
                     record["first_error"] = {"type": type(error).__name__, "message": str(error)}
                     note("hole-first-error")
             if "first_error" not in record:
-                titles = generate_fixture(app, args.fixtures, args.drawing_template, note, single=args.view_single_move)
+                titles = generate_fixture(app, args.fixtures, args.drawing_template, note, single=single_view)
                 expected = fixture_digests(args.fixtures)
         else:
             expected = load(args.output.parent / "fixture-sha256.json")
@@ -323,6 +325,16 @@ def observe_case(args):
                     record["first_error"] = {"type": type(error).__name__, "message": str(error)}
                     note("hole-first-error")
                 titles = close_targets(app, args.fixtures / args.case)
+            elif args.case in SCALE_CASES:
+                from gate_support import drawing_view_scale as trial
+                try:
+                    trial.run(args, app, note, expected)
+                except Exception as error:
+                    record["first_error"] = {"type": type(error).__name__, "message": str(error)}
+                    labels = [row["event"] for row in record["events"]]
+                    note("scale-first-error", detach_attempted="detach-intent" in labels,
+                         scale_attempted="scale-intent" in labels, save_attempted="scaled-save-intent" in labels)
+                titles = trial.close_targets(app, args.fixtures)
             elif args.case in MOVE_CASES:
                 from gate_support import drawing_view_move as trial
                 try:
@@ -339,12 +351,12 @@ def observe_case(args):
                 part = drawing = None
                 try:
                     rows = load(args.output.parent / "generate" / "worker.json")["events"]
-                    label = "single-right-view" if args.view_single_move else "three-standard-views"
+                    label = "single-right-view" if single_view else "three-standard-views"
                     generated, = [row["result"] for row in rows if row["event"] == label]
                     part, _ = open_fixture(app, args.fixtures, PART, note)
                     drawing, _ = open_fixture(app, args.fixtures, DRAWING, note)
                     study(app, drawing, part, (args.fixtures / DRAWING).resolve(),
-                          (args.fixtures / PART).resolve(), generated, note, single=args.view_single_move)
+                          (args.fixtures / PART).resolve(), generated, note, single=single_view)
                 except Exception as error:
                     record["first_error"] = {"type": type(error).__name__, "message": str(error)}
                     note("view-first-error")
@@ -367,6 +379,10 @@ def observe_case(args):
         if expected is not None:
             require(fixture_digests(args.fixtures) == expected, "fixture bytes changed during lifecycle")
             record["fixture_sha256"] = expected
+            if args.case in SCALE_CASES and "first_error" not in record:
+                scaled, = [r["sha256"] for r in record["events"] if r["event"] == "scaled-artifact"]
+                require(trial.digest(args.fixtures / trial.SCALED) == scaled, "scaled file changed on close")
+                record["scaled_sha256"] = scaled
             if args.case in MOVE_CASES and "first_error" not in record:
                 moved, = [r["sha256"] for r in record["events"] if r["event"] == "moved-artifact"]
                 require(trial.digest(args.fixtures / trial.MOVED) == moved, "moved file changed on close")
@@ -448,10 +464,14 @@ def run_case(args, case, base):
                "--admission", str(admission)]
     moving = getattr(args, "view_move_trial", False)
     single = getattr(args, "view_single_move", False)
-    view = getattr(args, "view_preflight", False) or moving or single
+    scale = getattr(args, "scale_control", None)
+    view = getattr(args, "view_preflight", False) or moving or single or scale
     if view:
         command[1:3] = ["-I", "-B"]
-        command.append("--view-single-move" if single else "--view-move-trial" if moving else "--view-preflight")
+        if scale:
+            command.extend(("--scale-control", scale))
+        else:
+            command.append("--view-single-move" if single else "--view-move-trial" if moving else "--view-preflight")
     spawn = {"env": {**os.environ, "SWCLI_TRACE_NATIVE_CALLS": "1"}} if view else {}
     if view and sys.prefix != sys.base_prefix:
         command[0] = sys._base_executable
@@ -529,8 +549,9 @@ def main(argv=None):
     for name in ("output", "fixtures", "expected-image", "drawing-template"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--worker", action="store_true")
-    parser.add_argument("--case", choices=(*CASES, *HOLE_CASES, "view-reader", *MOVE_CASES))
+    parser.add_argument("--case", choices=(*CASES, *HOLE_CASES, "view-reader", *MOVE_CASES, *SCALE_CASES))
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--scale-control", choices=("refusal", "single"))
     mode.add_argument("--view-single-move", action="store_true",
                       help="generate a separate, unlinked right view for a private one-move trial")
     mode.add_argument("--view-move-trial", action="store_true",
@@ -546,11 +567,21 @@ def main(argv=None):
     parser.add_argument("--worker-parent-pid", type=int)
     parser.add_argument("--view-venv", type=Path)
     args = parser.parse_args(argv)
+    require(args.case not in SCALE_CASES or args.scale_control, "missing scale selection")
+    if args.scale_control:
+        from gate_support import drawing_view_scale_contract as contract
+        root = contract.hosted_root() / args.scale_control
+        require(not args.chinese_hole_table and not args.english_hole_table and sys.flags.isolated
+                and args.fixtures == root / "fixtures" and args.fixtures.resolve() == args.fixtures
+                and args.output == root / "evidence" / (args.case if args.worker else "")
+                and args.output.resolve() == args.output
+                and sha(args.expected_image) == contract.IMAGE and sha(args.drawing_template) == contract.TEMPLATE,
+                "invalid generated scale root or installation")
     if args.worker:
         require(args.case not in MOVE_CASES or args.view_move_trial or args.view_single_move, "missing private move trial selection")
-        if args.view_preflight or args.view_move_trial or args.view_single_move:
+        if args.view_preflight or args.view_move_trial or args.view_single_move or args.scale_control:
             from swcli.hosts.native_trace import trace_native_request
-            require(args.case in ("generate", "view-reader", *MOVE_CASES), "invalid view probe phase")
+            require(args.case in ("generate", "view-reader", *MOVE_CASES, *SCALE_CASES), "invalid view probe phase")
             if args.view_venv:
                 require(args.view_venv.samefile(sys.prefix) and Path(sysconfig.get_path("purelib")).resolve()
                         .is_relative_to(args.view_venv.resolve()), "view worker venv mismatch")
@@ -570,6 +601,8 @@ def main(argv=None):
             "expected separate fresh fixture and evidence roots")
     require(args.chinese_hole_table or (args.language_msi is None and args.source_manifest_sha256 is None),
             "language evidence and source manifest require the Chinese lane")
+    if args.scale_control:
+        require(not cad_processes(), "hosted scale control requires idle CAD")
     args.output.mkdir()
     summary = {"process_machine": validate_native_x64(machine_type()), "cases": {},
                "image_sha256": sha(args.expected_image), "python_version": sys.version,
@@ -612,8 +645,13 @@ def main(argv=None):
         if args.view_single_move:
             summary["scope"] = "generated-single-view-move-trial"
             cases = ("generate", "view-reader", *MOVE_CASES)
+        if args.scale_control:
+            summary["scope"] = "generated-view-scale-" + args.scale_control
+            cases = ("generate", "view-reader", "view-scale")
+            if args.scale_control == "single":
+                cases += ("view-scale-reopen",)
     for case in cases:
-        if case in (*HOLE_CASES, "view-reader", *MOVE_CASES) and not all(row["success"] for row in summary["cases"].values()):
+        if case in (*HOLE_CASES, "view-reader", *MOVE_CASES, *SCALE_CASES) and not all(row["success"] for row in summary["cases"].values()):
             return 1
         result = summary["cases"][case] = run_case(args, case, args.output)
         persist(args.output / "matrix.json", summary)
