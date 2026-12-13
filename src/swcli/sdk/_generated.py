@@ -297,6 +297,16 @@ class DrawingViewOperations:
         return cast("Response[models.DrawingViewMoveResult]", self._client._execute('drawing.view.move', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def scale(self, *, source_document_id: str, snapshot_id: str, sheet: str, view: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingViewScaleResult]:
+        """drawing.view.scale; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['source_document_id'] = source_document_id
+        parameters['snapshot_id'] = snapshot_id
+        parameters['sheet'] = sheet
+        parameters['view'] = view
+        return cast("Response[models.DrawingViewScaleResult]", self._client._execute('drawing.view.scale', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class AssemblyOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client

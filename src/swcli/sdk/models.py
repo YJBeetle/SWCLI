@@ -850,7 +850,7 @@ class DrawingViewPositionResult(_DrawingViewPositionResultRequired, total=False)
     outline_m: List[float]
     transform: List[float]
     scale_ratio: List[float]
-    use_sheet_scale: Literal[True]
+    use_sheet_scale: bool
     use_parent_scale: Literal[False]
     read_only: bool
     update_stamp: int
@@ -886,6 +886,37 @@ class DrawingViewMoveResult(_DrawingViewMoveResultRequired, total=False):
     transform: List[float]
     scale_ratio: List[float]
     use_sheet_scale: Literal[True]
+    use_parent_scale: Literal[False]
+    read_only: bool
+    update_stamp: int
+    snapshot_id: str
+
+
+DrawingViewScaleParameters = DrawingViewMoveParameters
+
+
+class _DrawingViewScaleResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.view.scale']
+    mutation: DrawingViewInsertResultMutation
+    cleanup_errors: List[DrawingViewInsertResultCleanupErrorsItem]
+
+
+class DrawingViewScaleResult(_DrawingViewScaleResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['single-right-drilled-plate-v1']
+    source_document_id: str
+    sheet: str
+    view: str
+    configuration: str
+    position_m: List[float]
+    outline_m: List[float]
+    transform: List[float]
+    scale_ratio: List[float]
+    use_sheet_scale: Literal[False]
     use_parent_scale: Literal[False]
     read_only: bool
     update_stamp: int

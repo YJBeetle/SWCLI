@@ -270,6 +270,11 @@ def drawing_view_move(context: OperationContext, values: Dict[str, Any]) -> Dict
 
 
 @_register_handler
+def drawing_view_scale(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_view_insert(context, values)
+
+
+@_register_handler
 def drawing_sheet_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_drawing_sheets import drawing_sheet
 

@@ -11,7 +11,7 @@ from swcli.daemon.documents import DocumentRegistry
 from swcli.daemon.operations import execute_operation
 from swcli.hosts import windows_drawing_view as host
 from swcli.operation_schemas import validate_operation_request
-from swcli.result_schemas import validate_operation_result
+from swcli.result_schemas import OperationResultInvalid, validate_operation_result
 from swcli.sdk import Client
 from swcli.sdk.runtime import ProtocolError
 
@@ -354,3 +354,104 @@ class PublicView(TestCase):
                 self.call()
             release.assert_not_called()
             self.put.assert_not_called()
+
+    def scale_once(self, handle):
+        self.assertIs(handle, self.right)
+        handle.ScaleDecimal = 1.
+        handle.ScaleRatio = [1., 1.]
+        handle.UseSheetScale = False
+        handle.ModelToViewTransform.ArrayData[9:13] = [.1525, .125, 0., 1.]
+        handle.GetOutline = [.1403, .1058, .1567, .1442]
+        self.f.doc.GetSaveFlag = True
+
+    def test_scale_consumes_shared_ticket_and_reopens_without_edit_rights(self):
+        stale, token = self.ticket(), self.ticket()
+        with mock.patch.object(host, "_put_scale", side_effect=self.scale_once) as setter:
+            for invalid in (stale, dict(token, sheet="other"), dict(token, view="other")):
+                self.assertFalse(self.call(view.SCALE, **invalid)["mutation"]["attempted"])
+            result = self.call(view.SCALE, **token)
+            self.assertTrue(result["ok"], result)
+            self.assertFalse(result["use_sheet_scale"])
+            self.assertEqual(result["scale_ratio"], [1., 1.])
+            self.assertEqual(result["position_m"], [.1485, .125])
+            for action in view.EDITS:
+                self.assertFalse(self.call(action, **token)["mutation"]["attempted"])
+            self.docs.view_generation = None
+            self.f.doc.IsOpenedReadOnly, self.f.doc.GetSaveFlag = True, False
+            read = self.call()
+            self.assertNotIn("snapshot_id", read)
+            for field in ("use_sheet_scale", "scale_ratio", "outline_m", "transform", "position_m"):
+                self.assertEqual(read[field], result[field])
+            self.assertFalse(self.call(view.SCALE, **token)["mutation"]["attempted"])
+            setter.assert_called_once_with(self.right)
+        self.put.assert_not_called()
+
+    def test_scale_never_retries_ambiguous_native_failure(self):
+        token = self.ticket()
+        with mock.patch.object(host, "_put_scale", side_effect=RuntimeError("put failed")) as setter:
+            result = self.call(view.SCALE, **token)
+            self.assertFalse(result["ok"])
+            self.assertNotIn("snapshot_id", result)
+            self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True, native_succeeded=False))
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(view.SCALE, dict(result, scale_ratio=[1, 1]))
+            self.assertFalse(self.call(view.SCALE, **token)["mutation"]["attempted"])
+            self.assertFalse(self.call(view.MOVE, **token)["mutation"]["attempted"])
+            setter.assert_called_once()
+        self.put.assert_not_called()
+
+    def test_scale_rechecks_ticket_after_final_native_observation(self):
+        token = self.ticket()
+        observe = host.observe
+        def delayed(*args, **kwargs):
+            frame = observe(*args, **kwargs)
+            if reader.call_count == 3:
+                clock.return_value = float("inf")
+            return frame
+        with mock.patch("swcli.daemon.drawing_view_operations.time.monotonic", return_value=0) as clock, \
+                mock.patch.object(host, "observe", side_effect=delayed) as reader, \
+                mock.patch.object(host, "_put_scale") as setter:
+            result = self.call(view.SCALE, **token)
+            self.assertEqual(reader.call_count, 3)
+            self.assertFalse(result["mutation"]["attempted"])
+            self.assertIn("expir", result["error"]["message"])
+            setter.assert_not_called()
+
+    def test_scale_typed_routes_and_bound_receipts(self):
+        token = self.ticket()
+        p = dict(self.params, **token)
+        flags = [v for k, value in token.items() for v in ("--"+k.replace("_","-"), value)]
+        args = cli.build_parser().parse_args(["drawing", "view", "scale", p["source_document_id"],
+            "--document", self.ctx["document_id"], "--if-update-stamp", "7", "--lease", self.ctx["lease_id"],
+            "--json", *flags])
+        self.assertEqual(cli._typed_operation(args),
+                         (view.SCALE, p, True, self.ctx["document_id"], 7, self.ctx["lease_id"]))
+        for change in (dict(lease_id=None), dict(expected_update_stamp=None), dict(document_id="active")):
+            with self.assertRaises(ValueError):
+                validate_operation_request(view.SCALE, p, **dict(self.ctx, **change))
+        for invalid in (dict(p, scale_ratio=[1,1]), dict(p, scale=1), self.params, dict(p, snapshot_id="stale")):
+            with self.assertRaises(ValueError):
+                validate_operation_request(view.SCALE, invalid, **self.ctx)
+        with mock.patch.object(host, "_put_scale", side_effect=self.scale_once):
+            result = self.call(view.SCALE, **token)
+        self.assertTrue(result["ok"], result)
+        reply = dict(api_version="swcli/v1", request_id="scale", success=True, duration_ms=1, result=result)
+        method = Client(session_id="trial").drawing.view.scale
+        bridge = mcp.DaemonBridge(session_id="trial")
+        request = dict(operation=view.SCALE, parameters=p, request_id="scale", **self.ctx)
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=reply):
+            self.assertTrue(method(**p, **self.ctx, request_id="scale").success)
+        with mock.patch.object(mcp, "call_daemon", return_value=reply):
+            self.assertTrue(bridge.call("execute", request)["success"])
+        for bad in (dict(view="other"), dict(sheet="other"), dict(snapshot_id="dv-"+"0"*64),
+                    dict(scale_ratio=[2, 1]), dict(use_sheet_scale=True), dict(use_parent_scale=True),
+                    dict(position_m=[.1495,.125]), dict(outline_m=[.1363, .0908, .1607, .1592]),
+                    dict(transform=[0,0,1,0,1,0,-1,0,0,.1565,.125,0,2,0,0,0]), dict(read_only=True)):
+            changed = dict(reply, result=dict(result, **bad))
+            with self.subTest(bad=bad), mock.patch("swcli.sdk.client.call_daemon", return_value=changed):
+                with self.assertRaises(ProtocolError):
+                    method(**p, **self.ctx, request_id="scale")
+            with mock.patch.object(mcp, "call_daemon", return_value=changed):
+                refusal = bridge.call("execute", request)
+                self.assertFalse(refusal["success"])
+                self.assertTrue(refusal["outcome_unknown"])

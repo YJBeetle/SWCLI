@@ -17,7 +17,7 @@ def run(ctx, p):
     from ..result_schemas import validate_operation_result
 
     op, app, docs, entry = ctx.operation, ctx.app, ctx.documents, ctx.entry
-    insert, move = op == view.INSERT, op == view.MOVE
+    insert, edit = op == view.INSERT, op in view.EDITS
     cleanup_errors = []
     mutation = dict(attempted=False, may_have_changed=False, native_succeeded=False)
     try:
@@ -42,7 +42,7 @@ def run(ctx, p):
                     and recipe["drawing"] == entry.document_id and recipe["stamp"] == ctx.expected_update_stamp
                     and recipe["source_stamp"] == source["update_stamp"] and recipe["source_file"] == files[0]
                     and (insert or recipe["drawing_file"] == files[1]), "expected this session's generated pair")
-        if move:
+        if edit:
             ticket = recipe.get("ticket")
             require(ticket and ticket[:2] == (p["snapshot_id"], binding)
                     and p["sheet"] == recipe["sheet"] and p["view"] == recipe["view"]
@@ -94,23 +94,30 @@ def run(ctx, p):
                 require(frame["sheet"]["name"] == recipe["sheet"] and row["name"] == recipe["view"]
                         and row["configuration"] == recipe["configuration"], "generated view differs")
             check()
-            if move:
+            if edit:
                 require(frame == ticket[3] and _same(app, ticket[4], handle) and _same(app, ticket[5], sheet)
                         and time.monotonic() < ticket[2], "stale native view or sheet")
                 live()
                 require(time.monotonic() < ticket[2], "expired view ticket")
                 recipe["consumed"] = True
-                frame = host.move(params, frame, handle, mutation)
+                if op == view.SCALE:
+                    def recheck():
+                        check()
+                        require(time.monotonic() < ticket[2], "expired view ticket")
+                    frame = host.scale(params, frame, handle, mutation, recheck)
+                else:
+                    frame = host.move(params, frame, handle, mutation)
         stamp = host.context(*params, dirty=op in view.WRITES)
         row, = frame["views"]
         result = dict(ok=True, action=op, scope=view.SCOPE, source_document_id=source_entry.document_id,
                       sheet=frame["sheet"]["name"], view=row["name"], configuration=row["configuration"],
                       position_m=row["position"], outline_m=row["outline"], transform=row["transform"],
-                      scale_ratio=row["scale"], use_sheet_scale=True, use_parent_scale=False,
+                      scale_ratio=row["scale"], use_sheet_scale=view.near(row["scale"], [2, 1]),
+                      use_parent_scale=False,
                       read_only=ro, update_stamp=stamp)
         if op in view.WRITES:
             result.update(mutation=mutation, cleanup_errors=cleanup_errors)
-        if move:
+        if edit:
             result["snapshot_id"] = p["snapshot_id"]
         if op == view.POSITION:
             require(stamp == ctx.expected_update_stamp, "drawing stamp changed")

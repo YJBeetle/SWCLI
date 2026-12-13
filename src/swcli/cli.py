@@ -280,10 +280,13 @@ def build_parser() -> argparse.ArgumentParser:
     drawing_commands = drawing_parser.add_subparsers(dest="drawing_command", required=True)
     view_actions = drawing_commands.add_parser("view", help="one generated plate right view").add_subparsers(
         dest="view_action", required=True)
-    for action in ("insert", "position", "move"):
-        view_parser = view_actions.add_parser(action)
+    for action in ("insert", "position", "move", "scale"):
+        view_parser = view_actions.add_parser(
+            action, help={"insert": "insert a right view", "position": "read position and scale",
+                          "move": "shift the right view +1 mm in sheet X",
+                          "scale": "change the generated right view from sheet 2:1 to independent 1:1"}[action])
         view_parser.add_argument("source_document_id", help="read-only source part document ID")
-        if action == "move":
+        if action in ("move", "scale"):
             view_parser.add_argument("--sheet", required=True)
             view_parser.add_argument("--view", required=True)
             view_parser.add_argument("--snapshot-id", required=True)
@@ -2140,7 +2143,7 @@ def _typed_operation(
     if args.command == "drawing":
         if args.drawing_command == "view":
             parameters = dict(source_document_id=args.source_document_id)
-            if args.view_action == "move":
+            if args.view_action in ("move", "scale"):
                 parameters.update(sheet=args.sheet, view=args.view, snapshot_id=args.snapshot_id)
             return (f"drawing.view.{args.view_action}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, args.lease_id)
@@ -2605,6 +2608,9 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
     print(f"SWCLI {payload['action']}: {state}")
     if payload["ok"] and payload["action"] in drawing_view.OPERATIONS:
         print(f"{payload['sheet']} / {payload['view']} (m): {payload['position_m']}")
+        if payload["action"] in (drawing_view.SCALE, drawing_view.POSITION):
+            numerator, denominator = payload["scale_ratio"]
+            print(f"Scale: {numerator:g}:{denominator:g}")
         if payload.get("snapshot_id") and payload["action"] == drawing_view.POSITION:
             print("Snapshot:", payload["snapshot_id"])
     if payload["ok"] and payload["action"].startswith("drawing.sheet."):

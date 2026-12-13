@@ -1,9 +1,11 @@
-# Inspect and shift one right view
+# Inspect, move or scale one right view
 
 On native Windows with an owned, hidden SOLIDWORKS 33.5.0 host, a session
 can insert one right view of a freshly generated drilled plate, read its
-position, then move it **once by +1 mm along sheet X**. Coordinates and
-outlines are in meters. The move rebuilds and verifies the drawing in memory.
+position, then choose **one edit**. Move shifts the view by +1 mm along
+sheet X. Scale changes the view from inherited 2:1 to independent 1:1
+and keeps the sheet at 2:1. Coordinates and outlines are in meters.
+Each edit rebuilds and verifies the drawing in memory.
 Save it separately under a new path to retain the original.
 
 ## Generate the pair
@@ -37,6 +39,20 @@ document save-as NEW_PATH --document DRAWING --lease LEASE
 document close --document DRAWING --lease LEASE
 ```
 
+To scale the view, replace the `drawing view move` line above with this command.
+
+```text
+drawing view scale REOPENED_PART --sheet "SHEET" --view "VIEW" --snapshot-id SNAPSHOT --document DRAWING --lease LEASE --if-update-stamp SAVED_STAMP
+```
+
+Scale takes no ratio parameter. It writes `ScaleDecimal` once, rebuilds,
+and verifies a view center of (148.5, 125) mm and an outline of
+(140.3, 105.8, 156.7, 144.2) mm. On success, `scale_ratio` is `[1, 1]`
+and both `use_sheet_scale` and `use_parent_scale` are false. The same
+values must be present in a read-only position query after saving and
+reopening. The [private scale trial](../verification/drawing-view-scale-trial.md)
+records the reference geometry and native behavior.
+
 Use the exact `sheet`, `view` and `snapshot_id` from the last position
 response. A new position request replaces the ticket, which expires after 120
 seconds and is tied to this lease and pair. Avoid intervening commands.
@@ -46,12 +62,12 @@ a drawing lease and use `drawing view position` with the new IDs and stamp.
 Matching read-only pairs return no ticket. Geometry alone cannot prove their
 creation history or authorize edits.
 
-SDK methods are `client.drawing.view.insert`, `.position` and `.move`.
+SDK methods are `client.drawing.view.insert`, `.position`, `.move` and `.scale`.
 All take keyword arguments `source_document_id`, `document_id`, `lease_id`
-and `expected_update_stamp`. Move also takes `sheet`, `view` and
+and `expected_update_stamp`. Move and scale also take `sheet`, `view` and
 `snapshot_id`. MCP tool `execute` uses `drawing.view.insert`,
-`drawing.view.position` or `drawing.view.move` as the operation.
-Pass `source_document_id` and any move fields in `parameters`, with session,
+`drawing.view.position`, `drawing.view.move` or `drawing.view.scale` as the operation.
+Pass `source_document_id` and any edit fields in `parameters`, with session,
 document, lease and stamp in the request context.
 
 ## Boundaries and verification
@@ -89,7 +105,7 @@ unaligned and loaded from the same clean read-only part and configuration.
 The worker checks sheet and view identities, scale inheritance (2:1 from
 the sheet), selection, overlays, margins, title strip, file fingerprints,
 position, outline and transform. It refuses ordinary three-view layouts.
-Scaling, arbitrary offsets, changing references and moving a loaded writable
+Arbitrary scale ratios or offsets, changing references and editing a loaded writable
 drawing are outside this operation. A native attempt consumes the write
 opportunity even if the return is uncertain. On failure inspect `mutation`
 and the live document before deciding whether to discard changes.

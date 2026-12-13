@@ -337,7 +337,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     drawing_view.POSITION: _operation(
         drawing_view.POSITION, {"source_document_id": drawing_view.SOURCE}, required=("source_document_id",),
         document_id="required", expected_update_stamp="required", lease_id="required",
-        description="Read one calibrated right view in sheet meters. Only the newly generated writable pair gets a move ticket.",
+        description="Read one calibrated right view in sheet meters. Only the newly generated writable pair gets a ticket for either move or scale.",
     ),
     drawing_view.MOVE: _operation(
         drawing_view.MOVE, {"source_document_id": drawing_view.SOURCE, "snapshot_id": drawing_view.TICKET,
@@ -345,6 +345,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         required=("source_document_id", "snapshot_id", "sheet", "view"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description="Consume one fresh position ticket to shift the generated independent right view +1 mm in sheet X without saving.",
+    ),
+    drawing_view.SCALE: _operation(
+        drawing_view.SCALE, {"source_document_id": drawing_view.SOURCE, "snapshot_id": drawing_view.TICKET,
+                             "sheet": _string(minLength=1, maxLength=256), "view": _string(minLength=1, maxLength=256)},
+        required=("source_document_id", "snapshot_id", "sheet", "view"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Use one position ticket to change the generated right view from sheet 2:1 to independent 1:1 without saving.",
     ),
     "drawing.standard-views": _operation(
         "drawing.standard-views",

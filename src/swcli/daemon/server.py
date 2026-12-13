@@ -676,7 +676,7 @@ def _worker_main(
                         if not owned_by_daemon or visible:
                             raise ValueError("drawing views require a daemon-owned hidden worker")
                     track_view = owned_by_daemon and not visible and request["operation"] not in (
-                        drawing_view.POSITION, drawing_view.MOVE)
+                        drawing_view.POSITION, *drawing_view.EDITS)
                     if track_view:
                         view_state = view_generation.pending(getattr(documents, "view_generation", None), request)
                         if request["operation"] != drawing_view.INSERT:
