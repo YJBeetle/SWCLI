@@ -12,7 +12,7 @@ import uuid
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
-from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view
+from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view, reference_planes
 from .hosts import (
     RENDER_VIEWS,
     doctor_windows_host,
@@ -759,6 +759,8 @@ def build_parser() -> argparse.ArgumentParser:
         "sketch", help="create or inspect explicit part sketches"
     )
     sketch_commands = sketch_parser.add_subparsers(dest="sketch_command", required=True)
+    from .reference_planes import configure_parser as configure_planes
+    configure_planes(subcommands, sketch_commands, add_document_selector, add_lease_token)
     sketch_list_parser = sketch_commands.add_parser(
         "list", help="discover live part sketches without activating or editing"
     )
@@ -1349,10 +1351,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "error": {"type": error_type, "message": error_message},
             }
         else:
-            if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS):
+            if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS, *reference_planes.OPERATIONS):
                 from .daemon.documents import DEFAULT_SESSION_ID
                 try:
-                    (drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, response, dict(
+                    (reference_planes if operation in reference_planes.OPERATIONS else
+                     drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, response, dict(
                         request_id=request_id, parameters=parameters, session_id=args.session or DEFAULT_SESSION_ID,
                         document_id=document_id, expected_update_stamp=expected_update_stamp))
                 except Exception as exc:
@@ -1814,6 +1817,9 @@ def _typed_operation(
     ]
 ]:
     """Map public typed CLI arguments to the daemon-only protocol surface."""
+    if getattr(args, "p7_operation", None):
+        from .reference_planes import typed_operation
+        return typed_operation(args)
     if args.command == "sketch" and args.sketch_command == "list":
         return (
             "sketch.list",

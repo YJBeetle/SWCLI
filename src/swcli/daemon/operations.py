@@ -2731,6 +2731,12 @@ def part_create_box(
     return result
 
 
+# P7 is isolated from the common modeling implementation.
+from ..reference_planes import OPERATIONS as _PLANE_OPERATIONS
+from .reference_plane_operations import run as _plane_operation
+for _plane_name in _PLANE_OPERATIONS:
+    _HANDLERS[_plane_name.replace(".", "_").replace("-", "_")] = _plane_operation
+
 _expected_handlers = {
     spec.handler for spec in OPERATION_CATALOG.values() if spec.handler is not None
 }

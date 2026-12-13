@@ -25,6 +25,8 @@
 
 ## 操作与限制
 
+- [P7 偏置基准面候选](design/reference-planes-p7.md)尚待 Windows 原生验收，参考几何体仍计 0 / 9，总覆盖不变。
+
 - 实体凸台按表中顺序对应 `feature.extrude`、`feature.revolve`、`feature.sweep`、`feature.loft`。参见[扫描与放样输入](design/native-sweep-loft.md)。切除仅对应 `feature.cut-extrude`。同名曲面操作另计。
 - `feature.fillet`、`feature.chamfer`、`feature.shell` 的边、尺寸和开口限制见[特征明细](modeling-roadmap.zh-CN.md)。圆草图拉伸切除没有创建简单直孔特征。
 - `feature.linear-pattern`、`feature.circular-pattern`、`feature.mirror` 只覆盖指定种子与定位方式。见[线性阵列](design/fixed-linear-pattern.md)。

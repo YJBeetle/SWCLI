@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional
 
 from jsonschema import Draft202012Validator
 
-from . import __version__, assembly_pose, drawing_view
+from . import __version__, assembly_pose, drawing_view, reference_planes
 from .daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint
 from .daemon.timeouts import validate_timeout
 from .daemon_manager import DaemonManager
@@ -146,6 +146,10 @@ class DaemonBridge:
                     if operation == "daemon.shutdown":
                         raise ValueError("use daemon_stop for explicit global shutdown")
                 from .cli import translate_parameter_paths
+                if operation in reference_planes.OPERATIONS:
+                    from .operation_schemas import validate_operation_request
+                    validate_operation_request(operation, parameters, **{
+                        key: arguments.get(key) for key in ("document_id", "expected_update_stamp", "lease_id")})
                 translate_parameter_paths(parameters)
                 if (name == "execute" and operation in ("document.render", "document.export")
                         and "include_content" not in parameters):
@@ -167,8 +171,9 @@ class DaemonBridge:
                     session_id=arguments.get("session_id", self.session_id) if name == "execute" else self.session_id,
                     **{key: arguments[key] for key in ("document_id", "expected_update_stamp", "lease_id") if key in arguments},
                 )
-                if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS):
-                    (drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, result, dict(
+                if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS, *reference_planes.OPERATIONS):
+                    (reference_planes if operation in reference_planes.OPERATIONS else
+                     drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, result, dict(
                         arguments, request_id=request_id, parameters=parameters,
                         session_id=arguments.get("session_id", self.session_id)))
                 else:

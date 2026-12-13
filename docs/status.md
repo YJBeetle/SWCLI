@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## P7 · 1214 产品候选（待原生验收）
+
+隔离分支 `codex/astra-p7-1214` 基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，新增偏置面、草图支撑、保存快照身份等六个 CLI/SDK/MCP 操作。仅 Top +Y 30 mm、原点半径 5 mm 圆；未知原生行为拒绝。[合同、Windows 双阶段脚本及证据边界](design/reference-planes-p7.md)。本次只运行本地测试，不派发原生、不改工作流、不合 main、不发版；Codex 统一调度、复核、整合和清理。菜单覆盖计数不变。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。
