@@ -127,6 +127,7 @@ from .documents import (
     DEFAULT_SESSION_ID,
     DocumentEntry,
     DocumentRegistry,
+    PlateDepthBinding,
 )
 
 LEASE_GUARDED_OPERATIONS = frozenset(
@@ -1889,22 +1890,37 @@ def feature_set_depth(
     feature_id = values["feature_id"]
     feature = context.documents.resolve_feature(context.entry, feature_id)
 
-    capsule = False
+    guarded = False
+    creation = context.entry.plate_depth_binding
+    editing_plate = creation is not None and creation.feature_id == feature_id
 
     def check_target(stamp, *, initial):
-        nonlocal capsule
-        capsule = True
+        nonlocal guarded
+        guarded = True
         if (context.document_id != context.entry.document_id or not context.lease_id
                 or context.expected_update_stamp is None):
-            raise DocumentUpdateConflict("capsule depth requires explicit document, lease and update stamp")
+            raise DocumentUpdateConflict("guarded depth requires explicit document, lease and update stamp")
         entry = context.documents.resolve(context.document_id, session_id=context.session_id)
         if entry is not context.entry or context.documents.resolve_feature(entry, feature_id) is not feature:
-            raise DocumentUpdateConflict("capsule document or feature binding changed")
+            raise DocumentUpdateConflict("guarded depth document or feature binding changed")
         state = context.documents.describe(entry, session_id=context.session_id)
         if (not state["active"] or state["update_stamp"] != stamp
                 or (initial and context.expected_update_stamp != stamp)):
-            raise DocumentUpdateConflict("capsule document changed during depth edit")
+            raise DocumentUpdateConflict("guarded depth document changed during depth edit")
         context.documents.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id)
+        if editing_plate:
+            from ..hosts.windows_feature_depth_profiles import _owned_profile
+            from ..hosts.windows_feature_inspection import _same
+
+            binding = entry.plate_depth_binding
+            if (binding is None or binding is not creation or state["path"] or not state["modified"]
+                    or binding.session_id != context.session_id or binding.lease_id != context.lease_id
+                    or binding.update_stamp != context.expected_update_stamp):
+                raise DocumentUpdateConflict("expected the original unsaved generated plate and creation lease")
+            profile = context.documents.resolve_sketch(entry, binding.sketch_id)
+            parent, _, _ = _owned_profile(context.app, entry.document, feature)
+            if not _same(context.app, profile, parent):
+                raise DocumentUpdateConflict("generated plate sketch binding changed")
 
     native = set_extrusion_depth_windows(
         app=context.app,
@@ -1912,8 +1928,11 @@ def feature_set_depth(
         feature=feature,
         depth_mm=values["depth_mm"],
         check_target=check_target,
+        **({"expect_plate": True} if editing_plate else {}),
     )
-    if capsule and native["mutation"]["staging_attempted"] and context.entry.entities is not None:
+    if editing_plate and native["mutation"]["staging_attempted"]:
+        context.entry.plate_depth_binding = None
+    if guarded and native["mutation"]["staging_attempted"] and context.entry.entities is not None:
         try:
             context.entry.entities.retire_scope()
         except Exception as exc:
@@ -2539,6 +2558,7 @@ def feature_revolve(context: OperationContext, values: Dict[str, Any]) -> Dict[s
 @_register_handler
 def feature_two_hole_plate(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_two_hole_plate import create_plate
+    from ..hosts.windows_plate_depth import source_plate
 
     registry, entry = context.documents, context.entry
     if registry is None or entry is None:
@@ -2571,6 +2591,13 @@ def feature_two_hole_plate(context: OperationContext, values: Dict[str, Any]) ->
         if (doc["document_id"] != context.document_id or not doc["active"] or doc["path"]
                 or not doc["modified"] or doc["update_stamp"] != result["update_stamp"]):
             result.update(ok=False, error=dict(type="DocumentUpdateConflict", message="plate document changed"))
+        elif (values == source_plate() and result.get("dimensions") == values
+              and result.get("topology_verified") is True and result.get("closed_contours") == 3
+              and result.get("rebuilt") is True and context.lease_id and not result.get("warnings")
+              and result.get("feature_id") and result.get("sketch_id")):
+            entry.plate_depth_binding = PlateDepthBinding(
+                result["feature_id"], result["sketch_id"], context.session_id, context.lease_id, result["update_stamp"]
+            )
     return result
 
 

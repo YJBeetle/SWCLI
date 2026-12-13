@@ -12,6 +12,7 @@ from typing import Any, Dict, Optional, Tuple
 from ..polygon_geometry import TOLERANCE_MM
 from .windows import _com_value
 from .windows_capsule_depth import capsule_geometry
+from .windows_plate_depth import plate_geometry
 from .windows_dimensions import _DimensionError, _circle_geometry
 from .windows_feature_depth import prepare_extrusion_depth_edit_windows_with_definition
 from .windows_feature_inspection import (
@@ -113,6 +114,10 @@ def _profile(app: Any, document: Any, feature: Any) -> Dict[str, Any]:
                 "area_mm2": math.pi * radius * radius,
                 "construction_segment_count": 0,
             }
+        elif len(segments) == 6 and any(
+            _integer(_com_value(item, "GetType"), "sketch segment type") == 1 for item in segments
+        ):
+            geometry = plate_geometry(app, document, feature, profile, identities, sketch, transform)
         elif len(segments) in (3, 6) and not any(
             [_boolean(_com_value(segment, "ConstructionGeometry"), "ConstructionGeometry")
              for segment in segments]
