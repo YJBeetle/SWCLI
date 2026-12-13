@@ -25,6 +25,8 @@
 
 ## 操作与限制
 
+- [B10 布尔差候选](design/boolean-subtract-candidate.md)虽有三路入口，原生创建守卫尚未准入，**组合仍不计入覆盖**；上述 14/160、特征 3/31 数字不变。
+
 - 实体凸台按表中顺序对应 `feature.extrude`、`feature.revolve`、`feature.sweep`、`feature.loft`。参见[扫描与放样输入](design/native-sweep-loft.md)。切除仅对应 `feature.cut-extrude`。同名曲面操作另计。
 - `feature.fillet`、`feature.chamfer`、`feature.shell` 的边、尺寸和开口限制见[特征明细](modeling-roadmap.zh-CN.md)。圆草图拉伸切除没有创建简单直孔特征。
 - `feature.linear-pattern`、`feature.circular-pattern`、`feature.mirror` 只覆盖指定种子与定位方式。见[线性阵列](design/fixed-linear-pattern.md)。

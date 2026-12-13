@@ -2731,6 +2731,18 @@ def part_create_box(
     return result
 
 
+@_register_handler
+def feature_subtract_prepare(context, values):
+    from .boolean_subtract_operations import run
+    return run(context, values)
+
+
+@_register_handler
+def feature_subtract(context, values):
+    from .boolean_subtract_operations import run
+    return run(context, values)
+
+
 _expected_handlers = {
     spec.handler for spec in OPERATION_CATALOG.values() if spec.handler is not None
 }
@@ -2768,11 +2780,16 @@ def execute_operation(
         app, operation, documents, session_id, document_id, lease_id,
         expected_update_stamp=expected_update_stamp
     )
-    if operation in ("assembly.targets.list", "assembly.targets.validate", *ASSEMBLY_MATE_OPERATIONS, *assembly_pose.OPERATIONS):
+    from ..boolean_subtract import OPERATIONS as SUBTRACT_OPERATIONS
+    if operation in ("assembly.targets.list", "assembly.targets.validate", *ASSEMBLY_MATE_OPERATIONS, *assembly_pose.OPERATIONS, *SUBTRACT_OPERATIONS):
         return _HANDLERS[spec.handler](context, values)
     registered_sketch = None
     if spec.selected_document and documents is not None:
         context.entry = documents.resolve(document_id, session_id=session_id)
+        # B10 preparations are an immediate two-call transaction. Any intervening
+        # selected-document operation (even a read or failed write) retires it.
+        if getattr(context.entry, "subtract_ticket", None) is not None:
+            context.entry.subtract_ticket.consumed = True
         if expected_update_stamp is not None:
             actual = documents.describe(context.entry, session_id=session_id).get(
                 "update_stamp"

@@ -48,7 +48,7 @@ from .result_schemas import DIAMETER_PRECISION_PROFILE, operation_result_schema
 from .document_diameter_precision import READ_PROFILE, SET_PRECISION
 from .polygon_geometry import validate_polygon
 from .contour_geometry import validate_public_contour
-from . import assembly_pose, drawing_view
+from . import assembly_pose, drawing_view, boolean_subtract
 from . import contour_schemas, two_hole_plate
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
@@ -1267,6 +1267,17 @@ OPERATION_CATALOG.update({
     ),
 })
 
+OPERATION_CATALOG.update({
+    name: _operation(name, dict(main_feature_id=boolean_subtract.FEATURE_ID,
+                               tool_feature_id=boolean_subtract.FEATURE_ID,
+                               **({"ticket_id": boolean_subtract.TICKET_SCHEMA} if name == boolean_subtract.CREATE else {})),
+                     required=("main_feature_id", "tool_feature_id") +
+                              (("ticket_id",) if name == boolean_subtract.CREATE else ()),
+                     document_id="required", expected_update_stamp="required", lease_id="required",
+                     description=boolean_subtract.DESCRIPTION)
+    for name in boolean_subtract.OPERATIONS
+})
+
 OPERATION_SCHEMAS = {name: spec.parameters for name, spec in OPERATION_CATALOG.items()}
 OPERATIONS = tuple(OPERATION_CATALOG)
 
@@ -1379,6 +1390,7 @@ def validate_operation_request(
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length",
         WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, *drawing_view.OPERATIONS,
+        *boolean_subtract.OPERATIONS,
     ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
@@ -1386,6 +1398,13 @@ def validate_operation_request(
             raise ValueError(f"{operation} requires a nonnegative integer update stamp")
         if type(lease_id) is not str or fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
             raise ValueError(f"{operation} requires an exact l-... lease token")
+    if operation in boolean_subtract.OPERATIONS:
+        roles = (parameters["main_feature_id"], parameters["tool_feature_id"])
+        if roles[0] == roles[1] or any(type(role) is not str or fullmatch(r"f-[0-9a-z]{6}", role) is None for role in roles):
+            raise ValueError("subtract requires distinct explicit main/tool feature IDs")
+        if operation == boolean_subtract.CREATE and (type(parameters["ticket_id"]) is not str or
+                fullmatch(r"bs-[0-9a-f]{64}", parameters["ticket_id"]) is None):
+            raise ValueError("subtract requires the live preparation ticket, not a read-only reference")
     if operation in ("sketch.line-length", "sketch.line-length-inspect"):
         if type(parameters["sketch_id"]) is not str or fullmatch(r"s-[a-z0-9]{6}", parameters["sketch_id"]) is None:
             raise ValueError("line length requires an exact sketch ID")

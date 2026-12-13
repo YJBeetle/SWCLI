@@ -743,6 +743,8 @@ def _worker_main(
                     str(exc),
                     duration_ms=(time.monotonic() - started_at) * 1000.0,
                 )
+                from ..boolean_subtract import preserve_worker_receipt as preserve_subtract_receipt
+                preserve_subtract_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_tolerance_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_option_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_preference_receipt(response, str(request["operation"]), result, exc)
