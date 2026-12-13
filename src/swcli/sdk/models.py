@@ -5696,8 +5696,22 @@ class AssemblyTargetsValidateResult(_AssemblyTargetsValidateResultRequired, tota
     unchanged: Literal[True]
 
 
-class AssemblyPosePreviewParameters(TypedDict):
+class _AssemblyPosePreviewParametersRequired(TypedDict):
     target: str
+
+
+class AssemblyPosePreviewParameters(_AssemblyPosePreviewParametersRequired, total=False):
+    profile: Literal['axial-z-v1', 'eccentric-x-v1']
+
+
+class AssemblyPosePreviewResultMotion(TypedDict):
+    profile: Literal['eccentric-x-v1']
+    frame: Literal['root']
+    order: Literal['rotate_then_translate']
+    axis_root: List[float]
+    pivot_root_mm: List[float]
+    angle_deg: Literal[90]
+    translation_root_mm: List[float]
 
 
 class _AssemblyPosePreviewResultRequired(TypedDict):
@@ -5710,7 +5724,8 @@ class AssemblyPosePreviewResult(_AssemblyPosePreviewResultRequired, total=False)
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['generated-cylinder-pair-v1']
+    scope: Literal['generated-cylinder-pair-v1', 'generated-cylinder-pair-eccentric-x-v1']
+    motion: AssemblyPosePreviewResultMotion
     target: str
     snapshot_id: str
     update_stamp: int
@@ -5719,9 +5734,13 @@ class AssemblyPosePreviewResult(_AssemblyPosePreviewResultRequired, total=False)
     transform: List[float]
 
 
-class AssemblyPoseMoveParameters(TypedDict):
+class _AssemblyPoseMoveParametersRequired(TypedDict):
     target: str
     snapshot_id: str
+
+
+class AssemblyPoseMoveParameters(_AssemblyPoseMoveParametersRequired, total=False):
+    profile: Literal['axial-z-v1', 'eccentric-x-v1']
 
 
 class _AssemblyPoseMoveResultRequired(TypedDict):
@@ -5736,7 +5755,8 @@ class AssemblyPoseMoveResult(_AssemblyPoseMoveResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['generated-cylinder-pair-v1']
+    scope: Literal['generated-cylinder-pair-v1', 'generated-cylinder-pair-eccentric-x-v1']
+    motion: AssemblyPosePreviewResultMotion
     target: str
     snapshot_id: str
     update_stamp: int

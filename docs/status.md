@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 · X24 偏心位姿候选（待整合）
+
+基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，分支 `codex/astra-x24-1214`，本对话独立开发。[固定偏心 X 轴候选](design/assembly-pose-eccentric.md)已接入 CLI/SDK/MCP，新增 profile 绑定、五点原生前后核验及严格负控，保持旧默认和所有生成身份守卫。新起点只接受原有双圆柱生成件；任意轴、预旋转起点和外来件仍拒绝。
+
+针对性测试 68 项通过；SDK 生成/严格类型/46 项消费者拒绝通过。完整便携回归与本分支普通 CI 待终态记录。[Windows 专项脚本](verification/pose-eccentric.md)已提供但未执行，不宣称原生通过；独立进程出口、保存后五点、原引用跨进程唯一解析仍由 Codex 补齐复核。不修改工作流、不派发原生、不合 main、不发布、不清理；Codex 为唯一整合及清理人。共享变更局限于 pose 模块、CLI/operation schema、SDK 生成文件及文档索引。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。

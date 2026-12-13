@@ -86,18 +86,22 @@ class AssemblyPoseOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
 
-    def preview(self, *, target: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyPosePreviewResult]:
+    def preview(self, *, target: str, profile: Union[Literal['axial-z-v1', 'eccentric-x-v1'], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyPosePreviewResult]:
         """assembly.pose.preview; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['target'] = target
+        if profile is not UNSET:
+            parameters['profile'] = profile
         return cast("Response[models.AssemblyPosePreviewResult]", self._client._execute('assembly.pose.preview', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def move(self, *, target: str, snapshot_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyPoseMoveResult]:
+    def move(self, *, target: str, snapshot_id: str, profile: Union[Literal['axial-z-v1', 'eccentric-x-v1'], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.AssemblyPoseMoveResult]:
         """assembly.pose.move; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['target'] = target
         parameters['snapshot_id'] = snapshot_id
+        if profile is not UNSET:
+            parameters['profile'] = profile
         return cast("Response[models.AssemblyPoseMoveResult]", self._client._execute('assembly.pose.move', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

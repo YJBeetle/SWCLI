@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | 草图与内孔 | [矩形双孔板](design/rectangle-with-holes.md)、[水平和垂直约束及 11 mm 水平驱动尺寸](design/line-constraints.md) | 支持更多驱动值和轮廓组合，验证约束冲突时的拒绝行为。 |
 | 特征参数 | [指定双孔板改深 1→10 mm](../scripts/ci/verify-public-plate-edit.md)、[三个实例的 8 或 10 mm 节距阵列](design/fixed-linear-pattern.md) | 扩展可编辑的既有特征，验证多实体布尔差，比较孔位、体积与拓扑。 |
-| 装配体 | [同一会话生成的双实例圆柱装配](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358)关掉重开后，重新验证身份，允许一次指定旋转和平移。 | 扩展组件选择与配合编辑，保留旧快照拒绝。 |
+| 装配体 | [同一会话生成的双实例圆柱装配](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358)关掉重开后，重新验证身份，允许一次指定旋转和平移。 | [X24 固定偏心 X 轴候选](design/assembly-pose-eccentric.md)已接入三入口，原生待验；不接受任意或预旋转起点，不扩大主线已验证范围。 |
 | 工程图 | [指定独立右视图](design/drawing-view-public.md)可沿 X 轴移动 1 mm，或从 2:1 改为 1:1。两项共用一次编辑机会。 | 支持更多视图和尺寸标注，验证标注关联对象及位置。 |
 
 ## 第三批 · 让模型按计划生成并可核验

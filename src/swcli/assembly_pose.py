@@ -2,17 +2,23 @@
 from typing import Any, Mapping
 
 from .entity_contracts import _object
+from . import assembly_pose_profiles as profiles
 
 PREVIEW = "assembly.pose.preview"
 MOVE = "assembly.pose.move"
 OPERATIONS = (PREVIEW, MOVE)
 SCOPE = "generated-cylinder-pair-v1"
 TICKET = {"type": "string", "pattern": r"^pm-[0-9a-f]{64}$", "minLength": 67, "maxLength": 67}
-FINAL = (0., 1., 0., -1., 0., 0., 0., 0., 1., .005, -.002, .026, 1., 0., 0., 0.)
+FINAL = profiles.LEGACY.final
 
 
 def result_fields():
-    common = dict(scope={"const": SCOPE}, target={"type": "string", "minLength": 1}, snapshot_id=TICKET,
+    common = dict(scope={"enum": [SCOPE, profiles.ECCENTRIC.scope]},
+                  motion=_object({key: ({"type": "array", "items": {"type": "number"},
+                                        "minItems": 3, "maxItems": 3} if isinstance(value, list)
+                                       else {"const": value})
+                                  for key, value in profiles.ECCENTRIC.intent().items()}),
+                  target={"type": "string", "minLength": 1}, snapshot_id=TICKET,
                   update_stamp={"type": "integer", "minimum": 0},
                   root_translation_mm={"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                   root_z_deg_about_instance_origin={"const": 90},
@@ -21,8 +27,9 @@ def result_fields():
                                         ("attempted", "may_have_changed", "native_succeeded")}),
                 cleanup_errors={"type": "array", "items": _object({"type": {"type": "string"},
                                                                    "message": {"type": "string"}})})
-    return {PREVIEW: (common, ("document", "session_id", *common)),
-            MOVE: (move, ("document", "session_id", *move))}
+    optional = {"motion", "root_z_deg_about_instance_origin"}
+    return {PREVIEW: (common, ("document", "session_id", *(k for k in common if k not in optional))),
+            MOVE: (move, ("document", "session_id", *(k for k in move if k not in optional)))}
 
 
 def validate(name, result):
@@ -31,14 +38,22 @@ def validate(name, result):
         if (m["attempted"] != m["may_have_changed"] or m["native_succeeded"] and not m["attempted"]
                 or result["ok"] and (not all(m.values()) or result["cleanup_errors"])):
             raise ValueError("invalid move boundary")
-    if not result["ok"] and any(key in result for key in ("snapshot_id", "transform", "update_stamp")):
+    if not result["ok"] and any(key in result for key in
+            ("snapshot_id", "transform", "update_stamp", "motion", "root_translation_mm", "root_z_deg_about_instance_origin")):
         raise ValueError("failed operation cannot publish a verified pose")
     if result["ok"]:
+        motion = profiles.ECCENTRIC if result["scope"] == profiles.ECCENTRIC.scope else profiles.LEGACY
+        if motion is profiles.ECCENTRIC:
+            if result.get("motion") != motion.intent() or "root_z_deg_about_instance_origin" in result:
+                raise ValueError("eccentric pose requires its exact motion, not a Z-turn claim")
+        elif result.get("root_z_deg_about_instance_origin") != 90 or "motion" in result:
+            raise ValueError("legacy pose requires its Z-turn claim")
+        profiles.rigid(result["transform"])
         doc = result["document"]
         if (doc["type"] != 2 or doc["modified"] is not (name == MOVE) or not doc.get("active")
-                or result["root_translation_mm"] != [5, -2, 1]
+                or result["root_translation_mm"] != list(motion.delta)
                 or doc["update_stamp"] != result["update_stamp"] or not doc.get("document_id")
-                or not all(abs(a-b) <= 1e-10 for a, b in zip(result["transform"], FINAL))):
+                or not all(abs(a-b) <= 1e-10 for a, b in zip(result["transform"], motion.final))):
             raise ValueError("invalid pose result")
 
 
@@ -73,6 +88,8 @@ def validate_reply(name: str, response: Mapping[str, Any], request: Mapping[str,
             or not isinstance(parameters, dict) or result["target"] != parameters["target"]
             or type(expected_update_stamp) is not int):
         raise ValueError("pose session, document, target or stamp mismatch")
+    if result["scope"] != profiles.get(parameters.get("profile", profiles.LEGACY.name)).scope:
+        raise ValueError("pose profile differs from request")
     if name == PREVIEW:
         if result["update_stamp"] != expected_update_stamp:
             raise ValueError("preview stamp changed")
