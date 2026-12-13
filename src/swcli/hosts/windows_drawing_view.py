@@ -76,7 +76,7 @@ def _blank_sheet(frame):
             "expected blank landscape third-angle A4")
 
 
-def observe(params, *, moved=False):
+def observe(params, *, moved=False, scaled=False, before_scale=False):
     app, drawing, part, sheet, source, path, read_only = params
     frame = {}
     views = _observe(drawing, frame)
@@ -95,11 +95,24 @@ def observe(params, *, moved=False):
     _zero(_get(view, "GetAlignment"), "alignment")
     _zero(native_call("view-move", "GetDependentViewCount", lambda: view.GetDependentViewCount(True, 0)),
           "view dependencies")
-    require(_get(view, "UseSheetScale") is True and _get(view, "UseParentScale") is False
-            and near([_get(view, "ScaleDecimal")], [2]) and near(frame["sheet"]["properties"][2:4], [2,1]),
-            "unexpected scale or inheritance")
-    check_geometry(row["position"], row["outline"], row["transform"], row["scale"],
-                   moved or read_only and near(row["position"], [.1495, .125]))
+    # Only a read-only reopen can discover an independent 1:1 view without a write.
+    scaled = scaled or (read_only and row["scale"] == [1, 1])
+    require(_get(view, "UseSheetScale") is (not scaled) and _get(view, "UseParentScale") is False,
+            "unexpected scale inheritance")
+    decimal = _get(view, "ScaleDecimal")
+    sheet_ratio = frame["sheet"]["properties"][2:4]
+    if scaled or before_scale:
+        require(type(decimal) in (int, float) and decimal == (1 if scaled else 2)
+                and row["scale"] == [decimal, 1] and sheet_ratio == [2, 1],
+                "unexpected native view or sheet scale")
+    else:
+        require(near([decimal], [2]) and near(sheet_ratio, [2, 1]), "unexpected scale")
+    geometry = row["position"], row["outline"], row["transform"], row["scale"]
+    shifted = moved or read_only and near(row["position"], [.1495, .125])
+    if scaled:
+        check_geometry(*geometry, shifted, scaled=True)
+    else:
+        check_geometry(*geometry, shifted)
     left, bottom, right, top = row["outline"]
     require(.010 < left < right < .287 and .055 < bottom < top < .200 and
             (moved or read_only or right + .001 < .287), "swept outline enters margin or title strip")
@@ -201,4 +214,34 @@ def move(params, before, view, mutation):
                 "wrong " + field + " increment")
     for key in ("name", "path", "configuration", "scale"):
         require(row[key] == actual[key], "view identity or scale changed")
+    return frame
+
+
+def _put_scale(view):
+    import pythoncom
+
+    # ScaleDecimal also detaches this view. Never write UseSheetScale separately.
+    dispatch = view._oleobj_
+    dispatch.Invoke(dispatch.GetIDsOfNames("ScaleDecimal"), 0, pythoncom.DISPATCH_PROPERTYPUT, False, 1.0)
+
+
+def scale(params, before, view, mutation, recheck):
+    """Change only the untouched standalone right view from inherited 2:1 to independent 1:1."""
+    app, drawing, _, _, _, path, read_only = params
+    require(path and read_only is False, "expected a saved writable drawing")
+    current, handle = observe(params, before_scale=True)
+    require(current == before and _same(app, view, handle), "target changed before scaling")
+    recheck()  # Revalidate the document, lease, file identities and ticket after native reads.
+    mutation.update(attempted=True, may_have_changed=True)
+    native_call("view-scale", "ScaleDecimal.put", lambda: _put_scale(view))
+    mutation["native_succeeded"] = True
+    require(_get(drawing, "EditRebuild3") is True, "drawing rebuild failed")
+    frame, after = observe(params, scaled=True)
+    require(_same(app, view, after) and frame["sheet"] == before["sheet"], "view or sheet changed")
+    row, = before["views"]
+    actual, = frame["views"]
+    for key in ("name", "path", "configuration"):
+        require(row[key] == actual[key], "view identity changed")
+    require(near(actual["position"], row["position"])
+            and near(actual["transform"][:9], row["transform"][:9]), "view center or orientation changed")
     return frame
