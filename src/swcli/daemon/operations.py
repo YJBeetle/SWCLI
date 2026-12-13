@@ -1685,8 +1685,9 @@ def feature_linear_pattern(context: OperationContext, values: Dict[str, Any]) ->
 
     seed = context.documents.resolve_feature(context.entry, values["feature_id"])
 
-    def create(*, app, document, binding, **unused):
-        return create_linear_pattern(app=app, document=document, binding=binding, seed=seed)
+    def create(*, app, document, binding, pitch_mm, total_instances, **unused):
+        return create_linear_pattern(app=app, document=document, binding=binding, seed=seed,
+                                     pitch_mm=pitch_mm, total_instances=total_instances)
 
     return _create_entity_feature(context, values, "feature.linear-pattern",
                                 ("feature_id", "pitch_mm", "total_instances"), create)

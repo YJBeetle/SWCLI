@@ -11,6 +11,7 @@ from typing import Any, Dict, Optional
 from . import circle_position
 from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
+from . import linear_pattern
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .revolve_geometry import OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, STANDARD_PLANE_REVOLVE_ANGLE
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES, open_mode_conditions, validate_open_mode
@@ -994,10 +995,11 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {
             "feature_id": _string(pattern="^f-[a-z0-9]{6}$"),
             "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
-            "pitch_mm": _number(minimum=10, maximum=10),
+            "pitch_mm": {**_number(), "enum": list(linear_pattern.PITCHES_MM)},
             "total_instances": _integer(minimum=3, maximum=3),
         },
         required=("feature_id", "entity_id", "pitch_mm", "total_instances"),
+        description=linear_pattern.DESCRIPTION,
         temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
     ),
     "feature.circular-pattern": _operation(

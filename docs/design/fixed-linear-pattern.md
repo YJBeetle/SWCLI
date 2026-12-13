@@ -4,11 +4,13 @@ This candidate accepts the calibrated Windows SOLIDWORKS 33.5.0 part only.
 Its fixture is a centered 60 × 30 mm front-plane profile extruded from Z=0
 to Z=10 mm. The exact seed is the sole native Cut with a blind hole at
 X=Y=0, diameter 4 mm and depth 4 mm. The direction is the exact straight
-edge at Y=15, Z=0. Only +X, 10 mm pitch and three total instances are
-available. The resulting hole centers are 0, 10 and 20 mm on X.
+edge at Y=15, Z=0. The operation produces exactly three instances
+including the seed along +X. An 8 mm pitch places the holes at X=0, 8 and
+16 mm. A 10 mm pitch places them at X=0, 10 and 20 mm. Other pitches,
+counts, directions and skipped instances are rejected.
 
 ```text
-swcli --session model feature linear-pattern CUT_ID EDGE_ID --pitch-mm 10 --total-instances 3 --document DOC_ID --if-update-stamp STAMP --lease LEASE_ID --json
+swcli --session model feature linear-pattern CUT_ID EDGE_ID --pitch-mm 8 --total-instances 3 --document DOC_ID --if-update-stamp STAMP --lease LEASE_ID --json
 ```
 
 The operation is `feature.linear-pattern` through the schema and MCP
@@ -26,7 +28,30 @@ instances, independent three-hole geometry and a healthy rebuild. A
 possible mutation retires old topology handles and preserves the first
 error and any registered feature. The operation does not save the part.
 
-## Public Windows gate
+## Three-client Windows verification
+
+Use the same installed wheel for both phases on a dedicated hosted x64 runner
+with SOLIDWORKS 33.5.0 and no open CAD processes. Both directories must be
+new siblings under RUNNER_TEMP. The scripts start separate daemon and CAD
+processes and require clean exits.
+
+```powershell
+python -I scripts/ci/verify-public-linear-pitches.py --output "$env:RUNNER_TEMP\public-linear-pitches"
+if ($LASTEXITCODE -ne 0) { throw "Writer failed" }
+python -I scripts/ci/verify-public-linear-pitches-read.py --output "$env:RUNNER_TEMP\public-linear-pitches-read"
+if ($LASTEXITCODE -ne 0) { throw "Reader failed" }
+```
+
+The writer uses CLI, typed SDK and MCP stdio for separate 8 mm patterns and
+CLI for a 10 mm control. It checks refusal of invalid pitch, count, stale
+stamp, seed and edge before creation. Preserve each phase's report, requests,
+replies and native trace along with the four parts. The reader verifies the
+writer's hashes, actual resolved read-only opens, feature names, plate bounds,
+cylinder axes, blind floors and mass properties. Both pitches have the same
+volume and surface area. The X coordinates and centroid distinguish them.
+The new 8 mm cases still require native verification.
+
+## Original 10 mm public Windows gate
 
 Install the candidate wheel in a dedicated Windows environment. Start an
 empty, owned native host and run from the matching checkout. Use new output
@@ -52,6 +77,6 @@ The private Windows run passed save and independent actual read-only
 reopen for this fixture. The initial probe stopped before insertion when
 it treated the display type ICE as the seed kind. Its first-failure
 journal is separately retained in the candidate evidence alongside the
-private native digest manifest. Public Windows acceptance is pending.
+private native digest manifest. The [public 10 mm run](linear-pattern-windows-evidence.md) also passed.
 
 [Official pattern feature data mapping](https://help.solidworks.com/2025/english/api/sldworksapiprogguide/Overview/Pattern_Features_and_their_Feature_Data_Objects.htm?id=2addcab287b54c25b9172129bc9aa23d)

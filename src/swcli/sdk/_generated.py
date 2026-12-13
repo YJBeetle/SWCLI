@@ -1222,7 +1222,7 @@ class FeatureOperations:
         return cast("Response[models.FeatureFilletResult]", self._client._execute('feature.fillet', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def linear_pattern(self, *, feature_id: str, entity_id: str, pitch_mm: float, total_instances: int, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLinearPatternResult]:
+    def linear_pattern(self, *, feature_id: str, entity_id: str, pitch_mm: Literal[8, 10], total_instances: int, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLinearPatternResult]:
         """feature.linear-pattern; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['feature_id'] = feature_id

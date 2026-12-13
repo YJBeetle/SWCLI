@@ -3,6 +3,7 @@
 from itertools import product
 import math
 
+from ..linear_pattern import PITCHES_MM
 from .native_trace import native_call
 from .windows import _com_value as get, _error
 from .windows_documents import _diagnose_features
@@ -19,8 +20,11 @@ _DIRECTION = ((-30, 15, 0), (30, 15, 0))
 _VERTICES = tuple(product((-30, 30), (-15, 15), (0, 10)))
 _BOX_LINES = {(a, b) for a in _VERTICES for b in _VERTICES
               if a < b and sum(x != y for x, y in zip(a, b)) == 1}
-_SETTINGS = dict(D1EndCondition=0, D1Spacing=.010, D1TotalInstances=3,
-                 GeometryPattern=False, VarySketch=False)
+
+
+def _settings(pitch_mm, reverse):
+    return dict(D1EndCondition=0, D1Spacing=pitch_mm / 1000, D1TotalInstances=3,
+                GeometryPattern=False, VarySketch=False, D1ReverseDirection=reverse)
 
 
 def _near(actual, expected, tol=1e-5):
@@ -60,8 +64,7 @@ def _seed_is_unique(app, document, seed, *, pattern_type="LPattern"):
     return False
 
 
-def _settings(data, reverse):
-    values = dict(_SETTINGS, D1ReverseDirection=reverse)
+def _check_settings(data, values):
     for key, expected in values.items():
         actual = get(data, key)
         _check(type(actual) is type(expected) and
@@ -70,7 +73,7 @@ def _settings(data, reverse):
     return values
 
 
-def create_linear_pattern(*, app, document, binding, seed):
+def create_linear_pattern(*, app, document, binding, seed, pitch_mm=10, total_instances=3):
     result = dict(ok=False, action="feature.linear-pattern",
                   mutation=dict(attempted=False, creation_returned=False, may_have_changed=False),
                   cleanup_errors=[])
@@ -93,6 +96,10 @@ def create_linear_pattern(*, app, document, binding, seed):
         return volume, _geometry(observed["faces"], volume, centers)
 
     try:
+        _check(type(pitch_mm) in (int, float) and pitch_mm in PITCHES_MM
+               and type(total_instances) is int and total_instances == 3,
+               "expected 8 or 10 mm pitch and three total instances")
+        centers = [0, pitch_mm, 2 * pitch_mm]
         _check(_supported_chamfer_host(app), "linear pattern requires native Windows SOLIDWORKS 33.5.0")
         _check(get(document, "GetType") == 1 and get(document, "IsOpenedReadOnly") is False
                and get(document, "IsOpenedViewOnly") is False, "writable part required")
@@ -149,9 +156,10 @@ def create_linear_pattern(*, app, document, binding, seed):
         verify_selection()
         definition = call("CreateDefinition", lambda: manager.CreateDefinition(_LINEAR_PATTERN))
         _check(definition is not None, "native pattern definition unavailable")
-        for name, value in dict(_SETTINGS, D1ReverseDirection=reverse).items():
+        settings = _settings(pitch_mm, reverse)
+        for name, value in settings.items():
             setattr(definition, name, value)
-        _settings(definition, reverse)
+        _check_settings(definition, settings)
         verify_selection()
         result["mutation"].update(attempted=True, may_have_changed=True)
         feature = call("CreateFeature", lambda: manager.CreateFeature(definition))
@@ -165,13 +173,13 @@ def create_linear_pattern(*, app, document, binding, seed):
         result["diagnostics"] = call("diagnose", lambda: _diagnose_features(document, 200))
         _check(result["diagnostics"]["healthy"] is True and result["diagnostics"]["truncated"] is False,
                "rebuild diagnostics are incomplete or unhealthy")
-        result["after_volume_mm3"], holes = measure([0, 10, 20])
+        result["after_volume_mm3"], holes = measure(centers)
         data = call("GetDefinition", lambda: get(feature, "GetDefinition"))
         _check(data is not None, "pattern definition unavailable")
         try:
             _check(call("AccessSelections", lambda: data.AccessSelections(document, _null_dispatch())) is True,
                    "native definition access failed")
-            _settings(data, reverse)
+            _check_settings(data, settings)
             seeds, axis = get(data, "PatternFeatureArray"), get(data, "D1Axis")
             seed_count, skipped = get(data, "GetPatternFeatureCount"), get(data, "GetSkippedItemCount")
             _check(isinstance(seeds, (list, tuple)) and len(seeds) == 1 and _same(app, seeds[0], seed)
@@ -181,10 +189,10 @@ def create_linear_pattern(*, app, document, binding, seed):
         finally:
             cleanup("ReleaseSelectionAccess", lambda: get(data, "ReleaseSelectionAccess"))
         _check(not result["cleanup_errors"], "native definition release failed")
-        _, final_holes = measure([0, 10, 20])
+        _, final_holes = measure(centers)
         _check(all(_near(a, b) for a, b in zip(final_holes, holes)), "definition access changed the result")
         result["verification"] = dict(passed=True, seed_matches=True, direction_matches=True,
-                                      pitch_mm=10, total_instances=3, hole_centers_x_mm=final_holes)
+                                      pitch_mm=pitch_mm, total_instances=3, hole_centers_x_mm=final_holes)
     except Exception as exc:
         result["error"] = _error(exc)
     finally:
