@@ -2348,6 +2348,12 @@ for _preference_operation in _DOCUMENT_PREFERENCE_OPERATIONS:
     )
 
 
+from . import linear_pattern_edit
+
+for _pattern_edit_operation in linear_pattern_edit.OPERATIONS:
+    _RESULT_FIELDS[_pattern_edit_operation] = linear_pattern_edit.fields(_pattern_edit_operation)
+
+
 def operation_result_schema(name: str) -> Dict[str, Any]:
     """Describe response.result; dispatch failures can instead have no result."""
 
@@ -2398,6 +2404,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name in linear_pattern_edit.OPERATIONS:
+        linear_pattern_edit.refine_schema(name, schema)
     if name == "drawing.sheet.activate":
         schema["required"].append("mutation")
         schema["else"]["properties"] = {"mutation": {
@@ -3949,6 +3957,11 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name in linear_pattern_edit.OPERATIONS:
+        try:
+            linear_pattern_edit.validate_result(name, result)
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in (line_constraints.CREATE, line_constraints.INSPECT, line_length.CREATE, line_length.INSPECT) and result["ok"]:
         try:
             if name in (line_length.CREATE, line_length.INSPECT):

@@ -1,0 +1,71 @@
+# A12：原生线性阵列单次 8→10 mm 编辑候选
+
+## 状态与边界
+
+基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`。这是**可测试产品候选，不是原生验收通过**。本轮仅在 macOS 做便携测试；未操作 Windows、VM、SSH 或 CAD，未派发原生作业。由主导 Codex 统一安排 Windows 专项、独立复核、整合与清理。不增加插入菜单创建计数。
+
+现有 `feature.linear-pattern` 仍然创建阵列，`feature_id` 仍表示 Cut 种子。新增编辑操作的 `feature_id` **只表示原 LPattern 本身**；两者不混用。
+
+- `feature.linear-pattern-set-pitch` / `client.feature.linear_pattern_set_pitch(...)`：只允许目标 10 mm、本会话成功生成的原 8 mm、含种子总数 3 的固定阵列，原创建租约和戳，单次编辑。
+- `feature.linear-pattern-inspect` / `client.feature.linear_pattern_inspect(...)`：读取固定 8/10 mm 定义、原生身份与实际几何。可传已注册 `feature_id`，或原始三角色 `references`，后者只在完整原生验证后发新短 ID。**观察或重开不授予编辑资格**。
+- MCP 统一使用 `execute` 和上述 operation；能力、参数、结果、SDK 同源生成。两项都要求明确文档且原文档已经活动，不临时激活。
+
+## 调用
+
+```text
+swcli feature linear-pattern-set-pitch PATTERN_ID --pitch-mm 10 --document DOC_ID --if-update-stamp CREATION_STAMP --lease CREATION_LEASE --json
+swcli feature linear-pattern-inspect PATTERN_ID --document DOC_ID --json
+```
+
+```python
+result = client.feature.linear_pattern_set_pitch(
+    feature_id=pattern_id, pitch_mm=10, document_id=document_id,
+    expected_update_stamp=creation_stamp, lease_id=creation_lease,
+)
+observed = client.feature.linear_pattern_inspect(
+    document_id=document_id, references=original_references,
+)
+```
+
+MCP `execute` 的编辑参数为 `{"feature_id":"f-…","pitch_mm":10}`，文档、更新戳、租约放在上下文。只读重开可用 CLI `--references` 传包含 `pattern`、`seed`、`direction` 三个 Base64 字符串的 JSON 对象，不传旧短 ID。
+
+## 实现与拒绝
+
+主体是四个独立模块：`linear_pattern_edit.py`、`hosts/windows_linear_pattern_observation.py`、`hosts/windows_linear_pattern_edits.py`、`daemon/linear_pattern_edits.py`。共享文件仅注册操作/命令/结果、生成 SDK、文档条目和创建后绑定钩子。无工作流改动。
+
+创建成功且完整结果校验通过后，登记原阵列、原 Cut、原方向边的实际 COM 对象、会话、租约、配置、创建戳。直接创建 10 mm、外来同形件、关闭后重新打开、另一个会话或过期租约都不能得到资格。绑定保留于文档条目；不写入模型、全局表或文件。关闭文档时清除。
+
+写前要求：SOLIDWORKS Revision 33.5.0；活动单配置零件、空选择、无草图编辑/运行命令；无方程、设计表、冻结、回滚、抑制、view-only；写入须非只读。完整树只有一个原 LPattern、一个原 Cut。未知原生类型、状态、访问失败直接拒绝，无启发式同名重绑。
+
+定义检查包括间距、实例数、SpacingAndInstances、非实体/非几何阵列、无第二方向、无跳过、无可变实例/草图、原种子数组和原方向。原方向必须为 Y=15、Z=0 的精确板边，原反向设置必须与 +X 一致。种子为原生 4 mm 盲 Cut。每个角色使用原始持久引用解析，并严格要求双向 `IsSame` 的整数返回 1；不把 `True`、未知值、同名或同形当身份。
+
+只读 `GetDefinition → AccessSelections` 在结束时 `ReleaseSelectionAccess`；释放后重新核状态，然后读取最终三孔几何，不能在 rollback 中测最终结果。写阶段重新取得定义与访问权，仅一次 `D1Spacing = 0.010`、一次**原对象** `ModifyDefinition`。成功后不二次释放旧定义；新后验观察有自己的释放生命周期。
+
+消费资格发生在 setter 前。setter、提交、重建、后验或最终描述失败均不重试；可能变化时撤销资格并退役旧拓扑句柄。提交 false/异常意味着访问所有权未知：记录首错、清理错误、`may_have_changed=true`，不猜测释放、不 Undo、不删后重建。读访问未恢复也撤销资格。当前更新戳的第二次请求依然拒绝。
+
+几何要求固定 60×30×10 mm 单可见实体、零片体、12 面，孔径 4 mm、盲深 4 mm。孔 X 从 0/8/16 到 0/10/20。验证外板平面、圆柱壁、底部圆边中心和墙—底面真实邻接、体积、面积、质心；任意平面参数点的 X/Y 不用作孔心。体积与面积相同不能证明节距编辑。
+
+## Windows 专项（未执行）
+
+使用匹配候选 SHA 的安装 wheel 与脚本；记录产品/验收 SHA、wheel SHA-256、Python/OS/CAD 架构、Revision 和安装文件对比。不得以脚本目录 SHA 代替所装产品 SHA。脚本基于已有专用宿主管理器，要求 `python -I`，独占 SOLIDWORKS 33.5.0、无已有 CAD 进程、安装模板可用。每轮使用新的 `RUNNER_TEMP` 直接子目录。
+
+```powershell
+python -I scripts/ci/verify-public-linear-pattern-edit.py --output "$env:RUNNER_TEMP\a12-writer-01"
+if ($LASTEXITCODE -ne 0) { throw "A12 writer failed; preserve first error and original files" }
+python -I scripts/ci/verify-public-linear-pattern-edit-read.py --writer "$env:RUNNER_TEMP\a12-writer-01" --output "$env:RUNNER_TEMP\a12-reader-01"
+if ($LASTEXITCODE -ne 0) { throw "A12 reader failed; do not retry mutation" }
+```
+
+Writer 每条 CLI / typed SDK / MCP stdio 路线分别创建隔离 8 mm 件、保存真实 before 文件、拒绝旧戳/非 10 目标/种子代阵列/错租约，独立核拒绝后几何；然后公开编辑一次、核当前戳重复拒绝与旧拓扑句柄失效，保存 after、关闭。保存 before 若改变创建戳则停线，不更新绑定绕过。每份 checkpoint 使用排他新建并 fsync，不复用报告名、原地替换正在打开的文件或循环重试 WinError 5。
+
+Reader 先校验 writer 自然退出、原件摘要与三个路线，再启动新宿主；比较 CAD/daemon 进程、拒绝旧短 ID、用 writer 的原始三角色引用重新解析，实际 resolved/read-only 打开，核定义、原生身份、几何、健康和关闭后字节不变。观察失败不得切换为可写、重建或保存。复用的宿主管理器在失败超时可能强退**其自身**进程；任何强退都会使验收失败，必须保留该事实。
+
+## 证据缺口与完成判据
+
+- 原生持久引用对 LPattern/Cut/方向边的对象层、修改和保存后连续性、只读 AccessSelections 的状态恢复、COM 类型/封送尚未在本候选执行。运行时逐项严格核；不支持即拒绝，而非预先宣称校准成功。
+- 普通 CI 和模拟 COM 不证明 native 编辑、身份或只读重开。`identity_preserved` 仅是当前请求实际检查结果，不是通用跨版本拓扑保证。
+- 原生日志只有显式包裹覆盖；专项 trace 核一次 setter/commit/rebuild/error-check 与已记录的禁用调用，**不宣称“没日志就绝无删除”**。需源码审查、原对象双向身份与原始参考相互印证。
+- 1213 离线包的 20 类归一化判据不是本产品结果格式。当前脚本可跑三路正控与指定负控，不伪造完整 20 类原生证据；同名删除重建校准、直接 10 mm/外来件、更多 UI/配置/错误注入负控需由 Codex 另行在独立校准件执行。禁止在正控件制造第二次写。
+- 合入前必须补齐三路原生 writer/reader 成功、精确安装来源、原件摘要、首错及清理记录、必要负控与独立复核。普通分支原生 job skipped 不是通过。
+
+本地复跑：`PYTHONPATH=src:tests python -B -m unittest test_linear_pattern_edit test_linear_pattern_edit_observation test_linear_pattern test_linear_pitches`；`python -B scripts/dev/generate-sdk.py --check`；`python -IB scripts/ci/verify-sdk-types.py`（依赖与普通 CI 一致，`mypy>=1.15,<2`）。

@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## A12 原生阵列单次编辑候选（1214）
+
+基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，新增 [A12 固定 LPattern 单次 8→10 mm 原位编辑](design/linear-pattern-edit-a12.md)的 CLI/SDK/MCP、创建会话单次绑定、原生身份/几何观察、严格拒绝和 Windows writer/独立 reader。仅赋值一次 D1Spacing 并对原特征调用一次 ModifyDefinition；无删重建或自动重试。便携专项和 SDK 类型校验通过；**本候选原生未执行、未验收、未合入、未发布**。详细测试、最终 SHA 与普通 CI 见外层 `.private/swcli-dev-1214/A12-status.md`；原生与整合由主导 Codex 统一调度，不改工作流。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。

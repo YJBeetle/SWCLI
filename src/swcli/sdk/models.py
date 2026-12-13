@@ -4404,6 +4404,119 @@ class FeatureFilletResult(_FeatureFilletResultRequired, total=False):
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
+class FeatureLinearPatternSetPitchParameters(TypedDict):
+    feature_id: str
+    pitch_mm: Literal[10]
+
+
+class FeatureLinearPatternSetPitchResultCleanupErrorsItem(TypedDict):
+    stage: str
+    error: str
+
+
+class FeatureLinearPatternSetPitchResultBeforeDefinition(TypedDict):
+    D1Spacing: float
+    D1EndCondition: Literal[0]
+    D1TotalInstances: Literal[3]
+    D1ReverseDirection: bool
+    BodyPattern: Literal[False]
+    GeometryPattern: Literal[False]
+    VarySketch: Literal[False]
+    InstancesToVary: Literal[False]
+    IsDirection2Specified: Literal[False]
+    GetSkippedItemCount: Literal[0]
+    GetPatternFeatureCount: Literal[1]
+
+
+class FeatureLinearPatternSetPitchResultBeforeReferences(TypedDict):
+    pattern: str
+    seed: str
+    direction: str
+
+
+class FeatureLinearPatternSetPitchResultBeforeIdentity(TypedDict):
+    pattern: List[Literal[1]]
+    seed: List[Literal[1]]
+    direction: List[Literal[1]]
+
+
+class FeatureLinearPatternSetPitchResultBeforeGeometry(TypedDict):
+    hole_centers_x_mm: List[float]
+    floor_centers_mm: List[List[float]]
+    volume_mm3: float
+    surface_area_mm2: float
+    centroid_mm: List[float]
+    body_count: Literal[1]
+    face_count: Literal[12]
+
+
+class FeatureLinearPatternSetPitchResultBeforeTreeItem(TypedDict):
+    name: str
+    native_type: str
+
+
+class FeatureLinearPatternSetPitchResultBefore(TypedDict):
+    configuration: str
+    update_stamp: int
+    modified: bool
+    pitch_mm: float
+    definition: FeatureLinearPatternSetPitchResultBeforeDefinition
+    references: FeatureLinearPatternSetPitchResultBeforeReferences
+    identity: FeatureLinearPatternSetPitchResultBeforeIdentity
+    geometry: FeatureLinearPatternSetPitchResultBeforeGeometry
+    tree: List[FeatureLinearPatternSetPitchResultBeforeTreeItem]
+
+
+class FeatureLinearPatternSetPitchResultMutation(TypedDict):
+    setter_attempted: bool
+    commit_attempted: bool
+    committed: bool
+    may_have_changed: bool
+    setter_calls: int
+    modify_calls: int
+
+
+class _FeatureLinearPatternSetPitchResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.linear-pattern-set-pitch']
+    feature_id: str
+    cleanup_errors: List[FeatureLinearPatternSetPitchResultCleanupErrorsItem]
+    pitch_mm: Literal[10]
+    mutation: FeatureLinearPatternSetPitchResultMutation
+
+
+class FeatureLinearPatternSetPitchResult(_FeatureLinearPatternSetPitchResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    before: FeatureLinearPatternSetPitchResultBefore
+    after: FeatureLinearPatternSetPitchResultBefore
+    rebuilt: bool
+    identity_preserved: bool
+
+
+class FeatureLinearPatternInspectParameters(TypedDict, total=False):
+    feature_id: str
+    references: FeatureLinearPatternSetPitchResultBeforeReferences
+
+
+class _FeatureLinearPatternInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.linear-pattern-inspect']
+    cleanup_errors: List[FeatureLinearPatternSetPitchResultCleanupErrorsItem]
+    modification_may_have_happened: bool
+
+
+class FeatureLinearPatternInspectResult(_FeatureLinearPatternInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature_id: str
+    snapshot: FeatureLinearPatternSetPitchResultBefore
+
+
 class FeatureLinearPatternParameters(TypedDict):
     feature_id: str
     entity_id: str
