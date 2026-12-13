@@ -48,7 +48,7 @@ from .result_schemas import DIAMETER_PRECISION_PROFILE, operation_result_schema
 from .document_diameter_precision import READ_PROFILE, SET_PRECISION
 from .polygon_geometry import validate_polygon
 from .contour_geometry import validate_public_contour
-from . import assembly_pose, drawing_view
+from . import assembly_pose, drawing_view, drawing_sheet_edits
 from . import contour_schemas, two_hole_plate
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
@@ -1267,6 +1267,16 @@ OPERATION_CATALOG.update({
     ),
 })
 
+for _sheet_edit in drawing_sheet_edits.OPERATIONS:
+    _sheet_parameters = drawing_sheet_edits.parameters(_sheet_edit)
+    OPERATION_CATALOG[_sheet_edit] = _operation(
+        _sheet_edit, _sheet_parameters, required=tuple(_sheet_parameters),
+        document_id="required", expected_update_stamp="required",
+        lease_id="required" if _sheet_edit in drawing_sheet_edits.WRITES else "forbidden",
+        description=("E22 candidate: same-process sheet metadata / exact no-op only. "
+                     "Changing rename/reorder is blocked pending native binding, view identity and reopen evidence. "
+                     "Never activates, saves, retries or claims persistence."))
+
 OPERATION_SCHEMAS = {name: spec.parameters for name, spec in OPERATION_CATALOG.items()}
 OPERATIONS = tuple(OPERATION_CATALOG)
 
@@ -1513,6 +1523,11 @@ def validate_operation_request(
                 raise ValueError("drawing creation requires explicit template and projection")
         elif "projection" in parameters:
             raise ValueError("projection is only supported for drawing creation")
+    if operation in drawing_sheet_edits.OPERATIONS:
+        drawing_sheet_edits.validate_request(operation, parameters)
+        if operation in drawing_sheet_edits.WRITES and (
+                type(lease_id) is not str or not fullmatch(r"l-[0-9a-hjkmnp-tv-z]{12}", lease_id)):
+            raise ValueError("sheet edits require an exact writer lease")
     if operation.startswith("drawing.sheet."):
         if type(document_id) is not str or not fullmatch(r"d-[0-9a-hjkmnp-tv-z]{6}", document_id):
             raise ValueError("sheet operations require an explicit document ID")

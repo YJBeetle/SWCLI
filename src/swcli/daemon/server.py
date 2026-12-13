@@ -20,7 +20,7 @@ from ..document_tables import TABLE_WRITE_OPERATIONS
 from .. import assembly_pose
 from .assembly_pose_operations import pose_host
 from . import pose_generation, view_generation
-from .. import drawing_view
+from .. import drawing_view, drawing_sheet_edits
 from .. import PROTOCOL_VERSION, __version__, circle_position
 from ..secure_transport import ServerSecurity, HANDSHAKE_SECONDS
 from ..hosts.windows import PROG_ID, _com_value, wait_windows_host_ready
@@ -174,6 +174,12 @@ def _preserve_table_or_detail_receipt(response, operation, result, error):
             partial = {"ok": False, "action": operation, "print_attempted": result["print_attempted"],
                        "error": partial["error"]}
         response["result"] = partial
+        return response
+    if operation in drawing_sheet_edits.WRITES:
+        partial = drawing_sheet_edits.preserve_failure(operation, result, error)
+        if partial is not None:
+            validate_operation_result(operation, partial)
+            response["result"] = partial
         return response
     if (operation not in (*TABLE_WRITE_OPERATIONS, *DRAWING_INSTANCE_WRITES, "drawing.bom.insert", "drawing.bom.edit",
                           "drawing.detail-create", "drawing.section-create", "drawing.detail-label-set",

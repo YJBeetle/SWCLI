@@ -6193,4 +6193,91 @@ class AssemblyReferenceCompareResult(_AssemblyReferenceCompareResultRequired, to
     correspondence: List[AssemblyReferenceCompareResultCorrespondenceItem]
 
 
+DrawingSheetEditInspectParameters = DrawingSheetListParameters
+
+
+class DrawingSheetEditInspectResultSheetsItem(TypedDict):
+    id: int
+    name: str
+
+
+class _DrawingSheetEditInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.sheet.edit-inspect']
+
+
+class DrawingSheetEditInspectResult(_DrawingSheetEditInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['sheet-metadata-candidate-v1']
+    sheets: List[DrawingSheetEditInspectResultSheetsItem]
+    current_sheet_id: int
+    update_stamp: int
+    read_only: bool
+    native_write_available: Literal[False]
+    persistence_verified: Literal[False]
+
+
+class DrawingSheetRenameParameters(TypedDict):
+    expected_sheets: List[DrawingSheetEditInspectResultSheetsItem]
+    expected_current_sheet_id: int
+    sheet_id: int
+    expected_name: str
+    new_name: str
+
+
+class _DrawingSheetRenameResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.sheet.rename']
+    mutation: DrawingBomEditResultMutation
+    cleanup_errors: List[DrawingViewInsertResultCleanupErrorsItem]
+
+
+class DrawingSheetRenameResult(_DrawingSheetRenameResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['sheet-metadata-candidate-v1']
+    sheets: List[DrawingSheetEditInspectResultSheetsItem]
+    current_sheet_id: int
+    update_stamp: int
+    read_only: bool
+    native_write_available: Literal[False]
+    persistence_verified: Literal[False]
+    previous_sheets: List[DrawingSheetEditInspectResultSheetsItem]
+    changed: Literal[False]
+
+
+class DrawingSheetReorderParameters(TypedDict):
+    expected_sheets: List[DrawingSheetEditInspectResultSheetsItem]
+    expected_current_sheet_id: int
+    order: List[int]
+
+
+class _DrawingSheetReorderResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.sheet.reorder']
+    mutation: DrawingBomEditResultMutation
+    cleanup_errors: List[DrawingViewInsertResultCleanupErrorsItem]
+
+
+class DrawingSheetReorderResult(_DrawingSheetReorderResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['sheet-metadata-candidate-v1']
+    sheets: List[DrawingSheetEditInspectResultSheetsItem]
+    current_sheet_id: int
+    update_stamp: int
+    read_only: bool
+    native_write_available: Literal[False]
+    persistence_verified: Literal[False]
+    previous_sheets: List[DrawingSheetEditInspectResultSheetsItem]
+    changed: Literal[False]
+
+
 DocumentAnnotationFontResultFont = DocumentFontScopesResultFontsDimensions

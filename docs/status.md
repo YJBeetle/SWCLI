@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 · E22 图页编辑候选（原生更改阻塞）
+
+基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，候选分支 `codex/astra-e22-1214`。[E22 产品说明](design/drawing-sheet-edits.md)及独立合同、Windows 只读前检、CLI/SDK/MCP、负控与 Windows 拒绝 smoke 已实现。仅支持同进程元数据观察与精确 no-op；实际 rename/reorder 固定拒绝，不能视为原生编辑完成或新增菜单覆盖。
+
+本地 E22 与既有导航专项 29 项通过；完整回归、类型检查与普通 CI 结果由对应候选提交及任务状态记录补充。本轮未执行 Windows/CAD；原生绑定、完整多页视图身份及独立进程保存重开仍是 P0。Codex 负责原生调度、复核整合与唯一清理；未改工作流、未派发原生、未合 main、未发布或清理。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。

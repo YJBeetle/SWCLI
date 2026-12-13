@@ -276,6 +276,22 @@ def drawing_view_scale(context: OperationContext, values: Dict[str, Any]) -> Dic
 
 
 @_register_handler
+def drawing_sheet_edit_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .drawing_sheet_edit_operations import run
+    return run(context, values)
+
+
+@_register_handler
+def drawing_sheet_rename(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_sheet_edit_inspect(context, values)
+
+
+@_register_handler
+def drawing_sheet_reorder(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_sheet_edit_inspect(context, values)
+
+
+@_register_handler
 def drawing_sheet_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_drawing_sheets import drawing_sheet
 
