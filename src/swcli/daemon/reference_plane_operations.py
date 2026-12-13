@@ -3,6 +3,14 @@ from .. import reference_planes as contract
 from ..hosts import windows_reference_planes as host
 
 
+def preflight_refusal(operation, error):
+    """Only for a known refusal before the native handler has run."""
+    return dict(ok=False, action=operation,
+                error=dict(type=type(error).__name__, message=str(error)),
+                mutation=dict(attempted=False, creation_returned=False, may_have_changed=False),
+                cleanup_errors=[])
+
+
 def run(context, values):
     from .operations import _with_document
     from ..result_schemas import validate_operation_result

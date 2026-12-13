@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from swcli import reference_planes as c
 from swcli.cli import build_parser, _typed_operation
 from swcli.daemon import operations
-from swcli.daemon.documents import FeatureNotFound
+from swcli.daemon.documents import FeatureNotFound, SketchNotFound
 from swcli.daemon.reference_plane_operations import preserve_failure
 from swcli.hosts import windows_reference_planes as h
 from swcli.hosts import windows_entity_references as refs
@@ -552,14 +552,29 @@ class ContractTests(unittest.TestCase):
         self.assertTrue(result["mutation"]["attempted"])
 
     def test_foreign_handle_rejected_before_activation(self):
-        registry = Mock()
-        registry.describe.return_value = dict(update_stamp=12)
-        registry.resolve_feature.side_effect = FeatureNotFound("foreign plane")
-        with self.assertRaisesRegex(FeatureNotFound, "foreign plane"):
-            operations.execute_operation(object(), c.CIRCLE, dict(feature_id="f-abcdef", radius_mm=5),
-                                         documents=registry, **CONTEXT)
-        registry.temporarily_activate.assert_not_called()
-        registry.require_lease.assert_called_once()
+        for name, params, resolver, error in (
+            (c.INSPECT, dict(feature_id="f-abcdef"), "resolve_feature", FeatureNotFound),
+            (c.CIRCLE, dict(feature_id="f-abcdef", radius_mm=5), "resolve_feature", FeatureNotFound),
+            (c.SUPPORT, dict(feature_id="f-abcdef", sketch_id="s-abcdef"), "resolve_sketch", SketchNotFound),
+        ):
+            with self.subTest(name=name), patch.object(h, "run") as host:
+                registry = Mock()
+                registry.describe.return_value = dict(update_stamp=12)
+                getattr(registry, resolver).side_effect = error("foreign handle")
+                context = dict(CONTEXT)
+                if name != c.CIRCLE:
+                    context.pop("lease_id")
+                result = operations.execute_operation(object(), name, params, documents=registry, **context)
+                validate_operation_result(name, result)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["error"]["type"], error.__name__)
+                self.assertEqual(result["mutation"], dict(attempted=False, creation_returned=False,
+                                                         may_have_changed=False))
+                self.assertEqual(result["cleanup_errors"], [])
+                registry.temporarily_activate.assert_not_called()
+                host.assert_not_called()
+                if name == c.CIRCLE:
+                    registry.require_lease.assert_called_once()
 
     def test_malformed_result_preserves_first_error_mutation_and_cleanup(self):
         source = dict(ok=False, action=c.OFFSET, mutation=dict(attempted=True, creation_returned=True, may_have_changed=True),
