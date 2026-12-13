@@ -185,16 +185,18 @@ def set_shell_thickness(*, app, document, feature, opening_reference, thickness_
         check_context(before["update_stamp"])
         definition = _call("GetDefinition(edit)", lambda: _com_value(feature, "GetDefinition"))
         _check(definition is not None, "Shell definition is unavailable")
+        _stable(app, document, before, edit, active)
+        check_context(before["update_stamp"])
         # Burn before the first possibly state-changing call, including rollback.
         consume()
         result["mutation"].update(scope_attempted=True, may_have_changed=True)
         accessed = _call("AccessSelections(edit)", lambda: definition.AccessSelections(document, _null_dispatch()))
         _check(accessed is True, "Shell selection access is unknown or failed")
         owned = True
-        _definition(app, document, definition, feature, feature_ref, opening_reference, 2)
         scoped, scope_edit, scope_active = _state(app, document)
         _check(scoped["configuration"] == before["configuration"] and not scoped["editing"]
                and _same(app, scope_active, active), "rollback changed configuration/edit/foreground")
+        _definition(app, document, definition, feature, feature_ref, opening_reference, 2)
         check_context(scoped["update_stamp"])
         _stable(app, document, scoped, scope_edit, scope_active)
         result["mutation"]["staging_attempted"] = True

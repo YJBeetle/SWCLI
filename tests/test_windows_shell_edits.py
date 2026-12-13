@@ -111,6 +111,30 @@ class ShellEditLifecycleTests(unittest.TestCase):
         self.definition.AccessSelections.assert_not_called()
         self.consume.assert_not_called()
 
+    def test_get_definition_side_effect_is_detected_before_selection_access(self):
+        def changed():
+            self.state["update_stamp"] += 1
+            return self.definition
+        self.feature.GetDefinition = changed
+        result = self.call()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["mutation"]["may_have_changed"])
+        self.consume.assert_not_called()
+        self.definition.AccessSelections.assert_not_called()
+        self.feature.ModifyDefinition.assert_not_called()
+
+    def test_rollback_observation_stamp_change_is_not_adopted_for_setter(self):
+        def changed(*args):
+            self.state["update_stamp"] += 1
+            return proof(2)
+        self.observe.side_effect = changed
+        result = self.call()
+        self.assertFalse(result["ok"])
+        self.consume.assert_called_once()
+        self.assertEqual(self.definition.sets, 0)
+        self.feature.ModifyDefinition.assert_not_called()
+        self.definition.ReleaseSelectionAccess.assert_called_once()
+
     def test_access_unknown_is_consumed_without_guessed_release(self):
         for value in (False, None, 0, 1):
             with self.subTest(value=value):
