@@ -28,6 +28,7 @@
 
 - 已支持[批处理引用前一步的结果](design/batch-references.md)，仅允许已定义的字段和步骤组合。失败时停止，已完成的写入不会自动撤销。
 - 可离线[检查计划](design/batch-check.md)、[预览草图](design/batch-sketch-preview.md)、[计算双孔板参数](design/plan-plate.md)。离线检查不能证明模型可在 CAD 中生成。
+- Y25 候选增加[引用类型报告与宿主写前文本守卫](design/batch-write-guard.md)，不扩展引用字段或建模组合；Windows 原生专项未运行，不增加菜单覆盖。
 - 下一步扩展可组合的特征序列，核对计划值、实际测量值和保存重开后的读数。
 
 ## 如何更新

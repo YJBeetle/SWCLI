@@ -2,6 +2,7 @@
 
 from typing import Any, Optional
 
+from ..property_write_guard import require_text_write
 from .windows_configurations import active_configuration_name
 from .native_trace import native_call
 from .windows import _com_value, _error
@@ -211,6 +212,8 @@ def edit_document_property_windows(*, app: Any, document: Any, action: str, valu
             type_code = before["type_code"]
             method, args = ("Delete2", (name,)) if value is None else ("Set2", (name, value))
         _verify_metadata_state(app, document, state, foreground, changed=False)
+        if action == "document.property-set":
+            require_text_write(values, before)
         if method == "Set2" and value == before["raw_value"]:
             result.update(ok=True, changed=False, property=before)
             return result

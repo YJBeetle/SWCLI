@@ -26,9 +26,13 @@ templates. The daemon receives only normal operation requests.
 ### Property limits and failure behavior
 
 - A reference plan accepts 1–256 property add/set steps including an optional
-  final save. Adds use text. A set requires a literal `expected_value`. Check
-  the target type before planning a set. The native operation preserves the
-  existing type and the client cannot establish it before sending the write.
+  final save. Adds use text. Every set in a plan containing references requires
+  a literal `expected_value` and sends `expected_type: "text"` automatically,
+  including sets whose value is literal. The host checks native text/30,
+  resolved and unlinked state against that raw value before Set2 or a no-op.
+  An older daemon must reject the unknown guard; the client never retries
+  without it. Direct unguarded sets and batches without references retain
+  their existing native-type contract. See [Y25 candidate boundaries](batch-write-guard.md).
 - The client preflights all static inputs, generates unique request IDs and
   applies the existing session, lease and update stamp checks. Only a free-text
   value slot can be deferred. The resolved request is validated again before

@@ -513,7 +513,7 @@ class DocumentOperations:
         return cast("Response[models.DocumentPropertyAddResult]", self._client._execute('document.property-add', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def property_set(self, *, name: str, value: str, configuration: Union[str, Unset] = UNSET, expected_value: Union[str, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DocumentPropertySetResult]:
+    def property_set(self, *, name: str, value: str, configuration: Union[str, Unset] = UNSET, expected_value: Union[str, Unset] = UNSET, expected_type: Union[Literal['text'], Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DocumentPropertySetResult]:
         """document.property-set; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['name'] = name
@@ -522,6 +522,8 @@ class DocumentOperations:
             parameters['configuration'] = configuration
         if expected_value is not UNSET:
             parameters['expected_value'] = expected_value
+        if expected_type is not UNSET:
+            parameters['expected_type'] = expected_type
         return cast("Response[models.DocumentPropertySetResult]", self._client._execute('document.property-set', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

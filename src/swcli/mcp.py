@@ -51,6 +51,8 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
         ("batch_check", "Check an inline text property plan or a front rectangle, polygon or horizontal capsule followed by an extrusion offline. "
          "Validates parameters and one-based $ref bindings with the installed SDK. "
          "Never connects to swclid, executes steps, or verifies live capabilities, leases, stamps or geometry.", {
+            "include_types": {"type": "boolean", "default": False,
+                              "description": "Describe finite text/sketch-handle/feature-handle binding types."},
             "plan": {
                 "type": "array", "minItems": 1, "maxItems": MAX_BATCH_STEPS,
                 "items": {
@@ -118,7 +120,8 @@ class DaemonBridge:
                 raise ValueError(f"unknown MCP tool: {name}")
             Draft202012Validator(self.schemas[name]).validate(arguments)
             if name == "batch_check":
-                report = check_batch(parse_batch_plan(arguments["plan"]))
+                report = check_batch(parse_batch_plan(arguments["plan"]),
+                                     include_types=arguments.get("include_types", False))
                 return {"success": True, "request_id": request_id, "result": report}
             arguments = deepcopy(arguments)
             request_id = arguments.pop("request_id", request_id)

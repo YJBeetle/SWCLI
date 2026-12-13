@@ -262,6 +262,7 @@ def build_parser() -> argparse.ArgumentParser:
                     "No execution, document lookup, lease or live state check.",
     )
     batch_check.add_argument("plan", help="local UTF-8 JSON file or - for standard input")
+    batch_check.add_argument("--include-types", action="store_true", help="describe finite reference value types")
     batch_check.add_argument("--json", action="store_true", dest="as_json")
 
     batch = subcommands.add_parser(
@@ -437,6 +438,9 @@ def build_parser() -> argparse.ArgumentParser:
             editor.add_argument("--type", choices=tuple(WRITABLE_PROPERTY_TYPES), default="text")
         else:
             editor.add_argument("--if-value", dest="expected_value", help="require this raw value")
+        if action == "set":
+            editor.add_argument("--if-type", dest="expected_type", choices=("text",),
+                                help="require resolved unlinked native text before writing; needs --if-value")
         editor.add_argument("--json", action="store_true", dest="as_json")
     tolerance_reader = document_commands.add_parser("tolerances", help="read document default linear tolerance type/precision")
     add_document_selector(tolerance_reader)
@@ -1435,7 +1439,7 @@ def _check_batch(args: argparse.Namespace) -> int:
     from .sdk import check_batch
 
     try:
-        summary = check_batch(_read_batch(args))
+        summary = check_batch(_read_batch(args), include_types=args.include_types)
     except (ValueError, TypeError, OverflowError, RecursionError, OSError) as exc:
         _print_action_result(dict(action="batch.check", ok=False, offline=True, executed=False,
                                   live_state_checked=False, error=dict(type="InvalidBatch", message=str(exc))),
@@ -1448,7 +1452,8 @@ def _check_batch(args: argparse.Namespace) -> int:
         for step in summary["steps"]:
             print(f"{step['step']}. {step['operation']} (stamp: {step['stamp_source']})")
             for binding in step["bindings"]:
-                print(f"   {binding['parameter']} <- step {binding['step']} {binding['field']}")
+                kind = f" ({binding['value_type']})" if "value_type" in binding else ""
+                print(f"   {binding['parameter']} <- step {binding['step']} {binding['field']}{kind}")
     return 0
 
 
@@ -2450,7 +2455,7 @@ def _typed_operation(
             return ("document.property-summary", {"name": args.name} if args.name is not None else {},
                     args.as_json, args.document_id, args.expected_update_stamp, None)
         if command in ("property-add", "property-set", "property-delete", "summary-set"):
-            values = {key: value for key in ("name", "configuration", "type", "field", "value", "expected_value")
+            values = {key: value for key in ("name", "configuration", "type", "field", "value", "expected_value", "expected_type")
                       if (value := getattr(args, key, None)) is not None}
             return (f"document.{command}", values, args.as_json, args.document_id,
                     args.expected_update_stamp, args.lease_id)

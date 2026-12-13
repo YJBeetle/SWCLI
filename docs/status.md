@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## Y25 · 批处理引用类型与写前守卫候选
+
+基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，分支 `codex/astra-y25-1214`。新增独立文本守卫模块，在 Set2/no-op 前拒绝非文本、缓存、linked 或不可读目标；引用链所有 set 自动携带守卫，直接非文本操作不变。CLI/SDK/MCP 显式类型报告默认关闭，保留旧输出结构。见[产品合同与 Windows 专项](design/batch-write-guard.md)。
+
+本地定向 92 项通过（1 个需一次性原生零件的既有测试跳过，含新增 16 项）；SDK 生成/严格类型/47 个类型拒绝通过。完整回归与普通 CI 的最终 SHA、日志和结论由 Y25 私有交接记录持续维护，不据此声明原生通过。Windows 专项脚本已补，原生未运行，独立新进程重开未证。未改工作流、未派发原生、未合 main/发布/清理；由 Codex 独立复核、原生调度、整合与清理。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。

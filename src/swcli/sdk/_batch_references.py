@@ -9,6 +9,7 @@ from typing import Any, Mapping, Optional, Sequence, Union
 
 from jsonschema import Draft202012Validator
 
+from ..property_write_guard import require_text_write
 from ..operation_schemas import OPERATION_CATALOG
 from ..result_schemas import OperationResultInvalid, validate_operation_result
 from .client import BatchReceipt, BatchStep, _envelope_validator
@@ -108,6 +109,12 @@ def _prepare(step: BatchStep, request_id: str, prior: list[_Prepared], *, last: 
             or params.get("type", "text") != "text"
             or (operation == "document.property-set" and "expected_value" not in params)):
         raise ValueError("expected literal text parameters and a literal previous value for set")
+    if operation == "document.property-set":
+        if params.get("expected_type", "text") != "text":
+            raise ValueError("reference plans require expected_type=text")
+        # Every set in a reference plan is text-only, not just the deferred slot.
+        # Older hosts reject this unknown parameter; never retry without it.
+        params["expected_type"] = "text"
     item = _Prepared(BatchStep(operation, MappingProxyType(params), stamp), request_id, source)
     if not Draft202012Validator(OPERATION_CATALOG[operation].parameters).is_valid(dict(item.preflight().parameters)):
         raise ValueError("invalid property parameters")
@@ -174,6 +181,8 @@ def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
           or before["type"] != "text" or before["type_code"] != 30
           or before["raw_value"] != sent.parameters["expected_value"] or before["linked"] is not False):
         raise ValueError("unexpected previous property")
+    if sent.operation == "document.property-set":
+        require_text_write(sent.parameters, before)
     # Set2 is skipped only for an exact raw-value no-op. Add3 always mutates.
     changed = before is None or before["raw_value"] != sent.parameters["value"]
     mutation = result["mutation"]

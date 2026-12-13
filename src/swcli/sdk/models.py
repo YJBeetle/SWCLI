@@ -1360,6 +1360,7 @@ class _DocumentPropertySetParametersRequired(TypedDict):
 class DocumentPropertySetParameters(_DocumentPropertySetParametersRequired, total=False):
     configuration: str
     expected_value: str
+    expected_type: Literal['text']
 
 
 class _DocumentPropertySetResultRequired(TypedDict):

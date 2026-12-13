@@ -427,8 +427,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "document.property-set": _operation(
         "document.property-set",
-        {**_PROPERTY_TARGET, "value": _string(), "expected_value": _string()},
+        {**_PROPERTY_TARGET, "value": _string(), "expected_value": _string(),
+         "expected_type": _string(enum=["text"])},
         required=("name", "value"), **_DOCUMENT_WRITE_CONTEXT,
+        parameter_conditions=[{"if": {"required": ["expected_type"]},
+                               "then": {"required": ["expected_value"]}}],
+        description="Set an existing property. Optional expected_type=text requires a matching raw expected_value "
+                    "and resolved, unlinked native text (30) before Set2, including no-ops. No type conversion.",
     ),
     "document.property-delete": _operation(
         "document.property-delete",
@@ -1394,6 +1399,9 @@ def validate_operation_request(
             raise ValueError("constraint inspection requires explicit document_id")
         if expected_update_stamp is not None and (type(expected_update_stamp) is not int or expected_update_stamp < 0):
             raise ValueError("constraint inspection requires a nonnegative integer update stamp")
+    if operation == "document.property-set" and "expected_type" in parameters:
+        from .property_write_guard import validate_text_write_parameters
+        validate_text_write_parameters(parameters)
     if operation == "feature.cut-extrude":
         resolve_cut_termination(parameters)
     if operation == SET_PRECISION and type(parameters["value"]) is not int:
