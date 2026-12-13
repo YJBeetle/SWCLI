@@ -244,6 +244,10 @@ swcli daemon start --attach-existing
 
 显式附着会保留现有实例的可见性，并报告 `owned_by_daemon: false` 和 `shared_interactive: true`；daemon 停止或超时恢复时都不会关闭或强制终止它。自 a8 起，`daemon stop` 可在用户文档仍打开时正常脱离；独占宿主仍须先关闭文档才能停止。由于 COM 调用超时后共享实例的状态未知，swclid 会以 `SharedHostRecoveryRequired` 拒绝后续类型化操作，直到用户检查 SOLIDWORKS 并重启 daemon。类型化命令不会隐式启动或附着宿主。`--attach-existing` 要求已有活动 COM 宿主；不存在时返回 `ExistingHostNotFound`，绝不会退化为创建 daemon-owned 实例。附着的宿主退出后，应先由用户启动 SOLIDWORKS，再执行 `swcli daemon restart --attach-existing`。
 
+Windows 桌面可双击安装目录 Scripts 下的 `swcli-tray.exe`，服务监听 `127.0.0.1:18495`。当前会话没有 SOLIDWORKS 时启动可见的专属实例。只有一个时先显示 PID，确认后才允许所有客户端共享该实例。多个实例时拒绝附加。CLI 和 MCP 仍需显式选择附加。
+
+托盘分别显示服务和 SOLIDWORKS 状态。出现“已断开”后，先打开 SOLIDWORKS，再右键选择“重新连接 SOLIDWORKS…”，核对 PID 并确认。重连后重新查询文档 ID。共享操作超时仍须先检查文档并重启服务。
+
 TCP 建连使用独立的 3 秒超时，使 daemon 不存在时能够及时报错，同时不压缩 CAD 操作的执行预算。可用 `--connect-timeout` 覆盖该值；`--request-timeout` 只控制连接建立后的 CAD 操作。
 
 连接、请求和启动超时必须为正数、有限值，且在平台计时器支持范围内。`daemon restart` 会在停止现有服务前检查本地启动条件；参数无效不会关闭正在运行的服务。这是前置检查，不保证随后 COM 启动一定成功。

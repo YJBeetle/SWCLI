@@ -158,6 +158,11 @@ swcli daemon start --tray off --json
 {"tray":"off"}
 ```
 
+The separate native Windows desktop launcher `swcli-tray.exe` prompts before
+sharing a unique existing instance. After a confirmed host disconnect, local
+users can reconnect through **重新连接 SOLIDWORKS…**. Refresh document IDs
+afterwards. MCP cannot confirm the prompt or request a tray reconnect.
+
 Right-click the icon and select **查看状态** to open runtime status; left-click
 does not open a dialog. The menu also offers confirmed daemon stop and hide-icon. Hiding the icon keeps the daemon, SW and documents running. The
 stop action uses the same open-document and attached-user-host protections as

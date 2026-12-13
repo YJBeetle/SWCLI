@@ -580,7 +580,14 @@ disables it under Wine; explicit on/off is forwarded through CLI, MCP manager,
 host utilities and the same-user startup broker. The GUI does not own a COM
 host or run CAD code. Its status/stop commands use the normal daemon protocol;
 stop requires confirmation and retains all existing document/ownership guards.
-No automatic startup, retry or recovery is added. Removing the icon or closing
+The desktop-only launcher prompts before attaching to a unique same-session
+process and otherwise starts a visible owned instance when none exists.
+A local tray on a plain IPv4 loopback listener observes supervisor health.
+Only HostDisconnected with the old worker gone permits confirmed reconnect.
+The supervisor checks the held process handle and COM PID, serializes worker
+replacement with shutdown and rejects calls queued across replacement.
+The daemon replay cache remains in force. Clients must refresh document IDs.
+There is no reconnect RPC or implicit retry. Removing the icon or closing
 MCP cannot stop the daemon. Normal daemon teardown removes its icon. An
 unavailable notification area is a stderr diagnostic in auto mode; explicit on
 fails before SW starts. Explorer restart re-registers the icon on its owner

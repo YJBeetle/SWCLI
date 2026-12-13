@@ -1,4 +1,4 @@
-"""Optional Windows notification icon. All host actions use the daemon protocol.
+"""Optional Windows notification icon. Only the supervisor manages host connections.
 
 The UI owns no COM object or SW process. Destroying its window only removes the
 icon. Windows imports stay inside the backend so Wine/off and POSIX clients do
@@ -61,6 +61,7 @@ def status_text(response, endpoint):
     owner = "daemon 专属" if owned is True else "附加的用户宿主" if owned is False else "未知"
     return "\n".join(("Endpoint: " + endpoint, "Daemon PID: " + str(os.getpid()),
                        "Daemon: " + names.get(state.get("daemon_state"), "未知"),
+                       "SOLIDWORKS 已连接: " + yes_no(state.get("host_connected")),
                        "SOLIDWORKS PID: " + str(state.get("daemon_sw_pid") or "未知"),
                        "宿主归属: " + owner,
                        "SW 窗口可见: " + yes_no(state.get("daemon_sw_visible")),
@@ -103,10 +104,41 @@ class TrayController:
             self._closed.set()
             self._created.set()
 
-    def ready(self):
+    def ready(self, supervisor=None, *, allow_reconnect=False):
+        self._supervisor = supervisor
+        self._allow_reconnect = allow_reconnect and supervisor is not None
         self._ready.set()
         if self._view is not None:
-            self._view.post("ready", None)
+            if supervisor is None:
+                self._view.post("ready", None)
+            else:
+                threading.Thread(target=self._monitor, name="swcli-tray-health", daemon=True).start()
+
+    def _monitor(self):
+        previous = None
+        while not self._closed.is_set():
+            try:
+                health = self._supervisor.health()
+                disconnected = (health.get("recovery_error") or {}).get("code") == "HostDisconnected"
+                if health.get("host_connected"):
+                    label = "已连接"
+                elif disconnected:
+                    label = "已断开"
+                else:
+                    label = "连接异常"
+                state = (label, self._allow_reconnect and disconnected and not health.get("worker_alive"))
+            except Exception:
+                state = ("状态未知", False)
+            if previous != state and not self._closed.is_set():
+                self._view.post("health", state)
+                previous = state
+            self._closed.wait(2)
+
+    def _reconnect(self, pid, verify):
+        if self._closed.is_set():
+            return None
+        self._supervisor.reconnect_existing(pid, verify)
+        return {"success": True, "pid": pid}
 
     def close(self):
         # This never calls manager.stop(), closes documents or terminates SW.
@@ -117,14 +149,20 @@ class TrayController:
             self._thread.join(timeout=2)
 
     def request(self, action):
-        if action not in ("status", "stop"):
+        if action not in ("status", "stop", "reconnect"):
             raise ValueError("unknown tray action")
+        if action == "reconnect" and not getattr(self, "_allow_reconnect", False):
+            return False
         if not self._ready.is_set() or self._closed.is_set() or not self._busy.acquire(False):
             return False
         def perform():
             try:
-                # Exactly one normal protocol request. Refusal/timeout is not retried.
-                result = self._manager.status() if action == "status" else self._manager.stop()
+                if action == "reconnect":
+                    result = _confirm_target(self._reconnect)
+                    if result is None:
+                        return
+                else:
+                    result = self._manager.status() if action == "status" else self._manager.stop()
             except Exception as exc:
                 result = {"success": False, "error": {"code": type(exc).__name__, "message": str(exc)},
                           "outcome_unknown": action == "stop"}
@@ -156,13 +194,14 @@ class Win32TrayView:
     """One window/message pump on its own thread; native calls stay on that thread."""
     CALLBACK = 0x8001
     UPDATE = 0x8002
-    STATUS, STOP, HIDE = 1001, 1002, 1003
+    STATUS, STOP, HIDE, RECONNECT = 1001, 1002, 1003, 1004
 
     def __init__(self, controller):
         self.controller = controller
         self.hwnd = None
         self._messages = queue.Queue()
         self._icon_added = False
+        self._can_reconnect = False
         self._tip = "SWCLI · 启动中"
 
     def post(self, action, value):
@@ -200,6 +239,8 @@ class Win32TrayView:
             g.AppendMenu(menu, c.MF_SEPARATOR, 0, "")
             disabled = c.MF_GRAYED if not self.controller._ready.is_set() or self.controller._busy.locked() else 0
             g.AppendMenu(menu, c.MF_STRING | disabled, self.STATUS, "查看状态")
+            if self._can_reconnect:
+                g.AppendMenu(menu, c.MF_STRING | disabled, self.RECONNECT, "重新连接 SOLIDWORKS…")
             g.AppendMenu(menu, c.MF_STRING | disabled, self.STOP, "停止 daemon…")
             g.AppendMenu(menu, c.MF_SEPARATOR, 0, "")
             g.AppendMenu(menu, c.MF_STRING, self.HIDE, "隐藏图标（保持运行）")
@@ -209,6 +250,8 @@ class Win32TrayView:
                                        x, y, 0, self.hwnd, None)
             if selected == self.STATUS:
                 self.controller.request("status")
+            elif selected == self.RECONNECT:
+                self.controller.request("reconnect")
             elif selected == self.STOP:
                 answer = g.MessageBox(self.hwnd,
                     "停止将影响连接到此 daemon 的所有客户端。\n专属 SW 中有打开的文档时会拒绝停止；附加的用户 SW 会保留。\n\n现在停止 daemon？",
@@ -231,6 +274,14 @@ class Win32TrayView:
             if action == "ready":
                 self._tip = "SWCLI · 正在运行 · " + self.controller.endpoint
                 self._icon(self.gui.NIM_MODIFY)
+            elif action == "health":
+                label, self._can_reconnect = value
+                self._tip = f"SWCLI · 服务运行中 · SOLIDWORKS {label} · {self.controller.endpoint}"
+                self._icon(self.gui.NIM_MODIFY)
+            elif action == "reconnect":
+                message = (f"已连接 SOLIDWORKS（PID {value['pid']}）" if value.get("success")
+                           else str(value["error"]["message"]))
+                self.gui.MessageBox(self.hwnd, message, "SWCLI 重连", self.con.MB_OK)
             elif action == "status":
                 self.gui.MessageBox(self.hwnd, status_text(value, self.controller.endpoint), "SWCLI 状态", self.con.MB_OK)
             elif action == "stop" and not value.get("success"):
@@ -297,3 +348,68 @@ class Win32TrayView:
                 win32gui.DestroyIcon(self.icon)
                 self.icon = None
             win32gui.UnregisterClass(name, instance)
+
+
+def _session(pid):
+    session = ctypes.c_ulong()
+    if not ctypes.windll.kernel32.ProcessIdToSessionId(pid, ctypes.byref(session)):
+        raise ctypes.WinError()
+    return session.value
+
+
+def _candidate():
+    from .host_processes import solidworks_process_ids
+    current = _session(os.getpid())
+    matches = [pid for pid in solidworks_process_ids() if _session(pid) == current]
+    if len(matches) > 1:
+        raise RuntimeError("当前桌面会话有多个 SOLIDWORKS，无法确定连接目标。")
+    return matches[0] if matches else None
+
+
+def _confirm_target(connect, *, launch=None):
+    """Keep the original Windows process handle through consent and COM startup."""
+    import win32api
+    import win32con as c
+    import win32event
+    import win32gui
+    pid = _candidate()
+    if pid is None:
+        if launch is not None:
+            return launch()
+        raise RuntimeError("请先在当前桌面会话打开 SOLIDWORKS。")
+    handle = win32api.OpenProcess(c.SYNCHRONIZE, False, pid)
+    try:
+        def verify():
+            if _candidate() != pid or win32event.WaitForSingleObject(handle, 0) != win32event.WAIT_TIMEOUT:
+                raise RuntimeError("SOLIDWORKS 实例已变化，请重新确认。")
+        verify()
+        answer = win32gui.MessageBox(
+            0, f"连接当前桌面会话的 SOLIDWORKS（PID {pid}）？\n"
+            "所有连接此服务的客户端都能操作该实例，包括修改或关闭文档。停止服务会保留此实例。",
+            "SWCLI", c.MB_YESNO | c.MB_ICONWARNING | c.MB_DEFBUTTON2)
+        if answer != c.IDYES:
+            return None
+        verify()
+        return connect(pid, verify)
+    finally:
+        handle.Close()
+
+
+def desktop_main():
+    """Interactive Windows launcher. CLI and MCP never enter this path."""
+    if sys.platform != "win32" or is_wine():
+        raise SystemExit("swcli-tray requires native Windows")
+    import argparse
+    import win32gui
+    from .daemon.main import configure_parser, run
+    parser = argparse.ArgumentParser()
+    configure_parser(parser)
+    args = parser.parse_args(["serve", "--tray", "on", "--visible", "--host-platform", "windows"])
+    try:
+        result = run(args, desktop=True)
+    except Exception as exc:
+        win32gui.MessageBox(0, str(exc), "SWCLI 启动失败", 0x10)
+        return 1
+    if result:
+        win32gui.MessageBox(0, "启动失败，请检查端口占用和 SOLIDWORKS 状态。已有服务请从原托盘查看。", "SWCLI", 0x10)
+    return result

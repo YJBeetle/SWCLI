@@ -38,7 +38,7 @@ class BackgroundRuntimeTests(unittest.TestCase):
         self.assertIn('"log with spaces.txt"', action.Arguments)
 
     def test_detached_launch_uses_same_windowed_runtime_and_keeps_log(self):
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"LOCALAPPDATA": directory}), mock.patch("swcli.daemon.main.sys.platform", "win32"), mock.patch("swcli.daemon.main.background_python", return_value="runtime/pythonw.exe"), mock.patch("swcli.daemon.main.call_daemon", side_effect=[ConnectionRefusedError(), {"success": True, "result": {"worker_alive": True}}]), mock.patch("swcli.daemon.main.subprocess.Popen") as popen:
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"LOCALAPPDATA": directory}), mock.patch("swcli.daemon.main.sys.platform", "win32"), mock.patch("swcli.daemon.main.background_python", return_value="runtime/pythonw.exe"), mock.patch("swcli.daemon.main.call_daemon", side_effect=[ConnectionRefusedError(), {"success": True, "result": {"worker_alive": True, "host_connected": True}}]), mock.patch("swcli.daemon.main.subprocess.Popen") as popen:
             result = start_daemon(endpoint="127.0.0.1:19000")
             self.assertTrue(result["success"])
             self.assertEqual(popen.call_args.args[0][0], "runtime/pythonw.exe")

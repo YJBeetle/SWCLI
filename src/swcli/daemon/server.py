@@ -818,6 +818,7 @@ class WorkerManager:
         host_platform: str = "windows",
         attach_existing: bool = False,
         startup_reporter: Optional[Callable[[Dict[str, Any]], None]] = None,
+        confirmed_target=None,
     ) -> None:
         self.visible = visible
         self.startup_timeout_seconds = validate_timeout(
@@ -838,7 +839,42 @@ class WorkerManager:
         self._request_cache_bytes = 0
         self._recovery_required: Optional[Dict[str, str]] = None
         self.host: Dict[str, Any] = {}
-        self._start_worker()
+        self._stopping = False
+        self._generation = 0
+        if confirmed_target is None:
+            self._start_worker()
+        else:
+            self._start_confirmed(*confirmed_target)
+
+    def _start_confirmed(self, pid, verify):
+        verify()
+        self.attach_existing = True
+        try:
+            self._start_worker()
+            if (self.host.get("process_id") != pid or self.host.get("owned_by_daemon") is not False
+                    or self.host.get("shared_interactive") is not True or not self._process.is_alive()):
+                raise WorkerStartupError("HostChanged", "SOLIDWORKS 实例与确认目标不符。")
+            verify()
+        except Exception:
+            # An interactive target is never ours to terminate.
+            self.host = {}
+            self._terminate_worker()
+            raise
+
+    def reconnect_existing(self, pid, verify):
+        if not self._lock.acquire(blocking=False):
+            raise RuntimeError("服务正忙，请稍后重新确认。")
+        try:
+            self._refresh_worker_state_locked()
+            if (self._stopping or self._process is not None or self.host_platform != "windows"
+                    or (self._recovery_required or {}).get("code") != "HostDisconnected"):
+                raise RuntimeError("当前状态不允许重连，请查看服务状态。")
+            self.startup_reporter = None
+            self._start_confirmed(pid, verify)
+            self._generation += 1
+            self._recovery_required = None
+        finally:
+            self._lock.release()
 
     def _start_worker(self) -> None:
         self._request_queue = self._context.Queue()
@@ -952,7 +988,10 @@ class WorkerManager:
         self.host = {}
 
     def call(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        generation = getattr(self, "_generation", 0)
         with self._lock:
+            if generation != getattr(self, "_generation", 0) or getattr(self, "_stopping", False):
+                return _error_response(request["request_id"], "HostChanged", "Refresh host status before issuing commands")
             self._refresh_worker_state_locked()
             replay = self._replay_response(request)
             if replay is not None:
@@ -975,7 +1014,10 @@ class WorkerManager:
                 }
                 self._remember_response(request, response)
                 return response
-            if self._process is None or not self._process.is_alive():
+            if self._process is not None and not self._process.is_alive():
+                self._refresh_worker_state_locked()
+                return _error_response(request["request_id"], "WorkerExited", "Check daemon status")
+            if self._process is None:
                 self._start_worker()
             assert self._request_queue is not None
             assert self._response_queue is not None
@@ -1162,6 +1204,7 @@ class WorkerManager:
         with self._lock:
             self._refresh_worker_state_locked()
             if self._process is None:
+                self._stopping = True
                 return _success_response(
                     request["request_id"],
                     {
@@ -1185,6 +1228,7 @@ class WorkerManager:
                 except queue.Empty:
                     self._refresh_worker_state_locked()
                     if self._process is None:
+                        self._stopping = True
                         return _success_response(
                             request["request_id"],
                             {
@@ -1206,16 +1250,19 @@ class WorkerManager:
                 else:
                     self._process = None
                     self.host = {}
+                self._stopping = True
                 return _success_response(
                     request["request_id"],
                     {"stopping": True, "host_already_disconnected": True},
                 )
             if response.get("success"):
+                self._stopping = True
                 self._process.join(timeout=15.0)
             return response
 
     def close(self) -> None:
         with self._lock:
+            self._stopping = True
             self._terminate_worker()
 
 

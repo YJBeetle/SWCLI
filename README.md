@@ -343,6 +343,14 @@ daemon. Typed commands never start or attach to a host implicitly.
 to creating a daemon-owned instance. After an attached host exits, start
 SOLIDWORKS yourself and run `swcli daemon restart --attach-existing`.
 
+On native Windows, open `swcli-tray.exe` for interactive startup on
+`127.0.0.1:18495`. With no local session instance it starts a visible owned
+SOLIDWORKS. With one it asks you to confirm the PID before sharing it with
+all clients. Multiple instances in that session block the action. After
+**HostDisconnected**, open SOLIDWORKS and use **重新连接 SOLIDWORKS…** in the
+tray menu. Confirm again, then refresh document IDs. Shared timeouts still
+require inspection and restart. CLI and MCP retain explicit attachment.
+
 TCP connection establishment has a separate three-second timeout so an absent
 daemon can be reported promptly without reducing the operation budget.
 Override it with `--connect-timeout`; `--request-timeout` controls the CAD

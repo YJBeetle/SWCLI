@@ -323,6 +323,9 @@ def start_daemon(
             return _failure(type(exc).__name__, str(exc))
     else:
         if response.get("success"):
+            health = response.get("result") or {}
+            if not health.get("host_connected") or not health.get("worker_alive") or health.get("recovery_required"):
+                return _failure("HostNotReady", "Check the tray or explicitly restart the disconnected daemon", health=health)
             return {
                 "success": True,
                 "result": {
@@ -395,6 +398,9 @@ def start_daemon(
                 "daemon.health", endpoint=endpoint, timeout_seconds=1.0
             )
             if response.get("success"):
+                health = response.get("result") or {}
+                if not health.get("host_connected") or not health.get("worker_alive") or health.get("recovery_required"):
+                    return _failure("HostNotReady", "Check the tray or explicitly restart the disconnected daemon", health=health)
                 return {
                     "success": True,
                     "result": {
@@ -505,7 +511,7 @@ def restart_daemon(
     )
 
 
-def run(args: argparse.Namespace) -> int:
+def run(args: argparse.Namespace, *, desktop=False) -> int:
     command = args.daemon_command
     if command == "serve":
         try:
@@ -572,13 +578,24 @@ def run(args: argparse.Namespace) -> int:
                                              host_platform=args.host_platform)
             except RuntimeError as exc:
                 raise WorkerStartupError("TrayUnavailable", str(exc)) from exc
-            manager = WorkerManager(
-                visible=args.visible,
-                startup_timeout_seconds=args.startup_timeout,
-                host_platform=args.host_platform,
-                attach_existing=args.attach_existing,
-                startup_reporter=report_startup_host,
-            )
+            def create_manager(target=None):
+                return WorkerManager(
+                    visible=args.visible,
+                    startup_timeout_seconds=args.startup_timeout,
+                    host_platform=args.host_platform,
+                    attach_existing=args.attach_existing or target is not None,
+                    startup_reporter=report_startup_host,
+                    **({"confirmed_target": target} if target is not None else {}),
+                )
+
+            if desktop:
+                from ..windows_tray import _confirm_target
+                manager = _confirm_target(lambda pid, verify: create_manager((pid, verify)),
+                                          launch=create_manager)
+                if manager is None:
+                    return 0
+            else:
+                manager = create_manager()
             server.manager = manager
             print(
                 json.dumps(
@@ -594,7 +611,9 @@ def run(args: argparse.Namespace) -> int:
                 flush=True,
             )
             if tray_controller is not None:
-                tray_controller.ready()
+                tray_controller.ready(manager, allow_reconnect=(
+                    args.host == "127.0.0.1" and args.host_platform == "windows"
+                    and security.context is None))
             server.serve_forever()
         except KeyboardInterrupt:
             pass

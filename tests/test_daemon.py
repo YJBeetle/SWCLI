@@ -983,7 +983,7 @@ class DaemonProtocolTests(unittest.TestCase):
     def test_background_start_is_idempotent(self, call_daemon):
         call_daemon.return_value = {
             "success": True,
-            "result": {"worker_alive": True},
+            "result": {"worker_alive": True, "host_connected": True},
         }
 
         with mock.patch("swcli.daemon.main.sys.platform", "win32"):
@@ -1000,7 +1000,7 @@ class DaemonProtocolTests(unittest.TestCase):
     ):
         call_daemon.side_effect = [
             ConnectionRefusedError("offline"),
-            {"success": True, "result": {"worker_alive": True}},
+            {"success": True, "result": {"worker_alive": True, "host_connected": True}},
         ]
         process = popen.return_value
         process.pid = 4321
@@ -1025,7 +1025,7 @@ class DaemonProtocolTests(unittest.TestCase):
     def test_background_start_forwards_explicit_attach(self, call_daemon, popen):
         call_daemon.side_effect = [
             ConnectionRefusedError("offline"),
-            {"success": True, "result": {"worker_alive": True}},
+            {"success": True, "result": {"worker_alive": True, "host_connected": True}},
         ]
         process = popen.return_value
         process.poll.return_value = None
@@ -1048,7 +1048,7 @@ class DaemonProtocolTests(unittest.TestCase):
     ):
         call_daemon.side_effect = [
             TimeoutError("timed out"),
-            {"success": True, "result": {"worker_alive": True}},
+            {"success": True, "result": {"worker_alive": True, "host_connected": True}},
         ]
         process = popen.return_value
         process.poll.return_value = None

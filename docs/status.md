@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## Windows 托盘专项
+
+`codex/tray-reconnect-1214` 基于 `6ee71244`，由主导者负责整合和清理。桌面启动确认唯一实例、断开状态和本机重连待 Windows 实测与分支 CI。验收需核对 PID、取消、重连后文档身份、停止服务后共享宿主存活。CLI 和 MCP 保持显式附加。
+
 ## 2026-12-14 · 主线交接
 
 独立右视图比例已合入 `6ee71244c44ef2b806e59128dade597d498a8e90`。[候选 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49125180606)、[Windows 专项和完整回归](https://github.com/YJBeetle/SWCLI/actions/runs/49121007476)及[主线普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49129913243)通过。主线另有[完整回归](https://github.com/YJBeetle/SWCLI/actions/runs/49129932857)。
