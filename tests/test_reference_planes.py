@@ -59,7 +59,9 @@ class Host:
         self.SketchManager.InsertSketch = Mock(side_effect=self.insert_sketch)
         self.SketchManager.CreateCircleByRadius = Mock(side_effect=self.circle)
         self.SelectionManager = NS(GetSelectedObjectCount2=lambda mark: len(self.selected),
-                                  GetSelectedObject6=lambda i, mark: self.selected[i - 1].specific)
+                                  GetSelectedObjectType3=lambda i, mark: 4,
+                                  GetSelectedObjectMark=lambda i: 0,
+                                  GetSelectedObject6=lambda i, mark: self.selected[i - 1])
         self.app = NS(RevisionNumber="33.5.0", ActiveDoc=self, IsSame=lambda a, b: int(a is b))
         self.GetBodies2 = Mock(return_value=None)
         for axis in range(3):
@@ -163,6 +165,18 @@ class NativeTests(unittest.TestCase):
         self.host.FeatureManager.InsertRefPlane.assert_called_once_with(8, 0.03, 0, 0.0, 0, 0.0)
         self.assertEqual(self.host.base.selects, [(False, 0)])
         self.result(c.OFFSET, result)
+
+    def test_selection_requires_plane_type_zero_mark_and_feature_identity(self):
+        for method, value in (("GetSelectedObjectType3", 2), ("GetSelectedObjectMark", 1),
+                              ("GetSelectedObjectMark", False),
+                              ("GetSelectedObject6", self.host.base.specific)):
+            with self.subTest(method=method, value=value), patch.object(
+                    self.host.SelectionManager, method, return_value=value):
+                result, _, _ = self.run_op()
+                self.assertFalse(result["ok"])
+                self.assertFalse(result["mutation"]["attempted"])
+                self.host.FeatureManager.InsertRefPlane.assert_not_called()
+                self.assertEqual(self.host.selected, [])
 
     def test_result_mutations_and_request_binding_fail_closed(self):
         from swcli import PROTOCOL_VERSION

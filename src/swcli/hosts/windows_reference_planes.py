@@ -252,10 +252,17 @@ def run(*, app, document, operation, values, expected_stamp, check_live,
             stage = "select-plane"
             owns_selection = True
             require(selected.Select2(False, 0) is True, "exact plane selection failed")
-            require(selection.GetSelectedObjectCount2(-1) == 1 and selection.GetSelectedObjectCount2(0) == 1
-                    and same(app, as_plane(selection.GetSelectedObject6(1, 0)),
-                             as_plane(_com_value(selected, "GetSpecificFeature2"))),
-                    "selected plane/mark does not match the exact target")
+            stage = "verify-plane-selection"
+            require(selection.GetSelectedObjectCount2(-1) == 1 and selection.GetSelectedObjectCount2(0) == 1,
+                    "expected exactly one unmarked selection")
+            kind = selection.GetSelectedObjectType3(1, -1)
+            mark = selection.GetSelectedObjectMark(1)
+            require(type(kind) is int and kind == 4 and type(mark) is int and mark == 0,
+                    "selected plane type or mark differs")
+            # The selection manager returns the feature, not its IRefPlane interface.
+            stage = "verify-plane-feature"
+            require(same(app, selected, selection.GetSelectedObject6(1, -1)),
+                    "selected feature does not match the exact plane")
             ready, _ = guard(app, document, expected_stamp, writing=True, empty=True, selection_count=1)
             require(ready == before, "document changed while selecting plane")
             check_live()
