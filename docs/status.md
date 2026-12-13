@@ -2,6 +2,13 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 · C16 圆周阵列候选
+
+独立分支 `codex/astra-c16-1214` 基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`。
+[C16 产品候选与 Windows 专项](design/circular-pattern-c16.md) 新增精确 25°／总数 3，修复共享 count=3 的结果 schema 冲突，保留 30°／3、45°／2。核心合同集中在圆周独立模块，公共 schema/CLI/SDK 仅最小接入；没有工作流修改。
+
+状态：便携专项及 SDK 生成/严格类型检查通过；全量回归与普通 CI 待本候选提交后记录。未执行原生；完整公开重开定义、孔底/盲深、跨进程轴身份和自然退出证据仍待 Codex。Codex 负责原生调度、复核整合及唯一清理；本分支不合并、不发布、不清理。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。

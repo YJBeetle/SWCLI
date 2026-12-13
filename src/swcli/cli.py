@@ -11,6 +11,7 @@ import sys
 import uuid
 from typing import Any, Dict, Optional, Sequence, Tuple
 
+from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view
 from .hosts import (
@@ -1032,10 +1033,10 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(pattern_parser)
     pattern_parser.add_argument("--json", action="store_true", dest="as_json")
     pattern_parser = feature_commands.add_parser(
-        "circular-pattern", help="pattern the verified blind cut with 30 degrees/3 or 45 degrees/2")
+        "circular-pattern", help=CIRCULAR_PATTERN_DESCRIPTION, description=CIRCULAR_PATTERN_DESCRIPTION)
     pattern_parser.add_argument("feature_id")
     pattern_parser.add_argument("entity_id")
-    pattern_parser.add_argument("--pitch-deg", type=float, required=True, help="30 with 3 instances, or 45 with 2")
+    pattern_parser.add_argument("--pitch-deg", type=float, required=True, help="30/3, 45/2 or candidate 25/3; fixed pitch")
     pattern_parser.add_argument("--total-instances", type=int, required=True, help="total count including the seed")
     add_document_selector(pattern_parser)
     add_lease_token(pattern_parser)

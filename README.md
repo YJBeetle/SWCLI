@@ -916,10 +916,13 @@ The current Windows daemon supports `feature circular-pattern` for the verified
 4 mm diameter, 4 mm deep blind cut centered at (−19, −12) mm in the
 single-solid 60 × 30 × 10 mm fixture.
 Use the registered cut feature ID and the registered vertical axis edge at
-X = −30 mm, Y = −15 mm. The supported pitch/count pairs are **30° with 3 total
-instances** and **45° with 2 total instances**. The total includes the seed.
-Both create instances counterclockwise about global +Z. The request requires an
-explicit document ID, its active lease token, and its current update stamp.
+X = −30 mm, Y = −15 mm. The existing pitch/count pairs are **30° with 3 total
+instances** and **45° with 2 total instances**. This branch also accepts the
+**25° with 3 total instances candidate, pending Windows native acceptance**.
+Only these exact pairs are accepted; the total includes the seed. Instances are
+counterclockwise about global +Z. The request requires an explicit document ID,
+its active lease token, and its current update stamp. See the [C16 candidate boundaries
+and targeted gate](docs/design/circular-pattern-c16.md); portable tests are not native proof.
 
 ```powershell
 swcli feature circular-pattern $seedId $axisEdgeId --pitch-deg 45 --total-instances 2 --document $documentId --if-update-stamp $stamp --lease $lease --json
@@ -929,7 +932,7 @@ The Python SDK exposes `client.feature.circular_pattern(...)`. MCP uses
 `execute` with operation `feature.circular-pattern` and
 `parameters: {"feature_id": "f-…", "entity_id": "e-…", "pitch_deg": 45, "total_instances": 2}`.
 Send the document, update stamp, and lease in the normal request context.
-Use `capabilities` to inspect the two exact combinations. On success, the
+Use `capabilities` to inspect the three exact combinations and candidate notice. On success, the
 receipt echoes the pair and verifies the axis, seed, and hole centers.
 Reusing a request ID with identical inputs replays the original receipt. If a
 write fails, inspect `mutation.may_have_changed` before retrying.
