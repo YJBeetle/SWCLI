@@ -112,8 +112,9 @@ def read_definition(app, document, feature, evidence):
         if not auto:
             # No AccessSelections: absent/rollback-only scope is unsupported.
             count = _integer(get("GetFeatureScopeBodiesCount"), "scope body count")
+            require(count == 1, "explicit scope requires exactly one native body")
             bodies = array(read(data, "FeatureScopeBodies"), "scope bodies", 1)
-            require(count == 1 and _identical(app, bodies[0], body), "explicit scope is not the exact single solid")
+            require(_identical(app, bodies[0], body), "explicit scope is not the exact single solid")
             result["scope_body_count"] = count
     return result
 

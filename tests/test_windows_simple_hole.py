@@ -40,6 +40,19 @@ class NativeTests(unittest.TestCase):
                 self.assertEqual(f.clear_count,0)
                 validate_operation_result(INSPECT,f.public(result))
 
+    def test_invalid_scope_count_stops_before_array_read(self):
+        for count in (-1, 0, 2):
+            with self.subTest(count=count):
+                f = Fixture(True)
+                f.definition.FeatureScope, f.definition.AutoSelect = True, False
+                f.definition.GetFeatureScopeBodiesCount = count
+                with f.patches(), patch.object(native, "read", wraps=native.read) as read:
+                    result, _ = f.inspect()
+                self.assertFalse(result["ok"])
+                raw = result["native_evidence"]["definition_readback"]
+                self.assertEqual(raw["GetFeatureScopeBodiesCount"]["value"], count)
+                self.assertFalse(any(c.args[1] == "FeatureScopeBodies" for c in read.call_args_list))
+
     def test_explicit_scope_requires_consistent_raw_count(self):
         f = Fixture(True)
         f.definition.FeatureScope, f.definition.AutoSelect = True, False
