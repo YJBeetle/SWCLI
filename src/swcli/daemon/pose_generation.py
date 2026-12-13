@@ -1,7 +1,7 @@
 """Worker-local provenance, derived solely from successful public calls.
 
 Unrelated operations can never be rejected by this passive recorder. They
-discard a partial recipe. A loaded assembly cannot enter the recipe.
+discard a partial recipe. Only a previewed generated pair can survive a close cycle.
 """
 from hashlib import sha256
 from pathlib import Path
@@ -23,6 +23,16 @@ _SEQUENCE = ("document.create", "sketch.circle", "feature.extrude", "document.sa
 
 def pending(state, request):
     """Verify the part before opening it too, never trust caller-supplied hashes."""
+    if state and state.get("reopening") == "source" and request["operation"] == "document.list":
+        return state
+    if state and state.get("reopening") in ("source", "assembly"):
+        try:
+            expected = state[state["reopening"] + "_file"][0]
+            if (request["operation"] != "document.open" or Path(request["parameters"]["path"]) != expected
+                    or not _unchanged(state)):
+                return None
+        except (KeyError, TypeError, OSError, RuntimeError, ValueError):
+            return None
     if state and state["step"] == 5 and request["operation"] == "document.open":
         try:
             path = Path(request["parameters"]["path"])
@@ -44,10 +54,18 @@ def record(state, request, result):
         return dict(session=session, part=result["document"]["document_id"], step=1)
     if not state or session != state["session"]:
         return None
+    if state.get("reopening") and state["reopening"] != "ready":
+        return _reopen(state, request, result)
     if op in ("document.list", "document.lease.acquire", "document.lease.release"):
         return state
     i = state["step"]
     doc = result.get("document", {})
+    if (i == 10 and not state.get("reopening") and state.get("baseline") and op == "document.close"
+            and request["document_id"] == doc["document_id"] == state["assembly"]
+            and doc["modified"] is False and doc["update_stamp"] == state["stamp"]
+            and Path(doc["path"]) == state["assembly_file"][0] and result["closed"] is True
+            and result["discard"] is False and _unchanged(state)):
+        return dict(state, reopening="closed")
     if i >= len(_SEQUENCE) or op != _SEQUENCE[i]:
         return None
     if i in (1, 2, 3, 4, 7, 8, 9):
@@ -96,3 +114,50 @@ def advance(state, request, result):
         return record(state, request, result)
     except (KeyError, TypeError, AttributeError, OSError, ValueError, RuntimeError):
         return None
+
+
+def _reopen(state, request, result):
+    """One clean close cycle only, and only after a verified native preview."""
+    phase = state["reopening"]
+    op, p = request["operation"], request["parameters"]
+    doc = result.get("document", {})
+    if phase == "closed":
+        if op == "document.close":
+            if (state.get("source_closed") or request["document_id"] != state["source"]
+                    or doc["document_id"] != state["source"] or doc["modified"] is not False
+                    or result["closed"] is not True or result["discard"] is not False):
+                return None
+            return dict(state, source_closed=True)
+        if op == "document.list" and result["documents"] == [] and result["count"] == 0:
+            return dict(state, reopening="source")
+        if (op == "document.list" and not state.get("source_closed") and result["count"] == 1
+                and len(result["documents"]) == 1 and result["documents"][0]["document_id"] == state["source"]):
+            return state
+        return None
+    if phase == "source" and op == "document.list" and result["documents"] == [] and result["count"] == 0:
+        return state
+    if phase not in ("source", "assembly") or op != "document.open":
+        return None
+    source = phase == "source"
+    path = state[phase + "_file"][0]
+    mode = result["open_mode"]
+    if (p.get("mode") != "resolved" or p.get("read_only") is not source or p.get("configuration")
+            or set(p) - {"mode", "read_only", "configuration", "path"}
+            or Path(p["path"]) != path or Path(doc["path"]) != path
+            or result["api_errors"] != 0 or result["read_only"] is not source
+            or mode["actual"] != "resolved" or mode["actual_read_only"] is not source
+            or mode["view_only"] is not False or doc["modified"] is not False or doc["active"] is not True
+            or doc["type"] != (1 if source else 2) or type(doc["update_stamp"]) is not int
+            or doc["document_id"] in (state["assembly"], state["source"], state["part"], state.get("closed_source"))
+            or not _unchanged(state)):
+        return None
+    if source:
+        return dict(state, reopening="assembly", closed_source=state["source"],
+                    source=doc["document_id"], part_stamp=doc["update_stamp"])
+    if mode["resolved_count"] != 2 or mode["suppressed_count"] or mode["lightweight_count"]:
+        return None
+    return dict(state, reopening="ready", assembly=doc["document_id"], stamp=doc["update_stamp"])
+
+
+def _unchanged(state):
+    return all(fingerprint(state[key][0]) == state[key] for key in ("source_file", "assembly_file"))

@@ -124,9 +124,9 @@ Replay the original ZIP off-line with
 The separate packet audit also checked the pinned source and wheel, parent and
 child identities, grants, process architectures and final task result.
 
-## Public generated-pair candidate
+## Public generated pair
 
-The public route is pending installed-wheel Windows verification. It accepts
+The public route accepts
 one motion on a newly generated pair. It does not take an input assembly,
 a stored digest, an arbitrary matrix or caller claims of generation.
 
@@ -200,4 +200,50 @@ The corrected offline audit replayed 44,034 native events from worker
 outer assembly-mates span 3876 enclosing read span 3877. The earlier
 extrusion had a separate rebuild. The three saves covered the part,
 baseline and moved assembly. Read-only reopen checks passed offline.
-The original ticket remains failed pending a fresh supervised trial.
+The original ticket remains failed.
+
+### Installed wheel trial on the still-open pair
+
+[Hosted run 48998737128](https://github.com/YJBeetle/SWCLI/actions/runs/48998737128)
+at `7b27cd2bc44c3f687d185fbb019744654d3ebc6e` passed the public
+`pose-cylinder` case. Artifact 16628729026 had ZIP SHA-256
+`158786ec148f439b57c5e025b7cb4ce2784abbddf8cdea041bca56904144f35a`.
+The audit confirmed CLI, SDK and MCP previews, one CLI move, three saves,
+a read-only reopen of the moved assembly and CAD and daemon exits of 0.
+This run kept the baseline assembly open until the move.
+
+### Candidate for reopening before the move
+
+Windows verification is pending. After the first preview above, release
+the lease, close the clean baseline assembly without discard and close
+the source if still listed. Confirm an empty catalog with `document list`.
+On the same worker in the same session, open the exact generated part
+with `--mode resolved --read-only`, then the exact generated baseline
+assembly with `--mode resolved` for writing. Do this only once. Acquire
+a new lease and preview using the new document ID and stamp. Use only
+the fresh ticket for the move. Save to a new assembly path.
+
+The worker checks both file identities and hashes, configurations and
+the original component references against the two native instances.
+The old move ticket cannot authorize the new document. Restarting the
+worker, supplying a copy or opening an arbitrary assembly gives no
+generation history. The fixed transform, second instance, geometry,
+mate and selection restrictions remain in effect.
+
+The supervised entry point requires an explicitly authorized first
+manual full run of `solidworks-e2e` on `codex/v03-pose-x64-1213`.
+Install the single approved wheel in `$env:RUNNER_TEMP/swcli-dist` and
+its dependencies including MCP 1.30 or newer within 1.x. Supply the
+independently checked lowercase wheel digest in `$wheelSha`.
+
+```powershell
+$env:POSE_GRANT = 'pose-cylinder-reopen-once'
+$env:SWCLI_NATIVE_PROFILE = 'full'
+python -IB scripts/ci/verify-pose-reopen-hosted.py --execute $env:GITHUB_SHA $wheelSha
+```
+
+Preserve `pose-reopen-once.json` and the sibling `pose-cylinder-reopen`
+directory from runner temp even after the first failure. Do not retry.
+The successful archive can be audited offline from the same checkout
+with `python -IB scripts/ci/verify-pose-reopen-hosted.py --audit <pose-cylinder-reopen-directory> <head> <run-id> <wheel-sha256>`.
+A private transform trial alone cannot qualify this public route.

@@ -53,19 +53,23 @@ def _pair(app, document, part, source, part_stamp, names, moved):
     return pair
 
 
-def _check_refs(app, document, pair):
+def _check_refs(app, document, pair, previous=None):
     interfaces = mates.OfficialInterfaces(app)
     interfaces.check_resolver()
     extension = interfaces.bind(mates.read(document, "Extension"), "IModelDocExtension")
+    refs = []
     for index, item in enumerate(pair):
         raw = _reference_bytes(mates.read(extension, "GetPersistReference3", item.native))
         item.facts["reference_sha256"] = hashlib.sha256(raw).hexdigest()
-        resolved = _resolve(extension, raw, stage="component-pose")
-        require(mates.unique_index(app, resolved, [c.native for c in pair], "instance reference") == index,
-                "wrong resolved instance")
+        refs.append(raw)
+        for old, ref in enumerate([raw] if previous is None else [raw, previous[index]]):
+            resolved = _resolve(extension, ref, stage="component-pose-prior" if old else "component-pose")
+            require(mates.unique_index(app, resolved, [c.native for c in pair], "instance reference") == index,
+                    "wrong resolved instance")
+    return tuple(refs)
 
 
-def observe(app, document, part, path, source, part_stamp, names, *, stamp, moved=False, capture=None):
+def observe(app, document, part, path, source, part_stamp, names, *, stamp, moved=False, capture=None, baseline=None, references=None):
     configuration = None
 
     def active():
@@ -82,11 +86,18 @@ def observe(app, document, part, path, source, part_stamp, names, *, stamp, move
     pair = _pair(app, document, part, source, part_stamp, names, moved)
     for item in pair:
         _cylinder(app, item.native, item.facts["name"])
-    _check_refs(app, document, pair)
+    if baseline is not None:
+        require(configuration == baseline["configuration"] and
+                [item.facts["state"]["configuration"] for item in pair] == baseline["sources"],
+                "reopened configuration changed")
+    prior = None if baseline is None else baseline["references"]
+    _check_refs(app, document, pair, prior)
     features, _ = mates._mate_features(app, document, active)
     require(not features, "mated assembly")
     late = _pair(app, document, part, source, part_stamp, names, moved)
-    _check_refs(app, document, late)
+    raw = _check_refs(app, document, late, prior)
+    if references is not None:
+        references.extend(raw)
     for old, current in zip(pair, late):
         require(old.facts == current.facts and mates.same(app, old.native, current.native), "instance drift")
     active()

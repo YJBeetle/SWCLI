@@ -7,6 +7,7 @@ from .assembly_mate_mutation_public import _save_as, _saved
 from .assembly_target_public_plan import digest, durable, require
 
 CASE = "pose-cylinder"
+REOPEN_CASE = "pose-cylinder-reopen"
 PREVIEW = "assembly.pose.preview"
 MOVE = "assembly.pose.move"
 RECIPE = dict(radius_mm=4, depth_mm=10, centers_z_mm=[0, 30], root_delta_mm=[5, -2, 1], turn_z_deg=90)
@@ -48,7 +49,43 @@ def _preview(run, transport, doc, lease):
     return raw["result"]["snapshot_id"]
 
 
-def run(run):
+def _rebind(run, doc, source, part, baseline, before):
+    lease = _command(run, "old-lease", ["document","lease","acquire","--ttl-seconds","600"],
+                     "document.lease.acquire", dict(ttl_seconds=600), doc=doc)["lease"]["lease_id"]
+    active, = [item for item in run.cli("old-active", ["document","list"], operation="document.list")["documents"]
+               if item["document_id"] == doc["document_id"] and item["active"]]
+    old = _command(run,"old-preview",["assembly","pose","preview","--target",TARGET],PREVIEW,
+                   dict(target=TARGET),doc=active,stamp=active["update_stamp"],lease=lease)
+    _match(old["transform"], FINAL)
+    _command(run,"old-release",["document","lease","release",lease],"document.lease.release",{},lease=lease)
+    run.close("baseline-close", active)
+    _close_source_after(run,"baseline",source)
+    run.catalog("baseline-empty", ())
+    require(before == [digest(part), digest(baseline)], "generated files changed while closing")
+    pair = []
+    for label, file, readonly in (("writer-source",part,True), ("writer-assembly",baseline,False)):
+        argv = ["document","open",str(file),"--mode","resolved"] + (["--read-only"] if readonly else [])
+        result = _command(run,label,argv,"document.open",
+                          dict(path=str(file),read_only=readonly,configuration="",mode="resolved"))
+        _opened(result, readonly, str(file))
+        pair.append(result["document"])
+    require(len({item["document_id"] for item in (source,doc,*pair)}) == 4
+            and before == [digest(part),digest(baseline)], "writer identity or files differ")
+    return pair[0], pair[1], old["snapshot_id"]
+
+
+def _opened(value, readonly, path):
+    mode, doc = value["open_mode"], value["document"]
+    require(value["api_errors"] == 0 and doc["path"].casefold() == path.casefold()
+            and mode["actual"] == "resolved" and mode["actual_read_only"] is value["read_only"] is readonly
+            and doc["active"] is True and doc["modified"] is mode["view_only"] is False
+            and doc["type"] == (1 if readonly else 2), "wrong writer open")
+    if not readonly:
+        require(mode["resolved_count"] == 2 and mode["suppressed_count"] == mode["lightweight_count"] == 0,
+                "writer assembly unresolved")
+
+
+def run(run, *, reopen=False):
     work = run.output/"work"
     work.mkdir()
     require(work.resolve().parent == run.output.resolve() == run.args.output.resolve()/"parent",
@@ -78,6 +115,8 @@ def run(run):
     _save_as(run, "baseline-save", doc, baseline)
     before = [digest(part), digest(baseline)]
     durable(run.output/"before.json", before)
+    if reopen:
+        source, doc, closed_ticket = _rebind(run,doc,source,part,baseline,before)
     lease = _command(run, "lease", ["document","lease","acquire","--ttl-seconds","600"],
                      "document.lease.acquire", dict(ttl_seconds=600), doc=doc)["lease"]["lease_id"]
     doc, = [item for item in run.cli("active", ["document","list"], operation="document.list")["documents"]
@@ -91,8 +130,13 @@ def run(run):
             argv.extend(["--snapshot-id",token])
             params["snapshot_id"] = token
         return _command(run,label,argv,MOVE if token else PREVIEW,params,doc=doc,stamp=expected_stamp,
-                        lease=lease,expected=int(label in NEGATIVE))
+                        lease=lease,expected=int(label in NEGATIVE or label == "closed-ticket"))
 
+    if reopen:
+        refusal = command("closed-ticket", token=closed_ticket)
+        request_id = run.report["requests"]["closed-ticket"]
+        response = json.loads((run.output/"wire"/request_id/"response.bin").read_bytes())
+        _check_refusal("closed-ticket", request_id, response, refusal, "AssemblyTargetStale")
     command("pose-fixed", names[0])
     old = _preview(run, "sdk", doc, lease)
     _preview(run, "mcp", doc, lease)
@@ -173,6 +217,9 @@ def audit_trace(parent, report):
     operations = _wire_operations(parent, labels)
     stack, seen, boundaries = [], set(), []
     pid = None
+    reopening = report.get("case") == REOPEN_CASE
+    prior_resolutions = {}
+    timeline = []
     setter, save, rebuild = "IComponent2.Transform2.set", "IModelDocExtension.SaveAs3", "EditRebuild3"
     for offset, row in enumerate(_native_events(parent/"daemon.stderr")):
         worker, request, operation = row["worker_pid"], row["request_id"], row["operation"]
@@ -189,15 +236,19 @@ def audit_trace(parent, report):
                 require(seq == 0 and stage == "operation" and name == operation
                         and request not in seen, "invalid native operation start")
                 seen.add(request)
+                timeline.append(label)
                 next_seq = 0
             else:
                 require(stage != "operation" and key[:2] == stack[0][:2], "cross-request native call")
             require(seq == next_seq, "duplicate or missing native sequence")
             next_seq += 1
+            if stage == "component-pose-prior" and name == "IModelDocExtension.GetObjectByPersistReference3":
+                require(not any(b[3] == setter for b in boundaries), "prior identity checked too late")
+                prior_resolutions[label] = prior_resolutions.get(label, 0) + 1
             stack.append(key)
         else:
             require(stack and stack.pop() == key, "unpaired or crossed native trace")
-            require(phase == "end" or (phase == "error" and seq == 0 and label in NEGATIVE),
+            require(phase == "end" or (phase == "error" and seq == 0 and (label in NEGATIVE or reopening and label == "closed-ticket")),
                     "unexpected native error")
         if name in (setter, save, rebuild):
             boundaries.append((label, operation, stage, name, phase, offset))
@@ -220,6 +271,13 @@ def audit_trace(parent, report):
     require([entry[:-1] for entry in boundaries] == expected, "unexpected pose write or rebuild trace")
     offsets = [entry[-1] for entry in boundaries if entry[0] == "move" and entry[3] == rebuild]
     require(offsets == list(range(offsets[0], offsets[0] + 4)), "expected direct nested rebuild read")
+    if reopening:
+        require(prior_resolutions == {key:8 for key in ("sdk","mcp","preview","move")},
+                "missing prior reference resolution on reopened assembly")
+        order = ["baseline-save","old-lease","old-preview","old-release","baseline-close","baseline-empty",
+                 "writer-source","writer-assembly","lease","closed-ticket","sdk","mcp","preview","move",
+                 "moved-save","close-moved","reader-source","reader-assembly","reader-targets","reader-mates"]
+        require([label for label in timeline if label in order] == order, "unexpected rebind sequence")
     return dict(setters=1, saves=3)
 
 
@@ -299,6 +357,56 @@ def audit(parent, report, result):
     _match(preview["transform"], FINAL)
     lease = result("lease")["lease"]["lease_id"]
     doc = result("new-assembly")["document"]["document_id"]
+    if report.get("case") == REOPEN_CASE:
+        old = result("old-preview")
+        _match(old["transform"], FINAL)
+        old_lease = result("old-lease")["lease"]["lease_id"]
+        close = result("baseline-close")
+        baseline = result("baseline-save")["document"]
+        source = result("writer-source")
+        opened = result("writer-assembly")
+        _opened(source, True, result("part-save")["document"]["path"])
+        _opened(opened, False, baseline["path"])
+        reopened = opened["document"]["document_id"]
+        require(len({doc, reopened, result("source")["document"]["document_id"],
+                     source["document"]["document_id"]}) == 4 and old_lease != lease
+                and doc == baseline["document_id"] == old["document"]["document_id"] == close["document"]["document_id"]
+                and close["closed"] is True and close["discard"] is False and close["document"]["modified"] is False
+                and result("baseline-empty")["documents"] == []
+                and opened["document"]["update_stamp"] == preview["update_stamp"]
+                and old["snapshot_id"] not in [*tokens,preview["snapshot_id"]], "rebind receipt differs")
+        def bind(label, operation, params, document=None, stamp=None, lease_id=None):
+            wire = parent/"wire"/report["requests"][label]/"request.bin"
+            submitted = json.loads(wire.read_bytes())
+            require(submitted["operation"] == operation and _same_json(submitted["parameters"], params)
+                    and submitted.get("document_id") == document and submitted.get("lease_id") == lease_id
+                    and submitted.get("expected_update_stamp") == stamp, "wrong rebind request: " + label)
+
+        bind("old-lease", "document.lease.acquire", dict(ttl_seconds=600), doc)
+        bind("old-preview", PREVIEW, dict(target=TARGET), doc, old["update_stamp"], old_lease)
+        bind("old-release", "document.lease.release", {}, lease_id=old_lease)
+        bind("baseline-close", "document.close", dict(discard=False), doc)
+        bind("baseline-empty", "document.list", {})
+        for label, item, ro in (("writer-source",source,True),("writer-assembly",opened,False)):
+            bind(label, "document.open", dict(path=item["document"]["path"], mode="resolved",
+                                               read_only=ro, configuration=""))
+        bind("lease", "document.lease.acquire", dict(ttl_seconds=600), reopened)
+        bind("moved-save", "document.save-as", dict(output=result("moved-save")["output"]),
+             reopened, changed["update_stamp"], lease)
+        require(result("moved-save")["document"]["document_id"] == reopened
+                and result("reader-assembly")["document"]["document_id"] not in (doc, reopened)
+                and result("reader-assembly")["document"]["path"] == result("moved-save")["output"],
+                "final reader differs")
+        rid = report["requests"]["closed-ticket"]
+        wire = parent/"wire"/rid
+        request = json.loads((wire/"request.bin").read_bytes())
+        require(request["operation"] == MOVE and request["document_id"] == reopened and request["lease_id"] == lease
+                and request["expected_update_stamp"] == preview["update_stamp"]
+                and request["parameters"] == dict(target=TARGET, snapshot_id=old["snapshot_id"]),
+                "old ticket not exercised against the new document")
+        _check_refusal("closed-ticket", rid, json.loads((wire/"response.bin").read_bytes()),
+                       result("closed-ticket"), "AssemblyTargetStale")
+        doc = reopened
     for label in ("sdk", "mcp", "preview", "move", *NEGATIVE):
         request = json.loads((parent/"wire"/report["requests"][label]/"request.bin").read_bytes())
         expected = dict(target="cylinder-1" if label == "pose-fixed" else TARGET)

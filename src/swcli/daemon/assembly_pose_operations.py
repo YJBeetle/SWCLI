@@ -34,7 +34,7 @@ def _pair(context, entry, values):
             and native.read(app, "RevisionNumber") == "33.5.0" and native.read(app, "GetDocumentCount") == 2,
             "pose requires an owned hidden 33.5.0 worker containing only the generated pair")
     recipe = getattr(context.documents, "pose_generation", None)
-    require(recipe and recipe["step"] == 10 and recipe["assembly"] == entry.document_id
+    require(recipe and recipe["step"] == 10 and recipe.get("reopening") in (None, "ready") and recipe["assembly"] == entry.document_id
             and recipe["session"] == context.session_id and recipe["names"][1] == values["target"]
             and recipe["stamp"] == context.expected_update_stamp and registry.mate_mutation_generation == 0,
             "expected this session's newly generated free pair")
@@ -79,20 +79,28 @@ def run(context, values):
         part, path, source, part_stamp, names = _pair(context, entry, values)
         recipe = context.documents.pose_generation
         params = (app, entry.document, part.document, path, source, part_stamp, names)
-        before = host.observe(*params, stamp=context.expected_update_stamp)
+        rebound = recipe.get("reopening") == "ready"
+        baseline = recipe["baseline"] if rebound else None
+        if rebound:
+            require(context.lease_id != baseline["lease"], "new assembly lease required")
+        before = host.observe(*params, stamp=context.expected_update_stamp, baseline=baseline)
         if not preview:
             require(before == previous[3], "preview inventory changed")
         detached = host.candidate(app)
         pair = []
         require(_pair(context, entry, values)[0] is part, "source registry changed before commit")
         host.verify_candidate(detached)
-        require(host.observe(*params, stamp=context.expected_update_stamp, capture=pair) == before, "late pose drift")
+        references = []
+        require(host.observe(*params, stamp=context.expected_update_stamp, capture=pair,
+                             baseline=baseline, references=references) == before, "late pose drift")
         _verify_files(recipe)
         live()
         stamp = context.expected_update_stamp
         transform = list(pose.FINAL)
         if not preview:
             require(time.monotonic() < previous[2], "move ticket expired")
+            # No second write generation after a failed or unknown attempt.
+            recipe.pop("baseline", None)
             reg.consume_mate_mutation_snapshot()
             transform, stamp = host.apply(params, detached, dict(stamp=stamp, facts=before),
                                           receipt["mutation"], pair)
@@ -106,6 +114,10 @@ def run(context, values):
         _verify_files(recipe)
         live()
         if preview:
+            if not rebound:
+                recipe["baseline"] = dict(configuration=before["configuration"], lease=context.lease_id,
+                                          references=tuple(references),
+                                          sources=[c["state"]["configuration"] for c in before["components"]])
             reg.pose_ticket = (token, binding, time.monotonic()+120, before)
         return result
     except Exception as error:
