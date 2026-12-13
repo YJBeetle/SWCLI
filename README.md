@@ -102,9 +102,10 @@ workspaces. See [TLS authentication and file transfer](src/swcli/skills/swcli/re
 
 The development branch adds bounded read-only face/edge persistence with `entity reference-create` / `entity reference-resolve`. Saved path/configuration scope and complete native topology correspondence are required; existing short-ID expiry remains. See [scope and native calibration boundaries](docs/design/topology-references.md).
 
-The development CLI, SDK and MCP share a length edit for specific models generated in the current session. Save separately to keep the changes.
+The development CLI, SDK and MCP share two edits for specific models generated in the current session. Save separately to keep the changes.
 
 - [Two-line sketch](docs/design/line-constraints.md) — After `sketch line-constraints`, use `sketch line-length` to add a horizontal driving dimension and set it to 11 mm. The operation refuses to edit if the dimension input prompt is enabled. After reopening, get a fresh sketch ID with `sketch list` and check it with `sketch line-length-inspect`.
+- [Independent right view](docs/design/drawing-view-public.md) — Use the snapshot from `drawing view position` for either `drawing view move` or `drawing view scale`. Scaling changes the view from 2:1 to 1:1 and keeps the sheet at 2:1. A read-only reopen allows verification without issuing a write ticket.
 
 Check a front rectangle or polygon extrusion plan or a text property plan offline with
 `swcli batch-check PLAN.json --json` or [Python `check_batch`](docs/design/batch-check.md).

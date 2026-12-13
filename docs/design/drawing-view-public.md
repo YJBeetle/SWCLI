@@ -126,3 +126,20 @@ Only a successful writer with natural CAD and daemon exits of 0 permits
 the independent reader. The reader checks the saved view, unchanged files
 and rejection of the three-view query. Preserve the output directory and,
 if interrupted, its sibling `public-view-move-reader`.
+
+## Public scale verification
+
+[The first hosted attempt](https://github.com/YJBeetle/SWCLI/actions/runs/49111848543)
+stopped before CAD startup because the runner defaulted to Python 3.12.10.
+[Run 49121007476](https://github.com/YJBeetle/SWCLI/actions/runs/49121007476)
+selected CPython 3.14 x64 before installing the wheel. Its dedicated trial
+used commit `da353b3bcaf3e17884904772a0c8071dee822606`. Only the workflow
+differs from the product candidate `0584c1882e30330609fb8de96316e967813ac8d6`.
+
+CLI, SDK and MCP each changed a generated right view from inherited 2:1 to
+independent 1:1. The sheet remained at 2:1. The trace contains three scale
+writes. Each stale request was refused. A fresh CAD instance checked the
+saved drawings read-only. Both CAD instances and both daemons exited with
+code 0 without forced cleanup. This covers the dedicated scale step only.
+The trial archive (artifact 16680440065) has SHA-256
+`4dc63290768e79e0bbe8b8b1284e1213ec0a0e1e96ecc73bce60667ccd818bc5`.

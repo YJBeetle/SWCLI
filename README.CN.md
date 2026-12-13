@@ -43,9 +43,10 @@ SWCLI 目前处于 pre-alpha 阶段，但已实现带版本的本地协议、常
 
 开发分支新增只读、已保存路径/配置限定的 face/edge 持久引用：`entity reference-create` / `entity reference-resolve`。它要求完整拓扑可唯一对应，保留原短 ID 失效规则；不承诺任意修改后继续稳定。见[范围与原生校准边界](docs/design/topology-references.md)。
 
-开发版的线长编辑操作仅适用于当前会话新建的指定几何。CLI、Python SDK 和 MCP 共用相同的限制，修改后须另行保存。
+开发版的两个编辑操作仅适用于当前会话新建的指定几何。CLI、Python SDK 和 MCP 共用相同的限制，修改后须另行保存。
 
 - [双线草图](docs/design/line-constraints.md)先用 `sketch line-constraints` 创建，再用 `sketch line-length` 添加水平驱动尺寸并改为 11 mm。若 SOLIDWORKS 开启了创建尺寸时的数值输入提示，操作会拒绝执行。保存重开后用 `sketch list` 重新获取草图 ID，再用 `sketch line-length-inspect` 读回。
+- [工程图独立右视图](docs/design/drawing-view-public.md)先用 `drawing view position` 取得快照，再选择 `drawing view move` 或 `drawing view scale` 其中一项。比例操作将视图从 2:1 改为 1:1，图纸仍为 2:1。只读重开后可核对视图，不能取得写入票据。
 
 用 `swcli batch-check PLAN.json --json` 或 [Python `check_batch`](docs/design/batch-check.md)
 离线检查矩形拉伸或文本属性计划。无需打开文档或取得租约，预检不发送请求。
