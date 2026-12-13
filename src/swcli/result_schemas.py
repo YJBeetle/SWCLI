@@ -2351,6 +2351,9 @@ for _preference_operation in _DOCUMENT_PREFERENCE_OPERATIONS:
 def operation_result_schema(name: str) -> Dict[str, Any]:
     """Describe response.result; dispatch failures can instead have no result."""
 
+    if name == "feature.revolve-cut":
+        from .revcut import result_schema
+        return result_schema(DOCUMENT, ERROR)
     if name.startswith("workspace."):
         from .workspace import result_schema
         return result_schema(name)

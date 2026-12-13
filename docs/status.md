@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-14 · R13 RevCut 候选（未原生验收）
+
+独立分支 `codex/astra-r13-1214` 基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`。已实现[产品候选与 Windows 专项](design/revcut-candidate.md)：CLI/SDK/MCP 的严格上下文合同、私有单次 RevCut 创建与定义回读、负控和 writer/reader 脚本。公开创建因切除校准缺失保持 `RevCutNotCalibrated`，零激活/零选择/零创建；未增加菜单覆盖。便携测试不代表原生通过。Codex 负责原生调度、独立复核、整合和唯一清理；本分支不修改工作流、不派发原生、不合 main、不发布、不清理。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。

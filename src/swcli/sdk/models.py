@@ -6193,4 +6193,41 @@ class AssemblyReferenceCompareResult(_AssemblyReferenceCompareResultRequired, to
     correspondence: List[AssemblyReferenceCompareResultCorrespondenceItem]
 
 
+class FeatureRevolveCutParameters(TypedDict):
+    sketch_id: str
+    expected_profile_mm: List[float]
+    axis_mm: List[float]
+    angle_deg: Literal[90]
+
+
+class FeatureRevolveCutResultMutation(TypedDict):
+    attempted: Literal[False]
+    creation_returned: Literal[False]
+    may_have_changed: Literal[False]
+
+
+class FeatureRevolveCutResultError(TypedDict):
+    type: Literal['RevCutNotCalibrated']
+    message: str
+
+
+class _FeatureRevolveCutResultRequired(TypedDict):
+    ok: Literal[False]
+    action: Literal['feature.revolve-cut']
+    sketch_id: str
+    expected_profile_mm: List[float]
+    axis_mm: List[float]
+    angle_deg: Literal[90]
+    mutation: FeatureRevolveCutResultMutation
+    cleanup_errors: List[str]
+    native_execution_verified: Literal[False]
+    full_acceptance_eligible: Literal[False]
+    error: FeatureRevolveCutResultError
+
+
+class FeatureRevolveCutResult(_FeatureRevolveCutResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+
+
 DocumentAnnotationFontResultFont = DocumentFontScopesResultFontsDimensions

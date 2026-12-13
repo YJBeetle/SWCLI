@@ -2570,6 +2570,20 @@ def feature_sheet_metal_base_flange(context: OperationContext, values: Dict[str,
 
 
 @_register_handler
+def feature_revolve_cut(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_revcut import create_revcut_windows_with_handle
+
+    if context.documents is None or context.entry is None:
+        raise RuntimeError("document registry is unavailable")
+    sketch = context.documents.resolve_sketch(context.entry, values["sketch_id"])
+    result, _ = create_revcut_windows_with_handle(
+        app=context.app, document=context.entry.document, sketch_feature=sketch,
+        expected_profile_mm=values["expected_profile_mm"], axis_mm=values["axis_mm"], angle_deg=values["angle_deg"])
+    result["sketch_id"] = values["sketch_id"]
+    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+
+
+@_register_handler
 def feature_revolve(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_revolves import create_revolve_windows_with_handle
 

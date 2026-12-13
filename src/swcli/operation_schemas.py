@@ -1267,6 +1267,17 @@ OPERATION_CATALOG.update({
     ),
 })
 
+from . import revcut
+OPERATION_CATALOG[revcut.OPERATION] = _operation(
+    revcut.OPERATION, revcut.parameters(), required=tuple(revcut.parameters()),
+    document_id="required", expected_update_stamp="required", lease_id="required",
+    description=revcut.DESCRIPTION,
+    parameter_conditions=[{"properties": {
+        "expected_profile_mm": {"const": list(revcut.BOUNDS)},
+        "axis_mm": {"const": list(revcut.AXIS)},
+    }}],
+)
+
 OPERATION_SCHEMAS = {name: spec.parameters for name, spec in OPERATION_CATALOG.items()}
 OPERATIONS = tuple(OPERATION_CATALOG)
 
@@ -1376,7 +1387,7 @@ def validate_operation_request(
         raise ValueError(f"{operation} requires {', '.join(missing)}")
     if operation in (
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
-        "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
+        "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange", revcut.OPERATION,
         "sketch.line-constraints", "sketch.line-length",
         WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, *drawing_view.OPERATIONS,
     ):
@@ -1394,6 +1405,8 @@ def validate_operation_request(
             raise ValueError("constraint inspection requires explicit document_id")
         if expected_update_stamp is not None and (type(expected_update_stamp) is not int or expected_update_stamp < 0):
             raise ValueError("constraint inspection requires a nonnegative integer update stamp")
+    if operation == revcut.OPERATION:
+        revcut.validate_intent(parameters["expected_profile_mm"], parameters["axis_mm"], parameters["angle_deg"])
     if operation == "feature.cut-extrude":
         resolve_cut_termination(parameters)
     if operation == SET_PRECISION and type(parameters["value"]) is not int:

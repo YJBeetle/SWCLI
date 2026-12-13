@@ -30,6 +30,8 @@
 - 可离线[检查计划](design/batch-check.md)、[预览草图](design/batch-sketch-preview.md)、[计算双孔板参数](design/plan-plate.md)。离线检查不能证明模型可在 CAD 中生成。
 - 下一步扩展可组合的特征序列，核对计划值、实际测量值和保存重开后的读数。
 
+- [R13 旋转切除候选](design/revcut-candidate.md)已有三路合同、单次原生候选及 Windows 专项脚本；切除校准和全局几何证据尚缺，公开创建保持拒绝，不计入已支持范围。
+
 ## 如何更新
 
 每次扩大范围时，记录输入限制、拒绝案例、Windows 原生验证结果及对应提交。公开操作要覆盖 CLI、SDK 和 MCP。原生验收与 CI 通过后再合入，随合并更新本页及专项记录。发版单独安排。

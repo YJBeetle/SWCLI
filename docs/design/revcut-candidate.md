@@ -1,0 +1,92 @@
+# R13 · 90° 旋转切除产品候选
+
+## 当前结论
+
+本候选基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，分支 `codex/astra-r13-1214`。已经实现产品侧 CLI、Python SDK、MCP 合同、独立 Windows 单次创建候选与可执行专项，而不是只有离线验收设计。**尚无 RevCut 原生校准证据，公开写入保持关闭；不能作为已支持菜单能力、可合主线或可发布的证明。**本轮只运行便携测试和普通分支 CI，不启动 CAD、不派发原生。
+
+独立模块：
+
+- [`revcut.py`](../../src/swcli/revcut.py)：固定输入、公开拒绝结果 schema、有符号体积/面积/质心判据。
+- [`windows_revcut.py`](../../src/swcli/hosts/windows_revcut.py)：公开零 COM 调用拒绝；私有单次 `FeatureRevolve2(IsCut=True)` 候选、切除专用定义读回、准确部分对象与首错保留。
+- [`test_revcut.py`](../../tests/test_revcut.py)：产品合同、三路转发、daemon 更新戳/租约/草图身份守卫和私有写前/写后负控。
+- [`Windows 专项`](../../scripts/ci/verify-revcut-candidate.py)：真实 Windows 上的独占 writer/reader 两进程有限探针；本轮未运行。
+
+## 公开合同（当前只拒绝）
+
+操作 `feature.revolve-cut`，对应 CLI `feature revolve-cut`、SDK `client.feature.revolve_cut`，MCP 通用 `execute` 的 operation 同名；不改变既有 `feature.revolve` 或 `feature.set-revolve-angle` 的语义。
+
+必填：准确 `document_id`、非负整数 `expected_update_stamp`、准确有效 `lease_id`，以及：
+
+| 参数 | 唯一候选范围 |
+| --- | --- |
+| `sketch_id` | 已注册的该文档独立草图短句柄 |
+| `expected_profile_mm` | `[2, -5, 12, 15]` |
+| `axis_mm` | `[0, -5, 0, 15]`，保持有序 +Y |
+| `angle_deg` | 90，不接受弧度输入、布尔、NaN/Inf、负角或其他角度 |
+
+CLI 示例（句柄和戳须替换为本次会话真实值）：
+
+```sh
+swcli feature revolve-cut s-ab12cd --expected-profile-mm 2 -5 12 15 --axis-mm 0 -5 0 15 --angle-deg 90 --document d-ab12cd --if-update-stamp 12 --lease l-abcdefghjkmn --json
+```
+
+```python
+response = client.feature.revolve_cut(
+    sketch_id="s-ab12cd", expected_profile_mm=[2, -5, 12, 15],
+    axis_mm=[0, -5, 0, 15], angle_deg=90,
+    document_id="d-ab12cd", expected_update_stamp=12, lease_id="l-abcdefghjkmn",
+)
+```
+
+当前合法请求经过文档、戳、租约、草图归属校验后返回 `RevCutNotCalibrated`。未知参数或错误输入在请求阶段拒绝；过期上下文保留原有错误。无临时激活、无选择、无原生创建、无实体句柄退役。公开结果 schema 不允许 `ok=true`、原生已验证、完整验收通过或任何 mutation=true。不提供 force、环境变量或参数解锁。
+
+这使公开合同可测试、可发现，但不代表公开原生建模已经完成。后续开放需要新的经审核提交，不能仅因为机器 revision 是 33.5.0 就开放。
+
+## 私有原生候选
+
+冻结夹具：标准 Front 上上述偏轴闭合矩形、两条构造对角线和唯一 +Y 构造轴；已有一个半径 15 mm、轴向 y=-10 至 20 mm 的圆柱。目标是 +X 朝 -Z 的四分之一扇环内腔。预建草图不是公开任意草图创建能力。
+
+候选要求 native Windows 33.5.0 与安装 TLB 常数一致；文档已激活、可写、非草图编辑、单配置、空选择、无原生 UI 命令、准确未吸收草图、内置 Front 身份、完整矩形拓扑、唯一有序构造轴、一个含隐藏枚举的 solid 且无其他体；写前再比较状态与目标体。母体质量属性是必要检查，不被宣称为任意 B-rep 的唯一形状证明。
+
+只调用一次 `FeatureRevolve2`：solid=True、thin=False、IsCut=True、ReverseDir=False、单方向、角度 π/2、方向2为0、Merge=False、UseFeatScope=False、UseAutoSelect=False。准确 profile mark0 与轴 mark4 均回读身份。NULL/异常不重试、不改用凸台或拉伸切除、不自动回滚。
+
+成功返回对象也必须读回真正 `RevCut`（不以名称包含 Cut 判断）、boss=False、thin=False、一方向、两个角度、ReverseDirection=False、FeatureScope=False、准确轴及有序端点。Merge 只记录 bool，不套用凸台 Merge=True。未知属性、作用域不符、方向2角缺失均阻塞。`AccessSelections` 的 release 失败与首错分别保留。重建、完整健康诊断、单体、实际体积/面积/质心继续核验。
+
+解析必要值：母体体积 6750π mm³；去料 700π mm³；结果体积 6050π mm³、面积 1560π+400 mm²、质心约 (-0.603298076293245, 5, +0.603298076293245) mm。面积增加来自内腔壁，不能误报增料。同体积镜像方向被质心拒绝。
+
+有限探针匹配时 `probe_passed=true`，但仍为 `ok=false`、`RevCutEvidenceIncomplete`。缺失项不会用 expected 填 actual 或以零代替未测值：
+
+- 母体/结果全局差、去料对称差，不增加材料的集合证明；
+- 原生 Check3 / IFaultEntity 故障解析；
+- 5 个轴向截面及 150 个方向/轴向见证点；
+- 公开三路原生创建，以及原生上下文和身份负控；
+- Codex 对保存、独立只读重开、自然退出全部原件的复核。
+
+## Windows 手动专项（仅供 Codex 调度）
+
+前置：独占原生 Windows + SOLIDWORKS 2025 SP5，匹配产品完整 SHA 的干净检出；安装 pywin32/jsonschema。输入必须是经独立核对、预先冻结 SHA-256 的 SLDPRT 夹具。目录是全新路径，脚本不覆盖旧证据。
+
+```powershell
+python scripts/ci/verify-revcut-candidate.py --expected-head <完整产品SHA> --fixture <冻结夹具.SLDPRT> --fixture-sha256 <夹具SHA256> --output-dir <新证据目录> --swconst-tlb <swconst.tlb> --sldworks-tlb <sldworks.tlb> --executable <SLDWORKS.exe>
+```
+
+脚本在任何 host 存在时拒绝，不附加用户实例。复用现有安装 TLB 和 owned-process 识别，**不是继承旧凸台的切除校准资格**。writer 在私有输入副本调用一次候选，有限探针通过后才另存；writer CAD 自然退出 0 后，reader 在独立 Python/CAD 进程重新发现 RevCut/吸收草图/轴/支撑，核实际 resolved-readonly、定义、质量属性、健康和文件哈希。保留 CAD 实际退出码与 worker 退出码；超时不强杀、不重放、不继续 reader，交回 Codex 处理。报告使用一次性独立文件，避免替换在用报告。
+
+- 退出 1：候选/生命周期/输入/读取受阻；保留首错，不自动重试。
+- 退出 2：有限 writer/reader 探针完成，但完整原生验收仍缺证据。**这是预期的非绿门槛，不是原生全验收通过。**
+- 不提供 exit 0 的完整验收路径。私有 worker 的 0 仅表示其有限阶段完成。
+
+该脚本已实现但未在 Windows 运行，可能首先暴露 TLB 封送、FeatureScope 或只读回读行为差异。遇差异应保留原始记录并停止，不能按观测翻转方向或放宽容差。当前没有自动生成冻结母体夹具，也没有全局 B-rep 独立收集器，不应把缺口说成已完成。
+
+## 便携验证与整合
+
+```sh
+PYTHONPATH=src:tests python -B -m unittest test_revcut test_revcut_harness -v
+PYTHONPATH=src:tests python -B -m unittest discover -s tests
+python -B scripts/dev/generate-sdk.py --check
+python -IB scripts/ci/verify-sdk-types.py
+```
+
+主要实现与新增测试/脚本独立。公共文件只有 operation/result catalog、daemon handler、CLI 接线和由 catalog 生成的 SDK 两文件，以及少量文档链接。MCP 复用现有通用 execute，不新增私有通道。未修改工作流。菜单覆盖保持 14/160、13 个已支持创建操作；本候选不增加计数。
+
+Codex 负责后续原生调度、复核、整合与唯一清理。本候选没有合 main、发布或清理。
