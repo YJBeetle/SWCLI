@@ -12,6 +12,7 @@ from typing import Any, Dict
 from .native_trace import native_call
 from .windows import _com_value
 from .windows_capsule_depth import check_capsule, is_capsule
+from .windows_plate_depth import check_plate, is_plate
 from .windows_feature_depth_profiles import (
     prepare_profiled_extrusion_depth_edit_windows_with_definition,
 )
@@ -91,7 +92,7 @@ def _stable(
 
 
 def set_extrusion_depth_windows(
-    *, app: Any, document: Any, feature: Any, depth_mm: float, check_target=None
+    *, app: Any, document: Any, feature: Any, depth_mm: float, check_target=None, expect_plate=False
 ) -> Dict[str, Any]:
     """Change only forward blind depth; caller owns activation/lease/stamp guards.
 
@@ -119,7 +120,17 @@ def set_extrusion_depth_windows(
             check_capsule(snapshot, metrics, 10)
             check_target(state["update_stamp"], initial=True)
 
+        def guard_plate(snapshot, metrics, state):
+            if target != 10:
+                raise _FeatureError("UnsupportedDepthProfile", "only a 1 to 10 mm plate change is supported")
+            check_plate(app, document, snapshot, metrics, 1)
+            check_target(state["update_stamp"], initial=True)
+
         options = {"capsule_guard": guard_capsule} if check_target is not None else {}
+        if expect_plate:
+            if check_target is None:
+                raise _FeatureError("UnsupportedDepthProfile", "generated plate binding is missing")
+            options["plate_guard"] = guard_plate
         before, definition = observe_extrusion_selection_scope_windows_with_definition(
             app=app, document=document, feature=feature, **options
         )
@@ -161,8 +172,12 @@ def set_extrusion_depth_windows(
             return result
 
         capsule = is_capsule(before)
-        if capsule:
-            check_capsule(before, result["measurement_before"], 10)
+        plate = is_plate(before)
+        if capsule or plate:
+            if plate:
+                check_plate(app, document, before, result["measurement_before"], 1)
+            else:
+                check_capsule(before, result["measurement_before"], 10)
             check_target(current["update_stamp"], initial=False)
             _stable(app, document, current, edit, foreground)
         result["mutation"]["staging_attempted"] = True
@@ -200,7 +215,9 @@ def set_extrusion_depth_windows(
             raise _FeatureError(
                 "FeatureDepthStagingChangedModel", "live geometry changed before commit"
             )
-        if capsule:
+        if capsule or plate:
+            if plate:
+                check_plate(app, document, check, result["measurement_before"], 1)
             _staged_depth(definition, target)
             check_target(current["update_stamp"], initial=False)
         _stable(app, document, current, edit, foreground)
@@ -228,6 +245,8 @@ def set_extrusion_depth_windows(
             raise _FeatureError(
                 "ModelInvalid", "modified depth did not rebuild successfully"
             )
+        if plate:
+            options["plate_guard"] = lambda snapshot, metrics, state: check_plate(app, document, snapshot, metrics, 10)
         if capsule:
             options["capsule_guard"] = lambda snapshot, metrics, state: check_capsule(snapshot, metrics, 15)
         after, _ = observe_extrusion_selection_scope_windows_with_definition(
@@ -253,6 +272,8 @@ def set_extrusion_depth_windows(
                 "FeatureDepthVerificationFailed",
                 "depth, non-depth parameters, profile, body or configuration scope changed unexpectedly",
             )
+        if plate:
+            check_plate(app, document, after, after["measurement_after"], 10)
         if capsule:
             check_capsule(after, after["measurement_after"], 15)
         result.update(

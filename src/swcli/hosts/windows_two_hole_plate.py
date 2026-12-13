@@ -110,6 +110,15 @@ def verify_solid(metrics, faces, expected, *, depth_mm):
         checked(sum(matches(f) for f in cylinders) == 1, "through-hole wall differs")
 
 
+def observe_solid(app, document, metrics, expected, depth):
+    observation, bindings = observe_part_faces_with_handles(app, document)
+    checked(observation["ok"] and len(bindings) == 8, "failed to verify eight face identities")
+    for row, binding in zip(observation["faces"], bindings):
+        if row["surface_kind"] == "plane":
+            row["loop_count"] = read(binding.face, "GetLoopCount")
+    verify_solid(metrics, observation["faces"], expected, depth_mm=depth)
+
+
 def create_plate(*, app, document, expected_stamp, check_target, values):
     """Preserve exact handles even if only part of the operation completed."""
     result = dict(action=OPERATION, ok=False, modification_may_have_happened=False)
@@ -174,12 +183,7 @@ def create_plate(*, app, document, expected_stamp, check_target, values):
         observed = observe_sketch(sketch, expected)
         measured = measure_part_windows(document=document)
         checked(measured["ok"] and not measured.get("warnings"), "failed to measure plate")
-        observation, bindings = observe_part_faces_with_handles(app, document)
-        checked(observation["ok"] and len(bindings) == 8, "failed to verify eight face identities")
-        for row, binding in zip(observation["faces"], bindings):
-            if row["surface_kind"] == "plane":
-                row["loop_count"] = read(binding.face, "GetLoopCount")
-        verify_solid(measured["metrics"], observation["faces"], expected, depth_mm=depth)
+        observe_solid(app, document, measured["metrics"], expected, depth)
         final = _state(document)[0]
         checked(final["configuration"] == before["configuration"] and not final["editing"],
                 "configuration or sketch state changed")

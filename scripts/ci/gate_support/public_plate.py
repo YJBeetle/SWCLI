@@ -102,7 +102,7 @@ def verify_sketch(observed, doc, sketch, owner, params=None):
             holes.remove(matches[0])
 
 
-def exercise(client, output, route, params=None):
+def exercise(client, output, route, params=None, *, edit=None):
     params = request() if params is None else params
     prefix = "plate-" + route + "-"
     path = output / (prefix + "part.SLDPRT")
@@ -125,8 +125,8 @@ def exercise(client, output, route, params=None):
         require(len(sketches) == len(features) == 1 and features[0]["kind"] == "boss-extrude",
                 "expected one sketch and one boss")
         sketch, boss = sketches[0], features[0]
-        require((sketch["sketch_id"] == sketch_id) is (label == "writer")
-                and (boss["feature_id"] == feature_id) is (label == "writer"), "unexpected handle reuse")
+        require((sketch["sketch_id"] == sketch_id) is (label in ("writer", "edited"))
+                and (boss["feature_id"] == feature_id) is (label in ("writer", "edited")), "unexpected handle reuse")
         profile = cli(label + "-inspect", "sketch", "inspect", sketch["sketch_id"], *target)
         verify_sketch(profile, target[1], sketch["sketch_id"], dict(name=boss["name"], type=boss["type"]), params)
         definition = cli(label + "-definition", "feature", "inspect", boss["feature_id"], *target)["definition"]
@@ -165,8 +165,15 @@ def exercise(client, output, route, params=None):
                 "unexpected plate receipt")
         ids = result["sketch_id"], result["feature_id"]
         initial = inspect("writer", target, *ids)
+        stamp = result["update_stamp"]
+        extra = {}
+        if edit is not None:
+            receipt = edit(client, route, ids[1], doc, pending[-1], stamp, params)
+            stamp = receipt["document"]["update_stamp"]
+            params = dict(params, depth_mm=receipt["definition_after"]["depth_mm"])
+            extra["edited"] = inspect("edited", target, *ids)
         saved = cli("save", "document", "save-as", str(path), *pending,
-                    "--if-update-stamp", str(result["update_stamp"]))
+                    "--if-update-stamp", str(stamp))
         require(saved["api_saved"] and saved["save_errors"] == saved["save_warnings"] == 0
                 and not saved["document"]["modified"] and not saved.get("warnings")
                 and path.stat().st_size >= 512 and path.samefile(saved["document"]["path"]), "save failed")
@@ -186,7 +193,7 @@ def exercise(client, output, route, params=None):
                 and health["needs_rebuild"] == 0 and not after["modified"]
                 and after["update_stamp"] == fresh["update_stamp"], "reader changed or unhealthy")
         close("finish")
-        return dict(route=route, initial=initial, reopened=final, sha256=digest)
+        return dict(route=route, initial=initial, reopened=final, sha256=digest, **extra)
     except Exception:
         if pending:
             try:

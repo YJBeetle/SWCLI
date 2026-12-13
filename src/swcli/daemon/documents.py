@@ -86,6 +86,17 @@ class DimensionEntry:
     profile_kind: str
 
 
+@dataclass(frozen=True)
+class PlateDepthBinding:
+    """One edit tied to both registered objects and the original writer."""
+
+    feature_id: str
+    sketch_id: str
+    session_id: str
+    lease_id: str = field(repr=False)
+    update_stamp: int
+
+
 @dataclass
 class DocumentEntry:
     document_id: str
@@ -102,6 +113,7 @@ class DocumentEntry:
     assembly_targets: Optional[AssemblyTargetRegistry] = None
     circle_positions: Dict[str, Any] = field(default_factory=dict)
     calibrated_sheet_metal_template: bool = False
+    plate_depth_binding: Optional[PlateDepthBinding] = None
 
 
 @dataclass
@@ -581,6 +593,7 @@ class DocumentRegistry:
         entry.features.clear()
         entry.feature_ids_by_native_id.clear()
         entry.circle_positions.clear()
+        entry.plate_depth_binding = None
         entry.sketches.clear()
         entry.sketch_ids_by_native_id.clear()
         entry.dimensions.clear()
