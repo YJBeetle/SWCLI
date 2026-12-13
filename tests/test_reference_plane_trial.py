@@ -1,0 +1,45 @@
+"""Exercise the public writer's request contexts without opening CAD."""
+import hashlib
+from pathlib import Path
+import runpy
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+from swcli import reference_planes as plane
+
+
+class WriterLeaseTest(unittest.TestCase):
+    def test_plane_reads_use_the_same_lease_as_writes(self):
+        script = Path(__file__).resolve().parents[1] / "scripts/ci/verify-reference-planes-public.py"
+        runner = runpy.run_path(str(script))["Runner"]
+        calls = []
+
+        class Trial(runner):
+            def __init__(self, directory):
+                self.args = SimpleNamespace(template="blank", manifest=None, candidate_sha="a" * 40)
+                self.directory = Path(directory)
+                self.report = {}
+
+            def runtime(self):
+                return {}
+
+            def invoke(self, operation, params=None, **context):
+                if operation == "document.save-as":
+                    Path(params["output"]).write_bytes(b"example")
+                if operation in plane.OPERATIONS:
+                    calls.append((operation, context.get("lease_id")))
+                return {
+                    "documents": [], "document": {"document_id": "d-abcdef", "update_stamp": 12},
+                    "lease": {"lease_id": "l-abcdefghjkmn"}, "plane": {"feature_id": "f-abcdef"},
+                    "sketch_id": "s-abcdef", "reference": "test", "configuration": "Default",
+                    "file_sha256": hashlib.sha256(b"example").hexdigest(),
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            Trial(directory).writer()
+        reads = [op for op, _ in calls if op not in plane.WRITES]
+        self.assertEqual(reads, [plane.INSPECT, plane.SUPPORT, plane.SUPPORT, plane.CAPTURE])
+        for op, lease in calls:
+            with self.subTest(operation=op):
+                self.assertEqual(lease, "l-abcdefghjkmn")

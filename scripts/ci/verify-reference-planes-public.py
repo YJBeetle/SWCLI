@@ -140,18 +140,18 @@ class Runner:
                     **dict(initial, expected_update_stamp=initial["expected_update_stamp"] + 1))
         self.unchanged(initial)
         plane = self.invoke(p.OFFSET, dict(base_plane="top", distance_mm=30), lease_id=lease, **initial)["plane"]["feature_id"]
-        self.invoke(p.INSPECT, dict(feature_id=plane), **self.inspect(doc))
+        self.invoke(p.INSPECT, dict(feature_id=plane), lease_id=lease, **self.inspect(doc))
         circle_ids = []
         for _ in range(2):
             circle = self.invoke(p.CIRCLE, dict(feature_id=plane, radius_mm=5), lease_id=lease, **self.inspect(doc))
             circle_ids.append(circle["sketch_id"])
-            self.invoke(p.SUPPORT, dict(feature_id=plane, sketch_id=circle["sketch_id"]), **self.inspect(doc))
+            self.invoke(p.SUPPORT, dict(feature_id=plane, sketch_id=circle["sketch_id"]), lease_id=lease, **self.inspect(doc))
         before = self.inspect(doc)
         self.invoke(p.OFFSET, dict(base_plane="top", distance_mm=30), negative=True, lease_id=lease, **before)
         self.unchanged(before)
         output = self.directory / "p7-plane-circles.SLDPRT"
         self.invoke("document.save-as", dict(output=str(output)), lease_id=lease, **self.inspect(doc))
-        captured = self.invoke(p.CAPTURE, dict(feature_id=plane), **self.inspect(doc))
+        captured = self.invoke(p.CAPTURE, dict(feature_id=plane), lease_id=lease, **self.inspect(doc))
         require(captured["file_sha256"] == fingerprint(output), "writer disk fingerprint differs")
         manifest = dict(version=1, path=str(output), reference=captured["reference"],
                         configuration=captured["configuration"], sha256=captured["file_sha256"],
