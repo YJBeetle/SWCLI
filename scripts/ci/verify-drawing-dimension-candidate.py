@@ -48,7 +48,7 @@ def load_request(path):
 
 
 def cli_arguments(request, operation, endpoint, request_id):
-    args = [sys.executable, "-IB", "-m", "swcli", "--endpoint", endpoint, "--session", request["session_id"],
+    args = [sys.executable, "-IB", "-X", "utf8", "-m", "swcli", "--endpoint", endpoint, "--session", request["session_id"],
             "--request-id", request_id, "drawing", "dimension", operation.rsplit(".", 1)[1],
             request["parameters"]["source_document_id"], "--document", request["document_id"],
             "--if-update-stamp", str(request["expected_update_stamp"]), "--lease", request["lease_id"], "--json"]
@@ -93,14 +93,21 @@ def run(request, endpoint, output, report):
             request_id = "d9-" + str(uuid.uuid4())
             prefix = route + "-" + phase
             if route == "cli":
-                process = subprocess.run(cli_arguments(request, operation, endpoint, request_id),
-                    capture_output=True, text=True, encoding="utf-8", timeout=120)
-                (output / (prefix + ".stdout.txt")).write_text(process.stdout, encoding="utf-8")
-                (output / (prefix + ".stderr.txt")).write_text(process.stderr, encoding="utf-8")
+                try:
+                    process = subprocess.run(cli_arguments(request, operation, endpoint, request_id),
+                        capture_output=True, timeout=120)
+                except subprocess.TimeoutExpired as exc:
+                    (output / (prefix + ".stdout.txt")).write_bytes(exc.stdout or b"")
+                    (output / (prefix + ".stderr.txt")).write_bytes(exc.stderr or b"")
+                    report["outcome_unknown"] = True
+                    report["cli_exit_codes"][phase] = None
+                    raise  # Preserve partial bytes; do not retry or proceed to another route.
+                (output / (prefix + ".stdout.txt")).write_bytes(process.stdout)
+                (output / (prefix + ".stderr.txt")).write_bytes(process.stderr)
                 report["cli_exit_codes"][phase] = process.returncode
                 if process.returncode != (1 if operation == d9.CREATE else 0):
                     raise ValueError("unexpected CLI exit code")
-                raw = strict_json(process.stdout)
+                raw = strict_json(process.stdout.decode("utf-8"))
                 if raw.get("request_id") != request_id or raw.get("replayed"):
                     raise ValueError("missing request binding or replayed CLI response")
                 result = {key:value for key,value in raw.items() if key != "request_id"}

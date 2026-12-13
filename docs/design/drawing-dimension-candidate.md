@@ -80,7 +80,7 @@ python -IB scripts/ci/verify-sdk-types.py
 python -IB scripts/ci/verify-drawing-dimension-candidate.py --request D9-request.json --output D9-evidence-new --endpoint 127.0.0.1:18495 --product-sha $candidateSha
 ```
 
-输出目录必须不存在，父目录须已存在；不覆盖失败原件。脚本依次通过实际 CLI 子进程、SDK、MCP DaemonBridge 执行 `preflight → create拒绝 → preflight`，对所有预检上下文和源/图纸摘要逐项一致比较。这里的 MCP 是产品 bridge，不宣称已验证 MCP stdio 握手。任一步失败即停，不重试修复。
+输出目录必须不存在，父目录须已存在；不覆盖失败原件。CLI 子进程显式 `-X utf8`，stdout/stderr 按原始字节先落盘再解析，超时保留半截输出、标记 outcome_unknown 并立即停止验证（不重试、不启动下一路）。脚本依次通过实际 CLI 子进程、SDK、MCP DaemonBridge 执行 `preflight → create拒绝 → preflight`，对所有预检上下文和源/图纸摘要逐项一致比较。这里的 MCP 是产品 bridge，不宣称已验证 MCP stdio 握手。任一步失败即停，不重试修复。
 
 退出 0 仅表示 `candidate-guards-pass/native-association-blocked`。报告始终 `native_verified=false/full_acceptance_eligible=false`；记录声明的 product SHA（`installation_sha_verified=false`）、已安装三个核心模块摘要、包版本、OS/Python、三路原始结果和 CLI 退出码。CAD 退出码/强退状态保留 null，由生命周期拥有者补原件，不能用 Python 退出 0 冒充 CAD 自然退出。
 

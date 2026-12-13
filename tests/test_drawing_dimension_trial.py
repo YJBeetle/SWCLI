@@ -44,7 +44,7 @@ class D9TrialTests(TestCase):
         args = trial.cli_arguments(self.request,d9.PREFLIGHT,"127.0.0.1:1234","once")
         from swcli.daemon.client import parse_endpoint
         self.assertEqual(parse_endpoint(args[args.index("--endpoint")+1]),("127.0.0.1",1234))
-        self.assertEqual(args[1:4],["-IB","-m","swcli"])
+        self.assertEqual(args[1:6],["-IB","-X","utf8","-m","swcli"])
         self.assertNotIn("start",args)
         self.assertIn(self.request["session_id"],args)
         self.assertIn(self.request["parameters"]["entity_id"],args)
@@ -59,7 +59,7 @@ class D9TrialTests(TestCase):
         def cli(args, **kwargs):
             op = d9.CREATE if "create" in args else d9.PREFLIGHT
             result = refused if op == d9.CREATE else baseline
-            return Obj(stdout=json.dumps(dict(result,request_id=args[args.index("--request-id")+1])),stderr="",
+            return Obj(stdout=json.dumps(dict(result,request_id=args[args.index("--request-id")+1])).encode("utf-8"),stderr=b"",
                        returncode=1 if op == d9.CREATE else 0)
         report = dict(status="blocked",completed=[],cli_exit_codes={},native_verified=False,full_acceptance_eligible=False)
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(trial.subprocess,"run",side_effect=cli) as command, \
@@ -73,10 +73,26 @@ class D9TrialTests(TestCase):
 
     def test_bad_cli_receipt_stops_trial_before_another_route(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(trial.subprocess,"run",
-                return_value=Obj(stdout='{}',stderr='',returncode=0)) as command:
+                return_value=Obj(stdout=b'{}',stderr=b'',returncode=0)) as command:
             with self.assertRaises(ValueError):
                 trial.run(self.request,"127.0.0.1:1234",Path(directory),dict(completed=[],cli_exit_codes={}))
             command.assert_called_once()
+
+    def test_cli_timeout_keeps_exact_partial_bytes_and_never_retries(self):
+        stdout, stderr = "部分回复\r\n".encode("utf-8"), b"incomplete-utf8:\xe4\xb8"
+        report = dict(completed=[],cli_exit_codes={})
+        error = trial.subprocess.TimeoutExpired("cli",120,output=stdout,stderr=stderr)
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(trial.subprocess,"run",side_effect=error) as command:
+            output = Path(directory)
+            with self.assertRaises(trial.subprocess.TimeoutExpired) as raised:
+                trial.run(self.request,"127.0.0.1:1234",output,report)
+            self.assertIs(raised.exception,error)
+            self.assertEqual((output/"cli-before.stdout.txt").read_bytes(),stdout)
+            self.assertEqual((output/"cli-before.stderr.txt").read_bytes(),stderr)
+            command.assert_called_once()
+        self.assertEqual(report["completed"],[])
+        self.assertIsNone(report["cli_exit_codes"]["before"])
+        self.assertTrue(report["outcome_unknown"])
 
     def test_trial_rejects_wrong_binding_even_when_preflight_shape_is_valid(self):
         result = self.product.call()
