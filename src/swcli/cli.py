@@ -1114,6 +1114,20 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(revolve_parser)
     revolve_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    from . import three_hole_plate
+    k20 = feature_commands.add_parser("three-hole-plate", help=three_hole_plate.DESCRIPTION)
+    add_document_selector(k20, require_stamp=True, require_id=True)
+    add_lease_token(k20, required=True)
+    k20.add_argument("--plane", choices=("front",), required=True)
+    for key in ("lower-left-mm", "upper-right-mm", "holes"):
+        k20.add_argument("--" + key, type=_strict_json, required=True)
+    k20.add_argument("--depth-mm", type=float, required=True, help="K20 fixed 10 mm blind depth")
+    k20.add_argument("--json", action="store_true", dest="as_json")
+    k20_read = feature_commands.add_parser("three-hole-plate-inspect", help="read-only K20 candidate topology check")
+    k20_read.add_argument("feature_id")
+    add_document_selector(k20_read, require_id=True)
+    k20_read.add_argument("--json", action="store_true", dest="as_json")
+
     plate = feature_commands.add_parser(
         "two-hole-plate", help="create a centered front two-hole plate, sides 10 to 200 mm, depth 1 to 50 mm")
     add_document_selector(plate, require_stamp=True, require_id=True)
@@ -2041,14 +2055,22 @@ def _typed_operation(
              "axis_mm": args.axis_mm, "angle_deg": args.angle_deg},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
-    if args.command == "feature" and args.feature_command == "two-hole-plate":
+    if args.command == "feature" and args.feature_command == "three-hole-plate-inspect":
+        from .operation_schemas import validate_operation_request
+        params = {"feature_id": args.feature_id}
+        validate_operation_request("feature.three-hole-plate-inspect", params, document_id=args.document_id,
+                                   expected_update_stamp=args.expected_update_stamp)
+        return ("feature.three-hole-plate-inspect", params, args.as_json, args.document_id,
+                args.expected_update_stamp, None)
+    if args.command == "feature" and args.feature_command in ("two-hole-plate", "three-hole-plate"):
         from .operation_schemas import validate_operation_request
 
         params = dict(plane=args.plane, lower_left_mm=args.lower_left_mm, upper_right_mm=args.upper_right_mm,
                       holes=args.holes, depth_mm=args.depth_mm)
-        validate_operation_request("feature.two-hole-plate", params, document_id=args.document_id,
+        operation = "feature." + args.feature_command
+        validate_operation_request(operation, params, document_id=args.document_id,
                                    expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
-        return ("feature.two-hole-plate", params, args.as_json, args.document_id,
+        return (operation, params, args.as_json, args.document_id,
                 args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "extrude":
         return (

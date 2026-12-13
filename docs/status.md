@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## K20 三孔四环候选 · 2026-12-14
+
+基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，分支 `codex/astra-k20-1214` 新增固定三孔板创建与只读核验，含 CLI / SDK / MCP、合成负控与独立 writer / reader Windows 专项脚本。[范围与复验说明](design/three-hole-plate-k20.md)。当前仅为未核准产品候选，**未执行 Windows 原生验收，不增加菜单覆盖**；不更改工作流，不扩展通用 set-depth。Codex 统一原生调度、独立复核、整合与清理。
+
 ## Windows 托盘专项
 
 候选 `d702b97a58263ddd605b092fcc9b5b9d1121d1ac` 基于 `6ee71244`，由主导者负责整合和清理。[普通 CI #986](https://github.com/YJBeetle/SWCLI/actions/runs/49133973550) 通过。本地 4,417 项中 37 项跳过，其余通过。CLI 和 MCP 保持显式附加。
