@@ -2,6 +2,9 @@ from swcli.sdk import Client
 from swcli.sdk.models import DocumentListParameters
 
 client = Client()
+client.drawing.projected_view.inspect(source_document_id="d-ab12ce", document_id="d-ab12cd", expected_update_stamp=7)  # E: call-arg
+client.drawing.projected_view.create(source_document_id="d-ab12ce", sheet="S", parent_view="F", snapshot_id="pv-test", document_id="d-ab12cd", expected_update_stamp=7, lease_id="l-ab12cd34ef56", not_aligned=True)  # E: call-arg
+client.drawing.projected_view.create(source_document_id="d-ab12ce", sheet="S", parent_view="F", snapshot_id=42, document_id="d-ab12cd", expected_update_stamp=7, lease_id="l-ab12cd34ef56")  # E: arg-type
 client.document.open(path=42)  # E: arg-type
 client.document.open(path="part.SLDPRT", document_id="d-ab12cd")  # E: call-arg
 client.document.units_set(length_unit="yard")  # E: arg-type

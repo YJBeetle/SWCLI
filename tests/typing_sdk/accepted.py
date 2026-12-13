@@ -107,6 +107,17 @@ def compare_assembly_readonly_targets(client: Client) -> bool:
     return compared["read_gate"]["write_authorized"]
 
 
+def projected_view_candidate(client: Client) -> bool:
+    checked = client.drawing.projected_view.inspect(
+        source_document_id="d-ab12ce", document_id="d-ab12cd", expected_update_stamp=7,
+        lease_id="l-ab12cd34ef56").require_result()
+    created = client.drawing.projected_view.create(
+        source_document_id="d-ab12ce", sheet=checked["sheet"], parent_view=checked["parent_view"],
+        snapshot_id=checked["snapshot_id"], document_id="d-ab12cd", expected_update_stamp=7,
+        lease_id="l-ab12cd34ef56").require_result()
+    return created["mutation"]["native_succeeded"]
+
+
 # Candidate drawing line defaults are typed separately from the accepted pair.
 def drawing_line_defaults(client: Client) -> None:
     client.document.detailing_line_options(document_id="d-ab12cd", expected_update_stamp=0)

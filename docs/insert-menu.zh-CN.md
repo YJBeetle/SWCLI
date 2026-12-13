@@ -25,6 +25,8 @@
 
 ## 操作与限制
 
+[V21 增量投影视图](design/projected-view-v21.md)为工程图分支候选，原生验收待执行；不在本零件菜单统计范围，且不得以便携测试通过增加以上计数。
+
 - 实体凸台按表中顺序对应 `feature.extrude`、`feature.revolve`、`feature.sweep`、`feature.loft`。参见[扫描与放样输入](design/native-sweep-loft.md)。切除仅对应 `feature.cut-extrude`。同名曲面操作另计。
 - `feature.fillet`、`feature.chamfer`、`feature.shell` 的边、尺寸和开口限制见[特征明细](modeling-roadmap.zh-CN.md)。圆草图拉伸切除没有创建简单直孔特征。
 - `feature.linear-pattern`、`feature.circular-pattern`、`feature.mirror` 只覆盖指定种子与定位方式。见[线性阵列](design/fixed-linear-pattern.md)。

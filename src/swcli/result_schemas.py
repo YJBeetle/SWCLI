@@ -2047,7 +2047,8 @@ _RESULT_FIELDS["dimension.set"] = (
 _RESULT_FIELDS.update(entity_result_fields())
 from .assembly_target_contracts import result_fields as assembly_target_result_fields
 _RESULT_FIELDS.update(assembly_target_result_fields())
-from . import assembly_pose, drawing_view
+from . import assembly_pose, drawing_view, projected_view
+_RESULT_FIELDS.update(projected_view.result_fields())
 _RESULT_FIELDS.update(drawing_view.result_fields())
 _RESULT_FIELDS.update(assembly_pose.result_fields())
 from .assembly_mate_contracts import (
@@ -2437,8 +2438,10 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         }
     if name == ASSEMBLY_MATE_CREATE:
         schema["required"].append("mutation")
-    if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE, ASSEMBLY_MATE_SUPPRESS, assembly_pose.MOVE, *drawing_view.WRITES):
+    if name in (ASSEMBLY_MATE_EDIT, ASSEMBLY_MATE_DELETE, ASSEMBLY_MATE_SUPPRESS, assembly_pose.MOVE, *drawing_view.WRITES, *projected_view.WRITES):
         schema["required"].extend(("mutation", "cleanup_errors"))
+    if name == projected_view.CREATE:
+        schema["required"].append("selection_attempted")
     if name == WELDMENT_OPERATION:
         schema["required"].extend(("mutation", "cleanup_errors"))
         schema["then"]["properties"] = {
@@ -4476,6 +4479,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         try:
             validate_result(name, result)
         except (ValueError, KeyError, TypeError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name in projected_view.OPERATIONS:
+        try:
+            projected_view.validate(name, result)
+        except (ValueError, KeyError, TypeError, IndexError, OverflowError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in drawing_view.OPERATIONS:
         try:

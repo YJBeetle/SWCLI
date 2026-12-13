@@ -125,6 +125,7 @@ class DocumentEntry:
     calibrated_sheet_metal_template: bool = False
     plate_depth_binding: Optional[PlateDepthBinding] = None
     line_length_binding: Optional[LineLengthBinding] = None
+    projected_view_state: Dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 @dataclass

@@ -14,7 +14,7 @@ from re import fullmatch
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from .. import PROTOCOL_VERSION, assembly_pose, drawing_view
+from .. import PROTOCOL_VERSION, assembly_pose, drawing_view, projected_view
 from ..daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint
 from ..daemon.timeouts import validate_timeout
 from ..file_transfer import FileTransferClient
@@ -312,8 +312,9 @@ class Client(GeneratedAPI):
             _envelope_validator("response").validate(response)
             if response["request_id"] != request_id:
                 raise ValueError("Daemon response request_id differs from the submitted ID")
-            if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS):
-                (drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, response, envelope)
+            if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS, *projected_view.OPERATIONS):
+                (projected_view if operation in projected_view.OPERATIONS else
+                 drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, response, envelope)
             elif response["success"]:
                 validate_operation_result(operation, response["result"])
         except Exception as exc:

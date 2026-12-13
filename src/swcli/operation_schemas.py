@@ -48,7 +48,7 @@ from .result_schemas import DIAMETER_PRECISION_PROFILE, operation_result_schema
 from .document_diameter_precision import READ_PROFILE, SET_PRECISION
 from .polygon_geometry import validate_polygon
 from .contour_geometry import validate_public_contour
-from . import assembly_pose, drawing_view
+from . import assembly_pose, drawing_view, projected_view
 from . import contour_schemas, two_hole_plate
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
@@ -328,6 +328,18 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         "drawing.section-create", {**_DRAWING_SECTION_TARGET, **_DRAWING_SECTION_GEOMETRY},
         required=(*_DRAWING_SECTION_TARGET, *_DRAWING_SECTION_GEOMETRY), temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    projected_view.INSPECT: _operation(
+        projected_view.INSPECT, {"source_document_id": projected_view.SOURCE}, required=("source_document_id",),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Candidate V21: inspect a saved single named front or aligned front/top pair. Clean writable front gets a single-use 120s ticket. Native acceptance pending.",
+    ),
+    projected_view.CREATE: _operation(
+        projected_view.CREATE, {"source_document_id": projected_view.SOURCE, "snapshot_id": projected_view.TICKET,
+                                "sheet": projected_view.LABEL, "parent_view": projected_view.LABEL},
+        required=("source_document_id", "snapshot_id", "sheet", "parent_view"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Candidate V21: consume a ticket and create one aligned top 50mm from the existing front by sheet projection. No save, move, retry or alignment repair; native acceptance pending.",
     ),
     drawing_view.INSERT: _operation(
         drawing_view.INSERT, {"source_document_id": drawing_view.SOURCE}, required=("source_document_id",),
@@ -1378,7 +1390,7 @@ def validate_operation_request(
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length",
-        WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, *drawing_view.OPERATIONS,
+        WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, *drawing_view.OPERATIONS, *projected_view.OPERATIONS,
     ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")

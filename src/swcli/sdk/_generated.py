@@ -209,6 +209,27 @@ class DrawingHoleTableOperations:
         return cast("Response[models.DrawingHoleTableInsertResult]", self._client._execute('drawing.hole-table.insert', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+class DrawingProjectedViewOperations:
+    def __init__(self, client: Dispatcher) -> None:
+        self._client = client
+
+    def inspect(self, *, source_document_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingProjectedViewInspectResult]:
+        """drawing.projected-view.inspect; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['source_document_id'] = source_document_id
+        return cast("Response[models.DrawingProjectedViewInspectResult]", self._client._execute('drawing.projected-view.inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def create(self, *, source_document_id: str, snapshot_id: str, sheet: str, parent_view: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingProjectedViewCreateResult]:
+        """drawing.projected-view.create; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['source_document_id'] = source_document_id
+        parameters['snapshot_id'] = snapshot_id
+        parameters['sheet'] = sheet
+        parameters['parent_view'] = parent_view
+        return cast("Response[models.DrawingProjectedViewCreateResult]", self._client._execute('drawing.projected-view.create', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class DrawingRevisionTableOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
@@ -1010,6 +1031,7 @@ class DrawingOperations:
         self._client = client
         self.bom = DrawingBomOperations(client)
         self.hole_table = DrawingHoleTableOperations(client)
+        self.projected_view = DrawingProjectedViewOperations(client)
         self.revision_table = DrawingRevisionTableOperations(client)
         self.sheet = DrawingSheetOperations(client)
         self.view = DrawingViewOperations(client)
