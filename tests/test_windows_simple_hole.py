@@ -72,6 +72,26 @@ class NativeTests(unittest.TestCase):
                 with self.assertRaises(OperationResultInvalid):
                     validate_operation_result(INSPECT, candidate)
 
+    def test_scope_rejects_contradictory_raw_evidence(self):
+        for scope, auto, key, value, label in (
+            (False, None, "AutoSelect", True, "bool"),
+            (False, None, "GetFeatureScopeBodiesCount", 1, "int"),
+            (True, True, "GetFeatureScopeBodiesCount", -1, "int"),
+            (True, True, "AutoSelect", True, "int"),
+            (True, False, "AutoSelect", False, "str"),
+        ):
+            with self.subTest(scope=scope, auto=auto, key=key):
+                f = Fixture(True)
+                f.definition.FeatureScope, f.definition.AutoSelect = scope, auto
+                with f.patches():
+                    result, _ = f.inspect()
+                candidate = f.public(result)
+                validate_operation_result(INSPECT, candidate)
+                raw = candidate["native_evidence"]["definition_readback"]
+                raw[key] = dict(value=value, python_type=label)
+                with self.assertRaises(OperationResultInvalid):
+                    validate_operation_result(INSPECT, candidate)
+
     def test_unknown_scope_refuses(self):
         cases = [dict(FeatureScope=1),dict(FeatureScope=None),dict(AutoSelect=None),dict(AutoSelect=1),
                  dict(AutoSelect=False,GetFeatureScopeBodiesCount=0,FeatureScopeBodies=[]),

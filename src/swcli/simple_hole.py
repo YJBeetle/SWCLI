@@ -169,8 +169,14 @@ def verify_success(operation, result):
         entry = raw[native]
         require(entry["python_type"] == type(entry["value"]).__name__
                 and type(entry["value"]) is type(value) and entry["value"] == value, "native evidence differs from definition")
+    # Only explicit selection reads the body count. A success receipt must
+    # match the actual getter path, including the type reported by COM.
+    require(("AutoSelect" in raw) == data["feature_scope"], "inconsistent AutoSelect evidence")
+    require(("GetFeatureScopeBodiesCount" in raw) == (data["auto_select"] is False),
+            "inconsistent scope count evidence")
     if data["feature_scope"]:
-        require(raw["AutoSelect"]["value"] is data["auto_select"], "missing native AutoSelect")
+        require(raw["AutoSelect"]["python_type"] == "bool"
+                and raw["AutoSelect"]["value"] is data["auto_select"], "invalid native AutoSelect")
         if data["auto_select"] is False:
             count = raw.get("GetFeatureScopeBodiesCount")
             require(isinstance(count, dict) and count.get("python_type") == "int"
