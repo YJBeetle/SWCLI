@@ -2,7 +2,7 @@
 
 import math
 
-from ..circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
+from ..circular_pattern import validate_pair
 from .native_trace import native_call
 from .windows_entity_references import capture_verified_reference
 from .windows_feature_inspection import _same
@@ -124,7 +124,8 @@ def observe_fixture_pattern(app, document, feature, seed, binding, reverse, *,
                "native pattern seed identity differs")
         counts = {name: get(data, name) for name in ("GetPatternFeatureCount", "GetPatternFaceCount",
                                                      "GetPatternBodyCount", "GetSkippedItemCount")}
-        _check(list(counts.values()) == [1, 0, 0, 0], "native pattern scope differs")
+        _check(all(type(value) is int for value in counts.values()) and list(counts.values()) == [1, 0, 0, 0],
+               "native pattern scope differs")
         extension = get(document, "Extension")
         axis = resolve_verified_reference(extension, binding.reference)
         _check(axis is not None and _same(app, get(data, "Axis"), axis), "native axis identity differs")
@@ -155,6 +156,7 @@ def create_fixture_pattern(app, document, seed, feature_id, record, *, binding=N
     from .windows_fillets import _supported_chamfer_host
     from .windows_linear_patterns import _seed_is_unique
 
+    validate_pair(pitch_deg, total_instances)
     _check(_supported_chamfer_host(app), "SOLIDWORKS 33.5.0 required")
     _check(get(document, "GetType") == 1 and get(document, "IsOpenedReadOnly") is False
            and get(document, "IsOpenedViewOnly") is False, "writable part required")
@@ -238,8 +240,7 @@ def create_circular_pattern(*, app, document, binding, seed,
     record, created = {}, []
     before = None
     try:
-        _check(type(pitch_deg) in (int, float) and type(total_instances) is int
-               and (pitch_deg, total_instances) in CIRCULAR_PATTERN_PAIRS, CIRCULAR_PATTERN_DESCRIPTION)
+        validate_pair(pitch_deg, total_instances)
         before, edit, foreground = _state(app, document)
         before_count = get(document, "SelectionManager").GetSelectedObjectCount2(-1)
         create_fixture_pattern(app, document, seed, _CIRCULAR_PATTERN, record,

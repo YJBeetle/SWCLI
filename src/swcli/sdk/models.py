@@ -4458,8 +4458,8 @@ class FeatureCircularPatternResultVerification(TypedDict):
     passed: Literal[True]
     seed_matches: Literal[True]
     axis_matches: Literal[True]
-    pitch_deg: Literal[30, 45]
-    total_instances: Literal[3, 2]
+    pitch_deg: Literal[30, 45, 25]
+    total_instances: Literal[2, 3]
     hole_centers_xy_mm: List[List[float]]
 
 
@@ -4475,7 +4475,7 @@ class FeatureCircularPatternResult(_FeatureCircularPatternResultRequired, total=
     error: DocumentCreateResultError
     entity_id: str
     feature_id: str
-    total_instances: Literal[3, 2]
+    total_instances: Literal[2, 3]
     mutation: FeatureSweepResultMutation
     feature: FeatureSweepResultFeature
     rebuilt: bool
@@ -4483,7 +4483,7 @@ class FeatureCircularPatternResult(_FeatureCircularPatternResultRequired, total=
     before_volume_mm3: float
     after_volume_mm3: float
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
-    pitch_deg: Literal[30, 45]
+    pitch_deg: Literal[30, 45, 25]
     verification: FeatureCircularPatternResultVerification
 
 

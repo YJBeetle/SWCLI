@@ -7,7 +7,7 @@ from functools import lru_cache
 import json
 from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
-from . import linear_pattern
+from . import circular_pattern, linear_pattern
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .contour_geometry import match_contour_segments, validate_public_contour
@@ -2167,7 +2167,7 @@ _RESULT_FIELDS["feature.linear-pattern"] = (_PATTERN_FIELDS, tuple(_PATTERN_FIEL
 _CIRCULAR_VERIFICATION = ("passed", "seed_matches", "axis_matches", "pitch_deg",
                           "total_instances", "hole_centers_xy_mm")
 _CIRCULAR_PITCH = {"type": "number", "enum": [pitch for pitch, _ in CIRCULAR_PATTERN_PAIRS]}
-_CIRCULAR_COUNT = {"type": "integer", "enum": [count for _, count in CIRCULAR_PATTERN_PAIRS]}
+_CIRCULAR_COUNT = {"type": "integer", "enum": sorted({count for _, count in CIRCULAR_PATTERN_PAIRS})}
 _CIRCULAR_FIELDS = {
     **{key: value for key, value in _PATTERN_FIELDS.items() if key not in ("pitch_mm", "verification")},
     "pitch_deg": _CIRCULAR_PITCH,
@@ -2605,24 +2605,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         ]
     if name == "feature.circular-pattern":
         schema["description"] = CIRCULAR_PATTERN_DESCRIPTION
-        schema["allOf"] = [
-            {
-                "if": {"anyOf": [
-                    {"required": ["pitch_deg"], "properties": {"pitch_deg": {"const": pitch}}},
-                    {"required": ["total_instances"], "properties": {"total_instances": {"const": count}}},
-                ]},
-                "then": {"properties": {
-                    "pitch_deg": {"const": pitch},
-                    "total_instances": {"const": count},
-                    "verification": {"properties": {
-                        "pitch_deg": {"const": pitch},
-                        "total_instances": {"const": count},
-                        "hole_centers_xy_mm": {"minItems": count, "maxItems": count},
-                    }},
-                }},
-            }
-            for pitch, count in CIRCULAR_PATTERN_PAIRS
-        ]
+        schema["allOf"] = [circular_pattern.result_pair_constraint()]
     if name == "feature.mirror":
         observed = {"plane_type": 1, "plane_matches": True, "seed_count": 1,
                     "seed_matches": True, "geometry_pattern": False}
@@ -4431,24 +4414,10 @@ def validate_operation_result(name: str, result: Any) -> None:
                 or not isclose(result["after_volume_mm3"], 18000 - 48 * pi, rel_tol=0, abs_tol=1e-5)):
             raise OperationResultInvalid("feature.linear-pattern: inconsistent seed, centers or volume")
     if name == "feature.circular-pattern" and result["ok"] is True:
-        from math import pi, sqrt
-
-        diagonal = sqrt(3)
-        centers = (
-            (-30 + (11 - 3 * diagonal) / 2, -15 + (11 * diagonal + 3) / 2),
-            (-30 + (11 * diagonal - 3) / 2, -15 + (11 + 3 * diagonal) / 2),
-            (-19, -12),
-        )
-        if result["pitch_deg"] == 45:
-            centers = ((-30 + 4 * sqrt(2), -15 + 7 * sqrt(2)), (-19, -12))
-        actual_centers = result["verification"]["hole_centers_xy_mm"]
-        if (result["feature_id"] == result["feature"]["feature_id"]
-                or any(not isclose(value, target, rel_tol=0, abs_tol=1e-5)
-                       for actual, expected in zip(actual_centers, centers)
-                       for value, target in zip(actual, expected))
-                or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
-                or not isclose(result["after_volume_mm3"], 18000 - result["total_instances"] * 16 * pi, rel_tol=0, abs_tol=1e-5)):
-            raise OperationResultInvalid("feature.circular-pattern: inconsistent seed, centers or volume")
+        try:
+            circular_pattern.validate_success(result)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid("feature.circular-pattern: " + str(exc)) from exc
     if name == "feature.mirror" and result["ok"] is True:
         from math import pi
         if (result["feature_id"] == result["feature"]["feature_id"]

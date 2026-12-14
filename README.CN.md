@@ -566,9 +566,10 @@ swcli daemon start --visible --json
 当前 Windows daemon 的 `feature circular-pattern` 支持已验证的单实体夹具，
 尺寸为 60 × 30 × 10 mm。输入中心位于 (−19, −12) mm、直径 4 mm、
 深 4 mm 的盲孔 Cut 特征 ID，
-以及 X = −30 mm、Y = −15 mm 处的竖直轴边 ID。只支持 **30°／总数 3**
-和 **45°／总数 2** 两组配对，总数包含种子。新增实例均绕全局 +Z 逆时针排列。
-请求需要明确的文档 ID、当前更新戳和有效租约令牌。
+以及 X = −30 mm、Y = −15 mm 处的竖直轴边 ID。保留 **30°／总数 3**
+和 **45°／总数 2**，本分支另接受 **25°／总数 3 候选**（待 Windows 原生验收）。
+只接受这三组精确配对，总数包含种子，新增实例均绕全局 +Z 逆时针排列。
+请求需要明确的文档 ID、当前更新戳和有效租约令牌。候选限制和专项入口见 [C16](docs/design/circular-pattern-c16.md)。
 
 ```powershell
 swcli feature circular-pattern $seedId $axisEdgeId --pitch-deg 45 --total-instances 2 --document $documentId --if-update-stamp $stamp --lease $lease --json
@@ -577,7 +578,7 @@ swcli feature circular-pattern $seedId $axisEdgeId --pitch-deg 45 --total-instan
 Python SDK 入口为 `client.feature.circular_pattern(...)`。MCP 通过
 `execute` 调用 `feature.circular-pattern`，在 `parameters` 中传入
 `feature_id`、`entity_id`、`pitch_deg` 和 `total_instances`，并在请求上下文
-传入文档、更新戳和租约。可用 `capabilities` 查看两组精确配对。成功回执
+传入文档、更新戳和租约。可用 `capabilities` 查看三组精确配对与候选声明。成功回执
 核实轴、种子和孔中心。相同输入和请求 ID 会重放原回执。写入失败时，
 重试前先检查 `mutation.may_have_changed`。
 
