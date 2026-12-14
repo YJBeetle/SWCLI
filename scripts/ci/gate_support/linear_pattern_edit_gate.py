@@ -25,22 +25,35 @@ def trace(root, cases):
     for line in (root / "daemon.stderr").read_bytes().splitlines():
         if b"swcli.native-call" in line:
             rows.append(json.loads(line))
+    requests = [item["edit_request_id"] for item in cases]
+    require([item["route"] for item in cases] == list(ROUTES)
+            and all(type(r) is str and r for r in requests) and len(set(requests)) == len(ROUTES),
+            "missing route or repeated edit request")
+    # Negative controls may read definitions but must never enter a write.
+    writes = STEPS[:3]
+    for row in rows:
+        if row.get("operation") == EDIT and row.get("call") in writes:
+            require(row.get("request_id") in requests, "unattributed native pattern write")
     workers = set()
     for item in cases:
         request = item["edit_request_id"]
         events = [r for r in rows if r.get("request_id") == request]
-        require(events and all(r["operation"] == EDIT for r in events), "missing/wrong edit trace")
+        require(events and all(r.get("event") == "swcli.native-call" and r.get("operation") == EDIT
+                               and type(r.get("worker_pid")) is int and r["worker_pid"] > 0
+                               and type(r.get("sequence")) is int and r["sequence"] > 0 for r in events), "missing/wrong edit trace")
         mutations = [r for r in events if r["call"] in STEPS]
         require([(r["call"], r["phase"]) for r in mutations]
                 == [(name, phase) for name in STEPS for phase in ("begin", "end")], "missing/repeated/reordered mutation")
+        sequences = [r["sequence"] for r in mutations[::2]]
+        require(sequences == sorted(set(sequences)), "reused or reordered native sequence")
         for a, b in zip(mutations[::2], mutations[1::2]):
-            require(type(a["sequence"]) is int and a["sequence"] == b["sequence"]
+            require(a["sequence"] == b["sequence"]
                     and a["worker_pid"] == b["worker_pid"], "broken native pair")
         require(not any(any(word in r["call"].lower() for word in ("createfeature", "createdefinition", "delete", "undo"))
                         for r in events), "forbidden creation/deletion/recovery in edit window")
         workers.update(r["worker_pid"] for r in events)
-    require(len(workers) == 1 and len({c["edit_request_id"] for c in cases}) == 3, "request replay or worker mismatch")
-    return dict(worker_pid=workers.pop(), requests=[c["edit_request_id"] for c in cases],
+    require(len(workers) == 1, "worker mismatch")
+    return dict(worker_pid=workers.pop(), requests=requests,
                 coverage="explicit native_call boundaries; independent source/identity review required")
 
 

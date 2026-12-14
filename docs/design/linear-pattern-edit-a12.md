@@ -69,3 +69,7 @@ Reader 先校验 writer 自然退出、原件摘要与三个路线，再启动�
 - 合入前必须补齐三路原生 writer/reader 成功、精确安装来源、原件摘要、首错及清理记录、必要负控与独立复核。普通分支原生 job skipped 不是通过。
 
 本地复跑：`PYTHONPATH=src:tests python -B -m unittest test_linear_pattern_edit test_linear_pattern_edit_observation test_linear_pattern test_linear_pitches`；`python -B scripts/dev/generate-sdk.py --check`；`python -IB scripts/ci/verify-sdk-types.py`（依赖与普通 CI 一致，`mypy>=1.15,<2`）。
+
+## 原生调用记录的复核范围
+
+三路编辑分别绑定不同请求。拒绝项一旦进入间距写入、提交或重建，即使成功请求本身完整也判失败。调用序号在单个请求内递增，开始和结束配对，进程号与序号必须是正整数。检查依赖已有 native_call 记录，不能证明未记录的调用不存在。方向边的原生身份仍须单独核对，缺失时继续拒绝。

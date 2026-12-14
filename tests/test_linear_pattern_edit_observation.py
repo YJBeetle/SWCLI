@@ -142,6 +142,13 @@ class EvidenceTests(unittest.TestCase):
             variants=[rows[:-1],rows+rows,rows[::-1],[dict(rows[0],worker_pid=12),*rows[1:]],
                       [dict(rows[0],sequence=99),*rows[1:]],
                       rows+[dict(rows[0],call="CreateFeature")],rows+[dict(rows[0],call="DeleteSelection2")]]
+            variants.extend([
+                rows + [dict(rows[0], request_id="negative-control")],
+                [dict(r, worker_pid=True) for r in rows],
+                [dict(r, sequence=1) for r in rows],
+                [rows[0], dict(rows[1], sequence=True), *rows[2:]],
+                [dict(rows[0], event="not-swcli.native-call"), *rows[1:]],
+            ])
             for i,variant in enumerate(variants):
                 with self.subTest(case=i),self.assertRaises(RuntimeError): verify(variant)
 
