@@ -47,9 +47,14 @@ def check_writer(receipt, *, route, fixture, source_head):
 
 def present_reply(reply):
     """Normalize a protocol envelope just like the CLI; preserve raw separately."""
-    if reply.get("success") is True:
+    base.require(type(reply.get("success")) is bool, "missing transport status")
+    if reply["success"] or "result" in reply:
         result = reply["result"]
         validate_operation_result("feature.circular-pattern", result)
+        if not reply["success"]:
+            base.require(result.get("ok") is False and result["error"]["type"] == reply["error"]["code"]
+                         and result["error"]["message"] == reply["error"]["message"],
+                         "transport refusal disagrees with operation result")
         return dict(result, **({"replayed": True} if reply.get("replayed") else {}))
     error = reply["error"]
     return {"ok": False, "error": {"type": error["code"], "message": error["message"],
@@ -116,6 +121,7 @@ def factory(route, fixture, source_head):
                         operation=operation, parameters=parameters, **context))
                 event["raw_reply"] = raw
                 base.require(raw.get("outcome_unknown") is not True, "unknown write outcome; do not retry")
+                base.require(raw.get("request_id") == context["request_id"], "C16 request ID differs")
                 result = present_reply(raw)
                 event["result"] = result
                 if expected_error is not None:
