@@ -114,14 +114,24 @@ class PreviewBatchSketch(TestCase):
         self.assertAlmostEqual(float(profile.get("width")) / float(profile.get("height")), 3)
 
     def test_thin_rectangles_keep_aspect_ratio(self):
-        for width, height in ((1e-7, 1e5), (1e5, 1e-7)):
+        # Still visually thin, but inside the shared nondegenerate plan domain.
+        for width, height in ((1e-5, 1e5), (1e5, 1e-5)):
             plan = deepcopy(MODEL)
             plan[0]["parameters"].update(width_mm=width, height_mm=height)
             _, profile, text = self.render(plan)
             self.assertIn("Thin span below 3 px", text)
-            self.assertIn("1e-7 mm", text)
+            self.assertIn("1e-5 mm", text)
             self.assertAlmostEqual(float(profile.get("width")) / float(profile.get("height"))
                                    * (height / width), 1)
+
+    def test_below_policy_thin_rectangles_emit_no_svg(self):
+        for small in (1e-7, 2e-6):
+            for width, height in ((small, 1e5), (1e5, small)):
+                plan = deepcopy(MODEL)
+                plan[0]["parameters"].update(width_mm=width, height_mm=height)
+                status, out, err = self.invoke(plan)
+                self.assertEqual((status, out), (2, ""))
+                self.assertIn("within (2e-6, 1e6] mm", err)
 
     def test_refusal_emits_no_svg(self):
         wrong = capsule()

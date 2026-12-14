@@ -9,6 +9,7 @@ from typing import Any, Mapping, Sequence
 
 from jsonschema import Draft202012Validator
 
+from ..batch_preflight import validate_model_geometry
 from ..contour_geometry import validate_public_contour
 from ..operation_schemas import OPERATION_CATALOG
 from ..polygon_geometry import validate_polygon
@@ -84,6 +85,7 @@ def prepare_model_steps(steps: Sequence[BatchStep], request_ids: Sequence[str]) 
         if not Draft202012Validator(OPERATION_CATALOG[step.operation].parameters).is_valid(dict(item.preflight().parameters)):
             raise ValueError("invalid modeling parameters")
         items.append(item)
+    validate_model_geometry(steps[0].operation, dict(steps[0].parameters), steps[1].parameters["depth_mm"])
     return tuple(items)
 
 
