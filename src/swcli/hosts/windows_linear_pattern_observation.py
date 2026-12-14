@@ -1,4 +1,4 @@
-"""Fail-closed A12 observation; read definitions without entering selection rollback.
+"""Passive by default. Only the separate leased axis verification may enter rollback.
 
 Native feature references are checked live, not promoted to a general feature
 reference API. Unknown COM shapes/statuses fail; no names or coordinates rebind.
@@ -196,7 +196,37 @@ def geometry(app, document, pitch, edges, edge_handles):
                 centroid_mm=[metrics["centroid_mm"][k] for k in "xyz"], body_count=1, face_count=12)
 
 
-def snapshot(app, document, pattern, cleanup_errors, *, pitch=None, references=None, bound=None, tree=None):
+def _axis_window(app, document, pattern, objects, pitch, reverse, refs, initial, errors, audit, checkpoint):
+    """Verify the actual selected edge in one bounded selection-access window."""
+    require(initial["modified"] is False and get(document, "IsOpenedReadOnly") is True
+            and get(document, "GetPathName").lower().endswith(".sldprt"), "clean saved read-only part required")
+    fresh = call("IFeature.GetDefinition", lambda: get(pattern, "GetDefinition"))
+    require(fresh is not None and ready(app, document, pattern) == initial, "axis verification preflight changed")
+    start = initial["update_stamp"]
+    checkpoint(start)
+    audit["modification_may_have_happened"] = True
+    require(call("ILinearPatternFeatureData.AccessSelections",
+                 lambda: fresh.AccessSelections(document, _null_dispatch())) is True, "axis selection access failed")
+    try:
+        during, _, active = _state(app, document)
+        same(app, document, active, "active document during axis verification")
+        require(during == dict(initial, update_stamp=start + 1), "unexpected state during axis verification")
+        values = definition(fresh, app, document, objects, pitch, reverse, refs)
+        require(_state(app, document)[0] == during, "state changed while reading the selected axis")
+    finally:
+        release(fresh, errors)
+    require(not errors, "axis release failed")
+    restored = ready(app, document, pattern)
+    require(restored == dict(initial, update_stamp=start + 2) and get(document, "IsOpenedReadOnly") is True,
+            "axis release did not restore the saved part")
+    checkpoint(restored["update_stamp"])
+    audit["axis_access"] = dict(stamp_before=start, stamp_during=during["update_stamp"],
+                                stamp_after=restored["update_stamp"], released=True)
+    return values, restored
+
+
+def snapshot(app, document, pattern, cleanup_errors, *, pitch=None, references=None, bound=None, tree=None,
+             axis_check=None, audit=None):
     initial = ready(app, document, pattern)
     rows, handles, seed = census(app, document, pattern, tree)
     axis, reverse, edges, edge_handles = direction(app, document)
@@ -215,7 +245,17 @@ def snapshot(app, document, pattern, cleanup_errors, *, pitch=None, references=N
         candidates = [p for p in (8, 10) if near(spacing, p/1000, 1e-12)]
         require(len(candidates) == 1, "only native 8 or 10 mm pitch is observable")
         pitch = candidates[0]
-    values = definition(data, app, document, objects, pitch, reverse, refs)
+    if axis_check is None:
+        values = definition(data, app, document, objects, pitch, reverse, refs)
+    else:
+        require(references is not None and audit is not None and get(data, "D1Axis") is None,
+                "expected original references and unavailable passive axis")
+        values, initial = _axis_window(app, document, pattern, objects, pitch, reverse, refs, initial,
+                                       cleanup_errors, audit, axis_check)
+        # Do not measure post-rollback geometry using handles cached before access.
+        live_axis, current_reverse, edges, edge_handles = direction(app, document)
+        same(app, live_axis, axis, "restored axis")
+        require(current_reverse == reverse, "axis direction changed on release")
     require(ready(app, document, pattern) == initial, "definition access changed native state")
     measured = geometry(app, document, pitch, edges, edge_handles)
     reference_identity(app, document, objects, refs)

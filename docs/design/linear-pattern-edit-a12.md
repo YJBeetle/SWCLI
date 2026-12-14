@@ -93,3 +93,13 @@ Reader 先校验 writer 自然退出、原件摘要与三个路线，再启动�
 2026-12-14 的只读对照归档 SHA-256 为 `fae60af94129787099c44044ffee902be9222124a0964f206680db35b40eccc6`。GetParents 返回种子切除和拉伸凸台，种子双向匹配。18 条边中有四条平行于 X 轴。原引用仅匹配 y=15、z=0 mm 的边，其余三条双向 IsSame 均为 0。此处原引用来自创建时的记录，不能据此推断当前阵列仍使用该边。被动读取 D1Axis 仍为空，更新戳保持 150，文件摘要不变。
 
 禁止用父特征、平行方向或唯一坐标命中代替当前定义中的选边。后续试验保留被动 inspect 的不改戳承诺。需要回滚的核验应单独验证独占租约、进入前的预期戳、释放后的真实戳和旧戳拒绝，并以同一凸台的另一条平行边作为负控。若原目标、配置、租约或方向身份无法证明，禁止进入间距写入。
+
+## 2026-12-15 独立重开的方向边核验
+
+被动查询保持原合同。当前实机在未访问选择时 D1Axis 为空，单凭父特征和四条平行边不能证明被选边。新增候选 `feature.linear-pattern-verify-axis` 专用于只读打开的干净 SLDPRT。传入原始 pattern、seed、direction 三条持久引用，明确提供文档、租约和更新戳。
+
+```sh
+swcli feature linear-pattern-verify-axis --references '<原始三条引用的 JSON>' --document <document-id> --if-update-stamp <stamp> --lease <lease-id> --json
+```
+
+SDK 方法为 `client.feature.linear_pattern_verify_axis`。MCP execute 使用相同操作名和上下文。仅当被动方向缺失时执行一次选择访问，核对方向、种子和持久引用，在 finally 中释放成功获得的访问权。按已有私有观察严格检查进入和释放各增加一次更新戳，释放后重取边句柄并核几何。成功回执携带 axis_access 三个戳与最终 snapshot，旧实体绑定失效。此操作不提供编辑授权，不执行 setter、ModifyDefinition、重建或保存。单独核验不能替代 8→10 mm 编辑测试。公开入口尚待 Windows 实测。

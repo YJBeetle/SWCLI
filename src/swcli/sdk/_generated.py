@@ -1240,6 +1240,13 @@ class FeatureOperations:
         return cast("Response[models.FeatureLinearPatternSetPitchResult]", self._client._execute('feature.linear-pattern-set-pitch', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def linear_pattern_verify_axis(self, *, references: models.FeatureLinearPatternSetPitchResultBeforeReferences, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLinearPatternVerifyAxisResult]:
+        """feature.linear-pattern-verify-axis; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['references'] = references
+        return cast("Response[models.FeatureLinearPatternVerifyAxisResult]", self._client._execute('feature.linear-pattern-verify-axis', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def linear_pattern_inspect(self, *, feature_id: Union[str, Unset] = UNSET, references: Union[models.FeatureLinearPatternSetPitchResultBeforeReferences, Unset] = UNSET, document_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLinearPatternInspectResult]:
         """feature.linear-pattern-inspect; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

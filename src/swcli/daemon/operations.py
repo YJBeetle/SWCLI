@@ -1712,6 +1712,12 @@ def feature_linear_pattern_set_pitch(context: OperationContext, values: Dict[str
 
 
 @_register_handler
+def feature_linear_pattern_verify_axis(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .linear_pattern_edits import execute
+    return execute(context, values, _with_document)
+
+
+@_register_handler
 def feature_linear_pattern_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .linear_pattern_edits import execute
     return execute(context, values, _with_document)

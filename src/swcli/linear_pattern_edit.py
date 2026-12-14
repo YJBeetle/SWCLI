@@ -6,7 +6,8 @@ from typing import Any
 
 EDIT = "feature.linear-pattern-set-pitch"
 INSPECT = "feature.linear-pattern-inspect"
-OPERATIONS = (EDIT, INSPECT)
+VERIFY = "feature.linear-pattern-verify-axis"
+OPERATIONS = (EDIT, INSPECT, VERIFY)
 ROLES = ("pattern", "seed", "direction")
 DESCRIPTION = (
     "Candidate: edit the original session-generated three-instance LPattern once from 8 to 10 mm. "
@@ -64,6 +65,8 @@ CLEANUP = dict(type="array", items=obj({"stage": STRING, "error": STRING}))
 
 
 def parameters(operation):
+    if operation == VERIFY:
+        return {"references": REFERENCES}
     values = {"feature_id": dict(type="string", pattern="^f-[a-z0-9]{6}$")}
     if operation == EDIT:
         values["pitch_mm"] = {"type": "number", "enum": [10]}
@@ -73,12 +76,15 @@ def parameters(operation):
 
 
 def fields(operation):
-    values = dict(feature_id=parameters(operation)["feature_id"], cleanup_errors=CLEANUP)
+    values = dict(feature_id=parameters(EDIT)["feature_id"], cleanup_errors=CLEANUP)
     if operation == EDIT:
         values.update(pitch_mm={"type": "number", "enum": [10]}, before=SNAPSHOT, after=SNAPSHOT,
                       mutation=MUTATION, rebuilt=BOOL, identity_preserved=BOOL)
     else:
         values.update(snapshot=SNAPSHOT, modification_may_have_happened=BOOL)
+    if operation == VERIFY:
+        values["axis_access"] = obj({"stamp_before": INTEGER, "stamp_during": INTEGER,
+                                     "stamp_after": INTEGER, "released": {"const": True}})
     return values, tuple(values)
 
 
@@ -93,7 +99,7 @@ def refine_schema(operation, schema):
             rebuilt={"const": True}, identity_preserved={"const": True})
     else:
         schema["required"].append("modification_may_have_happened")
-        schema["then"]["properties"]["modification_may_have_happened"] = {"const": False}
+        schema["then"]["properties"]["modification_may_have_happened"] = {"const": operation == VERIFY}
 
 
 def require(ok, message):
@@ -147,7 +153,14 @@ def validate_result(operation, result):
         final = result["after"] if operation == EDIT else result["snapshot"]
         require(document["active"] is True and document["update_stamp"] == final["update_stamp"]
                 and document["modified"] == final["modified"], "final document differs from native snapshot")
-    if operation == INSPECT:
+    if operation == VERIFY:
+        proof, row = result["axis_access"], result["snapshot"]
+        start = proof["stamp_before"]
+        require(start >= 0 and proof["stamp_during"] == start + 1
+                and proof["stamp_after"] == row["update_stamp"] == start + 2
+                and row["modified"] is False and result["modification_may_have_happened"] is True,
+                "axis access stamp or modified state differs")
+    if operation in (INSPECT, VERIFY):
         check_snapshot(result["snapshot"], result["snapshot"]["pitch_mm"])
         return
     before, after = result["before"], result["after"]

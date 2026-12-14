@@ -4496,6 +4496,34 @@ class FeatureLinearPatternSetPitchResult(_FeatureLinearPatternSetPitchResultRequ
     identity_preserved: bool
 
 
+class FeatureLinearPatternVerifyAxisParameters(TypedDict):
+    references: FeatureLinearPatternSetPitchResultBeforeReferences
+
+
+class FeatureLinearPatternVerifyAxisResultAxisAccess(TypedDict):
+    stamp_before: int
+    stamp_during: int
+    stamp_after: int
+    released: Literal[True]
+
+
+class _FeatureLinearPatternVerifyAxisResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.linear-pattern-verify-axis']
+    cleanup_errors: List[FeatureLinearPatternSetPitchResultCleanupErrorsItem]
+    modification_may_have_happened: bool
+
+
+class FeatureLinearPatternVerifyAxisResult(_FeatureLinearPatternVerifyAxisResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature_id: str
+    snapshot: FeatureLinearPatternSetPitchResultBefore
+    axis_access: FeatureLinearPatternVerifyAxisResultAxisAccess
+
+
 class FeatureLinearPatternInspectParameters(TypedDict, total=False):
     feature_id: str
     references: FeatureLinearPatternSetPitchResultBeforeReferences

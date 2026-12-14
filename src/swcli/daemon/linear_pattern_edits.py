@@ -1,5 +1,5 @@
 """A12 registry authority and result finalization; no native scheduling."""
-from ..linear_pattern_edit import EDIT, INSPECT, LinearPatternEditBinding
+from ..linear_pattern_edit import EDIT, INSPECT, VERIFY, LinearPatternEditBinding
 from ..hosts.windows_feature_inspection import _state
 from .operations import DocumentUpdateConflict
 
@@ -42,9 +42,12 @@ def execute(context, values, with_document):
         from ..hosts.windows import _com_value
         raw = decode_references(values["references"])
         pattern = resolve_verified_reference(_com_value(entry.document, "Extension"), raw["pattern"])
-    if context.operation == INSPECT:
-        result = inspect_linear_pattern(app=context.app, document=entry.document, pattern=pattern,
-                                        references=values.get("references"))
+    if context.operation in (INSPECT, VERIFY):
+        if context.operation == VERIFY:
+            result = _verify_axis(context, pattern, values["references"])
+        else:
+            result = inspect_linear_pattern(app=context.app, document=entry.document, pattern=pattern,
+                                            references=values.get("references"))
         if result["modification_may_have_happened"]:
             entry.linear_pattern_edit_binding = None
             if entry.entities is not None:
@@ -121,3 +124,31 @@ def execute(context, values, with_document):
         result.setdefault("error", dict(type="PatternFinalizationFailed", message=str(exc)))
         result["cleanup_errors"].append(dict(stage="describe-document", error=str(exc)))
         return result
+
+def _verify_axis(context, pattern, references):
+    from ..hosts.windows_linear_pattern_observation import snapshot
+    from ..hosts.windows import _error
+
+    registry, entry = context.documents, context.entry
+    result = dict(ok=False, action=VERIFY, modification_may_have_happened=False, cleanup_errors=[])
+
+    def checkpoint(stamp):
+        if registry.resolve(context.document_id, session_id=context.session_id) is not entry:
+            raise DocumentUpdateConflict("axis verification document changed")
+        state = registry.describe(entry, session_id=context.session_id)
+        expected = context.expected_update_stamp + (2 if result["modification_may_have_happened"] else 0)
+        if (state["active"] is not True or state["modified"] is not False
+                or type(state["update_stamp"]) is not int or state["update_stamp"] != stamp
+                or stamp != expected
+                or registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None):
+            raise DocumentUpdateConflict("axis verification stamp, lease or document changed")
+
+    try:
+        checkpoint(context.expected_update_stamp)
+        row, _, _ = snapshot(context.app, entry.document, pattern, result["cleanup_errors"],
+                             references=references, axis_check=checkpoint, audit=result)
+        checkpoint(row["update_stamp"])
+        result.update(ok=True, snapshot=row)
+    except Exception as exc:
+        result["error"] = _error(exc)
+    return result

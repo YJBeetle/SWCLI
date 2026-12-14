@@ -1022,6 +1022,12 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         required=("feature_id", "pitch_mm"), description=linear_pattern_edit.DESCRIPTION,
         document_id="required", expected_update_stamp="required", lease_id="required",
     ),
+    linear_pattern_edit.VERIFY: _operation(
+        linear_pattern_edit.VERIFY, linear_pattern_edit.parameters(linear_pattern_edit.VERIFY),
+        required=("references",), document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Verify the original exact axis on a clean read-only saved LPattern using selection access. "
+                    "Advances the update stamp and invalidates entity IDs. No edit authority.",
+    ),
     linear_pattern_edit.INSPECT: _operation(
         linear_pattern_edit.INSPECT, linear_pattern_edit.parameters(linear_pattern_edit.INSPECT),
         required=(), document_id="required",
@@ -1388,13 +1394,13 @@ def validate_operation_request(
     if operation in linear_pattern_edit.OPERATIONS:
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError("A12 requires an explicit document ID")
-        if operation == linear_pattern_edit.INSPECT:
+        if operation in (linear_pattern_edit.INSPECT, linear_pattern_edit.VERIFY):
             if not parameters.get("feature_id") and "references" not in parameters:
                 raise ValueError("pattern inspection requires feature_id or original references")
             if "references" in parameters:
                 linear_pattern_edit.decode_references(parameters["references"])
     if operation in (
-        linear_pattern_edit.EDIT,
+        linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length",
