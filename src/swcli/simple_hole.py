@@ -7,7 +7,8 @@ import re
 
 CREATE = "feature.simple-hole"
 INSPECT = "feature.simple-hole-inspect"
-OPERATIONS = (CREATE, INSPECT)
+VERIFY = "feature.simple-hole-verify-scope"
+OPERATIONS = (CREATE, INSPECT, VERIFY)
 DESCRIPTION = (
     "H8 candidate, native acceptance pending: SimpleHole2 / SketchHole only; "
     "6 mm one-direction through-all at model [7,-4,0] mm on a centered "
@@ -59,6 +60,8 @@ def validate_request(operation, values, document_id, expected_update_stamp, leas
         require(exact(lease_id, r"l-[a-z0-9]{12}"), "H8 requires an exact writer lease")
         validate_values(values)
         require(exact(values["entity_id"], r"e-[a-z0-9]{6}"), "H8 requires an exact face ID")
+    elif operation == VERIFY:
+        require(exact(lease_id, r"l-[a-z0-9]{12}") and not values, "scope verification requires a lease and no parameters")
     else:
         require(lease_id is None and set(values) <= {"feature_id"}, "inspection accepts only an optional feature ID")
         if "feature_id" in values:
@@ -87,7 +90,7 @@ def object_schema(fields):
     return dict(type="object", properties=fields, required=list(fields), additionalProperties=False)
 
 
-def result_fields():
+def result_fields(operation):
     number = {"type": "number"}
     boolean = {"type": "boolean"}
     vector = {"type": "array", "items": number, "minItems": 3, "maxItems": 3}
@@ -109,7 +112,7 @@ def result_fields():
             seam_count={"enum": [0, 1]}, wall_owned_by_feature={"const": True},
             metrics=metrics)),
         "update_stamp": {"type": "integer"},
-        "observation_unchanged": {"const": True},
+        "observation_unchanged": {"const": operation != VERIFY},
         "mutation": object_schema(dict(attempted=boolean, creation_returned=boolean, may_have_changed=boolean)),
         "cleanup_errors": {"type": "array", "items": object_schema(dict(stage={"type": "string"}, error={"type": "string"}))},
         "native_acceptance": {"const": "pending"},
@@ -159,15 +162,21 @@ def verify_success(operation, result):
     require(close(geometry["radius_mm"], 3) and geometry["wall_owned_by_feature"] is True, "wrong hole wall")
     verify_metrics(geometry["metrics"], geometry["thickness_mm"])
     require(not result["cleanup_errors"] and not result.get("warnings")
-            and result["observation_unchanged"] is True, "incomplete cleanup or changed observation")
+            and result["observation_unchanged"] is (operation != VERIFY), "incomplete cleanup or changed observation")
     write = operation == CREATE
-    require(result["mutation"] == dict(attempted=write, creation_returned=write, may_have_changed=write), "inconsistent mutation boundary")
+    require(result["mutation"] == dict(attempted=operation != INSPECT, creation_returned=write, may_have_changed=operation != INSPECT), "inconsistent mutation boundary")
     evidence = result["native_evidence"]
     require(evidence["definition_interface_verified"] is True and evidence["enumerated_hole_count"] == 1
             and evidence["feature_tree_types"].count("SketchHole") == 1, "missing native tree/interface evidence")
     proof = evidence.get("scope_access")
+    if operation == VERIFY:
+        doc = result["document"]
+        require(proof is not None and doc["modified"] is False and doc["path"].lower().endswith(".sldprt")
+                and evidence.get("returned_feature_matches_tree") is True
+                and "simple_hole2_arguments" not in evidence and "rebuilt" not in result,
+                "expected scope-only access on a clean saved part")
     if proof is not None:
-        require(write and data["scope_mode"] == "explicit-single-body"
+        require(operation in (CREATE, VERIFY) and data["scope_mode"] == "explicit-single-body"
                 and proof["identity_verified"] is True and proof["released"] is True
                 and all(type(proof[k]) is int for k in ("passive_count", "count", "stamp_before", "stamp_after"))
                 and proof["passive_count"] == -1 and proof["count"] == data["scope_body_count"]

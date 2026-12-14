@@ -123,3 +123,15 @@ Windows 专项按实际 CLI 扁平返回核对 action、request_id、退出码�
 ## SDK 创建后定义接口转换
 
 [普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49269448037) 通过的 f51afab 在第三轮单次 SDK 请求中已返回特征且重建成功。随后 CastTo 自动生成 makepy 包装失败，写入标志均为真。保留该失败，不复用模型。候选改用装机类型库的 ISimpleHoleFeatureData2 IID 直接查询接口，未取得接口时停止，不回退到未核实的定义。该转换仍需独立新件实测。
+
+## 2026-12-15 显式核验重开后的作用域
+
+`ffd09b1b` 在 Windows ARM64 客体、AMD64 进程下完成 SDK、CLI 和真实 MCP stdio 各一次创建，另完成 SDK 保存和独立进程只读重开。重开后被动读取返回 `FeatureScope=true`、`AutoSelect=false`、数量 -1。原有 `simple-hole-inspect` 仍拒绝把未知数量当作一个实体，实测更新戳保持 148。
+
+新增候选 `feature.simple-hole-verify-scope` 只接受已保存、干净且只读打开的单一活动零件。必须显式提供文档租约与当前更新戳。SDK 调用为 `client.feature.simple_hole_verify_scope(document_id=..., expected_update_stamp=..., lease_id=...)`，MCP execute 使用空参数对象及相同上下文。
+
+```sh
+swcli feature simple-hole-verify-scope --document <document-id> --if-update-stamp <stamp> --lease <lease-id> --json
+```
+
+此操作只用于上述被动数量为 -1 的单孔场景。访问选择会暂时回滚模型。核对唯一作用域实体，释放选择后再次核对实体身份、特征树和几何。操作不调用建孔、改定义、重建或保存。成功时 `observation_unchanged=false`，`mutation.attempted=true`、`creation_returned=false`、`may_have_changed=true` 表示发生了影响更新戳的选择访问。调用方须使用返回的新戳，重新取得实体 ID。访问后失败也要重新查询状态，禁止自动重试。独立入口尚待真实 Windows 验证。

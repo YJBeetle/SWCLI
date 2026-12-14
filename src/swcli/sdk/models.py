@@ -5602,6 +5602,35 @@ class FeatureSimpleHoleResult(_FeatureSimpleHoleResultRequired, total=False):
     selection_verified: bool
 
 
+class FeatureSimpleHoleVerifyScopeParameters(TypedDict):
+    pass
+
+
+class _FeatureSimpleHoleVerifyScopeResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.simple-hole-verify-scope']
+
+
+class FeatureSimpleHoleVerifyScopeResult(_FeatureSimpleHoleVerifyScopeResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature_id: str
+    feature_type: Literal['SketchHole']
+    definition_interface: Literal['ISimpleHoleFeatureData2']
+    definition: FeatureSimpleHoleResultDefinition
+    geometry: FeatureSimpleHoleResultGeometry
+    update_stamp: int
+    observation_unchanged: Literal[False]
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    native_acceptance: Literal['pending']
+    native_evidence: FeatureSimpleHoleResultNativeEvidence
+    rebuilt: bool
+    selection_verified: bool
+
+
 class FeatureSimpleHoleInspectParameters(TypedDict, total=False):
     feature_id: str
 
@@ -5930,8 +5959,7 @@ class AssemblyMatesListResult(_AssemblyMatesListResultRequired, total=False):
     read_gate: AssemblyMatesListResultReadGate
 
 
-class AssemblyMatesTargetsParameters(TypedDict):
-    pass
+AssemblyMatesTargetsParameters = FeatureSimpleHoleVerifyScopeParameters
 
 
 class AssemblyMatesTargetsResultCensusAssembly(TypedDict):
@@ -6097,7 +6125,7 @@ class AssemblyMatesConfigurationsResult(_AssemblyMatesConfigurationsResultRequir
     configurations: List[AssemblyMatesConfigurationsResultConfigurationsItem]
 
 
-AssemblyMatesSuppressionTargetsParameters = AssemblyMatesTargetsParameters
+AssemblyMatesSuppressionTargetsParameters = FeatureSimpleHoleVerifyScopeParameters
 
 
 class _AssemblyMatesSuppressionTargetsResultRequired(TypedDict):

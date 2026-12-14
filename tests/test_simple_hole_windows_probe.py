@@ -18,8 +18,8 @@ class ProbeTests(unittest.TestCase):
     def test_cli_probe_matches_product_parser(self):
         for operation in simple_hole.OPERATIONS:
             context=dict(CTX)
-            params=PARAMS if operation==simple_hole.CREATE else {"feature_id":"f-123abc"}
-            if operation!=simple_hole.CREATE:context.pop("lease_id")
+            params=PARAMS if operation==simple_hole.CREATE else {"feature_id":"f-123abc"} if operation==simple_hole.INSPECT else {}
+            if operation==simple_hole.INSPECT:context.pop("lease_id")
             parsed=cli.build_parser().parse_args(probe.typed_arguments(operation,params,context))
             self.assertEqual(cli._typed_operation(parsed),(operation,params,True,CTX["document_id"],0,context.get("lease_id")))
 

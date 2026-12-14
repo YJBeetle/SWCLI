@@ -1141,6 +1141,11 @@ OPERATION_CATALOG[simple_hole.CREATE] = _operation(
     document_id="required", expected_update_stamp="required", lease_id="required",
     description=simple_hole.DESCRIPTION,
 )
+OPERATION_CATALOG[simple_hole.VERIFY] = _operation(
+    simple_hole.VERIFY, document_id="required", expected_update_stamp="required", lease_id="required",
+    description="Verify explicit H8 scope via selection rollback on a clean saved part opened read-only. "
+                "Advances the document stamp. Use the returned stamp and reacquire entity IDs.",
+)
 OPERATION_CATALOG[simple_hole.INSPECT] = _operation(
     simple_hole.INSPECT, {"feature_id": _string(pattern="^f-[a-z0-9]{6}$")},
     document_id="required", expected_update_stamp="required",

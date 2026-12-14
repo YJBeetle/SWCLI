@@ -13,7 +13,7 @@ from swcli.result_schemas import validate_operation_result, OperationResultInval
 from swcli.sdk import Client
 from simple_hole_fakes import Fixture, CTX, PARAMS
 
-CREATE, INSPECT = simple_hole.OPERATIONS
+CREATE, INSPECT = simple_hole.CREATE, simple_hole.INSPECT
 
 
 def receipt(op):

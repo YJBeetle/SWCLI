@@ -2349,7 +2349,7 @@ for _preference_operation in _DOCUMENT_PREFERENCE_OPERATIONS:
 
 
 for _hole_operation in simple_hole.OPERATIONS:
-    _RESULT_FIELDS[_hole_operation] = simple_hole.result_fields()
+    _RESULT_FIELDS[_hole_operation] = simple_hole.result_fields(_hole_operation)
 
 
 def operation_result_schema(name: str) -> Dict[str, Any]:

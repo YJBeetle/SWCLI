@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 H8 重开作用域
+
+`ffd09b1b` 三路创建和 SDK 保存重开通过。重开后被动作用域数量为 -1，原查询安全拒绝。新增[显式租约核验](design/simple-hole-candidate.md)候选，返回访问后的更新戳，旧查询不进入回滚。仅定向测试通过，真实重开核验待测。
+
 ## 2026-12-14 · H8 隔离产品候选（未原生验收）
 
 分支 `codex/astra-h8-1214` 基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`。[实现和原件边界](design/simple-hole-candidate.md)包含专用 SimpleHole2/SketchHole 创建与只读发现、CLI/生成 SDK/MCP 合同、单实体 FeatureScope 分支核验、贯穿 BREP/物性及失败 mutation 证据。不调用 Cut。原件已纠正 IFace2 显式 QI/方法分派、最近点 XYZ+UV 五项返回和 23 参数；只有六项已知定义的旧记录仍被拒绝，不能补造 AutoSelect 作为成功证据。

@@ -1146,6 +1146,11 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(hole, require_stamp=True, require_id=True)
     add_lease_token(hole, required=True)
     hole.add_argument("--json", action="store_true", dest="as_json")
+    scope = feature_commands.add_parser("simple-hole-verify-scope",
+        help="verify scoped body on a saved read-only part via rollback; advances the update stamp")
+    add_document_selector(scope, require_stamp=True, require_id=True)
+    add_lease_token(scope, required=True)
+    scope.add_argument("--json", action="store_true", dest="as_json")
     hole_read = feature_commands.add_parser("simple-hole-inspect", help="observe/discover the H8 SketchHole without selection access; candidate")
     hole_read.add_argument("feature_id", nargs="?")
     add_document_selector(hole_read, require_stamp=True, require_id=True)
@@ -1970,14 +1975,15 @@ def _typed_operation(
             args.expected_update_stamp,
             None,
         )
-    if args.command == "feature" and args.feature_command in ("simple-hole", "simple-hole-inspect"):
+    if args.command == "feature" and args.feature_command in ("simple-hole", "simple-hole-inspect", "simple-hole-verify-scope"):
         from .operation_schemas import validate_operation_request
         operation = "feature." + args.feature_command
         write = args.feature_command == "simple-hole"
+        verify = args.feature_command == "simple-hole-verify-scope"
         params = (dict(entity_id=args.entity_id, diameter_mm=args.diameter_mm, center_mm=args.center_mm,
-                       end_condition=args.end_condition) if write else
+                       end_condition=args.end_condition) if write else {} if verify else
                   ({"feature_id": args.feature_id} if args.feature_id else {}))
-        lease = args.lease_id if write else None
+        lease = args.lease_id if write or verify else None
         validate_operation_request(operation, params, document_id=args.document_id,
                                    expected_update_stamp=args.expected_update_stamp, lease_id=lease)
         return operation, params, args.as_json, args.document_id, args.expected_update_stamp, lease

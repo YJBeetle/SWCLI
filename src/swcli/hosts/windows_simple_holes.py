@@ -1,4 +1,4 @@
-"""H8 SimpleHole2 candidate. One write; scoped selection access only after creation.
+"""H8 SimpleHole2 candidate. One write; explicit scope access requires a lease.
 
 This adapter has NOT passed native acceptance. Unsupported/unknown readback is
 an error with retained mutation evidence, not a reason to guess native defaults.
@@ -7,7 +7,7 @@ an error with retained mutation evidence, not a reason to guess native defaults.
 import math
 import sys
 
-from ..simple_hole import CREATE, INSPECT, CENTER, NATIVE_ARGUMENTS, close, require, validate_values
+from ..simple_hole import CREATE, INSPECT, VERIFY, CENTER, NATIVE_ARGUMENTS, close, require, validate_values
 from ..windows_tray import is_wine
 from .native_trace import native_call
 from .windows import _com_value as read
@@ -124,9 +124,10 @@ def _stock(app, document, *, hole, evidence):
     return holes[0] if holes else None
 
 
-def _creation_scope(app, document, feature, original, result):
+def _access_scope(app, document, feature, original, result, *, checkpoint=None):
     """Prove scope within the write before the separate passive observation."""
-    before = _guard(app, document, write=True)
+    creating = checkpoint is None
+    before = _guard(app, document, write=creating)
     data = _cast_definition(read(feature, "GetDefinition"))
     if read(data, "FeatureScope") is not True or read(data, "AutoSelect") is not False:
         return None
@@ -136,7 +137,10 @@ def _creation_scope(app, document, feature, original, result):
         return None
     current = single_body(document)
     data = _cast_definition(read(feature, "GetDefinition"))
-    require(_guard(app, document, write=True) == before, "scope preflight changed state")
+    require(_guard(app, document, write=creating) == before, "scope preflight changed state")
+    if checkpoint is not None:
+        checkpoint(before)
+        result["mutation"].update(attempted=True, may_have_changed=True)
     proof = result["native_evidence"]["scope_access"] = dict(
         passive_count=passive, stamp_before=before["update_stamp"], released=False)
     require(native_call("simple-hole-scope", "ISimpleHoleFeatureData2.AccessSelections",
@@ -161,7 +165,7 @@ def _creation_scope(app, document, feature, original, result):
         except Exception as exc:
             result["cleanup_errors"].append(dict(stage="scope-release", error=str(exc)))
     require(proof["released"], "scope release failed")
-    after = _guard(app, document, write=True)
+    after = _guard(app, document, write=creating)
     proof["stamp_after"] = after["update_stamp"]
     require(dict(after, update_stamp=before["update_stamp"]) == before
             and after["update_stamp"] != before["update_stamp"], "unexpected scope restoration")
@@ -261,6 +265,35 @@ def inspect_simple_hole(*, app, document, expected_feature=None):
         return result, None
 
 
+def verify_simple_hole_scope(*, app, document, expected_stamp, check_target):
+    """Explicit rollback on an isolated read-only reopen. Never called by inspect."""
+    result = base_result(VERIFY)
+    try:
+        initial = _guard(app, document, write=False)
+        require(initial["read_only"] and not initial["modified"]
+                and initial["path"].lower().endswith(".sldprt")
+                and initial["update_stamp"] == expected_stamp, "expected a clean read-only saved part at the original stamp")
+        feature = _stock(app, document, hole=True, evidence=result["native_evidence"])
+        original = single_body(document)
+
+        def checkpoint(state):
+            require(state == initial, "document changed before scope access")
+            check_target(expected_stamp)
+
+        restored = _access_scope(app, document, feature, original, result, checkpoint=checkpoint)
+        require(restored is not None, "explicit verification requires passive count -1")
+        require(dict(restored, update_stamp=expected_stamp) == initial, "scope access changed the document")
+        facts, matched = observe(app, document, expected_feature=feature,
+                                 evidence=result["native_evidence"], scope_state=restored)
+        check_target(restored["update_stamp"])
+        facts["observation_unchanged"] = False
+        result.update(facts, ok=True)
+        return result, matched
+    except Exception as exc:
+        failure(result, exc)
+        return result, None
+
+
 def create_simple_hole(*, app, document, binding, values, expected_stamp, check_target):
     result = base_result(CREATE)
     feature = None
@@ -312,7 +345,7 @@ def create_simple_hole(*, app, document, binding, values, expected_stamp, check_
         selected = False
         result["rebuilt"] = native_call("simple-hole-rebuild", "IModelDoc2.EditRebuild3", lambda: read(document, "EditRebuild3"))
         require(result["rebuilt"] is True, "native rebuild failed")
-        scope_state = _creation_scope(app, document, feature, original, result)
+        scope_state = _access_scope(app, document, feature, original, result)
         facts, _ = observe(app, document, expected_feature=feature, evidence=result["native_evidence"],
                            scope_state=scope_state)
         require(facts["geometry"]["thickness_mm"] == 10, "stock thickness changed")
