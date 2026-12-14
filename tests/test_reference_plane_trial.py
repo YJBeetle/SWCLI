@@ -43,3 +43,37 @@ class WriterLeaseTest(unittest.TestCase):
         for op, lease in calls:
             with self.subTest(operation=op):
                 self.assertEqual(lease, "l-abcdefghjkmn")
+
+
+class CliEnvelopeTest(unittest.TestCase):
+    def test_only_matching_transport_id_removed_and_stdout_preserved(self):
+        import json
+        from unittest.mock import patch
+        script = Path(__file__).resolve().parents[1] / "scripts/ci/verify-reference-planes-public.py"
+        runner = runpy.run_path(str(script))["Runner"]
+        with tempfile.TemporaryDirectory() as directory:
+            trial = runner.__new__(runner)
+            trial.args = SimpleNamespace(route="cli", endpoint="localhost:18495")
+            trial.client = SimpleNamespace(session_id="trial")
+            trial.report, trial.sequence, trial.directory = {"calls": []}, 0, Path(directory)
+            for mode in ("ok", "missing", "mismatch", "replay", "exit"):
+                def invoke(command, **kwargs):
+                    receipt = dict(ok=True, request_id=command[command.index("--request-id") + 1])
+                    if mode == "missing":
+                        del receipt["request_id"]
+                    if mode == "mismatch":
+                        receipt["request_id"] = "wrong"
+                    if mode == "replay":
+                        receipt["replayed"] = True
+                    return SimpleNamespace(returncode=int(mode == "exit"), stdout=json.dumps(receipt), stderr="")
+                with self.subTest(mode=mode), patch("subprocess.run", side_effect=invoke), patch(
+                        "swcli.result_schemas.validate_operation_result") as validate:
+                    if mode == "ok":
+                        trial.invoke(plane.INSPECT)
+                        validate.assert_called_once_with(plane.INSPECT, {"ok": True})
+                        call = trial.report["calls"][-1]
+                        self.assertEqual(json.loads(call["stdout"])["request_id"], call["request_id"])
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            trial.invoke(plane.INSPECT)
+                        validate.assert_not_called()

@@ -60,8 +60,10 @@ class Runner:
         path = self.directory / f"{self.sequence:03d}-{operation}.json"
         try:
             if operation in p.OPERATIONS and self.args.route == "cli":
+                entry["request_id"] = str(uuid.uuid4())
                 command = [sys.executable, "-I", "-m", "swcli", "--endpoint", self.args.endpoint,
-                           "--session", self.client.session_id, *operation.split(".")]
+                           "--session", self.client.session_id, "--request-id", entry["request_id"],
+                           *operation.split(".")]
                 for key, value in params.items():
                     command += [str(value)] if key in ("feature_id", "sketch_id", "reference") else [
                         "--" + key.replace("_", "-"), str(value)]
@@ -71,7 +73,11 @@ class Runner:
                 completed = subprocess.run([*command, "--json"], capture_output=True, text=True, encoding="utf-8", timeout=650)
                 entry.update(returncode=completed.returncode, stdout=completed.stdout, stderr=completed.stderr)
                 result = json.loads(completed.stdout)
-                succeeded = completed.returncode == 0 and result.get("ok") is True
+                require(result.pop("request_id", None) == entry["request_id"], "CLI request ID mismatch")
+                require("replayed" not in result, "unexpected CLI replay")
+                require(completed.returncode in (0, 1) and result.get("ok") is (completed.returncode == 0),
+                        "CLI exit and receipt disagree")
+                succeeded = completed.returncode == 0
             elif operation in p.OPERATIONS and self.args.route == "mcp":
                 response = self.bridge.call("execute", dict(operation=operation, parameters=params, **context))
                 entry["response"] = response
