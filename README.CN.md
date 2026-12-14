@@ -303,6 +303,8 @@ swcli document export output.STEP --strict
 swcli document close
 ```
 
+普通零件 STEP 导出可显式使用 `--strict --allow-part-rebuild-1`。仅当已保存的 SLDPRT 没有未保存修改时，额外接受 `NeedsRebuild2=1`。该值记录在回执的 `needs_rebuild` 字段中。导出前后重建状态必须一致。该选项无法保证外部引用已同步，不适用于装配体、工程图或指定 STEP 协议的导出。
+
 `document inspect` 报告所选文档的类型、路径、标题、修改状态、SOLIDWORKS `GetUpdateStamp` 值及重建状态。该更新戳会跟踪模型状态和几何变化，但不是覆盖外观或命名修改的完整 revision。JSON 输出始终采用 UTF-8，使远程 runner 也能可靠读取路径和模型名称。
 
 调用方读取文档后再执行操作时，可以给任意选中文档的命令添加 `--if-update-stamp N`。daemon 会在进入 COM 操作前立即比较原生更新戳；如果文档已经变化，则返回 `DocumentUpdateConflict`，且不执行该操作。省略此选项时保持原有的宽容行为：

@@ -39,6 +39,14 @@ def inspected():
 
 
 class GeneratedSDKTests(unittest.TestCase):
+    def test_part_rebuild_option_is_explicit(self):
+        client = Client()
+        with patch.object(client, "_execute") as execute:
+            client.document.export(output="a.step", strict=True)
+            self.assertNotIn("allow_part_rebuild_1", execute.call_args.args[1])
+            client.document.export(output="a.step", strict=True, allow_part_rebuild_1=True)
+            self.assertIs(execute.call_args.args[1]["allow_part_rebuild_1"], True)
+
     def test_generator_reproduces_models_and_methods_for_every_operation(self):
         spec = importlib.util.spec_from_file_location("sdk_generator", ROOT / "scripts/dev/generate-sdk.py")
         generator = importlib.util.module_from_spec(spec); spec.loader.exec_module(generator)

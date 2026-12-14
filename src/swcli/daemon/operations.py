@@ -1361,7 +1361,7 @@ def document_export(
     }
     if "stl_options" in values:
         kwargs["stl_options"] = values["stl_options"]
-    for name in ("step_protocol", "step_geometry", "step_split_periodic_faces", "step_normalize_ids", "glb_mode"):
+    for name in ("allow_part_rebuild_1", "step_protocol", "step_geometry", "step_split_periodic_faces", "step_normalize_ids", "glb_mode"):
         if name in values:
             kwargs[name] = values[name]
     if "include_content" in values:

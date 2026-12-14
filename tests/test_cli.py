@@ -619,12 +619,13 @@ class CliTests(unittest.TestCase):
             ),
             (
                 [
-                    "document", "export", "part.STEP", "--overwrite",
+                    "document", "export", "part.STEP", "--overwrite", "--allow-part-rebuild-1",
                     "--strict", "--json",
                 ],
                 "document.export",
                 {
                     "output": "part.STEP",
+                    "allow_part_rebuild_1": True,
                     "overwrite": True,
                     "strict": True,
                 },

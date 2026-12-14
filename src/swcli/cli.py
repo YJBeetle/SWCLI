@@ -744,6 +744,8 @@ def build_parser() -> argparse.ArgumentParser:
     export_parser.add_argument("--glb-mode", choices=("gltf-repack",),
                                help="pack native glTF and BIN into GLB for a saved part")
     export_parser.add_argument("--overwrite", action="store_true")
+    export_parser.add_argument("--allow-part-rebuild-1", action="store_true",
+                               help="accept only NeedsRebuild2=1 for unmodified saved parts with --strict plain STEP")
     export_parser.add_argument(
         "--strict",
         action="store_true",
@@ -2551,6 +2553,7 @@ def _typed_operation(
                     "output": args.output,
                     "overwrite": args.overwrite,
                     "strict": args.strict,
+                    **({"allow_part_rebuild_1": True} if args.allow_part_rebuild_1 else {}),
                     **({"glb_mode": args.glb_mode} if args.glb_mode is not None else {}),
                     **({"stl_options": {key: getattr(args, "stl_" + key)
                                         for key in ("encoding", "unit", "deviation_mm", "angle_degrees")

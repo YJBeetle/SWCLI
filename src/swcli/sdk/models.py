@@ -2460,6 +2460,7 @@ class _DocumentExportParametersRequired(TypedDict):
 class DocumentExportParameters(_DocumentExportParametersRequired, total=False):
     overwrite: bool
     strict: bool
+    allow_part_rebuild_1: bool
     include_content: bool
     step_protocol: Literal['ap203', 'ap214']
     step_geometry: Literal['solid-surface', 'wireframe', 'wireframe-sketches']
@@ -2612,6 +2613,7 @@ class DocumentExportResult(_DocumentExportResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    needs_rebuild: int
     output: str
     artifact: DocumentExportResultArtifact
     api_saved: bool

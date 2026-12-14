@@ -1067,7 +1067,7 @@ _RESULT_FIELDS = {
         ),
     ),
     "document.export": (
-        {"output": STRING, "artifact": ARTIFACT, "api_saved": BOOL,
+        {"needs_rebuild": INTEGER, "output": STRING, "artifact": ARTIFACT, "api_saved": BOOL,
          "save_attempted": BOOL, "finalization_error": ERROR, "save_errors": INTEGER, "save_warnings": INTEGER,
          "stl_source_state": _object({"before": {"type": "object"}, "after": {"type": "object"},
                                       "unchanged": BOOL, "observation_error": ERROR}, ("before", "unchanged")),
