@@ -92,6 +92,34 @@ class NativeTests(unittest.TestCase):
                 if fault == "release":
                     self.assertEqual(result["cleanup_errors"][0]["stage"], "scope-release")
 
+    def test_real_stock_tree_and_prewrite_refusals(self):
+        # c256 SDK writer r2, ZIP SHA-256 1aa0603f23b28503f2adf3fc52f170ed3b4b933b2a5592a93a4be9feac19ba4a
+        types = """FavoriteFolder HistoryFolder SelectionSetFolder SensorFolder DocsFolder DetailCabinet NotesAreaFtrFolder AnnotationViewFeat FtrFolder InkMarkupFolder EnvFolder AmbientLight DirectionLight DirectionLight DirectionLight DirectionLight SolidBodyFolder SurfaceBodyFolder CommentsFolder EqnFolder MaterialFolder RefPlane RefPlane RefPlane OriginProfileFeature ConfigTableFolder NativeConfigurationTableFeature ProfileFeature Extrusion""".split()
+        for fault in (None, "equation", "table", "child", "extra", "replace", "order", "cut"):
+            with self.subTest(fault=fault):
+                f = Fixture()
+                nodes = [NS(GetTypeName2=k) for k in types[:-1]] + [f.boss]
+                nodes[-4].GetFirstSubFeature = nodes[-3]
+                nodes[-3].GetNextSubFeature = object() if fault == "child" else None
+                nodes[-3].GetFirstSubFeature = None
+                f.document.Extension.HasDesignTable = fault == "table"
+                f.document.GetEquationMgr = NS(GetCount=int(fault == "equation"))
+                if fault == "extra":
+                    nodes.append(NS(GetTypeName2="FtrFolder"))
+                if fault == "replace":
+                    nodes[4].GetTypeName2 = "UnknownFolder"
+                if fault == "order":
+                    nodes[5], nodes[6] = nodes[6], nodes[5]
+                if fault == "cut":
+                    nodes.append(NS(GetTypeName2="ICE"))
+                with f.patches(), patch.object(native, "_list_features",
+                        lambda *a: nodes + ([f.feature] if f.hole else [])):
+                    result, _ = f.create_hole()
+                self.assertEqual(result["ok"], fault is None, result)
+                self.assertEqual(len(f.calls), int(fault is None))
+                if fault:
+                    self.assertFalse(result["mutation"]["attempted"])
+
     def test_scope_branches_and_no_access_selections(self):
         for scope, auto, mode in ((False,None,"all-bodies"),(True,True,"auto-all-bodies"),(True,False,"explicit-single-body")):
             with self.subTest(mode=mode):

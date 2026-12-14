@@ -55,6 +55,41 @@ def _guard(app, document, *, write, selected=0):
     return dict(state, read_only=readonly, path=read(document, "GetPathName"))
 
 
+# SW 33.5.0, flattened tree before the stock sketch. This is a sequence,
+# not a set of extra types allowed at arbitrary positions in the model.
+_TEMPLATE = (
+    "FavoriteFolder", "HistoryFolder", "SelectionSetFolder", "SensorFolder",
+    "DocsFolder", "DetailCabinet", "NotesAreaFtrFolder", "AnnotationViewFeat",
+    "FtrFolder", "InkMarkupFolder", "EnvFolder", "AmbientLight",
+    "DirectionLight", "DirectionLight", "DirectionLight", "DirectionLight",
+    "SolidBodyFolder", "SurfaceBodyFolder", "CommentsFolder", "EqnFolder",
+    "MaterialFolder", "RefPlane", "RefPlane", "RefPlane", "OriginProfileFeature",
+    "ConfigTableFolder", "NativeConfigurationTableFeature",
+)
+
+
+def _check_template(app, document, kinds, hole):
+    types = tuple(kind for _, kind in kinds)
+    require(types[:len(_TEMPLATE)] == _TEMPLATE, "unrecognized H8 template")
+    tail = types[len(_TEMPLATE):]
+    stock = ("ProfileFeature", "Extrusion")
+    allowed = (stock + ("SketchHole",), stock + ("SketchHole", "ProfileFeature")) if hole else (stock,)
+    require(tail in allowed, "unexpected stock features")
+    if hole and tail[-1] == "ProfileFeature":
+        owner = read(kinds[-1][0], "GetOwnerFeature")
+        require(_identical(app, owner, kinds[-2][0]) and _identical(app, kinds[-2][0], owner),
+                "trailing sketch not owned by SketchHole")
+    require(read(read(document, "Extension"), "HasDesignTable") is False,
+            "stock has a design table or unknown design table state")
+    require(_integer(read(read(document, "GetEquationMgr"), "GetCount"), "equation count") == 0,
+            "stock equations are not supported")
+    folder, table = (kinds[i][0] for i in (len(_TEMPLATE)-2, len(_TEMPLATE)-1))
+    child = read(folder, "GetFirstSubFeature")
+    require(_identical(app, child, table) and _identical(app, table, child)
+            and read(child, "GetNextSubFeature") is None and read(child, "GetFirstSubFeature") is None,
+            "unexpected configuration table contents")
+
+
 def _stock(app, document, *, hole, evidence):
     features = tuple(_list_features(app, document))
     kinds = [(item, read(item, "GetTypeName2")) for item in features]
@@ -65,8 +100,8 @@ def _stock(app, document, *, hole, evidence):
     passive = {"HistoryFolder", "SensorFolder", "DetailCabinet", "CommentsFolder", "FavoriteFolder",
                "SelectionSetFolder", "SolidBodyFolder", "SurfaceBodyFolder", "MaterialFolder",
                "OriginProfileFeature", "RefPlane", "ProfileFeature", "Attribute"}
-    require(all(kind in passive | {"Extrusion", "Boss", "BaseBody", "SketchHole"} for _, kind in kinds),
-            "unsupported feature in H8 fixture (including Cut/HoleWzd/ICE)")
+    if not all(kind in passive | {"Extrusion", "Boss", "BaseBody", "SketchHole"} for _, kind in kinds):
+        _check_template(app, document, kinds, hole)
     bosses = [item for item, kind in kinds if kind in ("Extrusion", "Boss", "BaseBody")]
     holes = [item for item, kind in kinds if kind == "SketchHole"]
     require(len(bosses) == 1 and len(holes) == int(hole), "expected one stock boss and exact hole count")
