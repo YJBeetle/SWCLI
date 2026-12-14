@@ -11,7 +11,7 @@ from . import circular_pattern, linear_pattern
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .contour_geometry import match_contour_segments, validate_public_contour
-from . import contour_schemas, two_hole_plate
+from . import contour_schemas, two_hole_plate, three_hole_plate
 from .revolve_geometry import (
     STANDARD_PLANE_REVOLVE_ANGLE, STANDARD_REVOLVE_FRAMES, PARTIAL_REVOLVE_ANGLES,
     PARTIAL_REVOLVE_BOUNDS_MM, REVOLVE_FRAME_TOLERANCE, OFFSET_RECTANGLE_BOUNDS_MM, OFFSET_RECTANGLE_AXIS_MM,
@@ -1452,6 +1452,19 @@ _PLATE_FIELDS = {
     "modification_may_have_happened": BOOL,
 }
 _RESULT_FIELDS[two_hole_plate.OPERATION] = (_PLATE_FIELDS, ("document", *_PLATE_FIELDS))
+_K20_FIELDS = {
+    **_PLATE_FIELDS,
+    "dimensions": _object(three_hole_plate.properties(), tuple(three_hole_plate.properties())),
+    "qualification": {"const": three_hole_plate.QUALIFICATION},
+    "closed_contours": {"const": 4}, "segment_count": {"const": 7},
+    "material_region_count": {"const": 1},
+    "observed_region_count": {"type": "integer", "minimum": 1, "maximum": 4},
+    "face_count": {"const": 9}, "through_hole_count": {"const": 3}, "end_face_inner_loops": {"const": 3},
+}
+_RESULT_FIELDS[three_hole_plate.OPERATION] = (_K20_FIELDS, ("document", "session_id", *_K20_FIELDS))
+_K20_READ_FIELDS = {k: v for k, v in _K20_FIELDS.items() if k not in ("rebuilt", "modification_may_have_happened")}
+_K20_READ_FIELDS["observation"] = _FEATURE_OBSERVATION
+_RESULT_FIELDS[three_hole_plate.INSPECT] = (_K20_READ_FIELDS, ("document", "session_id", *_K20_READ_FIELDS))
 _FEATURE_EDIT_MUTATION = ("setter_attempted", "commit_attempted", "committed")
 _ANGLE_EDIT_OBSERVATION = _object(
     {
@@ -3958,6 +3971,11 @@ def validate_operation_result(name: str, result: Any) -> None:
                     or (writing and (doc["path"] or not doc["modified"]))):
                 raise ValueError("inconsistent constraint document or mutation")
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
+    if name in (three_hole_plate.OPERATION, three_hole_plate.INSPECT) and result["ok"]:
+        try:
+            three_hole_plate.verify_result(result, writing=name == three_hole_plate.OPERATION)
+        except (KeyError, TypeError, RuntimeError, ValueError, OverflowError) as exc:
             raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name == two_hole_plate.OPERATION and result["ok"]:
         try:

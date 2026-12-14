@@ -4612,6 +4612,96 @@ class FeatureChamferResult(_FeatureChamferResultRequired, total=False):
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
+class FeatureThreeHolePlateParametersLowerLeftMm(TypedDict):
+    x: Literal[-20]
+    y: Literal[-15]
+
+
+class FeatureThreeHolePlateParametersUpperRightMm(TypedDict):
+    x: Literal[20]
+    y: Literal[15]
+
+
+class FeatureThreeHolePlateParametersHolesItem(TypedDict):
+    center_mm: SketchContourParametersStartMm
+    radius_mm: float
+
+
+class FeatureThreeHolePlateParameters(TypedDict):
+    plane: Literal['front']
+    lower_left_mm: FeatureThreeHolePlateParametersLowerLeftMm
+    upper_right_mm: FeatureThreeHolePlateParametersUpperRightMm
+    holes: List[FeatureThreeHolePlateParametersHolesItem]
+    depth_mm: Literal[10]
+
+
+class FeatureThreeHolePlateResultDimensions(TypedDict):
+    plane: Literal['front']
+    lower_left_mm: FeatureThreeHolePlateParametersLowerLeftMm
+    upper_right_mm: FeatureThreeHolePlateParametersUpperRightMm
+    holes: List[FeatureThreeHolePlateParametersHolesItem]
+    depth_mm: Literal[10]
+
+
+class _FeatureThreeHolePlateResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.three-hole-plate']
+
+
+class FeatureThreeHolePlateResult(_FeatureThreeHolePlateResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    feature_id: str
+    dimensions: FeatureThreeHolePlateResultDimensions
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
+    closed_contours: Literal[4]
+    rebuilt: Literal[True]
+    topology_verified: Literal[True]
+    update_stamp: int
+    modification_may_have_happened: bool
+    qualification: Literal['candidate-unqualified']
+    segment_count: Literal[7]
+    material_region_count: Literal[1]
+    observed_region_count: int
+    face_count: Literal[9]
+    through_hole_count: Literal[3]
+    end_face_inner_loops: Literal[3]
+
+
+class FeatureThreeHolePlateInspectParameters(TypedDict):
+    feature_id: str
+
+
+class _FeatureThreeHolePlateInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.three-hole-plate-inspect']
+
+
+class FeatureThreeHolePlateInspectResult(_FeatureThreeHolePlateInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    feature_id: str
+    dimensions: FeatureThreeHolePlateResultDimensions
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
+    closed_contours: Literal[4]
+    topology_verified: Literal[True]
+    update_stamp: int
+    qualification: Literal['candidate-unqualified']
+    segment_count: Literal[7]
+    material_region_count: Literal[1]
+    observed_region_count: int
+    face_count: Literal[9]
+    through_hole_count: Literal[3]
+    end_face_inner_loops: Literal[3]
+    observation: FeatureListResultObservation
+
+
 class FeatureTwoHolePlateParametersLowerLeftMm(TypedDict):
     x: float
     y: float

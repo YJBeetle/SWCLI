@@ -49,7 +49,7 @@ from .document_diameter_precision import READ_PROFILE, SET_PRECISION
 from .polygon_geometry import validate_polygon
 from .contour_geometry import validate_public_contour
 from . import assembly_pose, drawing_view
-from . import contour_schemas, two_hole_plate
+from . import contour_schemas, two_hole_plate, three_hole_plate
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
 from . import assembly_reference_contracts
@@ -1082,6 +1082,18 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="required",
     ),
+    three_hole_plate.OPERATION: _operation(
+        three_hole_plate.OPERATION, three_hole_plate.properties(),
+        required=tuple(three_hole_plate.properties()),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description=three_hole_plate.DESCRIPTION,
+    ),
+    three_hole_plate.INSPECT: _operation(
+        three_hole_plate.INSPECT, {"feature_id": _string(pattern="^f-[a-z0-9]{6}$")},
+        required=("feature_id",), document_id="required", expected_update_stamp="optional",
+        description="Read-only K20 fixed three-hole boss verification; unknown topology is refused. "
+                    "Allows resolved read-only reopen. No depth edit or native qualification is granted.",
+    ),
     two_hole_plate.OPERATION: _operation(
         two_hole_plate.OPERATION, two_hole_plate.properties(),
         required=("plane", "lower_left_mm", "upper_right_mm", "holes", "depth_mm"),
@@ -1391,7 +1403,7 @@ def validate_operation_request(
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length",
-        WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, *drawing_view.OPERATIONS,
+        WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, three_hole_plate.OPERATION, *drawing_view.OPERATIONS,
     ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
@@ -1523,6 +1535,13 @@ def validate_operation_request(
     if operation == "feature.revolve":
         from .revolve_geometry import validate_revolve_intent
         validate_revolve_intent(parameters["expected_profile_mm"], parameters["axis_mm"], parameters["angle_deg"])
+    if operation == three_hole_plate.OPERATION:
+        three_hole_plate.validate(**parameters)
+    if operation == three_hole_plate.INSPECT:
+        if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
+            raise ValueError("K20 inspection requires explicit document_id")
+        if expected_update_stamp is not None and (type(expected_update_stamp) is not int or expected_update_stamp < 0):
+            raise ValueError("K20 inspection requires a nonnegative integer update stamp")
     if operation == two_hole_plate.OPERATION:
         two_hole_plate.validate(**parameters)
     if operation == "sketch.contour":
