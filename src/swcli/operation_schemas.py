@@ -8,7 +8,7 @@ from math import isfinite
 from re import fullmatch, search
 from typing import Any, Dict, Optional
 
-from . import circle_position
+from . import circle_position, simple_hole
 from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from . import linear_pattern
@@ -1158,6 +1158,22 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
 OPERATION_CATALOG.update({name: _document_preference_operation(name)
                           for name in _DOCUMENT_PREFERENCE_OPERATIONS})
 
+OPERATION_CATALOG[simple_hole.CREATE] = _operation(
+    simple_hole.CREATE, simple_hole.properties(), required=tuple(simple_hole.properties()),
+    document_id="required", expected_update_stamp="required", lease_id="required",
+    description=simple_hole.DESCRIPTION,
+)
+OPERATION_CATALOG[simple_hole.VERIFY] = _operation(
+    simple_hole.VERIFY, document_id="required", expected_update_stamp="required", lease_id="required",
+    description="Verify explicit H8 scope via selection rollback on a clean saved part opened read-only. "
+                "Advances the document stamp. Use the returned stamp and reacquire entity IDs.",
+)
+OPERATION_CATALOG[simple_hole.INSPECT] = _operation(
+    simple_hole.INSPECT, {"feature_id": _string(pattern="^f-[a-z0-9]{6}$")},
+    document_id="required", expected_update_stamp="required",
+    description="Read/discover the unique H8 SketchHole on a 10 or 25 mm fixture without selection access; candidate, native acceptance pending.",
+)
+
 from .workspace import definitions as workspace_definitions
 for _name, (_properties, _required) in workspace_definitions().items():
     OPERATION_CATALOG[_name] = _operation(_name, _properties, required=_required)
@@ -1381,6 +1397,8 @@ def validate_operation_request(
     schema = OPERATION_SCHEMAS.get(operation)
     if schema is None:
         raise ValueError(f"unsupported operation: {operation}")
+    if operation in simple_hole.OPERATIONS:
+        simple_hole.validate_request(operation, parameters, document_id, expected_update_stamp, lease_id)
     if operation in circle_position.OPERATIONS:
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError("circle position requires explicit document_id")

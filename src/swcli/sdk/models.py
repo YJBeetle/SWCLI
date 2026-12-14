@@ -5603,6 +5603,156 @@ class DocumentDraftingStandardIdentityResult(_DocumentDraftingStandardIdentityRe
     native_name: str
 
 
+class FeatureSimpleHoleParameters(TypedDict):
+    entity_id: str
+    diameter_mm: float
+    center_mm: List[float]
+    end_condition: Literal['through-all']
+
+
+class FeatureSimpleHoleResultDefinition(TypedDict):
+    diameter_mm: float
+    end_condition: int
+    reverse_direction: bool
+    draft_while_extruding: bool
+    draft_angle_rad: float
+    feature_scope: bool
+    auto_select: Union[bool, None]
+    scope_mode: Literal['all-bodies', 'auto-all-bodies', 'explicit-single-body']
+    scope_body_count: Union[int, None]
+
+
+class FeatureSimpleHoleResultGeometryMetrics(TypedDict):
+    solid_body_count: Literal[1]
+    volume_mm3: float
+    surface_area_mm2: float
+    centroid_mm: List[float]
+
+
+class FeatureSimpleHoleResultGeometry(TypedDict):
+    thickness_mm: Literal[10, 25]
+    entry_center_mm: List[float]
+    exit_center_mm: List[float]
+    radius_mm: float
+    native_axis_direction: List[float]
+    face_count: Literal[7]
+    circular_openings: Literal[2]
+    outer_line_count: Literal[12]
+    seam_count: Literal[0, 1]
+    wall_owned_by_feature: Literal[True]
+    metrics: FeatureSimpleHoleResultGeometryMetrics
+
+
+class FeatureSimpleHoleResultNativeEvidenceScopeAccess(TypedDict):
+    passive_count: Literal[-1]
+    count: Literal[1]
+    stamp_before: int
+    stamp_after: int
+    identity_verified: Literal[True]
+    released: Literal[True]
+
+
+class FeatureSimpleHoleResultNativeEvidenceDefinitionReadbackValue(TypedDict):
+    python_type: str
+    value: Union[float, bool, str, None]
+
+
+class FeatureSimpleHoleResultNativeEvidence(TypedDict, total=False):
+    scope_access: FeatureSimpleHoleResultNativeEvidenceScopeAccess
+    face_query_interface: bool
+    closest_point_method_dispatch: bool
+    closest_point_xyz_m_uv_native: List[float]
+    simple_hole2_arguments: List[Union[float, bool]]
+    feature_tree_types: List[str]
+    enumerated_hole_count: int
+    returned_feature_matches_tree: bool
+    definition_interface_verified: bool
+    definition_readback: Dict[str, FeatureSimpleHoleResultNativeEvidenceDefinitionReadbackValue]
+
+
+class _FeatureSimpleHoleResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.simple-hole']
+
+
+class FeatureSimpleHoleResult(_FeatureSimpleHoleResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature_id: str
+    feature_type: Literal['SketchHole']
+    definition_interface: Literal['ISimpleHoleFeatureData2']
+    definition: FeatureSimpleHoleResultDefinition
+    geometry: FeatureSimpleHoleResultGeometry
+    update_stamp: int
+    observation_unchanged: Literal[True]
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    native_acceptance: Literal['pending']
+    native_evidence: FeatureSimpleHoleResultNativeEvidence
+    rebuilt: bool
+    selection_verified: bool
+
+
+class FeatureSimpleHoleVerifyScopeParameters(TypedDict):
+    pass
+
+
+class _FeatureSimpleHoleVerifyScopeResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.simple-hole-verify-scope']
+
+
+class FeatureSimpleHoleVerifyScopeResult(_FeatureSimpleHoleVerifyScopeResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature_id: str
+    feature_type: Literal['SketchHole']
+    definition_interface: Literal['ISimpleHoleFeatureData2']
+    definition: FeatureSimpleHoleResultDefinition
+    geometry: FeatureSimpleHoleResultGeometry
+    update_stamp: int
+    observation_unchanged: Literal[False]
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    native_acceptance: Literal['pending']
+    native_evidence: FeatureSimpleHoleResultNativeEvidence
+    rebuilt: bool
+    selection_verified: bool
+
+
+class FeatureSimpleHoleInspectParameters(TypedDict, total=False):
+    feature_id: str
+
+
+class _FeatureSimpleHoleInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.simple-hole-inspect']
+
+
+class FeatureSimpleHoleInspectResult(_FeatureSimpleHoleInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature_id: str
+    feature_type: Literal['SketchHole']
+    definition_interface: Literal['ISimpleHoleFeatureData2']
+    definition: FeatureSimpleHoleResultDefinition
+    geometry: FeatureSimpleHoleResultGeometry
+    update_stamp: int
+    observation_unchanged: Literal[True]
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    native_acceptance: Literal['pending']
+    native_evidence: FeatureSimpleHoleResultNativeEvidence
+    rebuilt: bool
+    selection_verified: bool
+
+
 class _WorkspaceUploadBeginParametersRequired(TypedDict):
     path: str
     size_bytes: int
@@ -5902,8 +6052,7 @@ class AssemblyMatesListResult(_AssemblyMatesListResultRequired, total=False):
     read_gate: AssemblyMatesListResultReadGate
 
 
-class AssemblyMatesTargetsParameters(TypedDict):
-    pass
+AssemblyMatesTargetsParameters = FeatureSimpleHoleVerifyScopeParameters
 
 
 class AssemblyMatesTargetsResultCensusAssembly(TypedDict):
@@ -6069,7 +6218,7 @@ class AssemblyMatesConfigurationsResult(_AssemblyMatesConfigurationsResultRequir
     configurations: List[AssemblyMatesConfigurationsResultConfigurationsItem]
 
 
-AssemblyMatesSuppressionTargetsParameters = AssemblyMatesTargetsParameters
+AssemblyMatesSuppressionTargetsParameters = FeatureSimpleHoleVerifyScopeParameters
 
 
 class _AssemblyMatesSuppressionTargetsResultRequired(TypedDict):

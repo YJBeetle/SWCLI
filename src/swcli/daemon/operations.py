@@ -2693,6 +2693,24 @@ def feature_extrude(
 
 
 @_register_handler
+def feature_simple_hole(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .simple_hole_operations import run
+    return run(context, values)
+
+
+@_register_handler
+def feature_simple_hole_verify_scope(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .simple_hole_operations import run
+    return run(context, values)
+
+
+@_register_handler
+def feature_simple_hole_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .simple_hole_operations import run
+    return run(context, values)
+
+
+@_register_handler
 def feature_cut_extrude(
     context: OperationContext, values: Dict[str, Any]
 ) -> Dict[str, Any]:

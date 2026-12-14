@@ -1334,6 +1334,30 @@ class FeatureOperations:
         return cast("Response[models.FeatureCutExtrudeResult]", self._client._execute('feature.cut-extrude', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def simple_hole(self, *, entity_id: str, diameter_mm: float, center_mm: List[float], end_condition: Literal['through-all'], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSimpleHoleResult]:
+        """feature.simple-hole; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['entity_id'] = entity_id
+        parameters['diameter_mm'] = diameter_mm
+        parameters['center_mm'] = center_mm
+        parameters['end_condition'] = end_condition
+        return cast("Response[models.FeatureSimpleHoleResult]", self._client._execute('feature.simple-hole', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def simple_hole_verify_scope(self, *, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSimpleHoleVerifyScopeResult]:
+        """feature.simple-hole-verify-scope; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.FeatureSimpleHoleVerifyScopeResult]", self._client._execute('feature.simple-hole-verify-scope', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def simple_hole_inspect(self, *, feature_id: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.FeatureSimpleHoleInspectResult]:
+        """feature.simple-hole-inspect; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        if feature_id is not UNSET:
+            parameters['feature_id'] = feature_id
+        return cast("Response[models.FeatureSimpleHoleInspectResult]", self._client._execute('feature.simple-hole-inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
 class PartOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
