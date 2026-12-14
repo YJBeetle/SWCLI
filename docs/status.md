@@ -12,14 +12,16 @@ D11 [产品提交 3f727693 的 CI](https://github.com/YJBeetle/SWCLI/actions/run
 
 | 任务 | 已有结果 | 下一步 |
 | --- | --- | --- |
-| D11 双孔板改深 | a6777f44 的 [Windows x64 专项](https://github.com/YJBeetle/SWCLI/actions/runs/49173162373) 原件核验通过。同一 wheel 运行 5 和 10 mm 各三路，保存重开、负控、CAD 和 daemon 退出 0 | 仍需完整回归终态。私有脚本早期质心比较失败保留 |
+| D11 双孔板改深 | a6777f44 的 [Windows x64 专项](https://github.com/YJBeetle/SWCLI/actions/runs/49173162373) 原件核验通过。同一 wheel 运行 5 和 10 mm 各三路，保存重开、负控、CAD 和 daemon 退出 0 | 验收分支完整回归与原件复核通过，已合入 40db70c2。私有脚本早期质心比较失败保留 |
 | A12 线性阵列 | b2788c75 在编辑前读定义时戳 150→152。改为被动读取后 [b858e78c](https://github.com/YJBeetle/SWCLI/actions/runs/49176897057) 明确缺失 D1Axis，戳 150。未改值，CAD 自然退出 | 需证明方向边属于该阵列且读取不破坏状态。私有保存件的 8/10 mm 补读不替代公开验收 |
 | H8 简单直孔 | 直径 6 mm 的 SketchHole 作用范围为真、自动选择为假、原生范围实体数为 -1 | [7bdf4c4b 普通 CI 通过](https://github.com/YJBeetle/SWCLI/actions/runs/49176396348)，异常计数立即停止。仍需证明唯一作用实体、增厚后贯穿与重开 |
 | D9 工程图关联尺寸 | [b8314336 普通 CI 通过](https://github.com/YJBeetle/SWCLI/actions/runs/49174735193)，28 项复跑通过，wheel 230 文件一致。只读预检已接线，创建固定拒绝 | 核实视图、选择标记和附着身份后才实现创建，再验证源边变化、干扰边、移动视图和独立重开 |
 
+D11 [整合分支 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49184605566) 通过。整合提交与验收分支的 D11 源码、专项脚本和测试逐字节一致。主线 40db70c2 的[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49226764773) 和[完整原生回归](https://github.com/YJBeetle/SWCLI/actions/runs/49226771813) 另行跟踪，收尾前核对主线原件。未发版。
+
 ## P7 · 已合入 4284a664，未发版
 
-Top 沿 +Y 偏置 30 mm、原点半径 5 mm 圆、支撑检查和保存快照引用已通过 [Windows 六阶段专项](design/reference-planes-p7.md)。MCP 为 DaemonBridge。早期失败归档保留。[主线普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49184330823) 和 [完整回归](https://github.com/YJBeetle/SWCLI/actions/runs/49184400130) 独立跟踪。
+Top 沿 +Y 偏置 30 mm、原点半径 5 mm 圆、支撑检查和保存快照引用已通过 [Windows 六阶段专项](design/reference-planes-p7.md)。MCP 为 DaemonBridge。早期失败归档保留。[主线普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49184330823) 和 [完整回归](https://github.com/YJBeetle/SWCLI/actions/runs/49184400130) 均通过，完整归档摘要、CRC 和业务回执已复核。
 
 ## Windows 托盘专项
 
