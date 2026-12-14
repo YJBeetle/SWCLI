@@ -6193,4 +6193,184 @@ class AssemblyReferenceCompareResult(_AssemblyReferenceCompareResultRequired, to
     correspondence: List[AssemblyReferenceCompareResultCorrespondenceItem]
 
 
+class PlaneOffsetParameters(TypedDict):
+    base_plane: Literal['top']
+    distance_mm: Literal[30]
+
+
+class PlaneOffsetResultPlaneDefinition(TypedDict):
+    constraints: float
+    angle_or_distance_m: float
+    reversed_reference_direction: Literal[False]
+
+
+class PlaneOffsetResultPlane(TypedDict):
+    type: Literal['RefPlane']
+    name: str
+    feature_id: str
+    plane_to_model: List[float]
+    definition: PlaneOffsetResultPlaneDefinition
+    base_identity_verified: Literal[True]
+    document_membership_verified: Literal[True]
+    signed_offset_mm: Literal[30]
+    normal: float
+
+
+class _PlaneOffsetResultRequired(TypedDict):
+    ok: bool
+    action: Literal['plane.offset']
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class PlaneOffsetResult(_PlaneOffsetResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['top-positive-y-30mm-v1']
+    plane: PlaneOffsetResultPlane
+    configuration: str
+    update_stamp: int
+    read_only: bool
+    partial_feature_id: str
+
+
+class PlaneInspectParameters(TypedDict):
+    feature_id: str
+
+
+class _PlaneInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['plane.inspect']
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class PlaneInspectResult(_PlaneInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['top-positive-y-30mm-v1']
+    plane: PlaneOffsetResultPlane
+    configuration: str
+    update_stamp: int
+    read_only: bool
+    partial_feature_id: str
+
+
+PlaneReferenceCreateParameters = PlaneInspectParameters
+
+
+class _PlaneReferenceCreateResultRequired(TypedDict):
+    ok: bool
+    action: Literal['plane.reference-create']
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class PlaneReferenceCreateResult(_PlaneReferenceCreateResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['top-positive-y-30mm-v1']
+    plane: PlaneOffsetResultPlane
+    configuration: str
+    update_stamp: int
+    read_only: bool
+    partial_feature_id: str
+    reference: str
+    file_sha256: str
+    native_status: Literal[0]
+    identity_policy: Literal['saved-file-feature-roundtrip-bidirectional']
+
+
+class PlaneReferenceResolveParameters(TypedDict):
+    reference: str
+
+
+class _PlaneReferenceResolveResultRequired(TypedDict):
+    ok: bool
+    action: Literal['plane.reference-resolve']
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class PlaneReferenceResolveResult(_PlaneReferenceResolveResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['top-positive-y-30mm-v1']
+    plane: PlaneOffsetResultPlane
+    configuration: str
+    update_stamp: int
+    read_only: bool
+    partial_feature_id: str
+    reference: str
+    file_sha256: str
+    native_status: Literal[0]
+    identity_policy: Literal['saved-file-feature-roundtrip-bidirectional']
+
+
+class SketchCircleOnPlaneParameters(TypedDict):
+    feature_id: str
+    radius_mm: Literal[5]
+
+
+class _SketchCircleOnPlaneResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.circle-on-plane']
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class SketchCircleOnPlaneResult(_SketchCircleOnPlaneResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['top-positive-y-30mm-v1']
+    plane: PlaneOffsetResultPlane
+    configuration: str
+    update_stamp: int
+    read_only: bool
+    partial_feature_id: str
+    sketch_id: str
+    support_verified: Literal[True]
+    model_to_sketch: List[float]
+    radius_mm: Literal[5]
+
+
+class SketchPlaneInspectParameters(TypedDict):
+    feature_id: str
+    sketch_id: str
+
+
+class _SketchPlaneInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.plane-inspect']
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class SketchPlaneInspectResult(_SketchPlaneInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['top-positive-y-30mm-v1']
+    plane: PlaneOffsetResultPlane
+    configuration: str
+    update_stamp: int
+    read_only: bool
+    partial_feature_id: str
+    sketch_id: str
+    support_verified: Literal[True]
+    model_to_sketch: List[float]
+    radius_mm: Literal[5]
+
+
 DocumentAnnotationFontResultFont = DocumentFontScopesResultFontsDimensions

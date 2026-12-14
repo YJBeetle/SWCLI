@@ -1330,6 +1330,39 @@ class PartOperations:
         return cast("Response[models.PartCreateBoxResult]", self._client._execute('part.create-box', parameters, request_id=request_id))
 
 
+class PlaneOperations:
+    def __init__(self, client: Dispatcher) -> None:
+        self._client = client
+
+    def offset(self, *, base_plane: Literal['top'], distance_mm: Literal[30], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.PlaneOffsetResult]:
+        """plane.offset; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['base_plane'] = base_plane
+        parameters['distance_mm'] = distance_mm
+        return cast("Response[models.PlaneOffsetResult]", self._client._execute('plane.offset', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def inspect(self, *, feature_id: str, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.PlaneInspectResult]:
+        """plane.inspect; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['feature_id'] = feature_id
+        return cast("Response[models.PlaneInspectResult]", self._client._execute('plane.inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def reference_create(self, *, feature_id: str, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.PlaneReferenceCreateResult]:
+        """plane.reference-create; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['feature_id'] = feature_id
+        return cast("Response[models.PlaneReferenceCreateResult]", self._client._execute('plane.reference-create', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def reference_resolve(self, *, reference: str, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.PlaneReferenceResolveResult]:
+        """plane.reference-resolve; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['reference'] = reference
+        return cast("Response[models.PlaneReferenceResolveResult]", self._client._execute('plane.reference-resolve', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class SketchOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
@@ -1453,6 +1486,22 @@ class SketchOperations:
         return cast("Response[models.SketchDimensionRectangleResult]", self._client._execute('sketch.dimension-rectangle', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def circle_on_plane(self, *, feature_id: str, radius_mm: Literal[5], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchCircleOnPlaneResult]:
+        """sketch.circle-on-plane; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['feature_id'] = feature_id
+        parameters['radius_mm'] = radius_mm
+        return cast("Response[models.SketchCircleOnPlaneResult]", self._client._execute('sketch.circle-on-plane', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def plane_inspect(self, *, feature_id: str, sketch_id: str, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.SketchPlaneInspectResult]:
+        """sketch.plane-inspect; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['feature_id'] = feature_id
+        parameters['sketch_id'] = sketch_id
+        return cast("Response[models.SketchPlaneInspectResult]", self._client._execute('sketch.plane-inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class WorkspaceOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
@@ -1531,6 +1580,7 @@ class GeneratedAPI:
         self.entity = EntityOperations(self)
         self.feature = FeatureOperations(self)
         self.part = PartOperations(self)
+        self.plane = PlaneOperations(self)
         self.sketch = SketchOperations(self)
         self.workspace = WorkspaceOperations(self)
 

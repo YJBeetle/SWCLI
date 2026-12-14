@@ -2048,6 +2048,8 @@ _RESULT_FIELDS.update(entity_result_fields())
 from .assembly_target_contracts import result_fields as assembly_target_result_fields
 _RESULT_FIELDS.update(assembly_target_result_fields())
 from . import assembly_pose, drawing_view
+from . import reference_planes
+_RESULT_FIELDS.update(reference_planes.result_fields())
 _RESULT_FIELDS.update(drawing_view.result_fields())
 _RESULT_FIELDS.update(assembly_pose.result_fields())
 from .assembly_mate_contracts import (
@@ -2398,6 +2400,9 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name in reference_planes.OPERATIONS:
+        schema["required"].extend(("mutation", "cleanup_errors"))
+        schema["then"]["properties"] = {"cleanup_errors": {"maxItems": 0}}
     if name == "drawing.sheet.activate":
         schema["required"].append("mutation")
         schema["else"]["properties"] = {"mutation": {
@@ -3949,6 +3954,11 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name in reference_planes.OPERATIONS:
+        try:
+            reference_planes.validate_result(name, result)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name in (line_constraints.CREATE, line_constraints.INSPECT, line_length.CREATE, line_length.INSPECT) and result["ok"]:
         try:
             if name in (line_length.CREATE, line_length.INSPECT):

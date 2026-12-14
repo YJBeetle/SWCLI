@@ -1267,6 +1267,9 @@ OPERATION_CATALOG.update({
     ),
 })
 
+from . import reference_planes
+OPERATION_CATALOG.update(reference_planes.catalog(_operation))
+
 OPERATION_SCHEMAS = {name: spec.parameters for name, spec in OPERATION_CATALOG.items()}
 OPERATIONS = tuple(OPERATION_CATALOG)
 
@@ -1404,6 +1407,8 @@ def validate_operation_request(
     if (operation == "feature.circular-pattern"
             and (parameters["pitch_deg"], parameters["total_instances"]) not in CIRCULAR_PATTERN_PAIRS):
         raise ValueError(CIRCULAR_PATTERN_DESCRIPTION)
+    if operation in reference_planes.OPERATIONS:
+        reference_planes.validate_request(operation, parameters, document_id, expected_update_stamp, lease_id)
     if operation == "document.open":
         validate_open_mode(
             parameters["path"], parameters.get("mode"),

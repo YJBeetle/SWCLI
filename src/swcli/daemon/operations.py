@@ -2731,6 +2731,12 @@ def part_create_box(
     return result
 
 
+# P7 is isolated from the common modeling implementation.
+from ..reference_planes import OPERATIONS as _PLANE_OPERATIONS, WRITES as _PLANE_WRITES
+from .reference_plane_operations import preflight_refusal as _plane_refusal, run as _plane_operation
+for _plane_name in _PLANE_OPERATIONS:
+    _HANDLERS[_plane_name.replace(".", "_").replace("-", "_")] = _plane_operation
+
 _expected_handlers = {
     spec.handler for spec in OPERATION_CATALOG.values() if spec.handler is not None
 }
@@ -2782,24 +2788,34 @@ def execute_operation(
                     "the selected document does not expose GetUpdateStamp"
                 )
             if actual != expected_update_stamp:
-                raise DocumentUpdateConflict(
+                conflict = DocumentUpdateConflict(
                     "the selected document changed: expected update stamp "
                     f"{expected_update_stamp}, found {actual}"
                 )
+                # This check precedes dispatch. A later conflict cannot prove zero writes.
+                if operation in _PLANE_WRITES:
+                    return _plane_refusal(operation, conflict)
+                raise conflict
         if spec.lease_guarded:
             documents.require_lease(
                 context.entry, session_id=session_id, lease_id=lease_id
             )
         # Reject unknown document-local references before temporary activation.
         # A malformed target must not touch even the foreground selection.
-        if "sketch_id" in values:
-            registered_sketch = documents.resolve_sketch(context.entry, values["sketch_id"])
-        if operation == "feature.loft":
-            documents.resolve_sketch(context.entry, values["end_sketch_id"])
-        if operation == "feature.sweep":
-            documents.resolve_sketch(context.entry, values["path_sketch_id"])
-        if "feature_id" in values:
-            documents.resolve_feature(context.entry, values["feature_id"])
+        from .documents import FeatureNotFound, SketchNotFound
+        try:
+            if "sketch_id" in values:
+                registered_sketch = documents.resolve_sketch(context.entry, values["sketch_id"])
+            if operation == "feature.loft":
+                documents.resolve_sketch(context.entry, values["end_sketch_id"])
+            if operation == "feature.sweep":
+                documents.resolve_sketch(context.entry, values["path_sketch_id"])
+            if "feature_id" in values:
+                documents.resolve_feature(context.entry, values["feature_id"])
+        except (FeatureNotFound, SketchNotFound) as exc:
+            if operation in _PLANE_OPERATIONS:
+                return _plane_refusal(operation, exc)
+            raise
         if operation in ("drawing.standard-views", "drawing.bom.insert", *instance.HOLE_OPERATIONS):
             from .documents import DocumentLeaseConflict
 

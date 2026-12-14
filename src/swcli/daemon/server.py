@@ -781,6 +781,10 @@ def _worker_main(
                         session_id=str(request.get("session_id") or DEFAULT_SESSION_ID))
                 _preserve_circle_worker_receipt(response, request, result, exc, documents)
                 _preserve_profile_feature_worker_receipt(response, request, result, exc)
+                from ..reference_planes import OPERATIONS as plane_operations
+                if request["operation"] in plane_operations:
+                    from .reference_plane_operations import preserve_failure
+                    response["result"] = preserve_failure(request["operation"], result, exc)
                 if _preserve_step_receipt(response, request, result, exc):
                     command_state_failed = True
                 elif request["operation"] in ("document.save-as", "document.export", "part.create-box") and isinstance(result, dict):
