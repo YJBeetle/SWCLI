@@ -5550,12 +5550,22 @@ class FeatureSimpleHoleResultGeometry(TypedDict):
     metrics: FeatureSimpleHoleResultGeometryMetrics
 
 
+class FeatureSimpleHoleResultNativeEvidenceScopeAccess(TypedDict):
+    passive_count: Literal[-1]
+    count: Literal[1]
+    stamp_before: int
+    stamp_after: int
+    identity_verified: Literal[True]
+    released: Literal[True]
+
+
 class FeatureSimpleHoleResultNativeEvidenceDefinitionReadbackValue(TypedDict):
     python_type: str
     value: Union[float, bool, str, None]
 
 
 class FeatureSimpleHoleResultNativeEvidence(TypedDict, total=False):
+    scope_access: FeatureSimpleHoleResultNativeEvidenceScopeAccess
     face_query_interface: bool
     closest_point_method_dispatch: bool
     closest_point_xyz_m_uv_native: List[float]
