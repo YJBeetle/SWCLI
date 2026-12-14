@@ -17,7 +17,7 @@ D11 [产品提交 3f727693 的 CI](https://github.com/YJBeetle/SWCLI/actions/run
 | H8 简单直孔 | 直径 6 mm 的 SketchHole 作用范围为真、自动选择为假、原生范围实体数为 -1 | [7bdf4c4b 普通 CI 通过](https://github.com/YJBeetle/SWCLI/actions/runs/49176396348)，异常计数立即停止。仍需证明唯一作用实体、增厚后贯穿与重开 |
 | D9 工程图关联尺寸 | [b8314336 普通 CI 通过](https://github.com/YJBeetle/SWCLI/actions/runs/49174735193)，28 项复跑通过，wheel 230 文件一致。只读预检已接线，创建固定拒绝 | 核实视图、选择标记和附着身份后才实现创建，再验证源边变化、干扰边、移动视图和独立重开 |
 
-D11 [整合分支 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49184605566) 通过。整合提交与验收分支的 D11 源码、专项脚本和测试逐字节一致。主线 40db70c2 的[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49226764773) 和[完整原生回归](https://github.com/YJBeetle/SWCLI/actions/runs/49226771813) 另行跟踪，收尾前核对主线原件。未发版。
+D11 [整合分支 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49184605566) 通过。整合提交与验收分支的 D11 源码、专项脚本和测试逐字节一致。主线 40db70c2 的[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49226764773) 和[完整原生回归](https://github.com/YJBeetle/SWCLI/actions/runs/49226771813) 均已通过。主线完整归档共 618 项，SHA-256 为 `c6012583a53e01a9a219706f437ee440b9902cfd0aeaf194c2da40430c7f9c48`，摘要、CRC 和业务回执复核通过。保留 `codex/d11-x64-1214` 的独立专项验收入口。未发版。
 
 ## P7 · 已合入 4284a664，未发版
 
