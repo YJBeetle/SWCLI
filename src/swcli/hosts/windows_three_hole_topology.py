@@ -12,7 +12,7 @@ from .windows_contours import _mm, _point
 from .windows_edge_geometry import observe_edge_geometry
 from .windows_entity_observation import observe_part_faces_with_handles
 from .windows_feature_depth_profiles import _profile_transform
-from .windows_feature_inspection import _same
+from .windows_feature_inspection import _FeatureError, _integer, _same
 from .windows_shell_geometry import matches_faces
 from .windows_two_hole_plate import edges
 
@@ -34,7 +34,15 @@ def array(value, label, limit=32):
 
 def distinct(app, objects, label):
     for i, item in enumerate(objects):
-        checked(not any(_same(app, item, old) for old in objects[:i]), label + " repeats an object")
+        for j, old in enumerate(objects[:i]):
+            pair = f"{label}[{i},{j}]"
+            status = _integer(app.IsSame(item, old), f"IsSame {pair}")
+            if status not in (0, 1):
+                raise _FeatureError(
+                    "FeatureObservationUnavailable",
+                    f"native identity is unreadable: {pair} IsSame={status}",
+                )
+            checked(status == 0, pair + " repeats an object")
 
 
 def matching_index(app, item, objects, label):

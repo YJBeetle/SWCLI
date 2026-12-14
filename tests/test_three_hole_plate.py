@@ -132,6 +132,20 @@ class Topology(unittest.TestCase):
     def setUp(self):
         self.expected = contract.validate(**contract.parameters())
 
+    def test_unreadable_pair_reports_first_failure_without_retry(self):
+        regions = [obj() for _ in range(4)]
+        for status in (2, -1, True, None):
+            compare = mock.Mock(side_effect=[0, status])
+            with self.subTest(status=status), self.assertRaisesRegex(
+                RuntimeError, r"regions\[2,0\]"
+            ) as failure:
+                topology.distinct(NS(IsSame=compare), regions, "regions")
+            if type(status) is int:
+                self.assertIn(f"IsSame={status}", str(failure.exception))
+            self.assertEqual(compare.call_count, 2)
+            self.assertIs(compare.call_args.args[0], regions[2])
+            self.assertIs(compare.call_args.args[1], regions[0])
+
     def test_complete_sketch_order_does_not_assign_roles(self):
         s = sketch()
         s.GetSketchSegments.reverse(); s.GetSketchContours.reverse(); s.GetSketchRegions.reverse()
