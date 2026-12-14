@@ -57,5 +57,19 @@ class DiameterDiscoveryRequestTests(unittest.TestCase):
             )
 
 
+class PartRebuildPolicyTests(unittest.TestCase):
+    def test_option_requires_plain_strict_step(self):
+        validator = Draft202012Validator(OPERATION_CATALOG["document.export"].parameters)
+        valid = dict(output="a.step", strict=True, allow_part_rebuild_1=True)
+        validator.validate(valid)
+        validate_operation_request("document.export", valid)
+        for change in (dict(output="x.pdf"), dict(strict=False), dict(allow_part_rebuild_1=1),
+                       dict(step_protocol="ap203", step_geometry="solid-surface")):
+            args = {**valid, **change}
+            self.assertFalse(validator.is_valid(args))
+            with self.assertRaises(ValueError):
+                validate_operation_request("document.export", args)
+
+
 if __name__ == "__main__":
     unittest.main()

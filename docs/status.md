@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 零件 STEP 重建检查
+
+基线 `ffe2a44b`，分支 `codex/part-rebuild`。仅普通零件 STEP 严格导出可显式接受重建值 1。保留默认行为和导出后检查。独立验证，暂不合并或发布。
+
+本地 234 项测试通过，覆盖宿主、请求与结果契约、CLI、SDK、MCP、显式 STEP 选项及 daemon。MacSW 的 SOLIDWORKS 2025 SP5 直接加载候选宿主源码，四个零件副本均在默认严格导出时因重建值 1 被拒绝，启用选项后生成 STEP，保存错误和警告均为 0。另一组副本仅将外部引用件从 176 mm 改至 177 mm，派生件打开后待保存，仍被拒绝。该例不能证明所有外部更新均可检出。未做 Windows 原生专项和远端 CI，未更新下游镜像。
+
 ## 2026-12-14 原生验收交接
 
 基线 `bfa9cc75`。Codex 负责整合、复核和清理。Terra 串行使用虚拟机。当前暂停向 Lark 派单，Codex 接回开发、脚本、失败分析和验收调度。复用已交付的分支、原件及 N1 的离线报告，不等待外部回执。SSH 工作站已有交互实例，不接管。GitHub Windows x64 与本机独立执行。未发版。

@@ -682,6 +682,41 @@ class WindowsDocumentTests(unittest.TestCase):
 
         self.assertTrue(result["ok"])
 
+    def test_part_rebuild_exception_is_opt_in_and_preserves_postcheck(self):
+        for kind, dirty, value, allow, after, expected in (
+            (1, False, 1, True, 1, None), (1, False, 0, True, 0, None),
+            (1, False, 1, False, 1, "SourceNotClean"),
+            (1, True, 1, True, 1, "SourceNotClean"),
+            (1, False, 2, True, 2, "SourceNotClean"),
+            (1, False, 3, True, 3, "SourceNotClean"),
+            (2, False, 1, True, 1, "InvalidExportOptions"),
+            (1, False, 1, True, 0, "SourceStateChanged"),
+        ):
+            with self.subTest(case=(kind, dirty, value, allow, after)), tempfile.TemporaryDirectory() as folder:
+                doc = mock.Mock()
+                doc.Extension.NeedsRebuild2 = value
+                def save(path, version, options, data, advanced, errors, warnings):
+                    Path(path).write_bytes(b"ISO-10303-21;")
+                    doc.Extension.NeedsRebuild2 = after
+                    errors.value = warnings.value = 0
+                    return True
+
+                doc.SaveAs3.side_effect = save
+                output = Path(folder) / "part.STEP"
+                desc = {"modified": dirty, "type": kind, "path": "A.SLDPRT", "title": "A"}
+                with (mock.patch.object(windows_documents.sys, "platform", "win32"),
+                      mock.patch.dict("sys.modules", {name: ModuleType(name) for name in
+                                      ("pythoncom", "win32com", "win32com.client")}),
+                      mock.patch.object(windows_documents, "_describe_document", return_value=desc)):
+                    result = windows_documents.export_active_windows_document(
+                        str(output), strict=True, allow_part_rebuild_1=allow, document=doc, app=mock.Mock())
+                self.assertEqual(result.get("error", {}).get("type"), expected, result)
+                self.assertEqual(output.exists(), expected is None)
+                self.assertEqual(doc.SaveAs3.called, expected in (None, "SourceStateChanged"))
+                if not expected:
+                    self.assertEqual(result["needs_rebuild"], value)
+                    self.assertNotIn("warnings", result)
+
     def test_strict_export_commits_verified_temporary_artifact(self):
         pythoncom = ModuleType("pythoncom")
         pythoncom.CoInitialize = mock.Mock()

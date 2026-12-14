@@ -486,6 +486,8 @@ swcli document export output.STEP --strict
 swcli document close
 ```
 
+For plain STEP exports of saved, unmodified SLDPRT files, `--strict --allow-part-rebuild-1` additionally accepts `NeedsRebuild2=1`. The receipt records `needs_rebuild` and the rebuild state must remain unchanged throughout export. This option does not verify external reference freshness. Assemblies, drawings and explicit STEP protocols are excluded.
+
 `document inspect` reports the selected document's type, path, title, modified
 state, SOLIDWORKS `GetUpdateStamp` value, and rebuild status. The update stamp
 tracks model-state and geometry changes, but is not a complete revision for

@@ -685,6 +685,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "output": _string(minLength=1),
             "overwrite": _boolean(),
             "strict": _boolean(),
+            "allow_part_rebuild_1": _boolean(),
             "include_content": _boolean(),
             "step_protocol": _string(enum=["ap203", "ap214"]),
             "step_geometry": _string(enum=["solid-surface", "wireframe", "wireframe-sketches"]),
@@ -695,6 +696,10 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         },
         required=("output",),
         parameter_conditions=[{
+            "if": {"required": ["allow_part_rebuild_1"], "properties": {"allow_part_rebuild_1": {"const": True}}},
+            "then": {"required": ["strict"], "not": {"required": ["step_protocol"]},
+                     "properties": {"strict": {"const": True}, "output": {"pattern": "\\.[sS][tT]([eE][pP]|[pP])$"}}},
+        }, {
             "if": {"anyOf": [{"required": ["step_protocol"]}, {"required": ["step_geometry"]}, {"required": ["step_split_periodic_faces"]}]},
             "then": {"required": ["step_protocol", "step_geometry"],
                      "properties": {"output": {"pattern": "\\.[sS][tT]([eE][pP]|[pP])$"}}},
@@ -1430,6 +1435,10 @@ def validate_operation_request(
                 raise ValueError(f"{label} requires a nonnegative integer expected_update_stamp")
             if type(lease_id) is not str or re.fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
                 raise ValueError(f"{label} requires an exact l-... lease token")
+    if operation == "document.export" and parameters.get("allow_part_rebuild_1"):
+        if (parameters.get("strict") is not True or not parameters["output"].lower().endswith((".step", ".stp"))
+                or "step_protocol" in parameters):
+            raise ValueError("allow_part_rebuild_1 requires strict plain STEP")
     if operation == "document.export" and "glb_mode" in parameters:
         if not parameters["output"].lower().endswith(".glb"):
             raise ValueError("glb_mode requires .glb output")

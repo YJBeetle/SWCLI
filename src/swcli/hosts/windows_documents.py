@@ -241,10 +241,10 @@ def _bitmask_names(code: int, values: Dict[int, str]) -> list[str]:
 
 def _export_source_state(document: Any) -> Dict[str, Any]:
     extension = _com_value(document, "Extension")
-    return {
-        "document": _describe_document(document),
-        "needs_rebuild": int(_com_value(extension, "NeedsRebuild2")),
-    }
+    rebuild = _com_value(extension, "NeedsRebuild2")
+    if type(rebuild) is not int:
+        raise ValueError("unreadable NeedsRebuild2")
+    return {"document": _describe_document(document), "needs_rebuild": rebuild}
 
 
 def _export_source_warnings(state: Dict[str, Any]) -> list[Dict[str, Any]]:
@@ -774,6 +774,7 @@ def export_active_windows_document(
     *,
     overwrite: bool = False,
     strict: bool = False,
+    allow_part_rebuild_1: bool = False,
     app: Any = None,
     document: Any = None,
     include_content: bool = False,
@@ -902,6 +903,17 @@ def export_active_windows_document(
             return result
 
         warnings = _export_source_warnings(before)
+        if allow_part_rebuild_1:
+            source = before["document"]
+            if (allow_part_rebuild_1 is not True or strict is not True
+                    or source["type"] != 1 or not source["path"].lower().endswith(".sldprt")
+                    or export_format not in {"STEP", "STP"} or step_protocol is not None):
+                result["error"] = {"type": "InvalidExportOptions",
+                                   "message": "allow_part_rebuild_1 requires strict plain STEP from a saved part"}
+                return result
+            result["needs_rebuild"] = before["needs_rebuild"]
+            if before["needs_rebuild"] == 1 and source["modified"] is False:
+                warnings = [item for item in warnings if item["code"] != "source-needs-rebuild"]
         if repack and not before["document"].get("path"):
             result["error"] = {"type": "SourceNotClean", "message": "gltf-repack requires a saved native part"}
             return result
