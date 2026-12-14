@@ -1,6 +1,7 @@
 """Portable negative controls. Synthetic fixtures are NOT real native evidence."""
 import copy
 import math
+import sys
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch
@@ -13,6 +14,28 @@ from simple_hole_fakes import Fixture, PARAMS
 
 
 class NativeTests(unittest.TestCase):
+    def test_definition_uses_installed_iid_without_makepy_or_fallback(self):
+        raw, dispatch = object(), object()
+        query = Mock(return_value=raw)
+        data = NS(_oleobj_=NS(QueryInterface=query))
+        typed = NS(_FlagAsMethod=Mock())
+        wrap = Mock(return_value=typed)
+        with patch.dict(sys.modules, {
+            "pythoncom": NS(IID_IDispatch=dispatch),
+            "pywintypes": NS(IID=lambda name: name),
+            "win32com.client.dynamic": NS(DumbDispatch=wrap),
+        }):
+            self.assertIs(native._cast_definition(data), typed)
+            query.assert_called_once_with("{D98E9F26-73DB-4BD2-A967-31BF7EF35B5B}", dispatch)
+            typed._FlagAsMethod.assert_called_once_with("AccessSelections")
+            query.return_value = None
+            with self.assertRaises(ValueError):
+                native._cast_definition(data)
+            query.side_effect = RuntimeError("E_NOINTERFACE")
+            with self.assertRaisesRegex(RuntimeError, "E_NOINTERFACE"):
+                native._cast_definition(data)
+            wrap.assert_called_once_with(raw)
+
     def test_exact_single_call_and_true_auto_scope(self):
         f = Fixture()
         with f.patches():

@@ -119,3 +119,7 @@ Windows 专项按实际 CLI 扁平返回核对 action、request_id、退出码�
 [分支 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49265745692) 已通过。首轮私有驱动在读取矩形草图 ID 时误取顶层字段，未拉伸。第二轮完成母体及选面后发送一次 SDK 请求，特征树检查拒绝，三个写入标志均为 false，未调用 SimpleHole2。两轮未保存，内层监督因活动文档强制终止本轮 CAD 与 daemon，退出码为 1，已清场。两份原件 SHA-256 分别为 `b017d1442096ade913f8f8fb403a4c9796855737a8535b31be249ebde0b85a91` 和 `1aa0603f23b28503f2adf3fc52f170ed3b4b933b2a5592a93a4be9feac19ba4a`。
 
 补充匹配实测 27 项模板前缀及矩形草图、拉伸顺序。检查方程数、设计表和内部配置表子节点；新增尾部草图须归属孔。创建后树形仍待原生确认。未知节点、附加切除、重复文件夹和配置异常继续拒绝。
+
+## SDK 创建后定义接口转换
+
+[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49269448037) 通过的 f51afab 在第三轮单次 SDK 请求中已返回特征且重建成功。随后 CastTo 自动生成 makepy 包装失败，写入标志均为真。保留该失败，不复用模型。候选改用装机类型库的 ISimpleHoleFeatureData2 IID 直接查询接口，未取得接口时停止，不回退到未核实的定义。该转换仍需独立新件实测。

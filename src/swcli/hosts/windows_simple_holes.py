@@ -27,10 +27,20 @@ from .windows_sketch_inspection import _list_features
 
 
 def _cast_definition(data):
-    from win32com.client import CastTo
+    import pythoncom
+    from pywintypes import IID
+    from win32com.client.dynamic import DumbDispatch
+
     require(data is not None, "simple-hole definition is absent")
-    # Failed type-library/QI resolution is a hard refusal, not duck typing.
-    return CastTo(data, "ISimpleHoleFeatureData2")
+    # SW 33.5.0 installed type library. CastTo attempts makepy on a
+    # dynamically returned definition, which failed after creation on r3.
+    iid = IID("{D98E9F26-73DB-4BD2-A967-31BF7EF35B5B}")
+    raw = native_call("simple-hole-scope", "QueryInterface(ISimpleHoleFeatureData2)",
+                      lambda: data._oleobj_.QueryInterface(iid, pythoncom.IID_IDispatch))
+    require(raw is not None, "ISimpleHoleFeatureData2 unavailable")
+    typed = DumbDispatch(raw)
+    typed._FlagAsMethod("AccessSelections")
+    return typed
 
 
 def _guard(app, document, *, write, selected=0):
