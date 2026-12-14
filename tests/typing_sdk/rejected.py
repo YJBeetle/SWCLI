@@ -2,6 +2,7 @@ from swcli.sdk import Client
 from swcli.sdk.models import DocumentListParameters
 
 client = Client()
+client.document.property_set(name="Y25", value="new", expected_type="double")  # E: arg-type
 client.document.open(path=42)  # E: arg-type
 client.document.open(path="part.SLDPRT", document_id="d-ab12cd")  # E: call-arg
 client.document.units_set(length_unit="yard")  # E: arg-type

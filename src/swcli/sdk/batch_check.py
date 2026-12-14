@@ -8,16 +8,21 @@ from typing import Literal, Mapping, Sequence, TypedDict
 from ..operation_schemas import validate_operation_request
 from ._batch_model import prepare_model_steps
 from ._batch_references import _MODEL_STARTS, _prepare, _Prepared
+from ._batch_types import ReferenceType, reference_type
 from .client import BatchStep
 
 MAX_BATCH_STEPS = 256
 MAX_BATCH_BYTES = 1024 * 1024
 
 
-class Binding(TypedDict):
+class _Binding(TypedDict):
     parameter: str
     step: int
     field: str
+
+
+class Binding(_Binding, total=False):
+    value_type: ReferenceType
 
 
 class CheckedStep(TypedDict):
@@ -66,13 +71,15 @@ def _prepare_steps(steps: Sequence[BatchStep]) -> tuple[_Prepared, ...]:
     return tuple(prepared)
 
 
-def check_batch(steps: Sequence[BatchStep]) -> BatchCheck:
+def check_batch(steps: Sequence[BatchStep], *, include_types: bool = False) -> BatchCheck:
     """Validate a reference plan offline or raise ValueError.
 
     Covers front rectangle, polygon or horizontal capsule extrusions and text property plans, with
     optional final save. The result describes dependencies only. It cannot
     establish document state, leases, live handles, stamps or native success.
     """
+    if type(include_types) is not bool:
+        raise ValueError("include_types must be a boolean")
     if not isinstance(steps, Sequence) or not 1 <= len(steps) <= MAX_BATCH_STEPS:
         raise ValueError(f"expected 1–{MAX_BATCH_STEPS} batch steps")
     raw = []
@@ -103,7 +110,11 @@ def check_batch(steps: Sequence[BatchStep]) -> BatchCheck:
         if item.source is not None:
             for parameter, value in original.parameters.items():
                 if isinstance(value, dict) and "$ref" in value:
-                    bindings.append(dict(parameter=parameter, step=item.source + 1, field=value["$ref"]["field"]))
+                    field = value["$ref"]["field"]
+                    binding: Binding = dict(parameter=parameter, step=item.source + 1, field=field)
+                    if include_types:
+                        binding["value_type"] = reference_type(field, original.operation, parameter)
+                    bindings.append(binding)
         checked.append(dict(step=number, operation=original.operation, bindings=bindings,
                             stamp_source="explicit" if original.expected_update_stamp is not None else
                             "initial" if number == 1 else "previous"))

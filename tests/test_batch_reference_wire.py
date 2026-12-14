@@ -86,7 +86,7 @@ class ReferenceWireTests(unittest.TestCase):
             result = client.execute_batch(steps, **CONTEXT)
         self.assertEqual([r.status for r in result], ["succeeded"] * 4)
         self.assertEqual([r["expected_update_stamp"] for r in requests], [10, 20, 12, 13])
-        self.assertEqual(requests[1]["parameters"], dict(name="B", value="文字", expected_value="old"))
+        self.assertEqual(requests[1]["parameters"], dict(name="B", value="文字", expected_value="old", expected_type="text"))
         self.assertEqual(requests[2]["parameters"], dict(name="C", value="文字"))
         self.assertEqual(steps[1].parameters["value"], ref())
         self.assertEqual(len({r.request_id for r in result}), 4)

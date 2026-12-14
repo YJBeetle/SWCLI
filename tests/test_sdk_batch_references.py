@@ -56,7 +56,7 @@ class ReferenceTests(unittest.TestCase):
         edit = BatchStep(SET, {"name": "B", "value": ref(), "expected_value": "old"}, 23)
         plan = prepare(add(), edit, add("C", ref(2)), add("D", ref()))
         prefix = [receipt()]
-        self.assertEqual(plan.resolve_next(prefix), replace(edit, parameters={**edit.parameters, "value": "解析值"}))
+        self.assertEqual(plan.resolve_next(prefix), replace(edit, parameters={**edit.parameters, "value": "解析值", "expected_type": "text"}))
         second = receipt(2, "B", "解析值", "next", SET, before=row("B", "old", "old"))
         self.assertEqual(plan.resolve_next(prefix + [second]), add("C", "next"))
         third = receipt(3, "C", "next")
