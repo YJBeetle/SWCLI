@@ -6,7 +6,7 @@
 
 普通 CI 与 Windows 专项并行，按改动影响补测，兼容改动共用一轮主线完整回归。详见[协作约定](../AGENTS.md)。本次不发版。
 
-优先处理普通 STEP 零件导出选项 `a852472e`（[分支 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49360426277)），Windows 专项待核。与 H8、A12 分别合并预演均涉及本页和 `src/swcli/result_schemas.py`，整合时保留各自字段并重新生成 SDK。H8 `ffd09b1b` 在 Windows ARM64 客体、AMD64 进程下已通过 SDK、CLI、MCP stdio 单次创建及 SDK 保存与独立重开。被动查询返回作用域数量 -1，仍拒绝。A12 方向边身份与只读更新戳冲突待解。
+优先处理普通 STEP 零件导出选项 `a852472e`（[分支 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49360426277) 通过），Windows 复现待核。与 Y25、Z26 联合预演仅本页冲突，保留主线交接页的源码预演中 74 项针对性测试通过（含单独补跑的 7 项回环端口测试），尚未合入。与 H8、A12 分别合并预演均涉及本页和 `src/swcli/result_schemas.py`，整合时保留各自字段并重新生成 SDK。H8 `ffd09b1b` 在 Windows ARM64 客体、AMD64 进程下已通过 SDK、CLI、MCP stdio 单次创建及 SDK 保存与独立重开。被动查询返回作用域数量 -1，仍拒绝。A12 方向边身份与只读更新戳冲突待解。
 
 ## 2026-12-14 原生验收交接
 
