@@ -30,9 +30,9 @@
 - 可离线[检查计划](design/batch-check.md)、[预览草图](design/batch-sketch-preview.md)、[计算双孔板参数](design/plan-plate.md)。离线检查不能证明模型可在 CAD 中生成。
 - 下一步扩展可组合的特征序列，核对计划值、实际测量值和保存重开后的读数。
 
-## 候选 · P7 偏置面
+## 已验证 · P7 偏置面
 
-[1214 产品候选](design/reference-planes-p7.md)已接入固定 Top +Y 30 mm 面、指定圆草图和保存快照持久身份；尚未通过本候选 Windows 三路及全新宿主验收，不计为已支持方向。
+[P7 原生专项](design/reference-planes-p7.md)已验证固定 Top +Y 30 mm 面、两张指定圆草图和独立宿主只读重开。任意偏距及放样输入仍待验证。
 
 ## 如何更新
 

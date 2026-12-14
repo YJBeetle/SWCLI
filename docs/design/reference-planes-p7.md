@@ -1,6 +1,21 @@
-# P7 · 偏置基准面产品候选（1214）
+# P7 · 偏置基准面与圆草图
 
-**这是可执行产品候选，不是原生验收通过声明。** 基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，仅独立分支 `codex/astra-p7-1214`。无工作流修改，不改变已验证菜单覆盖数。Windows 专项由 Codex 统一调度，本次仅本地测试。
+2026-12-14，固定 Top 沿 +Y 偏置 30 mm、原点半径 5 mm 的两个独立圆草图已在 Windows ARM64 来宾、x64 SOLIDWORKS 2025 SP5 通过原生专项。[CLI 与 MCP 提交](https://github.com/YJBeetle/SWCLI/actions/runs/49182998946) 4284a664 已合入主线。[SDK 提交](https://github.com/YJBeetle/SWCLI/actions/runs/49182013424) 78af50a1 与其产品源码相同，后续仅修改 CLI 验收脚本及测试。
+
+## 原生专项记录
+
+三路共用 wheel，SHA-256 为 `a6bb5217711e63a4c0366ebc0681d75144b824a5f646f5209046a84512e9e25b`。每路写入 30 条、独立只读重开 22 条操作记录。新宿主拒绝旧特征短 ID，解析写入端原始持久引用，复核两个不同草图依附同一基准面，并拒绝只读写入。保存件与清单摘要一致，CAD、daemon、worker、启动器及任务退出码均为 0，无强制终止。
+
+MCP 原生范围为进程内 DaemonBridge。另用模拟 daemon 和 SDK 原件通过真实 stdio 重放 10 个成功调用，覆盖六个操作。该重放未连接 CAD。
+
+| 入口与阶段 | 原始 ZIP SHA-256 |
+| --- | --- |
+| SDK 写入 | `526ccff48762e18d2d6650da3b11fcf895655ebd7299691bdcbe3dd110ce5dd3` |
+| SDK 重开 | `f91f83d65f6cfa6a32a3610c65822296e3921d1f70b2ebd1f96a6212b57a0756` |
+| CLI 写入 | `41aa79581a0694ba3e9de1612e0dd4dd3f9415057a13eb750c82a92b154b32e2` |
+| CLI 重开 | `f4094d7bcd839a303d22330ddcc9eb9e73b0b43ba55324fc68ca27f346521911` |
+| MCP 写入 | `8e74d03a9f23153bd9e506178412447e6d1b476c79675fcdd3f1d4163a724759` |
+| MCP 重开 | `64256b3314ae61655d98db3323243697d9adfd9cb71b04cda34dd0531cc88e71` |
 
 ## 证据边界
 
@@ -8,8 +23,8 @@
 - 旧放样材料 `docs/evidence/loft-equal-sections-windows-20261201.json` 覆盖 Top 与偏置面上的原点半径 5 mm 圆。旧文档/合成验收不扩展为本候选的产品验收。
 - 依据 `InsertRefPlane` 距离约束 API，候选只调用 `InsertRefPlane(8, 0.03, 0, 0.0, 0, 0.0)` 一次。**8 只作为唯一候选约束掩码，不开放用户枚举**。不使用旧 `CreatePlaneAtOffset3`；不使用一般 `Distance` 属性冒充约束式面的 `AngleOrDistance`。
 - 仅在写后核验时调用 `AccessSelections` 并释放。只读与写前检查直接读取定义，缺少源面身份时拒绝，禁止回退到选择回滚。
-- `Constraint(index)`、`Reference(index)`、`ReversedReferenceDirection(index)` 的具体 COM 包装及读后状态尚待本候选 Windows 验收。返回未知类型、非预期值、无法释放或读取改变更新戳/dirty 状态均失败关闭。不为适配假对象而添加真实宿主回退。
-- 从未把 IFeature 与 IRefPlane 的 `IsSame` 非 1 值视为成功。几何只是验收，不作为身份回退。不同接口层先显式归一到 IRefPlane 才比较；持久化仅使用 **IFeature 层**，解析必须仍是 RefPlane 类型的 IFeature 并属于目标文档。
+- `Constraint(index)`、`Reference(index)`、`ReversedReferenceDirection(index)` 已在上述固定样件验证。返回未知类型、非预期值、无法释放或读取改变更新戳/dirty 状态均失败关闭。不为适配假对象而添加真实宿主回退。
+- 从未把 IFeature 与 IRefPlane 的 `IsSame` 非 1 值视为成功。几何只是验收，不作为身份回退。先核对双向特征身份，定义引用双向均不匹配时才按 IRefPlane 层复核；持久化仅使用 **IFeature 层**，解析必须仍是 RefPlane 类型的 IFeature 并属于目标文档。
 
 ## 公开合同
 
@@ -80,4 +95,4 @@ reader：确认新宿主与空注册表→原文件只读重开→拒绝旧会�
 
 `tests/test_reference_planes.py` 测试产品参数、CLI/SDK/MCP 路由、跨文档句柄、即时租约、活跃文档、草图支撑、未知掩码/距离/接口/身份状态、文件与配置绑定、读取漂移、首错与清理、原 token 重开等。原生对象均为 fake，明确不作为 CAD 证据。
 
-新增独立模块：`reference_planes.py`、`hosts/windows_reference_planes.py`、`daemon/reference_plane_operations.py`。公共文件只有 catalog/handler/parser/schema 与失败回执分派等接线；SDK 两份产物通过既有生成器重建。`docs/status.md`、建模路线和插入菜单只新增候选链接；不改变支持计数。Codex 为唯一整合与清理负责人。
+新增独立模块：`reference_planes.py`、`hosts/windows_reference_planes.py`、`daemon/reference_plane_operations.py`。公共文件只有 catalog/handler/parser/schema 与失败回执分派等接线；SDK 两份产物通过既有生成器重建。`docs/status.md`、建模路线和插入菜单已更新。Codex 为唯一整合与清理负责人。
