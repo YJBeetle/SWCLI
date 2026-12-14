@@ -23,6 +23,20 @@ class ProbeTests(unittest.TestCase):
             parsed=cli.build_parser().parse_args(probe.typed_arguments(operation,params,context))
             self.assertEqual(cli._typed_operation(parsed),(operation,params,True,CTX["document_id"],0,context.get("lease_id")))
 
+    def test_flattened_cli_result_matches_real_formatter(self):
+        op = simple_hole.CREATE
+        for ok in (True, False):
+            result = dict(action=op, ok=ok)
+            payload = cli._typed_payload(op, dict(request_id="r", result=result))
+            code = 0 if ok else 1
+            self.assertEqual(probe.cli_envelope(payload, op, "r", code)["result"], result)
+            self.assertEqual(payload["request_id"], "r")
+            for change in (dict(request_id="other"), dict(replayed=True), dict(ok=1), dict(action="other")):
+                with self.assertRaises(RuntimeError):
+                    probe.cli_envelope(dict(payload, **change), op, "r", code)
+            with self.assertRaises(RuntimeError):
+                probe.cli_envelope(payload, op, "r", 1-code)
+
     def test_entry_face_is_geometric_and_unique(self):
         row=dict(entity_id="e-123abc",surface_geometry=dict(plane=dict(outward_normal=[0,0,-1],point_mm=[0,0,0])))
         value=dict(ok=True,truncated=False,entities=[row])

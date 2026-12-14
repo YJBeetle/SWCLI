@@ -47,6 +47,17 @@ def entry_face(result):
     return matches[0]
 
 
+def cli_envelope(payload, operation, request_id, exit_code):
+    # Typed CLI emits the flattened action, unlike the SDK envelope.
+    require(payload.get("request_id") == request_id and payload.get("action") == operation,
+            "CLI request identity mismatch")
+    require("replayed" not in payload and type(payload.get("ok")) is bool, "invalid or replayed CLI reply")
+    require(exit_code == (0 if payload["ok"] else 1), "CLI status inconsistent")
+    result = dict(payload)
+    del result["request_id"]
+    return dict(request_id=request_id, success=payload["ok"], result=result)
+
+
 def typed_arguments(operation, parameters, context):
     args=["feature",operation.split(".",1)[1]]
     if operation == simple_hole.CREATE:
@@ -101,8 +112,8 @@ class Probe:
             process=subprocess.run(command,capture_output=True,timeout=150,check=False)
             (self.args.output/(stem+"-stdout.log")).write_bytes(process.stdout)
             (self.args.output/(stem+"-stderr.log")).write_bytes(process.stderr)
-            envelope=json.loads(process.stdout.decode("utf-8"))
-            require(process.returncode == (0 if envelope.get("success") and envelope.get("result",{}).get("ok") else 1),"CLI status inconsistent")
+            envelope=cli_envelope(json.loads(process.stdout.decode("utf-8")),operation,
+                                  context["request_id"],process.returncode)
         elif surface and self.args.route=="mcp":
             envelope=mcp_once(self.args.endpoint,self.args.session_id,operation,parameters,context)
         elif surface:
