@@ -53,14 +53,14 @@ SDK 使用同名参数 `entity_id, diameter_mm, center_mm, end_condition` 与上
 
 唯一创建 API 为 `IFeatureManager.SimpleHole2`。选面前后重复核对 lease、stamp、活动文档、原始 body/face 身份；写前核实选择数据 Mark/X/Y/Z 的回读及已选对象、模型点。返回只能是 SketchHole。重建必须返回严格 true。
 
-检查同时要求：真实特征树唯一孔、类型化 ISimpleHoleFeatureData2 成功解析、无 AccessSelections/ModifyDefinition、无额外薄片或隐藏实体、定义直径/贯穿/无拔模、完整六个外平面与十二条外线、唯一归属孔特征的圆柱壁、入口/出口两个完整圆及 inner loop/相邻面、圆柱高度和两端位置、体积/表面积/偏心质心。额外或未知树节点/拓扑/分派一律失败，保留真实类型序列以供后续原生校准；原件未提供完整树类型序列，不能声称白名单已覆盖实机。
+检查同时要求：真实特征树唯一孔、类型化 ISimpleHoleFeatureData2 成功解析、被动观察阶段无 AccessSelections/ModifyDefinition、无额外薄片或隐藏实体、定义直径/贯穿/无拔模、完整六个外平面与十二条外线、唯一归属孔特征的圆柱壁、入口/出口两个完整圆及 inner loop/相邻面、圆柱高度和两端位置、体积/表面积/偏心质心。额外或未知树节点/拓扑/分派一律失败，保留真实类型序列以供后续原生校准；原件未提供完整树类型序列，不能声称白名单已覆盖实机。
 
 ### 单实体 FeatureScope
 
 - false：按文档为全体，仍须完整的唯一实体和 BREP 核验；不读取此时不适用的 AutoSelect。
 - true + AutoSelect=true：按文档自动全体，仍须唯一实体和完整 BREP 核验。
 - true + AutoSelect=false：要求 GetFeatureScopeBodiesCount=1，FeatureScopeBodies 恰好一个，且双向 IsSame 对应当前唯一原生实体。
-- AutoSelect 缺失、非 bool、范围读不全、实体身份不明、仅 AccessSelections 后才能读、未知行为：拒绝。原件只有 FeatureScope=true，不能直接进入任一成功分支。
+- AutoSelect 缺失、非 bool、范围读不全、实体身份不明、只读查询仅 AccessSelections 后才能读、未知行为：拒绝。原件只有 FeatureScope=true，不能直接进入任一成功分支。
 
 参考 API（文档语义，不是实机通过证据）：[SimpleHole2](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~SimpleHole2.html)、[FeatureScopeBodies](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISimpleHoleFeatureData2~FeatureScopeBodies.html)、[AutoSelect](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISimpleHoleFeatureData2~AutoSelect.html)。
 
@@ -68,7 +68,7 @@ SDK 使用同名参数 `entity_id, diameter_mm, center_mm, end_condition` 与上
 
 `mutation` 区分 attempted、creation_returned、may_have_changed。写前拒绝保持三者 false；调用开始即标记可能已改，NULL/异常/重建或验证失败都不改成“未写”。实体 scope 在可能写入或清理失败后退休；原生返回句柄可保留注册，注册/最终 describe 失败不掩盖首次错误和 mutation。`native_evidence` 保留 IFace2 分派、五项最近点、全参数、实际树序列和已读定义。首错独立，后续清理异常另列。
 
-只清除本操作从空状态建立的选择。不关闭 CAD、不回滚、不删除失败特征、不保存失败模型、不主动结束未知命令，也不调用 Cut。命令状态不明另报清理阻塞，交由唯一统筹处理。
+只清除本操作从空状态建立的选择。不关闭 CAD、不回滚撤销写入、不删除失败特征、不保存失败模型、不主动结束未知命令，也不调用 Cut。命令状态不明另报清理阻塞，交由唯一统筹处理。
 
 ## 可测性与待完成的原生门槛
 
@@ -83,3 +83,22 @@ SDK 使用同名参数 `entity_id, diameter_mm, center_mm, end_condition` 与上
 ## 作用范围回执复核
 
 成功回执必须与实际读取路径一致。FeatureScope 关闭时不应出现 AutoSelect，只有显式选择实体时才能出现 GetFeatureScopeBodiesCount。AutoSelect 必须是布尔值且原生类型标记为 bool。五个矛盾回执的负控先复现误接收，修复后均被拒绝。失败回执仍保留原始观测。此改动不改变 SimpleHole2 参数，真实作用范围和保存重开仍待验证。
+
+## 单实体作用范围对照（2026-12-14）
+
+在 Windows ARM64 客体、AMD64 进程上，两轮分别使用全新单实体样件，每件只调用一次 SimpleHole2。23 个参数中只改第 19 位。两个原件的 ZIP 摘要及 CRC 均已核对。
+
+| 私有观察 | UseFeatScope / UseAutoSelect | 原件 SHA-256 |
+| --- | --- | --- |
+| r6 | false / true | `2b7659c958422765fd00a87934795049e7d870cbd325ea43145f0796d9f48ff2` |
+| r7 | true / true | `1fdc2d7cc4e7edd3ca690c7e5cf9ce4453c71c5855d3151db95defcea1f0af89` |
+
+两轮直接读取的 FeatureScope、AutoSelect 和 GetFeatureScopeBodiesCount 均为 true、false、-1。两次枚举模型实体相同只证明文档中有一个实体，不能证明该实体属于孔的显式作用范围。r7 最后记录的是文档状态，失败原因是前一步观察到的计数异常。CAD 自然退出 0，worker、外层及计划任务均退出 1。没有增厚、保存或重开。保留原创建参数和拒绝条件。
+
+## 创建后核验与只读查询分离
+
+r8 私有原件 SHA-256 为 `a9f0991953589b1fea43bdf882f7b051dae5c972a283d010692ec345a9758752`。原参数下直接读到 true、false、-1，取新定义并获得选择访问权后计数为 1，数组唯一项与创建前后两个实体引用双向一致。更新戳 146 → 147 → 148，配置、选择及修改标志保持。该对照未增厚或保存。
+
+只有单次创建成功且重建后，才允许在同一写请求中对显式范围的 -1 做独立核验。保留被动读数，另记访问期间的计数、身份核对、释放与更新戳。释放后重新检查文档及实体，再开始原有的被动几何与定义观察。`observation_unchanged` 仅覆盖该被动阶段。只读 inspect 不取得选择访问权，计数 -1 仍拒绝。公开创建、增厚贯穿与新进程重开尚未通过原生验收。
+
+Windows 专项按实际 CLI 扁平返回核对 action、request_id、退出码与重放标志，原始 stdout 另存。创建后的独立只读 inspect 若无法读取作用域，专项仍会停止。

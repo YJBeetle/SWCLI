@@ -1,4 +1,4 @@
-"""H8 SimpleHole2 candidate. One attempt; never a Cut, retry or rollback.
+"""H8 SimpleHole2 candidate. One write; scoped selection access only after creation.
 
 This adapter has NOT passed native acceptance. Unsupported/unknown readback is
 an error with retained mutation evidence, not a reason to guess native defaults.
@@ -11,6 +11,7 @@ from ..simple_hole import CREATE, INSPECT, CENTER, NATIVE_ARGUMENTS, close, requ
 from ..windows_tray import is_wine
 from .native_trace import native_call
 from .windows import _com_value as read
+from .windows_fillets import _null_dispatch
 from .windows_documents import _diagnose_features
 from .windows_entity_geometry import _numbers
 from .windows_entity_observation import _identical
@@ -78,7 +79,54 @@ def _stock(app, document, *, hole, evidence):
     return holes[0] if holes else None
 
 
-def read_definition(app, document, feature, evidence):
+def _creation_scope(app, document, feature, original, result):
+    """Prove scope within the write before the separate passive observation."""
+    before = _guard(app, document, write=True)
+    data = _cast_definition(read(feature, "GetDefinition"))
+    if read(data, "FeatureScope") is not True or read(data, "AutoSelect") is not False:
+        return None
+    passive = _integer(read(data, "GetFeatureScopeBodiesCount"), "passive scope count")
+    if passive != -1:
+        require(passive == 1, "unexpected passive scope count")
+        return None
+    current = single_body(document)
+    data = _cast_definition(read(feature, "GetDefinition"))
+    require(_guard(app, document, write=True) == before, "scope preflight changed state")
+    proof = result["native_evidence"]["scope_access"] = dict(
+        passive_count=passive, stamp_before=before["update_stamp"], released=False)
+    require(native_call("simple-hole-scope", "ISimpleHoleFeatureData2.AccessSelections",
+                        lambda: data.AccessSelections(document, _null_dispatch())) is True,
+            "scope access failed")
+    try:
+        require(read(data, "FeatureScope") is True and read(data, "AutoSelect") is False,
+                "scope mode changed under selection access")
+        count = _integer(read(data, "GetFeatureScopeBodiesCount"), "accessed scope count")
+        proof["count"] = count
+        require(count == 1, "selection access did not prove one scope body")
+        scoped, = array(read(data, "FeatureScopeBodies"), "scope bodies", 1)
+        for body in (original, current):
+            require(_identical(app, scoped, body) and _identical(app, body, scoped),
+                    "scope differs from pre/post hole body")
+        proof["identity_verified"] = True
+    finally:
+        try:
+            native_call("simple-hole-scope", "ISimpleHoleFeatureData2.ReleaseSelectionAccess",
+                        lambda: read(data, "ReleaseSelectionAccess"))
+            proof["released"] = True
+        except Exception as exc:
+            result["cleanup_errors"].append(dict(stage="scope-release", error=str(exc)))
+    require(proof["released"], "scope release failed")
+    after = _guard(app, document, write=True)
+    proof["stamp_after"] = after["update_stamp"]
+    require(dict(after, update_stamp=before["update_stamp"]) == before
+            and after["update_stamp"] != before["update_stamp"], "unexpected scope restoration")
+    restored = single_body(document)
+    require(_identical(app, current, restored) and _identical(app, restored, current),
+            "scope release changed the body")
+    return after
+
+
+def read_definition(app, document, feature, evidence, *, verified_scope=False):
     require(read(feature, "GetTypeName2") == "SketchHole", "native feature is not SketchHole")
     data = read(feature, "GetDefinition")
     raw = evidence.setdefault("definition_readback", {})
@@ -110,8 +158,12 @@ def read_definition(app, document, feature, evidence):
         auto = _boolean(get("AutoSelect"), "AutoSelect")
         result.update(auto_select=auto, scope_mode="auto-all-bodies" if auto else "explicit-single-body")
         if not auto:
-            # No AccessSelections: absent/rollback-only scope is unsupported.
+            # This phase never enters selection rollback.
             count = _integer(get("GetFeatureScopeBodiesCount"), "scope body count")
+            if verified_scope:
+                require(count == -1, "passive scope changed after selection access")
+                result["scope_body_count"] = evidence["scope_access"]["count"]
+                return result
             require(count == 1, "explicit scope requires exactly one native body")
             bodies = array(read(data, "FeatureScopeBodies"), "scope bodies", 1)
             require(_identical(app, bodies[0], body), "explicit scope is not the exact single solid")
@@ -119,13 +171,17 @@ def read_definition(app, document, feature, evidence):
     return result
 
 
-def observe(app, document, *, expected_feature=None, evidence):
+def observe(app, document, *, expected_feature=None, evidence, scope_state=None):
     before = _guard(app, document, write=False)
     feature = _stock(app, document, hole=True, evidence=evidence)
     if expected_feature is not None:
         require(_identical(app, feature, expected_feature), "hole identity changed")
         evidence["returned_feature_matches_tree"] = True
-    definition = read_definition(app, document, feature, evidence)
+    if scope_state is not None:
+        require(expected_feature is not None and scope_state == before, "scope proof expired")
+    definition = read_definition(app, document, feature, evidence, verified_scope=scope_state is not None)
+    if scope_state is not None:
+        require(definition["scope_mode"] == "explicit-single-body", "scope mode drift")
     geometry, _ = inspect_geometry(app, document, feature=feature)
     diagnostics = _diagnose_features(document, 500)
     require(diagnostics["healthy"] is True and diagnostics["truncated"] is False, "unhealthy/incomplete feature diagnostics")
@@ -169,6 +225,7 @@ def create_simple_hole(*, app, document, binding, values, expected_stamp, check_
         before = _guard(app, document, write=True)
         require(before["update_stamp"] == expected_stamp, "stale H8 request")
         _stock(app, document, hole=False, evidence=result["native_evidence"])
+        original = single_body(document)
         _, face = inspect_geometry(app, document, target=binding)
         point = [v / 1000 for v in CENTER]
         closest = closest_point(face, point, result["native_evidence"])
@@ -210,7 +267,9 @@ def create_simple_hole(*, app, document, binding, values, expected_stamp, check_
         selected = False
         result["rebuilt"] = native_call("simple-hole-rebuild", "IModelDoc2.EditRebuild3", lambda: read(document, "EditRebuild3"))
         require(result["rebuilt"] is True, "native rebuild failed")
-        facts, _ = observe(app, document, expected_feature=feature, evidence=result["native_evidence"])
+        scope_state = _creation_scope(app, document, feature, original, result)
+        facts, _ = observe(app, document, expected_feature=feature, evidence=result["native_evidence"],
+                           scope_state=scope_state)
         require(facts["geometry"]["thickness_mm"] == 10, "stock thickness changed")
         result.update(facts, ok=True)
     except Exception as exc:

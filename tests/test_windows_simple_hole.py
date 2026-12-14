@@ -27,6 +27,71 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(result["geometry"]["entry_center_mm"], [7,-4,0])
         validate_operation_result(CREATE, f.public(result))
 
+    def _scoped_creation(self, fault=None):
+        f = Fixture()
+        original = f.body
+        create = f.create
+
+        def insert(*args):
+            feature = create(*args)
+            f.definition.AutoSelect = False
+            f.definition.GetFeatureScopeBodiesCount = -1
+            return feature
+
+        def access(doc, component):
+            self.assertIs(doc, f.document)
+            self.assertIsNone(component)
+            f.document.GetUpdateStamp += 1
+            f.definition.GetFeatureScopeBodiesCount = 2 if fault == "count" else 1
+            return True
+
+        def release():
+            f.document.GetUpdateStamp += 1
+            f.definition.GetFeatureScopeBodiesCount = -1
+            if fault == "release":
+                raise RuntimeError("release error")
+            if fault == "dirty":
+                f.document.GetSaveFlag = False
+
+        f.document.FeatureManager.SimpleHole2 = insert
+        f.definition.AccessSelections = Mock(side_effect=access)
+        f.definition.ReleaseSelectionAccess = Mock(spec=release, side_effect=release)
+        f.app.IsSame = lambda a, b: int(a is b or (a is original and b is f.body)
+                                      or (fault != "identity" and a is f.body and b is original))
+        with f.patches(), patch.object(native, "_null_dispatch", return_value=None):
+            result, _ = f.create_hole()
+        f.definition.AccessSelections.assert_called_once()
+        f.definition.ReleaseSelectionAccess.assert_called_once()
+        self.assertEqual(len(f.calls), 1)
+        return f, result
+
+    def test_scoped_write_keeps_passive_count_and_requires_fresh_identity_proof(self):
+        f, result = self._scoped_creation()
+        self.assertTrue(result["ok"], result)
+        valid = f.public(result)
+        validate_operation_result(CREATE, valid)
+        evidence = valid["native_evidence"]
+        self.assertEqual(evidence["definition_readback"]["GetFeatureScopeBodiesCount"]["value"], -1)
+        self.assertEqual(evidence["scope_access"]["count"], 1)
+        for key, value in (("count", True), ("released", False), ("identity_verified", False),
+                           ("stamp_after", 9), ("passive_count", 1)):
+            altered = copy.deepcopy(valid)
+            altered["native_evidence"]["scope_access"][key] = value
+            with self.subTest(key=key), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(CREATE, altered)
+        del evidence["scope_access"]
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(CREATE, valid)
+
+    def test_access_failure_never_recreates_and_always_releases_after_entry(self):
+        for fault in ("count", "identity", "release", "dirty"):
+            with self.subTest(fault=fault):
+                _, result = self._scoped_creation(fault)
+                self.assertFalse(result["ok"])
+                self.assertTrue(result["mutation"]["may_have_changed"])
+                if fault == "release":
+                    self.assertEqual(result["cleanup_errors"][0]["stage"], "scope-release")
+
     def test_scope_branches_and_no_access_selections(self):
         for scope, auto, mode in ((False,None,"all-bodies"),(True,True,"auto-all-bodies"),(True,False,"explicit-single-body")):
             with self.subTest(mode=mode):

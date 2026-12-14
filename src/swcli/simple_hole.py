@@ -114,6 +114,9 @@ def result_fields():
         "cleanup_errors": {"type": "array", "items": object_schema(dict(stage={"type": "string"}, error={"type": "string"}))},
         "native_acceptance": {"const": "pending"},
         "native_evidence": {"type": "object", "additionalProperties": False, "properties": {
+            "scope_access": object_schema(dict(passive_count={"const": -1}, count={"const": 1},
+                stamp_before={"type": "integer"}, stamp_after={"type": "integer"},
+                identity_verified={"const": True}, released={"const": True})),
             "face_query_interface": boolean, "closest_point_method_dispatch": boolean,
             "closest_point_xyz_m_uv_native": {"type": "array", "items": number, "minItems": 5, "maxItems": 5},
             "simple_hole2_arguments": {"type": "array", "items": {"type": ["number", "boolean"]}, "minItems": 23, "maxItems": 23},
@@ -162,6 +165,14 @@ def verify_success(operation, result):
     evidence = result["native_evidence"]
     require(evidence["definition_interface_verified"] is True and evidence["enumerated_hole_count"] == 1
             and evidence["feature_tree_types"].count("SketchHole") == 1, "missing native tree/interface evidence")
+    proof = evidence.get("scope_access")
+    if proof is not None:
+        require(write and data["scope_mode"] == "explicit-single-body"
+                and proof["identity_verified"] is True and proof["released"] is True
+                and all(type(proof[k]) is int for k in ("passive_count", "count", "stamp_before", "stamp_after"))
+                and proof["passive_count"] == -1 and proof["count"] == data["scope_body_count"]
+                and proof["stamp_before"] != proof["stamp_after"] == result["update_stamp"]
+                == result["document"]["update_stamp"], "invalid scope access evidence")
     raw = evidence["definition_readback"]
     for native, value in (("Diameter", data["diameter_mm"] / 1000), ("Type", 1),
         ("ReverseDirection", data["reverse_direction"]), ("DraftWhileExtruding", False),
@@ -180,7 +191,7 @@ def verify_success(operation, result):
         if data["auto_select"] is False:
             count = raw.get("GetFeatureScopeBodiesCount")
             require(isinstance(count, dict) and count.get("python_type") == "int"
-                    and type(count.get("value")) is int and count["value"] == data["scope_body_count"],
+                    and type(count.get("value")) is int and count["value"] == (proof["passive_count"] if proof is not None else data["scope_body_count"]),
                     "missing or inconsistent native feature scope count")
     if write:
         require(result["rebuilt"] is True and result["selection_verified"] is True
