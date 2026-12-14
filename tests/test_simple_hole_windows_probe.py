@@ -39,9 +39,16 @@ class ProbeTests(unittest.TestCase):
 
     def test_entry_face_is_geometric_and_unique(self):
         row=dict(entity_id="e-123abc",surface_geometry=dict(plane=dict(outward_normal=[0,0,-1],point_mm=[0,0,0])))
-        value=dict(ok=True,truncated=False,entities=[row])
+        state = dict(update_stamp=40, modified=True)
+        other = [dict(entity_id=f"e-{n}") for n in range(5)]
+        value = dict(ok=True, scope="single-solid-part-faces", body_count=1,
+                     face_count=6, entities=[row, *other],
+                     observation=dict(unchanged=True, before=state, after=state))
         self.assertEqual(probe.entry_face(value),"e-123abc")
-        for variant in (dict(value,truncated=True),dict(value,entities=[]),dict(value,entities=[row,row])):
+        for variant in (dict(value, scope="edge"), dict(value, body_count=True), dict(value, face_count=5),
+                        dict(value, entities=other), dict(value, entities=[row, row, *other[1:]]),
+                        dict(value, observation=dict(unchanged=True, before=state, after={})),
+                        dict(value, observation=dict(unchanged=False, before=state, after=state))):
             with self.assertRaises(RuntimeError):probe.entry_face(variant)
 
     def test_non_windows_or_unapproved_cannot_contact_native(self):

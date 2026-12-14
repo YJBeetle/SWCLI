@@ -36,7 +36,14 @@ def durable(path, value):
 
 
 def entry_face(result):
-    require(result["ok"] and not result["truncated"], "incomplete face observation")
+    observation = result.get("observation", {})
+    rows = result.get("entities")
+    require(result.get("ok") is True and result.get("scope") == "single-solid-part-faces"
+            and type(result.get("body_count")) is int and result["body_count"] == 1
+            and type(result.get("face_count")) is int and isinstance(rows, list)
+            and result["face_count"] == len(rows) == 6
+            and observation.get("unchanged") is True and isinstance(observation.get("before"), dict)
+            and observation["before"] == observation.get("after"), "incomplete or changed stock faces")
     matches=[]
     for row in result["entities"]:
         plane=row.get("surface_geometry", {}).get("plane", {})
