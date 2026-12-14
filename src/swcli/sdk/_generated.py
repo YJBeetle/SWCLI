@@ -1312,7 +1312,7 @@ class FeatureOperations:
         return cast("Response[models.FeatureCutExtrudeResult]", self._client._execute('feature.cut-extrude', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def simple_hole(self, *, entity_id: str, diameter_mm: float, center_mm: float, end_condition: Literal['through-all'], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSimpleHoleResult]:
+    def simple_hole(self, *, entity_id: str, diameter_mm: float, center_mm: List[float], end_condition: Literal['through-all'], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSimpleHoleResult]:
         """feature.simple-hole; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['entity_id'] = entity_id

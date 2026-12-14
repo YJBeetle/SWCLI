@@ -115,3 +115,9 @@ def drawing_line_defaults(client: Client) -> None:
         expected_options={"auto_center_marks.part_holes": True, "auto_center_marks.part_fillets": False,
                           "auto_center_lines.enabled": True, "auto_center_marks.hole_pattern_connection_lines": False},
         document_id="d-ab12cd", expected_update_stamp=0, lease_id="l-ab12cd34ef56")
+
+
+def create_simple_hole(client: Client) -> None:
+    client.feature.simple_hole(entity_id="e-ab12cd", diameter_mm=6.0,
+                               center_mm=[7.0, -4.0, 0.0], end_condition="through-all",
+                               document_id="d-ab12cd", expected_update_stamp=0, lease_id="l-ab12cd")

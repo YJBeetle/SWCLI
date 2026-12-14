@@ -5513,7 +5513,7 @@ class DocumentDraftingStandardIdentityResult(_DocumentDraftingStandardIdentityRe
 class FeatureSimpleHoleParameters(TypedDict):
     entity_id: str
     diameter_mm: float
-    center_mm: float
+    center_mm: List[float]
     end_condition: Literal['through-all']
 
 
