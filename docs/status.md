@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 验收调度
+
+普通 CI 与 Windows 专项并行，按改动影响补测，兼容改动共用一轮主线完整回归。详见[协作约定](../AGENTS.md)。本次不发版。
+
+优先处理普通 STEP 零件导出选项 `a852472e`（[分支 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49360426277)），Windows 专项待核。与 H8、A12 分别合并预演均涉及本页和 `src/swcli/result_schemas.py`，整合时保留各自字段并重新生成 SDK。H8 `ffd09b1b` 在 Windows ARM64 客体、AMD64 进程下已通过 SDK、CLI、MCP stdio 单次创建及 SDK 保存与独立重开。被动查询返回作用域数量 -1，仍拒绝。A12 方向边身份与只读更新戳冲突待解。
+
 ## 2026-12-14 原生验收交接
 
 基线 `bfa9cc75`。Codex 负责整合、复核和清理。Terra 串行使用虚拟机。当前暂停向 Lark 派单，Codex 接回开发、脚本、失败分析和验收调度。复用已交付的分支、原件及 N1 的离线报告，不等待外部回执。SSH 工作站已有交互实例，不接管。GitHub Windows x64 与本机独立执行。未发版。
