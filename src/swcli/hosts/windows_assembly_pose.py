@@ -39,7 +39,7 @@ def _cylinder(app, instance, name):
         require(math.isclose(face["area_mm2"], expected, rel_tol=1e-5), "unexpected face area")
 
 
-def _pair(app, document, part, source, part_stamp, names, moved):
+def _pair(app, document, part, source, part_stamp, names, moved, motion=pose.profiles.LEGACY):
     pair = sorted((mates._component(c) for c in mates._catalog(document)), key=lambda c: not c.facts["fixed"])
     require(len(pair) == 2 and not mates.same(app, pair[0].native, pair[1].native), "expected two instances")
     for index, item in enumerate(pair):
@@ -49,7 +49,8 @@ def _pair(app, document, part, source, part_stamp, names, moved):
                 and facts["state"]["update_stamp"] == part_stamp
                 and mates.read(item.native, "IsSpeedPak") is False, "instance identity or state changed")
         require(not sequence(mates.read(item.native, "GetMates"), "component mates", 32), "component has mates")
-        _match(facts["pose"], _ANCHOR if index == 0 else pose.FINAL if moved else _START)
+        pose.profiles.rigid(facts["pose"])
+        _match(facts["pose"], _ANCHOR if index == 0 else motion.final if moved else _START)
     return pair
 
 
@@ -69,7 +70,8 @@ def _check_refs(app, document, pair, previous=None):
     return tuple(refs)
 
 
-def observe(app, document, part, path, source, part_stamp, names, *, stamp, moved=False, capture=None, baseline=None, references=None):
+def observe(app, document, part, path, source, part_stamp, names, *, stamp, moved=False, capture=None,
+            baseline=None, references=None, motion=pose.profiles.LEGACY):
     configuration = None
 
     def active():
@@ -83,7 +85,7 @@ def observe(app, document, part, path, source, part_stamp, names, *, stamp, move
                 "assembly pose observation drift")
     active()
     mates._require_idle_edit(app, document)
-    pair = _pair(app, document, part, source, part_stamp, names, moved)
+    pair = _pair(app, document, part, source, part_stamp, names, moved, motion)
     for item in pair:
         _cylinder(app, item.native, item.facts["name"])
     if baseline is not None:
@@ -94,7 +96,7 @@ def observe(app, document, part, path, source, part_stamp, names, *, stamp, move
     _check_refs(app, document, pair, prior)
     features, _ = mates._mate_features(app, document, active)
     require(not features, "mated assembly")
-    late = _pair(app, document, part, source, part_stamp, names, moved)
+    late = _pair(app, document, part, source, part_stamp, names, moved, motion)
     raw = _check_refs(app, document, late, prior)
     if references is not None:
         references.extend(raw)
@@ -106,40 +108,47 @@ def observe(app, document, part, path, source, part_stamp, names, *, stamp, move
     return dict(configuration=configuration, components=[item.facts for item in late])
 
 
-def _basis(utility, detached):
-    for axis in (-1, 0, 1, 2):
-        point = tuple(.01 if i == axis else 0. for i in range(3))
+def _basis(utility, detached, motion=pose.profiles.LEGACY):
+    for point, expected in motion.points_m():
         local = mates.read(utility, "CreatePoint", _variant("double-array", point))
         mapped = mates.read(local, "MultiplyTransform", detached)
-        expected = [.005 - point[1], -.002 + point[0], .026 + point[2]]
         _match(_numbers(mates.read(mapped, "ArrayData"), 3, "basis point"), expected)
 
 
-def candidate(app):
+def candidate(app, *, motion=pose.profiles.LEGACY):
+    pose.profiles.rigid(motion.final)  # before factory: never accept native repair
     utility = mates.read(app, "GetMathUtility")
     utility._FlagAsMethod("CreateTransform")
     utility._FlagAsMethod("CreatePoint")
-    detached = mates.read(utility, "CreateTransform", _variant("double-array", pose.FINAL))
-    verify_candidate(detached)
-    _basis(utility, detached)
+    detached = mates.read(utility, "CreateTransform", _variant("double-array", motion.final))
+    verify_candidate(detached, motion=motion)
+    _basis(utility, detached, motion)
     return detached
 
 
-def verify_candidate(detached):
-    _match(_numbers(mates.read(detached, "ArrayData"), 16, "detached transform"), pose.FINAL)
+def verify_candidate(detached, *, motion=pose.profiles.LEGACY):
+    actual = _numbers(mates.read(detached, "ArrayData"), 16, "detached transform")
+    pose.profiles.rigid(actual)
+    _match(actual, motion.final)
 
 
-def apply(params, detached, before, mutation, pair):
+def apply(params, detached, before, mutation, pair, *, motion=pose.profiles.LEGACY):
     app, document, *_ = params
     mutation.update(attempted=True, may_have_changed=True)
     native_call("component-pose", "IComponent2.Transform2.set",
                 lambda: setattr(pair[1].native, "Transform2", detached))
-    _match(transform(pair[1].native), pose.FINAL)
+    actual = transform(pair[1].native)
+    pose.profiles.rigid(actual)
+    _match(actual, motion.final)
+    if motion is pose.profiles.ECCENTRIC:
+        utility = mates.read(app, "GetMathUtility")
+        utility._FlagAsMethod("CreatePoint")
+        _basis(utility, mates.read(pair[1].native, "Transform2"), motion)
     require(mates.read(document, "EditRebuild3") is True, "pose rebuild failed")
     stamp = integer(mates.read(document, "GetUpdateStamp"), "rebuilt stamp")
     require(stamp > before["stamp"], "assembly stamp did not advance")
     current = []
-    final = observe(*params, stamp=stamp, moved=True, capture=current)
+    final = observe(*params, stamp=stamp, moved=True, capture=current, motion=motion)
     require(final["configuration"] == before["facts"]["configuration"], "assembly configuration changed")
     components = final["components"]
     for index, (old, new) in enumerate(zip(pair, current)):
@@ -149,6 +158,6 @@ def apply(params, detached, before, mutation, pair):
                 "unrelated assembly change")
     utility = mates.read(app, "GetMathUtility")
     utility._FlagAsMethod("CreatePoint")
-    _basis(utility, mates.read(current[1].native, "Transform2"))
+    _basis(utility, mates.read(current[1].native, "Transform2"), motion)
     mutation["native_succeeded"] = True
     return components[1]["pose"], stamp

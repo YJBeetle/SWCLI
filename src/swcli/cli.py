@@ -1261,11 +1261,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     poses = assembly_commands.add_parser("pose", help="preview or move the newly generated cylinder pair")
     pose_commands = poses.add_subparsers(dest="pose_command", required=True)
-    preview = pose_commands.add_parser("preview", help="preview +5/-2/+1 mm and a +90 degree Z turn")
+    preview = pose_commands.add_parser("preview", help="preview a bounded motion profile; eccentric X candidate awaits native acceptance")
     move = pose_commands.add_parser("move", help="apply one preview without saving")
     move.add_argument("--snapshot-id", required=True)
     for pose_parser in (preview, move):
         pose_parser.add_argument("--target", required=True)
+        pose_parser.add_argument("--profile", choices=assembly_pose.profiles.NAMES,
+                                 help="fixed motion profile; default axial-z-v1; must match preview")
     mates = assembly_commands.add_parser("mates", help="list, create, edit or delete mates in an already-active assembly")
     mates_commands = mates.add_subparsers(dest="mates_command", required=True)
     mates_list = mates_commands.add_parser("list", help="read the complete supported MateGroup")
@@ -2221,6 +2223,8 @@ def _typed_operation(
                     args.document_id, args.expected_update_stamp, None)
         if args.assembly_command == "pose":
             parameters = {"target": args.target}
+            if args.profile is not None:
+                parameters["profile"] = args.profile
             if args.pose_command == "move":
                 parameters["snapshot_id"] = args.snapshot_id
             return (f"assembly.pose.{args.pose_command}", parameters, args.as_json,

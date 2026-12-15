@@ -1,6 +1,6 @@
 # M15 · 镜像 seed 改深产品候选
 
-状态：**已实现可测试候选，未通过 Windows 原生验收，不得据此合入或发版**。基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，候选分支 `codex/astra-m15-1214`。Codex 负责原生调度、独立复核、整合和唯一清理；本次未使用 CAD、VM、SSH 或原生工作流。
+2026-12-15，18a7410f 在 Windows ARM64 客体的 AMD64 进程上通过 SDK 4→6 mm 镜像传播和保存。写入脚本在保存后因误用圆角接口失败，测试宿主被强制清理。独立只读重开确认两个孔深均为 6 mm，退出正常。6→4 mm、跨进程定义身份、CLI 和 MCP 待测。
 
 ## 公开入口与范围
 
@@ -46,7 +46,7 @@ AccessSelections 一旦尝试，即使返回 false 或抛异常也只执行一�
 
 公开 `feature.inspect` 未增加隐式 AccessSelections。只读重开专项使用显式、受保护、可失败的内部探针；若真实 SOLIDWORKS 不允许只读访问，不转成可写、不降级为只比几何，而是保留失败证据交回。
 
-## Windows 专项（仅编写，未执行）
+## 三入口 Windows 专项（独立 SDK 验证见上文）
 
 脚本：[`verify-mirror-seed-depth.py`](../../scripts/ci/verify-mirror-seed-depth.py)。由外部调度准备已有、独占、daemon-owned Windows host。脚本不启动/停止宿主，不派发工作流；不修改安装样件；每次必须使用新的输出目录。只关闭专项自身创建/打开的文档，不删除文件。宿主自然退出、退出码、强制退出标志及完整原生 trace 由 Codex 单独收集。
 

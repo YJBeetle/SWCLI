@@ -54,6 +54,7 @@ def run(context, values):
     preview = operation == pose.PREVIEW
     receipt = dict(ok=False, action=operation, mutation=new_mutation(operation), cleanup_errors=[])
     try:
+        motion = pose.profiles.get(values.get("profile", pose.profiles.LEGACY.name))
         entry = prepare_request(app, values, documents=context.documents, session_id=context.session_id,
                                 document_id=context.document_id, expected_update_stamp=context.expected_update_stamp,
                                 lease_id=context.lease_id, operation=operation)
@@ -61,7 +62,7 @@ def run(context, values):
         previous = reg.pose_ticket
         token = "pm-" + secrets.token_hex(32) if preview else values["snapshot_id"]
         binding = (context.session_id, entry.document_id, context.lease_id, context.expected_update_stamp,
-                   reg.mate_mutation_generation, values["target"], pose.FINAL)
+                   reg.mate_mutation_generation, values["target"], motion.name, motion.final)
         if not preview:
             require(previous is not None and previous[:2] == (token, binding) and time.monotonic() < previous[2],
                     "missing, consumed or stale move ticket", "AssemblyTargetStale")
@@ -86,27 +87,30 @@ def run(context, values):
         before = host.observe(*params, stamp=context.expected_update_stamp, baseline=baseline)
         if not preview:
             require(before == previous[3], "preview inventory changed")
-        detached = host.candidate(app)
+        detached = host.candidate(app, motion=motion)
         pair = []
         require(_pair(context, entry, values)[0] is part, "source registry changed before commit")
-        host.verify_candidate(detached)
+        host.verify_candidate(detached, motion=motion)
         references = []
         require(host.observe(*params, stamp=context.expected_update_stamp, capture=pair,
                              baseline=baseline, references=references) == before, "late pose drift")
         _verify_files(recipe)
         live()
         stamp = context.expected_update_stamp
-        transform = list(pose.FINAL)
+        transform = list(motion.final)
         if not preview:
             require(time.monotonic() < previous[2], "move ticket expired")
             # No second write generation after a failed or unknown attempt.
             recipe.pop("baseline", None)
             reg.consume_mate_mutation_snapshot()
             transform, stamp = host.apply(params, detached, dict(stamp=stamp, facts=before),
-                                          receipt["mutation"], pair)
-        result = dict(ok=True, action=operation, target=values["target"], scope=pose.SCOPE, snapshot_id=token,
-                      transform=transform, update_stamp=stamp, root_translation_mm=[5, -2, 1],
-                      root_z_deg_about_instance_origin=90)
+                                          receipt["mutation"], pair, motion=motion)
+        result = dict(ok=True, action=operation, target=values["target"], scope=motion.scope, snapshot_id=token,
+                      transform=transform, update_stamp=stamp, root_translation_mm=list(motion.delta))
+        if motion is pose.profiles.LEGACY:
+            result["root_z_deg_about_instance_origin"] = 90
+        else:
+            result["motion"] = motion.intent()
         if not preview:
             result.update(mutation=receipt["mutation"], cleanup_errors=[])
         result = _with_document(result, context.documents, entry, session_id=context.session_id)
