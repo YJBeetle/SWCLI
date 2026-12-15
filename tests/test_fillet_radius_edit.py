@@ -72,6 +72,8 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(patch.object(edit, "_null_dispatch", return_value=None))
+        self.typed = stack.enter_context(patch.object(edit, "_radius_accessors",
+            side_effect=lambda data: (lambda: data.DefaultRadius, lambda: setattr(data, "DefaultRadius", .003))))
         self.host = stack.enter_context(patch.object(edit, "supported_host", return_value=True))
         stack.enter_context(patch.object(edit, "_list_features", return_value=[self.feature]))
         stack.enter_context(patch.object(edit, "_single_body", return_value=self.body))
@@ -239,14 +241,35 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.assertFalse(self.binding.consumed)
         self.assertFalse(self.result["mutation"]["may_have_changed"])
 
-    def test_ignored_radius_setter_records_value_without_commit(self):
-        with patch.object(Data, "DefaultRadius", property(lambda self: .002, lambda self, value: None)):
-            with self.assertRaisesRegex(edit._FeatureError, r"immediately after setter.*actual_m=0\.002"):
+    def test_radius_visible_only_after_commit(self):
+        def get(data):
+            return data.radius if self.feature.ModifyDefinition.called else .002
+        with patch.object(Data, "DefaultRadius", property(get, Data.DefaultRadius.fset)):
+            self.run_edit()
+        self.assertEqual(self.data.setter_calls, 1)
+        self.feature.ModifyDefinition.assert_called_once()
+        self.geometry.assert_called_with(self.app, self.document, 3)
+
+    def test_ignored_radius_fails_fresh_definition_without_second_write(self):
+        with patch.object(Data, "DefaultRadius", property(lambda data: .002, Data.DefaultRadius.fset)):
+            with self.assertRaisesRegex(edit._FeatureError, "radius differs at definition"):
                 self.run_edit()
-        self.feature.ModifyDefinition.assert_not_called()
+        self.feature.ModifyDefinition.assert_called_once()
+        self.assertEqual(self.data.setter_calls, 1)
         self.assertTrue(self.result["ticket_consumed"])
         self.assertTrue(self.result["mutation"]["may_have_changed"])
         self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_unknown_staged_radius_never_commits(self):
+        for value in (None, True, .00201, .004, float("nan")):
+            with self.subTest(value=value):
+                case = FilletRadiusTransactionTests()
+                self.addCleanup(case.doCleanups)
+                case.setUp()
+                case.typed.side_effect = lambda data: (Mock(side_effect=[.002, value]), Mock(return_value=None))
+                with self.assertRaisesRegex(edit._FeatureError, "immediately after setter"):
+                    case.run_edit()
+                case.feature.ModifyDefinition.assert_not_called()
 
     def test_setter_exception_keeps_first_error_and_burns_ticket(self):
         self.data.setter_error = "setter first"
@@ -364,3 +387,20 @@ class FilletRadiusPublicTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TypedRadiusTests(unittest.TestCase):
+    def test_dispatch_property_id_and_double_metres(self):
+        com = NS(MakeIID=Mock(return_value="fillet"), IID_IDispatch="dispatch",
+                 DISPATCH_PROPERTYGET=2, DISPATCH_PROPERTYPUT=4, VT_R8=5, VT_VOID=24)
+        obj = Mock()
+        dispatch = obj._oleobj_.QueryInterface.return_value
+        dispatch.InvokeTypes.side_effect = [.002, None, .002]
+        with patch.dict("sys.modules", pythoncom=com):
+            get, put = edit._radius_accessors(obj)
+            self.assertEqual(get(), .002)
+            self.assertIsNone(put())
+            self.assertEqual(get(), .002)
+        obj._oleobj_.QueryInterface.assert_called_once_with("fillet", "dispatch")
+        self.assertEqual(dispatch.InvokeTypes.call_count, 3)
+        self.assertEqual(dispatch.InvokeTypes.call_args_list[1].args,
+                         (2, 0, 4, (24, 0), ((5, 1),), .003))

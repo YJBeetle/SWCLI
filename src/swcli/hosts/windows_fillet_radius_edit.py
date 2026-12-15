@@ -82,6 +82,21 @@ def check_tree(app, document, binding):
             "exact sole generated Fillet required", "FilletEditSourceMismatch")
 
 
+def _radius_accessors(data):
+    """33.5.0 ISimpleFilletFeatureData2.DefaultRadius, DISPID 2 in metres."""
+    import pythoncom
+    iid = pythoncom.MakeIID("{9FE7C8DB-8A4C-41BB-8E3B-7600692DBC92}")
+    dispatch = data._oleobj_.QueryInterface(iid, pythoncom.IID_IDispatch)
+
+    def get():
+        return dispatch.InvokeTypes(2, 0, pythoncom.DISPATCH_PROPERTYGET, (pythoncom.VT_R8, 0), ())
+
+    def put():
+        return dispatch.InvokeTypes(2, 0, pythoncom.DISPATCH_PROPERTYPUT, (pythoncom.VT_VOID, 0),
+                                    ((pythoncom.VT_R8, 1),), .003)
+    return get, put
+
+
 def _verify_radius(value, radius, stage):
     if not close(value, radius / 1000, 1e-12):
         actual = repr(value) if type(value) in (float, int) else type(value).__name__
@@ -221,14 +236,20 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
             guard(live)
             original = definition(app, document, data, 2, binding)
             result["before"] = dict(definition=original, geometry=geometry)
+            get_radius, put_radius = call("DefaultRadius.QI", lambda: _radius_accessors(data))
+            _verify_radius(call("DefaultRadius.before-set", get_radius), 2, "typed preflight")
             guard(live)
             consume()
             result["ticket_consumed"] = True
             result["mutation"]["setter_attempted"] = True
-            call("set.DefaultRadius", lambda: setattr(data, "DefaultRadius", .003))
-            staged = call("DefaultRadius.after-set", lambda: _com_value(data, "DefaultRadius"))
-            _verify_radius(staged, 3, "immediately after setter")
-            definition(app, document, data, 3, binding)
+            require(call("set.DefaultRadius", put_radius) is None,
+                    "unexpected typed radius setter result", "FilletEditDefinitionMismatch")
+            staged = call("DefaultRadius.after-set", get_radius)
+            # SW 33.5 can expose the pre-commit value until ModifyDefinition.
+            # Neither allowed observation establishes the committed radius.
+            require(type(staged) is float and staged in (.002, .003),
+                    "unknown radius immediately after setter", "FilletEditDefinitionMismatch")
+            definition(app, document, data, 2 if staged == .002 else 3, binding)
             guard(live)
             result["mutation"]["commit_attempted"] = True
             returned = call("ModifyDefinition", lambda: feature.ModifyDefinition(data, document, _null_dispatch()))
