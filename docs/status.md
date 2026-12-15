@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 · S14 私有制样与定义观察
+
+从 `401fae8c0f4e7822ddfa501b2f060a153ae730f1` 独立检出 `s14-next-1215`，分支 `codex/s14-next-1215`。仅准备工作站离线验证入口与测试，公开写入仍拒绝。工作站由主导者串行调度、复核和清理。
+
+[私有探针](design/tangent-sweep-cut.md)对照 SW 33.5.0 安装类型库准备一次未提交定义观察。61 项离线专项通过，未运行 CAD、SSH 或 CI。尚无新原生结果，不放开切除或保存，无菜单覆盖变化。
+
 ## 2026-12-14 · S14 两段相切扫描切除候选
 
 基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`；独立分支 `codex/astra-s14-1214`，代码候选 `93ac8ccefa57301adf554f39e7b61e64022d788c`。[实现与边界](design/tangent-sweep-cut.md)已接入 CLI、SDK、MCP、严格文档/CAS/租约、两段路径与精确母体核验、单次写入和失败回执。

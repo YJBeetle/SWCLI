@@ -80,3 +80,13 @@ python -B scripts/ci/verify-sweep-cut-public.py --mode contract
 - 补真正的三路成功 fixture seed/writer/保存/关闭/新进程 reader 监督器；保留真实 CAD/worker/daemon 退出码、强退标记、文件前后 hash。当前两脚本只覆盖库存与拒绝，尚无自动化成功终验 runner。
 
 基线历史包的离线判据有参考价值，但既无真实原生样件也无这套产品创建的原生证明。本轮不增加菜单覆盖计数（仍为 14/160）；普通 CI 即使通过也不满足原生合并门槛。
+
+## 2026-12-15 · 私有制样和未提交定义
+
+[工作站探针](../../scripts/ci/probe-sweep-cut-definition.py) 只提供供独占监督器调用的 `run(app, root)`。仅限已校验两个类型库摘要、安装文件、AMD64 ABI、活动桌面、进程身份、持柄和空闲状态的 SW 33.5.0 自建隐藏宿主。不得附着现有实例。装机库存给出 `swFmSweepCut=18`、`swProfileSweep=1`。观察结果不解锁生产入口。
+
+1. 在新建未保存零件中，Top 四线矩形沿 +Y 拉伸 60 mm，Top 圆与 Front 两段路径另建，不使用临时用户草图。核对母体平面、直边、角点与体积、完整草图坐标系、端点、长度、圆心和非构造性。
+2. 分别以 Mark 1、4 验证来源与原对象双向身份，检查状态，单次 `CreateDefinition(18)`，按已核对 DISPID、调用种类与返回类型读取十项默认值。记录 `GetCutSweepOption` 是否等于 1，不以默认值判断实际切除合同。禁止定义写入、提交切除、保存、重试。清除自有选择，复核文档状态、母体身份和几何。
+3. 根目录 `fixture-report.json` 记录首错、阶段、清理和未验收标记，结合每次读数、原始草图几何、监督器报告、各层实退码和强制回收记录复核。探针仅关闭当前独占、仍未保存且身份一致的自建件。若遇异常，由监督器收尾。成功也仅表示取得了未提交定义的默认值。提交后定义、目标绑定、切后几何、持久化与三入口均待独立验证。
+
+本机复跑 `PYTHONPATH=src:tests python -B -m unittest test_sweep_cut_probe test_sweep_cut test_sweep_cut_scripts test_sweep`。
