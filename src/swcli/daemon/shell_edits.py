@@ -64,8 +64,8 @@ def preflight(context, values):
         contract.decode_readback(values["readback_reference"])
 
 
-def run(context, values):
-    from ..hosts.windows_shell_edits import inspect_shell, set_shell_thickness
+def run(context, values, *, with_document=None):
+    from ..hosts.windows_shell_edits import inspect_shell, set_shell_thickness, verify_shell_opening
 
     preflight(context, values)
     entry = context.entry
@@ -79,6 +79,18 @@ def run(context, values):
                 or not _identical(context.app, context.documents.resolve_feature(entry, binding.feature_id), binding.feature)):
             raise ShellEditUnavailable("Shell binding changed while its scope was owned")
 
+    def verify_context(stamp):
+        registry = context.documents
+        if registry.resolve(context.document_id, session_id=context.session_id) is not entry:
+            raise ShellEditUnavailable("Shell verification document changed")
+        state = registry.describe(entry, session_id=context.session_id)
+        if (state["document_id"] != context.document_id or state["active"] is not True
+                or state["modified"] is not False or type(state["update_stamp"]) is not int
+                or state["update_stamp"] != stamp
+                or registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None):
+            raise ShellEditUnavailable("Shell verification lease, document or update stamp changed")
+        return state
+
     def consume():
         if binding.consumed:
             raise ShellEditUnavailable("Shell edit authority was already consumed")
@@ -91,6 +103,10 @@ def run(context, values):
                 opening_reference=binding.opening_reference, thickness_mm=values["thickness_mm"],
                 check_context=check_context, consume=consume)
             result.update(feature_id=values["feature_id"], thickness_mm=values["thickness_mm"])
+        elif context.operation == contract.VERIFY:
+            result = verify_shell_opening(
+                app=context.app, document=entry.document, expected_update_stamp=context.expected_update_stamp,
+                check_context=verify_context, **values)
         else:
             result = inspect_shell(app=context.app, document=entry.document, **values)
     except Exception as exc:
@@ -98,10 +114,14 @@ def run(context, values):
         # a clean prewrite rejection or leave this authority reusable.
         if binding is not None:
             binding.consumed = True
+        if context.operation == contract.VERIFY:
+            entry.shell_edit_binding = None
         if entry.entities is not None:
             entry.entities.retire_scope()
         raise ShellEditUnavailable("unexpected Shell adapter failure; authority invalidated: " + str(exc)) from exc
     if result["mutation"]["may_have_changed"] or result["cleanup_errors"]:
+        if context.operation == contract.VERIFY:
+            entry.shell_edit_binding = None
         if binding is not None:
             binding.consumed = True
         try:
@@ -109,6 +129,17 @@ def run(context, values):
                 entry.entities.retire_scope()
         except Exception as exc:
             finalization_failed(result, exc, "retire-entities")
+    if with_document is not None:
+        try:
+            descriptor = None
+            if context.operation == contract.VERIFY and result["ok"]:
+                descriptor = verify_context(context.expected_update_stamp + 2)
+                if result["final_stamp"] != descriptor["update_stamp"]:
+                    raise ShellEditUnavailable("Shell final stamp differs")
+            return with_document(result, context.documents, entry, session_id=context.session_id,
+                                 descriptor=descriptor)
+        except Exception as exc:
+            return finalization_failed(result, exc, "describe-document")
     return result
 
 

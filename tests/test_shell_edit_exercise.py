@@ -34,12 +34,12 @@ class ShellEditExerciseTests(unittest.TestCase):
     def test_sdk_and_mcp_routes_record_real_surface_and_validate(self):
         namespace = Exercise.route.__globals__
         for route in ("sdk", "mcp"):
-            for operation, params in ((contract.EDIT, PARAMS), (contract.INSPECT, {"readback_reference": TOKEN})):
+            for operation, params in ((contract.EDIT, PARAMS), (contract.VERIFY, {"readback_reference": TOKEN})):
                 with self.subTest(route=route, operation=operation):
                     smoke = self.fixture()
                     response = dict(success=True, result=success(operation))
                     method = Mock(return_value=SimpleNamespace(raw=response))
-                    client = SimpleNamespace(feature=SimpleNamespace(set_shell_thickness=method, inspect_shell=method))
+                    client = SimpleNamespace(feature=SimpleNamespace(set_shell_thickness=method, verify_shell_opening=method))
                     bridge = SimpleNamespace(call=Mock(return_value=response))
                     with patch.dict(namespace, Client=Mock(return_value=client), DaemonBridge=Mock(return_value=bridge)):
                         self.assertEqual(smoke.route(route, operation, params, CONTEXT["document_id"], 12), success(operation))

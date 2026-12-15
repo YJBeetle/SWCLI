@@ -1089,8 +1089,15 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         shell_edit.INSPECT,
         {"readback_reference": _string(pattern="^shell-read-v1\\.", maxLength=240000)},
         required=("readback_reference",),
-        description="Read-only candidate Shell identity/geometry readback. Actual read-only resolved open required; never grants edit authority. Selection access must restore the exact stamp and dirty state.",
-        temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Passive inspection refuses before selection access because the removed opening cannot be verified without rollback. Use feature.verify-shell-opening explicitly.",
+        document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    shell_edit.VERIFY: _operation(
+        shell_edit.VERIFY,
+        {"readback_reference": _string(pattern="^shell-read-v1\\.", maxLength=240000)},
+        required=("readback_reference",),
+        description="Verify the original Shell opening in an active clean read-only saved part. Temporarily rolls back and releases under a lease. Advances the stamp twice and invalidates entity IDs. No edit or save.",
+        document_id="required", expected_update_stamp="required", lease_id="required",
     ),
     "feature.shell": _operation(
         "feature.shell",
@@ -1446,7 +1453,7 @@ def validate_operation_request(
     if operation in (
         linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
-        "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, "feature.sheet-metal-base-flange",
+        "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length",
         WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, *drawing_view.OPERATIONS,
     ):
@@ -1467,7 +1474,7 @@ def validate_operation_request(
     if operation == "document.property-set" and "expected_type" in parameters:
         from .property_write_guard import validate_text_write_parameters
         validate_text_write_parameters(parameters)
-    if operation == shell_edit.INSPECT:
+    if operation in (shell_edit.INSPECT, shell_edit.VERIFY):
         shell_edit.decode_readback(parameters["readback_reference"])
     if operation == "feature.cut-extrude":
         resolve_cut_termination(parameters)

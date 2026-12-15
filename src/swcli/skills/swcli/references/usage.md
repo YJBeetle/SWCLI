@@ -1323,9 +1323,11 @@ SDK 为 `client.feature.set_shell_thickness(...)`；MCP 用同名 operation 的 
 
 编辑成功后的 `readback_reference` 是只读身份观察材料，不是写授权。保存、关闭、
 确认 writer 退出并在独立 reader 实际 resolved/read-only 重开后，可调用
-`feature.inspect-shell`（SDK `client.feature.inspect_shell(...)`；MCP 同名 execute），
-参数为 readback_reference，加显式新 document、update stamp 和 lease。若选择访问
-改变戳/dirty 或无法解析原始开口，读取也拒绝；不能只凭最终 rim 或体积宣布通过。
+`feature.verify-shell-opening`（SDK `client.feature.verify_shell_opening(...)`，MCP 同名 execute）。
+传入 readback_reference、活动文档 ID、当前 update stamp 和租约。该操作会临时回滚，
+要求访问和释放各推进一戳，保留只读、未修改状态及文件 SHA-256。后续请求用
+`final_stamp`，重新枚举面和边。被动 `feature.inspect-shell` 无法证明已移除开口的身份，
+会在回滚前返回 `ShellOpeningAccessRequired`。
 候选始终返回 `native_acceptance: pending`，不得据此声称已原生验收或已发布。
 
 ### DimXpert feature types

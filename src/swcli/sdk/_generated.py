@@ -1304,6 +1304,13 @@ class FeatureOperations:
         return cast("Response[models.FeatureInspectShellResult]", self._client._execute('feature.inspect-shell', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def verify_shell_opening(self, *, readback_reference: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureVerifyShellOpeningResult]:
+        """feature.verify-shell-opening; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['readback_reference'] = readback_reference
+        return cast("Response[models.FeatureVerifyShellOpeningResult]", self._client._execute('feature.verify-shell-opening', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def shell(self, *, entity_id: str, thickness_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureShellResult]:
         """feature.shell; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

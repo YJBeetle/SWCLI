@@ -1091,13 +1091,16 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(shell_edit_parser, require_stamp=True)
     add_lease_token(shell_edit_parser, required=True)
     shell_edit_parser.add_argument("--json", action="store_true", dest="as_json")
-    shell_read_parser = feature_commands.add_parser(
-        "inspect-shell", help="candidate: verify original Shell/opening in an actual read-only reopen"
-    )
-    shell_read_parser.add_argument("readback_reference")
-    add_document_selector(shell_read_parser, require_stamp=True)
-    add_lease_token(shell_read_parser, required=True)
-    shell_read_parser.add_argument("--json", action="store_true", dest="as_json")
+    for name, help_text in (
+        ("inspect-shell", "passive check refuses before rollback; see verify-shell-opening"),
+        ("verify-shell-opening", "temporarily roll back a read-only Shell and verify the opening; "
+                                 "advances the stamp twice and invalidates entity IDs"),
+    ):
+        shell_read_parser = feature_commands.add_parser(name, help=help_text, description=help_text)
+        shell_read_parser.add_argument("readback_reference")
+        add_document_selector(shell_read_parser, require_stamp=True)
+        add_lease_token(shell_read_parser, required=True)
+        shell_read_parser.add_argument("--json", action="store_true", dest="as_json")
     shell_parser = feature_commands.add_parser(
         "shell", help="create a 2 mm inward shell through the fixed box's +Z face"
     )
@@ -2102,9 +2105,9 @@ def _typed_operation(
             "feature.set-shell-thickness", {"feature_id": args.feature_id, "thickness_mm": args.thickness_mm},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
-    if args.command == "feature" and args.feature_command == "inspect-shell":
+    if args.command == "feature" and args.feature_command in ("inspect-shell", "verify-shell-opening"):
         return (
-            "feature.inspect-shell", {"readback_reference": args.readback_reference},
+            "feature." + args.feature_command, {"readback_reference": args.readback_reference},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "shell":

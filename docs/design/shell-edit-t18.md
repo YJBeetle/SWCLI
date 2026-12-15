@@ -2,9 +2,7 @@
 
 ## 状态与边界
 
-这是基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a` 的**产品候选实现**，分支 `codex/astra-t18-1214`，不是上一轮离线 JSON 判据的重复交付。已实现 native adapter、daemon 绑定、CLI / 类型化 SDK / MCP execute 合同、负控和 Windows 专项入口。
-
-**未运行 Windows / SOLIDWORKS，未取得原生通过。**所有成功回执保留 `native_acceptance: "pending"`，表示本次调用的检查成立也不替代发布前原生验收。仅便携 mock 通过不能升级为原生证据。普通 push CI 不等于原生作业通过。
+候选 `a03260ad` 已在 Windows ARM64 客体的 AMD64 进程上完成单次 SDK 写入、保存及正常退出。旧独立只读检查取得开口和几何观测，但临时回滚后更新戳由 157 变为 159，原任务失败。原件没有记录访问中的戳值。新显式验证尚待工作站实测，成功回执仍标记 `native_acceptance: pending`。
 
 - 固定中心 40×30×10 mm 零件，唯一向内 Shell，原始 +Z 顶面唯一开口，均匀 2→3 mm。
 - 只接受同一 daemon 内**成功执行 `feature.shell` 的实例**，同文档、同 native feature、同创建会话、同租约、同配置与创建后更新戳。外来、重开、替换或仅同形状的文档不能取得写权限。
@@ -31,11 +29,13 @@ SDK 对应 `client.feature.set_shell_thickness(feature_id=..., thickness_mm=3, d
 保存成功、关闭 writer、由协调者确认所有 writer 进程自然退出后，在新 daemon/CAD 中实际 resolved/read-only 打开文件、核 SHA-256 不变并获取新的文档租约，然后执行：
 
 ```sh
-swcli --session reader feature inspect-shell <readback_reference> \
+swcli --session reader feature verify-shell-opening <readback_reference> \
   --document d-cd34ef --if-update-stamp 456 --lease l-cd34ef56ab12 --json
 ```
 
-SDK 为 `client.feature.inspect_shell(readback_reference=..., document_id=..., expected_update_stamp=..., lease_id=...)`；MCP operation 为 `feature.inspect-shell`。虽然不设置模型参数，但会申请/释放原生 selection access，所以要求显式文档、更新戳和租约。实际可写或 view-only 文档拒绝。任何回滚读取导致戳/dirty/编辑/前台状态改变都不能成功，不降级为“只比较体积”。
+SDK 为 `client.feature.verify_shell_opening(readback_reference=..., document_id=..., expected_update_stamp=..., lease_id=...)`，MCP 的 execute 操作为 `feature.verify-shell-opening`。必须明确指定当前活动的只读已保存零件、租约和预期戳。操作会临时回滚到完整盒体，核对原始特征和移除面，释放后核对完整抽壳和文件 SHA-256。前台、配置、空选择、未修改状态和只读模式必须保持。仅接受 `initial_stamp`、`access_stamp`、`final_stamp` 依次递增一，最终文档戳必须等于 `final_stamp`。任何额外变化、身份不明或释放失败均拒绝。
+
+调用后原面、边句柄退役。重新枚举并使用返回的最终更新戳。临时访问会将 `scope_attempted` 与 `may_have_changed` 置为 true，不做 setter、提交、重建、自动保存或重新授权。被动 `feature.inspect-shell` 无法证明已移除开口身份，直接返回 `ShellOpeningAccessRequired`，不激活文档、不访问选择、不回滚。
 
 ## 单次原生链与检查
 
@@ -69,8 +69,8 @@ python -I scripts/ci/verify-shell-edit-public.py --phase reopen --product-sha <�
 - 包 SHA-256、Python/OS/COM 架构、实际产品与验收 SHA，原始夹具创建/写入分段 trace。
 - 单次 setter/commit 原生 trace 无遗漏，无创建/删除/重试；晚期拒绝与可能变化状态实录。
 - 正确面/错误面、同形外来件、跨配置/体/文档、失效引用、额外隐藏体/片体、故障/自交原件。
-- Check3 的实际无错返回形态是否确为对象+Count=0；不能用 mock 或官方摘要推断。若返回 None，当前候选拒绝，须由协调者校准后再审查，不绕过守卫。
-- 原始 Shell 在回滚中的解析、原始开口在新进程中的解析，以及实际只读 AccessSelections/Release 能否保持戳和 dirty 完全不变。任一失败都阻塞完整验收。
+- 已保留的 SDK writer 与旧 reader 均观测到 Check3 对象 Count=0。后续仍需逐次读取，None 或非法计数均拒绝。
+- 原始 Shell 在回滚中的解析、原始开口在新进程中的解析，以及实际只读 AccessSelections/Release 能否逐段各推进一戳且 dirty 保持 false。任一失败都阻塞完整验收。
 - Check3=0 是实体故障检查证据，不在结果中生成独立的“无自交”布尔或一般曲面安全承诺；需要的独立原生自交证据尚待协调者确定。
 - writer/reader、daemon、CAD 的真实退出码均0、无强退；进程仍存活或失败文档保留则不得验收。
 
@@ -89,6 +89,6 @@ PYTHONPATH=src:tests python -B -m unittest discover -s tests
 
 ## 参考与证据限制
 
-此前 T18 离线判据仅作为固定几何/身份验收输入，不作为本次 native 成功证明。此次补核官方 [IBody2.Check3](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBody2~Check3.html)：返回 IFaultEntity；具体 late-bound 返回形态仍待本机校准。既有 [Thickness](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IShellFeatureData~Thickness.html)、[AccessSelections](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IShellFeatureData~AccessSelections.html)、[ModifyDefinition](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeature~ModifyDefinition.html) 文档语义不等于这条链已原生通过。
+此前 T18 离线判据仅作为固定几何/身份验收输入，不作为本次 native 成功证明。此次补核官方 [IBody2.Check3](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBody2~Check3.html)：返回 IFaultEntity；旧原件已取得 Count=0，新验证入口待测。既有 [Thickness](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IShellFeatureData~Thickness.html)、[AccessSelections](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IShellFeatureData~AccessSelections.html)、[ModifyDefinition](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeature~ModifyDefinition.html) 文档语义不等于这条链已原生通过。
 
 Codex 是原生调度、独立复核、整合与清理的唯一负责人。本候选不合 main、不发布、不清理，不增加菜单计数。

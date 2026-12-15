@@ -25,10 +25,17 @@ TOKEN = contract.encode_readback(b"original-feature", b"original-opening", "Defa
 
 def success(action=contract.EDIT):
     result = dict(ok=True, action=action, definition=proof(), geometry=geometry(), readback_reference=TOKEN,
-        mutation={key: action == contract.EDIT or key == "scope_attempted" for key in contract.MUTATION},
+        mutation={key: action == contract.EDIT or key in ("scope_attempted", "may_have_changed") for key in contract.MUTATION},
         cleanup_errors=[], native_acceptance="pending")
     if action == contract.EDIT:
         result.update(PARAMS, before_volume_mm3=4512)
+    elif action == contract.VERIFY:
+        result.update(initial_stamp=12, access_stamp=13, final_stamp=14, release_completed=True,
+                      model_sha256="a"*64, read_only=True,
+                      document=dict(title="part", path="part.SLDPRT", type=1, active=True,
+                                    modified=False, update_stamp=14, document_id=CONTEXT["document_id"]))
+    else:
+        raise AssertionError("no passive proof for a removed opening")
     return result
 
 
@@ -36,7 +43,7 @@ class ShellEditContractTests(unittest.TestCase):
     def test_cli_sdk_mcp_same_contract_for_edit_and_inspect(self):
         for operation, parameters, arguments in (
             (contract.EDIT, PARAMS, ["set-shell-thickness", "f-ab12cd", "--thickness-mm", "3"]),
-            (contract.INSPECT, {"readback_reference": TOKEN}, ["inspect-shell", TOKEN]),
+            (contract.VERIFY, {"readback_reference": TOKEN}, ["verify-shell-opening", TOKEN]),
         ):
             with self.subTest(operation=operation):
                 args = build_parser().parse_args(["feature", *arguments, "--document", CONTEXT["document_id"],
@@ -58,6 +65,23 @@ class ShellEditContractTests(unittest.TestCase):
                     mcp.assert_called_once()
                     self.assertEqual(reply["result"], success(operation))
 
+    def test_passive_contract_returns_explicit_refusal_on_all_routes(self):
+        from swcli.hosts.windows_shell_edits import inspect_shell
+        params = dict(readback_reference=TOKEN)
+        args = build_parser().parse_args(["feature", "inspect-shell", TOKEN, "--document", CONTEXT["document_id"],
+                                        "--if-update-stamp", "12", "--lease", CONTEXT["lease_id"], "--json"])
+        self.assertEqual(_typed_operation(args), (contract.INSPECT, params, True, *CONTEXT.values()))
+        result = inspect_shell(app=None, document=None, **params)
+        response = dict(api_version="swcli/v1", success=False, request_id="passive", duration_ms=0,
+                        result=result, error=dict(code="ShellOpeningAccessRequired", message="requires rollback"))
+        with patch("swcli.sdk.client.call_daemon", return_value=response):
+            self.assertFalse(Client().feature.inspect_shell(**params, **CONTEXT, request_id="passive").ok)
+        with patch("swcli.mcp.call_daemon", return_value=response):
+            reply = DaemonBridge(session_id="t18").call("execute", dict(operation=contract.INSPECT,
+                parameters=params, **CONTEXT, request_id="passive"))
+            self.assertFalse(any(reply["result"]["mutation"].values()))
+            self.assertEqual(reply["error"]["code"], "ShellOpeningAccessRequired")
+
     def test_fixed_target_refuses_bool_nonfinite_units_collisions_and_extra_fields(self):
         values = [True, "3", None, -1, 0, 2, 2.5, .003, 10, 15, 20, 9.99999, float("nan"), float("inf")]
         for value in values:
@@ -68,7 +92,8 @@ class ShellEditContractTests(unittest.TestCase):
                 validate_operation_request(contract.EDIT, params, **CONTEXT)
 
     def test_both_operations_require_exact_context(self):
-        for operation, parameters in ((contract.EDIT, PARAMS), (contract.INSPECT, {"readback_reference": TOKEN})):
+        for operation, parameters in ((contract.EDIT, PARAMS), (contract.INSPECT, {"readback_reference": TOKEN}),
+                                      (contract.VERIFY, {"readback_reference": TOKEN})):
             for key, value in (("document_id", "active"), ("document_id", None), ("expected_update_stamp", True),
                                ("expected_update_stamp", -1), ("lease_id", None), ("lease_id", "wrong")):
                 with self.subTest(operation=operation, key=key, value=value), self.assertRaises(ValueError):
@@ -85,7 +110,7 @@ class ShellEditContractTests(unittest.TestCase):
             validate_operation_request(contract.EDIT, dict(PARAMS, readback_reference=TOKEN), **CONTEXT)
 
     def test_success_schema_and_runtime_reject_fake_proof(self):
-        for action in (contract.EDIT, contract.INSPECT):
+        for action in (contract.EDIT, contract.VERIFY):
             result = success(action)
             validate_operation_result(action, result)
             Draft202012Validator(OPERATION_CATALOG[action].result).validate(result)
@@ -108,6 +133,17 @@ class ShellEditContractTests(unittest.TestCase):
                 altered["geometry"][field] = value
                 with self.assertRaises(OperationResultInvalid):
                     validate_operation_result(action, altered)
+
+    def test_explicit_result_rejects_stamp_or_state_drift(self):
+        result = success(contract.VERIFY)
+        for key, value in (("initial_stamp", 11), ("access_stamp", 14), ("final_stamp", 15),
+                           ("model_sha256", "x"*64), ("read_only", False), ("release_completed", False),
+                           ("document", dict(result["document"], update_stamp=15)),
+                           ("document", dict(result["document"], modified=True)),
+                           ("mutation", dict(result["mutation"], may_have_changed=False)),
+                           ("mutation", dict(result["mutation"], staging_attempted=True))):
+            with self.subTest(key=key), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(contract.VERIFY, dict(result, **{key: value}))
 
     def test_failure_keeps_first_error_and_requires_honest_mutation(self):
         result = success()
@@ -147,6 +183,63 @@ class ShellEditDaemonTests(unittest.TestCase):
                        expected_update_stamp=12, lease_id=self.lease["lease_id"])
         context.update(changes)
         return execute_operation(f.app, contract.EDIT, dict(feature_id=self.feature_id, thickness_mm=3), **context)
+
+    def read(self, operation, **changes):
+        f = self.fixture
+        context = dict(documents=f.documents, document_id=f.entry.document_id, session_id="writer",
+                       expected_update_stamp=12, lease_id=self.lease["lease_id"])
+        context.update(changes)
+        return execute_operation(f.app, operation, {"readback_reference": TOKEN}, **context)
+
+    def test_passive_is_zero_access_zero_activation(self):
+        with patch("swcli.hosts.windows_shell_edits._read_definition") as access:
+            result = self.read(contract.INSPECT)
+        self.assertEqual(result["error"]["type"], "ShellOpeningAccessRequired")
+        self.assertFalse(any(result["mutation"].values()))
+        validate_operation_result(contract.INSPECT, result)
+        self.fixture.activate.assert_not_called()
+        access.assert_not_called()
+
+    def test_verify_requires_live_context_and_retires_handles(self):
+        f = self.fixture
+        f.app.ActiveDoc = f.doc
+
+        def verify(**kwargs):
+            for stamp in (12, 13, 14):
+                f.stamp = stamp
+                kwargs["check_context"](stamp)
+            result = success(contract.VERIFY)
+            del result["document"]
+            return result
+
+        with patch("swcli.hosts.windows_shell_edits.verify_shell_opening", side_effect=verify) as adapter:
+            with self.assertRaises(DocumentUpdateConflict):
+                self.read(contract.VERIFY, expected_update_stamp=13)
+            with self.assertRaises(DocumentLeaseConflict):
+                self.read(contract.VERIFY, session_id="wrong")
+            adapter.assert_not_called()
+            result = self.read(contract.VERIFY)
+        validate_operation_result(contract.VERIFY, result)
+        self.assertIsNone(f.entry.shell_edit_binding)
+        self.assertEqual(result["document"]["update_stamp"], 14)
+        with self.assertRaises(EntityReferenceStale):
+            f.entry.entities.resolve(f.token, kind="edge", configuration="Default", update_stamp=12)
+        f.activate.assert_not_called()
+
+    def test_verify_refuses_drift_during_final_document_description(self):
+        f = self.fixture
+        f.app.ActiveDoc = f.doc
+        def verify(**kwargs):
+            f.stamp = 15
+            result = success(contract.VERIFY)
+            del result["document"]
+            return result
+        with patch("swcli.hosts.windows_shell_edits.verify_shell_opening", side_effect=verify):
+            result = self.read(contract.VERIFY)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["cleanup_errors"][0]["stage"], "describe-document")
+        self.assertIsNone(f.entry.shell_edit_binding)
+        validate_operation_result(contract.VERIFY, result)
 
     def test_binding_consumed_and_entity_scope_retired_without_rearming(self):
         result = self.call()

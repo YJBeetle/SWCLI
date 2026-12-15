@@ -2141,6 +2141,8 @@ _RESULT_FIELDS[shell_edit.EDIT] = (shell_edit.fields(), tuple(shell_edit.fields(
 _SHELL_INSPECT_FIELDS = {key: value for key, value in shell_edit.fields().items()
                          if key not in ("feature_id", "thickness_mm", "before_volume_mm3")}
 _RESULT_FIELDS[shell_edit.INSPECT] = (_SHELL_INSPECT_FIELDS, tuple(_SHELL_INSPECT_FIELDS))
+_SHELL_VERIFY_FIELDS = {**_SHELL_INSPECT_FIELDS, **shell_edit.verify_fields()}
+_RESULT_FIELDS[shell_edit.VERIFY] = (_SHELL_VERIFY_FIELDS, tuple(_SHELL_VERIFY_FIELDS))
 
 
 _PATTERN_MUTATION = ("attempted", "creation_returned", "may_have_changed")
@@ -2625,7 +2627,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "required": list(observed),
             "properties": {key: {"const": value} for key, value in observed.items()},
         }
-    if name in (shell_edit.EDIT, shell_edit.INSPECT):
+    if name in (shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY):
         shell_edit.constrain_result(name, schema)
     if name == "feature.shell":
         schema["then"]["properties"] = {
@@ -4450,7 +4452,7 @@ def validate_operation_result(name: str, result: Any) -> None:
                 or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
                 or not isclose(result["after_volume_mm3"], 18000 - 32 * pi, rel_tol=0, abs_tol=1e-5)):
             raise OperationResultInvalid("feature.mirror: inconsistent seed, centers or volume")
-    if name in (shell_edit.EDIT, shell_edit.INSPECT):
+    if name in (shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY):
         try:
             shell_edit.validate_result(name, result)
         except ValueError as exc:

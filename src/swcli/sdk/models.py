@@ -4730,7 +4730,7 @@ class FeatureInspectShellParameters(TypedDict):
 
 
 class _FeatureInspectShellResultRequired(TypedDict):
-    ok: bool
+    ok: Literal[False]
     action: Literal['feature.inspect-shell']
     mutation: FeatureSetShellThicknessResultMutation
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
@@ -4745,6 +4745,33 @@ class FeatureInspectShellResult(_FeatureInspectShellResultRequired, total=False)
     definition: FeatureSetShellThicknessResultDefinition
     geometry: FeatureSetShellThicknessResultGeometry
     readback_reference: str
+
+
+FeatureVerifyShellOpeningParameters = FeatureInspectShellParameters
+
+
+class _FeatureVerifyShellOpeningResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.verify-shell-opening']
+    mutation: FeatureSetShellThicknessResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    native_acceptance: Literal['pending']
+
+
+class FeatureVerifyShellOpeningResult(_FeatureVerifyShellOpeningResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    definition: FeatureSetShellThicknessResultDefinition
+    geometry: FeatureSetShellThicknessResultGeometry
+    readback_reference: str
+    initial_stamp: int
+    access_stamp: int
+    final_stamp: int
+    release_completed: Literal[True]
+    read_only: Literal[True]
+    model_sha256: str
 
 
 class FeatureShellParameters(TypedDict):

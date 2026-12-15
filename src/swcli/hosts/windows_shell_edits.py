@@ -4,7 +4,9 @@ All observed COM shapes are checked. Unknown selection-access ownership after a
 commit attempt is preserved, not guessed by releasing/undoing a second time.
 """
 
+import hashlib
 import math
+from pathlib import Path
 
 from .. import shell_edit as contract
 from .native_trace import native_call
@@ -146,17 +148,24 @@ def _stable(app, document, state, edit, active):
     _check(current == state and _same(app, edit, new_edit) and _same(app, active, new_active), "native state changed outside the owned scope")
 
 
-def _read_definition(app, document, feature, feature_ref, opening_ref, thickness, result):
+def _read_definition(app, document, feature, feature_ref, opening_ref, thickness, result, *, checkpoint=None):
     definition = _call("GetDefinition(read)", lambda: _com_value(feature, "GetDefinition"))
     _check(definition is not None, "Shell definition is unavailable")
     owned = False
     try:
+        if checkpoint:
+            checkpoint(0)
         result["mutation"]["scope_attempted"] = True
         result["mutation"]["may_have_changed"] = True
         accessed = _call("AccessSelections(read)", lambda: definition.AccessSelections(document, _null_dispatch()))
         _check(accessed is True, "Shell selection access is unknown or failed")
         owned = True
-        return _definition(app, document, definition, feature, feature_ref, opening_ref, thickness)
+        if checkpoint:
+            checkpoint(1)
+        evidence = _definition(app, document, definition, feature, feature_ref, opening_ref, thickness)
+        if checkpoint:
+            checkpoint(1)
+        return evidence
     except Exception as exc:
         _failure(result, exc)
         raise
@@ -166,6 +175,8 @@ def _read_definition(app, document, feature, feature_ref, opening_ref, thickness
             first_error = "error" in result
             try:
                 _call("ReleaseSelectionAccess(read)", lambda: _com_value(definition, "ReleaseSelectionAccess"))
+                if checkpoint:
+                    result["release_completed"] = True
             except Exception as exc:
                 _failure(result, exc, "release-read")
                 if not first_error:
@@ -251,26 +262,68 @@ def set_shell_thickness(*, app, document, feature, opening_reference, thickness_
 
 
 def inspect_shell(*, app, document, readback_reference):
-    """Actual read-only independent reopen only. Never registers an edit binding."""
+    """Passive observations cannot prove the identity of a removed face."""
     result = _empty(contract.INSPECT)
-    before = None
+    result["error"] = dict(type="ShellOpeningAccessRequired",
+                           message="Opening identity requires temporary rollback. "
+                                   "Use feature.verify-shell-opening with an explicit lease and stamp.")
+    return result
+
+
+def _saved_part(document):
+    path = Path(_com_value(document, "GetPathName"))
+    _check(path.is_absolute() and path.suffix.lower() == ".sldprt" and path.is_file()
+           and not path.is_symlink() and path.stat().st_size > 0, "saved part file required")
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return path, digest.hexdigest()
+
+
+def verify_shell_opening(*, app, document, readback_reference, expected_update_stamp, check_context):
+    """One acknowledged rollback on a clean, active, read-only saved part."""
+    result = _empty(contract.VERIFY)
+    before = saved = None
+
+    def checkpoint(step):
+        stamp = expected_update_stamp + step
+        _check(_com_value(document, "IsOpenedReadOnly") is True
+               and _com_value(document, "IsOpenedViewOnly") is False,
+               "read-only mode changed during opening verification")
+        count = _com_value(document, "SelectionManager").GetSelectedObjectCount2(-1)
+        _check(type(count) is int and count == 0, "unexpected selection in verification scope")
+        _check(Path(_com_value(document, "GetPathName")) == saved[0], "saved part path changed")
+        check_context(stamp)
+        _stable(app, document, dict(before, update_stamp=stamp), edit, active)
+        result[("initial_stamp", "access_stamp", "final_stamp")[step]] = stamp
+
     try:
         feature_ref, opening_ref, configuration = contract.decode_readback(readback_reference)
+        check_context(expected_update_stamp)
         feature = resolve_verified_reference(_com_value(document, "Extension"), feature_ref)
         before, edit, active = _guard(app, document, feature, read_only=True)
-        _check(before["configuration"] == configuration and before["modified"] is False, "reopen configuration/dirty state differs")
-        result["definition"] = _read_definition(app, document, feature, feature_ref, opening_ref, 3, result)
+        _check(before["configuration"] == configuration and before["modified"] is False
+               and before["update_stamp"] == expected_update_stamp, "reopen configuration/dirty state/stamp differs")
+        saved = _saved_part(document)
+        checkpoint(0)
+        result["definition"] = _read_definition(
+            app, document, feature, feature_ref, opening_ref, 3, result, checkpoint=checkpoint)
+        checkpoint(2)
+        _guard(app, document, feature, read_only=True)
         result["geometry"] = geometry(app, document, 3)
         _guard(app, document, feature, read_only=True)
-        _stable(app, document, before, edit, active)
-        result["mutation"]["may_have_changed"] = False
-        result.update(ok=True, readback_reference=readback_reference)
+        resolved = resolve_verified_reference(_com_value(document, "Extension"), feature_ref)
+        _check(_identical(app, feature, resolved) and _identical(app, resolved, feature),
+               "Shell identity changed after release")
+        result.update(ok=True, readback_reference=readback_reference, read_only=True, model_sha256=saved[1])
     except Exception as exc:
         _failure(result, exc)
     finally:
-        if before is not None:
+        if before is not None and saved is not None:
             try:
-                _stable(app, document, before, edit, active)
+                _check(_saved_part(document) == saved, "saved model bytes changed")
+                checkpoint(2 if result["mutation"]["scope_attempted"] else 0)
             except Exception as exc:
                 result["mutation"]["may_have_changed"] = True
                 _failure(result, exc, "readback-state")

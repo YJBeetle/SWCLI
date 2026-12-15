@@ -221,26 +221,106 @@ class ShellEditLifecycleTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertTrue(result["mutation"]["committed"])
 
-    def test_readonly_reopen_has_no_setter_and_requires_unchanged_state(self):
-        self.definition.value = .003
-        token = contract.encode_readback(b"f", b"o", "Default")
+    def verify(self):
         with patch.object(shell, "resolve_verified_reference", return_value=self.feature):
-            result = shell.inspect_shell(app=self.app, document=self.document, readback_reference=token)
+            return shell.verify_shell_opening(app=self.app, document=self.document, expected_update_stamp=12,
+                check_context=self.context, readback_reference=contract.encode_readback(b"f", b"o", "Default"))
+
+    def prepare_read(self):
+        from pathlib import Path
+        import tempfile
+        path = Path(self.stack.enter_context(tempfile.TemporaryDirectory())) / "part.SLDPRT"
+        path.write_bytes(b"saved part")
+        self.document.GetPathName = str(path)
+        self.document.IsOpenedReadOnly = True
+        self.document.IsOpenedViewOnly = False
+        self.definition.value = .003
+        self.definition.AccessSelections.side_effect = lambda *a: self.state.update(update_stamp=13) or True
+        self.definition.ReleaseSelectionAccess.side_effect = lambda: self.state.update(update_stamp=14)
+        return path
+
+    def test_passive_rejects_without_selection_access(self):
+        result = shell.inspect_shell(app=self.app, document=self.document,
+            readback_reference=contract.encode_readback(b"f", b"o", "Default"))
+        self.assertFalse(result["ok"])
+        self.assertFalse(any(result["mutation"].values()))
+        self.definition.AccessSelections.assert_not_called()
+        self.assertFalse(self.trace)
+
+    def test_verify_opening_exact_boundaries_and_no_write(self):
+        self.prepare_read()
+        result = self.verify()
         self.assertTrue(result["ok"], result)
-        self.assertFalse(result["mutation"]["may_have_changed"])
+        self.assertTrue(result["mutation"]["may_have_changed"])
+        self.assertEqual([call.args[0] for call in self.context.call_args_list], [12, 12, 12, 13, 13, 14, 14])
         self.assertEqual(self.definition.sets, 0)
         self.feature.ModifyDefinition.assert_not_called()
+        self.document.EditRebuild3.assert_not_called()
+        self.definition.ReleaseSelectionAccess.assert_called_once()
+        self.assertEqual(result["final_stamp"], 14)
         self.guard.assert_called_with(self.app, self.document, self.feature, read_only=True)
 
-    def test_readonly_scope_changes_stamp_is_refused_not_downgraded(self):
-        self.definition.value = .003
-        self.definition.ReleaseSelectionAccess.side_effect = lambda: self.state.update(update_stamp=13)
-        with patch.object(shell, "resolve_verified_reference", return_value=self.feature):
-            result = shell.inspect_shell(app=self.app, document=self.document,
-                readback_reference=contract.encode_readback(b"f", b"o", "Default"))
+    def test_scoped_drift_even_if_final_matches(self):
+        self.prepare_read()
+        self.definition.AccessSelections.side_effect = lambda *a: self.state.update(update_stamp=14) or True
+        result = self.verify()
+        self.assertFalse(result["ok"])
+        self.observe.assert_not_called()
+        self.definition.ReleaseSelectionAccess.assert_called_once()
+
+    def test_release_stamp_drift(self):
+        self.prepare_read()
+        self.definition.ReleaseSelectionAccess.side_effect = lambda: self.state.update(update_stamp=15)
+        result = self.verify()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["cleanup_errors"][0]["stage"], "readback-state")
+
+    def test_lease_lost_inside_scope_still_releases(self):
+        self.prepare_read()
+        def expire(stamp):
+            if stamp == 13:
+                raise RuntimeError("lease lost")
+        self.context.side_effect = expire
+        result = self.verify()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["message"], "lease lost")
+        self.definition.ReleaseSelectionAccess.assert_called_once()
+
+    def test_bytes_drift_refused_even_with_matching_final_stamp(self):
+        path = self.prepare_read()
+        self.geometry.side_effect = lambda *args: path.write_bytes(b"other") and geometry()
+        result = self.verify()
+        self.assertFalse(result["ok"])
+        self.assertIn("bytes", result["error"]["message"])
+
+    def test_dirty_after_release_refused(self):
+        self.prepare_read()
+        self.definition.ReleaseSelectionAccess.side_effect = lambda: self.state.update(update_stamp=14, modified=True)
+        self.assertFalse(self.verify()["ok"])
+
+    def test_preflight_writable_or_view_only_refused(self):
+        self.prepare_read()
+        for ro, view in ((False, False), (True, True)):
+            self.document.IsOpenedReadOnly, self.document.IsOpenedViewOnly = ro, view
+            self.assertFalse(self.verify()["ok"])
+        self.definition.AccessSelections.assert_not_called()
+
+    def test_failed_scope_does_not_release_unknown_access(self):
+        self.prepare_read()
+        self.definition.AccessSelections.side_effect = lambda *args: False
+        result = self.verify()
         self.assertFalse(result["ok"])
         self.assertTrue(result["mutation"]["may_have_changed"])
-        self.assertEqual(result["cleanup_errors"][0]["stage"], "readback-state")
+        self.definition.ReleaseSelectionAccess.assert_not_called()
+
+    def test_wrong_opening_and_release_fault_preserve_first_error(self):
+        self.prepare_read()
+        self.observe.side_effect = RuntimeError("wrong opening")
+        self.definition.ReleaseSelectionAccess.side_effect = RuntimeError("failed release")
+        result = self.verify()
+        self.assertEqual(result["error"]["message"], "wrong opening")
+        self.assertEqual(result["cleanup_errors"][0]["stage"], "release-read")
+        self.definition.ReleaseSelectionAccess.assert_called_once()
 
 
 class ShellGeometryTests(unittest.TestCase):

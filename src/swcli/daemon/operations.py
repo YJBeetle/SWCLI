@@ -1707,7 +1707,13 @@ def feature_set_shell_thickness(context: OperationContext, values: Dict[str, Any
 @_register_handler
 def feature_inspect_shell(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .shell_edits import run
-    return run(context, values)
+    return run(context, values, with_document=_with_document)
+
+
+@_register_handler
+def feature_verify_shell_opening(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .shell_edits import run
+    return run(context, values, with_document=_with_document)
 
 
 @_register_handler
@@ -2914,7 +2920,7 @@ def execute_operation(
                 raise UnsupportedDimensionKind(
                     "unsupported native dimension/profile binding"
                 )
-    if operation in ("feature.set-shell-thickness", "feature.inspect-shell"):
+    if operation == "feature.set-shell-thickness":
         from .shell_edits import preflight
         preflight(context, values)
     if operation == "feature.revolve":
@@ -2982,7 +2988,7 @@ def execute_operation(
                 return result
             if operation == "feature.mirror":
                 return _mirror_finalization_failed(result, exc, "describe-document")
-            if operation in ("feature.set-shell-thickness", "feature.inspect-shell"):
+            if operation == "feature.set-shell-thickness":
                 from .shell_edits import finalization_failed
                 return finalization_failed(result, exc, "describe-document")
             if operation == "feature.shell":

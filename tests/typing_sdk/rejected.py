@@ -68,3 +68,5 @@ client.document.detailing_line_option_set(field="auto_center_lines.enabled", val
 client.document.detailing_line_option_set(field="auto_center_lines.enabled", value=True, expected_options={}, document_id="d-ab12cd", lease_id="l-ab12cd34ef56")  # E: call-arg
 client.document.detailing_line_option_set(field="auto_center_lines.enabled", value=True, expected_options={}, document_id="d-ab12cd", expected_update_stamp=0)  # E: call-arg
 client.feature.simple_hole(entity_id="e-ab12cd", diameter_mm=6.0, center_mm=7.0, end_condition="through-all", document_id="d-ab12cd", expected_update_stamp=0, lease_id="l-ab12cd")  # E: arg-type
+client.feature.verify_shell_opening(readback_reference=3, document_id="d-ab12cd", expected_update_stamp=0, lease_id="l-ab12cd34ef56")  # E: arg-type
+client.feature.verify_shell_opening(readback_reference="shell-read-v1.reference")  # E: call-arg

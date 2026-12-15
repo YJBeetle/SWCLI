@@ -62,7 +62,7 @@ class ShellEditSmoke(base.ModelingSmoke):
         context = dict(document_id=document, expected_update_stamp=stamp, lease_id=lease, request_id=str(uuid.uuid4()))
         if route == "cli":
             args = (("feature", "set-shell-thickness", parameters["feature_id"], "--thickness-mm", 3)
-                    if operation == contract.EDIT else ("feature", "inspect-shell", parameters["readback_reference"]))
+                    if operation == contract.EDIT else ("feature", "verify-shell-opening", parameters["readback_reference"]))
             result = self.write(*args, "--if-update-stamp", stamp, document=document, request_id=context["request_id"])
         else:
             event = dict(surface=route, operation=operation, parameters=parameters, context=context, state="running")
@@ -71,7 +71,7 @@ class ShellEditSmoke(base.ModelingSmoke):
             try:
                 if route == "sdk":
                     client = Client(endpoint=self.endpoint, session_id=self.session, timeout_seconds=self.request_timeout_seconds)
-                    method = client.feature.set_shell_thickness if operation == contract.EDIT else client.feature.inspect_shell
+                    method = client.feature.set_shell_thickness if operation == contract.EDIT else client.feature.verify_shell_opening
                     response = dict(method(**parameters, **context).raw)
                 else:
                     response = DaemonBridge(endpoint=self.endpoint, session_id=self.session,
@@ -139,10 +139,23 @@ class ShellEditSmoke(base.ModelingSmoke):
         self.command("document", "lease", "acquire", "--ttl-seconds", 600, document=document)
         # If rollback access dirties this reader, preserve rather than discard it.
         self.possibly_modified = document
-        result = self.route(route, contract.INSPECT, {"readback_reference": entry["readback_reference"]},
+        self.write("feature", "inspect-shell", entry["readback_reference"], "--if-update-stamp",
+                   opened["document"]["update_stamp"], document=document, expected_error="ShellOpeningAccessRequired")
+        prior = self.command("entity", "list", "--kind", "face", document=document)
+        old_faces = {row["entity_id"] for row in prior["entities"]}
+        base.require(len(old_faces) == len(prior["entities"]) == 11, "missing shell faces before rollback")
+        result = self.route(route, contract.VERIFY, {"readback_reference": entry["readback_reference"]},
                             document, opened["document"]["update_stamp"])
-        base.require(not result["document"]["modified"] and result["document"]["update_stamp"] == opened["document"]["update_stamp"],
-                     "readback altered native state")
+        base.require(not result["document"]["modified"] and result["initial_stamp"] == opened["document"]["update_stamp"]
+                     and result["document"]["update_stamp"] == opened["document"]["update_stamp"] + 2
+                     and result["model_sha256"] == entry["artifact_sha256"],
+                     "unexpected temporary rollback, saved bytes or dirty state")
+        self.command("entity", "inspect", sorted(old_faces)[0], "--kind", "face", document=document,
+                     expected_error="EntityReferenceStale")
+        fresh = self.command("entity", "list", "--kind", "face", document=document)
+        new_faces = {row["entity_id"] for row in fresh["entities"]}
+        base.require(len(new_faces) == len(fresh["entities"]) == 11 and not old_faces.intersection(new_faces)
+                     and fresh["document"]["update_stamp"] == result["final_stamp"], "face handles were not retired")
         self.measure(document, volume=6288)
         self.write("feature", "set-shell-thickness", entry["old_feature_id"], "--thickness-mm", 3,
             "--if-update-stamp", result["document"]["update_stamp"], document=document, expected_error="FeatureNotFound")
@@ -179,7 +192,7 @@ def main(argv=None):
             self.record["cad_identity"] = process_identity(self.record["host"]["process_id"])
             self.require_empty()
             capabilities = self.command("capabilities", "--full")["operation_schemas"]
-            base.require(all(op in capabilities for op in (contract.EDIT, contract.INSPECT)), "T18 candidate capability missing")
+            base.require(all(op in capabilities for op in (contract.EDIT, contract.INSPECT, contract.VERIFY)), "T18 candidate capability missing")
             writer = None
             if options.phase == "reopen":
                 writer = json.loads((options.writer_directory / "modeling.json").read_text(encoding="utf-8"))

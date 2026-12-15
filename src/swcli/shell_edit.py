@@ -7,6 +7,7 @@ import math
 
 EDIT = "feature.set-shell-thickness"
 INSPECT = "feature.inspect-shell"
+VERIFY = "feature.verify-shell-opening"
 DESCRIPTION = (
     "Candidate: one 2 to 3 mm inward shell edit, only immediately after this session's "
     "feature.shell creation on the fixed 40 x 30 x 10 mm box. Native Windows "
@@ -92,11 +93,25 @@ def fields():
     }
 
 
+def verify_fields():
+    stamp = {"type": "integer", "minimum": 0}
+    return {
+        "initial_stamp": stamp, "access_stamp": stamp, "final_stamp": stamp,
+        "release_completed": {"const": True}, "read_only": {"const": True},
+        "model_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    }
+
+
 def constrain_result(name, schema):
     schema["required"].extend(("mutation", "cleanup_errors", "native_acceptance"))
+    if name == INSPECT:
+        schema["properties"]["ok"] = {"const": False}
+    if name == VERIFY:
+        schema["then"]["required"].append("document")
+    changed = {"scope_attempted", "may_have_changed"} if name == VERIFY else set()
     schema["then"]["properties"] = {
         "cleanup_errors": {"maxItems": 0},
-        "mutation": {"properties": {key: {"const": (name == EDIT or key == "scope_attempted")} for key in MUTATION}},
+        "mutation": {"properties": {key: {"const": (name == EDIT or key in changed)} for key in MUTATION}},
     }
 
 
@@ -113,5 +128,17 @@ def validate_result(name, result):
             or (m["committed"] and not m["commit_attempted"])
             or (m["staging_attempted"] and not m["may_have_changed"])):
         raise ValueError("inconsistent shell mutation boundary")
-    if name == INSPECT and any(m[k] for k in ("staging_attempted", "commit_attempted", "committed")):
+    if name == INSPECT and (result.get("ok") or any(m.values())):
+        raise ValueError("passive Shell inspection cannot establish the removed opening or acquire selection access")
+    if name == VERIFY:
+        if m["scope_attempted"] and not m["may_have_changed"]:
+            raise ValueError("selection access may change the stamp")
+        if result.get("ok"):
+            first, scoped, final = (result[k] for k in ("initial_stamp", "access_stamp", "final_stamp"))
+            doc = result.get("document", {})
+            if (not all(type(n) is int for n in (first, scoped, final, doc.get("update_stamp")))
+                    or scoped != first + 1 or final != scoped + 1 or doc["update_stamp"] != final
+                    or doc.get("modified") is not False or doc.get("active") is not True):
+                raise ValueError("Shell selection access must advance by exactly one stamp per boundary")
+    if name in (VERIFY, INSPECT) and any(m[k] for k in ("staging_attempted", "commit_attempted", "committed")):
         raise ValueError("shell inspection cannot stage or commit")
