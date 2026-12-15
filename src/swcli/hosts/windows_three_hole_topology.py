@@ -9,7 +9,7 @@ from ..three_hole_plate import near, verify_metrics
 from .native_trace import native_call
 from .windows import _com_value, _dispatch
 from .windows_contours import _mm, _point
-from .windows_edge_geometry import observe_edge_geometry
+from .windows_edge_geometry import observe_edge_with_curve
 from .windows_entity_observation import observe_part_faces_with_handles
 from .windows_feature_depth_profiles import _profile_transform
 from .windows_feature_inspection import _FeatureError, _integer, _same
@@ -118,8 +118,7 @@ def observe_sketch(app, sketch, expected):
 
 
 def edge_shape(edge):
-    row = observe_edge_geometry(edge)
-    curve = read(edge, "GetCurve")
+    row, curve = observe_edge_with_curve(edge)
     p = row["parameter_data"]
     low, high = p["u_min_native"], p["u_max_native"]
     # ICurveParamData.Sense=False supplies negative edge parameter space.
@@ -139,7 +138,8 @@ def edge_shape(edge):
         points.append(tuple(v * 1000 for v in _numbers(raw[:3], 3, "Evaluate2")))
     checked(any(max(math.dist(points[0], a), math.dist(points[1], b)) <= 1e-6
                 for a, b in ((p["start_point_mm"], p["end_point_mm"]),
-                             (p["end_point_mm"], p["start_point_mm"]))), f"trim endpoints differ: {row['curve_kind']} sense={sense} u=({low},{high})")
+                             (p["end_point_mm"], p["start_point_mm"]))), f"trim endpoints differ: {row['curve_kind']} sense={sense} u=({low},{high}) "
+                f"evaluated_mm={points} native_mm={(p['start_point_mm'], p['end_point_mm'])}")
     length = native_call("three-hole-observation", "ICurve.GetLength3", lambda: curve.GetLength3(low, high))
     checked(type(length) in (int, float) and math.isfinite(length) and length > 0, "invalid trimmed edge length")
     row["length_mm"] = length * 1000

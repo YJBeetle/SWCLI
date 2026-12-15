@@ -182,8 +182,8 @@ class Topology(unittest.TestCase):
             raw = dict(parameter_data=params, curve_kind="line")
             curve = NS(Evaluate2=mock.Mock(side_effect=lambda u,n:(u/1000,0.,0.,success)),
                        GetLength3=mock.Mock(return_value=.002))
-            with mock.patch.object(topology, "observe_edge_geometry", return_value=raw):
-                edge = NS(GetCurve=lambda:curve)
+            with mock.patch.object(topology, "observe_edge_with_curve", return_value=(raw, curve)):
+                edge = NS(GetCurve=mock.Mock(side_effect=AssertionError("curve reacquired")))
                 self.assertEqual(topology.edge_shape(edge)["length_mm"], 2.)
                 self.assertEqual(curve.Evaluate2.call_args_list, [mock.call(1.,0),mock.call(3.,0)])
                 curve.GetLength3.assert_called_once_with(1.,3.)

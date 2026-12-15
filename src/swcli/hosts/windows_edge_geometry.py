@@ -36,6 +36,11 @@ def observe_edge_geometry(edge: Any) -> Dict[str, Any]:
     Unsupported analytic kinds stay explicitly unavailable; malformed supported
     geometry or contradictory native classifications fail the whole observation.
     """
+    return observe_edge_with_curve(edge)[0]
+
+
+def observe_edge_with_curve(edge: Any):
+    """Keep the exact curve that supplied the native parameters for evaluation."""
     curve = _read(edge, "GetCurve", "IEdge")
     if curve is None:
         raise EntityGeometryUnavailable("native edge curve is absent")
@@ -82,7 +87,7 @@ def observe_edge_geometry(edge: Any) -> Dict[str, Any]:
         result["curve_geometry"] = {
             "available": False, "reason": "unsupported-curve-kind"
         }
-        return result
+        return result, curve
     geometry: Dict[str, Any] = {
         "available": True, "coordinate_system": "part-model", "boundary": "untrimmed-curve"
     }
@@ -103,4 +108,4 @@ def observe_edge_geometry(edge: Any) -> Dict[str, Any]:
             "radius_mm": radius,
         }
     result["curve_geometry"] = geometry
-    return result
+    return result, curve
