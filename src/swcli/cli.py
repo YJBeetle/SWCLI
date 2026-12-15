@@ -1252,6 +1252,16 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(k20_read, require_id=True)
     k20_read.add_argument("--json", action="store_true", dest="as_json")
 
+    revcut_parser = feature_commands.add_parser(
+        "revolve-cut", help="R13 RevCut candidate; native calibration pending, public creation refuses")
+    revcut_parser.add_argument("sketch_id")
+    revcut_parser.add_argument("--expected-profile-mm", type=float, nargs=4, required=True)
+    revcut_parser.add_argument("--axis-mm", type=float, nargs=4, required=True)
+    revcut_parser.add_argument("--angle-deg", type=float, choices=(90,), required=True)
+    add_document_selector(revcut_parser, require_stamp=True, require_id=True)
+    add_lease_token(revcut_parser, required=True)
+    revcut_parser.add_argument("--json", action="store_true", dest="as_json")
+
     plate = feature_commands.add_parser(
         "two-hole-plate", help="create a centered front two-hole plate, sides 10 to 200 mm, depth 1 to 50 mm")
     add_document_selector(plate, require_stamp=True, require_id=True)
@@ -2241,9 +2251,9 @@ def _typed_operation(
             "feature.sheet-metal-base-flange", {"sketch_id": args.sketch_id},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
-    if args.command == "feature" and args.feature_command == "revolve":
+    if args.command == "feature" and args.feature_command in ("revolve", "revolve-cut"):
         return (
-            "feature.revolve",
+            "feature." + args.feature_command,
             {"sketch_id": args.sketch_id, "expected_profile_mm": args.expected_profile_mm,
              "axis_mm": args.axis_mm, "angle_deg": args.angle_deg},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,

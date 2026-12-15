@@ -1425,6 +1425,17 @@ OPERATION_CATALOG.update({
 from . import reference_planes
 OPERATION_CATALOG.update(reference_planes.catalog(_operation))
 
+from . import revcut
+OPERATION_CATALOG[revcut.OPERATION] = _operation(
+    revcut.OPERATION, revcut.parameters(), required=tuple(revcut.parameters()),
+    document_id="required", expected_update_stamp="required", lease_id="required",
+    description=revcut.DESCRIPTION,
+    parameter_conditions=[{"properties": {
+        "expected_profile_mm": {"const": list(revcut.BOUNDS)},
+        "axis_mm": {"const": list(revcut.AXIS)},
+    }}],
+)
+
 OPERATION_SCHEMAS = {name: spec.parameters for name, spec in OPERATION_CATALOG.items()}
 OPERATIONS = tuple(OPERATION_CATALOG)
 
@@ -1550,6 +1561,7 @@ def validate_operation_request(
         WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, three_hole_plate.OPERATION, *drawing_view.OPERATIONS, *projected_view.OPERATIONS,
         *boolean_subtract.OPERATIONS,
         *drawing_dimension.OPERATIONS,
+        revcut.OPERATION,
     ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
@@ -1581,6 +1593,9 @@ def validate_operation_request(
         validate_text_write_parameters(parameters)
     if operation in (shell_edit.INSPECT, shell_edit.VERIFY):
         shell_edit.decode_readback(parameters["readback_reference"])
+
+    if operation == revcut.OPERATION:
+        revcut.validate_intent(parameters["expected_profile_mm"], parameters["axis_mm"], parameters["angle_deg"])
     if operation == "feature.cut-extrude":
         resolve_cut_termination(parameters)
     if operation == SET_PRECISION and type(parameters["value"]) is not int:

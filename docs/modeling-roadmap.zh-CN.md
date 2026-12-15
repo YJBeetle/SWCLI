@@ -63,6 +63,10 @@ D9 分支新增[模型关联尺寸候选预检](design/drawing-dimension-candida
 - Y25 候选增加[引用类型报告与宿主写前文本守卫](design/batch-write-guard.md)，不扩展引用字段或建模组合；Windows 原生专项未运行，不增加菜单覆盖。
 - 下一步扩展可组合的特征序列，核对计划值、实际测量值和保存重开后的读数。
 
+## R13 旋转切除
+
+- [R13 旋转切除候选](design/revcut-candidate.md)已有三路合同、单次原生候选及 Windows 专项脚本；切除校准和全局几何证据尚缺，公开创建保持拒绝，不计入已支持范围。
+
 ## 已验证 · P7 偏置面
 
 [P7 原生专项](design/reference-planes-p7.md)已验证固定 Top +Y 30 mm 面、两张指定圆草图和独立宿主只读重开。任意偏距及放样输入仍待验证。

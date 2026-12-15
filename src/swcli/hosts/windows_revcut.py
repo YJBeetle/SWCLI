@@ -1,0 +1,239 @@
+"""R13 single-shot native calibration candidate; public adapter is fail-closed.
+
+Never reuse Revolution/boss definition success conditions for RevCut. There is
+no public flag, environment variable or version-only promotion. The private
+probe records a bounded subset and always refuses full acceptance.
+"""
+
+import math
+
+from .. import revcut
+from .windows import _com_value, _dispatch
+from .native_trace import native_call
+from .windows_documents import _diagnose_features
+from .windows_feature_depth import _running_command
+from .windows_feature_inspection import _same, _state
+from .windows_feature_selections import _null_dispatch
+from .windows_measurements import measure_part_windows
+from .windows_rectangle_profiles import observe_rectangle_profile
+from .windows_revolves import (
+    _require, _failure, _native_constants, _require_standard_origin_plane,
+    _sketch_transform, _axis_points, _coordinates_match, observe_offset_rectangle_axis,
+)
+from .windows_sketches import _unabsorbed_profile
+
+
+def create_revcut_windows_with_handle(*, app, document, sketch_feature,
+                                      expected_profile_mm, axis_mm, angle_deg):
+    """No COM reads or writes: unknown cut-specific native behavior is refused."""
+    return revcut.refusal(expected_profile_mm, axis_mm, angle_deg), None
+
+
+def _single_solid(document):
+    bodies = document.GetBodies2(-1, False)
+    _require(isinstance(bodies, (tuple, list)) and len(bodies) == 1,
+             "RevCutBodyScopeMismatch", "one solid including hidden bodies, no surfaces or wires required")
+    kind = _com_value(bodies[0], "GetType")
+    _require(type(kind) is int and kind == 0, "RevCutBodyScopeMismatch", "target must be a solid")
+    return bodies[0]
+
+
+def _diagnose_scope(app, data, target, evidence):
+    """Observe the rejected definition during its existing selection access."""
+    evidence["unique_target"] = False
+    evidence["auto_select"] = _com_value(data, "AutoSelect")
+    count = evidence["count"] = _com_value(data, "GetFeatureScopeBodiesCount")
+    if type(count) is not int or count != 1 or evidence["auto_select"] is not False:
+        return
+    bodies = _com_value(data, "FeatureScopeBodies")
+    if not isinstance(bodies, (tuple, list)):
+        return
+    evidence["length"] = len(bodies)
+    if len(bodies) != 1 or bodies[0] is None or target is None:
+        return
+    body = _dispatch(bodies[0])
+    same = evidence["same"] = [app.IsSame(target, body), app.IsSame(body, target)]
+    evidence["unique_target"] = all(type(v) is int and v == 1 for v in same)
+
+
+def observe_revcut_definition(app, document, feature, axis, constants, evidence, *, diagnostic_target=None):
+    """Strict cut readback with exact ordered axis; release preserves first error."""
+    evidence["cleanup_errors"] = []
+    data = _com_value(feature, "GetDefinition")
+    _require(data is not None, "RevCutDefinitionUnavailable", "missing native cut definition")
+    try:
+        _require(data.AccessSelections(document, _null_dispatch()) is True,
+                 "RevCutSelectionAccessFailed", "cut selection access refused")
+        evidence.update(angle_rad=data.GetRevolutionAngle(True), second_angle_rad=data.GetRevolutionAngle(False),
+                        reverse=_com_value(data, "ReverseDirection"), kind=_com_value(data, "Type"),
+                        boss=_com_value(data, "IsBossFeature"), thin=_com_value(data, "IsThinFeature"),
+                        axis_type=_com_value(data, "GetAxisType"), contour_count=_com_value(data, "GetContoursCount"),
+                        feature_scope=_com_value(data, "FeatureScope"), merge=_com_value(data, "Merge"))
+        if evidence["feature_scope"] is True and diagnostic_target is not None:
+            # Supplemental evidence cannot make the original rejected call pass.
+            observation = evidence["rejected_scope"] = {}
+            try:
+                _diagnose_scope(app, data, diagnostic_target, observation)
+            except Exception as exc:
+                observation["error"] = str(exc)
+            try:
+                observed = _com_value(data, "Axis")
+                if observed is not None:
+                    observation["axis_same"] = [app.IsSame(observed, axis), app.IsSame(axis, observed)]
+                    observation["construction"] = _com_value(observed, "ConstructionGeometry")
+                    observation["endpoints_mm"] = [list(point) for point in _axis_points(observed)]
+            except Exception as exc:
+                observation["axis_error"] = str(exc)
+        # Merge is observed, NOT assumed to follow the boss contract. FeatureScope
+        # was requested false; a true/unknown readback blocks this candidate.
+        _require(all(revcut._finite(evidence[k]) and math.isclose(evidence[k], target, rel_tol=0, abs_tol=1e-12)
+                     for k, target in (("angle_rad", math.pi / 2), ("second_angle_rad", 0))) and
+                 evidence["reverse"] is False and evidence["boss"] is False and evidence["thin"] is False and
+                 evidence["feature_scope"] is False and type(evidence["merge"]) is bool and
+                 type(evidence["kind"]) is int and evidence["kind"] == constants["swRevolveTypeOneDirection"] and
+                 type(evidence["axis_type"]) is int and evidence["axis_type"] == constants["swSelSKETCHSEGS"] and
+                 type(evidence["contour_count"]) is int and evidence["contour_count"] == 0,
+                 "RevCutDefinitionMismatch", "cut settings differ or a native readback is unknown")
+        observed_axis = _com_value(data, "Axis")
+        _require(_same(app, observed_axis, axis) and _same(app, axis, observed_axis) and
+                 _com_value(observed_axis, "ConstructionGeometry") is True,
+                 "RevCutAxisMismatch", "native cut axis is not the exact selected construction segment")
+        points = _axis_points(observed_axis)
+        evidence["axis_points_mm"] = [list(p) for p in points]
+        _require(all(_coordinates_match(p, q) for p, q in zip(points, ((0, -5, 0), (0, 15, 0)))),
+                 "RevCutAxisMismatch", "native cut axis endpoints changed order or position")
+        evidence["axis_matches"] = True
+    finally:
+        import sys
+        primary = sys.exc_info()[1]
+        try:
+            _com_value(data, "ReleaseSelectionAccess")
+        except Exception as exc:
+            evidence["cleanup_errors"].append(dict(stage="ReleaseSelectionAccess", error=str(exc)))
+            if primary is None:
+                raise
+
+
+def _probe_revcut_windows_with_handle(*, app, document, sketch_feature, expected_update_stamp, constants):
+    """Private single-shot calibration primitive, not registered as an operation.
+
+    The caller must own an isolated host and frozen fixture. Only installed TLB
+    constants matching the known base interface are admitted; this does NOT
+    calibrate cut semantics. Even a matching probe returns ok=False and retains
+    the feature for independent inspection; missing global proof is not zero.
+    """
+    result = revcut.refusal(revcut.BOUNDS, revcut.AXIS, revcut.ANGLE)
+    result.pop("error")
+    result.update(candidate_only=True, probe_passed=False, missing_evidence=list(revcut.MISSING_EVIDENCE))
+    feature = before = None
+    selected = False
+
+    def call(name, function):
+        return native_call("revcut-candidate", name, function)
+
+    def cleanup(name, function):
+        try:
+            call(name, function)
+        except Exception as exc:
+            result["cleanup_errors"].append(dict(stage=name, error=str(exc)))
+
+    try:
+        native = _native_constants(app)
+        _require(native is not None and type(constants) is dict and set(constants) == set(native) and
+                 all(type(constants[k]) is int and constants[k] == v for k, v in native.items()),
+                 "RevCutNotCalibrated", "native Windows revision 33.5.0 and exact installed TLB constants required")
+        _require(type(expected_update_stamp) is int and expected_update_stamp >= 0,
+                 "DocumentUpdateConflict", "exact nonnegative update stamp required")
+        kind = _com_value(document, "GetType")
+        _require(type(kind) is int and kind == 1, "UnsupportedDocumentType", "RevCut requires a part")
+        before, edit, foreground = _state(app, document)
+        _require(before["update_stamp"] == expected_update_stamp, "DocumentUpdateConflict", "stale R13 fixture")
+        _require(not before["editing"] and _same(app, document, foreground),
+                 "DocumentNotActive", "owned part must already be active outside sketch editing")
+        _require(_com_value(document, "IsOpenedReadOnly") is False and
+                 _com_value(document, "IsOpenedViewOnly") is False, "DocumentReadOnly", "writable resolved fixture required")
+        names = _com_value(document, "GetConfigurationNames")
+        _require(type(_com_value(document, "GetConfigurationCount")) is int and
+                 _com_value(document, "GetConfigurationCount") == 1 and
+                 isinstance(names, (list, tuple)) and list(names) == [before["configuration"]],
+                 "RevCutConfigurationMismatch", "one exact active configuration required")
+        _require(_running_command(app)["ui_active"] is False, "NativeCommandInProgress", "native UI command active")
+        selection = _com_value(document, "SelectionManager")
+        count = selection.GetSelectedObjectCount2(-1)
+        _require(type(count) is int and count == 0, "SelectionNotEmpty", "do not disturb unowned selection")
+        target = _single_solid(document)
+        _require(_unabsorbed_profile(app, document, sketch_feature) is not None,
+                 "SketchUnavailable", "exact unabsorbed profile is missing")
+        sketch = _com_value(sketch_feature, "GetSpecificFeature2")
+        _require(sketch is not None and _com_value(sketch, "Is3D") is False,
+                 "RevCutProfileMismatch", "planar profile required")
+        profile = observe_rectangle_profile(sketch)
+        axis = observe_offset_rectangle_axis(sketch, profile)
+        _require_standard_origin_plane(app, document, sketch, _sketch_transform(sketch), front_only=True)
+        result["measurement_before"] = measure_part_windows(document=document)
+        _require(result["measurement_before"]["ok"] is True, "MeasurementUnavailable", "mother body metrics unavailable")
+        revcut.verify_metrics(result["measurement_before"]["metrics"])
+        result["diagnostics_before"] = _diagnose_features(document, 500)
+        _require(result["diagnostics_before"]["healthy"] is True and
+                 result["diagnostics_before"]["truncated"] is False, "ModelInvalid", "incomplete or unhealthy mother fixture")
+        ready, ready_edit, ready_foreground = _state(app, document)
+        _require(ready == before and _same(app, edit, ready_edit) and _same(app, foreground, ready_foreground) and
+                 _same(app, target, _single_solid(document)), "DocumentUpdateConflict", "fixture changed during preflight")
+        selected = True
+        _require(call("Sketch.Select2", lambda: sketch_feature.Select2(False, 0)) is True,
+                 "SketchSelectionFailed", "exact cut profile selection failed")
+        data = _com_value(selection, "CreateSelectData")
+        data.Mark = 4
+        _require(call("Axis.Select4", lambda: axis.Select4(True, data)) is True,
+                 "AxisSelectionFailed", "exact construction axis selection failed")
+        _require(type(selection.GetSelectedObjectCount2(-1)) is int and selection.GetSelectedObjectCount2(-1) == 2 and
+                 _same(app, selection.GetSelectedObject6(1, 0), sketch_feature) and
+                 _same(app, selection.GetSelectedObject6(1, 4), axis), "RevCutAxisMismatch", "marked selection drift")
+        result["mutation"].update(attempted=True, may_have_changed=True)
+        feature = call("FeatureRevolve2", lambda: _com_value(document, "FeatureManager").FeatureRevolve2(
+            True, True, False, True, False, False,
+            constants["swEndCondBlind"], constants["swEndCondBlind"], math.pi / 2, 0.0,
+            False, False, 0.0, 0.0, constants["swThinWallOneDirection"], 0.0, 0.0,
+            False, False, False))
+        result["mutation"]["creation_returned"] = feature is not None
+        _require(feature is not None, "RevCutCreationFailed", "native creation returned NULL; do not retry")
+        name, kind = _com_value(feature, "Name"), _com_value(feature, "GetTypeName2")
+        result["feature"] = dict(name=name, type=kind)
+        _require(type(name) is str and bool(name.strip()) and kind == "RevCut",
+                 "RevCutDefinitionMismatch", "returned feature is not exact native RevCut")
+        call("ClearSelection2", lambda: document.ClearSelection2(True))
+        result["definition"] = {}
+        call("read-definition", lambda: observe_revcut_definition(app, document, feature, axis, constants, result["definition"]))
+        _require(call("EditRebuild3", lambda: _com_value(document, "EditRebuild3")) is True,
+                 "ModelInvalid", "native cut rebuild failed")
+        _single_solid(document)
+        result["diagnostics"] = _diagnose_features(document, 500)
+        _require(result["diagnostics"]["healthy"] is True and result["diagnostics"]["truncated"] is False,
+                 "ModelInvalid", "cut diagnostics unhealthy or truncated")
+        result["measurement_after"] = measure_part_windows(document=document)
+        _require(result["measurement_after"]["ok"] is True, "MeasurementUnavailable", "cut metrics unavailable")
+        result["removed_mm3"] = revcut.verify_removal(result["measurement_before"]["metrics"],
+                                                     result["measurement_after"]["metrics"])
+        result["probe_passed"] = True
+    except Exception as exc:
+        _failure(result, exc)
+    finally:
+        if selected:
+            cleanup("ClearSelection2", lambda: document.ClearSelection2(True))
+        if before is not None:
+            def restored():
+                after, after_edit, after_foreground = _state(app, document)
+                if after["update_stamp"] != before["update_stamp"]:
+                    result["mutation"]["may_have_changed"] = True
+                _require(after["configuration"] == before["configuration"] and
+                         _same(app, edit, after_edit) and _same(app, foreground, after_foreground),
+                         "RevCutRestorationFailed", "configuration/edit/foreground restoration failed")
+                if selected:
+                    _require(selection.GetSelectedObjectCount2(-1) == 0, "RevCutRestorationFailed", "owned selection remains")
+            cleanup("verify-restoration", restored)
+    if result["cleanup_errors"]:
+        result["probe_passed"] = False
+        result.setdefault("error", dict(type="RevCutRestorationFailed", message="native cleanup failed"))
+    result.setdefault("error", dict(type="RevCutEvidenceIncomplete", message="bounded probe is not full native acceptance"))
+    result["ok"] = False
+    return result, feature

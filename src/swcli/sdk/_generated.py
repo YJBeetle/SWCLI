@@ -1528,6 +1528,16 @@ class FeatureOperations:
         return cast("Response[models.FeatureSubtractResult]", self._client._execute('feature.subtract', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def revolve_cut(self, *, sketch_id: str, expected_profile_mm: List[float], axis_mm: List[float], angle_deg: Literal[90], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureRevolveCutResult]:
+        """feature.revolve-cut; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        parameters['expected_profile_mm'] = expected_profile_mm
+        parameters['axis_mm'] = axis_mm
+        parameters['angle_deg'] = angle_deg
+        return cast("Response[models.FeatureRevolveCutResult]", self._client._execute('feature.revolve-cut', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class PartOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
