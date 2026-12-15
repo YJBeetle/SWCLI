@@ -499,6 +499,8 @@ def assembly_add_component(context: OperationContext, values: Dict[str, Any]) ->
 
 @_register_handler
 def document_open(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_blank_sheet_rename import bind_opened, opening_source
+    source = opening_source(values)
     result, opened_document = open_windows_document_with_handle(
         str(values["path"]),
         read_only=bool(values.get("read_only", False)),
@@ -512,6 +514,7 @@ def document_open(context: OperationContext, values: Dict[str, Any]) -> Dict[str
                 "SOLIDWORKS returned no document after a successful open"
             )
         context.entry = context.documents.register(opened_document)
+        bind_opened(source, context.entry, context.session_id, result)
         context.documents.set_current(context.entry, session_id=context.session_id)
         return _with_document(
             result, context.documents, context.entry, session_id=context.session_id

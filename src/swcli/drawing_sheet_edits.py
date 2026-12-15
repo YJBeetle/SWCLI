@@ -1,8 +1,4 @@
-"""E22 contracts and single-call edit engine; native write evidence is not yet available.
-
-The backend is an internal dependency, never a request-supplied capability. Windows
-only implements read-only metadata observation and refuses every changing edit.
-"""
+"""Sheet metadata, exact no-ops and one file-bound active blank sheet rename."""
 from copy import deepcopy
 import unicodedata
 from typing import Any, Mapping
@@ -20,8 +16,19 @@ NAME = dict(type="string", minLength=1, maxLength=256)
 SHEETS = dict(type="array", minItems=1, maxItems=256,
               items=_object(dict(id=ID, name=NAME)))
 ORDER = dict(type="array", minItems=1, maxItems=256, uniqueItems=True, items=ID)
-BLOCKERS = ("SetName return/binding calibration", "ReorderSheets SAFEARRAY calibration",
+PRIVATE_SCOPE = "private-e22-blank-fixed-v1"
+BLANK_NAME = "E22-Checked"
+BLOCKERS = ("outside the calibrated active blank sheet rename", "reorder dirties reopened drawings",
             "complete multi-sheet view identity and ownership", "save and independent-process reopen")
+
+
+def blank_rows(renamed):
+    return [dict(id=5, name="Sheet1"), dict(id=10, name=BLANK_NAME if renamed else "E22-Blank-2")]
+
+
+def blank_request(values):
+    return values == dict(expected_sheets=blank_rows(False), expected_current_sheet_id=10,
+                          sheet_id=10, expected_name="E22-Blank-2", new_name=BLANK_NAME)
 
 
 class DrawingSheetNativeUnverified(ValueError):
@@ -114,7 +121,10 @@ def result_fields():
                   mutation=_object({k: {"type": "boolean"} for k in ("attempted", "may_have_changed")}),
                   cleanup_errors={"type": "array", "items": _object(dict(type={"type": "string"}, message={"type": "string"}))})
     return {INSPECT: (common, ("document", "session_id", *common)),
-            **{op: (writes, ("document", "session_id", *writes)) for op in WRITES}}
+            RENAME: (dict(writes, scope={"enum": [SCOPE, PRIVATE_SCOPE]},
+                          changed={"type": "boolean"}, native_write_available={"type": "boolean"}),
+                     ("document", "session_id", *writes)),
+            REORDER: (writes, ("document", "session_id", *writes))}
 
 
 def validate_result(operation, result):
@@ -145,7 +155,13 @@ def validate_result(operation, result):
                 and doc["modified"] is result["changed"], "inconsistent edit delta")
         old, new = ({s["id"]: s["name"] for s in rows} for rows in (previous, result["sheets"]))
         if operation == RENAME:
-            require(old_ids == ids and sum(old[i] != new[i] for i in ids) == int(result["changed"]), "invalid rename delta")
+            require(result["native_write_available"] is result["changed"]
+                    and result["scope"] == (PRIVATE_SCOPE if result["changed"] else SCOPE),
+                    "invalid private rename scope")
+            if result["changed"]:
+                require(previous == blank_rows(False) and result["sheets"] == blank_rows(True)
+                        and result["current_sheet_id"] == 10 and doc.get("current") is True,
+                        "invalid blank active sheet rename")
         else:
             require(old == new, "reorder renamed a sheet")
     else:
@@ -172,8 +188,7 @@ def validate_reply(operation: str, response: Mapping[str, Any], request: Mapping
         return
     require(result["session_id"] == request["session_id"]
             and result["document"]["document_id"] == request["document_id"], "sheet document/session mismatch")
-    if operation == INSPECT or not result["changed"]:
-        require(result["update_stamp"] == request["expected_update_stamp"], "unexpected sheet stamp")
+    require(result["update_stamp"] == request["expected_update_stamp"], "unexpected sheet stamp")
     if operation in WRITES:
         p = request["parameters"]
         require(result["previous_sheets"] == p["expected_sheets"]
@@ -202,8 +217,7 @@ def failure(operation, error, mutation=None, cleanup_errors=None):
 def run_edit(backend, operation, values, check_lease):
     """Apply one CAS edit through an internal backend; never save, activate or retry.
 
-    Non-noop Windows requests stop at authorize_change. Synthetic backends exercise
-    the real engine, not a separate JSON oracle; that does not calibrate native COM.
+    Only the Windows blank sheet backend can authorize the pinned single rename.
     """
     mutation = dict(attempted=False, may_have_changed=False)
     try:
@@ -226,7 +240,7 @@ def run_edit(backend, operation, values, check_lease):
             check_lease()
         after = before
         if changed:
-            backend.authorize_change()  # Immutable Windows refusal, not an env/CLI bypass.
+            backend.authorize_change()
             require(type(before.get("invariants")) is dict and bool(before["invariants"]),
                     "complete native view/source invariants unavailable")
             backend.recheck_identity()
@@ -242,8 +256,9 @@ def run_edit(backend, operation, values, check_lease):
                     and after == expected, "unexpected sheet/view/source change after edit")
             backend.recheck_identity()
             check_lease()
-        result = dict(ok=True, action=operation, scope=SCOPE,
-                      native_write_available=False, persistence_verified=False,
+        private = operation == RENAME and changed and blank_request(values)
+        result = dict(ok=True, action=operation, scope=PRIVATE_SCOPE if private else SCOPE,
+                      native_write_available=private, persistence_verified=False,
                       **{k: after[k] for k in ("sheets", "current_sheet_id", "update_stamp", "read_only")})
         if operation in WRITES:
             result.update(previous_sheets=before["sheets"], changed=changed,

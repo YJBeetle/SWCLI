@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 · E22 固定样件私有验证分支
+
+**仅供隔离验证，不合入主线或发布。** [固定双页空图候选](design/e22-private-rename.md)绑定原图、会话、活动页和一次改名。工作站私有对照显示单改名可干净重开，单重排重开即脏。新增端到端候选未实机通过，重排仍拒绝。下方描述的原公开守卫为上游产品基线。
+
 ## 2026-12-15 · E22 空白双页原生观察入口（未执行）
 
 私有脚本 `scripts/ci/observe-sheet-edits.py` 只接收监督器已验证的独占隐藏实例与全新目录。工作站 33.5.0 类型库中 ISheet.SetName 接收 BSTR、无返回值，IDrawingDoc.ReorderSheets 接收 VARIANT、返回 BOOL。数组封送暂以 VT_ARRAY | VT_BSTR 做一次观察，实机结果待核。只允许固定双页空白图同字节副本，依次改名、重排、另存。仅在外部核对进程正常退出及保存件摘要后，另起独立宿主只读重开。记录页 ID 是否相同，不据此声称跨进程身份。负控覆盖样件、宿主、模型视图、页替换、返回值、另存警告及重开偏差。

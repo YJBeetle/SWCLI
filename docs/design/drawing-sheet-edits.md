@@ -1,5 +1,7 @@
 # E22 图页重命名与重排产品候选
 
+本页描述上游候选。当前隔离分支的[固定双页空图验证](e22-private-rename.md)仅供工作站实验，不能作为公共产品合入。
+
 ## 当前结论
 
 **这不是已可用的原生重命名/重排功能。** 候选实现了真实 CLI、Python SDK、MCP 路由、严格合同、Windows 无写前检和单调用编辑状态机；Windows 适配器仅允许同进程元数据观察及精确 no-op。改变名称或顺序的请求固定返回 `DrawingSheetNativeUnverified`，不调用 setter，不保存，不启用任何绕过开关。

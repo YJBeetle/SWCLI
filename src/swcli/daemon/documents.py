@@ -107,6 +107,14 @@ class LineLengthBinding:
     update_stamp: int
 
 
+@dataclass(frozen=True)
+class BlankSheetBinding:
+    source: tuple
+    session_id: str
+    update_stamp: int
+    document: Any = field(repr=False)
+
+
 @dataclass
 class DocumentEntry:
     document_id: str
@@ -125,6 +133,7 @@ class DocumentEntry:
     calibrated_sheet_metal_template: bool = False
     plate_depth_binding: Optional[PlateDepthBinding] = None
     line_length_binding: Optional[LineLengthBinding] = None
+    blank_sheet_binding: Optional[BlankSheetBinding] = field(default=None, repr=False)
 
 
 @dataclass

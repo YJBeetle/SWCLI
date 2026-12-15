@@ -1273,8 +1273,8 @@ for _sheet_edit in drawing_sheet_edits.OPERATIONS:
         _sheet_edit, _sheet_parameters, required=tuple(_sheet_parameters),
         document_id="required", expected_update_stamp="required",
         lease_id="required" if _sheet_edit in drawing_sheet_edits.WRITES else "forbidden",
-        description=("E22 candidate: same-process sheet metadata / exact no-op only. "
-                     "Changing rename/reorder is blocked pending native binding, view identity and reopen evidence. "
+        description=("E22 private verification only: metadata, exact no-op or one active blank fixture rename "
+                     "(E22-Blank-2 to E22-Checked). All other changes including reorder are blocked. "
                      "Never activates, saves, retries or claims persistence."))
 
 OPERATION_SCHEMAS = {name: spec.parameters for name, spec in OPERATION_CATALOG.items()}
