@@ -1397,8 +1397,8 @@ for _sheet_edit in drawing_sheet_edits.OPERATIONS:
         _sheet_edit, _sheet_parameters, required=tuple(_sheet_parameters),
         document_id="required", expected_update_stamp="required",
         lease_id="required" if _sheet_edit in drawing_sheet_edits.WRITES else "forbidden",
-        description=("E22 private verification only: metadata, exact no-op or one active sheet rename "
-                     "in a supervised two-sheet blank drawing. All other changes including reorder are blocked. "
+        description=("Metadata, exact no-op or one active sheet rename on a verified blank template copy "
+                     "(<base>.copy.SLDDRW beside its source). All other changes including reorder are blocked. "
                      "Never activates, saves, retries or claims persistence."))
 
 OPERATION_CATALOG.update({
