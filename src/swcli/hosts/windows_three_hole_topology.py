@@ -125,7 +125,17 @@ def edge_shape(edge):
     # Evaluate2 and GetLength3 take increasing underlying curve parameters.
     sense = p["curve_and_edge_same_direction"]
     checked(type(sense) is bool, "invalid edge sense")
-    if not sense:
+    if row["curve_kind"] == "line":
+        # Region edge U may be centered while the line origin is an endpoint.
+        # Project in the line frame, but still require the native trim span.
+        line = row["curve_geometry"]["line"]
+        root, direction = line["root_point_mm"], line["direction"]
+        bounds = sorted(math.fsum((x - r) * v for x, r, v in zip(point, root, direction))
+                        for point in (p["start_point_mm"], p["end_point_mm"]))
+        checked(near(bounds[1] - bounds[0], (high - low) * 1000, 1e-6),
+                "trim endpoints differ from native line span")
+        low, high = bounds[0] / 1000, bounds[1] / 1000
+    elif not sense:
         low, high = -high, -low
     from .windows_entity_geometry import _numbers
     import struct
