@@ -348,6 +348,18 @@ class C16GateTests(unittest.TestCase):
             with self.subTest(patch_fields=patch_fields), self.assertRaises(RuntimeError):
                 self.gate["check_writer"](dict(receipt, **patch_fields), **opts)
 
+    def test_transport_refusal_keeps_zero_write_and_stamp(self):
+        normalize = self.gate["present_reply"]
+        result = success()
+        result.update(ok=False, error=dict(type="RuntimeError", message="exact sole Cut required"),
+                      mutation=dict(attempted=False, creation_returned=False, may_have_changed=False))
+        raw = dict(success=False, error=dict(code="RuntimeError", message="exact sole Cut required"), result=result)
+        self.assertEqual(normalize(raw), result)
+        with self.assertRaises(RuntimeError):
+            normalize(dict(raw, result=success()))
+        with self.assertRaises(RuntimeError):
+            normalize(dict(raw, error=dict(code="Other", message="different")))
+
     def test_gate_preserves_replay_partial_failure_and_rejects_wrong_schema(self):
         normalize = self.gate["present_reply"]
         result = success()
