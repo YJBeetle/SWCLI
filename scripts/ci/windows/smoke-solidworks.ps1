@@ -9,6 +9,7 @@ param(
     [string]$PropertyFixtureDirectory,
     [string]$AnnotationFixtureDirectory,
     [string]$StandardsFixtureDirectory,
+    [switch]$GroupPreferencePersistence,
     [string]$ToleranceFixtureDirectory,
     [string]$DimensionFormatFixtureDirectory,
     [switch]$ImageQualityCalibration,
@@ -522,12 +523,14 @@ try {
             --output-dir (Join-Path $Workspace "document-annotations") `
             --fixture-dir $AnnotationFixtureDirectory --native-trace $daemonStderr
         if ($LASTEXITCODE -ne 0) { throw "public document annotation CLI gate failed" }
+        $persistenceArgs = @()
+        if ($GroupPreferencePersistence) { $persistenceArgs = @("--grouped-persistence") }
         foreach ($preferenceProfile in @("fonts", "display", "standards")) {
             $preferenceFixtures = if ($preferenceProfile -eq "standards" -and $StandardsFixtureDirectory) { $StandardsFixtureDirectory } else { $AnnotationFixtureDirectory }
             & python -I (Join-Path $PSScriptRoot "../verify-document-preferences.py") `
                 --profile $preferenceProfile `
                 --output-dir (Join-Path $Workspace ("document-preferences-" + $preferenceProfile)) `
-                --fixture-dir $preferenceFixtures --native-trace $daemonStderr
+                --fixture-dir $preferenceFixtures --native-trace $daemonStderr @persistenceArgs
             if ($LASTEXITCODE -ne 0) { throw "public document preferences $preferenceProfile CLI gate failed" }
         }
     }

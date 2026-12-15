@@ -781,7 +781,8 @@ jobs:
           SWCLI_PRESERVE_REJECTED_GLB: ${{ github.ref == 'refs/heads/main' && inputs.main_acceptance == 'modern-api' && '1' || '' }}
         run: |
           scripts/ci/windows/smoke-solidworks.ps1 -Workspace "$env:SWCLI_SMOKE_ROOT\visible" -VisibleSmoke
-          scripts/ci/windows/smoke-solidworks.ps1 -Workspace "$env:SWCLI_SMOKE_ROOT\hidden" -Hidden -Suite full -PropertyFixtureDirectory "$env:SWCLI_SMOKE_ROOT\properties-calibration" -AnnotationFixtureDirectory "$env:SWCLI_SMOKE_ROOT\annotation-fixtures" -StandardsFixtureDirectory "$env:SWCLI_SMOKE_ROOT\standards-gb-fixtures"
+          $groupPreferences = '${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.native_full && inputs.main_acceptance == 'none' }}' -eq 'true'
+          scripts/ci/windows/smoke-solidworks.ps1 -Workspace "$env:SWCLI_SMOKE_ROOT\hidden" -Hidden -Suite full -PropertyFixtureDirectory "$env:SWCLI_SMOKE_ROOT\properties-calibration" -AnnotationFixtureDirectory "$env:SWCLI_SMOKE_ROOT\annotation-fixtures" -StandardsFixtureDirectory "$env:SWCLI_SMOKE_ROOT\standards-gb-fixtures" -GroupPreferencePersistence:$groupPreferences
 
       - name: Run only internal document image-quality calibration
         id: image_quality_calibration

@@ -275,12 +275,32 @@ def roundtrip(gate, trace, profile, document, foreground, current, kind, suffix,
     return writable, foreground, current
 
 
-def run(gate, fixtures, trace, profile, *, host_fixtures=None, kinds=KINDS, contract_probe=None):
+def persistence_steps(profile, plan, *, grouped=False):
+    """One-based checkpoints. Never remove a write or introduce a transition."""
+    require(profile in READS and plan, 'missing preference test plan')
+    if profile == 'display':
+        return [len(plan)]
+    if not grouped:
+        return list(range(1, len(plan) + 1))
+    if profile == 'fonts':
+        # The two size modes overwrite one another. The other fields coexist.
+        return [i for i, (field, _) in enumerate(plan, 1)
+                if field in ('height_mm', 'height_points') or i == len(plan)]
+    # Every named standard must be persisted. Also keep a non-GB template's
+    # initial conversion and the final GB state. Never jump from ANSI to ISO.
+    return [i for i, (_, name) in enumerate(plan, 1)
+            if name != 'gb' or i in (1, len(plan))]
+
+
+def run(gate, fixtures, trace, profile, *, host_fixtures=None, kinds=KINDS, contract_probe=None, grouped=False):
+    require(type(grouped) is bool and not (grouped and contract_probe is not None),
+            'public contract acceptance requires exhaustive persistence')
     require(kinds and len(set(kinds)) == len(kinds) and all(item in KINDS for item in kinds),
             'finite unique document kinds required')
     sources = [(suffix, kind, fixtures / ('annotations.' + suffix)) for suffix, kind in kinds]
     require(all(path.is_file() for _, _, path in sources), 'a prepared native input is required for each requested document kind')
     gate.record.update(profile='document-preferences-' + profile, state='running', success=False,
+                       persistence_mode='grouped' if grouped else 'exhaustive',
                        preference_cases=[], evidence_kind='installed-public-cli-gate', covers_full_modeling_suite=False,
                        expected_version=__version__)
     health = gate.health()
@@ -303,6 +323,8 @@ def run(gate, fixtures, trace, profile, *, host_fixtures=None, kinds=KINDS, cont
             contract_probe(gate, trace, profile, document, initial)
         plan = targets(profile, initial)
         case['planned_targets'] = plan
+        checkpoints = persistence_steps(profile, plan, grouped=grouped)
+        case['persistence_steps'] = checkpoints
         first_field, first_value = plan[0]
         case['lease_refusal'] = refuse(gate, trace, profile, document, current, first_field, first_value, 'DocumentLeaseConflict', foreign=True)
         case['stamp_refusal'] = refuse(gate, trace, profile, document, current, first_field, first_value, 'DocumentUpdateConflict', stamp=current['document']['update_stamp'] + 1)
@@ -313,13 +335,19 @@ def run(gate, fixtures, trace, profile, *, host_fixtures=None, kinds=KINDS, cont
             case['writes'].append(row)
             current = row['result']
             case['same_values'].append(edit(gate, trace, profile, document, current, field, value, changed=False))
-            # Each font height mode and each standard transition gets its own
-            # saved/readonly proof. Display preserves all applicable fields.
-            if profile in ('fonts', 'standards') or index == len(plan):
+            if index in checkpoints:
                 document, foreground, current = roundtrip(gate, trace, profile, document, foreground, current,
                                                           kind, suffix, index, geometry_before, retired, case)
                 case['clean_same_values'].append(edit(gate, trace, profile, document, current, field, value, changed=False))
+            elif profile in ('fonts', 'standards'):
+                # Verify the transient state independently before overwriting it.
+                observed = read(gate, trace, profile, document)
+                require(payload(profile, observed) == payload(profile, current)
+                        and observed['document'] == current['document'], 'intermediate preference state changed')
+                current = observed
             gate.checkpoint(profile + '-' + suffix + '-field-' + str(index))
+        require(len(case['saved_copies']) == len(case['clean_same_values']) == len(checkpoints),
+                'preference persistence checkpoint missing')
         gate.close(document)
         gate.close(foreground)
         require(hashlib.sha256(source.read_bytes()).hexdigest() == digest, 'public gate modified the fixture input')
@@ -334,6 +362,7 @@ def run(gate, fixtures, trace, profile, *, host_fixtures=None, kinds=KINDS, cont
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--grouped-persistence', action='store_true')
     parser.add_argument('--profile', choices=tuple(READS), required=True)
     parser.add_argument('--output-dir', required=True, type=Path)
     parser.add_argument('--fixture-dir', required=True, type=Path)
@@ -352,7 +381,8 @@ def main(argv=None):
     with gate.record_path.open('x', encoding='utf-8') as stream: json.dump(gate.record, stream)
     trace = PreferenceTrace(args.native_trace)
     try:
-        run(gate, args.fixture_dir, trace, args.profile, host_fixtures=args.host_fixture_dir)
+        run(gate, args.fixture_dir, trace, args.profile, host_fixtures=args.host_fixture_dir,
+            grouped=args.grouped_persistence)
     except BaseException as exc:
         gate.record.update(state='failed', success=False, error={'type': type(exc).__name__, 'message': str(exc)})
         raise

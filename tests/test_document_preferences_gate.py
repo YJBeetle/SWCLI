@@ -194,4 +194,77 @@ class PreferenceGateLeaseAndJsonOrderRegressions(unittest.TestCase):
             app.ActivateDoc3.assert_not_called()
 
 
-if __name__ == '__main__': unittest.main()
+class PreferencePersistencePlanTests(unittest.TestCase):
+    def test_standards_round_trips_keep_all_named_states_and_final_gb(self):
+        for start in ('gb', 'ansi', 'iso', 'din', 'jis', 'bsi', 'gost'):
+            plan = gate_module.targets('standards', {'standard': {'value': start}})
+            steps = gate_module.persistence_steps('standards', plan, grouped=True)
+            self.assertEqual([plan[i-1][1] for i in steps],
+                             ([] if start == 'gb' else ['gb']) +
+                             ['ansi', 'iso', 'din', 'jis', 'bsi', 'gost', 'gb'])
+            self.assertEqual(gate_module.persistence_steps('standards', plan), list(range(1, len(plan)+1)))
+            self.assertEqual(steps[-1], len(plan))
+
+    def test_fonts_keep_both_size_modes_and_combined_styles(self):
+        plan = [(name, None) for name in gate_module.ANNOTATION_FONT_WRITABLE_FIELDS]
+        self.assertEqual(gate_module.persistence_steps('fonts', plan), list(range(1, 8)))
+        self.assertEqual(gate_module.persistence_steps('fonts', plan, grouped=True), [2, 3, 7])
+        self.assertEqual([plan[i-1][0] for i in (2, 3)], ['height_mm', 'height_points'])
+
+    def test_display_and_invalid_inputs(self):
+        for grouped in (True, False):
+            self.assertEqual(gate_module.persistence_steps('display', [('a', 1), ('b', 2)], grouped=grouped), [2])
+        with self.assertRaises(RuntimeError):
+            gate_module.persistence_steps('fonts', [], grouped=True)
+        with self.assertRaisesRegex(RuntimeError, 'exhaustive'):
+            gate_module.run(None, None, None, 'fonts', grouped=True, contract_probe=lambda: None)
+
+    def test_only_normal_main_dispatch_can_group_persistence(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        switch, = [line for line in workflow.splitlines() if '$groupPreferences =' in line]
+        for condition in ("github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'",
+                          'inputs.native_full', "inputs.main_acceptance == 'none'"):
+            self.assertIn(condition, switch)
+        self.assertEqual(workflow.count('-GroupPreferencePersistence:$groupPreferences'), 1)
+
+    def test_actual_loop_checks_intermediate_state_and_all_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'annotations.SLDASM'
+            source.write_bytes(b'source')
+            gate = mock.Mock(record={}, session='test', group_started=0)
+            gate.health.return_value = dict(server_version=gate_module.__version__,
+                host=dict(owned_by_daemon=True, visible=False, shared_interactive=False))
+            state = dict(document=dict(modified=False, update_stamp=1), standard=dict(value='gb'), observed_defaults={})
+
+            def edit(*args, changed):
+                if changed:
+                    state.update(standard=dict(value=args[-1]), document=dict(modified=True, update_stamp=2))
+                return dict(result=json.loads(json.dumps(state)))
+
+            def reopen(*args):
+                case = args[-1]
+                case['saved_copies'].append(dict(path=str(source), sha256=case['source_sha256']))
+                state['document'] = dict(modified=False, update_stamp=1)
+                return 'doc', 'fg', state.copy()
+
+            def execute():
+                gate_module.run(gate, root, None, 'standards', kinds=(('SLDASM', 2),), grouped=True)
+
+            with mock.patch.object(gate_module.support, 'open_background', return_value=({}, 'doc', 'fg')), \
+                    mock.patch.object(gate_module, 'acquire'), mock.patch.object(gate_module, 'refuse'), \
+                    mock.patch.object(gate_module, 'edit', side_effect=edit), \
+                    mock.patch.object(gate_module, 'roundtrip', side_effect=reopen), \
+                    mock.patch.object(gate_module, 'read', side_effect=lambda *a, **kw: state.copy()) as reader:
+                execute()
+                case, = gate.record['preference_cases']
+                self.assertEqual([len(case[k]) for k in ('writes', 'value_refusals', 'same_values',
+                                                        'saved_copies', 'clean_same_values')], [12, 12, 12, 7, 7])
+                self.assertEqual(reader.call_count, 6)
+                reader.side_effect = [state.copy(), dict(state, standard=dict(value='iso'))]
+                with self.assertRaisesRegex(RuntimeError, 'intermediate preference'):
+                    execute()
+
+
+if __name__ == '__main__':
+    unittest.main()
