@@ -15,7 +15,7 @@ from swcli.hosts.windows_feature_selections import _null_dispatch
 from swcli.hosts.windows_sketch_inspection import _feature_id, _list_features
 from swcli.hosts.windows_sweep_cuts import _healthy, _inventory
 from swcli.hosts.windows_entity_geometry import _numbers
-from swcli.sweep_cut import near, verify_volumes
+from swcli.sweep_cut import near, verify_volumes, SweepCutRejected
 
 _spec = importlib.util.spec_from_file_location(
     "fixture", Path(__file__).with_name("probe-sweep-cut-definition.py"))
@@ -139,8 +139,22 @@ def observe_geometry(app, doc, body, original, feature, root, report):
     raw = _numbers(current.GetMassProperties(1.), 12, "body mass properties")
     record(root, "body-after", raw)
     report["after_mm3"] = raw[3] * 1e9
-    report["removed_mm3"] = verify_volumes(report["before_mm3"], report["after_mm3"])
+    try:
+        report["removed_mm3"] = verify_volumes(report["before_mm3"], report["after_mm3"])
+    except SweepCutRejected as exc:
+        if exc.code != "SweepCutVolumeMismatch":
+            raise
+        # Preserve the first error and sample the existing body without a second cut.
+        try:
+            observe_sections(current, report)
+        except Exception as section:
+            report["section_error"] = dict(type=type(section).__name__, message=str(section))
+        raise
     report["stage"] = "section-circles"
+    observe_sections(current, report)
+
+
+def observe_sections(current, report):
     rings = report["rings"] = []
     for edge in get(current, "GetEdges") or ():
         curve = get(edge, "GetCurve")

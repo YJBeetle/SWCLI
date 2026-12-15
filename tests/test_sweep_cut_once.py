@@ -149,6 +149,29 @@ class OnceTest(TestCase):
         with self.assertRaisesRegex(RuntimeError, "unverified source"):
             self.execute()
 
+    def test_native_volume_and_section_failures_share_one_cut(self):
+        # SW 33.5.0 returned two analytical circles and a non-circular outlet.
+        self.stock.GetEdges[-1].GetCurve.IsCircle = False
+        self.stock.GetMassProperties.side_effect = [
+            [0.] * 3 + [v * 1e-9] + [0.] * 8 for v in (47999.999999999985, 46101.422470136014)]
+        with self.assertRaises(once.SweepCutRejected) as caught:
+            self.execute()
+        self.assertEqual(caught.exception.code, "SweepCutVolumeMismatch")
+        self.assertEqual(self.report["stage"], "volume")
+        self.assertIn("missing or extra section edge", self.report["section_error"]["message"])
+        self.assertEqual(len(self.report["rings"]), 2)
+        self.manager.CreateFeature.assert_called_once_with(self.data)
+
+    def test_valid_sections_do_not_mask_high_accuracy_volume_mismatch(self):
+        self.stock.GetMassProperties.side_effect = [
+            [0.] * 3 + [v * 1e-9] + [0.] * 8 for v in (48000., 46101.89156737171)]
+        with self.assertRaises(once.SweepCutRejected) as caught:
+            self.execute()
+        self.assertEqual(caught.exception.code, "SweepCutVolumeMismatch")
+        self.assertEqual(self.report["stage"], "volume")
+        self.assertEqual(len(self.report["ring_lengths_mm"]), 3)
+        self.manager.CreateFeature.assert_called_once_with(self.data)
+
     def test_bad_geometry(self):
         for entries in (self.rings[:2], self.rings + self.rings,
                         [*self.rings[:2], dict(self.rings[-1], length=.003 * math.pi)]):
