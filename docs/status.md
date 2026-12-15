@@ -4,7 +4,7 @@
 
 ## S14 工作站出口与体积复核
 
-[实测记录](design/tangent-sweep-cut.md#windows-x64-工作站的几何反例)显示最高精度体积仍不符，出口也不满足 R3 圆度。独立对照中 MaintainTangency 默认关闭，未重复创建。现有 test_sweep_cut_once 已覆盖两种失败，公开写入继续关闭。
+[实测记录](design/tangent-sweep-cut.md#windows-x64-工作站的几何反例)显示最高精度体积仍不符，出口相对设计圆的最大采样偏差约 2.33 µm，主要来自中心偏移。相对拟合圆的最大采样残差约 0.01242 µm。原生边仍未被识别为解析圆。独立对照中 MaintainTangency 默认关闭，未重复创建。现有 test_sweep_cut_once 已覆盖两种失败，公开写入继续关闭。
 
 ## 2026-12-15 · S14 单次私有切除观察准备
 
