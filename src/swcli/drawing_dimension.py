@@ -77,6 +77,8 @@ def result_fields():
         transform_interpretation={"const": "uninterpreted-native-array"},
         target_parameter_points_m=dict(type="array", items=_vector(3), minItems=2, maxItems=2),
         target_coordinate_system={"const": "part-model"},
+        target_view_points_m=dict(type="array", items=_vector(3), minItems=2, maxItems=2),
+        dimension_input_prompt_enabled={"type": "boolean"},
         visibility_verified={"const": True}, state_unchanged={"const": True},
     ))
     return {PREFLIGHT: (dict(common, observation=observation), ("document", "session_id", "observation", *common)),
@@ -111,9 +113,13 @@ def validate_result(operation, result):
                           y_mm=obs["insertion_point_sheet_m"][1]*1000), doc["document_id"])
     if obs["insertion_point_sheet_m"][2] != 0 or any(x <= 0 for x in obs["view_scale_ratio"] + obs["sheet_scale_ratio"]):
         raise ValueError("invalid D9 sheet position/scale")
+    u, v = obs["target_view_points_m"]
+    if (not all(type(x) in (int, float) and isfinite(x) for x in u + v)
+            or abs(v[0]-u[0]) <= 1e-8 or abs(v[1]-u[1]) > 1e-8):
+        raise ValueError("D9 target must project to a nonzero horizontal line")
     a, b = obs["target_parameter_points_m"]
     if abs(b[0]-a[0]) <= 1e-8 or any(abs(a[i]-b[i]) > 1e-8 for i in (1, 2)):
-        raise ValueError("D9 requires a nonzero model-X line; projection remains unverified")
+        raise ValueError("D9 requires a nonzero model-X line")
 
 
 def validate_reply(operation: str, response: Dict[str, Any], request: Dict[str, Any]) -> None:

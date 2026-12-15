@@ -823,6 +823,8 @@ class DrawingDimensionPreflightResultObservation(TypedDict):
     transform_interpretation: Literal['uninterpreted-native-array']
     target_parameter_points_m: List[List[float]]
     target_coordinate_system: Literal['part-model']
+    target_view_points_m: List[List[float]]
+    dimension_input_prompt_enabled: bool
     visibility_verified: Literal[True]
     state_unchanged: Literal[True]
 

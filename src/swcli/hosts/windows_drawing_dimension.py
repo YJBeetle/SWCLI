@@ -153,3 +153,27 @@ def _visible_model_edge(app, part, view, edge):
     reverse = wrapped(native_call("drawing-dimension-preflight", "GetCorrespondingEntity2",
                                   lambda: extension.GetCorrespondingEntity2(mapped)))
     require(paired(reverse, edge), "reverse mapping differs from original model edge")
+
+
+def projection_context(app, view, points):
+    """Observe transformed endpoints, including native Z, without selecting the edge."""
+    from .windows_dimensions import _variant
+    from .windows_rectangle_dimensions import _prompt
+
+    stage = "drawing-dimension-preflight"
+    enabled = native_call(stage, "GetUserPreferenceToggle.swInputDimValOnCreate", lambda: _prompt(app))
+    transform = _get(view, "ModelToViewTransform")
+    utility = _get(app, "GetMathUtility")
+    utility._FlagAsMethod("CreatePoint")
+    projected = []
+    for xyz in points:
+        array = _variant("double-array", tuple(xyz))
+        point = native_call(stage, "CreatePoint", lambda: utility.CreatePoint(array))
+        require(point is not None, "missing model point")
+        mapped = native_call(stage, "MultiplyTransform", lambda: point.MultiplyTransform(transform))
+        require(mapped is not None, "missing transformed point")
+        values = _get(mapped, "ArrayData")
+        require(isinstance(values, (list, tuple)) and len(values) == 3 and
+                all(type(v) in (float, int) and isfinite(v) for v in values), "invalid view point")
+        projected.append(list(values))
+    return projected, enabled

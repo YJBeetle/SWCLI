@@ -29,6 +29,11 @@ class D9ProductTests(TestCase):
         f.part.SelectionManager = Obj(GetSelectedObjectCount2=lambda _: 0)
         self.view.ModelToViewTransform.ArrayData = [1.,0.,0.,0.,1.,0.,0.,0.,1.,.10,.08,0.,2.,0.,0.,0.]
         self.view.ScaleRatio = [2., 1.]
+        mock.patch("swcli.hosts.windows_dimensions._variant", side_effect=lambda kind, v: v).start()
+        f.app.GetUserPreferenceToggle = mock.Mock(return_value=True)
+        self.project = lambda p: [.1 + 2*p[0], .08, p[2]]
+        f.app.GetMathUtility = Obj(_FlagAsMethod=lambda name: None, CreatePoint=lambda p:
+                                  Obj(MultiplyTransform=lambda t: Obj(ArrayData=self.project(p))))
         f.doc.GetCurrentSheet.GetProperties2[2:4] = [1., 1.]
         source = self.docs.resolve(baseline.params["source_document_id"], session_id="trial")
         self.edge, self.body = object(), object()
@@ -109,6 +114,31 @@ class D9ProductTests(TestCase):
         self.assertNotEqual(obs["view_position_m"], [.10,.08])
         self.assertTrue(obs["visibility_verified"])
         self.assertEqual(self.observer.call_count, 2)
+
+        self.assertTrue(obs["dimension_input_prompt_enabled"])
+        self.assertEqual(obs["target_view_points_m"], [[.1,.08,0.],[.18,.08,0.]])
+        self.f.app.GetUserPreferenceToggle.assert_called_with(10)
+
+    def test_projection_shape_horizontal_and_repeatability(self):
+        for bad in (None, [1, 2], [True, 0, 0], [float("nan"), 0, 0], [0, 0, 0]):
+            with self.subTest(bad=bad):
+                self.project = lambda p: bad
+                self.assertNotIn("observation", self.call())
+        self.project = lambda p: [p[0], p[0], 0]
+        self.assertFalse(self.call()["ok"])
+        self.project = mock.Mock(side_effect=[[0,0,0],[1,0,0],[0,0,0],[2,0,0]])
+        self.assertFalse(self.call()["ok"])
+
+    def test_prompt_must_be_boolean_and_stable_even_if_creation_disabled(self):
+        toggle = self.f.app.GetUserPreferenceToggle
+        toggle.return_value = False
+        self.assertFalse(self.call()["observation"]["dimension_input_prompt_enabled"])
+        for values in ([True, False], [1], [None]):
+            toggle.side_effect = values
+            self.assertFalse(self.call()["ok"])
+        toggle.reset_mock()
+        self.assertFalse(self.call(d9.CREATE)["ok"])
+        toggle.assert_not_called()
 
     def test_visibility_rejects_ambiguous_missing_and_changed_edges(self):
         for items in ([], [None], [object()], [self.visible, self.visible]):

@@ -8,7 +8,7 @@
 
 | 入口 | 实际行为 | 不代表什么 |
 | --- | --- | --- |
-| `drawing.dimension.preflight` | 只读核对当前工程图、唯一前向独立视图、源零件、配置、注册模型直边、唯一可见边及双向映射、文件摘要及重复观察 | 不验证尺寸存在、模型到纸面投影、附着、动态关联或重开；不发写票据 |
+| `drawing.dimension.preflight` | 只读核对当前工程图、唯一前向独立视图、源零件、配置、注册模型直边、唯一可见边及双向映射、文件摘要及重复观察 | 不验证尺寸存在、文字位置、附着、动态关联或重开；不发写票据 |
 | `drawing.dimension.create` | 在 worker 的宿主探测、命令状态 setter、生成件记录器之前返回 `DrawingDimensionCalibrationRequired` | 不调用 SelectEntity/AddHorizontalDimension2；不支持用参数/环境变量/合成证据解锁 |
 
 预检 `ok=true` **只表示该次上下文观察完成**。返回固定 `ready=false`、`native_verified=false`、`association_verified=false` 和五项 blockers。创建始终 `ok=false`。所有正常 D9 结果的 mutation 三字段均为 false；失败不发布部分 observation。通用文档/租约/更新戳守卫可直接返回无 result 的协议错误，不能捏造已执行的预检。
@@ -44,6 +44,8 @@ swcli --session d9-trial drawing dimension preflight d-123456 \
 - 使用现有完整单实体边观察器（至多 64 边），同时核旧短句柄、旧 persist reference 的 OK+非 NULL 解析、当前 native IsSame 与完整拓扑中的唯一成员。等长或同位新边不等于原边。
 - 仅当前模型 X 方向、Sense=true 的非零直边是候选。端点来自已有 `native-edge-parameter-data`，仅规范化毫米到米，不新增“真实尺寸值”声明。
 - 保存原始 16 元 `ModelToViewTransform.ArrayData`，标记 `uninterpreted-native-array`；沿用既有前向旋转筛选，但**不按 4×4 解读、不把 View.Position 当平移、不叠乘图纸/视图比例**。可见性单独核对唯一可见组件的模型、视图可见边集合中唯一的对应实体和反向返回的原模型边。隐线或重复匹配均拒绝。
+- 通过原生 MathPoint.MultiplyTransform 取得两个模型端点的视图坐标，按原顺序以米返回 target_view_points_m，保留原生 Z，不用作标注文字位置。拒绝无效坐标、投影退化和非水平投影。
+- dimension_input_prompt_enabled 记录当前尺寸输入提示开关。开启时仍可完成只读观察。该字段不能授权创建，预检不会改设置。两次读取的坐标和开关必须一致。
 - 比较两次完整目标观察、多次上下文及 sheet/view 的原生身份，并对源/图纸的内容和文件身份复核；最终再次核租约。文件门槛沿用既有本地普通单链接、非 reparse、至多 8 MiB 的指纹工具。
 
 预检不选择、不激活、不清空用户选择、不重建、不保存、不创建/删除/重试尺寸，也不消费既有右视图/装配体生成件记录。既有右视图操作的零注解保护保持不变。
