@@ -120,7 +120,7 @@ class NativeTests(unittest.TestCase):
         return value
 
     def host(self):
-        profile, path, base = [NS(GetID=lambda i=i: i + 1, Select2=Mock(return_value=True),
+        profile, path, base = [NS(GetTypeName2="ProfileFeature", GetID=lambda i=i: i + 1, Select2=Mock(return_value=True),
                                  GetSpecificFeature2=object()) for i in range(3)]
         feature = NS(GetID=lambda: 4, GetTypeName2=lambda: "SweepCut", Name="Tangent cut")
         selected = {1: profile, 4: path}
@@ -153,6 +153,8 @@ class NativeTests(unittest.TestCase):
         self.mock("_unabsorbed_profile", side_effect=lambda app, doc, source: source)
         self.mock("source_geometry", return_value=dict(fixture=contract.FIXTURE, path_length_mm=contract.PATH_LENGTH))
         body = object()
+        self.mock("_bind_body", return_value=b"stock")
+        self.mock("_resolve_body", return_value=body)
         data.GetFeatureScopeBodiesCount = 1
         data.FeatureScopeBodies = [body]
         self.mock("verify_box", return_value=(body, 48000.0))
@@ -253,6 +255,16 @@ class NativeTests(unittest.TestCase):
                 host.data.release.assert_called_once()
                 host.manager.CreateFeature.assert_called_once()
                 host.document.rebuild.assert_not_called()
+
+    def test_original_reference_must_resolve_during_access_and_after_rebuild(self):
+        for stage in (0, 1):
+            host = self.host()
+            original = host.data.FeatureScopeBodies[0]
+            native._resolve_body.side_effect = [original] * stage + [object()]
+            result, _ = self.invoke(host)
+            self.assertEqual(result["error"]["type"], "SweepCutBodyConflict")
+            host.data.release.assert_called_once()
+            host.manager.CreateFeature.assert_called_once()
 
     def test_asymmetric_scope_identity_rejected(self):
         host = self.host()

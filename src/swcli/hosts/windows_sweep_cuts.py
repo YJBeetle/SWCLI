@@ -10,6 +10,7 @@ from .native_trace import native_call
 from .windows import _com_value, _dispatch
 from .windows_documents import _diagnose_features
 from .windows_entity_geometry import _numbers, observe_surface_geometry
+from .windows_entity_references import capture_verified_reference, resolve_verified_reference
 from .windows_feature_depth import _running_command
 from .windows_feature_inspection import _same, _state
 from .windows_feature_selections import _null_dispatch
@@ -176,7 +177,22 @@ def _exact_source(app, value, source):
     return sketch is not None and _same(app, value, sketch) and _same(app, sketch, value)
 
 
-def observe_definition(app, document, feature, sources, contract, cleanup, body):
+def _match_body(app, first, second, label):
+    pair = (_same(app, first, second), _same(app, second, first))
+    require(pair == (True, True), "SweepCutBodyConflict", f"{label}: {pair}")
+
+
+def _resolve_body(document, reference):
+    return resolve_verified_reference(_com_value(document, "Extension"), reference)
+
+
+def _bind_body(app, document, body):
+    reference = capture_verified_reference(app, _com_value(document, "Extension"), body)
+    _match_body(app, body, _resolve_body(document, reference), "stock reference")
+    return reference
+
+
+def observe_definition(app, document, feature, sources, contract, cleanup, body, *, reference=None):
     require(_com_value(feature, "GetTypeName2") == "SweepCut",
             "SweepCutDefinitionMismatch", "native type must be SweepCut, not Sweep/Cut/ICE")
     data = _com_value(feature, "GetDefinition")
@@ -210,9 +226,11 @@ def observe_definition(app, document, feature, sources, contract, cleanup, body)
                 "SweepCutBodyConflict", "scope array must identify exactly one body")
         target = _dispatch(scoped[0])
         current, solid = _inventory(document)
-        for other in (body, current, solid):
-            require(target is not None and _same(app, target, other) and _same(app, other, target),
-                    "SweepCutBodyConflict", "scope does not match the original and current solid")
+        # AccessSelections rolls the feature tree back. Resolve the pre-cut
+        # reference in that state, never infer identity from the body count.
+        original = body if reference is None else _resolve_body(document, reference)
+        for label, other in (("all", current), ("solid", solid), ("original", original)):
+            _match_body(app, target, other, "scope vs " + label)
     finally:
         cleanup("ReleaseSelectionAccess", lambda: _com_value(data, "ReleaseSelectionAccess"))
     return evidence
@@ -275,7 +293,11 @@ def create_sweep_cut_windows_with_handle(*, app, document, profile, path, expect
         result.update(source_geometry(app, document, profile, path))
         body, result["before_volume_mm3"] = verify_box(app, document)
         _healthy(document)
+        reference = _bind_body(app, document, body)
         original_features = {_feature_id(f): f for f in _list_features(app, document)}
+
+        require(not any(_com_value(f, "GetTypeName2") == "SweepCut" for f in original_features.values()),
+                "SweepCutBodyConflict", "existing sweep cut")
 
         def unchanged():
             recheck_context()
@@ -320,7 +342,7 @@ def create_sweep_cut_windows_with_handle(*, app, document, profile, path, expect
         require(kind == "SweepCut" and isinstance(name, str) and bool(name.strip()),
                 "SweepCutDefinitionMismatch", "creation did not return a named SweepCut")
         call("ClearSelection2", lambda: document.ClearSelection2(True))
-        result["definition"] = observe_definition(app, document, feature, sources, contract, cleanup, body)
+        result["definition"] = observe_definition(app, document, feature, sources, contract, cleanup, body, reference=reference)
         require(not result["cleanup_errors"], "SweepCutRestorationFailed", "selection access release failed")
         stage = "verify-geometry"
         require(call("EditRebuild3", lambda: _com_value(document, "EditRebuild3")) is True,
@@ -330,8 +352,7 @@ def create_sweep_cut_windows_with_handle(*, app, document, profile, path, expect
         after_body, after_solid = _inventory(document)
         require(_same(app, after_body, after_solid), "SweepCutBodyConflict", "after-body inventory differs")
         result["solid_body_count"] = 1
-        require(_same(app, body, after_body) and _same(app, after_body, body),
-                "SweepCutBodyConflict", "original solid identity changed")
+        _match_body(app, _resolve_body(document, reference), after_body, "rebuilt stock reference")
         sample = verify_after(app, document, after_body, mass, saved_stock=True)
         result["before_volume_mm3"] = mass["volume_mm3"]
         result["after_volume_mm3"] = sample["volume_mm3"]
