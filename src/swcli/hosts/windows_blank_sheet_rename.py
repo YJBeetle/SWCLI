@@ -1,9 +1,7 @@
-"""Private structural validation for supervised work copies only."""
+"""One active sheet rename on an independently verified blank-template copy."""
 from copy import deepcopy
 import ctypes
-import json
 import math
-import re
 from pathlib import Path
 import sysconfig
 
@@ -20,35 +18,35 @@ SHEET_IID = "{83A33D80-27C5-11CE-BFD4-00400513BB57}"
 require = edits.require
 
 
-_ROOT = Path(r"C:\Workspace\SWCLI-native-acceptance")
-_CASES = ("e22-struct-writer", "e22-struct-negative")
+def _fixed_disk(path):
+    if not _native_windows_runtime() or len(path.drive) != 2 or path.drive[1] != ":":
+        return False
+    from ctypes import wintypes
+    query = ctypes.WinDLL("kernel32", use_last_error=True).GetDriveTypeW
+    query.argtypes = [wintypes.LPCWSTR]
+    query.restype = wintypes.UINT
+    return query(path.anchor) == 3  # DRIVE_FIXED
 
 
-def _private_source(path):
-    """Only a standalone supervised packet, never arbitrary user drawings.
+def _copy_source(path):
+    """Bind <base>.copy.SLDDRW to a distinct sibling <base>.SLDDRW.
 
-    The external launcher verifies the frozen manifest's SHA before execution.
-    Its own deployment pin must not be chosen by a request parameter.
+    Never look up a sibling unless the work file itself matches an approved
+    template. Recheck both files at open, preflight and result verification.
     """
-    root = path.parent.parent.parent
-    case = path.parent.name
-    if (case not in _CASES or root.parent != _ROOT
-            or not re.fullmatch("v03-" + case + "-[a-f0-9]{12}-01", root.name)
-            or path != root / "receipt" / case / "copy.SLDDRW"
-            or Path(__file__).resolve() != root / "v/Lib/site-packages/swcli/hosts/windows_blank_sheet_rename.py"):
+    suffix = ".copy.slddrw"
+    if not path.name.lower().endswith(suffix):
         return None
-    manifest = root / "manifest.json"
-    if manifest.is_symlink() or manifest.resolve(strict=True) != manifest:
+    base = path.name[:-len(suffix)]
+    if (not base or base.rstrip(" .") != base or ":" in base or not path.is_absolute()
+            or not _fixed_disk(path) or path.stat().st_size not in {v[0] for v in edits.BLANK_TEMPLATES.values()}):
         return None
-    info = json.loads(manifest.read_bytes())
-    if (not isinstance(info, dict) or info.get("case") != case or not isinstance(info.get("files"), dict)
-            or not isinstance(info.get("head"), str) or not re.fullmatch("[a-f0-9]{40}", info["head"])
-            or root.name != "v03-" + case + "-" + info["head"][:12] + "-01"):
-        return None
-    source = fingerprint(root / "source.SLDDRW")
     work = fingerprint(path)
-    if (info["files"].get("source.SLDDRW") == source[-1] == work[-1]
-            and source[1:3] != work[1:3]):
+    if work[-1] not in edits.BLANK_TEMPLATES:
+        return None
+    source = fingerprint(path.with_name(base + path.suffix))
+    if (source[-1] == work[-1] and source[1] == work[1]
+            and source[2] and work[2] and source[2] != work[2]):
         return work, source
     return None
 
@@ -61,7 +59,7 @@ def opening_source(values):
             return None
         path = Path(values["path"])
         if path.is_absolute() and path.suffix.lower() == ".slddrw":
-            return _private_source(path)
+            return _copy_source(path)
     except (TypeError, KeyError, ValueError, RuntimeError, OSError):
         pass
     return None
@@ -83,7 +81,7 @@ def bind_opened(source, entry, session, result):
                         for k in ("lightweight_count", "resolved_count", "unloaded_count"))
                 and not mode.get("observation_error")
                 and doc["type"] == 3 and doc["modified"] is False and type(doc["update_stamp"]) is int
-                and _private_source(Path(doc["path"])) == source):
+                and _copy_source(Path(doc["path"])) == source):
             entry.blank_sheet_binding = BlankSheetBinding(source, session, doc["update_stamp"], entry.document)
     except (TypeError, KeyError, ValueError, RuntimeError, OSError):
         pass
@@ -184,9 +182,15 @@ class BlankActiveRename(WindowsSheetMetadata):
         self.entry = entry
         self.binding = entry.blank_sheet_binding
         require(self.binding is not None and self.binding.source[0] == self.file
-                and self.binding.source == _private_source(Path(path)) and self.binding.session_id == session
+                and self.binding.source == _copy_source(Path(path)) and self.binding.session_id == session
                 and self.binding.update_stamp == stamp and _runtime(),
                 "blank drawing origin or Windows runtime differs")
+        self.template_digest = self.file[-1]
+        _, names, active_index = edits.BLANK_TEMPLATES[self.template_digest]
+        rows = self.values["expected_sheets"]
+        require(tuple(row["name"] for row in rows) == names
+                and self.values["sheet_id"] == rows[active_index]["id"],
+                "active page or sheet inventory differs from original template")
         self.set_name = None
 
     def context(self):
@@ -198,7 +202,7 @@ class BlankActiveRename(WindowsSheetMetadata):
                 and _same(self.app, self.document, self.binding.document), "exclusive drawing identity lost")
         require(_same(self.app, read(self.app, "ActiveDoc"), self.document)
                 and self.entry.blank_sheet_binding is (None if self.dirty else self.binding)
-                and _private_source(Path(self.path)) == self.binding.source,
+                and _copy_source(Path(self.path)) == self.binding.source,
                 "rename binding changed")
         return ro
 
@@ -212,7 +216,6 @@ class BlankActiveRename(WindowsSheetMetadata):
         return frame
 
     def authorize_change(self):
-        require(Path(self.path).parent.name == "e22-struct-writer", "negative fixture unexpectedly admitted")
         self.set_name = _bind_set_name(self.handles[self.values["sheet_id"]], self.values["new_name"])
 
     def check_live_document(self):

@@ -17,14 +17,24 @@ NAME = dict(type="string", minLength=1, maxLength=256)
 SHEETS = dict(type="array", minItems=1, maxItems=256,
               items=_object(dict(id=ID, name=NAME)))
 ORDER = dict(type="array", minItems=1, maxItems=256, uniqueItems=True, items=ID)
-PRIVATE_SCOPE = "private-e22-blank-structure-v2"
+COPY_SCOPE = "active-blank-template-copy-v1"
 _BLANK_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,30}")
 BLOCKERS = ("outside the calibrated active blank sheet rename", "reorder dirties reopened drawings",
             "complete multi-sheet view identity and ownership", "save and independent-process reopen")
 
 
+# Exact empty drawings made in SOLIDWORKS 33.5.0. The digest establishes
+# content provenance, not a live document or sheet identity. Require both.
+BLANK_TEMPLATES = {
+    "fdccf0b4daeca9ec8186e6984c7803ca073a4d4899fb96902c76d7a2207c0b8f":
+        (26553, ("Sheet1", "E22-Blank-2"), 1),
+    "b7b600cb0461edba2240bc0bb33fe1d2cb8ff389bfc0de2c92dbb9e7ccde9e44":
+        (26896, ("Alpha", "Beta"), 0),
+}
+
+
 def blank_request(values):
-    """Narrow shape of the private change. The host separately checks provenance."""
+    """Narrow shape of the blank copy change. The host separately checks provenance."""
     if set(values) != {"expected_sheets", "expected_current_sheet_id", "sheet_id", "expected_name", "new_name"}:
         return False
     try:
@@ -128,7 +138,8 @@ def result_fields():
                   mutation=_object({k: {"type": "boolean"} for k in ("attempted", "may_have_changed")}),
                   cleanup_errors={"type": "array", "items": _object(dict(type={"type": "string"}, message={"type": "string"}))})
     return {INSPECT: (common, ("document", "session_id", *common)),
-            RENAME: (dict(writes, scope={"enum": [SCOPE, PRIVATE_SCOPE]},
+            RENAME: (dict(writes, scope={"enum": [SCOPE, COPY_SCOPE]},
+                          source_template_sha256={"type": "string", "pattern": "^[0-9a-f]{64}$"},
                           changed={"type": "boolean"}, native_write_available={"type": "boolean"}),
                      ("document", "session_id", *writes)),
             REORDER: (writes, ("document", "session_id", *writes))}
@@ -145,7 +156,7 @@ def validate_result(operation, result):
                     "failure published a verified snapshot")
     if not result["ok"]:
         require(not any(k in result for k in ("sheets", "previous_sheets", "current_sheet_id", "changed", "update_stamp",
-                                              "native_write_available", "persistence_verified")),
+                                              "native_write_available", "persistence_verified", "source_template_sha256")),
                 "failure published verified metadata")
         return
     ids = check_sheets(result["sheets"])
@@ -163,9 +174,16 @@ def validate_result(operation, result):
         old, new = ({s["id"]: s["name"] for s in rows} for rows in (previous, result["sheets"]))
         if operation == RENAME:
             require(result["native_write_available"] is result["changed"]
-                    and result["scope"] == (PRIVATE_SCOPE if result["changed"] else SCOPE),
-                    "invalid private rename scope")
+                    and result["scope"] == (COPY_SCOPE if result["changed"] else SCOPE),
+                    "invalid blank copy rename scope")
+            require(("source_template_sha256" in result) is result["changed"], "wrong source template receipt")
             if result["changed"]:
+                digest = result["source_template_sha256"]
+                require(digest in BLANK_TEMPLATES and doc["path"].lower().endswith(".copy.slddrw"),
+                        "unknown template or invalid work copy")
+                _, names, index = BLANK_TEMPLATES[digest]
+                require(tuple(row["name"] for row in previous) == names
+                        and previous[index]["id"] == result["current_sheet_id"], "template inventory differs")
                 active = result["current_sheet_id"]
                 request = dict(expected_sheets=previous, expected_current_sheet_id=active,
                                sheet_id=active, expected_name=old[active], new_name=new[active])
@@ -268,10 +286,12 @@ def run_edit(backend, operation, values, check_lease):
                     and after == expected, "unexpected sheet/view/source change after edit")
             backend.recheck_identity()
             check_lease()
-        private = operation == RENAME and changed and blank_request(values)
-        result = dict(ok=True, action=operation, scope=PRIVATE_SCOPE if private else SCOPE,
-                      native_write_available=private, persistence_verified=False,
+        blank_copy = operation == RENAME and changed and blank_request(values)
+        result = dict(ok=True, action=operation, scope=COPY_SCOPE if blank_copy else SCOPE,
+                      native_write_available=blank_copy, persistence_verified=False,
                       **{k: after[k] for k in ("sheets", "current_sheet_id", "update_stamp", "read_only")})
+        if blank_copy:
+            result["source_template_sha256"] = backend.template_digest
         if operation in WRITES:
             result.update(previous_sheets=before["sheets"], changed=changed,
                           mutation=mutation, cleanup_errors=[])

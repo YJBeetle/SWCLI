@@ -6240,7 +6240,7 @@ class DrawingSheetRenameResult(_DrawingSheetRenameResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['sheet-metadata-candidate-v1', 'private-e22-blank-structure-v2']
+    scope: Literal['sheet-metadata-candidate-v1', 'active-blank-template-copy-v1']
     sheets: List[DrawingSheetEditInspectResultSheetsItem]
     current_sheet_id: int
     update_stamp: int
@@ -6249,6 +6249,7 @@ class DrawingSheetRenameResult(_DrawingSheetRenameResultRequired, total=False):
     persistence_verified: Literal[False]
     previous_sheets: List[DrawingSheetEditInspectResultSheetsItem]
     changed: bool
+    source_template_sha256: str
 
 
 class DrawingSheetReorderParameters(TypedDict):

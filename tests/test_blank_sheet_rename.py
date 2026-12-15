@@ -1,6 +1,5 @@
-"""Offline controls for the structurally verified private active sheet change, with no actual CAD."""
+"""Offline controls for the structurally verified blank template copy, with no actual CAD."""
 import hashlib
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as Obj
@@ -27,20 +26,19 @@ class BlankRename(unittest.TestCase):
 
     def setUp(self):
         self.setup_context(open_modes_host_scope(True))
-        parent = Path(self.setup_context(TemporaryDirectory())).resolve()
-        self.setup_context(patch.object(native, "_ROOT", parent))
-        self.root = parent / "v03-e22-struct-writer-123456789012-01"
-        self.path = self.root / "receipt/e22-struct-writer/copy.SLDDRW"
-        self.path.parent.mkdir(parents=True)
+        self.root = Path(self.setup_context(TemporaryDirectory())).resolve()
+        self.path = self.root / "A design.copy.SLDDRW"
+        self.source = self.root / "A design.SLDDRW"
         self.contents = b"synthetic drawing"
-        self.source = self.root / "source.SLDDRW"
         self.source.write_bytes(self.contents)
         self.path.write_bytes(self.contents)
-        self.manifest = self.root / "manifest.json"
-        self.manifest.write_text(json.dumps(dict(case="e22-struct-writer", head="1234567890"*4,
-                               files={"source.SLDDRW": hashlib.sha256(self.contents).hexdigest()})))
-        self.setup_context(patch.object(native, "__file__", str(
-            self.root / "v/Lib/site-packages/swcli/hosts/windows_blank_sheet_rename.py")))
+        self.real_templates = edits.BLANK_TEMPLATES
+        self.digest = hashlib.sha256(self.contents).hexdigest()
+        self.setup_context(patch.object(edits, "BLANK_TEMPLATES", {
+            self.digest: (len(self.contents), ("Sheet1", "E22-Blank-2"), 1)
+        }))
+        self.real_fixed_disk = native._fixed_disk
+        self.setup_context(patch.object(native, "_fixed_disk", return_value=True))
         self.setup_context(patch.object(native, "_runtime", return_value=True))
         self.tabs = [Obj(GetID=row["id"], GetName=row["name"], TitleBlock=None,
                          GetTemplateName="", GetTemplateSketch=None,
@@ -96,7 +94,8 @@ class BlankRename(unittest.TestCase):
         result = self.call()
         self.assertTrue(result["ok"], result)
         self.assertTrue(result["changed"] and result["native_write_available"])
-        self.assertEqual(result["scope"], "private-e22-blank-structure-v2")
+        self.assertEqual(result["scope"], "active-blank-template-copy-v1")
+        self.assertEqual(result["source_template_sha256"], self.digest)
         self.assertFalse(result["persistence_verified"])
         self.assertEqual(result["update_stamp"], 104)
         self.assertEqual(result["sheets"], blank_rows(True))
@@ -104,7 +103,8 @@ class BlankRename(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), self.contents)
         self.replace.assert_called_once_with()
         self.assertIs(self.bind.call_args.args[0], self.tabs[1])
-        for delta in (dict(scope=edits.SCOPE), dict(native_write_available=False), dict(current_sheet_id=5),
+        for delta in (dict(source_template_sha256="0" * 64), dict(scope=edits.SCOPE),
+                      dict(document=dict(result["document"], path=str(self.source))), dict(native_write_available=False), dict(current_sheet_id=5),
                       dict(sheets=blank_rows(False)), dict(persistence_verified=True)):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result(edits.RENAME, dict(result, **delta))
@@ -253,6 +253,7 @@ class BlankRename(unittest.TestCase):
         self.assert_write_failure()
 
     def test_distinct_names_ids_and_first_page_active(self):
+        edits.BLANK_TEMPLATES[self.digest] = (len(self.contents), ("Front42", "Back_42"), 0)
         self.tabs[0].GetID, self.tabs[1].GetID = 37, 91
         self.tabs[0].GetName, self.tabs[1].GetName = "Front42", "Back_42"
         self.doc.GetCurrentSheet = self.tabs[0]
@@ -295,27 +296,6 @@ class BlankRename(unittest.TestCase):
                         value.GetSketchSegments = None
         self.replace.assert_not_called()
 
-    def test_negative_packet_cannot_mutate_even_on_unexpected_clean_sample(self):
-        from shutil import move
-        directory = self.root.with_name(self.root.name.replace("writer", "negative"))
-        move(str(self.root), str(directory))
-        self.path = directory / "receipt/e22-struct-negative/copy.SLDDRW"
-        (directory / "receipt/e22-struct-writer").rename(self.path.parent)
-        self.doc.GetPathName = str(self.path)
-        manifest = directory / "manifest.json"
-        manifest.write_text(manifest.read_text().replace("struct-writer", "struct-negative"))
-        with patch.object(native, "__file__", str(
-                directory / "v/Lib/site-packages/swcli/hosts/windows_blank_sheet_rename.py")):
-            self.open()
-            r = self.call()
-            self.assertEqual(r["error"]["message"], "negative fixture unexpectedly admitted")
-            self.assertFalse(r["mutation"]["attempted"])
-            self.views[0].GetSketch.GetSketchSegments = (Obj(Type=0),)
-            r = self.call()
-            self.assertEqual(r["error"]["message"], "drawing sketch content")
-            self.assertFalse(r["mutation"]["attempted"])
-            self.replace.assert_not_called()
-
     def test_positive_sheet_identity_required_for_every_tab(self):
         self.open()
         for value in (0, 2, False):
@@ -335,18 +315,95 @@ class BlankRename(unittest.TestCase):
             self.open()
             self.assertTrue(self.call()["ok"])
 
-    def test_unrelated_install_cannot_use_the_private_case(self):
-        with patch.object(native, "__file__", str(self.root / "user/swcli/hosts/windows_blank_sheet_rename.py")):
+    def test_two_approved_profiles_only(self):
+        with patch.object(edits, "BLANK_TEMPLATES", self.real_templates):
+            self.assertEqual(len(edits.BLANK_TEMPLATES), 2)
+            self.assertEqual(sorted(v[0] for v in edits.BLANK_TEMPLATES.values()), [26553, 26896])
+            for size in (26553, 26896):
+                self.path.write_bytes(bytes(size))
+                self.source.write_bytes(bytes(size))
+                self.assertIsNone(native._copy_source(self.path))
+
+    def test_unknown_work_copy_does_not_read_sibling(self):
+        self.path.write_bytes(b"x" * len(self.contents))
+        with patch.object(native, "fingerprint", wraps=native.fingerprint) as fp:
+            self.assertIsNone(native._copy_source(self.path))
+            fp.assert_called_once_with(self.path)
+
+    def test_drive_type_requires_local_fixed_media(self):
+        from pathlib import PureWindowsPath
+        drive = Mock(return_value=3)
+        with patch.object(native, "_native_windows_runtime", return_value=True), patch.object(
+                native.ctypes, "WinDLL", create=True, return_value=Obj(GetDriveTypeW=drive)):
+            self.assertFalse(self.real_fixed_disk(PureWindowsPath("//share/dir/file.SLDDRW")))
+            drive.assert_not_called()
+            path = PureWindowsPath("D:/examples/job.copy.SLDDRW")
+            self.assertTrue(self.real_fixed_disk(path))
+            drive.assert_called_once_with(path.anchor)
+            for kind in (0, 1, 2, 4, 5, 6):
+                drive.return_value = kind
+                self.assertFalse(self.real_fixed_disk(path))
+
+    def test_noop_does_not_advertise_template(self):
+        self.open()
+        result = self.call(params=dict(self.params, new_name="E22-Blank-2"))
+        self.assertNotIn("source_template_sha256", result)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(edits.RENAME, dict(result, source_template_sha256=self.digest))
+        self.replace.assert_not_called()
+
+    def test_original_missing_or_mismatched(self):
+        self.source.unlink()
+        self.open()
+        self.assertIsNone(self.entry.blank_sheet_binding)
+        self.source.write_bytes(b"x" * len(self.contents))
+        self.assertIsNone(native._copy_source(self.path))
+        self.assertFalse(self.call()["mutation"]["attempted"])
+
+    def test_cannot_rename_an_original_or_remote_copy(self):
+        self.assertIsNone(native._copy_source(self.source))
+        with patch.object(native, "_fixed_disk", return_value=False):
             self.open()
         self.assertIsNone(self.entry.blank_sheet_binding)
         self.assertFalse(self.call()["mutation"]["attempted"])
 
-    def test_manifest_and_source_are_bound(self):
+    def test_reject_hardlink_and_symbolic_link(self):
+        import os
+        self.path.unlink()
+        os.link(self.source, self.path)
+        self.assertIsNone(native.opening_source(dict(mode="resolved",path=str(self.path))))
+        self.path.unlink()
+        try:
+            self.path.symlink_to(self.source)
+        except OSError:
+            return  # Windows may not permit creating a symlink without developer mode.
+        self.assertIsNone(native.opening_source(dict(mode="resolved",path=str(self.path))))
+
+    def test_known_bytes_wrong_page_names_or_active(self):
         self.open()
-        old = self.manifest.read_bytes()
-        self.manifest.write_bytes(b"{}")
+        for profile in ((("Sheet1","E22-Blank-2"),0), (("Alpha","Beta"),1)):
+            edits.BLANK_TEMPLATES[self.digest] = (len(self.contents), *profile)
+            self.assertFalse(self.call()["mutation"]["attempted"])
+        self.replace.assert_not_called()
+
+    def test_same_bytes_source_replaced_after_open(self):
+        self.open()
+        new = self.root / "temp"
+        new.write_bytes(self.contents)
+        new.replace(self.source)
         self.assertFalse(self.call()["mutation"]["attempted"])
-        self.manifest.write_bytes(old)
+        self.replace.assert_not_called()
+
+    def test_source_changed_after_commit_is_a_write_failure(self):
+        self.open()
+        def change():
+            self.change()
+            self.source.write_bytes(b"changed")
+        self.replace.side_effect = change
+        self.assert_write_failure()
+
+    def test_source_is_bound(self):
+        self.open()
         self.source.write_bytes(b"changed")
         self.assertFalse(self.call()["mutation"]["attempted"])
         self.replace.assert_not_called()
