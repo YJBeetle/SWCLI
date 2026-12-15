@@ -181,6 +181,49 @@ class NativeCandidateTests(unittest.TestCase):
         return worker._probe_revcut_windows_with_handle(app=self.app, document=self.document, sketch_feature=self.profile,
             **dict(expected_update_stamp=12,constants=CONSTANTS,**extra))
 
+    def configure_single_body(self):
+        dispatch = mock.patch.object(worker, "_dispatch", side_effect=lambda obj: obj)
+        dispatch.start()
+        self.addCleanup(dispatch.stop)
+        self.app = NS(IsSame=lambda x, y: int(x is y))
+        self.definition.FeatureScope = self.definition.Merge = True
+        self.definition.AutoSelect = False
+        self.definition.GetFeatureScopeBodiesCount = 1
+        self.definition.FeatureScopeBodies = [self.body]
+        manager = self.document.SelectionManager
+        manager.GetSelectedObject6 = lambda i, m: [x for x, mark in self.selected if m in (-1, mark)][i-1]
+        manager.GetSelectedObjectCount2 = lambda m: sum(m in (-1, mark) for x, mark in self.selected)
+        manager.GetSelectedObjectMark = lambda i: self.selected[i-1][1]
+        manager.GetSelectedObjectType3 = lambda i, m: (9, 24)[i-1]
+
+    def test_explicit_single_body(self):
+        self.configure_single_body()
+        result, feature = self.run_probe(single_body=True)
+        self.assertTrue(result["probe_passed"], result)
+        self.assertFalse(result["ok"])
+        self.assertIs(feature, self.feature)
+        self.assertEqual(self.create.call_args.args[-3:], (True, False, True))
+        self.assertEqual(result["definition"]["scope"]["same"], [1, 1])
+        self.definition.ReleaseSelectionAccess.assert_called_once()
+
+    def test_foreign_scope_after_creation_cannot_pass(self):
+        self.configure_single_body()
+        self.definition.FeatureScopeBodies = [object()]
+        result, feature = self.run_probe(single_body=True)
+        self.assertFalse(result["probe_passed"])
+        self.assertTrue(result["mutation"]["may_have_changed"])
+        self.assertEqual(result["error"]["type"], "RevCutBodyScopeMismatch")
+        self.assertIs(feature, self.feature)
+        self.create.assert_called_once()
+        self.definition.ReleaseSelectionAccess.assert_called_once()
+
+    def test_wrong_selection_kind_before_creation(self):
+        self.configure_single_body()
+        self.document.SelectionManager.GetSelectedObjectType3 = lambda i, m: (9, 10)[i-1]
+        result, _ = self.run_probe(single_body=True)
+        self.assertFalse(result["mutation"]["attempted"])
+        self.create.assert_not_called()
+
     def test_exact_native_cut_single_write_never_claims_full_acceptance(self):
         result, feature = self.run_probe()
         self.assertTrue(result["probe_passed"], result)
