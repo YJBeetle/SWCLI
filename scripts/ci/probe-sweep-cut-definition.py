@@ -105,7 +105,7 @@ def sketch(app, doc, *, stock):
     return result, feature
 
 
-def calibration(app, doc, profile, path, root, report):
+def with_definition(app, doc, profile, path, root, report, observe):
     selection = get(doc, "SelectionManager")
     before, edit, active = _state(app, doc)
     check(edit is None and _same(app, active, doc) and selection.GetSelectedObjectCount2(-1) == 0,
@@ -146,15 +146,7 @@ def calibration(app, doc, profile, path, root, report):
         record(root, "definition-intent", {"swFmSweepCut": 18, "libraries": PINS})
         data = get(doc, "FeatureManager").CreateDefinition(18)
         check(data is not None, "null sweep cut definition")
-        values = report["defaults"] = {}
-        for name, (dispid, kind, vt) in READS.items():
-            report["stage"] = name
-            check(data._oleobj_.GetIDsOfNames(name) == dispid, name + " DISPID mismatch")
-            value = data._oleobj_.InvokeTypes(dispid, 0, kind, (vt, 0), ())
-            check(type(value) is (bool if vt == 11 else int), name + " type mismatch")
-            values[name] = value
-            record(root, "default-" + name, dict(value=value, dispid=dispid, kind=kind, vt=vt))
-        report["matches_profile_option"] = values["GetCutSweepOption"] == 1
+        observe(data, before, body)
         data = None
     finally:
         try:
@@ -162,6 +154,31 @@ def calibration(app, doc, profile, path, root, report):
             check(selection.GetSelectedObjectCount2(-1) == 0, "selection not cleared")
         except Exception as exc:
             report["cleanup_errors"].append("clear: " + repr(exc))
+
+
+def read_values(data, names, root, report, key, prefix):
+    values = report[key] = {}
+    for name in names:
+        dispid, kind, vt = READS[name]
+        report["stage"] = prefix + name
+        check(data._oleobj_.GetIDsOfNames(name) == dispid, name + " DISPID mismatch")
+        value = data._oleobj_.InvokeTypes(dispid, 0, kind, (vt, 0), ())
+        check(type(value) is (bool if vt == 11 else int), name + " type mismatch")
+        values[name] = value
+        record(root, key + "-" + name, dict(value=value, dispid=dispid, kind=kind, vt=vt))
+    return values
+
+
+def calibration(app, doc, profile, path, root, report):
+    original = {}
+
+    def observe(data, before, body):
+        original.update(state=before, body=body)
+        values = read_values(data, READS, root, report, "defaults", "")
+        report["matches_profile_option"] = values["GetCutSweepOption"] == 1
+
+    with_definition(app, doc, profile, path, root, report, observe)
+    before, body = original["state"], original["body"]
     report["stage"] = "final-state"
     after, edit, active = _state(app, doc)
     current, report["after_mm3"] = verify_box(app, doc)
@@ -171,7 +188,7 @@ def calibration(app, doc, profile, path, root, report):
     _healthy(doc)
 
 
-def run(app, root):
+def run_fixture(app, root, observe):
     root = Path(root)
     report = dict(success=False, native_acceptance=False, private_observation_only=True,
                   cleanup_errors=[], stage="admission")
@@ -202,7 +219,7 @@ def run(app, root):
         path = create("path", lambda app, document: sketch(app, document, stock=False))
         report["stage"] = "geometry"
         owned()
-        calibration(app, doc, profile, path, root, report)
+        observe(app, doc, profile, path, root, report)
         report["stage"] = "complete"
     except BaseException as exc:
         report["first_error"] = dict(stage=report["stage"], error=repr(exc), traceback=traceback.format_exc())
@@ -221,3 +238,7 @@ def run(app, root):
         record(root, "fixture-report", report)
     check(report["success"], "fixture cleanup failed")
     return report
+
+
+def run(app, root):
+    return run_fixture(app, root, calibration)

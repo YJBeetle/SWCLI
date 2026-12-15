@@ -90,3 +90,13 @@ python -B scripts/ci/verify-sweep-cut-public.py --mode contract
 3. 根目录 `fixture-report.json` 记录首错、阶段、清理和未验收标记，结合每次读数、原始草图几何、监督器报告、各层实退码和强制回收记录复核。探针仅关闭当前独占、仍未保存且身份一致的自建件。若遇异常，由监督器收尾。成功也仅表示取得了未提交定义的默认值。提交后定义、目标绑定、切后几何、持久化与三入口均待独立验证。
 
 本机复跑 `PYTHONPATH=src:tests python -B -m unittest test_sweep_cut_probe test_sweep_cut test_sweep_cut_scripts test_sweep`。
+
+### 单次私有切除对照
+
+上一轮在 `CreateDefinition(18)` 返回的未提交定义上读到 Direction -1、TwistControlType 0、PathAlignmentType 0、FeatureScope true、AutoSelect true、CircularProfile false、ThinFeature false。随后 DISPID 20 方法 `IsBossFeature` 抛出 HRESULT -2147352567（异常详情 SOLIDWORKS 61704）。类型库仅能证明签名，无法由这个错误确定方法在所有未提交定义上的适用性，也未取得 `GetCutSweepOption` 或导向线数量的返回值。
+
+[单次对照入口](../../scripts/ci/probe-sweep-cut-once.py)复用同一制样逻辑和留柄监督。仅在新件、相同选中源、上述七项属性原样匹配时，原生私有夹具直接提交一次未改写的定义。创建前单独落盘意图，空结果和异常都保留可能写入。初轮未提交观察入口仍然不提交。两入口均不安装到产品，不提供解除生产拒绝的开关。
+
+仅对创建返回的 `SweepCut` 重新获取定义并进入选择访问，读取上述三个方法和全部七项属性，要求非凸台、草图截面、无薄壁、无导向线、方向与扭转/对齐值未变。AutoSelect 保留实际布尔值，作用域证明还要求 FeatureScope 为真、原生计数与数组均为一、目标与原实体及回滚时唯一实体双向同一。两草图按原对象或其具体草图核对，不用名称。记录释放和更新戳。重建后验证特征差分、实体身份与绝对体积、去料量、入口/相切处/出口 R3 圆边的圆心、轴向和裁剪长度。若内核未暴露上述边界则停止，不能据此直接断定实体错误。圆边只验证三个特定截面，尚不覆盖全路径逐点核验。
+
+只在受监督的新件执行，未知即停、不重试、不保存。即便通过，也不覆盖公开三入口、跨进程重开或多实体。新测试模块为 `test_sweep_cut_once`。

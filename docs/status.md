@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 · S14 单次私有切除观察准备
+
+基于 `6416d9bd9eb016e589346379c99bea2b7ea8ed7a` 及工作站归档 `656199681110408de8f1366657e73c55fe856fb666f352780bc9ed21fffd950d`。上一轮母体、相切路径、Mark 1/4 与七项属性读取成功，未提交定义上 `IsBossFeature` 异常（HRESULT -2147352567，SOLIDWORKS 61704），未调用切除。CAD 自然退出 0，worker、launcher、任务 1，整轮失败。已在同分支准备新件单次私有对照，公开守卫不动。包括 [单次对照](design/tangent-sweep-cut.md) 的 72 项本地专项通过，新对照尚未上机，未提交任何产品变更。
+
 ## 2026-12-15 · S14 私有制样与定义观察
 
 从 `401fae8c0f4e7822ddfa501b2f060a153ae730f1` 独立检出 `s14-next-1215`，分支 `codex/s14-next-1215`。仅准备工作站离线验证入口与测试，公开写入仍拒绝。工作站由主导者串行调度、复核和清理。
