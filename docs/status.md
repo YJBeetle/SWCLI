@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 · R13 工作站制样
+
+分支 `codex/r13-fixture-1215` 从 `6e447119d6f64c5c8cd4a55e278ae03e889dcfb8` 接续。新增[私有制样与单次探针](design/revcut-candidate.md#工作站分阶段制样)及离线负控，未动产品、公开拒绝合同和 CI。独占 Windows 工作站线程负责受监督运行，主导者负责复核、整合与清理。本次未运行 CAD。
+
 ## 2026-12-14 · R13 RevCut 候选（未原生验收）
 
 独立分支 `codex/astra-r13-1214` 基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`。已实现[产品候选与 Windows 专项](design/revcut-candidate.md)：CLI/SDK/MCP 的严格上下文合同、私有单次 RevCut 创建与定义回读、负控和 writer/reader 脚本。公开创建因切除校准缺失保持 `RevCutNotCalibrated`，零激活/零选择/零创建；未增加菜单覆盖。便携测试不代表原生通过。Codex 负责原生调度、独立复核、整合和唯一清理；本分支不修改工作流、不派发原生、不合 main、不发布、不清理。

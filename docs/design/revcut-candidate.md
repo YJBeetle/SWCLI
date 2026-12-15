@@ -90,3 +90,11 @@ python -IB scripts/ci/verify-sdk-types.py
 主要实现与新增测试/脚本独立。公共文件只有 operation/result catalog、daemon handler、CLI 接线和由 catalog 生成的 SDK 两文件，以及少量文档链接。MCP 复用现有通用 execute，不新增私有通道。未修改工作流。菜单覆盖保持 14/160、13 个已支持创建操作；本候选不增加计数。
 
 Codex 负责后续原生调度、复核、整合与唯一清理。本候选没有合 main、发布或清理。
+
+## 工作站分阶段制样
+
+2026-12-15 新增独立[受监督入口](../../scripts/ci/gate_support/revcut_workstation.py)，补齐前述手动脚本缺少的圆柱母体。脚本只依赖标准库及用于本次验证的安装包。由外层独占 x64 Windows 工作站，在交互桌面自建隐藏 CAD，留持操作系统进程句柄、验证身份、安装与版本、限定超时、采集实际退出码并负责清场。模块接收该进程的 STA 对象，不自启、不附着、不调用退出。每阶段使用独立进程和全新空目录，写入 `admission.json`、`native.jsonl` 与 `fixture-report.json`。脚本要求模板和两个类型库字节摘要匹配，并核对四项安装常量。
+
+1. 只调用 `run(app, root)`。Top 上半径 15 mm 圆双向拉伸 20 和 10 mm。检查一实体三面、端盖位置和外法向、圆柱轴和半径、质量属性与健康。Front 上直接创建四线、两构造对角线和有序轴，不切换应用推理偏好。复核唯一未吸收草图及原句柄，保存并关闭 `stock.SLDPRT`。
+2. 仅在制样成功、自然退出、完整文件哈希与身份经独立复核后，外层在新进程固定该文件和 SHA-256，调用 `run_probe(app, root, source=path, expected_sha256=digest)`。打开新目录内的等字节副本，复核写入模式、母体和草图，再调用已有私有单次探针。核对调用记录中至多一次 FeatureRevolve2，结果必须保留切除定义、实际有符号质心及去料量。仅有限检查全部匹配才另存 `candidate.SLDPRT`。失败时保留现场记录，不重试、不重复写入。
+3. `success` 只表示该阶段完成，`native_acceptance=false`。仍需独立只读重开和上列缺失证据。公开操作仍返回 `RevCutNotCalibrated`。使用 `PYTHONPATH=src:tests python -B -m unittest test_revcut_workstation test_revcut test_revcut_harness` 复跑离线控制。
