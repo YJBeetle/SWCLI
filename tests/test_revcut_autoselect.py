@@ -53,7 +53,8 @@ class AutoSelectControl(unittest.TestCase):
             report["preflight"] = {"measurement": {"metrics": revcut.reference_metrics()}}
             return self.profile
 
-        for item in (patch.object(gate.stock, "STOCK_SHA256", gate.stock.sha(self.source)),
+        for item in (patch.object(gate, "axial_observation"),
+                     patch.object(gate.stock, "STOCK_SHA256", gate.stock.sha(self.source)),
                      patch.object(gate.stock, "admit", return_value=_CALIBRATED_CONSTANTS),
                      patch.object(gate.stock, "open_windows_document_with_handle", return_value=(self.opened, self.doc)),
                      patch.object(gate.stock, "_running_command", return_value={"ui_active": False}),
@@ -178,3 +179,27 @@ class AutoSelectControl(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "centroid"):
             self.execute()
         self.create.assert_called_once()
+
+class AxialGrid(unittest.TestCase):
+    def hits(self, cut):
+        values = []
+        for i, ray in enumerate(gate.RAYS):
+            x, _, z = gate.origin(*ray)
+            for j, y in enumerate((-.010, -.005, .015, .020) if cut and i in (10, 11, 12) else (-.010, .020)):
+                values.extend([0, i, 17 if j % 2 == 0 else 33, x, y, z, 0, -1 if j % 2 == 0 else 1, 0])
+        return values
+
+    def test_exact_axial_grid(self):
+        self.assertEqual(sum(map(sum, gate.classify(60, self.hits(False), cut=False))), 150)
+        result = gate.classify(66, self.hits(True), cut=True)
+        self.assertEqual([sum(row) for row in zip(*result)], [30, 27, 27, 27, 30])
+
+    def test_reject_malformed_or_mirrored_hits(self):
+        for index, value in [(0, 1), (1, True), (1, 5), (2, 33), (3, math.nan),
+                             (4, -.011), (5, .003), (7, 1)]:
+            raw = self.hits(True)
+            raw[index] = value
+            with self.assertRaises(RuntimeError):
+                gate.classify(66, raw, cut=True)
+        with self.assertRaises(RuntimeError):
+            gate.classify(60, self.hits(False), cut=True)

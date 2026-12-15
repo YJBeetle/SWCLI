@@ -67,6 +67,59 @@ def check_selection(app, manager, profile, axis, report):
     require(type(count) is int and count == 2, "unexpected additional body or sketch selection")
 
 
+# Independent parallel axial rays from outside the stock. Avoid all seams.
+LEVELS = (-7., -2., 5., 12., 17.)
+RAYS = tuple((radius, angle) for radius in (1., 7., 13.5)
+             for angle in (10, 45, 80, 100, 135, 170, 210, 260, 280, 350))
+
+
+def origin(radius, angle):
+    theta = math.radians(angle)
+    return radius * math.cos(theta) / 1000, -.020, -radius * math.sin(theta) / 1000
+
+
+def classify(count, raw, *, cut):
+    require(type(count) is int and count > 0 and isinstance(raw, (list, tuple)) and
+            len(raw) == 9 * count, "unexpected intersection array")
+    hits = [[] for _ in RAYS]
+    for start in range(0, len(raw), 9):
+        row = raw[start:start + 9]
+        require(all(type(v) in (float, int) and math.isfinite(v) for v in row), "non-finite hit")
+        body, index, kind, x, y, z, nx, ny, nz = row
+        require(body == 0 and int(index) == index and 0 <= index < len(RAYS) and
+                kind in (17, 33), "unexpected body, ray or hit flags")
+        px, _, pz = origin(*RAYS[int(index)])
+        sign = -1 if kind == 17 else 1
+        require(max(abs(x-px), abs(z-pz)) <= 1e-9 and
+                max(abs(nx), abs(ny-sign), abs(nz)) <= 1e-8, "wrong hit coordinates or normal")
+        hits[int(index)].append((y * 1000, sign))
+    masks = []
+    for (radius, angle), group in zip(RAYS, hits):
+        group.sort()
+        cavity = cut and 2 < radius < 12 and 0 < angle < 90
+        expected = [-10., -5., 15., 20.] if cavity else [-10., 20.]
+        require(len(group) == len(expected) and all(
+            abs(y - expected[i]) <= 1e-6 and sign == (-1 if i % 2 == 0 else 1)
+            for i, (y, sign) in enumerate(group)), "axial material intervals differ")
+        masks.append([sum(y < level for y, _ in group) % 2 == 1 for level in LEVELS])
+    return masks
+
+
+def axial_observation(doc, body, result, *, cut):
+    from swcli.hosts.windows_dimensions import _variant
+    bases = tuple(c for ray in RAYS for c in origin(*ray))
+    directions = (0., 1., 0.) * len(RAYS)
+    ext = get(doc, "Extension")
+    result.update(levels_mm=LEVELS, rays_mm_deg=RAYS, origins_m=bases)
+    count = result["count"] = native_call("revcut-read", "RayIntersections", lambda:
+        ext.RayIntersections(_variant("dispatch-array", (body,)),
+                             _variant("double-array", bases), _variant("double-array", directions),
+                             5, 1e-8, 1e-7, True))
+    raw = get(doc, "GetRayIntersectionsPoints")
+    result["raw"] = raw if isinstance(raw, (tuple, list)) else str(type(raw))
+    result["material"] = classify(count, raw, cut=cut)
+
+
 def observed_scope_matches(definition):
     """Only replay the exact typed definition observed on the frozen part."""
     expected = dict(cleanup_errors=[], angle_rad=math.pi / 2, second_angle_rad=0.0,
@@ -95,6 +148,11 @@ def read_rejected_cut(app, doc, before, report):
     result["removed_mm3"] = revcut.verify_removal(
         report["preflight"]["measurement"]["metrics"], measured["metrics"])
     result["verified"] = True
+    if "stock_rays" in report:
+        axial_observation(doc, _single_solid(doc), result.setdefault("cut_rays", {}), cut=True)
+        final, edit, active = _state(app, doc)
+        require(final == state and edit is None and identical(pair(app, active, doc)), "ray state drift")
+        result["rays_verified"] = True
 
 
 def once(app, doc, profile, axis, constants, root, report):
@@ -197,6 +255,7 @@ def run(app, root, *, source):
             sketch = get(profile, "GetSpecificFeature2")
             require(get(sketch, "Is3D") is False, "not 2D")
             axis = stock.observe_offset_rectangle_axis(sketch, stock.observe_rectangle_profile(sketch))
+            axial_observation(doc, _single_solid(doc), report.setdefault("stock_rays", {}), cut=False)
             once(app, doc, profile, axis, constants, root, report)
             require(stock.sha(source) == stock.sha(target) == stock.STOCK_SHA256, "file drift")
         report["success"] = True
