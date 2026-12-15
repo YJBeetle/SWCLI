@@ -127,6 +127,7 @@ class DocumentEntry:
     line_length_binding: Optional[LineLengthBinding] = None
     linear_pattern_edit_binding: Optional[Any] = None
     shell_edit_binding: Optional[Any] = None
+    fillet_radius_bindings: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
