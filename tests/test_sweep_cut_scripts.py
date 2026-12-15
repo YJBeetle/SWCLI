@@ -6,9 +6,8 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-from types import SimpleNamespace as NS
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from swcli import sweep_cut
 from test_sweep_cut import blocked, CONTEXT, PARAMETERS
@@ -50,33 +49,17 @@ class ScriptTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises((ValueError, RuntimeError)):
                 script.check_refusal(value)
 
-    def test_all_three_script_routes_keep_receipt_and_do_not_launch(self):
+    def test_retired_refusal_cannot_dispatch_writes(self):
         script = load("verify-sweep-cut-public")
-        response = dict(success=False, result=blocked(), request_id="test-request", error={"code": "SweepCutNativeContractUnverified"})
         for surface in ("CLI", "SDK", "MCP"):
-            with self.subTest(surface=surface):
-                client = Mock()
-                client.daemon.capabilities.return_value.result = {"operation_schemas": {sweep_cut.OPERATION: {"description": sweep_cut.DESCRIPTION}}}
-                client.document.inspect.return_value.result = dict(ok=True, document=dict(update_stamp=7))
-                client.document.measure.return_value.result = dict(ok=True, metrics=dict(volume_mm3=48000))
-                client.feature.sweep_cut.return_value.raw = response
-                args = NS(endpoint="tcp://127.0.0.1:18765", session="s14", document=CONTEXT["document_id"],
-                          profile=PARAMETERS["sketch_id"], path=PARAMETERS["path_sketch_id"],
-                          lease=CONTEXT["lease_id"], stamp=7, surface=surface)
-                record = {}
-                with patch.object(script.sys, "platform", "win32"), patch("swcli.sdk.Client", return_value=client), \
-                        patch.object(script.subprocess, "run", return_value=NS(returncode=1, stdout=json.dumps(dict(blocked(), request_id="test-request")), stderr="")) as run, \
-                        patch("swcli.mcp.DaemonBridge") as bridge:
-                    bridge.return_value.call.return_value = response
-                    script.public_refusal(args, record)
-                self.assertEqual(record["response"]["request_id"], "test-request")
-                self.assertEqual(record["status"], "REFUSAL_CHECK_PASSED")
-                self.assertFalse(record["native_acceptance_established"])
-                self.assertEqual(record["before"], record["after"])
-                self.assertEqual(run.call_count, int(surface == "CLI"))
-                self.assertEqual(client.feature.sweep_cut.call_count, int(surface == "SDK"))
-                self.assertEqual(bridge.return_value.call.call_count, int(surface == "MCP"))
-                client.daemon.start.assert_not_called()
+            argv = ["verify", "--mode", "public-refusal", "--surface", surface]
+            with self.subTest(surface=surface), patch.object(sys, "argv", argv), \
+                    patch("swcli.sdk.Client") as client, patch("subprocess.run") as run, \
+                    patch("swcli.mcp.DaemonBridge") as bridge, patch("sys.stdout", new_callable=io.StringIO):
+                self.assertEqual(script.main(), 1)
+                client.assert_not_called()
+                run.assert_not_called()
+                bridge.assert_not_called()
 
     def test_real_cli_emits_result_not_envelope_and_error_exit(self):
         from contextlib import redirect_stdout
