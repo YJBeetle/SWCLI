@@ -13,7 +13,8 @@ from typing import Any, Dict, Optional
 
 from jsonschema import Draft202012Validator
 
-from . import __version__, assembly_pose, drawing_view, drawing_sheet_edits, boolean_subtract, projected_view, reference_planes
+from . import __version__, reference_planes
+from .reply_contracts import CONTRACTS
 from .daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint
 from .daemon.timeouts import validate_timeout
 from .daemon_manager import DaemonManager
@@ -175,13 +176,9 @@ class DaemonBridge:
                     session_id=arguments.get("session_id", self.session_id) if name == "execute" else self.session_id,
                     **{key: arguments[key] for key in ("document_id", "expected_update_stamp", "lease_id") if key in arguments},
                 )
-                if operation in drawing_sheet_edits.OPERATIONS:
-                    drawing_sheet_edits.validate_reply(operation, result, dict(
-                        arguments, request_id=request_id, parameters=parameters,
-                        session_id=arguments.get("session_id", self.session_id)))
-                elif operation in (*boolean_subtract.OPERATIONS, *assembly_pose.OPERATIONS, *drawing_view.OPERATIONS, *projected_view.OPERATIONS, *reference_planes.OPERATIONS):
-                    (boolean_subtract if operation in boolean_subtract.OPERATIONS else projected_view if operation in projected_view.OPERATIONS else reference_planes if operation in reference_planes.OPERATIONS else
-                     drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, result, dict(
+                contract = CONTRACTS.get(operation)
+                if contract is not None:
+                    contract.validate_reply(operation, result, dict(
                         arguments, request_id=request_id, parameters=parameters,
                         session_id=arguments.get("session_id", self.session_id)))
                 else:

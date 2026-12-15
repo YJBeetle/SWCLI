@@ -13,7 +13,8 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
-from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view, drawing_sheet_edits, boolean_subtract, projected_view, reference_planes
+from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view, drawing_sheet_edits
+from .reply_contracts import CONTRACTS
 from .hosts import (
     RENDER_VIEWS,
     doctor_windows_host,
@@ -1487,21 +1488,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "error": {"type": error_type, "message": error_message},
             }
         else:
-            if operation in drawing_sheet_edits.OPERATIONS:
+            contract = CONTRACTS.get(operation)
+            if contract is not None:
                 from .daemon.documents import DEFAULT_SESSION_ID
                 try:
-                    drawing_sheet_edits.validate_reply(operation, response, dict(
-                        request_id=request_id, parameters=parameters, session_id=args.session or DEFAULT_SESSION_ID,
-                        document_id=document_id, expected_update_stamp=expected_update_stamp))
-                except Exception as exc:
-                    _print_action_result(dict(ok=False, action=operation, request_id=request_id,
-                        outcome_unknown=True, error=dict(type="ProtocolError", message=str(exc))), as_json)
-                    return 1
-            if operation in (*boolean_subtract.OPERATIONS, *assembly_pose.OPERATIONS, *drawing_view.OPERATIONS, *projected_view.OPERATIONS, *reference_planes.OPERATIONS):
-                from .daemon.documents import DEFAULT_SESSION_ID
-                try:
-                    (boolean_subtract if operation in boolean_subtract.OPERATIONS else projected_view if operation in projected_view.OPERATIONS else reference_planes if operation in reference_planes.OPERATIONS else
-                     drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, response, dict(
+                    contract.validate_reply(operation, response, dict(
                         request_id=request_id, parameters=parameters, session_id=args.session or DEFAULT_SESSION_ID,
                         document_id=document_id, expected_update_stamp=expected_update_stamp))
                 except Exception as exc:
