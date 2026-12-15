@@ -103,3 +103,5 @@ swcli feature linear-pattern-verify-axis --references '<原始三条引用的 JS
 ```
 
 SDK 方法为 `client.feature.linear_pattern_verify_axis`。MCP execute 使用相同操作名和上下文。仅当被动方向缺失时执行一次选择访问，核对方向、种子和持久引用，在 finally 中释放成功获得的访问权。按已有私有观察严格检查进入和释放各增加一次更新戳，释放后重取边句柄并核几何。成功回执携带 axis_access 三个戳与最终 snapshot，旧实体绑定失效。此操作不提供编辑授权，不执行 setter、ModifyDefinition、重建或保存。单独核验不能替代 8→10 mm 编辑测试。SDK 已在原 8 mm 保存件上验证三个角色和更新戳，释放后文件哈希不变。
+
+独立 SDK 进程重开 `876a1cd` 的 10 mm 保存件，原阵列、种子和方向边引用均双向匹配。孔心 X 为 0、10、20 mm，孔底 Z 为 4 mm。更新戳 158→159→160，modified=false，旧边引用失效，源件和副本摘要不变，独立读取各进程正常退出。原写入脚本的序号判定失败另保留，CLI 与 MCP 编辑仍待专项验证。
