@@ -1261,7 +1261,7 @@ def build_parser() -> argparse.ArgumentParser:
     k20_read.add_argument("--json", action="store_true", dest="as_json")
 
     revcut_parser = feature_commands.add_parser(
-        "revolve-cut", help="R13 RevCut candidate; native calibration pending, public creation refuses")
+        "revolve-cut", help="Create a fixed 90-degree cut in a saved single-cylinder part on native x64 SOLIDWORKS 2025 SP5")
     revcut_parser.add_argument("sketch_id")
     revcut_parser.add_argument("--expected-profile-mm", type=float, nargs=4, required=True)
     revcut_parser.add_argument("--axis-mm", type=float, nargs=4, required=True)

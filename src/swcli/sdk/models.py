@@ -7482,34 +7482,65 @@ class FeatureRevolveCutParameters(TypedDict):
     angle_deg: Literal[90]
 
 
-class FeatureRevolveCutResultMutation(TypedDict):
-    attempted: Literal[False]
-    creation_returned: Literal[False]
-    may_have_changed: Literal[False]
+class _FeatureRevolveCutResultFeatureRequired(TypedDict):
+    name: str
+    type: Literal['RevCut']
 
 
-class FeatureRevolveCutResultError(TypedDict):
-    type: Literal['RevCutNotCalibrated']
-    message: str
+class FeatureRevolveCutResultFeature(_FeatureRevolveCutResultFeatureRequired, total=False):
+    feature_id: str
+
+
+class FeatureRevolveCutResultEvidenceStock(TypedDict):
+    hits: Literal[60]
+    inside: List[int]
+
+
+class FeatureRevolveCutResultEvidenceCut(TypedDict):
+    hits: Literal[66]
+    inside: List[int]
+
+
+class FeatureRevolveCutResultEvidenceBefore(TypedDict):
+    solid_body_count: Literal[1]
+    volume_mm3: float
+    surface_area_mm2: float
+    centroid_mm: AssemblyAddComponentResultPlacementRequestedCenter
+
+
+class FeatureRevolveCutResultEvidence(TypedDict):
+    axis_matches: Literal[True]
+    scope_same: List[int]
+    scope_count: Literal[1]
+    angle_rad: float
+    rebuilt: Literal[True]
+    stock: FeatureRevolveCutResultEvidenceStock
+    cut: FeatureRevolveCutResultEvidenceCut
+    before: FeatureRevolveCutResultEvidenceBefore
+    after: FeatureRevolveCutResultEvidenceBefore
 
 
 class _FeatureRevolveCutResultRequired(TypedDict):
-    ok: Literal[False]
+    ok: bool
     action: Literal['feature.revolve-cut']
     sketch_id: str
     expected_profile_mm: List[float]
     axis_mm: List[float]
     angle_deg: Literal[90]
-    mutation: FeatureRevolveCutResultMutation
-    cleanup_errors: List[str]
-    native_execution_verified: Literal[False]
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    native_execution_verified: bool
     full_acceptance_eligible: Literal[False]
-    error: FeatureRevolveCutResultError
 
 
 class FeatureRevolveCutResult(_FeatureRevolveCutResultRequired, total=False):
     document: DocumentState
     session_id: str
+    feature: FeatureRevolveCutResultFeature
+    removed_mm3: float
+    evidence: FeatureRevolveCutResultEvidence
+    update_stamp: int
+    error: DocumentCreateResultError
 
 
 DocumentAnnotationFontResultFont = DocumentFontScopesResultFontsDimensions

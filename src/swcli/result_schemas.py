@@ -4025,6 +4025,12 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name == "feature.revolve-cut":
+        from .revcut import validate_result
+        try:
+            validate_result(result)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name in reference_planes.OPERATIONS:
         try:
             reference_planes.validate_result(name, result)

@@ -1,9 +1,4 @@
-"""R13 bounded RevCut contract. Public creation stays closed pending native proof.
-
-The private Windows candidate is a calibration implementation, not a public
-bypass. Aggregate geometry is necessary but cannot establish set difference,
-body validity, saved identity or independent-process readback.
-"""
+"""Bounded single-cylinder RevCut. Per-operation evidence is not full qualification."""
 
 import math
 
@@ -14,8 +9,8 @@ ANGLE = 90
 DESCRIPTION = (
     "R13 candidate: standard Front offset rectangle [2,-5,12,15] mm, ordered +Y "
     "construction axis [0,-5,0,15], 90 degrees from +X toward -Z. "
-    "Public native creation is not calibrated and always refuses without selection "
-    "or activation; no environment flag or request option unlocks it."
+    "Requires a clean saved single-cylinder part, radius 15 mm along Y from -10 to 20 mm, "
+    "native x64 Windows SOLIDWORKS 2025 SP5, active document, stamp and lease. Does not save."
 )
 MISSING_EVIDENCE = (
     "cut-specific-native-calibration",
@@ -61,35 +56,72 @@ def refusal(bounds, axis, angle):
                 expected_profile_mm=list(bounds), axis_mm=list(axis), angle_deg=angle,
                 mutation=dict(attempted=False, creation_returned=False, may_have_changed=False),
                 cleanup_errors=[], native_execution_verified=False, full_acceptance_eligible=False,
-                error=dict(type="RevCutNotCalibrated", message=DESCRIPTION))
+                error=dict(type="RevCutNotCalibrated", message="unsupported RevCut host or missing live binding"))
 
 
 def result_schema(document_schema, error_schema):
-    """No successful public result can be represented before native qualification."""
+    def shape(**properties):
+        return dict(type="object", additionalProperties=False, properties=properties, required=list(properties))
+
+    def array(values):
+        return dict(type="array", items=dict(type="integer"), const=values)
+
+    number = dict(type="number")
+    metrics = shape(solid_body_count=dict(type="integer", const=1),
+                    volume_mm3=number, surface_area_mm2=number,
+                    centroid_mm=shape(x=number, y=number, z=number))
+    evidence = shape(axis_matches=dict(type="boolean", const=True),
+                     scope_same=array([1, 1]), scope_count=dict(type="integer", const=1),
+                     angle_rad=dict(type="number", const=math.pi/2), rebuilt=dict(type="boolean", const=True),
+                     stock=shape(hits=dict(type="integer", const=60), inside=array([30]*5)),
+                     cut=shape(hits=dict(type="integer", const=66), inside=array([30, 27, 27, 27, 30])),
+                     before=metrics, after=metrics)
+    mutation_keys = ("attempted", "creation_returned", "may_have_changed")
+    required = ["ok", "action", *parameters(), "mutation", "cleanup_errors",
+                "native_execution_verified", "full_acceptance_eligible"]
+    success = dict(required=["feature", "document", "session_id", "removed_mm3", "update_stamp", "evidence"],
+                   properties=dict(native_execution_verified=dict(const=True),
+                                   mutation=dict(const=dict.fromkeys(mutation_keys, True)),
+                                   feature=dict(required=["feature_id"]),
+                                   cleanup_errors=dict(maxItems=0)), **{"not": {"required": ["error"]}})
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": "https://swcli.dev/schema/v1/results/feature.revolve-cut.schema.json",
-        "title": "SWCLI R13 RevCut guarded candidate result",
-        "type": "object", "additionalProperties": False,
+        "title": "SWCLI bounded single-solid RevCut result",
+        "type": "object", "additionalProperties": False, "required": required,
         "properties": {
-            "ok": {"type": "boolean", "const": False}, "action": {"type": "string", "const": OPERATION},
-            "document": document_schema, "session_id": {"type": "string"},
-            **parameters(),
-            "mutation": {"type": "object", "additionalProperties": False,
-                         "properties": {key: {"type": "boolean", "const": False} for key in
-                                        ("attempted", "creation_returned", "may_have_changed")},
-                         "required": ["attempted", "creation_returned", "may_have_changed"]},
-            "cleanup_errors": {"type": "array", "maxItems": 0, "items": {"type": "string"}},
-            "native_execution_verified": {"type": "boolean", "const": False},
+            "ok": {"type": "boolean"}, "action": {"type": "string", "const": OPERATION},
+            "document": document_schema, "session_id": {"type": "string"}, **parameters(),
+            "mutation": shape(**{k: dict(type="boolean") for k in mutation_keys}),
+            "cleanup_errors": dict(type="array", items=shape(stage=dict(type="string"), error=dict(type="string"))),
+            "native_execution_verified": {"type": "boolean"},
             "full_acceptance_eligible": {"type": "boolean", "const": False},
-            "error": {**error_schema, "properties": {**error_schema["properties"],
-                      "type": {"type": "string", "const": "RevCutNotCalibrated"}}},
+            "feature": dict(type="object", additionalProperties=False, required=["name", "type"],
+                            properties=dict(name=dict(type="string", minLength=1), type=dict(type="string", const="RevCut"),
+                                            feature_id=dict(type="string", pattern="^f-[a-z0-9]{6}$"))),
+            "removed_mm3": dict(type="number", exclusiveMinimum=0), "evidence": evidence,
+            "update_stamp": dict(type="integer", minimum=0), "error": error_schema,
         },
-        "allOf": [{"properties": {"expected_profile_mm": {"const": list(BOUNDS)},
-                                  "axis_mm": {"const": list(AXIS)}}}],
-        "required": ["ok", "action", "sketch_id", "expected_profile_mm", "axis_mm", "angle_deg", "mutation",
-                     "cleanup_errors", "native_execution_verified", "full_acceptance_eligible", "error"],
+        "allOf": [{"properties": {"expected_profile_mm": {"const": list(BOUNDS)}, "axis_mm": {"const": list(AXIS)}}},
+                  {"if": {"properties": {"ok": {"const": True}}}, "then": success,
+                   "else": {"required": ["error"], "properties": {"native_execution_verified": {"const": False}}}}],
     }
+
+
+def validate_result(result):
+    validate_intent(result["expected_profile_mm"], result["axis_mm"], result["angle_deg"])
+    flags = result["mutation"]
+    if ((flags["creation_returned"] and not flags["attempted"])
+            or (flags["attempted"] and not flags["may_have_changed"])
+            or (result.get("error", {}).get("type") == "RevCutNotCalibrated" and any(flags.values()))):
+        raise ValueError("inconsistent RevCut mutation evidence")
+    if result["ok"]:
+        document, evidence = result["document"], result["evidence"]
+        removed = verify_removal(evidence["before"], evidence["after"])
+        if (not _finite(result["removed_mm3"]) or abs(result["removed_mm3"] - removed) > 1e-6
+                or document["update_stamp"] != result["update_stamp"] or document["type"] != 1
+                or not document["modified"] or not document["active"] or not document["document_id"]):
+            raise ValueError("RevCut document or material removal differs")
 
 
 def reference_metrics(after=False):
