@@ -74,3 +74,43 @@ class PersistentRelationIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "owning sketch"): self.check()
 
 if __name__ == '__main__': unittest.main()
+
+class RelationGraphTests(unittest.TestCase):
+    def run_case(self, codes=(2, 2), corrupt=None):
+        f = Fixture()
+        original = f.app.IsSame
+        def add(entities, kind):
+            census = f.add_binary(entities, kind)
+            returned = NS(**vars(census))
+            if corrupt == "duplicate":
+                returned.GetEntities = (entities[0], entities[0])
+            if corrupt == "suppressed":
+                returned.Suppressed = True
+            if corrupt == "definition":
+                returned.GetDefinitionEntities2 = ()
+            def same(a, b):
+                if a is returned and b is census:
+                    return codes[0]
+                if b is returned and a is census:
+                    return codes[1]
+                return original(a, b)
+            f.app.IsSame = same
+            return returned
+        f.manager.AddRelation.side_effect = add
+        with f.patches(), mock.patch.object(native, "_persist_resolved",
+                side_effect=lambda ext, obj: None if corrupt == "reference" else obj):
+            result = f.issue()
+        f.manager.AddRelation.assert_called_once()
+        return result
+
+    def test_unsupported_wrappers_need_both_exact_bindings(self):
+        result = self.run_case()
+        self.assertTrue(result["ok"], result)
+        for change in ("duplicate", "suppressed", "definition", "reference"):
+            with self.subTest(change=change):
+                self.assertFalse(self.run_case(corrupt=change)["ok"])
+
+    def test_only_symmetric_integer_unsupported_can_use_graph(self):
+        for codes in ((0, 0), (1, 2), (2, 1), (2, 0), (True, True), (2., 2.), (None, None)):
+            with self.subTest(codes=codes):
+                self.assertFalse(self.run_case(codes)["ok"])

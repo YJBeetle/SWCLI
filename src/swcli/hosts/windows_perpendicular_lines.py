@@ -102,7 +102,7 @@ def _strict_relation_fallback(app, sketch, entity, role, objects):
                 "persistent reference did not resolve to the unique original line")
 
 
-def relation_pair(app, sketch, relation, lines, objects):
+def relation_pair(app, sketch, relation, lines, objects, *, prove_refs=False):
     require(_integer(relation, "GetRelationType") == KIND
             and read(relation, "Suppressed") is False
             and _integer(relation, "GetEntitiesCount") == 2, "expected one unsuppressed binary perpendicular")
@@ -120,13 +120,12 @@ def relation_pair(app, sketch, relation, lines, objects):
                     f"relation array does not bind the exact native line pair: {member}[{index}] snapshot mismatch")
             role = matches[0]
             direct = _identity_pair(app, entity, objects[role])
-            if direct == (0, 0):
+            require(direct[0] == direct[1], "asymmetric native relation identity")
+            if direct == (0, 0) or prove_refs:
                 try:
                     _strict_relation_fallback(app, sketch, entity, role, objects)
                 except Exception as exc:
                     raise ValueError(f"relation array does not bind the exact native line pair: {member}[{index}] IsSame rejected; reference proof failed: {exc}") from exc
-            else:
-                require(direct == (1, 1), "asymmetric native relation identity")
             roles.append(role)
         require(set(roles) == set(SEEDS), "duplicate line in relation array")
 
@@ -180,10 +179,22 @@ def observe(app, sketch, solved, evidence, *, original=None, reference=None, ret
     value = evidence["perpendicular_residual"] = residual([rows[role]["points_mm"] for role in SEEDS])
     if solved:
         relation = _dispatch(relations[0])
-        relation_pair(app, sketch, relation, lines, objects)
+        prove_refs = False
         require(value <= COS_TOL, "binary relation did not solve perpendicular geometry")
         if returned is not None:
-            require(_same(app, returned, relation), "returned relation differs from unique census relation")
+            codes = (
+                native_call(STAGE, "ReturnedRelation.IsSame.forward", lambda: app.IsSame(returned, relation)),
+                native_call(STAGE, "ReturnedRelation.IsSame.reverse", lambda: app.IsSame(relation, returned)),
+            )
+            require(all(type(code) is int for code in codes) and codes in ((1, 1), (2, 2)),
+                    "returned relation differs from unique census relation")
+            if codes == (2, 2):
+                # Unsupported wrapper comparison. Prove both bindings in the
+                # bounded 0 -> 1 graph without claiming COM object equality.
+                require(original is not None, "missing original lines for graph proof")
+                prove_refs = True
+                relation_pair(app, sketch, returned, lines, objects, prove_refs=True)
+        relation_pair(app, sketch, relation, lines, objects, prove_refs=prove_refs)
     else:
         require(value >= 1e-3, "fixed seed unexpectedly already perpendicular")
     evidence["passed"] = True
