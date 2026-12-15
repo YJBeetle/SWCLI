@@ -42,6 +42,8 @@ class PreferenceTrace:
     def __init__(self, path):
         self.path = path
         self.requests = set()
+        self._reader = support.document_trace.DocumentTrace(
+            path, self.requests, 'native trace line is malformed')
 
     def verify(self, gate, profile, *, changed=False, rejected=False):
         event = gate.record['events'][-1]
@@ -50,15 +52,7 @@ class PreferenceTrace:
         require(type(request) is str and request and request not in self.requests, 'preference request ID is missing/repeated')
         command = event['command']
         operation = 'document.' + command[command.index('document') + 1]
-        records = []
-        for line in self.path.read_text(encoding='utf-8-sig').splitlines():
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                require('"swcli.native-call"' not in line, 'native trace line is malformed')
-                continue
-            if type(row) is dict and row.get('event') == 'swcli.native-call' and row.get('request_id') == request:
-                records.append(row)
+        records = self._reader.records(request)
         require(records and all(row.get('operation') == operation for row in records), 'completed preference request trace is missing')
         first, last = records[0], records[-1]
         require(first.get('sequence') == last.get('sequence') == 0 and first.get('phase') == 'begin'
@@ -136,9 +130,7 @@ class PreferenceTrace:
         return proof
 
     def snapshot(self):
-        content = self.path.read_bytes()
-        return {'path': str(self.path), 'prefix_size_bytes': len(content),
-                'prefix_sha256': hashlib.sha256(content).hexdigest(), 'verified_request_count': len(self.requests)}
+        return self._reader.snapshot()
 
 
 def acquire(gate, document):

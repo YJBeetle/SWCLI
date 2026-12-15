@@ -60,10 +60,18 @@ class AnnotationSmoke(modeling.ModelingSmoke):
         return result
 
 
+_trace_spec = importlib.util.spec_from_file_location(
+    "_document_trace", Path(__file__).with_name("document_trace.py")
+)
+document_trace = importlib.util.module_from_spec(_trace_spec)
+_trace_spec.loader.exec_module(document_trace)
+
+
 class NativeTrace:
     def __init__(self, path):
         self.path = path
         self.verified_requests = set()
+        self._reader = None
 
     def verify(self, gate, *, setters, mark_dirty=None):
         event = gate.record["events"][-1]
@@ -71,16 +79,10 @@ class NativeTrace:
         require(isinstance(request_id, str) and request_id
                 and request_id not in self.verified_requests,
                 "annotation native evidence needs a fresh CLI request ID")
-        records = []
-        for line in self.path.read_text(encoding="utf-8-sig").splitlines():
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                require('"swcli.native-call"' not in line, "malformed native trace evidence")
-                continue
-            if (isinstance(record, dict) and record.get("event") == "swcli.native-call"
-                    and record.get("request_id") == request_id):
-                records.append(record)
+        if self._reader is None:
+            self._reader = document_trace.DocumentTrace(
+                self.path, self.verified_requests, "malformed native trace evidence")
+        records = self._reader.records(request_id)
         require(records, "native trace does not contain the completed annotation request")
         operation = "document." + event["command"][event["command"].index("document") + 1]
         require(all(record.get("operation") == operation for record in records),
@@ -146,6 +148,9 @@ class NativeTrace:
         return proof
 
     def snapshot(self):
+        if self._reader is not None:
+            return self._reader.snapshot()
+        # DimensionTrace overrides verify and still consumes the whole log.
         content = self.path.read_bytes()
         return {"path": str(self.path), "prefix_size_bytes": len(content),
                 "prefix_sha256": hashlib.sha256(content).hexdigest(),
