@@ -23,6 +23,31 @@ class EccentricRunnerTests(TestCase):
                 runner.main(args)
         trial.assert_not_called()
 
+    def test_health_protocol_is_distinct_from_typed_results(self):
+        host = dict(owned_by_daemon=True, shared_interactive=False, visible=False,
+                    platform='windows', revision='33.5.0', process_id=42)
+        health = dict(worker_alive=True, host_connected=True, protocol_versions=['swcli/v1'],
+                      recovery_required=False, recovery_error=None, host=host)
+        def run(result, operation='daemon.health', wrong_id=False):
+            with tempfile.TemporaryDirectory() as temp:
+                trial = object.__new__(runner.Trial)
+                trial.args = SimpleNamespace(output=Path(temp), cad_pid=42)
+                trial.report = dict(requests=[])
+                trial.session = 'x24-test'
+                trial.client = SimpleNamespace(execute=lambda op, params, request_id:
+                    SimpleNamespace(raw=dict(request_id='bad' if wrong_id else request_id,
+                                             success=True, result=result)))
+                return trial.call('probe', operation)
+        self.assertEqual(run(health)['host'], host)
+        for bad in (dict(worker_alive=False), dict(recovery_required=True), dict(recovery_error='error'),
+                    dict(protocol_versions=[]), dict(host=dict(host, process_id=43))):
+            with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                run(dict(health, **bad))
+        with self.assertRaisesRegex(RuntimeError, 'transport outcome'):
+            run(health, wrong_id=True)
+        with self.assertRaisesRegex(RuntimeError, 'typed result'):
+            run(health, 'document.list')
+
     def test_host_unknowns_shared_wrong_revision_and_pid_refuse(self):
         host = dict(owned_by_daemon=True,shared_interactive=False,visible=False,platform='windows',
                     revision='33.5.0',process_id=42)

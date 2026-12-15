@@ -4,7 +4,7 @@
 
 ## 2026-12-15 X24 装配偏心位姿
 
-[固定偏心 X 轴候选](design/assembly-pose-eccentric.md) 8eea8eda 的[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49172114383) 通过。正在与三孔板整合。[Windows 专项](verification/pose-eccentric.md)待验证原组件身份、五点变换、保存和独立进程重开。
+[固定偏心 X 轴候选](design/assembly-pose-eccentric.md) 8eea8eda 的[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49172114383) 通过。首次工作站运行在健康检查后被验收脚本误拒，未创建样件。现按健康协议验证工作进程、恢复状态和指定 CAD 身份，保留建模结果检查。[Windows 专项](verification/pose-eccentric.md)待验证原组件身份、五点变换、保存和独立进程重开。
 
 ## 2026-12-15 K20 三孔板
 

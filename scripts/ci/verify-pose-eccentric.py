@@ -152,6 +152,14 @@ class Trial:
                     'unexpected transport outcome')
             value = _typed_payload(operation,raw)
         record(directory/'result.json',value)
+        if operation == 'daemon.health':
+            # This is a protocol response, not a typed modeling operation.
+            require(route == 'sdk' and expected is True and value.get('worker_alive') is True
+                    and value.get('recovery_required') is False and value.get('recovery_error') is None
+                    and isinstance(value.get('protocol_versions'), list)
+                    and 'swcli/v1' in value['protocol_versions'], 'unexpected daemon health')
+            check_host(value, self.args.cad_pid)
+            return value
         require(value.get('ok') is expected and value.get('action') == operation, 'unexpected typed result')
         if not expected:
             require(expected_code is not None and value['error']['type'] == expected_code,
