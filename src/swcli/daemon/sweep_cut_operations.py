@@ -31,6 +31,8 @@ def execute_sweep_cut(context, values, *, describe):
         except Exception as exc:
             result = preserve_failure(result, exc, stage="register-created-feature")
     try:
+        if result["ok"]:
+            documents.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id)
         return describe(result, documents, entry, session_id=context.session_id)
     except Exception as exc:
         return preserve_failure(result, exc, stage="describe-document")

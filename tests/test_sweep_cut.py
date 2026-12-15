@@ -17,7 +17,7 @@ CONTEXT = dict(document_id="d-target", expected_update_stamp=7, lease_id="l-abcd
 # Synthetic enums only. Never an approved installation contract or native observation.
 MOCK_CONTRACT = dict(sweep_cut_id=77, profile_option=1,
                      setters=dict(CircularProfile=False, ThinFeature=False, Direction=0),
-                     readback=dict(Direction=0, TwistControlType=0, PathAlignmentType=0,
+                     readback=dict(Direction=-1, AdvancedSmoothing=True, MaintainTangency=False, TwistControlType=0, PathAlignmentType=0,
                                    FeatureScope=True, AutoSelect=False))
 
 
@@ -120,7 +120,7 @@ class NativeTests(unittest.TestCase):
         return value
 
     def host(self):
-        profile, path, base = [NS(GetID=lambda i=i: i + 1, Select2=Mock(return_value=True),
+        profile, path, base = [NS(GetTypeName2="ProfileFeature", GetID=lambda i=i: i + 1, Select2=Mock(return_value=True),
                                  GetSpecificFeature2=object()) for i in range(3)]
         feature = NS(GetID=lambda: 4, GetTypeName2=lambda: "SweepCut", Name="Tangent cut")
         selected = {1: profile, 4: path}
@@ -133,7 +133,7 @@ class NativeTests(unittest.TestCase):
         feature.GetDefinition = lambda: data
         manager = NS(CreateDefinition=Mock(return_value=NS()), CreateFeature=Mock(return_value=feature))
         rebuild = Mock(return_value=True)
-        document = NS(GetType=lambda: 1, IsOpenedReadOnly=lambda: False, IsOpenedViewOnly=lambda: False,
+        document = NS(GetPathName="stock.SLDPRT", GetType=lambda: 1, IsOpenedReadOnly=lambda: False, IsOpenedViewOnly=lambda: False,
                       GetConfigurationCount=lambda: 1, SelectionManager=selection, FeatureManager=manager,
                       ClearSelection2=Mock(), EditRebuild3=lambda: rebuild())
         document.rebuild = rebuild
@@ -153,21 +153,29 @@ class NativeTests(unittest.TestCase):
         self.mock("_unabsorbed_profile", side_effect=lambda app, doc, source: source)
         self.mock("source_geometry", return_value=dict(fixture=contract.FIXTURE, path_length_mm=contract.PATH_LENGTH))
         body = object()
+        self.mock("_bind_body", return_value=b"stock")
+        self.mock("_resolve_body", return_value=body)
         data.GetFeatureScopeBodiesCount = 1
         data.FeatureScopeBodies = [body]
         self.mock("verify_box", return_value=(body, 48000.0))
         self.mock("_inventory", return_value=(body, body))
-        self.mock("_body_volume", return_value=contract.AFTER_VOLUME)
+        self.mock("_configure")
+        self.mock("_read", side_effect=lambda data, name: getattr(data, name))
+        self.mock("before_mass", return_value=dict(volume_mm3=48000.))
+        self.mock("verify_after", return_value=dict(volume_mm3=contract.AFTER_VOLUME-.225,
+                  volume_delta_mm3=-.225, design_peak_mm=.00233, residual_peak_mm=.000012,
+                  fitted_radius_mm=3.))
         self.mock("_diagnose_features", return_value=dict(healthy=True, truncated=False, issue_count=0, issues=[]))
         self.mock("_list_features", side_effect=lambda *args: [base, profile, path] + ([feature] if manager.CreateFeature.called else []))
         return NS(profile=profile, path=path, feature=feature, manager=manager, document=document,
                   data=data, state=state, recheck=Mock(), count=selected_count)
 
     def invoke(self, host):
-        return native.create_sweep_cut_windows_with_handle(app=object(), document=host.document,
+        return native.create_sweep_cut_windows_with_handle(app=NS(GetDocumentCount=1), document=host.document,
             profile=host.profile, path=host.path, expected_update_stamp=7, recheck_context=host.recheck)
 
     def test_production_gate_never_touches_native_objects(self):
+        self.mock("_native_amd64", return_value=False)
         app, doc, profile, path = Mock(), Mock(), Mock(), Mock()
         result, feature = native.create_sweep_cut_windows_with_handle(app=app, document=doc, profile=profile,
             path=path, expected_update_stamp=7, recheck_context=Mock())
@@ -177,6 +185,44 @@ class NativeTests(unittest.TestCase):
         for obj in (app, doc, profile, path):
             self.assertEqual(obj.mock_calls, [])
         validate_operation_result(contract.OPERATION, dict(result, **PARAMETERS))
+
+    def test_no_native_selection_on_dirty_baseline(self):
+        host = self.host()
+        host.state["modified"] = True
+        result, _ = self.invoke(host)
+        self.assertFalse(any(result["mutation"].values()))
+        host.profile.Select2.assert_not_called()
+
+    def test_smoothing_requires_exact_defaults_and_typed_put(self):
+        data = NS(_oleobj_=Mock(), MaintainTangency=False)
+        fields = dict(native.DEFAULTS, AdvancedSmoothing=False)
+        def invoke(member, locale, kind, vt, args, *values):
+            name = next(k for k, v in native.READS.items() if v[0] == member)
+            if kind == 4:
+                self.assertEqual((member, vt, args, values), (8, (24, 0), ((11, 1),), (True,)))
+                fields[name] = True
+            else:
+                return fields[name]
+        data._oleobj_.GetIDsOfNames.side_effect = lambda name: native.READS[name][0]
+        data._oleobj_.InvokeTypes.side_effect = invoke
+        native._configure(data)
+        self.assertTrue(fields["AdvancedSmoothing"])
+        with self.assertRaises(contract.SweepCutRejected):
+            native._configure(data)
+        fields.update(Direction=False, AdvancedSmoothing=False)
+        with self.assertRaises(contract.SweepCutRejected):
+            native._configure(data)
+        self.assertFalse(fields["AdvancedSmoothing"])
+
+    def test_malformed_outlet_receipt(self):
+        for key, value in (("residual_peak_mm", .000101), ("design_peak_mm", .00301),
+                           ("fitted_radius_mm", 3.001), ("volume_delta_mm3", .1)):
+            host = self.host()
+            native.verify_after.return_value[key] = value
+            result, _ = self.invoke(host)
+            self.assertFalse(result["ok"])
+            self.assertTrue(result["mutation"]["may_have_changed"])
+            host.manager.CreateFeature.assert_called_once()
 
     def test_mock_transaction_success_one_create_no_merge_and_explicit_roles(self):
         host = self.host()
@@ -209,6 +255,16 @@ class NativeTests(unittest.TestCase):
                 host.data.release.assert_called_once()
                 host.manager.CreateFeature.assert_called_once()
                 host.document.rebuild.assert_not_called()
+
+    def test_original_reference_must_resolve_during_access_and_after_rebuild(self):
+        for stage in (0, 1):
+            host = self.host()
+            original = host.data.FeatureScopeBodies[0]
+            native._resolve_body.side_effect = [original] * stage + [object()]
+            result, _ = self.invoke(host)
+            self.assertEqual(result["error"]["type"], "SweepCutBodyConflict")
+            host.data.release.assert_called_once()
+            host.manager.CreateFeature.assert_called_once()
 
     def test_asymmetric_scope_identity_rejected(self):
         host = self.host()
@@ -285,7 +341,7 @@ class NativeTests(unittest.TestCase):
     def test_definition_conflicts_release_access(self):
         for key, invalid in (("IsBossFeature", True), ("CircularProfile", True), ("ThinFeature", True),
                              ("GetCutSweepOption", 2), ("GetCutSweepOption", True), ("GetGuideCurvesCount", 1),
-                             ("Direction", -1), ("Profile", object()), ("Path", object())):
+                             ("Direction", 0), ("Profile", object()), ("Path", object())):
             with self.subTest(key=key):
                 host = self.host()
                 setattr(host.data, key, invalid)
@@ -312,7 +368,7 @@ class NativeTests(unittest.TestCase):
 
     def test_successful_creation_wrong_absolute_volume_refused(self):
         host = self.host()
-        native._body_volume.return_value = contract.AFTER_VOLUME + 100
+        native.verify_after.return_value["volume_mm3"] = contract.AFTER_VOLUME + 100
         result, _ = self.invoke(host)
         self.assertEqual(result["error"]["type"], "SweepCutVolumeMismatch")
         host.manager.CreateFeature.assert_called_once()
@@ -388,7 +444,7 @@ class SurfaceTests(unittest.TestCase):
             start.reset_mock()
             result = manager.capabilities(operation=contract.OPERATION)
             schema = result["operation_schemas"][contract.OPERATION]
-            self.assertIn("currently refused", schema["description"])
+            self.assertIn("Sampled outlet tolerance 0.003 mm", schema["description"])
             self.assertEqual(schema["x-swcli-context"], dict.fromkeys(CONTEXT, "required"))
             start.assert_not_called()
 

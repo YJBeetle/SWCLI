@@ -2,6 +2,24 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · S14 固定扫描切除公开 SDK 写入
+
+本节更新下方早期 S14 筛查结论。[使用范围和工程判据](design/tangent-sweep-cut.md)。产品 `101d572889daf8bce0c6bd511cb32ffa49a798bf` 的本地 wheel 与 285 个源文件逐字节一致。原生 Windows x64、SOLIDWORKS 2025 SP5。
+
+- SDK 对独立干净母体单次 CreateFeature，读回 SweepCut，校验后另存、关闭。新 CAD 以 resolved/read-only 打开同字节副本，核对原生定义、两草图、作用域、拓扑和几何。两个进程的读数一致，剩余体积 46101.891567 mm³，精度 2 下比解析值少 0.225161 mm³。出口 128 点最大径向偏差 2.333 µm，拟合残差峰值 0.0124 µm。两阶段所有受监督进程与任务退出 0，无强制回收。重开由原生只读程序完成。未验证 CLI/MCP 实机写入、跨进程旧引用或连续曲面全域。
+- 首版 `22069d40` 已创建，但选择访问时作用域比对失败，未保存，测试宿主强制回收，退出 1。修订版在切前捕获持久引用，回滚和重建后分别解析、双向核对，未重复使用失败件。
+- 第二台 x64 机器两次独立私有建模得到相同工程采样结果。两轮均未保存，原解析标准失败，CAD 退出 0，任务退出 1。另有首台机器私有保存和独立只读重开通过。未发版。
+
+| 证据 | SHA-256 |
+| --- | --- |
+| 产品 wheel | `f407be65e8746d5f318e4eb8f666d59e4559620c89a981847cdb6c0f04cdde9f` |
+| SDK 失败首轮 | `97ecc6e3f79de62d187e523da5cd339b91e96fccefc6e23fb03db1e1cb5895f3` |
+| SDK 写入 | `fd6d46f18009dfe1487306f3d2af8d6b15d77e571f5dbb9a27eacf290aedee4f` |
+| 保存件 | `7861a0711ba5eb9c054f5d9436e4475bdf3332922c3d097a639679a247f932f2` |
+| 独立重开 | `adb3f46da9b2294f1f28ab0f1bc2c851e345dac78a875bd85de5a33d5ca65856` |
+| 第二台重复性 1 | `bb0a1adbfaa73f541c21f6cbe01d4a1bffd4c11d2d544f64b79b2980debc8e06` |
+| 第二台重复性 2 | `3769b1a2790a4553190c239f2ee9117c5329576ade816dfc1898fcf8a5886c5c` |
+
 ## 2026-12-16 · 公开写入与工程公差评估
 
 本节更新下方两个早期试验的结论。基于 `97af36d4`，两台原生 x64 Windows 工作站使用 SOLIDWORKS 2025 SP5。D9 与 R13 通过各自候选的公开 SDK 实测，合并后重新验证原始回执。CLI、MCP 只做便携验证。S14 仅增加工程筛查。未发版。

@@ -1,9 +1,7 @@
-"""S14 Windows public refusal check; never launches/attaches/exits CAD itself.
+"""Offline negative control for S14 with no CAD instance.
 
-Default mode reports the local closed native gate, exit 2 (BLOCKED), without any
-network or COM. The explicit public-refusal mode uses an already supervised
-Windows daemon and an operator-prepared isolated document, one surface per run.
-It is NOT a native success/save/reopen verifier and never outputs native PASS.
+Exit 2 confirms that a missing host is blocked. The former live refusal
+mode is retired because a matching worker can now write a swept cut.
 """
 from __future__ import annotations
 
@@ -12,8 +10,6 @@ import json
 import math
 from copy import deepcopy
 from pathlib import Path
-import subprocess
-import sys
 
 from swcli import sweep_cut
 from swcli.hosts.windows_sweep_cuts import require_native_contract
@@ -68,64 +64,6 @@ def same_snapshot(before, after):
     return left == right
 
 
-def public_refusal(args, record):
-    if sys.platform != "win32":
-        raise RuntimeError("public-refusal requires scheduled native Windows; no remote host fallback")
-    local_gate()  # Fail closed if this script no longer matches the product boundary.
-    if not all((args.endpoint, args.session, args.document, args.profile, args.path, args.lease)) or args.stamp is None:
-        raise ValueError("endpoint, session, document, profile, path, lease and stamp are all required")
-    from swcli.sdk import Client
-    from swcli.operation_schemas import validate_operation_request
-    context = dict(document_id=args.document, expected_update_stamp=args.stamp, lease_id=args.lease)
-    parameters = dict(sketch_id=args.profile, path_sketch_id=args.path)
-    validate_operation_request(sweep_cut.OPERATION, parameters, **context)
-    client = Client(endpoint=args.endpoint, session_id=args.session, timeout_seconds=45)
-    capabilities = client.daemon.capabilities(operation=sweep_cut.OPERATION).result
-    schema = capabilities["operation_schemas"][sweep_cut.OPERATION]
-    if schema.get("description") != sweep_cut.DESCRIPTION:
-        raise RuntimeError("running daemon does not advertise this exact gated candidate contract")
-
-    def snapshot():
-        inspection = client.document.inspect(document_id=args.document, detail="structure", max_features=500).result
-        measurement = client.document.measure(document_id=args.document, expected_update_stamp=args.stamp).result
-        if not inspection.get("ok") or not measurement.get("ok"):
-            raise RuntimeError("document observation unavailable")
-        return dict(inspection=inspection, measurement=measurement)
-
-    record.update(surface=args.surface, operation=sweep_cut.OPERATION, before=snapshot())
-    if record["before"]["inspection"]["document"]["update_stamp"] != args.stamp:
-        raise RuntimeError("provided stamp is stale; refused before public write")
-    if args.surface == "CLI":
-        command = [sys.executable, "-B", "-m", "swcli", "--endpoint", args.endpoint, "--session", args.session,
-                   "feature", "sweep-cut", args.profile, args.path, "--document", args.document,
-                   "--if-update-stamp", str(args.stamp), "--lease", args.lease, "--json"]
-        run = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
-        record["cli_exit_code"] = run.returncode
-        record["cli_stderr"] = run.stderr
-        payload = json.loads(run.stdout)
-        record["cli_result"] = payload  # Typed CLI prints result, not the transport envelope.
-        if run.returncode != 1:
-            raise RuntimeError("closed-gate CLI must return exit code 1")
-        result = dict(payload)
-        rid = result.pop("request_id", None)
-        if not isinstance(rid, str) or not rid.strip():
-            raise RuntimeError("CLI refusal lacks a request ID")
-        response = dict(success=False, request_id=rid, result=result, error=dict(code=result["error"]["type"]))
-    elif args.surface == "SDK":
-        response = client.feature.sweep_cut(**parameters, **context).raw
-    else:
-        from swcli.mcp import DaemonBridge
-        response = DaemonBridge(endpoint=args.endpoint, session_id=args.session, timeout_seconds=45).call(
-            "execute", dict(operation=sweep_cut.OPERATION, parameters=parameters, **context))
-    record["response"] = response
-    check_refusal(response)
-    record["after"] = snapshot()
-    if not same_snapshot(record["before"], record["after"]):
-        raise RuntimeError("document/structure/measurements changed around closed-gate request")
-    record.update(status="REFUSAL_CHECK_PASSED", native_acceptance_established=False,
-                  limitation="No created SweepCut, saved-part/new-process proof, native trace or lifecycle claim")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("contract", "public-refusal"), default="contract")
@@ -143,8 +81,7 @@ def main():
         if args.mode == "contract":
             record.update(local_gate())
         else:
-            public_refusal(args, record)
-            code = 0
+            raise RuntimeError("refusal-only dispatch retired because this operation can now write")
     except Exception as exc:
         record.update(status="FAIL", first_error=dict(type=type(exc).__name__, message=str(exc)))
         code = 1
@@ -158,4 +95,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

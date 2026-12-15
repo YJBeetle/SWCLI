@@ -4517,6 +4517,14 @@ class FeatureSweepCutParameters(TypedDict):
     path_sketch_id: str
 
 
+class FeatureSweepCutResultEngineering(TypedDict):
+    volume_mm3: float
+    volume_delta_mm3: float
+    design_peak_mm: float
+    residual_peak_mm: float
+    fitted_radius_mm: float
+
+
 class FeatureSweepCutResultFeature(TypedDict, total=False):
     name: str
     type: str
@@ -4531,11 +4539,13 @@ class FeatureSweepCutResultDefinition(TypedDict):
     ThinFeature: Literal[False]
     GetCutSweepOption: Literal[1]
     guide_count: Literal[0]
-    Direction: int
-    TwistControlType: int
-    PathAlignmentType: int
-    FeatureScope: bool
-    AutoSelect: bool
+    Direction: Literal[-1]
+    TwistControlType: Literal[0]
+    PathAlignmentType: Literal[0]
+    FeatureScope: Literal[True]
+    AutoSelect: Literal[False]
+    AdvancedSmoothing: Literal[True]
+    MaintainTangency: Literal[False]
 
 
 class _FeatureSweepCutResultRequired(TypedDict):
@@ -4552,6 +4562,7 @@ class FeatureSweepCutResult(_FeatureSweepCutResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    engineering: FeatureSweepCutResultEngineering
     fixture: Literal['circle-r3-line20-tangent-arc-r30-q90-box40x60x20']
     feature: FeatureSweepCutResultFeature
     definition: FeatureSweepCutResultDefinition
