@@ -150,6 +150,20 @@ class ProjectedView(TestCase):
         self.assertFalse(self.call(view.CREATE, **new)["mutation"]["attempted"])
         self.native_create.assert_not_called()
 
+    def test_only_empty_sheet_sketch_can_be_active(self):
+        active = Obj(GetSketchBlockInstanceCount=0, GetSketchPictureCount=0, GetSketchSegments=None)
+        self.doc.GetFirstView.GetSketch = self.doc.SketchManager.ActiveSketch = active
+        for obj, attr, value in ((self.sheet, "GetTemplateSketch", active),
+                                 (self.doc.GetFirstView, "Type", 7),
+                                 (active, "GetSketchSegments", [object()]),
+                                 (self.doc.SketchManager, "ActiveSketch", deepcopy(active))):
+            with self.subTest(attr=attr), mock.patch.object(obj, attr, value):
+                self.assertFalse(self.call()["ok"])
+        self.native_create.assert_not_called()
+        result = self.call(view.CREATE, **self.ticket())
+        self.assertTrue(result["ok"], result)
+        self.native_create.assert_called_once()
+
     def test_preflight_negative_controls_zero_native_write(self):
         changes = [(self.front,"Type",6), (self.front,"Type",True), (self.front,"GetBaseView",self.front),
             (self.front,"GetAlignment",1), (self.front,"GetAlignment",True), (self.front,"PositionLocked",True),

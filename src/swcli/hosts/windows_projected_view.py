@@ -57,11 +57,20 @@ def context(params, *, dirty=False, selected=False):
     need(_names(drawing) == (read(sheet, "GetName"),), "only the active single sheet is supported")
     integer(read(read(drawing, "Extension"), "NeedsRebuild2"), 0, "drawing rebuild state")
     if selected:
-        need(read(drawing, "GetEditSheet") is True and read(drawing, "ActiveDrawingView") is None and
-             read(read(drawing, "SketchManager"), "ActiveSketch") is None, "active drawing edit")
+        need(read(drawing, "GetEditSheet") is True and read(drawing, "ActiveDrawingView") is None,
+             "active drawing edit")
     else:
         _check_navigation(app, drawing)
-        need(read(read(drawing, "SketchManager"), "ActiveSketch") is None, "active drawing sketch")
+    active = read(read(drawing, "SketchManager"), "ActiveSketch")
+    if active is not None:
+        # A sheet pseudo-view can expose its own sketch outside sketch editing.
+        pseudo = read(drawing, "GetFirstView")
+        integer(read(pseudo, "Type"), 1, "sheet pseudo-view")
+        same(app, active, read(pseudo, "GetSketch"))
+        template = read(sheet, "GetTemplateSketch")
+        if template is not None:
+            integer(call("IsSame", lambda: app.IsSame(active, template)), 0, "template identity")
+            integer(call("IsSame", lambda: app.IsSame(template, active)), 0, "reverse template identity")
     stamp = read(drawing, "GetUpdateStamp")
     need(type(stamp) is int and stamp >= 0, "invalid update stamp")
     return stamp

@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## V21 工作站前视样件
+
+中文前视名与标准旋转已核，原只读检查在图页草图处拒绝。新候选仅允许当前图页首个 Type 1 伪视图自己的空草图，双向核对身份并排除模板与其它编辑。原生创建与重开待验。
+
 ## 2026-12-14 · V21 增量投影视图候选
 
 基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，独立分支 `codex/astra-v21-1214`，本对话独立实现。[V21 产品与原生验收边界](design/projected-view-v21.md)包含 inspect/create 公共合同、独立原生 adapter、120秒一次性票据、CLI/SDK/MCP 回执绑定、负控及 Windows 阶段执行器。仅限既有 Named 前视到对齐上视，第一/第三角按固定50 mm偏距；未知原生行为拒绝。旧右视图接口不放宽。
