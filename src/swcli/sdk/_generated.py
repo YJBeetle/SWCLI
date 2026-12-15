@@ -1543,6 +1543,20 @@ class SketchOperations:
         return cast("Response[models.SketchLineConstraintsInspectResult]", self._client._execute('sketch.line-constraints-inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
+    def perpendicular_lines(self, *, plane: Literal['front'], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchPerpendicularLinesResult]:
+        """sketch.perpendicular-lines; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['plane'] = plane
+        return cast("Response[models.SketchPerpendicularLinesResult]", self._client._execute('sketch.perpendicular-lines', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def perpendicular_lines_inspect(self, *, sketch_id: str, document_id: str, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.SketchPerpendicularLinesInspectResult]:
+        """sketch.perpendicular-lines-inspect; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        return cast("Response[models.SketchPerpendicularLinesInspectResult]", self._client._execute('sketch.perpendicular-lines-inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
     def inspect(self, *, sketch_id: str, max_segments: Union[int, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.SketchInspectResult]:
         """sketch.inspect; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
