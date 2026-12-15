@@ -2638,6 +2638,18 @@ def feature_revolve(context: OperationContext, values: Dict[str, Any]) -> Dict[s
 
 
 @_register_handler
+def feature_three_hole_plate(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .three_hole_operations import create
+    return create(context, values)
+
+
+@_register_handler
+def feature_three_hole_plate_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .three_hole_operations import inspect
+    return inspect(context, values)
+
+
+@_register_handler
 def feature_two_hole_plate(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_two_hole_plate import create_plate
     from ..hosts.windows_plate_depth import source_plate

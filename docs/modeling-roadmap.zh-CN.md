@@ -4,6 +4,10 @@
 
 见[进度与交接](status.md)和[完整插入菜单对照](insert-menu.zh-CN.md)。本页跟踪开发主线。三批可以并行，已合入不代表已经发版。已安装版本以运行中的 daemon 公布的能力为准。[产品路线图](roadmap.md#native-modeling-roadmap)另列平台和发布边界。
 
+## K20 三孔板
+
+[三孔四环](design/three-hole-plate-k20.md) 的 SDK 已在 Windows 上创建固定 40×30×10 mm 试件并保存。此操作不扩展菜单计数。
+
 ## H8 单实体原生简单直孔
 
 [专用创建与检查](design/simple-hole-candidate.md)已在 10 mm 厚样件上验证三路创建 6 mm 贯穿孔、SDK 保存及独立只读重开。重开后被动数量 -1 仍拒绝。另用显式租约访问选择可核对唯一作用域实体，返回新戳。未扩大多体、任意尺寸或菜单计数。
