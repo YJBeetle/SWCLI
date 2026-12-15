@@ -44,7 +44,7 @@ MCP 不另开隐式 CAD 会话；当前显式附加机制不变。
 
 1. 检查每段的草图归属、原生身份、非构造类型与精确坐标；每轮廓闭合，段到环为双射；一个环含四条框边，其余各含一个整圆。
 2. 读取完整 sketch region 数组与 loop 链。唯一材料 region 必须为一个矩形 outer loop 加三个圆 inner loop；最多容忍各孔盘各一次，不接受其他 region、循环链、共享边或跨草图对象。
-3. 原生曲线先 GetCurve，再 GetCurveParams3；不把底层 circle 当完整 edge。用原始参数 Evaluate2 检查端点，用 GetLength3 检查整圆周长，验证 packed status。**不对 Sense=false 的 U 范围进行猜测性翻转或归一化。** 无法独立对应端点即拒绝。
+3. 原生曲线先 GetCurve，再 GetCurveParams3；不把底层 circle 当完整 edge。按下文 Sense 文档保留原始参数，反向边在底层曲线上的区间为 [-UMax, -UMin]，正向边保持原区间。Evaluate2 和 GetLength3 使用同一区间，核对端点、整圆周长与 packed status。 无法独立对应端点即拒绝。
 4. 端面各一个外环、三个内环；每个 rim 是单条完整圆 edge，精确邻接对应端面与孔壁。三柱面分别校核轴、半径、侧面积、内向 sense；边界必须含上下两条 rim，仅允许一条完整 10 mm seam 且两侧为同一孔壁。缺失、分裂、额外面、额外 body 均拒绝。
 5. 物性只作交叉约束，绝不以孔数/体积单独证明四环或贯穿。独立理论值：
    - A = 1200 − 14π mm²；P = 140 + 12π mm；V = 12000 − 140π mm³；S = 3800 + 92π mm²。

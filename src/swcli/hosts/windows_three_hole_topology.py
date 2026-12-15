@@ -122,8 +122,12 @@ def edge_shape(edge):
     curve = read(edge, "GetCurve")
     p = row["parameter_data"]
     low, high = p["u_min_native"], p["u_max_native"]
-    # Never sign-flip or normalize Sense=False ranges. Independently evaluate
-    # the returned raw interval; reject any uncalibrated parameter convention.
+    # ICurveParamData.Sense=False supplies negative edge parameter space.
+    # Evaluate2 and GetLength3 take increasing underlying curve parameters.
+    sense = p["curve_and_edge_same_direction"]
+    checked(type(sense) is bool, "invalid edge sense")
+    if not sense:
+        low, high = -high, -low
     from .windows_entity_geometry import _numbers
     import struct
     points = []
@@ -135,7 +139,7 @@ def edge_shape(edge):
         points.append(tuple(v * 1000 for v in _numbers(raw[:3], 3, "Evaluate2")))
     checked(any(max(math.dist(points[0], a), math.dist(points[1], b)) <= 1e-6
                 for a, b in ((p["start_point_mm"], p["end_point_mm"]),
-                             (p["end_point_mm"], p["start_point_mm"]))), "raw trim interval endpoints differ")
+                             (p["end_point_mm"], p["start_point_mm"]))), f"trim endpoints differ: {row['curve_kind']} sense={sense} u=({low},{high})")
     length = native_call("three-hole-observation", "ICurve.GetLength3", lambda: curve.GetLength3(low, high))
     checked(type(length) in (int, float) and math.isfinite(length) and length > 0, "invalid trimmed edge length")
     row["length_mm"] = length * 1000

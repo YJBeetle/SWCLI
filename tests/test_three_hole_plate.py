@@ -173,6 +173,26 @@ class Topology(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "ambiguous"):
                 topology.distinct(NS(IsSame=lambda a, b: 2), [obj(), obj()], "regions")
 
+    def test_trim_uses_curve_parameter_space_and_preserves_raw_data(self):
+        import struct
+        success = struct.unpack("<d", struct.pack("<ii", 1, 0))[0]
+        for sense, lo, hi in ((True, 1., 3.), (False, -3., -1.)):
+            params = dict(curve_and_edge_same_direction=sense, u_min_native=lo, u_max_native=hi,
+                          start_point_mm=[1.,0.,0.], end_point_mm=[3.,0.,0.])
+            raw = dict(parameter_data=params, curve_kind="line")
+            curve = NS(Evaluate2=mock.Mock(side_effect=lambda u,n:(u/1000,0.,0.,success)),
+                       GetLength3=mock.Mock(return_value=.002))
+            with mock.patch.object(topology, "observe_edge_geometry", return_value=raw):
+                edge = NS(GetCurve=lambda:curve)
+                self.assertEqual(topology.edge_shape(edge)["length_mm"], 2.)
+                self.assertEqual(curve.Evaluate2.call_args_list, [mock.call(1.,0),mock.call(3.,0)])
+                curve.GetLength3.assert_called_once_with(1.,3.)
+                self.assertEqual((params["u_min_native"],params["u_max_native"]), (lo,hi))
+                params["end_point_mm"][0] = 4.
+                with self.assertRaisesRegex(RuntimeError, "trim endpoints differ"):
+                    topology.edge_shape(edge)
+                curve.GetLength3.assert_called_once()
+
     def test_complete_sketch_order_does_not_assign_roles(self):
         s = sketch()
         s.GetSketchSegments.reverse(); s.GetSketchContours.reverse(); s.GetSketchRegions.reverse()
