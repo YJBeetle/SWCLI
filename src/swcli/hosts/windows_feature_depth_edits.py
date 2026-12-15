@@ -92,7 +92,8 @@ def _stable(
 
 
 def set_extrusion_depth_windows(
-    *, app: Any, document: Any, feature: Any, depth_mm: float, check_target=None, expect_plate=False
+    *, app: Any, document: Any, feature: Any, depth_mm: float, check_target=None, expect_plate=False,
+    before_commit=None, after_rebuild=None,
 ) -> Dict[str, Any]:
     """Change only forward blind depth; caller owns activation/lease/stamp guards.
 
@@ -180,6 +181,9 @@ def set_extrusion_depth_windows(
                 check_capsule(before, result["measurement_before"], 10)
             check_target(current["update_stamp"], initial=False)
             _stable(app, document, current, edit, foreground)
+        if before_commit is not None:
+            before_commit(current)
+            _stable(app, document, current, edit, foreground)
         result["mutation"]["staging_attempted"] = True
         result["depth_changed"] = None
         native_call(
@@ -222,6 +226,9 @@ def set_extrusion_depth_windows(
             check_target(current["update_stamp"], initial=False)
         _stable(app, document, current, edit, foreground)
 
+        if before_commit is not None:
+            before_commit(current)
+            _stable(app, document, current, edit, foreground)
         result["mutation"]["commit_attempted"] = True
         committed = native_call(
             "feature-depth-commit",
@@ -245,6 +252,8 @@ def set_extrusion_depth_windows(
             raise _FeatureError(
                 "ModelInvalid", "modified depth did not rebuild successfully"
             )
+        if after_rebuild is not None:
+            after_rebuild()
         if plate:
             options["plate_guard"] = lambda snapshot, metrics, state: check_plate(app, document, snapshot, metrics, target)
         if capsule:

@@ -1561,6 +1561,15 @@ _RESULT_FIELDS["feature.set-depth"] = (
 )
 
 
+# M15 extends, rather than relaxes, the existing depth result contract.
+from . import mirror_seed_depth as _mirror_depth
+_MIRROR_DEPTH_FIELDS, _MIRROR_DEPTH_REQUIRED = deepcopy(_RESULT_FIELDS["feature.set-depth"])
+_MIRROR_DEPTH_FIELDS.update(_mirror_depth.result_fields(_object, BOOL, _FEATURE_STATE, _FEATURE_DEPTH_METRICS))
+_RESULT_FIELDS[_mirror_depth.OPERATION] = (
+    _MIRROR_DEPTH_FIELDS, (*_MIRROR_DEPTH_REQUIRED, "mirror_id", "mirror_checks", "observation_may_have_changed"),
+)
+
+
 _CUT_FIELDS, _CUT_REQUIRED = deepcopy(_RESULT_FIELDS["feature.extrude"])
 del _CUT_FIELDS["merge"]
 _CUT_FIELDS["depth_mm"] = {"type": ["number", "null"]}
@@ -2704,7 +2713,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         }
     if name in ("entity.list", "entity.inspect"):
         schema["then"]["allOf"] = entity_success_conditions(name)
-    if name == "feature.set-depth":
+    if name in ("feature.set-depth", _mirror_depth.OPERATION):
         schema["required"].extend(["feature_id", "mutation"])
         schema["then"]["properties"] = {
             "depth_changed": BOOL,
@@ -4512,8 +4521,13 @@ def validate_operation_result(name: str, result: Any) -> None:
         _validate_entity_semantics(name, result)
     if name in ("feature.list", "feature.inspect"):
         _validate_feature_state(name, result)
-    if name == "feature.set-depth":
+    if name in ("feature.set-depth", _mirror_depth.OPERATION):
         _validate_feature_depth_result(result)
+    if name == _mirror_depth.OPERATION:
+        try:
+            _mirror_depth.validate_result(result)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name == "dimension.discover-diameter":
         _validate_dimension_discovery_state(result)
     if name == "sketch.dimension-rectangle":
