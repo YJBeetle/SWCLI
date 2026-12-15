@@ -1,8 +1,6 @@
-# S14 两段相切扫描切除 · 1214 产品候选
+# S14 两段相切扫描切除
 
-**状态：产品接线与受限事务可测试，原生启用阻塞。不是已可用的扫描切除功能，也不是上一轮独立离线验收包的重发。**
-
-基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`；候选分支 `codex/astra-s14-1214`。本轮不接触 CAD、Windows/SSH/VM，不改工作流，不派发原生，不合并、不发布、不清理。Codex 是唯一原生调度、复核整合及清理负责人。
+公开写入限原生 Windows x64、SOLIDWORKS 2025 SP5（33.5.0）和已核验的两份类型库。使用 daemon 自建的隐藏宿主，只打开一个已保存、无未保存更改、单配置、可写的活动零件。结束草图编辑并清空选择后，从当前文档重新获取两个未吸收草图的句柄、更新戳和租约。
 
 ## 实现范围与公开合同
 
@@ -26,60 +24,18 @@ reply = client.feature.sweep_cut(
 )
 ```
 
-MCP `execute` 使用同名操作、两个 sketch 参数和三个上下文字段。能力发现会明确显示 **candidate / native contract unverified / currently refused**，避免 catalog 中出现操作被误读为原生支持。
+MCP `execute` 使用同名操作、两个草图参数和三个上下文字段。仅 SDK 已完成实机写入。创建操作本身不保存。
 
-## 原生硬边界：目前所有有效创建请求均拒绝
+## 写入与核验
 
-`hosts/windows_sweep_cuts.py::require_native_contract` 固定抛出 `SweepCutNativeContractUnverified`，发生在任何本模块文档读取、选择、`CreateDefinition` 或 `CreateFeature` 前。上游 worker 仍会检查文档、戳、租约、登记句柄并附加文档描述；不能把本模块零调用扩大成整个宿主从未读取 COM。
+1. 检查安装版本、类型库、母体和来源。采集母体持久引用并立即解析，双向核对身份。截面和路径分别按 mark 1、4 选择，创建前再次确认选择、租约和原始文档戳。
+2. `CreateDefinition(18)` 检查七项默认值，只开启 AdvancedSmoothing，MaintainTangency 保持关闭。单次调用 `CreateFeature`。仅接受 SweepCut，核对原生定义、两张源草图、无引导线、非薄壁及单实体显式范围。在选择访问期间重新解析切前引用，和作用域及实体枚举双向比对。释放后重建，再次解析原引用核对实体。
+3. 核验完整特征增量、健康状态、入口和相切位置解析圆、端口及面。出口是样条，按下方工程限值检查。回执 `engineering` 给出体积、相对解析值的有符号体积差、最大设计半径偏差、拟合半径和最大拟合残差。采样不保证连续曲面任意点的误差，也不代表制造公差。
+4. 一旦 `mutation.attempted` 或 `may_have_changed` 为真，失败后先检查文档和部分特征回执，不自动重复创建或覆盖文件。旧 `verify-sweep-cut-public.py --mode public-refusal` 已停用，防止历史拒绝测试写入。
 
-没有公开参数、环境变量、任意校准 JSON 或网页数值可解除此门禁。没有原生批准表。测试里的枚举 77 和方向 0 **仅是 mock 数据**，不在生产门禁中使用。
+## 历史试验与精度依据
 
-门禁后已实现单次事务：写前健康和母体检查 → 精确 Mark 1/4 选择 → 切除定义 → 合同限定 setter → 最后租约/CAS/母体身份复查 → **仅一次** `CreateFeature` → 精确 `SweepCut`/非 boss/显式草图/非薄壁/无导向线/源绑定读回 → 释放访问 → 重建、库存、绝对体积与特征差分检查。拒绝凸台 `Sweep`、普通 `Cut`、`ICE` 和导入体，不套用旧凸台 `Merge=True` 或 Direction 哨兵。
-
-写入前置 `attempted=true, may_have_changed=true`；空返回/异常不能被当作零写入。保留首错、已返回特征句柄、所有清理错误。不自动重试、撤销、保存或删除失败特征。实体域退休、特征登记、文档描述、worker 后验验证失败均保留回执。对未知原生行为的门禁不是由模拟成功解除的。
-
-## 文件与整合面
-
-主要独立文件：
-
-- `src/swcli/sweep_cut.py`：固定几何、解析量、负控、结果合同。
-- `src/swcli/hosts/windows_sweep_cuts.py`：原生门禁、B-rep/source 核验、一次创建与读回事务。
-- `src/swcli/daemon/sweep_cut_operations.py`：登记、租约/CAS复查及最终失败保留。
-- `tests/test_sweep_cut.py`、`tests/test_sweep_cut_scripts.py`：产品级三路与 mock COM/反例测试。
-- `scripts/ci/inspect-sweep-cut-tlb.py`、`scripts/ci/verify-sweep-cut-public.py`：Windows 取证和三路门禁拒绝专项。
-
-公共文件只加 catalog、CLI、结果 schema、handler、worker 回执一处接线及文档说明。`sdk/_generated.py` 与 `sdk/models.py` 是 generator 产物，整合时优先重跑生成器而不是手工拼接。没有工作流修改。
-
-## 本地复跑
-
-```sh
-python -B scripts/dev/generate-sdk.py --check
-PYTHONPATH=src:tests python -B -m unittest test_sweep_cut test_sweep_cut_scripts test_sweep -v
-PYTHONPATH=src:tests python -B -m unittest discover -s tests
-python -IB scripts/ci/verify-sdk-types.py
-python -B scripts/ci/verify-sweep-cut-public.py --mode contract
-```
-
-最后一条预期 **退出 2 / BLOCKED**，不访问 daemon/COM，不是测试失败也不是 native PASS。其他命令在安装开发依赖的隔离 Python 中运行。正式测试记录及候选 SHA 见 [status](../status.md) 和任务私有状态文件。
-
-## Windows 专项（只交脚本，未执行）
-
-只由 Codex 在已排期机器、独立证据目录运行。脚本不负责启动、附加、退出或强退 CAD；原生生命周期归监督器。
-
-1. `inspect-sweep-cut-tlb.py --swconst <安装目录/swconst.tlb> --sldworks <安装目录/sldworks.tlb> --output <新证据文件>`：Windows 本机只读安装类型库，按 owner/member 提取枚举、DISPID/原始函数描述与文件 SHA-256；缺项列出。即使库存完整仍退出 2/BLOCKED，签名存在不是行为校准，输出不能解锁产品。
-2. `verify-sweep-cut-public.py --mode public-refusal --surface CLI|SDK|MCP --endpoint <明确端点> --session <已有租约会话> --document <文档> --profile <圆草图> --path <路径草图> --stamp <当前戳> --lease <租约> --output <新证据文件>`：每路使用独立夹具/证据文件，连接已监督 daemon，确认运行中 schema 与门禁一致；检查请求前后结构/物性/文档不变以及明确零可能写入回执。CLI 真实退出 1，SDK 真实生成方法，MCP 真实 bridge execute；不会伪标三路为私有 COM 创建。
-3. `REFUSAL_CHECK_PASSED` 仅是门禁反例通过，永远 `native_acceptance_established=false`。该脚本**不是**创建、保存、关闭、独立新 CAD 进程只读重开的成功验收器，也不证明内核调用 trace 与自然退出码。超时保留首错和未知结果，不重试。
-
-## Codex 接续阻塞项（必须补齐后才考虑启用）
-
-- 本安装 `swFmSweepCut`、`swProfileSweep` 所有者/值/签名及类型库摘要绑定；真实封送。任何类型库 inventory 都不等于通过。
-- 冻结 Direction、TwistControlType、PathAlignmentType、FeatureScope、AutoSelect 的创建 setter/读回值，以及唯一目标体范围证明。不得把测试 mock 值复制成真实合同。
-- 校准两段草图定义返回形式、源 sketch/feature 身份、AccessSelections/ReleaseSelectionAccess 的戳/回滚/恢复行为和 B-rep/体积容差；当前实现严格拒绝未认可表示，不尝试参数组合。
-- 母体到切后目标的连续身份与孔道位置/截面证明目前未获原生证据；总量只是必要条件。实现默认不会越过硬门禁。
-- 补公开 SweepCut 只读再发现/持久绑定及独立 reader 验证。现有 `feature.inspect` 只支持拉伸族，**没有**被本候选扩大，不能拿它冒充 SweepCut 检查。
-- 补真正的三路成功 fixture seed/writer/保存/关闭/新进程 reader 监督器；保留真实 CAD/worker/daemon 退出码、强退标记、文件前后 hash。当前两脚本只覆盖库存与拒绝，尚无自动化成功终验 runner。
-
-基线历史包的离线判据有参考价值，但既无真实原生样件也无这套产品创建的原生证明。本轮不增加菜单覆盖计数（仍为 14/160）；普通 CI 即使通过也不满足原生合并门槛。
+下文记录早期样本与当时的拒绝结果。产品现使用独立验证过的工程判据，旧解析圆与体积判据的失败仍保留。
 
 ## 2026-12-15 · 私有制样和未提交定义
 
@@ -147,4 +103,4 @@ PYTHONPATH=src python3 scripts/ci/replay-sweep-cut-engineering.py /path/to/archi
 PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_sweep_cut*.py'
 ```
 
-[筛查函数](../../scripts/ci/gate_support/sweep_cut_engineering.py) 仅验证记录中的几何和质量属性。[重放脚本](../../scripts/ci/replay-sweep-cut-engineering.py) 另核来源草图和原严格体积拒绝。[负控](../../tests/test_sweep_cut_engineering.py) 覆盖独立体积上下限、近似等体积但缺失整圆、错误端面、偏心、局部变形、假采样与错误精度。两次试验的结果始终保留 `native_acceptance=false`。采样间隙、完整管道、作用域与跨进程持久化均不能由这个函数证明。关闭写入的决定不变。
+[筛查函数](../../scripts/ci/gate_support/sweep_cut_engineering.py) 仅验证记录中的几何和质量属性。[重放脚本](../../scripts/ci/replay-sweep-cut-engineering.py) 另核来源草图和原严格体积拒绝。[负控](../../tests/test_sweep_cut_engineering.py) 覆盖独立体积上下限、近似等体积但缺失整圆、错误端面、偏心、局部变形、假采样与错误精度。两次试验的结果始终保留 `native_acceptance=false`。采样间隙、完整管道、作用域与跨进程持久化均不能由这个函数证明。当前写入范围及独立验证见上文和[进度记录](../status.md)。
