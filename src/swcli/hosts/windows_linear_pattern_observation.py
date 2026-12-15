@@ -1,4 +1,4 @@
-"""Passive by default. Only the separate leased axis verification may enter rollback.
+"""Passive by default. Only leased verification and editing may enter rollback.
 
 Native feature references are checked live, not promoted to a general feature
 reference API. Unknown COM shapes/statuses fail; no names or coordinates rebind.
@@ -196,15 +196,18 @@ def geometry(app, document, pitch, edges, edge_handles):
                 centroid_mm=[metrics["centroid_mm"][k] for k in "xyz"], body_count=1, face_count=12)
 
 
-def _axis_window(app, document, pattern, objects, pitch, reverse, refs, initial, errors, audit, checkpoint):
+def _axis_window(app, document, pattern, objects, pitch, reverse, refs, initial, errors, audit, checkpoint, *, editing=False):
     """Verify the actual selected edge in one bounded selection-access window."""
-    require(initial["modified"] is False and get(document, "IsOpenedReadOnly") is True
-            and get(document, "GetPathName").lower().endswith(".sldprt"), "clean saved read-only part required")
+    if editing:
+        require(get(document, "IsOpenedReadOnly") is False, "writable edit target required")
+    else:
+        require(initial["modified"] is False and get(document, "IsOpenedReadOnly") is True
+                and get(document, "GetPathName").lower().endswith(".sldprt"), "clean saved read-only part required")
     fresh = call("IFeature.GetDefinition", lambda: get(pattern, "GetDefinition"))
     require(fresh is not None and ready(app, document, pattern) == initial, "axis verification preflight changed")
     start = initial["update_stamp"]
     checkpoint(start)
-    audit["modification_may_have_happened"] = True
+    audit["may_have_changed" if editing else "modification_may_have_happened"] = True
     require(call("ILinearPatternFeatureData.AccessSelections",
                  lambda: fresh.AccessSelections(document, _null_dispatch())) is True, "axis selection access failed")
     try:
@@ -217,17 +220,21 @@ def _axis_window(app, document, pattern, objects, pitch, reverse, refs, initial,
         release(fresh, errors)
     require(not errors, "axis release failed")
     restored = ready(app, document, pattern)
-    require(restored == dict(initial, update_stamp=start + 2) and get(document, "IsOpenedReadOnly") is True,
-            "axis release did not restore the saved part")
+    require(restored == dict(initial, update_stamp=start + 2) and get(document, "IsOpenedReadOnly") is (not editing),
+            "axis release did not restore the part")
     checkpoint(restored["update_stamp"])
+    if editing:
+        return values, restored
     audit["axis_access"] = dict(stamp_before=start, stamp_during=during["update_stamp"],
                                 stamp_after=restored["update_stamp"], released=True)
     return values, restored
 
 
 def snapshot(app, document, pattern, cleanup_errors, *, pitch=None, references=None, bound=None, tree=None,
-             axis_check=None, audit=None):
+             axis_check=None, audit=None, edit_state=None):
     initial = ready(app, document, pattern)
+    if axis_check is not None and bound is not None:
+        require(initial == edit_state, "unexpected state before edit verification")
     rows, handles, seed = census(app, document, pattern, tree)
     axis, reverse, edges, edge_handles = direction(app, document)
     objects = dict(pattern=pattern, seed=seed, direction=axis)
@@ -248,10 +255,10 @@ def snapshot(app, document, pattern, cleanup_errors, *, pitch=None, references=N
     if axis_check is None:
         values = definition(data, app, document, objects, pitch, reverse, refs)
     else:
-        require(references is not None and audit is not None and get(data, "D1Axis") is None,
+        require((references is not None or bound is not None) and audit is not None and get(data, "D1Axis") is None,
                 "expected original references and unavailable passive axis")
         values, initial = _axis_window(app, document, pattern, objects, pitch, reverse, refs, initial,
-                                       cleanup_errors, audit, axis_check)
+                                       cleanup_errors, audit, axis_check, editing=bound is not None)
         # Do not measure post-rollback geometry using handles cached before access.
         live_axis, current_reverse, edges, edge_handles = direction(app, document)
         same(app, live_axis, axis, "restored axis")

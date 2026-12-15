@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 A12 编辑候选
+
+7fa4d75 的 SDK 显式核验在原 8 mm 只读副本验证三角色，更新戳 150→152，SHA 不变。新编辑候选分离租约内的选择访问和被动查询，编辑前后重新核对方向、种子和几何。真实编辑与独立重开待验证。
+
 ## 2026-12-15 A12 显式方向核验候选
 
 新增[独立重开方向核验](design/linear-pattern-edit-a12.md)，只接受原始三条引用与当前租约，记录选择回滚前、中、后的更新戳。被动查询与编辑合同不变。定向测试和类型检查通过，待 Windows 只读副本验证。未合主线。

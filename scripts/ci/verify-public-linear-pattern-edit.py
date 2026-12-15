@@ -68,10 +68,8 @@ def write_case(client, route):
         pattern=cli("pattern","feature","linear-pattern",cut["feature"]["feature_id"],old_edge,"--pitch-mm","8","--total-instances","3",
                     *pending,"--if-update-stamp",str(cut["document"]["update_stamp"]))
         fid=pattern["feature"]["feature_id"]
-        observed=cli("before-native","feature","linear-pattern-inspect",fid,*target)
-        state=observed["document"]; stamp=state["update_stamp"]
-        refs=observed["snapshot"]["references"]
-        require(stamp == pattern["document"]["update_stamp"],"observation advanced creation stamp")
+        state=pattern["document"]
+        stamp=state["update_stamp"]
         # Save the real baseline first. Unknown save/stamp effects stop rather than re-arm authority.
         def save(label,state):
             path=client.root/(route+"-"+label+".SLDPRT")
@@ -97,11 +95,11 @@ def write_case(client, route):
         result,rid=edit(client,route,fid,state,lease)
         current=result["document"]
         require(current["update_stamp"] != stamp,"edit did not advance native stamp")
-        after=cli("after-native","feature","linear-pattern-inspect",fid,"--references",json.dumps(refs),*target)
-        # Capture bytes may change while still resolving the same native objects.
-        # Resolve the ORIGINAL bytes; do not require a new capture to equal them.
-        require({k:v for k,v in after["snapshot"].items() if k != "references"}
-                == {k:v for k,v in result["after"].items() if k != "references"},"fresh post-edit observation differs")
+        # The leased edit captures all three references before the setter.
+        # Independent proof uses these exact bytes in the fresh reader.
+        refs=result["before"]["references"]
+        require(result["before"]["update_stamp"] == stamp+2 and result["after"]["references"] == refs,
+                "wrong preflight stamp or reference continuity")
         repeat=cli("repeat","feature","linear-pattern-set-pitch",fid,"--pitch-mm","10",*pending,
                    "--if-update-stamp",str(current["update_stamp"]),expected=1)
         require(repeat["error"]["type"] == "DocumentUpdateConflict","fresh-stamp second edit accepted")

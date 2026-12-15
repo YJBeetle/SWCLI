@@ -18,7 +18,7 @@ def read_case(folder,item,command):
     require(digest(part) == item["after_sha256"],"part changed before reopen")
     opened=cli("open","document","open",str(part),"--mode","resolved","--read-only")
     doc,mode=opened["document"],opened["open_mode"]
-    target=["--document",doc["document_id"]];closing=False
+    target=["--document",doc["document_id"]];closing=False;lease=None
     try:
         require(mode["actual"] == "resolved" and mode["actual_read_only"] is True and mode["view_only"] is False
                 and mode["matches_request"] is True and opened["api_errors"] == opened["api_warnings"] == 0
@@ -26,9 +26,13 @@ def read_case(folder,item,command):
         cli("old-handle","feature","linear-pattern-inspect",item["writer_feature_id"],*target,expected=1)
         # No feature-list name lookup: resolve the original reference, then native
         # full-tree membership and all three role identities, then issue new ID.
-        result=cli("native","feature","linear-pattern-inspect","--references",json.dumps(item["references"]),*target)
-        require(result["feature_id"] != item["writer_feature_id"] and result["document"] == doc
-                and not result["modification_may_have_happened"],"reader reused writer state or changed document")
+        lease=cli("lease","document","lease","acquire",*target,"--ttl-seconds","600")["lease"]["lease_id"]
+        result=cli("native","feature","linear-pattern-verify-axis","--references",json.dumps(item["references"]),
+                   *target,"--lease",lease,"--if-update-stamp",str(doc["update_stamp"]))
+        require(result["feature_id"] != item["writer_feature_id"] and result["document"] == dict(doc,update_stamp=doc["update_stamp"]+2)
+                and result["modification_may_have_happened"] is True and result["axis_access"]["released"] is True,
+                "reader identity or axis access mismatch")
+        doc=result["document"]
         current=result["snapshot"];written=item["snapshot"]
         for key in ("configuration","definition","geometry","tree","identity"):
             require(current[key] == written[key],"reader native snapshot differs: "+key)
@@ -39,12 +43,12 @@ def read_case(folder,item,command):
         require(health["diagnostics"]["healthy"] is True and not health["diagnostics"]["truncated"]
                 and health["needs_rebuild"] == 0 and health["document"] == doc,"reader unhealthy/dirty")
         closing=True
-        require(cli("close","document","close",*target)["closed"] and cli("empty","document","list")["count"] == 0
+        require(cli("close","document","close",*target,"--lease",lease)["closed"] and cli("empty","document","list")["count"] == 0
                 and digest(part) == item["after_sha256"],"reader did not close or changed saved bytes")
         return dict(route=route,sha256=item["after_sha256"],snapshot=current,independent_geometry=measured)
     finally:
         if not closing:
-            try: cli("failure-close","document","close",*target)
+            try: cli("failure-close","document","close",*target,*(["--lease",lease] if lease else []))
             except Exception as exc: print("A12 reader cleanup: "+str(exc),file=sys.stderr)
 
 

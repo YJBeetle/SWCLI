@@ -114,12 +114,12 @@ class ContractTests(unittest.TestCase):
 
 
 class AdapterTests(unittest.TestCase):
-    def run_edit(self, *, target=10, drift=None, modify=True, setter_error=False, rebuild=True, snapshot_error=False, release_error=False):
+    def run_edit(self, *, target=10, drift=None, modify=True, setter_error=False, rebuild=True, snapshot_error=False, release_error=False, access_delta=1, preflight_delta=2):
         before=fixture(); after=fixture(10)
         self.events=[]
         class Data:
             D1Spacing=.008
-            def AccessSelections(s,*a): self.events.append("access");return True
+            def AccessSelections(s,*a): self.events.append("access");state["update_stamp"] += access_delta;return True
             def ReleaseSelectionAccess(s):
                 self.events.append("release")
                 if release_error: raise RuntimeError("release failed")
@@ -133,6 +133,7 @@ class AdapterTests(unittest.TestCase):
         def commit(*a):
             self.events.append("modify")
             if isinstance(modify,Exception): raise modify
+            state["update_stamp"] += 1
             return modify
         pattern.ModifyDefinition=commit
         binding=contract.LinearPatternEditBinding("f-ab12cd",pattern,object(),object(),"session","lease",12,"Default")
@@ -140,7 +141,8 @@ class AdapterTests(unittest.TestCase):
         def snap(*a,**k):
             if snapshot_error: raise ValueError("preflight unknown")
             p=k["pitch"]
-            if p == 10: state["update_stamp"] = 13
+            state["update_stamp"] += preflight_delta
+            (before if p == 8 else after)["update_stamp"] = state["update_stamp"]
             return deepcopy(before if p==8 else after),dict(pattern=pattern,seed=binding.seed,direction=binding.direction),[pattern]
         def definition(*a):
             value=deepcopy(before["definition"] if a[4]==8 else after["definition"])
@@ -148,7 +150,7 @@ class AdapterTests(unittest.TestCase):
             return value
         self.consume=Mock(side_effect=lambda:self.events.append("consume"))
         self.guard=Mock()
-        with patch.multiple(native, ready=lambda *a,**k:state, snapshot=snap, definition=definition,
+        with patch.multiple(native, ready=lambda *a,**k:dict(state), snapshot=snap, definition=definition,
                             _state=lambda *a:(state,None,doc),same=lambda *a:[1,1],
                             reference_identity=lambda *a:None,feature_error=lambda *a:None,_null_dispatch=lambda:None):
             result=native.edit_linear_pattern(app=object(),document=doc,binding=binding,pitch_mm=target,
@@ -161,6 +163,17 @@ class AdapterTests(unittest.TestCase):
         self.assertTrue(r["ok"],r)
         self.assertEqual(self.events,["access","consume","set:D1Spacing","modify"])
         validate_operation_result(contract.EDIT,r)
+
+    def test_reject_wrong_access_and_release_stamp_before_setter(self):
+        for args in (dict(access_delta=0), dict(access_delta=2), dict(preflight_delta=3)):
+            with self.subTest(args=args):
+                r=self.run_edit(**args)
+                self.assertFalse(r["ok"])
+                self.assertNotIn("set:D1Spacing",self.events)
+                self.assertNotIn("modify",self.events)
+                self.assertTrue(r["mutation"]["may_have_changed"])
+                if "access" in self.events:
+                    self.assertEqual(self.events.count("release"),1)
 
     def test_unsupported_target_no_native_or_authority_consumption(self):
         for target in (True,8,9,10.1,float("nan"),float("inf")):

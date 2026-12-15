@@ -55,21 +55,26 @@ def edit_linear_pattern(*, app, document, binding, pitch_mm, check_target, consu
                 "generated pattern stamp or configuration changed")
         check_target(initial["update_stamp"])
         bound = dict(pattern=pattern, seed=binding.seed, direction=binding.direction)
-        before, objects, tree = snapshot(app, document, pattern, result["cleanup_errors"], pitch=8, bound=bound)
+        before, objects, tree = snapshot(app, document, pattern, result["cleanup_errors"], pitch=8, bound=bound,
+                                         axis_check=check_target, audit=m, edit_state=initial)
         result["before"] = before
-        require(ready(app, document, pattern, writing=True) == initial, "preflight changed native state")
-        check_target(initial["update_stamp"])
+        restored = dict(initial, update_stamp=binding.update_stamp + 2)
+        require(before["update_stamp"] == restored["update_stamp"]
+                and ready(app, document, pattern, writing=True) == restored, "preflight changed native state")
+        check_target(restored["update_stamp"])
         data = call("IFeature.GetDefinition", lambda: get(pattern, "GetDefinition"))
         require(data is not None, "fresh native pattern data unavailable")
-        access_attempted = True
+        m["may_have_changed"] = True
         require(call("ILinearPatternFeatureData.AccessSelections", lambda: data.AccessSelections(document, _null_dispatch())) is True,
                 "fresh selection access failed")
+        access_attempted = True
+        live = dict(initial, update_stamp=binding.update_stamp + 3)
         staged = definition(data, app, document, objects, 8, before["definition"]["D1ReverseDirection"], before["references"])
         require(staged == before["definition"], "fresh pattern definition drifted")
         state, _, active = _state(app, document)
         same(app, document, active)
-        require(state == initial, "selection access changed stamp/configuration/edit state")
-        check_target(initial["update_stamp"])
+        require(state == live, "selection access changed stamp/configuration/edit state")
+        check_target(live["update_stamp"])
         consume()  # Before the setter, including a setter that raises or leaves partial state.
         m.update(setter_attempted=True, setter_calls=1, may_have_changed=True)
         call("ILinearPatternFeatureData.D1Spacing.set", lambda: setattr(data, "D1Spacing", .010))
@@ -78,8 +83,8 @@ def edit_linear_pattern(*, app, document, binding, pitch_mm, check_target, consu
         require(dict(updated, D1Spacing=staged["D1Spacing"]) == staged, "staging changed non-spacing properties")
         state, _, active = _state(app, document)
         same(app, document, active)
-        require(state == initial, "live state changed before commit")
-        check_target(initial["update_stamp"])
+        require(state == live, "live state changed before commit")
+        check_target(live["update_stamp"])
         m.update(commit_attempted=True, modify_calls=1)
         committed = call("IFeature.ModifyDefinition", lambda: pattern.ModifyDefinition(data, document, _null_dispatch()))
         require(committed is True, "ModifyDefinition false/unknown; no retry or recreation")
@@ -89,8 +94,13 @@ def edit_linear_pattern(*, app, document, binding, pitch_mm, check_target, consu
         require(call("IModelDoc2.EditRebuild3", lambda: get(document, "EditRebuild3")) is True, "native rebuild failed")
         result["rebuilt"] = True
         feature_error(pattern)
+        rebuilt = ready(app, document, pattern, writing=True)
+        require(rebuilt["update_stamp"] > live["update_stamp"], "commit did not advance stamp")
+        check_target(rebuilt["update_stamp"], postcommit=True)
         after, _, _ = snapshot(app, document, pattern, result["cleanup_errors"], pitch=10,
-                               references=before["references"], bound=objects, tree=tree)
+                               references=before["references"], bound=objects, tree=tree,
+                               axis_check=lambda stamp: check_target(stamp, postcommit=True), audit=m, edit_state=rebuilt)
+        require(after["update_stamp"] == rebuilt["update_stamp"] + 2, "unexpected postflight stamp")
         result["after"] = after
         require(after["tree"] == before["tree"] and after["configuration"] == before["configuration"]
                 and after["update_stamp"] != before["update_stamp"], "tree/configuration/stamp did not preserve edit contract")

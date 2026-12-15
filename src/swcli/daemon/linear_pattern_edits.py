@@ -69,7 +69,7 @@ def execute(context, values, with_document):
             raise DocumentUpdateConflict("expected original unconsumed 8 mm pattern, creation session, lease and stamp")
         consumed = False
 
-        def check_target(stamp):
+        def check_target(stamp, *, postcommit=False):
             if (registry.resolve(context.document_id, session_id=context.session_id) is not entry
                     or registry.resolve_feature(entry, feature_id) is not pattern
                     or (not consumed and entry.linear_pattern_edit_binding is not binding)):
@@ -77,7 +77,8 @@ def execute(context, values, with_document):
             state = registry.describe(entry, session_id=context.session_id)
             if (state["document_id"] != context.document_id or state["active"] is not True
                     or type(state["update_stamp"]) is not int or state["update_stamp"] != stamp
-                    or stamp != binding.update_stamp):
+                    or (postcommit and (not consumed or stamp <= binding.update_stamp + 3))
+                    or (not postcommit and stamp - binding.update_stamp not in (0, 2, 3))):
                 raise DocumentUpdateConflict("generated pattern document or stamp changed")
             if registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None:
                 raise DocumentUpdateConflict("pattern edit lease expired")
