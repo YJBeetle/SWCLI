@@ -8,7 +8,7 @@ probe records a bounded subset and always refuses full acceptance.
 import math
 
 from .. import revcut
-from .windows import _com_value
+from .windows import _com_value, _dispatch
 from .native_trace import native_call
 from .windows_documents import _diagnose_features
 from .windows_feature_depth import _running_command
@@ -38,7 +38,25 @@ def _single_solid(document):
     return bodies[0]
 
 
-def observe_revcut_definition(app, document, feature, axis, constants, evidence):
+def _diagnose_scope(app, data, target, evidence):
+    """Observe the rejected definition during its existing selection access."""
+    evidence["unique_target"] = False
+    evidence["auto_select"] = _com_value(data, "AutoSelect")
+    count = evidence["count"] = _com_value(data, "GetFeatureScopeBodiesCount")
+    if type(count) is not int or count != 1 or evidence["auto_select"] is not False:
+        return
+    bodies = _com_value(data, "FeatureScopeBodies")
+    if not isinstance(bodies, (tuple, list)):
+        return
+    evidence["length"] = len(bodies)
+    if len(bodies) != 1 or bodies[0] is None or target is None:
+        return
+    body = _dispatch(bodies[0])
+    same = evidence["same"] = [app.IsSame(target, body), app.IsSame(body, target)]
+    evidence["unique_target"] = all(type(v) is int and v == 1 for v in same)
+
+
+def observe_revcut_definition(app, document, feature, axis, constants, evidence, *, diagnostic_target=None):
     """Strict cut readback with exact ordered axis; release preserves first error."""
     evidence["cleanup_errors"] = []
     data = _com_value(feature, "GetDefinition")
@@ -51,6 +69,21 @@ def observe_revcut_definition(app, document, feature, axis, constants, evidence)
                         boss=_com_value(data, "IsBossFeature"), thin=_com_value(data, "IsThinFeature"),
                         axis_type=_com_value(data, "GetAxisType"), contour_count=_com_value(data, "GetContoursCount"),
                         feature_scope=_com_value(data, "FeatureScope"), merge=_com_value(data, "Merge"))
+        if evidence["feature_scope"] is True and diagnostic_target is not None:
+            # Supplemental evidence cannot make the original rejected call pass.
+            observation = evidence["rejected_scope"] = {}
+            try:
+                _diagnose_scope(app, data, diagnostic_target, observation)
+            except Exception as exc:
+                observation["error"] = str(exc)
+            try:
+                observed = _com_value(data, "Axis")
+                if observed is not None:
+                    observation["axis_same"] = [app.IsSame(observed, axis), app.IsSame(axis, observed)]
+                    observation["construction"] = _com_value(observed, "ConstructionGeometry")
+                    observation["endpoints_mm"] = [list(point) for point in _axis_points(observed)]
+            except Exception as exc:
+                observation["axis_error"] = str(exc)
         # Merge is observed, NOT assumed to follow the boss contract. FeatureScope
         # was requested false; a true/unknown readback blocks this candidate.
         _require(all(revcut._finite(evidence[k]) and math.isclose(evidence[k], target, rel_tol=0, abs_tol=1e-12)

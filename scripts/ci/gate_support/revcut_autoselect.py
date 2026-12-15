@@ -99,7 +99,8 @@ def once(app, doc, profile, axis, constants, root, report):
                 report["feature"]["name"].strip(), "not a named RevCut")
         doc.ClearSelection2(True)
         definition = report["definition"] = {}
-        observe_revcut_definition(app, doc, feature, axis, constants, definition)
+        observe_revcut_definition(app, doc, feature, axis, constants, definition,
+                                  diagnostic_target=target)
         require(get(doc, "EditRebuild3") is True, "rebuild failed")
         _single_solid(doc)
         health = report["health"] = stock._diagnose_features(doc, 500)

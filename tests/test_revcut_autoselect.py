@@ -132,6 +132,37 @@ class AutoSelectControl(unittest.TestCase):
         self.create.assert_called_once()
         self.assertTrue(json.loads((self.root/"fixture-report.json").read_bytes())["definition"]["feature_scope"])
 
+    def test_scope_diagnostic_never_promotes_or_repeats_access(self):
+        self.definition.FeatureScope = True
+        self.definition.AutoSelect = False
+        self.definition.GetFeatureScopeBodiesCount = 1
+        self.definition.FeatureScopeBodies = [self.body]
+        self.definition.ReleaseSelectionAccess = Mock(spec=[])
+        with patch.object(windows_revcut, "_dispatch", side_effect=lambda value: value):
+            with self.assertRaisesRegex(RuntimeError, "cut settings"):
+                self.execute()
+        self.definition.AccessSelections.assert_called_once()
+        self.definition.ReleaseSelectionAccess.assert_called_once()
+        self.create.assert_called_once()
+        definition = json.loads((self.root/"fixture-report.json").read_bytes())["definition"]
+        self.assertIs(definition["rejected_scope"]["unique_target"], True)
+        self.assertEqual(definition["rejected_scope"]["axis_same"], [1, 1])
+        self.assertEqual(definition["rejected_scope"]["endpoints_mm"], [[0, -5, 0], [0, 15, 0]])
+
+    def test_scope_diagnostic_rejects_bad_counts_arrays_and_comparisons(self):
+        for auto, count, bodies, same in [
+            (False, -1, [self.body], [1, 1]), (False, True, [self.body], [1, 1]),
+            (True, 1, [self.body], [1, 1]), (False, 1, [], [1, 1]),
+            (False, 1, [None], [1, 1]), (False, 1, [self.body]*2, [1, 1]),
+            (False, 1, [self.body], [1, 0]), (False, 1, [self.body], [2, 1]),
+            (False, 1, [self.body], [True, 1]),
+        ]:
+            data = NS(AutoSelect=auto, GetFeatureScopeBodiesCount=count, FeatureScopeBodies=bodies)
+            result = {}
+            with patch.object(windows_revcut, "_dispatch", side_effect=lambda value: value):
+                windows_revcut._diagnose_scope(NS(IsSame=Mock(side_effect=same)), data, self.body, result)
+            self.assertIs(result["unique_target"], False)
+
     def test_mirrored_centroid_rejects(self):
         self.measurement["metrics"]["centroid_mm"]["x"] *= -1
         with self.assertRaisesRegex(ValueError, "centroid"):

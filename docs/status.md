@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## R13 旋转切除作用范围诊断
+
+工作站上 61a0ec2c 仅切换 Merge 后得到 RevCut，角度为 90°，FeatureScope 读回 true，与请求的 false 不符。未保存，CAD 正常退出，监督任务失败。下一轮仅在原选择访问内记录作用实体数量、数组与目标的双向身份，以及轴的身份和端点。即使身份一致，原定义校验仍拒绝。公开创建继续关闭。
+
 ## 2026-12-15 · R13 轮廓复核完成，选体对照待执行
 
 `73cc08f6` 的冻结母体只读复核确认单闭环、四线一一归属及单一区域，源文件和副本摘要未变。仅准备[第 20 参数独立对照](design/revcut-candidate.md#自动选体对照)，尚无该对照工作站结果。原切除 NULL 及只读选择类型不符的历史失败保留，公开写入保持关闭。
