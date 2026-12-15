@@ -1,7 +1,7 @@
 """Private one-variable R13 control. Never invoked by product or CLI.
 
 Run once under external CAD ownership, on an independent writable copy of the
-approved, topology-checked part. Only UseAutoSelect differs from the NULL case.
+approved, topology-checked part. Only Merge differs from the 570f6e18 NULL case.
 Do not switch the axis, alter direction, retry, save, or infer qualification.
 """
 from contextlib import redirect_stderr
@@ -45,7 +45,7 @@ def fixed_arguments(constants):
     return (True, True, False, True, False, False,
             constants["swEndCondBlind"], constants["swEndCondBlind"], math.pi / 2, 0.0,
             False, False, 0.0, 0.0, constants["swThinWallOneDirection"], 0.0, 0.0,
-            False, False, True)
+            True, False, True)
 
 
 def check_selection(app, manager, profile, axis, report):
@@ -93,7 +93,7 @@ def once(app, doc, profile, axis, constants, root, report):
         feature = native_call("revcut-auto", "FeatureRevolve2", lambda: feature_manager.FeatureRevolve2(*args))
         report["mutation"]["creation_returned"] = feature is not None
         stock.record(root / "return.json", report["mutation"])
-        require(feature is not None, "FeatureRevolve2 returned NULL with UseAutoSelect enabled")
+        require(feature is not None, "FeatureRevolve2 returned NULL with Merge and UseAutoSelect enabled")
         report["feature"] = dict(kind=get(feature, "GetTypeName2"), name=get(feature, "Name"))
         require(report["feature"]["kind"] == "RevCut" and type(report["feature"]["name"]) is str and
                 report["feature"]["name"].strip(), "not a named RevCut")
@@ -126,8 +126,8 @@ def run(app, root, *, source):
     require(root.is_dir() and not root.is_symlink() and not any(root.iterdir()), "fresh private root required")
     target = root / "copy.SLDPRT"
     report = dict(success=False, native_acceptance=False, full_acceptance_eligible=False,
-                  phase="private-autoselect-control", source_sha256=stock.STOCK_SHA256,
-                  delta=dict(index=20, parameter="UseAutoSelect", before=False, after=True),
+                  phase="private-merge-control", source_sha256=stock.STOCK_SHA256,
+                  delta=dict(index=18, parameter="Merge", before=False, after=True),
                   mutation=dict(attempted=False, creation_returned=False, may_have_changed=False),
                   cleanup_errors=[])
     old = os.environ.get("SWCLI_TRACE_NATIVE_CALLS")

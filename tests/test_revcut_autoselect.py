@@ -81,11 +81,12 @@ class AutoSelectControl(unittest.TestCase):
         self.assertAlmostEqual(result["removed_mm3"], 700*math.pi)
         self.create.assert_called_once()
         baseline = (True, True, False, True, False, False, 0, 0, math.pi/2, 0.,
-                    False, False, 0., 0., 0, 0., 0., False, False, False)
+                    False, False, 0., 0., 0, 0., 0., False, False, True)
         observed = self.create.call_args.args
         self.assertEqual(len(observed), len(baseline))
         self.assertEqual([i for i, (a, b) in enumerate(zip(baseline, observed), 1)
-                          if type(a) is not type(b) or a != b], [20])
+                          if type(a) is not type(b) or a != b], [18])
+        self.assertEqual(result["delta"], dict(index=18, parameter="Merge", before=False, after=True))
         self.assertIs(observed[-1], True)
 
     def test_no_target_fallback(self):
