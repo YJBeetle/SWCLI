@@ -56,7 +56,7 @@ M15 分支新增[镜像 seed 4→6→4 mm 动态传播候选](design/mirror-seed
 分支候选 [V21 增量投影视图](design/projected-view-v21.md)新增既有 Named 前视到对齐上视的公开检查/单次创建入口。原生校准、母移子随和新CAD保存重开待验，不列入已验证主线范围，也不放宽现有独立右视图写入限制。
 
 
-D9 [模型关联尺寸预检](design/drawing-dimension-candidate.md)核对模型边、投影和当前视图。私有样件改宽后标注随动，未验证保存重开和干扰边。公开创建继续拒绝。
+[D9 水平尺寸](design/drawing-dimension-candidate.md)可对指定 2:1 前视图中可见的 10 mm 模型边创建标注。公开 SDK 已验证唯一附着和无数值覆盖。私有样件通过改宽及移动视图检查，未验证保存重开及干扰边。
 
 - 已支持[批处理引用前一步的结果](design/batch-references.md)，仅允许已定义的字段和步骤组合。失败时停止，已完成的写入不会自动撤销。
 - 可离线[检查计划](design/batch-check.md)、[预览草图](design/batch-sketch-preview.md)、[计算双孔板参数](design/plan-plate.md)。离线检查不能证明模型可在 CAD 中生成。
@@ -65,11 +65,11 @@ D9 [模型关联尺寸预检](design/drawing-dimension-candidate.md)核对模型
 
 ## 开发候选（未原生启用）
 
-[S14 两段相切扫描切除](design/tangent-sweep-cut.md)已在私有样件上生成切除。出口轮廓和体积未满足原判据，公开入口在选择前拒绝。
+[S14 两段相切扫描切除](design/tangent-sweep-cut.md)保留严格几何要求，公开写入仍拒绝。离线工程评估以固定样件的拓扑、出口采样和体积联合判断，高级平滑样本通过该评估，保持相切样本缺少解析圆。
 
 ## R13 旋转切除
 
-[R13 旋转切除](design/revcut-candidate.md)已在私有样件核对五层材料分布。原生单体作用范围与预期定义仍有差异，公开入口拒绝创建。
+[R13 旋转切除](design/revcut-candidate.md)限已保存的单圆柱和固定构造轴、矩形轮廓及 90° 角度。公开 SDK 在原生 x64 Windows 上完成创建，包含 30 条射线和 150 个位置的材料核对。全局集合差和实体故障分类仍待验证。
 
 ## 已验证 · P7 偏置面
 
