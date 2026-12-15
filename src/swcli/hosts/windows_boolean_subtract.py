@@ -122,6 +122,12 @@ def _fixture_tree(app, document, main, tool):
     kinds = tuple(kind for _, kind in rows)
     require(kinds[:len(_TEMPLATE)] == _TEMPLATE, "unrecognized B10 standard part template")
     tail = kinds[len(_TEMPLATE):]
+    # SW 33.5 can display the second boss as ICE. Only the tool slot
+    # may use the alias, and its native type must still be a boss.
+    if tail == ("ProfileFeature", "Extrusion", "ProfileFeature", "ICE"):
+        underlying = read(rows[-1][0], "GetTypeName")
+        require(underlying in ("Boss", "Extrusion"), "ICE is not an extrusion")
+        tail = (*tail[:-1], underlying)
     require(tail in (("ProfileFeature", "Extrusion", "ProfileFeature", "Boss"),
                      ("ProfileFeature", "Extrusion", "ProfileFeature", "Extrusion")),
             "expected exactly two sketch/boss pairs")

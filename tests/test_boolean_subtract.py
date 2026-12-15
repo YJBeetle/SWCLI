@@ -168,6 +168,19 @@ class TemplateTests(SubtractFixture):
         self.features[1].GetTypeName2 = "Extrusion"
         self.prepare()
 
+    def test_tool_ice_requires_native_boss(self):
+        self.features[1].GetTypeName2 = "ICE"
+        self.features[1].GetTypeName = "Boss"
+        self.prepare()
+        for wrong in ("Cut", "ICE", "BaseBody", "CombineBodies", None):
+            self.features[1].GetTypeName = wrong
+            self.reject()
+
+    def test_ice_in_template_cannot_alias_metadata(self):
+        self.template[1].GetTypeName2 = "ICE"
+        self.template[1].GetTypeName = "HistoryFolder"
+        self.reject()
+
     def test_reordered_metadata(self):
         self.template[6].GetTypeName2, self.template[7].GetTypeName2 = (
             self.template[7].GetTypeName2, self.template[6].GetTypeName2)
