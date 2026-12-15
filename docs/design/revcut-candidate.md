@@ -114,3 +114,11 @@ Codex 负责后续原生调度、复核、整合与唯一清理。本候选没�
 按既有 [FeatureRevolve2 合同记录](revolve-feature.md)，当前标记已在文档列出的范围内。没有证据支持更换 mark、方向、Merge 或特征范围。原 `observe_rectangle_profile` 核了坐标闭环，并未在冻结样件中实读 [GetSketchContours 和 IsClosed](polygon-sketch.md)。与早期旋转凸台的复合矩形生成路径不同，该母体由四条独立直线生成，原生轮廓和区域能否识别仍需单独观测。
 
 把[只读入口](../../scripts/ci/gate_support/revcut_topology.py)与同目录 `revcut_workstation.py` 一起封装，保持两份脚本的 Git 原始字节。在独占持柄宿主调用 `run(app, root, source=path)`，传入原制样件。仅以只读方式打开等字节副本，不重选、不调用建模、重建或保存。实读闭合轮廓、四个非构造段一一归属、单一区域及外环四条直边端点。原始值写入 `fixture-report.json`，失败仍保留首次异常及关闭结果。即使通过也只排除已检查的轮廓异常，不能证明切除有效。
+
+## 自动选体对照
+
+轮廓复核 ZIP 摘要为 `e73d3052374bcf4f106b206919ff0fed1795a5007ce01b83982f450355ead336`。只读实测一个闭合四线轮廓、一个区域、一个外环，未混入构造轴或对角线，戳 142、clean。Front 上每一点转过角度 θ 后坐标为 (r cos θ, y, −r sin θ)，r ∈ [2, 12] mm、y ∈ [−5, 15] mm。母体半径 15 mm、y ∈ [−10, 20] mm，径向和轴向分别至少留 3 和 5 mm。两种旋向都完整落在实体内部，理论四分之一环去料量均为 700π mm³。方向仍按预先冻结的质心符号核验。
+
+[既有凸台原件摘要](../evidence/revolve-offset-public-vm-2026-12-01.json)覆盖相同平面、轴和截面，120°、无已有实体、IsCut=false、Merge=true。它不检验从已有体中去料时的选体行为。[FeatureRevolve2](https://help.solidworks.com/2024/english/api/sldworksapi/solidworks.interop.sldworks~solidworks.interop.sldworks.ifeaturemanager~featurerevolve2.html) 的第 20 参数控制自动选择受影响的实体，备注只对 UseFeatScope=true 且 UseAutoSelect=false 要求 mark 1。[旧 FeatureRevolveCut](https://help.solidworks.com/2024/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFeatureManager~FeatureRevolveCut.html) 则注明禁用自动选体时须提供目标体。旧接口不能直接推导新接口的结果。[同版本贯穿切除对照](through-all-cut.md)也记录了在 UseFeatScope=false 下自动选体影响范围回读，限于该操作。以上依据只支持检验选体行为这一假设，无法证明原 NULL 由它导致。
+
+[独立入口](../../scripts/ci/gate_support/revcut_autoselect.py) 与原 `revcut_workstation.py` 同目录封装，在单独持柄监督的全新进程执行一次 `run(app, root, source=path)`，仅用原冻结母体的独立可写副本。验证单体、旧戳、mark 0/4、选择类别 9/24 与双向身份。20 参只将 UseAutoSelect 改为 true，不加入 mark 1、保持第 19 参数 false。意图、原生返回和最终记录分别在 `intent.json`、`return.json`、`fixture-report.json`。NULL、抛错或任何检查异常都停止，不试第二组参数。原切除定义与几何断言保持，FeatureScope=true 仍拒绝。不保存，交外层监督回收本次独占宿主；任何结果都不算公开验收。

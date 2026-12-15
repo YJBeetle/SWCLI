@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 · R13 轮廓复核完成，选体对照待执行
+
+`73cc08f6` 的冻结母体只读复核确认单闭环、四线一一归属及单一区域，源文件和副本摘要未变。仅准备[第 20 参数独立对照](design/revcut-candidate.md#自动选体对照)，尚无该对照工作站结果。原切除 NULL 及只读选择类型不符的历史失败保留，公开写入保持关闭。
+
 ## 2026-12-15 · R13 只读轴类别与轮廓观察
 
 `d11eb2e9` 在冻结母体的独立只读副本上发现草图 mark 0/type 9、轴 mark 4/type 24，按顺序及 mark 的双向身份均匹配。诊断期望 type 10，故保留该轮失败。新增[轮廓和区域观察](design/revcut-candidate.md#只读轮廓对照)只读脚本及负控，尚未上机，不重复切除。公开写入仍关闭。

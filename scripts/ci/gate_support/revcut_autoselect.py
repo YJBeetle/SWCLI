@@ -1,0 +1,176 @@
+"""Private one-variable R13 control. Never invoked by product or CLI.
+
+Run once under external CAD ownership, on an independent writable copy of the
+approved, topology-checked part. Only UseAutoSelect differs from the NULL case.
+Do not switch the axis, alter direction, retry, save, or infer qualification.
+"""
+from contextlib import redirect_stderr
+import hashlib
+import importlib.util
+import math
+import os
+from pathlib import Path
+import traceback
+
+from swcli import revcut
+from swcli.hosts.native_trace import native_call, trace_native_request
+from swcli.hosts.windows import _com_value as get
+from swcli.hosts.windows_feature_inspection import _state
+from swcli.hosts.windows_revcut import _single_solid, observe_revcut_definition
+
+
+def require(value, message):
+    if not value:
+        raise RuntimeError(message)
+
+
+helper = Path(__file__).with_name("revcut_workstation.py")
+require(hashlib.sha256(helper.read_bytes()).hexdigest() ==
+        "caa0207133024d3d48058add0c1360b379dc618ab301c35b0209a443617b947e", "unrecognized helper")
+spec = importlib.util.spec_from_file_location("r13_autoselect_stock", helper)
+stock = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(stock)
+
+
+def pair(app, a, b):
+    require(a is not None and b is not None, "missing native object")
+    return [app.IsSame(a, b), app.IsSame(b, a)]
+
+
+def identical(values):
+    return len(values) == 2 and all(type(n) is int and n == 1 for n in values)
+
+
+def fixed_arguments(constants):
+    return (True, True, False, True, False, False,
+            constants["swEndCondBlind"], constants["swEndCondBlind"], math.pi / 2, 0.0,
+            False, False, 0.0, 0.0, constants["swThinWallOneDirection"], 0.0, 0.0,
+            False, False, True)
+
+
+def check_selection(app, manager, profile, axis, report):
+    rows = report["items"] = []
+    for index, mark, expected in ((1, 0, profile), (2, 4, axis)):
+        rows.append(dict(mark=manager.GetSelectedObjectMark(index),
+                         kind=manager.GetSelectedObjectType3(index, -1),
+                         count=manager.GetSelectedObjectCount2(mark),
+                         by_order=pair(app, manager.GetSelectedObject6(index, -1), expected),
+                         by_mark=pair(app, manager.GetSelectedObject6(1, mark), expected)))
+    for row, mark, kind in zip(rows, (0, 4), (9, 24)):
+        # SelectionManager type 24 is the prior stock observation. The definition
+        # GetAxisType has a separate, unchanged expectation in windows_revcut.
+        require(all(type(row[k]) is int and row[k] == v for k, v in (
+            ("mark", mark), ("kind", kind), ("count", 1))) and
+            identical(row["by_order"]) and identical(row["by_mark"]), "selection differs from baseline")
+    count = manager.GetSelectedObjectCount2(-1)
+    require(type(count) is int and count == 2, "unexpected additional body or sketch selection")
+
+
+def once(app, doc, profile, axis, constants, root, report):
+    before = report["before"]
+    target = _single_solid(doc)
+    manager = get(doc, "SelectionManager")
+    count = manager.GetSelectedObjectCount2(-1)
+    require(type(count) is int and count == 0, "occupied selection")
+    try:
+        require(native_call("revcut-auto", "Sketch.Select2", lambda: profile.Select2(False, 0)) is True,
+                "profile selection failed")
+        data = get(manager, "CreateSelectData")
+        data.Mark = 4
+        require(native_call("revcut-auto", "Axis.Select4", lambda: axis.Select4(True, data)) is True,
+                "axis selection failed")
+        check_selection(app, manager, profile, axis, report)
+        state, edit, active = _state(app, doc)
+        report["target_same"] = pair(app, target, _single_solid(doc))
+        require(identical(report["target_same"]) and state == before and edit is None and
+                identical(pair(app, active, doc)) and get(app, "GetDocumentCount") == 1 and
+                stock._running_command(app)["ui_active"] is False, "pre-write state or target changed")
+        args = fixed_arguments(constants)
+        report["arguments"] = args
+        stock.record(root / "intent.json", report)
+        feature_manager = get(doc, "FeatureManager")
+        report["mutation"].update(attempted=True, may_have_changed=True)
+        feature = native_call("revcut-auto", "FeatureRevolve2", lambda: feature_manager.FeatureRevolve2(*args))
+        report["mutation"]["creation_returned"] = feature is not None
+        stock.record(root / "return.json", report["mutation"])
+        require(feature is not None, "FeatureRevolve2 returned NULL with UseAutoSelect enabled")
+        report["feature"] = dict(kind=get(feature, "GetTypeName2"), name=get(feature, "Name"))
+        require(report["feature"]["kind"] == "RevCut" and type(report["feature"]["name"]) is str and
+                report["feature"]["name"].strip(), "not a named RevCut")
+        doc.ClearSelection2(True)
+        definition = report["definition"] = {}
+        observe_revcut_definition(app, doc, feature, axis, constants, definition)
+        require(get(doc, "EditRebuild3") is True, "rebuild failed")
+        _single_solid(doc)
+        health = report["health"] = stock._diagnose_features(doc, 500)
+        require(health["healthy"] is True and health["truncated"] is False, "model diagnostics failed")
+        measured = report["measured"] = stock.measure_part_windows(document=doc)
+        require(measured["ok"] is True, "measurement unavailable")
+        report["removed_mm3"] = revcut.verify_removal(
+            report["preflight"]["measurement"]["metrics"], measured["metrics"])
+    finally:
+        try:
+            doc.ClearSelection2(True)
+            after, edit, active = _state(app, doc)
+            report["after"] = after
+            left = manager.GetSelectedObjectCount2(-1)
+            require(type(left) is int and left == 0 and edit is None and identical(pair(app, active, doc)) and
+                    after["configuration"] == before["configuration"], "selection or focus cleanup")
+        except Exception as exc:
+            report["cleanup_errors"].append(str(exc))
+    require(not report["cleanup_errors"], "cleanup failed")
+
+
+def run(app, root, *, source):
+    root, source = Path(root), Path(source)
+    require(root.is_dir() and not root.is_symlink() and not any(root.iterdir()), "fresh private root required")
+    target = root / "copy.SLDPRT"
+    report = dict(success=False, native_acceptance=False, full_acceptance_eligible=False,
+                  phase="private-autoselect-control", source_sha256=stock.STOCK_SHA256,
+                  delta=dict(index=20, parameter="UseAutoSelect", before=False, after=True),
+                  mutation=dict(attempted=False, creation_returned=False, may_have_changed=False),
+                  cleanup_errors=[])
+    old = os.environ.get("SWCLI_TRACE_NATIVE_CALLS")
+    try:
+        constants = report["constants"] = stock.admit(app)
+        report["pid"] = get(app, "GetProcessID")
+        stock.copy_source(source, stock.STOCK_SHA256, target)
+        stock.record(root / "admission.json", report)
+        os.environ["SWCLI_TRACE_NATIVE_CALLS"] = "1"
+        with (root / "native.jsonl").open("x", encoding="utf-8") as trace, redirect_stderr(trace), \
+                trace_native_request("r13-use-auto-select", "internal.revcut.autoselect"):
+            opened, doc = stock.open_windows_document_with_handle(
+                str(target), app=app, read_only=False, mode="resolved")
+            report["open"] = opened
+            mode = opened["open_mode"]
+            require(opened["ok"] is True and stock.zero(opened, "api_errors", "api_warnings") and
+                    mode["actual"] == "resolved" and mode["actual_read_only"] is False and
+                    mode["view_only"] is False and not mode.get("observation_error") and
+                    Path(get(doc, "GetPathName")).samefile(target), "unexpected model or open mode")
+            before, edit, active = _state(app, doc)
+            report["before"] = before
+            require(before["modified"] is False and before["update_stamp"] == 142 and edit is None and
+                    identical(pair(app, active, doc)) and get(doc, "GetType") == 1 and
+                    list(get(doc, "GetConfigurationNames")) == [before["configuration"]] and
+                    stock._running_command(app)["ui_active"] is False, "not the known idle part")
+            profile = stock.check_document(app, doc, report)
+            sketch = get(profile, "GetSpecificFeature2")
+            require(get(sketch, "Is3D") is False, "not 2D")
+            axis = stock.observe_offset_rectangle_axis(sketch, stock.observe_rectangle_profile(sketch))
+            once(app, doc, profile, axis, constants, root, report)
+            require(stock.sha(source) == stock.sha(target) == stock.STOCK_SHA256, "file drift")
+        report["success"] = True
+        return report
+    except BaseException as exc:
+        report["first_error"] = dict(type=type(exc).__name__, message=str(exc), trace=traceback.format_exc())
+        raise
+    finally:
+        if old is None:
+            os.environ.pop("SWCLI_TRACE_NATIVE_CALLS", None)
+        else:
+            os.environ["SWCLI_TRACE_NATIVE_CALLS"] = old
+        try:
+            report.update(source_after=stock.sha(source), copy_after=stock.sha(target))
+        except Exception as exc:
+            report["cleanup_errors"].append(str(exc))
+        stock.record(root / "fixture-report.json", report)
