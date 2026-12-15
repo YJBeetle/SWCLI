@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 · E22 空白双页原生观察入口（未执行）
+
+私有脚本 `scripts/ci/observe-sheet-edits.py` 只接收监督器已验证的独占隐藏实例与全新目录。工作站 33.5.0 类型库中 ISheet.SetName 接收 BSTR、无返回值，IDrawingDoc.ReorderSheets 接收 VARIANT、返回 BOOL。数组封送暂以 VT_ARRAY | VT_BSTR 做一次观察，实机结果待核。只允许固定双页空白图同字节副本，依次改名、重排、另存。仅在外部核对进程正常退出及保存件摘要后，另起独立宿主只读重开。记录页 ID 是否相同，不据此声称跨进程身份。负控覆盖样件、宿主、模型视图、页替换、返回值、另存警告及重开偏差。
+
+公开写入守卫保持关闭。空白图不覆盖模型视图归属和关联，不能授予产品写入资格。未执行原生、远端 CI 或发布。
+
 ## 2026-12-14 · E22 图页编辑候选（原生更改阻塞）
 
 基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，候选分支 `codex/astra-e22-1214`。[E22 产品说明](design/drawing-sheet-edits.md)及独立合同、Windows 只读前检、CLI/SDK/MCP、负控与 Windows 拒绝 smoke 已实现。仅支持同进程元数据观察与精确 no-op；实际 rename/reorder 固定拒绝，不能视为原生编辑完成或新增菜单覆盖。
