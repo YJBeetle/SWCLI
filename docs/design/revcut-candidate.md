@@ -122,3 +122,18 @@ Codex 负责后续原生调度、复核、整合与唯一清理。本候选没�
 [既有凸台原件摘要](../evidence/revolve-offset-public-vm-2026-12-01.json)覆盖相同平面、轴和截面，120°、无已有实体、IsCut=false、Merge=true。它不检验从已有体中去料时的选体行为。[FeatureRevolve2](https://help.solidworks.com/2024/english/api/sldworksapi/solidworks.interop.sldworks~solidworks.interop.sldworks.ifeaturemanager~featurerevolve2.html) 的第 20 参数控制自动选择受影响的实体，备注只对 UseFeatScope=true 且 UseAutoSelect=false 要求 mark 1。[旧 FeatureRevolveCut](https://help.solidworks.com/2024/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFeatureManager~FeatureRevolveCut.html) 则注明禁用自动选体时须提供目标体。旧接口不能直接推导新接口的结果。[同版本贯穿切除对照](through-all-cut.md)也记录了在 UseFeatScope=false 下自动选体影响范围回读，限于该操作。以上依据只支持检验选体行为这一假设，无法证明原 NULL 由它导致。
 
 [独立入口](../../scripts/ci/gate_support/revcut_autoselect.py) 与原 `revcut_workstation.py` 同目录封装，在单独持柄监督的全新进程执行一次 `run(app, root, source=path)`，仅用原冻结母体的独立可写副本。验证单体、旧戳、mark 0/4、选择类别 9/24 与双向身份。20 参只将 UseAutoSelect 改为 true，不加入 mark 1、保持第 19 参数 false。意图、原生返回和最终记录分别在 `intent.json`、`return.json`、`fixture-report.json`。NULL、抛错或任何检查异常都停止，不试第二组参数。原切除定义与几何断言保持，FeatureScope=true 仍拒绝。不保存，交外层监督回收本次独占宿主；任何结果都不算公开验收。
+
+## 单实体作用范围与轴向采样实测
+
+在 Windows x64、SOLIDWORKS 2025 SP5 的独立副本中，私有脚本按 Merge=true、UseFeatScope=false、UseAutoSelect=true 组合得到 RevCut。与原候选的差异仅用于研究，公开操作仍拒绝。工作站的定义回读 FeatureScope=true、AutoSelect=false，选择访问中计数与数组长度均为 1。唯一实体与原目标双向同一，轴和原构造线双向同一，轴端点与方向一致。严格的 FeatureScope=false 校验仍失败。
+
+在提交 58dcf7e3 上，附加观察没有再次重建或修改特征。母体和切除后实体分别测得 60 和 66 个射线交点。每条射线沿 +Y，从 y = −20 mm 出发，半径取 1、7、13.5 mm，角度从 +X 朝 −Z 依次取 10、45、80、100、135、170、210、260、280、350 度。各射线均核验交点的进入与离开标记、位置和法向。
+
+| Y 高度 (mm) | −7 | −2 | 5 | 12 | 17 |
+|---|---:|---:|---:|---:|---:|
+| 母体内的采样点数 | 30 | 30 | 30 | 30 | 30 |
+| 结果体内的采样点数 | 30 | 27 | 27 | 27 | 30 |
+
+每个中间高度处的三个去料点均位于半径 7 mm 处，角度分别为 10、45、80 度。实测去料量 2199.11485751285 mm³。有限点无法覆盖采样间的微小缺陷。完整截面和集合差、故障实体、保存重开、公开入口仍未验证。
+
+原件 SHA-256 为 `ddda650a09eeeb7d18bc4638d3d786663a9cab7a30e2bc9cd4d64a694d479e49`。模型未保存，源与副本 SHA 未变。CAD 正常退出 0，worker 和外层退出 1。保留原定义拒绝。
