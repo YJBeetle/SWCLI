@@ -136,6 +136,7 @@ class AutoSelectControl(unittest.TestCase):
         self.definition.FeatureScope = True
         self.definition.AutoSelect = False
         self.definition.GetFeatureScopeBodiesCount = 1
+        self.definition.Merge = True
         self.definition.FeatureScopeBodies = [self.body]
         self.definition.ReleaseSelectionAccess = Mock(spec=[])
         with patch.object(windows_revcut, "_dispatch", side_effect=lambda value: value):
@@ -144,7 +145,16 @@ class AutoSelectControl(unittest.TestCase):
         self.definition.AccessSelections.assert_called_once()
         self.definition.ReleaseSelectionAccess.assert_called_once()
         self.create.assert_called_once()
-        definition = json.loads((self.root/"fixture-report.json").read_bytes())["definition"]
+        report = json.loads((self.root/"fixture-report.json").read_bytes())
+        self.assertFalse(report["success"])
+        self.assertTrue(report["static_geometry"]["verified"])
+        self.assertAlmostEqual(report["static_geometry"]["removed_mm3"], 700 * math.pi)
+        definition = report["definition"]
+        for key, wrong in (("count", True), ("same", [1, 0]), ("axis_same", [True, True]),
+                           ("construction", False), ("auto_select", True)):
+            altered = dict(definition, rejected_scope={**definition["rejected_scope"], key: wrong})
+            self.assertFalse(gate.observed_scope_matches(altered))
+        self.assertFalse(gate.observed_scope_matches(dict(definition, cleanup_errors=["release"])))
         self.assertIs(definition["rejected_scope"]["unique_target"], True)
         self.assertEqual(definition["rejected_scope"]["axis_same"], [1, 1])
         self.assertEqual(definition["rejected_scope"]["endpoints_mm"], [[0, -5, 0], [0, 15, 0]])

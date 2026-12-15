@@ -6,6 +6,7 @@ Do not switch the axis, alter direction, retry, save, or infer qualification.
 """
 from contextlib import redirect_stderr
 import hashlib
+import json
 import importlib.util
 import math
 import os
@@ -15,7 +16,7 @@ import traceback
 from swcli import revcut
 from swcli.hosts.native_trace import native_call, trace_native_request
 from swcli.hosts.windows import _com_value as get
-from swcli.hosts.windows_feature_inspection import _state
+from swcli.hosts.windows_feature_inspection import _FeatureError, _state
 from swcli.hosts.windows_revcut import _single_solid, observe_revcut_definition
 
 
@@ -66,6 +67,36 @@ def check_selection(app, manager, profile, axis, report):
     require(type(count) is int and count == 2, "unexpected additional body or sketch selection")
 
 
+def observed_scope_matches(definition):
+    """Only replay the exact typed definition observed on the frozen part."""
+    expected = dict(cleanup_errors=[], angle_rad=math.pi / 2, second_angle_rad=0.0,
+                    reverse=False, kind=0, boss=False, thin=False, axis_type=10,
+                    contour_count=0, feature_scope=True, merge=True,
+                    rejected_scope=dict(unique_target=True, auto_select=False, count=1,
+                                        length=1, same=[1, 1], axis_same=[1, 1],
+                                        construction=True, endpoints_mm=[[0., -5., 0.], [0., 15., 0.]]))
+    return json.dumps(definition, sort_keys=True) == json.dumps(expected, sort_keys=True)
+
+
+def read_rejected_cut(app, doc, before, report):
+    # No rebuild or second selection access. Preserve the original rejection.
+    result = report["static_geometry"] = {"verified": False}
+    state, edit, active = _state(app, doc)
+    require(edit is None and identical(pair(app, active, doc)) and
+            state["configuration"] == before["configuration"] and
+            stock._running_command(app)["ui_active"] is False, "post-cut context changed")
+    _single_solid(doc)
+    result["health"] = health = stock._diagnose_features(doc, 500)
+    require(health["healthy"] is True and health["truncated"] is False, "model diagnostics failed")
+    result["measurement"] = measured = stock.measure_part_windows(document=doc)
+    require(measured["ok"] is True, "measurement unavailable")
+    after, edit, active = _state(app, doc)
+    require(state == after and edit is None and identical(pair(app, active, doc)), "measurement state drift")
+    result["removed_mm3"] = revcut.verify_removal(
+        report["preflight"]["measurement"]["metrics"], measured["metrics"])
+    result["verified"] = True
+
+
 def once(app, doc, profile, axis, constants, root, report):
     before = report["before"]
     target = _single_solid(doc)
@@ -99,8 +130,16 @@ def once(app, doc, profile, axis, constants, root, report):
                 report["feature"]["name"].strip(), "not a named RevCut")
         doc.ClearSelection2(True)
         definition = report["definition"] = {}
-        observe_revcut_definition(app, doc, feature, axis, constants, definition,
-                                  diagnostic_target=target)
+        try:
+            observe_revcut_definition(app, doc, feature, axis, constants, definition,
+                                      diagnostic_target=target)
+        except _FeatureError as exc:
+            try:
+                if exc.code == "RevCutDefinitionMismatch" and observed_scope_matches(definition):
+                    read_rejected_cut(app, doc, before, report)
+            except Exception as diagnostic:
+                report["geometry_error"] = str(diagnostic)
+            raise
         require(get(doc, "EditRebuild3") is True, "rebuild failed")
         _single_solid(doc)
         health = report["health"] = stock._diagnose_features(doc, 500)

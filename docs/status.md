@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## R13 私有静态几何对照
+
+仅在原定义拒绝且所有字段与 000138cf 实测值逐项同类型相等时，补读单实体、健康、体积、表面积和带符号质心。测量前后检查文档状态，不触发额外重建或第二次选择访问。保留首错，不升级原生资格。公开操作不变。
+
 ## R13 旋转切除作用范围实测
 
 在独立 Windows x64 工作站用 `000138cf` 在新副本上取得 90° RevCut。FeatureScope=true，AutoSelect=false，作用实体计数和数组长度均为 1，该实体和原目标双向 IsSame 均为 1。原构造轴也双向匹配，有序端点为 (0, −5, 0)、(0, 15, 0) mm。由于请求作用范围为 false，原检查继续拒绝。未进入重建后几何检查，未保存。CAD 自然退出 0，worker 和外层均为 1。原包 SHA-256 为 `9f199951d5d742dec71b1e6ec17ad1eb03ae7af2dda812a2af3af38a640160b2`。此前两个封包问题均发生在 CAD 启动前。
