@@ -59,6 +59,15 @@ def _trace(root, success_labels, refused_labels):
     return requests
 
 
+def _check_saved_edit(saved, doc, path, stamp):
+    before, after = saved["document"], saved["document_after"]
+    require(saved["action"] == "document.save" and saved["ok"] is True and saved["api_saved"] is True
+            and all(type(saved[k]) is int and saved[k] == 0 for k in ("save_errors", "save_warnings"))
+            and before["document_id"] == doc and before["modified"] is True and after["modified"] is False
+            and all(row["path"] == str(path) and row["type"] == 1 and row["update_stamp"] == stamp
+                    for row in (before, after)), "3 mm native save failed")
+
+
 def writer(root, endpoint, session, cli):
     require(cli("initial", "document", "list")["count"] == 0, "initial documents are not empty")
     client = Clients(root, endpoint, session, cli)
@@ -110,8 +119,7 @@ def writer(root, endpoint, session, cli):
             stale_edge = command("stale-edge", "entity", "inspect", old_edges[0]["entity_id"], "--kind", "edge", *target, expected=1)
             require(stale_edge["error"]["type"] == "EntityReferenceStale", "old topology handle survived")
             saved = command("save-edited", "document", "save", *owned)
-            require(saved["api_saved"] is True and saved["save_errors"] == saved["save_warnings"] == 0
-                    and not saved["document"]["modified"], "3 mm native save failed")
+            _check_saved_edit(saved, doc, path, changed["document"]["update_stamp"])
             sha = digest(path)
             command("close", "document", "close", *owned)
             results.append(dict(route=route, path=str(path), sha256=sha, result=changed))

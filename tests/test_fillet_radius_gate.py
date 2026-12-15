@@ -17,6 +17,17 @@ spec.loader.exec_module(gate)
 
 
 class FilletRadiusGateTests(unittest.TestCase):
+    def test_save_uses_post_save_state(self):
+        path = "case.SLDPRT"
+        before = dict(path=path, type=1, update_stamp=155, modified=True, document_id="d-fixture")
+        after = dict(path=path, type=1, update_stamp=155, modified=False)
+        saved = dict(action="document.save", ok=True, api_saved=True, save_errors=0, save_warnings=0,
+                     document=before, document_after=after)
+        gate._check_saved_edit(saved, "d-fixture", path, 155)
+        for change in (dict(modified=True), dict(update_stamp=156), dict(path="other.SLDPRT")):
+            with self.subTest(change=change), self.assertRaises(Exception):
+                gate._check_saved_edit(dict(saved, document_after=dict(after, **change)), "d-fixture", path, 155)
+
     def test_windows_entry_does_not_dispatch_on_this_platform(self):
         with patch.object(gate.sys, "platform", "linux"), patch.object(gate.host, "run_host") as native:
             with self.assertRaises(Exception):
