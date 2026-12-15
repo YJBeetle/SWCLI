@@ -10,13 +10,14 @@ from .windows import _com_value as get, _error
 from .windows_feature_depth import _running_command
 from .windows_feature_depth_edits import set_extrusion_depth_windows
 from .windows_feature_depth_profiles import prepare_profiled_extrusion_depth_edit_windows_with_definition
-from .windows_feature_inspection import _state, _same
+from .windows_feature_inspection import _state, _same, _types
 from .windows_feature_selections import _healthy, _measurement, _same_geometry
 from .windows_fillets import _chamfer_line, _null_dispatch, _supported_chamfer_host
 from .windows_part_template import _TEMPLATE, check_controls
 from .windows_mirrors import _feature_tree, _identity, _matches_datum
 from .windows_linear_patterns import _BOX_LINES
 from .windows_sketches import _standard_plane
+from .windows_sketch_inspection import _list_features
 from .windows_edge_observation import observe_part_edges_with_handles
 from .windows_entity_observation import observe_part_faces_with_handles
 
@@ -37,15 +38,40 @@ def _tree_unchanged(app, document, original):
         "mirror edit changed feature tree identity/order")
 
 
+# FirstFeature/GetNextFeature supplies only roots. The shared template also
+# contains annotation, lighting and configuration children in depth-first order.
+_TEMPLATE_ROOTS = (
+    "FavoriteFolder", "HistoryFolder", "SelectionSetFolder", "SensorFolder",
+    "DocsFolder", "DetailCabinet", "InkMarkupFolder", "EnvFolder",
+    "SolidBodyFolder", "SurfaceBodyFolder", "CommentsFolder", "EqnFolder",
+    "MaterialFolder", "RefPlane", "RefPlane", "RefPlane", "OriginProfileFeature",
+    "ConfigTableFolder",
+)
+
+
+def _check_template_tree(app, document, roots, tail):
+    require(tail in (
+        ("ProfileFeature", "Extrusion", "ProfileFeature", "Cut", "MirrorPattern"),
+        ("ProfileFeature", "Boss", "ProfileFeature", "Cut", "MirrorPattern"),
+    ), "unknown modeling tail outside M15 fixture")
+    expanded = [(f, _types(f)[1]) for f in _list_features(app, document)]
+    require(tuple(kind for _, kind in expanded) == _TEMPLATE + tail,
+            "unexpected M15 template subfeatures")
+    # A matching type cannot substitute another root of the same kind.
+    root_index = 0
+    for feature, kind in expanded:
+        if root_index < len(roots) and roots[root_index][2] == kind:
+            require(_identity(app, feature, roots[root_index][0]), "M15 root identity mismatch")
+            root_index += 1
+    require(root_index == len(roots), "M15 template root missing")
+    check_controls(app, document, expanded, read=get, require=require, identical=_identity)
+
+
 def targets(app, document, seed, mirror):
     tree = _feature_tree(document)
     kinds = [kind for _, _, kind in tree]
-    if tuple(kinds[:len(_TEMPLATE)]) == _TEMPLATE:
-        require(tuple(kinds[len(_TEMPLATE):]) in (
-            ("ProfileFeature", "Extrusion", "ProfileFeature", "Cut", "MirrorPattern"),
-            ("ProfileFeature", "Boss", "ProfileFeature", "Cut", "MirrorPattern"),
-        ), "unknown modeling tail outside M15 fixture")
-        check_controls(app, document, tree, read=get, require=require, identical=_identity)
+    if tuple(kinds[:len(_TEMPLATE_ROOTS)]) == _TEMPLATE_ROOTS:
+        _check_template_tree(app, document, tree, tuple(kinds[len(_TEMPLATE_ROOTS):]))
     else:
         require(len(tree) <= 100 and all(kind in _FOLDERS or kind in (
             "RefPlane", "OriginProfileFeature", "ProfileFeature", "Boss", "Extrusion", "Cut", "MirrorPattern")

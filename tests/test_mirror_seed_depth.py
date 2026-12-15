@@ -310,28 +310,47 @@ class MirrorNativeEditTests(unittest.TestCase):
 
 class MirrorTreeTests(unittest.TestCase):
     def test_standard_part_template_strict_controls(self):
-        kinds = list(native._TEMPLATE) + ["ProfileFeature", "Extrusion", "ProfileFeature", "Cut", "MirrorPattern"]
-        features = [NS(GetFirstSubFeature=None, GetNextSubFeature=None) for _ in kinds]
-        features[-7].GetFirstSubFeature = features[-6]
+        # Actual 23 roots from document.inspect on a new SW 33.5.0 mirror.
+        roots = ["FavoriteFolder", "HistoryFolder", "SelectionSetFolder", "SensorFolder",
+                 "DocsFolder", "DetailCabinet", "InkMarkupFolder", "EnvFolder",
+                 "SolidBodyFolder", "SurfaceBodyFolder", "CommentsFolder", "EqnFolder",
+                 "MaterialFolder", "RefPlane", "RefPlane", "RefPlane", "OriginProfileFeature",
+                 "ConfigTableFolder", "ProfileFeature", "Extrusion", "ProfileFeature", "ICE", "MirrorPattern"]
+        kinds = list(native._TEMPLATE) + roots[-5:]
+        features = [NS(Name=str(i), GetID=i, GetTypeName2=k, GetTypeName="Cut" if k == "ICE" else k,
+                       GetNextFeature=None, GetFirstSubFeature=None, GetNextSubFeature=None)
+                    for i, k in enumerate(kinds)]
+        root_features = [features[i] for i in (*range(6), 9, 10, *range(16, 26), *range(27, 32))]
+        self.assertEqual([f.GetTypeName2 for f in root_features], roots)
+        for current, following in zip(root_features, root_features[1:]):
+            current.GetNextFeature = following
+        for parent, start, end in ((5, 6, 9), (10, 11, 16), (25, 26, 27)):
+            features[parent].GetFirstSubFeature = features[start]
+            for i in range(start, end-1):
+                features[i].GetNextSubFeature = features[i+1]
         features[-5].GetOwnerFeature = features[-4]
         features[-3].GetOwnerFeature = features[-2]
-        doc = NS(Extension=NS(HasDesignTable=False), GetEquationMgr=NS(GetCount=0))
+        doc = NS(FirstFeature=features[0], Extension=NS(HasDesignTable=False), GetEquationMgr=NS(GetCount=0))
         app = NS(IsSame=lambda a,b: int(a is b))
         def run():
-            tree = [(f, str(i), k) for i,(f,k) in enumerate(zip(features,kinds))]
-            with patch.object(native, "_feature_tree", return_value=tree), patch.object(native, "_standard_plane", return_value=object()):
+            with patch.object(native, "_standard_plane", return_value=object()):
                 return native.targets(app, doc, features[-2], features[-1])
-        self.assertEqual(len(run()[0]), len(kinds))
-        for obj, key, invalid in ((doc.Extension,"HasDesignTable",True), (doc.GetEquationMgr,"GetCount",1),
-                                  (doc.GetEquationMgr,"GetCount",False), (features[-7],"GetFirstSubFeature",object()),
-                                  (features[-6],"GetNextSubFeature",object())):
+        self.assertEqual(len(run()[0]), len(roots))
+        child = NS(GetID=35, GetNextSubFeature=None, GetFirstSubFeature=None, GetTypeName2="Unknown")
+        for obj, key, invalid in ((doc.Extension, "HasDesignTable", True), (doc.GetEquationMgr, "GetCount", 1),
+                                  (doc.GetEquationMgr,"GetCount",False), (features[-7],"GetFirstSubFeature",None),
+                                  (features[-6], "GetNextSubFeature", child),
+                                  (features[-6], "GetFirstSubFeature", child)):
             with patch.object(obj,key,invalid), self.assertRaises(ValueError):
                 run()
-        for i in (4, -3):
-            original, kinds[i] = kinds[i], "Unknown"
-            with self.assertRaises(ValueError):
+        for i in (4, 6, 13, 26, -3):
+            with patch.object(features[i], "GetTypeName2", "Unknown"), self.assertRaises(ValueError):
                 run()
-            kinds[i] = original
+        with patch.object(features[-2], "GetTypeName", "Unknown"), self.assertRaises(ValueError):
+            run()
+        for different in (features[-6], features[1]):
+            with patch.object(app, "IsSame", lambda a, b: int(a is b and a is not different)), self.assertRaises(ValueError):
+                run()
 
     def test_exact_tree_and_wrong_object_unknown_feature_or_datum_refuse(self):
         kinds = ["RefPlane", "RefPlane", "RefPlane", "OriginProfileFeature", "Boss", "Cut", "MirrorPattern"]
