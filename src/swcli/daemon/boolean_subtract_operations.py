@@ -65,6 +65,8 @@ def run(context, values):
                 native.revalidate(app, entry.document, ticket.operands)
                 # Final context check follows the slow COM observation, not before.
                 check_context()
+                b10.require(entry.subtract_ticket is ticket, "preparation superseded", "SubtractTicketStale")
+                ticket.check(values["ticket_id"], binding)
                 ticket.consumed = True
                 if entry.entities is not None:
                     entry.entities.retire_scope()

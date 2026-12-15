@@ -1,9 +1,6 @@
-"""B10 native candidate. The write gate is intentionally CLOSED until N0 review.
+"""B10 fixed-box adapter. Public writes stay closed pending supervised SDK qualification.
 
-Read-only preparation is real native observation, not imported JSON authority.
-The candidate call shape and rollback-domain readback below are NOT calibrated.
-There is no protocol/environment override. Codex must review native evidence and
-change this module before this build can mutate a SOLIDWORKS document.
+No environment, request, witness file or caller-provided switch grants admission.
 """
 from dataclasses import dataclass
 
@@ -20,19 +17,23 @@ from .windows_feature_depth_profiles import _profile
 from .windows_part_template import _TEMPLATE, check_controls
 from .windows_entity_observation import _sequence, _integer, _identical, _geometry
 from .windows_entity_references import capture_verified_reference, resolve_verified_reference
-from .windows_multibody_references import observe_census, confirm_census, _members, _unique_index
+from .windows_multibody_references import (
+    BodyCensus, observe_census, confirm_census, _members, _unique_index,
+)
 from .windows_edge_geometry import observe_edge_geometry
 
 CREATE_ENUM = 15902                 # swBodyOperationType_e.SWBODYCUT
 DEFINITION_ENUM = 1                 # swCombineBodiesOperationType_e.Subtract
 STAGE = "feature-subtract"
+_MANAGER = "{6B39655E-381B-4BD0-89F5-640D48593F15}"
+_DEFINITION = "{526D5A18-6855-411A-9003-7345DD56E5E3}"
 
 
 def require_native_calibration(app):
     # Do not accept a revision string, an environment flag, a caller-provided
     # certificate or an isolated-host assertion as missing native evidence.
     raise contract.SubtractError("SubtractNativeCalibrationRequired",
-        "B10 native SAFEARRAY, rollback role identity and consumption are not calibrated; no write attempted")
+        "B10 public SDK creation is not qualified; no write attempted")
 
 
 @dataclass(frozen=True)
@@ -114,7 +115,9 @@ _ROOT_INDICES = (*range(6), 9, 10, *range(16, 26))
 
 
 def _same_both(app, a, b):
-    return _identical(app, a, b) and _identical(app, b, a)
+    forward = _identical(app, a, b)
+    require(forward == _identical(app, b, a), "asymmetric native identity")
+    return forward
 
 
 def _fixture_tree(app, document, main, tool):
@@ -165,6 +168,21 @@ def _check_box_profile(app, document, boss, sketch, bounds):
             "source rectangle position or dimensions differ")
 
 
+def _check_source(app, document, feature, *, main):
+    detail, definition = _read_exact_extrusion(app, document, feature)
+    d = detail["definition"]
+    require(detail["feature"]["kind"] == "boss-extrude" and d["merge"] is main
+            and d["both_directions"] is (not main) and d["reverse_direction"] is False
+            and d["thin"] is False and d["from_type"] == d["end_condition"] == 0
+            and d["forward_draft"] is False and d["reverse_draft"] is False
+            and close(d["depth_mm"], 10 if main else 12, 1e-6), "source definition mismatch")
+    if not main:
+        end = native_call(STAGE, "GetEndCondition", lambda: definition.GetEndCondition(False))
+        depth = native_call(STAGE, "GetDepth", lambda: definition.GetDepth(False))
+        require(type(end) is int and end == 0 and close(depth, .002, 1e-9),
+                "tool must extend 2 mm behind the front plane")
+
+
 def observe_operands(app, document, main_feature, tool_feature):
     """Bind explicit source features to their entire, distinct native bodies."""
     before, foreground = _idle(app, document)
@@ -178,7 +196,7 @@ def observe_operands(app, document, main_feature, tool_feature):
                                     (tool_feature, contract.TOOL_BOUNDS, contract.TOOL_VOLUME)):
         index = _unique_index(app, feature, sources, "source feature")
         _check_box_profile(app, document, feature, profiles[index], bounds)
-        _read_exact_extrusion(app, document, feature)
+        _check_source(app, document, feature, main=index == 0)
         controls = _controls(app, document, feature)
         require(not any(controls[k] for k in ("has_design_table", "equation_count", "read_only", "view_only",
                                                "suppressed", "frozen", "rolled_back")), "source controls are unsupported")
@@ -208,91 +226,156 @@ def revalidate(app, document, original):
             "document scope changed", "SubtractTicketStale")
     extension = read(document, "Extension")
     for old, new, ref in zip(original.bodies, current.bodies, original.references):
-        require(_identical(app, old, new) and _identical(app, resolve_verified_reference(extension, ref), new),
+        require(_same_both(app, old, new) and _same_both(app, resolve_verified_reference(extension, ref), new),
                 "role body identity changed", "SubtractTicketStale")
     confirm_census(app, original.census, current.census)
     return current
 
 
 def _tool_array(tool):
-    # Candidate only. N0 must verify this exact dispatch-array shape; never retry
-    # with an alternate shape after an exception from InsertCombineFeature.
     import pythoncom
     from win32com.client import VARIANT
     return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (tool,))
 
 
+def _dispatch(obj, iid):
+    import pythoncom
+    from pywintypes import IID
+    from win32com.client.dynamic import DumbDispatch
+
+    raw = native_call(STAGE, "QueryInterface", lambda: obj._oleobj_.QueryInterface(
+        IID(iid), pythoncom.IID_IDispatch))
+    require(raw is not None, "required dispatch interface is unavailable")
+    wrapped = DumbDispatch(raw)
+    if iid == _MANAGER:
+        wrapped._FlagAsMethod("InsertCombineFeature")
+    else:
+        wrapped._FlagAsMethod("AccessSelections")
+        wrapped._FlagAsMethod("ReleaseSelectionAccess")
+    return wrapped
+
+
+def _verify_role(app, observed, source, resolved, solids, bounds):
+    require(_same_both(app, observed, resolved), "rollback role reference mismatch")
+    hits = [i for i, body in enumerate(solids) if _same_both(app, observed, body)]
+    require(len(hits) == 1, "rollback body is absent or duplicated")
+    row = BodyCensus(observed, _members(app, observed, "Face", 6), _members(app, observed, "Edge", 12))
+    faces = _sequence(read(source, "GetFaces"), "rollback source faces")
+    require(len(faces) == 6 and all(_same_both(app, read(f, "GetBody"), observed) for f in faces),
+            "rollback source dependency mismatch")
+    membership = [[i for i, candidate in enumerate(row.faces) if _same_both(app, f, candidate)]
+                  for f in faces]
+    require(sorted(membership) == [[i] for i in range(6)], "incomplete rollback face membership")
+    _shape(app, row, contract.box_faces(bounds), contract.box_edges(bounds))
+    if bounds == contract.MAIN_BOUNDS:
+        _properties(observed, contract.MAIN_VOLUME, 3800., (20., 15., 5.))
+    else:
+        _properties(observed, contract.TOOL_VOLUME, 488., (16., 11., 5.))
+    return hits[0]
+
+
+def _expect_state(app, document, operands, delta):
+    # On the unsaved result, insertion advances 5, access and release 1 each.
+    # A reopened copy is a different observation domain and is not admitted.
+    actual, _, foreground = _state(app, document)
+    expected = dict(operands.state, modified=True, update_stamp=operands.state["update_stamp"] + delta)
+    require(actual == expected and _same_both(app, foreground, operands.foreground)
+            and read(document, "IsOpenedReadOnly") is False and read(document, "IsOpenedViewOnly") is False,
+            "unexpected combine state or update stamp")
+    return actual
+
+
 def observe_definition(app, document, feature, operands, cleanup_errors):
     from .windows_fillets import _null_dispatch
     require(read(feature, "GetTypeName2") == "CombineBodies", "native feature is not CombineBodies")
-    definition = read(feature, "GetDefinition")
-    require(definition is not None, "combine definition missing")
-    primary = None
+    raw = read(feature, "GetDefinition")
+    require(raw is not None, "combine definition missing")
+    definition = _dispatch(raw, _DEFINITION)
+    null = _null_dispatch()
+    _expect_state(app, document, operands, 5)
     try:
-        # Release even after a false/raising AccessSelections: rollback may have started.
-        require(native_call(STAGE, "AccessSelections", lambda: definition.AccessSelections(document, _null_dispatch())) is True,
+        require(native_call(STAGE, "AccessSelections", lambda: definition.AccessSelections(document, null)) is True,
                 "combine selection access failed")
+        _expect_state(app, document, operands, 6)
         operation = read(definition, "OperationType")
         require(type(operation) is int and operation == DEFINITION_ENUM, "wrong definition enum")
+        main = read(definition, "MainBody")
         tools = _sequence(read(definition, "BodiesToCombine"), "combine tools")
-        require(len(tools) == 1, "definition tool count differs")
+        require(main is not None and len(tools) == 1 and not _same_both(app, main, tools[0]),
+                "missing, repeated or aliased operands")
+        solids = _sequence(document.GetBodies2(0, False), "rollback solids")
+        require(len(solids) == 2 and not _sequence(document.GetBodies2(1, False), "rollback sheets"),
+                "unexpected rollback body census")
         extension = read(document, "Extension")
-        for observed, ref, source in zip((read(definition, "MainBody"), tools[0]), operands.references, operands.features):
-            resolved = resolve_verified_reference(extension, ref)
-            require(_identical(app, observed, resolved), "rollback role reference mismatch")
-            source_faces = _sequence(read(source, "GetFaces"), "rollback source faces")
-            require(len(source_faces) == 6 and all(_identical(app, read(face, "GetBody"), observed) for face in source_faces),
-                    "rollback source dependency mismatch")
-    except Exception as error:
-        primary = error
+        seen = set()
+        for i, (observed, bounds) in enumerate(((main, contract.MAIN_BOUNDS), (tools[0], contract.TOOL_BOUNDS))):
+            resolved = resolve_verified_reference(extension, operands.references[i])
+            seen.add(_verify_role(app, observed, operands.features[i], resolved, solids, bounds))
+        require(len(seen) == 2, "ambiguous rollback roles")
+        _expect_state(app, document, operands, 6)
     finally:
+        # Failed/raising access can still have started rollback. Never retry.
         try:
-            native_call(STAGE, "ReleaseSelectionAccess", lambda: read(definition, "ReleaseSelectionAccess"))
+            returned = native_call(STAGE, "ReleaseSelectionAccess", lambda: read(definition, "ReleaseSelectionAccess"))
+            require(returned is None, "unexpected release result")
+            _expect_state(app, document, operands, 7)
+            require(read(feature, "IsRolledBack") is False, "feature remains rolled back")
         except Exception as error:
             cleanup_errors.append(dict(type=type(error).__name__, message=str(error)))
-    if primary is not None:
-        raise primary
     require(not cleanup_errors, "selection access restoration failed")
 
 
-def create_candidate(app, document, operands, *, commit, mutation, cleanup_errors, on_returned):
-    """Real one-shot implementation, unreachable until source-reviewed calibration.
+def _result_body(document):
+    solids = _sequence(document.GetBodies2(0, False), "result solids")
+    require(len(solids) == 1 and not _sequence(document.GetBodies2(1, False), "result sheets"),
+            "tools were not consumed into one active result")
+    body, = solids
+    require(read(body, "Visible") is True, "result body hidden")
+    _properties(body, contract.RESULT_VOLUME, 3984., (121/6, 91/6, 5.))
+    return body
 
-    Geometry below is bounded readback, not a general CSG equivalence proof or a
-    substitute for the independently recorded B10 native B-rep/reopen oracle.
-    """
+
+def create_candidate(app, document, operands, *, commit, mutation, cleanup_errors, on_returned):
+    """One shot on the verified two-box fixture. No public admission yet."""
     require_native_calibration(app)
     tools = _tool_array(operands.bodies[1])
-    manager = read(document, "FeatureManager")
-    require(manager is not None, "feature manager unavailable")
-    revalidate(app, document, operands)
-    commit()  # recheck lease/stamp/identity and irreversibly retire all old handles
+    require(type(tools.varianttype) is int and tools.varianttype == 0x2009, "wrong dispatch SAFEARRAY type")
+    rows = _sequence(tools.value, "tool array")
+    require(len(rows) == 1 and _same_both(app, rows[0], operands.bodies[1]), "tool array role changed")
+    manager = _dispatch(read(document, "FeatureManager"), _MANAGER)
+    extension = read(document, "Extension")
+    refs = [capture_verified_reference(app, extension, item) for item in operands.features]
+    require(len(set([*refs, *operands.references])) == 4, "ambiguous source references")
+    commit()  # final native revalidation and irrevocable ticket retirement
     mutation.update(attempted=True, may_have_changed=True)
     feature = native_call(STAGE, "InsertCombineFeature", lambda:
                           manager.InsertCombineFeature(CREATE_ENUM, operands.bodies[0], tools))
     require(feature is not None, "InsertCombineFeature returned null", "SubtractCreationFailed")
     mutation["creation_returned"] = True
     on_returned(feature)
+    _expect_state(app, document, operands, 5)
+    refs.append(capture_verified_reference(app, extension, feature))
+    require(len(set([*refs, *operands.references])) == 5, "ambiguous result reference")
+    _result_body(document)
     observe_definition(app, document, feature, operands, cleanup_errors)
+    require(_idle(app, document)[0] == _expect_state(app, document, operands, 7), "restored context differs")
     require(native_call(STAGE, "EditRebuild3", lambda: read(document, "EditRebuild3")) is True,
             "combine rebuild failed", "SubtractVerificationFailed")
+    _expect_state(app, document, operands, 7)
     diagnostics = _diagnose_features(document, 200)
     require(diagnostics["healthy"] is True and diagnostics["truncated"] is False and
             diagnostics["issue_count"] == 0, "combine diagnostics are unhealthy or incomplete")
-    solids = _sequence(document.GetBodies2(0, False), "final solids")
-    require(len(solids) == 1 and not _sequence(document.GetBodies2(1, False), "final sheets"),
-            "tools were not consumed into one active result")
-    body, = solids
-    require(read(body, "Visible") is True, "result body hidden")
-    from .windows_multibody_references import BodyCensus
+    body = _result_body(document)
     row = BodyCensus(body, _members(app, body, "Face", 10), _members(app, body, "Edge", 24))
     _shape(app, row, contract.RESULT_FACES, contract.RESULT_EDGES)
-    _properties(body, contract.RESULT_VOLUME, 3984., (121/6, 91/6, 5.))
-    state, active = _idle(app, document)
-    require(state["configuration"] == operands.state["configuration"] and
-            state["update_stamp"] != operands.state["update_stamp"] and state["modified"] is True,
-            "combine final context differs")
     live = tuple(_list_features(app, document))
-    for source in (*operands.features, feature):
-        _unique_index(app, source, live, "retained source or combine feature")
-    return feature, state["update_stamp"]
+    models = [f for f in live if read(f, "GetTypeName2") in ("CombineBodies", "Extrusion", "Boss", "ICE")]
+    require(len(models) == 3 and sum(read(f, "GetTypeName2") == "CombineBodies" for f in models) == 1,
+            "unexpected retained feature set")
+    for item, ref in zip((*operands.features, feature), refs):
+        resolved = resolve_verified_reference(extension, ref)
+        require(_same_both(app, item, resolved) and sum(_same_both(app, item, f) for f in models) == 1,
+                "source or result identity changed")
+    final = _expect_state(app, document, operands, 7)
+    require(_idle(app, document)[0] == final, "final context differs")
+    return feature, final["update_stamp"]

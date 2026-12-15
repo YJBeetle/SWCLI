@@ -52,13 +52,20 @@ class SubtractFixture(unittest.TestCase):
         self.doc.EditRebuild3 = mock.Mock(spec=lambda: None, return_value=True)
         self.install_template()
         self.patch(native, "_running_command", return_value=dict(ui_active=False))
-        self.patch(native, "_read_exact_extrusion", return_value=({}, None))
+        self.patch(native, "_read_exact_extrusion", side_effect=self.extrusion)
         self.controls = {k: False for k in ("has_design_table", "equation_count", "read_only", "view_only", "suppressed", "frozen", "rolled_back")}
         self.patch(native, "_controls", side_effect=lambda *args: dict(self.controls))
         self.patch(native, "_geometry", side_effect=lambda face: face.geometry)
         self.patch(native, "_edge_points", side_effect=lambda edge: edge.points)
         self.patch(native, "_diagnose_features", return_value=dict(healthy=True, truncated=False, issue_count=0))
-        self.patch(native, "_tool_array", side_effect=lambda tool: (tool,))
+        self.array = self.patch(native, "_tool_array", side_effect=lambda tool: Obj(varianttype=0x2009, value=(tool,)))
+        self.dispatch = self.patch(native, "_dispatch", side_effect=lambda obj, iid: obj)
+        for i, item in enumerate([*self.features, self.combine]):
+            item.ref = f"feature-{i}".encode()
+            item.IsRolledBack = False
+            self.objects[item.ref] = item
+        self.definition.AccessSelections.side_effect = self.access
+        self.definition.ReleaseSelectionAccess.side_effect = self.release
         from swcli.hosts import windows_entity_references as refs, windows_fillets
         self.resolve = self.patch(refs, "_resolve_native", side_effect=lambda extension, ref: (self.objects[ref], 0))
         self.patch(windows_fillets, "_null_dispatch", return_value=None)
@@ -108,6 +115,22 @@ class SubtractFixture(unittest.TestCase):
     def patch(self, obj, name, **kwargs):
         return self.stack.enter_context(mock.patch.object(obj, name, **kwargs))
 
+    def extrusion(self, app, document, feature):
+        main = feature is self.features[0]
+        return dict(feature=dict(kind="boss-extrude"), definition=dict(merge=main, both_directions=not main,
+                    reverse_direction=False, thin=False, from_type=0, end_condition=0,
+                    forward_draft=False, reverse_draft=False, depth_mm=10 if main else 12)), Obj(
+                        GetDepth=lambda _: .002, GetEndCondition=lambda _: 0)
+
+    def access(self, doc, component):
+        self.doc.GetUpdateStamp += 1
+        self.bodies[:] = self.original
+        return mock.DEFAULT
+
+    def release(self):
+        self.doc.GetUpdateStamp += 1
+        self.bodies[:] = [self.result_body]
+
     def body(self, label, faces, edges, center, volume, area):
         body = Obj(Visible=True, ref=label.encode(), GetMassProperties=lambda density:
                    tuple(x/1000 for x in center) + (volume/1e9, area/1e6) + (0,)*7)
@@ -128,13 +151,14 @@ class SubtractFixture(unittest.TestCase):
     def do_insert(self, kind, main, tools):
         self.assertEqual(kind, 15902)
         self.assertIs(main, self.original[0])
+        tools = tools.value
         self.assertEqual(len(tools), 1)
         self.assertIs(tools[0], self.original[1])
         self.bodies[:] = [self.result_body]
         self.features[-1].GetNextFeature = self.combine
         self.combine.GetNextFeature = self.combine.GetFirstSubFeature = None
         self.features.append(self.combine)
-        self.doc.GetUpdateStamp = 13
+        self.doc.GetUpdateStamp = 17
         self.doc.GetSaveFlag = True
         return self.combine
 
@@ -624,6 +648,152 @@ class ContractTests(SubtractFixture):
                         parameters=self.roles, request_id="b10-test", **ctx))
             self.assertFalse(result["success"])
             self.assertTrue(result["outcome_unknown"])
+
+
+class AdapterTests(SubtractFixture):
+    def setUp(self):
+        super().setUp()
+        self.allow_synthetic_only()
+
+    def reject_before(self, ticket):
+        result = self.call(ticket)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["mutation"], b10.mutation())
+        self.insert.assert_not_called()
+        self.definition.AccessSelections.assert_not_called()
+        self.assertTrue(self.entry.subtract_ticket.consumed)
+
+    def reject_after(self):
+        result = self.call(self.prepare())
+        self.assertFalse(result["ok"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertNotIn("volume_accounting", result)
+        self.insert.assert_called_once()
+        self.assertTrue(self.entry.subtract_ticket.consumed)
+        return result
+
+    def test_verified_interfaces_order_and_final_stamp(self):
+        result = self.call(self.prepare())
+        self.assertTrue(result["ok"], result)
+        self.assertEqual([item.args[1] for item in self.dispatch.call_args_list],
+                         ["{6B39655E-381B-4BD0-89F5-640D48593F15}", "{526D5A18-6855-411A-9003-7345DD56E5E3}"])
+        self.assertEqual(result["update_stamp"], 19)
+        self.definition.AccessSelections.assert_called_once_with(self.doc, None)
+        self.definition.ReleaseSelectionAccess.assert_called_once()
+        self.doc.EditRebuild3.assert_called_once()
+
+    def test_tool_reverse_extent(self):
+        original = self.extrusion
+        def wrong(app, doc, feature):
+            d, data = original(app, doc, feature)
+            data.GetDepth = lambda _: .003
+            return d, data
+        native._read_exact_extrusion.side_effect = wrong
+        self.assertFalse(self.call()["ok"])
+        self.insert.assert_not_called()
+
+    def test_manager_qi_failure(self):
+        self.dispatch.side_effect = RuntimeError("missing interface")
+        self.reject_before(self.prepare())
+
+    def test_expiry_during_native_recheck(self):
+        token = self.prepare()
+        original = native.revalidate
+        def expire(*args):
+            current = original(*args)
+            self.entry.subtract_ticket.expires = 0.
+            return current
+        self.patch(native, "revalidate", side_effect=expire)
+        self.reject_before(token)
+
+    def test_invalid_variant(self):
+        for code, tools in ((0x200C, self.original[1:]), (0x2009, self.original), (0x2009, self.original[:1])):
+            self.array.side_effect = lambda tool: Obj(varianttype=code, value=tools)
+            self.reject_before(self.prepare())
+
+    def test_definition_qi_failure(self):
+        self.dispatch.side_effect = [self.doc.FeatureManager, RuntimeError("no definition")]
+        self.reject_after()
+        self.definition.AccessSelections.assert_not_called()
+        self.doc.EditRebuild3.assert_not_called()
+
+    def test_rollback_alias(self):
+        self.definition.BodiesToCombine = (self.original[0],)
+        self.reject_after()
+        self.definition.ReleaseSelectionAccess.assert_called_once()
+
+    def test_rollback_null_array(self):
+        self.definition.BodiesToCombine = None
+        self.reject_after()
+        self.definition.ReleaseSelectionAccess.assert_called_once()
+
+    def during_access(self, change):
+        def altered(*args):
+            self.access(*args)
+            change()
+            return True
+        self.definition.AccessSelections.side_effect = altered
+        self.reject_after()
+        self.definition.ReleaseSelectionAccess.assert_called_once()
+        self.doc.EditRebuild3.assert_not_called()
+
+    def test_spectator(self):
+        self.during_access(lambda: self.bodies.append(self.result_body))
+
+    def test_role_ref_replaced(self):
+        self.during_access(lambda: self.objects.update({b"tool": self.original[0]}))
+
+    def test_repeated_source_face(self):
+        self.during_access(lambda: setattr(self.features[1], "GetFaces", [self.original[1].GetFaces[0]] * 6))
+
+    def test_role_geometry_drift(self):
+        self.during_access(lambda: setattr(self.original[1].GetFaces[0], "GetLoopCount", 2))
+
+    def test_rollback_state_drift(self):
+        self.during_access(lambda: setattr(self.doc, "GetUpdateStamp", 22))
+
+    def test_asymmetric_role_identity(self):
+        def change():
+            wrapper = Obj()
+            self.definition.MainBody = wrapper
+            body = self.original[0]
+            self.app.IsSame = lambda a, b: int(a is b or (a is wrapper and b is body))
+        self.during_access(change)
+
+    def test_release_nonvoid(self):
+        def bad():
+            self.release()
+            return False
+        self.definition.ReleaseSelectionAccess.side_effect = bad
+        result = self.reject_after()
+        self.assertIn("unexpected release", result["cleanup_errors"][0]["message"])
+        self.doc.EditRebuild3.assert_not_called()
+
+    def test_release_stamp_drift(self):
+        def drift():
+            self.release()
+            self.doc.GetUpdateStamp += 1
+        self.definition.ReleaseSelectionAccess.side_effect = drift
+        self.assertTrue(self.reject_after()["cleanup_errors"])
+        self.doc.EditRebuild3.assert_not_called()
+
+    def test_rollback_flag_remains(self):
+        self.combine.IsRolledBack = True
+        self.assertTrue(self.reject_after()["cleanup_errors"])
+
+    def test_feature_reference_changed_after_rebuild(self):
+        def substitute():
+            self.objects[self.combine.ref] = Obj()
+            return True
+        self.doc.EditRebuild3.side_effect = substitute
+        self.reject_after()
+
+    def test_rebuild_stamp_drift(self):
+        def drift():
+            self.doc.GetUpdateStamp += 1
+            return True
+        self.doc.EditRebuild3.side_effect = drift
+        self.reject_after()
 
 
 if __name__ == "__main__":

@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 · B10 固定双体 SDK 候选
+
+基线 `bdbdc92f`。已复核[私有原件和限制](design/boolean-subtract-candidate.md)，将 COM 接口、工具数组、两角色原始引用、回滚与释放戳、几何及消费结果核对纳入候选代码。当前普通构建始终拒绝创建，尚待独立受监督 SDK 验证。未更新菜单覆盖，未发布。
+
 ## 2026-12-14 · B10 开发候选（未原生准入）
 
 基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，隔离候选分支 `codex/astra-b10-1214`。本对话独立实现，[产品候选与验收边界](design/boolean-subtract-candidate.md)包括 CLI/SDK/MCP 两项操作、原生角色观察、短期单次票据、一次创建候选链、失败回执保真和 Windows 守卫专项。公共接线最小化；Codex 负责原生调度、独立复核、整合和唯一清理。
