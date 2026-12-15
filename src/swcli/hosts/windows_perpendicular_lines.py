@@ -102,6 +102,36 @@ def _strict_relation_fallback(app, sketch, entity, role, objects):
                 "persistent reference did not resolve to the unique original line")
 
 
+def _canonical_inspection_lines(app, sketch, lines, enumerated):
+    """Anchor both fresh enumeration wrappers to uniquely resolved native lines.
+
+    This is only used for independent inspection, which has no creation-time
+    handles.  A local ID or geometry match selects a candidate; it never proves
+    its identity.  Every enumerated wrapper and canonical object must round
+    trip independently and preserve the exact ordered endpoint identities.
+    """
+    require(set(lines) == set(enumerated) == set(SEEDS), "unexpected inspection line roles")
+    document = read(app, "ActiveDoc")
+    require(document is not None, "active document unavailable")
+    extension = read(document, "Extension")
+    require(extension is not None, "document extension unavailable")
+    canonical = {role: _persist_resolved(extension, enumerated[role]) for role in SEEDS}
+    require(all(value is not None for value in canonical.values()), "canonical line unavailable")
+    a, b = (canonical[role] for role in SEEDS)
+    require(_identity_pair(app, a, b) == (0, 0), "canonical lines are not uniquely distinct")
+    for role in SEEDS:
+        require(_line(app, sketch, canonical[role]) == lines[role], "canonical line snapshot changed")
+        _strict_relation_fallback(app, sketch, enumerated[role], role, canonical)
+    # A complete two-line graph has four distinct native endpoints, including
+    # cross-line pairs.  IDs and equal coordinates cannot substitute for this.
+    endpoints = [[read(canonical[role], member) for member in ("GetStartPoint2", "GetEndPoint2")]
+                 for role in SEEDS]
+    for first in endpoints[0]:
+        for second in endpoints[1]:
+            require(_identity_pair(app, first, second) == (0, 0), "cross-line endpoint identity changed")
+    return canonical
+
+
 def relation_pair(app, sketch, relation, lines, objects, *, prove_refs=False):
     require(_integer(relation, "GetRelationType") == KIND
             and read(relation, "Suppressed") is False
@@ -213,6 +243,11 @@ def observe(app, sketch, solved, evidence, *, original=None, reference=None, ret
         relation = _dispatch(relations[0])
         prove_refs = False
         require(value <= COS_TOL, "binary relation did not solve perpendicular geometry")
+        if original is None and phase == "part-observation":
+            objects = _canonical_inspection_lines(app, sketch, lines, objects)
+            # Both relation arrays, including direct IsSame=1, must each carry
+            # independently resolvable references to the same unique lines.
+            prove_refs = True
         if returned is not None:
             codes = (
                 native_call(STAGE, "ReturnedRelation.IsSame.forward", lambda: app.IsSame(returned, relation)),

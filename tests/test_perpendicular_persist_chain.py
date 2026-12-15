@@ -22,7 +22,14 @@ class PersistentRelationIdentityTests(unittest.TestCase):
         self.lines = {k: native._line(self.f.app, self.f.sketch, v) for k, v in self.objects.items()}
         self.refs = {id(self.a): b"a", id(self.b): b"b", id(self.ca): b"a", id(self.cb): b"b"}
         self.f.document.Extension.GetPersistReference3 = lambda obj: self.refs[id(obj)]
-        self.stack.enter_context(mock.patch.object(native, "resolve_verified_reference", side_effect=lambda ext, ref: self.a if ref == b"a" else self.b))
+        def resolve(ext, obj):
+            reference = native._reference_bytes(ext.GetPersistReference3(obj))
+            if reference == b"a":
+                return self.a
+            if reference == b"b":
+                return self.b
+            raise ValueError("unknown reference")
+        self.stack.enter_context(mock.patch.object(native, "_persist_resolved", side_effect=resolve))
     def check(self):
         return native.relation_pair(self.f.app, self.f.sketch, self.relation, self.lines, self.objects)
     def test_closed_sketch_proxy_must_resolve_to_the_original(self):
@@ -60,7 +67,7 @@ class PersistentRelationIdentityTests(unittest.TestCase):
         self.relation.GetDefinitionEntities2 = (self.ca, self.ca)
         with self.assertRaises(Exception): self.check()
     def test_unavailable_resolution_and_ambiguous_original(self):
-        with mock.patch.object(native, "resolve_verified_reference", side_effect=RuntimeError("unknown status")):
+        with mock.patch.object(native, "_persist_resolved", side_effect=RuntimeError("unknown status")):
             with self.assertRaisesRegex(ValueError, "unknown status"): self.check()
         original = self.f.app.IsSame
         def same(x, y):
@@ -148,3 +155,75 @@ class OriginalLineDiagnosticTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "identity changed"):
             native._check_original_line(app, "line_a", ((1, 3), False, ()), a,
                                         {"line_a": (line, a)}, "active-sketch")
+
+class IndependentInspectionIdentityTests(unittest.TestCase):
+    """Fake COM controls exercise the complete independent inspection graph."""
+    def run_case(self, corrupt=None):
+        f = Fixture()
+        with f.patches():
+            made = f.issue()
+            self.assertTrue(made['ok'], made)
+            originals = tuple(f.lines)
+            enumerated = tuple(NS(**vars(obj)) for obj in originals)
+            entities = tuple(NS(**vars(obj)) for obj in originals)
+            definitions = tuple(NS(**vars(obj)) for obj in originals)
+            f.sketch.segments = list(enumerated)
+            relation = f.relations[0]
+            relation.GetEntities = entities
+            relation.GetDefinitionEntities2 = definitions
+            mapping = {id(obj): originals[index] for group in (originals, enumerated, entities, definitions)
+                       for index, obj in enumerate(group)}
+            if corrupt == 'enum-reference': mapping[id(enumerated[0])] = originals[1]
+            if corrupt == 'entity-reference': mapping[id(entities[0])] = originals[1]
+            if corrupt == 'definition-reference': mapping[id(definitions[1])] = originals[0]
+            if corrupt == 'missing-reference': mapping.pop(id(definitions[0]))
+            if corrupt == 'foreign-sketch': definitions[1].GetSketch = object()
+            if corrupt == 'wrong-endpoint': entities[0].GetStartPoint2 = NS(**vars(originals[0].GetStartPoint2))
+            if corrupt == 'duplicate-relation': relation.GetDefinitionEntities2 = (definitions[0], definitions[0])
+            if corrupt == 'duplicate-canonical': mapping[id(enumerated[1])] = originals[0]
+            if corrupt == 'line-type': entities[1].GetType = 1
+            original_same = f.app.IsSame
+            if corrupt == 'direct-match-wrong-reference':
+                mapping[id(entities[0])] = originals[1]
+                def same(a, b):
+                    if (a is entities[0] and b is originals[0]) or (b is entities[0] and a is originals[0]):
+                        return 1
+                    return original_same(a, b)
+                f.app.IsSame = same
+            if corrupt == 'unknown-identity':
+                def same(a, b):
+                    if a is originals[0] and b is originals[1]: return 2
+                    return original_same(a, b)
+                f.app.IsSame = same
+            if corrupt == 'asymmetric-endpoint':
+                x, y = originals[0].GetStartPoint2, originals[1].GetStartPoint2
+                def same(a, b):
+                    if a is x and b is y: return 0
+                    if a is y and b is x: return 1
+                    return original_same(a, b)
+                f.app.IsSame = same
+            f.document.IsOpenedReadOnly = True
+            f.document.GetSaveFlag = False
+            f.document.GetPathName = 'G19.SLDPRT'
+            stamp = f.document.GetUpdateStamp
+            def resolve(ext, obj):
+                if id(obj) not in mapping: raise ValueError('missing reference')
+                return mapping[id(obj)]
+            with mock.patch.object(native, '_persist_resolved', side_effect=resolve):
+                result = f.issue(native.INSPECT)
+            self.assertEqual(f.document.GetUpdateStamp, stamp)
+            self.assertFalse(result['modification_may_have_happened'])
+            return result
+
+    def test_independent_inspect_anchors_enumeration_and_both_relation_arrays(self):
+        result = self.run_case()
+        self.assertTrue(result['ok'], result)
+
+    def test_ambiguous_or_foreign_graph_is_refused(self):
+        for corrupt in ('enum-reference', 'entity-reference', 'definition-reference',
+                        'missing-reference', 'foreign-sketch', 'wrong-endpoint',
+                        'duplicate-relation', 'duplicate-canonical', 'line-type',
+                        'unknown-identity', 'asymmetric-endpoint', 'direct-match-wrong-reference'):
+            with self.subTest(corrupt=corrupt):
+                result = self.run_case(corrupt)
+                self.assertFalse(result['ok'], result)

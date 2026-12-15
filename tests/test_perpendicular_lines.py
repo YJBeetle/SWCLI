@@ -100,6 +100,9 @@ class Fixture(UnaryFixture):
             _diagnose_features=lambda *args: dict(healthy=True, truncated=False)))
         stack.enter_context(mock.patch.object(native, "_native_amd64", return_value=True))
         stack.enter_context(mock.patch.object(native, "_variant", side_effect=lambda name, group: group))
+        # Synthetic references resolve to the same canonical fake object. Native
+        # identity behavior is tested separately; this is not CAD evidence.
+        stack.enter_context(mock.patch.object(native, "_persist_resolved", side_effect=lambda extension, entity: entity))
         stack.enter_context(mock.patch.object(native, "_sketch_has_plane",
             side_effect=lambda app, sketch, plane, **kwargs: sketch.front is plane))
         return stack
