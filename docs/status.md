@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 · R13 只读轴类别与轮廓观察
+
+`d11eb2e9` 在冻结母体的独立只读副本上发现草图 mark 0/type 9、轴 mark 4/type 24，按顺序及 mark 的双向身份均匹配。诊断期望 type 10，故保留该轮失败。新增[轮廓和区域观察](design/revcut-candidate.md#只读轮廓对照)只读脚本及负控，尚未上机，不重复切除。公开写入仍关闭。
+
 ## 2026-12-15 · R13 制样成功，私有切除返回空对象
 
 基线 `6029a70d` 在独占 Windows 工作站制样成功。独立进程打开等字节副本后，私有 `FeatureRevolve2` 调用一次返回 NULL。未另存、未重试。详见[只读选择诊断](design/revcut-candidate.md#只读选择诊断)。分支 `codex/r13-selection-audit-1215` 仅增加诊断及离线测试，保留原参数与公开拒绝合同。诊断本身尚未上机。

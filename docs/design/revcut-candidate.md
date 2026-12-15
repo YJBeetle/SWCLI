@@ -106,3 +106,11 @@ Codex 负责后续原生调度、复核、整合与唯一清理。本候选没�
 探针 trace 481、483 分别记录草图与轴选择，484 记录唯一一次 FeatureRevolve2 正常返回。模型回执为 NULL，attempted 和 may_have_changed 为 true，creation_returned 为 false，未另存。CAD 自然退出 0，worker、launcher 退出 1。精确 wheel 的调用表达式与装机 IFeatureManager 的 DISPID 198、20 参数类型逐项核对，无静态错位。按调用路径，mark 0、4 的单向对象核对已过。trace 没有捕捉实际 COM 参数封送、按选择序号的类型或反向身份，不能据此指定 NULL 根因或更改方向、作用域、合并标志。
 
 可在独立宿主用 `run_selection(app, root, source=path)` 对上述制样件的全新只读副本执行选择诊断。仅临时选择相同草图和轴，采集按顺序与按 mark 的类型、数量、双向身份及选择前中后状态，最后恢复空选择，核对源与副本字节。此入口不调用创建、重建或保存。只读模式的诊断结果不能推断可写切除成功。
+
+## 只读轮廓对照
+
+选择诊断原件 SHA-256 为 `10e25807f20157906e87ccf187151520e33d45f2818470ace51178405e349b98`。两项选择 mark 为 0 和 4，各一个，按序及按 mark 均双向匹配，选择前中后戳均为 142。装机 [swSelectType_e](https://help.solidworks.com/2025/English/api/swconst/SOLIDWORKS.Interop.swconst~SOLIDWORKS.Interop.swconst.swSelectType_e.html) 中 24 为 swSelEXTSKETCHSEGS，10 为 swSelSKETCHSEGS。前者为这次选择列表的实值。后者来自历史旋转凸台定义 GetAxisType 的检查。两者不能直接等同，也不能据此次诊断推断切除接受或拒绝该轴。
+
+按既有 [FeatureRevolve2 合同记录](revolve-feature.md)，当前标记已在文档列出的范围内。没有证据支持更换 mark、方向、Merge 或特征范围。原 `observe_rectangle_profile` 核了坐标闭环，并未在冻结样件中实读 [GetSketchContours 和 IsClosed](polygon-sketch.md)。与早期旋转凸台的复合矩形生成路径不同，该母体由四条独立直线生成，原生轮廓和区域能否识别仍需单独观测。
+
+把[只读入口](../../scripts/ci/gate_support/revcut_topology.py)与同目录 `revcut_workstation.py` 一起封装，保持两份脚本的 Git 原始字节。在独占持柄宿主调用 `run(app, root, source=path)`，传入原制样件。仅以只读方式打开等字节副本，不重选、不调用建模、重建或保存。实读闭合轮廓、四个非构造段一一归属、单一区域及外环四条直边端点。原始值写入 `fixture-report.json`，失败仍保留首次异常及关闭结果。即使通过也只排除已检查的轮廓异常，不能证明切除有效。
