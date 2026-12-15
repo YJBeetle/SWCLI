@@ -30,14 +30,14 @@ def _array(value, limit, label):
     return [_dispatch(item) for item in value]
 
 
-def _context(app, doc, count, readonly):
+def _context(app, doc, count, readonly, *, saved_stock=False):
     state, edit, active = _state(app, doc)
     selected = get(doc, "SelectionManager").GetSelectedObjectCount2(-1)
     kind = get(doc, "GetType")
     _check(type(kind) is int and kind == 1 and edit is None and _same_pair(app, active, doc)
            and type(selected) is int and selected == count
            and get(doc, "IsOpenedReadOnly") is readonly and get(doc, "IsOpenedViewOnly") is False
-           and state["modified"] is (not readonly), "wrong part, selection or access mode")
+           and state["modified"] is (not readonly and not saved_stock), "wrong part, selection or access mode")
     return state
 
 
@@ -53,26 +53,26 @@ def _status():
     return VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, -2147483000)
 
 
-def _measure(app, doc, count, readonly):
-    initial = _context(app, doc, count, readonly)
+def _measure(app, doc, count, readonly, *, saved_stock=False):
+    initial = _context(app, doc, count, readonly, saved_stock=saved_stock)
     status = _status()
     ext = get(doc, "Extension")
     values = native_call("sweep-cut", "GetMassProperties2", lambda: ext.GetMassProperties2(2, status, False))
     _check(type(status.value) is int and status.value == 0, "mass status not OK")
     raw = _numbers(values, 13, "document mass properties")
     _check(raw[12] == 2, "mass accuracy mismatch")
-    after = _context(app, doc, count, readonly)
+    after = _context(app, doc, count, readonly, saved_stock=saved_stock)
     _check(after == initial, "mass observation changed document state")
     return dict(accuracy_requested=2, use_selected=False, units="documented metric; volume m3",
                 status=status.value, raw=raw, volume_m3=raw[3], volume_mm3=raw[3]*1e9,
                 reported_accuracy=raw[12], after=after, selection_after=count)
 
 
-def before_mass(app, document):
+def before_mass(app, document, *, saved_stock=False):
     """Call once with both selected sources immediately before creating the cut."""
     try:
-        result = _measure(app, document, 2, False)
-        verify_before(result)
+        result = _measure(app, document, 2, False, saved_stock=saved_stock)
+        verify_before(result, saved_stock=saved_stock)
         return result
     except SweepCutRejected:
         raise
@@ -161,7 +161,7 @@ def _faces(app, body):
     return rows, {role: _port(app, body, ports[role]) for role in ("exit", "entry")}
 
 
-def verify_after(app, document, body, before):
+def verify_after(app, document, body, before, *, saved_stock=False):
     """Check rebuilt cut or, with before=None, a clean part reopened read-only."""
     readonly = before is None
     try:
@@ -174,7 +174,7 @@ def verify_after(app, document, body, before):
         census = dict(initial=initial, after=_context(app, document, 0, readonly),
                       ports=ports, faces=faces)
         result = (evaluate_reopened(census, rings, mass) if readonly
-                  else evaluate_sample(census, rings, before, mass))
+                  else evaluate_sample(census, rings, before, mass, saved_stock=saved_stock))
         outlet = result["outlet"]
         return dict(volume_mm3=result["volume_mm3"], volume_delta_mm3=result["volume_delta_mm3"],
                     design_peak_mm=outlet["design_peak_mm"], residual_peak_mm=outlet["residual_peak_mm"],

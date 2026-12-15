@@ -665,6 +665,8 @@ def _worker_main(
                     )
                     break
                 with trace_native_request(request_id, str(request["operation"])):
+                    if request["operation"] == "feature.sweep-cut" and (not owned_by_daemon or visible):
+                        raise ValueError("sweep cut requires a daemon-owned hidden worker")
                     if request["operation"] in circle_position.OPERATIONS:
                         from ..hosts.windows_positioned_hole import require_position_host
                         require_position_host(app, owned=owned_by_daemon, visible=visible)

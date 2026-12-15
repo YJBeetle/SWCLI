@@ -192,18 +192,18 @@ def _faces(faces):
     return errors
 
 
-def verify_before(before_mass):
-    return verify_volume(_volume(before_mass, 2), BASE_VOLUME)
+def verify_before(before_mass, *, saved_stock=False):
+    return verify_volume(_volume(before_mass, 2, modified=not saved_stock), BASE_VOLUME)
 
 
-def _evaluate(census, rings, before_mass, after_mass, *, reopened):
+def _evaluate(census, rings, before_mass, after_mass, *, reopened, saved_stock=False):
     # A reopened file cannot provide a pre-cut mass. Never manufacture one.
     after = _volume(after_mass, 0, modified=not reopened)
     _check(near(after, AFTER_VOLUME, VOLUME_MM3), "volume outside budget")
     _check(census["initial"] == census["after"] == after_mass["after"], "observation state changed")
     removal_delta = None
     if not reopened:
-        before = verify_before(before_mass)
+        before = verify_before(before_mass, saved_stock=saved_stock)
         _check(near(before-after, REMOVED_VOLUME, VOLUME_MM3), "volume outside budget")
         _check(before_mass["after"]["configuration"] == census["initial"]["configuration"]
                and before_mass["after"]["update_stamp"] < census["initial"]["update_stamp"],
@@ -219,10 +219,10 @@ def _evaluate(census, rings, before_mass, after_mass, *, reopened):
                 removal_delta_mm3=removal_delta)
 
 
-def evaluate_sample(census, rings, before_mass, after_mass):
+def evaluate_sample(census, rings, before_mass, after_mass, *, saved_stock=False):
     """Full writer evidence. A missing before record is always a failure."""
     try:
-        return _evaluate(census, rings, before_mass, after_mass, reopened=False)
+        return _evaluate(census, rings, before_mass, after_mass, reopened=False, saved_stock=saved_stock)
     except (KeyError, TypeError, OverflowError) as exc:
         raise ValueError("incomplete or invalid sample evidence") from exc
 

@@ -143,8 +143,7 @@ def main():
         if args.mode == "contract":
             record.update(local_gate())
         else:
-            public_refusal(args, record)
-            code = 0
+            raise RuntimeError("refusal-only dispatch retired because this operation can now write")
     except Exception as exc:
         record.update(status="FAIL", first_error=dict(type=type(exc).__name__, message=str(exc)))
         code = 1

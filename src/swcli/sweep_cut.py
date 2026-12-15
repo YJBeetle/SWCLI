@@ -1,8 +1,4 @@
-"""S14 bounded two-segment swept-cut contract; no COM or caller supplied oracle.
-
-This is a candidate, not a claim of native acceptance. The Windows adapter has
-no approved native contract yet and refuses before selection or definition creation.
-"""
+"""Fixed S14 swept cut with sampled outlet and high-accuracy volume checks."""
 from __future__ import annotations
 
 import math
@@ -16,7 +12,7 @@ AFTER_VOLUME = BASE_VOLUME - REMOVED_VOLUME
 MINIMUM = (-10.0, 0.0, -10.0)
 MAXIMUM = (30.0, 60.0, 10.0)
 DESCRIPTION = (
-    "Candidate only; native contract unverified, currently refused before selection/creation. "
+    "SOLIDWORKS 2025 SP5 x64, hidden owned worker, clean saved part only. Sampled outlet tolerance 0.003 mm. "
     "Explicit R3 mm circle on the Top origin frame; one Front sketch containing a +Y 20 mm line "
     "(0,0,0)->(0,20,0) followed by a tangent R30 mm 90 degree minor arc, center (30,20,0), "
     "end (30,50,0). One exact solid box [-10,0,-10]..[30,60,10] mm, no other bodies. "
@@ -126,6 +122,21 @@ def preserve_failure(result, exc, *, stage):
     return result
 
 
+def verify_engineering(before, after, evidence):
+    from .sweep_cut_engineering import DESIGN_RADIAL_MM, FIT_MM, VOLUME_MM3
+    verify_volume(before, BASE_VOLUME)
+    removed = number(before) - number(after)
+    require(near(after, AFTER_VOLUME, VOLUME_MM3) and near(removed, REMOVED_VOLUME, VOLUME_MM3),
+            "SweepCutVolumeMismatch", "high-accuracy volume outside budget")
+    require(number(evidence["volume_mm3"]) == after
+            and near(evidence["volume_delta_mm3"], after - AFTER_VOLUME, 1e-9)
+            and 0 <= number(evidence["design_peak_mm"]) <= DESIGN_RADIAL_MM
+            and 0 <= number(evidence["residual_peak_mm"]) <= FIT_MM
+            and near(evidence["fitted_radius_mm"], 3, FIT_MM),
+            "SweepCutReceiptInvalid", "inconsistent sampled geometry")
+    return removed
+
+
 def result_fields():
     """Small independent schema fragment shared by catalog and generated SDK."""
     def obj(properties, required=()):
@@ -138,10 +149,13 @@ def result_fields():
         "IsBossFeature": {"const": False}, "CircularProfile": {"const": False},
         "ThinFeature": {"const": False}, "GetCutSweepOption": {"const": 1},
         "guide_count": {"const": 0},
-        **{k: {"type": "integer"} for k in ("Direction", "TwistControlType", "PathAlignmentType")},
-        **{k: {"type": "boolean"} for k in ("FeatureScope", "AutoSelect")},
+        "Direction": {"const": -1}, "TwistControlType": {"const": 0}, "PathAlignmentType": {"const": 0},
+        "FeatureScope": {"const": True}, "AutoSelect": {"const": False},
+        "AdvancedSmoothing": {"const": True}, "MaintainTangency": {"const": False},
     }
-    fields = {**ids, "fixture": {"const": FIXTURE},
+    engineering = {k: {"type": "number"} for k in (
+        "volume_mm3", "volume_delta_mm3", "design_peak_mm", "residual_peak_mm", "fitted_radius_mm")}
+    fields = {"engineering": obj(engineering, engineering), **ids, "fixture": {"const": FIXTURE},
         "mutation": obj({k: {"type": "boolean"} for k in mutation}, mutation),
         "cleanup_errors": {"type": "array", "items": obj({"stage": {"type": "string"},
                                                           "error": {"type": "string"}}, ("stage", "error"))},
@@ -171,7 +185,7 @@ def validate_result(result):
     require(not mutation["attempted"] or mutation["may_have_changed"],
             "SweepCutReceiptInvalid", "native attempt cannot claim zero possible mutation")
     if result["ok"]:
-        removed = verify_volumes(result["before_volume_mm3"], result["after_volume_mm3"])
+        removed = verify_engineering(result["before_volume_mm3"], result["after_volume_mm3"], result["engineering"])
         require(near(result["removed_volume_mm3"], removed, 1e-4) and
                 near(result["path_length_mm"], PATH_LENGTH),
                 "SweepCutReceiptInvalid", "inconsistent removed volume or path length")

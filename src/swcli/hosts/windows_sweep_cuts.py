@@ -1,12 +1,11 @@
-"""S14 native candidate, deliberately gated pending installation calibration.
-
-No request option, environment variable or external JSON unlocks this writer.
-The private transaction is executable under mock COM tests, but production must
-first gain a reviewed, installation-bound contract in require_native_contract.
-Do not reuse the swept-boss Direction sentinel or Merge property here.
-"""
+"""Bounded single-body swept cut for the tested SOLIDWORKS installation."""
 from __future__ import annotations
 
+from hashlib import sha256
+from pathlib import Path
+
+from .windows_perpendicular_lines import _native_amd64
+from .windows_sweep_engineering import before_mass, verify_after
 from .native_trace import native_call
 from .windows import _com_value, _dispatch
 from .windows_documents import _diagnose_features
@@ -18,27 +17,64 @@ from .windows_sketch_inspection import inspect_sketch_windows, _list_features, _
 from .windows_sketches import _unabsorbed_profile
 from ..sweep_cut import (
     OPERATION, FIXTURE, BASE_VOLUME, MINIMUM, MAXIMUM, SweepCutRejected,
-    failure, require, near, verify_sources, verify_volume, verify_volumes,
+    failure, require, near, verify_sources, verify_volume, verify_engineering,
 )
 
 ROLES = {"profile": 1, "path": 4}
-PENDING_CONTRACT = (
-    "S14 has no reviewed installation-bound native contract: swFmSweepCut and "
-    "swProfileSweep owner/member values; Direction/TwistControlType/PathAlignmentType; "
-    "FeatureScope/AutoSelect and target binding; selection-access restoration; "
-    "independent saved-part readback. Refused before native selection or creation."
-)
+PINS = {
+    "sldworks.tlb": "585e008c1322754e313dfb23d34b681b40fe4664a9c32d2c00f6250cb8741159",
+    "swconst.tlb": "95e36f79890b9dcfb6048218af1f46e2244df60e689a7fba62091e37d47005d6",
+}
+# ISweepFeatureData dispatch ID, invocation kind and return type.
+READS = {
+    "Direction": (46, 2, 3), "TwistControlType": (6, 2, 2),
+    "PathAlignmentType": (37, 2, 3), "FeatureScope": (28, 2, 11),
+    "AutoSelect": (29, 2, 11), "CircularProfile": (44, 2, 11),
+    "ThinFeature": (53, 2, 11), "IsBossFeature": (20, 1, 11),
+    "GetCutSweepOption": (43, 1, 3), "GetGuideCurvesCount": (19, 1, 2),
+    "AdvancedSmoothing": (8, 2, 11),
+}
+DEFAULTS = dict(Direction=-1, TwistControlType=0, PathAlignmentType=0, FeatureScope=True,
+                AutoSelect=True, CircularProfile=False, ThinFeature=False)
 
 
 def require_native_contract(app):
-    """Fail closed until Codex supplies independently reviewed native originals.
+    code = "SweepCutNativeContractUnverified"
+    require(app is not None and _native_amd64(), code, "native Windows AMD64 required")
+    try:
+        require(_com_value(app, "RevisionNumber") == "33.5.0" and _com_value(app, "Visible") is False,
+                code, "hidden SOLIDWORKS 2025 SP5 required")
+        folder = Path(_com_value(app, "GetExecutablePath")).resolve(strict=True)
+        if folder.suffix.lower() == ".exe":
+            folder = folder.parent
+        require(all(sha256((folder / name).read_bytes()).hexdigest() == digest
+                    for name, digest in PINS.items()), code, "unverified sweep type libraries")
+    except (OSError, TypeError, AttributeError) as exc:
+        raise SweepCutRejected(code, "cannot verify local sweep installation") from exc
+    return dict(sweep_cut_id=18, profile_option=1,
+                readback=dict(DEFAULTS, AutoSelect=False, AdvancedSmoothing=True, MaintainTangency=False))
 
-    Returning a dictionary from a user file is NOT a calibration mechanism.
-    A future implementation must bind revision, installed TLB fingerprints and
-    exact owner/member signatures, and contain frozen setters and readbacks.
-    This branch intentionally supplies no guessed values and no production allowlist.
-    """
-    raise SweepCutRejected("SweepCutNativeContractUnverified", PENDING_CONTRACT)
+
+def _read(data, name):
+    if name == "MaintainTangency":
+        return _com_value(data, name)
+    member, kind, vt = READS[name]
+    require(data._oleobj_.GetIDsOfNames(name) == member,
+            "SweepCutDefinitionMismatch", "unexpected sweep member: " + name)
+    return data._oleobj_.InvokeTypes(member, 0, kind, (vt, 0), ())
+
+
+def _configure(data):
+    # IsBossFeature is valid only on the created feature.
+    for name, wanted in DEFAULTS.items():
+        value = _read(data, name)
+        require(type(value) is type(wanted) and value == wanted,
+                "SweepCutDefinitionMismatch", "unexpected default: " + name)
+    require(_read(data, "AdvancedSmoothing") is False and _read(data, "MaintainTangency") is False,
+            "SweepCutDefinitionMismatch", "unexpected smoothing defaults")
+    data._oleobj_.InvokeTypes(8, 0, 4, (24, 0), ((11, 1),), True)
+    require(_read(data, "AdvancedSmoothing") is True and _read(data, "MaintainTangency") is False,
+            "SweepCutDefinitionMismatch", "smoothing was not isolated")
 
 
 def _inventory(document):
@@ -130,12 +166,14 @@ def _exact_source(app, value, source):
     if isinstance(value, (list, tuple)):
         if len(value) != 1:
             return False
-        value = value[0]
+        value = _dispatch(value[0])
     if value is None:
         return False
-    value = _dispatch(value)
-    # Multi-segment paths require the whole exact sketch, not a coincident segment.
-    return _same(app, value, source) or _same(app, value, _com_value(source, "GetSpecificFeature2"))
+    direct = (_same(app, value, source), _same(app, source, value))
+    if direct != (False, False):
+        return direct == (True, True)
+    sketch = _com_value(source, "GetSpecificFeature2")
+    return sketch is not None and _same(app, value, sketch) and _same(app, sketch, value)
 
 
 def observe_definition(app, document, feature, sources, contract, cleanup, body):
@@ -154,11 +192,11 @@ def observe_definition(app, document, feature, sources, contract, cleanup, body)
         expected = {"IsBossFeature": False, "CircularProfile": False, "ThinFeature": False,
                     "GetCutSweepOption": contract["profile_option"], **contract["readback"]}
         for member, want in expected.items():
-            value = _com_value(data, member)
+            value = _read(data, member)
             require(type(value) is type(want) and value == want,
                     "SweepCutDefinitionMismatch", "unverified definition value: " + member)
             evidence[member] = value
-        count = _com_value(data, "GetGuideCurvesCount")
+        count = _read(data, "GetGuideCurvesCount")
         require(type(count) is int and count == 0, "SweepCutDefinitionMismatch", "guides not supported")
         evidence["guide_count"] = count
         # Only selection access exposes the actual scope of the created cut.
@@ -217,6 +255,9 @@ def create_sweep_cut_windows_with_handle(*, app, document, profile, path, expect
         before, edit, foreground = _state(app, document)
         require(before["update_stamp"] == expected_update_stamp,
                 "DocumentUpdateConflict", "part update stamp changed")
+        require(before["modified"] is False and _com_value(document, "GetPathName")
+                and _com_value(app, "GetDocumentCount") == 1,
+                "SweepCutContextUnavailable", "one clean saved stock part required")
         require(not before["editing"] and _same(app, document, foreground),
                 "DocumentNotActive", "exact part must already be active outside sketch edit")
         require(_com_value(document, "IsOpenedReadOnly") is False and _com_value(document, "IsOpenedViewOnly") is False,
@@ -251,18 +292,22 @@ def create_sweep_cut_windows_with_handle(*, app, document, profile, path, expect
         for role, mark in ROLES.items():
             require(call(role + ".Select2", lambda: sources[role].Select2(role == "path", mark)) is True,
                     "SweepCutSelectionFailed", "exact source selection failed")
-        require(selection.GetSelectedObjectCount2(-1) == 2 and all(
-            selection.GetSelectedObjectCount2(mark) == 1 and
-            _exact_source(app, selection.GetSelectedObject6(1, mark), sources[role])
-            for role, mark in ROLES.items()), "SweepCutSelectionMismatch", "marked source roles differ")
+
+        def check_selection():
+            require(selection.GetSelectedObjectCount2(-1) == 2 and all(
+                selection.GetSelectedObjectCount2(mark) == 1 and
+                _exact_source(app, selection.GetSelectedObject6(1, mark), sources[role])
+                for role, mark in ROLES.items()), "SweepCutSelectionMismatch", "marked source roles differ")
+
+        check_selection()
         stage = "create-definition"
         manager = _com_value(document, "FeatureManager")
         data = call("CreateDefinition", lambda: manager.CreateDefinition(contract["sweep_cut_id"]))
         require(data is not None, "SweepCutDefinitionUnavailable", "CreateDefinition(swFmSweepCut) returned null")
-        for member, value in contract["setters"].items():
-            call("definition." + member, lambda: setattr(data, member, value))
-        # No native write has occurred yet. Expired lease/changed target must still refuse.
+        call("definition.AdvancedSmoothing", lambda: _configure(data))
+        mass = before_mass(app, document, saved_stock=True)
         unchanged()
+        check_selection()
         stage = "create-feature"
         result["mutation"].update(attempted=True, may_have_changed=True)
         feature = call("CreateFeature", lambda: manager.CreateFeature(data))
@@ -285,8 +330,14 @@ def create_sweep_cut_windows_with_handle(*, app, document, profile, path, expect
         after_body, after_solid = _inventory(document)
         require(_same(app, after_body, after_solid), "SweepCutBodyConflict", "after-body inventory differs")
         result["solid_body_count"] = 1
-        result["after_volume_mm3"] = _body_volume(after_body)
-        result["removed_volume_mm3"] = verify_volumes(result["before_volume_mm3"], result["after_volume_mm3"])
+        require(_same(app, body, after_body) and _same(app, after_body, body),
+                "SweepCutBodyConflict", "original solid identity changed")
+        sample = verify_after(app, document, after_body, mass, saved_stock=True)
+        result["before_volume_mm3"] = mass["volume_mm3"]
+        result["after_volume_mm3"] = sample["volume_mm3"]
+        result["removed_volume_mm3"] = verify_engineering(
+            result["before_volume_mm3"], result["after_volume_mm3"], sample)
+        result["engineering"] = sample
         final_features = {_feature_id(f): f for f in _list_features(app, document)}
         require(set(final_features) - set(original_features) == {_feature_id(feature)} and
                 set(original_features) <= set(final_features) and all(
