@@ -2484,9 +2484,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
 
 
     if name in drawing_dimension.OPERATIONS:
-        schema["required"].extend(key for key in drawing_dimension.result_fields()[name][0] if key != "observation")
-        if name == drawing_dimension.CREATE:
-            schema["properties"]["ok"] = {"const": False}
+        schema["required"].extend(key for key in drawing_dimension.base_result(name) if key not in ("ok", "action"))
     if name == "drawing.sheet.activate":
         schema["required"].append("mutation")
         schema["else"]["properties"] = {"mutation": {

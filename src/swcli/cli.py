@@ -294,12 +294,12 @@ def build_parser() -> argparse.ArgumentParser:
         projected_parser.add_argument("--json", action="store_true", dest="as_json")
 
     dimension_actions = drawing_commands.add_parser(
-        "dimension", help="D9 model-edge candidate; native creation is disabled").add_subparsers(
+        "dimension", help="Horizontal dimension on a verified Front model edge").add_subparsers(
             dest="drawing_dimension_action", required=True)
     for action in ("preflight", "create"):
         command = dimension_actions.add_parser(action, help=(
             "observe native context only; not association proof" if action == "preflight"
-            else "refuse uncalibrated native creation without touching COM"))
+            else "create the restricted 10 mm dimension at 137,91 mm without saving"))
         command.add_argument("source_document_id")
         for field in ("entity-id", "configuration", "sheet", "view"):
             command.add_argument("--" + field, required=True)
@@ -2877,7 +2877,7 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         print(f"{observation['sheet']} / {observation['view']} / {observation['entity_id']}")
         print("Projected edge endpoints (m):", observation["target_view_points_m"])
         print("Dimension input prompt:", "on" if observation["dimension_input_prompt_enabled"] else "off")
-        print("Read-only check. Dimension creation is disabled and association is unverified.")
+        print("Read-only check. Preflight does not create a dimension; association is unverified.")
     if payload["ok"] and payload["action"] in drawing_view.OPERATIONS:
         print(f"{payload['sheet']} / {payload['view']} (m): {payload['position_m']}")
         if payload["action"] in (drawing_view.SCALE, drawing_view.POSITION):

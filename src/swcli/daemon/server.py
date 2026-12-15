@@ -19,6 +19,7 @@ from ..weldment_contract import WELDMENT_OPERATION
 from ..document_tables import TABLE_WRITE_OPERATIONS
 from .. import assembly_pose
 from .assembly_pose_operations import pose_host
+from .drawing_dimension_operations import dimension_host
 from . import pose_generation, view_generation
 from .. import drawing_dimension, drawing_view, drawing_sheet_edits, projected_view
 from .. import PROTOCOL_VERSION, __version__, circle_position
@@ -623,19 +624,6 @@ def _worker_main(
             command_state_failed = False
             result = None  # Never reuse a previous request's mutation receipt.
             try:
-                if request["operation"] == drawing_dimension.CREATE:
-                    # Uncalibrated D9 writes are rejected before the host probe,
-                    # command-state setters and passive generation recorders.
-                    result = execute_operation(None, drawing_dimension.CREATE, dict(request["parameters"]),
-                        session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
-                        document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
-                        lease_id=request.get("lease_id"))
-                    validate_operation_result(drawing_dimension.CREATE, result)
-                    response = _error_response(request_id, result["error"]["type"], result["error"]["message"],
-                                               duration_ms=(time.monotonic() - started_at) * 1000.0)
-                    response["result"] = result
-                    response_queue.put(response)
-                    continue
                 try:
                     _com_value(app, "RevisionNumber")
                 except Exception as exc:
@@ -692,7 +680,7 @@ def _worker_main(
                             session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
                             document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"), operation=request["operation"])
-                    if request["operation"] in (*drawing_view.OPERATIONS, *projected_view.OPERATIONS, drawing_dimension.PREFLIGHT):
+                    if request["operation"] in (*drawing_view.OPERATIONS, *projected_view.OPERATIONS, *drawing_dimension.OPERATIONS):
                         from ..hosts.windows_document_preferences_guard import require_native_windows
                         require_native_windows()
                         if not owned_by_daemon or visible:
@@ -707,7 +695,8 @@ def _worker_main(
                     if track_pose:
                         generation = pose_generation.pending(getattr(documents, "pose_generation", None), request)
                         documents.pose_generation = None
-                    with native_api_sequence(app, enabled=owned_by_daemon and request["operation"] != drawing_dimension.PREFLIGHT), \
+                    with native_api_sequence(app, enabled=owned_by_daemon and request["operation"] not in drawing_dimension.OPERATIONS), \
+                            dimension_host(app, isolated=owned_by_daemon and not visible), \
                             pose_host(app, isolated=owned_by_daemon and not visible), \
                             step_host_scope(app, isolated=owned_by_daemon and not visible), \
                             open_modes_host_scope(owned_by_daemon):
@@ -723,6 +712,8 @@ def _worker_main(
                             expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"),
                         )
+                        if request["operation"] == drawing_dimension.CREATE:
+                            command_state_failed = any(e.startswith("restore-prompt:") for e in result["cleanup_errors"])
                         if request["operation"] == circle_position.CREATE:
                             command_state_failed = any(
                                 item.get("stage") == "restore-prompt"

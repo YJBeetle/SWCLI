@@ -180,7 +180,7 @@ def projection_context(app, view, points):
     return projected, enabled
 
 
-def _trial_horizontal_dimension(app, drawing, part, view, edge, receipt):
+def _trial_horizontal_dimension(app, drawing, part, view, edge, receipt, *, recheck=None):
     """One unsaved D9 trial on the verified 10 mm fixture. Caller owns prompt restoration."""
     from .windows_rectangle_dimensions import _prompt
 
@@ -213,8 +213,10 @@ def _trial_horizontal_dimension(app, drawing, part, view, edge, receipt):
         extension = _get(part, "Extension")
         match(_dispatch(extension.GetCorrespondingEntity2(selected)), edge)
         ready()
+        if recheck is not None:
+            recheck()
         receipt.update(attempted=True, may_have_changed=True)
-        raw = native_call("drawing-dimension-trial", "AddHorizontalDimension2",
+        raw = native_call("drawing-dimension-create", "AddHorizontalDimension2",
                           lambda: drawing.AddHorizontalDimension2(.137, .091, 0.))
         receipt["creation_returned"] = raw is not None
         require(raw is not None, "missing display dimension")
@@ -240,5 +242,38 @@ def _trial_horizontal_dimension(app, drawing, part, view, edge, receipt):
         except Exception as error:
             receipt["cleanup_error"] = str(error)
             receipt["may_have_changed"] = True
+            if primary is None:
+                raise
+
+
+def write_dimension(app, drawing, part, view, edge, prompt, recheck, result):
+    """Caller owns a hidden worker. Never leave the global input prompt suppressed."""
+    import sys
+    from ..host_processes import solidworks_process_ids
+    from .windows_rectangle_dimensions import _prompt, _INPUT_VALUE_ON_CREATE
+
+    pid = _get(app, "GetProcessID")
+    require(type(pid) is int and pid > 0 and solidworks_process_ids() == [pid], "exclusive SOLIDWORKS required")
+    require(_prompt(app) is prompt, "dimension prompt changed")
+    recheck()
+    receipt = {}
+    try:
+        if prompt:
+            app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, False)
+        _trial_horizontal_dimension(app, drawing, part, view, edge, receipt, recheck=recheck)
+    finally:
+        primary = sys.exc_info()[1]
+        result["mutation"].update(attempted=receipt.get("attempted", False),
+                                  may_have_changed=receipt.get("may_have_changed", False),
+                                  native_succeeded=receipt.get("creation_returned", False))
+        if "cleanup_error" in receipt:
+            result["cleanup_errors"].append("selection: " + receipt["cleanup_error"])
+        try:
+            if prompt:
+                app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, True)
+            require(_prompt(app) is prompt, "dimension prompt not restored")
+        except Exception as exc:
+            result["cleanup_errors"].append("restore-prompt: " + str(exc))
+            result["mutation"]["may_have_changed"] = True
             if primary is None:
                 raise

@@ -947,14 +947,14 @@ DrawingDimensionCreateParameters = DrawingDimensionPreflightParameters
 
 
 class _DrawingDimensionCreateResultRequired(TypedDict):
-    ok: Literal[False]
+    ok: bool
     action: Literal['drawing.dimension.create']
     scope: Literal['front-horizontal-model-edge-candidate-v1']
     ready: Literal[False]
     native_verified: Literal[False]
     association_verified: Literal[False]
     blockers: List[str]
-    mutation: DrawingDimensionPreflightResultMutation
+    mutation: DrawingProjectedViewCreateResultMutation
     cleanup_errors: List[str]
 
 
@@ -963,6 +963,11 @@ class DrawingDimensionCreateResult(_DrawingDimensionCreateResultRequired, total=
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    observation: DrawingDimensionPreflightResultObservation
+    value_m: float
+    attached: Literal[True]
+    override: Literal[False]
+    prompt_restored: Literal[True]
 
 
 DrawingViewInsertParameters = DrawingProjectedViewInspectParameters
