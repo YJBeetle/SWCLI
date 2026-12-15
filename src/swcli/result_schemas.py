@@ -2093,10 +2093,11 @@ _RESULT_FIELDS["dimension.set"] = (
 _RESULT_FIELDS.update(entity_result_fields())
 from .assembly_target_contracts import result_fields as assembly_target_result_fields
 _RESULT_FIELDS.update(assembly_target_result_fields())
-from . import assembly_pose, drawing_view, projected_view
+from . import assembly_pose, drawing_view, boolean_subtract, projected_view
 from . import reference_planes
 _RESULT_FIELDS.update(reference_planes.result_fields())
 _RESULT_FIELDS.update(projected_view.result_fields())
+_RESULT_FIELDS.update(boolean_subtract.result_fields())
 _RESULT_FIELDS.update(drawing_view.result_fields())
 _RESULT_FIELDS.update(assembly_pose.result_fields())
 from .assembly_mate_contracts import (
@@ -2459,6 +2460,9 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name in boolean_subtract.OPERATIONS:
+        boolean_subtract.extend_result_schema(name, schema)
+
     if name in reference_planes.OPERATIONS:
         schema["required"].extend(("mutation", "cleanup_errors"))
         schema["then"]["properties"] = {"cleanup_errors": {"maxItems": 0}}
@@ -4565,6 +4569,11 @@ def validate_operation_result(name: str, result: Any) -> None:
             drawing_view.validate(name, result)
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name in boolean_subtract.OPERATIONS:
+        try:
+            boolean_subtract.validate_result(name, result)
+        except boolean_subtract.SubtractError as error:
+            raise OperationResultInvalid(str(error)) from error
     if name in assembly_pose.OPERATIONS:
         try:
             assembly_pose.validate(name, result)

@@ -125,6 +125,8 @@ class DocumentEntry:
     calibrated_sheet_metal_template: bool = False
     plate_depth_binding: Optional[PlateDepthBinding] = None
     line_length_binding: Optional[LineLengthBinding] = None
+    subtract_ticket: Optional[Any] = None
+
     linear_pattern_edit_binding: Optional[Any] = None
     shell_edit_binding: Optional[Any] = None
     fillet_radius_bindings: Dict[str, Any] = field(default_factory=dict)

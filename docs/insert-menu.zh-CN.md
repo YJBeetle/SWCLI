@@ -32,6 +32,8 @@
 
 ## 操作与限制
 
+- [B10 布尔差候选](design/boolean-subtract-candidate.md)虽有三路入口，原生创建守卫尚未准入，**组合仍不计入覆盖**；上述 14/160、特征 3/31 数字不变。
+
 [V21 增量投影视图](design/projected-view-v21.md)为工程图分支候选，SDK 创建与重开已观察，动态关联待验证；不在本零件菜单统计范围，且不得以便携测试通过增加以上计数。
 
 - [`plane.offset`](design/reference-planes-p7.md) 仅创建 Top 沿 +Y 偏置 30 mm 的基准面。

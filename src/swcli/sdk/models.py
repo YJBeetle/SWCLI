@@ -6992,6 +6992,80 @@ class AssemblyReferenceCompareResult(_AssemblyReferenceCompareResultRequired, to
     correspondence: List[AssemblyReferenceCompareResultCorrespondenceItem]
 
 
+class FeatureSubtractPrepareParameters(TypedDict):
+    main_feature_id: str
+    tool_feature_id: str
+
+
+class _FeatureSubtractPrepareResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.subtract-prepare']
+
+
+class FeatureSubtractPrepareResult(_FeatureSubtractPrepareResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['b10-two-box-subtract-v1']
+    main_feature_id: str
+    tool_feature_id: str
+    native_verified: Literal[False]
+    full_acceptance_eligible: Literal[False]
+    ticket_id: str
+    expires_in_seconds: Literal[60]
+    native_write_enabled: Literal[False]
+    update_stamp: int
+
+
+class FeatureSubtractParameters(TypedDict):
+    main_feature_id: str
+    tool_feature_id: str
+    ticket_id: str
+
+
+class FeatureSubtractResultMutation(TypedDict):
+    attempted: bool
+    may_have_changed: bool
+    creation_returned: bool
+
+
+class FeatureSubtractResultFeature(TypedDict):
+    feature_id: str
+    name: str
+    type: Literal['CombineBodies']
+
+
+class FeatureSubtractResultVolumeAccounting(TypedDict):
+    main_before_mm3: float
+    tool_before_mm3: float
+    main_removed_mm3: float
+    result_mm3: float
+    all_solids_drop_mm3: float
+
+
+class _FeatureSubtractResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.subtract']
+    mutation: FeatureSubtractResultMutation
+    cleanup_errors: List[DrawingViewInsertResultCleanupErrorsItem]
+
+
+class FeatureSubtractResult(_FeatureSubtractResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['b10-two-box-subtract-v1']
+    main_feature_id: str
+    tool_feature_id: str
+    native_verified: Literal[False]
+    full_acceptance_eligible: Literal[False]
+    feature: FeatureSubtractResultFeature
+    update_stamp: int
+    volume_accounting: FeatureSubtractResultVolumeAccounting
+
+
 class PlaneOffsetParameters(TypedDict):
     base_plane: Literal['top']
     distance_mm: Literal[30]

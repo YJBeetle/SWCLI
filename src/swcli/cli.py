@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
-from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view, projected_view, reference_planes
+from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view, boolean_subtract, projected_view, reference_planes
 from .hosts import (
     RENDER_VIEWS,
     doctor_windows_host,
@@ -1121,6 +1121,10 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(chamfer_parser)
     chamfer_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    from .boolean_subtract import add_cli_parsers as add_subtract_parsers
+    add_subtract_parsers(feature_commands, add_document_selector, add_lease_token)
+
+
     shell_edit_parser = feature_commands.add_parser(
         "set-shell-thickness", help="candidate: one generated Shell edit from 2 to 3 mm"
     )
@@ -1467,10 +1471,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "error": {"type": error_type, "message": error_message},
             }
         else:
-            if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS, *projected_view.OPERATIONS, *reference_planes.OPERATIONS):
+            if operation in (*boolean_subtract.OPERATIONS, *assembly_pose.OPERATIONS, *drawing_view.OPERATIONS, *projected_view.OPERATIONS, *reference_planes.OPERATIONS):
                 from .daemon.documents import DEFAULT_SESSION_ID
                 try:
-                    (projected_view if operation in projected_view.OPERATIONS else reference_planes if operation in reference_planes.OPERATIONS else
+                    (boolean_subtract if operation in boolean_subtract.OPERATIONS else projected_view if operation in projected_view.OPERATIONS else reference_planes if operation in reference_planes.OPERATIONS else
                      drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, response, dict(
                         request_id=request_id, parameters=parameters, session_id=args.session or DEFAULT_SESSION_ID,
                         document_id=document_id, expected_update_stamp=expected_update_stamp))
@@ -2165,6 +2169,10 @@ def _typed_operation(
             "feature.mirror", {"feature_id": args.feature_id, "plane": args.plane},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "feature" and args.feature_command in ("subtract-prepare", "subtract"):
+        from .boolean_subtract import cli_request
+        return cli_request(args)
+
     if args.command == "feature" and args.feature_command == "set-shell-thickness":
         return (
             "feature.set-shell-thickness", {"feature_id": args.feature_id, "thickness_mm": args.thickness_mm},

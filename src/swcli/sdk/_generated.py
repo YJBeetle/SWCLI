@@ -1452,6 +1452,23 @@ class FeatureOperations:
         return cast("Response[models.FeatureSimpleHoleInspectResult]", self._client._execute('feature.simple-hole-inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
+    def subtract_prepare(self, *, main_feature_id: str, tool_feature_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSubtractPrepareResult]:
+        """feature.subtract-prepare; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['main_feature_id'] = main_feature_id
+        parameters['tool_feature_id'] = tool_feature_id
+        return cast("Response[models.FeatureSubtractPrepareResult]", self._client._execute('feature.subtract-prepare', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def subtract(self, *, main_feature_id: str, tool_feature_id: str, ticket_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSubtractResult]:
+        """feature.subtract; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['main_feature_id'] = main_feature_id
+        parameters['tool_feature_id'] = tool_feature_id
+        parameters['ticket_id'] = ticket_id
+        return cast("Response[models.FeatureSubtractResult]", self._client._execute('feature.subtract', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class PartOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
