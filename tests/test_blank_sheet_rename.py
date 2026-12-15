@@ -316,6 +316,25 @@ class BlankRename(unittest.TestCase):
             self.assertFalse(r["mutation"]["attempted"])
             self.replace.assert_not_called()
 
+    def test_positive_sheet_identity_required_for_every_tab(self):
+        self.open()
+        for value in (0, 2, False):
+            for tab in self.tabs:
+                def compare(a, b):
+                    return value if a is tab and b is tab else int(a is b)
+                with self.subTest(sid=tab.GetID, compare=value), patch.object(self.app, "IsSame", compare):
+                    self.assertFalse(self.call()["mutation"]["attempted"])
+        self.replace.assert_not_called()
+
+    def test_cross_sheet_comparison_is_not_an_identity_witness(self):
+        def compare(a, b):
+            if (a is self.tabs[0] and b is self.tabs[1]) or (a is self.tabs[1] and b is self.tabs[0]):
+                raise AssertionError("cross-sheet identity unavailable")
+            return int(a is b)
+        with patch.object(self.app, "IsSame", compare):
+            self.open()
+            self.assertTrue(self.call()["ok"])
+
     def test_unrelated_install_cannot_use_the_private_case(self):
         with patch.object(native, "__file__", str(self.root / "user/swcli/hosts/windows_blank_sheet_rename.py")):
             self.open()

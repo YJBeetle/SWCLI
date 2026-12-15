@@ -138,8 +138,19 @@ def _blank(app, doc, sheets):
     require(current is not None and read(current, "GetNextView") is None, "unexpected active view chain")
     matches = [(_same(app, current, v), _same(app, v, current)) for v in views]
     require(sorted(matches) == [(False, False), (True, True)], "ambiguous active sheet view")
-    first, second = sheets.values()
-    require(not _same(app, first, second) and not _same(app, second, first), "duplicate native sheet")
+    # ISheet comparisons between different pages can be unsupported. Require
+    # positive object identity for each independently named, uniquely numbered
+    # sheet instead. Never turn an unsupported IsSame result into inequality.
+    require(len(sheets) == 2, "incomplete native sheet map")
+    names = set()
+    for sid, handle in sheets.items():
+        name = read(handle, "GetName")
+        fresh = native_call("drawing-sheet-edit-read", "IDrawingDoc.Sheet", lambda: doc.Sheet(name))
+        require(read(handle, "GetID") == sid and read(fresh, "GetID") == sid
+                and read(fresh, "GetName") == name and edits.name_key(name) not in names
+                and _same(app, handle, fresh) and _same(app, fresh, handle),
+                "native sheet map changed")
+        names.add(edits.name_key(name))
     extension = read(doc, "Extension")
     _zero(native_call("drawing-sheet-edit-read", "GetOLEObjectCount", lambda: extension.GetOLEObjectCount(0)))
     _zero(read(extension, "NeedsRebuild2"))
