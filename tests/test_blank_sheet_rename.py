@@ -1,5 +1,6 @@
-"""Offline controls for the single pinned active sheet change, with no actual CAD."""
+"""Offline controls for the structurally verified private active sheet change, with no actual CAD."""
 import hashlib
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as Obj
@@ -14,6 +15,10 @@ from swcli.hosts.windows_open_modes import open_modes_host_scope
 from swcli.result_schemas import validate_operation_result, OperationResultInvalid
 
 
+def blank_rows(renamed):
+    return [dict(id=5, name="Sheet1"), dict(id=10, name="E22-Checked" if renamed else "E22-Blank-2")]
+
+
 class BlankRename(unittest.TestCase):
     def setup_context(self, context):
         value = context.__enter__()
@@ -22,16 +27,26 @@ class BlankRename(unittest.TestCase):
 
     def setUp(self):
         self.setup_context(open_modes_host_scope(True))
-        self.path = Path(self.setup_context(TemporaryDirectory())).resolve() / "copy.SLDDRW"
-        self.contents = bytes(26553)
+        parent = Path(self.setup_context(TemporaryDirectory())).resolve()
+        self.setup_context(patch.object(native, "_ROOT", parent))
+        self.root = parent / "v03-e22-struct-writer-123456789012-01"
+        self.path = self.root / "receipt/e22-struct-writer/copy.SLDDRW"
+        self.path.parent.mkdir(parents=True)
+        self.contents = b"synthetic drawing"
+        self.source = self.root / "source.SLDDRW"
+        self.source.write_bytes(self.contents)
         self.path.write_bytes(self.contents)
-        self.setup_context(patch.object(native, "BLANK_SHA256", hashlib.sha256(self.contents).hexdigest()))
+        self.manifest = self.root / "manifest.json"
+        self.manifest.write_text(json.dumps(dict(case="e22-struct-writer", head="1234567890"*4,
+                               files={"source.SLDDRW": hashlib.sha256(self.contents).hexdigest()})))
+        self.setup_context(patch.object(native, "__file__", str(
+            self.root / "v/Lib/site-packages/swcli/hosts/windows_blank_sheet_rename.py")))
         self.setup_context(patch.object(native, "_runtime", return_value=True))
         self.tabs = [Obj(GetID=row["id"], GetName=row["name"], TitleBlock=None,
                          GetTemplateName="", GetTemplateSketch=None,
                          GetProperties2=(6, 13, 1, 1, False, .297, .210, True))
-                     for row in edits.blank_rows(False)]
-        self.views = [Obj(_oleobj_=True, Type=1, GetReferencedModelName="", GetAnnotationCount=0,
+                     for row in blank_rows(False)]
+        self.views = [Obj(_oleobj_=True, Type=1, GetNextView=None, GetReferencedModelName="", GetAnnotationCount=0,
                           GetTableAnnotationCount=0, GetSketchPictureCount=0, GetSketch=Obj(
                               GetSketchBlockInstanceCount=0, GetSketchPictureCount=0,
                               GetSketchSegments=None, GetSketchPoints2=None)) for _ in range(2)]
@@ -40,7 +55,7 @@ class BlankRename(unittest.TestCase):
             IsOpenedViewOnly=False, IsDetailingMode=False, GetSaveFlag=False, GetUpdateStamp=104,
             GetSheetCount=2, GetSheetNames=lambda: tuple(t.GetName for t in self.tabs),
             Sheet=lambda name: next(t for t in self.tabs if t.GetName == name),
-            GetViews=((self.views[1],), (self.views[0],)), GetCurrentSheet=self.tabs[1],
+            GetFirstView=self.views[1], GetViews=((self.views[1],), (self.views[0],)), GetCurrentSheet=self.tabs[1],
             GetEditSheet=True, ActiveDrawingView=None, SketchManager=Obj(ActiveSketch=None),
             SelectionManager=Obj(GetSelectedObjectCount2=lambda _: 0),
             Extension=Obj(GetOLEObjectCount=lambda _: 0, NeedsRebuild2=0))
@@ -50,7 +65,7 @@ class BlankRename(unittest.TestCase):
         self.replace = Mock(side_effect=self.change)
         self.real_bind = native._bind_set_name
         self.bind = self.setup_context(patch.object(native, "_bind_set_name", return_value=self.replace))
-        self.params = dict(expected_sheets=edits.blank_rows(False), expected_current_sheet_id=10,
+        self.params = dict(expected_sheets=blank_rows(False), expected_current_sheet_id=10,
                            sheet_id=10, expected_name="E22-Blank-2", new_name="E22-Checked")
         self.mode = dict(actual="unknown", actual_read_only=False, view_only=False, detailing_mode=False,
                          lightweight_count=0, resolved_count=0, unloaded_count=0)
@@ -81,16 +96,16 @@ class BlankRename(unittest.TestCase):
         result = self.call()
         self.assertTrue(result["ok"], result)
         self.assertTrue(result["changed"] and result["native_write_available"])
-        self.assertEqual(result["scope"], "private-e22-blank-fixed-v1")
+        self.assertEqual(result["scope"], "private-e22-blank-structure-v2")
         self.assertFalse(result["persistence_verified"])
         self.assertEqual(result["update_stamp"], 104)
-        self.assertEqual(result["sheets"], edits.blank_rows(True))
-        self.assertEqual(result["previous_sheets"], edits.blank_rows(False))
+        self.assertEqual(result["sheets"], blank_rows(True))
+        self.assertEqual(result["previous_sheets"], blank_rows(False))
         self.assertEqual(self.path.read_bytes(), self.contents)
         self.replace.assert_called_once_with()
         self.assertIs(self.bind.call_args.args[0], self.tabs[1])
         for delta in (dict(scope=edits.SCOPE), dict(native_write_available=False), dict(current_sheet_id=5),
-                      dict(sheets=edits.blank_rows(False)), dict(persistence_verified=True)):
+                      dict(sheets=blank_rows(False)), dict(persistence_verified=True)):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result(edits.RENAME, dict(result, **delta))
 
@@ -107,10 +122,10 @@ class BlankRename(unittest.TestCase):
 
     def test_only_exact_request_and_no_reorder(self):
         self.open()
-        for p in (dict(self.params, new_name="Other"),
+        for p in (dict(self.params, new_name="Blocked@"),
                   dict(self.params, expected_name="Sheet1", sheet_id=5)):
             self.assertFalse(self.call(params=p)["mutation"]["attempted"])
-        r = self.call(edits.REORDER, dict(expected_sheets=edits.blank_rows(False),
+        r = self.call(edits.REORDER, dict(expected_sheets=blank_rows(False),
                                           expected_current_sheet_id=10, order=[10, 5]))
         self.assertEqual(r["error"]["type"], "DrawingSheetNativeUnverified")
         self.assertFalse(r["mutation"]["attempted"])
@@ -179,7 +194,7 @@ class BlankRename(unittest.TestCase):
 
     def test_lease_invalidated_before_write(self):
         self.open()
-        def expire(sheet):
+        def expire(sheet, name):
             self.docs.release_lease(self.lease, session_id="mine")
             return self.replace
         self.bind.side_effect = expire
@@ -237,11 +252,97 @@ class BlankRename(unittest.TestCase):
         self.replace.side_effect = bumped
         self.assert_write_failure()
 
+    def test_distinct_names_ids_and_first_page_active(self):
+        self.tabs[0].GetID, self.tabs[1].GetID = 37, 91
+        self.tabs[0].GetName, self.tabs[1].GetName = "Front42", "Back_42"
+        self.doc.GetCurrentSheet = self.tabs[0]
+        self.doc.GetFirstView = self.views[0]
+        rows = [dict(id=t.GetID, name=t.GetName) for t in self.tabs]
+        params = dict(expected_sheets=rows, expected_current_sheet_id=37, sheet_id=37,
+                      expected_name="Front42", new_name="Cover-v3")
+        def rename():
+            self.tabs[0].GetName = "Cover-v3"
+            self.doc.GetSaveFlag = True
+        self.replace.side_effect = rename
+        self.open()
+        result = self.call(params=params)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["sheets"], [dict(id=37, name="Cover-v3"), rows[1]])
+        self.assertEqual(result["current_sheet_id"], 37)
+        self.bind.assert_called_once_with(self.tabs[0], "Cover-v3")
+        self.replace.assert_called_once()
+        for sheets in (list(reversed(result["sheets"])), [result["sheets"][0], dict(id=91,name="Other")]):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(edits.RENAME, dict(result, sheets=sheets))
+
+    def test_non_active_line_and_hidden_format_content_refused(self):
+        self.open()
+        for obj, field, value in (
+                (self.views[0].GetSketch, "GetSketchSegments", (Obj(Type=0),)),
+                (self.views[0], "GetSketch", None),
+                (self.tabs[0], "GetTemplateSketch", self.views[0].GetSketch),
+                (self.doc, "GetFirstView", Obj(GetNextView=None)),
+                (self.views[1], "GetNextView", self.views[0]),
+                (self.tabs[0], "GetProperties2", (6,13,True,1,False,.297,.210,True))):
+            with self.subTest(field=field), patch.object(obj, field, value):
+                if field == "GetTemplateSketch":
+                    value.GetSketchSegments = (1,)
+                try:
+                    result = self.call()
+                    self.assertFalse(result["mutation"]["attempted"])
+                finally:
+                    if field == "GetTemplateSketch":
+                        value.GetSketchSegments = None
+        self.replace.assert_not_called()
+
+    def test_negative_packet_cannot_mutate_even_on_unexpected_clean_sample(self):
+        from shutil import move
+        directory = self.root.with_name(self.root.name.replace("writer", "negative"))
+        move(str(self.root), str(directory))
+        self.path = directory / "receipt/e22-struct-negative/copy.SLDDRW"
+        (directory / "receipt/e22-struct-writer").rename(self.path.parent)
+        self.doc.GetPathName = str(self.path)
+        manifest = directory / "manifest.json"
+        manifest.write_text(manifest.read_text().replace("struct-writer", "struct-negative"))
+        with patch.object(native, "__file__", str(
+                directory / "v/Lib/site-packages/swcli/hosts/windows_blank_sheet_rename.py")):
+            self.open()
+            r = self.call()
+            self.assertEqual(r["error"]["message"], "negative fixture unexpectedly admitted")
+            self.assertFalse(r["mutation"]["attempted"])
+            self.views[0].GetSketch.GetSketchSegments = (Obj(Type=0),)
+            r = self.call()
+            self.assertEqual(r["error"]["message"], "drawing sketch content")
+            self.assertFalse(r["mutation"]["attempted"])
+            self.replace.assert_not_called()
+
+    def test_unrelated_install_cannot_use_the_private_case(self):
+        with patch.object(native, "__file__", str(self.root / "user/swcli/hosts/windows_blank_sheet_rename.py")):
+            self.open()
+        self.assertIsNone(self.entry.blank_sheet_binding)
+        self.assertFalse(self.call()["mutation"]["attempted"])
+
+    def test_manifest_and_source_are_bound(self):
+        self.open()
+        old = self.manifest.read_bytes()
+        self.manifest.write_bytes(b"{}")
+        self.assertFalse(self.call()["mutation"]["attempted"])
+        self.manifest.write_bytes(old)
+        self.source.write_bytes(b"changed")
+        self.assertFalse(self.call()["mutation"]["attempted"])
+        self.replace.assert_not_called()
+
+    def test_unexpected_names_and_inventory(self):
+        for name in ("A" * 32, "*A", "01", "x y", "a.b", "中文", "Sheet1", "SHEET1", "e22-BLANK-2"):
+            self.assertFalse(edits.blank_request(dict(self.params, new_name=name)))
+        for rows in (blank_rows(False) + [dict(id=6,name="Tab")], [dict(id=0,name="Tab"),blank_rows(False)[1]]):
+            self.assertFalse(edits.blank_request(dict(self.params, expected_sheets=rows)))
+
     def test_typed_dispatch(self):
         com = Obj(VT_VOID=24, VT_BSTR=8, DISPATCH_METHOD=1, MakeIID=str, IID_IDispatch="dispatch")
         dispatch = Obj(GetIDsOfNames=Mock(return_value=4), InvokeTypes=Mock(return_value=None))
         tab = Obj(_oleobj_=Obj(QueryInterface=Mock(return_value=dispatch)))
         with patch.dict("sys.modules", {"pythoncom": com}):
-            self.real_bind(tab)()
+            self.real_bind(tab, "E22-Checked")()
         tab._oleobj_.QueryInterface.assert_called_once_with(native.SHEET_IID, "dispatch")
         dispatch.InvokeTypes.assert_called_once_with(4, 0, 1, (24, 0), ((8, 1),), "E22-Checked")

@@ -1,6 +1,9 @@
-"""Private fixed-fixture probe only. Do not ship this hash as a product policy."""
+"""Private structural validation for supervised work copies only."""
+from copy import deepcopy
 import ctypes
+import json
 import math
+import re
 from pathlib import Path
 import sysconfig
 
@@ -13,9 +16,41 @@ from .windows_drawing_sheet_edits import WindowsSheetMetadata
 from .windows_feature_inspection import _same
 from .windows_open_modes import _OWNED_HOST
 
-BLANK_SHA256 = "fdccf0b4daeca9ec8186e6984c7803ca073a4d4899fb96902c76d7a2207c0b8f"
 SHEET_IID = "{83A33D80-27C5-11CE-BFD4-00400513BB57}"
 require = edits.require
+
+
+_ROOT = Path(r"C:\Workspace\SWCLI-native-acceptance")
+_CASES = ("e22-struct-writer", "e22-struct-negative")
+
+
+def _private_source(path):
+    """Only a standalone supervised packet, never arbitrary user drawings.
+
+    The external launcher verifies the frozen manifest's SHA before execution.
+    Its own deployment pin must not be chosen by a request parameter.
+    """
+    root = path.parent.parent.parent
+    case = path.parent.name
+    if (case not in _CASES or root.parent != _ROOT
+            or not re.fullmatch("v03-" + case + "-[a-f0-9]{12}-01", root.name)
+            or path != root / "receipt" / case / "copy.SLDDRW"
+            or Path(__file__).resolve() != root / "v/Lib/site-packages/swcli/hosts/windows_blank_sheet_rename.py"):
+        return None
+    manifest = root / "manifest.json"
+    if manifest.is_symlink() or manifest.resolve(strict=True) != manifest:
+        return None
+    info = json.loads(manifest.read_bytes())
+    if (not isinstance(info, dict) or info.get("case") != case or not isinstance(info.get("files"), dict)
+            or not isinstance(info.get("head"), str) or not re.fullmatch("[a-f0-9]{40}", info["head"])
+            or root.name != "v03-" + case + "-" + info["head"][:12] + "-01"):
+        return None
+    source = fingerprint(root / "source.SLDDRW")
+    work = fingerprint(path)
+    if (info["files"].get("source.SLDDRW") == source[-1] == work[-1]
+            and source[1:3] != work[1:3]):
+        return work, source
+    return None
 
 
 def opening_source(values):
@@ -25,11 +60,8 @@ def opening_source(values):
                 or values.get("read_only", False) is not False or values.get("configuration")):
             return None
         path = Path(values["path"])
-        if (path.suffix.lower() == ".slddrw" and path.is_absolute() and not path.drive.startswith("\\\\")
-                and path.stat().st_size == 26553):
-            source = fingerprint(path)
-            if source[-1] == BLANK_SHA256:
-                return source
+        if path.is_absolute() and path.suffix.lower() == ".slddrw":
+            return _private_source(path)
     except (TypeError, KeyError, ValueError, RuntimeError, OSError):
         pass
     return None
@@ -51,7 +83,7 @@ def bind_opened(source, entry, session, result):
                         for k in ("lightweight_count", "resolved_count", "unloaded_count"))
                 and not mode.get("observation_error")
                 and doc["type"] == 3 and doc["modified"] is False and type(doc["update_stamp"]) is int
-                and fingerprint(Path(doc["path"])) == source):
+                and _private_source(Path(doc["path"])) == source):
             entry.blank_sheet_binding = BlankSheetBinding(source, session, doc["update_stamp"], entry.document)
     except (TypeError, KeyError, ValueError, RuntimeError, OSError):
         pass
@@ -97,9 +129,17 @@ def _blank(app, doc, sheets):
                 "expected unreferenced sheet view")
         for key in ("GetAnnotationCount", "GetTableAnnotationCount", "GetSketchPictureCount"):
             _zero(read(pseudo, key))
-        _empty_sketch(read(pseudo, "GetSketch"))
+        sketch = read(pseudo, "GetSketch")
+        require(sketch is not None, "sheet view sketch unavailable")
+        _empty_sketch(sketch)
     require(not _same(app, views[0], views[1]) and not _same(app, views[1], views[0]),
             "duplicate sheet view")
+    current = read(doc, "GetFirstView")
+    require(current is not None and read(current, "GetNextView") is None, "unexpected active view chain")
+    matches = [(_same(app, current, v), _same(app, v, current)) for v in views]
+    require(sorted(matches) == [(False, False), (True, True)], "ambiguous active sheet view")
+    first, second = sheets.values()
+    require(not _same(app, first, second) and not _same(app, second, first), "duplicate native sheet")
     extension = read(doc, "Extension")
     _zero(native_call("drawing-sheet-edit-read", "GetOLEObjectCount", lambda: extension.GetOLEObjectCount(0)))
     _zero(read(extension, "NeedsRebuild2"))
@@ -109,27 +149,31 @@ def _blank(app, doc, sheets):
                 "unexpected title block or format")
         _empty_sketch(read(sheet, "GetTemplateSketch"))
         data = tuple(read(sheet, "GetProperties2"))
-        require(len(data) == 8 and data[:2] == (6, 13) and all(math.isfinite(v) for v in data)
+        require(len(data) == 8 and data[:2] == (6, 13)
+                and all(type(data[i]) in (float, int) and math.isfinite(data[i]) for i in (0, 1, 2, 3, 5, 6))
+                and all(type(data[i]) in (float, int, bool) and data[i] in (0, 1, -1) for i in (4, 7))
                 and min(data[2:4]) > 0 and min(data[5:7]) > 0, "unknown sheet settings")
         properties[sid] = data
     return properties
 
 
-def _bind_set_name(sheet):
+def _bind_set_name(sheet, name):
     import pythoncom
     dispatch = sheet._oleobj_.QueryInterface(pythoncom.MakeIID(SHEET_IID), pythoncom.IID_IDispatch)
     require(dispatch.GetIDsOfNames("SetName") == 4, "unexpected ISheet.SetName dispatch")
     return lambda: dispatch.InvokeTypes(4, 0, pythoncom.DISPATCH_METHOD, (pythoncom.VT_VOID, 0),
-                                        ((pythoncom.VT_BSTR, 1),), edits.BLANK_NAME)
+                                        ((pythoncom.VT_BSTR, 1),), name)
 
 
 class BlankActiveRename(WindowsSheetMetadata):
-    def __init__(self, app, entry, path, stamp, session):
+    def __init__(self, app, entry, path, stamp, session, values):
         super().__init__(app, entry.document, path, stamp)
+        require(edits.blank_request(values), "unexpected blank rename request")
+        self.values = deepcopy(values)
         self.entry = entry
         self.binding = entry.blank_sheet_binding
-        require(self.binding is not None and self.file[-1] == BLANK_SHA256
-                and self.binding.source == self.file and self.binding.session_id == session
+        require(self.binding is not None and self.binding.source[0] == self.file
+                and self.binding.source == _private_source(Path(path)) and self.binding.session_id == session
                 and self.binding.update_stamp == stamp and _runtime(),
                 "blank drawing origin or Windows runtime differs")
         self.set_name = None
@@ -142,20 +186,23 @@ class BlankActiveRename(WindowsSheetMetadata):
                 and not ro and _same(self.app, self.binding.document, self.document)
                 and _same(self.app, self.document, self.binding.document), "exclusive drawing identity lost")
         require(_same(self.app, read(self.app, "ActiveDoc"), self.document)
-                and self.entry.blank_sheet_binding is (None if self.dirty else self.binding),
+                and self.entry.blank_sheet_binding is (None if self.dirty else self.binding)
+                and _private_source(Path(self.path)) == self.binding.source,
                 "rename binding changed")
         return ro
 
     def observe(self):
         frame = super().observe()
-        require(frame["sheets"] == edits.blank_rows(self.dirty) and frame["current_sheet_id"] == 10,
+        expected = edits.desired(edits.RENAME, self.values) if self.dirty else self.values["expected_sheets"]
+        require(frame["sheets"] == expected and frame["current_sheet_id"] == self.values["sheet_id"],
                 "unexpected sheet order, name or active page")
         frame["invariants"] = _blank(self.app, self.document, self.handles)
         self.context()
         return frame
 
     def authorize_change(self):
-        self.set_name = _bind_set_name(self.handles[10])
+        require(Path(self.path).parent.name == "e22-struct-writer", "negative fixture unexpectedly admitted")
+        self.set_name = _bind_set_name(self.handles[self.values["sheet_id"]], self.values["new_name"])
 
     def check_live_document(self):
         require(_same(self.app, self.document, self.entry.document)
@@ -164,7 +211,8 @@ class BlankActiveRename(WindowsSheetMetadata):
 
     def apply(self, operation, values):
         require(self.set_name is not None and operation == edits.RENAME and edits.blank_request(values)
-                and self.entry.blank_sheet_binding is self.binding, "rename authorization changed")
+                and self.values == values and self.entry.blank_sheet_binding is self.binding,
+                "rename authorization changed")
         self.entry.blank_sheet_binding = None
         self.dirty = True
         returned = native_call("drawing-sheet-edit", "ISheet.SetName", self.set_name)

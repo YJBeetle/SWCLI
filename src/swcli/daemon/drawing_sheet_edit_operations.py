@@ -26,7 +26,7 @@ def run(context, values):
         if operation == edits.RENAME and edits.blank_request(values) and entry.blank_sheet_binding is not None:
             edits.require(before["active"] is before["current"] is True, "current active drawing required")
             backend = BlankActiveRename(context.app, entry, before["path"], context.expected_update_stamp,
-                                        context.session_id)
+                                        context.session_id, values)
         else:
             backend = WindowsSheetMetadata(context.app, entry.document, before["path"], context.expected_update_stamp)
         result = edits.run_edit(backend, operation, values, live)

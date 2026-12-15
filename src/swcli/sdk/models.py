@@ -6240,7 +6240,7 @@ class DrawingSheetRenameResult(_DrawingSheetRenameResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['sheet-metadata-candidate-v1', 'private-e22-blank-fixed-v1']
+    scope: Literal['sheet-metadata-candidate-v1', 'private-e22-blank-structure-v2']
     sheets: List[DrawingSheetEditInspectResultSheetsItem]
     current_sheet_id: int
     update_stamp: int

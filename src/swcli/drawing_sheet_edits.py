@@ -1,5 +1,6 @@
 """Sheet metadata, exact no-ops and one file-bound active blank sheet rename."""
 from copy import deepcopy
+import re
 import unicodedata
 from typing import Any, Mapping
 
@@ -16,19 +17,25 @@ NAME = dict(type="string", minLength=1, maxLength=256)
 SHEETS = dict(type="array", minItems=1, maxItems=256,
               items=_object(dict(id=ID, name=NAME)))
 ORDER = dict(type="array", minItems=1, maxItems=256, uniqueItems=True, items=ID)
-PRIVATE_SCOPE = "private-e22-blank-fixed-v1"
-BLANK_NAME = "E22-Checked"
+PRIVATE_SCOPE = "private-e22-blank-structure-v2"
+_BLANK_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,30}")
 BLOCKERS = ("outside the calibrated active blank sheet rename", "reorder dirties reopened drawings",
             "complete multi-sheet view identity and ownership", "save and independent-process reopen")
 
 
-def blank_rows(renamed):
-    return [dict(id=5, name="Sheet1"), dict(id=10, name=BLANK_NAME if renamed else "E22-Blank-2")]
-
-
 def blank_request(values):
-    return values == dict(expected_sheets=blank_rows(False), expected_current_sheet_id=10,
-                          sheet_id=10, expected_name="E22-Blank-2", new_name=BLANK_NAME)
+    """Narrow shape of the private change. The host separately checks provenance."""
+    if set(values) != {"expected_sheets", "expected_current_sheet_id", "sheet_id", "expected_name", "new_name"}:
+        return False
+    try:
+        validate_request(RENAME, values)
+    except ValueError:
+        return False
+    rows = values["expected_sheets"]
+    return (len(rows) == 2 and values["sheet_id"] == values["expected_current_sheet_id"]
+            and values["new_name"] != values["expected_name"]
+            and all(row["id"] > 0 and _BLANK_NAME.fullmatch(row["name"]) for row in rows)
+            and _BLANK_NAME.fullmatch(values["new_name"]) is not None)
 
 
 class DrawingSheetNativeUnverified(ValueError):
@@ -159,8 +166,11 @@ def validate_result(operation, result):
                     and result["scope"] == (PRIVATE_SCOPE if result["changed"] else SCOPE),
                     "invalid private rename scope")
             if result["changed"]:
-                require(previous == blank_rows(False) and result["sheets"] == blank_rows(True)
-                        and result["current_sheet_id"] == 10 and doc.get("current") is True,
+                active = result["current_sheet_id"]
+                request = dict(expected_sheets=previous, expected_current_sheet_id=active,
+                               sheet_id=active, expected_name=old[active], new_name=new[active])
+                require(doc.get("current") is True and blank_request(request)
+                        and result["sheets"] == desired(RENAME, request),
                         "invalid blank active sheet rename")
         else:
             require(old == new, "reorder renamed a sheet")
@@ -252,6 +262,8 @@ def run_edit(backend, operation, values, check_lease):
                 require(returned is True, "ReorderSheets did not return bool true")
             after = deepcopy(backend.observe_after())
             expected = dict(before, sheets=target, update_stamp=after["update_stamp"], modified=True)
+            if operation == RENAME and blank_request(values):
+                require(after["update_stamp"] == before["update_stamp"], "unexpected blank rename stamp")
             require(type(after["update_stamp"]) is int and after["update_stamp"] >= 0
                     and after == expected, "unexpected sheet/view/source change after edit")
             backend.recheck_identity()
