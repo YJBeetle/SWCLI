@@ -62,3 +62,6 @@ client.document.detailing_line_option_set(field="auto_center_lines.enabled", val
 client.document.detailing_line_option_set(field="auto_center_lines.enabled", value=True, expected_options={}, expected_update_stamp=0, lease_id="l-ab12cd34ef56")  # E: call-arg
 client.document.detailing_line_option_set(field="auto_center_lines.enabled", value=True, expected_options={}, document_id="d-ab12cd", lease_id="l-ab12cd34ef56")  # E: call-arg
 client.document.detailing_line_option_set(field="auto_center_lines.enabled", value=True, expected_options={}, document_id="d-ab12cd", expected_update_stamp=0)  # E: call-arg
+
+client.feature.subtract(main_feature_id="f-aaaaaa", tool_feature_id="f-bbbbbb", document_id="d-ab12cd", expected_update_stamp=144, lease_id="l-ab12cd34ef56")  # E: call-arg
+client.feature.subtract_prepare(main_feature_id="f-aaaaaa", tool_feature_id="f-bbbbbb", document_id="d-ab12cd", expected_update_stamp=144, lease_id="l-ab12cd34ef56", native_write_enabled=True)  # E: call-arg

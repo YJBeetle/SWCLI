@@ -483,6 +483,8 @@ def assembly_add_component(context: OperationContext, values: Dict[str, Any]) ->
 
 @_register_handler
 def document_open(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts import windows_subtract_scope
+    source = windows_subtract_scope.begin_open(context.app, context.documents, context.session_id, values)
     result, opened_document = open_windows_document_with_handle(
         str(values["path"]),
         read_only=bool(values.get("read_only", False)),
@@ -496,6 +498,8 @@ def document_open(context: OperationContext, values: Dict[str, Any]) -> Dict[str
                 "SOLIDWORKS returned no document after a successful open"
             )
         context.entry = context.documents.register(opened_document)
+        windows_subtract_scope.finish_open(context.app, context.documents, context.entry,
+                                           context.session_id, source, result)
         context.documents.set_current(context.entry, session_id=context.session_id)
         return _with_document(
             result, context.documents, context.entry, session_id=context.session_id

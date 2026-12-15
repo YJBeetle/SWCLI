@@ -49,8 +49,15 @@ def run(context, values):
             operands = native.observe_operands(app, entry.document, *sources)
             check_context()
             ticket = b10.SubtractTicket.issue(binding, operands)
+            if entry.subtract_source is not None:
+                try:
+                    native.require_native_calibration(app, docs, entry, context.session_id, entry.subtract_source)
+                except b10.SubtractError:
+                    pass  # keep read-only evidence, never arm this ticket later
+                else:
+                    ticket.source = entry.subtract_source
             result.update(ok=True, ticket_id=ticket.token, expires_in_seconds=60,
-                          native_write_enabled=False, update_stamp=context.expected_update_stamp)
+                          native_write_enabled=ticket.source is not None, update_stamp=context.expected_update_stamp)
         else:
             ticket = entry.subtract_ticket
             b10.require(isinstance(ticket, b10.SubtractTicket), "no live subtract preparation", "SubtractTicketStale")
@@ -63,6 +70,7 @@ def run(context, values):
                 b10.require(entry.subtract_ticket is ticket, "preparation superseded", "SubtractTicketStale")
                 ticket.check(values["ticket_id"], binding)
                 native.revalidate(app, entry.document, ticket.operands)
+                native.require_native_calibration(app, docs, entry, context.session_id, ticket.source)
                 # Final context check follows the slow COM observation, not before.
                 check_context()
                 b10.require(entry.subtract_ticket is ticket, "preparation superseded", "SubtractTicketStale")
@@ -72,8 +80,12 @@ def run(context, values):
                     entry.entities.retire_scope()
 
             feature, stamp = native.create_candidate(app, entry.document, ticket.operands, commit=commit,
+                         registry=docs, entry=entry, session=context.session_id, source=ticket.source,
                          mutation=result["mutation"], cleanup_errors=result["cleanup_errors"],
                          on_returned=lambda created: setattr(ticket, "returned_feature", created))
+            native.require_native_calibration(app, docs, entry, context.session_id, ticket.source, after=True)
+            b10.require(docs.resolve(context.document_id, session_id=context.session_id) is entry and
+                        entry.subtract_ticket is ticket and ticket.consumed, "lost document generation")
             feature_id = docs.register_feature(entry, feature)
             result.update(ok=True, feature=dict(feature_id=feature_id, name=_com_value(feature, "Name"), type="CombineBodies"),
                 update_stamp=stamp, volume_accounting=dict(main_before_mm3=b10.MAIN_VOLUME,
@@ -88,7 +100,7 @@ def run(context, values):
         return result
     except Exception as error:
         # Do not retain any apparent verified geometry/ticket on a late failure.
-        for key in ("ticket_id", "expires_in_seconds", "native_write_enabled", "update_stamp", "volume_accounting"):
+        for key in ("ticket_id", "expires_in_seconds", "native_write_enabled", "update_stamp", "volume_accounting", "feature"):
             result.pop(key, None)
         result.update(ok=False, error=_error(error))
         if entry is not None:
@@ -103,3 +115,6 @@ def run(context, values):
                 else:
                     result.setdefault("warnings", []).append(dict(code="subtract-description-failed", message=str(cleanup)))
         return result
+    finally:
+        if writing and entry is not None and result["mutation"]["attempted"]:
+            entry.subtract_source = None  # unknown writes cannot be prepared again

@@ -6215,7 +6215,7 @@ class FeatureSubtractPrepareResult(_FeatureSubtractPrepareResultRequired, total=
     full_acceptance_eligible: Literal[False]
     ticket_id: str
     expires_in_seconds: Literal[60]
-    native_write_enabled: Literal[False]
+    native_write_enabled: bool
     update_stamp: int
 
 

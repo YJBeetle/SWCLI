@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 · B10 普通安装受限创建候选
+
+基线 `7ea2e21b`。旧私有 SDK 原件已复核。普通构建候选限定[原始双盒文件、独占 x64 宿主和单次票据](design/boolean-subtract-candidate.md)，不自动保存。CLI、SDK、MCP 共用动态准入和失败状态。下一步为独立工作站以正式构建新副本验证。当前不增加菜单计数。
+
 ## 2026-12-15 · B10 固定双体 SDK 候选
 
 基线 `bdbdc92f`。已复核[私有原件和限制](design/boolean-subtract-candidate.md)，将 COM 接口、工具数组、两角色原始引用、回滚与释放戳、几何及消费结果核对纳入候选代码。当前普通构建始终拒绝创建，尚待独立受监督 SDK 验证。未更新菜单覆盖，未发布。

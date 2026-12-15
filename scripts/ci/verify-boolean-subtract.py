@@ -1,7 +1,7 @@
 """Windows B10 public-surface guard verification; NEVER a native creation pass.
 
 Run only on a separately scheduled isolated Windows host with an existing fixed
-B10 fixture. This script neither starts/attaches CAD nor creates/saves/closes a
+B10 fixture opened by a different session. Abort before create on an armed ticket. This script neither starts/attaches CAD nor creates/saves/closes a
 model. It obtains a lease, exercises CLI/SDK/MCP and preserves a JSON record.
 No workflow is added. Exit 0 = guard verified, NOT full acceptance; exit 3 =
 wrong platform/host or native creation requested before calibration.
@@ -29,7 +29,7 @@ def check_refusal(result):
     from swcli.result_schemas import validate_operation_result
     validate_operation_result(b10.CREATE, result)
     require(result["ok"] is False and result["error"]["type"] == "SubtractNativeCalibrationRequired",
-            "expected explicit uncalibrated native rejection")
+            "expected explicit unqualified source rejection")
     require(result["mutation"] == b10.mutation() and not result["cleanup_errors"],
             "rejection did not prove the zero-attempt product boundary")
     require("volume_accounting" not in result and "feature" not in result,
