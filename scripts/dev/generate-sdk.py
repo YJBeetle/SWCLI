@@ -72,6 +72,10 @@ class Models:
                                for i, part in enumerate(variants)])
         if "const" in schema:
             value = schema["const"]
+            if isinstance(value, list) and schema.get("type") == "array":
+                # Preserve the array element type. Exact coordinates and
+                # length remain enforced by the runtime const constraint.
+                return self.type({k: v for k, v in schema.items() if k != "const"}, name)
             if value is None:
                 return "None"
             if isinstance(value, (str, int, bool)):

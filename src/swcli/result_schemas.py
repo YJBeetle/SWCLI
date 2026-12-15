@@ -1,7 +1,7 @@
 """Contracts for operation results, distinct from transport error envelopes."""
 
 from . import line_constraints, line_length
-from . import circle_position
+from . import circle_position, simple_hole
 from copy import deepcopy
 from functools import lru_cache
 import json
@@ -2350,6 +2350,10 @@ for _preference_operation in _DOCUMENT_PREFERENCE_OPERATIONS:
     )
 
 
+for _hole_operation in simple_hole.OPERATIONS:
+    _RESULT_FIELDS[_hole_operation] = simple_hole.result_fields(_hole_operation)
+
+
 def operation_result_schema(name: str) -> Dict[str, Any]:
     """Describe response.result; dispatch failures can instead have no result."""
 
@@ -3941,6 +3945,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         try:
             reference_planes.validate_result(name, result)
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
+    if name in simple_hole.OPERATIONS and result["ok"]:
+        try:
+            simple_hole.verify_success(name, result)
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
             raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name in (line_constraints.CREATE, line_constraints.INSPECT, line_length.CREATE, line_length.INSPECT) and result["ok"]:
         try:
