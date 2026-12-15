@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
-from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view, drawing_sheet_edits
+from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_dimension, drawing_view, drawing_sheet_edits
 from .reply_contracts import CONTRACTS
 from .hosts import (
     RENDER_VIEWS,
@@ -292,6 +292,24 @@ def build_parser() -> argparse.ArgumentParser:
         add_document_selector(projected_parser, require_stamp=True, require_id=True)
         add_lease_token(projected_parser, required=True)
         projected_parser.add_argument("--json", action="store_true", dest="as_json")
+
+
+    dimension_actions = drawing_commands.add_parser(
+        "dimension", help="D9 model-edge candidate; native creation is disabled").add_subparsers(
+            dest="drawing_dimension_action", required=True)
+    for action in ("preflight", "create"):
+        command = dimension_actions.add_parser(action, help=(
+            "observe native context only; not association proof" if action == "preflight"
+            else "refuse uncalibrated native creation without touching COM"))
+        command.add_argument("source_document_id")
+        for field in ("entity-id", "configuration", "sheet", "view"):
+            command.add_argument("--" + field, required=True)
+        command.add_argument("--source-update-stamp", type=int, required=True)
+        command.add_argument("--x-mm", type=float, required=True)
+        command.add_argument("--y-mm", type=float, required=True)
+        add_document_selector(command, require_stamp=True, require_id=True)
+        add_lease_token(command, required=True)
+        command.add_argument("--json", action="store_true", dest="as_json")
     view_actions = drawing_commands.add_parser("view", help="one generated plate right view").add_subparsers(
         dest="view_action", required=True)
     for action in ("insert", "position", "move", "scale"):
@@ -2358,6 +2376,10 @@ def _typed_operation(
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "drawing":
+        if args.drawing_command == "dimension":
+            parameters = {key: getattr(args, key) for key in drawing_dimension.parameters()}
+            return (f"drawing.dimension.{args.drawing_dimension_action}", parameters, args.as_json,
+                    args.document_id, args.expected_update_stamp, args.lease_id)
         if args.drawing_command == "projected-view":
             parameters = dict(source_document_id=args.source_document_id)
             if args.projected_action == "create":

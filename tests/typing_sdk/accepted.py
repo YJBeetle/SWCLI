@@ -127,6 +127,14 @@ def projected_view_candidate(client: Client) -> bool:
     return created["mutation"]["native_succeeded"]
 
 
+def drawing_dimension_candidate(client: Client) -> bool:
+    observed = client.drawing.dimension.preflight(
+        source_document_id="d-654321", source_update_stamp=5, entity_id="e-123456", configuration="Default",
+        sheet="Sheet1", view="Front", x_mm=137.0, y_mm=91.0, document_id="d-123456",
+        expected_update_stamp=7, lease_id="l-ab12cd34ef56").require_result()
+    return observed["ready"]
+
+
 # Candidate drawing line defaults are typed separately from the accepted pair.
 def drawing_line_defaults(client: Client) -> None:
     client.document.detailing_line_options(document_id="d-ab12cd", expected_update_stamp=0)

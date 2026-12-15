@@ -2093,12 +2093,13 @@ _RESULT_FIELDS["dimension.set"] = (
 _RESULT_FIELDS.update(entity_result_fields())
 from .assembly_target_contracts import result_fields as assembly_target_result_fields
 _RESULT_FIELDS.update(assembly_target_result_fields())
-from . import assembly_pose, drawing_view, drawing_sheet_edits, boolean_subtract, projected_view
+from . import assembly_pose, drawing_dimension, drawing_view, drawing_sheet_edits, boolean_subtract, projected_view
 from . import reference_planes
 _RESULT_FIELDS.update(reference_planes.result_fields())
 _RESULT_FIELDS.update(projected_view.result_fields())
 _RESULT_FIELDS.update(boolean_subtract.result_fields())
 _RESULT_FIELDS.update(drawing_sheet_edits.result_fields())
+_RESULT_FIELDS.update(drawing_dimension.result_fields())
 _RESULT_FIELDS.update(drawing_view.result_fields())
 _RESULT_FIELDS.update(assembly_pose.result_fields())
 from .assembly_mate_contracts import (
@@ -2474,6 +2475,12 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         linear_pattern_edit.refine_schema(name, schema)
     if name == fillet_radius_contract.OPERATION:
         fillet_radius_contract.refine_result_schema(schema)
+
+
+    if name in drawing_dimension.OPERATIONS:
+        schema["required"].extend(key for key in drawing_dimension.result_fields()[name][0] if key != "observation")
+        if name == drawing_dimension.CREATE:
+            schema["properties"]["ok"] = {"const": False}
     if name == "drawing.sheet.activate":
         schema["required"].append("mutation")
         schema["else"]["properties"] = {"mutation": {
@@ -4572,6 +4579,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         try:
             projected_view.validate(name, result)
         except (ValueError, KeyError, TypeError, IndexError, OverflowError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name in drawing_dimension.OPERATIONS:
+        try:
+            drawing_dimension.validate_result(name, result)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in drawing_view.OPERATIONS:
         try:

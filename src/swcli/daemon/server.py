@@ -20,7 +20,7 @@ from ..document_tables import TABLE_WRITE_OPERATIONS
 from .. import assembly_pose
 from .assembly_pose_operations import pose_host
 from . import pose_generation, view_generation
-from .. import drawing_view, drawing_sheet_edits, projected_view
+from .. import drawing_dimension, drawing_view, drawing_sheet_edits, projected_view
 from .. import PROTOCOL_VERSION, __version__, circle_position
 from ..secure_transport import ServerSecurity, HANDSHAKE_SECONDS
 from ..hosts.windows import PROG_ID, _com_value, wait_windows_host_ready
@@ -622,6 +622,19 @@ def _worker_main(
             command_state_failed = False
             result = None  # Never reuse a previous request's mutation receipt.
             try:
+                if request["operation"] == drawing_dimension.CREATE:
+                    # Uncalibrated D9 writes are rejected before the host probe,
+                    # command-state setters and passive generation recorders.
+                    result = execute_operation(None, drawing_dimension.CREATE, dict(request["parameters"]),
+                        session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
+                        document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
+                        lease_id=request.get("lease_id"))
+                    validate_operation_result(drawing_dimension.CREATE, result)
+                    response = _error_response(request_id, result["error"]["type"], result["error"]["message"],
+                                               duration_ms=(time.monotonic() - started_at) * 1000.0)
+                    response["result"] = result
+                    response_queue.put(response)
+                    continue
                 try:
                     _com_value(app, "RevisionNumber")
                 except Exception as exc:
@@ -678,22 +691,22 @@ def _worker_main(
                             session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
                             document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"), operation=request["operation"])
-                    if request["operation"] in (*drawing_view.OPERATIONS, *projected_view.OPERATIONS):
+                    if request["operation"] in (*drawing_view.OPERATIONS, *projected_view.OPERATIONS, drawing_dimension.PREFLIGHT):
                         from ..hosts.windows_document_preferences_guard import require_native_windows
                         require_native_windows()
                         if not owned_by_daemon or visible:
                             raise ValueError("drawing views require a daemon-owned hidden worker")
                     track_view = owned_by_daemon and not visible and request["operation"] not in (
-                        drawing_view.POSITION, *drawing_view.EDITS)
+                        drawing_view.POSITION, *drawing_view.EDITS, drawing_dimension.PREFLIGHT)
                     if track_view:
                         view_state = view_generation.pending(getattr(documents, "view_generation", None), request)
                         if request["operation"] != drawing_view.INSERT:
                             documents.view_generation = None
-                    track_pose = owned_by_daemon and not visible and request["operation"] not in assembly_pose.OPERATIONS
+                    track_pose = owned_by_daemon and not visible and request["operation"] not in (*assembly_pose.OPERATIONS, drawing_dimension.PREFLIGHT)
                     if track_pose:
                         generation = pose_generation.pending(getattr(documents, "pose_generation", None), request)
                         documents.pose_generation = None
-                    with native_api_sequence(app, enabled=owned_by_daemon), \
+                    with native_api_sequence(app, enabled=owned_by_daemon and request["operation"] != drawing_dimension.PREFLIGHT), \
                             pose_host(app, isolated=owned_by_daemon and not visible), \
                             step_host_scope(app, isolated=owned_by_daemon and not visible), \
                             open_modes_host_scope(owned_by_daemon):

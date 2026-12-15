@@ -48,7 +48,7 @@ from .result_schemas import DIAMETER_PRECISION_PROFILE, operation_result_schema
 from .document_diameter_precision import READ_PROFILE, SET_PRECISION
 from .polygon_geometry import validate_polygon
 from .contour_geometry import validate_public_contour
-from . import assembly_pose, drawing_view, drawing_sheet_edits, boolean_subtract, projected_view
+from . import assembly_pose, drawing_dimension, drawing_view, drawing_sheet_edits, boolean_subtract, projected_view
 from . import contour_schemas, two_hole_plate, three_hole_plate
 from .stl_options import STL_OPTIONS_SCHEMA
 from .topology_references import TOKEN_SCHEMA, decode_reference
@@ -340,6 +340,16 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         required=("source_document_id", "snapshot_id", "sheet", "parent_view"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description="Candidate V21: consume a ticket and create one aligned top 50mm from the existing front by sheet projection. No save, move, retry or alignment repair; native acceptance pending.",
+    ),
+    drawing_dimension.PREFLIGHT: _operation(
+        drawing_dimension.PREFLIGHT, drawing_dimension.parameters(), required=tuple(drawing_dimension.parameters()),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="D9 candidate: read a saved front-view/model-edge context without selection or creation. Always ready=false; not association proof or a write ticket.",
+    ),
+    drawing_dimension.CREATE: _operation(
+        drawing_dimension.CREATE, drawing_dimension.parameters(), required=tuple(drawing_dimension.parameters()),
+        document_id="required", expected_update_stamp="required", lease_id="required", selected_document=False,
+        description="D9 candidate: creation is disabled pending reviewed native calibration. Always refuses before COM access; no caller flag can enable it.",
     ),
     drawing_view.INSERT: _operation(
         drawing_view.INSERT, {"source_document_id": drawing_view.SOURCE}, required=("source_document_id",),
@@ -1539,6 +1549,7 @@ def validate_operation_request(
         "sketch.line-constraints", "sketch.line-length", "sketch.perpendicular-lines",
         WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, three_hole_plate.OPERATION, *drawing_view.OPERATIONS, *projected_view.OPERATIONS,
         *boolean_subtract.OPERATIONS,
+        *drawing_dimension.OPERATIONS,
     ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError(f"{operation} requires an explicit d-... document ID")
@@ -1553,6 +1564,10 @@ def validate_operation_request(
         if operation == boolean_subtract.CREATE and (type(parameters["ticket_id"]) is not str or
                 fullmatch(r"bs-[0-9a-f]{64}", parameters["ticket_id"]) is None):
             raise ValueError("subtract requires the live preparation ticket, not a read-only reference")
+
+
+    if operation in drawing_dimension.OPERATIONS:
+        drawing_dimension.validate_request(parameters, document_id)
     if operation in ("sketch.line-length", "sketch.line-length-inspect"):
         if type(parameters["sketch_id"]) is not str or fullmatch(r"s-[a-z0-9]{6}", parameters["sketch_id"]) is None:
             raise ValueError("line length requires an exact sketch ID")

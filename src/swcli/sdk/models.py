@@ -880,6 +880,91 @@ class DrawingProjectedViewCreateResult(_DrawingProjectedViewCreateResultRequired
     snapshot_id: str
 
 
+class DrawingDimensionPreflightParameters(TypedDict):
+    source_document_id: str
+    source_update_stamp: int
+    entity_id: str
+    configuration: str
+    sheet: str
+    view: str
+    x_mm: float
+    y_mm: float
+
+
+class DrawingDimensionPreflightResultMutation(TypedDict):
+    attempted: Literal[False]
+    may_have_changed: Literal[False]
+    native_succeeded: Literal[False]
+
+
+class DrawingDimensionPreflightResultObservation(TypedDict):
+    source_document_id: str
+    source_update_stamp: int
+    entity_id: str
+    configuration: str
+    sheet: str
+    view: str
+    update_stamp: int
+    drawing_read_only: bool
+    source_read_only: Literal[True]
+    source_sha256: str
+    drawing_sha256: str
+    insertion_point_sheet_m: List[float]
+    view_position_m: List[float]
+    view_scale_ratio: List[float]
+    sheet_scale_ratio: List[float]
+    raw_model_to_view_transform: List[float]
+    transform_interpretation: Literal['uninterpreted-native-array']
+    target_parameter_points_m: List[List[float]]
+    target_coordinate_system: Literal['part-model']
+    target_view_points_m: List[List[float]]
+    dimension_input_prompt_enabled: bool
+    visibility_verified: Literal[True]
+    state_unchanged: Literal[True]
+
+
+class _DrawingDimensionPreflightResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.dimension.preflight']
+    scope: Literal['front-horizontal-model-edge-candidate-v1']
+    ready: Literal[False]
+    native_verified: Literal[False]
+    association_verified: Literal[False]
+    blockers: List[str]
+    mutation: DrawingDimensionPreflightResultMutation
+    cleanup_errors: List[str]
+
+
+class DrawingDimensionPreflightResult(_DrawingDimensionPreflightResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    observation: DrawingDimensionPreflightResultObservation
+
+
+DrawingDimensionCreateParameters = DrawingDimensionPreflightParameters
+
+
+class _DrawingDimensionCreateResultRequired(TypedDict):
+    ok: Literal[False]
+    action: Literal['drawing.dimension.create']
+    scope: Literal['front-horizontal-model-edge-candidate-v1']
+    ready: Literal[False]
+    native_verified: Literal[False]
+    association_verified: Literal[False]
+    blockers: List[str]
+    mutation: DrawingDimensionPreflightResultMutation
+    cleanup_errors: List[str]
+
+
+class DrawingDimensionCreateResult(_DrawingDimensionCreateResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+
+
 DrawingViewInsertParameters = DrawingProjectedViewInspectParameters
 
 

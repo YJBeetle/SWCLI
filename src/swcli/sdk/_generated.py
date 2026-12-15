@@ -193,6 +193,38 @@ class DrawingBomOperations:
         return cast("Response[models.DrawingBomInsertResult]", self._client._execute('drawing.bom.insert', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+class DrawingDimensionOperations:
+    def __init__(self, client: Dispatcher) -> None:
+        self._client = client
+
+    def preflight(self, *, source_document_id: str, source_update_stamp: int, entity_id: str, configuration: str, sheet: str, view: str, x_mm: float, y_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingDimensionPreflightResult]:
+        """drawing.dimension.preflight; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['source_document_id'] = source_document_id
+        parameters['source_update_stamp'] = source_update_stamp
+        parameters['entity_id'] = entity_id
+        parameters['configuration'] = configuration
+        parameters['sheet'] = sheet
+        parameters['view'] = view
+        parameters['x_mm'] = x_mm
+        parameters['y_mm'] = y_mm
+        return cast("Response[models.DrawingDimensionPreflightResult]", self._client._execute('drawing.dimension.preflight', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def create(self, *, source_document_id: str, source_update_stamp: int, entity_id: str, configuration: str, sheet: str, view: str, x_mm: float, y_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingDimensionCreateResult]:
+        """drawing.dimension.create; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['source_document_id'] = source_document_id
+        parameters['source_update_stamp'] = source_update_stamp
+        parameters['entity_id'] = entity_id
+        parameters['configuration'] = configuration
+        parameters['sheet'] = sheet
+        parameters['view'] = view
+        parameters['x_mm'] = x_mm
+        parameters['y_mm'] = y_mm
+        return cast("Response[models.DrawingDimensionCreateResult]", self._client._execute('drawing.dimension.create', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class DrawingHoleTableOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
@@ -1068,6 +1100,7 @@ class DrawingOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
         self.bom = DrawingBomOperations(client)
+        self.dimension = DrawingDimensionOperations(client)
         self.hole_table = DrawingHoleTableOperations(client)
         self.projected_view = DrawingProjectedViewOperations(client)
         self.revision_table = DrawingRevisionTableOperations(client)

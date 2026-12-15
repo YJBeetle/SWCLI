@@ -55,6 +55,9 @@ M15 分支新增[镜像 seed 4→6→4 mm 动态传播候选](design/mirror-seed
 
 分支候选 [V21 增量投影视图](design/projected-view-v21.md)新增既有 Named 前视到对齐上视的公开检查/单次创建入口。原生校准、母移子随和新CAD保存重开待验，不列入已验证主线范围，也不放宽现有独立右视图写入限制。
 
+
+D9 分支新增[模型关联尺寸候选预检](design/drawing-dimension-candidate.md)及 CLI/SDK/MCP 创建拒绝路径。它只读核上下文，不证明关联、不开放原生尺寸创建，亦不增加菜单覆盖；动态传播与独立重开待 Codex 调度原生校准。
+
 - 已支持[批处理引用前一步的结果](design/batch-references.md)，仅允许已定义的字段和步骤组合。失败时停止，已完成的写入不会自动撤销。
 - 可离线[检查计划](design/batch-check.md)、[预览草图](design/batch-sketch-preview.md)、[计算双孔板参数](design/plan-plate.md)。离线检查不能证明模型可在 CAD 中生成。
 - Y25 候选增加[引用类型报告与宿主写前文本守卫](design/batch-write-guard.md)，不扩展引用字段或建模组合；Windows 原生专项未运行，不增加菜单覆盖。

@@ -3,6 +3,7 @@
 from . import (
     assembly_pose,
     boolean_subtract,
+    drawing_dimension,
     drawing_sheet_edits,
     drawing_view,
     projected_view,
@@ -11,7 +12,7 @@ from . import (
 
 # Keep the module so the current validator runs for both success and failure.
 CONTRACTS = {}
-for _contract in (assembly_pose, boolean_subtract, drawing_sheet_edits, drawing_view,
+for _contract in (assembly_pose, boolean_subtract, drawing_dimension, drawing_sheet_edits, drawing_view,
                   projected_view, reference_planes):
     for _operation in _contract.OPERATIONS:
         if _operation in CONTRACTS:
