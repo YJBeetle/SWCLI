@@ -277,6 +277,23 @@ class D9ProductTests(TestCase):
         with mock.patch.object(host,"target",side_effect=changed):
             self.assertFalse(self.call()["ok"])
 
+    def test_preflight_text_never_implies_permission_to_create(self):
+        result = self.call()
+        self.assertTrue(result["ok"], result)
+        for enabled, label in ((True, "on"), (False, "off")):
+            result["observation"]["dimension_input_prompt_enabled"] = enabled
+            output = io.StringIO()
+            with redirect_stdout(output):
+                cli._print_action_result(result, False)
+            self.assertIn("Dimension input prompt: " + label, output.getvalue())
+            self.assertIn("Projected edge endpoints (m)", output.getvalue())
+            self.assertIn("creation is disabled", output.getvalue())
+            self.assertIn("association is unverified", output.getvalue())
+            wire = io.StringIO()
+            with redirect_stdout(wire):
+                cli._print_action_result(result, True)
+            self.assertEqual(json.loads(wire.getvalue()), result)
+
     def test_result_contract_rejects_forged_success_and_unsafe_claims(self):
         preflight, refused = self.call(), self.call(d9.CREATE)
         self.assertTrue(preflight["ok"],preflight)

@@ -293,7 +293,6 @@ def build_parser() -> argparse.ArgumentParser:
         add_lease_token(projected_parser, required=True)
         projected_parser.add_argument("--json", action="store_true", dest="as_json")
 
-
     dimension_actions = drawing_commands.add_parser(
         "dimension", help="D9 model-edge candidate; native creation is disabled").add_subparsers(
             dest="drawing_dimension_action", required=True)
@@ -2855,6 +2854,12 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         return
     state = "ok" if payload["ok"] else "failed"
     print(f"SWCLI {payload['action']}: {state}")
+    if payload["ok"] and payload["action"] == drawing_dimension.PREFLIGHT:
+        observation = payload["observation"]
+        print(f"{observation['sheet']} / {observation['view']} / {observation['entity_id']}")
+        print("Projected edge endpoints (m):", observation["target_view_points_m"])
+        print("Dimension input prompt:", "on" if observation["dimension_input_prompt_enabled"] else "off")
+        print("Read-only check. Dimension creation is disabled and association is unverified.")
     if payload["ok"] and payload["action"] in drawing_view.OPERATIONS:
         print(f"{payload['sheet']} / {payload['view']} (m): {payload['position_m']}")
         if payload["action"] in (drawing_view.SCALE, drawing_view.POSITION):
