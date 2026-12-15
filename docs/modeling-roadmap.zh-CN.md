@@ -35,7 +35,7 @@ A12 分支新增[固定 LPattern 单次 8→10 mm 原位编辑候选](design/lin
 | 方向 | 主线范围 | 后续工作 |
 | --- | --- | --- |
 | 草图与内孔 | [矩形双孔板](design/rectangle-with-holes.md)、[水平和垂直约束及 11 mm 水平驱动尺寸](design/line-constraints.md) | 支持更多驱动值和轮廓组合，验证约束冲突时的拒绝行为。 |
-| 特征参数 | [指定双孔板从 1 mm 一次改至 5 或 10 mm](../scripts/ci/verify-public-plate-edit.md)、[三个实例的 8 或 10 mm 节距阵列](design/fixed-linear-pattern.md) | 扩展可编辑的既有特征，验证[B10 布尔差](design/boolean-subtract-candidate.md)，比较孔位、体积与拓扑。 |
+| 特征参数 | [指定双孔板从 1 mm 一次改至 5 或 10 mm](../scripts/ci/verify-public-plate-edit.md)、[三个实例的 8 或 10 mm 节距阵列](design/fixed-linear-pattern.md) | 扩展可编辑的既有特征，[B10 布尔差](design/boolean-subtract-candidate.md)仅限固定双盒文件及独占宿主，尚不覆盖通用组合切除。 |
 | 装配体 | [同一会话生成的双实例圆柱装配](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358)关掉重开后，重新验证身份，允许一次指定旋转和平移。 | [X24 固定偏心 X 轴候选](design/assembly-pose-eccentric.md)已完成 SDK 移动与保存后独立重开；不接受任意或预旋转起点，保留旧快照拒绝。 |
 | 工程图 | [指定独立右视图](design/drawing-view-public.md)可沿 X 轴移动 1 mm，或从 2:1 改为 1:1。两项共用一次编辑机会。 | 支持更多视图和尺寸标注，验证标注关联对象及位置。 |
 
@@ -79,6 +79,6 @@ M15 分支新增[镜像 seed 4→6→4 mm 动态传播候选](design/mirror-seed
 | 抽壳 | 1 | [`feature.shell`](../src/swcli/hosts/windows_shell_geometry.py) 支持 40 × 30 × 10 mm 长方体，顶面开口，向内 2 mm。 |
 | 异型孔向导、高级孔、螺纹线、螺柱向导、简单直孔 | 5 | 未开放这些特征的创建。圆草图搭配 `feature.cut-extrude` 可形成直孔，特征树记录为拉伸切除。 |
 | 拔模、筋、缩放比例、圆顶、自由形、变形、压凹、弯曲、包覆 | 9 | 未开放。工程图视图比例只改变图纸上的投影，不缩放实体。 |
-| 型腔、连接重组、组合、相交、分割、移动/复制、删除/保留实体 | 7 | 未开放。装配组件位姿操作不能代替零件内部的实体移动。 |
+| 型腔、连接重组、组合、相交、分割、移动/复制、删除/保留实体 | 7 | 仅组合切除有固定样件候选，尚未覆盖一般操作。装配组件位姿操作不能代替零件内部的实体移动。 |
 | 转换为网格实体、导入网格实体的线段、将网格转换为标准、3D 纹理 | 4 | 未开放。网格文件导出另计。 |
 | 输入的、保存实体、生成装配体 | 3 | 未开放这三个特征入口。普通打开、另存或向装配添加组件另计。 |

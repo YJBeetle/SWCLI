@@ -141,3 +141,10 @@ def create_simple_hole(client: Client) -> None:
     client.feature.simple_hole(entity_id="e-ab12cd", diameter_mm=6.0,
                                center_mm=[7.0, -4.0, 0.0], end_condition="through-all",
                                document_id="d-ab12cd", expected_update_stamp=0, lease_id="l-ab12cd")
+
+
+def b10_ready(client: Client) -> bool:
+    prepared = client.feature.subtract_prepare(main_feature_id="f-aaaaaa", tool_feature_id="f-bbbbbb",
+                                               document_id="d-ab12cd", expected_update_stamp=144,
+                                               lease_id="l-ab12cd34ef56").require_result()
+    return prepared["native_write_enabled"]

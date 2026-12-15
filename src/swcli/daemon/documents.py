@@ -136,6 +136,7 @@ class DocumentEntry:
     blank_sheet_binding: Optional[BlankSheetBinding] = field(default=None, repr=False)
 
     subtract_ticket: Optional[Any] = None
+    subtract_source: Optional[Any] = None
 
     linear_pattern_edit_binding: Optional[Any] = None
     shell_edit_binding: Optional[Any] = None
@@ -182,6 +183,7 @@ class DocumentRegistry:
     ) -> None:
         self.app = app
         self._clock = clock
+        self.subtract_owner: Optional[Any] = None
         self.view_generation: Optional[Dict[str, Any]] = None
         self.pose_generation: Optional[Dict[str, Any]] = None
         self._entries: Dict[str, DocumentEntry] = {}

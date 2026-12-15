@@ -603,6 +603,8 @@ def _worker_main(
         from ..hosts.windows_stl_options import configure_calibration_host
         configure_calibration_host(app, owned=owned_by_daemon)
         documents = DocumentRegistry(app)
+        if owned_by_daemon is True and visible is False and not attach_existing:
+            documents.subtract_owner = app
         lifecycle_queue.put(
             {
                 "ok": True,

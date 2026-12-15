@@ -1,4 +1,4 @@
-"""B10 fixed-box adapter. Public writes stay closed pending supervised SDK qualification.
+"""B10 fixed-box adapter. Only an eligible, worker-observed exact source enables creation.
 
 No environment, request, witness file or caller-provided switch grants admission.
 """
@@ -8,6 +8,7 @@ from .. import boolean_subtract as contract
 from ..boolean_subtract import require, close
 from .native_trace import native_call
 from .windows import _com_value as read
+from .windows_subtract_scope import verify as require_native_calibration
 from .windows_documents import _diagnose_features
 from .windows_feature_depth import _controls, _running_command
 from .windows_feature_inspection import _state, _same, _read_exact_extrusion
@@ -27,13 +28,6 @@ DEFINITION_ENUM = 1                 # swCombineBodiesOperationType_e.Subtract
 STAGE = "feature-subtract"
 _MANAGER = "{6B39655E-381B-4BD0-89F5-640D48593F15}"
 _DEFINITION = "{526D5A18-6855-411A-9003-7345DD56E5E3}"
-
-
-def require_native_calibration(app):
-    # Do not accept a revision string, an environment flag, a caller-provided
-    # certificate or an isolated-host assertion as missing native evidence.
-    raise contract.SubtractError("SubtractNativeCalibrationRequired",
-        "B10 public SDK creation is not qualified; no write attempted")
 
 
 @dataclass(frozen=True)
@@ -335,9 +329,10 @@ def _result_body(document):
     return body
 
 
-def create_candidate(app, document, operands, *, commit, mutation, cleanup_errors, on_returned):
-    """One shot on the verified two-box fixture. No public admission yet."""
-    require_native_calibration(app)
+def create_candidate(app, document, operands, *, registry, entry, session, source, commit,
+                     mutation, cleanup_errors, on_returned):
+    """One shot in memory on the verified two-box fixture. Never save."""
+    require_native_calibration(app, registry, entry, session, source)
     tools = _tool_array(operands.bodies[1])
     require(type(tools.varianttype) is int and tools.varianttype == 0x2009, "wrong dispatch SAFEARRAY type")
     rows = _sequence(tools.value, "tool array")

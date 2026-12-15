@@ -36,6 +36,7 @@ class SubtractFixture(unittest.TestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.doc = test_edge_operations.EdgeOperationTests.document("B10")
+        self.doc.GetPathName = r"C:\work\model.SLDPRT"
         self.doc.IsOpenedReadOnly = self.doc.IsOpenedViewOnly = False
         self.doc.GetConfigurationCount = 1
         self.doc.GetConfigurationNames = ("Default",)
@@ -168,7 +169,7 @@ class SubtractFixture(unittest.TestCase):
         self.features[-1].GetNextFeature = self.combine
         self.combine.GetNextFeature = self.combine.GetFirstSubFeature = None
         self.features.append(self.combine)
-        self.doc.GetUpdateStamp = 17
+        self.doc.GetUpdateStamp = self.context["expected_update_stamp"] + 5
         self.doc.GetSaveFlag = True
         return self.combine
 
@@ -182,7 +183,7 @@ class SubtractFixture(unittest.TestCase):
     def prepare(self):
         result = self.call()
         self.assertTrue(result["ok"], result)
-        self.assertFalse(result["native_write_enabled"])
+        self.assertEqual(result["native_write_enabled"], self.entry.subtract_ticket.source is not None)
         return result["ticket_id"]
 
     def allow_synthetic_only(self):
