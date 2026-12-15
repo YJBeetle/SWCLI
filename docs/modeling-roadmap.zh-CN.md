@@ -4,6 +4,10 @@
 
 见[进度与交接](status.md)和[完整插入菜单对照](insert-menu.zh-CN.md)。本页跟踪开发主线。三批可以并行，已合入不代表已经发版。已安装版本以运行中的 daemon 公布的能力为准。[产品路线图](roadmap.md#native-modeling-roadmap)另列平台和发布边界。
 
+## G19 两线垂直
+
+[二元垂直约束](design/perpendicular-lines.md) 是独立候选，要求原生 AMD64 Windows。修正专项脚本对创建、租约、保存、只读重开和草图 ID 的调用。未纳入菜单计数。
+
 ## K20 三孔板
 
 [三孔四环](design/three-hole-plate-k20.md) 的 SDK 已在 Windows 上创建固定 40×30×10 mm 试件并保存。此操作不扩展菜单计数。

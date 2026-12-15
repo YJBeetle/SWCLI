@@ -1,0 +1,299 @@
+"""Owner-STA G19 candidate. Unknown shapes fail closed; no solver fallback/retry."""
+import math
+
+from ..perpendicular_lines import (
+    CREATE, INSPECT, SEEDS, KIND, FILTERS, TOL_MM, COS_TOL, MAX_MOVE_MM,
+    classify, points_match, require, residual,
+)
+from .native_trace import native_call
+from .windows import _com_value as read, _dispatch, _error
+from .windows_dimension_discovery import _state
+from .windows_dimensions import _same, _variant
+from .windows_line_constraints import _ready, _front_profile, _check_observation
+from .windows_rectangle_center import _collection, _integer, _line, _point
+from .windows_revolves import _sketch_has_plane
+from .windows_sketches import _standard_plane, _sketch_feature
+from .windows_weldments import _require_empty_part, _top_features, _STANDARD_FEATURES
+
+STAGE = "perpendicular-lines"
+
+
+def _native_amd64():
+    import ctypes
+    import sys
+    if sys.platform != "win32":
+        return False
+    try:
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        current = kernel.GetCurrentProcess
+        current.argtypes, current.restype = [], wintypes.HANDLE
+        query = kernel.IsWow64Process2
+        query.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.WORD), ctypes.POINTER(wintypes.WORD)]
+        query.restype = wintypes.BOOL
+        process, native = wintypes.WORD(), wintypes.WORD()
+        return bool(query(current(), ctypes.byref(process), ctypes.byref(native))) and (process.value, native.value) == (0, 0x8664)
+    except Exception:
+        return False
+
+
+def _no_annotations(document):
+    # Unlike GetFirstDisplayDimension, GetFirstAnnotation2 includes hidden,
+    # suppressed and dangling dimensions. This candidate rejects ALL annotations.
+    require(read(document, "GetFirstAnnotation2") is None, "annotations/dimensions are unsupported")
+    require(_integer(read(document, "GetEquationMgr"), "GetCount") == 0, "equations are unsupported")
+    require(read(document.Extension, "HasDesignTable") is False, "design table is unsupported")
+
+
+def _support(app, document, sketch):
+    front = _standard_plane(document, "front", primary_only=True)
+    require(front is not None and _sketch_has_plane(app, sketch, front, trace_scope=STAGE),
+            "expected exact standard Front support, not coordinate coincidence")
+    transform = read(read(sketch, "ModelToSketchTransform"), "ArrayData")
+    expected = (1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+    require(isinstance(transform, (list, tuple)) and len(transform) == 16
+            and all(type(x) in (int, float) and math.isfinite(x) for x in transform)
+            and math.dist(transform, expected) <= 1e-9, "unexpected Front transform")
+
+
+def relation_pair(app, sketch, relation, lines, objects):
+    require(_integer(relation, "GetRelationType") == KIND
+            and read(relation, "Suppressed") is False
+            and _integer(relation, "GetEntitiesCount") == 2, "expected one unsuppressed binary perpendicular")
+    types = _collection(relation, "GetEntitiesType")
+    require(types == (3, 3) and all(type(x) is int for x in types), "expected two line entity types")
+    for member in ("GetEntities", "GetDefinitionEntities2"):
+        group = _collection(relation, member)
+        require(len(group) == 2, "unreadable binary relation array")
+        roles = []
+        for raw in group:
+            entity = _dispatch(raw)
+            snapshot = _line(app, sketch, entity)
+            found = [role for role in SEEDS if snapshot == lines[role]
+                     and _same(app, entity, objects[role])]
+            require(len(found) == 1, "relation array does not bind the exact native line pair")
+            roles.extend(found)
+        require(set(roles) == set(SEEDS), "duplicate line in relation array")
+
+
+def observe(app, sketch, solved, evidence, *, original=None, reference=None, returned=None):
+    """Bounded graph census. GetID is only sketch-local, never a public write ID."""
+    require(read(sketch, "Is3D") is False and read(sketch, "IsDerived") is False,
+            "expected an independent 2D sketch")
+    require(read(sketch, "GetAutomaticSolve") is True, "automatic solve must already be enabled")
+    for member in ("GetSketchBlockInstanceCount", "GetSketchPictureCount", "GetSketchPathCount"):
+        require(_integer(sketch, member) == 0, "extra sketch objects are unsupported")
+    require(_integer(sketch, "GetConstrainedStatus") == 2, "expected underconstrained autosolved state")
+    evidence["constraint_status"] = 2
+    lines, objects, rows = {}, {}, {}
+    evidence["lines"] = rows
+    for raw in _collection(sketch, "GetSketchSegments"):
+        obj = _dispatch(raw)
+        line = _line(app, sketch, obj)
+        key, construction, ends = line
+        points = [p for _, p in ends]
+        role = classify(points, solved=solved)
+        require(not construction and role not in lines, "construction or duplicate line")
+        if original is not None:
+            previous, original_object = original[role]
+            require(key == previous[0] and [k for k, _ in ends] == [k for k, _ in previous[2]]
+                    and _same(app, obj, original_object), "native line/endpoint identity changed")
+            require(all(math.dist(p, q) <= MAX_MOVE_MM for (_, p), (_, q) in zip(ends, previous[2])),
+                    "per-endpoint solver displacement exceeded candidate envelope")
+        if reference is not None:
+            require(points_match(points, reference[role]["points_mm"]), "solved geometry drift")
+        lines[role], objects[role] = line, obj
+        rows[role] = dict(line_id=list(key), point_ids=[list(k) for k, _ in ends], points_mm=points)
+    require(set(lines) == set(SEEDS) and len({v[0] for v in lines.values()}) == 2,
+            "expected exactly two distinct lines")
+    endpoints = {k: p for _, _, ends in lines.values() for k, p in ends}
+    require(len(endpoints) == 4, "shared or duplicate endpoints")
+    points = [_point(app, sketch, _dispatch(p)) for p in _collection(sketch, "GetSketchPoints2")]
+    require(len(points) == 4 and len(dict(points)) == 4 and dict(points) == endpoints,
+            "point census differs from four exact endpoints")
+    manager = read(sketch, "RelationManager")
+    counts = evidence["counts"] = {key: manager.GetRelationsCount(code) for key, code in FILTERS.items()}
+    expected_count = 1 if solved else 0
+    require(all(type(n) is int for n in counts.values())
+            and counts == dict(swAll=expected_count, swDangling=0, swOverDefining=0, swExternal=0),
+            "existing, duplicate, missing or unhealthy relation graph")
+    relations = manager.GetRelations(0)
+    if relations is None and expected_count == 0:
+        relations = ()
+    require(isinstance(relations, (tuple, list)) and len(relations) == expected_count
+            and all(r is not None for r in relations), "relation census is incomplete")
+    value = evidence["perpendicular_residual"] = residual([rows[role]["points_mm"] for role in SEEDS])
+    if solved:
+        relation = _dispatch(relations[0])
+        relation_pair(app, sketch, relation, lines, objects)
+        require(value <= COS_TOL, "binary relation did not solve perpendicular geometry")
+        if returned is not None:
+            require(_same(app, returned, relation), "returned relation differs from unique census relation")
+    else:
+        require(value >= 1e-3, "fixed seed unexpectedly already perpendicular")
+    evidence["passed"] = True
+    return {role: (lines[role], objects[role]) for role in SEEDS}
+
+
+def create_pair(app, document, manager, call, case):
+    """Only used inside the new sketch owned by this operation; no H/V calls."""
+    sketch = read(manager, "ActiveSketch")
+    require(sketch is not None and read(manager, "AddToDB") is False, "unexpected edit or direct mode")
+    _support(app, document, sketch)
+    _no_annotations(document)
+    empty = read(sketch, "GetSketchSegments")
+    require(empty is None or (isinstance(empty, (tuple, list)) and len(empty) == 0),
+            "new sketch is not empty")
+    objects = {}
+    try:
+        call("AddToDB.True", lambda: setattr(manager, "AddToDB", True))
+        require(read(manager, "AddToDB") is True, "direct creation was not enabled")
+        for role, seed in SEEDS.items():
+            require(_same(app, sketch, read(manager, "ActiveSketch")), "lost owned sketch edit")
+            coords = tuple(x / 1000 for p in seed for x in p)
+            obj = call("CreateLine." + role, lambda coords=coords: manager.CreateLine(*coords))
+            require(obj is not None, "line creation returned NULL")
+            objects[role] = obj
+    finally:
+        try:
+            # Restoration is attempted once, even if a write's return was uncertain.
+            require(_same(app, document, read(app, "ActiveDoc"))
+                    and _same(app, sketch, read(manager, "ActiveSketch")),
+                    "lost owned document/edit; direct-mode restoration retained for coordinator")
+            native_call(STAGE, "AddToDB.Restore", lambda: setattr(manager, "AddToDB", False))
+            require(read(manager, "AddToDB") is False, "direct creation mode was not restored")
+        except Exception as exc:
+            case.setdefault("cleanup_errors", []).append(dict(stage="restore-add-to-db", error=str(exc)))
+    require(not case.get("cleanup_errors"), "direct creation mode restoration failed")
+    original = {role: (_line(app, sketch, obj), obj) for role, obj in objects.items()}
+    observe(app, sketch, False, case.setdefault("before", {}), original=original)
+    _support(app, document, sketch)
+    _no_annotations(document)
+    require(_same(app, sketch, read(manager, "ActiveSketch")) and read(manager, "AddToDB") is False,
+            "lost edit or solver bypass remains active")
+    entities = _variant("dispatch-array", tuple(objects[role] for role in SEEDS))
+    relation = call("AddRelation.PERPENDICULAR", lambda: read(sketch, "RelationManager").AddRelation(entities, KIND))
+    require(relation is not None, "AddRelation returned NULL; no retry or coordinate repair")
+    require(_same(app, sketch, read(manager, "ActiveSketch")), "lost owned edit after relation call")
+    observe(app, sketch, True, case.setdefault("after", {}), original=original, returned=relation)
+    _no_annotations(document)
+    return sketch, original, relation
+
+
+def _receipt(action):
+    return dict(action=action, ok=False, modification_may_have_happened=False,
+                native_verified=False, full_acceptance_eligible=False, cleanup_errors=[])
+
+
+def _observe_part(app, document, profile, *, original=None, reference=None, returned=None):
+    require(_native_amd64(), "native AMD64 Windows Python required")
+    before = _ready(app, document)
+    require(read(read(document, "SketchManager"), "AddToDB") is False, "direct creation mode active")
+    dirty = read(document, "GetSaveFlag")
+    _no_annotations(document)
+    for feature, kind in _top_features(document):
+        require(kind in _STANDARD_FEATURES or (kind == "ProfileFeature" and _same(app, feature, profile)),
+                "unexpected non-target feature")
+    sketch = _front_profile(app, document, profile)
+    _support(app, document, sketch)
+    frame = {}
+    observe(app, sketch, True, frame, original=original, reference=reference, returned=returned)
+    _check_observation(app, document, before, dirty)
+    result = dict(plane="front", constraint_status=2, relation_count=1, relation_type=KIND,
+                  relation_entity_count=2, dimension_count=0, point_count=4,
+                  perpendicular_residual=frame["perpendicular_residual"], update_stamp=before["update_stamp"])
+    for role in SEEDS:
+        a, b = sorted(frame["lines"][role]["points_mm"])
+        result[role] = dict(start_mm=dict(zip("xyz", a)), end_mm=dict(zip("xyz", b)))
+    return result
+
+
+def inspect_perpendicular(app, document, profile):
+    result = _receipt(INSPECT)
+    try:
+        result.update(_observe_part(app, document, profile), ok=True)
+    except Exception as exc:
+        result["error"] = _error(exc)
+    return result
+
+
+def create_perpendicular(app, document, expected_stamp, check_target):
+    result, profile, sketch = _receipt(CREATE), None, None
+    case = {"cleanup_errors": result["cleanup_errors"]}
+    manager = None
+    entered = False
+    configuration = None
+
+    def writable(stamp):
+        current, _ = _state(document)
+        require(current["configuration"] == configuration and current["update_stamp"] == stamp,
+                "configuration or update stamp changed before native write")
+        require(read(document, "IsOpenedReadOnly") is False and read(document, "IsOpenedViewOnly") is False
+                and _same(app, document, read(app, "ActiveDoc")), "active writable part required")
+        check_target(stamp)
+
+    def call(label, fn):
+        writable(_integer(document, "GetUpdateStamp"))
+        return native_call(STAGE, label, fn)
+
+    try:
+        require(_native_amd64(), "native AMD64 Windows Python required")
+        before = _ready(app, document)
+        configuration = before["configuration"]
+        require(before["update_stamp"] == expected_stamp, "initial update stamp differs")
+        writable(expected_stamp)
+        dirty = read(document, "GetSaveFlag")
+        _require_empty_part(document)
+        _no_annotations(document)
+        _check_observation(app, document, before, dirty)
+        selection = read(document, "SelectionManager").GetSelectedObjectCount2(-1)
+        require(type(selection) is int and selection == 0, "selection is not owned")
+        manager = read(document, "SketchManager")
+        require(read(manager, "AddToDB") is False, "direct creation mode already active")
+        front = _standard_plane(document, "front", primary_only=True)
+        require(front is not None, "standard Front support unavailable")
+        writable(expected_stamp)
+        result["modification_may_have_happened"] = True
+        require(call("Front.Select2", lambda: front.Select2(False, 0)) is True, "Front selection failed")
+        call("InsertSketch.Enter", lambda: manager.InsertSketch(True))
+        entered = True
+        sketch = read(manager, "ActiveSketch")
+        require(sketch is not None, "new sketch is unavailable")
+        profile = _sketch_feature(app, document, sketch)
+        require(profile is not None, "exact new profile unavailable")
+        _, original, relation = create_pair(app, document, manager, call, case)
+        require(_same(app, sketch, read(manager, "ActiveSketch")), "lost owned edit before close")
+        call("InsertSketch.Exit", lambda: manager.InsertSketch(True))
+        require(read(manager, "ActiveSketch") is None, "sketch edit remained active")
+        entered = False
+        call("ClearSelection2", lambda: document.ClearSelection2(True))
+        observe(app, sketch, True, {}, original=original, reference=case["after"]["lines"], returned=relation)
+        require(call("EditRebuild3", lambda: read(document, "EditRebuild3")) is True, "rebuild failed")
+        observed = _observe_part(app, document, profile, original=original,
+                                 reference=case["after"]["lines"], returned=relation)
+        writable(observed["update_stamp"])
+        require(observed["update_stamp"] != expected_stamp, "creation did not advance update stamp")
+        require(_state(document)[0]["configuration"] == before["configuration"], "configuration changed")
+        result.update(observed, rebuilt=True, ok=True)
+    except Exception as exc:
+        result["error"] = _error(exc)
+    finally:
+        if result["modification_may_have_happened"] and manager is not None:
+            try:
+                require(_same(app, document, read(app, "ActiveDoc")), "active document changed; edit retained")
+                active = read(manager, "ActiveSketch")
+                if active is not None:
+                    require(entered and sketch is not None and _same(app, active, sketch),
+                            "foreign/unknown sketch edit retained; not closed")
+                    native_call(STAGE, "Cleanup.ExitOwnedSketch", lambda: manager.InsertSketch(True))
+                    require(read(manager, "ActiveSketch") is None, "owned edit cleanup failed")
+                require(_same(app, document, read(app, "ActiveDoc")), "active document changed; selection retained")
+                native_call(STAGE, "Cleanup.ClearSelection2", lambda: document.ClearSelection2(True))
+                count = read(document, "SelectionManager").GetSelectedObjectCount2(-1)
+                require(type(count) is int and count == 0, "selection cleanup incomplete")
+            except Exception as exc:
+                result["cleanup_errors"].append(dict(stage="owned-edit", error=str(exc)))
+        if result["cleanup_errors"]:
+            result["ok"] = False
+            result.setdefault("error", dict(type="PerpendicularCleanupFailed", message="owned state restoration failed"))
+    return result, profile

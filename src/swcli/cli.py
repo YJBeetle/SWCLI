@@ -774,6 +774,17 @@ def build_parser() -> argparse.ArgumentParser:
     sketch_list_parser.add_argument("--max-sketches", type=int, default=1000)
     add_document_selector(sketch_list_parser)
     sketch_list_parser.add_argument("--json", action="store_true", dest="as_json")
+    perpendicular = sketch_commands.add_parser(
+        "perpendicular-lines", help="G19 candidate: create two fixed lines with one binary perpendicular relation")
+    add_document_selector(perpendicular, require_stamp=True, require_id=True)
+    add_lease_token(perpendicular, required=True)
+    perpendicular.add_argument("--plane", choices=("front",), required=True)
+    perpendicular.add_argument("--json", action="store_true", dest="as_json")
+    perpendicular_read = sketch_commands.add_parser(
+        "perpendicular-lines-inspect", help="read-only G19 binary relation and solved geometry inspection")
+    perpendicular_read.add_argument("sketch_id")
+    add_document_selector(perpendicular_read, require_id=True)
+    perpendicular_read.add_argument("--json", action="store_true", dest="as_json")
     constrained = sketch_commands.add_parser(
         "line-constraints", help="create the fixed front two-line sketch with horizontal and vertical relations")
     add_document_selector(constrained, require_stamp=True, require_id=True)
@@ -1939,11 +1950,12 @@ def _typed_operation(
             getattr(args, "lease_id", None),
         )
     if args.command == "sketch" and args.sketch_command in (
-            "line-constraints", "line-constraints-inspect", "line-length", "line-length-inspect"):
+            "line-constraints", "line-constraints-inspect", "line-length", "line-length-inspect",
+            "perpendicular-lines", "perpendicular-lines-inspect"):
         from .operation_schemas import validate_operation_request
 
         operation = "sketch." + args.sketch_command
-        params = (dict(plane=args.plane) if args.sketch_command == "line-constraints"
+        params = (dict(plane=args.plane) if args.sketch_command in ("line-constraints", "perpendicular-lines")
                   else dict(sketch_id=args.sketch_id))
         lease = getattr(args, "lease_id", None)
         validate_operation_request(operation, params, document_id=args.document_id,

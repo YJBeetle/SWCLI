@@ -819,6 +819,19 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         required=("sketch_id",), document_id="required", expected_update_stamp="optional",
         description="Verify the fixed front two-line sketch and report its solved horizontal and vertical endpoints.",
     ),
+    "sketch.perpendicular-lines": _operation(
+        "sketch.perpendicular-lines", {"plane": _string(enum=["front"])}, required=("plane",),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="G19 candidate: create two fixed free lines and one binary PERPENDICULAR relation "
+                    "in a blank unsaved part. Native AMD64 Windows 33.5.0 only; unknown native behavior is refused. "
+                    "Not native-certified; no arbitrary line IDs, H/V substitute or continuation edits.",
+    ),
+    "sketch.perpendicular-lines-inspect": _operation(
+        "sketch.perpendicular-lines-inspect", {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$")},
+        required=("sketch_id",), document_id="required", expected_update_stamp="optional",
+        description="Read-only G19 candidate graph/geometry inspection; rejects H/V and coordinate-only "
+                    "substitutes. Rediscovery never grants write authority or native certification.",
+    ),
     "sketch.inspect": _operation(
         "sketch.inspect",
         {
@@ -1446,7 +1459,7 @@ def validate_operation_request(
         linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
-        "sketch.line-constraints", "sketch.line-length",
+        "sketch.line-constraints", "sketch.line-length", "sketch.perpendicular-lines",
         WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, three_hole_plate.OPERATION, *drawing_view.OPERATIONS,
     ):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
@@ -1458,7 +1471,7 @@ def validate_operation_request(
     if operation in ("sketch.line-length", "sketch.line-length-inspect"):
         if type(parameters["sketch_id"]) is not str or fullmatch(r"s-[a-z0-9]{6}", parameters["sketch_id"]) is None:
             raise ValueError("line length requires an exact sketch ID")
-    if operation in ("sketch.line-constraints-inspect", "sketch.line-length-inspect"):
+    if operation in ("sketch.line-constraints-inspect", "sketch.line-length-inspect", "sketch.perpendicular-lines-inspect"):
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError("constraint inspection requires explicit document_id")
         if expected_update_stamp is not None and (type(expected_update_stamp) is not int or expected_update_stamp < 0):

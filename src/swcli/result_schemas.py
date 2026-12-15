@@ -1,6 +1,6 @@
 """Contracts for operation results, distinct from transport error envelopes."""
 
-from . import line_constraints, line_length
+from . import line_constraints, line_length, perpendicular_lines
 from . import circle_position, simple_hole
 from copy import deepcopy
 from functools import lru_cache
@@ -1416,6 +1416,27 @@ _FEATURE_DEPTH_METRICS = _object(
     ("solid_body_count", "volume_mm3", "surface_area_mm2", "centroid_mm"),
 )
 _SOLVED_LINE = _object({"start_mm": VECTOR, "end_mm": VECTOR}, ("start_mm", "end_mm"))
+_PERPENDICULAR_FIELDS = {
+    "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
+    "plane": {"const": "front"}, "constraint_status": {"type": "integer", "const": 2},
+    "relation_count": {"type": "integer", "const": 1},
+    "relation_type": {"type": "integer", "const": 8},
+    "relation_entity_count": {"type": "integer", "const": 2},
+    "dimension_count": {"type": "integer", "const": 0},
+    "point_count": {"type": "integer", "const": 4},
+    "line_a": _SOLVED_LINE, "line_b": _SOLVED_LINE,
+    "perpendicular_residual": {"type": "number", "minimum": 0, "maximum": 1e-8},
+    "update_stamp": {"type": "integer", "minimum": 0},
+    "modification_may_have_happened": BOOL,
+    "native_verified": {"const": False}, "full_acceptance_eligible": {"const": False},
+    "cleanup_errors": {"type": "array", "items": _object({"stage": STRING, "error": STRING}, ("stage", "error"))},
+}
+for _perpendicular_operation in perpendicular_lines.OPERATIONS:
+    _perpendicular_fields = dict(_PERPENDICULAR_FIELDS)
+    if _perpendicular_operation == perpendicular_lines.CREATE:
+        _perpendicular_fields["rebuilt"] = {"const": True}
+    _RESULT_FIELDS[_perpendicular_operation] = (
+        _perpendicular_fields, ("document", "session_id", *_perpendicular_fields))
 _LINE_FIELDS = {
     "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
     "plane": {"const": "front"}, "constraint_status": {"type": "integer", "const": 2},
@@ -3973,6 +3994,11 @@ def validate_operation_result(name: str, result: Any) -> None:
             linear_pattern_edit.validate_result(name, result)
         except (ValueError, TypeError, KeyError, OverflowError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name in perpendicular_lines.OPERATIONS and result["ok"]:
+        try:
+            perpendicular_lines.check_result(name, result)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name in (line_constraints.CREATE, line_constraints.INSPECT, line_length.CREATE, line_length.INSPECT) and result["ok"]:
         try:
             if name in (line_length.CREATE, line_length.INSPECT):

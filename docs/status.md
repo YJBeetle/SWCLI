@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## G19 两线垂直
+
+[二元垂直约束](design/perpendicular-lines.md) 是独立候选，要求原生 AMD64 Windows。修正专项脚本对创建、租约、保存、只读重开和草图 ID 的调用。未纳入菜单计数。
+
 ## 2026-12-15 K20 三孔板
 
 原生区域 IsSame 返回 2，改为仅在同一组区域上核对规范 COM 身份。区域直线的参数区间以中心对称，但 Evaluate2(0) 位于端点。按实际求值点定位参数后，2a053a2c 单次 SDK 创建、观察和保存通过，7 段、4 环、4 区域、9 面、3 贯通孔。独立新宿主只读重开，几何和健康检查通过，源和副本摘要一致，两轮全部自然退出 0。此前失败件均未拉伸或保存，强制退出记录保留。CLI、MCP 未实测。
