@@ -1282,15 +1282,16 @@ def build_parser() -> argparse.ArgumentParser:
     mates_create.add_argument("--distance-mm", type=float, help="fixed distance in mm, required for distance mates")
     mates_create.add_argument("--angle-deg", type=float, help="positive fixed angle in degrees")
     mates_create.add_argument("--reference-face-index", type=int, help="distinct planar direction face on the fixed instance")
-    mates_edit = mates_commands.add_parser("edit", help="replace the exact analytic face endpoints without saving")
+    mates_edit = mates_commands.add_parser("edit", help="replace analytic endpoints or edit a candidate distance 7.5 to 10 mm without saving")
+    mates_edit.add_argument("--distance-mm", type=float, help="J23 candidate: only 7.5 to 10 mm, mutually exclusive with face indices")
     mates_delete = mates_commands.add_parser("delete", help="delete the exact native mate without saving")
     for command in (mates_create, mates_edit, mates_delete, mates_suppress):
         command.add_argument("--snapshot-id", required=True)
     for command in (mates_edit, mates_delete, mates_suppress):
         command.add_argument("mate_id")
     for command in (mates_create, mates_edit):
-        command.add_argument("--fixed-face-index", required=True, type=int)
-        command.add_argument("--floating-face-index", required=True, type=int)
+        command.add_argument("--fixed-face-index", required=command is mates_create, type=int)
+        command.add_argument("--floating-face-index", required=command is mates_create, type=int)
     for mate_parser in (preview, move, mates_list, mates_configurations, mates_targets, mates_create, mates_edit, mates_delete,
                         suppression_targets, mates_suppress):
         mate_parser.add_argument("--document", dest="document_id", required=True, help="exact d-... assembly document ID")
@@ -2236,7 +2237,12 @@ def _typed_operation(
             if args.mates_command in ("edit", "delete", "suppress"):
                 parameters["mate_id"] = args.mate_id
             if args.mates_command in ("create", "edit"):
-                parameters.update(fixed_face_index=args.fixed_face_index, floating_face_index=args.floating_face_index)
+                for field in ("fixed_face_index", "floating_face_index"):
+                    value = getattr(args, field)
+                    if value is not None:
+                        parameters[field] = value
+            if args.mates_command == "edit" and args.distance_mm is not None:
+                parameters["distance_mm"] = args.distance_mm
             if args.mates_command == "suppress":
                 parameters.update(configuration_name=args.configuration_name, configuration_id=args.configuration_id)
             if args.mates_command == "create":

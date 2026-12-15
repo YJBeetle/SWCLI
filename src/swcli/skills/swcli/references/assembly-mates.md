@@ -143,6 +143,30 @@ save after a verified edit or delete.
 SDK calls use `client.assembly.mates.edit()` or `client.assembly.mates.delete()`.
 The same operations are available through MCP `execute`.
 
+## Candidate distance-only edit (J23; native acceptance pending)
+
+`assembly mates edit MATE_ID --snapshot-id SNAPSHOT --distance-mm 10 --document DOC
+--if-update-stamp STAMP --lease LEASE --json` edits only a single ordinary aligned,
+unflipped distance from 7.5 to 10 mm. It requires the same source plane on two
+distinct same-source fixed/floating instances, the existing complete SP5 writable
+gate and a fresh targets snapshot. Do not supply either face index in this mode.
+SDK uses `client.assembly.mates.edit(distance_mm=10, ...)`; MCP uses the same
+`assembly.mates.edit` operation and parameters.
+
+The snapshot is consumed and possible modification is marked BEFORE the Distance
+setter, not just before ModifyDefinition. There is one setter, one ModifyDefinition
+and one rebuild, no endpoint setter, repair, retry or automatic save. Original
+mate/component/face references, complete feature identities, strict feature health
+and the signed plane gap are rechecked. Equal unsigned distance on the opposite
+side fails. Both a used snapshot and a fresh snapshot of the 10 mm result refuse
+another edit. Delete of a distance mate remains unsupported.
+
+Success includes `distance_edit` signed before/after gaps. Its
+`native_acceptance_proven`, `dof_verified`, and `persistence_verified` are false:
+portable doubles and runtime checks are NOT a full Windows/DOF/save-reopen gate.
+The Windows candidate driver and remaining coordinator gates are documented in
+`docs/verification/assembly-distance-edit-candidate.md` in the source repository.
+
 ## Read per-configuration suppression
 
 `sw-cli assembly mates configurations --document <d-id> --if-update-stamp <stamp> --json`

@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## J23 距离配合改值
+
+[固定距离配合](verification/assembly-distance-edit-candidate.md) 2026-12-15，dd9adb1f 在 Windows ARM64 客体上通过 SDK 将同源双实例距离配合从 7.5 改至 10 mm，并保存。私有脚本在关闭前误取文档字段，写入任务退出 1，测试 CAD 和 daemon 强制清理。独立只读重开确认原端点位置、同侧间距、求解值与两个实例的位姿，读端自然退出 0。跨进程持久引用身份、自由度、CLI 与 MCP 仍待核验。
+
 ## 2026-12-15 M15 与 K20 联合验证
 
 M15 18a7410f 分别核对根特征和完整子树。SDK 原生将镜像种子从 4 mm 改至 6 mm，几何、树和保存通过。保存后私有脚本误取圆角接口，原任务失败，测试 CAD 和 daemon 强制退出。新宿主 SDK 只读重开通过，两个孔深均为 6 mm，10 个面、体积、质心与根树一致，文件摘要不变，读端全部自然退出 0。未另证跨进程定义身份，未验证 6→4 mm 和 CLI/MCP 写入。与 K20 联合专项 250 项、SDK 生成和 48 项类型拒绝检查通过。

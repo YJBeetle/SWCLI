@@ -34,6 +34,10 @@ A12 分支新增[固定 LPattern 单次 8→10 mm 原位编辑候选](design/lin
 | 装配体 | [同一会话生成的双实例圆柱装配](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358)关掉重开后，重新验证身份，允许一次指定旋转和平移。 | [X24 固定偏心 X 轴候选](design/assembly-pose-eccentric.md)已完成 SDK 移动与保存后独立重开；不接受任意或预旋转起点，保留旧快照拒绝。 |
 | 工程图 | [指定独立右视图](design/drawing-view-public.md)可沿 X 轴移动 1 mm，或从 2:1 改为 1:1。两项共用一次编辑机会。 | 支持更多视图和尺寸标注，验证标注关联对象及位置。 |
 
+## J23 距离配合改值
+
+[固定距离配合](verification/assembly-distance-edit-candidate.md) 2026-12-15，dd9adb1f 在 Windows ARM64 客体上通过 SDK 将同源双实例距离配合从 7.5 改至 10 mm，并保存。私有脚本在关闭前误取文档字段，写入任务退出 1，测试 CAD 和 daemon 强制清理。独立只读重开确认原端点位置、同侧间距、求解值与两个实例的位姿，读端自然退出 0。跨进程持久引用身份、自由度、CLI 与 MCP 仍待核验。
+
 圆周阵列 [C16 的 25°／总数 3](design/circular-pattern-c16.md) 已作为分支产品候选实现并修复共享实例数的 schema 冲突；Windows SDK 已验证创建、保存、重开几何和孔心，仍缺完整重开定义证据，不增加已验证范围。
 
 M15 分支新增[镜像 seed 4→6→4 mm 动态传播候选](design/mirror-seed-depth.md)，三路入口、严格拒绝和 Windows 专项已实现；SDK 已验证 4→6 mm 改深、保存和独立重开几何，反向改深、跨进程定义身份及其他入口待验。

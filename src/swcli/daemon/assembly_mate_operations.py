@@ -9,6 +9,8 @@ from ..assembly_target_contracts import canonical
 from ..hosts import windows_assembly_mate_create as creation
 from ..hosts import windows_assembly_mates as native
 from ..hosts import windows_assembly_mate_mutation as changes
+from ..hosts import windows_assembly_distance_edit as distance_changes
+from .. import assembly_distance_edit_contracts as distance_contract
 from ..hosts.windows_assembly_target_observation import AssemblyTargetObservationError
 from ..hosts.windows_document_preferences_guard import require_native_windows
 
@@ -110,7 +112,11 @@ def run_write(context, values):
                 native.require(len(rows) == 1, "mate ID does not uniquely identify this writable snapshot",
                                "AssemblyMateNotFound")
                 previous, = rows
-                if operation == EDIT:
+                if operation == EDIT and "distance_mm" in values:
+                    inventory, mate, proof = distance_changes.edit(app, document, inventory, mate_id=mate_id,
+                        distance_mm=values["distance_mm"], verify_lease=require_lease, **args)
+                    change = {"mate": mate, "distance_edit": proof}
+                elif operation == EDIT:
                     inventory, mate = changes.edit(app, document, inventory, mate_id=mate_id,
                         indices=(values["fixed_face_index"], values["floating_face_index"]), **args)
                     change = {"mate": mate}
@@ -118,7 +124,8 @@ def run_write(context, values):
                     inventory, _ = changes.delete(app, document, inventory, mate_id=mate_id,
                                                   cleanup_errors=receipt["cleanup_errors"], **args)
                     change = {"deleted": True}
-                result = dict(receipt, ok=True, scope=EDIT_SCOPE, previous_mate=previous,
+                scope = distance_contract.SCOPE if "distance_edit" in change else EDIT_SCOPE
+                result = dict(receipt, ok=True, scope=scope, previous_mate=previous,
                               update_stamp=inventory.assembly["update_stamp"], **change)
         result = _with_document(result, documents, entry, session_id=session)
         validate_operation_result(operation, result)
