@@ -979,6 +979,18 @@ jobs:
             --stage "units-public-acceptance=${{ steps.units_public_acceptance.outcome }}" `
             --stage "cleanup=${{ steps.native_cleanup.outcome }}"
 
+      - name: Compact replayable CLI journals after successful main verification
+        if: ${{ success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.native_full && inputs.main_acceptance == 'none' && needs.native-profile.outputs.profile == 'full' }}
+        continue-on-error: true
+        shell: powershell
+        env:
+          SWCLI_NATIVE_FULL: ${{ inputs.native_full }}
+        run: |
+          python -I scripts/ci/compact-modeling-journals.py compact `
+            --evidence-root "$env:RUNNER_TEMP\swcli-native-smoke" `
+            --summary "$env:RUNNER_TEMP\swcli-test-summary\summary.json" `
+            --backup-dir "$env:RUNNER_TEMP\swcli-journal-originals"
+
       - name: Upload SWCLI-generated smoke evidence
         if: always()
         uses: actions/upload-artifact@v7
