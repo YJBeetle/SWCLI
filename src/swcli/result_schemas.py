@@ -2484,9 +2484,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
 
 
     if name in drawing_dimension.OPERATIONS:
-        schema["required"].extend(key for key in drawing_dimension.result_fields()[name][0] if key != "observation")
-        if name == drawing_dimension.CREATE:
-            schema["properties"]["ok"] = {"const": False}
+        schema["required"].extend(key for key in drawing_dimension.base_result(name) if key not in ("ok", "action"))
     if name == "drawing.sheet.activate":
         schema["required"].append("mutation")
         schema["else"]["properties"] = {"mutation": {
@@ -4027,6 +4025,12 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name == "feature.revolve-cut":
+        from .revcut import validate_result
+        try:
+            validate_result(result)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name in reference_planes.OPERATIONS:
         try:
             reference_planes.validate_result(name, result)

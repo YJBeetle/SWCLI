@@ -1,7 +1,7 @@
-"""Installed Windows D9 context/refusal trial. Does not start/stop/attach CAD.
+"""Installed Windows D9 passive context trial. Does not start/stop/attach CAD.
 
 Requires an already-owned hidden daemon and prepared native documents/edge ID.
-Exit 0 proves candidate guard consistency only. Native association stays blocked.
+Exit 0 proves candidate guard consistency only. No writing requests are sent.
 """
 import argparse
 from hashlib import sha256
@@ -62,20 +62,16 @@ def verify_result(operation, result, request):
     from swcli import drawing_dimension as d9
     from swcli.result_schemas import validate_operation_result
     validate_operation_result(operation, result)
-    if operation == d9.CREATE:
-        if result["ok"] or result["error"]["type"] != d9.GATE_ERROR:
-            raise ValueError("uncalibrated creation was not refused")
-    else:
-        if not result["ok"]:
-            raise ValueError("native preflight failed: " + str(result["error"]))
-        obs = result["observation"]
-        p = request["parameters"]
-        if (result["session_id"] != request["session_id"]
-                or result["document"]["document_id"] != request["document_id"]
-                or obs["update_stamp"] != request["expected_update_stamp"]
-                or any(obs[key] != p[key] for key in ("source_document_id", "source_update_stamp", "entity_id", "configuration", "sheet", "view"))
-                or obs["insertion_point_sheet_m"] != [p["x_mm"]/1000, p["y_mm"]/1000, 0.]):
-            raise ValueError("unbound native preflight receipt")
+    if not result["ok"]:
+        raise ValueError("native preflight failed: " + str(result["error"]))
+    obs = result["observation"]
+    p = request["parameters"]
+    if (result["session_id"] != request["session_id"]
+            or result["document"]["document_id"] != request["document_id"]
+            or obs["update_stamp"] != request["expected_update_stamp"]
+            or any(obs[key] != p[key] for key in ("source_document_id", "source_update_stamp", "entity_id", "configuration", "sheet", "view"))
+            or obs["insertion_point_sheet_m"] != [p["x_mm"]/1000, p["y_mm"]/1000, 0.]):
+        raise ValueError("unbound native preflight receipt")
 
 
 def run(request, endpoint, output, report):
@@ -88,49 +84,48 @@ def run(request, endpoint, output, report):
     bridge = DaemonBridge(endpoint=endpoint, session_id=request["session_id"])
     baseline = None
     for route in ("cli", "sdk", "mcp-bridge"):
-        # Observe before and after refusal using the same fresh explicit context.
-        for phase, operation in (("before", d9.PREFLIGHT), ("create", d9.CREATE), ("after", d9.PREFLIGHT)):
-            request_id = "d9-" + str(uuid.uuid4())
-            prefix = route + "-" + phase
-            if route == "cli":
-                try:
-                    process = subprocess.run(cli_arguments(request, operation, endpoint, request_id),
-                        capture_output=True, timeout=120)
-                except subprocess.TimeoutExpired as exc:
-                    (output / (prefix + ".stdout.txt")).write_bytes(exc.stdout or b"")
-                    (output / (prefix + ".stderr.txt")).write_bytes(exc.stderr or b"")
-                    report["outcome_unknown"] = True
-                    report["cli_exit_codes"][phase] = None
-                    raise  # Preserve partial bytes; do not retry or proceed to another route.
-                (output / (prefix + ".stdout.txt")).write_bytes(process.stdout)
-                (output / (prefix + ".stderr.txt")).write_bytes(process.stderr)
-                report["cli_exit_codes"][phase] = process.returncode
-                if process.returncode != (1 if operation == d9.CREATE else 0):
-                    raise ValueError("unexpected CLI exit code")
-                raw = strict_json(process.stdout.decode("utf-8"))
-                if raw.get("request_id") != request_id or raw.get("replayed"):
-                    raise ValueError("missing request binding or replayed CLI response")
-                result = {key:value for key,value in raw.items() if key != "request_id"}
+        phase, operation = "before", d9.PREFLIGHT
+        request_id = "d9-" + str(uuid.uuid4())
+        prefix = route + "-" + phase
+        if route == "cli":
+            try:
+                process = subprocess.run(cli_arguments(request, operation, endpoint, request_id),
+                    capture_output=True, timeout=120)
+            except subprocess.TimeoutExpired as exc:
+                (output / (prefix + ".stdout.txt")).write_bytes(exc.stdout or b"")
+                (output / (prefix + ".stderr.txt")).write_bytes(exc.stderr or b"")
+                report["outcome_unknown"] = True
+                report["cli_exit_codes"][phase] = None
+                raise  # Preserve partial bytes; do not retry or proceed to another route.
+            (output / (prefix + ".stdout.txt")).write_bytes(process.stdout)
+            (output / (prefix + ".stderr.txt")).write_bytes(process.stderr)
+            report["cli_exit_codes"][phase] = process.returncode
+            if process.returncode != 0:
+                raise ValueError("unexpected CLI exit code")
+            raw = strict_json(process.stdout.decode("utf-8"))
+            if raw.get("request_id") != request_id or raw.get("replayed"):
+                raise ValueError("missing request binding or replayed CLI response")
+            result = {key:value for key,value in raw.items() if key != "request_id"}
+        else:
+            envelope = dict(request, operation=operation, request_id=request_id)
+            if route == "sdk":
+                raw = dict(getattr(client.drawing.dimension, operation.rsplit(".",1)[1])(
+                    **request["parameters"], **context, request_id=request_id).raw)
             else:
-                envelope = dict(request, operation=operation, request_id=request_id)
-                if route == "sdk":
-                    raw = dict(getattr(client.drawing.dimension, operation.rsplit(".",1)[1])(
-                        **request["parameters"], **context, request_id=request_id).raw)
-                else:
-                    raw = bridge.call("execute", envelope)
-                (output / (prefix + ".json")).write_text(json.dumps(raw, ensure_ascii=False, indent=2, allow_nan=False)+"\n",encoding="utf-8")
-                d9.validate_reply(operation, raw, envelope)
-                if raw.get("replayed") or "result" not in raw:
-                    raise ValueError("replayed or missing worker receipt")
-                result = raw["result"]
-            verify_result(operation, result, request)
-            if operation == d9.PREFLIGHT:
-                if baseline is None:
-                    baseline = result["observation"]
-                elif baseline != result["observation"]:
-                    raise ValueError("native context/file identity changed across public routes")
-            report["completed"].append(prefix)
-    report["status"] = "candidate-guards-pass/native-association-blocked"
+                raw = bridge.call("execute", envelope)
+            (output / (prefix + ".json")).write_text(json.dumps(raw, ensure_ascii=False, indent=2, allow_nan=False)+"\n",encoding="utf-8")
+            d9.validate_reply(operation, raw, envelope)
+            if raw.get("replayed") or "result" not in raw:
+                raise ValueError("replayed or missing worker receipt")
+            result = raw["result"]
+        verify_result(operation, result, request)
+        if operation == d9.PREFLIGHT:
+            if baseline is None:
+                baseline = result["observation"]
+            elif baseline != result["observation"]:
+                raise ValueError("native context/file identity changed across public routes")
+        report["completed"].append(prefix)
+    report["status"] = "preflight-only-pass"
 
 
 def main(argv=None):

@@ -2,16 +2,14 @@
 
 ## 当前结论
 
-本候选基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，分支 `codex/astra-r13-1214`。已经实现产品侧 CLI、Python SDK、MCP 合同、独立 Windows 单次创建候选与可执行专项，而不是只有离线验收设计。**尚无 RevCut 原生校准证据，公开写入保持关闭；不能作为已支持菜单能力、可合主线或可发布的证明。**本轮只运行便携测试和普通分支 CI，不启动 CAD、不派发原生。
+此公开候选仅允许在原生 x64 Windows 的 SOLIDWORKS 2025 SP5 上，从已保存且干净的活动零件创建一次固定的单实体旋转切除。公开入口复用内部提交 `bac4c0a5` 已实际保存、重开验证的单体分支。公开 SDK、CLI、MCP 实测进展由主交接页单独记录。当前实现不自动保存，不保证全局集合差和 Check3，无论单次操作结果如何都保留 `full_acceptance_eligible=false`。
 
-独立模块：
+- [请求和回执](../../src/swcli/revcut.py)约束参数、实体数、去料量、面积和有符号质心。
+- [原生实现](../../src/swcli/hosts/windows_revcut.py)要求精确 21 项母体树、唯一活动配置、无草图编辑、空选择和空闲命令。最后一项须与当前文档注册的未吸收草图双向同一。
+- [几何校验](../../src/swcli/hosts/windows_revcut_geometry.py)核对两端盖、圆柱面、轮廓和区域、30 条射线的每个进出交点、法向和 5 层共 150 个位置。
+- [公开路径测试](../../tests/test_revcut_public.py)覆盖临写前失租、写后失租、写后注册失败、NULL 与清理失败并存的回执。
 
-- [`revcut.py`](../../src/swcli/revcut.py)：固定输入、公开拒绝结果 schema、有符号体积/面积/质心判据。
-- [`windows_revcut.py`](../../src/swcli/hosts/windows_revcut.py)：公开零 COM 调用拒绝；私有单次 `FeatureRevolve2(IsCut=True)` 候选、切除专用定义读回、准确部分对象与首错保留。
-- [`test_revcut.py`](../../tests/test_revcut.py)：产品合同、三路转发、daemon 更新戳/租约/草图身份守卫和私有写前/写后负控。
-- [`Windows 专项`](../../scripts/ci/verify-revcut-candidate.py)：真实 Windows 上的独占 writer/reader 两进程有限探针；本轮未运行。
-
-## 公开合同（当前只拒绝）
+## 公开合同
 
 操作 `feature.revolve-cut`，对应 CLI `feature revolve-cut`、SDK `client.feature.revolve_cut`，MCP 通用 `execute` 的 operation 同名；不改变既有 `feature.revolve` 或 `feature.set-revolve-angle` 的语义。
 
@@ -38,11 +36,17 @@ response = client.feature.revolve_cut(
 )
 ```
 
-当前合法请求经过文档、戳、租约、草图归属校验后返回 `RevCutNotCalibrated`。未知参数或错误输入在请求阶段拒绝；过期上下文保留原有错误。无临时激活、无选择、无原生创建、无实体句柄退役。公开结果 schema 不允许 `ok=true`、原生已验证、完整验收通过或任何 mutation=true。不提供 force、环境变量或参数解锁。
+验证须使用原母体 SHA256 `c787c84a469a62e1f56db9a2eea5e26792905c772c5fb066ea0048f3ad25bbcb` 的全新可写副本。产品用原生结构及身份作准入，不要求按路径或文件摘要识别用户模型。圆柱半径 15 mm，沿 Y 从 −10 到 20 mm，Front 矩形含两条构造对角线和一条有序轴。通过 `sketch.list` 取唯一 `absorbed=false` 的草图，按实际活动文档 ID、更新戳和租约替换示例值。预检和临写前均复核当前文档、已注册草图和有效租约。无临时激活。
 
-这使公开合同可测试、可发现，但不代表公开原生建模已经完成。后续开放需要新的经审核提交，不能仅因为机器 revision 是 33.5.0 就开放。
+按 mark 0 和 4、类型 9 和 24 逐项核对选择顺序、数量和双向身份。只调用一次 FeatureRevolve2，IsCut=true、Merge=true、UseFeatScope=false、UseAutoSelect=true。原生回读须为 RevCut、FeatureScope=true、AutoSelect=false，选择访问期间唯一作用实体与原体双向同一，轴类型 10，角度 π/2，方向和轴身份一致。释放选择访问后重建，查健康、单实体、末项特征身份、几何、更新戳和租约。每次可能写入均退役旧实体句柄。NULL 或原生异常不重试，写后拒绝也保留 mutation 及清理错误。
 
-## 私有原生候选
+成功回执含 `feature.feature_id`、`removed_mm3`、`evidence` 及实际最终 `document.update_stamp`。验证时由调用方显式保存，核对保存后文档状态、退出码和文件摘要。独立只读重开可取唯一 RevCut 的首个 ProfileFeature 子项，按其构造轴调用 `observe_revcut_definition(..., single_target=body)`，再核物性和 `axial_observation(..., cut=True)`。选择访问会推进更新戳，须另核释放后 modified=false 和字节不变。
+
+内部单体路径的原始写入 ZIP SHA256 为 `0a0a7db14db8925f1e4bbe7566ac7e15cb19baa082f000484036cfe40e05980b`，重开为 `b74a2cfc733acaba57c9f82591e1787eb66579c8c85d7e2003765aa4cbcdcff1`。本次离线复核树、母体表面、物性和两份原件中的全部射线数据通过。
+
+## 历史私有试验
+
+以下为公开开放之前的原始对照，包括双 false 参数和失败记录。仅供故障追溯，当前执行以上述公开合同为准。
 
 冻结夹具：标准 Front 上上述偏轴闭合矩形、两条构造对角线和唯一 +Y 构造轴；已有一个半径 15 mm、轴向 y=-10 至 20 mm 的圆柱。目标是 +X 朝 -Z 的四分之一扇环内腔。预建草图不是公开任意草图创建能力。
 

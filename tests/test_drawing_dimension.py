@@ -287,7 +287,7 @@ class D9ProductTests(TestCase):
                 cli._print_action_result(result, False)
             self.assertIn("Dimension input prompt: " + label, output.getvalue())
             self.assertIn("Projected edge endpoints (m)", output.getvalue())
-            self.assertIn("creation is disabled", output.getvalue())
+            self.assertIn("does not create", output.getvalue())
             self.assertIn("association is unverified", output.getvalue())
             wire = io.StringIO()
             with redirect_stdout(wire):
@@ -358,5 +358,105 @@ class D9ProductTests(TestCase):
         for op in d9.OPERATIONS:
             spec = OPERATION_CATALOG[op]
             self.assertFalse(spec.temporary_activation)
-            self.assertIn("candidate",spec.parameters["description"])
+            self.assertIn("candidate" if op == d9.PREFLIGHT else "exclusive hidden", spec.parameters["description"])
         self.assertFalse(OPERATION_CATALOG[d9.CREATE].selected_document)
+
+    def prepare_write(self):
+        self.view.Position = [.1485, .130]
+        self.view.ModelToViewTransform.ArrayData[9:12] = [.1485, .130, -.003]
+        self.f.doc.GetCurrentSheet.GetProperties2[2:4] = [2., 1.]
+        self.f.doc.IsOpenedReadOnly = False
+        self.f.app.GetProcessID = 1234
+        self.project = lambda p: [.1485 + 2*p[0], .124, .003]
+        self.raw["edges"][0]["parameter_data"].update(start_point_mm=[-5., -3., 3.], end_point_mm=[5., -3., 3.])
+        self.prompt = True
+        self.f.app.GetUserPreferenceToggle = lambda key: self.prompt
+        self.f.app.SetUserPreferenceToggle = lambda key, value: setattr(self, "prompt", value)
+        self.inventory = mock.patch("swcli.host_processes.solidworks_process_ids", return_value=[1234]).start()
+        self.selected = 0
+        self.view.SelectEntity = lambda edge, append: setattr(self, "selected", 1) or True
+        self.f.doc.ClearSelection2 = lambda flag: setattr(self, "selected", 0)
+        sm = self.f.doc.SelectionManager
+        sm.GetSelectedObjectCount2 = lambda mark: self.selected
+        sm.GetSelectedObjectType3 = lambda i, mark: 1
+        sm.GetSelectedObjectsDrawingView2 = lambda i, mark: self.view
+        sm.GetSelectedObject6 = lambda i, mark: self.visible
+
+        def create(x, y, z):
+            self.assertFalse(self.prompt)
+            self.f.doc.GetSaveFlag = True
+            return Obj(GetDimension2=lambda i: Obj(SystemValue=.01), GetOverride=False,
+                       GetAnnotation=Obj(GetAttachedEntities3=[self.visible]))
+        self.create = self.f.doc.AddHorizontalDimension2 = mock.Mock(side_effect=create)
+
+    def write(self):
+        with ops.dimension_host(self.f.app, isolated=True):
+            return self.call(d9.CREATE)
+
+    def test_live_create_and_restore(self):
+        self.prepare_write()
+        result = self.write()
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(self.prompt)
+        self.create.assert_called_once_with(.137, .091, 0.)
+        d9.validate_reply(d9.CREATE, self.reply(d9.CREATE, result), self.request(d9.CREATE))
+        self.assertFalse(self.write()["ok"])
+        self.create.assert_called_once()
+
+    def test_exclusive_and_fixture_guards(self):
+        self.prepare_write()
+        self.inventory.return_value = [1234, 2345]
+        self.assertFalse(self.write()["ok"])
+        self.inventory.return_value = [1234]
+        self.p["x_mm"] = 136
+        self.assertFalse(self.write()["ok"])
+        self.create.assert_not_called()
+        self.assertTrue(self.prompt)
+
+    def test_failed_write_and_failed_restore_preserve_first_error(self):
+        self.prepare_write()
+        self.f.app.SetUserPreferenceToggle = lambda key, value: setattr(self, "prompt", False)
+        self.create.side_effect = RuntimeError("native write uncertain")
+        result = self.write()
+        self.assertEqual(result["error"]["message"], "native write uncertain")
+        self.assertTrue(result["mutation"]["may_have_changed"])
+        self.assertIn("restore-prompt", result["cleanup_errors"][0])
+        self.assertEqual(self.selected, 0)
+
+    def test_one_created_dimension_reply_across_all_transports(self):
+        self.prepare_write()
+        result = self.write()
+        self.assertTrue(result["ok"], result)
+        response = self.reply(d9.CREATE, result)
+        with mock.patch.object(cli, "call_daemon", return_value=deepcopy(response)), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(cli.main(self.argv(d9.CREATE)), 0)
+        self.assertTrue(json.loads(output.getvalue())["attached"])
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=deepcopy(response)):
+            sdk = Client(session_id="trial").drawing.dimension.create(**self.p, **self.ctx, request_id="d9")
+            self.assertEqual(sdk.result["value_m"], .010)
+        with mock.patch.object(mcp, "call_daemon", return_value=deepcopy(response)):
+            reply = mcp.DaemonBridge(session_id="trial").call("execute", self.request(d9.CREATE))
+            self.assertTrue(reply["success"], reply)
+        for change in (dict(attached=False), dict(value_m=10), dict(prompt_restored=False),
+                       dict(override=True), dict(cleanup_errors=["selection"]),
+                       dict(document=dict(result["document"], modified=False))):
+            with self.subTest(change=change), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(d9.CREATE, dict(result, **change))
+        self.create.assert_called_once()
+
+    def test_lease_expires_during_owned_selection(self):
+        self.prepare_write()
+        select = self.view.SelectEntity
+
+        def expire(*args):
+            select(*args)
+            self.docs.require_lease = mock.Mock(side_effect=RuntimeError("expired during selection"))
+            return True
+
+        self.view.SelectEntity = expire
+        result = self.write()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["message"], "expired during selection")
+        self.assertEqual(self.selected, 0)
+        self.assertTrue(self.prompt)
+        self.create.assert_not_called()

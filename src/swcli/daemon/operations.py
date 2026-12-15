@@ -2731,16 +2731,57 @@ def feature_sheet_metal_base_flange(context: OperationContext, values: Dict[str,
 
 @_register_handler
 def feature_revolve_cut(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_feature_inspection import _same
     from ..hosts.windows_revcut import create_revcut_windows_with_handle
 
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
-    sketch = context.documents.resolve_sketch(context.entry, values["sketch_id"])
-    result, _ = create_revcut_windows_with_handle(
-        app=context.app, document=context.entry.document, sketch_feature=sketch,
+    registry, entry = context.documents, context.entry
+    sketch = registry.resolve_sketch(entry, values["sketch_id"])
+    document = entry.document
+
+    def guard():
+        if (registry.resolve(context.document_id, session_id=context.session_id) is not entry
+                or not _same(context.app, entry.document, document)
+                or not _same(context.app, document, entry.document)
+                or registry.resolve_sketch(entry, values["sketch_id"]) is not sketch
+                or not context.lease_id
+                or registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None):
+            raise RuntimeError("revcut document, lease or registered sketch changed")
+
+    result, feature = create_revcut_windows_with_handle(
+        app=context.app, document=document, sketch_feature=sketch, guard=guard,
+        expected_update_stamp=context.expected_update_stamp,
         expected_profile_mm=values["expected_profile_mm"], axis_mm=values["axis_mm"], angle_deg=values["angle_deg"])
     result["sketch_id"] = values["sketch_id"]
-    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+
+    def failed(stage, exc):
+        result.update(ok=False, native_execution_verified=False)
+        result["cleanup_errors"].append(dict(stage=stage, error=str(exc)))
+        result.setdefault("error", dict(type="RevCutFinalizationFailed", message=str(exc)))
+
+    if entry.entities is not None and (result["mutation"]["may_have_changed"] or result["cleanup_errors"]):
+        try:
+            entry.entities.retire_scope()
+        except Exception as exc:
+            failed("retire-entity-scope", exc)
+    if feature is not None and result["ok"]:
+        try:
+            guard()
+            result["feature"]["feature_id"] = registry.register_feature(entry, feature)
+        except Exception as exc:
+            failed("register-feature", exc)
+    try:
+        _with_document(result, registry, entry, session_id=context.session_id)
+        if result["ok"]:
+            descriptor = result["document"]
+            if (descriptor["update_stamp"] != result["update_stamp"] or descriptor["active"] is not True
+                    or descriptor["modified"] is not True or descriptor["document_id"] != context.document_id):
+                raise RuntimeError("post-cut document changed")
+            guard()
+    except Exception as exc:
+        failed("describe-document", exc)
+    return result
 
 
 @_register_handler

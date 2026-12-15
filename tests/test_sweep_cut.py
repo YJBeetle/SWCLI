@@ -18,7 +18,7 @@ CONTEXT = dict(document_id="d-target", expected_update_stamp=7, lease_id="l-abcd
 MOCK_CONTRACT = dict(sweep_cut_id=77, profile_option=1,
                      setters=dict(CircularProfile=False, ThinFeature=False, Direction=0),
                      readback=dict(Direction=0, TwistControlType=0, PathAlignmentType=0,
-                                   FeatureScope=False, AutoSelect=True))
+                                   FeatureScope=True, AutoSelect=False))
 
 
 def xyz(x, y, z=0):
@@ -153,6 +153,8 @@ class NativeTests(unittest.TestCase):
         self.mock("_unabsorbed_profile", side_effect=lambda app, doc, source: source)
         self.mock("source_geometry", return_value=dict(fixture=contract.FIXTURE, path_length_mm=contract.PATH_LENGTH))
         body = object()
+        data.GetFeatureScopeBodiesCount = 1
+        data.FeatureScopeBodies = [body]
         self.mock("verify_box", return_value=(body, 48000.0))
         self.mock("_inventory", return_value=(body, body))
         self.mock("_body_volume", return_value=contract.AFTER_VOLUME)
@@ -192,6 +194,31 @@ class NativeTests(unittest.TestCase):
         result["document"] = dict(title="Part", path="", type=1, modified=True, update_stamp=8)
         result["feature"]["feature_id"] = "f-native"
         validate_operation_result(contract.OPERATION, result)
+
+    def test_scope_mismatch_stops_before_rebuild_and_releases_access(self):
+        for member, value in (("GetFeatureScopeBodiesCount", -1), ("GetFeatureScopeBodiesCount", True),
+                              ("FeatureScopeBodies", []), ("FeatureScopeBodies", [None]),
+                              ("FeatureScopeBodies", [object(), object()]), ("FeatureScopeBodies", [object()]),
+                              ("AutoSelect", True), ("FeatureScope", False)):
+            with self.subTest(member=member, value=value):
+                host = self.host()
+                setattr(host.data, member, value)
+                result, _ = self.invoke(host)
+                self.assertIn(result["error"]["type"], ("SweepCutDefinitionMismatch", "SweepCutBodyConflict"))
+                self.assertTrue(result["mutation"]["may_have_changed"])
+                host.data.release.assert_called_once()
+                host.manager.CreateFeature.assert_called_once()
+                host.document.rebuild.assert_not_called()
+
+    def test_asymmetric_scope_identity_rejected(self):
+        host = self.host()
+        original, proxy = host.data.FeatureScopeBodies[0], object()
+        host.data.FeatureScopeBodies = [proxy]
+        self.mock("_same", side_effect=lambda app, a, b: a is b or (a is proxy and b is original))
+        result, _ = self.invoke(host)
+        self.assertEqual(result["error"]["type"], "SweepCutBodyConflict")
+        host.data.release.assert_called_once()
+        host.document.rebuild.assert_not_called()
 
     def test_existing_selection_is_preserved(self):
         host = self.host()

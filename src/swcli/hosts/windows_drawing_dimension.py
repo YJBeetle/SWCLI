@@ -1,7 +1,7 @@
-"""Read-only D9 candidate context on the owning STA; no dimension COM writes.
+"""D9 context and visible model correspondence on the owning STA.
 
 Visibility requires a unique bidirectional model/view correspondence.
-No selection, annotation interpretation or dimension creation takes place.
+Public preflight stays passive. The internal trial requires a dedicated caller.
 """
 from math import isfinite
 from pathlib import Path
@@ -153,6 +153,7 @@ def _visible_model_edge(app, part, view, edge):
     reverse = wrapped(native_call("drawing-dimension-preflight", "GetCorrespondingEntity2",
                                   lambda: extension.GetCorrespondingEntity2(mapped)))
     require(paired(reverse, edge), "reverse mapping differs from original model edge")
+    return mapped
 
 
 def projection_context(app, view, points):
@@ -177,3 +178,102 @@ def projection_context(app, view, points):
                 all(type(v) in (float, int) and isfinite(v) for v in values), "invalid view point")
         projected.append(list(values))
     return projected, enabled
+
+
+def _trial_horizontal_dimension(app, drawing, part, view, edge, receipt, *, recheck=None):
+    """One unsaved D9 trial on the verified 10 mm fixture. Caller owns prompt restoration."""
+    from .windows_rectangle_dimensions import _prompt
+
+    require(type(receipt) is dict and not receipt, "fresh trial receipt required")
+    receipt.update(attempted=False, creation_returned=False, may_have_changed=False)
+
+    def match(left, right):
+        require(left is not None and right is not None and _same(app, left, right)
+                and _same(app, right, left), "dimension attachment identity mismatch")
+
+    def ready():
+        require(_prompt(app) is False and _get(app, "Visible") is False
+                and _get(app, "RevisionNumber") == "33.5.0"
+                and _get(drawing, "IsOpenedReadOnly") is False, "unexpected prompt or host")
+        _integer(_get(app, "GetDocumentCount"), 2, "document count")
+        match(_get(app, "ActiveDoc"), drawing)
+        match(_get(view, "ReferencedDocument"), part)
+
+    ready()
+    mapped = _visible_model_edge(app, part, view, edge)
+    manager = _get(drawing, "SelectionManager")
+    _integer(manager.GetSelectedObjectCount2(-1), 0, "initial selection")
+    try:
+        require(view.SelectEntity(edge, False) is True, "drawing edge selection failed")
+        _integer(manager.GetSelectedObjectCount2(-1), 1, "selection count")
+        _integer(manager.GetSelectedObjectType3(1, -1), 1, "selection kind")
+        match(_dispatch(manager.GetSelectedObjectsDrawingView2(1, -1)), view)
+        selected = _dispatch(manager.GetSelectedObject6(1, -1))
+        match(selected, mapped)
+        extension = _get(part, "Extension")
+        match(_dispatch(extension.GetCorrespondingEntity2(selected)), edge)
+        ready()
+        if recheck is not None:
+            recheck()
+        receipt.update(attempted=True, may_have_changed=True)
+        raw = native_call("drawing-dimension-create", "AddHorizontalDimension2",
+                          lambda: drawing.AddHorizontalDimension2(.137, .091, 0.))
+        receipt["creation_returned"] = raw is not None
+        require(raw is not None, "missing display dimension")
+        display = _dispatch(raw)
+        value = _get(_dispatch(display.GetDimension2(0)), "SystemValue")
+        require(type(value) is float and abs(value - .010) < 1e-9
+                and _get(display, "GetOverride") is False, "dimension value or override differs")
+        annotation = _dispatch(_get(display, "GetAnnotation"))
+        attached = _get(annotation, "GetAttachedEntities3")
+        require(isinstance(attached, (list, tuple)) and len(attached) == 1, "ambiguous attachment")
+        entity = _dispatch(attached[0])
+        match(entity, mapped)
+        match(_dispatch(extension.GetCorrespondingEntity2(entity)), edge)
+        receipt.update(value_m=value, attached=True)
+        return display
+    finally:
+        import sys
+        primary = sys.exc_info()[1]
+        try:
+            match(_get(app, "ActiveDoc"), drawing)
+            drawing.ClearSelection2(True)
+            _integer(manager.GetSelectedObjectCount2(-1), 0, "final selection")
+        except Exception as error:
+            receipt["cleanup_error"] = str(error)
+            receipt["may_have_changed"] = True
+            if primary is None:
+                raise
+
+
+def write_dimension(app, drawing, part, view, edge, prompt, recheck, result):
+    """Caller owns a hidden worker. Never leave the global input prompt suppressed."""
+    import sys
+    from ..host_processes import solidworks_process_ids
+    from .windows_rectangle_dimensions import _prompt, _INPUT_VALUE_ON_CREATE
+
+    pid = _get(app, "GetProcessID")
+    require(type(pid) is int and pid > 0 and solidworks_process_ids() == [pid], "exclusive SOLIDWORKS required")
+    require(_prompt(app) is prompt, "dimension prompt changed")
+    recheck()
+    receipt = {}
+    try:
+        if prompt:
+            app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, False)
+        _trial_horizontal_dimension(app, drawing, part, view, edge, receipt, recheck=recheck)
+    finally:
+        primary = sys.exc_info()[1]
+        result["mutation"].update(attempted=receipt.get("attempted", False),
+                                  may_have_changed=receipt.get("may_have_changed", False),
+                                  native_succeeded=receipt.get("creation_returned", False))
+        if "cleanup_error" in receipt:
+            result["cleanup_errors"].append("selection: " + receipt["cleanup_error"])
+        try:
+            if prompt:
+                app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, True)
+            require(_prompt(app) is prompt, "dimension prompt not restored")
+        except Exception as exc:
+            result["cleanup_errors"].append("restore-prompt: " + str(exc))
+            result["mutation"]["may_have_changed"] = True
+            if primary is None:
+                raise

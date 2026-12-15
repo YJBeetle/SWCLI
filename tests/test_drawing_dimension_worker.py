@@ -9,7 +9,7 @@ import test_drawing_dimension as candidate
 
 
 class D9WorkerTests(TestCase):
-    def test_creation_refusal_precedes_probe_and_preserves_recipes(self):
+    def test_shared_host_refuses_before_command_setters_and_preserves_recipes(self):
         trial = candidate.D9ProductTests()
         trial.setUp()
         self.addCleanup(trial.doCleanups)
@@ -20,21 +20,20 @@ class D9WorkerTests(TestCase):
         pythoncom, client = mock.Mock(), mock.Mock()
         responses, lifecycle = Queue(), Queue()
         with mock.patch.dict("sys.modules", {"pythoncom":pythoncom, "win32com":mock.Mock(client=client), "win32com.client":client}), \
-                mock.patch.object(server,"acquire_resident_app",return_value=(trial.f.app,True)), \
+                mock.patch.object(server,"acquire_resident_app",return_value=(trial.f.app,False)), \
                 mock.patch.object(server,"wait_windows_host_ready",return_value=0), \
                 mock.patch.object(server,"DocumentRegistry",return_value=trial.docs), \
                 mock.patch.object(server,"_describe_app",return_value={}), \
                 mock.patch.object(server,"_wait_for_worker_request",side_effect=[request,None]), \
                 mock.patch.object(server,"native_api_sequence",side_effect=AssertionError("no command setters")) as sequence, \
-                mock.patch.object(server,"_com_value",side_effect=[1234, trial.f.doc]) as com:
+                mock.patch("swcli.hosts.windows_document_preferences_guard.require_native_windows"), \
+                mock.patch.object(server,"_com_value",wraps=server._com_value):
             server._worker_main(mock.Mock(),responses,lifecycle,False,120,False)
         response = responses.get_nowait()
         d9.validate_reply(d9.CREATE,response,request)
         self.assertFalse(response["success"])
         sequence.assert_not_called()
-        # The worker's final lifecycle check is outside this operation; it is
-        # allowed to ask whether an owned host is empty, never part of D9.
-        self.assertEqual(com.call_args_list,[mock.call(trial.f.app,"GetProcessID"), mock.call(trial.f.app,"ActiveDoc")])
+        self.assertIn("owned hidden", response["error"]["message"])
         self.assertIs(trial.docs.view_generation,before)
         self.assertIs(trial.docs.pose_generation,marker)
 

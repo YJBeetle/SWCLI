@@ -65,9 +65,9 @@ class D9TrialTests(TestCase):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(trial.subprocess,"run",side_effect=cli) as command, \
                 mock.patch("swcli.sdk.client.call_daemon",side_effect=sdk), mock.patch("swcli.mcp.call_daemon",side_effect=sdk):
             trial.run(self.request,"127.0.0.1:1234",Path(directory),report)
-        self.assertEqual(command.call_count,3)
-        self.assertEqual(len(report["completed"]),9)
-        self.assertEqual(report["status"],"candidate-guards-pass/native-association-blocked")
+        self.assertEqual(command.call_count,1)
+        self.assertEqual(report["completed"], ["cli-before", "sdk-before", "mcp-bridge-before"])
+        self.assertEqual(report["status"],"preflight-only-pass")
         self.assertFalse(report["native_verified"])
         self.assertFalse(report["full_acceptance_eligible"])
 
