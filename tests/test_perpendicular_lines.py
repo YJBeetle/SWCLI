@@ -281,7 +281,10 @@ class NativePerpendicularTests(unittest.TestCase):
                 else:
                     a, b = f.relations[0].GetEntities
                     f.relations[0].GetEntities = (NS(**vars(a)), b)
-                self.assertFalse(f.issue(INSPECT)["ok"])
+                result = f.issue(INSPECT)
+                self.assertFalse(result["ok"])
+                if change == "same-coordinate-object":
+                    self.assertIn("GetEntities[0] IsSame rejected", str(result))
 
     def test_registration_and_expired_lease(self):
         for error in ("register", "lease"):

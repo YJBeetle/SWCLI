@@ -66,12 +66,18 @@ def relation_pair(app, sketch, relation, lines, objects):
         group = _collection(relation, member)
         require(len(group) == 2, "unreadable binary relation array")
         roles = []
-        for raw in group:
+        for index, raw in enumerate(group):
             entity = _dispatch(raw)
             snapshot = _line(app, sketch, entity)
             found = [role for role in SEEDS if snapshot == lines[role]
                      and _same(app, entity, objects[role])]
-            require(len(found) == 1, "relation array does not bind the exact native line pair")
+            if len(found) != 1:
+                matches = [role for role in SEEDS if snapshot == lines[role]]
+                detail = "IsSame rejected" if matches else "snapshot mismatch"
+                raise ValueError(
+                    f"relation array does not bind the exact native line pair: {member}[{index}] "
+                    f"{detail}, actual={snapshot!r}, expected={lines!r}"
+                )
             roles.extend(found)
         require(set(roles) == set(SEEDS), "duplicate line in relation array")
 
