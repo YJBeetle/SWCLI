@@ -36,7 +36,7 @@ A12 分支新增[固定 LPattern 单次 8→10 mm 原位编辑候选](design/lin
 
 圆周阵列 [C16 的 25°／总数 3](design/circular-pattern-c16.md) 已作为分支产品候选实现并修复共享实例数的 schema 冲突；Windows SDK 已验证创建、保存、重开几何和孔心，仍缺完整重开定义证据，不增加已验证范围。
 
-M15 分支新增[镜像 seed 4→6→4 mm 动态传播候选](design/mirror-seed-depth.md)，三路入口、严格拒绝和 Windows 专项已实现；SDK 已验证 4→6 mm 改深和保存，反向改深、完整重开及其他入口待验。
+M15 分支新增[镜像 seed 4→6→4 mm 动态传播候选](design/mirror-seed-depth.md)，三路入口、严格拒绝和 Windows 专项已实现；SDK 已验证 4→6 mm 改深、保存和独立重开几何，反向改深、跨进程定义身份及其他入口待验。
 
 ## 第三批 · 让模型按计划生成并可核验
 
