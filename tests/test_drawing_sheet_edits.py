@@ -135,6 +135,16 @@ class EditEngine(unittest.TestCase):
 
 
 class DrawingSheetEdits(unittest.TestCase):
+    def test_text_output_distinguishes_unsaved_rename_and_noop(self):
+        for changed, message in ((True, "renamed in memory"), (False, "metadata unchanged")):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                cli._print_action_result(dict(action=edit.RENAME, ok=True, sheets=ROWS,
+                                              current_sheet_id=11, changed=changed), False)
+            self.assertIn(message, output.getvalue())
+            self.assertNotIn("blocked", output.getvalue())
+
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

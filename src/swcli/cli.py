@@ -314,7 +314,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(views_parser)
     add_lease_token(views_parser)
 
-    sheet_parser = drawing_commands.add_parser("sheet", help="inspect/navigate sheets; E22 changing edits remain native-blocked")
+    sheet_parser = drawing_commands.add_parser("sheet", help="inspect or navigate sheets and rename a verified blank template copy")
     sheet_actions = sheet_parser.add_subparsers(dest="sheet_command", required=True)
     for action in ("list", "current", "activate"):
         command = sheet_actions.add_parser(action)
@@ -326,7 +326,11 @@ def build_parser() -> argparse.ArgumentParser:
             add_lease_token(command, required=True)
 
     for action in ("edit-inspect", "rename", "reorder"):
-        command = sheet_actions.add_parser(action, help="E22 candidate; changing writes are native-blocked")
+        command = sheet_actions.add_parser(action, help={
+            "edit-inspect": "inspect sheet metadata",
+            "rename": "rename the active sheet on a verified blank template copy only",
+            "reorder": "validate the existing order only; changes are unsupported",
+        }[action])
         add_document_selector(command, require_stamp=True, require_id=True)
         command.add_argument("--json", action="store_true", dest="as_json")
         if action != "edit-inspect":
@@ -2839,7 +2843,10 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
     if payload["ok"] and payload["action"] in drawing_sheet_edits.OPERATIONS:
         for row in payload["sheets"]:
             print(("* " if row["id"] == payload["current_sheet_id"] else "  ") + f"{row['id']}: {row['name']}")
-        print("E22 candidate: changing native edits blocked; persistence not verified.")
+        if payload.get("changed"):
+            print("Active sheet renamed in memory. Save separately to persist the change.")
+        elif payload["action"] in drawing_sheet_edits.WRITES:
+            print("Sheet metadata unchanged.")
     if payload["ok"] and payload["action"] in ("drawing.sheet.list", "drawing.sheet.current", "drawing.sheet.activate"):
         if payload["action"] == "drawing.sheet.list":
             for name in payload["sheet_names"]:
@@ -2851,6 +2858,9 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         print(f"Open mode: {mode['actual']} (requested: {mode['requested']})")
     if payload.get("error"):
         print(f"{payload['error']['type']}: {payload['error']['message']}")
+        if payload["action"] == "feature.subtract" and (
+                payload.get("mutation", {}).get("may_have_changed") or payload.get("outcome_unknown")):
+            print("SOLIDWORKS may have modified the open part.")
         if payload["action"] in (*drawing_view.WRITES, *drawing_sheet_edits.WRITES) and (
                 payload.get("mutation", {}).get("may_have_changed") or payload.get("outcome_unknown")):
             print("SOLIDWORKS may have modified the open drawing.")

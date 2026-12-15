@@ -21,6 +21,16 @@ from swcli.sdk.runtime import ProtocolError
 import test_edge_operations
 
 
+class SubtractOutput(unittest.TestCase):
+    def test_failed_write_warning_tracks_mutation_boundary(self):
+        for changed in (True, False):
+            output = StringIO()
+            with redirect_stdout(output):
+                cli._print_action_result(dict(action=b10.CREATE, ok=False,
+                    error=dict(type="Failure", message="test"), mutation=dict(may_have_changed=changed)), False)
+            self.assertEqual("may have modified" in output.getvalue(), changed)
+
+
 class SubtractFixture(unittest.TestCase):
     def setUp(self):
         self.stack = ExitStack()
