@@ -17,6 +17,7 @@ from .windows_entity_geometry import _numbers
 from .windows_entity_observation import _identical
 from .windows_feature_depth import _running_command
 from .windows_feature_depth_profiles import _profile
+from .windows_part_template import _TEMPLATE, check_controls
 from .windows_feature_inspection import _boolean, _integer, _state
 from .windows_simple_hole_geometry import array, inspect_geometry, single_body, vector
 from .windows_simple_hole_dispatch import closest_point
@@ -67,17 +68,6 @@ def _guard(app, document, *, write, selected=0):
 
 # SW 33.5.0, flattened tree before the stock sketch. This is a sequence,
 # not a set of extra types allowed at arbitrary positions in the model.
-_TEMPLATE = (
-    "FavoriteFolder", "HistoryFolder", "SelectionSetFolder", "SensorFolder",
-    "DocsFolder", "DetailCabinet", "NotesAreaFtrFolder", "AnnotationViewFeat",
-    "FtrFolder", "InkMarkupFolder", "EnvFolder", "AmbientLight",
-    "DirectionLight", "DirectionLight", "DirectionLight", "DirectionLight",
-    "SolidBodyFolder", "SurfaceBodyFolder", "CommentsFolder", "EqnFolder",
-    "MaterialFolder", "RefPlane", "RefPlane", "RefPlane", "OriginProfileFeature",
-    "ConfigTableFolder", "NativeConfigurationTableFeature",
-)
-
-
 def _check_template(app, document, kinds, hole):
     types = tuple(kind for _, kind in kinds)
     require(types[:len(_TEMPLATE)] == _TEMPLATE, "unrecognized H8 template")
@@ -89,15 +79,7 @@ def _check_template(app, document, kinds, hole):
         owner = read(kinds[-1][0], "GetOwnerFeature")
         require(_identical(app, owner, kinds[-2][0]) and _identical(app, kinds[-2][0], owner),
                 "trailing sketch not owned by SketchHole")
-    require(read(read(document, "Extension"), "HasDesignTable") is False,
-            "stock has a design table or unknown design table state")
-    require(_integer(read(read(document, "GetEquationMgr"), "GetCount"), "equation count") == 0,
-            "stock equations are not supported")
-    folder, table = (kinds[i][0] for i in (len(_TEMPLATE)-2, len(_TEMPLATE)-1))
-    child = read(folder, "GetFirstSubFeature")
-    require(_identical(app, child, table) and _identical(app, table, child)
-            and read(child, "GetNextSubFeature") is None and read(child, "GetFirstSubFeature") is None,
-            "unexpected configuration table contents")
+    check_controls(app, document, kinds, read=read, require=require, identical=_identical)
 
 
 def _stock(app, document, *, hole, evidence):

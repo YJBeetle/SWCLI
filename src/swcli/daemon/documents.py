@@ -126,6 +126,7 @@ class DocumentEntry:
     plate_depth_binding: Optional[PlateDepthBinding] = None
     line_length_binding: Optional[LineLengthBinding] = None
     linear_pattern_edit_binding: Optional[Any] = None
+    shell_edit_binding: Optional[Any] = None
 
 
 @dataclass

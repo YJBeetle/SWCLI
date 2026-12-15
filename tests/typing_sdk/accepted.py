@@ -33,6 +33,14 @@ def workflows(client: Client) -> FileReceipt:
     return client.files.download("models/part.SLDPRT", "received/part.SLDPRT")
 
 
+def edit_candidate_shell(client: Client, feature_id: str) -> float:
+    edited = client.feature.set_shell_thickness(feature_id=feature_id, thickness_mm=3.0,
+        document_id="d-ab12cd", expected_update_stamp=12, lease_id="l-ab12cd34ef56").require_result()
+    readback = client.feature.inspect_shell(readback_reference=edited["readback_reference"],
+        document_id="d-cd34ef", expected_update_stamp=0, lease_id="l-cd34ef56ab12").require_result()
+    return readback["geometry"]["volume_mm3"]
+
+
 def configured() -> Client:
     return Client(tls=TLSConfig(token_file=Path("token.txt"), ca_file="ca.pem", server_name="cad.internal"),
                   client_workspace=Path("client-files"))
