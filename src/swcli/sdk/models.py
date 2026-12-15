@@ -4766,7 +4766,7 @@ class FeatureLinearPatternInspectResult(_FeatureLinearPatternInspectResultRequir
 class FeatureLinearPatternParameters(TypedDict):
     feature_id: str
     entity_id: str
-    pitch_mm: Literal[8, 10]
+    pitch_mm: float
     total_instances: int
 
 

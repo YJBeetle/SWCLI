@@ -83,6 +83,10 @@ class Models:
             return "float"
         if "enum" in schema:
             values = schema["enum"]
+            # Preserve the 0.2.10 input type. Literal[8, 10] rejects 10.0 even
+            # though it is valid JSON and passes the pitch check at runtime.
+            if name == "FeatureLinearPatternParametersPitchMm" and schema.get("type") == "number":
+                return "float"
             if all(v is not None and isinstance(v, (str, int, bool)) for v in values):
                 return "Literal[" + ", ".join(repr(v) for v in values) + "]"
             return self.union([self.type({"const": v}, name) for v in values])

@@ -148,3 +148,11 @@ def b10_ready(client: Client) -> bool:
                                                document_id="d-ab12cd", expected_update_stamp=144,
                                                lease_id="l-ab12cd34ef56").require_result()
     return prepared["native_write_enabled"]
+
+
+def linear_pattern_float_input(client: Client, pitch: float) -> None:
+    from swcli.sdk.models import FeatureLinearPatternParameters
+    params: FeatureLinearPatternParameters = {
+        "feature_id": "f-aaaaaa", "entity_id": "e-bbbbbb", "pitch_mm": pitch, "total_instances": 3,
+    }
+    client.feature.linear_pattern(**params, document_id="d-aaaaaa", expected_update_stamp=144, lease_id="l-abcdefghjkmn")

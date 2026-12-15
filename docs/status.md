@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## SDK 线性阵列输入兼容性
+
+基线 6a7322fc。保留 v0.2.10 的 float 输入，生成方法和请求模型都能接受 10.0。运行时仍只接受 8 或 10，返回模型和写入逻辑无变化。52 项专项、SDK 生成、严格类型和 59 项类型拒绝检查通过。仅本地候选，待下批整合。
+
 ## 2026-12-15 · B10 与 E22 合并验证
 
 以主线 `69f76af7` 为基线，整合 B10 `7bea715c`、E22 `edd9a410`。CLI、SDK、MCP 共用请求与回执的关联校验分派。普通安装包来自 `a83a5b1732c30efb146828bd3c5ad7e982640a69`，SHA-256 为 `2290d965e4db96ecabda1a3de48fc1436028b5fb822d98b8cffcb2bfe389cb1c`，274 个产品文件与提交一致。合并后 157 项专项、59 项打开与命令行测试、SDK 生成和严格类型检查通过，含 59 个类型拒绝用例。
