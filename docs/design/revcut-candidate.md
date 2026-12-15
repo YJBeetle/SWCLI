@@ -98,3 +98,11 @@ Codex 负责后续原生调度、复核、整合与唯一清理。本候选没�
 1. 只调用 `run(app, root)`。Top 上半径 15 mm 圆双向拉伸 20 和 10 mm。检查一实体三面、端盖位置和外法向、圆柱轴和半径、质量属性与健康。Front 上直接创建四线、两构造对角线和有序轴，不切换应用推理偏好。复核唯一未吸收草图及原句柄，保存并关闭 `stock.SLDPRT`。
 2. 仅在制样成功、自然退出、完整文件哈希与身份经独立复核后，外层在新进程固定该文件和 SHA-256，调用 `run_probe(app, root, source=path, expected_sha256=digest)`。打开新目录内的等字节副本，复核写入模式、母体和草图，再调用已有私有单次探针。核对调用记录中至多一次 FeatureRevolve2，结果必须保留切除定义、实际有符号质心及去料量。仅有限检查全部匹配才另存 `candidate.SLDPRT`。失败时保留现场记录，不重试、不重复写入。
 3. `success` 只表示该阶段完成，`native_acceptance=false`。仍需独立只读重开和上列缺失证据。公开操作仍返回 `RevCutNotCalibrated`。使用 `PYTHONPATH=src:tests python -B -m unittest test_revcut_workstation test_revcut test_revcut_harness` 复跑离线控制。
+
+## 只读选择诊断
+
+在 `6029a70d97a19dfe947ce1990e9c2b09f1033664` 两份原件中，制样 ZIP 摘要为 `ff4a2954d3b96d2ae47528be0f1913240a79a2e6b37180271a280cbcb616b6c4`，探针 ZIP 为 `c5761ee029bef6f868fbb019cc35eb881e37b89881dfc6cb042768fa4d365643`。两份原件 CRC 已复核。制样 CAD、worker、launcher 均退出 0。母体与探针输入副本均为 `c787c84a469a62e1f56db9a2eea5e26792905c772c5fb066ea0048f3ad25bbcb`。探针输入实际为 resolved、可写、clean，三面、端盖、半径、体积、矩形和有序轴均与制样一致。
+
+探针 trace 481、483 分别记录草图与轴选择，484 记录唯一一次 FeatureRevolve2 正常返回。模型回执为 NULL，attempted 和 may_have_changed 为 true，creation_returned 为 false，未另存。CAD 自然退出 0，worker、launcher 退出 1。精确 wheel 的调用表达式与装机 IFeatureManager 的 DISPID 198、20 参数类型逐项核对，无静态错位。按调用路径，mark 0、4 的单向对象核对已过。trace 没有捕捉实际 COM 参数封送、按选择序号的类型或反向身份，不能据此指定 NULL 根因或更改方向、作用域、合并标志。
+
+可在独立宿主用 `run_selection(app, root, source=path)` 对上述制样件的全新只读副本执行选择诊断。仅临时选择相同草图和轴，采集按顺序与按 mark 的类型、数量、双向身份及选择前中后状态，最后恢复空选择，核对源与副本字节。此入口不调用创建、重建或保存。只读模式的诊断结果不能推断可写切除成功。

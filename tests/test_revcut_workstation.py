@@ -142,5 +142,99 @@ class RevCutWorkstation(unittest.TestCase):
         self.run_writer(True, readonly=True)
 
 
+class SelectionInspection(unittest.TestCase):
+    def setUp(self):
+        self.features = [Mock(), Mock()]
+        self.features[0].Select2.return_value = True
+        self.features[1].Select4.return_value = True
+        self.manager = SimpleNamespace(
+            GetSelectedObjectCount2=Mock(side_effect=[0, 2, 1, 1, 0]),
+            GetSelectedObjectMark=Mock(side_effect=[0, 4]),
+            GetSelectedObjectType3=Mock(side_effect=[9, 10]),
+            CreateSelectData=SimpleNamespace(),
+            GetSelectedObject6=lambda i, mark: self.features[i-1] if mark == -1 else self.features[int(mark == 4)])
+        self.doc = SimpleNamespace(SelectionManager=self.manager, ClearSelection2=Mock())
+        self.app = SimpleNamespace(IsSame=lambda a, b: int(a is b))
+        self.constants = {"swSelSKETCHES": 9, "swSelSKETCHSEGS": 10}
+        self.report = {"cleanup_errors": []}
+
+    def inspect(self):
+        with patch.object(gate, "_state", return_value=({"modified": False, "editing": False}, None, self.doc)), \
+                patch.object(gate, "_running_command", return_value={"ui_active": False}), \
+                patch.object(gate, "_probe_revcut_windows_with_handle") as cut:
+            try:
+                gate._inspect_selection(self.app, self.doc, *self.features, self.constants, self.report)
+            finally:
+                cut.assert_not_called()
+
+    def test_selection_with_exact_marks_and_types(self):
+        self.inspect()
+        self.assertEqual(self.manager.CreateSelectData.Mark, 4)
+        self.assertEqual([r["by_mark"] for r in self.report["items"]], [[1, 1], [1, 1]])
+        self.doc.ClearSelection2.assert_called_once_with(True)
+
+    def test_bad_mark_retains_raw_values(self):
+        self.manager.GetSelectedObjectMark.side_effect = [4, 0]
+        with self.assertRaisesRegex(RuntimeError, "bidirectional"):
+            self.inspect()
+        self.assertEqual([r["mark"] for r in self.report["items"]], [4, 0])
+        self.doc.ClearSelection2.assert_called_once_with(True)
+
+    def test_unexpected_type(self):
+        self.manager.GetSelectedObjectType3.side_effect = [9, 1]
+        with self.assertRaisesRegex(RuntimeError, "bidirectional"):
+            self.inspect()
+
+    def test_non_symmetric_identity(self):
+        self.app.IsSame = Mock(side_effect=[1, 1, 1, 1, 1, 1, 1, 1, 0])
+        with self.assertRaisesRegex(RuntimeError, "bidirectional"):
+            self.inspect()
+        self.assertEqual(self.report["items"][1]["by_mark"], [1, 0])
+
+    def test_existing_selection_untouched(self):
+        self.manager.GetSelectedObjectCount2.side_effect = [1]
+        with self.assertRaisesRegex(RuntimeError, "occupied"):
+            self.inspect()
+        self.doc.ClearSelection2.assert_not_called()
+        self.features[0].Select2.assert_not_called()
+
+    def test_first_error_is_not_masked_by_cleanup(self):
+        self.features[1].Select4.side_effect = ValueError("axis")
+        self.doc.ClearSelection2.side_effect = RuntimeError("cleanup")
+        with self.assertRaisesRegex(ValueError, "axis"):
+            self.inspect()
+        self.assertEqual(self.report["cleanup_errors"], ["cleanup"])
+
+    def test_success_never_reaches_writer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "fresh"
+            root.mkdir()
+            source = Path(tmp) / "stock.SLDPRT"
+            source.write_bytes(b"fixed")
+            self.app.GetProcessID = 10
+            self.app.GetDocumentCount = 0
+            self.app.CloseDoc = Mock()
+            self.doc.GetPathName = str(root / "copy.SLDPRT")
+            self.doc.GetSaveFlag = False
+            self.doc.IsOpenedReadOnly = True
+            self.doc.GetTitle = "copy"
+            self.features[0].GetSpecificFeature2 = object()
+            opened = dict(ok=True, api_errors=0, api_warnings=0,
+                          open_mode=dict(actual="resolved", actual_read_only=True, view_only=False))
+            with patch.object(gate, "STOCK_SHA256", gate.sha(source)), \
+                    patch.object(gate, "admit", return_value=self.constants), \
+                    patch.object(gate, "open_windows_document_with_handle", return_value=(opened, self.doc)) as opener, \
+                    patch.object(gate, "check_document", return_value=self.features[0]), \
+                    patch.object(gate, "observe_offset_rectangle_axis", return_value=self.features[1]), \
+                    patch.object(gate, "observe_rectangle_profile"), patch.object(gate, "_inspect_selection"), \
+                    patch.object(gate, "_probe_revcut_windows_with_handle") as cut, patch.object(gate, "save_as3") as save:
+                result = gate.run_selection(self.app, root, source=source)
+                self.assertTrue(result["success"])
+                self.assertFalse(result["native_acceptance"])
+                opener.assert_called_once_with(str(root / "copy.SLDPRT"), app=self.app, read_only=True, mode="resolved")
+                cut.assert_not_called()
+                save.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

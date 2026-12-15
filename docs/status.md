@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 · R13 制样成功，私有切除返回空对象
+
+基线 `6029a70d` 在独占 Windows 工作站制样成功。独立进程打开等字节副本后，私有 `FeatureRevolve2` 调用一次返回 NULL。未另存、未重试。详见[只读选择诊断](design/revcut-candidate.md#只读选择诊断)。分支 `codex/r13-selection-audit-1215` 仅增加诊断及离线测试，保留原参数与公开拒绝合同。诊断本身尚未上机。
+
 ## 2026-12-15 · R13 工作站制样
 
 分支 `codex/r13-fixture-1215` 从 `6e447119d6f64c5c8cd4a55e278ae03e889dcfb8` 接续。新增[私有制样与单次探针](design/revcut-candidate.md#工作站分阶段制样)及离线负控，未动产品、公开拒绝合同和 CI。独占 Windows 工作站线程负责受监督运行，主导者负责复核、整合与清理。本次未运行 CAD。

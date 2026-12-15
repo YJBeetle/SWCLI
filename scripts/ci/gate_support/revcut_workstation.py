@@ -16,6 +16,7 @@ from swcli.hosts.native_trace import native_call, trace_native_request
 from swcli.hosts.windows import _com_value as get
 from swcli.hosts.windows_documents import _diagnose_features, open_windows_document_with_handle
 from swcli.hosts.windows_entity_geometry import observe_surface_geometry
+from swcli.hosts.windows_feature_depth import _running_command
 from swcli.hosts.windows_feature_inspection import _same, _state
 from swcli.hosts.windows_measurements import measure_part_windows
 from swcli.hosts.windows_rectangle_profiles import observe_rectangle_profile
@@ -55,12 +56,13 @@ def record(path, data):
         os.fsync(stream.fileno())
 
 
-def admit(app):
+def admit(app, *, selection_only=False):
     constants = _native_constants(app)
     require(constants is not None and get(app, "Visible") is False and
             get(app, "GetDocumentCount") == 0, "expected isolated hidden 33.5.0 Windows host")
     for path, digest in PINS.items():
         require(path.is_file() and sha(path) == digest, f"unexpected installation {path.name}")
+    wanted = set(constants) | ({"swSelSKETCHES"} if selection_only else set())
     # Match the four constants used by the existing private RevCut probe.
     import pythoncom
     library = pythoncom.LoadTypeLib(str(INSTALL / "swconst.tlb"))
@@ -73,10 +75,10 @@ def admit(app):
         for offset in range(attr.cVars):
             desc = info.GetVarDesc(offset)
             name = info.GetDocumentation(desc[0])[0]
-            if name in constants:
+            if name in wanted:
                 require(name not in found and type(desc.value) is int, "invalid native constant")
                 found[name] = desc.value
-    require(found == constants, "swconst differs")
+    require(set(found) == wanted and all(found[k] == constants[k] for k in constants), "swconst differs")
     return found
 
 
@@ -174,9 +176,9 @@ def make_stock(app, report):
     return doc, feature
 
 
-def check_document(app, doc, report):
+def check_document(app, doc, report, *, read_only=False):
     require(get(app, "GetDocumentCount") == 1 and _same(app, get(app, "ActiveDoc"), doc) and
-            get(doc, "IsOpenedReadOnly") is False and get(doc, "IsOpenedViewOnly") is False and
+            get(doc, "IsOpenedReadOnly") is read_only and get(doc, "IsOpenedViewOnly") is False and
             get(doc, "GetConfigurationCount") == 1 and
             get(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 0, "unexpected part state")
     features = list(_features(doc))
@@ -284,3 +286,100 @@ def run_probe(app, root, *, source, expected_sha256):
     """Distinct worker and externally pinned, successful fixture required."""
     require(source is not None and expected_sha256, "missing approved fixture")
     return stage(app, root, Path(source), expected_sha256)
+
+
+STOCK_SHA256 = "c787c84a469a62e1f56db9a2eea5e26792905c772c5fb066ea0048f3ad25bbcb"
+
+
+def _inspect_selection(app, doc, feature, axis, constants, report):
+    selection = get(doc, "SelectionManager")
+    count = selection.GetSelectedObjectCount2(-1)
+    require(type(count) is int and count == 0, "selection already occupied")
+    before, _, foreground = _state(app, doc)
+    report["before"] = before
+    require(before["modified"] is False and before["editing"] is False and _same(app, doc, foreground)
+            and _running_command(app)["ui_active"] is False, "unexpected active state")
+    try:
+        require(native_call("selection", "Sketch.Select2", lambda: feature.Select2(False, 0)) is True,
+                "profile selection")
+        data = get(selection, "CreateSelectData")
+        data.Mark = 4
+        require(native_call("selection", "Axis.Select4", lambda: axis.Select4(True, data)) is True,
+                "axis selection")
+        report["count"] = selection.GetSelectedObjectCount2(-1)
+        require(type(report["count"]) is int and report["count"] == 2, "selection count")
+        report["items"] = []
+        for index, mark, expected, entity in ((1, 0, "swSelSKETCHES", feature), (2, 4, "swSelSKETCHSEGS", axis)):
+            row = dict(index=index, expected_type=expected, expected_mark=mark)
+            report["items"].append(row)
+            row["mark"] = selection.GetSelectedObjectMark(index)
+            row["type"] = selection.GetSelectedObjectType3(index, -1)
+            row["count"] = selection.GetSelectedObjectCount2(mark)
+            for key, selected in (("by_order", selection.GetSelectedObject6(index, -1)),
+                                  ("by_mark", selection.GetSelectedObject6(1, mark))):
+                require(selected is not None, "missing selection")
+                row[key] = [app.IsSame(selected, entity), app.IsSame(entity, selected)]
+        report["during"] = _state(app, doc)[0]
+        for row in report["items"]:
+            require(all(type(n) is int and n == v for n, v in (
+                (row["mark"], row["expected_mark"]), (row["type"], constants[row["expected_type"]]),
+                (row["count"], 1))) and all(type(n) is int and n == 1 for n in row["by_order"] + row["by_mark"]),
+                "selection mark, type, count or bidirectional identity differs")
+        require(report["during"] == before, "selection changed document state")
+    finally:
+        try:
+            native_call("selection", "ClearSelection2", lambda: doc.ClearSelection2(True))
+            report["after"] = _state(app, doc)[0]
+            left = selection.GetSelectedObjectCount2(-1)
+            require(type(left) is int and left == 0 and report["after"] == before, "selection restoration")
+        except Exception as exc:
+            report["cleanup_errors"].append(str(exc))
+    require(not report["cleanup_errors"], "selection cleanup failed")
+
+
+def run_selection(app, root, *, source):
+    """Only inspect marks on an independent read-only copy. Never invoke the cut."""
+    root, source = Path(root), Path(source)
+    require(root.is_dir() and not root.is_symlink() and not any(root.iterdir()), "fresh private output required")
+    report = dict(success=False, phase="selection-only", native_acceptance=False, public_write_gate="closed",
+                  source_sha256=STOCK_SHA256, cleanup_errors=[])
+    prior = os.environ.get("SWCLI_TRACE_NATIVE_CALLS")
+    try:
+        constants = admit(app, selection_only=True)
+        report.update(pid=get(app, "GetProcessID"), constants=constants)
+        target = root / "copy.SLDPRT"
+        copy_source(source, STOCK_SHA256, target)
+        record(root / "admission.json", report)
+        os.environ["SWCLI_TRACE_NATIVE_CALLS"] = "1"
+        with (root / "native.jsonl").open("x", encoding="utf-8") as trace, redirect_stderr(trace), \
+                trace_native_request("r13-selection-only", "internal.revcut.selection"):
+            opened, doc = open_windows_document_with_handle(
+                str(target), app=app, read_only=True, mode="resolved")
+            report["open"] = opened
+            mode = opened["open_mode"]
+            require(opened["ok"] is True and zero(opened, "api_errors", "api_warnings") and
+                    mode["actual"] == "resolved" and mode["actual_read_only"] is True and
+                    mode["view_only"] is False and not mode.get("observation_error") and
+                    Path(get(doc, "GetPathName")).samefile(target) and get(doc, "GetSaveFlag") is False,
+                    "unexpected read-only mode")
+            feature = check_document(app, doc, report, read_only=True)
+            sketch = get(feature, "GetSpecificFeature2")
+            axis = observe_offset_rectangle_axis(sketch, observe_rectangle_profile(sketch))
+            _inspect_selection(app, doc, feature, axis, constants, report)
+            require(get(doc, "IsOpenedReadOnly") is True and get(doc, "GetSaveFlag") is False,
+                    "unexpected document change")
+            app.CloseDoc(get(doc, "GetTitle"))
+            report.update(source_after=sha(source), copy_after=sha(target))
+            require(get(app, "GetDocumentCount") == 0 and
+                    report["source_after"] == report["copy_after"] == STOCK_SHA256, "close or file drift")
+        report["success"] = True
+        return report
+    except BaseException as exc:
+        report["first_error"] = dict(type=type(exc).__name__, message=str(exc), trace=traceback.format_exc())
+        raise
+    finally:
+        if prior is None:
+            os.environ.pop("SWCLI_TRACE_NATIVE_CALLS", None)
+        else:
+            os.environ["SWCLI_TRACE_NATIVE_CALLS"] = prior
+        record(root / "fixture-report.json", report)
