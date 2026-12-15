@@ -41,14 +41,18 @@ class ScriptTests(unittest.TestCase):
 
     def test_false_or_unknown_refusals_rejected(self):
         script = load("verify-sweep-cut-public")
-        for value in ({"success": False}, {"success": True, "result": dict(blocked(), ok=True)},
-                      {"success": True, "result": dict(blocked(), mutation=dict(attempted=True, creation_returned=False, may_have_changed=True))}):
+        wire = dict(success=False, result=blocked(), request_id="test-request",
+                    error={"code": "SweepCutNativeContractUnverified"})
+        for value in ({"success": False}, dict(wire, success=True), dict(wire, request_id=""),
+                      dict(wire, error={"code": "WorkerTimeout"}), dict(wire, replayed=True),
+                      dict(wire, result=dict(blocked(), ok=True)),
+                      dict(wire, result=dict(blocked(), mutation=dict(attempted=True, creation_returned=False, may_have_changed=True)))):
             with self.subTest(value=value), self.assertRaises((ValueError, RuntimeError)):
                 script.check_refusal(value)
 
     def test_all_three_script_routes_keep_receipt_and_do_not_launch(self):
         script = load("verify-sweep-cut-public")
-        response = dict(success=True, result=blocked())
+        response = dict(success=False, result=blocked(), request_id="test-request", error={"code": "SweepCutNativeContractUnverified"})
         for surface in ("CLI", "SDK", "MCP"):
             with self.subTest(surface=surface):
                 client = Mock()
@@ -61,10 +65,11 @@ class ScriptTests(unittest.TestCase):
                           lease=CONTEXT["lease_id"], stamp=7, surface=surface)
                 record = {}
                 with patch.object(script.sys, "platform", "win32"), patch("swcli.sdk.Client", return_value=client), \
-                        patch.object(script.subprocess, "run", return_value=NS(returncode=1, stdout=json.dumps(blocked()), stderr="")) as run, \
+                        patch.object(script.subprocess, "run", return_value=NS(returncode=1, stdout=json.dumps(dict(blocked(), request_id="test-request")), stderr="")) as run, \
                         patch("swcli.mcp.DaemonBridge") as bridge:
                     bridge.return_value.call.return_value = response
                     script.public_refusal(args, record)
+                self.assertEqual(record["response"]["request_id"], "test-request")
                 self.assertEqual(record["status"], "REFUSAL_CHECK_PASSED")
                 self.assertFalse(record["native_acceptance_established"])
                 self.assertEqual(record["before"], record["after"])
@@ -77,7 +82,7 @@ class ScriptTests(unittest.TestCase):
         from contextlib import redirect_stdout
         from swcli.cli import main
         stream = io.StringIO()
-        with patch("swcli.cli.call_daemon", return_value=dict(success=True, result=blocked())), redirect_stdout(stream):
+        with patch("swcli.cli.call_daemon", return_value=dict(success=False, result=blocked(), request_id="test-request", error={"code": "SweepCutNativeContractUnverified"})), redirect_stdout(stream):
             code = main(["feature", "sweep-cut", *PARAMETERS.values(), "--document", CONTEXT["document_id"],
                          "--if-update-stamp", "7", "--lease", CONTEXT["lease_id"], "--json"])
         self.assertEqual(code, 1)

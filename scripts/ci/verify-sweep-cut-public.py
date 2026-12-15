@@ -27,8 +27,13 @@ def local_gate():
 
 
 def check_refusal(response):
-    if response.get("success") is not True:
+    if (response.get("success") is not False or not isinstance(response.get("result"), dict)
+            or response.get("replayed", False) is not False):
         raise RuntimeError("transport/dispatch error is not the native-contract refusal")
+    if (not isinstance(response.get("request_id"), str) or not response["request_id"].strip()
+            or not isinstance(response.get("error"), dict)
+            or response["error"].get("code") != "SweepCutNativeContractUnverified"):
+        raise RuntimeError("missing request ID or inconsistent refusal code")
     result = response["result"]
     validate_operation_result(sweep_cut.OPERATION, result)
     if (result["ok"] is not False or result["error"]["type"] != "SweepCutNativeContractUnverified" or
@@ -56,7 +61,7 @@ def public_refusal(args, record):
 
     def snapshot():
         inspection = client.document.inspect(document_id=args.document, detail="structure", max_features=500).result
-        measurement = client.document.measure(document_id=args.document).result
+        measurement = client.document.measure(document_id=args.document, expected_update_stamp=args.stamp).result
         if not inspection.get("ok") or not measurement.get("ok"):
             raise RuntimeError("document observation unavailable")
         return dict(inspection=inspection, measurement=measurement)
@@ -75,7 +80,11 @@ def public_refusal(args, record):
         record["cli_result"] = payload  # Typed CLI prints result, not the transport envelope.
         if run.returncode != 1:
             raise RuntimeError("closed-gate CLI must return exit code 1")
-        response = dict(success=True, result=payload)
+        result = dict(payload)
+        rid = result.pop("request_id", None)
+        if not isinstance(rid, str) or not rid.strip():
+            raise RuntimeError("CLI refusal lacks a request ID")
+        response = dict(success=False, request_id=rid, result=result, error=dict(code=result["error"]["type"]))
     elif args.surface == "SDK":
         response = client.feature.sweep_cut(**parameters, **context).raw
     else:
