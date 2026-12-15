@@ -98,3 +98,9 @@ API 依据为 SOLIDWORKS 2025 `IFeatureManager.InsertCombineFeature`、`ICombine
 - https://help.solidworks.com/2025/English/api/swconst/SOLIDWORKS.Interop.swconst~SOLIDWORKS.Interop.swconst.swBodyOperationType_e.html
 - https://help.solidworks.com/2025/English/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swCombineBodiesOperationType_e.html
 - https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ICombineBodiesFeatureData~AccessSelections.html
+
+## 标准模板制样与准备范围
+
+准备操作对照 SW 33.5 标准零件模板的 18 个根节点和 27 个展开节点，逐项比对根身份。配置表文件夹仅接受一个双向身份一致、无后代的配置表子项，同时要求没有设计表且方程数为零。模板后仅允许主体再工具的两组 Front 四线矩形及其吸收拉伸，校验父子身份、草图坐标系、中心和尺寸。任何不认识的模板、额外子特征或不确定身份均拒绝签票。
+
+工具体需要跨过前视基准面。工作站私有制样方案使用正向 12 mm 和反向 2 mm 两向盲拉伸，关闭合并。公开单向拉伸 14 mm 产生的 z 范围不同，不能作为正例。准备阶段仍核对原生端点、平面、体积、质心、归属与持久引用。签票只证明准备操作完成，布尔写入保护不变。私有制样和 SDK 准备的原生结果另行记录。

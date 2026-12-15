@@ -50,7 +50,7 @@ class SubtractFixture(unittest.TestCase):
         self.insert = mock.Mock(side_effect=self.do_insert)
         self.doc.FeatureManager = Obj(InsertCombineFeature=self.insert)
         self.doc.EditRebuild3 = mock.Mock(spec=lambda: None, return_value=True)
-        self.patch(native, "_list_features", side_effect=lambda app, doc: self.features)
+        self.install_template()
         self.patch(native, "_running_command", return_value=dict(ui_active=False))
         self.patch(native, "_read_exact_extrusion", return_value=({}, None))
         self.controls = {k: False for k in ("has_design_table", "equation_count", "read_only", "view_only", "suppressed", "frozen", "rolled_back")}
@@ -70,6 +70,40 @@ class SubtractFixture(unittest.TestCase):
         self.context = dict(session_id="b10", document_id=self.entry.document_id,
                             expected_update_stamp=12, lease_id=lease["lease_id"])
         self.roles = dict(main_feature_id=self.ids[0], tool_feature_id=self.ids[1])
+
+    def install_template(self):
+        self.doc.Extension.HasDesignTable = False
+        self.doc.GetEquationMgr = Obj(GetCount=0)
+
+        def node(i, kind):
+            return Obj(GetID=i, GetTypeName2=kind, GetFirstSubFeature=None,
+                       GetNextSubFeature=None, GetNextFeature=None)
+
+        self.template = [node(100+i, kind) for i, kind in enumerate(native._TEMPLATE)]
+        self.roots = [self.template[i] for i in (*range(6), 9, 10, *range(16, 26))]
+        for parent, children in ((5, (6, 7, 8)), (10, (11, 12, 13, 14, 15)), (25, (26,))):
+            self.template[parent].GetFirstSubFeature = self.template[children[0]]
+            for left, right in zip(children, children[1:]):
+                self.template[left].GetNextSubFeature = self.template[right]
+        self.profiles = [node(10+i, "ProfileFeature") for i in range(2)]
+        self.geometry = []
+        for i, (boss, sketch, dims) in enumerate(zip(
+                self.features, self.profiles, ((40,30,20,15), (8,6,16,11)))):
+            w, h, x, y = dims
+            boss.GetTypeName2 = ("Extrusion", "Boss")[i]
+            boss.GetFirstSubFeature = sketch
+            sketch.GetOwnerFeature = boss
+            self.roots.extend((sketch, boss))
+            self.geometry.append(dict(native_profile_id=sketch.GetID, segment_count=4,
+                geometry=dict(kind="rectangle", width_mm=w, height_mm=h,
+                              center_mm=dict(x=x,y=y,z=0), construction_segment_count=0),
+                model_to_sketch_transform=[1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0]))
+        for left, right in zip(self.roots, self.roots[1:]):
+            left.GetNextFeature = right
+        self.roots[-1].GetNextFeature = None
+        self.doc.FirstFeature = self.roots[0]
+        self.patch(native, "_profile", side_effect=lambda app, doc, boss:
+                   self.geometry[0 if boss is self.features[0] else 1])
 
     def patch(self, obj, name, **kwargs):
         return self.stack.enter_context(mock.patch.object(obj, name, **kwargs))
@@ -97,6 +131,8 @@ class SubtractFixture(unittest.TestCase):
         self.assertEqual(len(tools), 1)
         self.assertIs(tools[0], self.original[1])
         self.bodies[:] = [self.result_body]
+        self.features[-1].GetNextFeature = self.combine
+        self.combine.GetNextFeature = self.combine.GetFirstSubFeature = None
         self.features.append(self.combine)
         self.doc.GetUpdateStamp = 13
         self.doc.GetSaveFlag = True
@@ -117,6 +153,73 @@ class SubtractFixture(unittest.TestCase):
 
     def allow_synthetic_only(self):
         self.patch(native, "require_native_calibration", return_value=None)
+
+
+class TemplateTests(SubtractFixture):
+    def reject(self):
+        result = self.call()
+        self.assertFalse(result["ok"])
+        self.assertNotIn("ticket_id", result)
+        self.assertIsNone(self.entry.subtract_ticket)
+        self.insert.assert_not_called()
+
+    def test_exact_template_and_two_absorbed_pairs(self):
+        self.prepare()
+        self.features[1].GetTypeName2 = "Extrusion"
+        self.prepare()
+
+    def test_reordered_metadata(self):
+        self.template[6].GetTypeName2, self.template[7].GetTypeName2 = (
+            self.template[7].GetTypeName2, self.template[6].GetTypeName2)
+        self.reject()
+
+    def test_template_unexpected_child(self):
+        self.template[26].GetFirstSubFeature = Obj(GetID=300,GetTypeName2="Boss",
+                                                   GetNextSubFeature=None,GetFirstSubFeature=None)
+        self.reject()
+
+    def test_design_table(self):
+        self.doc.Extension.HasDesignTable = True
+        self.reject()
+
+    def test_equation(self):
+        for count in (True, False, 1, -1):
+            self.doc.GetEquationMgr.GetCount = count
+            self.reject()
+
+    def test_wrong_table_identity(self):
+        table = self.template[-1]
+        self.app.IsSame = lambda a,b: int(a is b and a is not table)
+        self.reject()
+
+    def test_root_view_omits_absorbed_profile(self):
+        self.features[0].GetNextFeature = self.features[1]
+        self.reject()
+
+    def test_swapped_owners(self):
+        self.profiles[0].GetOwnerFeature = self.features[1]
+        self.reject()
+
+    def test_wrong_profile(self):
+        self.geometry[1]["native_profile_id"] = self.profiles[0].GetID
+        self.reject()
+
+    def test_other_frame(self):
+        self.geometry[1]["model_to_sketch_transform"][9] = 0.02
+        self.reject()
+
+    def test_shifted_center(self):
+        self.geometry[1]["geometry"]["center_mm"]["y"] = 7
+        self.reject()
+
+    def test_extra_construction(self):
+        self.geometry[0]["geometry"]["construction_segment_count"] = 1
+        self.reject()
+
+    def test_previously_issued_ticket_invalidated_on_bad_template(self):
+        self.prepare()
+        self.template[0].GetTypeName2 = "Cut"
+        self.reject()
 
 
 class SubtractTests(SubtractFixture):

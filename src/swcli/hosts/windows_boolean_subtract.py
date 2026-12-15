@@ -14,7 +14,10 @@ from .windows import _com_value as read
 from .windows_documents import _diagnose_features
 from .windows_feature_depth import _controls, _running_command
 from .windows_feature_inspection import _state, _same, _read_exact_extrusion
-from .windows_sketch_inspection import _list_features
+from .windows_sketch_inspection import _list_features, _feature_id
+from .windows_sketches import _features
+from .windows_feature_depth_profiles import _profile
+from .windows_part_template import _TEMPLATE, check_controls
 from .windows_entity_observation import _sequence, _integer, _identical, _geometry
 from .windows_entity_references import capture_verified_reference, resolve_verified_reference
 from .windows_multibody_references import observe_census, confirm_census, _members, _unique_index
@@ -104,25 +107,71 @@ def _shape(app, row, faces, edges):
         require(type(count) is int and count == expected, "face trimming loop count differs")
 
 
+# Positions in the depth-first expansion, excluding annotations, lights and
+# the table. GetNextFeature sees only roots. Absorbed sketches appear twice
+# in traversal but must each represent exactly one live feature.
+_ROOT_INDICES = (*range(6), 9, 10, *range(16, 26))
+
+
+def _same_both(app, a, b):
+    return _identical(app, a, b) and _identical(app, b, a)
+
+
+def _fixture_tree(app, document, main, tool):
+    rows = tuple((f, read(f, "GetTypeName2")) for f in _list_features(app, document))
+    kinds = tuple(kind for _, kind in rows)
+    require(kinds[:len(_TEMPLATE)] == _TEMPLATE, "unrecognized B10 standard part template")
+    tail = kinds[len(_TEMPLATE):]
+    require(tail in (("ProfileFeature", "Extrusion", "ProfileFeature", "Boss"),
+                     ("ProfileFeature", "Extrusion", "ProfileFeature", "Extrusion")),
+            "expected exactly two sketch/boss pairs")
+    roots = tuple(_features(document))
+    indices = (*_ROOT_INDICES, *range(len(_TEMPLATE), len(rows)))
+    require(len(roots) == len(indices) and all(
+        read(root, "GetTypeName2") == kinds[i] and _same_both(app, root, rows[i][0])
+        for root, i in zip(roots, indices)), "root and expanded feature identities differ")
+    check_controls(app, document, rows, read=read, require=require, identical=_identical)
+    sources = (rows[-3][0], rows[-1][0])
+    for role, boss, sketch in zip((main, tool), sources, (rows[-4][0], rows[-2][0])):
+        require(_same_both(app, role, boss), "source role does not match feature order")
+        child = read(boss, "GetFirstSubFeature")
+        require(_same_both(app, child, sketch) and _same_both(app, read(child, "GetOwnerFeature"), boss)
+                and read(child, "GetNextSubFeature") is None and read(child, "GetFirstSubFeature") is None,
+                "source sketch ownership or absorption differs")
+    return sources, (rows[-4][0], rows[-2][0])
+
+
+def _check_box_profile(app, document, boss, sketch, bounds):
+    data = _profile(app, document, boss)
+    shape = data["geometry"]
+    require(data["native_profile_id"] == _feature_id(sketch)
+            and shape["kind"] == "rectangle" and data["segment_count"] == 4
+            and shape["construction_segment_count"] == 0,
+            "source has no exact four-line rectangle")
+    frame = data["model_to_sketch_transform"]
+    require(len(frame) == 16 and all(close(a, b, 1e-9) for a, b in zip(
+        frame, (1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1))),
+        "source is not on the standard front frame")
+    require(close(shape["width_mm"], bounds[3]-bounds[0])
+            and close(shape["height_mm"], bounds[4]-bounds[1])
+            and all(close(shape["center_mm"][axis], value) for axis, value in zip(
+                "xyz", ((bounds[0]+bounds[3])/2, (bounds[1]+bounds[4])/2, 0))),
+            "source rectangle position or dimensions differ")
+
+
 def observe_operands(app, document, main_feature, tool_feature):
     """Bind explicit source features to their entire, distinct native bodies."""
     before, foreground = _idle(app, document)
     require(not _identical(app, main_feature, tool_feature), "main/tool source features must differ")
-    features = tuple(_list_features(app, document))
-    allowed = {"HistoryFolder", "CommentsFolder", "FavoriteFolder", "SelectionSetFolder", "SensorFolder",
-               "DetailCabinet", "MaterialFolder", "SolidBodyFolder", "SurfaceBodyFolder", "EqnFolder",
-               "OriginProfileFeature", "RefPlane", "ProfileFeature", "Boss", "Extrusion", "BaseBody"}
-    require(all(read(feature, "GetTypeName2") in allowed for feature in features),
-            "unreviewed feature family in the source tree")
-    sources = tuple(f for f in features if read(f, "GetTypeName2") in ("Boss", "Extrusion", "BaseBody"))
-    require(len(sources) == 2, "exactly two source extrusions are required")
+    sources, profiles = _fixture_tree(app, document, main_feature, tool_feature)
     census = tuple(observe_census(app, document))
     require(len(census) == 2, "no spectator or hidden extra bodies are supported")
     extension = read(document, "Extension")
     bodies, references = [], []
     for feature, bounds, volume in ((main_feature, contract.MAIN_BOUNDS, contract.MAIN_VOLUME),
                                     (tool_feature, contract.TOOL_BOUNDS, contract.TOOL_VOLUME)):
-        _unique_index(app, feature, sources, "source feature")
+        index = _unique_index(app, feature, sources, "source feature")
+        _check_box_profile(app, document, feature, profiles[index], bounds)
         _read_exact_extrusion(app, document, feature)
         controls = _controls(app, document, feature)
         require(not any(controls[k] for k in ("has_design_table", "equation_count", "read_only", "view_only",
