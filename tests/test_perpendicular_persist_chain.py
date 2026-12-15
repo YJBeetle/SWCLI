@@ -25,6 +25,23 @@ class PersistentRelationIdentityTests(unittest.TestCase):
         self.stack.enter_context(mock.patch.object(native, "resolve_verified_reference", side_effect=lambda ext, ref: self.a if ref == b"a" else self.b))
     def check(self):
         return native.relation_pair(self.f.app, self.f.sketch, self.relation, self.lines, self.objects)
+    def test_closed_sketch_proxy_must_resolve_to_the_original(self):
+        originals = {name: (self.lines[name], obj) for name, obj in self.objects.items()}
+        def check(phase):
+            native._check_original_line(self.f.app, "line_a", self.lines["line_a"], self.ca,
+                                        originals, phase, sketch=self.f.sketch)
+        check("after-sketch-exit")
+        check("part-observation")
+        with self.assertRaisesRegex(ValueError, "identity changed"):
+            check("active-sketch")
+        self.refs[id(self.ca)] = b"b"
+        with self.assertRaisesRegex(ValueError, "persistent reference"):
+            check("after-sketch-exit")
+        self.refs[id(self.ca)] = b"a"
+        self.ca.GetStartPoint2 = NS(**vars(self.a.GetStartPoint2))
+        with self.assertRaisesRegex(ValueError, "endpoint"):
+            check("part-observation")
+
     def test_strict_evidence_and_both_arrays(self):
         self.check()
     def test_foreign_owner_and_different_endpoint(self):

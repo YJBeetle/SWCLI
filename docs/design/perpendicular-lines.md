@@ -67,3 +67,7 @@ Windows 专项在 `scripts/ci/verify-public-perpendicular-lines.py`，详见[运
 - [ISketchRelationManager.GetRelations](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketchRelationManager~GetRelations.html)
 - [ISketch.GetSketchPoints2](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketch~GetSketchPoints2.html)
 - [IModelDoc2.GetFirstAnnotation2](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~GetFirstAnnotation2.html)
+
+## 退出草图后的身份检查
+
+工作站 c8527713 退出草图后，枚举线与原线直接双向比较为 0，两者的持久引用都解析到原线。仅在退出草图后或重建后复查已有求解结果时，允许按完整原线身份链核验新枚举对象。要求原局部键、同一草图、端点正反比较、两份持久引用唯一解析到原线且排除另一原线，原对象重新读取的完整快照也必须相同。后续关系数组继续对原线核验。活动草图和独立重开不使用此路径。

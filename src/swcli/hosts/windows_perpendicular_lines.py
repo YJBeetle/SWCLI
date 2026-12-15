@@ -130,12 +130,20 @@ def relation_pair(app, sketch, relation, lines, objects, *, prove_refs=False):
         require(set(roles) == set(SEEDS), "duplicate line in relation array")
 
 
-def _check_original_line(app, role, line, obj, original, phase):
+def _check_original_line(app, role, line, obj, original, phase, *, sketch=None):
     previous, old = original[role]
     before = (previous[0], tuple(k for k, _ in previous[2]))
     current = (line[0], tuple(k for k, _ in line[2]))
     codes = _identity_pair(app, obj, old)
     if current == before and codes == (1, 1):
+        return
+    if (phase in ("after-sketch-exit", "part-observation") and sketch is not None
+            and current == before and codes == (0, 0)):
+        # Closed-sketch enumeration can return fresh proxies. Both references
+        # must independently resolve to the original, not the new proxy.
+        originals = {name: pair[1] for name, pair in original.items()}
+        _strict_relation_fallback(app, sketch, obj, role, originals)
+        require(_line(app, sketch, old) == line, "resolved line snapshot changed after sketch exit")
         return
     # Read-only diagnostic after rejection. Do not treat stale wrappers or
     # matching persistent references as permission to resume the write.
@@ -173,7 +181,9 @@ def observe(app, sketch, solved, evidence, *, original=None, reference=None, ret
         require(not construction and role not in lines, "construction or duplicate line")
         if original is not None:
             previous = original[role][0]
-            _check_original_line(app, role, line, obj, original, phase)
+            _check_original_line(app, role, line, obj, original, phase,
+                                 sketch=sketch if solved and reference is not None else None)
+            obj = original[role][1]
             require(all(math.dist(p, q) <= MAX_MOVE_MM for (_, p), (_, q) in zip(ends, previous[2])),
                     "per-endpoint solver displacement exceeded candidate envelope")
         if reference is not None:
