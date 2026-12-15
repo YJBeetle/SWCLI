@@ -39,7 +39,7 @@ A12 分支新增[固定 LPattern 单次 8→10 mm 原位编辑候选](design/lin
 | 装配体 | [同一会话生成的双实例圆柱装配](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358)关掉重开后，重新验证身份，允许一次指定旋转和平移。 | [X24 固定偏心 X 轴候选](design/assembly-pose-eccentric.md)已完成 SDK 移动与保存后独立重开；不接受任意或预旋转起点，保留旧快照拒绝。 |
 | 工程图 | [指定独立右视图](design/drawing-view-public.md)可沿 X 轴移动 1 mm，或从 2:1 改为 1:1。两项共用一次编辑机会。 | 支持更多视图和尺寸标注，验证标注关联对象及位置。 |
 
-候选补充：[E22 图页重命名/重排](design/drawing-sheet-edits.md)已接通三入口、元数据前检和负控；只有同进程观察与精确 no-op，真实更改固定拒绝。多页视图身份、原生绑定和新进程重开尚未验证，不计作原生编辑能力或菜单覆盖。
+[E22 图页编辑](design/drawing-sheet-edits.md)仅允许在两份已核空图的独立副本上改一次活动页名。普通安装包已用 SDK 在 Alpha 副本完成改名、保存及独立只读重开。其他图纸和实际重排仍拒绝，不计入零件菜单覆盖。
 
 ## J23 距离配合改值
 
