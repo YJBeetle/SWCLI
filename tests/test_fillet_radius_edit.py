@@ -239,6 +239,15 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.assertFalse(self.binding.consumed)
         self.assertFalse(self.result["mutation"]["may_have_changed"])
 
+    def test_ignored_radius_setter_records_value_without_commit(self):
+        with patch.object(Data, "DefaultRadius", property(lambda self: .002, lambda self, value: None)):
+            with self.assertRaisesRegex(edit._FeatureError, r"immediately after setter.*actual_m=0\.002"):
+                self.run_edit()
+        self.feature.ModifyDefinition.assert_not_called()
+        self.assertTrue(self.result["ticket_consumed"])
+        self.assertTrue(self.result["mutation"]["may_have_changed"])
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
     def test_setter_exception_keeps_first_error_and_burns_ticket(self):
         self.data.setter_error = "setter first"
         self.data.ReleaseSelectionAccess.side_effect = RuntimeError("cleanup second")

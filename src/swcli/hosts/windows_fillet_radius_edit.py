@@ -82,6 +82,13 @@ def check_tree(app, document, binding):
             "exact sole generated Fillet required", "FilletEditSourceMismatch")
 
 
+def _verify_radius(value, radius, stage):
+    if not close(value, radius / 1000, 1e-12):
+        actual = repr(value) if type(value) in (float, int) else type(value).__name__
+        raise _FeatureError("FilletEditDefinitionMismatch",
+                            f"fillet radius differs at {stage}: expected_m={radius / 1000}, actual_m={actual}")
+
+
 def definition(app, document, data, radius, binding):
     # Documented getters only; missing/ill-typed members never default to False.
     for member, expected in (("Type", 0), ("ConicTypeForCrossSectionProfile", 0),
@@ -101,7 +108,7 @@ def definition(app, document, data, radius, binding):
         require(call(member, lambda m=member: _com_value(data, m)) is False,
                 member + " must be an explicit false", "FilletEditDefinitionMismatch")
     value = call("DefaultRadius", lambda: _com_value(data, "DefaultRadius"))
-    require(close(value, radius/1000, 1e-12), "fillet radius differs", "FilletEditDefinitionMismatch")
+    _verify_radius(value, radius, "definition")
     edges = call("Edges", lambda: _com_value(data, "Edges"))
     require(isinstance(edges, (tuple, list)) and len(edges) == 1 and edges[0] is not None,
             "single exact edge required", "FilletEditDefinitionMismatch")
@@ -219,6 +226,8 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
             result["ticket_consumed"] = True
             result["mutation"]["setter_attempted"] = True
             call("set.DefaultRadius", lambda: setattr(data, "DefaultRadius", .003))
+            staged = call("DefaultRadius.after-set", lambda: _com_value(data, "DefaultRadius"))
+            _verify_radius(staged, 3, "immediately after setter")
             definition(app, document, data, 3, binding)
             guard(live)
             result["mutation"]["commit_attempted"] = True
