@@ -41,7 +41,16 @@ def context(app, drawing, part, p, stamp):
     path = _get(drawing, "GetPathName")
     require(type(path) is str and Path(path).suffix.lower() == ".slddrw", "saved drawing required")
     _check_navigation(app, drawing)
-    require(_get(_get(drawing, "SketchManager"), "ActiveSketch") is None, "drawing sketch edit in progress")
+    active = _get(_get(drawing, "SketchManager"), "ActiveSketch")
+    if active is not None:
+        pseudo = _get(drawing, "GetFirstView")
+        _integer(_get(pseudo, "Type"), 1, "sheet pseudo-view")
+        own = _get(pseudo, "GetSketch")
+        template = _get(_get(drawing, "GetCurrentSheet"), "GetTemplateSketch")
+        require(own is not None and _same(app, active, own) and _same(app, own, active),
+                "drawing sketch edit in progress")
+        require(template is None or (not _same(app, active, template) and not _same(app, template, active)),
+                "template sketch edit in progress")
     source = _source(part)
     _integer(source["type"], 1, "source part type")
     _integer(source["update_stamp"], p["source_update_stamp"], "source update stamp")

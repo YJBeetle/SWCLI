@@ -77,6 +77,16 @@ class D9ProductTests(TestCase):
                 values.extend(["--" + key.replace("_", "-"), str(value)])
         return values
 
+    def test_empty_sheet_sketch_requires_exact_owner(self):
+        doc = self.f.doc
+        doc.SketchManager.ActiveSketch = doc.GetFirstView.GetSketch
+        self.assertIsNotNone(doc.SketchManager.ActiveSketch)
+        result = self.call()
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(result["ready"])
+        doc.GetCurrentSheet.GetTemplateSketch = doc.SketchManager.ActiveSketch
+        self.assertFalse(self.call()["ok"])
+
     def test_live_preflight_collects_context_but_never_claims_association(self):
         result = self.call()
         self.assertTrue(result["ok"], result)
