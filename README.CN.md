@@ -567,7 +567,7 @@ swcli daemon start --visible --json
 尺寸为 60 × 30 × 10 mm。输入中心位于 (−19, −12) mm、直径 4 mm、
 深 4 mm 的盲孔 Cut 特征 ID，
 以及 X = −30 mm、Y = −15 mm 处的竖直轴边 ID。保留 **30°／总数 3**
-和 **45°／总数 2**，本分支另接受 **25°／总数 3 候选**（待 Windows 原生验收）。
+和 **45°／总数 2**，另接受 **25°／总数 3**。Windows SDK 已验证该组合的创建、保存与重开几何，跨进程轴身份仍待验证。
 只接受这三组精确配对，总数包含种子，新增实例均绕全局 +Z 逆时针排列。
 请求需要明确的文档 ID、当前更新戳和有效租约令牌。候选限制和专项入口见 [C16](docs/design/circular-pattern-c16.md)。
 
@@ -600,6 +600,10 @@ swcli document measure --json
 保存前，请求尺寸会以较小的冒烟测试容差与包围盒对比。CLI 中的尺寸明确采用毫米，内部转换为 SOLIDWORKS 系统单位。SOLIDWORKS 将 body box 定义为近似值，因此这项证据不能当作精密测量结果。
 
 已实现的边界和长期执行模型请参阅[架构说明](docs/architecture.md)。
+
+### 单实体简单直孔
+
+[简单直孔](docs/design/simple-hole-candidate.md)仅限固定 40 × 30 × 10 mm 单实体，在 (7, −4, 0) mm 创建直径 6 mm 的贯穿孔。使用 `feature simple-hole`。若被动检查无法读出作用域，可在干净的只读重开件上持租约执行 `feature simple-hole-verify-scope`。该步骤会改变更新戳，后续请求须使用返回的新戳并重新取得实体 ID。
 
 ## 供 AI agent 使用
 

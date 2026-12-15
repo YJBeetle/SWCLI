@@ -1,4 +1,4 @@
-# H8 SimpleHole2 产品候选（2026-12-14，未原生验收）
+# H8 SimpleHole2 产品候选（2026-12-15，单实体创建与重开）
 
 基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，候选分支 `codex/astra-h8-1214`。这是可执行的受限产品入口，不是离线设计稿；但仍是 **native acceptance pending**。便携模拟、类型检查、普通 CI 不能将其升级成原生通过，菜单覆盖计数不变。
 
@@ -76,13 +76,13 @@ SDK 使用同名参数 `entity_id, diameter_mm, center_mm, end_condition` 与上
 
 专项入口：[Windows 公共接口脚本](../../scripts/ci/verify-public-simple-hole.py)。它只连接统筹已经拥有的 daemon，不创建或接管 CAD，不派发任务，不改工作流。支持 create / inspect / reopen 与 CLI / typed SDK / MCP stdio；请求发送前持久化 permit，失败不重发，保存仅在检查通过后且显式给新路径。需要 exact checkout SHA、Windows、全新证据目录和显式执行开关。
 
-**本轮未运行 Windows 专项。** 统筹必须补齐：三路分别新建 10 mm stock 的单次 writer；完整 Scope 及树类型证据；同一孔不重建的 stock 10→25 mm 修改和定义/原生身份保持；10 和 25 mm 原件保存、独立 readonly/resolved 重开、文件 SHA 前后不变；真实 MCP 传输；强制退出与否、实际 CAD 自然退出码、首错及最终清场。现有通用 feature.set-depth 不保证支持带 SketchHole 的 stock，专项脚本不越权假设可用，也不暗中修改该公共能力；增厚由统筹在同 STA 的专门已审验收夹具执行，随后用 inspect 验证既有 feature_id。脚本单阶段通过不等于最终验收完整。
+**2026-12-14 原始验收计划**（后续结果见文末）。计划覆盖以下项目。三路分别新建 10 mm stock 的单次 writer；完整 Scope 及树类型证据；同一孔不重建的 stock 10→25 mm 修改和定义/原生身份保持；10 和 25 mm 原件保存、独立 readonly/resolved 重开、文件 SHA 前后不变；真实 MCP 传输；强制退出与否、实际 CAD 自然退出码、首错及最终清场。现有通用 feature.set-depth 不保证支持带 SketchHole 的 stock，专项脚本不越权假设可用，也不暗中修改该公共能力；增厚由统筹在同 STA 的专门已审验收夹具执行，随后用 inspect 验证既有 feature_id。脚本单阶段通过不等于最终验收完整。
 
 禁止将这份候选合 main 或发布，直至上述证据完成并复核。主导者负责最终整合、原生调度和清理。
 
 ## 作用范围回执复核
 
-成功回执必须与实际读取路径一致。FeatureScope 关闭时不应出现 AutoSelect，只有显式选择实体时才能出现 GetFeatureScopeBodiesCount。AutoSelect 必须是布尔值且原生类型标记为 bool。五个矛盾回执的负控先复现误接收，修复后均被拒绝。失败回执仍保留原始观测。此改动不改变 SimpleHole2 参数，真实作用范围和保存重开仍待验证。
+成功回执必须与实际读取路径一致。FeatureScope 关闭时不应出现 AutoSelect，只有显式选择实体时才能出现 GetFeatureScopeBodiesCount。AutoSelect 必须是布尔值且原生类型标记为 bool。五个矛盾回执的负控先复现误接收，修复后均被拒绝。失败回执仍保留原始观测。此改动保留 SimpleHole2 参数，后续作用范围和保存重开结果见文末。
 
 ## 单实体作用范围对照（2026-12-14）
 

@@ -919,8 +919,7 @@ The current Windows daemon supports `feature circular-pattern` for the verified
 single-solid 60 × 30 × 10 mm fixture.
 Use the registered cut feature ID and the registered vertical axis edge at
 X = −30 mm, Y = −15 mm. The existing pitch/count pairs are **30° with 3 total
-instances** and **45° with 2 total instances**. This branch also accepts the
-**25° with 3 total instances candidate, pending Windows native acceptance**.
+instances** and **45° with 2 total instances**. The Windows SDK also created and saved **25° with 3 total instances**. A fresh process verified the geometry. Axis identity across processes remains unverified.
 Only these exact pairs are accepted; the total includes the seed. Instances are
 counterclockwise about global +Z. The request requires an explicit document ID,
 its active lease token, and its current update stamp. See the [C16 candidate boundaries
@@ -961,6 +960,10 @@ and reports solid-body evidence, not just echoed inputs. It does not verify all
 design dimensions or save the native document. Selection cleanup and foreground
 restoration follow the document guards; partial feature creation is not rolled
 back on failure.
+
+### Single-body simple hole
+
+Use `feature simple-hole` on the [fixed 40 × 30 × 10 mm part](docs/design/simple-hole-candidate.md) for a 6 mm through hole at (7, −4, 0) mm. If passive inspection cannot resolve the scope, reopen the clean part read-only and use `feature simple-hole-verify-scope` with a lease. This changes the update stamp. Use the returned stamp and reacquire entity IDs.
 
 ### Read-only feature discovery (since a7)
 
