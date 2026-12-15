@@ -9,6 +9,7 @@ from re import fullmatch, search
 from typing import Any, Dict, Optional
 
 from . import circle_position, simple_hole, fillet_radius_contract
+from . import sweep_cut
 from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from . import linear_pattern, linear_pattern_edit, shell_edit
@@ -1012,6 +1013,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="optional",
     ),
+    sweep_cut.OPERATION: _operation(
+        sweep_cut.OPERATION,
+        {key: _string(pattern="^s-[a-z0-9]{6}$") for key in ("sketch_id", "path_sketch_id")},
+        required=("sketch_id", "path_sketch_id"), description=sweep_cut.DESCRIPTION,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        temporary_activation=False,
+    ),
     WELDMENT_OPERATION: _operation(
         WELDMENT_OPERATION,
         {
@@ -1698,6 +1706,15 @@ def validate_operation_request(
         validate_detailing_options(parameters["expected_options"])
     if operation == "document.units-set" and not {"length_unit", "decimal_places"}.intersection(parameters):
         raise ValueError("document.units-set requires length_unit or decimal_places")
+    if operation == sweep_cut.OPERATION:
+        if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
+            raise ValueError("sweep cut requires an explicit d-... document_id")
+        if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+            raise ValueError("sweep cut requires a nonnegative expected_update_stamp")
+        if type(lease_id) is not str or fullmatch(r"l-[a-z0-9]{12}", lease_id) is None:
+            raise ValueError("sweep cut requires an exact lease_id")
+        if parameters["sketch_id"] == parameters["path_sketch_id"]:
+            raise ValueError("sweep cut requires distinct profile and path sketches")
     if operation == "feature.list" and parameters.get("revolves") and parameters.get("chamfers"):
         raise ValueError("feature.list requires one feature family")
     if operation == "feature.set-revolve-angle":

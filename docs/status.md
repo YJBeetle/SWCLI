@@ -2,6 +2,42 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · 工程图尺寸和两种切除的联合验证
+
+基线 `6a7322fc`，整合 D9 `c17a3eaf`、R13 `fc0fc513`、S14 `6c3ca987`。共享操作目录已重新生成 SDK，联合专项 168 项、严格类型检查与 64 项错误输入检查通过。工作站结果来自各自的原始样件。下方各分支历史记录中的待办以本节为准。
+
+| 入口 | 可复核结果 | 仍未开放的写入 |
+| --- | --- | --- |
+| [D9 工程图尺寸](design/drawing-dimension-candidate.md) | `drawing.dimension.preflight` 只读检查模型边与视图。私有样件的标注随宽度 10 → 12 mm 更新 | `drawing.dimension.create` 拒绝。未验证保存重开、视图移动及干扰边 |
+| [R13 旋转切除](design/revcut-candidate.md) | 单实体私有样件的 150 个采样位置和切除量与预期一致 | `feature.revolve-cut` 拒绝。实测作用范围与现有定义检查不一致 |
+| [S14 扫描切除](design/tangent-sweep-cut.md) | 私有样件出口的最大采样偏差约 2.33 微米 | `feature.sweep-cut` 拒绝。解析圆与体积检查未通过 |
+
+三项均不增加菜单覆盖计数。完整 CI 检查主线回归，不能代替以上写入专项。
+
+## S14 工作站出口与体积复核
+
+离线函数 `sweep_cut_profile.analyze_outlet` 核对闭合及单圈采样顺序，分别计算设计圆误差和拟合残差。128 个独立采样点复算一致，63 项相关测试通过。不能由离散点推断连续公差或修改原体积判据。
+
+[实测记录](design/tangent-sweep-cut.md#windows-x64-工作站的几何反例)显示最高精度体积仍不符，出口相对设计圆的最大采样偏差约 2.33 µm，主要来自中心偏移。相对拟合圆的最大采样残差约 0.01242 µm。原生边仍未被识别为解析圆。独立对照中 MaintainTangency 默认关闭，未重复创建。现有 test_sweep_cut_once 已覆盖两种失败，公开写入继续关闭。
+
+## 2026-12-15 · S14 单次私有切除观察准备
+
+基于 `6416d9bd9eb016e589346379c99bea2b7ea8ed7a` 及工作站归档 `656199681110408de8f1366657e73c55fe856fb666f352780bc9ed21fffd950d`。上一轮母体、相切路径、Mark 1/4 与七项属性读取成功，未提交定义上 `IsBossFeature` 异常（HRESULT -2147352567，SOLIDWORKS 61704），未调用切除。CAD 自然退出 0，worker、launcher、任务 1，整轮失败。已在同分支准备新件单次私有对照，公开守卫不动。包括 [单次对照](design/tangent-sweep-cut.md) 的 72 项本地专项通过，新对照尚未上机，未提交任何产品变更。
+
+## 2026-12-15 · S14 私有制样与定义观察
+
+从 `401fae8c0f4e7822ddfa501b2f060a153ae730f1` 独立检出 `s14-next-1215`，分支 `codex/s14-next-1215`。仅准备工作站离线验证入口与测试，公开写入仍拒绝。工作站由主导者串行调度、复核和清理。
+
+[私有探针](design/tangent-sweep-cut.md)对照 SW 33.5.0 安装类型库准备一次未提交定义观察。61 项离线专项通过，未运行 CAD、SSH 或 CI。尚无新原生结果，不放开切除或保存，无菜单覆盖变化。
+
+## 2026-12-14 · S14 两段相切扫描切除候选
+
+基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`；独立分支 `codex/astra-s14-1214`，代码候选 `93ac8ccefa57301adf554f39e7b61e64022d788c`。[实现与边界](design/tangent-sweep-cut.md)已接入 CLI、SDK、MCP、严格文档/CAS/租约、两段路径与精确母体核验、单次写入和失败回执。
+
+[该代码 SHA 普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49172388103) 成功：Windows Python 3.9/3.14 各 4452 项（分别跳过 21/12 项），打包、安装检查及 SDK 类型检查通过；原生/发布作业跳过不算通过。本地 49 项 S14/脚本/既有扫描、177 项公共集成通过；生成检查、SDK 严格类型及 49 个类型拒绝用例通过（mypy 1.19.1）。本地全量首轮长时间未结束后中止，日志有未定位 E 标记、无终态 traceback，不声称本地全量通过。分发包构建通过，215 个产品 Python 模块与代码候选逐字节一致；本地原始日志与包留在任务隔离检出，不作为原生证据。
+
+**原生启用阻塞**：生产门禁固定 `SweepCutNativeContractUnverified`，在选择/创建前拒绝，无用户解锁选项。mock 管线通过不算 native PASS；Windows 脚本仅交付类型库取证与三路门禁拒绝检查，未运行。本候选不增加菜单覆盖。尚待安装合同/方向/作用域校准、公开只读再发现和新进程保存重开成功 runner。Codex 统一原生调度、复核整合和清理；本轮未操作 CAD/VM/SSH、工作流、合并、发布或清理。
+
 ## R13 工作站材料分布复核
 
 私有脚本 `revcut_autoselect.replay_static_geometry` 从原始交点重算各层材料分布，核对参数、选中对象、单体范围和质量属性。切除后各层保留 30、27、27、27、30 个采样位置。68 项相关测试通过。保留原定义拒绝。

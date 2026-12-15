@@ -1208,6 +1208,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(loft_parser, required=True)
     loft_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    sweep_cut_parser = feature_commands.add_parser(
+        "sweep-cut", help="candidate two-segment tangent swept cut; native calibration gate currently closed")
+    sweep_cut_parser.add_argument("sketch_id")
+    sweep_cut_parser.add_argument("path_sketch_id")
+    add_document_selector(sweep_cut_parser, require_stamp=True, require_id=True)
+    add_lease_token(sweep_cut_parser, required=True)
+    sweep_cut_parser.add_argument("--json", action="store_true", dest="as_json")
+
     sweep_parser = feature_commands.add_parser(
         "sweep", help="sweep a 10 mm top-frame circle along a bounded front-frame line or quarter arc"
     )
@@ -2175,9 +2183,9 @@ def _typed_operation(
             "feature.loft", {"sketch_id": args.sketch_id, "end_sketch_id": args.end_sketch_id},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
-    if args.command == "feature" and args.feature_command == "sweep":
+    if args.command == "feature" and args.feature_command in ("sweep", "sweep-cut"):
         return (
-            "feature.sweep",
+            "feature." + args.feature_command,
             {"sketch_id": args.sketch_id, "path_sketch_id": args.path_sketch_id},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )

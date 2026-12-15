@@ -39,6 +39,8 @@
 - [`plane.offset`](design/reference-planes-p7.md) 仅创建 Top 沿 +Y 偏置 30 mm 的基准面。
 
 - 实体凸台按表中顺序对应 `feature.extrude`、`feature.revolve`、`feature.sweep`、`feature.loft`。参见[扫描与放样输入](design/native-sweep-loft.md)。切除仅对应 `feature.cut-extrude`。同名曲面操作另计。
+- 扫描切除另有 [S14 产品候选](design/tangent-sweep-cut.md)（`feature.sweep-cut`），目前原生校准门禁关闭、所有有效创建请求在选择前拒绝；不计入本表 15/160 覆盖。
+
 - [R13 `feature.revolve-cut` 候选](design/revcut-candidate.md)的公开写入尚未校准、保持拒绝；私有单次创建及测试不增加上表旋转切除覆盖，计数不变。
 - `feature.fillet`、`feature.chamfer`、`feature.shell` 的边、尺寸和开口限制见[特征明细](modeling-roadmap.zh-CN.md)。圆草图拉伸切除没有创建简单直孔特征。
 - `feature.linear-pattern`、`feature.circular-pattern`、`feature.mirror` 只覆盖指定种子与定位方式。见[线性阵列](design/fixed-linear-pattern.md)。[C16 圆周 25°／3 候选](design/circular-pattern-c16.md) 待原生验收，不增加上表计数或已验证参数范围。

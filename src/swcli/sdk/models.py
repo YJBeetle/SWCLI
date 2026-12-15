@@ -4507,6 +4507,57 @@ class FeatureSweepResult(_FeatureSweepResultRequired, total=False):
     diagnostics: DocumentCreateResultDiagnostics
 
 
+class FeatureSweepCutParameters(TypedDict):
+    sketch_id: str
+    path_sketch_id: str
+
+
+class FeatureSweepCutResultFeature(TypedDict, total=False):
+    name: str
+    type: str
+    feature_id: str
+
+
+class FeatureSweepCutResultDefinition(TypedDict):
+    profile_matches: Literal[True]
+    path_matches: Literal[True]
+    IsBossFeature: Literal[False]
+    CircularProfile: Literal[False]
+    ThinFeature: Literal[False]
+    GetCutSweepOption: Literal[1]
+    guide_count: Literal[0]
+    Direction: int
+    TwistControlType: int
+    PathAlignmentType: int
+    FeatureScope: bool
+    AutoSelect: bool
+
+
+class _FeatureSweepCutResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.sweep-cut']
+    sketch_id: str
+    path_sketch_id: str
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureSweepCutResult(_FeatureSweepCutResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    fixture: Literal['circle-r3-line20-tangent-arc-r30-q90-box40x60x20']
+    feature: FeatureSweepCutResultFeature
+    definition: FeatureSweepCutResultDefinition
+    before_volume_mm3: float
+    after_volume_mm3: float
+    removed_volume_mm3: float
+    path_length_mm: float
+    solid_body_count: Literal[1]
+    rebuilt: Literal[True]
+
+
 class FeatureWeldmentParameters(TypedDict):
     configuration: Literal['Al CHANNEL C10x10.4']
     length_mm: int
