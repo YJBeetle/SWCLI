@@ -55,15 +55,16 @@ class PitchTests(unittest.TestCase):
 
     def test_adapter_receives_requested_pitch(self):
         def execute(context, values, operation, fields, create):
-            return create(app=1, document=2, binding=3, **{key: values[key] for key in fields})
+            result, _ = create(app=1, document=2, binding=NS(edge=3), **{key: values[key] for key in fields})
+            return result
 
         context = Mock()
         context.documents.resolve_feature.return_value = "cut"
         for pitch in (8, 10):
             with patch.object(operations, "_create_entity_feature", execute), \
-                    patch.object(native, "create_linear_pattern") as create:
+                    patch.object(native, "create_linear_pattern", return_value=({"ok": False}, None)) as create:
                 operations.feature_linear_pattern(context, dict(PARAMS, pitch_mm=pitch))
-                create.assert_called_once_with(app=1, document=2, binding=3, seed="cut",
+                create.assert_called_once_with(app=1, document=2, binding=NS(edge=3), seed="cut",
                                                pitch_mm=pitch, total_instances=3)
             settings = native._settings(pitch, False)
             self.assertEqual(settings["D1Spacing"], pitch/1000)

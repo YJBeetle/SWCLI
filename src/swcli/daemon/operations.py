@@ -1689,15 +1689,38 @@ def feature_shell(context: OperationContext, values: Dict[str, Any]) -> Dict[str
 @_register_handler
 def feature_linear_pattern(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_linear_patterns import create_linear_pattern
+    from .linear_pattern_edits import record_created
 
     seed = context.documents.resolve_feature(context.entry, values["feature_id"])
+    created = {}
 
     def create(*, app, document, binding, pitch_mm, total_instances, **unused):
-        return create_linear_pattern(app=app, document=document, binding=binding, seed=seed,
-                                     pitch_mm=pitch_mm, total_instances=total_instances)
+        result, pattern = create_linear_pattern(app=app, document=document, binding=binding, seed=seed,
+                                               pitch_mm=pitch_mm, total_instances=total_instances)
+        created.update(pattern=pattern, seed=seed, direction=binding.edge)
+        return result, pattern
 
-    return _create_entity_feature(context, values, "feature.linear-pattern",
-                                ("feature_id", "pitch_mm", "total_instances"), create)
+    result = _create_entity_feature(context, values, "feature.linear-pattern",
+                                   ("feature_id", "pitch_mm", "total_instances"), create)
+    return record_created(context, values, result, created)
+
+
+@_register_handler
+def feature_linear_pattern_set_pitch(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .linear_pattern_edits import execute
+    return execute(context, values, _with_document)
+
+
+@_register_handler
+def feature_linear_pattern_verify_axis(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .linear_pattern_edits import execute
+    return execute(context, values, _with_document)
+
+
+@_register_handler
+def feature_linear_pattern_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .linear_pattern_edits import execute
+    return execute(context, values, _with_document)
 
 
 @_register_handler

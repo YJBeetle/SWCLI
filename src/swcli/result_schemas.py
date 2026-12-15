@@ -7,7 +7,7 @@ from functools import lru_cache
 import json
 from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
-from . import circular_pattern, linear_pattern
+from . import circular_pattern, linear_pattern, linear_pattern_edit
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .contour_geometry import match_contour_segments, validate_public_contour
@@ -2352,6 +2352,8 @@ for _preference_operation in _DOCUMENT_PREFERENCE_OPERATIONS:
 
 for _hole_operation in simple_hole.OPERATIONS:
     _RESULT_FIELDS[_hole_operation] = simple_hole.result_fields(_hole_operation)
+for _pattern_edit_operation in linear_pattern_edit.OPERATIONS:
+    _RESULT_FIELDS[_pattern_edit_operation] = linear_pattern_edit.fields(_pattern_edit_operation)
 
 
 def operation_result_schema(name: str) -> Dict[str, Any]:
@@ -2407,6 +2409,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
     if name in reference_planes.OPERATIONS:
         schema["required"].extend(("mutation", "cleanup_errors"))
         schema["then"]["properties"] = {"cleanup_errors": {"maxItems": 0}}
+    if name in linear_pattern_edit.OPERATIONS:
+        linear_pattern_edit.refine_schema(name, schema)
     if name == "drawing.sheet.activate":
         schema["required"].append("mutation")
         schema["else"]["properties"] = {"mutation": {
@@ -3951,6 +3955,11 @@ def validate_operation_result(name: str, result: Any) -> None:
             simple_hole.verify_success(name, result)
         except (ValueError, TypeError, KeyError, OverflowError) as exc:
             raise OperationResultInvalid(f"{name}: {exc}") from exc
+    if name in linear_pattern_edit.OPERATIONS:
+        try:
+            linear_pattern_edit.validate_result(name, result)
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in (line_constraints.CREATE, line_constraints.INSPECT, line_length.CREATE, line_length.INSPECT) and result["ok"]:
         try:
             if name in (line_length.CREATE, line_length.INSPECT):

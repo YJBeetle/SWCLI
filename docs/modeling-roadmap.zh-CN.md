@@ -21,6 +21,8 @@
 
 ## 第二批 · 在已有几何上继续编辑
 
+A12 分支新增[固定 LPattern 单次 8→10 mm 原位编辑候选](design/linear-pattern-edit-a12.md)，保留原阵列身份；CLI/SDK/MCP、严格拒绝与 Windows 专项入口已实现，原生未验收，不扩大下表主线能力或菜单计数。
+
 | 方向 | 主线范围 | 后续工作 |
 | --- | --- | --- |
 | 草图与内孔 | [矩形双孔板](design/rectangle-with-holes.md)、[水平和垂直约束及 11 mm 水平驱动尺寸](design/line-constraints.md) | 支持更多驱动值和轮廓组合，验证约束冲突时的拒绝行为。 |

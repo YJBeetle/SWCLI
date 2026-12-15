@@ -1,5 +1,7 @@
 # Fixed one-direction linear feature pattern
 
+Creation remains separate from the [A12 single-use 8→10 mm in-place edit candidate](linear-pattern-edit-a12.md). The edit candidate preserves the original LPattern and is pending native acceptance; this document's creation evidence does not prove editing.
+
 This candidate accepts the calibrated Windows SOLIDWORKS 33.5.0 part only.
 Its fixture is a centered 60 × 30 mm front-plane profile extruded from Z=0
 to Z=10 mm. The exact seed is the sole native Cut with a blind hole at

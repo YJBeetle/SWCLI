@@ -1031,6 +1031,23 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(fillet_parser)
     add_lease_token(fillet_parser)
     fillet_parser.add_argument("--json", action="store_true", dest="as_json")
+    axis = feature_commands.add_parser("linear-pattern-verify-axis",
+        help="verify original LPattern direction via selection access on a read-only part; changes stamp")
+    axis.add_argument("--references", required=True, help="original pattern/seed/direction JSON")
+    add_document_selector(axis, require_stamp=True, require_id=True)
+    add_lease_token(axis, required=True)
+    axis.add_argument("--json", action="store_true", dest="as_json")
+    for name in ("linear-pattern-set-pitch", "linear-pattern-inspect"):
+        candidate = feature_commands.add_parser(name, help="A12 candidate: one in-place 8 to 10 mm edit or exact native observation")
+        candidate.add_argument("feature_id", **({"nargs": "?"} if name.endswith("inspect") else {}))
+        if name.endswith("set-pitch"):
+            candidate.add_argument("--pitch-mm", type=float, required=True)
+            add_document_selector(candidate, require_stamp=True)
+            add_lease_token(candidate, required=True)
+        else:
+            candidate.add_argument("--references", help="original pattern/seed/direction references as a JSON object")
+            add_document_selector(candidate)
+        candidate.add_argument("--json", action="store_true", dest="as_json")
     pattern_parser = feature_commands.add_parser(
         "linear-pattern", help="pattern the verified blind cut at 8 or 10 mm pitch along +X (3 total)")
     pattern_parser.add_argument("feature_id")
@@ -2035,6 +2052,17 @@ def _typed_operation(
             {"sketch_id": args.sketch_id, "path_sketch_id": args.path_sketch_id},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "feature" and args.feature_command == "linear-pattern-verify-axis":
+        return ("feature." + args.feature_command, {"references": json.loads(args.references)}, args.as_json,
+                args.document_id, args.expected_update_stamp, args.lease_id)
+    if args.command == "feature" and args.feature_command in ("linear-pattern-set-pitch", "linear-pattern-inspect"):
+        parameters = {} if args.feature_id is None else {"feature_id": args.feature_id}
+        if args.feature_command.endswith("set-pitch"):
+            parameters["pitch_mm"] = args.pitch_mm
+        elif args.references is not None:
+            parameters["references"] = json.loads(args.references)
+        return ("feature." + args.feature_command, parameters, args.as_json, args.document_id,
+                args.expected_update_stamp, getattr(args, "lease_id", None))
     if args.command == "feature" and args.feature_command == "linear-pattern":
         return (
             "feature.linear-pattern",

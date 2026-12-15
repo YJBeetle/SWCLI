@@ -125,6 +125,7 @@ class DocumentEntry:
     calibrated_sheet_metal_template: bool = False
     plate_depth_binding: Optional[PlateDepthBinding] = None
     line_length_binding: Optional[LineLengthBinding] = None
+    linear_pattern_edit_binding: Optional[Any] = None
 
 
 @dataclass
@@ -607,6 +608,7 @@ class DocumentRegistry:
         entry.feature_ids_by_native_id.clear()
         entry.circle_positions.clear()
         entry.plate_depth_binding = None
+        entry.linear_pattern_edit_binding = None
         entry.sketches.clear()
         entry.sketch_ids_by_native_id.clear()
         entry.dimensions.clear()

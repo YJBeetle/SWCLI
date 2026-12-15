@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 from . import circle_position, simple_hole
 from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
-from . import linear_pattern
+from . import linear_pattern, linear_pattern_edit
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .revolve_geometry import OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, STANDARD_PLANE_REVOLVE_ANGLE
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES, open_mode_conditions, validate_open_mode
@@ -1027,6 +1027,23 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    linear_pattern_edit.EDIT: _operation(
+        linear_pattern_edit.EDIT, linear_pattern_edit.parameters(linear_pattern_edit.EDIT),
+        required=("feature_id", "pitch_mm"), description=linear_pattern_edit.DESCRIPTION,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    linear_pattern_edit.VERIFY: _operation(
+        linear_pattern_edit.VERIFY, linear_pattern_edit.parameters(linear_pattern_edit.VERIFY),
+        required=("references",), document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Verify the original exact axis on a clean read-only saved LPattern using selection access. "
+                    "Advances the update stamp and invalidates entity IDs. No edit authority.",
+    ),
+    linear_pattern_edit.INSPECT: _operation(
+        linear_pattern_edit.INSPECT, linear_pattern_edit.parameters(linear_pattern_edit.INSPECT),
+        required=(), document_id="required",
+        parameter_conditions=[{"anyOf": [{"required": ["feature_id"]}, {"required": ["references"]}]}],
+        description="Candidate read-only observation of the fixed 8/10 mm LPattern, optionally resolving original native references. No edit authority is granted.",
+    ),
     "feature.linear-pattern": _operation(
         "feature.linear-pattern",
         {
@@ -1405,7 +1422,16 @@ def validate_operation_request(
     )
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
+    if operation in linear_pattern_edit.OPERATIONS:
+        if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
+            raise ValueError("A12 requires an explicit document ID")
+        if operation in (linear_pattern_edit.INSPECT, linear_pattern_edit.VERIFY):
+            if not parameters.get("feature_id") and "references" not in parameters:
+                raise ValueError("pattern inspection requires feature_id or original references")
+            if "references" in parameters:
+                linear_pattern_edit.decode_references(parameters["references"])
     if operation in (
+        linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length",
