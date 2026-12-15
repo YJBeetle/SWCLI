@@ -32,6 +32,12 @@ class D9ProductTests(TestCase):
         f.doc.GetCurrentSheet.GetProperties2[2:4] = [1., 1.]
         source = self.docs.resolve(baseline.params["source_document_id"], session_id="trial")
         self.edge, self.body = object(), object()
+        mock.patch.object(host, "_dispatch", side_effect=lambda v: v).start()
+        self.visible = object()
+        self.view.GetVisibleComponents = [Obj(GetModelDoc2=f.part)]
+        self.view.GetVisibleEntities2 = lambda component, kind: [self.visible] if kind == 1 else []
+        self.view.GetCorrespondingEntity = lambda edge: self.visible if edge is self.edge else None
+        f.part.Extension.GetCorrespondingEntity2 = lambda edge: self.edge if edge is self.visible else None
         self.binding = EdgeBinding(self.edge, self.body, b"original-edge")
         entity, = source.entities.register_edges([self.binding], configuration="默认", update_stamp=5)
         self.source_entry = source
@@ -101,8 +107,19 @@ class D9ProductTests(TestCase):
         self.assertEqual(obs["view_scale_ratio"], [2,1])
         self.assertEqual(obs["raw_model_to_view_transform"][9:11], [.10,.08])
         self.assertNotEqual(obs["view_position_m"], [.10,.08])
-        self.assertFalse(obs["visibility_verified"])
+        self.assertTrue(obs["visibility_verified"])
         self.assertEqual(self.observer.call_count, 2)
+
+    def test_visibility_rejects_ambiguous_missing_and_changed_edges(self):
+        for items in ([], [None], [object()], [self.visible, self.visible]):
+            with mock.patch.object(self.view, "GetVisibleEntities2", return_value=items):
+                self.assertFalse(self.call()["ok"])
+        with mock.patch.object(self.view, "GetVisibleEntities2", side_effect=[[self.visible], [object()]]):
+            self.assertFalse(self.call()["ok"])
+        with mock.patch.object(self.view, "GetVisibleComponents", [Obj(GetModelDoc2=object())]):
+            self.assertFalse(self.call()["ok"])
+        with mock.patch.object(self.f.part.Extension, "GetCorrespondingEntity2", return_value=object()):
+            self.assertFalse(self.call()["ok"])
 
     def test_creation_gate_cannot_touch_com_or_registry(self):
         class Trap:

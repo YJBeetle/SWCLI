@@ -1,12 +1,13 @@
 """Read-only D9 candidate context on the owning STA; no dimension COM writes.
 
-This observer deliberately does not select an edge, project an SW array, infer
-visibility, or interpret an annotation. Those boundaries require native G0.
+Visibility requires a unique bidirectional model/view correspondence.
+No selection, annotation interpretation or dimension creation takes place.
 """
 from math import isfinite
 from pathlib import Path
 
 from .drawing_geometry import require
+from .windows import _dispatch
 from .native_trace import native_call
 from .windows_drawings import _get, _observe, _source
 from .windows_drawing_sheets import _check_navigation, _names
@@ -93,7 +94,7 @@ def context(app, drawing, part, p, stamp):
     return dict(path=path, read_only=readonly, source=source, frame=frame), sheet, view
 
 
-def target(app, part, registry, p):
+def target(app, part, registry, p, view):
     require(registry is not None, "source entity registry is unavailable")
     bound = registry.resolve(p["entity_id"], kind="edge", configuration=p["configuration"],
                              update_stamp=p["source_update_stamp"])
@@ -121,4 +122,34 @@ def target(app, part, registry, p):
     a, b = points
     require(abs(b[0]-a[0]) > 1e-8 and all(abs(a[i]-b[i]) <= 1e-8 for i in (1, 2)),
             "D9 requires a nonzero model-X line; drawing projection is not yet verified")
+    _visible_model_edge(app, part, view, bound.binding.edge)
     return points
+
+
+def _visible_model_edge(app, part, view, edge):
+    """Prove a unique visible counterpart and the reverse model mapping."""
+    def paired(left, right):
+        require(left is not None and right is not None, "missing edge or owner")
+        forward = _same(app, left, right)
+        require(forward == _same(app, right, left), "asymmetric drawing identity")
+        return forward
+
+    def wrapped(value):
+        require(value is not None, "null visible entity")
+        return _dispatch(value)
+
+    components = _get(view, "GetVisibleComponents")
+    require(isinstance(components, (list, tuple)) and len(components) == 1, "ambiguous visible component")
+    component = wrapped(components[0])
+    require(paired(_get(component, "GetModelDoc2"), part), "wrong visible model")
+    visible = native_call("drawing-dimension-preflight", "GetVisibleEntities2",
+                          lambda: view.GetVisibleEntities2(component, 1))
+    require(isinstance(visible, (list, tuple)) and len(visible) > 0, "no visible edges")
+    mapped = wrapped(native_call("drawing-dimension-preflight", "GetCorrespondingEntity",
+                                 lambda: view.GetCorrespondingEntity(edge)))
+    require(sum(paired(wrapped(item), mapped) for item in visible) == 1,
+            "target has no unique visible edge")
+    extension = _get(part, "Extension")
+    reverse = wrapped(native_call("drawing-dimension-preflight", "GetCorrespondingEntity2",
+                                  lambda: extension.GetCorrespondingEntity2(mapped)))
+    require(paired(reverse, edge), "reverse mapping differs from original model edge")

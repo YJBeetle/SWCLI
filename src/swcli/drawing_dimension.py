@@ -77,7 +77,7 @@ def result_fields():
         transform_interpretation={"const": "uninterpreted-native-array"},
         target_parameter_points_m=dict(type="array", items=_vector(3), minItems=2, maxItems=2),
         target_coordinate_system={"const": "part-model"},
-        visibility_verified={"const": False}, state_unchanged={"const": True},
+        visibility_verified={"const": True}, state_unchanged={"const": True},
     ))
     return {PREFLIGHT: (dict(common, observation=observation), ("document", "session_id", "observation", *common)),
             CREATE: (common, tuple(common))}

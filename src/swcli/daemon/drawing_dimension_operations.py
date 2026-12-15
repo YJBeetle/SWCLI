@@ -37,11 +37,11 @@ def run(ctx, p):
 
         before, sheet, view = context()
         files = [fingerprint(Path(before["source"]["path"])), fingerprint(Path(before["path"]))]
-        points = host.target(ctx.app, part, source_entry.entities, p)
+        points = host.target(ctx.app, part, source_entry.entities, p, view)
         after, sheet_after, view_after = context()
         require(after == before and _same(ctx.app, sheet, sheet_after) and _same(ctx.app, view, view_after),
                 "D9 context/native identity changed during observation")
-        require(points == host.target(ctx.app, part, source_entry.entities, p), "D9 target changed during observation")
+        require(points == host.target(ctx.app, part, source_entry.entities, p, view_after), "D9 target changed during observation")
         row, = before["frame"]["views"]
         observation = dict(
             **{key: p[key] for key in ("source_document_id", "source_update_stamp", "entity_id", "configuration", "sheet", "view")},
@@ -52,7 +52,7 @@ def run(ctx, p):
             sheet_scale_ratio=before["frame"]["sheet"]["properties"][2:4],
             raw_model_to_view_transform=row["transform"], transform_interpretation="uninterpreted-native-array",
             target_parameter_points_m=points, target_coordinate_system="part-model",
-            visibility_verified=False, state_unchanged=True)
+            visibility_verified=True, state_unchanged=True)
         candidate = _with_document(dict(result, ok=True, observation=observation), docs, entry, session_id=ctx.session_id)
         validate_operation_result(ctx.operation, candidate)
         require(files == [fingerprint(item[0]) for item in files], "D9 file identity/content changed")
