@@ -138,7 +138,7 @@ def _exact_source(app, value, source):
     return _same(app, value, source) or _same(app, value, _com_value(source, "GetSpecificFeature2"))
 
 
-def observe_definition(app, document, feature, sources, contract, cleanup):
+def observe_definition(app, document, feature, sources, contract, cleanup, body):
     require(_com_value(feature, "GetTypeName2") == "SweepCut",
             "SweepCutDefinitionMismatch", "native type must be SweepCut, not Sweep/Cut/ICE")
     data = _com_value(feature, "GetDefinition")
@@ -161,6 +161,20 @@ def observe_definition(app, document, feature, sources, contract, cleanup):
         count = _com_value(data, "GetGuideCurvesCount")
         require(type(count) is int and count == 0, "SweepCutDefinitionMismatch", "guides not supported")
         evidence["guide_count"] = count
+        # Only selection access exposes the actual scope of the created cut.
+        require(evidence.get("FeatureScope") is True and evidence.get("AutoSelect") is False,
+                "SweepCutBodyConflict", "explicit single-body scope required")
+        scope_count = _com_value(data, "GetFeatureScopeBodiesCount")
+        require(type(scope_count) is int and scope_count == 1,
+                "SweepCutBodyConflict", "expected exactly one scope body")
+        scoped = _com_value(data, "FeatureScopeBodies")
+        require(isinstance(scoped, (tuple, list)) and len(scoped) == 1 and scoped[0] is not None,
+                "SweepCutBodyConflict", "scope array must identify exactly one body")
+        target = _dispatch(scoped[0])
+        current, solid = _inventory(document)
+        for other in (body, current, solid):
+            require(target is not None and _same(app, target, other) and _same(app, other, target),
+                    "SweepCutBodyConflict", "scope does not match the original and current solid")
     finally:
         cleanup("ReleaseSelectionAccess", lambda: _com_value(data, "ReleaseSelectionAccess"))
     return evidence
@@ -261,7 +275,7 @@ def create_sweep_cut_windows_with_handle(*, app, document, profile, path, expect
         require(kind == "SweepCut" and isinstance(name, str) and bool(name.strip()),
                 "SweepCutDefinitionMismatch", "creation did not return a named SweepCut")
         call("ClearSelection2", lambda: document.ClearSelection2(True))
-        result["definition"] = observe_definition(app, document, feature, sources, contract, cleanup)
+        result["definition"] = observe_definition(app, document, feature, sources, contract, cleanup, body)
         require(not result["cleanup_errors"], "SweepCutRestorationFailed", "selection access release failed")
         stage = "verify-geometry"
         require(call("EditRebuild3", lambda: _com_value(document, "EditRebuild3")) is True,
