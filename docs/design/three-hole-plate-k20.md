@@ -83,3 +83,7 @@ python -I scripts/ci/verify-three-hole-plate.py --run-native --output <RUNNER_TE
 - 固定宿主 harness 保存 daemon/CAD PID/进程身份、真实退出码、forced 标志、cleanup errors、native_after；任一强制退出或残留不能记为通过。
 - 需保留 summary / writer / reader 三个同级目录及 SLDPRT、reports、stderr、raw transport 回执。报告不包含全部 COM 对象原始快照；若校准失败，Codex 应按首错补采原始 loop / region / interval 资料，不能用合成 fixture 替代。
 - 原生门禁即使成功也只标记 candidate_gate_passed；独立复核、整合、清理由 Codex 负责。本轮不派发、不操作 VM/SSH/CAD、不合 main、不发布、不清理。
+
+## 2026-12-15 区域去重
+
+实测第一对草图区域 IsSame 返回 2。仅对同一次 GetSketchRegions 返回的存活对象，在此返回值下比较双方规范 IUnknown，要求双向布尔结果一致，拒绝重复或身份不可读。仍逐一核验草图归属、材料区和各圆盘的边界。该比较不可跨进程复用，其他对象的检查不变。

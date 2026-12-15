@@ -134,7 +134,7 @@ class Topology(unittest.TestCase):
 
     def test_unreadable_pair_reports_first_failure_without_retry(self):
         regions = [obj() for _ in range(4)]
-        for status in (2, -1, True, None):
+        for status in (3, -1, True, None):
             compare = mock.Mock(side_effect=[0, status])
             with self.subTest(status=status), self.assertRaisesRegex(
                 RuntimeError, r"regions\[2,0\]"
@@ -145,6 +145,33 @@ class Topology(unittest.TestCase):
             self.assertEqual(compare.call_count, 2)
             self.assertIs(compare.call_args.args[0], regions[2])
             self.assertIs(compare.call_args.args[1], regions[0])
+
+    def test_region_unsupported_requires_canonical_identity(self):
+        app = NS(IsSame=mock.Mock(return_value=2))
+        regions = [obj(), obj()]
+        shared = object()
+        with mock.patch.object(topology, "_region_identity", side_effect=[shared, object()]):
+            topology.distinct(app, regions, "regions")
+        with mock.patch.object(topology, "_region_identity", side_effect=[shared, shared]):
+            with self.assertRaisesRegex(RuntimeError, "repeats"):
+                topology.distinct(app, regions, "regions")
+        with mock.patch.object(topology, "_region_identity", side_effect=RuntimeError("QI failed")):
+            with self.assertRaisesRegex(RuntimeError, "QI failed"):
+                topology.distinct(app, regions, "regions")
+            with self.assertRaisesRegex(RuntimeError, "IsSame=2"):
+                topology.distinct(app, regions, "segments")
+
+    def test_region_qi_absent_or_ambiguous_is_not_distinct(self):
+        with mock.patch.dict("sys.modules", {"pythoncom": NS(IID_IUnknown=object())}):
+            region = NS(_oleobj_=NS(QueryInterface=lambda iid: None))
+            with self.assertRaisesRegex(RuntimeError, "missing region"):
+                topology._region_identity(region)
+        class Unknown:
+            def __eq__(self, other):
+                return None
+        with mock.patch.object(topology, "_region_identity", side_effect=[Unknown(), Unknown()]):
+            with self.assertRaisesRegex(RuntimeError, "ambiguous"):
+                topology.distinct(NS(IsSame=lambda a, b: 2), [obj(), obj()], "regions")
 
     def test_complete_sketch_order_does_not_assign_roles(self):
         s = sketch()

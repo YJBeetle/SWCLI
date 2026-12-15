@@ -32,11 +32,27 @@ def array(value, label, limit=32):
     return tuple(_dispatch(v) for v in value)
 
 
+def _region_identity(region):
+    import pythoncom
+    identity = region._oleobj_.QueryInterface(pythoncom.IID_IUnknown)
+    checked(identity is not None, "missing region IUnknown")
+    return identity
+
+
 def distinct(app, objects, label):
     for i, item in enumerate(objects):
         for j, old in enumerate(objects[:i]):
             pair = f"{label}[{i},{j}]"
             status = _integer(app.IsSame(item, old), f"IsSame {pair}")
+            if status == 2 and label == "regions":
+                # Only compare live region proxies from this one GetSketchRegions
+                # call. Keep both canonical references alive through comparison.
+                left, right = _region_identity(item), _region_identity(old)
+                equal = left == right
+                checked(type(equal) is bool and (right == left) is equal,
+                        pair + " ambiguous region IUnknown")
+                checked(not equal, pair + " repeats an object")
+                continue
             if status not in (0, 1):
                 raise _FeatureError(
                     "FeatureObservationUnavailable",
