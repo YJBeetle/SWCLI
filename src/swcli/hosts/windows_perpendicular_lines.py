@@ -6,6 +6,7 @@ from ..perpendicular_lines import (
     classify, points_match, require, residual,
 )
 from .native_trace import native_call
+from .windows_entity_references import _reference_bytes, resolve_verified_reference
 from .windows import _com_value as read, _dispatch, _error
 from .windows_dimension_discovery import _state
 from .windows_dimensions import _same, _variant
@@ -56,6 +57,51 @@ def _support(app, document, sketch):
             and math.dist(transform, expected) <= 1e-9, "unexpected Front transform")
 
 
+def _identity_pair(app, first, second):
+    """Return both exact native equality codes; unknown is never a zero."""
+    forward = native_call(STAGE, "Relation.IsSame.forward", lambda: app.IsSame(first, second))
+    reverse = native_call(STAGE, "Relation.IsSame.reverse", lambda: app.IsSame(second, first))
+    require(type(forward) is int and type(reverse) is int and forward in (0, 1) and reverse in (0, 1),
+            "unreadable native relation identity")
+    return forward, reverse
+
+
+def _persist_resolved(extension, entity):
+    raw = native_call(STAGE, "Relation.GetPersistReference3", lambda: extension.GetPersistReference3(entity))
+    reference = _reference_bytes(raw)
+    return resolve_verified_reference(extension, reference)
+
+
+def _strict_relation_fallback(app, sketch, entity, role, objects):
+    """Bounded same-sketch reference proof; never use reference bytes as identity."""
+    require(role in SEEDS and set(objects) == set(SEEDS), "unexpected relation roles")
+    original = objects[role]
+    other = objects[next(name for name in SEEDS if name != role)]
+    require(_identity_pair(app, original, other) == (0, 0), "original lines are not uniquely distinct")
+    for line in (entity, original):
+        owner = read(line, "GetSketch")
+        require(owner is not None and _identity_pair(app, owner, sketch) == (1, 1)
+                and _integer(line, "GetType") == 0, "wrong owning sketch or line type")
+    actual = [read(entity, name) for name in ("GetStartPoint2", "GetEndPoint2")]
+    expected = [read(original, name) for name in ("GetStartPoint2", "GetEndPoint2")]
+    require(all(point is not None for point in actual + expected), "line endpoint unavailable")
+    require(_identity_pair(app, expected[0], expected[1]) == (0, 0)
+            and _identity_pair(app, actual[0], actual[1]) == (0, 0), "line endpoints are not unique")
+    for i in range(2):
+        for j in range(2):
+            require(_identity_pair(app, actual[i], expected[j]) == ((1, 1) if i == j else (0, 0)),
+                    "line endpoints differ from the exact ordered pair")
+    document = read(app, "ActiveDoc")
+    require(document is not None, "active document unavailable")
+    extension = read(document, "Extension")
+    require(extension is not None, "document extension unavailable")
+    for line in (original, entity):
+        resolved = _persist_resolved(extension, line)
+        require(resolved is not None and _identity_pair(app, resolved, original) == (1, 1)
+                and _identity_pair(app, resolved, other) == (0, 0),
+                "persistent reference did not resolve to the unique original line")
+
+
 def relation_pair(app, sketch, relation, lines, objects):
     require(_integer(relation, "GetRelationType") == KIND
             and read(relation, "Suppressed") is False
@@ -69,16 +115,19 @@ def relation_pair(app, sketch, relation, lines, objects):
         for index, raw in enumerate(group):
             entity = _dispatch(raw)
             snapshot = _line(app, sketch, entity)
-            found = [role for role in SEEDS if snapshot == lines[role]
-                     and _same(app, entity, objects[role])]
-            if len(found) != 1:
-                matches = [role for role in SEEDS if snapshot == lines[role]]
-                detail = "IsSame rejected" if matches else "snapshot mismatch"
-                raise ValueError(
-                    f"relation array does not bind the exact native line pair: {member}[{index}] "
-                    f"{detail}, actual={snapshot!r}, expected={lines!r}"
-                )
-            roles.extend(found)
+            matches = [role for role in SEEDS if snapshot == lines[role]]
+            require(len(matches) == 1,
+                    f"relation array does not bind the exact native line pair: {member}[{index}] snapshot mismatch")
+            role = matches[0]
+            direct = _identity_pair(app, entity, objects[role])
+            if direct == (0, 0):
+                try:
+                    _strict_relation_fallback(app, sketch, entity, role, objects)
+                except Exception as exc:
+                    raise ValueError(f"relation array does not bind the exact native line pair: {member}[{index}] IsSame rejected; reference proof failed: {exc}") from exc
+            else:
+                require(direct == (1, 1), "asymmetric native relation identity")
+            roles.append(role)
         require(set(roles) == set(SEEDS), "duplicate line in relation array")
 
 
