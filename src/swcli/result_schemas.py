@@ -2093,11 +2093,12 @@ _RESULT_FIELDS["dimension.set"] = (
 _RESULT_FIELDS.update(entity_result_fields())
 from .assembly_target_contracts import result_fields as assembly_target_result_fields
 _RESULT_FIELDS.update(assembly_target_result_fields())
-from . import assembly_pose, drawing_view, boolean_subtract, projected_view
+from . import assembly_pose, drawing_view, drawing_sheet_edits, boolean_subtract, projected_view
 from . import reference_planes
 _RESULT_FIELDS.update(reference_planes.result_fields())
 _RESULT_FIELDS.update(projected_view.result_fields())
 _RESULT_FIELDS.update(boolean_subtract.result_fields())
+_RESULT_FIELDS.update(drawing_sheet_edits.result_fields())
 _RESULT_FIELDS.update(drawing_view.result_fields())
 _RESULT_FIELDS.update(assembly_pose.result_fields())
 from .assembly_mate_contracts import (
@@ -2460,6 +2461,9 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name in drawing_sheet_edits.WRITES:
+        schema["required"].extend(("mutation", "cleanup_errors"))
+
     if name in boolean_subtract.OPERATIONS:
         boolean_subtract.extend_result_schema(name, schema)
 
@@ -4062,7 +4066,12 @@ def validate_operation_result(name: str, result: Any) -> None:
                 raise ValueError("inconsistent plate document or mutation")
         except (KeyError, TypeError, RuntimeError, ValueError, OverflowError) as exc:
             raise OperationResultInvalid(f"{name}: {exc}") from exc
-    if name.startswith("drawing.sheet.") and result["ok"]:
+    if name in drawing_sheet_edits.OPERATIONS:
+        try:
+            drawing_sheet_edits.validate_result(name, result)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name in ("drawing.sheet.list", "drawing.sheet.current", "drawing.sheet.activate") and result["ok"]:
         names = result["sheet_names"]
         doc = result["document"]
         if (len(set(n.casefold() for n in names)) != len(names)

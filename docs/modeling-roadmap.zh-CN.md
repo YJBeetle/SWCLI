@@ -39,6 +39,8 @@ A12 分支新增[固定 LPattern 单次 8→10 mm 原位编辑候选](design/lin
 | 装配体 | [同一会话生成的双实例圆柱装配](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358)关掉重开后，重新验证身份，允许一次指定旋转和平移。 | [X24 固定偏心 X 轴候选](design/assembly-pose-eccentric.md)已完成 SDK 移动与保存后独立重开；不接受任意或预旋转起点，保留旧快照拒绝。 |
 | 工程图 | [指定独立右视图](design/drawing-view-public.md)可沿 X 轴移动 1 mm，或从 2:1 改为 1:1。两项共用一次编辑机会。 | 支持更多视图和尺寸标注，验证标注关联对象及位置。 |
 
+候选补充：[E22 图页重命名/重排](design/drawing-sheet-edits.md)已接通三入口、元数据前检和负控；只有同进程观察与精确 no-op，真实更改固定拒绝。多页视图身份、原生绑定和新进程重开尚未验证，不计作原生编辑能力或菜单覆盖。
+
 ## J23 距离配合改值
 
 [固定距离配合](verification/assembly-distance-edit-candidate.md) 2026-12-15，dd9adb1f 在 Windows ARM64 客体上通过 SDK 将同源双实例距离配合从 7.5 改至 10 mm，并保存。私有脚本在关闭前误取文档字段，写入任务退出 1，测试 CAD 和 daemon 强制清理。独立只读重开确认原端点位置、同侧间距、求解值与两个实例的位姿，读端自然退出 0。跨进程持久引用身份、自由度、CLI 与 MCP 仍待核验。

@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
-from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view, boolean_subtract, projected_view, reference_planes
+from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view, drawing_sheet_edits, boolean_subtract, projected_view, reference_planes
 from .hosts import (
     RENDER_VIEWS,
     doctor_windows_host,
@@ -313,7 +313,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(views_parser)
     add_lease_token(views_parser)
 
-    sheet_parser = drawing_commands.add_parser("sheet", help="inspect or activate tabs on a read-only drawing")
+    sheet_parser = drawing_commands.add_parser("sheet", help="inspect/navigate sheets; E22 changing edits remain native-blocked")
     sheet_actions = sheet_parser.add_subparsers(dest="sheet_command", required=True)
     for action in ("list", "current", "activate"):
         command = sheet_actions.add_parser(action)
@@ -323,6 +323,22 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("sheet", help="exact native sheet name")
             command.add_argument("--if-current-sheet", required=True, dest="expected_current_sheet")
             add_lease_token(command, required=True)
+
+    for action in ("edit-inspect", "rename", "reorder"):
+        command = sheet_actions.add_parser(action, help="E22 candidate; changing writes are native-blocked")
+        add_document_selector(command, require_stamp=True, require_id=True)
+        command.add_argument("--json", action="store_true", dest="as_json")
+        if action != "edit-inspect":
+            add_lease_token(command, required=True)
+            command.add_argument("--expected-sheets", required=True, type=drawing_sheet_edits.parse_inventory,
+                                 help='exact ordered JSON inventory [{"id":11,"name":"Sheet1"}, ...]')
+            command.add_argument("--if-current-sheet-id", required=True, type=int, dest="expected_current_sheet_id")
+            if action == "rename":
+                command.add_argument("--sheet-id", required=True, type=int)
+                command.add_argument("--expected-name", required=True)
+                command.add_argument("--new-name", required=True)
+            else:
+                command.add_argument("--order", required=True, type=int, nargs="+", help="complete ordered sheet ID permutation")
 
     bom_parser = drawing_commands.add_parser("bom", help="inspect, insert or edit a parts-only BOM")
     bom_commands = bom_parser.add_subparsers(dest="bom_command", required=True)
@@ -1471,6 +1487,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "error": {"type": error_type, "message": error_message},
             }
         else:
+            if operation in drawing_sheet_edits.OPERATIONS:
+                from .daemon.documents import DEFAULT_SESSION_ID
+                try:
+                    drawing_sheet_edits.validate_reply(operation, response, dict(
+                        request_id=request_id, parameters=parameters, session_id=args.session or DEFAULT_SESSION_ID,
+                        document_id=document_id, expected_update_stamp=expected_update_stamp))
+                except Exception as exc:
+                    _print_action_result(dict(ok=False, action=operation, request_id=request_id,
+                        outcome_unknown=True, error=dict(type="ProtocolError", message=str(exc))), as_json)
+                    return 1
             if operation in (*boolean_subtract.OPERATIONS, *assembly_pose.OPERATIONS, *drawing_view.OPERATIONS, *projected_view.OPERATIONS, *reference_planes.OPERATIONS):
                 from .daemon.documents import DEFAULT_SESSION_ID
                 try:
@@ -2352,6 +2378,9 @@ def _typed_operation(
         if args.drawing_command == "sheet":
             parameters = ({"sheet": args.sheet, "expected_current_sheet": args.expected_current_sheet}
                           if args.sheet_command == "activate" else {})
+            if args.sheet_command in ("rename", "reorder"):
+                operation = f"drawing.sheet.{args.sheet_command}"
+                parameters = {key: getattr(args, key) for key in drawing_sheet_edits.parameters(operation)}
             return (f"drawing.sheet.{args.sheet_command}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, getattr(args, "lease_id", None))
         if args.drawing_command in ("hole-table", "revision-table"):
@@ -2816,7 +2845,11 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             print(f"Scale: {numerator:g}:{denominator:g}")
         if payload.get("snapshot_id") and payload["action"] == drawing_view.POSITION:
             print("Snapshot:", payload["snapshot_id"])
-    if payload["ok"] and payload["action"].startswith("drawing.sheet."):
+    if payload["ok"] and payload["action"] in drawing_sheet_edits.OPERATIONS:
+        for row in payload["sheets"]:
+            print(("* " if row["id"] == payload["current_sheet_id"] else "  ") + f"{row['id']}: {row['name']}")
+        print("E22 candidate: changing native edits blocked; persistence not verified.")
+    if payload["ok"] and payload["action"] in ("drawing.sheet.list", "drawing.sheet.current", "drawing.sheet.activate"):
         if payload["action"] == "drawing.sheet.list":
             for name in payload["sheet_names"]:
                 print(("* " if name == payload["current_sheet"] else "  ") + name)
@@ -2827,7 +2860,7 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         print(f"Open mode: {mode['actual']} (requested: {mode['requested']})")
     if payload.get("error"):
         print(f"{payload['error']['type']}: {payload['error']['message']}")
-        if payload["action"] in drawing_view.WRITES and (
+        if payload["action"] in (*drawing_view.WRITES, *drawing_sheet_edits.WRITES) and (
                 payload.get("mutation", {}).get("may_have_changed") or payload.get("outcome_unknown")):
             print("SOLIDWORKS may have modified the open drawing.")
         if (payload["action"] in ("assembly.pose.move", "assembly.mates.create", "assembly.mates.edit", "assembly.mates.delete", "assembly.mates.suppress")
