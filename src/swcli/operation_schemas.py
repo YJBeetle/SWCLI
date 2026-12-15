@@ -1072,6 +1072,17 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             for pitch, count in CIRCULAR_PATTERN_PAIRS
         ]}],
     ),
+    "feature.set-mirror-seed-depth": _operation(
+        "feature.set-mirror-seed-depth",
+        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"),
+         "mirror_id": _string(pattern="^f-[a-z0-9]{6}$"),
+         "depth_mm": {**_number(), "enum": [4, 6]}},
+        required=("feature_id", "mirror_id", "depth_mm"),
+        description="Candidate: change only the exact Cut seed of a full-feature Right mirror "
+                    "4 to 6 or 6 to 4 mm on the fixed 60 x 30 x 10 mm part; "
+                    "unknown native definitions refuse. Windows propagation acceptance pending.",
+        temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
     "feature.mirror": _operation(
         "feature.mirror",
         {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "plane": _string(enum=["right"])},

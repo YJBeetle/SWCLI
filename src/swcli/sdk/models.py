@@ -4628,6 +4628,74 @@ class FeatureCircularPatternResult(_FeatureCircularPatternResultRequired, total=
     verification: FeatureCircularPatternResultVerification
 
 
+class FeatureSetMirrorSeedDepthParameters(TypedDict):
+    feature_id: str
+    mirror_id: str
+    depth_mm: Literal[4, 6]
+
+
+class FeatureSetMirrorSeedDepthResultMirrorChecksBeforeDefinition(TypedDict):
+    plane_type: Literal[1]
+    plane_matches: Literal[True]
+    seed_matches: Literal[True]
+    seed_count: Literal[1]
+    face_count: Literal[0]
+    geometry_pattern: Literal[False]
+
+
+class _FeatureSetMirrorSeedDepthResultMirrorChecksBeforeRequired(TypedDict):
+    ok: bool
+    selection_access: FeatureSetDepthResultSelectionChecksPreflightSelectionAccess
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureSetMirrorSeedDepthResultMirrorChecksBefore(_FeatureSetMirrorSeedDepthResultMirrorChecksBeforeRequired, total=False):
+    before: FeatureListResultObservationBefore
+    after: FeatureListResultObservationBefore
+    definition: FeatureSetMirrorSeedDepthResultMirrorChecksBeforeDefinition
+    depth_mm: Literal[4, 6]
+    metrics: FeatureSetRevolveAngleResultBeforeMetrics
+    tree_preserved: Literal[True]
+    error: DrawingViewInsertResultCleanupErrorsItem
+
+
+class _FeatureSetMirrorSeedDepthResultMirrorChecksRequired(TypedDict):
+    before: FeatureSetMirrorSeedDepthResultMirrorChecksBefore
+
+
+class FeatureSetMirrorSeedDepthResultMirrorChecks(_FeatureSetMirrorSeedDepthResultMirrorChecksRequired, total=False):
+    after: FeatureSetMirrorSeedDepthResultMirrorChecksBefore
+
+
+class _FeatureSetMirrorSeedDepthResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.set-mirror-seed-depth']
+    feature_id: str
+    mutation: FeatureSetDepthResultMutation
+
+
+class FeatureSetMirrorSeedDepthResult(_FeatureSetMirrorSeedDepthResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature: FeatureInspectResultFeature
+    requested_depth_mm: float
+    before_depth_mm: float
+    depth_changed: Union[bool, None]
+    modification_may_have_happened: bool
+    definition_after: Union[FeatureInspectResultDefinitionVariant1, FeatureInspectResultDefinitionVariant2]
+    measurement_before: FeatureSetRevolveAngleResultBeforeMetrics
+    measurement_after: FeatureSetRevolveAngleResultBeforeMetrics
+    final_state: FeatureListResultObservationBefore
+    rebuilt: bool
+    verification: FeatureSetDepthResultVerification
+    selection_checks: FeatureSetDepthResultSelectionChecks
+    mirror_id: str
+    mirror_checks: FeatureSetMirrorSeedDepthResultMirrorChecks
+    observation_may_have_changed: bool
+
+
 class FeatureMirrorParameters(TypedDict):
     feature_id: str
     plane: Literal['right']
