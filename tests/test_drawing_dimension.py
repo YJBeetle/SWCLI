@@ -422,3 +422,41 @@ class D9ProductTests(TestCase):
         self.assertTrue(result["mutation"]["may_have_changed"])
         self.assertIn("restore-prompt", result["cleanup_errors"][0])
         self.assertEqual(self.selected, 0)
+
+    def test_one_created_dimension_reply_across_all_transports(self):
+        self.prepare_write()
+        result = self.write()
+        self.assertTrue(result["ok"], result)
+        response = self.reply(d9.CREATE, result)
+        with mock.patch.object(cli, "call_daemon", return_value=deepcopy(response)), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(cli.main(self.argv(d9.CREATE)), 0)
+        self.assertTrue(json.loads(output.getvalue())["attached"])
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=deepcopy(response)):
+            sdk = Client(session_id="trial").drawing.dimension.create(**self.p, **self.ctx, request_id="d9")
+            self.assertEqual(sdk.result["value_m"], .010)
+        with mock.patch.object(mcp, "call_daemon", return_value=deepcopy(response)):
+            reply = mcp.DaemonBridge(session_id="trial").call("execute", self.request(d9.CREATE))
+            self.assertTrue(reply["success"], reply)
+        for change in (dict(attached=False), dict(value_m=10), dict(prompt_restored=False),
+                       dict(override=True), dict(cleanup_errors=["selection"]),
+                       dict(document=dict(result["document"], modified=False))):
+            with self.subTest(change=change), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(d9.CREATE, dict(result, **change))
+        self.create.assert_called_once()
+
+    def test_lease_expires_during_owned_selection(self):
+        self.prepare_write()
+        select = self.view.SelectEntity
+
+        def expire(*args):
+            select(*args)
+            self.docs.require_lease = mock.Mock(side_effect=RuntimeError("expired during selection"))
+            return True
+
+        self.view.SelectEntity = expire
+        result = self.write()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["message"], "expired during selection")
+        self.assertEqual(self.selected, 0)
+        self.assertTrue(self.prompt)
+        self.create.assert_not_called()
