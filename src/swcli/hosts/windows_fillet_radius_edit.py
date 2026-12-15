@@ -87,7 +87,11 @@ def definition(app, document, data, radius, binding):
     for member, expected in (("Type", 0), ("ConicTypeForCrossSectionProfile", 0),
                              ("GetEdgeCount", 1), ("GetFaceCount", 0), ("GetLoopCount", 0),
                              ("GetFeatureCount", 0), ("GetHoldLineCount", 0), ("GetSetbackVerticesCount", 0)):
-        value = call(member, lambda m=member: _com_value(data, m))
+        if member == "GetFaceCount":
+            # swSimpleFilletSingleRadius is the face list for the verified Type 0.
+            value = call(member, lambda: data.GetFaceCount(0))
+        else:
+            value = call(member, lambda m=member: _com_value(data, m))
         require(type(value) is int and value == expected, member + " is unreadable/unsupported",
                 "FilletEditDefinitionMismatch")
     modes = {"AsymmetricFillet": "asymmetric", "IsMultipleRadius": "multiple_radius",

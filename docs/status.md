@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 · F17 原生面列表
+
+SDK 生成并保存 2 mm 圆角，编辑预检因 GetFaceCount 缺参数停止，未写半径。按装机类型库显式查询单半径面列表 0，要求严格整数零。修复后待复测。
+
 ## 2026-12-14 · F17 圆角半径候选（未原生验收）
 
 基于 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，分支 `codex/astra-f17-1214`；隔离检出可移植位置 `DockerSW/.private/swcli-dev-1214/F17/SWCLI`。已实现 [`feature.set-fillet-radius`](design/fillet-radius-edit.md)：同会话/租约创建的准确单边圆角一次 2→3 mm，CLI/SDK/MCP共享合同，独立原边/支撑面身份、完整边面邻接/相切观察、部分失败及一次性绑定。公共文件仅注册接线和生成 SDK。

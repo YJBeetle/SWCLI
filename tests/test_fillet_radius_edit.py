@@ -27,11 +27,12 @@ class Data:
     Type = 0
     ConicTypeForCrossSectionProfile = 0
     GetEdgeCount = 1
-    GetFaceCount = GetLoopCount = GetFeatureCount = GetHoldLineCount = GetSetbackVerticesCount = 0
+    GetLoopCount = GetFeatureCount = GetHoldLineCount = GetSetbackVerticesCount = 0
     AsymmetricFillet = IsMultipleRadius = ConstantWidth = CurvatureContinuous = False
     EnablePartialEdgeParameters = PropagateToTangentFaces = False
 
     def __init__(self, edge):
+        self.GetFaceCount = Mock(return_value=0)
         self.Edges = [edge]
         self.radius = .002
         self.setter_calls = 0
@@ -113,7 +114,7 @@ class FilletRadiusTransactionTests(unittest.TestCase):
 
     def test_all_unproved_modes_and_counts_reject_before_setter(self):
         changes = (("Type", 1), ("Type", False), ("ConicTypeForCrossSectionProfile", 1),
-                   ("GetEdgeCount", 2), ("GetFaceCount", True), ("GetLoopCount", 1),
+                   ("GetEdgeCount", 2), ("GetLoopCount", 1),
                    ("GetFeatureCount", 1), ("GetHoldLineCount", 1), ("GetSetbackVerticesCount", 1),
                    ("AsymmetricFillet", True), ("IsMultipleRadius", True), ("ConstantWidth", True),
                    ("CurvatureContinuous", True), ("EnablePartialEdgeParameters", True),
@@ -130,8 +131,18 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.assertEqual(self.data.setter_calls, 0)
         self.feature.ModifyDefinition.assert_not_called()
 
+    def test_face_list_required_and_strict_before_setter(self):
+        for count in (True, False, 1, -1, None):
+            with self.subTest(count=count):
+                self.data.GetFaceCount.reset_mock()
+                self.data.GetFaceCount.return_value = count
+                with self.assertRaises(edit._FeatureError):
+                    self.run_edit()
+                self.data.GetFaceCount.assert_called_once_with(0)
+                self.assertEqual(self.data.setter_calls, 0)
+
     def test_unknown_getter_is_not_defaulted(self):
-        self.data.GetFaceCount = lambda: (_ for _ in ()).throw(AttributeError("unavailable"))
+        self.data.GetFaceCount = lambda which: (_ for _ in ()).throw(AttributeError("unavailable"))
         with self.assertRaises(AttributeError):
             self.run_edit()
         self.assertEqual(self.data.setter_calls, 0)
