@@ -40,7 +40,15 @@ def trace(root, cases):
         events = [r for r in rows if r.get("request_id") == request]
         require(events and all(r.get("event") == "swcli.native-call" and r.get("operation") == EDIT
                                and type(r.get("worker_pid")) is int and r["worker_pid"] > 0
-                               and type(r.get("sequence")) is int and r["sequence"] > 0 for r in events), "missing/wrong edit trace")
+                               and type(r.get("sequence")) is int for r in events), "missing/wrong edit trace")
+        # trace_native_request reserves zero for the outer request only.
+        require(len(events) >= 2 and all(
+            r["sequence"] == 0 and r.get("stage") == "operation"
+            and r.get("call") == EDIT and r.get("phase") == phase
+            for r, phase in ((events[0], "begin"), (events[-1], "end"))
+        ), "missing or invalid edit request envelope")
+        require(all(r["sequence"] > 0 and r.get("stage") != "operation" and r.get("call") != EDIT
+                    for r in events[1:-1]), "invalid native sequence or nested request")
         mutations = [r for r in events if r["call"] in STEPS]
         require([(r["call"], r["phase"]) for r in mutations]
                 == [(name, phase) for name in STEPS for phase in ("begin", "end")], "missing/repeated/reordered mutation")

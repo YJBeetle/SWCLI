@@ -129,10 +129,14 @@ class EvidenceTests(unittest.TestCase):
         cases=[dict(route=route,edit_request_id=route) for route in gate.ROUTES]
         rows=[]
         for route in gate.ROUTES:
+            boundary=dict(event="swcli.native-call",request_id=route,operation=gate.EDIT,
+                          stage="operation",call=gate.EDIT,sequence=0,worker_pid=11)
+            rows.append(dict(boundary,phase="begin"))
             for seq,name in enumerate(gate.STEPS,1):
                 for phase in ("begin","end"):
                     rows.append(dict(event="swcli.native-call",request_id=route,operation=gate.EDIT,
                                      call=name,phase=phase,sequence=seq,worker_pid=11))
+            rows.append(dict(boundary,phase="end"))
         with TemporaryDirectory() as d:
             root=Path(d)
             def verify(values):
@@ -143,7 +147,13 @@ class EvidenceTests(unittest.TestCase):
                       [dict(rows[0],sequence=99),*rows[1:]],
                       rows+[dict(rows[0],call="CreateFeature")],rows+[dict(rows[0],call="DeleteSelection2")]]
             variants.extend([
-                rows + [dict(rows[0], request_id="negative-control")],
+                rows + [dict(rows[1], request_id="negative-control")],
+                [rows[0], dict(rows[1], sequence=0), *rows[2:]],
+                [dict(rows[0], sequence=False), *rows[1:]],
+                [dict(rows[0], stage="other"), *rows[1:]],
+                [rows[0], *rows],
+                [*rows[:9],dict(rows[9],phase="error"),*rows[10:]],
+                [*rows[:2],dict(rows[2],sequence=99),*rows[3:]],
                 [dict(r, worker_pid=True) for r in rows],
                 [dict(r, sequence=1) for r in rows],
                 [rows[0], dict(rows[1], sequence=True), *rows[2:]],
