@@ -27,11 +27,29 @@ require = modeling.require
 ARROW_FIELDS = tuple(field for field in ANNOTATION_FIELDS if field.startswith("arrow."))
 
 
+# Budget only the bounded setter calls exercised by the four background gates.
+# Leave the 600 s default for saves, cleanup and unmeasured operations. The
+# inherited write() still compares this same request budget plus CLI grace
+# against the remaining lease and renews on short or unknown deadlines.
+_PREFERENCE_WRITE_TIMEOUT_SECONDS = 300
+_PREFERENCE_WRITES = (
+    ("document", "annotation-option-set"),
+    ("document", "annotation-font-set"),
+    ("document", "display-option-set"),
+    ("document", "drafting-standard-set"),
+)
+
+
 class AnnotationSmoke(modeling.ModelingSmoke):
     def __init__(self, **arguments):
         super().__init__(request_timeout_seconds=600, depth_request_timeout_seconds=600, **arguments)
         self.group_started = time.monotonic()
         self.record["group_timeout_seconds"] = 1800
+
+    def write(self, *arguments, timeout_seconds=None, **keywords):
+        if timeout_seconds is None and not self.cleaning_up and arguments[:2] in _PREFERENCE_WRITES:
+            timeout_seconds = _PREFERENCE_WRITE_TIMEOUT_SECONDS
+        return super().write(*arguments, timeout_seconds=timeout_seconds, **keywords)
 
     def command(self, *arguments, **keywords):
         require(self.cleaning_up or time.monotonic() - self.group_started < 1800,
