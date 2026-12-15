@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-15 T18 抽壳编辑
+
+[固定抽壳编辑](design/shell-edit-t18.md) 候选仅支持本会话生成的 2 mm 抽壳单次改到 3 mm。整合时增加标准模板前缀、配置表和方程校验。a03260ad 的 SDK 写入与保存通过，独立只读重开在选择访问后更新戳从 157 变成 159，原判据拒绝。分支 `codex/t18-explicit-verify-1215` 新增 `feature.verify-shell-opening`，仅允许临时回滚和释放各推进一戳，被动 `feature.inspect-shell` 在访问前拒绝。60 项抽壳测试、38 项相关合同和 SDK 测试、严格类型与 54 项类型拒绝通过。旧原件没有访问中的戳值，原失败保留。54075c78 在原生 x64 Windows 工作站以独立 SDK 只读重开原保存件，实测 157→158→159、11 面、原开口核验、旧句柄失效及文件摘要不变，各进程正常退出。仅补证 SDK 读取，未重复编辑或验证 CLI、MCP。
+
 ## J23 距离配合改值
 
 [固定距离配合](verification/assembly-distance-edit-candidate.md) 2026-12-15，dd9adb1f 在 Windows ARM64 客体上通过 SDK 将同源双实例距离配合从 7.5 改至 10 mm，并保存。私有脚本在关闭前误取文档字段，写入任务退出 1，测试 CAD 和 daemon 强制清理。独立只读重开确认原端点位置、同侧间距、求解值与两个实例的位姿，读端自然退出 0。跨进程持久引用身份、自由度、CLI 与 MCP 仍待核验。

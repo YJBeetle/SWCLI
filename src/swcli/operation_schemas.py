@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 from . import circle_position, simple_hole
 from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
-from . import linear_pattern, linear_pattern_edit
+from . import linear_pattern, linear_pattern_edit, shell_edit
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .revolve_geometry import OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, STANDARD_PLANE_REVOLVE_ANGLE
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES, open_mode_conditions, validate_open_mode
@@ -1090,6 +1090,26 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         description="Mirror one verified offset blind Cut across the standard right datum of a single-solid part.",
         temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
     ),
+    shell_edit.EDIT: _operation(
+        shell_edit.EDIT,
+        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "thickness_mm": _number(minimum=3, maximum=3)},
+        required=("feature_id", "thickness_mm"), description=shell_edit.DESCRIPTION,
+        temporary_activation=True, document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    shell_edit.INSPECT: _operation(
+        shell_edit.INSPECT,
+        {"readback_reference": _string(pattern="^shell-read-v1\\.", maxLength=240000)},
+        required=("readback_reference",),
+        description="Passive inspection refuses before selection access because the removed opening cannot be verified without rollback. Use feature.verify-shell-opening explicitly.",
+        document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
+    shell_edit.VERIFY: _operation(
+        shell_edit.VERIFY,
+        {"readback_reference": _string(pattern="^shell-read-v1\\.", maxLength=240000)},
+        required=("readback_reference",),
+        description="Verify the original Shell opening in an active clean read-only saved part. Temporarily rolls back and releases under a lease. Advances the stamp twice and invalidates entity IDs. No edit or save.",
+        document_id="required", expected_update_stamp="required", lease_id="required",
+    ),
     "feature.shell": _operation(
         "feature.shell",
         {
@@ -1462,7 +1482,7 @@ def validate_operation_request(
     if operation in (
         linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", "feature.linear-pattern", "feature.circular-pattern",
-        "feature.mirror", "feature.shell", "feature.sheet-metal-base-flange",
+        "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length",
         WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, three_hole_plate.OPERATION, *drawing_view.OPERATIONS,
     ):
@@ -1483,6 +1503,8 @@ def validate_operation_request(
     if operation == "document.property-set" and "expected_type" in parameters:
         from .property_write_guard import validate_text_write_parameters
         validate_text_write_parameters(parameters)
+    if operation in (shell_edit.INSPECT, shell_edit.VERIFY):
+        shell_edit.decode_readback(parameters["readback_reference"])
     if operation == "feature.cut-extrude":
         resolve_cut_termination(parameters)
     if operation == SET_PRECISION and type(parameters["value"]) is not int:

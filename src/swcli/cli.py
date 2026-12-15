@@ -1091,6 +1091,24 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(chamfer_parser)
     chamfer_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    shell_edit_parser = feature_commands.add_parser(
+        "set-shell-thickness", help="candidate: one generated Shell edit from 2 to 3 mm"
+    )
+    shell_edit_parser.add_argument("feature_id")
+    shell_edit_parser.add_argument("--thickness-mm", type=float, required=True)
+    add_document_selector(shell_edit_parser, require_stamp=True)
+    add_lease_token(shell_edit_parser, required=True)
+    shell_edit_parser.add_argument("--json", action="store_true", dest="as_json")
+    for name, help_text in (
+        ("inspect-shell", "passive check refuses before rollback; see verify-shell-opening"),
+        ("verify-shell-opening", "temporarily roll back a read-only Shell and verify the opening; "
+                                 "advances the stamp twice and invalidates entity IDs"),
+    ):
+        shell_read_parser = feature_commands.add_parser(name, help=help_text, description=help_text)
+        shell_read_parser.add_argument("readback_reference")
+        add_document_selector(shell_read_parser, require_stamp=True)
+        add_lease_token(shell_read_parser, required=True)
+        shell_read_parser.add_argument("--json", action="store_true", dest="as_json")
     shell_parser = feature_commands.add_parser(
         "shell", help="create a 2 mm inward shell through the fixed box's +Z face"
     )
@@ -2111,6 +2129,16 @@ def _typed_operation(
     if args.command == "feature" and args.feature_command == "mirror":
         return (
             "feature.mirror", {"feature_id": args.feature_id, "plane": args.plane},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "set-shell-thickness":
+        return (
+            "feature.set-shell-thickness", {"feature_id": args.feature_id, "thickness_mm": args.thickness_mm},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command in ("inspect-shell", "verify-shell-opening"):
+        return (
+            "feature." + args.feature_command, {"readback_reference": args.readback_reference},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "shell":

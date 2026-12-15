@@ -7,7 +7,7 @@ from functools import lru_cache
 import json
 from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
-from . import circular_pattern, linear_pattern, linear_pattern_edit
+from . import circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .contour_geometry import match_contour_segments, validate_public_contour
@@ -2159,6 +2159,12 @@ _SHELL_FIELDS = {
         {"stage": STRING, "error": STRING}, ("stage", "error"))},
 }
 _RESULT_FIELDS["feature.shell"] = (_SHELL_FIELDS, tuple(_SHELL_FIELDS))
+_RESULT_FIELDS[shell_edit.EDIT] = (shell_edit.fields(), tuple(shell_edit.fields()))
+_SHELL_INSPECT_FIELDS = {key: value for key, value in shell_edit.fields().items()
+                         if key not in ("feature_id", "thickness_mm", "before_volume_mm3")}
+_RESULT_FIELDS[shell_edit.INSPECT] = (_SHELL_INSPECT_FIELDS, tuple(_SHELL_INSPECT_FIELDS))
+_SHELL_VERIFY_FIELDS = {**_SHELL_INSPECT_FIELDS, **shell_edit.verify_fields()}
+_RESULT_FIELDS[shell_edit.VERIFY] = (_SHELL_VERIFY_FIELDS, tuple(_SHELL_VERIFY_FIELDS))
 
 
 _PATTERN_MUTATION = ("attempted", "creation_returned", "may_have_changed")
@@ -2643,6 +2649,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "required": list(observed),
             "properties": {key: {"const": value} for key, value in observed.items()},
         }
+    if name in (shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY):
+        shell_edit.constrain_result(name, schema)
     if name == "feature.shell":
         schema["then"]["properties"] = {
             "feature": {"required": ["name", "type", "feature_id"],
@@ -4471,6 +4479,11 @@ def validate_operation_result(name: str, result: Any) -> None:
                 or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
                 or not isclose(result["after_volume_mm3"], 18000 - 32 * pi, rel_tol=0, abs_tol=1e-5)):
             raise OperationResultInvalid("feature.mirror: inconsistent seed, centers or volume")
+    if name in (shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY):
+        try:
+            shell_edit.validate_result(name, result)
+        except ValueError as exc:
+            raise OperationResultInvalid(str(exc)) from exc
     if name == "feature.shell" and result["ok"] is True:
         if any(not isclose(actual, expected, rel_tol=0, abs_tol=tolerance)
                for actual, expected, tolerance in (

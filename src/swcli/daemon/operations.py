@@ -1678,12 +1678,42 @@ def feature_shell(context: OperationContext, values: Dict[str, Any]) -> Dict[str
     from ..hosts.windows_shells import create_box_shell_windows_with_handle
     from .shell_results import shell_result
 
+    created = {}
+
     def create(**arguments):
         native, feature = create_box_shell_windows_with_handle(**arguments)
+        created.update(feature=feature, opening_reference=arguments["binding"].reference)
         return shell_result(native), feature
 
-    return _create_entity_feature(context, values, "feature.shell", ("thickness_mm",), create,
-                                  kind="face", creation_key="feature_identified")
+    result = _create_entity_feature(context, values, "feature.shell", ("thickness_mm",), create,
+                                    kind="face", creation_key="feature_identified")
+    if result.get("ok"):
+        from .shell_edits import remember_creation
+        try:
+            remember_creation(context, result, **created)
+        except Exception as exc:
+            result["ok"] = False
+            result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})
+            result["cleanup_errors"].append({"stage": "bind-shell-edit", "error": str(exc)})
+    return result
+
+
+@_register_handler
+def feature_set_shell_thickness(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .shell_edits import run
+    return run(context, values)
+
+
+@_register_handler
+def feature_inspect_shell(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .shell_edits import run
+    return run(context, values, with_document=_with_document)
+
+
+@_register_handler
+def feature_verify_shell_opening(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .shell_edits import run
+    return run(context, values, with_document=_with_document)
 
 
 @_register_handler
@@ -2912,6 +2942,9 @@ def execute_operation(
                 raise UnsupportedDimensionKind(
                     "unsupported native dimension/profile binding"
                 )
+    if operation == "feature.set-shell-thickness":
+        from .shell_edits import preflight
+        preflight(context, values)
     if operation == "feature.revolve":
         from ..hosts.windows_revolves import partial_revolve_refusal, preflight_120_revolve_windows
 
@@ -2945,6 +2978,8 @@ def execute_operation(
     with activation as activation_warnings:
         result = _HANDLERS[spec.handler](context, values)
     if isinstance(activation_warnings, list) and activation_warnings:
+        if operation == "feature.shell" and context.entry is not None and context.entry.shell_edit_binding is not None:
+            context.entry.shell_edit_binding.consumed = True
         result.setdefault("warnings", []).extend(activation_warnings)
         if result.get("ok"):
             result["ok"] = False
@@ -2975,7 +3010,12 @@ def execute_operation(
                 return result
             if operation == "feature.mirror":
                 return _mirror_finalization_failed(result, exc, "describe-document")
+            if operation == "feature.set-shell-thickness":
+                from .shell_edits import finalization_failed
+                return finalization_failed(result, exc, "describe-document")
             if operation == "feature.shell":
+                if context.entry.shell_edit_binding is not None:
+                    context.entry.shell_edit_binding.consumed = True
                 result["ok"] = False
                 result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})
                 result["cleanup_errors"].append({"stage": "describe-document", "error": str(exc)})

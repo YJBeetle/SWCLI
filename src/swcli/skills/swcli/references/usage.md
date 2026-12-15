@@ -1313,6 +1313,23 @@ diagnostics. Save separately. If a failed result reports
 `mutation.may_have_changed`, inspect the part before continuing.
 
 
+### T18 抽壳编辑候选（Windows 原生验收待完成）
+
+`feature.set-shell-thickness` 只接受本会话成功创建的固定 Shell，保持创建时的
+feature_id、session、lease、document 与 update stamp，只允许一次 2→3 mm。
+SDK 为 `client.feature.set_shell_thickness(...)`；MCP 用同名 operation 的 execute。
+未知原生返回拒绝，staging/commit 状态与 cleanup_errors 分开记录；任何晚期失败
+均不得通过重试或重新发现 feature 重置编辑资格。创建仍只支持 2 mm。
+
+编辑成功后的 `readback_reference` 是只读身份观察材料，不是写授权。保存、关闭、
+确认 writer 退出并在独立 reader 实际 resolved/read-only 重开后，可调用
+`feature.verify-shell-opening`（SDK `client.feature.verify_shell_opening(...)`，MCP 同名 execute）。
+传入 readback_reference、活动文档 ID、当前 update stamp 和租约。该操作会临时回滚，
+要求访问和释放各推进一戳，保留只读、未修改状态及文件 SHA-256。后续请求用
+`final_stamp`，重新枚举面和边。被动 `feature.inspect-shell` 无法证明已移除开口的身份，
+会在回滚前返回 `ShellOpeningAccessRequired`。
+候选始终返回 `native_acceptance: pending`，不得据此声称已原生验收或已发布。
+
 ### DimXpert feature types
 
 Run `swcli document dimxpert-features --document ID --json` on native Windows

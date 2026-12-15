@@ -4742,6 +4742,106 @@ class FeatureMirrorResult(_FeatureMirrorResultRequired, total=False):
     verification: FeatureMirrorResultVerification
 
 
+class FeatureSetShellThicknessParameters(TypedDict):
+    feature_id: str
+    thickness_mm: float
+
+
+class FeatureSetShellThicknessResultMutation(TypedDict):
+    scope_attempted: bool
+    staging_attempted: bool
+    commit_attempted: bool
+    committed: bool
+    may_have_changed: bool
+
+
+class FeatureSetShellThicknessResultDefinition(TypedDict):
+    thickness_mm: Literal[3]
+    direction: Literal['inward']
+    removed_faces: Literal[1]
+    multiple_thickness_faces: Literal[0]
+    opening_identity_verified: Literal[True]
+    feature_identity_verified: Literal[True]
+
+
+class FeatureSetShellThicknessResultGeometry(TypedDict):
+    volume_mm3: float
+    face_count: Literal[11]
+    rim_loop_count: Literal[2]
+    wall_distances_mm: List[float]
+    body_check_faults: Literal[0]
+
+
+class _FeatureSetShellThicknessResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.set-shell-thickness']
+    mutation: FeatureSetShellThicknessResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    native_acceptance: Literal['pending']
+
+
+class FeatureSetShellThicknessResult(_FeatureSetShellThicknessResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature_id: str
+    thickness_mm: Literal[3]
+    definition: FeatureSetShellThicknessResultDefinition
+    geometry: FeatureSetShellThicknessResultGeometry
+    readback_reference: str
+    before_volume_mm3: float
+
+
+class FeatureInspectShellParameters(TypedDict):
+    readback_reference: str
+
+
+class _FeatureInspectShellResultRequired(TypedDict):
+    ok: Literal[False]
+    action: Literal['feature.inspect-shell']
+    mutation: FeatureSetShellThicknessResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    native_acceptance: Literal['pending']
+
+
+class FeatureInspectShellResult(_FeatureInspectShellResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    definition: FeatureSetShellThicknessResultDefinition
+    geometry: FeatureSetShellThicknessResultGeometry
+    readback_reference: str
+
+
+FeatureVerifyShellOpeningParameters = FeatureInspectShellParameters
+
+
+class _FeatureVerifyShellOpeningResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.verify-shell-opening']
+    mutation: FeatureSetShellThicknessResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    native_acceptance: Literal['pending']
+
+
+class FeatureVerifyShellOpeningResult(_FeatureVerifyShellOpeningResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    definition: FeatureSetShellThicknessResultDefinition
+    geometry: FeatureSetShellThicknessResultGeometry
+    readback_reference: str
+    initial_stamp: int
+    access_stamp: int
+    final_stamp: int
+    release_completed: Literal[True]
+    read_only: Literal[True]
+    model_sha256: str
+
+
 class FeatureShellParameters(TypedDict):
     entity_id: str
     thickness_mm: float
