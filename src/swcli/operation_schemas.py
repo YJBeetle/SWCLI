@@ -1232,14 +1232,16 @@ OPERATION_CATALOG.update({
         description="Readonly complete-census compare of old session/document/worker typed handles. Requires already-active clean READONLY ASM/sources and a live lease. No replacement tokens; excludes mate tree and grants no write authority.",
     ),
     assembly_pose.PREVIEW: _operation(
-        assembly_pose.PREVIEW, {"target": _string(minLength=1, maxLength=255)}, required=("target",),
+        assembly_pose.PREVIEW, {"target": _string(minLength=1, maxLength=255),
+                                "profile": assembly_pose.profiles.PROFILE_SCHEMA}, required=("target",),
         document_id="required", expected_update_stamp="required", lease_id="required",
-        description="Preview only the newly generated pair, +5/-2/+1 mm in root axes and +90 degrees around Z through the moving origin.",
+        description="Preview a fixed motion of this worker's newly generated cylinder pair. Default axial-z-v1; eccentric-x-v1 rotates +90 degrees around root X at (0,10,30) mm then translates (1,2,3) mm. Eccentric candidate awaits native acceptance; no custom motion or pre-rotated input.",
     ),
     assembly_pose.MOVE: _operation(
-        assembly_pose.MOVE, {"target": _string(minLength=1, maxLength=255), "snapshot_id": assembly_pose.TICKET},
+        assembly_pose.MOVE, {"target": _string(minLength=1, maxLength=255), "snapshot_id": assembly_pose.TICKET,
+                             "profile": assembly_pose.profiles.PROFILE_SCHEMA},
         required=("target", "snapshot_id"), document_id="required", expected_update_stamp="required", lease_id="required",
-        description="Consume one preview ticket for the newly generated cylinder pair. Leaves the assembly modified without saving.",
+        description="Consume one preview ticket with the SAME profile (default axial-z-v1). eccentric-x-v1 is a bounded candidate awaiting native acceptance. No custom motion. Leaves the assembly modified without saving.",
     ),
     "assembly.mates.list": _operation(
         "assembly.mates.list", {}, document_id="required", expected_update_stamp="required", lease_id="optional",
