@@ -85,6 +85,10 @@ class FilletRadiusTransactionTests(unittest.TestCase):
             value = dict(self.before)
             if self.feature.ModifyDefinition.called and self.feature.ModifyDefinition.return_value is True:
                 value.update(update_stamp=14, modified=True)
+                if self.data.AccessSelections.call_count == 2:
+                    value["update_stamp"] += 2 if self.data.ReleaseSelectionAccess.called else 1
+            elif self.data.AccessSelections.call_count > self.data.ReleaseSelectionAccess.call_count:
+                value["update_stamp"] += 1
             return value, None, self.document
         self.state = stack.enter_context(patch.object(edit, "_state", side_effect=state))
 
@@ -96,7 +100,7 @@ class FilletRadiusTransactionTests(unittest.TestCase):
 
     def receipt(self, ok=True, error=None):
         return dict(self.result, ok=ok, action=OPERATION, **PARAMS,
-                    document=dict(title="Part", path="", type=1, modified=True, update_stamp=14),
+                    document=dict(title="Part", path="", type=1, modified=True, update_stamp=16),
                     **({"error": dict(type="NativeFailure", message=error)} if error else {}))
 
     def test_single_setter_commit_and_fresh_postflight_access(self):
@@ -106,11 +110,48 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.assertEqual(self.data.AccessSelections.call_count, 2)
         self.data.ReleaseSelectionAccess.assert_called_once()  # not on committed old data
         self.document.EditRebuild3.assert_called_once()
-        self.assertEqual(self.check.call_count, 2)
+        self.assertEqual([c.args[0] for c in self.check.call_args_list], [12, 12, 13, 13, 13, 14, 15, 15, 16, 16])
         self.assertTrue(self.binding.consumed)
         self.assertTrue(all(self.result["mutation"].values()))
         self.assertEqual(self.result["after"]["geometry"], geometry(3))
         validate_operation_result(OPERATION, self.receipt())
+
+    def test_rollback_must_advance_exactly_one_stamp_before_setter(self):
+        normal = self.state.side_effect
+        for delta in (-1, 1, 2):
+            def drift(*args):
+                value, edit_doc, active = normal(*args)
+                if value["update_stamp"] == 13:
+                    value["update_stamp"] += delta
+                return value, edit_doc, active
+            self.state.side_effect = drift
+            with self.subTest(delta=delta), self.assertRaisesRegex(edit._FeatureError, "context changed"):
+                self.run_edit()
+            self.assertEqual(self.data.setter_calls, 0)
+            self.feature.ModifyDefinition.assert_not_called()
+
+    def test_postflight_stamp_drift_after_release_is_not_success(self):
+        normal = self.state.side_effect
+        def drift(*args):
+            value, doc, active = normal(*args)
+            if value["update_stamp"] == 16:
+                value["update_stamp"] = 17
+            return value, doc, active
+        self.state.side_effect = drift
+        with self.assertRaisesRegex(edit._FeatureError, "context changed"):
+            self.run_edit()
+        self.assertTrue(self.result["mutation"]["committed"])
+        self.assertNotIn("after", self.result)
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_expired_lease_after_setter_never_commits(self):
+        self.check.side_effect = [None] * 4 + [edit._FeatureError("DocumentLeaseConflict", "lease expired")]
+        with self.assertRaisesRegex(edit._FeatureError, "lease expired"):
+            self.run_edit()
+        self.assertEqual(self.data.setter_calls, 1)
+        self.assertTrue(self.binding.consumed)
+        self.feature.ModifyDefinition.assert_not_called()
+        self.data.ReleaseSelectionAccess.assert_called_once()
 
     def test_all_unproved_modes_and_counts_reject_before_setter(self):
         changes = (("Type", 1), ("Type", False), ("ConicTypeForCrossSectionProfile", 1),
@@ -190,7 +231,7 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.data.AccessSelections.assert_not_called()
 
     def test_late_lease_or_stamp_race_rejects_and_releases_without_consuming(self):
-        self.check.side_effect = [None, edit._FeatureError("DocumentUpdateConflict", "race")]
+        self.check.side_effect = [None, None, edit._FeatureError("DocumentUpdateConflict", "race")]
         with self.assertRaisesRegex(edit._FeatureError, "race"):
             self.run_edit()
         self.assertEqual(self.data.setter_calls, 0)
@@ -213,6 +254,7 @@ class FilletRadiusTransactionTests(unittest.TestCase):
     def test_false_nonbool_or_exceptional_access_burns_without_speculative_release(self):
         for value in (False, None, 1):
             self.binding.consumed = False
+            self.data.AccessSelections.reset_mock()
             self.data.AccessSelections.return_value = value
             with self.subTest(value=value), self.assertRaises(edit._FeatureError):
                 self.run_edit()
@@ -224,6 +266,7 @@ class FilletRadiusTransactionTests(unittest.TestCase):
     def test_uncertain_commit_is_never_released_retried_or_rebuilt(self):
         for value in (False, None, 1):
             self.binding.consumed = False
+            self.data.AccessSelections.reset_mock()
             self.data.radius = .002
             self.feature.ModifyDefinition.return_value = value
             with self.subTest(value=value), self.assertRaises(edit._FeatureError):

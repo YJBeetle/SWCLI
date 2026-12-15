@@ -134,9 +134,10 @@ def diagnose(app, document):
 
 
 @contextmanager
-def access(feature, document, result, *, committing=False):
+def access(feature, document, result, *, guard, committing=False):
     data = call("GetDefinition", lambda: _com_value(feature, "GetDefinition"))
     require(data is not None, "fillet definition unavailable", "FilletEditDefinitionMismatch")
+    guard()
     acquired = False
     result["mutation"]["selection_access_attempted"] = True
     result["mutation"]["may_have_changed"] = True
@@ -197,23 +198,29 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
         check_tree(app, document, binding)
         diagnose(app, document)
         geometry = observe_fillet_geometry(app, document, 2)
-        current, current_edit, current_foreground = _state(app, document)
-        require(current == before and _same(app, edit, current_edit) and _same(app, foreground, current_foreground),
-                "preflight changed document state", "DocumentUpdateConflict")
-        with access(feature, document, result, committing=True) as data:
+        def guard(expected):
+            current, current_edit, current_foreground = _state(app, document)
+            require(current == expected and _same(app, edit, current_edit)
+                    and _same(app, foreground, current_foreground),
+                    f"fillet context changed (stamp {expected['update_stamp']} vs {current['update_stamp']})",
+                    "DocumentUpdateConflict")
+            check_target(expected["update_stamp"])
+
+        # The lease remains mandatory at every boundary. Permit exactly the
+        # transition caused by entering rollback, never a stamp read from an
+        # untrusted intervening operation.
+        live = dict(before, update_stamp=expected_update_stamp + 1)
+        with access(feature, document, result, committing=True, guard=lambda: guard(before)) as data:
+            guard(live)
             original = definition(app, document, data, 2, binding)
             result["before"] = dict(definition=original, geometry=geometry)
-            # Rollback may change native stamp; do not guess or normalize it.
-            # A differing stamp blocks before setter for Codex calibration.
-            check_target(expected_update_stamp)
-            current, current_edit, current_foreground = _state(app, document)
-            require(current == before and _same(app, edit, current_edit) and _same(app, foreground, current_foreground),
-                    "selection rollback changed context; calibration required", "DocumentUpdateConflict")
+            guard(live)
             consume()
             result["ticket_consumed"] = True
             result["mutation"]["setter_attempted"] = True
             call("set.DefaultRadius", lambda: setattr(data, "DefaultRadius", .003))
             definition(app, document, data, 3, binding)
+            guard(live)
             result["mutation"]["commit_attempted"] = True
             returned = call("ModifyDefinition", lambda: feature.ModifyDefinition(data, document, _null_dispatch()))
             result["mutation"]["committed"] = returned is True
@@ -222,10 +229,20 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
                 "edited fillet did not rebuild", "ModelInvalid")
         diagnose(app, document)
         check_tree(app, document, binding)
-        with access(feature, document, result) as data:
+        rebuilt = _state(app, document)[0]
+        require(rebuilt["update_stamp"] > live["update_stamp"] and rebuilt["modified"] is True
+                and rebuilt == dict(before, modified=True, update_stamp=rebuilt["update_stamp"]),
+                "unexpected state after fillet rebuild", "DocumentUpdateConflict")
+        observing = dict(rebuilt, update_stamp=rebuilt["update_stamp"] + 1)
+        restored = dict(rebuilt, update_stamp=rebuilt["update_stamp"] + 2)
+        with access(feature, document, result, guard=lambda: guard(rebuilt)) as data:
+            guard(observing)
             observed = definition(app, document, data, 3, binding)
+            guard(observing)
+        guard(restored)
         require(not result["cleanup_errors"], "postflight selection release failed", "FilletEditRestorationFailed")
         geometry = observe_fillet_geometry(app, document, 3)
+        guard(restored)
         result["after"] = dict(definition=observed, geometry=geometry)
     finally:
         primary = sys.exc_info()[1]
@@ -243,7 +260,7 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
                     else:
                         result["mutation"]["may_have_changed"] = True
                 elif primary is None:
-                    require(after["modified"] is True and after["update_stamp"] != before["update_stamp"],
+                    require(after == restored,
                             "successful edit must change stamp and dirty flag", "FilletEditRestorationFailed")
             except Exception as exc:
                 result["mutation"]["may_have_changed"] = True

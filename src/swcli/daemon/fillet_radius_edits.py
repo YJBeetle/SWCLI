@@ -69,7 +69,8 @@ def set_fillet_radius(context, values, with_document):
             if (context.document_id != entry.document_id
                     or registry.resolve(context.document_id, session_id=context.session_id) is not entry
                     or entry.fillet_radius_bindings.get(values["feature_id"]) is not binding
-                    or binding.consumed
+                    or binding.consumed is not result["ticket_consumed"]
+                    or binding.session_id != context.session_id or binding.lease_id != context.lease_id
                     or not _same(context.app, registry.resolve_feature(entry, values["feature_id"]), feature)):
                 raise _FeatureError("FilletEditSourceMismatch", "generated fillet binding changed")
             state = registry.describe(entry, session_id=context.session_id)

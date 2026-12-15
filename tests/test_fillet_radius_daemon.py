@@ -85,6 +85,20 @@ class FilletRadiusDaemonTests(unittest.TestCase):
         self.assertEqual(result["error"]["type"], "DocumentUpdateConflict")
         self.assertFalse(self.binding.consumed)
 
+    def test_current_request_alone_can_recheck_consumed_authority(self):
+        def native(*a, **k):
+            k["consume"]()
+            with self.assertRaisesRegex(Exception, "binding changed"):
+                k["check_target"](12)
+            k["result"]["ticket_consumed"] = True
+            k["check_target"](12)
+            self.registry.require_lease.return_value = None
+            k["check_target"](12)
+        with patch.object(wiring, "edit_fillet_radius", side_effect=native):
+            result = wiring.set_fillet_radius(self.context, PARAMS, self.finish)
+        self.assertEqual(result["error"]["type"], "DocumentLeaseConflict")
+        self.assertEqual(self.registry.require_lease.call_count, 2)
+
     def test_successful_creation_issues_authority_only_from_exact_private_capture(self):
         self.entry.fillet_radius_bindings.clear()
         values = dict(entity_id="e-abc123", radius_mm=2)
