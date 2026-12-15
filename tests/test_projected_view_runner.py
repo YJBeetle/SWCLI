@@ -47,7 +47,11 @@ class PhaseRunner(TestCase):
             if op == "document.save":
                 f.doc.GetSaveFlag = False
                 f.file.write_bytes(b"synthetic-saved-projected")
-                return dict(api_saved=True,save_errors=0,save_warnings=0,document=dict(modified=False,update_stamp=7))
+                return dict(api_saved=True,save_errors=0,save_warnings=0,
+                            document=dict(modified=True,update_stamp=7,path=str(f.file),document_id=args.document),
+                            document_after=dict(modified=False,update_stamp=8,path=str(f.file)))
+            if label == "saved-inspection":
+                self.assertEqual(ctx["expected_update_stamp"], 8)
             result=f.call(op,**{k:v for k,v in p.items() if k!="source_document_id"})
             self.assertIs(result["ok"],expected,result)
             return result

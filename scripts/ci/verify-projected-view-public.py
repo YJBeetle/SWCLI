@@ -125,9 +125,14 @@ def run_phase(args, report, caller):
         saved = caller("save", "document.save", {}, ctx)
         require(saved.get("api_saved") is True and type(saved.get("save_errors")) is int and
                 saved["save_errors"] == 0 and type(saved.get("save_warnings")) is int and
-                saved["save_warnings"] == 0 and saved["document"]["modified"] is False,
+                saved["save_warnings"] == 0 and saved["document"]["modified"] is True and
+                saved["document_after"]["modified"] is False and
+                saved["document"]["document_id"] == args.document and
+                saved["document"]["path"] == saved["document_after"]["path"] == str(args.drawing_path) and
+                type(saved["document_after"]["update_stamp"]) is int and
+                saved["document_after"]["update_stamp"] >= ctx["expected_update_stamp"],
                 "native save was not clean")
-        ctx["expected_update_stamp"] = saved["document"]["update_stamp"]
+        ctx["expected_update_stamp"] = saved["document_after"]["update_stamp"]
         observed = caller("saved-inspection", contract.INSPECT, p, ctx)
         require(frame(observed) == frame(changed) and "snapshot_id" not in observed,
                 "saved projected relation changed")
