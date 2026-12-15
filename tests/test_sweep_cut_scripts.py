@@ -90,6 +90,28 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(payload["action"], sweep_cut.OPERATION)
         self.assertEqual(payload["error"]["type"], "SweepCutNativeContractUnverified")
 
+    def test_refusal_snapshot_only_accepts_consistent_near_zero_noise(self):
+        same = load("verify-sweep-cut-public").same_snapshot
+        center = dict(x=0.0, y=5.514537417020185e-16, z=5.0)
+        before = dict(inspection=dict(stamp=148), measurement=dict(
+            metrics=dict(solid_body_count=1, centroid_mm=center, volume_mm3=12000.0),
+            bodies=[dict(centroid_mm=dict(center))]))
+        after = deepcopy(before)
+        after["measurement"]["metrics"]["centroid_mm"]["y"] = 6.286572655403011e-16
+        self.assertFalse(same(before, after))
+        after["measurement"]["bodies"][0]["centroid_mm"]["y"] = 6.286572655403011e-16
+        saved = deepcopy(after)
+        self.assertTrue(same(before, after))
+        self.assertEqual(after, saved)
+        self.assertFalse(same(before, dict(after, inspection=dict(stamp=149))))
+        for axis, value in (("x", 1e-9), ("y", 1e-10), ("z", 5.000000000000001)):
+            changed = deepcopy(after)
+            for item in (changed["measurement"]["metrics"], changed["measurement"]["bodies"][0]):
+                item["centroid_mm"][axis] = value
+            self.assertFalse(same(before, changed))
+        after["measurement"]["metrics"]["volume_mm3"] += 1e-10
+        self.assertFalse(same(before, after))
+
     def test_tlb_probe_requests_only_declared_members(self):
         script = load("inspect-sweep-cut-tlb")
         self.assertEqual(script.ENUMS["swFeatureNameID_e"], {"swFmSweepCut"})

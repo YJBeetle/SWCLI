@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+from copy import deepcopy
 from pathlib import Path
 import subprocess
 import sys
@@ -40,6 +42,30 @@ def check_refusal(response):
             any(result["mutation"].values()) or result["cleanup_errors"]):
         raise RuntimeError("expected exact closed-gate refusal without mutation or cleanup")
     return result
+
+
+def same_snapshot(before, after):
+    """Only tolerate near-zero XY noise in a single solid's duplicated centroid."""
+    if before == after:
+        return True
+    left, right = deepcopy(before), deepcopy(after)
+    limit = 64 * math.ulp(40.0)  # mm, width of the bounded stock
+    for snapshot in (left, right):
+        measure = snapshot["measurement"]
+        metrics, bodies = measure["metrics"], measure["bodies"]
+        if metrics["solid_body_count"] != 1 or len(bodies) != 1:
+            return False
+        if metrics["centroid_mm"] != bodies[0]["centroid_mm"]:
+            return False
+    for axis in ("x", "y"):
+        values = [snap["measurement"]["metrics"]["centroid_mm"][axis] for snap in (left, right)]
+        if (all(type(x) is float and math.isfinite(x) and abs(x) <= limit for x in values)
+                and abs(values[0] - values[1]) <= limit):
+            for snap in (left, right):
+                data = snap["measurement"]
+                for owner in (data["metrics"], data["bodies"][0]):
+                    owner["centroid_mm"][axis] = 0.0
+    return left == right
 
 
 def public_refusal(args, record):
@@ -94,7 +120,7 @@ def public_refusal(args, record):
     record["response"] = response
     check_refusal(response)
     record["after"] = snapshot()
-    if record["before"] != record["after"]:
+    if not same_snapshot(record["before"], record["after"]):
         raise RuntimeError("document/structure/measurements changed around closed-gate request")
     record.update(status="REFUSAL_CHECK_PASSED", native_acceptance_established=False,
                   limitation="No created SweepCut, saved-part/new-process proof, native trace or lifecycle claim")
