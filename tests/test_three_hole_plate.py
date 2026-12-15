@@ -197,8 +197,14 @@ class Topology(unittest.TestCase):
         from k20_fixtures import line_edge
         edge = line_edge((20, 15, 0), (-20, 15, 0))
         data = edge.GetCurveParams3
+        # Raw U and LineParams are centered, Evaluate2(0) is at x=20 mm.
+        edge.GetCurve.LineParams = (0., .015, 0., -1., 0., 0.)
         data.UMinValue, data.UMaxValue = -.02, .02
         self.assertAlmostEqual(topology.edge_shape(edge)["length_mm"], 40)
+        edge.GetCurve.LineParams = (0., .016, 0., -1., 0., 0.)
+        with self.assertRaisesRegex(RuntimeError, "off native line"):
+            topology.edge_shape(edge)
+        edge.GetCurve.LineParams = (0., .015, 0., -1., 0., 0.)
         data.UMaxValue = .021
         with self.assertRaisesRegex(RuntimeError, "native line span"):
             topology.edge_shape(edge)

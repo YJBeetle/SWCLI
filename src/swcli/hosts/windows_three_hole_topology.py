@@ -125,27 +125,35 @@ def edge_shape(edge):
     # Evaluate2 and GetLength3 take increasing underlying curve parameters.
     sense = p["curve_and_edge_same_direction"]
     checked(type(sense) is bool, "invalid edge sense")
+    from .windows_entity_geometry import _numbers
+    import struct
+
+    def evaluate(u):
+        raw = native_call("three-hole-observation", "ICurve.Evaluate2", lambda: curve.Evaluate2(u, 0))
+        checked(isinstance(raw, (list, tuple)) and len(raw) == 4 and type(raw[3]) is float,
+                "invalid curve evaluation payload")
+        checked(struct.unpack("<ii", struct.pack("<d", raw[3]))[0] == 1, "curve evaluation failed")
+        return tuple(v * 1000 for v in _numbers(raw[:3], 3, "Evaluate2"))
+
     if row["curve_kind"] == "line":
         # Region edge U may be centered while the line origin is an endpoint.
         # Project in the line frame, but still require the native trim span.
         line = row["curve_geometry"]["line"]
         root, direction = line["root_point_mm"], line["direction"]
-        bounds = sorted(math.fsum((x - r) * v for x, r, v in zip(point, root, direction))
+        # LineParams supplies a point on the line, not necessarily Evaluate2(0).
+        mid = (low + high) / 2
+        anchor = evaluate(mid)
+        offset = math.fsum((x - r) * v for x, r, v in zip(anchor, root, direction))
+        checked(math.dist(anchor, [r + offset * v for r, v in zip(root, direction)]) <= 1e-6,
+                "evaluation origin off native line")
+        bounds = sorted(math.fsum((x - r) * v for x, r, v in zip(point, anchor, direction))
                         for point in (p["start_point_mm"], p["end_point_mm"]))
         checked(near(bounds[1] - bounds[0], (high - low) * 1000, 1e-6),
                 "trim endpoints differ from native line span")
-        low, high = bounds[0] / 1000, bounds[1] / 1000
+        low, high = mid + bounds[0] / 1000, mid + bounds[1] / 1000
     elif not sense:
         low, high = -high, -low
-    from .windows_entity_geometry import _numbers
-    import struct
-    points = []
-    for u in (low, high):
-        raw = native_call("three-hole-observation", "ICurve.Evaluate2", lambda: curve.Evaluate2(u, 0))
-        checked(isinstance(raw, (list, tuple)) and len(raw) == 4 and type(raw[3]) is float,
-                "invalid curve evaluation payload")
-        checked(struct.unpack("<ii", struct.pack("<d", raw[3]))[0] == 1, "curve evaluation failed")
-        points.append(tuple(v * 1000 for v in _numbers(raw[:3], 3, "Evaluate2")))
+    points = [evaluate(low), evaluate(high)]
     checked(any(max(math.dist(points[0], a), math.dist(points[1], b)) <= 1e-6
                 for a, b in ((p["start_point_mm"], p["end_point_mm"]),
                              (p["end_point_mm"], p["start_point_mm"]))), f"trim endpoints differ: {row['curve_kind']} sense={sense} u=({low},{high}) "
