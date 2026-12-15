@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
-from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view, reference_planes
+from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_view, projected_view, reference_planes
 from .hosts import (
     RENDER_VIEWS,
     doctor_windows_host,
@@ -280,6 +280,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     drawing_parser = subcommands.add_parser("drawing", help="work with drawing views and table instances")
     drawing_commands = drawing_parser.add_subparsers(dest="drawing_command", required=True)
+    projected_actions = drawing_commands.add_parser("projected-view", help="candidate: existing front to aligned top; native acceptance pending").add_subparsers(
+        dest="projected_action", required=True)
+    for action in ("inspect", "create"):
+        projected_parser = projected_actions.add_parser(action)
+        projected_parser.add_argument("source_document_id", help="explicit read-only source part document ID")
+        if action == "create":
+            for field in ("sheet", "parent-view", "snapshot-id"):
+                projected_parser.add_argument("--" + field, required=True)
+        add_document_selector(projected_parser, require_stamp=True, require_id=True)
+        add_lease_token(projected_parser, required=True)
+        projected_parser.add_argument("--json", action="store_true", dest="as_json")
     view_actions = drawing_commands.add_parser("view", help="one generated plate right view").add_subparsers(
         dest="view_action", required=True)
     for action in ("insert", "position", "move", "scale"):
@@ -1445,10 +1456,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "error": {"type": error_type, "message": error_message},
             }
         else:
-            if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS, *reference_planes.OPERATIONS):
+            if operation in (*assembly_pose.OPERATIONS, *drawing_view.OPERATIONS, *projected_view.OPERATIONS, *reference_planes.OPERATIONS):
                 from .daemon.documents import DEFAULT_SESSION_ID
                 try:
-                    (reference_planes if operation in reference_planes.OPERATIONS else
+                    (projected_view if operation in projected_view.OPERATIONS else reference_planes if operation in reference_planes.OPERATIONS else
                      drawing_view if operation in drawing_view.OPERATIONS else assembly_pose).validate_reply(operation, response, dict(
                         request_id=request_id, parameters=parameters, session_id=args.session or DEFAULT_SESSION_ID,
                         document_id=document_id, expected_update_stamp=expected_update_stamp))
@@ -2306,6 +2317,12 @@ def _typed_operation(
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "drawing":
+        if args.drawing_command == "projected-view":
+            parameters = dict(source_document_id=args.source_document_id)
+            if args.projected_action == "create":
+                parameters.update(sheet=args.sheet, parent_view=args.parent_view, snapshot_id=args.snapshot_id)
+            return (f"drawing.projected-view.{args.projected_action}", parameters, args.as_json,
+                    args.document_id, args.expected_update_stamp, args.lease_id)
         if args.drawing_command == "view":
             parameters = dict(source_document_id=args.source_document_id)
             if args.view_action in ("move", "scale"):

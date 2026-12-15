@@ -786,14 +786,101 @@ class DrawingSectionCreateResult(_DrawingSectionCreateResultRequired, total=Fals
     native_section_line_observation: DrawingSectionResultNativeSectionLineObservation
 
 
-class DrawingViewInsertParameters(TypedDict):
+class DrawingProjectedViewInspectParameters(TypedDict):
     source_document_id: str
 
 
-class DrawingViewInsertResultMutation(TypedDict):
+class DrawingProjectedViewInspectResultViewsItem(TypedDict):
+    name: str
+    role: Literal['front', 'top']
+    type: Literal[7, 4]
+    configuration: str
+    position_m: List[float]
+    outline_m: List[float]
+    transform: List[float]
+    scale_ratio: List[float]
+    alignment: Literal[0, 1, 2]
+    dependent_count: int
+    base_same: List[Literal[1]]
+    source_same: List[Literal[1]]
+    use_sheet_scale: bool
+    use_parent_scale: bool
+
+
+class _DrawingProjectedViewInspectResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.projected-view.inspect']
+
+
+class DrawingProjectedViewInspectResult(_DrawingProjectedViewInspectResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['existing-front-aligned-top-v1']
+    native_verified: Literal[False]
+    source_document_id: str
+    sheet: str
+    parent_view: str
+    configuration: str
+    projection: Literal['first-angle', 'third-angle']
+    sheet_properties: List[float]
+    state: Literal['front-only', 'projected']
+    target_position_m: List[float]
+    views: List[DrawingProjectedViewInspectResultViewsItem]
+    read_only: bool
+    update_stamp: int
+    snapshot_id: str
+
+
+class DrawingProjectedViewCreateParameters(TypedDict):
+    source_document_id: str
+    snapshot_id: str
+    sheet: str
+    parent_view: str
+
+
+class DrawingProjectedViewCreateResultMutation(TypedDict):
     attempted: bool
     may_have_changed: bool
     native_succeeded: bool
+
+
+class DrawingProjectedViewCreateResultCleanupErrorsItem(TypedDict):
+    type: str
+    message: str
+
+
+class _DrawingProjectedViewCreateResultRequired(TypedDict):
+    ok: bool
+    action: Literal['drawing.projected-view.create']
+    mutation: DrawingProjectedViewCreateResultMutation
+    selection_attempted: bool
+    cleanup_errors: List[DrawingProjectedViewCreateResultCleanupErrorsItem]
+
+
+class DrawingProjectedViewCreateResult(_DrawingProjectedViewCreateResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['existing-front-aligned-top-v1']
+    native_verified: Literal[False]
+    source_document_id: str
+    sheet: str
+    parent_view: str
+    configuration: str
+    projection: Literal['first-angle', 'third-angle']
+    sheet_properties: List[float]
+    state: Literal['front-only', 'projected']
+    target_position_m: List[float]
+    views: List[DrawingProjectedViewInspectResultViewsItem]
+    read_only: bool
+    update_stamp: int
+    snapshot_id: str
+
+
+DrawingViewInsertParameters = DrawingProjectedViewInspectParameters
 
 
 class DrawingViewInsertResultCleanupErrorsItem(TypedDict):
@@ -804,7 +891,7 @@ class DrawingViewInsertResultCleanupErrorsItem(TypedDict):
 class _DrawingViewInsertResultRequired(TypedDict):
     ok: bool
     action: Literal['drawing.view.insert']
-    mutation: DrawingViewInsertResultMutation
+    mutation: DrawingProjectedViewCreateResultMutation
     cleanup_errors: List[DrawingViewInsertResultCleanupErrorsItem]
 
 
@@ -828,7 +915,7 @@ class DrawingViewInsertResult(_DrawingViewInsertResultRequired, total=False):
     update_stamp: int
 
 
-DrawingViewPositionParameters = DrawingViewInsertParameters
+DrawingViewPositionParameters = DrawingProjectedViewInspectParameters
 
 
 class _DrawingViewPositionResultRequired(TypedDict):
@@ -867,7 +954,7 @@ class DrawingViewMoveParameters(TypedDict):
 class _DrawingViewMoveResultRequired(TypedDict):
     ok: bool
     action: Literal['drawing.view.move']
-    mutation: DrawingViewInsertResultMutation
+    mutation: DrawingProjectedViewCreateResultMutation
     cleanup_errors: List[DrawingViewInsertResultCleanupErrorsItem]
 
 
@@ -898,7 +985,7 @@ DrawingViewScaleParameters = DrawingViewMoveParameters
 class _DrawingViewScaleResultRequired(TypedDict):
     ok: bool
     action: Literal['drawing.view.scale']
-    mutation: DrawingViewInsertResultMutation
+    mutation: DrawingProjectedViewCreateResultMutation
     cleanup_errors: List[DrawingViewInsertResultCleanupErrorsItem]
 
 
@@ -6363,7 +6450,7 @@ class AssemblyPoseMoveParameters(_AssemblyPoseMoveParametersRequired, total=Fals
 class _AssemblyPoseMoveResultRequired(TypedDict):
     ok: bool
     action: Literal['assembly.pose.move']
-    mutation: DrawingViewInsertResultMutation
+    mutation: DrawingProjectedViewCreateResultMutation
     cleanup_errors: List[DrawingViewInsertResultCleanupErrorsItem]
 
 

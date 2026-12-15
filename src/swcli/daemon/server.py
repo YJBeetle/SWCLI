@@ -20,7 +20,7 @@ from ..document_tables import TABLE_WRITE_OPERATIONS
 from .. import assembly_pose
 from .assembly_pose_operations import pose_host
 from . import pose_generation, view_generation
-from .. import drawing_view
+from .. import drawing_view, projected_view
 from .. import PROTOCOL_VERSION, __version__, circle_position
 from ..secure_transport import ServerSecurity, HANDSHAKE_SECONDS
 from ..hosts.windows import PROG_ID, _com_value, wait_windows_host_ready
@@ -670,7 +670,7 @@ def _worker_main(
                             session_id=str(request.get("session_id") or DEFAULT_SESSION_ID),
                             document_id=request.get("document_id"), expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"), operation=request["operation"])
-                    if request["operation"] in drawing_view.OPERATIONS:
+                    if request["operation"] in (*drawing_view.OPERATIONS, *projected_view.OPERATIONS):
                         from ..hosts.windows_document_preferences_guard import require_native_windows
                         require_native_windows()
                         if not owned_by_daemon or visible:
@@ -747,6 +747,11 @@ def _worker_main(
                 response = _preserve_option_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_preference_receipt(response, str(request["operation"]), result, exc)
                 response = _preserve_table_or_detail_receipt(response, str(request["operation"]), result, exc)
+                if request["operation"] in projected_view.WRITES:
+                    _preserve_mate_mutation_receipt(response, request["operation"], result, exc)
+                    selection = result.get("selection_attempted") if isinstance(result, dict) else False
+                    response["result"]["selection_attempted"] = (
+                        selection if type(selection) is bool else True) or response["result"]["mutation"]["attempted"]
                 if request["operation"] in drawing_view.WRITES:
                     documents.view_generation = None
                     _preserve_mate_mutation_receipt(response, request["operation"], result, exc)

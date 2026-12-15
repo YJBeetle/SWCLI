@@ -255,6 +255,17 @@ def document_create(
 
 
 @_register_handler
+def drawing_projected_view_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .projected_view_operations import run
+    return run(context, values)
+
+
+@_register_handler
+def drawing_projected_view_create(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return drawing_projected_view_inspect(context, values)
+
+
+@_register_handler
 def drawing_view_insert(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .drawing_view_operations import run
     return run(context, values)

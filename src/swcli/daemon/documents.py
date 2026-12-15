@@ -128,6 +128,7 @@ class DocumentEntry:
     linear_pattern_edit_binding: Optional[Any] = None
     shell_edit_binding: Optional[Any] = None
     fillet_radius_bindings: Dict[str, Any] = field(default_factory=dict)
+    projected_view_state: Dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 @dataclass
