@@ -203,3 +203,43 @@ class AxialGrid(unittest.TestCase):
                 gate.classify(66, raw, cut=True)
         with self.assertRaises(RuntimeError):
             gate.classify(60, self.hits(False), cut=True)
+
+
+class StaticReplay(unittest.TestCase):
+    def test_recompute_grid(self):
+        def observation(cut):
+            raw = AxialGrid().hits(cut)
+            count = len(raw) // 9
+            return dict(raw=raw, count=count, levels_mm=gate.LEVELS, rays_mm_deg=gate.RAYS,
+                        origins_m=[v for ray in gate.RAYS for v in gate.origin(*ray)],
+                        material=gate.classify(count, raw, cut=cut))
+
+        sha = "c787c84a469a62e1f56db9a2eea5e26792905c772c5fb066ea0048f3ad25bbcb"
+        before, after = revcut.reference_metrics(False), revcut.reference_metrics(True)
+        report = dict(success=False, native_acceptance=False, full_acceptance_eligible=False,
+                      first_error=dict(message="cut settings differ or a native readback is unknown"),
+                      source_sha256=sha, source_after=sha, copy_after=sha,
+                      mutation=dict(attempted=True, creation_returned=True, may_have_changed=True),
+                      arguments=gate.fixed_arguments(_CALIBRATED_CONSTANTS), target_same=[1, 1],
+                      items=[dict(mark=m, kind=k, count=1, by_mark=[1, 1], by_order=[1, 1])
+                             for m, k in ((0, 9), (4, 24))],
+                      definition=dict(cleanup_errors=[], angle_rad=math.pi/2, second_angle_rad=0.,
+                                      reverse=False, kind=0, boss=False, thin=False, axis_type=10,
+                                      contour_count=0, feature_scope=True, merge=True,
+                                      rejected_scope=dict(unique_target=True, auto_select=False, count=1,
+                                                          length=1, same=[1, 1], axis_same=[1, 1],
+                                                          construction=True, endpoints_mm=[[0., -5., 0.], [0., 15., 0.]])),
+                      preflight=dict(measurement=dict(ok=True, metrics=before)), stock_rays=observation(False),
+                      static_geometry=dict(health=dict(healthy=True, truncated=False),
+                                           measurement=dict(ok=True, metrics=after), cut_rays=observation(True),
+                                           removed_mm3=revcut.verify_removal(before, after)))
+        result = gate.replay_static_geometry(report)
+        self.assertEqual(result["material_by_level"], [[30]*5, [30, 27, 27, 27, 30]])
+        self.assertFalse(result["native_acceptance"])
+        cut = report["static_geometry"]["cut_rays"]
+        for obj, key, bad in [(report, "success", True), (report["definition"]["rejected_scope"], "count", True),
+                              (cut["material"][0], 0, 1), (cut["raw"], 3, 1), (cut["origins_m"], 0, 2)]:
+            old, obj[key] = obj[key], bad
+            with self.assertRaises(RuntimeError):
+                gate.replay_static_geometry(report)
+            obj[key] = old

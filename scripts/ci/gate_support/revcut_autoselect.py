@@ -273,3 +273,44 @@ def run(app, root, *, source):
         except Exception as exc:
             report["cleanup_errors"].append(str(exc))
         stock.record(root / "fixture-report.json", report)
+
+
+def replay_static_geometry(report):
+    """Recompute sampled geometry of the rejected single-body trial only."""
+    def exact(value, expected):
+        require(json.dumps(value, sort_keys=True, allow_nan=False) ==
+                json.dumps(expected, sort_keys=True, allow_nan=False), "unexpected frozen evidence")
+
+    require(report["success"] is False and report["native_acceptance"] is False
+            and report["full_acceptance_eligible"] is False
+            and report["first_error"]["message"] == "cut settings differ or a native readback is unknown",
+            "expected original refusal")
+    require(report["source_sha256"] == report["source_after"] == report["copy_after"] ==
+            "c787c84a469a62e1f56db9a2eea5e26792905c772c5fb066ea0048f3ad25bbcb",
+            "different source model")
+    exact(report["mutation"], dict(attempted=True, creation_returned=True, may_have_changed=True))
+    exact(report["arguments"], fixed_arguments(dict(swEndCondBlind=0, swThinWallOneDirection=0)))
+    exact(report["items"], [dict(mark=mark, kind=kind, count=1, by_order=[1, 1], by_mark=[1, 1])
+                            for mark, kind in ((0, 9), (4, 24))])
+    exact(report["target_same"], [1, 1])
+    require(observed_scope_matches(report["definition"]), "incomplete scope proof")
+    geometry = report["static_geometry"]
+    health = geometry["health"]
+    require(health["healthy"] is True and health["truncated"] is False, "unhealthy model")
+    before = report["preflight"]["measurement"]
+    after = geometry["measurement"]
+    require(before["ok"] is True and after["ok"] is True, "missing measurements")
+    removed = revcut.verify_removal(before["metrics"], after["metrics"])
+    exact(geometry["removed_mm3"], removed)
+    counts = []
+    for cut, data in ((False, report["stock_rays"]), (True, geometry["cut_rays"])):
+        exact(data["levels_mm"], LEVELS)
+        exact(data["rays_mm_deg"], RAYS)
+        bases = [v for ray in RAYS for v in origin(*ray)]
+        require(len(data["origins_m"]) == len(bases) and all(
+            type(v) in (float, int) and abs(v - base) <= 1e-15
+            for v, base in zip(data["origins_m"], bases)), "wrong ray origins")
+        masks = classify(data["count"], data["raw"], cut=cut)
+        exact(data["material"], masks)
+        counts.append([sum(row) for row in zip(*masks)])
+    return dict(material_by_level=counts, removed_mm3=removed, native_acceptance=False)
