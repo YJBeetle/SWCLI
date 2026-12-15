@@ -130,7 +130,30 @@ def relation_pair(app, sketch, relation, lines, objects, *, prove_refs=False):
         require(set(roles) == set(SEEDS), "duplicate line in relation array")
 
 
-def observe(app, sketch, solved, evidence, *, original=None, reference=None, returned=None):
+def _check_original_line(app, role, line, obj, original, phase):
+    previous, old = original[role]
+    before = (previous[0], tuple(k for k, _ in previous[2]))
+    current = (line[0], tuple(k for k, _ in line[2]))
+    codes = _identity_pair(app, obj, old)
+    if current == before and codes == (1, 1):
+        return
+    # Read-only diagnostic after rejection. Do not treat stale wrappers or
+    # matching persistent references as permission to resume the write.
+    details = {}
+    for label, target in (("previous", old), ("current", obj)):
+        try:
+            ext = read(read(app, "ActiveDoc"), "Extension")
+            resolved = _persist_resolved(ext, target)
+            details[label] = {name: _identity_pair(app, resolved, value)
+                              for name, value in (("current", obj), ("previous", old))}
+        except Exception as exc:
+            details[label] = type(exc).__name__
+    raise ValueError(f"native line/endpoint identity changed: {phase} {role} "
+                     f"keys={before!r}->{current!r} direct={codes!r} resolved={details!r}")
+
+
+def observe(app, sketch, solved, evidence, *, original=None, reference=None, returned=None,
+            phase="active-sketch"):
     """Bounded graph census. GetID is only sketch-local, never a public write ID."""
     require(read(sketch, "Is3D") is False and read(sketch, "IsDerived") is False,
             "expected an independent 2D sketch")
@@ -149,9 +172,8 @@ def observe(app, sketch, solved, evidence, *, original=None, reference=None, ret
         role = classify(points, solved=solved)
         require(not construction and role not in lines, "construction or duplicate line")
         if original is not None:
-            previous, original_object = original[role]
-            require(key == previous[0] and [k for k, _ in ends] == [k for k, _ in previous[2]]
-                    and _same(app, obj, original_object), "native line/endpoint identity changed")
+            previous = original[role][0]
+            _check_original_line(app, role, line, obj, original, phase)
             require(all(math.dist(p, q) <= MAX_MOVE_MM for (_, p), (_, q) in zip(ends, previous[2])),
                     "per-endpoint solver displacement exceeded candidate envelope")
         if reference is not None:
@@ -263,7 +285,8 @@ def _observe_part(app, document, profile, *, original=None, reference=None, retu
     sketch = _front_profile(app, document, profile)
     _support(app, document, sketch)
     frame = {}
-    observe(app, sketch, True, frame, original=original, reference=reference, returned=returned)
+    observe(app, sketch, True, frame, original=original, reference=reference, returned=returned,
+            phase="part-observation")
     _check_observation(app, document, before, dirty)
     result = dict(plane="front", constraint_status=2, relation_count=1, relation_type=KIND,
                   relation_entity_count=2, dimension_count=0, point_count=4,
@@ -333,7 +356,8 @@ def create_perpendicular(app, document, expected_stamp, check_target):
         require(read(manager, "ActiveSketch") is None, "sketch edit remained active")
         entered = False
         call("ClearSelection2", lambda: document.ClearSelection2(True))
-        observe(app, sketch, True, {}, original=original, reference=case["after"]["lines"], returned=relation)
+        observe(app, sketch, True, {}, original=original, reference=case["after"]["lines"], returned=relation,
+                phase="after-sketch-exit")
         require(call("EditRebuild3", lambda: read(document, "EditRebuild3")) is True, "rebuild failed")
         observed = _observe_part(app, document, profile, original=original,
                                  reference=case["after"]["lines"], returned=relation)

@@ -114,3 +114,20 @@ class RelationGraphTests(unittest.TestCase):
         for codes in ((0, 0), (1, 2), (2, 1), (2, 0), (True, True), (2., 2.), (None, None)):
             with self.subTest(codes=codes):
                 self.assertFalse(self.run_case(codes)["ok"])
+
+class OriginalLineDiagnosticTests(unittest.TestCase):
+    def test_identity_failure_preserves_phase_and_rejects_even_if_refs_match(self):
+        a, b = object(), object()
+        app = NS(IsSame=lambda x, y: int(x is y), ActiveDoc=NS(Extension=object()))
+        line = ((1, 2), False, (((1, 4), (0, 0, 0)), ((2, 4), (1, 1, 0))))
+        with mock.patch.object(native, "_persist_resolved", return_value=b) as resolve:
+            with self.assertRaisesRegex(ValueError, r"after-sketch-exit line_a .*direct=\(0, 0\)"):
+                native._check_original_line(app, "line_a", line, b, {"line_a": (line, a)}, "after-sketch-exit")
+            self.assertEqual(resolve.call_count, 2)
+    def test_key_change_still_rejects_with_same_pointer(self):
+        a = object()
+        app = NS(IsSame=lambda x, y: int(x is y))
+        line = ((1, 2), False, ())
+        with self.assertRaisesRegex(ValueError, "identity changed"):
+            native._check_original_line(app, "line_a", ((1, 3), False, ()), a,
+                                        {"line_a": (line, a)}, "active-sketch")
