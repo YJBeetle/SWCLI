@@ -2558,6 +2558,8 @@ def dimension_set(context: OperationContext, values: Dict[str, Any]) -> Dict[str
     dimension_id = values["dimension_id"]
     item = context.documents.resolve_dimension(context.entry, dimension_id)
     feature = context.documents.resolve_sketch(context.entry, item.sketch_id)
+    if "height_anchor" in values and item.kind != "height":
+        raise ValueError("height_anchor requires a rectangle height")
     if "width_anchor" in values and item.kind != "width":
         raise ValueError("width_anchor requires a rectangle width")
     adapter = (
@@ -2571,7 +2573,7 @@ def dimension_set(context: OperationContext, values: Dict[str, Any]) -> Dict[str
         sketch_feature=feature,
         dimension=item.dimension,
         value_mm=float(values["value_mm"]),
-        **({"width_anchor": values["width_anchor"]} if "width_anchor" in values else {}),
+        **{key: values[key] for key in ("width_anchor", "height_anchor") if key in values},
         **({"kind": item.kind} if item.kind != "diameter" else {}),
     )
     if item.kind != "diameter":

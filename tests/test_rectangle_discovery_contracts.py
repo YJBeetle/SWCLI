@@ -61,6 +61,21 @@ class RectangleDiscoveryContractTests(unittest.TestCase):
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result("dimension.discover-rectangle", reply)
 
+    def test_height_anchor_cli_and_invalid_combinations(self):
+        ctx = dict(document_id="d-ab12cd", expected_update_stamp=0, lease_id="l-abcdef123456")
+        args = build_parser().parse_args([
+            "dimension", "set", "m-ab12cd", "--value-mm", "9", "--height-anchor", "top",
+            "--document", ctx["document_id"], "--if-update-stamp", "0", "--lease", ctx["lease_id"],
+        ])
+        params = _typed_operation(args)[1]
+        self.assertEqual(params, dict(dimension_id="m-ab12cd", value_mm=9, height_anchor="top"))
+        validate_operation_request("dimension.set", params, **ctx)
+        for key in ctx:
+            with self.assertRaises(ValueError):
+                validate_operation_request("dimension.set", params, **{**ctx, key: None})
+        with self.assertRaises(ValueError):
+            validate_operation_request("dimension.set", dict(params, width_anchor="right"), **ctx)
+
     def test_width_anchor_requires_explicit_write_context(self):
         args = build_parser().parse_args(
             ["dimension", "discover-rectangle", "s-ab12cd", "--width-only"]

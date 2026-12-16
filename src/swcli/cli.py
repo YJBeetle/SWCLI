@@ -1008,7 +1008,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     dimension_set_parser.add_argument("dimension_id")
     dimension_set_parser.add_argument("--value-mm", type=float, required=True)
-    dimension_set_parser.add_argument("--width-anchor", choices=("center", "left", "right"),
+    anchors = dimension_set_parser.add_mutually_exclusive_group()
+    anchors.add_argument("--height-anchor", choices=("center", "bottom", "top"),
+                         help="verify the height anchor after solving, without adding constraints")
+    anchors.add_argument("--width-anchor", choices=("center", "left", "right"),
                                        help="verify the width anchor after solving, without adding constraints")
     add_document_selector(dimension_set_parser)
     add_lease_token(dimension_set_parser)
@@ -2072,6 +2075,8 @@ def _typed_operation(
             parameters["width_only"] = True
         if args.dimension_command == "set":
             parameters["value_mm"] = args.value_mm
+            if args.height_anchor is not None:
+                parameters["height_anchor"] = args.height_anchor
             if args.width_anchor is not None:
                 parameters["width_anchor"] = args.width_anchor
         return (

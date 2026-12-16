@@ -150,6 +150,7 @@ class MCPBridgeTests(unittest.TestCase):
         for operation, params in (
             ("dimension.discover-rectangle", dict(sketch_id="s-ab12cd", width_only=True)),
             ("dimension.set", dict(dimension_id="m-ab12cd", value_mm=12, width_anchor="right")),
+            ("dimension.set", dict(dimension_id="m-ab12ce", value_mm=8, height_anchor="bottom")),
         ):
             if operation == "dimension.set":
                 ctx["lease_id"] = "l-ab12cd34ef56"

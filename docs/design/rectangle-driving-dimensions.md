@@ -17,6 +17,19 @@ side. A mismatch after the setter can leave a modified model. Reinspect before p
 In the result, `center_preserved` describes actual midpoint movement even if an edge check
 passed. See [native checks](../verification/width-series.md).
 
+## Height and corner checks in development
+
+For a profile with both dimensions, omit `--width-only`. Use the height handle with
+`dimension set HANDLE --value-mm 8 --height-anchor bottom --document DOC --if-update-stamp STAMP --lease LEASE`.
+The SDK and MCP parameter is `height_anchor`. Bottom keeps minimum Y, top keeps maximum Y
+and center checks the previous midpoint. All require unchanged width and midpoint X.
+
+For a right-bottom fixed corner, request `width_anchor="right"` on the width, then
+`height_anchor="bottom"` on the height with the stamp returned by the first edit.
+The existing constraints must support this motion. Each call checks one axis. A second
+failure does not roll back the first edit. Stop on failure and read the current state.
+The command neither fixes a corner nor changes the sketch constraints.
+
 ## Prior contracts
 
 The public slice is implemented in **v0.1.0a6**, with formal-version Windows

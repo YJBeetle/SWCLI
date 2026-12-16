@@ -175,6 +175,7 @@ def set_rectangle_dimension_windows(
     kind: str,
     value_mm: float,
     width_anchor: str = "",
+    height_anchor: str = "",
 ) -> Dict[str, Any]:
     """Edit one exact width/height and verify the requested fixed coordinate.
 
@@ -184,6 +185,10 @@ def set_rectangle_dimension_windows(
     result: Dict[str, Any] = {"ok": False, "action": "dimension.set"}
     attempted = False
     try:
+        if height_anchor:
+            if kind != "height" or height_anchor not in ("center", "bottom", "top"):
+                raise _DimensionError("InvalidArgument", "invalid rectangle height anchor")
+            result["height_anchor"] = height_anchor
         if width_anchor:
             if kind != "width" or width_anchor not in ("center", "left", "right"):
                 raise _DimensionError("InvalidArgument", "invalid rectangle width anchor")
@@ -236,6 +241,10 @@ def set_rectangle_dimension_windows(
         center = geometry["actual_center_mm"]
         width = value_mm if kind == "width" else geometry["actual_width_mm"]
         height = value_mm if kind == "height" else geometry["actual_height_mm"]
+        expected_y = center["y"]
+        if height_anchor in ("bottom", "top"):
+            direction = 1 if height_anchor == "bottom" else -1
+            expected_y += direction * (height - geometry["actual_height_mm"]) / 2
         expected_x = center["x"]
         if width_anchor in ("left", "right"):
             direction = 1 if width_anchor == "left" else -1
@@ -302,9 +311,9 @@ def set_rectangle_dimension_windows(
         )
         _, sketch = _profile(app, document, sketch_feature)
         result["geometry_verification"] = _verify(
-            _observe(sketch), width, height, (expected_x, center["y"])
+            _observe(sketch), width, height, (expected_x, expected_y)
         )
-        if width_anchor in ("left", "right"):
+        if width_anchor in ("left", "right") or height_anchor in ("bottom", "top"):
             proof = result["geometry_verification"]
             proof["center_preserved"] = math.isclose(
                 proof["actual"]["center_mm"]["x"], center["x"], rel_tol=0, abs_tol=_TOLERANCE_MM

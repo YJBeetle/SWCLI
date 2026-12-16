@@ -3233,6 +3233,7 @@ def _linear_result_schema(name, diameter_schema):
         for field in ("dimension_id", "sketch_id"):
             observation["then"]["properties"]["dimension"]["required"].remove(field)
         linear["properties"].update(
+            height_anchor={"enum": ["center", "bottom", "top"]},
             width_anchor={"enum": ["center", "left", "right"]},
             geometry_verification=_RECTANGLE_SIZE_VERIFICATION,
             before=observation,
@@ -3634,8 +3635,11 @@ def _validate_linear_set(result):
     geometry = result["geometry_verification"]
     previous = before["geometry_verification"]
     current = after["geometry_verification"]
-    anchor = result.get("width_anchor", "center")
+    anchor = result.get(f"{kind}_anchor", "center")
     expected = dict(previous["actual_center_mm"])
+    if anchor in ("bottom", "top"):
+        delta = (result["value_mm"] - previous["actual_height_mm"]) / 2
+        expected["y"] += delta if anchor == "bottom" else -delta
     if anchor in ("left", "right"):
         delta = (result["value_mm"] - previous["actual_width_mm"]) / 2
         expected["x"] += delta if anchor == "left" else -delta
@@ -3650,7 +3654,7 @@ def _validate_linear_set(result):
         or before["dimension"]["configuration"] != dimension["configuration"]
         or result["before_value_mm"] != before["dimension"]["value"]
         or result["final_state"] != after["observation"]["after"]
-        or ("width_anchor" in result and kind != "width")
+        or f"{other}_anchor" in result
         or geometry["center_preserved"] is not preserved
         or geometry["expected_center_mm"] != expected
         or geometry[f"expected_{kind}_mm"] != result["value_mm"]

@@ -69,6 +69,34 @@ class LinearDimensionContractTests(unittest.TestCase):
                     validate_operation_result("dimension.set", changed)
             self.assertEqual(fixture.setter.call_count, 3)
 
+    def test_solver_height_anchor_and_receipt_consistency(self):
+        for anchor, direction in (("center", 0), ("bottom", 1), ("top", -1)):
+            fixture = self.fixture("height")
+            def solve(value, configuration, names):
+                fixture.center[1] += direction * (value * 1000 - fixture.height) / 2
+                return fixture.set_value(value, configuration, names)
+
+            fixture.setter.side_effect = solve
+            for height in (50, 42, 45):
+                changed = self.wire(fixture.set_call(height, height_anchor=anchor))
+                self.assertTrue(changed["ok"], changed.get("error"))
+                validate_operation_result("dimension.set", changed)
+                self.assertEqual(changed["geometry_verification"]["center_preserved"], not direction)
+                changed["height_anchor"] = "center" if direction else "bottom"
+                with self.assertRaises(OperationResultInvalid):
+                    validate_operation_result("dimension.set", changed)
+            self.assertEqual(fixture.setter.call_count, 3)
+
+    def test_bad_height_anchor_never_retries_or_edits_another_role(self):
+        wrong = self.fixture()
+        wrong.set_failed("InvalidArgument", height_anchor="bottom")
+        wrong.setter.assert_not_called()
+        height = self.fixture("height")
+        height.drift = True
+        error = height.set_failed("DimensionVerificationFailed", height_anchor="top")
+        self.assertTrue(error["modification_may_have_happened"])
+        height.setter.assert_called_once()
+
     def test_wrong_anchor_does_not_retry_and_height_is_rejected_before_write(self):
         fixture = self.fixture()
         fixture.drift = True

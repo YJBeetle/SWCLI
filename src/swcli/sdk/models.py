@@ -4404,6 +4404,7 @@ class _DimensionSetParametersRequired(TypedDict):
 
 
 class DimensionSetParameters(_DimensionSetParametersRequired, total=False):
+    height_anchor: Literal['bottom', 'top', 'center']
     width_anchor: Literal['left', 'right', 'center']
 
 
@@ -4471,6 +4472,7 @@ class DimensionSetResult(_DimensionSetResultRequired, total=False):
     equation_control: DimensionDiscoverDiameterResultEquationControl
     design_table_controlled: bool
     modification_may_have_happened: Literal[True]
+    height_anchor: Literal['center', 'bottom', 'top']
     width_anchor: Literal['center', 'left', 'right']
     before: DimensionSetResultBefore
     after: DimensionSetResultBefore

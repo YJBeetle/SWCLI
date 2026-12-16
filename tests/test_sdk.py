@@ -44,6 +44,9 @@ class GeneratedSDKTests(unittest.TestCase):
         with patch.object(client, "_execute") as execute:
             client.dimension.discover_rectangle(sketch_id="s-ab12cd", width_only=True)
             self.assertEqual(execute.call_args.args[1], dict(sketch_id="s-ab12cd", width_only=True))
+            client.dimension.set(dimension_id="m-ab12ce", value_mm=8, height_anchor="bottom",
+                                 document_id="d-ab12cd", expected_update_stamp=0, lease_id="l-ab12cd34ef56")
+            self.assertEqual(execute.call_args.args[1]["height_anchor"], "bottom")
             for anchor in ("left", "right", "center"):
                 client.dimension.set(dimension_id="m-ab12cd", value_mm=12, width_anchor=anchor,
                                      document_id="d-ab12cd", expected_update_stamp=0, lease_id="l-ab12cd34ef56")
