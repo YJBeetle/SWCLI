@@ -51,6 +51,33 @@ class LinearDimensionContractTests(unittest.TestCase):
         )
         return result
 
+    def test_solver_width_anchor_and_receipt_consistency(self):
+        for anchor, direction in (("center", 0), ("left", 1), ("right", -1)):
+            fixture = self.fixture()
+            def solve(value, configuration, names):
+                fixture.center[0] += direction * (value * 1000 - fixture.width) / 2
+                return fixture.set_value(value, configuration, names)
+
+            fixture.setter.side_effect = solve
+            for width in (50, 42, 45):
+                changed = self.wire(fixture.set_call(width, width_anchor=anchor))
+                self.assertTrue(changed["ok"], changed.get("error"))
+                validate_operation_result("dimension.set", changed)
+                self.assertEqual(changed["geometry_verification"]["center_preserved"], not direction)
+                changed["width_anchor"] = "center" if direction else "left"
+                with self.assertRaises(OperationResultInvalid):
+                    validate_operation_result("dimension.set", changed)
+            self.assertEqual(fixture.setter.call_count, 3)
+
+    def test_wrong_anchor_does_not_retry_and_height_is_rejected_before_write(self):
+        fixture = self.fixture()
+        fixture.drift = True
+        fixture.set_failed("DimensionVerificationFailed", width_anchor="right")
+        fixture.setter.assert_called_once()
+        height = self.fixture("height")
+        height.set_failed("InvalidArgument", width_anchor="left")
+        height.setter.assert_not_called()
+
     def test_native_read_and_edit_shapes_match_strict_role_branches(self):
         for kind in ("width", "height"):
             fixture = self.fixture(kind)

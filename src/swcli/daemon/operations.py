@@ -2445,8 +2445,10 @@ def dimension_discover_rectangle(
         raise RuntimeError("document registry is unavailable")
     sketch_id = values["sketch_id"]
     feature = context.documents.resolve_sketch(context.entry, sketch_id)
+    width_only = values.get("width_only", False)
     result, handles = discover_rectangle_dimensions_windows_with_handles(
-        app=context.app, document=context.entry.document, sketch_feature=feature
+        app=context.app, document=context.entry.document, sketch_feature=feature,
+        **({"width_only": True} if width_only else {}),
     )
     result.update(action="dimension.discover-rectangle", sketch_id=sketch_id)
     for descriptor in result.get("dimensions", {}).values():
@@ -2457,11 +2459,10 @@ def dimension_discover_rectangle(
     )
     if result.get("ok") is True:
         validate_rectangle_discovery_observation(result)
-        if any(handles.get(kind) is None for kind in ("width", "height")):
-            raise OperationResultInvalid(
-                "dimension.discover-rectangle: verified pair has missing native handles"
-            )
-        for kind in ("width", "height"):
+        roles = ("width",) if width_only else ("width", "height")
+        if set(result["dimensions"]) != set(roles) or any(handles.get(k) is None for k in roles):
+            raise OperationResultInvalid("dimension.discover-rectangle: missing requested handles")
+        for kind in roles:
             dimension_id = context.documents.register_dimension(
                 context.entry,
                 sketch_id,
@@ -2557,6 +2558,8 @@ def dimension_set(context: OperationContext, values: Dict[str, Any]) -> Dict[str
     dimension_id = values["dimension_id"]
     item = context.documents.resolve_dimension(context.entry, dimension_id)
     feature = context.documents.resolve_sketch(context.entry, item.sketch_id)
+    if "width_anchor" in values and item.kind != "width":
+        raise ValueError("width_anchor requires a rectangle width")
     adapter = (
         set_dimension_windows
         if item.kind == "diameter"
@@ -2568,6 +2571,7 @@ def dimension_set(context: OperationContext, values: Dict[str, Any]) -> Dict[str
         sketch_feature=feature,
         dimension=item.dimension,
         value_mm=float(values["value_mm"]),
+        **({"width_anchor": values["width_anchor"]} if "width_anchor" in values else {}),
         **({"kind": item.kind} if item.kind != "diameter" else {}),
     )
     if item.kind != "diameter":

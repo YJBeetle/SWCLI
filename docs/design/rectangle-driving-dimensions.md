@@ -1,5 +1,24 @@
 # Rectangle driving dimensions
 
+## Development extension for existing widths
+
+Use `sketch list` to identify the profile and `dimension discover-rectangle SKETCH --width-only`
+to recover exactly one observable native horizontal dimension. The default still requires
+both roles. Supply the returned handle to `dimension set HANDLE --value-mm 12 --width-anchor left
+--document DOC --if-update-stamp STAMP --lease LEASE`. The three context values are mandatory
+for an explicit anchor. SDK methods `dimension.discover_rectangle` and `dimension.set` use
+`width_only=True` and `width_anchor="left"`. MCP execute takes the same parameter keys
+and carries the document, stamp and lease outside parameters.
+
+In sketch coordinates, left preserves minimum X, right preserves maximum X, and center
+(the default) preserves the midpoint. All three require unchanged height and midpoint Y.
+The option checks the solver outcome. It never adds a constraint or switches the fixed
+side. A mismatch after the setter can leave a modified model. Reinspect before proceeding.
+In the result, `center_preserved` describes actual midpoint movement even if an edge check
+passed. See [native checks](../verification/width-series.md).
+
+## Prior contracts
+
 The public slice is implemented in **v0.1.0a6**, with formal-version Windows
 visible/hidden and DockerSW hidden Wine proof. See the
 [a6 release notes](../releases/v0.1.0a6.md) and

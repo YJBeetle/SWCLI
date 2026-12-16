@@ -2024,6 +2024,7 @@ _RESULT_FIELDS["dimension.discover-diameter"] = (
 )
 _RESULT_FIELDS["dimension.discover-rectangle"] = (
     {
+        "width_only": {"const": True},
         "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
         "dimensions": _LINEAR_PAIR,
         "geometry_verification": _RECTANGLE_SIZE_VERIFICATION,
@@ -3136,14 +3137,14 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         schema["then"]["properties"] = {
             "document": {"properties": {"update_stamp": INTEGER}},
             "dimensions": {
-                "required": ["width", "height"],
+                "required": ["width"],
                 "properties": {
                     kind: {"required": list(_DIMENSION["properties"])}
                     for kind in ("width", "height")
                 },
             },
             "inspections": {
-                "required": ["width", "height"],
+                "required": ["width"],
                 "properties": {
                     kind: {
                         "properties": {
@@ -3178,6 +3179,13 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                 }
             }
         }
+        schema["then"]["if"] = {"required": ["width_only"]}
+        schema["then"]["then"] = {"properties": {
+            field: {"not": {"required": ["height"]}} for field in ("dimensions", "inspections")
+        }}
+        schema["then"]["else"] = {"properties": {
+            field: {"required": ["height"]} for field in ("dimensions", "inspections")
+        }}
     return deepcopy(schema)
 
 
@@ -3225,6 +3233,7 @@ def _linear_result_schema(name, diameter_schema):
         for field in ("dimension_id", "sketch_id"):
             observation["then"]["properties"]["dimension"]["required"].remove(field)
         linear["properties"].update(
+            width_anchor={"enum": ["center", "left", "right"]},
             geometry_verification=_RECTANGLE_SIZE_VERIFICATION,
             before=observation,
             after=observation,
@@ -3237,7 +3246,7 @@ def _linear_result_schema(name, diameter_schema):
         linear["then"]["properties"]["geometry_verification"] = {
             "properties": {
                 field: {"const": True}
-                for field in ("passed", "size_matched", "center_preserved")
+                for field in ("passed", "size_matched")
             }
         }
         linear["then"]["properties"].update(
@@ -3506,7 +3515,7 @@ def _validate_rectangle_discovery(result):
             "dimension.discover-rectangle: inconsistent read-only state"
         )
     tokens = []
-    for kind in ("width", "height"):
+    for kind in (("width",) if result.get("width_only") else ("width", "height")):
         descriptor = result["dimensions"][kind]
         native = result["inspections"][kind]
         _validate_linear_inspection(native)
@@ -3625,6 +3634,13 @@ def _validate_linear_set(result):
     geometry = result["geometry_verification"]
     previous = before["geometry_verification"]
     current = after["geometry_verification"]
+    anchor = result.get("width_anchor", "center")
+    expected = dict(previous["actual_center_mm"])
+    if anchor in ("left", "right"):
+        delta = (result["value_mm"] - previous["actual_width_mm"]) / 2
+        expected["x"] += delta if anchor == "left" else -delta
+    preserved = all(isclose(geometry["actual"]["center_mm"][axis], previous["actual_center_mm"][axis],
+                            rel_tol=0, abs_tol=1e-6) for axis in ("x", "y"))
     if (
         any(read["dimension"]["kind"] != kind for read in (before, after))
         or any(
@@ -3634,7 +3650,9 @@ def _validate_linear_set(result):
         or before["dimension"]["configuration"] != dimension["configuration"]
         or result["before_value_mm"] != before["dimension"]["value"]
         or result["final_state"] != after["observation"]["after"]
-        or geometry["expected_center_mm"] != previous["actual_center_mm"]
+        or ("width_anchor" in result and kind != "width")
+        or geometry["center_preserved"] is not preserved
+        or geometry["expected_center_mm"] != expected
         or geometry[f"expected_{kind}_mm"] != result["value_mm"]
         or geometry[f"expected_{other}_mm"] != previous[f"actual_{other}_mm"]
         or ("sketch_id" in result and dimension.get("sketch_id") != result["sketch_id"])
@@ -3653,7 +3671,7 @@ def _validate_linear_set(result):
                 *[
                     (
                         geometry["actual"]["center_mm"][axis],
-                        previous["actual_center_mm"][axis],
+                        expected[axis],
                     )
                     for axis in ("x", "y", "z")
                 ],

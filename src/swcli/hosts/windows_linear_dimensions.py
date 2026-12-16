@@ -174,8 +174,9 @@ def set_rectangle_dimension_windows(
     dimension: Any,
     kind: str,
     value_mm: float,
+    width_anchor: str = "",
 ) -> Dict[str, Any]:
-    """Edit one exact width/height, preserving the other size and center.
+    """Edit one exact width/height and verify the requested fixed coordinate.
 
     The caller owns activation and protocol guards. No implicit positioning,
     sketch editing, retry or rollback; even a failed setter may have mutated.
@@ -183,6 +184,10 @@ def set_rectangle_dimension_windows(
     result: Dict[str, Any] = {"ok": False, "action": "dimension.set"}
     attempted = False
     try:
+        if width_anchor:
+            if kind != "width" or width_anchor not in ("center", "left", "right"):
+                raise _DimensionError("InvalidArgument", "invalid rectangle width anchor")
+            result["width_anchor"] = width_anchor
         if kind not in ("width", "height") or (
             not _positive_length(value_mm)
             or value_mm <= 2 * _TOLERANCE_MM
@@ -231,6 +236,10 @@ def set_rectangle_dimension_windows(
         center = geometry["actual_center_mm"]
         width = value_mm if kind == "width" else geometry["actual_width_mm"]
         height = value_mm if kind == "height" else geometry["actual_height_mm"]
+        expected_x = center["x"]
+        if width_anchor in ("left", "right"):
+            direction = 1 if width_anchor == "left" else -1
+            expected_x += direction * (width - geometry["actual_width_mm"]) / 2
         measurement_before = _measurement(document)
         result["downstream"] = {
             "applicable": measurement_before is not None,
@@ -293,8 +302,14 @@ def set_rectangle_dimension_windows(
         )
         _, sketch = _profile(app, document, sketch_feature)
         result["geometry_verification"] = _verify(
-            _observe(sketch), width, height, (center["x"], center["y"])
+            _observe(sketch), width, height, (expected_x, center["y"])
         )
+        if width_anchor in ("left", "right"):
+            proof = result["geometry_verification"]
+            proof["center_preserved"] = math.isclose(
+                proof["actual"]["center_mm"]["x"], center["x"], rel_tol=0, abs_tol=_TOLERANCE_MM
+            ) and math.isclose(proof["actual"]["center_mm"]["y"], center["y"],
+                               rel_tol=0, abs_tol=_TOLERANCE_MM)
         measurement_after = _measurement(document)
         result["downstream"].update(
             applicable=measurement_before is not None or measurement_after is not None,
@@ -330,7 +345,7 @@ def set_rectangle_dimension_windows(
         ):
             raise _DimensionError(
                 "DimensionVerificationFailed",
-                "linear value, other size, center, configuration or downstream evidence did not match",
+                "linear value, other size, anchor, configuration or downstream evidence did not match",
             )
         result["ok"] = True
     except Exception as exc:

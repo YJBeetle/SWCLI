@@ -145,6 +145,20 @@ class MCPBridgeTests(unittest.TestCase):
                 self.assertEqual(self.call.call_args.kwargs["lease_id"], "l-ab12cd34ef56")
         self.manager.start.assert_not_called()
 
+    def test_rectangle_width_options_are_forwarded_with_write_context(self):
+        ctx = dict(document_id="d-ab12cd", expected_update_stamp=7)
+        for operation, params in (
+            ("dimension.discover-rectangle", dict(sketch_id="s-ab12cd", width_only=True)),
+            ("dimension.set", dict(dimension_id="m-ab12cd", value_mm=12, width_anchor="right")),
+        ):
+            if operation == "dimension.set":
+                ctx["lease_id"] = "l-ab12cd34ef56"
+            result = self.bridge.call("execute", dict(operation=operation, parameters=params, **ctx))
+            self.assertTrue(result["success"])
+            self.assertEqual(self.call.call_args.args, (operation, params))
+            for k, v in ctx.items():
+                self.assertEqual(self.call.call_args.kwargs[k], v)
+
     def test_mcp_forwards_explicit_linear_observation_without_changing_operation(self):
         operation = "document.font-scopes"
         parameters = {"include_linear": True}

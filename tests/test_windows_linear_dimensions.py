@@ -398,7 +398,7 @@ class RectangleSetTests(RectangleNativeFixture, unittest.TestCase):
         self.stamp += 1
         return 0
 
-    def set_call(self, value=50, kind=None):
+    def set_call(self, value=50, kind=None, **options):
         result = linear.set_rectangle_dimension_windows(
             app=self.app,
             document=self.document,
@@ -406,6 +406,7 @@ class RectangleSetTests(RectangleNativeFixture, unittest.TestCase):
             dimension=self.parameters[self.axis],
             kind=self.axis if kind is None else kind,
             value_mm=value,
+            **options,
         )
         json.dumps(result, allow_nan=False)
         self.assertIs(self.app.ActiveDoc, self.foreground)

@@ -490,10 +490,12 @@ class DimensionOperations:
         return cast("Response[models.DimensionDiscoverDiameterResult]", self._client._execute('dimension.discover-diameter', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def discover_rectangle(self, *, sketch_id: str, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DimensionDiscoverRectangleResult]:
+    def discover_rectangle(self, *, sketch_id: str, width_only: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DimensionDiscoverRectangleResult]:
         """dimension.discover-rectangle; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['sketch_id'] = sketch_id
+        if width_only is not UNSET:
+            parameters['width_only'] = width_only
         return cast("Response[models.DimensionDiscoverRectangleResult]", self._client._execute('dimension.discover-rectangle', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
@@ -504,11 +506,13 @@ class DimensionOperations:
         return cast("Response[models.DimensionInspectResult]", self._client._execute('dimension.inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def set(self, *, dimension_id: str, value_mm: float, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DimensionSetResult]:
+    def set(self, *, dimension_id: str, value_mm: float, width_anchor: Union[Literal['left', 'right', 'center'], Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DimensionSetResult]:
         """dimension.set; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['dimension_id'] = dimension_id
         parameters['value_mm'] = value_mm
+        if width_anchor is not UNSET:
+            parameters['width_anchor'] = width_anchor
         return cast("Response[models.DimensionSetResult]", self._client._execute('dimension.set', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

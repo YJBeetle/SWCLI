@@ -4251,7 +4251,12 @@ class DimensionDiscoverDiameterResult(_DimensionDiscoverDiameterResultRequired, 
     observation: DimensionDiscoverDiameterResultObservation
 
 
-DimensionDiscoverRectangleParameters = DimensionDiscoverDiameterParameters
+class _DimensionDiscoverRectangleParametersRequired(TypedDict):
+    sketch_id: str
+
+
+class DimensionDiscoverRectangleParameters(_DimensionDiscoverRectangleParametersRequired, total=False):
+    width_only: bool
 
 
 class DimensionDiscoverRectangleResultInspectionsWidthDimension(TypedDict, total=False):
@@ -4346,6 +4351,7 @@ class DimensionDiscoverRectangleResult(_DimensionDiscoverRectangleResultRequired
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    width_only: Literal[True]
     sketch_id: str
     dimensions: SketchDimensionRectangleResultDimensions
     geometry_verification: SketchDimensionRectangleResultStepsWidth
@@ -4392,9 +4398,13 @@ class DimensionInspectResult(_DimensionInspectResultRequired, total=False):
     observation: DimensionDiscoverDiameterResultObservation
 
 
-class DimensionSetParameters(TypedDict):
+class _DimensionSetParametersRequired(TypedDict):
     dimension_id: str
     value_mm: float
+
+
+class DimensionSetParameters(_DimensionSetParametersRequired, total=False):
+    width_anchor: Literal['left', 'right', 'center']
 
 
 class DimensionSetResultDownstream(TypedDict):
@@ -4461,6 +4471,7 @@ class DimensionSetResult(_DimensionSetResultRequired, total=False):
     equation_control: DimensionDiscoverDiameterResultEquationControl
     design_table_controlled: bool
     modification_may_have_happened: Literal[True]
+    width_anchor: Literal['center', 'left', 'right']
     before: DimensionSetResultBefore
     after: DimensionSetResultBefore
     final_state: DimensionDiscoverDiameterResultObservationBefore

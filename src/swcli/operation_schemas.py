@@ -973,7 +973,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "dimension.discover-rectangle": _operation(
         "dimension.discover-rectangle",
-        {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$")},
+        {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$"), "width_only": _boolean()},
         required=("sketch_id",),
         **_DOCUMENT_READ_CONTEXT,
     ),
@@ -986,6 +986,8 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     "dimension.set": _operation(
         "dimension.set",
         {
+            "width_anchor": _string(enum=["left", "right", "center"],
+                                    description="Verify the expected local X anchor after solving. Does not add constraints."),
             "dimension_id": _string(pattern="^m-[a-z0-9]{6}$"),
             "value_mm": _number(exclusiveMinimum=0),
         },
@@ -1836,6 +1838,11 @@ def validate_operation_request(
         assembly_reference_contracts.decode_snapshot(parameters["reference"])
     if operation == COMPARE:
         decode_snapshot(parameters["reference"])
+    if operation == "dimension.set" and "width_anchor" in parameters:
+        if (type(document_id) is not str or not fullmatch(r"d-[a-z0-9]{6}", document_id)
+                or type(expected_update_stamp) is not int or expected_update_stamp < 0
+                or type(lease_id) is not str or not fullmatch(r"l-[a-z0-9]{12}", lease_id)):
+            raise ValueError("width_anchor requires explicit document, update stamp and lease")
     if operation == "entity.reference-resolve":
         decode_reference(parameters["reference"])
     if operation == "entity.list":

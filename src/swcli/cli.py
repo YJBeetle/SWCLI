@@ -991,6 +991,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="recover an observable width/height pair from an exact rectangle without editing",
     )
     rectangle_discover_parser.add_argument("sketch_id")
+    rectangle_discover_parser.add_argument("--width-only", action="store_true",
+                                           help="recover a single width without requiring a height")
     add_document_selector(rectangle_discover_parser)
     rectangle_discover_parser.add_argument(
         "--json", action="store_true", dest="as_json"
@@ -1006,6 +1008,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     dimension_set_parser.add_argument("dimension_id")
     dimension_set_parser.add_argument("--value-mm", type=float, required=True)
+    dimension_set_parser.add_argument("--width-anchor", choices=("center", "left", "right"),
+                                       help="verify the width anchor after solving, without adding constraints")
     add_document_selector(dimension_set_parser)
     add_lease_token(dimension_set_parser)
     dimension_set_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -2064,8 +2068,12 @@ def _typed_operation(
         )
         if args.dimension_command == "set-circle-position":
             parameters.update(axis=args.axis, value_mm=args.value_mm)
+        if args.dimension_command == "discover-rectangle" and args.width_only:
+            parameters["width_only"] = True
         if args.dimension_command == "set":
             parameters["value_mm"] = args.value_mm
+            if args.width_anchor is not None:
+                parameters["width_anchor"] = args.width_anchor
         return (
             f"dimension.{args.dimension_command}",
             parameters,

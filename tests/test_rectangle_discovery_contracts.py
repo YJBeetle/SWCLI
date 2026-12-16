@@ -39,10 +39,47 @@ class RectangleDiscoveryContractTests(unittest.TestCase):
         )
         if result["ok"]:
             for kind, token in (("width", "m-ab12cd"), ("height", "m-ab12ce")):
+                if kind not in result["dimensions"]:
+                    continue
                 result["dimensions"][kind].update(
                     dimension_id=token, sketch_id="s-ab12cd"
                 )
         return result
+
+    def test_explicit_single_width_discovery(self):
+        fixture = self.fixture()
+        fixture.displays = [fixture.display(fixture.parameters["width"], 11)]
+        fixture.failed("DimensionNotFound")
+        result, handles = native_fixtures.discovery.discover_rectangle_dimensions_windows_with_handles(
+            app=fixture.app, document=fixture.document, sketch_feature=fixture.feature,
+            width_only=True,
+        )
+        self.assertEqual(set(handles), {"width"})
+        reply = self.wire(result)
+        validate_operation_result("dimension.discover-rectangle", reply)
+        del reply["width_only"]
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("dimension.discover-rectangle", reply)
+
+    def test_width_anchor_requires_explicit_write_context(self):
+        args = build_parser().parse_args(
+            ["dimension", "discover-rectangle", "s-ab12cd", "--width-only"]
+        )
+        self.assertTrue(_typed_operation(args)[1]["width_only"])
+        params = dict(dimension_id="m-ab12cd", value_mm=12, width_anchor="left")
+        context = dict(document_id="d-ab12cd", expected_update_stamp=0, lease_id="l-abcdef123456")
+        args = build_parser().parse_args([
+            "dimension", "set", "m-ab12cd", "--value-mm", "12", "--width-anchor", "left",
+            "--document", context["document_id"], "--if-update-stamp", "0", "--lease", context["lease_id"],
+        ])
+        self.assertEqual(_typed_operation(args)[1], params)
+        validate_operation_request("dimension.set", params, **context)
+        for bad in (dict(document_id="active"), dict(lease_id="foreign"), dict(expected_update_stamp=True)):
+            with self.assertRaises(ValueError):
+                validate_operation_request("dimension.set", params, **{**context, **bad})
+        for key in context:
+            with self.assertRaises(ValueError):
+                validate_operation_request("dimension.set", params, **{**context, key: None})
 
     def test_read_policy_cli_and_selector_before_position(self):
         spec = OPERATION_CATALOG["dimension.discover-rectangle"]

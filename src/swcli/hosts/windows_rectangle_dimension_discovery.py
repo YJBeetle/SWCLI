@@ -23,7 +23,7 @@ from .windows_linear_dimensions import inspect_rectangle_dimension_windows
 from .windows_rectangle_dimensions import _observe, _verify
 
 
-def _pair(app: Any, feature: Any) -> Dict[str, Any]:
+def _pair(app: Any, feature: Any, width_only: bool = False) -> Dict[str, Any]:
     candidates: Dict[str, list[Any]] = {"width": [], "height": []}
     for display in _displays(app, feature):
         kind = {11: "width", 12: "height"}.get(_integer(display, "Type2"))
@@ -50,6 +50,11 @@ def _pair(app: Any, feature: Any) -> Dict[str, Any]:
             _same_dimension(app, previous, native) for previous in candidates[kind]
         ):
             candidates[kind].append(native)
+    if width_only:
+        if len(candidates["width"]) != 1:
+            raise _DimensionError("DimensionAmbiguous" if candidates["width"] else "DimensionNotFound",
+                                  "expected one observable width")
+        return {"width": candidates["width"][0]}
     if any(not items for items in candidates.values()):
         raise _DimensionError(
             "DimensionNotFound",
@@ -70,9 +75,9 @@ def _pair(app: Any, feature: Any) -> Dict[str, Any]:
 
 
 def discover_rectangle_dimensions_windows_with_handles(
-    *, app: Any, document: Any, sketch_feature: Any
+    *, app: Any, document: Any, sketch_feature: Any, width_only: bool = False
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Recover both exact handles only after complete, unchanged native reads.
+    """Recover requested handles only after complete, unchanged native reads.
 
     Controls (driven/read-only/equation/design-table) are observed, not removed.
     A failed read retains partial diagnostic evidence but publishes no handles.
@@ -91,7 +96,9 @@ def discover_rectangle_dimensions_windows_with_handles(
         result["observation"] = {"before": before, "unchanged": False}
         feature, sketch = _profile(app, document, sketch_feature)
         original = _observe(sketch)
-        pair = _pair(app, feature)
+        pair = _pair(app, feature, width_only)
+        if width_only:
+            result["width_only"] = True
         result.update(dimensions={}, inspections={})
         for kind, native in pair.items():
             inspected = inspect_rectangle_dimension_windows(
