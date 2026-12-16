@@ -29,22 +29,42 @@ def load_publisher(path):
     return module
 
 
-def source_context(api, run_id, *, allow_running=False):
+def source_context(api, run_id, *, allow_running=False, main_tag=None):
     require(re.fullmatch(r"[1-9][0-9]*", str(run_id)), "Invalid original run ID")
     run_id = str(run_id)
     run = api.api("actions/runs/" + run_id)
     require(str(run.get("id")) == run_id and run.get("repository", {}).get("full_name") == REPOSITORY
-            and run.get("event") == "push" and run.get("path") == ".github/workflows/ci.yml"
-            and run.get("status") in (("completed", "in_progress") if allow_running else ("completed",)), "Original tag workflow is not complete/trusted")
-    tag = run.get("head_branch", "")
-    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?", tag), "Original run is not a version tag")
+            and run.get("path") == ".github/workflows/ci.yml", "Original tag workflow is not complete/trusted")
     commit = run.get("head_sha", "")
+    if main_tag is None:
+        require(run.get("event") == "push"
+                and run.get("status") in (("completed", "in_progress") if allow_running else ("completed",)),
+                "Original tag workflow is not complete/trusted")
+        tag = run.get("head_branch", "")
+        require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?", tag), "Original run is not a version tag")
+        required = JOBS
+    else:
+        # Only first attempts: a partial rerun can inherit a distribution from another attempt.
+        require(run.get("event") == "workflow_dispatch" and run.get("head_branch") == "main"
+                and run.get("head_repository", {}).get("full_name") == REPOSITORY
+                and run.get("status") == "completed" and run.get("conclusion") == "success"
+                and run.get("run_attempt") == 1 and commit == main_tag["commit"],
+                "Not a successful first-attempt main candidate for this commit")
+        tag = main_tag["tag"]
+        required = JOBS[1:]
     require(re.fullmatch(r"[0-9a-f]{40}", commit), "Invalid original source SHA")
     jobs = api.api("actions/runs/" + run_id + "/jobs?filter=latest&per_page=100")["jobs"]
-    for name in JOBS:
+    for name in required:
         selected = [job for job in jobs if job["name"] == name]
         require(len(selected) == 1 and selected[0].get("conclusion") == "success",
                 "Original required job did not pass: " + name)
+        if main_tag is not None:
+            require(selected[0].get("head_sha") == commit, "Candidate job source differs")
+    if main_tag is not None:
+        full = next(job for job in jobs if job["name"] == JOBS[-1])
+        markers = [step for step in full.get("steps", []) if step["name"] == "Verify main release candidate receipts"]
+        require(len(markers) == 1 and markers[0].get("conclusion") == "success",
+                "Missing main full-plan verification")
     workflow_attempt = int(run["run_attempt"])
     rows = api.api("actions/runs/" + run_id + "/artifacts?per_page=100")["artifacts"]
     # A publish-only rerun relabels inherited jobs with the new run_attempt
@@ -77,6 +97,9 @@ def source_context(api, run_id, *, allow_running=False):
                 and isinstance(row.get("id"), int) and row["id"] > 0
                 and re.fullmatch(r"sha256:[0-9a-f]{64}", row.get("digest", "")),
                 "Original artifact source/digest is invalid: " + name)
+        if main_tag is not None:
+            require(str(row["workflow_run"].get("id")) == run_id and row.get("size_in_bytes", 0) > 0,
+                    "Candidate artifact run or size mismatch")
         artifacts[key] = {field: row[field] for field in ("id", "name", "digest", "size_in_bytes")}
     return {"repository": REPOSITORY, "run_id": run_id, "run_attempt": attempt, "workflow_attempt": workflow_attempt,
             "tag": tag, "version": tag[1:], "commit": commit, "artifacts": artifacts}

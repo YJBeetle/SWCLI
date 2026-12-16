@@ -192,6 +192,12 @@ jobs:
         run: python scripts/ci/validate-ci-dispatch.py
 
   tag-policy:
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      source: ${{ steps.candidate.outputs.source }}
+      pin: ${{ steps.candidate.outputs.pin }}
     name: Validate release tag before private native runtime
     if: ${{ github.repository == 'YJBeetle/SWCLI' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted }}
     runs-on: ubuntu-latest
@@ -207,6 +213,11 @@ jobs:
           python-version: "3.14"
       - name: Require version match and main ancestry
         run: python scripts/ci/tag-release.py check-tag
+      - name: Look for an identical verified main candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci/tag-release.py select-main
 
   test:
     needs: [native-profile, dispatch-policy]
@@ -418,7 +429,7 @@ jobs:
   solidworks-e2e:
     name: ${{ needs.native-profile.outputs.profile == 'assembly-targets-readonly-public' && 'assembly-targets-readonly-public (CLI SDK MCP)' || inputs.units_write_calibration && inputs.units_public_acceptance && 'Public finite units write acceptance' || inputs.units_write_calibration && 'Private finite units write calibration' || inputs.units_calibration && inputs.units_public_acceptance && 'Public units read/CAS acceptance' || inputs.units_calibration && 'Bounded units read/CAS calibration' || needs.native-profile.outputs.profile == 'native_topology_targeted' && 'Targeted topology reference verification' || inputs.image_quality_public_acceptance && 'Public document Image Quality acceptance' || inputs.image_quality_calibration && 'Internal Document Image Quality calibration' || inputs.line_font_public && 'Public drawing Line Font acceptance' || inputs.line_font_calibration && 'Internal drawing Line Font calibration' || inputs.stl_options_public && 'Public isolated STL options acceptance (bounded scope)' || inputs.stl_options_targeted && 'Isolated STL options calibration (not full acceptance)' || needs.native-profile.outputs.profile == 'tolerances-public' && 'Public document tolerance acceptance' || needs.native-profile.outputs.profile == 'tolerances-calibration' && 'Internal document tolerance calibration' || inputs.native_revolve_public && 'Bounded revolve public CLI acceptance' || inputs.native_revolve_calibration && 'Internal bounded revolve calibration' || 'Complete SOLIDWORKS functional verification' }}
     needs: [test, package, tag-policy, native-profile, units-route]
-    if: ${{ always() && github.repository == 'YJBeetle/SWCLI' && needs.native-profile.result == 'success' && needs.test.result == 'success' && needs.package.result == 'success' && (github.event_name != 'workflow_dispatch' || needs.units-route.result == 'success') && ((github.event_name == 'workflow_dispatch' && needs.native-profile.outputs.profile == 'assembly-targets-readonly-public' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.units_calibration && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && needs.native-profile.outputs.profile == 'native_topology_targeted' && !inputs.native_full && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'full' || (github.ref == 'refs/heads/codex/docprops-tolerances' && (needs.native-profile.outputs.profile == 'tolerances-public' || needs.native-profile.outputs.profile == 'tolerances-calibration')))) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'image_quality_calibration' || needs.native-profile.outputs.profile == 'image_quality_public_acceptance')) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'line_font_public' || needs.native-profile.outputs.profile == 'line_font_calibration')) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'stl_options_public' || needs.native-profile.outputs.profile == 'stl_options_targeted')) || (github.event_name == 'workflow_dispatch' && (inputs.native_revolve_calibration || inputs.native_revolve_public) && github.ref == 'refs/heads/codex/swcli-revolve-feature') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.tag-policy.result == 'success')) }}
+    if: ${{ always() && github.repository == 'YJBeetle/SWCLI' && needs.native-profile.result == 'success' && needs.test.result == 'success' && needs.package.result == 'success' && (github.event_name != 'workflow_dispatch' || needs.units-route.result == 'success') && ((github.event_name == 'workflow_dispatch' && needs.native-profile.outputs.profile == 'assembly-targets-readonly-public' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.units_calibration && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && needs.native-profile.outputs.profile == 'native_topology_targeted' && !inputs.native_full && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'full' || (github.ref == 'refs/heads/codex/docprops-tolerances' && (needs.native-profile.outputs.profile == 'tolerances-public' || needs.native-profile.outputs.profile == 'tolerances-calibration')))) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'image_quality_calibration' || needs.native-profile.outputs.profile == 'image_quality_public_acceptance')) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'line_font_public' || needs.native-profile.outputs.profile == 'line_font_calibration')) || (github.event_name == 'workflow_dispatch' && (needs.native-profile.outputs.profile == 'stl_options_public' || needs.native-profile.outputs.profile == 'stl_options_targeted')) || (github.event_name == 'workflow_dispatch' && (inputs.native_revolve_calibration || inputs.native_revolve_public) && github.ref == 'refs/heads/codex/swcli-revolve-feature') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.tag-policy.result == 'success' && needs.tag-policy.outputs.source == '')) }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -991,6 +1002,11 @@ jobs:
             --summary "$env:RUNNER_TEMP\swcli-test-summary\summary.json" `
             --backup-dir "$env:RUNNER_TEMP\swcli-journal-originals"
 
+      - name: Verify main release candidate receipts
+        if: ${{ success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.native_full && inputs.main_acceptance == 'none' && needs.native-profile.outputs.profile == 'full' }}
+        shell: powershell
+        run: python -I scripts/ci/tag-release.py verify-main --evidence "$env:SWCLI_SMOKE_ROOT"
+
       - name: Upload SWCLI-generated smoke evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -1449,7 +1465,10 @@ jobs:
     # The manual-only units route is skipped on tags. Require the direct
     # release dependencies to succeed without inheriting the implicit
     # success() check on that optional ancestor.
-    if: ${{ !cancelled() && github.repository == 'YJBeetle/SWCLI' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.tag-policy.result == 'success' && needs.test.result == 'success' && needs.package.result == 'success' && needs.solidworks-e2e.result == 'success' }}
+    if: ${{ !cancelled() && github.repository == 'YJBeetle/SWCLI' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.tag-policy.result == 'success' && needs.test.result == 'success' && needs.package.result == 'success' && ((needs.solidworks-e2e.result == 'success' && needs.tag-policy.outputs.source == '') || (needs.solidworks-e2e.result == 'skipped' && needs.tag-policy.outputs.source != '' && needs.tag-policy.outputs.pin != '')) }}
+    env:
+      SWCLI_MAIN_RUN: ${{ needs.tag-policy.outputs.source }}
+      SWCLI_MAIN_PIN: ${{ needs.tag-policy.outputs.pin }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1470,15 +1489,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/ci/tag-release.py resolve-artifacts
-      - name: Download original distributions from this run
+      - name: Download original verified distributions
         uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.release-source.outputs.source }}
           artifact-ids: ${{ steps.release-source.outputs.dist_id }}
           path: ${{ runner.temp }}/release-dist
           digest-mismatch: error
-      - name: Download original native receipts from this run
+      - name: Download original verified native receipts
         uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.release-source.outputs.source }}
           artifact-ids: ${{ steps.release-source.outputs.native_id }}
           path: ${{ runner.temp }}/release-native
           digest-mismatch: error

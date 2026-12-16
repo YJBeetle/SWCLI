@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · 标签复用主线完整验证（本地候选）
+
+基于 `bff9bccc`，分支 `codex/reuse-native-release`。仅改[发布流程](tag-releases.md)，不改变 0.3.0 的发布任务。主线完整运行先核验回执，标签匹配同一提交时使用主线原包及原生证据，下载前后核验来源。无匹配走标签完整验证。旧 #1072 回放通过 25 份回执校验，因缺少新步骤按预期未入选。跨运行下载及发布尚未在 GitHub 实跑。
+
 ## 2026-12-16 · 0.3.0 发版准备
 
 [变更说明](releases/v0.3.0.md)基于主线 `93196cad`。与 v0.2.10 对比，生成 SDK 操作由 140 增至 190，原操作均保留。此数包含只读检查和限定样件的操作。主线[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49617326373)和[完整 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49617401222)均针对版本调整前的提交。版本准备不创建标签，不发布，最终发布需另核源版本、分发包与原生验证结果。

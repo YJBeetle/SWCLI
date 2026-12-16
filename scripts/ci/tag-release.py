@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish original same-run packages only after trusted-tag and native evidence checks."""
+"""Publish original verified packages only after trusted-tag and native evidence checks."""
 import argparse
 import ast
 import base64
@@ -240,6 +240,11 @@ def prepare(root, dist, evidence, output, env, artifacts=None):
                   "packages": {p.name: sha256(p) for p in packages}, "native_receipts": native,
                   "native_verified": True, "public_download_verified": False,
                   "public_download_note": "The release job separately verifies anonymous downloads after publication."}
+    if env.get("SWCLI_MAIN_RUN"):
+        provenance["verification_source"] = {
+            "run_id": env["SWCLI_MAIN_RUN"], "run_attempt": 1, "ref": "refs/heads/main",
+            "event": "workflow_dispatch", "context_sha256": env["SWCLI_MAIN_PIN"],
+        }
     (output / "provenance.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     assets = sorted(output.iterdir())
     (output / "SHA256SUMS").write_text("".join(sha256(p) + "  " + p.name + "\n" for p in assets), encoding="utf-8")
@@ -296,16 +301,56 @@ class GitHub:
             return response.read()
 
 
-def verify_run_artifacts(api, env):
+def load_selector():
+    spec = importlib.util.spec_from_file_location("release_recovery_selector", Path(__file__).with_name("recover-release.py"))
+    selector = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(selector)
+    return selector
+
+
+def fingerprint(context):
+    return hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
+
+
+def find_candidate(api, tag):
+    selector = load_selector()
+    path = ("actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch"
+            "&status=success&per_page=10&head_sha=" + tag["commit"])
+    for row in api.api(path)["workflow_runs"]:
+        try:
+            return selector.source_context(api, row["id"], main_tag=tag)
+        except RuntimeError as exc:
+            print("Skipping main run", row["id"], str(exc)[:180])
+    return None
+
+
+def release_source(api, env, tag):
+    source = env.get("SWCLI_MAIN_RUN")
+    if not source:
+        require(not env.get("SWCLI_MAIN_PIN"), "Incomplete candidate selection")
+        return env["GITHUB_RUN_ID"], verify_run_artifacts(api, env)
+    run = check_publishing_run(api, env)
+    require(run.get("path") == ".github/workflows/ci.yml" and run.get("head_branch") == tag["tag"],
+            "Unexpected publishing workflow or tag")
+    context = load_selector().source_context(api, source, main_tag=tag)
+    require(fingerprint(context) == env.get("SWCLI_MAIN_PIN"), "Main candidate changed after selection")
+    return source, {item["name"]: item for item in context["artifacts"].values()}
+
+
+def check_publishing_run(api, env):
     run_id = env["GITHUB_RUN_ID"]
     run = api.api("actions/runs/" + run_id)
     require(run.get("head_sha") == env["GITHUB_SHA"] and run.get("event") == "push"
             and run.get("repository", {}).get("full_name") == REPOSITORY
             and str(run.get("run_attempt")) == env["GITHUB_RUN_ATTEMPT"],
             "Workflow source/run attempt differs from release")
-    spec = importlib.util.spec_from_file_location("release_recovery_selector", Path(__file__).with_name("recover-release.py"))
-    selector = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(selector)
+    return run
+
+
+def verify_run_artifacts(api, env):
+    check_publishing_run(api, env)
+    run_id = env["GITHUB_RUN_ID"]
+    selector = load_selector()
     try:
         context = selector.source_context(api, run_id, allow_running=True)
     except RuntimeError as exc:
@@ -359,7 +404,7 @@ def publish(output, api):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("check-tag", "resolve-artifacts", "release"))
+    parser.add_argument("mode", choices=("check-tag", "select-main", "verify-main", "resolve-artifacts", "release"))
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--dist", type=Path)
     parser.add_argument("--evidence", type=Path)
@@ -367,17 +412,35 @@ def main():
     args = parser.parse_args()
     if args.mode == "check-tag":
         print(json.dumps(validate_tag(args.root, os.environ)))
+    elif args.mode == "verify-main":
+        version = source_version((args.root / "src/swcli/__init__.py").read_text(encoding="utf-8"))
+        print("Verified native receipts:", len(verify_native(args.evidence, version)))
+    elif args.mode == "select-main":
+        tag = validate_tag(args.root, os.environ)
+        try:
+            context = find_candidate(GitHub(), tag)
+        except RuntimeError:
+            print("Candidate lookup unavailable; using tag-native verification")
+            return
+        if context:
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                print("source=" + context["run_id"], file=output)
+                print("pin=" + fingerprint(context), file=output)
+            print("Using complete main verification from run", context["run_id"])
+        else:
+            print("No eligible main verification; using tag-native verification")
     elif args.mode == "resolve-artifacts":
-        validate_tag(args.root, os.environ)
-        artifacts = verify_run_artifacts(GitHub(), os.environ)
+        tag = validate_tag(args.root, os.environ)
+        source, artifacts = release_source(GitHub(), os.environ, tag)
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("source=" + source, file=output)
             for name, item in artifacts.items():
                 key = "dist_id" if name == "swcli-dist" else "native_id"
                 output.write(key + "=" + str(item["id"]) + "\n")
     else:
         require(args.dist and args.evidence and args.output, "Release paths are required")
         api = GitHub()
-        artifacts = verify_run_artifacts(api, os.environ)
+        _, artifacts = release_source(api, os.environ, validate_tag(args.root, os.environ))
         prepare(args.root, args.dist, args.evidence, args.output, os.environ, artifacts)
         print(json.dumps(publish(args.output, api), indent=2))
 
