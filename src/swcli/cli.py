@@ -993,6 +993,11 @@ def build_parser() -> argparse.ArgumentParser:
     rectangle_discover_parser.add_argument("sketch_id")
     rectangle_discover_parser.add_argument("--width-only", action="store_true",
                                            help="recover a single width without requiring a height")
+    for role in ("width", "height"):
+        rectangle_discover_parser.add_argument(
+            f"--target-{role}-mm", type=float,
+            help="check both proposed dimensions before editing (supply both targets)",
+        )
     add_document_selector(rectangle_discover_parser)
     rectangle_discover_parser.add_argument(
         "--json", action="store_true", dest="as_json"
@@ -2071,8 +2076,12 @@ def _typed_operation(
         )
         if args.dimension_command == "set-circle-position":
             parameters.update(axis=args.axis, value_mm=args.value_mm)
-        if args.dimension_command == "discover-rectangle" and args.width_only:
-            parameters["width_only"] = True
+        if args.dimension_command == "discover-rectangle":
+            if args.width_only:
+                parameters["width_only"] = True
+            for key in ("target_width_mm", "target_height_mm"):
+                if getattr(args, key) is not None:
+                    parameters[key] = getattr(args, key)
         if args.dimension_command == "set":
             parameters["value_mm"] = args.value_mm
             if args.height_anchor is not None:

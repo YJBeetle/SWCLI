@@ -4257,6 +4257,14 @@ class _DimensionDiscoverRectangleParametersRequired(TypedDict):
 
 class DimensionDiscoverRectangleParameters(_DimensionDiscoverRectangleParametersRequired, total=False):
     width_only: bool
+    target_width_mm: float
+    target_height_mm: float
+
+
+class DimensionDiscoverRectangleResultPreflight(TypedDict):
+    target_width_mm: float
+    target_height_mm: float
+    solver_verified: Literal[False]
 
 
 class DimensionDiscoverRectangleResultInspectionsWidthDimension(TypedDict, total=False):
@@ -4351,6 +4359,7 @@ class DimensionDiscoverRectangleResult(_DimensionDiscoverRectangleResultRequired
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    preflight: DimensionDiscoverRectangleResultPreflight
     width_only: Literal[True]
     sketch_id: str
     dimensions: SketchDimensionRectangleResultDimensions

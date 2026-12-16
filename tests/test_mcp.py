@@ -55,6 +55,14 @@ class MCPBridgeTests(unittest.TestCase):
         self.bridge=DaemonBridge(session_id="agent-1")
         transport=mock.patch("swcli.mcp.call_daemon",return_value=response());self.call=transport.start();self.addCleanup(transport.stop)
 
+    def test_rectangle_pair_preflight(self):
+        op = "dimension.discover-rectangle"
+        params = dict(sketch_id="s-ab12cd", target_width_mm=12, target_height_mm=9)
+        args = dict(operation=op, parameters=params, document_id="d-ab12cd", expected_update_stamp=7)
+        self.assertTrue(self.bridge.call("execute", args)["success"])
+        self.assertEqual(self.call.call_args.args, (op, params))
+        self.assertEqual(self.call.call_args.kwargs["expected_update_stamp"], 7)
+
     def test_small_stable_tool_contract_and_shared_context(self):
         tools=tool_definitions()
         self.assertEqual([t["name"] for t in tools],["status","daemon_start","daemon_stop","capabilities","execute","batch_check"])

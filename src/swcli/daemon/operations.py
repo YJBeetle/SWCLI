@@ -2449,6 +2449,7 @@ def dimension_discover_rectangle(
     result, handles = discover_rectangle_dimensions_windows_with_handles(
         app=context.app, document=context.entry.document, sketch_feature=feature,
         **({"width_only": True} if width_only else {}),
+        **{key: values[key] for key in ("target_width_mm", "target_height_mm") if key in values},
     )
     result.update(action="dimension.discover-rectangle", sketch_id=sketch_id)
     for descriptor in result.get("dimensions", {}).values():
@@ -2458,6 +2459,10 @@ def dimension_discover_rectangle(
         result, context.documents, context.entry, session_id=context.session_id
     )
     if result.get("ok") is True:
+        targets = {key: values[key] for key in ("target_width_mm", "target_height_mm") if key in values}
+        expected = dict(targets, solver_verified=False) if targets else None
+        if result.get("preflight") != expected:
+            raise OperationResultInvalid("dimension.discover-rectangle: mismatched preflight targets")
         validate_rectangle_discovery_observation(result)
         roles = ("width",) if width_only else ("width", "height")
         if set(result["dimensions"]) != set(roles) or any(handles.get(k) is None for k in roles):

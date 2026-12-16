@@ -166,6 +166,18 @@ def inspect_rectangle_dimension_windows(
     return result
 
 
+def _check_linear_target(value_mm: float) -> None:
+    if (
+        not _positive_length(value_mm)
+        or value_mm <= 2 * _TOLERANCE_MM
+        or math.ulp(value_mm) > _TOLERANCE_MM
+    ):
+        raise _DimensionError(
+            "InvalidArgument",
+            "a bound width/height needs a positive, resolvable value_mm",
+        )
+
+
 def set_rectangle_dimension_windows(
     *,
     app: Any,
@@ -193,15 +205,9 @@ def set_rectangle_dimension_windows(
             if kind != "width" or width_anchor not in ("center", "left", "right"):
                 raise _DimensionError("InvalidArgument", "invalid rectangle width anchor")
             result["width_anchor"] = width_anchor
-        if kind not in ("width", "height") or (
-            not _positive_length(value_mm)
-            or value_mm <= 2 * _TOLERANCE_MM
-            or math.ulp(value_mm) > _TOLERANCE_MM
-        ):
-            raise _DimensionError(
-                "InvalidArgument",
-                "a bound width/height needs a positive, resolvable value_mm",
-            )
+        if kind not in ("width", "height"):
+            raise _DimensionError("InvalidArgument", "invalid rectangle dimension role")
+        _check_linear_target(value_mm)
         result["value_mm"] = value_mm
         if (
             _com_value(_com_value(document, "SketchManager"), "ActiveSketch")

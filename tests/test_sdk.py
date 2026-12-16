@@ -39,6 +39,14 @@ def inspected():
 
 
 class GeneratedSDKTests(unittest.TestCase):
+    def test_rectangle_pair_preflight(self):
+        client = Client()
+        params = dict(sketch_id="s-ab12cd", target_width_mm=12, target_height_mm=9)
+        with patch.object(client, "_execute") as execute:
+            client.dimension.discover_rectangle(**params, document_id="d-ab12cd", expected_update_stamp=7)
+            self.assertEqual(execute.call_args.args, ("dimension.discover-rectangle", params))
+            self.assertEqual(execute.call_args.kwargs["expected_update_stamp"], 7)
+
     def test_rectangle_width_options_are_explicit(self):
         client = Client()
         with patch.object(client, "_execute") as execute:

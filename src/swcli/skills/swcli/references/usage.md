@@ -555,6 +555,15 @@ display chain is not proof of absent dimensions. Do not create replacements or
 guess names. Reads may observe a leased background document, but discovered
 handles do not grant modification authority or bypass lease/stamp guards.
 
+For a proposed width and height, call `dimension discover-rectangle` with both
+`--target-width-mm` and `--target-height-mm`, an explicit `--document` and
+`--if-update-stamp`. SDK and MCP use `target_width_mm` and `target_height_mm`.
+Omit `--width-only`. Check both returned preflight targets before taking a
+lease. This checks current driving controls and numeric resolution without
+solving. Use the returned IDs and a fresh stamp for each sequential write.
+A later solver failure can leave the first edit applied. Stop and inspect
+before deciding how to proceed.
+
 ## Read and edit file metadata
 
 The metadata commands operate on the selected open SOLIDWORKS document.

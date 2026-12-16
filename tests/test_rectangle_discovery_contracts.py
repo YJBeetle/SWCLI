@@ -46,6 +46,54 @@ class RectangleDiscoveryContractTests(unittest.TestCase):
                 )
         return result
 
+    def test_preflight_pair_context_and_cli(self):
+        ctx = dict(document_id="d-ab12cd", expected_update_stamp=10)
+        args = build_parser().parse_args([
+            "dimension", "discover-rectangle", "s-ab12cd", "--target-width-mm", "12",
+            "--target-height-mm", "9", "--document", "d-ab12cd", "--if-update-stamp", "10",
+        ])
+        op, params = _typed_operation(args)[:2]
+        self.assertEqual(params, dict(sketch_id="s-ab12cd", target_width_mm=12, target_height_mm=9))
+        validate_operation_request(op, params, **ctx)
+        for key in ctx:
+            with self.assertRaises(ValueError):
+                validate_operation_request(op, params, **{**ctx, key: None})
+        for bad in (dict(params, width_only=True), dict(params, target_height_mm=True),
+                    {"sketch_id": "s-ab12cd", "target_width_mm": 12},
+                    {"sketch_id": "s-ab12cd", "target_height_mm": 9}):
+            with self.assertRaises(ValueError):
+                validate_operation_request(op, bad, **ctx)
+
+    def test_preflight_blocks_whole_pair_before_exposing_either_id(self):
+        for member, value in (("DrivenState", 1), ("ReadOnly", 1), ("IsDesignTableDimension", True),
+                              ("IsOpenedReadOnly", True), ("IsOpenedViewOnly", True),
+                              ("target", 1e-7), ("target", 1e15), ("target", 9)):
+            with self.subTest(member=member, value=value):
+                f = self.fixture()
+                f.document.IsOpenedReadOnly = f.document.IsOpenedViewOnly = False
+                if member != "target":
+                    setattr(f.document if member.startswith("IsOpened") else f.parameters["height"], member, value)
+                result, handles = native_fixtures.discovery.discover_rectangle_dimensions_windows_with_handles(
+                    app=f.app, document=f.document, sketch_feature=f.feature,
+                    target_width_mm=12, target_height_mm=value if member == "target" else 9,
+                )
+                for mutation in f.mutations:
+                    mutation.assert_not_called()
+                self.assertTrue(result["observation"]["unchanged"])
+                self.assertEqual(result["ok"], member == "target" and value == 9, result.get("error"))
+                validate_operation_result("dimension.discover-rectangle", self.wire(result))
+                if result["ok"]:
+                    self.assertEqual(set(handles), {"width", "height"})
+                    self.assertFalse(result["preflight"]["solver_verified"])
+                    for change in ({"solver_verified": True}, {"target_height_mm": 1e15}):
+                        reply = self.wire(result)
+                        reply["preflight"].update(change)
+                        with self.assertRaises(OperationResultInvalid):
+                            validate_operation_result("dimension.discover-rectangle", reply)
+                else:
+                    self.assertEqual(handles, {})
+                    self.assertNotIn("preflight", result)
+
     def test_explicit_single_width_discovery(self):
         fixture = self.fixture()
         fixture.displays = [fixture.display(fixture.parameters["width"], 11)]
@@ -228,6 +276,19 @@ class RectangleDiscoveryOperationTests(unittest.TestCase):
 
     def call(self, **context):
         return self.fixture.call("dimension.discover-rectangle", self.values, **context)
+
+    @mock.patch.object(operations, "discover_rectangle_dimensions_windows_with_handles")
+    def test_missing_or_different_plan_never_registers_ids(self, discover):
+        self.values.update(target_width_mm=12, target_height_mm=9)
+        for wrong in (None, dict(target_width_mm=12, target_height_mm=8, solver_verified=False)):
+            result = deepcopy(self.native_result)
+            if wrong:
+                result["preflight"] = wrong
+            discover.return_value = result, self.handles
+            with mock.patch.object(self.fixture.registry, "register_dimension") as register:
+                with self.assertRaises(OperationResultInvalid):
+                    self.call(expected_update_stamp=10)
+                register.assert_not_called()
 
     @mock.patch.object(operations, "discover_rectangle_dimensions_windows_with_handles")
     def test_observer_reads_leased_background_and_reuses_exact_pair_without_activation(

@@ -490,12 +490,16 @@ class DimensionOperations:
         return cast("Response[models.DimensionDiscoverDiameterResult]", self._client._execute('dimension.discover-diameter', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def discover_rectangle(self, *, sketch_id: str, width_only: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DimensionDiscoverRectangleResult]:
+    def discover_rectangle(self, *, sketch_id: str, width_only: Union[bool, Unset] = UNSET, target_width_mm: Union[float, Unset] = UNSET, target_height_mm: Union[float, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.DimensionDiscoverRectangleResult]:
         """dimension.discover-rectangle; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['sketch_id'] = sketch_id
         if width_only is not UNSET:
             parameters['width_only'] = width_only
+        if target_width_mm is not UNSET:
+            parameters['target_width_mm'] = target_width_mm
+        if target_height_mm is not UNSET:
+            parameters['target_height_mm'] = target_height_mm
         return cast("Response[models.DimensionDiscoverRectangleResult]", self._client._execute('dimension.discover-rectangle', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 

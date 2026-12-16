@@ -8,7 +8,7 @@ the adapter never changes display preferences or activates/edits the document.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from .windows import _com_value
 from .windows_dimension_discovery import _displays, _profile, _state
@@ -16,10 +16,11 @@ from .windows_dimensions import (
     _DimensionError,
     _failure,
     _integer,
+    _require_writable,
     _same,
     _same_dimension,
 )
-from .windows_linear_dimensions import inspect_rectangle_dimension_windows
+from .windows_linear_dimensions import _check_linear_target, inspect_rectangle_dimension_windows
 from .windows_rectangle_dimensions import _observe, _verify
 
 
@@ -75,7 +76,8 @@ def _pair(app: Any, feature: Any, width_only: bool = False) -> Dict[str, Any]:
 
 
 def discover_rectangle_dimensions_windows_with_handles(
-    *, app: Any, document: Any, sketch_feature: Any, width_only: bool = False
+    *, app: Any, document: Any, sketch_feature: Any, width_only: bool = False,
+    target_width_mm: Optional[float] = None, target_height_mm: Optional[float] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Recover requested handles only after complete, unchanged native reads.
 
@@ -127,6 +129,22 @@ def discover_rectangle_dimensions_windows_with_handles(
                     "DimensionVerificationFailed",
                     "native linear value and rectangle geometry disagree",
                 )
+        if "error" not in result and (target_width_mm is not None or target_height_mm is not None):
+            if width_only or target_width_mm is None or target_height_mm is None:
+                raise _DimensionError("InvalidArgument", "both rectangle targets are required")
+            if (before["editing"] or _com_value(document, "IsOpenedReadOnly") is not False
+                    or _com_value(document, "IsOpenedViewOnly") is not False):
+                raise _DimensionError("DimensionNotWritable", "finish editing and open the part for writing")
+            for role, target in (("width", target_width_mm), ("height", target_height_mm)):
+                inspected = result["inspections"][role]
+                try:
+                    _check_linear_target(target)
+                    _require_writable(inspected["dimension"], inspected["equation_control"],
+                                      inspected["design_table_controlled"])
+                except _DimensionError as exc:
+                    raise _DimensionError(exc.code, f"{role}: {exc}") from exc
+            result["preflight"] = {"target_width_mm": target_width_mm, "target_height_mm": target_height_mm,
+                                   "solver_verified": False}
         if "error" not in result:
             result.update(
                 geometry_verification=_verify(
@@ -172,6 +190,7 @@ def discover_rectangle_dimensions_windows_with_handles(
                 else:
                     _failure(result, exc)
     if "error" in result:
+        result.pop("preflight", None)
         return result, {}
     result["ok"] = True
     return result, pair

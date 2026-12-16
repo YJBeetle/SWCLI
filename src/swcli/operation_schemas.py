@@ -973,7 +973,14 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "dimension.discover-rectangle": _operation(
         "dimension.discover-rectangle",
-        {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$"), "width_only": _boolean()},
+        {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$"), "width_only": _boolean(),
+         "target_width_mm": _number(exclusiveMinimum=0),
+         "target_height_mm": _number(exclusiveMinimum=0)},
+        parameter_conditions=[{
+            "if": {"anyOf": [{"required": [key]} for key in ("target_width_mm", "target_height_mm")]},
+            "then": {"required": ["target_width_mm", "target_height_mm"],
+                     "properties": {"width_only": {"const": False}}},
+        }],
         required=("sketch_id",),
         **_DOCUMENT_READ_CONTEXT,
     ),
@@ -1841,6 +1848,13 @@ def validate_operation_request(
         assembly_reference_contracts.decode_snapshot(parameters["reference"])
     if operation == COMPARE:
         decode_snapshot(parameters["reference"])
+    if operation == "dimension.discover-rectangle" and (
+        "target_width_mm" in parameters or "target_height_mm" in parameters
+    ):
+        if (type(document_id) is not str or not fullmatch(r"d-[a-z0-9]{6}", document_id)
+                or type(expected_update_stamp) is not int or expected_update_stamp < 0
+                or parameters.get("width_only") or not {"target_width_mm", "target_height_mm"} <= parameters.keys()):
+            raise ValueError("rectangle preflight requires both targets, explicit document and update stamp")
     if operation == "dimension.set" and ("width_anchor" in parameters or "height_anchor" in parameters):
         if "width_anchor" in parameters and "height_anchor" in parameters:
             raise ValueError("specify only one rectangle anchor")

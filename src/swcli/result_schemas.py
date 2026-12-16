@@ -6,6 +6,7 @@ from . import sweep_cut
 from copy import deepcopy
 from functools import lru_cache
 import json
+import math
 from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
 from . import circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
@@ -2024,6 +2025,11 @@ _RESULT_FIELDS["dimension.discover-diameter"] = (
 )
 _RESULT_FIELDS["dimension.discover-rectangle"] = (
     {
+        "preflight": _object({
+            "target_width_mm": {"type": "number", "exclusiveMinimum": 0.000002},
+            "target_height_mm": {"type": "number", "exclusiveMinimum": 0.000002},
+            "solver_verified": {"const": False},
+        }, ("target_width_mm", "target_height_mm", "solver_verified")),
         "width_only": {"const": True},
         "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
         "dimensions": _LINEAR_PAIR,
@@ -3502,6 +3508,14 @@ def validate_rectangle_creation_observation(result: Dict[str, Any]) -> None:
 
 
 def _validate_rectangle_discovery(result):
+    if "preflight" in result:
+        if (not result["ok"] or result.get("width_only") or result["editing"]
+                or any(math.ulp(result["preflight"][key]) > 1e-6
+                       for key in ("target_width_mm", "target_height_mm"))
+                or any(item["dimension"]["driven_state"] != 2 or item["dimension"]["read_only"]
+                       or item["design_table_controlled"] or item["equation_control"]["controlled"]
+                       for item in result["inspections"].values())):
+            raise OperationResultInvalid("dimension.discover-rectangle: inconsistent preflight")
     if result["ok"] is not True:
         return
     observation, geometry = result["observation"], result["geometry_verification"]
