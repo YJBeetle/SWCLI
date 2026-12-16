@@ -379,3 +379,60 @@ class DocumentUnitsTests(unittest.TestCase):
         ))
         args = build_parser().parse_args(["document", "units", "--document", self.entry.document_id, "--json"])
         self.assertEqual(_typed_operation(args), ("document.units", {}, True, self.entry.document_id, None, None))
+
+
+class SheetSketchUnitsTests(unittest.TestCase):
+    def fixture(self):
+        f = DocumentUnitsTests()
+        f.setUp()
+        doc = f.document
+        f.app.ActiveDoc = doc
+        doc.GetType = lambda: 3
+        doc.IsDetailingMode = False
+        doc.GetEditSheet = True
+        doc.ActiveDrawingView = None
+        doc.SelectionManager = SimpleNamespace(GetSelectedObjectCount2=lambda mark: 0)
+        doc.SketchManager.ActiveSketch = object()
+        doc.GetFirstView = SimpleNamespace(Type=1, GetSketch=doc.SketchManager.ActiveSketch)
+        doc.GetCurrentSheet = SimpleNamespace(GetTemplateSketch=object())
+        f.documents = DocumentRegistry(f.app)
+        f.entry = f.documents.register(doc)
+        f.lease = f.documents.acquire_lease(f.entry, session_id="writer", ttl_seconds=60)
+        return f, doc
+
+    def test_sheet_identity_required(self):
+        f, doc = self.fixture()
+        r = f.operation("document.units-set", {"length_unit": "inch"})
+        self.assertTrue(r["ok"], r)
+        doc.SetUnits.assert_called_once()
+        for change in ("format", "model", "template", "foreign", "selected", "wrong_type", "detail"):
+            with self.subTest(change=change):
+                f, doc = self.fixture()
+                if change == "format":
+                    doc.GetEditSheet = False
+                elif change == "model":
+                    doc.ActiveDrawingView = object()
+                elif change == "template":
+                    doc.GetCurrentSheet.GetTemplateSketch = doc.SketchManager.ActiveSketch
+                elif change == "foreign":
+                    doc.GetFirstView.GetSketch = object()
+                elif change == "selected":
+                    doc.SelectionManager.GetSelectedObjectCount2 = lambda mark: 1
+                elif change == "detail":
+                    doc.IsDetailingMode = True
+                else:
+                    doc.GetFirstView.Type = True
+                r = f.operation("document.units-set", {"length_unit": "inch"})
+                self.assertFalse(r["ok"] or r["mutation"]["attempted"])
+                doc.SetUnits.assert_not_called()
+
+    def test_lost_sheet_after_setter_is_uncertain(self):
+        f, doc = self.fixture()
+        def change(*args):
+            f.apply_units(*args)
+            doc.GetEditSheet = False
+        doc.SetUnits.side_effect = change
+        r = f.operation("document.units-set", {"length_unit": "inch"})
+        self.assertFalse(r["ok"])
+        self.assertTrue(r["mutation"]["may_have_changed"])
+        doc.SetUnits.assert_called_once()

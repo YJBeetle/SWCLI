@@ -137,3 +137,16 @@ the existing CI adapters. This sample does not replace complete CI acceptance.
 Portable coverage passed the 1570-test core suite (21 skips) and the six new
 public-gate regression tests. Exact `0.1.0a17` is frozen for one final installed
 Windows full run and original CI package verification. It has not been released.
+
+## Drawing sheet sketch
+
+A drawing in sheet mode can expose its own sketch as the active sketch.
+For a non-empty active sketch, a display unit change requires the foreground
+drawing, sheet editing mode, no active model view, no selection and no detailing
+mode. The sketch must match the type 1 sheet view's sketch in both directions
+and be distinct from the template sketch. Check again after SetUnits. A failed
+postcondition reports a possible change and must not trigger a second write.
+
+The [linked drawing regression](../verification/linked-width.md) exercised a
+separate copy of the saved 12 mm result. Its inch display changed to millimetres
+with the original two-decimal profile retained. This changes display units only.

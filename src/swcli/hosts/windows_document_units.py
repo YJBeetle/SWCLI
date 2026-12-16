@@ -49,6 +49,26 @@ def _verify_edit_state(app: Any, document: Any, before: Any) -> None:
         raise RuntimeError("document edit state changed during length unit operation")
 
 
+def _check_sheet_sketch(app, document, edit):
+    """Only the active drawing's sheet sketch may be present during a unit change."""
+    from .windows_drawing_sheets import _check_navigation
+
+    if (_com_value(document, "GetType") != 3
+            or not _same(app, document, _com_value(app, "ActiveDoc"))
+            or _com_value(document, "IsDetailingMode") is not False):
+        raise ValueError("finish sketch editing before changing document units")
+    _check_navigation(app, document)
+    pseudo = _com_value(document, "GetFirstView")
+    kind = _com_value(pseudo, "Type")
+    own = _com_value(pseudo, "GetSketch")
+    template = _com_value(_com_value(document, "GetCurrentSheet"), "GetTemplateSketch")
+    if (type(kind) is not int or kind != 1 or own is None
+            or not _same(app, edit, own) or not _same(app, own, edit)
+            or (template is not None and (_same(app, edit, template) or _same(app, template, edit)))):
+        raise ValueError("cannot prove the active sketch belongs to the drawing sheet")
+    _verify_edit_state(app, document, edit)
+
+
 def read_document_units_windows(*, app: Any, document: Any) -> dict:
     result = {"ok": False, "action": "document.units"}
     try:
@@ -99,10 +119,14 @@ def set_document_units_windows(
         if native == desired:
             result.update(ok=True, before=before, units=before, changed=False)
             return result
-        if (edit is not None or before["length_unit"] not in LENGTH_UNITS
+        if (before["length_unit"] not in LENGTH_UNITS
                 or native["fraction_base"] != DECIMAL_FRACTION_BASE
                 or native["fraction_value"] not in (0, 8) or native["round_to_fraction"] != 0):
             raise ValueError("the current document length format is outside the supported decimal profile")
+        if edit is not None:
+            _check_sheet_sketch(app, document, edit)
+            _verify_metadata_state(app, document, state, foreground, changed=False, require_writable=True)
+            _require_writable(document)
         result["mutation"] = {"attempted": True, "may_have_changed": True}
         native_call("document-units", "IModelDoc2.SetUnits",
                     lambda: document.SetUnits(
@@ -111,6 +135,8 @@ def set_document_units_windows(
                         bool(desired["round_to_fraction"]),
                     ))
         post_setter_state = _state(document)
+        if edit is not None:
+            _check_sheet_sketch(app, document, edit)
         after = _read_units(document)
         if after["native_units"] != desired:
             raise RuntimeError("native document length units did not round-trip the requested values")
