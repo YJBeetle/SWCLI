@@ -97,6 +97,10 @@ def run(ctx, p):
             if edit:
                 require(frame == ticket[3] and _same(app, ticket[4], handle) and _same(app, ticket[5], sheet)
                         and time.monotonic() < ticket[2], "stale native view or sheet")
+                # Catch a late lock or revision change during native identity checks.
+                require(_get(handle, "PositionLocked") is False, "view became locked")
+                stamp = _get(drawing, "GetUpdateStamp")
+                require(type(stamp) is int and stamp == ctx.expected_update_stamp, "drawing stamp changed")
                 live()
                 require(time.monotonic() < ticket[2], "expired view ticket")
                 recipe["consumed"] = True

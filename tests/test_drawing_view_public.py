@@ -103,6 +103,41 @@ class PublicView(TestCase):
         result = self.call()
         return {k: result[k] for k in ("sheet", "view", "snapshot_id")}
 
+    def test_late_document_change_during_ticket_identity_blocks_move(self):
+        from swcli.daemon import drawing_view_operations as operations
+        token = self.ticket()
+        original = operations._same
+        sheet = self.f.doc.GetCurrentSheet
+
+        def changed(app, first, second):
+            matched = original(app, first, second)
+            if second is sheet:
+                self.f.doc.GetUpdateStamp = 8
+            return matched
+
+        with mock.patch.object(operations, "_same", side_effect=changed):
+            result = self.call(view.MOVE, **token)
+        self.assertFalse(result["mutation"]["attempted"])
+        self.assertIn("stamp", result["error"]["message"])
+        self.put.assert_not_called()
+
+    def test_lock_after_observation_blocks_scale(self):
+        from swcli.daemon import drawing_view_operations as operations
+        token = self.ticket()
+        original = operations._same
+
+        def locked(app, first, second):
+            matched = original(app, first, second)
+            if second is self.f.doc.GetCurrentSheet:
+                self.right.PositionLocked = True
+            return matched
+
+        with mock.patch.object(operations, "_same", side_effect=locked), mock.patch.object(host, "_put_scale") as put:
+            result = self.call(view.SCALE, **token)
+        self.assertFalse(result["mutation"]["attempted"])
+        self.assertIn("became locked", result["error"]["message"])
+        put.assert_not_called()
+
     def test_move_and_reopen_same_stamp(self):
         old, fresh = self.ticket(), self.ticket()
         self.assertFalse(self.call(view.MOVE, **old)["mutation"]["attempted"])

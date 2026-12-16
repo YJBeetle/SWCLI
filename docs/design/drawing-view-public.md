@@ -143,3 +143,8 @@ saved drawings read-only. Both CAD instances and both daemons exited with
 code 0 without forced cleanup. This covers the dedicated scale step only.
 The trial archive (artifact 16680440065) has SHA-256
 `4dc63290768e79e0bbe8b8b1284e1213ec0a0e1e96ecc73bce60667ccd818bc5`.
+
+Before moving or scaling, the daemon checks the position lock and drawing
+update stamp again after matching the native view and sheet to the ticket.
+A late lock or stamp change rejects the edit before the setter. Read the
+current state and obtain a fresh snapshot before planning another edit.
