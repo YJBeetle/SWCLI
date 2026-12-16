@@ -92,19 +92,54 @@ def drawing(archive, changed):
     return files
 
 
-def check(parts_zip, control_zip, changed_zip):
+def topology(archive, originals):
+    """Compare the sample references with the same four sources used for STEP."""
+    _, rows = load(archive)
+    require(len(rows) == 30 and rows[0].get("mode") == "topology", "topology run")
+    require(len(originals) == len(set(originals)) == 4, "source count")
+    for part, source in enumerate(originals):
+        start = 2 + part * 6
+        captured = {}
+        for offset, phase in ((0, "capture"), (3, "resolve")):
+            face, edge, close = rows[start + offset:start + offset + 3]
+            for kind, event in (("face", face), ("edge", edge)):
+                count, match, digest = event["count"], event["match"], event["reference"]
+                require(event["part"] == part and event["phase"] == phase
+                        and event["kind"] == kind and event["source"] == source
+                        and type(count) is int and type(match) is int and 0 <= match < count
+                        and isinstance(digest, str) and len(digest) == 64
+                        and all(ch in "0123456789abcdef" for ch in digest), "topology sample")
+                if phase == "capture":
+                    require(match == 0, "wrong captured entity")
+                    captured[kind] = (count, digest)
+                else:
+                    # Array positions may change after reopening.
+                    require(captured[kind] == (count, digest), "changed census or reference")
+            require(close["part"] == part and close["closed"] == phase
+                    and close["sha"] == source and close["unchanged"] is True
+                    and type(close["stamp"]) is int, "part changed")
+    return len(originals) * 2
+
+
+def check(parts_zip, control_zip, changed_zip, topology_zip=None):
     with ZipFile(parts_zip) as archive:
         count = parts(archive)
+        originals = load(archive)[1][-5]["original"]
     with ZipFile(control_zip) as archive:
         a = drawing(archive, False)
     with ZipFile(changed_zip) as archive:
         b = drawing(archive, True)
     require(a[".SLDDRW"] == b[".SLDDRW"] and a[".SLDPRT"] != b[".SLDPRT"], "unpaired inputs")
-    return {"parts": count, "control_pdf": True, "changed_refused": True}
+    result = {"parts": count, "control_pdf": True, "changed_refused": True}
+    if topology_zip is not None:
+        with ZipFile(topology_zip) as archive:
+            result["reopened_references"] = topology(archive, originals)
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("parts_zip", "control_zip", "changed_zip"):
         parser.add_argument(key)
+    parser.add_argument('--topology-zip', help='paired read-only reference observations')
     print(json.dumps(check(**vars(parser.parse_args()))))

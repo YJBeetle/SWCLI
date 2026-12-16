@@ -80,3 +80,33 @@ class ProjectArchivesTests(unittest.TestCase):
                         audit.parts(z)
                 else:
                     self.assertEqual(audit.parts(z), 4)
+
+    def test_topology_pairs_sources_and_references_without_relying_on_order(self):
+        originals = [hashlib.sha256(bytes([i])).hexdigest() for i in range(4)]
+        for issue in (None, "sha", "reference", "count", "state"):
+            with self.subTest(issue=issue), ZipFile(io.BytesIO(), "w") as z:
+                rows = [dict(mode="topology"), dict(owned=dict(pid=4))]
+                for i, source in enumerate(originals):
+                    for phase in ("capture", "resolve"):
+                        for kind in ("face", "edge"):
+                            rows.append(dict(part=i, source=source, phase=phase, kind=kind, count=4,
+                                             match=int(phase == "resolve"),
+                                             reference=hashlib.sha256((source + kind).encode()).hexdigest()))
+                        rows.append(dict(part=i, closed=phase, sha=source, unchanged=True, stamp=5))
+                if issue == "sha":
+                    rows[-1]["sha"] = originals[0]
+                if issue == "reference":
+                    rows[-2]["reference"] = rows[-3]["reference"]
+                if issue == "count":
+                    rows[-2]["count"] += 1
+                if issue == "state":
+                    rows[-1]["unchanged"] = False
+                rows.extend([dict(business=True), dict(count=0, close_pid=4),
+                             dict(exit_pid=4, code=0), dict(complete=True)])
+                z.writestr("run/status.jsonl", "\n".join(map(json.dumps, rows)))
+                z.writestr("run/task.exit", "0")
+                if issue:
+                    with self.assertRaises(ValueError):
+                        audit.topology(z, originals)
+                else:
+                    self.assertEqual(audit.topology(z, originals), 8)

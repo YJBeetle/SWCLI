@@ -2,6 +2,13 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · v0.3.2 后续开发
+
+三项基线提交已快进合入 main，集成提交 `a4e1dda7`，见[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49777673873)和[完整回归](https://github.com/YJBeetle/SWCLI/actions/runs/49777684303)。后续单独推进双孔板参数、拓扑引用、工程图编辑和项目回归，未包含在上述运行中。
+
+- 参数化输入仅用于离线对称双孔板规划。工程图移动和比例修改在核对票据身份后复查锁和更新戳。首版改变文件检查顺序导致租约过期反例失败，已恢复原检查并补测。四个方向相关的 156 项便携测试均通过。
+- Windows x64 真实项目只读专项使用与 STEP 归档相同的四份副本。每件抽查首个面和首条边，在同一 CAD 内关闭重开，以原持久引用解析并在全体同类实体中核唯一匹配，反向身份也通过。四件面数为 8、88、8、89，边数为 8、121、8、126。文件摘要未变，CAD 和任务退出 0。归档 SHA256 为 `b86187ebad8628cccc4886c92d5b4d89fbed6b153e30ac1c1f70af24c6eddb80`。下方归档复核命令追加 `--topology-zip topology.zip` 可复核 8 条记录。仅覆盖内部引用函数和未改动文件，未验证整套公开令牌、跨进程或编辑后的身份。
+
 ## 2026-12-16 · v0.3.2 开发基线
 
 [v0.3.1](releases/v0.3.1.md) 对应 `8a94c1e4`，见[完整验证 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)和[标签运行](https://github.com/YJBeetle/SWCLI/actions/runs/49758293586)。[190 项盘点](operations.zh-CN.md)按实际契约区分操作范围和已观察到的入口。`tests/test_operation_inventory.py` 检查目录、SDK、上下文和分类总数。
