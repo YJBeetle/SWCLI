@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · CLI 更新候选
+
+分支 `codex/cli-update-1216`，基于 `3c3691af`，新增[命令行更新](cli-update.md)。Windows 首轮端口超时，延长等待后确认直接覆盖运行中的 exe 会导致安装和恢复失败。已改为保留启动器、在同一文件系统暂存新版并回退目录。Windows Python 3.14 与 macOS Python 3.14 隔离环境用本地测试 wheel 和模拟发布响应验证故障回退、正常更新、同版跳过和 pip 卸载。真实 GitHub 0.2.10 与 0.3.0 的启动器不同，独立加载候选逻辑实测写入前拒绝，旧版仍可运行。尚未通过两个正式支持自更新的公开版本做端到端验证，未改已发版本。
+
 ## 2026-12-16 · v0.3.0 发布完成
 
 [标签运行 #1073](https://github.com/YJBeetle/SWCLI/actions/runs/49720244018)与[主线普通 CI #1074](https://github.com/YJBeetle/SWCLI/actions/runs/49720244089) 均对应 `bff9bccc`。主线普通 CI 通过。已核对标签构建产物 `16961974740` 的 ZIP 摘要、wheel 与 sdist 的版本和源码。独立 Windows 环境安装该 wheel 后依赖检查通过，285 个包文件一致，CLI 和 SDK 均含零件 STEP 导出选项，MCP stdio 初始化和工具枚举成功。标签完整 SOLIDWORKS 验证和发布均通过。[v0.3.0 正式版](https://github.com/YJBeetle/SWCLI/releases/tag/v0.3.0)于北京时间 14:17 发布。独立匿名下载全部五份资产，复核大小、SHA-256、校验清单、来源提交及原生验证标记。wheel 和 sdist 与上述标签原包逐字节一致，发布说明与标签源码一致。下游依赖另行安排。

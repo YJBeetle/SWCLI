@@ -159,6 +159,14 @@ def build_parser() -> argparse.ArgumentParser:
     from .mcp import configure_parser as configure_mcp_parser
     configure_mcp_parser(subcommands)
 
+    update = subcommands.add_parser("update", allow_abbrev=False,
+                                    help="check for a stable GitHub release or install it with --yes")
+    mode = update.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="check only (default)")
+    mode.add_argument("--yes", action="store_true", help="install a verified newer wheel in this Python environment")
+    update.add_argument("--version", metavar="X.Y.Z", help="target a stable version (default: latest)")
+    update.add_argument("--json", action="store_true", dest="as_json")
+
     version_parser = subcommands.add_parser("version", help="show client versions")
     version_parser.add_argument("--json", action="store_true", dest="as_json")
 
@@ -1430,6 +1438,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     _configure_output()
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "update":
+        from .updater import run
+        return run(args)
 
     if args.command == "version":
         payload = {

@@ -139,7 +139,7 @@ The a9 pre-release additionally supports unsaved assembly creation with
 `document create --type assembly` and insertion of an already-open saved part
 with `assembly add-component PATH --document ID`. This is a minimal native
 assembly surface, not mates or reference packaging, plus native `.SLDASM` and
-`.SLDDRW` save-as. These capabilities are included in the a11 wheel below.
+`.SLDDRW` save-as. These capabilities are included in the stable wheel below.
 See the [assembly contract](docs/design/assembly-creation.md) and
 [a9 release notes](docs/releases/v0.1.0a9.md) and [runtime receipt](docs/verification/a9-runtime-2026-10-23.md).
 
@@ -151,19 +151,22 @@ Requirements:
 - a native SOLIDWORKS installation with working COM registration;
 - pywin32, installed automatically on Windows by the package metadata.
 
-Install the pinned `v0.1.0a11` pre-release wheel from GitHub Releases. This keeps the
+Install the pinned `v0.3.0` wheel from GitHub Releases. This keeps the
 installed command independent from a checkout and avoids silently following
 later protocol changes:
 
 ```powershell
-python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.1.0a11/swcli-0.1.0a11-py3-none-any.whl"
+python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.3.0/swcli-0.3.0-py3-none-any.whl"
 ```
 
 The package installs pywin32 automatically when running on Windows. The
 `[windows]` suffix shown in the `v0.1.0a1` notes is no longer needed.
 
-`v0.1.0a9` is a pre-release: commands and the `swcli/v1` protocol may still
-change before `v0.1.0`.
+**Updating the CLI (development branch).** The published 0.3.0 wheel does
+not include this command. Install the first release containing it with pip.
+Use `swcli update --check` to see the latest stable version and current interpreter.
+Only `swcli update --yes` installs a newer version. Add `--version X.Y.Z` to
+select a stable release or `--json` for scripts. See [checks and recovery](docs/cli-update.md).
 
 Stop the old daemon before upgrading, then explicitly start the matching version.
 Temporary document/sketch/dimension/feature handles and leases expire on restart.

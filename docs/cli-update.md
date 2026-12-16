@@ -1,0 +1,28 @@
+# SWCLI 命令行更新
+
+开发分支功能。已发布的 v0.3.0 不包含更新命令。首次安装请从 [GitHub Releases](https://github.com/YJBeetle/SWCLI/releases) 选择包含该功能的稳定版，在目标 Python 环境用 `python -m pip install --upgrade <wheel 路径>` 安装。
+
+## 先检查，再安装
+
+```console
+swcli update
+swcli update --check --json
+swcli update --yes
+```
+
+前两条只查询官方最新稳定版，输出当前版本、目标版本和 Python 路径。第三条才允许升级。指定版本时用 `swcli update --version X.Y.Z --yes`，将 X.Y.Z 换成实际数字，不带 v。只允许升级到稳定版，不自动降级。脚本可用 `--json` 读取 status，成功时为 available、current、newer-installed 或 updated，失败时为 error 且退出码为 1。参数错误退出码为 2。
+
+先保存文档、退出使用同一环境的 MCP 客户端并正常停止本地 daemon。更新器会检查默认端口和所选本机端口，对已占用或超时的端口拒绝安装。它无法发现未指定的其他端口或其他主机上的进程，更新期间不要并发启动服务或运行 pip。更新器不会启动、停止或附加 SOLIDWORKS，也不会远程更新 daemon。更新后检查 `swcli version --json`，按需重新启动服务和 MCP 客户端，重新获取文档及特征引用。
+
+## 验证和限制
+
+- 适用于标准 pip 安装的客户端，建议使用独立虚拟环境。源码检出、可编辑安装、非标准目录、由系统管理的环境及固定版本镜像请沿用原有安装流程。
+- 需要访问 GitHub API 和发布附件。校验当前与目标 wheel 的 GitHub 文件摘要、SHA256SUMS、provenance.json 中的版本、仓库、原生验证标记和包摘要。信任来源为官方 GitHub Release。未使用独立的代码签名服务。
+- 本机原包必须可获取，安装文件必须与原版一致。更新时不替换启动器、不自动安装其他依赖。启动器有变化或依赖不满足时请在目标环境用 pip 手动升级。
+- 安装时通过 pip 在当前环境的临时目录暂存新版，保留原启动器及其卸载记录。替换后使用新进程检查版本、SDK、已安装的 MCP 组件、包文件和 pip 依赖。没有自动执行 CAD 操作。
+
+## 恢复
+
+切换出错时按相反顺序恢复原目录并复核，JSON 中的 `rollback=verified` 表示已恢复，原命令仍返回失败。若返回 `rollback=failed`，保留 `recovery_wheel` 指向的旧包。先把它复制到环境之外，退出所有相关进程，再用相同解释器执行 `python -m pip install --force-reinstall --no-deps <旧包路径>` 并检查版本。
+
+目录切换包含多次重命名。断电或强制结束可能留下 `.swcli-update.lock` 和部分安装。先检查活动更新进程，保留备份并核实当前包和安装记录。无法判断时在新虚拟环境重新安装原版，确认工作正常后再移除旧环境。不要直接清空锁目录。

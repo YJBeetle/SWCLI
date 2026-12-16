@@ -99,7 +99,7 @@ a10 预发行版新增精确单边恒定半径 `feature fillet`，类型化 Wind
 a9 预发行版还支持 `document create --type assembly` 新建未保存装配体，以及
 `assembly add-component PATH --document ID` 插入已经打开并保存的零件。
 这是最小原生装配接口，不包括配合或引用文件打包；还支持 `.SLDASM`、`.SLDDRW`
-原生另存为。这些能力均已包含在下文的 a11 wheel 中。
+原生另存为。这些能力均已包含在下文的正式版 wheel 中。
 详见[装配体契约](docs/design/assembly-creation.md) 和
 [a9 发行说明](docs/releases/v0.1.0a9.md)及[运行验证记录](docs/verification/a9-runtime-2026-10-23.md)。
 
@@ -111,15 +111,17 @@ a9 预发行版还支持 `document create --type assembly` 新建未保存装配
 - 已安装原生 SOLIDWORKS，且 COM 注册工作正常；
 - pywin32；软件包元数据会在 Windows 上自动安装它。
 
-请从 GitHub Releases 安装固定的 `v0.1.0a11` 预发行 wheel。安装完成后，命令不依赖源码工作区，也不会在后续协议变化时被静默升级：
+请从 GitHub Releases 安装固定的 `v0.3.0` 正式版 wheel。安装完成后，命令不依赖源码工作区，也不会在后续协议变化时被静默升级：
 
 ```powershell
-python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.1.0a11/swcli-0.1.0a11-py3-none-any.whl"
+python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.3.0/swcli-0.3.0-py3-none-any.whl"
 ```
 
 软件包会在 Windows 上自动安装 pywin32；`v0.1.0a1` 说明中的 `[windows]` 后缀已不再需要。
 
-`v0.1.0a9` 是预发行版本；命令和 `swcli/v1` 协议在 `v0.1.0` 之前仍可能调整。
+**命令行更新（开发分支）**。已发布的 0.3.0 尚无此命令，首次使用需用 pip 安装包含它的新版。
+`swcli update --check` 查看最新稳定版与当前 Python 路径，`swcli update --yes` 才会安装新版。
+可加 `--version X.Y.Z` 指定稳定版，或加 `--json` 输出结构化结果。详见[更新与恢复](docs/cli-update.md)。
 
 升级前先停止旧 daemon，安装后明确启动同版本服务。临时文档、草图、尺寸、特征句柄和 lease
 会在重启后失效。跨平台客户端安装命令、确切验证证据及限制见
