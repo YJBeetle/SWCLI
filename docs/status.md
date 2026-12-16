@@ -2,6 +2,15 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · v0.3.2 开发基线
+
+[v0.3.1](releases/v0.3.1.md) 对应 `8a94c1e4`，见[完整验证 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)和[标签运行](https://github.com/YJBeetle/SWCLI/actions/runs/49758293586)。[190 项盘点](operations.zh-CN.md)按实际契约区分操作范围和已观察到的入口。`tests/test_operation_inventory.py` 检查目录、SDK、上下文和分类总数。
+
+- 文档注册表优化 `1001df81` 保留逐次同步和原生身份核对。五个已保存文档的单次解析从 25 次字段读取降为 5 次，列表含活动项从 30 次降为 26 次。数字来自测试替身，未量测真实总耗时。
+- Windows x64 工作站在同一会话依次打开四个真实工程零件副本并核对活动文档及完整列表。均为只读、已解析、未修改、重建值 1。严格模式显式允许零件重建值 1 后，四份 STEP 保存错误和警告均为 0，源文件摘要不变，CAD 与任务正常退出。
+- 用 `python scripts/ci/check_project_archives.py parts.zip control.zip changed.zip` 离线复核三份私有归档。后两份为独立工程图对照，同一图纸配 10 mm 模型可导出 PDF，换 12 mm 模型后尺寸随动且图纸标脏，严格导出返回 `SourceNotClean`，无 PDF。未覆盖尺寸滞后但图纸仍干净的情形。另用 `scripts/ci/check_project_receipts.py` 复核 #1077 的 STEP、装配及图纸重开记录。项目文件和原始日志不入库。
+- 两个隔离环境分别从正式 0.3.0 用 pip 和外部加载的 0.3.1 更新引擎升级。首次引擎试验的输出参数名有误，另建环境复测得到 `updated`。pip 依赖检查通过，CLI 查询已是最新，SDK 与 MCP 可导入。0.3.0 自身没有更新命令，两个已发布版本之间的内置 CLI 升级仍待下一版。
+
 ## 2026-12-16 · v0.3.1 多实例重连及已保存工程图对照
 
 产品提交 `4e2311d0`，分支 CI 49742237408 成功。以下为 winWorkspace 上的独立原生验证，使用自建实例及样件。

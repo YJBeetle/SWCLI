@@ -1,0 +1,271 @@
+# SWCLI v0.3.1 操作盘点
+
+基线 [8a94c1e4](https://github.com/YJBeetle/SWCLI/tree/8a94c1e4b3d63f21d64731429fa7d4ae84ea7a0d)，目标为 SOLIDWORKS 2025。按 [操作目录](../src/swcli/operation_schemas.py)的唯一操作名统计。客户端本地命令（升级、离线计划、预览等）不单独累计。
+
+## 先看结论
+
+| 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| assembly | 1 | 5 | 9 | 0 | 15 |
+| daemon | 1 | 0 | 3 | 0 | 4 |
+| dimension | 0 | 2 | 4 | 0 | 6 |
+| document | 15 | 19 | 29 | 0 | 63 |
+| drawing | 1 | 16 | 11 | 1 | 29 |
+| entity | 0 | 0 | 6 | 0 | 6 |
+| feature | 0 | 29 | 7 | 0 | 36 |
+| part | 0 | 1 | 0 | 0 | 1 |
+| plane | 0 | 1 | 3 | 0 | 4 |
+| sketch | 0 | 12 | 6 | 0 | 18 |
+| workspace | 7 | 0 | 1 | 0 | 8 |
+| 合计 | 25 | 85 | 79 | 1 | 190 |
+
+- 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
+- 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 190 项。178 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
+- 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
+
+## assembly
+
+| 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
+| --- | --- | --- | --- | --- | --- |
+| `assembly.add-component` | 通用 | 可可可 | 按文件与配置插入零件，要求目标装配及引用可解析 | CLI | — |
+| `assembly.mates.configurations` | 只读 | 必必可 | 读取双配置装配的平行配合压缩状态 | — | — |
+| `assembly.mates.create` | 限定 | 必必必 | 按已核目标创建指定种类配合，依赖当前快照 | — | — |
+| `assembly.mates.delete` | 限定 | 必必必 | 仅删除快照内可识别的配合 | — | — |
+| `assembly.mates.edit` | 限定 | 必必必 | 面索引替换或同源双实例对齐距离 7.5→10 mm，禁止翻侧 | — | SDK 保存、重开补证 |
+| `assembly.mates.list` | 只读 | 必必可 | 枚举配合与状态，编辑前刷新快照 | — | — |
+| `assembly.mates.suppress` | 限定 | 必必必 | 限定平面平行配合，仅指定非活动配置 | — | — |
+| `assembly.mates.suppression-targets` | 只读 | 必必必 | 双配置装配中的平行配合压缩快照 | — | — |
+| `assembly.mates.targets` | 只读 | 必必必 | 检查配合端点与候选目标 | — | — |
+| `assembly.pose.move` | 限定 | 必必必 | 指定双圆柱组件位姿，含固定偏心 X 轴，拒绝任意预旋转 | — | SDK 保存重开 |
+| `assembly.pose.preview` | 只读 | 必必必 | 预演支持的位姿变换，不提交变换 | — | — |
+| `assembly.reference-compare` | 只读 | 可可禁 | 比较装配引用，组件变化须核实 | — | — |
+| `assembly.reference-snapshot` | 只读 | 可可禁 | 捕获装配引用快照，不保证跨重建唯一 | — | — |
+| `assembly.targets.list` | 只读 | 必必可 | 按组件清单枚举装配目标 | — | — |
+| `assembly.targets.validate` | 只读 | 必必必 | 校验目标身份与上下文，歧义拒绝 | — | — |
+
+## daemon
+
+| 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
+| --- | --- | --- | --- | --- | --- |
+| `daemon.capabilities` | 只读 | 禁禁禁 | 查询当前服务操作与可选 schema | — | — |
+| `daemon.health` | 只读 | 禁禁禁 | 查询服务及宿主连接，不能证明模型可编辑 | — | — |
+| `daemon.runtime-status` | 只读 | 禁禁禁 | 查询运行状态和当前进程信息 | — | — |
+| `daemon.shutdown` | 通用 | 禁禁禁 | 请求停止服务，活动文档可能阻止停止 | — | — |
+
+## dimension
+
+| 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
+| --- | --- | --- | --- | --- | --- |
+| `dimension.discover-circle-position` | 只读 | 必必禁 | 识别受支持圆心定位尺寸 | — | — |
+| `dimension.discover-diameter` | 只读 | 可可禁 | 查找指定圆的直径驱动尺寸 | 协议 | — |
+| `dimension.discover-rectangle` | 只读 | 可可禁 | 识别受支持矩形的驱动尺寸 | 协议 | — |
+| `dimension.inspect` | 只读 | 可可禁 | 读取已注册尺寸，句柄限当前文档 | 协议 | — |
+| `dimension.set` | 限定 | 可可可 | 修改受支持驱动尺寸，重建后须重读 | 协议 | — |
+| `dimension.set-circle-position` | 限定 | 必必可 | 沿指定轴修改圆心定位，依赖对应草图 | — | — |
+
+## document
+
+| 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
+| --- | --- | --- | --- | --- | --- |
+| `document.annotation-font` | 只读 | 可可禁 | 读取文档注解字体 | CLI | — |
+| `document.annotation-font-set` | 限定 | 可必必 | 按旧值修改支持的注解字体字段 | CLI | — |
+| `document.annotation-option-set` | 限定 | 可可可 | 校验预期值后修改单个注解选项 | CLI | — |
+| `document.annotation-options` | 只读 | 可可禁 | 返回支持的注解选项 | CLI | — |
+| `document.close` | 通用 | 可可可 | 关闭目标文档，未保存变更须明确处理 | CLI、协议 | — |
+| `document.create` | 通用 | 禁禁禁 | 新建零件、装配或工程图，工程图需模板与投影法 | CLI、协议 | — |
+| `document.detailing-assembly-option-set` | 限定 | 必必必 | 仅装配体出详图选项，核对原选项 | — | — |
+| `document.detailing-line-option-set` | 限定 | 必必必 | 仅支持的线条字段，核对原选项 | — | — |
+| `document.detailing-line-options` | 只读 | 可可禁 | 读取出详图线条选项 | — | — |
+| `document.detailing-option-set` | 限定 | 必必必 | 仅出详图白名单字段，核对原选项 | — | — |
+| `document.detailing-options` | 只读 | 可可禁 | 枚举支持的出详图字段 | — | — |
+| `document.detailing-part-slot-option-set` | 限定 | 必必必 | 空白第一角 GB A4 背景图，校验八项旧值 | — | — |
+| `document.detailing-part-slot-options` | 只读 | 可可禁 | 读取零件槽选项 | — | — |
+| `document.diagnose` | 只读 | 可可禁 | 诊断文档状态，不自动修复模型 | CLI、协议 | — |
+| `document.diameter-precision` | 只读 | 必可禁 | Windows 33.5.0 零件直径主精度 | — | — |
+| `document.diameter-precision-profile` | 只读 | 必可禁 | 读取直径精度配置及相关字段 | — | — |
+| `document.diameter-precision-set` | 限定 | 必必必 | 后台零件直径主精度 3→7，另有同值检查 | — | — |
+| `document.dimension-format` | 只读 | 可可禁 | 读取尺寸格式字段 | — | — |
+| `document.dimension-format-set` | 限定 | 必必必 | 按文档类型和字段范围修改尺寸格式 | — | — |
+| `document.dimxpert-features` | 只读 | 可可禁 | 枚举已有 DimXpert 特征 | — | — |
+| `document.dimxpert-flatness` | 只读 | 可可禁 | 读取 DimXpert 平面度信息 | — | — |
+| `document.display-option-set` | 限定 | 可必必 | 修改白名单显示字段，保留其他值 | CLI | — |
+| `document.display-options` | 只读 | 可可禁 | 读取文档显示选项 | CLI | — |
+| `document.drafting-standard` | 只读 | 可可禁 | 读取制图标准 | CLI | — |
+| `document.drafting-standard-identity` | 只读 | 可可禁 | 核对制图标准身份 | — | — |
+| `document.drafting-standard-set` | 限定 | 可必必 | 在允许的标准之间切换，须核验相关字段 | CLI | — |
+| `document.export` | 通用 | 可可可 | 按文档类型导出，严格 STEP 放宽值 1 仅适用已保存且未修改的普通零件 | CLI | — |
+| `document.font-scope-set` | 限定 | 必必必 | 指定字体作用域与字段，匹配预期字体及相关快照 | — | — |
+| `document.font-scopes` | 只读 | 可可禁 | 读取支持的字体作用域 | — | — |
+| `document.hole-table-option-set` | 限定 | 必必必 | 修改孔表默认字段，不编辑现有孔表 | — | — |
+| `document.hole-table-options` | 只读 | 可可禁 | 读取孔表默认选项 | — | — |
+| `document.image-quality` | 只读 | 可可禁 | 读取图像质量设置 | — | — |
+| `document.image-quality-set` | 限定 | 可必必 | 逐字段更新，要求原质量快照 | — | — |
+| `document.inspect` | 只读 | 可可禁 | 返回文档状态及更新戳 | CLI、协议 | — |
+| `document.lease.acquire` | 通用 | 可禁禁 | 为当前会话取得文档租约 | CLI、协议 | — |
+| `document.lease.release` | 通用 | 禁禁必 | 释放持有的文档租约 | CLI | — |
+| `document.lease.renew` | 通用 | 禁禁必 | 续期有效租约 | CLI、协议 | — |
+| `document.lease.status` | 只读 | 可禁禁 | 查询当前租约状态 | CLI | — |
+| `document.line-font` | 只读 | 可可禁 | 读取线型与线宽等受支持设置 | — | — |
+| `document.line-font-set` | 限定 | 可可可 | 修改指定线型字段 | — | — |
+| `document.list` | 只读 | 禁禁禁 | 列举当前宿主文档及活动状态 | CLI、协议 | — |
+| `document.measure` | 只读 | 可可禁 | 读取几何测量，精度依赖模型和原生接口 | CLI、协议 | — |
+| `document.open` | 通用 | 禁禁禁 | 打开支持的文件，核查实际只读及解析模式 | CLI、协议 | — |
+| `document.properties` | 只读 | 可可禁 | 读取文档或配置自定义属性 | CLI | — |
+| `document.property-add` | 通用 | 可可可 | 新增指定类型的自定义属性 | CLI | — |
+| `document.property-delete` | 通用 | 可可可 | 删除已存在的指定属性 | CLI | — |
+| `document.property-set` | 通用 | 可可可 | 修改已有属性，可要求原类型为文本 | CLI | — |
+| `document.property-summary` | 只读 | 可可禁 | 读取属性摘要 | CLI | — |
+| `document.rebuild` | 通用 | 可可可 | 触发重建，可能改变更新戳及几何 | — | — |
+| `document.render` | 通用 | 可可可 | 输出渲染图像，受宿主图形环境影响 | — | — |
+| `document.save` | 通用 | 可可可 | 原位保存，检查 document_after 及错误警告 | CLI | — |
+| `document.save-as` | 通用 | 可可可 | 原生另存，确认目标路径和保存后身份 | CLI、协议 | — |
+| `document.summary` | 只读 | 可可禁 | 读取摘要信息 | CLI | — |
+| `document.summary-set` | 限定 | 可可可 | 修改支持的摘要字段 | CLI | — |
+| `document.table-option-set` | 限定 | 必必必 | 仅表格默认选项，不改表内单元格 | — | — |
+| `document.table-options` | 只读 | 可可禁 | 查询表格默认选项 | — | — |
+| `document.tolerance-set` | 限定 | 必必必 | 修改默认公差白名单字段，核对旧值 | — | — |
+| `document.tolerances` | 只读 | 可可禁 | 读取默认公差 | — | — |
+| `document.unit-profile` | 只读 | 可可禁 | 读取完整支持范围的单位快照 | — | — |
+| `document.unit-profile-set` | 限定 | 可必必 | 用预期快照修改特定单位字段 | — | — |
+| `document.units` | 只读 | 可可禁 | 读取单位设置 | CLI | — |
+| `document.units-set` | 限定 | 可可可 | 按允许组合更改单位 | CLI | — |
+| `document.use` | 通用 | 必禁禁 | 选择会话当前文档，要求精确文档 ID | — | — |
+
+## drawing
+
+| 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
+| --- | --- | --- | --- | --- | --- |
+| `drawing.bom.edit` | 限定 | 必必必 | 仅目标 BOM 单元格，校验旧文本 | — | — |
+| `drawing.bom.insert` | 限定 | 必必必 | 按装配、视图、配置及模板插入 BOM | — | — |
+| `drawing.bom.list` | 只读 | 必必可 | 枚举已有 BOM | — | — |
+| `drawing.detail` | 只读 | 必必禁 | 按页、父视图及标签核对局部视图 | — | — |
+| `drawing.detail-create` | 限定 | 必必必 | 使用限定父视图、圆及落点创建局部视图 | — | — |
+| `drawing.detail-label-set` | 限定 | 必必必 | 校验原标签后修改指定局部视图标签 | — | — |
+| `drawing.dimension.create` | 限定 | 必必必 | 干净 A4 前视 2:1，10 mm 可见直边，标注落点 (137,91) mm | — | SDK 创建，联动另测 |
+| `drawing.dimension.preflight` | 只读 | 必必必 | 检查源边与可见投影，不能保证关联写入 | — | SDK 可见边 |
+| `drawing.hole-table.insert` | 限定 | 必必必 | 已核钻孔板前视图的简体中文 IPS 孔表 | — | — |
+| `drawing.hole-table.inspect` | 只读 | 必必可 | 核查受支持孔表 | — | — |
+| `drawing.projected-view.create` | 限定 | 必必必 | A4 单 Named 前视图生成对齐上视，限定比例和偏距 | — | SDK 保存、重开补证 |
+| `drawing.projected-view.inspect` | 只读 | 必必必 | 检查前视、上视及父子关系 | — | SDK 读 |
+| `drawing.revision-table.edit` | 限定 | 必必必 | 修订表指定文本替换，核对原文 | — | — |
+| `drawing.revision-table.insert` | 限定 | 必必必 | 按图页及模板插入修订表 | — | — |
+| `drawing.revision-table.inspect` | 只读 | 必必可 | 读取指定修订表 | — | — |
+| `drawing.revision-table.print-pdf` | 限定 | 必必可 | 指定修订表场景打印 PDF，依赖打印环境 | — | — |
+| `drawing.section` | 只读 | 必必禁 | 按父视图、配置与标签检查剖视 | — | — |
+| `drawing.section-create` | 限定 | 必必必 | 在受支持父视图上创建指定剖视 | — | — |
+| `drawing.sheet.activate` | 通用 | 必必必 | 按页序和当前状态切换图页 | — | — |
+| `drawing.sheet.current` | 只读 | 必必禁 | 读取活动图页 | — | — |
+| `drawing.sheet.edit-inspect` | 只读 | 必必禁 | 返回改名前的图页身份与顺序 | — | — |
+| `drawing.sheet.list` | 只读 | 必必禁 | 读取图页清单 | — | — |
+| `drawing.sheet.rename` | 限定 | 必必必 | 仅两份已核空白图的独立副本，活动页一次改名 | — | SDK 保存重开 |
+| `drawing.sheet.reorder` | 写入关闭 | 必必必 | 仅同序无操作，真实重排被拒绝 | — | SDK 拒绝及同序 |
+| `drawing.standard-views` | 限定 | 可可可 | 指定源与配置生成标准三视图 | CLI | — |
+| `drawing.view.insert` | 限定 | 必必必 | 插入受支持的独立右视图 | — | — |
+| `drawing.view.move` | 限定 | 必必必 | 指定右视图沿 X 移 1 mm，与比例修改共用一次机会 | — | — |
+| `drawing.view.position` | 只读 | 必必必 | 读取视图位置及布局 | — | — |
+| `drawing.view.scale` | 限定 | 必必必 | 指定右视图从 2:1 改为 1:1 | — | — |
+
+## entity
+
+| 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
+| --- | --- | --- | --- | --- | --- |
+| `entity.inspect` | 只读 | 可可禁 | 按类型与句柄检查实体 | CLI | — |
+| `entity.list` | 只读 | 可可禁 | 枚举受支持几何，重建后重新发现 | CLI | — |
+| `entity.reference-compare` | 只读 | 可可禁 | 比较持久引用和当前实体 | — | — |
+| `entity.reference-create` | 只读 | 可可禁 | 创建引用令牌，不修改模型几何 | — | — |
+| `entity.reference-resolve` | 只读 | 可可禁 | 从引用重新定位，歧义时拒绝 | — | — |
+| `entity.reference-snapshot` | 只读 | 可可禁 | 记录实体引用快照 | — | — |
+
+## feature
+
+| 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
+| --- | --- | --- | --- | --- | --- |
+| `feature.chamfer` | 限定 | 必必必 | 指定竖边等距 2 或 2.54 mm，45° | — | — |
+| `feature.circular-pattern` | 限定 | 必必必 | 指定种子与轴，仅 25°×3、30°×3、45°×2 | — | SDK 25°×3 重开几何 |
+| `feature.cut-extrude` | 限定 | 可可可 | 受支持草图盲切或贯穿，核对母体 | CLI | — |
+| `feature.extrude` | 限定 | 可可可 | 受支持闭合草图的凸台拉伸 | CLI、协议 | — |
+| `feature.fillet` | 限定 | 可可可 | 单体单配置指定边的恒定半径圆角 | CLI | — |
+| `feature.inspect` | 只读 | 可可禁 | 按注册 ID 检查特征 | CLI | — |
+| `feature.inspect-shell` | 只读 | 必必必 | 被动读取抽壳，开口证明不足时拒绝 | — | — |
+| `feature.linear-pattern` | 限定 | 必必必 | 三实例直线阵列，节距 8 或 10 mm | — | — |
+| `feature.linear-pattern-inspect` | 只读 | 必禁禁 | 被动读取，方向轴不可见时拒绝 | — | — |
+| `feature.linear-pattern-set-pitch` | 限定 | 必必必 | 原阵列一次 8→10 mm，保留种子和方向 | — | SDK 保存、重开补证 |
+| `feature.linear-pattern-verify-axis` | 限定 | 必必必 | 显式访问选择验证轴并释放，更新戳可变化 | — | SDK 核验 |
+| `feature.list` | 只读 | 可可禁 | 枚举特征树 | CLI | — |
+| `feature.loft` | 限定 | 必必必 | 两个受支持截面，无通用引导线 | — | — |
+| `feature.mirror` | 限定 | 必必必 | 受支持种子绕 Right 面镜向 | — | — |
+| `feature.revolve` | 限定 | 必必可 | 限定轮廓、构造轴与旋转角 | — | — |
+| `feature.revolve-cut` | 限定 | 必必必 | 已保存单圆柱、固定矩形和构造轴，切除 90° | — | SDK 创建保存 |
+| `feature.set-chamfer-width` | 限定 | 必必必 | 指定单边倒角 2→3 mm | — | — |
+| `feature.set-depth` | 限定 | 可可可 | 指定双孔板 1→5 或 10 mm | CLI | — |
+| `feature.set-fillet-radius` | 限定 | 必必必 | 单边圆角 2→3 mm，提交重建后重新读取 | — | SDK 保存、重开补证 |
+| `feature.set-mirror-seed-depth` | 限定 | 必必必 | 镜向种子深度 4 与 6 mm 间切换，逆向仍待补证 | — | SDK 4→6 重开几何 |
+| `feature.set-revolve-angle` | 限定 | 必必必 | 指定旋转特征改至 90° | — | — |
+| `feature.set-shell-thickness` | 限定 | 必必必 | 本会话受支持抽壳 2→3 mm | — | SDK 编辑保存 |
+| `feature.sheet-metal-base-flange` | 限定 | 必必必 | GB 模板 Front 居中 80×40 mm 矩形 | — | — |
+| `feature.shell` | 限定 | 必必必 | 40×30×10 mm 盒，顶面开口、向内 2 mm | — | — |
+| `feature.simple-hole` | 限定 | 必必必 | 单体指定面，直径 6 mm 贯穿，原生 SketchHole | — | CLI、SDK、stdio 创建，SDK 重开几何 |
+| `feature.simple-hole-inspect` | 只读 | 必必禁 | 被动作用域计数为 -1 时拒绝 | — | SDK 计数拒绝 |
+| `feature.simple-hole-verify-scope` | 限定 | 必必必 | 显式访问选择核实唯一作用域，更新戳可变化 | — | SDK 核验 |
+| `feature.subtract` | 限定 | 必必必 | 独占 x64 宿主，已核双盒固定源文件，需准备票据 | — | SDK 固定样件未保存 |
+| `feature.subtract-prepare` | 只读 | 必必必 | 绑定主实体和工具体，生成一次性票据，未切除 | — | SDK 准备 |
+| `feature.sweep` | 限定 | 必必可 | 指定截面和路径，非任意曲线 | — | — |
+| `feature.sweep-cut` | 限定 | 必必必 | x64 隐藏独占实例，R3 截面、20 mm 直线和 R30 相切四分之一圆弧 | — | SDK 保存重开 |
+| `feature.three-hole-plate` | 限定 | 必必必 | 固定 40×30×10 mm 三孔四环拉伸 | — | SDK 保存重开 |
+| `feature.three-hole-plate-inspect` | 只读 | 必可禁 | 核对三孔板轮廓和贯穿几何 | — | SDK 重开 |
+| `feature.two-hole-plate` | 限定 | 必必必 | 受支持矩形双孔板 | — | — |
+| `feature.verify-shell-opening` | 限定 | 必必必 | 访问选择核验原开口并释放，更新戳可变化 | — | SDK 核验 |
+| `feature.weldment` | 限定 | 必必必 | 200 mm 路径及指定 AL CHANNEL 型材 | — | — |
+
+## part
+
+| 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
+| --- | --- | --- | --- | --- | --- |
+| `part.create-box` | 限定 | 禁禁禁 | 按支持的尺寸创建长方体零件 | — | — |
+
+## plane
+
+| 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
+| --- | --- | --- | --- | --- | --- |
+| `plane.inspect` | 只读 | 必必可 | 核验偏置面定义 | — | P7 三入口 |
+| `plane.offset` | 限定 | 必必必 | Top 沿 +Y 偏置 30 mm | — | P7 三入口 |
+| `plane.reference-create` | 只读 | 必必可 | 生成保存件的平面快照引用 | — | P7 三入口 |
+| `plane.reference-resolve` | 只读 | 必必可 | 解析原平面引用并核实支撑 | — | P7 三入口 |
+
+## sketch
+
+| 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
+| --- | --- | --- | --- | --- | --- |
+| `sketch.circle` | 限定 | 可可可 | Front、Top 或 Right 面圆 | CLI、协议 | — |
+| `sketch.circle-on-plane` | 限定 | 必必必 | 指定偏置面原点 R5 圆 | — | P7 三入口 |
+| `sketch.contour` | 限定 | 必必必 | Front 水平长圆，直线与逆时针半圆交替 | — | — |
+| `sketch.dimension-circle-position` | 限定 | 必必可 | 在已标直径的圆上定位圆心 | — | — |
+| `sketch.dimension-diameter` | 限定 | 可可可 | 为指定圆添加直径驱动尺寸 | 协议 | — |
+| `sketch.dimension-rectangle` | 限定 | 可可可 | 为指定矩形添加驱动尺寸 | 协议 | — |
+| `sketch.fix-center` | 限定 | 可可可 | 固定指定矩形的中心点 | 协议 | — |
+| `sketch.inspect` | 只读 | 可可禁 | 读取草图几何及约束 | CLI、协议 | — |
+| `sketch.line-constraints` | 限定 | 必必必 | 生成受支持的水平和垂直约束 | — | — |
+| `sketch.line-constraints-inspect` | 只读 | 必可禁 | 核查直线约束 | — | — |
+| `sketch.line-length` | 限定 | 必必必 | 指定两线草图添加 11 mm 水平驱动尺寸 | — | — |
+| `sketch.line-length-inspect` | 只读 | 必可禁 | 核查长度约束和驱动值 | — | — |
+| `sketch.list` | 只读 | 可可禁 | 枚举草图 | CLI、协议 | — |
+| `sketch.perpendicular-lines` | 限定 | 必必必 | 原生 AMD64 Windows 两线垂直约束 | — | SDK 保存重开 |
+| `sketch.perpendicular-lines-inspect` | 只读 | 必可禁 | 以端点、草图与持久引用核验垂直关系 | — | SDK 重开 |
+| `sketch.plane-inspect` | 只读 | 必必可 | 检查草图支撑面 | — | P7 三入口 |
+| `sketch.polygon` | 限定 | 可可可 | 标准面上的合法多边形 | CLI | — |
+| `sketch.rectangle` | 限定 | 可可可 | 标准面矩形 | CLI、协议 | — |
+
+## workspace
+
+| 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
+| --- | --- | --- | --- | --- | --- |
+| `workspace.download-begin` | 通用 | 禁禁禁 | 初始化受限工作区下载 | — | — |
+| `workspace.download-chunk` | 通用 | 禁禁禁 | 按偏移读取分块 | — | — |
+| `workspace.download-end` | 通用 | 禁禁禁 | 结束下载会话 | — | — |
+| `workspace.upload-abort` | 通用 | 禁禁禁 | 中止上传 | — | — |
+| `workspace.upload-begin` | 通用 | 禁禁禁 | 初始化上传，核对目标路径 | — | — |
+| `workspace.upload-chunk` | 通用 | 禁禁禁 | 写入上传分块 | — | — |
+| `workspace.upload-commit` | 通用 | 禁禁禁 | 核对摘要后提交文件 | — | — |
+| `workspace.upload-status` | 只读 | 禁禁禁 | 查询上传进度 | — | — |

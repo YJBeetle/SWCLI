@@ -2,16 +2,16 @@
 
 [建模路线](modeling-roadmap.zh-CN.md) · [进度与交接](status.md) · [操作定义](../src/swcli/operation_schemas.py)
 
-按 SOLIDWORKS 2025 中文界面展开的 14 个子菜单统计。**160 个可见入口中，17 个能通过 16 个公开操作创建对应原生特征**，其中焊件与结构构件由同一次操作完成。仅计已支持的参数范围。这个比例不衡量整个软件或各项参数的完成度。
+按 SOLIDWORKS 2025 中文界面展开的 14 个子菜单统计。**160 个可见入口中，18 个能通过 17 个公开操作创建对应原生特征**，其中焊件与结构构件由同一次操作完成。仅计已支持的参数范围。这个比例不衡量整个软件或各项参数的完成度。 本次在原 17 项基础上补计简单直孔。要求有已发布且经过原生实测的创建路径，绑定指定源文件的操作单列。
 
 
 灰色项计入，自定义菜单排除。跨菜单同名项按所在菜单分别算。折弯系数表按可见入口计一项，未展开下级。没有展开的其他菜单不在范围内。只读查询、特征编辑、导出、私有试验和相同外形的替代做法不计入创建。
 
-| 子菜单 | 覆盖 / 可见 | 已有原生创建 | 尚无对应公开创建 |
+| 子菜单 | 覆盖 / 可见 | 已有原生创建 | 未计入创建覆盖 |
 | --- | ---: | --- | --- |
 | 凸台/基体 | 4 / 6 | 拉伸、旋转、扫描、放样 | 边界、加厚 |
 | 切除 | 3 / 7 | 拉伸、旋转、扫描 | 放样、边界、加厚、使用曲面 |
-| 特征 | 3 / 31 | 圆角、倒角、抽壳 | 异型孔向导、高级孔、螺纹线、螺柱向导、简单直孔、拔模、筋、缩放比例、圆顶、自由形、变形、压凹、弯曲、包覆、型腔、连接重组、组合、相交、分割、移动/复制、删除/保留实体、转换为网格实体、导入网格实体的线段、将网格转换为标准、3D 纹理、输入的、保存实体、生成装配体 |
+| 特征 | 4 / 31 | 圆角、倒角、抽壳、简单直孔 | 异型孔向导、高级孔、螺纹线、螺柱向导、拔模、筋、缩放比例、圆顶、自由形、变形、压凹、弯曲、包覆、型腔、连接重组、组合、相交、分割、移动/复制、删除/保留实体、转换为网格实体、导入网格实体的线段、将网格转换为标准、3D 纹理、输入的、保存实体、生成装配体 |
 | 阵列/镜向 | 3 / 8 | 线性阵列、圆周阵列、镜向 | 表格驱动的阵列、草图驱动的阵列、曲线驱动的阵列、填充阵列、变量阵列 |
 | 扣合特征 | 0 / 5 | — | 装配凸台、弹簧扣、弹簧扣凹槽、通风口、唇缘/凹槽 |
 | 曲面 | 0 / 24 | — | 拉伸曲面、旋转曲面、扫描曲面、放样曲面、边界曲面、平面区域、展平、圆角、倒角、等距曲面、延展曲面、直纹曲面、填充、自由形、中面、分型面、从网格创建曲面、延伸曲面、剪裁曲面、解除剪裁曲面、删除孔、缝合曲面、移动/复制、转换为网格实体 |
@@ -26,22 +26,22 @@
 
 [K20 三孔板](design/three-hole-plate-k20.md) 使用带内环的拉伸，沿用现有菜单计数。
 
-## H8 分支候选（不计入覆盖）
+## H8 简单直孔
 
-[简单直孔候选](design/simple-hole-candidate.md)已实现 `feature.simple-hole` → `SimpleHole2` → `SketchHole`，三路创建、SDK 保存与重开及显式作用域核验已分别实测，公开增厚未验证。上述 **17/160、16 个创建操作、特征 3/31** 维持已验收口径，不因分支代码或旧私有单次创建观测增计。禁止以拉伸 Cut 替代。
+[简单直孔](design/simple-hole-candidate.md)已实现 `feature.simple-hole` → `SimpleHole2` → `SketchHole`，三路创建、SDK 保存与重开及显式作用域核验已分别实测，公开增厚未验证。拉伸切除形成的孔不计入此项。
 
 ## 操作与限制
 
-- [B10 布尔差候选](design/boolean-subtract-candidate.md)仅允许已验证源件在独占原生 x64 宿主中创建，普通安装已用 SDK 在固定样件上实测，**组合仍不计入覆盖**；上述 17/160、特征 3/31 数字不变。
+- [B10 布尔差](design/boolean-subtract-candidate.md)仅允许已验证源件在独占原生 x64 宿主中创建，普通安装已用 SDK 在固定样件上实测，**组合仍不计入覆盖**。
 
-[V21 增量投影视图](design/projected-view-v21.md)为工程图分支候选，SDK 创建与重开已观察，动态关联待验证；不在本零件菜单统计范围，且不得以便携测试通过增加以上计数。
+[V21 增量投影视图](design/projected-view-v21.md)属于工程图操作，SDK 创建与重开已观察，动态关联待验证；不在本零件菜单统计范围，且不得以便携测试通过增加以上计数。
 
 - [`plane.offset`](design/reference-planes-p7.md) 仅创建 Top 沿 +Y 偏置 30 mm 的基准面。
 
 - 实体凸台按表中顺序对应 `feature.extrude`、`feature.revolve`、`feature.sweep`、`feature.loft`。参见[扫描与放样输入](design/native-sweep-loft.md)。切除对应 `feature.cut-extrude`、`feature.revolve-cut`、`feature.sweep-cut`。同名曲面操作另计。
 - [S14 扫描切除](design/tangent-sweep-cut.md)仅计固定母体、R3 圆和直线接相切四分之一圆弧。SDK 创建保存、独立只读重开已验证。
 
-- [R13 `feature.revolve-cut` 候选](design/revcut-candidate.md)已在原生 x64 上用公开 SDK 创建并保存。仅计固定单圆柱和 90° 旋转切除，未覆盖其他轴、方向、角度和多实体。
+- [R13 `feature.revolve-cut`](design/revcut-candidate.md)已在原生 x64 上用公开 SDK 创建并保存。仅计固定单圆柱和 90° 旋转切除，未覆盖其他轴、方向、角度和多实体。
 - `feature.fillet`、`feature.chamfer`、`feature.shell` 的边、尺寸和开口限制见[特征明细](modeling-roadmap.zh-CN.md)。圆草图拉伸切除没有创建简单直孔特征。
-- `feature.linear-pattern`、`feature.circular-pattern`、`feature.mirror` 只覆盖指定种子与定位方式。见[线性阵列](design/fixed-linear-pattern.md)。[C16 圆周 25°／3 候选](design/circular-pattern-c16.md) 待原生验收，不增加上表计数或已验证参数范围。
+- `feature.linear-pattern`、`feature.circular-pattern`、`feature.mirror` 只覆盖指定种子与定位方式。见[线性阵列](design/fixed-linear-pattern.md)。[C16 圆周 25°／3](design/circular-pattern-c16.md) 已用 SDK 验证保存和重开几何，仍计同一个圆周阵列入口。
 - `feature.sheet-metal-base-flange` 创建基体法兰。[`feature.weldment`](../src/swcli/hosts/windows_weldments.py) 插入焊件并沿 200 mm 路径创建一根[指定型材](../src/swcli/weldment_contract.py)的结构构件。没有两个独立命令，也没有创建结构系统。

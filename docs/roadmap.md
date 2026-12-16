@@ -4,12 +4,18 @@ Capabilities from the running daemon remain authoritative. Historical increment
 plans and their acceptance boundaries are preserved in [roadmap history](roadmap-history.md).
 Release details belong in [versioned release notes](releases/).
 
-## After v0.3.0
+## v0.3.2 in progress
 
-The [implementation roadmap](modeling-roadmap.zh-CN.md#v030-之后的计划)
-covers the 190-operation audit, CLI upgrades and recovery, performance,
-parametric editing and an end-to-end enclosure project. These are planned
-milestones. Consult the release notes for shipped functionality.
+The [v0.3.1 inventory](operations.zh-CN.md) covers 190 SDK operations.
+It distinguishes 25 general, 85 bounded and 79 read-only operations.
+Sheet reordering accepts only an unchanged order. Structured success records
+in native run #1077 identify 53 distinct operations under the documented filter.
+See the [implementation roadmap](modeling-roadmap.zh-CN.md) for limits by client.
+
+Current work reduces document lookups and checks four real STEP exports
+alongside separate drawing controls. Next, exercise an assembly change and
+drawing export in one real project. Once a newer stable release exists, verify
+the [installed updater](cli-update.md) starting from v0.3.1.
 
 ## SOLIDWORKS version baseline
 
@@ -48,8 +54,8 @@ milestones. Consult the release notes for shipped functionality.
 - Extend the supported [batch references](design/batch-references.md) while
   preserving per-step receipts and stopping on failure. Completed native writes
   remain in effect if a later step fails.
-- Independent SW instances remain deferred and low priority because of their
-  memory cost and unproven isolation. Existing-host guards remain in place.
+- Keep existing-host guards and PID confirmation when reconnecting to one
+  of several instances. Test manual tray interaction separately from controller tests.
 
 ## SOLIDWORKS API workstream
 
@@ -78,12 +84,12 @@ daemon for operations available in an installed release.
 | --- | --- | --- |
 | 1 · Initial operations and native trials | [Through-hole center X/Y, horizontal line-and-arc capsule, sheet list, active sheet and switching](verification/public-modeling-sheets-2026-12-12.md) are public. The anti-aligned concentric case passed its private read-only trial. | Public anti-aligned concentric edits require separate evidence. |
 | 2 · Editable parts | [Two-hole plate](design/rectangle-with-holes.md), [line constraints and driving length](design/line-constraints.md), [bounded depth edits](design/feature-depth-editing.md) and [8 or 10 mm linear patterns](design/fixed-linear-pattern.md). | Extend supported dimensions and profiles. Verify multibody booleans against an independent geometry check. |
-| 2 · Assemblies and drawings | [Generated component rotation and translation after reopening](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358), [standalone right-view movement or scale](design/drawing-view-public.md). | Expand target selection and mate editing. Add drawing dimensions with verified attachment and placement. |
+| 2 · Assemblies and drawings | [Generated component rotation and translation after reopening](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358), [standalone right-view movement or scale](design/drawing-view-public.md). | Expand target selection and mate editing. Extend [horizontal dimensions](design/drawing-dimension-candidate.md) beyond the verified 10 mm edge and check attachment after reopening. |
 | 3 · Plan execution | [Backward result references](design/batch-references.md), [offline validation](design/batch-check.md), [sketch previews](design/batch-sketch-preview.md) and [plate planning](design/plan-plate.md). | Support more parameterized feature sequences and compare predicted geometry with saved, reopened models. |
 
 For each new operation, document the supported inputs and refusal cases.
 Verify the public clients on Windows, check the saved result where applicable
-and require passing CI before merging. Update this table and the linked
+and record CI results separately. Update this table and the linked
 evidence when scope changes. Releases are a separate decision.
 
 ## Acceptance boundaries
