@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · 保存重开、分步恢复和真实装配回归
+
+[矩形专项](verification/rectangle-solver.md)验证从动标注、连续编辑的持久化和中途拒绝后显式恢复。[装配专项](verification/assembly-batch.md)验证同一工程三格式导出，以及 460 个组件场景下的更新戳检查。首次本地全量发现直接改用独立读取入口会破坏既有描述测试和故障注入，另有 Git 环境影响临时仓库。改为沿用描述入口、隔离测试环境后，5389 项中跳过 37 项，其余通过。新增视图反例另测通过。原生原件单独回放，完整 CI 单独记录。
+
 ## 2026-12-16 · 冗余标注和冲突解除
 
 [两项原生验证](verification/rectangle-solver.md)在 winWorkspace 通过。默认从动且关闭询问时，新标注自动从动，原尺寸仍驱动。删除新增的等长约束后，重新发现尺寸并改高成功。六份原件回放与 81 项定向测试通过，未验证保存重开。
