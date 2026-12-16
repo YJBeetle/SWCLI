@@ -1,6 +1,6 @@
 # SWCLI 命令行更新
 
-开发分支功能。已发布的 v0.3.0 不包含更新命令。首次安装请从 [GitHub Releases](https://github.com/YJBeetle/SWCLI/releases) 选择包含该功能的稳定版，在目标 Python 环境用 `python -m pip install --upgrade <wheel 路径>` 安装。
+从 v0.3.1 开始提供更新命令。v0.3.0 不包含此命令。首次安装请从 [GitHub Releases](https://github.com/YJBeetle/SWCLI/releases) 选择包含该功能的稳定版，在目标 Python 环境用 `python -m pip install --upgrade <wheel 路径>` 安装。
 
 ## 先检查，再安装
 
