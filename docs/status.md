@@ -2,9 +2,9 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
-## 2026-12-16 · v0.3.0 标签构建检查
+## 2026-12-16 · v0.3.0 发布完成
 
-[标签运行 #1073](https://github.com/YJBeetle/SWCLI/actions/runs/49720244018)与[主线普通 CI #1074](https://github.com/YJBeetle/SWCLI/actions/runs/49720244089) 均对应 `bff9bccc`。主线普通 CI 通过。已核对标签构建产物 `16961974740` 的 ZIP 摘要、wheel 与 sdist 的版本和源码。独立 Windows 环境安装该 wheel 后依赖检查通过，285 个包文件一致，CLI 和 SDK 均含零件 STEP 导出选项，MCP stdio 初始化和工具枚举成功。此处仅记录构建包验证，正式发布和匿名下载以标签任务的最终回执为准。下游依赖另行安排。
+[标签运行 #1073](https://github.com/YJBeetle/SWCLI/actions/runs/49720244018)与[主线普通 CI #1074](https://github.com/YJBeetle/SWCLI/actions/runs/49720244089) 均对应 `bff9bccc`。主线普通 CI 通过。已核对标签构建产物 `16961974740` 的 ZIP 摘要、wheel 与 sdist 的版本和源码。独立 Windows 环境安装该 wheel 后依赖检查通过，285 个包文件一致，CLI 和 SDK 均含零件 STEP 导出选项，MCP stdio 初始化和工具枚举成功。标签完整 SOLIDWORKS 验证和发布均通过。[v0.3.0 正式版](https://github.com/YJBeetle/SWCLI/releases/tag/v0.3.0)于北京时间 14:17 发布。独立匿名下载全部五份资产，复核大小、SHA-256、校验清单、来源提交及原生验证标记。wheel 和 sdist 与上述标签原包逐字节一致，发布说明与标签源码一致。下游依赖另行安排。
 
 ## 2026-12-16 · 后续路线备忘
 
