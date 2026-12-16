@@ -261,6 +261,14 @@ def set_rectangle_dimension_windows(
             "measurement_before": measurement_before,
             "measurement_after": None,
         }
+        # ReadOnly can change without advancing GetUpdateStamp. Recheck local
+        # controls after downstream measurement, without scanning geometry twice.
+        _require_writable(
+            {"driven_state": _integer(dimension, "DrivenState"),
+             "read_only": _boolean(dimension, "ReadOnly", integer_binding=True)},
+            _equation_control(document, before["dimension"]["native_name"]),
+            _boolean(dimension, "IsDesignTableDimension"),
+        )
         pre_mutation_state, _ = _state(document)
         if pre_mutation_state != before["observation"]["after"]:
             raise _DimensionError(

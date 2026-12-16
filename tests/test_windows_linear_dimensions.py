@@ -634,6 +634,35 @@ class RectangleSetTests(RectangleNativeFixture, unittest.TestCase):
         result = self.set_failed("RuntimeError")
         self.assertTrue(result["modification_may_have_happened"])
 
+    def test_second_dimension_can_be_locked_at_same_stamp(self):
+        self.assertTrue(self.set_call(value=45)["ok"])
+        stamp = self.stamp
+        self.axis = "height"
+        height = self.parameters[self.axis]
+        height.SetSystemValue3 = self.setter
+        height.ReadOnly = 1
+        result = self.set_failed("DimensionNotDriving", value=35)
+        self.assertTrue(result["before"]["dimension"]["read_only"])
+        self.assertEqual((self.width, self.height, self.stamp), (45, 30, stamp))
+        self.setter.assert_called_once()
+        self.rebuild.assert_called_once()
+
+    def test_control_change_during_measurement_blocks_setter_without_stamp_change(self):
+        for member, value, code in (
+            ("ReadOnly", 1, "DimensionNotDriving"),
+            ("DrivenState", 1, "DimensionNotDriving"),
+            ("IsDesignTableDimension", lambda: True, "DimensionExternallyControlled"),
+        ):
+            native = self.parameters["width"]
+            with self.subTest(member=member), mock.patch.object(native, member, getattr(native, member)):
+                self._measurement.side_effect = lambda doc: setattr(native, member, value)
+                result = self.set_failed(code)
+                self.assertNotIn("modification_may_have_happened", result)
+        self._measurement.side_effect = lambda doc: self.equations.append('"width@renamed-sketch" = 40')
+        self.set_failed("DimensionExternallyControlled")
+        self.setter.assert_not_called()
+        self.rebuild.assert_not_called()
+
     def test_state_changed_during_pre_measurement_blocks_mutation(self):
         def measure(document):
             self.stamp += 1
