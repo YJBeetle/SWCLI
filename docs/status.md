@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · 同一零件和图纸的联动回归
+
+[完整记录与复核入口](verification/linked-width.md)。既有宽度 10→12 mm，重建和新进程只读重开均以原持久引用定位目标边，图纸尺寸同步，严格导出 PDF、DWG。改宽使用专用原生程序，未扩展公开矩形编辑。另修复图页草图导致的单位写前拒绝，单独的毫米副本导出 PDF 显示 (12)。相关便携测试 284 项通过，八种真实回执副本异常均被拦截。当前主线普通 CI #1079 已通过，#1080 属于之前的基线。
+
 ## 2026-12-16 · v0.3.2 后续开发
 
 三项基线提交已快进合入 main，集成提交 `a4e1dda7`，见[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49777673873)和[完整回归](https://github.com/YJBeetle/SWCLI/actions/runs/49777684303)。后续单独推进双孔板参数、拓扑引用、工程图编辑和项目回归，未包含在上述运行中。

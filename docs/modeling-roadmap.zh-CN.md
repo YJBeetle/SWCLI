@@ -21,7 +21,7 @@
 
 ### v0.4.0 · 通用参数化建模
 
-基础强化分支已增加[对称双孔板尺寸输入](design/plan-plate.md)、[面与边反向身份检查](design/topology-references.md)和[视图写前复查](design/drawing-view-public.md)。四件真实零件各抽查一个面和一条边，关闭重开后能唯一定位。还需验证几何变动后的重定位。
+基础强化分支已增加[对称双孔板尺寸输入](design/plan-plate.md)、[面与边反向身份检查](design/topology-references.md)和[视图写前复查](design/drawing-view-public.md)。四件真实零件各抽查一个面和一条边，关闭重开后能唯一定位。[同一套零件与图纸](verification/linked-width.md)已验证改宽、重建、独立重开后原边唯一重定位和图纸联动。下一步验证面边数量变化、歧义拒绝和其他类型的尺寸编辑。
 
 先解决跨重建和重开后的拓扑引用、实体身份、参数变更和依赖传播。要求同一对象可唯一重定位，歧义时拒绝写入。再按下表逐步解除固定样件限制。
 
@@ -90,7 +90,7 @@
 
 [V21 增量投影视图](design/projected-view-v21.md)支持从已有 Named 前视创建对齐上视。SDK 创建和保存成功，脚本误查保存前状态，写入轮失败。独立只读重开确认两视图变换、父视图和模型身份。母视图移动、源变更传播及其他入口仍待验证。
 
-[D9 水平尺寸](design/drawing-dimension-candidate.md)可对指定 2:1 前视图中可见的 10 mm 模型边创建标注。公开 SDK 已验证唯一附着和无数值覆盖。私有样件通过改宽及移动视图检查，未验证保存重开及干扰边。
+[D9 水平尺寸](design/drawing-dimension-candidate.md)可对指定 2:1 前视图中可见的 10 mm 模型边创建标注。公开 SDK 已验证唯一附着和无数值覆盖。私有样件通过改宽及移动视图检查。已有标注在[改宽保存重开](verification/linked-width.md)后仍关联原边，干扰边待验。
 
 - 已支持[批处理引用前一步的结果](design/batch-references.md)，仅允许已定义的字段和步骤组合。失败时停止，已完成的写入不会自动撤销。
 - 可离线[检查计划](design/batch-check.md)、[预览草图](design/batch-sketch-preview.md)、[计算双孔板参数](design/plan-plate.md)。离线检查不能证明模型可在 CAD 中生成。
