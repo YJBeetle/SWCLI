@@ -43,7 +43,7 @@ def check_step(read, rows, token, original):
     require(math.dist(bounds["bounds"], [-5, width - 5, -3, 3]) <= 1e-6, "profile changed")
     prefix = "drawing-before" if width == 10 else "drawing-final"
     require(dimension["dimension"] == width and dimension["override"] is False
-            and dimension["modified"] is (label == "after")
+            and dimension["modified"] is (label in ("after", "after2"))
             and read(prefix + "-override")["value"] is False
             and abs(read(prefix + "-value")["value_m"] - width / 1000) < 1e-9,
             "stale or overridden drawing")

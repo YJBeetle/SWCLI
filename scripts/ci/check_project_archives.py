@@ -12,16 +12,18 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def load(archive):
+def load(archive, *, expected_errors=None):
     names = archive.namelist()
     require(len(names) == len(set(names)), "duplicate archive member")
     root, = [name[:-len("status.jsonl")] for name in names if name.endswith("/status.jsonl")]
     rows = [json.loads(line) for line in archive.read(root + "status.jsonl").splitlines()]
+    errors = {i: row for i, row in enumerate(rows) if "error" in row}
+    require(errors == (expected_errors or {}), "unexpected errors")
     require(archive.read(root + "task.exit").strip() == b"0"
             and rows[-1].get("complete") is True and rows[-4].get("business") is True
             and rows[-3]["count"] == rows[-2]["code"] == 0
             and rows[-3]["close_pid"] == rows[-2]["exit_pid"] == rows[1]["owned"]["pid"]
-            and not any("error" in row or "cleanup_error" in row for row in rows), "lifecycle")
+            and not any("cleanup_error" in row for row in rows), "lifecycle")
     return root, rows
 
 
