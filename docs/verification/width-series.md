@@ -32,3 +32,19 @@ a9fd174b310c563bba94a4c2555ca78bd61d5351df3ca549f1b56707936da0ee  linkedright02.
 eed43cfe60f75cbcddccb7485918f539fc3bc406c2f8524eb9cccf793a4cbf15  linkedchurn02.zip
 c3a970089a5b5d5fceb9170a4af65b51f073764d44779d0af1e2a70ba06a6d59  projectasm06.zip
 ```
+
+## 补测宽高交替编辑与装配图重开
+
+2026-12-16，沿用 `58f916de` 代码和上轮两个样件的副本。两项均在独立 SOLIDWORKS 进程只读重开。以下是专项结果，未增加公开操作。
+
+- 使用上轮固定中心的 10 × 6 mm 零件，在副本添加高度尺寸。尺寸输入提示原值为开启，临时关闭后已恢复并核对。保存、关闭和重开后通过现有操作处理器取得宽高两个句柄。每次使用最新更新戳，依次改成 12 × 6、12 × 8、11 × 8 mm，中心保持原位。保存后新进程重新发现宽高，边界为 X ±5.5、Y ±4 mm。每次写入独立生效，未验证原子回滚。
+- 使用上轮移动后的装配和源零件，新建前视图并保存。首次只读验证在比较装配边所属组件时出现 COM 类型不匹配，任务退出 1，原件归档 `d217bdc5d41b49ee5d98466c4d661d34ccff4669fc99487c8bd023829d512e58`。改为从图纸边读取组件，仅重开原文件，未重做写入。两个实例在重开后顺序对调，按 `assembly.reference-compare` 的原生映射 [1, 0] 复核。视图外框不变，两个实例分别有 1、2 条可见边。每条图纸引用在全部可见边中唯一解析，反查的装配边与原装配引用一致，组件也双向唯一匹配。三个文件摘要未变。该验证只涵盖本次单视图的可见边，不涵盖任意遮挡、嵌套装配或移动过程中图纸引用的持续性。
+
+用当前源码环境执行 `python scripts/ci/check_linked_reopen.py ARCHIVE_DIR`。以下四份归档的 CAD 与任务退出码均为 0。
+
+```text
+ec2a1ddaf89afe6141b1b45e84febe1b31a369e96dfc03b514428786e4996565  linkeddual01.zip
+54e1574115e401f6047a35c92f54b90fe74244ec67a8e0398556f84c1aaed8aa  linkedpairread01.zip
+7beaac16ba8584111f28b11ef3636d960b87b4efc5cbfac4951582f8b7e09fb7  projectfollow01.zip
+cd12526c7a95ab2533f4a0c4a0f041e99f61c69550b8041162bdd9ff83f20d28  projectcheck02.zip
+```
