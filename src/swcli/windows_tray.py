@@ -6,6 +6,7 @@ not acquire GUI dependencies.
 """
 
 import ctypes
+from contextlib import contextmanager
 import json
 from importlib.resources import as_file, files
 import os
@@ -121,7 +122,8 @@ class TrayController:
                 health = self._supervisor.health()
                 disconnected = (health.get("recovery_error") or {}).get("code") == "HostDisconnected"
                 if health.get("host_connected"):
-                    label = "已连接"
+                    pid = (health.get("host") or {}).get("process_id")
+                    label = f"已连接 · PID {pid}" if pid else "已连接"
                 elif disconnected:
                     label = "已断开"
                 else:
@@ -357,40 +359,53 @@ def _session(pid):
     return session.value
 
 
-def _candidate():
+def _candidates():
     from .host_processes import solidworks_process_ids
     current = _session(os.getpid())
     matches = [pid for pid in solidworks_process_ids() if _session(pid) == current]
-    if len(matches) > 1:
-        raise RuntimeError("当前桌面会话有多个 SOLIDWORKS，无法确定连接目标。")
-    return matches[0] if matches else None
+    return tuple(sorted(set(matches)))
 
 
 def _confirm_target(connect, *, launch=None):
-    """Keep the original Windows process handle through consent and COM startup."""
-    import win32api
+    """Pin each offered process through consent and COM startup."""
     import win32con as c
-    import win32event
     import win32gui
-    pid = _candidate()
-    if pid is None:
+
+    candidates = _candidates()
+    if not candidates:
         if launch is not None:
             return launch()
         raise RuntimeError("请先在当前桌面会话打开 SOLIDWORKS。")
+    for index, pid in enumerate(candidates, 1):
+        with _pinned_target(pid, candidates) as verify:
+            last = index == len(candidates)
+            message = (f"连接当前桌面会话的 SOLIDWORKS（PID {pid}）？\n"
+                       "所有连接此服务的客户端都能操作该实例，包括修改或关闭文档。停止服务会保留此实例。")
+            if not last:
+                message += "\n选择“否”查看下一个实例，选择“取消”退出。"
+            answer = win32gui.MessageBox(
+                0, message, f"SWCLI ({index}/{len(candidates)})",
+                (c.MB_YESNO if last else c.MB_YESNOCANCEL) | c.MB_ICONWARNING | c.MB_DEFBUTTON2)
+            if answer == c.IDYES:
+                verify()
+                return connect(pid, verify)
+            if last or answer != c.IDNO:
+                return None
+
+
+@contextmanager
+def _pinned_target(pid, candidates):
+    import win32api
+    import win32con as c
+    import win32event
+
     handle = win32api.OpenProcess(c.SYNCHRONIZE, False, pid)
     try:
         def verify():
-            if _candidate() != pid or win32event.WaitForSingleObject(handle, 0) != win32event.WAIT_TIMEOUT:
+            if _candidates() != candidates or win32event.WaitForSingleObject(handle, 0) != win32event.WAIT_TIMEOUT:
                 raise RuntimeError("SOLIDWORKS 实例已变化，请重新确认。")
         verify()
-        answer = win32gui.MessageBox(
-            0, f"连接当前桌面会话的 SOLIDWORKS（PID {pid}）？\n"
-            "所有连接此服务的客户端都能操作该实例，包括修改或关闭文档。停止服务会保留此实例。",
-            "SWCLI", c.MB_YESNO | c.MB_ICONWARNING | c.MB_DEFBUTTON2)
-        if answer != c.IDYES:
-            return None
-        verify()
-        return connect(pid, verify)
+        yield verify
     finally:
         handle.Close()
 

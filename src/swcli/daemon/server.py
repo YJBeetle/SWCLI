@@ -456,13 +456,50 @@ def configure_resident_app(app: Any, *, visible: bool) -> None:
         app.Visible = False
 
 
+def _selected_app(client, pid):
+    """Resolve only the confirmed process, without activating a COM class."""
+    import pythoncom
+
+    table = pythoncom.GetRunningObjectTable()
+    context = pythoncom.CreateBindCtx(0)
+    entries = table.EnumRunning()
+    matches = []
+    for _ in range(4096):
+        batch = entries.Next(1)
+        if not batch:
+            break
+        if batch[0].GetDisplayName(context, None) == f"SolidWorks_PID_{pid}":
+            matches.append(batch[0])
+    else:
+        raise ExistingHostNotFound("Incomplete running object enumeration")
+    if len(matches) != 1:
+        raise ExistingHostNotFound("Selected SOLIDWORKS PID is unavailable or ambiguous")
+    dispatch = table.GetObject(matches[0]).QueryInterface(pythoncom.IID_IDispatch)
+    app = client.Dispatch(dispatch)
+    if _com_value(app, "GetProcessID") != pid:
+        raise ExistingHostNotFound("Selected SOLIDWORKS PID changed")
+    return app
+
+
 def acquire_resident_app(
     com_client: Any,
     *,
     visible: bool,
     attach_existing: bool = False,
+    target_pid=None,
 ) -> tuple[Any, bool]:
     """Create an owned instance, or explicitly attach to a user instance."""
+
+    if target_pid is not None:
+        if not attach_existing or type(target_pid) is not int or target_pid <= 0:
+            raise ValueError("Invalid interactive target")
+        try:
+            active = com_client.GetActiveObject(PROG_ID)
+            if _com_value(active, "GetProcessID") == target_pid:
+                return active, False
+        except Exception:
+            pass
+        return _selected_app(com_client, target_pid), False
 
     try:
         app = com_client.GetActiveObject(PROG_ID)
@@ -575,6 +612,7 @@ def _worker_main(
     visible: bool,
     startup_timeout_seconds: float,
     attach_existing: bool,
+    target_pid=None,
 ) -> None:
     import pythoncom
     import win32com.client
@@ -587,7 +625,7 @@ def _worker_main(
         app, owned_by_daemon = acquire_resident_app(
             win32com.client,
             visible=visible,
-            attach_existing=attach_existing,
+            attach_existing=attach_existing, target_pid=target_pid,
         )
         lifecycle_queue.put(
             {
@@ -876,7 +914,7 @@ class WorkerManager:
         verify()
         self.attach_existing = True
         try:
-            self._start_worker()
+            self._start_worker(target_pid=pid)
             if (self.host.get("process_id") != pid or self.host.get("owned_by_daemon") is not False
                     or self.host.get("shared_interactive") is not True or not self._process.is_alive()):
                 raise WorkerStartupError("HostChanged", "SOLIDWORKS 实例与确认目标不符。")
@@ -902,7 +940,7 @@ class WorkerManager:
         finally:
             self._lock.release()
 
-    def _start_worker(self) -> None:
+    def _start_worker(self, *, target_pid=None) -> None:
         self._request_queue = self._context.Queue()
         self._response_queue = self._context.Queue()
         self._lifecycle_queue = self._context.Queue()
@@ -915,6 +953,7 @@ class WorkerManager:
                 self.visible,
                 self.startup_timeout_seconds,
                 self.attach_existing,
+                target_pid,
             ),
             name="swclid-com-worker",
         )
