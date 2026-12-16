@@ -64,6 +64,30 @@ class DaemonProtocolTests(unittest.TestCase):
                 None,
             )
 
+    def test_resolve_only_reads_saved_paths_and_expires_replaced_handles(self):
+        docs = [self.FakeDocument(str(i), f"{i}.sldprt") for i in range(5)]
+        app = self.FakeApp(docs, docs[0])
+        registry = DocumentRegistry(app)
+        entry = registry.register(docs[0])
+        for doc in docs:
+            doc.GetPathName = mock.Mock(wraps=doc.GetPathName)
+            for member in ("GetTitle", "GetType", "GetSaveFlag", "GetUpdateStamp"):
+                setattr(doc, member, mock.Mock(side_effect=AssertionError(member)))
+        self.assertIs(registry.resolve(entry.document_id), entry)
+        for doc in docs:
+            doc.GetPathName.assert_called_once_with()
+            doc.GetUpdateStamp.assert_not_called()
+        app.documents[0] = self.FakeDocument("replacement", docs[0].path)
+        with self.assertRaises(DocumentNotFound):
+            registry.resolve(entry.document_id)
+
+    def test_unsaved_document_key_still_uses_type_and_casefolded_title(self):
+        from swcli.daemon.documents import _document_key
+        doc = self.FakeDocument("PartA", "", 1)
+        self.assertEqual(_document_key(doc), ("unsaved", 1, "parta"))
+        doc.document_type = 2
+        self.assertEqual(_document_key(doc), ("unsaved", 2, "parta"))
+
     def test_list_scans_once_and_refreshes_reopened_document(self):
         docs = [self.FakeDocument(str(i), f"{i}.sldprt") for i in range(5)]
         app = self.FakeApp(docs, docs[0])
@@ -71,7 +95,7 @@ class DaemonProtocolTests(unittest.TestCase):
         from swcli.daemon import documents
         with mock.patch.object(documents, "_describe_document", wraps=documents._describe_document) as read:
             first = registry.list(session_id="a")["documents"]
-            self.assertEqual(read.call_count, len(docs) + 1)
+            self.assertEqual(read.call_count, len(docs))
         registry.use(first[0]["document_id"], session_id="a")
         app.documents[0] = self.FakeDocument("replacement", docs[0].path)
         app.ActiveDoc = docs[1]

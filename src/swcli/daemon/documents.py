@@ -164,7 +164,13 @@ def _documents(value: Any) -> Iterable[Any]:
 
 
 def _document_key(document: Any) -> tuple[Any, ...]:
-    return _description_key(_describe_document(document))
+    # Matching a registry key needs no dirty flag or update stamp. Native
+    # identity is still checked in _register, even for a reused path.
+    path = str(_com_value(document, "GetPathName"))
+    if path:
+        return _description_key({"path": path})
+    return _description_key({"path": path, "type": _com_value(document, "GetType"),
+                             "title": _com_value(document, "GetTitle")})
 
 
 def _description_key(description: Dict[str, Any]) -> tuple[Any, ...]:
@@ -603,12 +609,15 @@ class DocumentRegistry:
         open_documents = list(_documents(_com_value(self.app, "GetDocuments")))
         open_keys = set()
         for document in open_documents:
-            description = _describe_document(document)
-            key = _description_key(description)
-            open_keys.add(key)
-            entry = self._register(document, key)
-            if snapshots is not None:
+            if snapshots is None:
+                key = _document_key(document)
+                self._register(document, key)
+            else:
+                description = _describe_document(document)
+                key = _description_key(description)
+                entry = self._register(document, key)
                 snapshots[entry.document_id] = description
+            open_keys.add(key)
 
         closed_ids = {
             document_id
