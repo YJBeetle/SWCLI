@@ -254,29 +254,21 @@ jobs:
         shell: powershell
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "PyYAML>=6,<7"
-          if ($LASTEXITCODE -ne 0) { throw "Portable workflow checks require PyYAML" }
           if ("${{ matrix.python }}" -eq "3.14") {
-            python -m pip install --editable ".[mcp]"
+            python -m pip install "PyYAML>=6,<7" "mypy>=1.15,<2" --editable ".[mcp]"
           } else {
-            python -m pip install --editable .
+            python -m pip install "PyYAML>=6,<7" --editable .
           }
 
       - name: Run unit tests
         id: unit_tests
         shell: powershell
-        run: |
-          if ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF.StartsWith("refs/heads/")) {
-            python scripts/ci/run-portable-tests.py
-          } else {
-            python -m unittest discover -s tests -v
-          }
+        run: python scripts/ci/run-portable-tests.py
 
       - name: Verify typed Python SDK
         id: sdk_types
         if: ${{ matrix.python == '3.14' }}
         run: |
-          python -m pip install "mypy>=1.15,<2"
           python scripts/ci/verify-sdk-types.py
 
       - name: Parse Windows CI scripts
@@ -1005,7 +997,10 @@ jobs:
       - name: Verify main release candidate receipts
         if: ${{ success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.native_full && inputs.main_acceptance == 'none' && needs.native-profile.outputs.profile == 'full' }}
         shell: powershell
-        run: python -I scripts/ci/tag-release.py verify-main --evidence "$env:SWCLI_SMOKE_ROOT"
+        run: |
+          python -I scripts/ci/check_project_receipts.py "$env:SWCLI_SMOKE_ROOT"
+          if ($LASTEXITCODE -ne 0) { throw "Cross-step native receipts failed" }
+          python -I scripts/ci/tag-release.py verify-main --evidence "$env:SWCLI_SMOKE_ROOT"
 
       - name: Upload SWCLI-generated smoke evidence
         if: always()

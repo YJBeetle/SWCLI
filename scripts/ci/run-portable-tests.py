@@ -57,13 +57,13 @@ def run_lane(modules):
         if env.get("PYTHONPATH"):
             paths.append(env["PYTHONPATH"])
         env["PYTHONPATH"] = os.pathsep.join(paths)
-        return subprocess.call([sys.executable, "-m", "unittest", "-v", *modules], cwd=ROOT, env=env)
+        return subprocess.call([sys.executable, "-m", "unittest", "-q", *modules], cwd=ROOT, env=env)
 
 
 def main():
     modules = plan()
     if modules is None:
-        return subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=ROOT)
+        return subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q"], cwd=ROOT)
     with ThreadPoolExecutor(max_workers=2) as pool:
         codes = list(pool.map(run_lane, split(modules)))
     return int(any(codes))
