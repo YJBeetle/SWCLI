@@ -634,6 +634,33 @@ class RectangleSetTests(RectangleNativeFixture, unittest.TestCase):
         result = self.set_failed("RuntimeError")
         self.assertTrue(result["modification_may_have_happened"])
 
+    def test_driving_does_not_imply_solvable(self):
+        for status in (0, 1, 4, 5, 6, 7, 999):
+            with self.subTest(status=status):
+                self.sketch.GetConstrainedStatus = lambda: status
+                result = self.set_failed("DimensionVerificationFailed")
+                self.assertEqual(result["before"]["dimension"]["driven_state"], 2)
+                self.assertNotIn("modification_may_have_happened", result)
+        self.setter.assert_not_called()
+        self.rebuild.assert_not_called()
+        self.sketch.GetConstrainedStatus = lambda: 2
+        self.assertTrue(self.set_call()["ok"])
+
+    def test_overdefinition_during_measurement_or_after_rebuild(self):
+        def conflict(*_):
+            self.sketch.GetConstrainedStatus = lambda: 4
+
+        self._measurement.side_effect = conflict
+        self.set_failed("DimensionVerificationFailed")
+        self.setter.assert_not_called()
+        self.sketch.GetConstrainedStatus = lambda: 3
+        self._measurement.side_effect = lambda doc: None
+        self.rebuild.side_effect = lambda: conflict() or True
+        result = self.set_failed("DimensionVerificationFailed")
+        self.assertTrue(result["modification_may_have_happened"])
+        self.assertEqual(result["after"]["constraint_status"], 4)
+        self.setter.assert_called_once()
+
     def test_second_dimension_can_be_locked_at_same_stamp(self):
         self.assertTrue(self.set_call(value=45)["ok"])
         stamp = self.stamp

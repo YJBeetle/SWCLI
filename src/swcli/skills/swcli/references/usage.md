@@ -560,7 +560,10 @@ For a proposed width and height, call `dimension discover-rectangle` with both
 `--if-update-stamp`. SDK and MCP use `target_width_mm` and `target_height_mm`.
 Omit `--width-only`. Check both returned preflight targets before taking a
 lease. This checks current driving controls and numeric resolution without
-solving. Use the returned IDs and a fresh stamp for each sequential write.
+solving. A driving dimension can still belong to an overdefined sketch.
+Rectangle preflight and size edits require an underdefined or fully defined
+sketch. If the solver reports a conflict, inspect the relations before editing.
+Use the returned IDs and a fresh stamp for each sequential write.
 A later solver failure can leave the first edit applied. Stop and inspect
 before deciding how to proceed.
 

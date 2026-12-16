@@ -3510,6 +3510,7 @@ def validate_rectangle_creation_observation(result: Dict[str, Any]) -> None:
 def _validate_rectangle_discovery(result):
     if "preflight" in result:
         if (not result["ok"] or result.get("width_only") or result["editing"]
+                or result["constraint_status"] not in (2, 3)
                 or any(math.ulp(result["preflight"][key]) > 1e-6
                        for key in ("target_width_mm", "target_height_mm"))
                 or any(item["dimension"]["driven_state"] != 2 or item["dimension"]["read_only"]
@@ -3660,7 +3661,9 @@ def _validate_linear_set(result):
     preserved = all(isclose(geometry["actual"]["center_mm"][axis], previous["actual_center_mm"][axis],
                             rel_tol=0, abs_tol=1e-6) for axis in ("x", "y"))
     if (
-        any(read["dimension"]["kind"] != kind for read in (before, after))
+        any(read["dimension"]["kind"] != kind or read["constraint_status"] not in (2, 3)
+            for read in (before, after))
+        or result["constraint_status"] != after["constraint_status"]
         or any(
             dimension[field] != after["dimension"][field]
             for field in after["dimension"]

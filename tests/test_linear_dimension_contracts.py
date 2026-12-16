@@ -51,6 +51,15 @@ class LinearDimensionContractTests(unittest.TestCase):
         )
         return result
 
+    def test_success_cannot_claim_overdefined_or_mismatched_solver_state(self):
+        changed = self.wire(self.fixture().set_call())
+        validate_operation_result("dimension.set", changed)
+        for key in ("before", "after", None):
+            bad = deepcopy(changed)
+            (bad[key] if key else bad)["constraint_status"] = 4 if key else 2
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("dimension.set", bad)
+
     def test_solver_width_anchor_and_receipt_consistency(self):
         for anchor, direction in (("center", 0), ("left", 1), ("right", -1)):
             fixture = self.fixture()

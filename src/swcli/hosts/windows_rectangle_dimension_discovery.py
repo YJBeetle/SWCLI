@@ -20,7 +20,11 @@ from .windows_dimensions import (
     _same,
     _same_dimension,
 )
-from .windows_linear_dimensions import _check_linear_target, inspect_rectangle_dimension_windows
+from .windows_linear_dimensions import (
+    _check_linear_target,
+    _require_solvable_rectangle,
+    inspect_rectangle_dimension_windows,
+)
 from .windows_rectangle_dimensions import _observe, _verify
 
 
@@ -138,6 +142,7 @@ def discover_rectangle_dimensions_windows_with_handles(
             for role, target in (("width", target_width_mm), ("height", target_height_mm)):
                 inspected = result["inspections"][role]
                 try:
+                    _require_solvable_rectangle(inspected["constraint_status"])
                     _check_linear_target(target)
                     _require_writable(inspected["dimension"], inspected["equation_control"],
                                       inspected["design_table_controlled"])
@@ -156,6 +161,8 @@ def discover_rectangle_dimensions_windows_with_handles(
                 constraint_status=_integer(sketch, "GetConstrainedStatus"),
                 editing=before["editing"],
             )
+            if "preflight" in result:
+                _require_solvable_rectangle(result["constraint_status"])
             if not result["geometry_verification"]["passed"]:
                 raise _DimensionError(
                     "DimensionObservationUnavailable",

@@ -46,6 +46,25 @@ class RectangleDiscoveryContractTests(unittest.TestCase):
                 )
         return result
 
+    def test_overdefined_profile_stays_observable_but_not_editable(self):
+        f = self.fixture()
+        f.document.IsOpenedReadOnly = f.document.IsOpenedViewOnly = False
+        f.sketch.GetConstrainedStatus = lambda: 4
+        plain = self.wire(f.call()[0])
+        validate_operation_result("dimension.discover-rectangle", plain)
+        self.assertTrue(plain["ok"])
+        result, handles = native_fixtures.discovery.discover_rectangle_dimensions_windows_with_handles(
+            app=f.app, document=f.document, sketch_feature=f.feature,
+            target_width_mm=12, target_height_mm=9,
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(handles, {})
+        self.assertNotIn("preflight", result)
+        validate_operation_result("dimension.discover-rectangle", self.wire(result))
+        plain["preflight"] = dict(target_width_mm=12, target_height_mm=9, solver_verified=False)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("dimension.discover-rectangle", plain)
+
     def test_preflight_pair_context_and_cli(self):
         ctx = dict(document_id="d-ab12cd", expected_update_stamp=10)
         args = build_parser().parse_args([

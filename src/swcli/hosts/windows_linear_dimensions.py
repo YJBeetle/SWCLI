@@ -166,6 +166,16 @@ def inspect_rectangle_dimension_windows(
     return result
 
 
+def _require_solvable_rectangle(status: int) -> None:
+    # Driving dimensions can coexist with an overdefined sketch. Only the
+    # under- and fully constrained states allow a new size edit.
+    if type(status) is not int or status not in (2, 3):
+        raise _DimensionError(
+            "DimensionVerificationFailed",
+            f"rectangle sketch is not in a solvable state (GetConstrainedStatus={status})",
+        )
+
+
 def _check_linear_target(value_mm: float) -> None:
     if (
         not _positive_length(value_mm)
@@ -238,6 +248,7 @@ def set_rectangle_dimension_windows(
             before["equation_control"],
             before["design_table_controlled"],
         )
+        _require_solvable_rectangle(before["constraint_status"])
         if not before["geometry_verification"]["passed"]:
             raise _DimensionError(
                 "DimensionVerificationFailed",
@@ -268,6 +279,9 @@ def set_rectangle_dimension_windows(
              "read_only": _boolean(dimension, "ReadOnly", integer_binding=True)},
             _equation_control(document, before["dimension"]["native_name"]),
             _boolean(dimension, "IsDesignTableDimension"),
+        )
+        _require_solvable_rectangle(
+            _integer(_com_value(sketch_feature, "GetSpecificFeature2"), "GetConstrainedStatus")
         )
         pre_mutation_state, _ = _state(document)
         if pre_mutation_state != before["observation"]["after"]:
@@ -323,6 +337,7 @@ def set_rectangle_dimension_windows(
             after["design_table_controlled"],
             post_mutation=True,
         )
+        _require_solvable_rectangle(after["constraint_status"])
         _, sketch = _profile(app, document, sketch_feature)
         result["geometry_verification"] = _verify(
             _observe(sketch), width, height, (expected_x, expected_y)
