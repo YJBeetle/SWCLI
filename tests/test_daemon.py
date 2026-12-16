@@ -64,6 +64,24 @@ class DaemonProtocolTests(unittest.TestCase):
                 None,
             )
 
+    def test_list_scans_once_and_refreshes_reopened_document(self):
+        docs = [self.FakeDocument(str(i), f"{i}.sldprt") for i in range(5)]
+        app = self.FakeApp(docs, docs[0])
+        registry = DocumentRegistry(app)
+        from swcli.daemon import documents
+        with mock.patch.object(documents, "_describe_document", wraps=documents._describe_document) as read:
+            first = registry.list(session_id="a")["documents"]
+            self.assertEqual(read.call_count, len(docs) + 1)
+        registry.use(first[0]["document_id"], session_id="a")
+        app.documents[0] = self.FakeDocument("replacement", docs[0].path)
+        app.ActiveDoc = docs[1]
+        second = registry.list(session_id="a")
+        self.assertIsNone(second["current_document_id"])
+        self.assertNotEqual(first[0]["document_id"], second["documents"][0]["document_id"])
+        self.assertTrue(second["documents"][1]["active"])
+        self.assertFalse(second["documents"][0]["active"])
+        self.assertTrue(first[0]["active"])
+
     def test_host_description_reports_solidworks_language(self):
         class App:
             RevisionNumber = "33.5.0"

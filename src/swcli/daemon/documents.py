@@ -164,7 +164,10 @@ def _documents(value: Any) -> Iterable[Any]:
 
 
 def _document_key(document: Any) -> tuple[Any, ...]:
-    description = _describe_document(document)
+    return _description_key(_describe_document(document))
+
+
+def _description_key(description: Dict[str, Any]) -> tuple[Any, ...]:
     path = str(description["path"])
     if path:
         return ("path", ntpath.normcase(ntpath.normpath(path)))
@@ -332,7 +335,9 @@ class DocumentRegistry:
         return active
 
     def register(self, document: Any) -> DocumentEntry:
-        key = _document_key(document)
+        return self._register(document, _document_key(document))
+
+    def _register(self, document: Any, key: tuple[Any, ...]) -> DocumentEntry:
         existing_id = self._ids_by_key.get(key)
         if existing_id is not None:
             entry = self._entries[existing_id]
@@ -592,12 +597,18 @@ class DocumentRegistry:
         return registered
 
     def sync(self) -> None:
+        self._sync()
+
+    def _sync(self, snapshots=None) -> None:
         open_documents = list(_documents(_com_value(self.app, "GetDocuments")))
         open_keys = set()
         for document in open_documents:
-            key = _document_key(document)
+            description = _describe_document(document)
+            key = _description_key(description)
             open_keys.add(key)
-            self.register(document)
+            entry = self._register(document, key)
+            if snapshots is not None:
+                snapshots[entry.document_id] = description
 
         closed_ids = {
             document_id
@@ -680,16 +691,13 @@ class DocumentRegistry:
     ) -> Dict[str, Any]:
         description = _describe_document(entry.document)
         active = _com_value(self.app, "ActiveDoc")
-        description.update(
-            {
-                "document_id": entry.document_id,
-                "current": self._current_by_session.get(session_id)
-                == entry.document_id,
-                "active": active is not None
-                and _document_key(active) == _document_key(entry.document),
-            }
-        )
-        return description
+        active_key = _document_key(active) if active is not None else None
+        return self._describe_snapshot(entry, description, active_key, session_id)
+
+    def _describe_snapshot(self, entry, description, active_key, session_id):
+        return dict(description, document_id=entry.document_id,
+                    current=self._current_by_session.get(session_id) == entry.document_id,
+                    active=active_key == _description_key(description))
 
     def is_active(self, entry: DocumentEntry) -> bool:
         active = _com_value(self.app, "ActiveDoc")
@@ -764,9 +772,13 @@ class DocumentRegistry:
                     )
 
     def list(self, *, session_id: str) -> Dict[str, Any]:
-        self.sync()
+        # One enumeration per list. Never reuse a snapshot across requests or writes.
+        snapshots = {}
+        self._sync(snapshots)
+        active = _com_value(self.app, "ActiveDoc") if self._entries else None
+        active_key = _document_key(active) if active is not None else None
         items = [
-            self.describe(entry, session_id=session_id)
+            self._describe_snapshot(entry, snapshots[entry.document_id], active_key, session_id)
             for entry in self._entries.values()
         ]
         items.sort(
