@@ -111,13 +111,13 @@ def check_recovery(events, files, before, plan):
             "unbound recovery edit")
 
 
-def verify(folder, case, width):
+def verify(folder, case, width, *, expected_hash="5901d089be9d5248335072366b144816fb9cb8832a104310134dbc2031924073"):
     events, files = read_run(folder / f"linkedguard{case}01.zip", "linkedguard")
-    require(digest(files[PART]) == "5901d089be9d5248335072366b144816fb9cb8832a104310134dbc2031924073"
+    require(digest(files[PART]) == expected_hash
             and [e["returned"] for e in events if "returned" in e] == [True], "fixture")
     plan = read(files, "good", "dimension.discover-rectangle")
     require(plan["ok"] and plan["constraint_status"] == 3, "initial pair")
-    if case not in ("geometric", "duplicate"):
+    if case not in ("geometric", "duplicate", "dupsave"):
         edit = read(files, "width", "dimension.set")
         require(edit["ok"] and edit["value_mm"] == width and edit["width_anchor"] == "right"
                 and edit["dimension"]["dimension_id"] == plan["dimensions"]["width"]["dimension_id"],
@@ -126,11 +126,11 @@ def verify(folder, case, width):
     if case == "fixed":
         point, = [e["fix"] for e in events if "fix" in e]
     before, after = read(files, "before"), read(files, "after")
-    if case == "duplicate":
+    if case in ("duplicate", "dupsave"):
         check_duplicate(events, before, after, read(files, "closed"))
         return
     check_state(before, after, width, point)
-    if case == "restore":
+    if case in ("restore", "seriespersist"):
         check_recovery(events, files, before, plan)
     require(before["stamp"] == after["stamp"], "unexpected stamp in sketch edit")
     if case in ("solve", "fixed"):

@@ -37,3 +37,18 @@
 | --- | --- |
 | linkedguardduplicate01.zip | 98d6c038fd614df8c939b7ba6db1dd1ba71357c055d1d4d879d79da8706e2681 |
 | linkedguardrestore01.zip | 2cc02b87e79b4b725ce6237467712d61c040000f097a90c547a9f86e3cc7d733 |
+
+## 保存重开和分步编辑恢复
+
+2026-12-16 在 winWorkspace 用同一固定右下角样件的独立副本验证。重复标注后另存，原宽高仍为驱动，新增 11 mm 标注仍为从动。另一份副本删除等长约束后，从 8×8 依次改到 8×9、12×9 和 12×10 mm。两份保存件均由独立于写入进程的新进程只读重开，尺寸名称、值、驱动状态和边界匹配写入记录，求解状态均为 3。
+
+另一次在 11×8 mm 样件上先改宽到 12 mm，再由夹具锁定高度。改高请求返回 DimensionNotDriving，未执行设置或重建，第一步结果保留。夹具解锁后重新预检，再用新返回的高度 ID 改到 9 mm。此轮不保存。以上验证顺序执行和显式恢复，没有自动回滚、自动解锁或自动重试。
+
+执行 `PYTHONPATH=src python scripts/ci/check_rectangle_persistence.py <归档目录>`。四轮业务和进程均正常结束。原件仅保留在私有目录。
+
+| ZIP 文件名（省略 linkedguard 前缀） | SHA-256 |
+| --- | --- |
+| dupsave01.zip | 1537a9898912e26eabf0dfe6e9c5e991cedda29b35c059d73f8a8c83ed563f3c |
+| seriespersist01.zip | 227857144a15834b637e0dd328ed76ebf8341ff7b99810213eb7eeeb6bb345b1 |
+| readpersist01.zip | 0515365f4160b520ac073594b50bc75a7b3f2b9cac83697bd293fb1e15b74def |
+| resume01.zip | e1add316c7532792c2acd9e9a3ac22e57a31e2f1ea567138e8bbc8bf0943f822 |
