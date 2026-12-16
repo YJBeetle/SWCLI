@@ -695,9 +695,19 @@ class DocumentRegistry:
     def set_current(self, entry: DocumentEntry, *, session_id: str) -> None:
         self._current_by_session[session_id] = entry.document_id
 
+    def update_stamp(self, entry: DocumentEntry) -> Optional[int]:
+        """Read a fresh concurrency token without collecting unrelated document metadata."""
+        try:
+            return int(_com_value(entry.document, "GetUpdateStamp"))
+        except Exception:
+            return None
+
     def describe(
-        self, entry: DocumentEntry, *, session_id: str = DEFAULT_SESSION_ID
+        self, entry: DocumentEntry, *, session_id: str = DEFAULT_SESSION_ID,
+        stamp_only: bool = False,
     ) -> Dict[str, Any]:
+        if stamp_only:
+            return {"update_stamp": self.update_stamp(entry)}
         description = _describe_document(entry.document)
         active = _com_value(self.app, "ActiveDoc")
         active_key = _document_key(active) if active is not None else None

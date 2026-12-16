@@ -81,6 +81,26 @@ class DaemonProtocolTests(unittest.TestCase):
         with self.assertRaises(DocumentNotFound):
             registry.resolve(entry.document_id)
 
+    def test_stamp_conflicts_read_only_the_live_stamp_after_resolve(self):
+        from swcli.daemon import operations
+        doc = self.FakeDocument("target", "target.sldprt")
+        app = self.FakeApp([doc], doc)
+        registry = DocumentRegistry(app)
+        entry = registry.register(doc)
+        stamps = iter([12, 14, None])
+        doc.GetUpdateStamp = mock.Mock(spec=lambda: None, side_effect=lambda: next(stamps))
+        for member in ("GetTitle", "GetType", "GetSaveFlag"):
+            setattr(doc, member, mock.Mock(side_effect=AssertionError(member)))
+        for expected, error in ((11, operations.DocumentUpdateConflict),
+                                (12, operations.DocumentUpdateConflict),
+                                (14, operations.DocumentUpdateStampUnavailable)):
+            with self.assertRaises(error):
+                operations.execute_operation(
+                    app, "sketch.rectangle", {"plane": "front", "width_mm": 20, "height_mm": 10},
+                    documents=registry, document_id=entry.document_id, expected_update_stamp=expected,
+                )
+        self.assertEqual(doc.GetUpdateStamp.call_count, 3)
+
     def test_unsaved_document_key_still_uses_type_and_casefolded_title(self):
         from swcli.daemon.documents import _document_key
         doc = self.FakeDocument("PartA", "", 1)

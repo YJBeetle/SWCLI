@@ -3053,9 +3053,9 @@ def execute_operation(
         if getattr(context.entry, "subtract_ticket", None) is not None:
             context.entry.subtract_ticket.consumed = True
         if expected_update_stamp is not None:
-            actual = documents.describe(context.entry, session_id=session_id).get(
-                "update_stamp"
-            )
+            actual = documents.describe(
+                context.entry, session_id=session_id, stamp_only=True
+            ).get("update_stamp")
             if actual is None:
                 raise DocumentUpdateStampUnavailable(
                     "the selected document does not expose GetUpdateStamp"
