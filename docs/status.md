@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · 装配移动与固定角改宽高
+
+九个提交快进合入主线 `a100cb68`，已派发[完整 CI #1082](https://github.com/YJBeetle/SWCLI/actions/runs/49788621368)。后续独立分支新增高度位置校验及[跨移动图纸引用回放](verification/linked-motion.md)，不在 #1082 范围内。
+
 ## 2026-12-16 · 宽高交替编辑与装配图独立重开
 
 [两组专项和归档回放](verification/width-series.md)通过。复用中心固定零件交替编辑宽高并保存重开，复用移动后的装配另建图纸，重开核对三个可见边及所属实例。使用既有操作和专用原生验证程序。完整 CI #1080 覆盖此前主线，不含本地专项。
