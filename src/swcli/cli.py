@@ -1538,6 +1538,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "action": operation,
                 "error": {"type": error_type, "message": error_message},
             }
+            phase = getattr(exc, "_swcli_transport_phase", None)
+            if phase == "connect":
+                payload["recovery"] = "Connection failed before submission. Retry after restoring connectivity."
+            elif phase not in ("configuration", "authenticate", "tls"):
+                payload["outcome_unknown"] = True
         else:
             contract = CONTRACTS.get(operation)
             if contract is not None:
@@ -2915,6 +2920,10 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         print(f"Open mode: {mode['actual']} (requested: {mode['requested']})")
     if payload.get("error"):
         print(f"{payload['error']['type']}: {payload['error']['message']}")
+        from .recovery import advice
+        guidance = advice(payload) or payload.get("recovery")
+        if guidance:
+            print(guidance)
         if payload["action"] == "feature.subtract" and (
                 payload.get("mutation", {}).get("may_have_changed") or payload.get("outcome_unknown")):
             print("SOLIDWORKS may have modified the open part.")

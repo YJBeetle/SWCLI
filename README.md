@@ -79,6 +79,10 @@ their own Python as a Windows daemon. Remote startup stays host-managed.
 Existing visible SW requires explicit attach. MCP disconnect leaves swclid/SW
 running; `daemon_stop` is explicit and respects open-document guards.
 
+Use `swcli mcp serve --compact` with clients that consume `structuredContent`. Successful actions can return a short text summary alongside the complete structured result. Text-only clients should keep the default mode. Attachment delivery is unchanged.
+
+Retry after reconnecting only when the connection failed before submission. After a possible write, cleanup error or unknown outcome, inspect the document and output first. Refresh document state, leases and stamps after conflicts. The client never automatically repeats writes.
+
 ```json
 {"mcpServers":{"swcli":{"command":"swcli","args":["mcp","serve"]}}}
 ```

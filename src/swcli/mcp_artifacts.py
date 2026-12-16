@@ -33,14 +33,16 @@ def png_preview(data):
     return result
 
 
-def tool_result(payload, operation=None):
+def tool_result(payload, operation=None, *, compact=False):
     from mcp import types
-    metadata = deepcopy(payload)
+    metadata = payload
     attachments = []
     result = metadata.get("result")
     artifact = result.get("artifact") if isinstance(result, dict) else None
     if (operation in ("document.render", "document.export") and payload.get("success")
             and isinstance(artifact, dict)):
+        artifact = deepcopy(artifact)
+        metadata = {**payload, "result": {**result, "artifact": artifact}}
         transfer = artifact.get("content")
         if not isinstance(transfer, dict):
             transfer = {"status": "unsupported", "limit_bytes": MAX_ARTIFACT_BYTES}
@@ -78,6 +80,19 @@ def tool_result(payload, operation=None):
                 transfer.update(status="unavailable", error={"code": type(exc).__name__, "message": str(exc)})
     # CAD success/refusal stays intact. Attachment failures are separate metadata:
     # never suggest repeating a successful export/mutation to recover a delivery.
-    text = types.TextContent(type="text", text=json.dumps(metadata, ensure_ascii=False))
+    from .recovery import advice
+    display = metadata
+    if compact and payload.get("success") is False:
+        guidance = advice(payload)
+        if guidance:
+            display = {**metadata, "recovery": guidance}
+    elif (compact and payload.get("success") is True and isinstance(result, dict)
+          and result.get("ok") is True and not artifact and not result.get("error")
+          and not result.get("warnings") and not result.get("cleanup_errors")
+          and not payload.get("outcome_unknown") and not result.get("outcome_unknown")
+          and not result.get("save_warnings") and not result.get("api_warnings")):
+        display = {"success": True, "request_id": payload.get("request_id"),
+                   "action": result.get("action"), "details": "See structuredContent"}
+    text = types.TextContent(type="text", text=json.dumps(display, ensure_ascii=False, separators=(",", ":")))
     return types.CallToolResult(content=[text, *attachments], structuredContent=metadata,
                                 isError=not payload.get("success", False))

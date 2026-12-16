@@ -70,6 +70,10 @@ TypedDict 输入／输出类型。SDK 复用 daemon、TLS 和 session／lease／
 指定宿主 daemon utils，不能把客户端 Python 当作 Windows daemon runtime。远程启动由宿主管理。
 已有可见 SW 仍需显式 attach；关闭 MCP 不会关闭 daemon/SW，显式停止保留原有文档保护。
 
+能读取 `structuredContent` 的客户端可以使用 `swcli mcp serve --compact`。成功操作的文本只给摘要，完整回执保留在结构化结果中。仅依赖文本的客户端继续使用默认模式。附件仍按原规则传递。
+
+CLI 和 MCP 仅在确认连接阶段未提交请求时提示可以恢复连接后重试。若已尝试写入、清理失败或结果未知，请先核对模型和输出文件。遇到租约或版本冲突，重新读取文档、租约和更新戳。客户端不会自动重放写操作。
+
 ```json
 {"mcpServers":{"swcli":{"command":"swcli","args":["mcp","serve"]}}}
 ```

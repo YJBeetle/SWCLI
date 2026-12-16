@@ -35,20 +35,20 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
     )}
     required = {"execute": ["operation", "parameters"], "batch_check": ["plan"]}
     definitions = (
-        ("status", "Observe daemon availability, SW ownership, user/other instances and window visibility without starting anything. Unknown and startup-cached observations are explicit.", {}),
+        ("status", "Check daemon, SW ownership, other instances and window visibility without startup. See freshness flags.", {}),
         ("daemon_start", STARTUP_MESSAGE + " Explicitly start or reuse the selected local host. The host launcher owns Wine/Python selection. visible affects only a newly owned SW; attach_existing explicitly shares a user SW and preserves its window.", {
             "visible": {"type": "boolean", "default": False},
             "tray": {"enum": ["auto", "on", "off"], "default": "auto", "description": "Daemon icon only: auto shows on native Windows and is off under Wine; independent of SW window visibility."},
             "attach_existing": {"type": "boolean", "default": False},
             "startup_timeout_seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 600, "default": 120},
         }),
-        ("daemon_stop", "Explicit global daemon shutdown affects every client sharing this endpoint. The existing worker refuses to exit an owned SW while any document is open; save/close explicitly first. Attached user SW is preserved. Does not stop this MCP connection or auto-restart anything.", {
+        ("daemon_stop", "Global shutdown affects all clients. Save/close owned documents first. Attached SW and MCP stay open.", {
             "request_id": deepcopy(fields["request_id"]),
         }),
-        ("capabilities", "Discover running daemon operations; pass operation for its exact request/result schemas and x-swcli-context. Does not start SW; query status and explicitly start first if needed.", {
+        ("capabilities", "Query a running daemon. Supply operation for exact schemas and x-swcli-context.", {
             "operation": {"type": "string", "minLength": 1},
         }),
-        ("execute", "Execute one advertised SWCLI operation with exact parameters and session/document/lease/CAS context. Read its schema first. Does not start or recover SW. Writes/save/close require task authority. Host paths, native errors and partial-state rules are preserved. Render/export automatically request inline content when supported; parameters.include_content=false keeps metadata only. Up to 8 MiB is attached as PNG preview or a file resource; check artifact.content.status separately from CAD success. Use the explicit daemon tools for lifecycle.", execute),
+        ("execute", "Run one advertised operation. Check its schema, session/document, lease and stamp first. Writes/save/close require authority. No startup or recovery. Render/export attach up to 8 MiB unless include_content=false. Check artifact.content.status separately from CAD success.", execute),
         ("batch_check", "Check an inline text property plan or a front rectangle, polygon or horizontal capsule followed by an extrusion offline. "
          "Validates bounded, nondegenerate analytic plan geometry and one-based $ref bindings with the installed SDK. "
          "Decoded numbers cannot recover original JSON token rounding; dimensions are millimetres, never inferred units. "
@@ -110,6 +110,8 @@ class DaemonBridge:
                 pass
         self.tools = tool_definitions(file_transfer=bool(self.client_workspace))
         self.schemas = {tool["name"]: tool["inputSchema"] for tool in self.tools}
+        self.validators = {name: Draft202012Validator(schema) for name, schema in self.schemas.items()}
+        self.compact = False
         self.response_validator = Draft202012Validator(load_schema("response"))
         self.manager = DaemonManager(endpoint=self.endpoint, host_launcher=host_launcher,
                                      connect_timeout_seconds=self.connect_timeout_seconds)
@@ -120,7 +122,7 @@ class DaemonBridge:
         try:
             if name not in self.schemas:
                 raise ValueError(f"unknown MCP tool: {name}")
-            Draft202012Validator(self.schemas[name]).validate(arguments)
+            self.validators[name].validate(arguments)
             if name == "batch_check":
                 report = check_batch(parse_batch_plan(arguments["plan"]),
                                      include_types=arguments.get("include_types", False))
@@ -188,9 +190,12 @@ class DaemonBridge:
         except Exception as exc:
             from .file_transfer import TransferError
             details = ({"transfer_id": exc.transfer_id, "session_id": exc.session_id} if isinstance(exc, TransferError) else {})
+            phase = getattr(exc, "_swcli_transport_phase", None)
+            if name == "execute" and submitted and phase == "connect":
+                details["recovery"] = "Connection failed before submission. Retry after restoring connectivity."
             return {"success": False, "request_id": request_id, **details,
                     "error": {"code": type(exc).__name__, "message": str(exc)},
-                    "outcome_unknown": submitted and getattr(exc, "_swcli_transport_phase", None) not in ("connect", "configuration", "tls", "authenticate")}
+                    "outcome_unknown": submitted and phase not in ("connect", "configuration", "tls", "authenticate")}
 
 
 def create_server(bridge: DaemonBridge):
@@ -233,14 +238,16 @@ def create_server(bridge: DaemonBridge):
         operation = arguments.get("operation") if name == "execute" else None
         if arguments.get("parameters", {}).get("include_content") is False:
             operation = None
-        return tool_result(payload, operation)
+        return tool_result(payload, operation, compact=bridge.compact)
     return server
 
 
 def configure_parser(subcommands):
     parser = subcommands.add_parser("mcp", help="serve the optional MCP frontend for SWCLI")
     commands = parser.add_subparsers(dest="mcp_command", required=True)
-    commands.add_parser("serve", help="serve MCP stdio; daemon start/stop are explicit tools")
+    serve_parser = commands.add_parser("serve", help="serve MCP stdio; daemon start/stop are explicit tools")
+    serve_parser.add_argument("--compact", action="store_true",
+                              help="summarize successful action text for clients using structuredContent")
 
 
 async def serve(bridge):
@@ -258,6 +265,7 @@ def run(args):
         bridge = DaemonBridge(endpoint=args.endpoint, session_id=args.session,
                               timeout_seconds=args.request_timeout, connect_timeout_seconds=args.connect_timeout,
                               host_launcher=args.host_launcher, client_workspace=args.client_workspace)
+        bridge.compact = getattr(args, "compact", False)
         asyncio.run(serve(bridge))
     except ModuleNotFoundError as exc:
         if exc.name == "mcp" or (exc.name or "").startswith("mcp."):
