@@ -848,6 +848,19 @@ class WindowsDocumentTests(unittest.TestCase):
             ["source-document-changed"],
         )
 
+    def test_structure_reads_type_once(self):
+        doc = mock.Mock(GetTitle="drawing", GetPathName="", GetUpdateStamp=12, GetSaveFlag=False,
+                   GetConfigurationNames=(), GetUnits=(0, 0, 0, 0, 0), FirstFeature=None)
+        doc.GetType = mock.Mock(spec=lambda: None, return_value=3)
+        doc.Extension.NeedsRebuild2 = 0
+        with mock.patch.object(windows_documents.sys, "platform", "win32"), mock.patch.dict(
+                "sys.modules", {"pythoncom": mock.Mock(), "win32com": mock.Mock(), "win32com.client": mock.Mock()}), mock.patch.object(
+                    windows_documents, "active_configuration_name", return_value=None):
+            result = windows_documents.inspect_active_windows_document(app=object(), document=doc, detail="structure")
+        self.assertTrue(result["ok"], result)
+        doc.GetType.assert_called_once_with()
+        doc.GetBodies2.assert_not_called()
+
     def test_inspect_reports_save_and_rebuild_state(self):
         pythoncom = ModuleType("pythoncom")
         pythoncom.CoInitialize = mock.Mock()

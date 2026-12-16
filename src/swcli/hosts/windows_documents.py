@@ -443,9 +443,11 @@ def open_windows_document(
     return result
 
 
-def _inspect_configurations(document: Any) -> Dict[str, Any]:
+def _inspect_configurations(document: Any, document_type=None) -> Dict[str, Any]:
+    if document_type is None:
+        document_type = int(_com_value(document, "GetType"))
     names = list(_com_value(document, "GetConfigurationNames") or ())
-    active = active_configuration_name(document, allow_absent=_com_value(document, "GetType") == 3)
+    active = active_configuration_name(document, allow_absent=document_type == 3)
     return {
         "active": active,
         "names": [str(name) for name in names],
@@ -526,8 +528,10 @@ def _diagnose_features(document: Any, max_features: int) -> Dict[str, Any]:
     }
 
 
-def _inspect_bodies(document: Any) -> Dict[str, Any]:
-    if int(_com_value(document, "GetType")) != 1:
+def _inspect_bodies(document: Any, document_type=None) -> Dict[str, Any]:
+    if document_type is None:
+        document_type = int(_com_value(document, "GetType"))
+    if document_type != 1:
         return {"applicable": False, "items": [], "count": 0}
 
     bodies = document.GetBodies2(_ALL_BODIES, False) or ()
@@ -615,10 +619,10 @@ def inspect_active_windows_document(
         )
         if detail == "structure":
             result["structure"] = {
-                "configurations": _inspect_configurations(document),
+                "configurations": _inspect_configurations(document, result["document"]["type"]),
                 "units": _inspect_units(document),
                 "features": _inspect_features(document, max_features),
-                "bodies": _inspect_bodies(document),
+                "bodies": _inspect_bodies(document, result["document"]["type"]),
             }
         result["ok"] = True
         return result
