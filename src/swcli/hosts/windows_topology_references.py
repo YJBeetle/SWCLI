@@ -38,6 +38,9 @@ def unique_index(app, entity, bindings):
                if _identical(app, entity, native_entity(binding))]
     if len(matches) != 1:
         raise PersistentReferenceTopologyChanged("native entity membership is absent or ambiguous")
+    # Confirm the winner in reverse without repeating the entire census.
+    if not _identical(app, native_entity(bindings[matches[0]]), entity):
+        raise PersistentReferenceTopologyChanged("asymmetric native entity identity")
     return matches[0]
 
 

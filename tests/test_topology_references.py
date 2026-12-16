@@ -308,3 +308,24 @@ class ReferenceEnvelopeTests(unittest.TestCase):
             self.assertEqual(wire.call_args.args[:2], ("entity.reference-resolve", {"reference": reference}))
         with self.assertRaises(ValueError):
             validate_operation_request("entity.reference-resolve", {"reference": reference}, lease_id="l-ab12cd34ef56")
+
+
+class UniqueMembershipTests(unittest.TestCase):
+    def test_reverse_identity_required_for_face_and_edge(self):
+        from types import SimpleNamespace
+        from swcli.hosts.windows_topology_references import unique_index
+
+        for kind in ("face", "edge"):
+            target, candidate, other = object(), object(), object()
+            bindings = [SimpleNamespace(**{kind: value}) for value in (other, candidate)]
+            for reverse in (0, 1):
+                with self.subTest(kind=kind, reverse=reverse):
+                    compare = mock.Mock(side_effect=[0, 1, reverse])
+                    app = SimpleNamespace(IsSame=compare)
+                    if reverse:
+                        self.assertEqual(unique_index(app, target, bindings), 1)
+                    else:
+                        with self.assertRaisesRegex(PersistentReferenceTopologyChanged, "asymmetric"):
+                            unique_index(app, target, bindings)
+                    self.assertEqual(compare.call_args_list, [
+                        mock.call(target, other), mock.call(target, candidate), mock.call(candidate, target)])

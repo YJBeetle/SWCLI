@@ -196,3 +196,10 @@ The frozen [dispatch workflow](https://github.com/YJBeetle/SWCLI/blob/896fa73dab
 and [profile selector](https://github.com/YJBeetle/SWCLI/blob/896fa73dab7c8326edbda354282f106397edd938/scripts/ci/validate-native-profile.py)
 capture the temporary admission of `codex/expand-topology-rebind-20261201`
 with `native_topology_targeted=true` and `native_full=false`.
+
+## Reverse identity check
+
+After finding a single match in the current census, compare the selected native
+entity back to the resolved object. Both comparisons must return 1. An asymmetric
+answer invalidates the proof. This adds one comparison per unique match.
+Reopening an unchanged part does not establish survival after a topology edit.
