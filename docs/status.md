@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · 后续路线备忘
+
+基于 `bff9bccc` 的本地文档分支 `codex/swcli-roadmap-1216` 已记录[发布收尾、命令行升级和通用建模计划](modeling-roadmap.zh-CN.md#v030-之后的计划)。原生专项默认使用 NAS Windows 环境，全量回归由 GitHub Actions 承担。尚未实施升级命令或更新下游依赖。
+
 ## 2026-12-16 · 0.3.0 发版准备
 
 [变更说明](releases/v0.3.0.md)基于主线 `93196cad`。与 v0.2.10 对比，生成 SDK 操作由 140 增至 190，原操作均保留。此数包含只读检查和限定样件的操作。主线[普通 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49617326373)和[完整 CI](https://github.com/YJBeetle/SWCLI/actions/runs/49617401222)均针对版本调整前的提交。版本准备不创建标签，不发布，最终发布需另核源版本、分发包与原生验证结果。

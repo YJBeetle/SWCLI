@@ -4,6 +4,13 @@ Capabilities from the running daemon remain authoritative. Historical increment
 plans and their acceptance boundaries are preserved in [roadmap history](roadmap-history.md).
 Release details belong in [versioned release notes](releases/).
 
+## After v0.3.0
+
+The [implementation roadmap](modeling-roadmap.zh-CN.md#v030-之后的计划)
+covers the 190-operation audit, CLI upgrades and recovery, performance,
+parametric editing and an end-to-end enclosure project. These are planned
+milestones. Consult the release notes for shipped functionality.
+
 ## SOLIDWORKS version baseline
 
 - Current development and acceptance target **SOLIDWORKS 2025**. Other major
