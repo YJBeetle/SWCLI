@@ -10,9 +10,9 @@ from check_project_archives import load, require
 from swcli.result_schemas import validate_operation_result
 
 
-def read_run(path, mode):
+def read_run(path, mode, *, expected_errors=None):
     with ZipFile(path) as archive:
-        expected = None
+        expected = expected_errors
         if mode == "linkedchurn":
             expected = {
                 i: dict(counts=counts, error=dict(type="PersistentReferenceTopologyChanged",

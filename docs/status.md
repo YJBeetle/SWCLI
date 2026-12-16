@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · 装配图可见边与矩形宽高预检
+
+[两项专项](verification/linked-guards.md)在 winWorkspace 复用已有文件。隐藏和恢复组件时，可见边为 3 → 1 → 3。双尺寸目标预检拦截了无效高度，合法方案随后分两次改为 12 × 9 mm。图纸映射为内部核验，矩形预检通过现有发现操作提供。相关便携测试 137 项中 136 通过、1 跳过，SDK 类型检查通过。主线 #1082 不含本批。
+
 ## 2026-12-16 · 装配移动与固定角改宽高
 
 九个提交快进合入主线 `a100cb68`，已派发[完整 CI #1082](https://github.com/YJBeetle/SWCLI/actions/runs/49788621368)。后续独立分支新增高度位置校验及[跨移动图纸引用回放](verification/linked-motion.md)，不在 #1082 范围内。
