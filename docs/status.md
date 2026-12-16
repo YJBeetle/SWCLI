@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · 冗余标注和冲突解除
+
+[两项原生验证](verification/rectangle-solver.md)在 winWorkspace 通过。默认从动且关闭询问时，新标注自动从动，原尺寸仍驱动。删除新增的等长约束后，重新发现尺寸并改高成功。六份原件回放与 81 项定向测试通过，未验证保存重开。
+
 ## 2026-12-16 · 纯几何约束对已有尺寸的影响
 
 [矩形求解状态专项](verification/rectangle-solver.md)在 winWorkspace 复用同一右下角固定矩形。添加相邻边等长或固定另一角后，草图由完全定义转为过定义，宽高均保持驱动。新增整体预检、写前及重建后求解状态检查。两个退出草图的对照均证明预检与单项改高拒绝且没有调用尺寸设置或重建。104 项定向测试中 103 通过，1 项依赖独立原生属性样件而跳过。

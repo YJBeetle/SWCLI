@@ -23,3 +23,17 @@
 | linkedguardgeometric01.zip | 8170919c4eb97fe741ac958d1ed16fc465e09b57d73663bf4565d834c2996c39 |
 | linkedguardsolve01.zip | 3aa6a2e95587809139dfc08f321446782a160deb6fa67001ce131b08ceba5838 |
 | linkedguardsquare01.zip | 86307d036c4dcd778c85d000a854708645008827c844c6ce98e4b1e85b53f8b4 |
+
+## 新增冗余尺寸和删除等长约束
+
+在 winWorkspace 的两个独立 SOLIDWORKS 进程中分别打开同一样件的副本。两个进程均自然退出 0，未保存副本，文件摘要未变。以下草图操作由专项程序执行，不新增公开的约束删除接口。
+
+- 在 11×8 mm 矩形的底边再次调用一次 AddHorizontalDimension2。临时关闭输入数值和过定义询问，保持默认从动选项开启、强制添加从动尺寸选项关闭。两个提示均已恢复并回读。没有设置 DrivenState。新增 D3 为 11 mm，DrivenState 为 1，ReadOnly 为 false。退出草图后仍为从动。D1、D2 均保持驱动，求解状态保持 3，轮廓不变。不能只用 ReadOnly 判断尺寸可写性，也不能推断交互弹窗下用户的选择。
+- 用 dimension.set 固定右边将宽度改为 8 mm。底边和左边加入等长约束后状态由 3 变 4，删除刚加入的那条约束后恢复 3，关系数由 9 到 10 再回到 9。退出草图，重新执行 dimension.discover-rectangle，使用新返回的高度 ID 固定底边改高至 9 mm。重建成功，边界为 [-3, -3, 5, 6] mm，求解状态仍为 3。
+
+运行 `PYTHONPATH=src python scripts/ci/check_rectangle_solver.py <前四份归档目录> <本次两份归档目录>` 可一起复核。
+
+| 私有原件 | SHA-256 |
+| --- | --- |
+| linkedguardduplicate01.zip | 98d6c038fd614df8c939b7ba6db1dd1ba71357c055d1d4d879d79da8706e2681 |
+| linkedguardrestore01.zip | 2cc02b87e79b4b725ce6237467712d61c040000f097a90c547a9f86e3cc7d733 |
