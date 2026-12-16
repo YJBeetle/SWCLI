@@ -25,6 +25,19 @@ class LinkedReopenTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 replay.profile({**actual, **invalid}, 11, 8)
 
+    def test_visibility_requires_a_fresh_total_mapping(self):
+        from swcli.hosts.drawing_visibility import DrawingVisibilityChanged, visible_edge_indices
+
+        row = dict(name="root/a", owner="a", groups=["root/a"], components=["a", "b"],
+                   visible=[[1, 1]], component=[[1, 1], [0, 0]], reverse=[1, 1])
+        one = [("root/a", "a")]
+        self.assertEqual(visible_edge_indices(one, [row], ["a", "b"]), (0,))
+        extra = dict(row, groups=["root/a", "root/b"], visible=[[1, 1], [0, 0]])
+        for old, rows in ((one, [extra]), (one, [dict(row, visible=[[0, 0]])]),
+                          (one * 2, [row, row]), (one * 2, [extra, extra])):
+            with self.assertRaises(DrawingVisibilityChanged):
+                visible_edge_indices(old, rows, ["a", "b"])
+
     def test_visible_edges_require_unique_same_instance_matches(self):
         names = ["a", "b"]
         groups = [dict(name="root/" + n, edges=[dict(drawing="ab", asm="cd", owner=n)] * (i+1))

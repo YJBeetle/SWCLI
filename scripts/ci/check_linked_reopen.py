@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path, PureWindowsPath
 from math import dist
 
+from swcli.hosts.drawing_visibility import visible_edge_indices, EntityReferenceUnavailable
 from check_width_series import PART, digest, read, read_run, require, saved
 
 
@@ -22,18 +23,10 @@ def verify_edges(groups, rows, names):
             expected.append((group["name"], item["owner"]))
     require(len(names) == len(set(names)) == len(groups) == 2 and len(expected) == len(rows) == 3
             and {owner for _, owner in expected} == set(names), "unexpected instance census")
-    winners = set()
-    for (name, owner), row in zip(expected, rows):
-        index = unique(row["visible"], 3)
-        component = unique(row["component"], 2)
-        unique([row["reverse"]], 1)
-        require(row["groups"] == rows[0]["groups"] and len(row["groups"]) == 3
-                and row["components"] == rows[0]["components"] and sorted(row["components"]) == sorted(names)
-                and row["groups"][index] == row["name"] == name
-                and name.split("/")[-1] == owner == row["owner"] == row["components"][component],
-                "edge belongs to another instance")
-        winners.add(index)
-    require(len(winners) == 3, "two references resolve to one visible edge")
+    try:
+        visible_edge_indices(expected, rows, names)
+    except EntityReferenceUnavailable as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def independent(writer, reader):
