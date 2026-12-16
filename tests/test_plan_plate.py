@@ -30,15 +30,29 @@ READBACK = {
 
 
 class PlatePlanTests(unittest.TestCase):
-    def command(self, data):
+    def command(self, data, *options):
         if not isinstance(data, bytes):
             data = json.dumps(data).encode()
         with patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(data))), \
                 patch("socket.socket", side_effect=AssertionError), \
                 patch("swcli.cli.call_daemon", side_effect=AssertionError), \
                 redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
-            code = SCRIPT["main"](["-"])
+            code = SCRIPT["main"]([*options, "-"])
         return code, out.getvalue(), err.getvalue()
+
+    def test_symmetric_dimensions_reuse_public_contract(self):
+        values = dict(width_mm=40, height_mm=20, pitch_mm=24, diameter_mm=6, depth_mm=1)
+        code, text, error = self.command(values, "--symmetric")
+        self.assertEqual((code, error), (0, ""))
+        expected = trial.cases()["cli"]
+        self.assertEqual(json.loads(text)["parameters"], expected)
+        self.assertEqual(json.loads(text)["estimate"], json.loads(self.command(expected)[1])["estimate"])
+        for changes in (dict(width_mm=True), dict(depth_mm=0), dict(diameter_mm=1),
+                        dict(pitch_mm=6.99), dict(pitch_mm=32.01), dict(pitch_mm=-24),
+                        dict(height_mm=201), dict(plane="front")):
+            with self.subTest(changes=changes):
+                self.assertNotEqual(self.command(dict(values, **changes), "--symmetric")[0], 0)
+        self.assertEqual(self.command(dict(values, pitch_mm=7, depth_mm=12.375), "--symmetric")[0], 0)
 
     def test_public_argv_and_reopened_native_measurements(self):
         parser = cli.build_parser()

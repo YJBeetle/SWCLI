@@ -38,3 +38,11 @@ argv = ["swcli", "--session", session, *plan["cli_args"],
 ## 历史实测对照
 
 `tests/test_plan_plate.py` 使用 `verify-public-plate-depths.py` 的三组参数，独立固定原生重开后 `document.measure` 的首个实体读数。CLI 和 MCP 的深度均为 1 mm，SDK 的深度为 50 mm。体积、总表面积和三轴重心分别按对应单位以绝对误差 1e-6 检查。原始 ZIP 为 `v03-public-plate-depths-b8dd6c4742de-01-original.zip`，SHA-256 为 `d0e6e631b52d5003e8e0a690f3a95c2fb890bce99ea77300fc53582c6cbadb4f`，记录位于 `receipt/public-plate-depths/plate-{cli,sdk,mcp}-reader-metrics.json`。测试不需要该私有归档，不会重新运行 SOLIDWORKS。任意新输入仍须单独实测。
+
+## 用尺寸驱动对称双孔板
+
+```sh
+echo '{"width_mm":40,"height_mm":20,"pitch_mm":24,"diameter_mm":6,"depth_mm":1}' | python -I scripts/dev/plan-plate.py --symmetric -
+```
+
+五项均以毫米为单位。矩形中心在前视基准面原点，两孔等径，沿 X 轴布置，孔距按中心距计算。示例生成中心 (+12, 0)、(−12, 0)，半径 3。修改宽高、孔距、直径或深度后重新生成参数，仍检查孔间及孔到外缘至少 1 mm 的净距。输出沿用完整坐标模式，供已有公开创建操作使用。此工具不写入方程或修改已有特征。
