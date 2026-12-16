@@ -2,6 +2,13 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · v0.3.1 多实例重连及已保存工程图对照
+
+产品提交 `4e2311d0`，分支 CI 49742237408 成功。以下为 winWorkspace 上的独立原生验证，使用自建实例及样件。
+
+- 真实 desktop_main、Win32 托盘、TCP 服务和 COM 工作进程。模拟确认框依次拒绝 PID 328、选择 4332，确认新零件仅在 4332 中创建。关闭该零件并退出 4332 后，服务报告 HostDisconnected，托盘显示已断开且允许重连。通过控制器请求并确认重连 328 后，托盘显示该 PID，禁用重连。两次均为共享实例。旧 ID 返回 DocumentNotFound，因文档已先关闭，不能单独证明代际隔离。停止服务后 328 仍可读版本，随后由测试程序关闭。两个 CAD、桌面程序和任务退出均为 0。未实测人工点击或在线热切换。归档 SHA256 为 6066e5de40e9a1d8f84e1b019b41ddcab1bb47c108b6f985b28efdc4f5a17c07。
+- 10 mm 零件与图纸保存均成功，首次制样在关闭检查失败，CAD 正常退出。新进程只修改零件至 12 mm 并保存。两个独立进程用同字节图纸分别只读打开两组文件，通过 daemon 的 execute_operation 调用严格 PDF 导出。原组显示 10 mm、modified=false、导出成功。变更组首次观察已显示 12 mm、modified=true，以 source-modified 拒绝且无 PDF。两组 NeedsRebuild2 均为 0，测试文件未改变。说明该场景依赖 SOLIDWORKS 自动更新及修改标记，未证明能识别所有未标脏的过期图纸。两组归档 SHA256 分别为 fb8d0ca6ed9f0c4c2b403a897daaff89c103765ce512393329e9788b97a791fa 和 3f5d74cb8a6d8bee6ab45084d3ca0c6b0bb5c6cb7348f02c91ec72afe80a4eb8。
+
 ## 2026-12-16 · v0.3.1 候选补测
 
 文档列表仅在一次调用内复用快照。5 个文档且其中一个活动时，测试中的描述调用从 25 次降至 6 次。再次列举会重新读取，路径相同仍要核对原生身份。
