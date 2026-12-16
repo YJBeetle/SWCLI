@@ -2,9 +2,17 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 2026-12-16 · v0.3.0 标签构建检查
+
+[标签运行 #1073](https://github.com/YJBeetle/SWCLI/actions/runs/49720244018)与[主线普通 CI #1074](https://github.com/YJBeetle/SWCLI/actions/runs/49720244089) 均对应 `bff9bccc`。主线普通 CI 通过。已核对标签构建产物 `16961974740` 的 ZIP 摘要、wheel 与 sdist 的版本和源码。独立 Windows 环境安装该 wheel 后依赖检查通过，285 个包文件一致，CLI 和 SDK 均含零件 STEP 导出选项，MCP stdio 初始化和工具枚举成功。此处仅记录构建包验证，正式发布和匿名下载以标签任务的最终回执为准。下游依赖另行安排。
+
 ## 2026-12-16 · 后续路线备忘
 
 基于 `bff9bccc` 的本地文档分支 `codex/swcli-roadmap-1216` 已记录[发布收尾、命令行升级和通用建模计划](modeling-roadmap.zh-CN.md#v030-之后的计划)。原生专项默认使用 NAS Windows 环境，全量回归由 GitHub Actions 承担。尚未实施升级命令或更新下游依赖。
+
+## 2026-12-16 · 标签复用主线完整验证（本地候选）
+
+基于 `bff9bccc`，分支 `codex/reuse-native-release`。仅改[发布流程](tag-releases.md)，不改变 0.3.0 的发布任务。主线完整运行先核验回执，标签匹配同一提交时使用主线原包及原生证据，下载前后核验来源。无匹配走标签完整验证。旧 #1072 回放通过 25 份回执校验，因缺少新步骤按预期未入选。跨运行下载及发布尚未在 GitHub 实跑。
 
 ## 2026-12-16 · 0.3.0 发版准备
 

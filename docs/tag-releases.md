@@ -33,20 +33,34 @@ assets or widen runtime capability guards.
 
 ## Trust and execution order
 
-1. A secret-free policy job checks out upstream `main` and checks the pushed tag.
+1. A read-only policy job checks out upstream `main` and checks the pushed tag.
    The repository must be `YJBeetle/SWCLI`; the tag's commit must match the Actions
    SHA, be reachable from `origin/main`, and contain exactly the tagged source
    version. Version tags use canonical PEP 440 spelling. Alpha, beta, release
    candidate and development versions are GitHub prereleases; stable/post
    releases are not.
-2. Unit and package jobs must succeed. The original package artifact is installed
-   in the existing 120-minute native job, which keeps the same visible smoke,
-   hidden full plan, strict native assertions and cleanup. The 600-second native
-   and 1800-second set budgets remain unchanged.
-3. The release job downloads `swcli-dist` and the current attempt's native
-   evidence from the same Actions run, with artifact digest mismatch fatal.
-   `scripts/ci/tag-release.py` also checks the Actions run SHA/event/attempt and
-   original artifact IDs/digests through the API. No package is rebuilt.
+2. For one native run per release, land the final version and release notes
+   first. Dispatch `gh workflow run ci.yml --ref main -f native_full=true` and
+   wait for success. Tag that exact commit after approval. Even a docs-only
+   change to the commit invalidates reuse. Manual runs never publish.
+3. The tag policy checks the ten latest successful manual runs on upstream
+   main for that SHA. Only a first attempt with both Windows versions, packaging,
+   full SOLIDWORKS verification and the dedicated main receipt check can qualify.
+   That check runs only for the default full profile with no optional acceptance.
+   Both original artifacts must still exist with unique IDs and SHA-256 digests.
+   Missing, expired or ineligible evidence, including older workflows without
+   the receipt check, falls back to normal tag-native execution. Tag unit tests
+   and packaging still run in both cases.
+
+   With a match, the tag skips only the installed SOLIDWORKS job. The publisher
+   downloads both original artifacts from the selected main run, ignoring the
+   tag build for publication. Without a match it uses the tag run's verified
+   pair. The release job pins the selected main context, checks again before
+   download and publication, and fails on changed evidence or digest mismatch.
+   Provenance keeps the tag run as publisher and records the main run in
+   `verification_source` when reused. The manual recovery workflow remains
+   restricted to original tag-native runs. For an interrupted reuse release,
+   rerun the failed publication job while the original artifacts remain valid.
 4. Source version, wheel metadata/source resources and sdist metadata/source
    bytes must agree with the tag checkout. The native report must cover the
    exact public full plan (currently 19 sets/20 steps), with every step complete,
@@ -66,7 +80,7 @@ assets or widen runtime capability guards.
 
 Only the release job receives `contents: write`; other jobs keep read-only
 repository access. The private Google Drive credential is used only by the
-native job after the secret-free trusted-tag gate (or explicit manual full
+native job after the read-only trusted-tag gate (or explicit manual full
 selection). This follows GitHub's [minimum token permissions guidance](https://docs.github.com/en/actions/tutorials/authenticate-with-github_token).
 
 ## Failure and recovery
