@@ -72,6 +72,12 @@ The public protocol does not accept arbitrary COM calls or Python programs.
 
 ## Native modeling roadmap
 
+The [existing-part editing priorities](modeling-roadmap.zh-CN.md#已有零件编辑优先项)
+for v0.4.0 start with equations and global variables, 3D equation curves, and
+rollback-aware diagnostics. Larger topology queries, body measurements and
+editing existing features follow. A synthetic two-configuration gear will
+exercise rebuilds, downstream failures and reopening. These items are planned.
+
 [中文进度与下一步](modeling-roadmap.zh-CN.md)
 
 These stages can overlap. **Public** denotes a supported operation on the
