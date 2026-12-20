@@ -77,7 +77,27 @@ def check_report(summary):
                     "disk sample missing or outside tolerance")
 
 
-def run_stage(client, part, path, record):
+def refine(mesh, labels, regions, query, deviations):
+    from swcli.stl_adaptive_samples import refine_stl_regions
+
+    require(len(regions) == 5 and set(regions.values()) == set(NAMES.values()), "missing disk face")
+    rows = refine_stl_regions(mesh, triangle_regions=labels, deviations_mm=deviations,
+                              samples_per_region={name: 12 for name in NAMES.values()}, seed=561)
+    for name, region in rows.items():
+        samples = region["samples"]
+        result = query([s["source_mm"] for s in samples])
+        ids = {row["face_index"]: row["face_id"] for row in result["candidates"]}
+        require(set(ids.values()) == set(regions) and len(result["samples"]) == len(samples), "incomplete query")
+        for sample, hit in zip(samples, result["samples"]):
+            require(hit["body_index"] == 0 and hit["input_mm"] == sample["source_mm"]
+                    and regions[ids[hit["face_index"]]] == name and hit["tied_faces"] == 1,
+                    "unexpected refinement correspondence")
+            sample["distance_mm"] = hit["distance_mm"]
+        region["max_mm"] = max(s["distance_mm"] for s in samples)
+    return rows
+
+
+def run_stage(client, part, path, record, *, deviations=None):
     def ok(reply):
         record(sdk=reply.raw)
         return reply.require_result()
@@ -93,8 +113,15 @@ def run_stage(client, part, path, record):
     ctx = dict(document_id=desc["document_id"], expected_update_stamp=desc["update_stamp"])
     try:
         regions = {f["entity_id"]: face_region(f) for f in ok(client.entity.list(kind="face", **ctx))["entities"]}
-        result = compare(mesh, labels, regions, lambda points: ok(client.entity.closest_points(
-            points_mm=points, face_ids=list(regions), **ctx)))
+        def query(points):
+            return ok(client.entity.closest_points(points_mm=points, face_ids=list(regions), **ctx))
+
+        if deviations is not None:
+            refined = refine(mesh, labels, regions, query, deviations)
+            record(mesh=original, refined=refined)
+            require(all(row["max_mm"] <= .02 for row in refined.values()), "refinement outside tolerance")
+            return
+        result = compare(mesh, labels, regions, query)
         record(mesh=original, **result)
         check_report(result["summary"])
     finally:
