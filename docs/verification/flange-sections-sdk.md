@@ -19,6 +19,6 @@ path 为绝对 SLDPRT 路径。可选回调接收 `sdk=reply.raw`。脚本按摘
 3. 查询全体面。原锐边 (r,z) = (15,6) mm 的距离为 √2 mm，邻近旧端面与外壁的 (14.5,6)、(15,5.5) mm 距离均为 0.75√2 mm。核对最近点位置，拒绝原锐边残留或并列最近面。
 4. 沿用四安装孔及两正交横孔的 20 点净距和孔壁检查。面几何另核轴孔和沉孔。
 
-坐标和距离检查容差为 0.000001 mm，法向比较采用同量级无量纲容差。有限样点不证明所有角度的全局误差上界，也不证明跨进程原边身份。当前仅完成离线测试和原保存件 19 面回执回放，新增采样待原生验证。
+坐标和距离检查容差为 0.000001 mm，法向比较采用同量级无量纲容差。有限样点不证明所有角度的全局误差上界，也不证明跨进程原边身份。已用新副本通过公开 SDK 四批 32、32、24、20 个点的原生核对。源件与副本摘要均未改变，CAD 与守护进程自然退出。原始归档 SHA256 为 `c4ff8d3096036aafdbf603adadbaa8140f24c60b0b57a36e0c6136a1e8ee16a4`。
 
 离线命令为 `PYTHONPATH=src:tests python -m unittest test_flange_sections_sdk test_flange_chamfer test_flange_reopen test_flange_chamfer_probe test_flanged_hub_sdk test_hub_sdk`。

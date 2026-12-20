@@ -112,6 +112,8 @@
 
 ### v0.5.0 · 完整装配运动分析
 
+[整周期进度](verification/gear-cycle.md) 已支持按段保留验证结果。[近接触边界](verification/gear-boundary.md) 深度 8 通过，深度 10 仍拒绝。[法兰截面](verification/flange-sections-sdk.md) 108 点原生通过。另完成[两轮保护区比较](verification/mesh-protected-samples.md)、[引导线回执复核](verification/guide-twelfth-sdk-replay.md)及[三入口模拟传输](verification/parametric-flange-transports.md)。
+
 [四次到十二次引导线](verification/guide-twelfth-public.md)与[联动法兰倒角](verification/flange-chamfer-public.md)均已通过限定样件的公开 SDK 写入、保存和独立重开。[干涉边界](verification/adaptive-gear-public.md)深度 6 通过，深度 10 返回原生矛盾，保持拒绝并报告角度。
 
 [整周期自适应扫描](verification/gear-cycle.md) 已在相位错开的合成装配找出粗采样漏掉的 60 段交叠。[STL 峰值邻域补测](verification/stl-adaptive-samples.md) 新增 60 个实测点。[法兰倒角保存与独立重开](verification/flange-reopen.md) 通过私有试验。[十二次式校验](verification/guide-twelfth-contract.md) 已提取为独立模块，后续已接入上述限定写入。

@@ -1,6 +1,6 @@
 # 十二次引导线原位替换试验
 
-基线 0aeffd16，分支 `codex/curve-domain-055`。本轮限私有试验。公开 `document.set-curve` 仍拒绝该映射。
+基线 0aeffd16，分支 `codex/curve-domain-055`。本轮限私有试验。此阶段未开放写入，后续见[公开 SDK 实测](guide-twelfth-public.md)。
 
 ## 固定输入和解析判据
 

@@ -1,6 +1,6 @@
 # 十二次式的离线校验
 
-基线 8cc15d5e。独立模块 `swcli.guide_twelfth` 不依赖 COM，尚未接入公开写入。以[055 私有试验](guide-twelfth.md)的固定表达式和米制容差为准。
+基线 8cc15d5e。独立模块 `swcli.guide_twelfth` 不依赖 COM，此阶段未开放写入，后续见[公开 SDK 实测](guide-twelfth-public.md)。以[055 私有试验](guide-twelfth.md)的固定表达式和米制容差为准。
 
 - `matches_plan(data)` 只识别 configuration、sketch、segment_id、expected_xyz 和 xyz 五个参数。XYZ 必须从 `list(BEFORE)` 改到 `list(AFTER)`，不接受其他变量、回退或参数域字段。
 - `verify_curve(curve, equations, segment_id, edited=False)` 检查写前快照。写后传 True。要求唯一全配置字面量 bulge=2、原段、无锁、无偏移、域 [0,1]、两个原端点与有序原生分位点。使用 `verify_transition(before, after, equations_before, equations_after, segment_id)` 比较两份曲线和方程，确认曲线变长。

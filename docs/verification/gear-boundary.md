@@ -23,3 +23,5 @@ python scripts/ci/check_gear_boundary.py "$EVIDENCE"
 ```
 
 脚本固定核对 `toothsdk0572.zip.evidence` 和 `toothsdk0573.zip.evidence` 的 SHA-256、CRC、源文件摘要一致性和退出状态。两次 CAD 和 worker 均正常退出。脚本退出 0 只表示复核符合预期，输出保留 `native_status=rejected` 及原始任务退出码。
+
+独立补测深度 8 时，19 个采样点通过截面积分核对，最大绝对差小于 2.14×10⁻¹⁶ mm³。进入区间 [−2.4609375°, −2.42578125°]，退出区间 [2.42578125°, 2.4609375°]，区间宽 0.03515625°。此结果来自另一轮原生 SDK 报告，未纳入上述两包离线脚本，不能覆盖深度 10 的失败。
