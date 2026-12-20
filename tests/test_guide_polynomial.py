@@ -1,0 +1,158 @@
+import hashlib
+import importlib.util
+import json
+import math
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock, patch
+
+from swcli.operation_schemas import validate_operation_request
+from swcli.revolve_geometry import STANDARD_REVOLVE_FRAMES
+
+spec = importlib.util.spec_from_file_location(
+    "guide_polynomial", Path(__file__).resolve().parents[1] / "scripts/diagnostics/guide_domain.py")
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
+
+
+def radius(t, edited):
+    u = t*(1-t)
+    return .0027 + .002*u*(1-u if edited else 1.)
+
+
+class Polynomial(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        source, copy = (Path(folder.name)/name for name in ("source.sldprt", "copy.sldprt"))
+        source.write_bytes(b"ring")
+        copy.write_bytes(b"ring")
+        self.edited = self.reopened = self.stale = False
+        self.curve = dict(segment_id=[1, 2], xyz=probe.XYZ, parameter_range=[0., 1.], length_m=.0302,
+                          rotation_and_offsets=[0., 0., 0.], locked=[False, False], angle_range=False,
+                          endpoints_m=[[.0027, 0., 0.], [.0027, .03, 0.]])
+        self.features = [dict(name=name, kind=kind, suppressed=False, rolled_back=False, index=i)
+                         for i, (name, kind) in enumerate((("guide", "3DProfileFeature"), ("cut", "BlendCut"),
+                                                         ("axis", "3DProfileFeature"), ("pattern", "CirPattern")))]
+        self.features[0]["equation_curves"] = [self.curve]
+        self.frame = dict(configuration="A", scope="tree_end", update_stamp=1, features=self.features,
+                          equations=[dict(global_variable=True, expression='"bulge" = 2',
+                                          configuration_option=2, value=2)])
+        native = NS(_oleobj_=object(), Evaluate2=lambda u, order: [radius(u, self.edited), .03*u, 0.])
+        guide = NS(_oleobj_=object(), GetTypeName2="3DProfileFeature", GetID=81,
+                   GetSpecificFeature2=NS(GetSketchSegments=[NS(_oleobj_=object(), GetCurve=native)]))
+        profiles = [NS(_oleobj_=object(), GetTypeName2="ProfileFeature", GetID=i) for i in (79, 80)]
+        loft = NS(GetParents=[guide, *profiles], GetID=82)
+        self.faces = [NS(_oleobj_=object(), GetClosestPointOn=self.face(i)) for i in range(23)]
+        body = NS(_oleobj_=object(), GetFaces=self.faces, GetFaceCount=23)
+        self.doc = NS(GetPathName=str(copy), GetType=1, IsOpenedReadOnly=False, IsOpenedViewOnly=False,
+                      SelectionManager=NS(GetSelectedObjectCount2=lambda _: 0), SketchManager=NS(ActiveSketch=None),
+                      GetBodies2=lambda *_: [body], ForceRebuild3=Mock(return_value=True),
+                      FeatureByName={"guide": guide, "cut": loft, "pattern": NS(GetID=96)}.__getitem__)
+        self.app = NS(GetProcessID=17, GetDocumentCount=1, Visible=False, ActiveDoc=self.doc,
+                      IsSame=lambda a, b: int(a is b))
+        entry = NS(document=self.doc)
+        registry = Mock()
+        registry.resolve.return_value = entry
+        self.context = NS(app=self.app, documents=registry, document_id="doc", entry=entry, session_id="session",
+                          lease_id="lease", expected_update_stamp=1)
+        self.args = dict(pid=17, copy=copy, configuration="A", sketch="guide")
+        self.writer = dict(**self.args, source=source, segment_id=[1, 2])
+        self.write = Mock(side_effect=self.edit)
+        for name, value in dict(
+                RING=hashlib.sha256(b"ring").hexdigest(), _write_curve=self.write,
+                state=lambda doc: ("A", self.frame["update_stamp"], self.edited and not self.reopened),
+                inspect_sketch_windows=self.section, spline_parameters=lambda segment: self.curve,
+                _outputs=lambda *_: (True, 0., 1., False, False),
+                diagnose_active_windows_document=lambda **kw: dict(
+                    ok=True, diagnostics=dict(healthy=True, truncated=False), needs_rebuild=0,
+                    parametric={**self.frame, "features": self.features})).items():
+            patcher = patch.object(probe, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def section(*, sketch_feature, **kw):
+        transform = list(STANDARD_REVOLVE_FRAMES["top"])
+        transform[11] = 0. if sketch_feature.GetID == 79 else -.03
+        return dict(ok=True, editing=False, geometry_complete=True, unit="millimeter",
+                    coordinate_system="sketch-local", model_to_sketch_transform=transform,
+                    sketch=dict(absorbed=True, owner=dict(name="cut", type="BlendCut")),
+                    segments=[dict(construction=False, geometry=dict(kind="arc", complete_circle=True,
+                                  radius_mm=.2, center_mm=dict(x=2.5, y=0., z=0.)))])
+
+    def face(self, index):
+        def closest(x, y, z):
+            r = radius(y/.03, self.edited and not self.stale) if index < 20 else 1.
+            angle = index*math.pi/10
+            return r*math.cos(angle), y, r*math.sin(angle), 0., 0.
+        return closest
+
+    def edit(self, doc, data, before, old, guard, result):
+        guard(1)
+        self.assertEqual(data["xyz"], ['2.7+"bulge"*t*(1-t)*(1-t*(1-t))', '30*t', '0*t'])
+        self.assertEqual(data["parameter_range"], [0., 1.])
+        result.update(attempted=True, may_have_changed=True)
+        result["completed"].append("SetEquationParameters2")
+        self.edited = True
+        self.frame["update_stamp"] = 2
+        self.curve = dict(old, xyz=data["xyz"], length_m=.0301)
+        self.features[0]["equation_curves"] = [self.curve]
+
+    def writer_reference(self):
+        report = probe.run_polynomial(self.context, **self.writer)
+        self.assertTrue(report["ok"], report.get("error"))
+        self.assertEqual(len(report["baseline_samples"]), 3)
+        return json.loads(json.dumps(report["after"], allow_nan=False))
+
+    def verify(self, reference):
+        return probe.verify_polynomial(self.app, self.doc, reference=reference, reopened=self.reopened, **self.args)
+
+    def test_original_surface_to_quartic_writer_and_reader(self):
+        reference = self.writer_reference()
+        for reader in (False, True):
+            if reader:
+                self.reopened = self.doc.IsOpenedReadOnly = True
+                self.frame["update_stamp"] = 3
+                self.faces.reverse()
+            result = self.verify(reference)
+            self.assertTrue(result["ok"], result.get("error"))
+            for row, expected in zip(result["samples"], (-.0703125, -.125, -.0703125)):
+                self.assertEqual(len(row["drift_mm"]), 20)
+                for drift in row["drift_mm"]:
+                    self.assertAlmostEqual(drift, expected)
+                for distance, _ in row["control"]:
+                    self.assertAlmostEqual(distance, abs(expected))
+        self.write.assert_called_once()
+        self.doc.ForceRebuild3.assert_called_once_with(False)
+
+    def test_stale_surfaces_after_successful_expression_readback(self):
+        reference = self.writer_reference()
+        self.stale = True
+        result = self.verify(reference)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["stage"], "pattern")
+        self.assertIn("outside", result["error"]["message"])
+
+    def test_baseline_position_and_reference_must_be_original(self):
+        reference = self.writer_reference()
+        reference["baseline_m"][0].reverse()
+        self.assertIn("invalid measured baseline", self.verify(reference)["error"]["message"])
+        reference["equations"][0]["value"] = 1
+        self.assertIn("equations changed", self.verify(reference)["error"]["message"])
+
+    def test_missing_face_blocks_writer(self):
+        self.faces.pop()
+        result = probe.run_polynomial(self.context, **self.writer)
+        self.assertFalse(result["attempted"])
+        self.assertEqual(result["stage"], "baseline")
+        self.write.assert_not_called()
+
+    def test_public_curve_remains_closed(self):
+        with self.assertRaises(ValueError):
+            validate_operation_request("document.set-curve", dict(
+                configuration="A", sketch="guide", segment_id=[1, 2], xyz=probe.POLYNOMIAL_XYZ,
+                expected_xyz=probe.XYZ), document_id="d-123456", expected_update_stamp=1,
+                lease_id="l-123456789012")

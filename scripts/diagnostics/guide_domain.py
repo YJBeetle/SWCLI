@@ -14,13 +14,19 @@ from swcli.hosts.windows_sketch_inspection import _feature_id, inspect_sketch_wi
 
 RING = "2cf089d092cbcfb68aa6362f49ade83df4dc5ebe11a158d8496656d0a72766b6"
 XYZ = ['2.7+"bulge"*t*(1-t)', '30*t', '0*t']
+POLYNOMIAL_XYZ = ['2.7+"bulge"*t*(1-t)*(1-t*(1-t))', '30*t', '0*t']
+
+
+def _polynomial(t):
+    # Evaluate the expanded polynomial independently of the setter text.
+    return [(2.7 + 2*(t - 2*t**2 + 2*t**3 - t**4))/1000, .03*t, 0.]
 
 
 def _point(t):
     return [(2.7 + 2*t*(1-t))/1000, .03*t, 0.]
 
 
-def _samples(evaluate, lo, hi, start):
+def _samples(evaluate, lo, hi, start, expected=_point):
     """Native spline u need not equal equation t. Invert the linear Y coordinate."""
     _numbers([lo, hi], 2)
     require(lo < hi, "invalid native domain")
@@ -28,11 +34,12 @@ def _samples(evaluate, lo, hi, start):
     def at(u):
         p = _numbers(evaluate(u, 0)[:3], 3)
         t = p[1] / .03
-        require(math.dist(p, _point(t)) <= 1e-9, "guide profile changed")
+        require(math.dist(p, expected(t)) <= 1e-9,
+                f"guide profile changed at u={u}, t={t}: observed={p}, expected={expected(t)}")
         return t, p
 
     first, last = at(lo), at(hi)
-    require(math.dist(first[1], _point(start)) <= 1e-9 and math.dist(last[1], _point(1)) <= 1e-9,
+    require(math.dist(first[1], expected(start)) <= 1e-9 and math.dist(last[1], expected(1)) <= 1e-9,
             "guide limits differ")
     rows = []
     for target in (0., .25, .5, .75, 1.):
@@ -49,7 +56,7 @@ def _samples(evaluate, lo, hi, start):
             else:
                 b, right = u, mid
         u, (t, point) = min(((a, left), (b, right)), key=lambda item: abs(item[1][0]-target))
-        require(math.dist(point, _point(target)) <= 1e-9, "missing guide station")
+        require(math.dist(point, expected(target)) <= 1e-9, "missing guide station")
         rows.append(dict(target=target, u=u, t=t, point_m=point))
     require(start == 0 or lo < rows[0]["u"] < hi, "missing interior intersection")
     return rows
@@ -63,8 +70,10 @@ def _observe(app, doc, frame, data, edited):
             and guide["name"] == data["sketch"], "unexpected ring tree")
     curve = _curve(frame, data, edited=edited)
     row = _row(frame["equations"], "bulge")
-    require(curve["xyz"] == XYZ and row["configuration_option"] == 2 and row["value"] == 2
-            and curve["length_m"] > 0, "unexpected ring guide")
+    polynomial = edited and data.get("xyz") == POLYNOMIAL_XYZ
+    expected_xyz = POLYNOMIAL_XYZ if polynomial else XYZ
+    require(curve["xyz"] == expected_xyz and row["configuration_option"] == 2 and row["value"] == 2
+            and curve["length_m"] > 0, f"unexpected ring guide: {curve['xyz']}, bulge={row['value']}")
     feature = doc.FeatureByName(guide["name"])
     loft = doc.FeatureByName(cut["name"])
     parents = [_dispatch(p) for p in read(loft, "GetParents")]
@@ -81,7 +90,8 @@ def _observe(app, doc, frame, data, edited):
     native = read(segment, "GetCurve")
     ok, lo, hi, closed, periodic = _outputs(native._oleobj_, 44, (5, 5, 11, 11), "GetEndParams")
     require(ok is True and closed is False and periodic is False, "expected open guide")
-    rows = _samples(native.Evaluate2, lo, hi, curve["parameter_range"][0])
+    rows = _samples(native.Evaluate2, lo, hi, curve["parameter_range"][0],
+                    _polynomial if polynomial else _point)
     sections = _bind_ends([rows[0]["point_m"], rows[-1]["point_m"]], circles)
     return dict(curve=curve, samples=rows, native_domain=[lo, hi],
                 binding=dict(guide=_feature_id(feature), loft=_feature_id(loft),
@@ -91,6 +101,15 @@ def _observe(app, doc, frame, data, edited):
 
 def run(context, *, source, copy, pid, configuration, sketch, segment_id):
     """Call once inside the supervised, leased, single-document CAD worker."""
+    return _run(context, source, copy, pid, configuration, sketch, segment_id, polynomial=False)
+
+
+def run_polynomial(context, *, source, copy, pid, configuration, sketch, segment_id):
+    """Replace only the guide's X polynomial. Keep the original [0,1] domain."""
+    return _run(context, source, copy, pid, configuration, sketch, segment_id, polynomial=True)
+
+
+def _run(context, source, copy, pid, configuration, sketch, segment_id, *, polynomial):
     result = dict(ok=False, native_acceptance=False, attempted=False, may_have_changed=False,
                   completed=[], cleanup_errors=[], stage="preflight")
     try:
@@ -98,8 +117,9 @@ def run(context, *, source, copy, pid, configuration, sketch, segment_id):
         require(not source.samefile(copy) and copy.suffix.lower() == ".sldprt", "need a separate part")
         app, registry, entry = context.app, context.documents, context.entry
         doc = entry.document
-        data = dict(sketch=sketch, segment_id=segment_id, expected_xyz=XYZ, xyz=XYZ,
-                    expected_range=[0., 1.], parameter_range=[-.01, 1.])
+        data = dict(sketch=sketch, segment_id=segment_id, expected_xyz=XYZ,
+                    xyz=POLYNOMIAL_XYZ if polynomial else XYZ, expected_range=[0., 1.],
+                    parameter_range=[0., 1.] if polynomial else [-.01, 1.])
 
         def guard(stamp, idle=True):
             require(type(pid) is int and pid > 0 and read(app, "GetProcessID") == pid
@@ -136,6 +156,13 @@ def run(context, *, source, copy, pid, configuration, sketch, segment_id):
         files()
         before = inspect(context.expected_update_stamp, False)
         require(state(doc)[2] is False, "dirty copy")
+        if polynomial:
+            result["stage"] = "baseline"
+            result["baseline_samples"] = []
+            _pattern_samples(doc, result["baseline_samples"], baseline=True)
+            guard(before["update_stamp"])
+            require(state(doc)[2] is False, "baseline inspection changed the copy")
+            files()
         result["stage"] = "edit"
         _write_curve(doc, data, before, result["before"]["curve"], guard, result)
         result["stage"] = "rebuild"
@@ -147,9 +174,19 @@ def run(context, *, source, copy, pid, configuration, sketch, segment_id):
         after = inspect(state(doc)[1], True)
         require(_tree_layout(before) == _tree_layout(after) and before["equations"] == after["equations"]
                 and result["before"]["binding"] == result["after"]["binding"]
-                and result["before"]["curve"]["length_m"] < result["after"]["curve"]["length_m"]
                 and before["update_stamp"] != after["update_stamp"] and state(doc)[2] is True,
                 "unexpected post-edit state")
+        old, new = result["before"]["curve"], result["after"]["curve"]
+        if polynomial:
+            require(len(old["endpoints_m"]) == len(new["endpoints_m"]) == 2
+                    and new["length_m"] < old["length_m"] and all(
+                        math.dist(a, b) <= 1e-9 for a, b in zip(old["endpoints_m"], new["endpoints_m"])),
+                "quartic should shorten the guide without moving the endpoints")
+            result["after"]["baseline_m"] = [[p["closest_m"] for p in row["points"]]
+                                               for row in result["baseline_samples"]]
+            result["after"]["equations"] = after["equations"]
+        else:
+            require(old["length_m"] < new["length_m"], "expected a longer guide")
         files()
         guard(after["update_stamp"])
         result.update(ok=True, stage="complete")
@@ -197,33 +234,69 @@ def _nearest(faces, point):
     return [distance, index], dict(query_m=point, closest_m=closest)
 
 
-def _pattern_samples(doc, rows):
+def _pattern_samples(doc, rows, *, baseline=False, baseline_m=None):
     body, = doc.GetBodies2(0, False)
     body = _dispatch(body)
     faces = [_dispatch(face) for face in read(body, "GetFaces")]
     require(len(faces) == read(body, "GetFaceCount") == 23, "unexpected ring face census")
     assignment = None
-    for t in (.25, .5, .75):
+    if baseline_m is not None:
+        require(len(baseline_m) == 3 and all(len(points) == 20 for points in baseline_m),
+                "incomplete ring baseline")
+    for station, t in enumerate((.25, .5, .75)):
         row = dict(t=t, bulge=2, count=len(faces), hits=[], control=[], points=[], control_points=[])
         rows.append(row)
+        original, quartic = _point(t)[0], _polynomial(t)[0]
+        if baseline:
+            row.update(profile="original", control_profile="quartic")
+        elif baseline_m is not None:
+            row.update(profile="quartic", control_profile="original-measured",
+                       expected_shift_mm=(quartic-original)*1000, drift_mm=[])
         for index in range(20):
             angle = index * math.pi / 10
-            for bulge, hits, points in ((2, "hits", "points"), (1, "control", "control_points")):
-                radius = .001 * (2.7 + t*(1-t)*bulge)
-                point = [radius*math.cos(angle), .03*t, radius*math.sin(angle)]
+
+            def radial(radius):
+                return [radius*math.cos(angle), .03*t, radius*math.sin(angle)]
+
+            target = radial(quartic if baseline_m is not None else original)
+            if baseline_m is not None:
+                control = _numbers(baseline_m[station][index], 3)
+                require(math.dist(control, radial(original)) < .00001, "invalid measured baseline")
+            elif baseline:
+                control = radial(quartic)
+            else:
+                control = radial(.001 * (2.7 + t*(1-t)))
+            for point, hits, points in ((target, "hits", "points"), (control, "control", "control_points")):
                 hit, pair = _nearest(faces, point)
                 row[hits].append(hit)
                 row[points].append(pair)
+            if baseline_m is not None:
+                closest = row["points"][-1]["closest_m"]
+                shift = math.hypot(closest[0], closest[2]) - math.hypot(control[0], control[2])
+                row["drift_mm"].append(shift * 1000)
         indices = [i for _, i in row["hits"]]
         require(len(set(indices)) == 20 and (assignment is None or assignment == indices),
                 "duplicated or inconsistent ring face assignment")
         require(max(e for e, _ in row["hits"]) < .01, "cut face outside 0.01 mm")
-        require(min(e for e, _ in row["control"]) > .05, "bulge=1 control within 0.05 mm")
+        label = row.get("control_profile", "bulge=1")
+        require(min(e for e, _ in row["control"]) > .05, f"{label} control within 0.05 mm")
+        if baseline_m is not None:
+            require(all(abs(v - row["expected_shift_mm"]) < .02 for v in row["drift_mm"]),
+                    "unexpected sampled radial shift")
         assignment = indices
 
 
 def verify_extended(app, doc, *, pid, copy, configuration, sketch, reference, reopened):
     """Read only. Supply the original run()['after'] for either phase, never a fresh reference."""
+    return _verify(app, doc, pid, copy, configuration, sketch, reference, reopened, polynomial=False)
+
+
+def verify_polynomial(app, doc, *, pid, copy, configuration, sketch, reference, reopened):
+    """Measure the quartic against the writer's original surface points. No writes."""
+    return _verify(app, doc, pid, copy, configuration, sketch, reference, reopened, polynomial=True)
+
+
+def _verify(app, doc, pid, copy, configuration, sketch, reference, reopened, *, polynomial):
     result = dict(ok=False, native_acceptance=False, reopened=reopened, stage="preflight",
                   cleanup_errors=[], samples=[])
 
@@ -249,17 +322,24 @@ def verify_extended(app, doc, *, pid, copy, configuration, sketch, reference, re
         reply = diagnose_active_windows_document(app=app, document=doc, parametric=True)
         result["diagnostics"] = reply.get("diagnostics")
         require(reply["ok"] and reply["diagnostics"]["healthy"] and not reply["diagnostics"]["truncated"]
-                and reply["needs_rebuild"] == 0, "unhealthy or incomplete extended ring")
+                and reply["needs_rebuild"] == 0, "unhealthy or incomplete ring")
         frame = reply["parametric"]
         require(frame["scope"] == "tree_end" and frame["update_stamp"] == initial[1]
                 and frame["configuration"] == configuration, "unexpected tree state")
         result["stage"] = "guide"
         data = dict(sketch=sketch, segment_id=reference["curve"]["segment_id"], parameter_range=[-.01, 1.])
+        if polynomial:
+            data.update(xyz=POLYNOMIAL_XYZ, parameter_range=[0., 1.])
+            require(frame["equations"] == reference["equations"], "ring equations changed")
         result["observation"] = _observe(app, doc, frame, data, True)
         _check_reference(reference, result["observation"])
         require(guard() == initial, "state changed during guide observation")
         result["stage"] = "pattern"
-        _pattern_samples(doc, result["samples"])
+        if polynomial:
+            require(isinstance(reference["baseline_m"], list), "missing measured baseline")
+            _pattern_samples(doc, result["samples"], baseline_m=reference["baseline_m"])
+        else:
+            _pattern_samples(doc, result["samples"])
         result["stage"] = "final-state"
     except Exception as exc:
         result["error"] = dict(type=type(exc).__name__, message=str(exc))
