@@ -269,7 +269,7 @@
 | `sketch.dimension-pitch` | 限定 | 必必必 | 为等径四孔添加原点定位尺寸、行列约束及孔距驱动 | — | 宿主创建、单轴改距与独立重开 |
 | `sketch.set-grid` | 限定 | 必必必 | 修改定位四孔的孔径和孔距，每轴改距后恢复组中心 | — | 宿主联动修改与独立只读重开 |
 | `sketch.set-pitch` | 限定 | 必必必 | 修改原点定位四孔草图的已有横纵孔距驱动 | — | 宿主两轴改距与独立只读重开 |
-| `sketch.link-diameter` | 限定 | 必必必 | 为整组圆建立等径和直径驱动，或修改原驱动 | — | 四孔宿主两次改径与独立只读重开 |
+| `sketch.link-diameter` | 限定 | 必必必 | 为整张草图或指定材料区的全部圆建立等径和直径驱动，或修改原驱动 | — | 四孔宿主两次改径与独立只读重开 |
 | `sketch.loops` | 限定 | 必必必 | 三标准面，1 至 16 个分离外环，每环可带内圆。求解后核对各轮廓成员 | — | [SDK 保存重开，CLI 与 MCP 标准流创建](verification/disjoint-loops.md) |
 | `sketch.list` | 只读 | 可可禁 | 枚举草图 | CLI、协议 | — |
 | `sketch.perpendicular-lines` | 限定 | 必必必 | 原生 AMD64 Windows 两线垂直约束 | — | SDK 保存重开 |

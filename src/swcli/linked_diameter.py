@@ -7,6 +7,11 @@ from itertools import combinations
 from .polygon_geometry import _point_segment_distance
 
 TOL = 1e-6
+OPERATIONS = ("sketch.link-diameter",)
+
+
+class ProfileReferenceStale(ValueError):
+    """The selected material profile is not part of this sketch snapshot."""
 
 
 def require(condition, reason):
@@ -15,6 +20,9 @@ def require(condition, reason):
 
 
 def validate_input(values):
+    if "profile_id" in values:
+        require(isinstance(values["profile_id"], str) and re.fullmatch(r"sp-[0-9a-f]{32}", values["profile_id"]),
+                "expected a material profile reference")
     ids = values["segment_ids"]
     require(isinstance(ids, list) and 2 <= len(ids) <= 16
             and all(isinstance(v, str) and re.fullmatch(r"se-[0-9a-f]{32}", v) for v in ids)
@@ -34,7 +42,22 @@ def validate_receipt(result):
     require(result["attempted"] == result["may_have_changed"]
             and (result["attempted"] or not (result["added_pairs"] or result["setter_attempted"])),
             "inconsistent mutation flags")
+    proof = ("before_update_stamp", "final_update_stamp", "verified_profile_count", "other_circle_count")
+    if "profile_id" in result:
+        require(type(result.get("before_update_stamp")) is int, "missing source profile stamp")
+        if result["ok"]:
+            doc = result["document"]
+            require(all(type(result.get(key)) is int for key in proof)
+                    and doc["active"] is True and doc["type"] == 1 and doc["modified"] is True
+                    and type(doc["update_stamp"]) is int
+                    and doc["update_stamp"] == result["final_update_stamp"] > result["before_update_stamp"]
+                    and result["other_circle_count"] <= 16 * (result["verified_profile_count"] - 1),
+                    "invalid profile verification or final document state")
+    else:
+        require(not any(key in result for key in proof), "profile proof without a selected region")
     if not result["ok"]:
+        if result["error"]["type"] == "ProfileReferenceStale":
+            require("profile_id" in result and not result["attempted"], "stale profile after mutation")
         return
     validate_input(result)
     count = len(result["segment_ids"])
@@ -52,8 +75,19 @@ def center(geometry):
     return [p["x"], p["y"]]
 
 
-def preflight(rows, values):
-    """Bind the complete circle set and conservatively bound the swept annuli."""
+def preflight(rows, values, profiles=None):
+    """Bind the complete circle set for the requested extent before editing."""
+    if "profile_id" in values:
+        selected = next((p for p in profiles or () if p["profile_id"] == values["profile_id"]), None)
+        if selected is None:
+            raise ProfileReferenceStale("inspect material profiles again for this sketch")
+        # The material census has already proved disjoint outer loops and
+        # unique ownership. No hole may cross its unchanged outer boundary.
+        contours = {selected["outer_contour_id"], *selected["hole_contour_ids"]}
+        rows = [row for row in rows if row["references"]["contour"] in contours]
+        holes = [row["references"]["contour"] for row in rows if row["geometry"].get("complete_circle")]
+        require(holes and sorted(holes) == sorted(selected["hole_contour_ids"]),
+                "missing or ambiguous profile hole membership")
     circles = {row["references"]["segment"]: row["geometry"] for row in rows
                if row["geometry"].get("complete_circle")}
     require(set(circles) == set(values["segment_ids"]), "stale or incomplete circle selection")
@@ -75,6 +109,42 @@ def preflight(rows, values):
                 distance = abs(math.dist(point, center(g)) - g["radius_mm"])
             require(distance > diameter/2 + 2*TOL, "insufficient clearance to profile")
     return points
+
+
+def profile_membership(indexed, profiles):
+    """Compare native segment keys across stamps, ignoring list order and renewed IDs."""
+    contours = {}
+    for key, row in indexed.items():
+        contours.setdefault(row["references"]["contour"], set()).add(key)
+    return {frozenset(contours[p["outer_contour_id"]]):
+            frozenset(key for hole in p["hole_contour_ids"] for key in contours[hole])
+            for p in profiles}
+
+
+def validate_reply(name, response, request):
+    from jsonschema import Draft202012Validator
+
+    from .protocol import load_schema
+    from .result_schemas import validate_operation_result
+
+    Draft202012Validator(load_schema("response")).validate(response)
+    require(response["request_id"] == request["request_id"], "diameter request ID mismatch")
+    if "result" not in response:
+        require(response["success"] is False, "missing diameter reply")
+        return
+    result, params = response["result"], request["parameters"]
+    validate_operation_result(name, result)
+    require(result["ok"] is response["success"], "diameter result status mismatch")
+    # A worker failure can leave only mutation and cleanup evidence. Never
+    # discard that evidence solely because the worker could not attach a doc.
+    if result["ok"] or "profile_id" in result:
+        require(result.get("profile_id") == params.get("profile_id")
+                and all(result[key] == params[key] for key in
+                        ("sketch_id", "mode", "segment_ids", "from_mm", "diameter_mm"))
+                and ("profile_id" not in params or result["before_update_stamp"] == request["expected_update_stamp"])
+                and ("session_id" not in result or result["session_id"] == request["session_id"])
+                and ("document" not in result or result["document"]["document_id"] == request["document_id"]),
+                "diameter reply does not match the requested sketch, region or driver")
 
 
 def verify_graph(relations, ids, diameter, configuration):

@@ -1028,7 +1028,9 @@ def build_parser() -> argparse.ArgumentParser:
     link.add_argument("sketch_id")
     link.add_argument("--mode", choices=("create", "set"), required=True,
                       help="create temporarily suppresses and restores dimension input")
-    link.add_argument("--segment-ids", type=_strict_json, required=True, help="JSON array of all circle segment IDs, driver first")
+    link.add_argument("--profile-id", help="only holes of this sketch inspect --material-profiles region")
+    link.add_argument("--segment-ids", type=_strict_json, required=True,
+                      help="all circle IDs in the sketch or chosen profile as a JSON array, driver first")
     link.add_argument("--from-mm", type=float, required=True)
     link.add_argument("--diameter-mm", type=float, required=True)
     add_document_selector(link, require_stamp=True, require_id=True)
@@ -2290,6 +2292,8 @@ def _typed_operation(
         from .operation_schemas import validate_operation_request
         params = dict(sketch_id=args.sketch_id, mode=args.mode, segment_ids=args.segment_ids,
                       from_mm=args.from_mm, diameter_mm=args.diameter_mm)
+        if args.profile_id is not None:
+            params["profile_id"] = args.profile_id
         validate_operation_request("sketch.link-diameter", params, document_id=args.document_id,
                                    expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
         return ("sketch.link-diameter", params, args.as_json, args.document_id,

@@ -115,6 +115,12 @@ SDK 使用 `client.sketch.link_diameter`，MCP 通过 `execute` 调用同名操�
 - `set` 要求保留唯一可写驱动，每个其他圆与首圆有直接等径关系，无其他关系。只改原驱动。重建后核对当前配置的尺寸、各孔直径、孔心及其余轮廓，不保证其他配置隔离。
 - 成功后需显式保存。失败时检查 `attempted`、`may_have_changed`、`added_pairs`、`setter_attempted` 和 `cleanup_errors`。部分关系可能已写入，不能按计数为零推断未写入。没有自动回滚或重试。
 
+### 只联动一个外环内的圆孔
+
+在支持 `profile_id` 的开发版中，先对单配置零件执行 `sketch inspect --material-profiles --circle-relations`。按[材料区](profile-extrusion.md)的 `hole_contour_ids` 找到所有内圆，逐项匹配 `references.contour` 后读取 `references.segment`。给上面的命令同时传入 `--profile-id "$profile"` 与该区的全部 2 至 16 个段 ID。SDK 和 MCP 参数名是 `profile_id`。省略时仍要求整张草图的所有圆。
+
+其他区域可有独立的无尺寸圆，整张草图仍限一组等径关系和一项直径驱动。进入编辑前复核每个闭环和孔归属、当前直径及目标边界净距。重建后按原生段标识重新分组，逐项核对所有孔心、非目标半径及外环几何。成功回执的 `profile_id` 对应写入前的选择，`verified_profile_count` 为重建后核对的区域数，`other_circle_count` 为其他区域的圆孔总数。后续改径或拉伸前要用 `final_update_stamp` 重新查询。过期的区域引用会在编辑前返回 `ProfileReferenceStale`。
+
 实机记录 linkdrive01 在宿主操作入口拒绝 9 mm 相交请求，随后建立三对等径并从 3 改到 4 mm。使用新戳配旧 ID 的请求在写前被拒，换新 ID 后同一驱动改至 3.5 mm。孔心不动，提示恢复，显式保存无错误或警告。linkread01 独立进程只读重开，验证三个等径关系、一个驱动、四个半径 1.75 mm 的贯穿柱面及板体积 3222.455818 mm³，另一实体仍为 180 mm³。文件摘要不变，更新戳保持 275，两次 CAD 和任务均自然退出 0。回放脚本为 `scripts/ci/check_linked_diameter.py`。CLI、SDK、MCP 仅做便携接线测试，尚未逐路实机验证。
 
 ## 四孔孔距试验

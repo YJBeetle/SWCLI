@@ -1,6 +1,6 @@
 """One-shot, lease-bound creation or update of a sketch circle diameter group."""
 
-from ..linked_diameter import TOL, center, preflight, require, validate_input, verify_graph
+from ..linked_diameter import TOL, center, preflight, profile_membership, require, validate_input, verify_graph
 from .native_trace import native_call
 from .windows import _com_value as read, _dispatch, _error
 from .windows_circle_relations import observe_relations
@@ -19,31 +19,40 @@ def _call(name, func):
     return native_call("link-diameter", name, func)
 
 
-def _health(document):
-    state = _diagnose_features(document, 1000)
+def _health(document, *, tree_end=False):
+    features = [] if tree_end else None
+    state = _diagnose_features(document, 1000, observations=features)
     require(state["healthy"] and not state["truncated"] and state["scanned_feature_count"] > 0,
             "feature tree is unhealthy or incomplete")
+    if tree_end:
+        require(len(features) == state["scanned_feature_count"] and
+                all(row["rolled_back"] is False for row in features), "part is rolled back")
 
 
-def _snapshot(app, document, feature, scope):
+def _snapshot(app, document, feature, scope, *, profiles=None):
     indexed = {}
     result = inspect_sketch_windows(app=app, document=document, sketch_feature=feature,
                                      max_segments=256, reference_scope=scope,
-                                     circle_relations=True, native_index=indexed)
+                                     circle_relations=True, native_index=indexed,
+                                     material_profiles=profiles is not None)
     if not result["ok"]:
         raise ValueError(result["error"]["message"])
+    if profiles is not None:
+        profiles.extend(result["material_profiles"])
     return indexed, result["circle_relations"], result["model_to_sketch_transform"]
 
 
-def _live(app, sketch, indexed):
+def _live(app, sketch, indexed, *, scoped=False):
     raw = read(sketch, "GetSketchSegments")
     require(isinstance(raw, (tuple, list)) and len(raw) == len(indexed), "segment count changed")
     live = {}
     for obj in raw:
         segment = _dispatch(obj)
         key = _key(app, sketch, segment)
+        observed = _segment(segment, 0, profile=scoped)
         require(key in indexed and key not in live and read(segment, "ConstructionGeometry") is False
-                and _segment(segment, 0)["geometry"] == indexed[key]["geometry"],
+                and observed["geometry"] == indexed[key]["geometry"]
+                and (not scoped or all(observed.get(k) == indexed[key].get(k) for k in ("rotation", "length_mm"))),
                 "sketch identity or geometry changed entering edit")
         live[key] = segment
     return live
@@ -95,7 +104,7 @@ def _edit(app, doc, feature, sketch, manager, indexed, keys, values, result, che
         read(doc, "EditSketch")
         check(editing=True)
         doc.ClearSelection2(True)
-        live = _live(app, sketch, indexed)
+        live = _live(app, sketch, indexed, scoped="profile_id" in values)
         driver = live[keys[0]]
         if create:
             rm = read(sketch, "RelationManager")
@@ -154,6 +163,9 @@ def link_diameter(app, document, feature, scope, values, guard):
                   setter_attempted=False, added_pairs=0, cleanup_errors=[], **values)
     try:
         validate_input(values)
+        scoped = "profile_id" in values
+        if scoped:
+            result["before_update_stamp"] = scope[-1]
         require(_native_windows() and read(app, "RevisionNumber") == "33.5.0", "expected native SW 2025 SP5")
         manager = read(document, "SketchManager")
         config = _configuration(document)
@@ -174,9 +186,15 @@ def link_diameter(app, document, feature, scope, values, guard):
 
         check()
         require(not _running_command(app)["ui_active"], "command already in progress")
-        _health(document)
-        indexed, relations, frame = _snapshot(app, document, feature, scope)
-        points = preflight(indexed.values(), values)
+        if scoped:
+            count = read(document, "GetConfigurationCount")
+            require(type(count) is int and count == 1 and read(document, "GetType") == 1
+                    and read(feature, "IsSuppressed") is False and read(feature, "IsFrozen") is False,
+                    "expected a single-configuration part and an active sketch feature")
+        _health(document, tree_end=scoped)
+        profiles = [] if scoped else None
+        indexed, relations, frame = _snapshot(app, document, feature, scope, profiles=profiles)
+        points = preflight(indexed.values(), values, profiles)
         lookup = {row["references"]["segment"]: key for key, row in indexed.items()}
         keys = [lookup[token] for token in values["segment_ids"]]
         prior = None
@@ -192,22 +210,34 @@ def link_diameter(app, document, feature, scope, values, guard):
         require(not result["cleanup_errors"], "edit cleanup incomplete")
         check()
         require(_call("EditRebuild3", lambda: read(document, "EditRebuild3")) is True, "rebuild failed")
-        _health(document)
+        _health(document, tree_end=scoped)
         check()
         stamp = read(document, "GetUpdateStamp")
         require(type(stamp) is int and stamp != scope[-1], "missing updated stamp")
-        final, graph, new_frame = _snapshot(app, document, feature, (*scope[:-1], stamp))
+        current = [] if scoped else None
+        final, graph, new_frame = _snapshot(app, document, feature, (*scope[:-1], stamp), profiles=current)
         require(indexed.keys() == final.keys() and frame == new_frame, "profile topology changed")
         for key, row in indexed.items():
             expected = dict(row["geometry"])
             if key in keys:
                 expected["radius_mm"] = final[key]["geometry"]["radius_mm"]
             require(expected == final[key]["geometry"], "circle center or other geometry changed")
+            if scoped:
+                require(all(row.get(k) == final[key].get(k) for k in ("rotation", "length_mm")),
+                        "profile curve trim changed")
+        if scoped:
+            require(profile_membership(indexed, profiles) == profile_membership(final, current),
+                    "material region or hole ownership changed")
         ids = [final[key]["references"]["segment"] for key in keys]
         require(verify_graph(graph, ids, values["diameter_mm"], config) == name, "driver changed")
         diameters = [2*final[key]["geometry"]["radius_mm"] for key in keys]
         require(all(abs(v - values["diameter_mm"]) <= TOL for v in diameters), "diameter did not propagate")
         check()
+        if scoped:
+            require(stamp > scope[-1] and read(document, "GetUpdateStamp") == stamp,
+                    "profile changed while verifying diameter")
+            result.update(verified_profile_count=len(current), final_update_stamp=stamp,
+                          other_circle_count=sum(len(p["hole_contour_ids"]) for p in current) - len(keys))
         result.update(ok=True, native_name=name, configuration=config, centers_mm=points,
                       diameters_mm=diameters, rebuilt=True)
     except Exception as exc:

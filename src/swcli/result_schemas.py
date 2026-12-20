@@ -2032,7 +2032,14 @@ _LINK_FIELDS = {
                        items=dict(type="array", minItems=2, maxItems=2, items=NUMBER)),
     "diameters_mm": dict(type="array", minItems=2, maxItems=16, items=NUMBER),
 }
-_RESULT_FIELDS["sketch.link-diameter"] = (_LINK_FIELDS, ("document", "session_id", *_LINK_FIELDS))
+_RESULT_FIELDS["sketch.link-diameter"] = (
+    dict(_LINK_FIELDS, profile_id=_MATERIAL_PROFILE["properties"]["profile_id"],
+         before_update_stamp={"type": "integer", "minimum": 0},
+         final_update_stamp={"type": "integer", "minimum": 0},
+         verified_profile_count={"type": "integer", "minimum": 1, "maximum": 16},
+         other_circle_count={"type": "integer", "minimum": 0, "maximum": 254}),
+    ("document", "session_id", *_LINK_FIELDS),
+)
 _PITCH_AXES = dict(type="array", maxItems=2, uniqueItems=True, items={"type": "string", "enum": ["x", "y"]})
 _PITCH_FIELDS = {
     "sketch_id": _LINK_FIELDS["sketch_id"], "anchor_id": _SKETCH_ELEMENT_ID,

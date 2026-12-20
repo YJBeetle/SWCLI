@@ -499,6 +499,15 @@ use `sketch inspect SKETCH_ID --references` with the returned document ID
 and stamp. Reopen requires fresh IDs. A whole-sketch extrusion may include
 other boundaries. Do not use it to target one loop.
 
+For equal holes in one outline, check that `sketch.link-diameter` advertises
+`profile_id`. Inspect with `--material-profiles --circle-relations` and match
+the region's `hole_contour_ids` to the circles' `references.contour`. Submit
+that `--profile-id` and all 2–16 corresponding segment IDs in `--segment-ids`,
+driver first. Without a profile ID the command requires every circle in the
+sketch. Only one diameter driver and its direct equal-radius links are
+supported per sketch. Creation temporarily suppresses the input prompt on
+an owned worker. Query new IDs and check the solved geometry after each edit.
+
 For the first solid in an active writable single-configuration part, check
 for `feature.extrude-profile`. Run `sketch inspect SKETCH_ID --material-profiles`
 at the current document ID and stamp. Match segment groups by their

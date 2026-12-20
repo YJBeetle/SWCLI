@@ -3971,12 +3971,16 @@ class SketchSetPitchResult(_SketchSetPitchResultRequired, total=False):
     centers_mm: List[List[float]]
 
 
-class SketchLinkDiameterParameters(TypedDict):
+class _SketchLinkDiameterParametersRequired(TypedDict):
     sketch_id: str
     mode: Literal['create', 'set']
     segment_ids: List[str]
     from_mm: float
     diameter_mm: float
+
+
+class SketchLinkDiameterParameters(_SketchLinkDiameterParametersRequired, total=False):
+    profile_id: str
 
 
 class _SketchLinkDiameterResultRequired(TypedDict):
@@ -4004,6 +4008,11 @@ class SketchLinkDiameterResult(_SketchLinkDiameterResultRequired, total=False):
     rebuilt: bool
     centers_mm: List[List[float]]
     diameters_mm: List[float]
+    profile_id: str
+    before_update_stamp: int
+    final_update_stamp: int
+    verified_profile_count: int
+    other_circle_count: int
 
 
 class SketchLineLengthParameters(TypedDict):

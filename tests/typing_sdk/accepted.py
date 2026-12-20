@@ -263,6 +263,9 @@ def mixed_profile(client: Client, doc: str, lease: str, stamp: int) -> None:
     client.sketch.link_diameter(sketch_id="s-ab12cd", mode="create", from_mm=3., diameter_mm=4.,
                                 segment_ids=["se-" + "a"*32, "se-" + "b"*32],
                                 document_id=doc, lease_id=lease, expected_update_stamp=stamp)
+    client.sketch.link_diameter(sketch_id="s-ab12cd", mode="set", from_mm=4., diameter_mm=5.,
+                                segment_ids=["se-" + "c"*32, "se-" + "d"*32], profile_id="sp-" + "e"*32,
+                                document_id=doc, lease_id=lease, expected_update_stamp=stamp)
     client.sketch.inspect(sketch_id="s-ab12cd", document_id=doc, references=True, circle_relations=True)
     client.sketch.inspect(sketch_id="s-ab12cd", document_id=doc, element_id="se-" + "a"*32)
     client.sketch.contour(plane="front", profile="mixed", start_mm={"x": -5., "y": 0.},

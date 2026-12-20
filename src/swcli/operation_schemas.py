@@ -914,6 +914,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     "sketch.link-diameter": _operation(
         "sketch.link-diameter",
         {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$"),
+         "profile_id": _string(pattern="^sp-[0-9a-f]{32}$", maxLength=35),
          "mode": _string(enum=["create", "set"]),
          "segment_ids": dict(type="array", minItems=2, maxItems=16, uniqueItems=True,
                              items=_string(pattern="^se-[0-9a-f]{32}$", maxLength=35)),
@@ -921,8 +922,9 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
          "diameter_mm": _number(minimum=0.01, maximum=10000)},
         required=("sketch_id", "mode", "segment_ids", "from_mm", "diameter_mm"),
         document_id="required", expected_update_stamp="required", lease_id="required",
-        description="Link all 2-16 full circles of a closed 2D sketch, driver first, or set their existing "
-                    "driving diameter. Create temporarily suppresses and restores the input prompt. No save.",
+        description="Link 2-16 full circles, driver first, or set their single driving diameter. Supply all "
+                    "circles in the sketch or all holes of one freshly inspected profile_id. Create temporarily "
+                    "suppresses and restores the input prompt. No save.",
     ),
     "sketch.line-length": _operation(
         "sketch.line-length", {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$")},

@@ -1924,7 +1924,7 @@ class SketchOperations:
         return cast("Response[models.SketchSetPitchResult]", self._client._execute('sketch.set-pitch', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def link_diameter(self, *, sketch_id: str, mode: Literal['create', 'set'], segment_ids: List[str], from_mm: float, diameter_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchLinkDiameterResult]:
+    def link_diameter(self, *, sketch_id: str, mode: Literal['create', 'set'], segment_ids: List[str], from_mm: float, diameter_mm: float, profile_id: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchLinkDiameterResult]:
         """sketch.link-diameter; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['sketch_id'] = sketch_id
@@ -1932,6 +1932,8 @@ class SketchOperations:
         parameters['segment_ids'] = segment_ids
         parameters['from_mm'] = from_mm
         parameters['diameter_mm'] = diameter_mm
+        if profile_id is not UNSET:
+            parameters['profile_id'] = profile_id
         return cast("Response[models.SketchLinkDiameterResult]", self._client._execute('sketch.link-diameter', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
