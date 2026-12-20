@@ -23,7 +23,9 @@
 
 ## v0.4.0 · 已有零件编辑需求
 
-[候选版本说明](releases/v0.4.0.md)已整理。变量预览显示新增、移除、净变化及交集体积，装配预览显示变换。准备应用的预览 ID 和移动快照 ID 仅供受信会话使用。完整回归需绑定最终提交，未打标签或发布。
+[v0.4.0 已发布](https://github.com/YJBeetle/SWCLI/releases/tag/v0.4.0)。[标签运行 #1191](https://github.com/YJBeetle/SWCLI/actions/runs/50630718444) 复用同一提交 `45c27338a8eb114ddfdcb8ec5b2ea56b9215b48f` 的[主线完整回归 #1165](https://github.com/YJBeetle/SWCLI/actions/runs/50615537962)。已匿名下载全部五份附件，逐项核对 SHA256SUMS 和 provenance.json 中的验证来源。wheel SHA256 为 `71c56edded6c9299f96d36dc69efb723e169d80d0d7ae6034fec595665b26623`。
+
+见[版本说明](releases/v0.4.0.md)。变量预览显示新增、移除、净变化及交集体积，装配预览显示变换。准备应用的预览 ID 和移动快照 ID 仅供受信会话使用。
 
 [X24 独立重开](verification/pose-eccentric.md#移动前的组件引用与重开后的五点)已核对移动前的两条原始组件引用，交换引用会拒绝，五个原生变换点均符合独立公式。仅限固定双圆柱样件。
 
@@ -31,7 +33,7 @@
 
 完整原生 CI 恢复 GitHub 默认单个等待位，保留运行中的作业。按进入并发组的顺序替换等待项，发版前按目标提交核对结果。普通测试与打包继续并行，专项分组不变。
 
-已确认[版本边界](modeling-roadmap.zh-CN.md#scope-040)。v0.4.0 收尾聚焦第一、二批核心能力，完整装配运动分析列为 v0.5.0 主目标。已按产品基线 2f6adbdd 整理[核心能力核对表](verification/scope-040.md)，暂未打标签。
+已确认[版本边界](modeling-roadmap.zh-CN.md#scope-040)。v0.4.0 收尾聚焦第一、二批核心能力，完整装配运动分析列为 v0.5.0 主目标。已按产品基线 2f6adbdd 整理[核心能力核对表](verification/scope-040.md)。
 
 基于 583c2369 的[单条放样引导线倍率](verification/parametric-edits.md#单独调整放样引导线倍率)在 Windows 宿主完成原位写入、保存、独立只读重开和新副本变量联动。20 个切除面中段位置符合预期。原生验证后补充了变量联动时的倍率上限保护，历史回执重放通过。未改放样作用范围。
 
