@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 
 from check_parametric_diagnostics import records, require
+from check_parametric_edits import endpoints, transport
 from swcli.result_schemas import validate_operation_result
 
 
@@ -49,7 +50,53 @@ def samples(events, expected):
         require(all(error > .05 for error, _ in control), "negative sample too close")
 
 
+def verify_recovery(folder):
+    original = "c562da6734bdf7c1d61224a31a406dd1af888d09fe1edc9bab46308e128cc1c1"
+    saved = "7953ec3b9196719ad6fee4ad881b7711be7f8b310c710c427a6c7d1942ae6488"
+    _, first = records(folder, "curveunlock01",
+        "33917f6f2053eca9a7049070601c61e4902b2635b22b420ffee8aa2b6d96cd32", 1)
+    require("assert not rm.GetRelations(0)" in first[-1]["error"] and
+            one(first, "closed") == source_hash(first) == original, "initial fixture failure")
+    writer, events = records(folder, "curveunlock02",
+        "3ea234323507fe6ac2d4fc62b18b1e5133c5c29cf9273cdf5cba0f24f1bea897", 0)
+    require(one(events, "business") and events[-1] == {"complete": True} and
+            one(events, "closed") == saved and source_hash(events) == original, "writer")
+    require(one(events, "original") == [32] and one(events, "fixed") == 17 and
+            one(events, "fixed_types") == [17, 32] and
+            {"removed": True, "remaining": [32], "counts": [0, 0]} in events, "relation recovery")
+    blocked, edited = [e["raw"] for e in events if "raw" in e]
+    for result in (blocked, edited):
+        validate_operation_result("document.set-curve", result)
+        require(not result["cleanup_errors"], "curve cleanup")
+    require(not blocked["ok"] and not blocked["attempted"] and not blocked["may_have_changed"]
+            and not blocked["completed"] and one(events, "unchanged") and
+            blocked["error"]["message"] == "constrained or unreadable curve endpoint", "fixed endpoint")
+    idle = [e for e in events if "editing" in e]
+    require(len(idle) == 3 and all(not e["editing"] and e["selected"] == 0 for e in idle) and
+            idle[0]["stamp"] == blocked["document"]["update_stamp"] != idle[1]["stamp"] and
+            idle[2]["stamp"] == edited["document"]["update_stamp"], "edit state")
+    save = one(events, "saved")
+    require(edited["ok"] and edited["completed"] == ["SetEquationParameters2", "ForceRebuild3"]
+            and save["ok"] and save["api_saved"] and save["save_errors"] == save["save_warnings"] == 0
+            and not save["document_after"]["modified"], "edit and save")
+    reader, logs, results = transport(folder, "curveunlockread01",
+        "0fde0063214c957e5215ce6255877f099da9495c131de65f8ef7c3c3e2dfa608")
+    opened, checked, closed = results
+    mode = opened["open_mode"]
+    require(reader != writer and mode["actual"] == "resolved" and mode["actual_read_only"] and
+            not mode["view_only"] and not opened["document"]["modified"] and closed["closed"] and
+            {"closed": saved, "source": saved} in logs, "read-only reopen")
+    for reply in (edited, checked):
+        frame = reply["parametric"]
+        curves = [c for f in frame["features"] for c in f.get("equation_curves", [])]
+        require(frame["configuration"] == "P0B" and reply["diagnostics"]["healthy"] and
+                reply["needs_rebuild"] == 0 and [c["xyz"][2] for c in curves] == ["7*t", "9*t"],
+                "recovered equations")
+        endpoints([c["endpoints_m"][1] for c in curves], [[.020, .002, .007], [.020, .003, .009]])
+
+
 def verify(folder):
+    verify_recovery(folder)
     runs = {}
     failures = {"conflict01", "conflict02", "fixed01"}
     for name, digest in ARCHIVES.items():
@@ -114,7 +161,7 @@ def verify(folder):
     free = one(runs["free01"], "raw")
     require(free["ok"] and math.dist(curve(free["parametric"])["endpoints_m"][1],
                                     [.02, .002, .009]) < 1e-9, "free endpoint edit")
-    print("Guide replay passed. Three historical fixture failures retained.")
+    print("Guide replay passed. Four historical fixture failures retained.")
 
 
 if __name__ == "__main__":

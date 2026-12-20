@@ -291,9 +291,13 @@ def _set_curve(doc, data, before, guard, result):
     _free_endpoints(sketch, old)
     guard(before["update_stamp"])
     _mark(result)
+    selected = editing = False
     try:
-        require(feature.Select2(False, 0) is True, "sketch selection failed")
+        selected = feature.Select2(False, 0) is True
+        require(selected, "sketch selection failed")
         guard(before["update_stamp"], idle=False)
+        require(read(manager, "ActiveSketch") is None, "sketch opened during selection")
+        editing = True
         read(doc, "EditSketch")
         active = read(manager, "ActiveSketch")
         require(active is not None and active._oleobj_ == sketch._oleobj_, "wrong active sketch")
@@ -319,10 +323,13 @@ def _set_curve(doc, data, before, guard, result):
         try:
             current = read(manager, "ActiveSketch")
             if current is not None:
-                require(current._oleobj_ == sketch._oleobj_, "cannot exit another sketch")
+                require(editing and current._oleobj_ == sketch._oleobj_, "cannot exit unowned sketch")
                 manager.Insert3DSketch(True)
             require(read(manager, "ActiveSketch") is None, "sketch remained open")
-            doc.ClearSelection2(True)
+            if selected:
+                doc.ClearSelection2(True)
+            require(read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 0,
+                    "selection remained after curve edit")
         except Exception as exc:
             result["cleanup_errors"].append(str(exc))
     require(not result["cleanup_errors"], "sketch cleanup failed")

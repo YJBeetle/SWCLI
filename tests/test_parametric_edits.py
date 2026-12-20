@@ -72,6 +72,43 @@ class ParametricEdits(unittest.TestCase):
             with self.assertRaises(ValueError):
                 edits._checked([dict(row, **override)], CHANGE)
 
+    def test_curve_cleanup_respects_sketch_ownership(self):
+        for scenario in ("select_failed", "other_opened", "edit_raised", "foreign", "residual"):
+            with self.subTest(scenario=scenario):
+                sketch = SimpleNamespace(_oleobj_=object())
+                manager = SimpleNamespace(ActiveSketch=None)
+                manager.Insert3DSketch = Mock(side_effect=lambda _: setattr(manager, "ActiveSketch", None))
+                feature = SimpleNamespace(GetSpecificFeature2=sketch)
+                doc = SimpleNamespace(FeatureByName=lambda _: feature, SketchManager=manager,
+                                      SelectionManager=Mock(), ClearSelection2=Mock())
+                doc.SelectionManager.GetSelectedObjectCount2.return_value = int(scenario == "residual")
+
+                def select(*args):
+                    if scenario == "other_opened":
+                        manager.ActiveSketch = sketch
+                    return scenario != "select_failed"
+
+                def open_sketch():
+                    manager.ActiveSketch = (SimpleNamespace(_oleobj_=object()) if scenario == "foreign"
+                                            else sketch)
+                    raise RuntimeError("edit interrupted")
+
+                feature.Select2 = select
+                doc.EditSketch = open_sketch
+                result = dict(cleanup_errors=[])
+                expected = {"select_failed": "sketch selection failed",
+                            "other_opened": "sketch opened during selection"}.get(scenario, "edit interrupted")
+                with patch.dict("sys.modules", pythoncom=Mock()), patch.object(
+                        edits, "_curve", return_value={"xyz": PLAN["expected_xyz"]}), patch.object(
+                        edits, "_free_endpoints"), self.assertRaisesRegex((ValueError, RuntimeError), expected):
+                    edits._set_curve(doc, PLAN, dict(update_stamp=8), Mock(), result)
+                owned = scenario in ("edit_raised", "residual")
+                self.assertEqual(manager.Insert3DSketch.call_count, int(owned))
+                self.assertEqual(doc.ClearSelection2.call_count, int(owned))
+                self.assertEqual(bool(result["cleanup_errors"]), scenario in ("foreign", "other_opened", "residual"))
+                if scenario in ("other_opened", "foreign"):
+                    self.assertIsNotNone(manager.ActiveSketch)
+
     def test_restore_on_failed_rebuild(self):
         for restore, observe in ((True, True), (False, True), (True, False)):
             fm = Mock()
