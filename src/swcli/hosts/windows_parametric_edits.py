@@ -10,6 +10,7 @@ from .windows_documents import diagnose_active_windows_document
 from .windows_feature_selections import _null_dispatch
 from .windows_parametric import equation_curves, equations, spline_parameters, state
 from .native_trace import native_call
+from .windows_equation_guides import bindings
 
 
 def require(ok, reason):
@@ -71,12 +72,7 @@ def _enabled(manager):
     require(read(manager, "LinkToFile") is False, "linked equations are read-only")
 
 
-def _variable_curve_preflight(doc, frame, changes):
-    """Follow quoted equation dependencies in the observed active configuration."""
-    features = [f for f in frame["features"] if f.get("equation_curves") or
-                (f.get("kind") == "3DProfileFeature" and f.get("suppressed"))]
-    if not features:
-        return
+def _affected_names(frame, changes):
     dependents = {}
     for row in frame["equations"]:
         lhs, _, rhs = row["expression"].partition("=")
@@ -89,6 +85,16 @@ def _variable_curve_preflight(doc, frame, changes):
         if name not in affected:
             affected.add(name)
             pending.extend(dependents.get(name, ()))
+    return affected
+
+
+def _variable_curve_preflight(doc, frame, changes):
+    """Follow quoted equation dependencies in the observed active configuration."""
+    features = [f for f in frame["features"] if f.get("equation_curves") or
+                (f.get("kind") == "3DProfileFeature" and f.get("suppressed"))]
+    if not features:
+        return
+    affected = _affected_names(frame, changes)
     for feature in features:
         sketch = None
         curves = feature.get("equation_curves")
@@ -543,8 +549,12 @@ def edit(context, data):
                             [f[:3] for f in _tree_layout(before)] == [f[:3] for f in _tree_layout(original)],
                             "unexpected tree after roll to end")
             if op == contract.VARIABLES:
+                affected = _affected_names(before, data["changes"])
+                connections = bindings(context.app, doc, before, affected)
                 derived = _set_variables(doc, data["changes"], before, guard, result)
             elif op == contract.CURVE:
+                if "parameter_range" not in data:
+                    bindings(context.app, doc, before, set(), data["sketch"])
                 _set_curve(doc, data, before, guard, result)
             elif not rollback:
                 raise ValueError("unsupported edit")
@@ -579,6 +589,9 @@ def edit(context, data):
                 _enabled(read(doc, "GetEquationMgr"))
                 changed = _verify_derived(frame["equations"], derived)
                 _verify_direct_links(before, frame, data["changes"], changed)
+                require(bindings(context.app, doc, frame, affected) == connections,
+                        "loft section or guide binding changed")
+                guard(frame["update_stamp"])
             if op == contract.CURVE:
                 _verify_curve(before, frame, data)
         finally:

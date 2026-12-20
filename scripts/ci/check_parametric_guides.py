@@ -5,6 +5,7 @@ import sys
 
 from check_parametric_diagnostics import records, require
 from check_parametric_edits import endpoints, transport
+from swcli.hosts.windows_equation_guides import _bind_ends, _circle
 from swcli.hosts.windows_parametric_edits import _derived_values, _verify_derived, _verify_direct_links
 from swcli.result_schemas import validate_operation_result
 
@@ -200,7 +201,52 @@ def verify_interval(folder):
         endpoints(b["endpoints_m"], [[0, .002, 0], [span/1000, .003, .008]])
 
 
+def verify_guide_sections(folder):
+    writer, edits = records(folder, "guideguard01",
+        "233eddc25874c0538c3e0dc799f5b1c6883a1f3ac09b95084ae00a3c2f788dd8", 0)
+    reader, read = records(folder, "guidescope01",
+        "972231d1dd12d5bab84f479741909aa64181a32419b3ca85fdb120ce1676e62f", 0)
+    for run in (edits, read):
+        require(one(run, "business") and run[-1] == {"complete": True}, "guide lifecycle")
+    key = "cdace363c63a9367297f1c5c2c7ba2a0b86f343a167eac7948a3ac391b82ad95"
+    require(writer != reader and one(edits, "closed") == one(read, "closed") == source_hash(read) == key
+            and source_hash(edits) == "2cf089d092cbcfb68aa6362f49ade83df4dc5ebe11a158d8496656d0a72766b6",
+            "guide saved model")
+    shortened, shifted, updated = [e["raw"] for e in edits if "raw" in e]
+    require(edits.count({"unchanged": True}) == 2, "guide unchanged snapshots")
+    for refusal in (shortened, shifted):
+        validate_operation_result("document.set-curve", refusal)
+        require(not refusal["ok"] and not refusal["attempted"] and not refusal["may_have_changed"]
+                and not refusal["cleanup_errors"] and not refusal["completed"]
+                and refusal["error"]["message"] == "loft guide edit must preserve both endpoints",
+                "guide write refusal")
+    validate_operation_result("document.set-variables", updated)
+    save = one(edits, "saved")
+    require(updated["ok"] and updated["completed"] == ["bulge", "ForceRebuild3"]
+            and not updated["cleanup_errors"] and save["api_saved"] and save["ok"]
+            and not save["document_after"]["modified"] and save["save_errors"] == save["save_warnings"] == 0,
+            "guide bend save")
+    opened, diag = one(read, "opened"), one(read, "diag")
+    mode = opened["open_mode"]
+    require(mode["actual"] == "resolved" and mode["actual_read_only"] and not mode["view_only"]
+            and diag["diagnostics"]["healthy"] and diag["needs_rebuild"] == 0
+            and one(read, "released") > one(read, "stamp") and one(read, "dirty") is False,
+            "guide reader state")
+    require(one(read, "profiles") == [[[1, 1], [0, 0]], [[0, 0], [1, 1]]]
+            and one(read, "guide_match") == one(read, "scope") == one(read, "original") == [1, 1],
+            "profile, guide or scoped body identity")
+    cut = diag["parametric"]["features"][-3]
+    owner = {"name": cut["name"], "type": "BlendCut"}
+    sections = [e["section"] for e in read if "section" in e]
+    circles = {i: _circle(section, owner) for i, section in enumerate(sections)}
+    for item in (one(edits, "curve"), curve(updated["parametric"]), one(read, "curve")):
+        require(_bind_ends(item["endpoints_m"], circles) == (0, 1), "guide section assignment")
+    samples(edits, [2, 1])
+    samples(read, [1])
+
+
 def verify(folder):
+    verify_guide_sections(folder)
     verify_interval(folder)
     verify_scale(folder)
     verify_recovery(folder)
