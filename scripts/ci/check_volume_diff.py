@@ -93,7 +93,21 @@ def verify(folder):
                 and r["pivot_mm"] == pivot and r["translation_mm"] == delta
                 and abs(r["intersection_mm3"] - volume) < 1e-6
                 and math.dist(piece["centroid_mm"], center) < 1e-6, "incorrect rotated intersection")
-    print("Verified 4 box controls, 6 volume comparisons and 5 rotations.")
+    negative = read(folder, "voloverlap01", "7a287095864aeaa864a11a99ce32bcec1efc66962c4366011932315675ac5a6a")
+    before, = [e["before"] for e in negative if "before" in e]
+    require(before["dirty"] and before["stamp"] == 301 and len(before["boxes"]) == 3
+            and before["boxes"][:2] == [[-.005, -.003, 0, .005, .003, .003],
+                                        [-.005, -.003, .001, .005, .003, .004]]
+            and [e["after"] for e in negative if "after" in e] == [before, before],
+            "overlapping fixture was not preserved")
+    refusals = [e["response"] for e in negative if "response" in e]
+    require(len(refusals) == 2, "both operand orders required")
+    for r, title in zip(refusals, ["reference.SLDPRT", "overlap.SLDPRT"]):
+        validate_operation_result("entity.volume-diff", r)
+        require(not r["ok"] and r["document"]["title"] == title
+                and r["error"]["message"] == "overlapping bodies within a part would double count volume"
+                and dict(title=title, closed=PLATE, source=PLATE) in negative, "unsafe overlap result")
+    print("Verified 4 box controls, 6 volume comparisons, 5 rotations and 2 overlap refusals.")
 
 
 if __name__ == "__main__":
