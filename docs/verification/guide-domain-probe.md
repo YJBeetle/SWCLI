@@ -1,6 +1,6 @@
 # 放样引导线起点延伸试验
 
-基线为 b4878977，分支为 `codex/curve-domain-050`。本次只做离线开发。公开 `document.set-curve` 继续拒绝负参数与带后续放样的区间裁剪。下面的私有入口只在独占的测试宿主内调用，没有注册到产品。
+基线为 b4878977，分支为 `codex/curve-domain-050`。已在独立 Windows 宿主上验证合成件。公开 `document.set-curve` 继续拒绝负参数与带后续放样的区间裁剪。下面的私有入口只在独占的测试宿主内调用，没有注册到产品。
 
 ## 原生入口
 
@@ -41,3 +41,7 @@ report = run(context, source=source, copy=copy, pid=pid,
 - `native_acceptance=false` 始终保留。仅核同会话段 ID、特征 ID、父引用双向身份及有限采样。不证明持久引用、实际选择作用范围、20 个阵列面的偏差、保存独立重开或三入口通过。后续应另行验证这些项目，再评估公开合同。
 
 离线运行 `PYTHONPATH=src:tests python -m unittest test_guide_domain_probe test_parametric_edits test_equation_guides test_parametric_diagnostics`。
+
+## 单次原生结果
+
+domain0501 在隐藏的 SOLIDWORKS 2025 SP5 进程中对新副本调用一次 `SetEquationParameters2` 和一次 `ForceRebuild3`。更新戳 225 → 254，延伸后起点为 (2.6798, −0.3, 0) mm，原 t=0 截面在原生曲线内部 u≈0.00990099。两截面、三个中间点、父引用及诊断核验通过。未保存，原件及副本磁盘摘要不变，CAD 与任务正常退出。归档 SHA-256 为 `36b1015d18f3f6ceb6915aac0cee77699fc14ca84edc339abf6951f390940b7e`。记录来自探针回执，未另录逐调用 trace。
