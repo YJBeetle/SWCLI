@@ -405,11 +405,16 @@ def _range_preflight(before, data, old):
 
 
 def _set_curve(doc, data, before, guard, result):
-    import pythoncom
     old = _curve(before, data)
     require(old["xyz"] == data["expected_xyz"], "curve expression changed")
     if "parameter_range" in data:
         _range_preflight(before, data, old)
+    _write_curve(doc, data, before, old, guard, result)
+
+
+def _write_curve(doc, data, before, old, guard, result):
+    """Single native setter after caller-specific geometry preflight."""
+    import pythoncom
     feature = doc.FeatureByName(data["sketch"])
     sketch = read(feature, "GetSpecificFeature2")
     manager = read(doc, "SketchManager")
