@@ -1744,7 +1744,7 @@ def validate_operation_request(
                 raise ValueError("pattern inspection requires feature_id or original references")
             if "references" in parameters:
                 linear_pattern_edit.decode_references(parameters["references"])
-    if operation in (
+    if (operation == "feature.fillet" and parameters.get("include_references")) or operation in (
         *parametric_edits.OPERATIONS, parametric_edits.PREVIEW, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",

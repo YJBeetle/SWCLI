@@ -94,6 +94,13 @@ def _strict_json(text):
     return result
 
 
+def _feature_references(text):
+    value = _strict_json(text)
+    if type(value) is not dict:
+        raise argparse.ArgumentTypeError("expected a JSON object of original feature references")
+    return value
+
+
 def _scan_json(text):
     value = _strict_json(text)
     if value is None:
@@ -1195,7 +1202,7 @@ def build_parser() -> argparse.ArgumentParser:
     fillet_radius_parser.add_argument("--radius-mm", type=float, required=True)
     fillet_radius_parser.add_argument("--expected-radius-mm", type=float,
                                       help="required after explicit save of a previous radius edit")
-    fillet_radius_parser.add_argument("--references", type=_strict_json, help="four original fillet references")
+    fillet_radius_parser.add_argument("--references", type=_feature_references, help="four original fillet references")
     fillet_radius_parser.add_argument("--reopen-sha256", help="exact saved part digest for one reopened edit")
     add_document_selector(fillet_radius_parser)
     add_lease_token(fillet_radius_parser)
@@ -1228,13 +1235,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fillet_parser.add_argument("entity_id")
     fillet_parser.add_argument("--radius-mm", type=float, required=True)
-    fillet_parser.add_argument("--include-references", action="store_true", help="capture references for a 2 mm fillet")
+    fillet_parser.add_argument("--include-references", action="store_true", help="capture 2 mm fillet references with explicit document, stamp and lease")
     add_document_selector(fillet_parser)
     add_lease_token(fillet_parser)
     fillet_parser.add_argument("--json", action="store_true", dest="as_json")
     axis = feature_commands.add_parser("linear-pattern-verify-axis",
         help="verify original LPattern axis or prepare one edit on a writable part; changes stamp")
-    axis.add_argument("--references", required=True, help="original pattern/seed/direction JSON")
+    axis.add_argument("--references", type=_feature_references, required=True, help="original pattern/seed/direction JSON")
     axis.add_argument("--prepare-edit-sha256", help="explicitly prepare one edit of a clean writable saved part")
     add_document_selector(axis, require_stamp=True, require_id=True)
     add_lease_token(axis, required=True)
@@ -1249,7 +1256,7 @@ def build_parser() -> argparse.ArgumentParser:
             add_document_selector(candidate, require_stamp=True)
             add_lease_token(candidate, required=True)
         else:
-            candidate.add_argument("--references", help="original pattern/seed/direction references as a JSON object")
+            candidate.add_argument("--references", type=_feature_references, help="original pattern/seed/direction references as a JSON object")
             add_document_selector(candidate)
         candidate.add_argument("--json", action="store_true", dest="as_json")
     pattern_parser = feature_commands.add_parser(
@@ -2459,7 +2466,7 @@ def _typed_operation(
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "linear-pattern-verify-axis":
-        parameters = {"references": json.loads(args.references)}
+        parameters = {"references": args.references}
         if args.prepare_edit_sha256 is not None:
             parameters["prepare_edit_sha256"] = args.prepare_edit_sha256
         return ("feature." + args.feature_command, parameters, args.as_json,
@@ -2471,7 +2478,7 @@ def _typed_operation(
             if args.expected_pitch_mm is not None:
                 parameters["expected_pitch_mm"] = args.expected_pitch_mm
         elif args.references is not None:
-            parameters["references"] = json.loads(args.references)
+            parameters["references"] = args.references
         return ("feature." + args.feature_command, parameters, args.as_json, args.document_id,
                 args.expected_update_stamp, getattr(args, "lease_id", None))
     if args.command == "feature" and args.feature_command == "linear-pattern":
@@ -3233,9 +3240,20 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             print("Snapshot ID (private, single use):", payload["snapshot_id"])
         else:
             print("Moved in memory. Verify the result before saving.")
-    if payload["ok"] and payload["action"] == "feature.linear-pattern" and payload.get("references"):
-        print("Pattern ID:", payload["feature"]["feature_id"])
+    if payload["ok"] and payload["action"] in ("feature.linear-pattern", "feature.fillet") and payload.get("references"):
+        label = "Pattern ID:" if payload["action"] == "feature.linear-pattern" else "Fillet ID:"
+        print(label, payload["feature"]["feature_id"])
         print("References:", json.dumps(payload["references"], separators=(",", ":"), sort_keys=True))
+    if payload["ok"] and payload["action"] == "feature.list" and payload.get("scope") == "part-fillets":
+        print("Fillets:", len(payload["features"]))
+        for feature in payload["features"]:
+            print(feature["feature_id"], json.dumps(feature["name"], ensure_ascii=False))
+    if payload["ok"] and payload["action"] == "feature.linear-pattern-verify-axis" and payload.get("prepared_edit_sha256"):
+        snapshot = payload["snapshot"]
+        print("Pattern ID:", payload["feature_id"])
+        print("Pitch (mm):", snapshot["pitch_mm"])
+        print("Update stamp:", snapshot["update_stamp"])
+        print("Prepared for one edit (SHA-256):", payload["prepared_edit_sha256"])
     if payload["action"] == "document.verify-loft-scope" and "loft_scope" in payload:
         print("Loft scope", json.dumps(payload["loft_scope"], ensure_ascii=False))
     if payload["action"] in ("document.diagnose", "document.verify-loft-scope") and payload.get("diagnostics"):

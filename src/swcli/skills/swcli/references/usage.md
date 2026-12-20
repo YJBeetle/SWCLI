@@ -1024,37 +1024,50 @@ the change, and rediscover face and edge handles after a write attempt.
 
 ### Three-instance linear pattern pitch
 
-For later verification without editing, add `--include-references` to
-`feature linear-pattern` at 6, 8, 10 or 12 mm. Retain the complete `references`
-object for `feature linear-pattern-verify-axis --references JSON`. If capture
-fails after creation, check mutation and inspect the document before writing again.
+For the supported three-hole plate, use `feature linear-pattern` at 6, 8, 10
+or 12 mm. Add `--include-references --json` to keep the complete `references`
+object for reopening. Only an 8 mm creation starts a sequence of edits
+in the same session. For example, use `feature linear-pattern-set-pitch
+PATTERN_ID --pitch-mm 6 --document DOCUMENT_ID --if-update-stamp STAMP
+--lease LEASE_ID`. Pass the pattern ID, never the seed ID. Targets are 6,
+10 or 12 mm and must differ from the current pitch. Before each subsequent
+edit, save explicitly, retain the session and lease, and pass the previous
+pitch as `--expected-pitch-mm` with the current stamp.
 
-Use `feature linear-pattern-set-pitch PATTERN_ID --pitch-mm 6 --document DOCUMENT_ID
---if-update-stamp STAMP --lease LEASE_ID` once on the original 8 mm pattern.
-Targets are 6, 10 and 12 mm. Keep the creation session, lease and update stamp.
-Pass the pattern ID, never its seed. Save explicitly and retain all three
-references from the edit receipt. On a clean read-only copy, use
-`feature linear-pattern-verify-axis` with the original references and a new
-lease. Refresh the stamp and entity handles after selection access. Verification
-does not grant edit authority.
+On a clean read-only copy, `feature linear-pattern-verify-axis --references
+JSON` verifies identity without granting an edit. To prepare one edit on a
+clean writable reopen, include `--prepare-edit-sha256 SHA256` instead of
+performing a read-only check. Both paths require the new document ID,
+stamp and lease. Selection access advances the stamp and invalidates old
+entity handles. Check `prepared_edit_sha256` against the saved file digest
+before editing. Pass the returned `feature_id`, `snapshot.update_stamp` and
+`snapshot.pitch_mm` to the edit as the pattern ID, stamp and expected pitch.
+Save separately after verification.
 
-### Candidate single-edit fillet radius (F17)
+### Single-edge fillet radius (F17)
 
-`feature set-fillet-radius FEATURE_ID --radius-mm 3 --document DOCUMENT_ID
---if-update-stamp STAMP --lease LEASE_ID` edits a generated 2 mm fillet once.
-Choose exactly 1.5, 2.5 or 3 mm as the target.
-Use `client.feature.set_fillet_radius(...)` or MCP `execute` with operation
-`feature.set-fillet-radius` and identical explicit context. Native Windows
-33.5.0 candidate only; **Windows acceptance is pending**.
+For the centered 40 x 30 x 10 mm box, create a 2 mm fillet on the positive
+X/Y vertical edge. To enable a later reopen edit, supply `--include-references`
+at creation with explicit document, stamp and lease. Keep all four returned
+references (fillet, edge and both support faces). Save the baseline explicitly.
+Use `feature set-fillet-radius FEATURE_ID --radius-mm 3 --document DOCUMENT_ID
+--if-update-stamp STAMP --lease LEASE_ID` on the clean active part. Choose a
+different target of 1.5, 2.5 or 3 mm. To edit again in the creation session,
+save first, retain the lease and feature ID, refresh the stamp and pass the
+previous radius with `--expected-radius-mm`.
 
-Create the 2 mm fillet with explicit document, stamp and lease on the positive
-X/Y vertical edge of the centered 40 x 30 x 10 mm box; retain its returned feature
-handle. Save the baseline, keep the same daemon, creation session and lease,
-and use the current stamp on the clean active part. Reopened/external features,
-other radii, unknown modes, stale context and a second edit are refused. No
-implicit activation, save, repair or retry. Mutation uncertainty consumes the
-private one-shot authority and retires old topology handles. A successful local
-receipt still has `native_acceptance=false`; it is not a complete Windows gate.
+For a single edit after a clean writable reopen, get the new document ID,
+stamp and lease. Obtain the current unique fillet ID with `feature list
+--fillets --document DOCUMENT_ID --if-update-stamp STAMP --json`. Listing
+alone grants no authority. Supply the original `--references JSON`, current
+`--expected-radius-mm` and `--reopen-sha256 SHA256` to `feature set-fillet-radius`.
+Save separately. A reopened edit does not grant a second edit.
+
+For both features, use the 64 lowercase hexadecimal SHA-256 characters of
+the saved SLDPRT. Use `--json` for structured receipts. SDK and MCP parameters
+use underscores, e.g. `include_references=True` in Python. After a failed
+capture or uncertain write, inspect mutation and document state before any
+further action. Never repeat creation to recover missing references.
 
 ### File exports
 
