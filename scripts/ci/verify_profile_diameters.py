@@ -1,0 +1,287 @@
+"""Public SDK acceptance for linked hole diameters within one material profile."""
+
+import math
+from pathlib import Path
+
+from swcli.linked_diameter import verify_graph
+
+from verify_hub_sdk import digest, require
+from verify_loops_sdk import FRONT
+from verify_loops_transports import outline
+from verify_profile_boss import _check_proof, _near
+
+
+_TARGET = ((4, 5), (16, 8))
+_NEIGHBOR = (52, 6)
+_NEIGHBOR_DIAMETER = 4.5
+_INITIAL, _LINKED, _FINAL = 3, 4, 5
+_DEPTH = 6
+
+
+def fixture():
+    target = outline((0, 0), (24, 0), (24, 14), (0, 14))
+    neighbor = outline((40, 0), (64, 0), (52, 20))
+    for loop, centers, diameter in ((target, _TARGET, _INITIAL),
+                                     (neighbor, (_NEIGHBOR,), _NEIGHBOR_DIAMETER)):
+        loop["holes"] = [dict(center_mm=dict(x=x, y=y), radius_mm=diameter / 2) for x, y in centers]
+    return [target, neighbor]
+
+
+def _point(row):
+    center = row["geometry"]["center_mm"]
+    require(abs(center["z"]) < 1e-6, "hole center outside source plane")
+    return center["x"], center["y"]
+
+
+def check_sketch(info, diameter, *, configuration=None, driver_name=None):
+    """Recognize circles by fixture centers and bind them to reported native profiles."""
+    rows = info["segments"]
+    require(not info["editing"] and info["geometry_complete"] and info["coordinate_system"] == "sketch-local"
+            and info["unit"] == "millimeter" and math.dist(info["model_to_sketch_transform"], FRONT) < 1e-9
+            and info["profile_segment_count"] == info["segment_count"] == len(rows) == 10,
+            "incomplete front sketch")
+    require(all(row["construction"] is False for row in rows), "unexpected construction member")
+    circles = [row for row in rows if row["geometry"].get("complete_circle")]
+    require(len(circles) == 3, "expected exactly three holes")
+    ordered = []
+    for center, value in [*((c, diameter) for c in _TARGET), (_NEIGHBOR, _NEIGHBOR_DIAMETER)]:
+        matches = [row for row in circles if math.dist(_point(row), center) < 1e-6]
+        require(len(matches) == 1 and _near(2 * matches[0]["geometry"]["radius_mm"], value),
+                "wrong hole location or diameter")
+        ordered.append(matches[0]["references"])
+    require(len({row["segment"] for row in ordered}) == len({row["contour"] for row in ordered}) == 3,
+            "hole references collided")
+    groups = info["material_profiles"]
+    require(len(groups) == len({p["profile_id"] for p in groups}) == len({p["outer_contour_id"] for p in groups}) == 2,
+            "expected two distinct material profiles")
+    target = [p for p in groups if set(p["hole_contour_ids"]) == {row["contour"] for row in ordered[:2]}]
+    other = [p for p in groups if p["hole_contour_ids"] == [ordered[2]["contour"]]]
+    require(len(target) == len(other) == 1, "circles lack correct native region membership")
+    target, other = target[0], other[0]
+    for profile, expected_count, expected_area, perimeter in (
+            (target, 4, 336 - math.pi * diameter**2 / 2, 76 + 2 * math.pi * diameter),
+            (other, 3, 240 - math.pi * (_NEIGHBOR_DIAMETER / 2)**2,
+             24 + 2 * math.hypot(12, 20) + math.pi * _NEIGHBOR_DIAMETER)):
+        require(sum(row["references"]["contour"] == profile["outer_contour_id"] for row in rows) == expected_count
+                and _near(profile["net_area_mm2"], expected_area)
+                and _near(profile["perimeter_mm"], perimeter), "unexpected source region boundary")
+    ids = [row["segment"] for row in ordered[:2]]
+    graph = info["circle_relations"]
+    if driver_name is None:
+        require(not graph, "baseline sketch already has circle relations")
+    else:
+        require(verify_graph(graph, ids, diameter, configuration) == driver_name,
+                "diameter driver or equal-radius graph changed")
+    return target, other, ids, ordered[2]["segment"]
+
+
+def check_body(metrics, observed, profile):
+    """Check every face of the sole rectangular two-hole solid."""
+    area = profile["net_area_mm2"]
+    planes = {(-1, 0, 0): (0, 14 * _DEPTH), (1, 0, 0): (24, 14 * _DEPTH),
+              (0, -1, 0): (0, 24 * _DEPTH), (0, 1, 0): (14, 24 * _DEPTH),
+              (0, 0, -1): (0, area), (0, 0, 1): (_DEPTH, area)}
+    circles = list(_TARGET)
+    faces = observed["entities"]
+    require(observed["body_count"] == 1 and observed["face_count"] == len(faces) == 8,
+            "wrong complete solid face count")
+    for face in faces:
+        geometry, size = face["surface_geometry"], face["area_mm2"]
+        require(geometry["available"] is True and geometry["coordinate_system"] == "part-model",
+                "native body face geometry is unavailable")
+        if face["surface_kind"] == "plane":
+            plane = geometry["plane"]
+            match = [n for n in planes if math.dist(n, plane["outward_normal"]) < 1e-8]
+            require(len(match) == 1, "unexpected planar face")
+            normal = match[0]
+            position, expected_size = planes.pop(normal)
+            axis = next(i for i, value in enumerate(normal) if value)
+            require(_near(plane["point_mm"][axis], position) and _near(size, expected_size),
+                    "wrong planar face position or area")
+        else:
+            require(face["surface_kind"] == "cylinder", "unexpected curved face")
+            cylinder = geometry["cylinder"]
+            axis = cylinder["axis_direction"]
+            matches = [center for center in circles if math.dist(center, cylinder["axis_point_mm"][:2]) < 1e-6]
+            require(len(matches) == 1 and min(math.dist(axis, (0, 0, 1)), math.dist(axis, (0, 0, -1))) < 1e-8
+                    and _near(cylinder["radius_mm"], _FINAL / 2)
+                    and _near(size, math.pi * _FINAL * _DEPTH), "wrong linked bore")
+            circles.remove(matches[0])
+    require(not planes and not circles, "missing selected solid boundary")
+    require(metrics["solid_body_count"] == 1 and _near(metrics["volume_mm3"], area * _DEPTH)
+            and _near(metrics["surface_area_mm2"], 2 * area + profile["perimeter_mm"] * _DEPTH),
+            "wrong selected solid volume or surface area")
+    return dict(face_count=8, hole_count=2, volume_mm3=metrics["volume_mm3"], area_mm2=metrics["surface_area_mm2"])
+
+
+def run_stage(client, path, expected_sha=None, record=None, *, previous=None):
+    """Write a fresh linked-hole fixture or inspect its saved copy on an empty host."""
+    path = Path(path)
+    require(path.is_absolute() and path.suffix.lower() == ".sldprt", "absolute SLDPRT path required")
+    reader = previous is not None
+    if reader:
+        sha256 = previous["sha256"]
+        require((expected_sha is None or expected_sha == sha256) and digest(path) == sha256, "wrong saved copy")
+    else:
+        require(expected_sha is None and path.parent.is_dir() and not path.exists() and not path.is_symlink(),
+                "writer needs a new output path")
+    doc = client.document
+
+    def call(method, *, refusal=None, **params):
+        response = method(**params)
+        if record:
+            record(sdk_input=params, expected_error=refusal, sdk=response.raw)
+        require(not response.replayed, "unexpected replay")
+        if refusal:
+            detail = response.result
+            require(not response.success and detail and detail["ok"] is False
+                    and detail["error"]["type"] == refusal
+                    and detail["attempted"] is detail["may_have_changed"] is detail["setter_attempted"] is False
+                    and detail["added_pairs"] == 0 and not detail["cleanup_errors"]
+                    and detail["document"] == desc, "refusal did not prove zero write and unchanged document")
+            return None
+        return response.require_result()
+
+    require(call(doc.list)["count"] == 0, "expected empty host")
+    if reader:
+        opened = call(doc.open, path=str(path), mode="resolved", read_only=True, configuration="")
+        mode = opened["open_mode"]
+        desc = opened["document"]
+        require(mode["actual_read_only"] is True and mode["actual"] == "resolved"
+                and mode["view_only"] is False and desc["modified"] is False
+                and Path(desc["path"]) == path, "unexpected actual open mode")
+    else:
+        desc = call(doc.create, type="part")["document"]
+        require(desc["path"] == "" and desc["modified"] is False, "expected blank unsaved part")
+    require(desc["active"] is True and desc["type"] == 1, "expected active part")
+    ctx = dict(document_id=desc["document_id"], expected_update_stamp=desc["update_stamp"])
+
+    def read(method, **params):
+        result = call(method, **params, **ctx)
+        require(result["document"] == desc and result["session_id"] == client.session_id, "read changed state")
+        return result
+
+    lease = {}
+
+    def advance(result, *, changed):
+        nonlocal desc
+        desc = result["document"]
+        require(desc["document_id"] == ctx["document_id"] and desc["active"] is True
+                and desc["modified"] is True and desc["path"] == ""
+                and (not changed or desc["update_stamp"] != ctx["expected_update_stamp"]),
+                "unexpected edited part state")
+        ctx["expected_update_stamp"] = desc["update_stamp"]
+
+    if reader:
+        listed = read(client.sketch.list)
+        require(listed["count"] == len(listed["sketches"]) == 1, "expected one saved source sketch")
+        sketch, = listed["sketches"]
+        require(sketch["absorbed"] is True and sketch["owner"]["name"] == previous["feature_name"]
+                and sketch["name"] == previous["sketch_name"] and sketch["sketch_id"] != previous["sketch_id"],
+                "wrong saved sketch")
+        driver_name, configuration = previous["driver_name"], previous["configuration"]
+    else:
+        held = call(doc.lease.acquire, document_id=ctx["document_id"], ttl_seconds=240)["lease"]
+        require(held["session_id"] == client.session_id and held["document_id"] == ctx["document_id"]
+                and held["expires_in_seconds"] > 0, "wrong or expired lease")
+        lease = dict(lease_id=held["lease_id"])
+        loops = fixture()
+        created = call(client.sketch.loops, plane="front", loops=loops, **ctx, **lease)
+        require(created["plane"] == "front" and not created["editing"]
+                and created["dimensions"]["loops"] == loops and created["geometry_verification"]["passed"] is True
+                and created["geometry_verification"]["native_closed"] is True, "fixture sketch creation failed")
+        advance(created, changed=False)
+        sketch = created["sketch"]
+        require(sketch["dimensions_created"] is False, "fixture unexpectedly created dimensions")
+        driver_name = configuration = None
+
+    sketch_id = sketch["sketch_id"]
+
+    def inspect(diameter):
+        result = read(client.sketch.inspect, sketch_id=sketch_id, material_profiles=True,
+                      circle_relations=True, max_segments=256)
+        require(result["sketch"]["sketch_id"] == sketch_id and result["sketch"]["absorbed"] is reader,
+                "wrong inspected source sketch")
+        return check_sketch(result, diameter, configuration=configuration, driver_name=driver_name)
+
+    if reader:
+        profile, other, ids, neighbor_id = inspect(_FINAL)
+        require({profile["profile_id"], other["profile_id"]}.isdisjoint(previous["profile_ids"])
+                and set([*ids, neighbor_id]).isdisjoint(previous["segment_ids"]),
+                "reopened sketch reused writer references")
+        feature_name = previous["feature_name"]
+    else:
+        profile, other, ids, neighbor_id = initial = inspect(_INITIAL)
+        link = client.sketch.link_diameter
+
+        def edit(mode, selection, tokens, old, new, *, refusal=None):
+            return call(link, sketch_id=sketch_id, profile_id=selection, segment_ids=tokens,
+                        mode=mode, from_mm=old, diameter_mm=new, refusal=refusal, **ctx, **lease)
+
+        def refusal(selection, tokens, diameter=_LINKED):
+            edit("create", selection, tokens, _INITIAL, diameter, refusal="ValueError")
+            require(inspect(_INITIAL) == initial, "rejected request changed source sketch")
+
+        refusal(other["profile_id"], ids)
+        refusal(profile["profile_id"], [ids[0], neighbor_id])
+        refusal(profile["profile_id"], ids, 9)
+        created_group = edit("create", profile["profile_id"], ids, _INITIAL, _LINKED)
+        _check_link(created_group, sketch_id, profile, ids, "create", _INITIAL, _LINKED)
+        driver_name, configuration = created_group["native_name"], created_group["configuration"]
+        advance(created_group, changed=True)
+        old_id = profile["profile_id"]
+        profile, other, ids, neighbor_id = linked = inspect(_LINKED)
+        require(profile["profile_id"] != old_id, "edit reused the prior profile ID")
+        edit("set", old_id, ids, _LINKED, _FINAL, refusal="ProfileReferenceStale")
+        require(inspect(_LINKED) == linked, "stale profile refusal changed source sketch")
+        changed = edit("set", profile["profile_id"], ids, _LINKED, _FINAL)
+        _check_link(changed, sketch_id, profile, ids, "set", _LINKED, _FINAL)
+        require(changed["native_name"] == driver_name and changed["configuration"] == configuration,
+                "set changed the existing diameter driver")
+        advance(changed, changed=True)
+        profile, other, ids, neighbor_id = inspect(_FINAL)
+        extruded = call(client.feature.extrude_profile, sketch_id=sketch_id, profile_id=profile["profile_id"],
+                        depth_mm=_DEPTH, reverse=False, **ctx, **lease)
+        require(extruded["profile"] == profile and extruded["sketch_id"] == sketch_id
+                and extruded["plane"] == "front" and extruded["reverse"] is False
+                and extruded["depth_mm"] == _DEPTH and extruded["rebuilt"] is True
+                and all(extruded["mutation"][key] is True for key in
+                        ("attempted", "creation_returned", "may_have_changed")), "extrusion receipt differs")
+        feature_name = extruded["feature"]["name"]
+        require(feature_name, "missing extrusion feature name")
+        advance(extruded, changed=True)
+
+    geometry = check_body(read(doc.measure)["metrics"], read(client.entity.list, kind="face"), profile)
+    if reader:
+        require(all(_near(geometry[key], previous["geometry"][key]) for key in geometry), "reopen geometry differs")
+    else:
+        _check_proof(extruded["geometry_verification"], geometry)
+        require(not path.exists() and not path.is_symlink(), "output appeared during writer stage")
+        saved = call(doc.save_as, output=str(path), **ctx, **lease)
+        after = saved["document"]
+        require(saved["api_saved"] is True and saved["save_errors"] == saved["save_warnings"] == 0
+                and after["document_id"] == ctx["document_id"] and after["modified"] is False
+                and Path(after["path"]) == path, "save verification failed")
+        ctx["expected_update_stamp"] = after["update_stamp"]
+        sha256 = digest(path)
+
+    closed = call(doc.close, **ctx, **lease)
+    require(closed["closed"] is True and call(doc.list)["count"] == 0 and digest(path) == sha256,
+            "closed document or saved bytes differ")
+    receipt = dict(sha256=sha256, sketch_id=sketch_id, sketch_name=sketch["name"], feature_name=feature_name,
+                   profile_ids=[profile["profile_id"], other["profile_id"]], segment_ids=[*ids, neighbor_id],
+                   geometry=geometry, driver_name=driver_name, configuration=configuration)
+    if record:
+        record(**{"profile_diameters_read" if reader else "profile_diameters_saved": receipt})
+    return receipt
+
+
+def _check_link(result, sketch_id, profile, ids, mode, old, new):
+    require(result["sketch_id"] == sketch_id and result["profile_id"] == profile["profile_id"] and result["segment_ids"] == ids
+            and result["mode"] == mode and result["from_mm"] == old and result["diameter_mm"] == new
+            and result["attempted"] is result["may_have_changed"] is result["setter_attempted"] is True
+            and result["rebuilt"] is True and not result["cleanup_errors"]
+            and result["added_pairs"] == int(mode == "create")
+            and len(result["centers_mm"]) == len(result["diameters_mm"]) == 2
+            and all(math.dist(center, target) < 1e-6 for center, target in zip(result["centers_mm"], _TARGET))
+            and all(_near(value, new) for value in result["diameters_mm"]), "wrong linked diameter receipt")
