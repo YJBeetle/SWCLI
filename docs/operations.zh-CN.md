@@ -184,7 +184,7 @@
 | `entity.volume-diff` | 只读 | 必必禁 | 临时实体交集与新增、移除体积 | — | 四孔板移孔及平移 |
 | `entity.compare-samples` | 只读 | 必必禁 | 两个已对齐单实体零件的指定面双向采样偏差 | — | 20 实例放样、同件对照与[等体积移槽](verification/mixed-contours.md#等体积移槽与逐面偏差) |
 | `entity.closest-points` | 只读 | 可可禁 | 批量最近点和 UV，可选[并列最近面](verification/mixed-contours.md#并列最近面)和法向投影，单实体可限定候选面 | — | 四孔板与 20 实例放样 |
-| `entity.counts` | 只读 | 可可禁 | 当前配置下 1 至 4 个实体、无曲面体，仅读取面数和边数，按默认上限检查数量 | — | [计数说明](../src/swcli/skills/swcli/references/usage.md#topology-counts) |
+| `entity.counts` | 只读 | 可可禁 | 当前配置下 1 至 4 个实体、无曲面体，仅读取面数和边数，按默认上限检查数量 | — | [三份零件 SDK 实测](verification/entity-counts.md) |
 | `entity.surfaces` | 只读 | 可可禁 | 当前配置按实体读取面面积及平面、圆柱面参数，无编辑句柄 | — | 双实体 18 面只读复核 |
 | `entity.inspect` | 只读 | 可可禁 | 按类型与句柄检查实体 | CLI | — |
 | `entity.list` | 只读 | 可可禁 | 单实体完整枚举面或边，每类最多 64 项，重建后重新发现 | CLI | [面数限制](verification/profile-extrusion.md#只读复核完整面数上限) |

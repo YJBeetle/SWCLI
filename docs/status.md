@@ -4,6 +4,8 @@
 
 ## 大模型计数预检 · 开发分支
 
+`c7f8877a` 新增 [`entity.counts`](verification/entity-counts.md)。公开 SDK 在三份只读零件副本上验证单实体、边超限和双实体场景。开发版共 212 项操作，200 个直接 CLI 命令。装配预检与大模型分页仍待实现。
+
 `4d0d6ef6` 提前检查装配面数和多实体成员总数，区分选区与重建拒绝原因。[单实体 12 面 SDK 实测](verification/profile-extrusion.md#只读复核完整面数上限)验证了超限消息和完整返回。[装配超限](verification/assembly-motion.md#128-面边界)与多实体提前拒绝目前仅有模拟测试，未提升上限或开放分页。
 
 ## 按点选区与拉伸 · 开发分支
