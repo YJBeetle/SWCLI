@@ -1260,6 +1260,7 @@ _SKETCH_SEGMENT_GEOMETRY = {
         },
     ]
 }
+_SKETCH_ELEMENT_ID = {"type": "string", "pattern": "^se-[0-9a-f]{32}$", "maxLength": 35}
 _RESULT_FIELDS["sketch.inspect"] = (
     {
         "sketch": _object(
@@ -1295,6 +1296,10 @@ _RESULT_FIELDS["sketch.inspect"] = (
                     "type_code": INTEGER,
                     "construction": BOOL,
                     "geometry": _SKETCH_SEGMENT_GEOMETRY,
+                    "references": _object(
+                        {key: _SKETCH_ELEMENT_ID for key in ("segment", "start", "end", "center", "contour")},
+                        ("segment", "contour"),
+                    ),
                 },
                 ("index", "type_code", "construction", "geometry"),
             ),
@@ -1302,6 +1307,7 @@ _RESULT_FIELDS["sketch.inspect"] = (
         "segment_count": {"type": "integer", "minimum": 0},
         "profile_segment_count": {"type": "integer", "minimum": 0},
         "geometry_complete": BOOL,
+        "matched_element_id": _SKETCH_ELEMENT_ID,
     },
     (
         "document",
@@ -4496,6 +4502,29 @@ def validate_operation_result(name: str, result: Any) -> None:
                     or any(before[key] != after[key] for key in ANNOTATION_FIELDS if key != field)
                     or (changed and result["document"]["modified"] is not True)):
                 raise OperationResultInvalid(name + ": inconsistent annotation edit lifecycle")
+    if name == "sketch.inspect" and result["ok"] is True:
+        rows = result["segments"]
+        if "matched_element_id" in result or any("references" in row for row in rows):
+            if (not 1 <= len(rows) <= 256 or result["editing"] or not result["geometry_complete"]
+                    or len(rows) != result["segment_count"] or len(rows) != result["profile_segment_count"]):
+                raise OperationResultInvalid("invalid sketch reference scope")
+            elements, contours = set(), set()
+            for i, row in enumerate(rows):
+                geometry, refs = row["geometry"], row.get("references", {})
+                if not geometry or row["construction"] or row["index"] != i:
+                    raise OperationResultInvalid("invalid referenced sketch geometry")
+                roles = {"segment", "contour"}
+                roles.update(k for k in ("start", "end", "center") if k + "_mm" in geometry)
+                if set(refs) != roles:
+                    raise OperationResultInvalid("incomplete sketch references")
+                contours.add(refs["contour"])
+                for role in roles - {"contour"}:
+                    if refs[role] in elements:
+                        raise OperationResultInvalid("duplicate sketch reference")
+                    elements.add(refs[role])
+            if elements & contours or ("matched_element_id" in result
+                                       and result["matched_element_id"] not in elements | contours):
+                raise OperationResultInvalid("unbound sketch reference")
     if name == "sketch.contour" and result["ok"] is True:
         try:
             dimensions = result["dimensions"]

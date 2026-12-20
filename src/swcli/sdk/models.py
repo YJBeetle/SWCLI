@@ -3797,6 +3797,8 @@ class _SketchInspectParametersRequired(TypedDict):
 
 class SketchInspectParameters(_SketchInspectParametersRequired, total=False):
     max_segments: int
+    references: bool
+    element_id: str
 
 
 class SketchInspectResultSegmentsItemGeometryVariant2(TypedDict):
@@ -3817,11 +3819,26 @@ class SketchInspectResultSegmentsItemGeometryVariant3(_SketchInspectResultSegmen
     end_mm: AssemblyAddComponentResultPlacementRequestedCenter
 
 
-class SketchInspectResultSegmentsItem(TypedDict):
+class _SketchInspectResultSegmentsItemReferencesRequired(TypedDict):
+    segment: str
+    contour: str
+
+
+class SketchInspectResultSegmentsItemReferences(_SketchInspectResultSegmentsItemReferencesRequired, total=False):
+    start: str
+    end: str
+    center: str
+
+
+class _SketchInspectResultSegmentsItemRequired(TypedDict):
     index: int
     type_code: int
     construction: bool
     geometry: Union[None, SketchInspectResultSegmentsItemGeometryVariant2, SketchInspectResultSegmentsItemGeometryVariant3]
+
+
+class SketchInspectResultSegmentsItem(_SketchInspectResultSegmentsItemRequired, total=False):
+    references: SketchInspectResultSegmentsItemReferences
 
 
 class _SketchInspectResultRequired(TypedDict):
@@ -3843,6 +3860,7 @@ class SketchInspectResult(_SketchInspectResultRequired, total=False):
     segment_count: int
     profile_segment_count: int
     geometry_complete: bool
+    matched_element_id: str
 
 
 class _SketchRectangleParametersRequired(TypedDict):

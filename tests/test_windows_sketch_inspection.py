@@ -76,6 +76,82 @@ class SketchInspectionTests(unittest.TestCase):
         validate_operation_result("sketch.inspect", result)
         return result
 
+    def reference_fixture(self):
+        self.document.GetUpdateStamp = lambda: 0
+        self.circle.ConstructionGeometry = False
+        self.circle.GetSketch = lambda: self.sketch
+        self.circle.GetID = lambda: (0, 1)
+        self.circle._oleobj_ = True
+        self.sketch.GetSketchSegments = lambda: [self.circle]
+        self.loop = SimpleNamespace(_oleobj_=True, IsClosed=True, GetSketchSegments=lambda: [self.circle])
+        self.sketch.GetSketchContours = lambda: [self.loop]
+        return ("session", "d-abc123", "s-ab12cd", 0)
+
+    def test_read_only_reference_scope_and_revalidation(self):
+        scope = self.reference_fixture()
+        ordinary = self.call()
+        self.assertNotIn("references", ordinary["segments"][0])
+        result = self.schema_check(self.call(reference_scope=scope))
+        refs = result["segments"][0]["references"]
+        self.assertEqual(set(refs), {"center", "segment", "contour"})
+        for token in refs.values():
+            resolved = self.schema_check(self.call(reference_scope=scope, element_id=token))
+            self.assertEqual(resolved["matched_element_id"], token)
+        for i in range(4):
+            changed = list(scope)
+            changed[i] = 1 if i == 3 else "other"
+            self.document.GetUpdateStamp = lambda: changed[-1]
+            stale = self.call(reference_scope=tuple(changed), element_id=refs["center"])
+            self.assertEqual(stale["error"]["type"], "SketchElementStale")
+            self.assertNotIn("segments", stale)
+        self.document.GetUpdateStamp = lambda: 0
+        self.circle.GetRadius = lambda: .007
+        self.assertFalse(self.call(reference_scope=scope, element_id=refs["center"])["ok"])
+        self.document.ClearSelection2.assert_not_called()
+        self.document.EditRebuild3.assert_not_called()
+
+    def test_reject_ambiguous_ownership_and_incomplete_evidence(self):
+        scope = self.reference_fixture()
+        result = self.schema_check(self.call(reference_scope=scope))
+        refs = result["segments"][0]["references"]
+        for key, value in (("start", refs["center"]), ("segment", refs["center"]),
+                           ("contour", refs["segment"])):
+            altered = copy.deepcopy(result)
+            altered["segments"][0]["references"][key] = value
+            with self.assertRaises(OperationResultInvalid):
+                self.schema_check(altered)
+        for obj, member, value in (
+            (self.loop, "IsClosed", False),
+            (self.loop, "GetSketchSegments", lambda: [self.circle, self.circle]),
+            (self.document, "GetUpdateStamp", lambda: 1),
+            (self.circle, "GetID", lambda: [True, 1]),
+            (self.circle, "GetSketch", lambda: object()),
+            (self.circle, "ConstructionGeometry", True),
+        ):
+            with mock.patch.object(obj, member, value):
+                self.assertFalse(self.call(reference_scope=scope)["ok"])
+
+    def test_reference_cli_sdk_mcp(self):
+        from swcli import cli
+        from swcli.mcp import DaemonBridge
+        from swcli.sdk import Client
+
+        result = self.schema_check(self.call(reference_scope=self.reference_fixture()))
+        token = result["segments"][0]["references"]["center"]
+        result.update(matched_element_id=token)
+        args = cli.build_parser().parse_args(["sketch", "inspect", "s-ab12cd", "--element-id", token])
+        op, params = cli._typed_operation(args)[:2]
+        self.assertEqual(op, "sketch.inspect")
+        self.assertEqual(params, dict(sketch_id="s-ab12cd", max_segments=1000, element_id=token))
+        packet = dict(api_version="swcli/v1", request_id="elem-1", duration_ms=1, success=True, result=result)
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=packet) as sdk, \
+             mock.patch("swcli.mcp.call_daemon", return_value=packet) as mcp:
+            Client(session_id="agent").sketch.inspect(**params, request_id="elem-1")
+            DaemonBridge(session_id="agent").call("execute", dict(operation=op, parameters=params,
+                                                                  request_id="elem-1"))
+        for transport in (sdk, mcp):
+            self.assertEqual(transport.call_args.args, (op, params))
+
     def test_decodes_lines_circles_construction_and_native_constraint_code_without_writes(
         self,
     ):

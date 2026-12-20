@@ -60,3 +60,18 @@ mixedreopen01 在独立进程只读打开同字节副本，核对五张草图的
 multiloop01 在合成件副本的 Front 平面将上例沿 X、Y 各平移 30 mm，缺口使用三点弧。一次创建六段外环与四个半径 1.5 mm 的圆，随后一次拉伸 10 mm，保留原实体。新实体 12 面，体积 3324.557579 mm³。逐孔验证轴线、半径和圆柱面面积 30π mm²，保存错误和警告均为 0。
 
 multiread01 以独立 SOLIDWORKS 进程只读重开同字节副本，复核五个闭环、两个实体及四个孔，更新戳保持 267，文件摘要不变。两个进程和任务均正常退出 0。该次宿主验证仅覆盖 Front 四孔样例，其他孔数与平面组合未逐一实测。
+
+## 只读元素引用
+
+先用同一会话的 `sketch list` 或创建回执取得草图 ID。普通检查不额外枚举闭环。显式请求引用时，读取 1 至 256 个非构造直线、圆弧或整圆，要求它们完整分属闭合轮廓，目标草图不在编辑中。
+
+```sh
+swcli --session modeler sketch inspect "$SKETCH" --document "$DOC" --references --json
+swcli --session modeler sketch inspect "$SKETCH" --document "$DOC" --element-id "$ELEMENT" --json
+```
+
+首条命令返回的每个 segments 项都有 references。取其中的 segment、contour 或适用的 start、end、center 作为 ELEMENT。端点按所在段与角色区分，相邻段即使共点也不共用端点 ID。整圆只有圆心，没有起止点。相同 contour 表示同一闭环。SDK 使用 client.sketch.inspect 的 references=True 或 element_id 参数，MCP execute 使用同名字段。
+
+第二条命令重新检查完整草图，成功时返回 matched_element_id 和全部段，可按 ID 找出所属段或整个闭环。引用绑定会话、文档、草图、更新戳、局部段标识、几何、变换与闭环成员。遇到 SketchElementStale 应重新读取。该 ID 仅用于只读定位，不能授权编辑，也不提供跨重开持久身份。
+
+在 SOLIDWORKS 2025 SP5 上，refread01 从只读四孔副本取得 10 个段和 5 个闭环，复查圆心、段、起点与轮廓成功，向另一草图提交该圆心 ID 被拒绝，戳保持 267。refregen01 在另一可写副本强制重建，戳 267 → 288，全部 ID 更新，旧圆心 ID 被拒绝。该副本已修改但未保存。两轮源文件与副本摘要不变，CAD 和任务退出 0。实测覆盖宿主操作，CLI、SDK 和 MCP 另做便携接线测试。

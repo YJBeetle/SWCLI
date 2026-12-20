@@ -2237,17 +2237,30 @@ def sketch_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[st
         raise RuntimeError("document registry is unavailable")
     sketch_id = values["sketch_id"]
     feature = context.documents.resolve_sketch(context.entry, sketch_id)
+    options: Dict[str, Any] = {}
+    if values.get("references") or "element_id" in values:
+        from ..hosts.windows import _com_value
+
+        stamp = _com_value(context.entry.document, "GetUpdateStamp")
+        if type(stamp) is not int or stamp < 0:
+            raise DocumentUpdateConflict("sketch reference update stamp unavailable")
+        options["reference_scope"] = (context.session_id, context.entry.document_id, sketch_id, stamp)
+        options["element_id"] = values.get("element_id")
     result = inspect_sketch_windows(
         app=context.app,
         document=context.entry.document,
         sketch_feature=feature,
         max_segments=values.get("max_segments", 1000),
+        **options,
     )
     if isinstance(result.get("sketch"), dict):
         result["sketch"]["sketch_id"] = sketch_id
-    return _with_document(
+    response = _with_document(
         result, context.documents, context.entry, session_id=context.session_id
     )
+    if options and response["ok"] and response["document"]["update_stamp"] != options["reference_scope"][-1]:
+        raise DocumentUpdateConflict("document changed while finalizing sketch references")
+    return response
 
 
 @_register_handler

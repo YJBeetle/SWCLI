@@ -211,6 +211,8 @@ def verify_loft_scope(client: Client, document: str, lease: str, stamp: int) -> 
 
 
 def mixed_profile(client: Client, doc: str, lease: str, stamp: int) -> None:
+    client.sketch.inspect(sketch_id="s-ab12cd", document_id=doc, references=True)
+    client.sketch.inspect(sketch_id="s-ab12cd", document_id=doc, element_id="se-" + "a"*32)
     client.sketch.contour(plane="front", profile="mixed", start_mm={"x": -5., "y": 0.},
                           segments=[{"kind": "line", "end_mm": {"x": 5., "y": 0.}},
                                     {"kind": "arc", "end_mm": {"x": -5., "y": 0.},

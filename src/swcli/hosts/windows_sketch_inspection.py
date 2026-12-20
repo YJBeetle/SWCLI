@@ -203,7 +203,8 @@ def _segment(segment: Any, index: int) -> Dict[str, Any]:
 
 
 def inspect_sketch_windows(
-    *, app: Any, document: Any, sketch_feature: Any, max_segments: int = 1000
+    *, app: Any, document: Any, sketch_feature: Any, max_segments: int = 1000,
+    reference_scope=None, element_id=None,
 ) -> Dict[str, Any]:
     """Observe without selection, activation, rebuild or entering sketch edit."""
     result: Dict[str, Any] = {"ok": False, "action": "sketch.inspect"}
@@ -275,6 +276,13 @@ def inspect_sketch_windows(
                 "geometry_complete": not unreported,
             }
         )
+        if reference_scope is not None:
+            from .windows_sketch_references import attach_references, SketchElementStale
+
+            attach_references(app, sketch, segments, result, reference_scope, element_id)
+            stamp = _com_value(document, "GetUpdateStamp")
+            if type(stamp) is not int or stamp != reference_scope[-1]:
+                raise SketchElementStale("document changed during sketch inspection")
         if unreported:
             result["warnings"] = [
                 {
@@ -284,5 +292,7 @@ def inspect_sketch_windows(
             ]
         result["ok"] = True
     except Exception as exc:
+        if reference_scope is not None:
+            return dict(ok=False, action="sketch.inspect", error=_error(exc))
         result["error"] = _error(exc)
     return result

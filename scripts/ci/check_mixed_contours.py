@@ -76,6 +76,45 @@ def verify_holes(folder, source):
                 require(sum(math.dist((x, y), (p[0]*1000, p[1]*1000)) < 1e-6 and abs(abs(p[5])-1) < 1e-9
                             and abs(p[6]*1000-1.5) < 1e-6 and abs(area-30*math.pi) < 1e-5
                             for p, area in cylinders) == 1, "missing through cylinder")
+    verify_references(folder, key)
+
+
+def verify_references(folder, key):
+    reader, read = records(folder, "refread01",
+        "7f5854e13b00d994d061b5b74a6e342768dc93a48d05901e86cc2e07458b57c3", 0)
+    worker, rebuilt = records(folder, "refregen01",
+        "c72c96b86135a238791160f24dcbd3ecc2e48c8882ef26df4e1ea1975b229fdf", 0)
+    require(reader != worker and dict(stamp=267, final=267, dirty=False) in read
+            and dict(stamp=267, after=288, changed=True, dirty=True) in rebuilt, "reference stamps")
+    for rows in (read, rebuilt):
+        require(rows[-1] == {"complete": True} and dict(source=key, closed=key) in rows,
+                "reference lifecycle")
+        mode, = [event["opened"]["open_mode"] for event in rows if "opened" in event]
+        require(mode["actual"] == "resolved" and mode["actual_read_only"] == (rows is read),
+                "unexpected sketch reference open mode")
+        first, *checks, stale = [event["raw"] for event in rows if "raw" in event]
+        for result in (first, *checks, stale):
+            validate_operation_result("sketch.inspect", result)
+        require(first["ok"] and not stale["ok"] and stale["error"]["type"] == "SketchElementStale",
+                "expected stale sketch element")
+        segments = first["segments"]
+        refs = [row["references"] for row in segments]
+        require(len(refs) == 10 and len({r["contour"] for r in refs}) == 5
+                and sum(bool(row["geometry"].get("complete_circle")) for row in segments) == 4,
+                "wrong sketch profile")
+        if rows is read:
+            require(len(checks) == 4 and all(r["ok"] and r["segments"] == segments for r in checks)
+                    and {role for r in checks for ref in refs for role, token in ref.items()
+                         if token == r["matched_element_id"]} == {"center", "segment", "start", "contour"},
+                    "reference resolution")
+        else:
+            rebuild, = [event["rebuild"] for event in rows if "rebuild" in event]
+            validate_operation_result("document.rebuild", rebuild)
+            fresh, = checks
+            old = {token for ref in refs for token in ref.values()}
+            require(rebuild["ok"] and fresh["ok"] and len(fresh["segments"]) == 10
+                    and old.isdisjoint(token for row in fresh["segments"]
+                                       for token in row["references"].values()), "reused stale references")
 
 
 def verify(folder):
@@ -105,7 +144,7 @@ def verify(folder):
         validate_operation_result("sketch.contour", dict(result, geometry_verification=row["proof"]))
     verify_solid(folder, key)
     verify_holes(folder, key)
-    print("Mixed contours, standard planes, boss, cut and four holes verified.")
+    print("Mixed contours, standard planes, boss, cut, four holes and element references verified.")
 
 
 if __name__ == "__main__":

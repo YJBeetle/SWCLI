@@ -879,6 +879,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sketch_inspect_parser.add_argument("sketch_id")
     sketch_inspect_parser.add_argument("--max-segments", type=int, default=1000)
+    sketch_inspect_parser.add_argument("--references", action="store_true",
+                                       help="include read-only IDs for closed line/arc profiles")
+    sketch_inspect_parser.add_argument("--element-id", help="resolve a sketch element at the original update stamp")
     add_document_selector(sketch_inspect_parser)
     sketch_inspect_parser.add_argument("--json", action="store_true", dest="as_json")
     rectangle_parser = sketch_commands.add_parser(
@@ -2124,7 +2127,9 @@ def _typed_operation(
     if args.command == "sketch" and args.sketch_command == "inspect":
         return (
             "sketch.inspect",
-            {"sketch_id": args.sketch_id, "max_segments": args.max_segments},
+            {"sketch_id": args.sketch_id, "max_segments": args.max_segments,
+             **({"references": True} if args.references else {}),
+             **({"element_id": args.element_id} if args.element_id is not None else {})},
             args.as_json,
             args.document_id,
             args.expected_update_stamp,
