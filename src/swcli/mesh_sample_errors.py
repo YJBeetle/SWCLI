@@ -1,0 +1,103 @@
+"""Offline regional statistics for mesh/B-rep sample correspondences."""
+
+from __future__ import annotations
+
+
+import math
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+
+_MATCHED = ("within", "exceeded")
+_UNMATCHED = ("off-source", "ambiguous", "outside-limit", "no-match")
+
+
+def _point(value: Any) -> tuple[float, float, float]:
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        raise ValueError("expected a three-coordinate point in millimetres")
+    if any(type(component) not in (int, float) or not math.isfinite(component) for component in value):
+        raise ValueError("expected finite coordinates in millimetres")
+    return value[0], value[1], value[2]
+
+
+def _valid_id(value: Any, kind: str) -> bool:
+    if kind == "triangle" and type(value) is int:
+        return value >= 0
+    return type(value) is str and bool(value.strip())
+
+
+def _direction(rows, source_kind, target_kind, regions, source_regions):
+    source_key = f"source_{source_kind}_id"
+    target_key = f"target_{target_kind}_id"
+    summaries = {
+        region: {"sample_count": 0, "matched_count": 0, "unmatched_count": 0, "unmatched_by_status": {}}
+        for region in regions
+    }
+    distances = {region: [] for region in regions}
+    for index, row in enumerate(rows):
+        source_id = row.get(source_key)
+        if not _valid_id(source_id, source_kind) or source_id not in source_regions:
+            raise ValueError(f"sample {index} requires a mapped {source_key}")
+        region = source_regions[source_id]
+        summary = summaries[region]
+        summary["sample_count"] += 1
+        status = row.get("status")
+        if status in _UNMATCHED:
+            summary["unmatched_count"] += 1
+            counts = summary["unmatched_by_status"]
+            counts[status] = counts.get(status, 0) + 1
+            continue
+        if status not in _MATCHED:
+            raise ValueError(f"sample {index} has an unsupported correspondence status")
+        target_id = row.get(target_key)
+        if not _valid_id(target_id, target_kind):
+            raise ValueError(f"sample {index} requires {target_key}")
+        source_mm, target_mm = _point(row.get("source_mm")), _point(row.get("target_mm"))
+        distance = math.dist(source_mm, target_mm)
+        reported = row.get("distance_mm")
+        if (type(reported) not in (int, float) or reported < 0 or not math.isfinite(distance)
+                or not math.isclose(distance, reported, abs_tol=1e-10, rel_tol=1e-12)):
+            raise ValueError(f"sample {index} has inconsistent distance_mm")
+        summary["matched_count"] += 1
+        distances[region].append(distance)
+        if "peak" not in summary or distance > summary["peak"]["distance_mm"]:
+            summary["peak"] = {
+                "sample_index": index, source_key: source_id, target_key: target_id,
+                "source_mm": list(source_mm), "target_mm": list(target_mm), "distance_mm": distance,
+            }
+
+    for region, summary in summaries.items():
+        values = sorted(distances[region])
+        if values:
+            peak = values[-1]
+            rms = peak * math.sqrt(math.fsum((value / peak) ** 2 for value in values) / len(values)) if peak else 0.0
+            summary.update(max_mm=peak, rms_mm=rms, p95_mm=values[(95 * len(values) + 99) // 100 - 1])
+    return summaries
+
+
+def summarize_mesh_sample_errors(
+    *,
+    mesh_to_brep: Iterable[Mapping[str, Any]],
+    brep_to_mesh: Iterable[Mapping[str, Any]],
+    triangle_regions: Mapping[int | str, str],
+    face_regions: Mapping[str, str],
+    coordinate_system: str,
+) -> dict[str, Any]:
+    """Group precomputed correspondences by source region in a common mm frame."""
+    if not isinstance(coordinate_system, str) or not coordinate_system.strip():
+        raise ValueError("coordinate_system must name the common model frame")
+    regions = set()
+    for kind, assignments in (("triangle", triangle_regions), ("face", face_regions)):
+        for token, region in assignments.items():
+            if not _valid_id(token, kind) or not isinstance(region, str) or not region.strip():
+                raise ValueError(f"invalid {kind} region assignment")
+            regions.add(region)
+    if not regions:
+        raise ValueError("at least one source region must be defined")
+    ordered_regions = sorted(regions)
+    return {
+        "units": "mm",
+        "coordinate_system": coordinate_system,
+        "mesh_to_brep": _direction(mesh_to_brep, "triangle", "face", ordered_regions, triangle_regions),
+        "brep_to_mesh": _direction(brep_to_mesh, "face", "triangle", ordered_regions, face_regions),
+    }
