@@ -1,6 +1,6 @@
 # 060 公开十二次式变量联动
 
-基线 0dac7861。本次只开放[固定十二次引导线](guide-twelfth-public.md)的一次 bulge 变更，沿用已有 document.set-variables 计划与回执。前置依据为[私有变量试验](guide-twelfth-variable.md)。本提交只做离线测试，公开 SDK 实机验收须另行记录。
+基线 0dac7861。本次只开放[固定十二次引导线](guide-twelfth-public.md)的一次 bulge 变更，沿用已有 document.set-variables 计划与回执。前置依据为[私有变量试验](guide-twelfth-variable.md)。实测见[公开 SDK 保存重开](guide-twelfth-variable-sdk.md)。
 
 ## 验收输入
 

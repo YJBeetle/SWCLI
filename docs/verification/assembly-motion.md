@@ -180,3 +180,19 @@ SDK 调用 `client.assembly.scan_solids`。MCP 用 `execute` 指定 `assembly.sc
 仅 `assembly.scan-solids` 将每件上限提高至 128 面。复用组件观察时已枚举的源面，开始和结束各一次，仍逐对检查实体归属、重复面及前后身份。两个 128 面源件的模拟测试记录 65,280 次面间身份比较，与角度数无关。129 面在采样前拒绝。其他拓扑操作的上限不变。
 
 首个制样方案用 62 边形贯穿切除，被既有轮廓预检拒绝。改用新件将高 8 mm 的正 64 边形柱与高 10 mm 的正 61 边形柱从同一基准面合并，原生读回一个 128 面实体。另建 6×4×6 mm 长方体。独立进程只读打开两件及装配，以装配 Y 方向、轴上点 (21,0,−0.5) mm 旋转浮动副本。0°、180°、360° 交叠体积依次为 0、144、0 mm³。源体积与两段棱柱的解析值相符。操作分派到结果核验用时约 11.32 秒，不含启动与打开文件。文件摘要不变，制样和扫描的 CAD 与任务均自然退出 0。尚未在两件同时达到上限或真实齿面上实测。
+
+### 单轴旋转与外部取样
+
+在上述偏心长方体装配中，仅移动件绕装配 Z 轴方向、经过 (6.5, 0, 0) mm 的轴转动。调用端自行选择角度，未传齿数、传动比或从动轴。以下示例假定三个文档已按上文只读打开，变量保存各自的文档信息。
+
+```python
+result = client.assembly.scan_solids(
+    document_id=assembly["document_id"], expected_update_stamp=assembly["update_stamp"],
+    part_document_id=fixed["document_id"], part_update_stamp=fixed["update_stamp"],
+    moving_part_document_id=moving["document_id"], moving_part_update_stamp=moving["update_stamp"],
+    fixed_component="anchor-1", moving_component="driver-1",
+    rotation_axis=[0, 0, 1], pivot_mm=[6.5, 0, 0], angles_deg=[48.515625, 49.21875],
+).require_result()
+```
+
+Windows 公开 SDK 实测由外部脚本分十次各传一个角度。48.515625° 未检出交叠，49.21875° 交叠约 0.001261 mm³，90° 为 9 mm³，180° 为 108 mm³。十次与独立矩形裁剪面积乘轴向交叠长度的差均小于 1e-10 mm³。关闭后三个文件摘要不变。未求解配合或测量最小距离。两个观测点不能排除其他区间的干涉。

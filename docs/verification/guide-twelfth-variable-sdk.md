@@ -16,7 +16,7 @@ checked_sha = run_stage(reader, path, saved_sha, record)
 
 写阶段仅在全部验证成功后显式保存一次，检查保存前和保存后文档各自的状态，确认源文件不变及副本哈希改变。读阶段核对保存摘要，以 resolved、只读、非 view-only 打开，检查同一几何和公式，关闭后再次核对摘要。首错终止，保留已接收的原始 SDK 回执。失败后外层按已确认的进程身份清理，不能把部分写入视作回滚。
 
-原生联动证据见[先前私有试验](guide-twelfth-variable.md)。本入口交付时已通过离线驱动测试，新增公开写入仍待与候选产品组合后在 Windows 运行。三处公开分位点和截面样本的范围不覆盖私有探针的全部九站、跨进程持久引用或整个表面。
+原生联动证据见[先前私有试验](guide-twelfth-variable.md)。Windows 组合提交 ca77c818 通过公开 SDK 实测。一次 set_variables 将 bulge 从 2 改到 1.5，回执完成 bulge 和 ForceRebuild3，更新戳 307。保存后在独立进程只读重开，三处截面各 20 个面复核通过。保存件 SHA256 为 103af32e668b005f4b6d60d73ab0988cd006ab6e579227448d4e8e4328735eae。源件未变，两轮 CAD 与守护进程正常退出。本次未实跑 CLI 或 MCP。三处公开分位点和截面样本的范围不覆盖私有探针的全部九站、跨进程持久引用或整个表面。
 
 ```sh
 PYTHONPATH=src:tests python -m unittest test_twelfth_variable_sdk test_quartic_sdk test_guide_twelfth_variable test_guide_twelfth
