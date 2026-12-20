@@ -2690,6 +2690,8 @@ class DocumentVerifyLoftScopeResultLoftScope(_DocumentVerifyLoftScopeResultLoftS
     body_count: int
     profiles: List[str]
     guide: str
+    matches_rollback_body: bool
+    matches_tree_end_body: bool
 
 
 class _DocumentVerifyLoftScopeResultRequired(TypedDict):

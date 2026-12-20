@@ -59,6 +59,23 @@ class LoftScopeTests(unittest.TestCase):
                 self.data.ReleaseSelectionAccess.assert_called_once()
                 self.assertFalse(self.result["loft_scope"]["identity_verified"])
 
+    def test_distinguishes_rollback_and_tree_end_mismatches(self):
+        for rollback, tree_end in ((True, False), (False, True), (False, False)):
+            with self.subTest(rollback=rollback, tree_end=tree_end):
+                self.setUp()
+                other = Obj(_oleobj_=object())
+                end = self.body if tree_end else other
+                live = self.body if rollback else other
+                self.doc.GetBodies2.side_effect = [[end], [live], [end]]
+                with self.assertRaisesRegex(ValueError, "loft scope body differs"):
+                    self.run_check()
+                proof = self.result["loft_scope"]
+                self.assertIs(proof["matches_rollback_body"], rollback)
+                self.assertIs(proof["matches_tree_end_body"], tree_end)
+                self.assertTrue(proof["released"])
+                self.assertFalse(proof["identity_verified"])
+                self.assertEqual(self.result["cleanup_errors"], [])
+
     def test_multiple_solids_refused_before_access(self):
         self.doc.GetBodies2.return_value = [self.body, self.guide]
         with self.assertRaisesRegex(ValueError, "initial solids"):

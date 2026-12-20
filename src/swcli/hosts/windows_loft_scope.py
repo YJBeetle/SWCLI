@@ -37,7 +37,9 @@ def _definition(app, doc, data, original, profiles, guide, proof):
             "expected one explicitly scoped loft body")
     scoped, = objects(read(data, "FeatureScopeBodies"), "scope array", 1)
     live, = objects(doc.GetBodies2(0, False), "rollback solids", 1)
-    require(same(app, scoped, live) and same(app, scoped, original), "loft scope body differs")
+    proof["matches_rollback_body"] = same(app, scoped, live)
+    proof["matches_tree_end_body"] = same(app, scoped, original)
+    require(proof["matches_rollback_body"] and proof["matches_tree_end_body"], "loft scope body differs")
     for member, expected in (("GetProfileCount", 2), ("GetGuideCurvesCount", 1)):
         actual = read(data, member)
         require(type(actual) is int and actual == expected, "unexpected loft definition counts")

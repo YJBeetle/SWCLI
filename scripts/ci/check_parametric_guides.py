@@ -289,6 +289,44 @@ def verify_loft_failures(folder):
     samples(restore, [1])
 
 
+def verify_replaced_body(folder):
+    key = "cdace363c63a9367297f1c5c2c7ba2a0b86f343a167eac7948a3ac391b82ad95"
+    _, first = records(folder, "swapbody01",
+        "6b7cc1cf2a562998c68e1100a22a4be7dc08144125b58dfaa7b19e197d90df28", 1)
+    require("old.Select2" in one(first, "error") and one(first, "restored")
+            and not any("removed" in e for e in first)
+            and one(first, "closed") == source_hash(first) == key, "selection fixture failure")
+    for name, sha in (
+        ("swapselect01", "d5032b0471e17a1b694350bfe7851bc3b1bd7bfe40aa76bca973d91f63cafb6c"),
+        ("swapcompare01", "b66e6ccb4bf7207e64c9a8fdd00378e45731eaff0d0cc1b8a37c0febfb2529a1"),
+    ):
+        _, events = records(folder, name, sha, 0)
+        require(one(events, "closed") == source_hash(events) == key and one(events, "business")
+                and events[-1] == {"complete": True}, "replacement lifecycle")
+        require(one(events, "selected") == [1, 1] and one(events, "removed") == "DeleteBody"
+                and one(events, "remaining") == 0 and one(events, "inserted") == "BaseBody"
+                and one(events, "stock") == one(events, "replacement") and one(events, "restored")
+                and one(events, "force"), "body replacement")
+        post, check = one(events, "post"), one(events, "check")
+        validate_operation_result("document.diagnose", post)
+        validate_operation_result("document.verify-loft-scope", check)
+        scope = check["loft_scope"]
+        require(post["diagnostics"]["healthy"] and post["needs_rebuild"] == 0
+                and post["diagnostics"] == check["diagnostics"] and not check["ok"]
+                and check["error"]["message"] == "loft scope body differs"
+                and not check["cleanup_errors"] and scope["released"] and not scope["identity_verified"]
+                and scope["body_count"] == 1 and scope["explicit"] and not scope["auto_select"]
+                and scope["stamp_after"] == check["parametric"]["update_stamp"] > scope["stamp_before"],
+                "unexpected replacement diagnosis")
+        if name == "swapcompare01":
+            require(scope["matches_rollback_body"] and not scope["matches_tree_end_body"]
+                    and one(events, "scope_rollback") == one(events, "scope_new")
+                    == one(events, "rollback_new") == [1, 1]
+                    and one(events, "scope_end") == one(events, "rollback_end")
+                    == one(events, "replacement_match") == [0, 0], "scope phase mismatch")
+        samples(events, [1])
+
+
 def verify_scope_modes(folder):
     cases = {
         "autoloft01": "302078c7546784692a22512bb73a2a8b27cf8dd032fed534c5eeeb3af780000f",
@@ -361,6 +399,7 @@ def verify_public_scope(folder):
                 and proof["profiles"] == ["草图4", "草图5"] and proof["guide"] == "3D草图1",
                 "scope roles or stamps")
         for field, invalid in (("body_count", -1), ("auto_select", True), ("released", False),
+                               ("matches_rollback_body", False), ("matches_tree_end_body", False),
                                ("identity_verified", False), ("stamp_after", stamps[0])):
             try:
                 validate_operation_result(op, dict(result, loft_scope=dict(proof, **{field: invalid})))
@@ -377,6 +416,7 @@ def verify_public_scope(folder):
 
 
 def verify(folder):
+    verify_replaced_body(folder)
     verify_scope_modes(folder)
     verify_public_scope(folder)
     verify_loft_failures(folder)
@@ -448,7 +488,7 @@ def verify(folder):
     free = one(runs["free01"], "raw")
     require(free["ok"] and math.dist(curve(free["parametric"])["endpoints_m"][1],
                                     [.02, .002, .009]) < 1e-9, "free endpoint edit")
-    print("Guide replay passed. Four historical fixture failures retained.")
+    print("Guide replay passed. Historical fixture failures retained.")
 
 
 if __name__ == "__main__":

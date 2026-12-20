@@ -75,3 +75,15 @@ SOLIDWORKS 2025 SP5 原生验证复用同一组带 20 个切除面的合成件�
 仅凭零计数无法判断作用实体丢失。第三组的核验返回 ok=false、identity_verified=false、released=true，更新戳 280 → 282，恢复后的 diagnostics.healthy=true。定义核验失败时仍保留原始错误。只有释放成功、租约有效、文档与实体身份及参数快照复核一致时，才附上恢复后的诊断。恢复未确认时不得把缺少诊断解释为健康。
 
 以上均未得到 FeatureScope=true、AutoSelect=false 且已提交的作用实体数为 0 的样件。不能据此开启自动修复，也不能推断错误 71 的根因。使用 scripts/ci/check_parametric_guides.py 可对归档复核上述差异。
+
+### 上游实体替换对照
+
+在 SOLIDWORKS 2025 SP5 的合成件副本中回退到切除截面之前。独立 COM 程序复制母体，插入 DeleteBody 并确认实体数降至 0，再用复制体插入 BaseBody。替换前后的面数、体积和近似包围盒读数相同。恢复到特征树末尾后强制重建，调用宿主的 document.verify-loft-scope。
+
+- swapbody01 在选择母体时因空 COM 参数转换失败，未进入删除，回退条已恢复。任务退出 1，CAD 正常退出 0。
+- swapselect01 使用选择数据对象并双向确认选中实体。替换后重建成功，20 个切除面抽样通过，作用实体数为 1，严格身份核验拒绝。
+- swapcompare01 复现上述结果。独立再次访问定义，作用实体与回退时实体、导入时实体双向 IsSame 均为 1，与树末端实体双向均为 0。回退时实体与树末端实体双向也为 0。两轮替换任务和 CAD 均正常退出 0，三轮均未保存且源与副本摘要不变。
+
+loft_scope.matches_rollback_body 比较作用实体和访问定义期间的唯一实体。matches_tree_end_body 比较作用实体和访问前树末端的唯一实体。本例分别为 true 和 false，核验返回 ok=false、identity_verified=false、released=true，更新戳 283 → 285，恢复后 diagnostics.healthy=true。没有完成双向比较时相应字段可缺省，不能按 false 处理。早期回执也可能缺少这两个字段。
+
+该结果只说明不同阶段的实体身份比较存在差异。未复现错误 71 或显式空范围，不能据此认定引用已丢失或需要改写定义。未验证保存重开后的身份。
