@@ -813,8 +813,13 @@ def edit(context, data, *, before_first_write=None):
         finally:
             if rollback and result["attempted"]:
                 try:
-                    require(registry.is_active(entry) and state(doc)[0] == data["configuration"],
-                            "cannot restore after document or configuration switch")
+                    require(registry.resolve(context.document_id, session_id=context.session_id) is entry
+                            and registry.is_active(entry) and state(doc)[0] == data["configuration"],
+                            "cannot restore after document identity or configuration switch")
+                    lease = registry.active_lease(entry)
+                    require(lease is None or (lease["lease_id"] == context.lease_id
+                            and lease["session_id"] == context.session_id),
+                            "cannot restore after lease ownership changed")
                     require(manager.EditRollback(3, name) is True, "rollback restoration failed")
                     restored = inspect()["parametric"]
                     require(restored["configuration"] == original["configuration"] and
