@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 
 from ..assembly_motion import scan
+from ..gear_motion import gear_motion
 from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
 from . import windows_volume_diff as volume
@@ -79,13 +80,23 @@ def scan_solids(app, document, part, angles_deg, **options):
     return _scan(app, document, part, angles_deg, cylinders=False, **options)
 
 
+def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving_part, moving_stamp,
+                   fixed_component, moving_component, driver, follower, transition_divisions=1):
+    """Internal host entry. Driver is the moving component, follower the fixed one."""
+    return _scan(app, document, part, angles_deg, cylinders=False, stamp=stamp, part_stamp=part_stamp,
+                 moving_part=moving_part, moving_stamp=moving_stamp, fixed_component=fixed_component,
+                 moving_component=moving_component, transition_divisions=transition_divisions,
+                 gears=(driver, follower))
+
+
 def scan_cylinders(app, document, part, angles_deg, **options):
     return _scan(app, document, part, angles_deg, cylinders=True, **options)
 
 
 def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, transition_divisions=1,
           rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
-          fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None):
+          fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
+          gears=None):
     """Sample a two-instance assembly without driving the mate solver."""
     named = fixed_component is not None or moving_component is not None
     require((moving_part is None) == (moving_stamp is None), "incomplete moving source")
@@ -130,6 +141,11 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
         return pair, censuses
 
     pair, censuses = instances()
+    if gears is not None:
+        options = gear_motion(driver=gears[0], follower=gears[1],
+                              moving_pose=pair[1].facts["pose"], fixed_pose=pair[0].facts["pose"])
+        rotation_axis, pivot_mm = options["rotation_axis"], options["pivot_mm"]
+        phase_deg, follower = options["phase_deg"], options["follower"]
     refs = pose._check_refs(app, document, pair)
     sources = []
     documents = (part,) if moving_part is None else (part, moving_part)
@@ -159,6 +175,10 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
         if follower:
             report["follower_angles_deg"] = [follower_transform(follower, row["angle_deg"])["angle_deg"]
                                              for row in report["samples"]]
+        if gears is not None:
+            report["gear_motion"] = dict(driver_teeth=gears[0].teeth, follower_teeth=gears[1].teeth,
+                                         **options)
+            report["driver_angles_deg"] = [row["angle_deg"] + phase_deg for row in report["samples"]]
         if named:
             report["placements"] = [
                 dict(name=item.facts["name"], configuration=item.facts["state"]["configuration"],
