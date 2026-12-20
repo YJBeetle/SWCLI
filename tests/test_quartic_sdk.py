@@ -13,6 +13,19 @@ class QuarticSampleTests(unittest.TestCase):
         self.assertEqual(samples(.5, False)[0], [3.2, 15., 0.])
         verify_faces(self.probe())
 
+    def test_variable_uses_old_quartic_as_control(self):
+        batches = []
+
+        def query(points):
+            batches.append(points)
+            return [dict(input_mm=p, body_index=0, face_index=i, tied_faces=1,
+                         distance_mm=.005 if len(batches) % 2 else .06) for i, p in enumerate(points)]
+
+        verify_faces(query, variable=True)
+        self.assertAlmostEqual(batches[0][0][0], 2.928515625)
+        self.assertAlmostEqual(batches[2][0][0], 2.98125)
+        self.assertEqual(batches[3], samples(.5, True))
+
     def probe(self, change=None):
         def closest(points):
             target = points == samples(points[0][1]/30, True)

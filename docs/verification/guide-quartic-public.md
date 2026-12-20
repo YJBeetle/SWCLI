@@ -22,7 +22,7 @@ result = client.document.set_curve(
 
 - 选择前及强制重建后核对引导线原生参数域分位样本。用 Y 恢复 t，再用独立展开的四次多项式检查 X。核对原段、原端点、原截面与父引用、树尾四项 ID、方程表及更新戳。原生样本的参数分位与固定 t 截面分开计算。
 - 写前、写后各对三个截面、每圈 20 个位置遍历全部 23 个面。正例到最近面的距离须小于 0.01 mm。写前用四次式作反例，写后用原实际最近点作反例，距离须大于 0.05 mm。每站必须命中 20 个不同面，三站同一角度在同一次枚举中须命中同一面。公开回执保留原有结构，不附逐点数据。
-- 写前拒绝应保留 `attempted=false` 和 `may_have_changed=false`。进入原生编辑路径后可能已修改，即使强制重建成功，几何失败仍返回错误。保留 `completed` 和 `cleanup_errors`，不自动重试或保存。后续通过 set-variables 再次更改该四次引导线依赖的变量会被拒绝。
+- 写前拒绝应保留 `attempted=false` 和 `may_have_changed=false`。进入原生编辑路径后可能已修改，即使强制重建成功，几何失败仍返回错误。保留 `completed` 和 `cleanup_errors`，不自动重试或保存。后续 set-variables 仅开放[唯一变量 bulge 从 2 改到 1.5](guide-quartic-variable.md)。
 - 原生验收应使用原始 ring02 新副本，以真实 SDK 发一次请求，记录会话、租约、原始回复、原生调用和清场。可另用私有探针的只读测量函数做写前后和独立重开检查，不重复调用探针的写入函数。公开命令不提供任意公式替换、持久引用证明或全表面偏差保证。
 
 离线运行 `PYTHONPATH=src:tests python -m unittest test_guide_polynomial test_guide_domain_reopen test_guide_domain_probe test_parametric_edits test_equation_guides test_parametric_diagnostics test_operation_schemas test_generated_fingerprint test_variable_preview test_loft_scope`。

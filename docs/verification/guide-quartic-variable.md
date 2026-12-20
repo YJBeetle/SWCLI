@@ -1,6 +1,6 @@
 # 四次引导线的变量联动
 
-基线 44b0ba44，分支 `codex/curve-domain-054`。此次扩展[四次引导线改写](guide-quartic-public.md)之后的 `document.set-variables`。仅完成离线检查，原生 SDK 改参、保存和独立重开待验。
+基线 44b0ba44，分支 `codex/curve-domain-054`。此次扩展[四次引导线改写](guide-quartic-public.md)之后的 `document.set-variables`。已在 winWorkspace 完成公开 SDK 改参、保存和独立重开。
 
 ## 入口和输入
 
@@ -34,3 +34,12 @@ reply = client.document.set_variables(
 任一失败均保留首错及已完成步骤，按 `attempted` 和 `may_have_changed` 区分是否可能已写。拒绝后不重试、不自动保存。原生验收应另用公开最近点接口记录正反样本，通过后才显式保存并在新宿主只读重开相同字节副本，复核四次式、变量、端点、截面采样与文件摘要。跨进程不复用面下标。未覆盖任意公式或完整工作面偏差。
 
 离线运行 `PYTHONPATH=src:tests python -m unittest test_guide_polynomial test_guide_domain_reopen test_guide_domain_probe test_parametric_edits test_equation_guides test_parametric_diagnostics test_operation_schemas test_variable_preview test_loft_scope`。
+
+## 实测
+
+使用[公开 SDK 两阶段脚本](../../scripts/ci/verify_quartic_sdk.py)的 `variable=True` 模式。
+请求前从诊断快照读取完整原始表达式。写入后更新戳从 254 变为 278，段长从 30.014595 mm 缩短到 30.008212 mm。
+在 20 个阵列面分别采三个截面，60 个新公式点距表面最大 0.005859 mm，60 个旧公式对照点距表面最小 0.070304 mm。
+
+保存件 SHA-256 为 `89db38908a46be8f03a0d7f41a614595f451567b32d945848b7081a33196d4ee`。
+新宿主打开独立只读副本，复核变量、锁定状态、曲线公式及采样，摘要不变。两个进程均正常退出。CLI 和 MCP 未在此样件上执行写入。
