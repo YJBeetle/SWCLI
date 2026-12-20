@@ -32,14 +32,19 @@ class CycleTests(TestCase):
                  transform=[1, 0, 0, 0, 1, 0, 0, 0, 1, *origin, 1, 0, 0, 0])
             for k, origin, digit in (("fixed_component", [0.0092, 0, 0], "a"),
                                      ("moving_component", [0, 0, .0142], "b"))]
-        result = dict(params, **scan(angles, self.measure, volume_limit_mm3=602),
+        sampled = scan(angles, self.measure, volume_limit_mm3=602, adaptive_depth=params.get("adaptive_depth", 0))
+        phase = params["driver_gear"]["phase_deg"]
+        follower_phase = params["follower_gear"]["phase_deg"]
+        measured = [row["angle_deg"] for row in sampled["samples"]]
+        result = dict({**params, **sampled},
                       profile="named-solid-pair", action=name, ok=True, session_id=context["session_id"],
                       assembly_update_stamp=7, transition_divisions=1, placements=placements,
-                      driver_angles_deg=angles, follower_angles_deg=[a*(-2/3) for a in angles],
+                      driver_angles_deg=[a+phase for a in measured],
+                      follower_angles_deg=[a*(-2/3)+follower_phase for a in measured],
                       source_volumes_mm3=[1379.775715133, 602.272690405],
-                      rotation_axis=[0, 0, 1], pivot_mm=[0, 0, .0142*1000], phase_deg=0,
+                      rotation_axis=[0, 0, 1], pivot_mm=[0, 0, .0142*1000], phase_deg=phase,
                       follower_axis=[1, 0, 0], follower_pivot_mm=[9.2, 0, 0],
-                      follower_ratio=-2/3, follower_phase_deg=0,
+                      follower_ratio=-2/3, follower_phase_deg=follower_phase,
                       document=dict(document_id="d-a00000", title="pair", path="pair.SLDASM",
                                     type=2, modified=False, update_stamp=7, current=True, active=True))
         raw = dict(request_id=context["request_id"], success=True, result=result,
@@ -61,6 +66,46 @@ class CycleTests(TestCase):
         result["hit_runs"][30]["exit_deg"] = None
         with self.assertRaisesRegex(ValueError, "transition"):
             verify(self.replies, result)
+
+    def test_hidden_hits_across_cycle(self):
+        self.measure = lambda a: [1.] if a % 18 == 4.5 else []
+        report = self.cycle(adaptive_depth=2)
+        self.assertEqual(len(report["hit_runs"]), 60)
+        self.assertEqual(report["midpoint_probe_count"], 120)
+        self.assertEqual(report["added_sample_count"], 360)
+        self.assertEqual(report["hit_runs"][0]["entry_deg"], [3.375, 4.5])
+        self.assertEqual(report["hit_runs"][-1]["exit_deg"], [1066.5, 1067.625])
+        self.assertFalse(report["continuous_clearance_verified"])
+        cursor = 0
+        for segment, reply in zip(report["segments"], self.replies):
+            self.assertEqual(segment["first_index"], cursor)
+            cursor = segment["last_index"]
+            self.assertEqual(report["samples"][segment["first_index"]:cursor+1], reply["result"]["samples"])
+        self.assertEqual(cursor, 480)
+
+    def test_phase_shifted_integral(self):
+        from toothed_pair import overlap
+        self.binding["driver_gear"]["phase_deg"] = 4.5
+        self.binding["follower_gear"]["phase_deg"] = -3
+
+        def measure(t):
+            v = overlap(t+4.5, -t*2/3-3, (10.99, 12.99))
+            return [v] if v else []
+
+        self.measure = measure
+        report = self.cycle(adaptive_depth=1)
+        self.assertLess(verify(self.replies, report), 1e-8)
+        report["hit_runs"][0]["entry_deg"] = None
+        with self.assertRaisesRegex(ValueError, "hidden transition"):
+            verify(self.replies, report)
+
+    def test_refinement_budget_before_dispatch(self):
+        for depth in (True, -1, 13, 1.5):
+            with self.assertRaises(ValueError):
+                self.cycle(adaptive_depth=depth)
+        with self.assertRaises(ValueError):
+            self.cycle(samples_per_pitch=36, adaptive_depth=12)
+        self.assertFalse(self.replies)
 
     def test_cross_segment_run_and_global_peak(self):
         self.measure = lambda a: [1. if a <= 540 else 2.] if 531 <= a <= 549 else []

@@ -8,7 +8,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, cast
 from ..assembly_motion import _summarize
 from .client import Client
 from .models import AssemblyScanSolidsParametersDriverGear as Gear
-from .runtime import JSONValue
+from .runtime import JSONValue, UNSET
 
 
 def _check_repeat(left: Dict[str, Any], right: Dict[str, Any]) -> None:
@@ -23,6 +23,7 @@ def scan_gear_cycle(
     moving_part_document_id: str, moving_part_update_stamp: int,
     fixed_component: str, moving_component: str, driver_gear: Gear, follower_gear: Gear,
     follower_offset_mm: float = 0., samples_per_pitch: int = 2,
+    adaptive_depth: int = 0,
     on_reply: Optional[Callable[[Mapping[str, JSONValue]], None]] = None,
 ) -> Dict[str, Any]:
     """Sample both gears until both return to their initial orientations.
@@ -37,10 +38,15 @@ def scan_gear_cycle(
         raise ValueError("invalid tooth counts")
     if type(samples_per_pitch) is not int or not 2 <= samples_per_pitch <= 36:
         raise ValueError("expected 2 to 36 samples per pitch")
+    if type(adaptive_depth) is not int or not 0 <= adaptive_depth <= 12:
+        raise ValueError("expected adaptive depth 0 to 12")
+    # A clear pair can hide a midpoint hit, then two transitions.
+    worst_extra = 1 + 2 * adaptive_depth if adaptive_depth else 0
+    stride = min(60, 128 // worst_extra) if worst_extra else 60
     turns = b // math.gcd(a, b)
     intervals = turns * a * samples_per_pitch
-    if turns > 10 or intervals > 7200:
-        raise ValueError("cycle exceeds 3600 degrees or 7200 intervals")
+    if turns > 10 or intervals * (1 + worst_extra) > 7200:
+        raise ValueError("cycle exceeds 3600 degrees or 7200 potential intervals")
 
     samples: List[Dict[str, Any]] = []
     driver_angles: List[float] = []
@@ -48,8 +54,9 @@ def scan_gear_cycle(
     segments = []
     seen = set()
     baseline = None
-    for start in range(0, intervals, 60):
-        stop = min(start + 60, intervals)
+    probes = 0
+    for start in range(0, intervals, stride):
+        stop = min(start + stride, intervals)
         angles = [i * 360 * turns / intervals for i in range(start, stop + 1)]
         reply = client.assembly.scan_solids(
             document_id=document_id, expected_update_stamp=expected_update_stamp,
@@ -57,7 +64,7 @@ def scan_gear_cycle(
             moving_part_document_id=moving_part_document_id, moving_part_update_stamp=moving_part_update_stamp,
             fixed_component=fixed_component, moving_component=moving_component,
             driver_gear=driver, follower_gear=follower, follower_offset_mm=follower_offset_mm,
-            angles_deg=angles,
+            angles_deg=angles, adaptive_depth=adaptive_depth if adaptive_depth else UNSET,
         )
         if on_reply is not None:
             on_reply(deepcopy(reply.raw))
@@ -81,14 +88,18 @@ def scan_gear_cycle(
                 raise ValueError("inconsistent segment endpoint angles")
             _check_repeat(samples[-1], rows[0])
         skip = int(start != 0)
+        first_index = len(samples) - skip
+        if adaptive_depth:
+            probes += result["midpoint_probe_count"]
         samples.extend(rows[skip:])
         driver_angles.extend(result["driver_angles_deg"][skip:])
         follower_angles.extend(result["follower_angles_deg"][skip:])
-        segments.append(dict(request_id=reply.request_id, first_index=start, last_index=stop,
+        segments.append(dict(request_id=reply.request_id, first_index=first_index, last_index=len(samples)-1,
                              duration_ms=reply.duration_ms))
 
     _check_repeat(samples[0], samples[-1])
     summarize = cast(Callable[[List[Dict[str, Any]], int], Dict[str, Any]], _summarize)
-    return dict(summarize(samples, 0), segments=segments, driver_angles_deg=driver_angles,
+    extra = dict(adaptive_depth=adaptive_depth, midpoint_probe_count=probes) if adaptive_depth else {}
+    return dict(summarize(samples, len(samples) - intervals - 1), **extra, segments=segments, driver_angles_deg=driver_angles,
                 follower_angles_deg=follower_angles, samples_per_pitch=samples_per_pitch,
                 step_deg=360 * turns / intervals, continuous_clearance_verified=False)

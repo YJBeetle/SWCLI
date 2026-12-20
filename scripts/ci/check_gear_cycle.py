@@ -1,4 +1,4 @@
-"""Offline acceptance of two SDK segments on the 1.79 mm star-prism fixture."""
+"""Offline acceptance of segmented SDK cycles on the 1.79 mm star-prism fixture."""
 import math
 from pathlib import Path
 import sys
@@ -10,7 +10,10 @@ from toothed_pair import overlap
 
 
 def verify(replies, report):
-    require(len(replies) == 2 and len({r["request_id"] for r in replies}) == 2, "expected two fresh requests")
+    refined = report.get("adaptive_depth") == 1
+    stride = 42 if refined else 60
+    count = 3 if refined else 2
+    require(len(replies) == len({r["request_id"] for r in replies}) == count, "expected fresh requests")
     first = replies[0]["result"]
     context = dict(document_id=first["document"]["document_id"], expected_update_stamp=first["assembly_update_stamp"],
                    session_id=first["session_id"])
@@ -19,9 +22,13 @@ def verify(replies, report):
     params.update(driver_gear=dict(teeth=20, axis=[0, 0, 1], phase_deg=0, pivot_mm=[0, 0, 0]),
                   follower_gear=dict(teeth=30, axis=[1, 0, 0], phase_deg=0, pivot_mm=[0, 0, 0]),
                   follower_offset_mm=1.79)
+    if refined:
+        params["driver_gear"]["phase_deg"] = 4.5
+        params["follower_gear"]["phase_deg"] = -3
+        params["adaptive_depth"] = 1
     rows, segments, errors = [], [], []
     for i, reply in enumerate(replies):
-        angles = list(range(i*540, (i+1)*540+1, 9))
+        angles = list(range(i*stride*9, min(1080, (i+1)*stride*9)+1, 9))
         validate_reply(SOLIDS, reply, dict(context, request_id=reply["request_id"],
                                            parameters=dict(params, angles_deg=angles)))
         require(reply["success"] and not reply.get("replayed"), "failed or replayed scan")
@@ -33,21 +40,35 @@ def verify(replies, report):
             expected = [1, 0, 0, 0, 1, 0, 0, 0, 1, *shift, 1, 0, 0, 0]
             require(math.dist(placement["transform"], expected) < 1e-10, "unexpected placement")
             require(abs(volume - 2*n*(n/2+1)*(n/2-1.25)*math.sin(math.pi/n)) < 1e-5, "source volume")
-        for row, angle in zip(result["samples"], angles):
+        for row, angle in zip(result["samples"], result["driver_angles_deg"]):
             expected = overlap(angle, -angle*2/3, x_limits=(10.99, 12.99))
             require(bool(row["piece_count"]) == (expected > 0), "unexpected intersection state")
             errors.append(abs(row["overlap_mm3"] - expected))
         if i:
-            for before, after in ((rows[-1], result["samples"][0]), (rows[0], result["samples"][-1])):
+            for before, after in [(rows[-1], result["samples"][0])] + ([(rows[0], result["samples"][-1])] if i == count-1 else []):
                 require(before["piece_count"] == after["piece_count"] and
                         abs(before["overlap_mm3"] - after["overlap_mm3"]) <= 1e-8, "pose repeat")
-        rows.extend(result["samples"][i:])
-        segments.append(dict(request_id=reply["request_id"], first_index=60*i, last_index=60*(i+1),
+        start = max(0, len(rows)-1)
+        rows.extend(result["samples"][int(i > 0):])
+        segments.append(dict(request_id=reply["request_id"], first_index=start, last_index=len(rows)-1,
                              duration_ms=reply["duration_ms"]))
     require(max(errors) < 1e-8, "section integral mismatch")
-    require(report["samples"] == rows and report["segments"] == segments and report["added_sample_count"] == 0
+    require(report["samples"] == rows and report["segments"] == segments and report["added_sample_count"] == (240 if refined else 0)
             and report["samples_per_pitch"] == 2 and report["step_deg"] == 9
             and report["continuous_clearance_verified"] is False, "cycle summary")
+    if refined:
+        grid = [18*i+x for i in range(60) for x in (0, 4.5, 9, 11.25, 13.5, 15.75)] + [1080]
+        require(report["midpoint_probe_count"] == 120 and [row["angle_deg"] for row in rows] == grid
+                and report["driver_angles_deg"] == [x+4.5 for x in grid]
+                and report["follower_angles_deg"] == [-x*2/3-3 for x in grid], "unexpected refinement")
+        require(report["first_hit_index"] == 3 and report["peak_index"] ==
+                max(range(len(rows)), key=lambda j: rows[j]["overlap_mm3"]), "adaptive peak")
+        for k, run in enumerate(report["hit_runs"]):
+            j = 6*k + 2
+            require(run == dict(first_index=j+1, last_index=j+3, peak_index=j+2,
+                                entry_deg=grid[j:j+2], exit_deg=grid[j+3:j+5]), "hidden transition")
+        require(len(report["hit_runs"]) == 60, "missing hidden runs")
+        return max(errors)
     require(report["driver_angles_deg"] == list(range(0, 1081, 9))
             and report["follower_angles_deg"] == list(range(0, -721, -6)), "angle sequence")
     require(report["first_hit_index"] == 0 and
