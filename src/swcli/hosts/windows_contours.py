@@ -26,14 +26,15 @@ def _point(segment, member):
     return [x, y]
 
 
-def observe_contour(sketch, expected):
-    """Match solved native segments bijectively, including oriented partial arcs."""
+def _read_contour_rows(sketch, expected_count):
+    """Keep handles parallel to raw rows and circles from one native enumeration."""
     _require(_com_value(sketch, "Is3D") is False, "not a 2D sketch")
     raw = _com_value(sketch, "GetSketchSegments")
-    edges = expected.segments
-    _require(isinstance(raw, (list, tuple)) and len(raw) == len(edges) + len(expected.holes), "wrong segment count")
+    _require(isinstance(raw, (list, tuple)) and len(raw) == expected_count, "wrong segment count")
     rows, circles = [], []
+    row_handles, circle_handles = [], []
     for item in raw:
+        _require(item is not None, "missing native sketch segment")
         segment = _dispatch(item)
         kind = _com_value(segment, "GetType")
         _require(type(kind) is int and kind in (0, 1)
@@ -45,6 +46,7 @@ def observe_contour(sketch, expected):
             if circle:
                 circles.append(dict(center_mm=_point(segment, "GetCenterPoint2"),
                                     radius_mm=_mm(_com_value(segment, "GetRadius"))))
+                circle_handles.append(segment)
                 continue
         start, end = (_point(segment, member) for member in ("GetStartPoint2", "GetEndPoint2"))
         length = _mm(_com_value(segment, "GetLength"))
@@ -57,6 +59,13 @@ def observe_contour(sketch, expected):
             row.update(center_mm=center, radius_mm=radius, rotation=direction)
 
         rows.append(row)
+        row_handles.append(segment)
+    return rows, circles, row_handles, circle_handles
+
+
+def observe_contour(sketch, expected):
+    """Match solved native segments bijectively, including oriented partial arcs."""
+    rows, circles, _, _ = _read_contour_rows(sketch, len(expected.segments) + len(expected.holes))
     ordered = match_contour_segments(rows, expected)
     holes = match_holes(circles, expected)
     loops = _com_value(sketch, "GetSketchContours")

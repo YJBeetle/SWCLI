@@ -17,6 +17,7 @@ from .polygon_geometry import MAX_VERTICES, TOLERANCE_MM, validate_polygon
 
 
 MAX_LOOPS = 16
+MAX_SEGMENTS = 256  # sketch.inspect can issue references for at most this many primitives.
 _LIMIT = 1e6
 _GAP = 2 * TOLERANCE_MM
 
@@ -26,6 +27,11 @@ class SketchLoops:
     """Outer cycles and their holes in input order, preserving each winding."""
 
     loops: Tuple[ContourGeometry, ...]
+
+    @property
+    def segment_count(self) -> int:
+        """Total native segment count, including full circles."""
+        return sum(len(loop.segments) + len(loop.holes) for loop in self.loops)
 
     @property
     def area_mm2(self) -> float:
@@ -164,7 +170,8 @@ def validate_sketch_loops(loops: object) -> SketchLoops:
 
     A loop has start_mm and segments (line, arc or arc3). Omit holes when
     empty. Pure polygons use 3–64 lines. Mixed loops use 2–64 segments with
-    at least one line and one arc. Coincident arc supports remain ambiguous.
+    at least one line and one arc. Count full circles toward the 256-segment
+    sketch limit. Coincident arc supports remain ambiguous.
     No sorting, snapping, automatic closure, hole reassignment or nesting.
     """
     if not isinstance(loops, (list, tuple)) or not 1 <= len(loops) <= MAX_LOOPS:
@@ -175,8 +182,11 @@ def validate_sketch_loops(loops: object) -> SketchLoops:
             shapes.append(_loop(raw))
         except ValueError as exc:
             raise ValueError(f"loop {i}: {exc}") from exc
+    result = SketchLoops(tuple(shapes))
+    if result.segment_count > MAX_SEGMENTS:
+        raise ValueError(f"expected at most {MAX_SEGMENTS} sketch segments including holes")
     _check_separation([(shape.segments, shape.holes) for shape in shapes])
-    return SketchLoops(tuple(shapes))
+    return result
 
 
 def _xy(point):
