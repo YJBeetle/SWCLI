@@ -51,9 +51,11 @@ swcli document verify-loft-scope --document "$doc" --lease "$lease" --if-update-
 
 SDK 使用 `client.document.verify_loft_scope`。MCP 通过 `execute` 请求 `document.verify-loft-scope`。两者均须传入上述三个计划字段，以及 document_id、lease_id 和 expected_update_stamp。
 
-仅处理处于特征树末尾、没有活动编辑或选择的单实体零件，目标为未压缩的 BlendCut，具有两个平行圆截面和一条连接两截面的三维方程引导线。允许只读打开。成功时，loft_scope 中 explicit 为 true、auto_select 为 false、body_count 为 1。原生作用实体与访问前和回退时的实体均须双向匹配。profiles 按原生定义顺序返回，guide 标识引导线。释放选择访问后再次核对特征、实体、配置、修改标志与参数快照。
+上述三个计划字段仅适用于单实体零件。多实体零件还需指定[拓扑快照中的单一目标体](#多实体零件中的单一目标体)。两种用法均要求处于特征树末尾，没有活动编辑或选择。目标为未压缩的 BlendCut，具有两个平行圆截面和一条连接两截面的三维方程引导线。允许只读打开。成功时，loft_scope 中 explicit 为 true、auto_select 为 false、body_count 为 1。原生作用实体与访问前和回退时的指定实体均须双向匹配。profiles 按原生定义顺序返回，guide 标识引导线。释放选择访问后再次核对特征、实体、配置、修改标志与参数快照。
 
 普通诊断不进入选择访问。此命令会临时回退，attempted 和 may_have_changed 均为 true。检查 released、identity_verified 及 stamp_before / stamp_after，后续使用 document.update_stamp 并重新获取实体引用。发生清理错误时先重新读取文档状态。命令不改定义、不重建、不保存，也不自动扩大作用范围。单独检查 diagnostics 判断模型健康，不能仅看操作是否成功或 needs_rebuild 是否为零。
+
+开发版在 `loft_scope.diagnostics_before` 和 `needs_rebuild_before` 中保留首次参数扫描的错误、警告及待重建状态。访问前读取 `passive_explicit`、`passive_auto_select` 和 `passive_body_count`。再获取定义并进入选择访问，读取 `explicit`、`auto_select`、`body_count` 和 `stamp_during`。计数 −1 表示此阶段无法确认数量，0 表示该次读到零。要结合显式范围和自动选择标志判断，不能据此认定引用丢失。字段缺失表示该次观察没有完成。选择访问成功后只释放一次，失败时保留原始错误和独立的 `cleanup_errors`。仅在恢复核对通过后提供顶层 `diagnostics` 和 `parametric`，它们与首次观察分开记录。历史回执可能缺少新增字段。
 
 SOLIDWORKS 2025 SP5 原生验证复用同一组带 20 个切除面的合成件。
 
@@ -61,6 +63,39 @@ SOLIDWORKS 2025 SP5 原生验证复用同一组带 20 个切除面的合成件�
 - brokenscope01 由独立程序将母体半径从 5 mm 缩至 1.5 mm，通过宿主操作入口核验。作用实体仍正确，更新戳 285 → 288。放样与阵列各报错误 1，健康状态为 false，needs_rebuild 为 0。独立程序恢复半径并复核 20 个切除面，未保存。
 
 两轮文件摘要不变，CAD 与任务均自然退出 0。CLI、MCP 仅验证本地路由，未复现错误 71 或持久空作用范围。未验证自动修复。
+
+### 多实体零件中的单一目标体
+
+开发版沿用 `document.verify-loft-scope`。先在同一文档上请求 `entity.reference-snapshot`，检查返回的 `bodies`，按快照内面和边的观察值确定目标。将完整 `reference` 和该实体在这份快照中的从零开始的下标一起传入。下标只属于该快照，禁止套用其他枚举的顺序。SDK 调用示例如下。
+
+```python
+def verify_target(client, doc_id, stamp, lease_id, configuration, cut, snapshot, body_index):
+    return client.document.verify_loft_scope(
+        document_id=doc_id, expected_update_stamp=stamp, lease_id=lease_id,
+        configuration=configuration, feature_name=cut["name"], feature_index=cut["index"],
+        target_reference=snapshot["reference"], target_body_index=body_index,
+    )
+
+snapshot = client.entity.reference_snapshot(
+    document_id=doc_id, expected_update_stamp=stamp,
+).require_result()
+```
+
+CLI 将同名的 `target_reference` 和 `target_body_index` 加入 `--plan` 的 JSON 对象，MCP 放在 `execute.parameters` 中。快照包含文档路径及原生引用，避免写入公共日志。没有两项参数的旧调用仍在多实体选择访问前拒绝。
+
+- 限已保存路径、单配置、2 至 4 个实体、无片体，总面数和总边数分别不超过 64。沿用上面的截面和引导线限制。只能核验一个显式选定的目标，不支持扩大范围、自动选择或改写定义。
+- 访问前核对快照路径、配置、捕获戳和当前请求。全部实体、面和边的引用须原生解析成功，双向身份与当前枚举逐项唯一对应。回退期间重新枚举实体，确认实体集合与访问前一一匹配，作用对象仅对应指定实体。若另一个实体在切除之后才生成，回退时数量不同也会拒绝。
+- 释放后使用新戳重新核对原快照的完整对应关系、树末端实体顺序映射、特征、租约和文档状态。返回 `solid_count`、`target_body_index` 与 `target_reference_sha256`。摘要仅用于将回执绑定至请求中的原快照，身份依据为原生解析和双向 `IsSame`。旧单体成功回执不能用于多体请求。
+- 即使因选错目标而拒绝，访问也可能推进更新戳。下一次核验需使用新戳和重新采集的快照。`entity.reference-compare` 仍可单独对照旧快照与新戳。核验不保证几何无漂移，也不推断故障原因。
+
+专用[SDK 验证脚本](../../scripts/ci/verify_loft_target_sdk.py)需要独占、无文档的 daemon。自建两个沿 X 分离的实体，在切除前都已存在，仅一项健康的放样切除。用两体的近似包围盒和快照边数据交叉确定左右位置，圆边另核底层圆的 X 跨度。该方法只为合成件分配角色，不测精确极值。以下例子要求两体分别包含 X=0 mm 和 X=30 mm，且完全分居 X=15 mm 两侧。
+
+```sh
+python scripts/ci/verify_loft_target_sdk.py --endpoint "$endpoint" \
+  --source "$source" --sha256 "$sha256" --target-x-mm 0 --other-x-mm 30 "$fresh_copy"
+```
+
+脚本使用新副本只读打开，先指定错误实体并核实拒绝、释放和状态，再确认旧快照配新戳在 SDK 本地拒绝。重新取快照核验正确实体，最后与原始快照比对、关闭并复查两文件摘要。意外失败时保留首错，交给独立监督程序收尾。此次只完成便携测试和历史单体归档回放，多体原生行为仍待验证。
 
 ### 自动选择与几何冲突对照
 

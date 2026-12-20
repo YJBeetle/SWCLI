@@ -1063,6 +1063,11 @@ _RESULT_FIELDS = {
          "restored": BOOL, "needs_rebuild": INTEGER,
          **({"loft_scope": _object({
              "feature_name": STRING, "feature_index": INTEGER, "stamp_before": INTEGER, "stamp_after": INTEGER,
+             "stamp_during": INTEGER, "diagnostics_before": DIAGNOSTICS, "needs_rebuild_before": INTEGER,
+             "solid_count": {"type": "integer", "minimum": 1, "maximum": parametric_edits.MAX_BODIES},
+             "target_body_index": parametric_edits.FIELDS[parametric_edits.LOFT_SCOPE]["target_body_index"],
+             "target_reference_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64},
+             "passive_explicit": BOOL, "passive_auto_select": BOOL, "passive_body_count": INTEGER,
              "explicit": BOOL, "auto_select": BOOL, "body_count": INTEGER, "identity_verified": BOOL,
              "released": BOOL, "profiles": STRING_LIST, "guide": STRING,
              "matches_rollback_body": BOOL, "matches_tree_end_body": BOOL,
@@ -4265,10 +4270,25 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name == parametric_edits.LOFT_SCOPE and "loft_scope" in result:
+        scope = result["loft_scope"]
+        solids = scope.get("solid_count", 1)
+        if (type(solids) is not int or type(scope.get("target_body_index", 0)) is not int
+                or ("target_body_index" in scope) != (solids > 1)
+                or ("target_reference_sha256" in scope) != (solids > 1)
+                or scope.get("target_body_index", 0) >= solids
+                or ("diagnostics_before" in scope) != ("needs_rebuild_before" in scope)
+                or (scope["identity_verified"] and (not scope["released"] or result["cleanup_errors"]))):
+            raise OperationResultInvalid("inconsistent loft target or prior diagnostics")
+        if result["ok"] and solids > 1 and not {
+                "stamp_during", "diagnostics_before", "passive_explicit", "passive_auto_select",
+                "passive_body_count", "matches_rollback_body", "matches_tree_end_body"} <= scope.keys():
+            raise OperationResultInvalid("incomplete multibody loft verification")
     if name == parametric_edits.LOFT_SCOPE and result["ok"]:
         scope = result["loft_scope"]
         frame = result["parametric"]
         if (scope["stamp_before"] >= scope["stamp_after"] or
+                not scope["stamp_before"] <= scope.get("stamp_during", scope["stamp_before"]) <= scope["stamp_after"] or
                 scope["stamp_after"] != frame["update_stamp"] or
                 scope["stamp_after"] != result["document"].get("update_stamp") or
                 frame["scope"] != "tree_end" or not any(

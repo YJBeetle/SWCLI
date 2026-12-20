@@ -38,11 +38,14 @@ def scoped_path(document, state):
     return document_path(_com_value(document, "GetPathName"))
 
 
-def _unique_index(app, obj, candidates, label):
+def _unique_index(app, obj, candidates, label, *, bidirectional=False):
     matches = [index for index, candidate in enumerate(candidates)
                if _identical(app, obj, candidate)]
     if len(matches) != 1:
         raise PersistentReferenceTopologyChanged(f"{label} is absent or ambiguous in the native census")
+    if bidirectional and matches != [i for i, candidate in enumerate(candidates)
+                                     if _identical(app, candidate, obj)]:
+        raise PersistentReferenceTopologyChanged(f"asymmetric identity for {label}")
     return matches[0]
 
 
@@ -107,7 +110,7 @@ def _resolve(extension, ref):
     return obj
 
 
-def compare_census(app, extension, original, current):
+def compare_census(app, extension, original, current, *, bidirectional=False):
     if len(original) != len(current):
         raise PersistentReferenceTopologyChanged("complete solid body count changed")
     body_objects = [row.body for row in current]
@@ -115,7 +118,7 @@ def compare_census(app, extension, original, current):
     seen_bodies = set()
     for stored in original:
         body = _resolve(extension, stored["body"])
-        index = _unique_index(app, body, body_objects, "resolved body")
+        index = _unique_index(app, body, body_objects, "resolved body", bidirectional=bidirectional)
         if index in seen_bodies:
             raise PersistentReferenceTopologyChanged("multiple stored bodies resolve to one solid")
         seen_bodies.add(index)
@@ -127,7 +130,8 @@ def compare_census(app, extension, original, current):
             matches = []
             for reference in stored[kind]:
                 member = _resolve(extension, reference)
-                target = _unique_index(app, member, members, f"resolved {kind} member of the stored body")
+                target = _unique_index(app, member, members, f"resolved {kind} member of the stored body",
+                                       bidirectional=bidirectional)
                 if target in matches:
                     raise PersistentReferenceTopologyChanged(f"multiple stored {kind} resolve to one member")
                 matches.append(target)

@@ -684,14 +684,19 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {"max_features": _integer(minimum=1), "parametric": _boolean()},
         **_DOCUMENT_READ_CONTEXT,
     ),
-    **{op: _operation(op, fields, required=tuple(k for k in fields if k not in ("restore_before_feature", "expected_range", "parameter_range")),
+    **{op: _operation(op, fields, required=tuple(k for k in fields if k not in (
+                          "restore_before_feature", "expected_range", "parameter_range",
+                          "target_reference", "target_body_index")),
+                      parameter_conditions=[{"dependentRequired": {
+                          "target_reference": ["target_body_index"], "target_body_index": ["target_reference"],
+                      }}] if op == parametric_edits.LOFT_SCOPE else None,
                       document_id="required",
                       expected_update_stamp="required", lease_id="required",
                       description={
                           parametric_edits.APPLY: "Consume a 5-minute preview_id with the exact plan in the same session after reopening the unchanged part writable. Rebuild and verify volume. May modify even on failure. No save.",
                           parametric_edits.VARIABLES: "Change literal globals or one leading equation multiplier (expected_coefficient and new value) across configurations and rebuild active part. For a rolled-back part supply restore_before_feature to edit at tree end and restore the original boundary. No save.",
                           parametric_edits.CURVE: "Edit numeric t coefficients, scale one fixed-end quadratic loft guide, replace the supported 20-instance quadratic X guide with its quartic form or that exact quartic with the supported degree-12 form at tree end (no rollback or range options), or trim a free 3D equation spline within [0,1] (expected_range, parameter_range, unchanged xyz) and force rebuild. For a rolled-back part specify restore_before_feature to edit at tree end and restore the original boundary. No save.",
-                          parametric_edits.LOFT_SCOPE: "Verify explicit single-body scope of a loft cut by index and name. Temporarily accesses selections and changes update stamp. No repair, rebuild or save.",
+                          parametric_edits.LOFT_SCOPE: "Verify one explicitly scoped loft-cut body by feature index and name. For multiple solids, supply target_reference from entity.reference-snapshot at the current stamp and zero-based target_body_index in that snapshot. Temporarily accesses selections and changes update stamp. No repair, rebuild or save.",
                           parametric_edits.ROLLBACK: "Temporarily roll to end, force rebuild, diagnose and restore the rollback bar. No save.",
                       }[op]) for op, fields in parametric_edits.FIELDS.items()},
     parametric_edits.PREVIEW: _operation(
@@ -1817,7 +1822,7 @@ def validate_operation_request(
     if operation == parametric_edits.PREVIEW:
         parametric_edits.validate(parametric_edits.VARIABLES, parameters)
     if operation in parametric_edits.OPERATIONS:
-        parametric_edits.validate(operation, parameters)
+        parametric_edits.validate(operation, parameters, expected_update_stamp=expected_update_stamp)
     if (operation == "feature.circular-pattern"
             and (parameters["pitch_deg"], parameters["total_instances"]) not in CIRCULAR_PATTERN_PAIRS):
         raise ValueError(CIRCULAR_PATTERN_DESCRIPTION)

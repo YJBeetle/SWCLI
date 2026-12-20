@@ -1,8 +1,10 @@
 """Bounded, explicitly leased edits for existing parts."""
+import hashlib
 import math
 import re
 
 from . import guide_twelfth
+from .multibody_reference_contracts import MAX_BODIES, TOKEN_SCHEMA, decode_snapshot
 
 APPLY = "document.apply-variables"
 PREVIEW_ID = {"type": "string", "pattern": "^pv-[0-9a-f]{32}$", "maxLength": 35}
@@ -27,7 +29,9 @@ FIELDS = {
             "segment_id": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
             "expected_xyz": XYZ, "xyz": XYZ,
             "expected_range": INTERVAL, "parameter_range": INTERVAL},
-    LOFT_SCOPE: {"configuration": TEXT, "feature_name": TEXT, "feature_index": {"type": "integer", "minimum": 0}},
+    LOFT_SCOPE: {"configuration": TEXT, "feature_name": TEXT, "feature_index": {"type": "integer", "minimum": 0},
+                 "target_reference": TOKEN_SCHEMA,
+                 "target_body_index": {"type": "integer", "minimum": 0, "maximum": MAX_BODIES - 1}},
     ROLLBACK: {"configuration": TEXT, "before_feature": TEXT},
 }
 PREVIEW_FIELDS = {k: v for k, v in FIELDS[VARIABLES].items() if k != "restore_before_feature"}
@@ -135,7 +139,33 @@ def guide_scale(values):
     return a[3], start, end
 
 
-def validate(operation, values):
+def loft_target(values, expected_update_stamp):
+    """The target index belongs to this exact snapshot, never GetBodies2 order."""
+    if "target_reference" not in values and "target_body_index" not in values:
+        return None
+    if "target_reference" not in values or "target_body_index" not in values:
+        raise ValueError("provide both target_reference and target_body_index")
+    snapshot = decode_snapshot(values["target_reference"])
+    index = values["target_body_index"]
+    if type(index) is not int or not 0 <= index < len(snapshot["bodies"]):
+        raise ValueError("target_body_index is outside the topology snapshot")
+    if snapshot["configuration"] != values["configuration"]:
+        raise ValueError("loft target snapshot configuration differs")
+    if snapshot["captured_update_stamp"] != expected_update_stamp:
+        raise ValueError("stale loft target snapshot")
+    return snapshot
+
+
+def loft_reference_digest(reference):
+    # Bind the response to this exact snapshot and its ordering without
+    # disclosing native reference bytes. Only live COM checks prove identity.
+    return hashlib.sha256(reference.encode("ascii")).hexdigest()
+
+
+def validate(operation, values, *, expected_update_stamp=None):
+    if operation == LOFT_SCOPE:
+        loft_target(values, expected_update_stamp)
+        return
     if operation in (VARIABLES, APPLY):
         seen = set()
         for change in values["changes"]:
