@@ -101,6 +101,20 @@ def _feature_references(text):
     return value
 
 
+def _cut_end_references(text):
+    refs = _feature_references(text)
+    if set(refs) != {"cut", "face"} or not all(isinstance(v, str) and v.strip() for v in refs.values()):
+        raise argparse.ArgumentTypeError("expected original cut and face reference strings")
+    return refs
+
+
+def _cut_end_offset(text):
+    value = float(text)
+    if not isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError("expected a finite nonnegative offset in mm")
+    return value
+
+
 def _scan_json(text):
     value = _strict_json(text)
     if value is None:
@@ -1195,6 +1209,23 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(chamfer_width_parser)
     add_lease_token(chamfer_width_parser)
     chamfer_width_parser.add_argument("--json", action="store_true", dest="as_json")
+    for name, description in (
+        ("set-cut-end", "change a single circular through cut to end at or before the +Z back face"),
+        ("verify-cut-end", "verify the cut end against the original cut and face references; changes stamp"),
+    ):
+        cut_end = feature_commands.add_parser(name, help=description, description=description)
+        cut_end.add_argument("feature_id")
+        cut_end.add_argument("--face-id", required=True, help="current +Z back face ID")
+        if name == "set-cut-end":
+            cut_end.add_argument("--offset-mm", type=_cut_end_offset, required=True,
+                                 help="0 ends on the face; positive values offset inward from the +Z back face")
+        else:
+            cut_end.add_argument("--expected-offset-mm", type=_cut_end_offset, required=True)
+            cut_end.add_argument("--references", type=_cut_end_references, required=True,
+                                 help="original cut and face references as a JSON object")
+        add_document_selector(cut_end, require_id=True, require_stamp=True)
+        add_lease_token(cut_end, required=True)
+        cut_end.add_argument("--json", action="store_true", dest="as_json")
     fillet_radius_parser = feature_commands.add_parser(
         "set-fillet-radius", help="edit a generated single-edge fillet to 1.5, 2.5 or 3 mm"
     )
@@ -2374,6 +2405,14 @@ def _typed_operation(
             args.expected_update_stamp,
             None,
         )
+    if args.command == "feature" and args.feature_command in ("set-cut-end", "verify-cut-end"):
+        parameters = {"feature_id": args.feature_id, "face_id": args.face_id}
+        if args.feature_command == "set-cut-end":
+            parameters["offset_mm"] = args.offset_mm
+        else:
+            parameters.update(expected_offset_mm=args.expected_offset_mm, references=args.references)
+        return ("feature." + args.feature_command, parameters, args.as_json,
+                args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "set-fillet-radius":
         parameters = {"feature_id": args.feature_id, "radius_mm": args.radius_mm}
         if args.expected_radius_mm is not None:
@@ -3240,6 +3279,12 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             print("Snapshot ID (private, single use):", payload["snapshot_id"])
         else:
             print("Moved in memory. Verify the result before saving.")
+    if payload["ok"] and payload["action"] in ("feature.set-cut-end", "feature.verify-cut-end"):
+        print("Update stamp:", payload["document"]["update_stamp"])
+        print("Offset (mm):", payload["offset_mm"])
+        print("Depth (mm):", payload["geometry"]["depth_mm"])
+        print("References:", json.dumps(payload["references"], separators=(",", ":"), sort_keys=True))
+        print("The previous face ID is stale. List faces again before reusing the cut.")
     if payload["ok"] and payload["action"] in ("feature.linear-pattern", "feature.fillet") and payload.get("references"):
         label = "Pattern ID:" if payload["action"] == "feature.linear-pattern" else "Fillet ID:"
         print(label, payload["feature"]["feature_id"])
