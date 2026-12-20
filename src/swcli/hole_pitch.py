@@ -80,3 +80,39 @@ def pitch_frames(rows, *, from_xy, to_xy):
             if any(_clearance(a, b, edge) <= radius + 2*TOL for edge in edges):
                 raise ValueError("hole path touches profile")
     return frames
+
+
+def axes(values):
+    """Reject approximate no-ops, including a tiny edit hidden by a larger one."""
+    result = []
+    for axis in ("x", "y"):
+        old = _number(values["from_" + axis + "_mm"])
+        new = _number(values["pitch_" + axis + "_mm"])
+        if not 0.01 <= min(old, new) <= max(old, new) <= 10000:
+            raise ValueError("pitch outside supported range")
+        if old != new:
+            if abs(old - new) <= TOL:
+                raise ValueError("ambiguous pitch change")
+            result.append(axis)
+    if not result:
+        raise ValueError("no pitch change")
+    return result
+
+
+def validate_receipt(result):
+    attempted, completed = result["attempted_axes"], result["completed_axes"]
+    if (result["may_have_changed"] != bool(attempted) or attempted not in ([], ["x"], ["y"], ["x", "y"])
+            or completed != attempted[:len(completed)] or len(attempted) - len(completed) > 1):
+        raise ValueError("inconsistent pitch progress")
+    if result["ok"]:
+        if (completed != axes(result) or attempted != completed or result["cleanup_errors"]
+                or len(set(result["drivers"])) != 2 or not all(s.strip() for s in result["drivers"])
+                or not result["configuration"].strip() or result["document"]["type"] != 1
+                or not result["document"]["active"]):
+            raise ValueError("incomplete pitch edit")
+        x, y = result["centers_mm"][0]
+        w, h = result["pitch_x_mm"], result["pitch_y_mm"]
+        if (min(x, y) <= 0 or min(w, h) <= result["diameter_mm"] + 2*TOL
+                or any(math.dist(p, q) > TOL for p, q in zip(result["centers_mm"],
+                     ((x, y), (x, y+h), (x+w, y), (x+w, y+h))))):
+            raise ValueError("wrong pitch geometry")

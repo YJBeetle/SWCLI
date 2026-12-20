@@ -211,6 +211,8 @@ def verify_loft_scope(client: Client, document: str, lease: str, stamp: int) -> 
 
 
 def mixed_profile(client: Client, doc: str, lease: str, stamp: int) -> None:
+    client.sketch.set_pitch(sketch_id="s-ab12cd", anchor_id="se-" + "a"*32, from_x_mm=10., from_y_mm=7.,
+                            pitch_x_mm=11., pitch_y_mm=8., document_id=doc, lease_id=lease, expected_update_stamp=stamp)
     client.sketch.link_diameter(sketch_id="s-ab12cd", mode="create", from_mm=3., diameter_mm=4.,
                                 segment_ids=["se-" + "a"*32, "se-" + "b"*32],
                                 document_id=doc, lease_id=lease, expected_update_stamp=stamp)

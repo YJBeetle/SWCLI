@@ -1673,6 +1673,18 @@ class SketchOperations:
         return cast("Response[models.SketchLineConstraintsResult]", self._client._execute('sketch.line-constraints', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def set_pitch(self, *, sketch_id: str, anchor_id: str, from_x_mm: float, from_y_mm: float, pitch_x_mm: float, pitch_y_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchSetPitchResult]:
+        """sketch.set-pitch; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        parameters['anchor_id'] = anchor_id
+        parameters['from_x_mm'] = from_x_mm
+        parameters['from_y_mm'] = from_y_mm
+        parameters['pitch_x_mm'] = pitch_x_mm
+        parameters['pitch_y_mm'] = pitch_y_mm
+        return cast("Response[models.SketchSetPitchResult]", self._client._execute('sketch.set-pitch', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def link_diameter(self, *, sketch_id: str, mode: Literal['create', 'set'], segment_ids: List[str], from_mm: float, diameter_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchLinkDiameterResult]:
         """sketch.link-diameter; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

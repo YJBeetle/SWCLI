@@ -2176,7 +2176,16 @@ def sketch_line_constraints(context: OperationContext, values: Dict[str, Any]) -
 @_register_handler
 def sketch_link_diameter(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_linked_diameter import link_diameter
+    return _edit_circle_group(context, values, link_diameter)
 
+
+@_register_handler
+def sketch_set_pitch(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_hole_pitch import set_pitch
+    return _edit_circle_group(context, values, set_pitch)
+
+
+def _edit_circle_group(context, values, edit):
     registry, entry = context.documents, context.entry
     if registry is None or entry is None:
         raise RuntimeError("document registry is unavailable")
@@ -2186,10 +2195,10 @@ def sketch_link_diameter(context: OperationContext, values: Dict[str, Any]) -> D
         if (registry.resolve(context.document_id, session_id=context.session_id) is not entry
                 or registry.resolve_sketch(entry, values["sketch_id"]) is not feature
                 or registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None):
-            raise DocumentUpdateConflict("linked diameter target or lease changed")
+            raise DocumentUpdateConflict("circle group target or lease changed")
 
     scope = (context.session_id, entry.document_id, values["sketch_id"], context.expected_update_stamp)
-    result = link_diameter(context.app, entry.document, feature, scope, values, guard)
+    result = edit(context.app, entry.document, feature, scope, values, guard)
     try:
         response = _with_document(result, registry, entry, session_id=context.session_id)
         if response["ok"]:

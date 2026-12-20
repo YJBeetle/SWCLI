@@ -2008,6 +2008,17 @@ _LINK_FIELDS = {
     "diameters_mm": dict(type="array", minItems=2, maxItems=16, items=NUMBER),
 }
 _RESULT_FIELDS["sketch.link-diameter"] = (_LINK_FIELDS, ("document", "session_id", *_LINK_FIELDS))
+_PITCH_AXES = dict(type="array", maxItems=2, uniqueItems=True, items={"type": "string", "enum": ["x", "y"]})
+_PITCH_FIELDS = {
+    "sketch_id": _LINK_FIELDS["sketch_id"], "anchor_id": _SKETCH_ELEMENT_ID,
+    "from_x_mm": NUMBER, "from_y_mm": NUMBER, "pitch_x_mm": NUMBER, "pitch_y_mm": NUMBER,
+    "may_have_changed": BOOL, "cleanup_errors": STRING_LIST, "configuration": STRING,
+    "attempted_axes": _PITCH_AXES, "completed_axes": _PITCH_AXES,
+    "drivers": dict(type="array", minItems=2, maxItems=2, uniqueItems=True, items=STRING),
+    "diameter_mm": {"type": "number", "exclusiveMinimum": 0},
+    "centers_mm": dict(_LINK_FIELDS["centers_mm"], minItems=4, maxItems=4),
+}
+_RESULT_FIELDS["sketch.set-pitch"] = (_PITCH_FIELDS, ("document", "session_id", *_PITCH_FIELDS))
 _RESULT_FIELDS["sketch.dimension-diameter"] = (
     {
         "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
@@ -2559,6 +2570,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name == "sketch.set-pitch":
+        schema["required"].extend(("attempted_axes", "completed_axes", "may_have_changed", "cleanup_errors"))
     if name == "sketch.link-diameter":
         schema["required"].extend(("attempted", "may_have_changed", "added_pairs", "setter_attempted", "cleanup_errors"))
     if name in parametric_edits.OPERATIONS:
@@ -4530,6 +4543,12 @@ def validate_operation_result(name: str, result: Any) -> None:
                     or any(before[key] != after[key] for key in ANNOTATION_FIELDS if key != field)
                     or (changed and result["document"]["modified"] is not True)):
                 raise OperationResultInvalid(name + ": inconsistent annotation edit lifecycle")
+    if name == "sketch.set-pitch":
+        from .hole_pitch import validate_receipt as validate_pitch
+        try:
+            validate_pitch(result)
+        except (ValueError, TypeError, OverflowError, KeyError) as exc:
+            raise OperationResultInvalid("inconsistent pitch result") from exc
     if name == "sketch.link-diameter":
         from .linked_diameter import validate_receipt
         try:

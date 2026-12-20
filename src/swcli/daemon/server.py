@@ -774,7 +774,7 @@ def _worker_main(
                             expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"),
                         )
-                        if request["operation"] == "sketch.link-diameter":
+                        if request["operation"] in ("sketch.link-diameter", "sketch.set-pitch"):
                             command_state_failed = bool(result["cleanup_errors"])
                         if request["operation"] == drawing_dimension.CREATE:
                             command_state_failed = any(e.startswith("restore-prompt:") for e in result["cleanup_errors"])
@@ -865,6 +865,11 @@ def _worker_main(
                         session_id=str(request.get("session_id") or DEFAULT_SESSION_ID))
                 if request["operation"] == "sketch.link-diameter":
                     _preserve_link_receipt(response, result, exc)
+                if request["operation"] == "sketch.set-pitch" and isinstance(result, dict):
+                    detail = dict(type=type(exc).__name__, message=_safe_error_text(exc))
+                    response["result"] = dict(result, ok=False, error=result.get("error") or detail,
+                                              cleanup_errors=[*result.get("cleanup_errors", []),
+                                                              "worker: " + detail["message"]])
                 _preserve_circle_worker_receipt(response, request, result, exc, documents)
                 _preserve_profile_feature_worker_receipt(response, request, result, exc)
                 from ..reference_planes import OPERATIONS as plane_operations

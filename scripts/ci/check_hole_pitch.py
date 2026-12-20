@@ -33,10 +33,10 @@ def edits(events):
             and {"rebuilt": True} in events, "prompt, setter or rebuild failed")
 
 
-def inspect_grid(events):
+def inspect_grid(events, dx=10, dy=7):
     params, = [e["params"] for e in events if "params" in e]
     external, = [e["external"] for e in events if "external" in e]
-    expected = [(6, 3.5), (11, 34), (12, 34), (11, 10), (12, 7)]
+    expected = [(6, 3.5), (11, 34), (12, 34), (11, dx), (12, dy)]
     require(len(params) == 5 and all(p["display_type"] == kind and abs(p["value"] - value) < 1e-6
             and p["configuration"] == "P0B" and p["driven_state"] == 2 and not p["read_only"]
             for p, (kind, value) in zip(params, expected)), "unexpected dimension")
@@ -51,13 +51,13 @@ def inspect_grid(events):
             == sorted(sorted([ids[0], other]) for other in ids[1:]), "lost diameter linkage")
     diag, = [e["diag"]["diagnostics"] for e in events if "diag" in e]
     require(diag["healthy"] and not diag["truncated"] and not diag["issues"], "feature failure")
-    body_geometry(events, 1.75, 4000 - 247.5 * math.pi, xs=(34, 44), ys=(34, 41))
+    body_geometry(events, 1.75, 4000 - 247.5 * math.pi, xs=(34, 34+dx), ys=(34, 34+dy))
     return params
 
 
-def bindings(events, params):
+def bindings(events, params, dx=10, dy=7):
     _, x, y, width, height = (p["native_name"] for p in params)
-    origin, a, b, c, d = (0, 0), (34, 34), (34, 41), (44, 34), (44, 41)
+    origin, a, b, c, d = (0, 0), (34, 34), (34, 34+dy), (34+dx, 34), (34+dx, 34+dy)
     expected = {(k, name, frozenset(pair)) for k, name, pair in (
         (25, None, (a, c)), (25, None, (b, d)), (26, None, (a, b)), (26, None, (c, d)),
         (1, x, (origin, a)), (1, y, (origin, a)), (1, width, (a, c)), (1, height, (a, b)))}

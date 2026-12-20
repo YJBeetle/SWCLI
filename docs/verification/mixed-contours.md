@@ -131,4 +131,25 @@ SDK 使用 `client.sketch.link_diameter`，MCP 通过 `execute` 调用同名操�
 
 pitchread01 独立进程只读重开，按原生点类型、所属草图、局部 ID 和坐标核对四条行列关系及四项线性尺寸的端点。两个定位尺寸都连接原点与左下孔，两项孔距只连接草图内的点。五个驱动尺寸、三条等径关系、四个贯穿柱面和两实体体积保持一致。读前读后更新戳均为 279，文档未修改，文件摘要不变。pitch02 和 pitchread01 的 CAD 与任务均自然退出 0。
 
-用 `scripts/ci/check_hole_pitch.py` 回放三份记录。内部 `hole_pitch.pitch_frames` 预测先横后纵的孔位，检查各段直线路径到边界的最小净距。圆弧按完整支撑圆保守判断。原生只采集每次尺寸写入后的孔位，未连续采样求解器轨迹。这项检查依赖已核实的完整轮廓，不能赋予写权限。现有 `--circle-relations` 仍拒绝带定位关系的草图。本轮未开放孔距命令，也未验证相对中心对称移动。
+用 `scripts/ci/check_hole_pitch.py` 回放三份记录。内部 `hole_pitch.pitch_frames` 预测先横后纵的孔位，检查各段直线路径到边界的最小净距。圆弧按完整支撑圆保守判断。原生只采集每次尺寸写入后的孔位，未连续采样求解器轨迹。这项检查依赖已核实的完整轮廓，不能赋予写权限。现有 `--circle-relations` 仍拒绝带定位关系的草图。这次私有试验仅验证左下孔定位。后续公开编辑范围见下节。
+
+## 修改已有四孔孔距
+
+开发版 `sketch.set-pitch` 修改上节所示的已有驱动。限原生 Windows SOLIDWORKS 2025 SP5 中当前可写零件的二维闭环草图。操作保留左下孔的位置、四孔直径和其余轮廓。它不创建尺寸，也不要求关闭尺寸输入提示。
+
+1. 在同一会话中注册草图，退出编辑并清空选择。使用下方第一条命令获取 `segments`。按草图局部坐标识别左下整圆，用其 `references.center` 作 `ANCHOR`。不要传段 ID 或添加 `--circle-relations`。
+2. 确认左下孔位于正象限，X、Y 定位尺寸均连接零件原点。直径驱动属于左下孔，其余三孔各自直接与它等径。两行分别水平、两列分别垂直，横距标在下行，纵距标在左列。全部五个尺寸必须可驱动，无方程或设计表控制，不能有其他关系。
+3. 传当前文档 ID、租约、更新戳及两项预期旧值。只改一轴时另一轴填原值。两轴都不变会被拒绝。
+
+```sh
+swcli --session modeler sketch inspect "$SKETCH" --document "$DOC" --references --json
+swcli --session modeler sketch set-pitch "$SKETCH" --anchor-id "$ANCHOR" \
+  --from-x-mm 10 --from-y-mm 7 --pitch-x-mm 11 --pitch-y-mm 8 \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+SDK 调用 `client.sketch.set_pitch`，MCP 通过 `execute` 调用 `sketch.set-pitch`，参数为 `sketch_id`、`anchor_id`、`from_x_mm`、`from_y_mm`、`pitch_x_mm`、`pitch_y_mm`。上下文另传 `document_id`、`lease_id`、`expected_update_stamp`。
+
+先检查整条路径和全部驱动，再按 X、Y 顺序只写变化的轴。每次写后重建、重新读取关系和驱动，确认孔位后才继续。回执的 `attempted_axes` 记录已尝试写入的轴，`completed_axes` 仅记录已通过重建后检查的轴。若 `may_have_changed` 为真，即使完成列表为空也应重新检查文档。无自动回滚、重试或保存。核验限当前配置，不承诺其他配置隔离。成功时 `centers_mm` 依次为左下、左上、右下、右上，新操作前重新获取引用。
+
+setpitch01 在宿主操作入口先拒绝穿越板边的 21 mm 横距和错误定位孔，均未尝试写入，更新戳保持 279。随后从 10 × 7 改为 11 × 8 mm，左下孔保持 (34, 34) mm，右上孔移到 (45, 42) mm。显式保存无错误或警告。setread01 在独立 CAD 只读重开，确认原点定位、孔距端点、五项驱动及四个直径 3.5 mm 贯穿孔，文件摘要不变，更新戳保持 285。两次 CAD 与任务均自然退出 0。回放入口为 `scripts/ci/check_set_pitch.py`。三种客户端仅验证便携接线，第二项变为只读的失败路径使用模拟测试。

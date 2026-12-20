@@ -945,6 +945,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(center_fix_parser)
     center_fix_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    pitch = sketch_commands.add_parser("set-pitch", help="edit anchored four-hole pitch X then Y without saving")
+    pitch.add_argument("sketch_id")
+    pitch.add_argument("--anchor-id", required=True, help="lower-left circle center reference")
+    for flag in ("--from-x-mm", "--from-y-mm", "--pitch-x-mm", "--pitch-y-mm"):
+        pitch.add_argument(flag, type=float, required=True)
+    add_document_selector(pitch, require_stamp=True, require_id=True)
+    add_lease_token(pitch, required=True)
+    pitch.add_argument("--json", action="store_true", dest="as_json")
     link = sketch_commands.add_parser("link-diameter", help="link equal circles or update their driving diameter")
     link.add_argument("sketch_id")
     link.add_argument("--mode", choices=("create", "set"), required=True,
@@ -2064,6 +2072,14 @@ def _typed_operation(
             {"sketch_id": args.sketch_id, "diameter_id": args.diameter_id},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "sketch" and args.sketch_command == "set-pitch":
+        from .operation_schemas import validate_operation_request
+        params = dict(sketch_id=args.sketch_id, anchor_id=args.anchor_id, from_x_mm=args.from_x_mm,
+                      from_y_mm=args.from_y_mm, pitch_x_mm=args.pitch_x_mm, pitch_y_mm=args.pitch_y_mm)
+        validate_operation_request("sketch.set-pitch", params, document_id=args.document_id,
+                                   expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
+        return ("sketch.set-pitch", params, args.as_json, args.document_id,
+                args.expected_update_stamp, args.lease_id)
     if args.command == "sketch" and args.sketch_command == "link-diameter":
         from .operation_schemas import validate_operation_request
         params = dict(sketch_id=args.sketch_id, mode=args.mode, segment_ids=args.segment_ids,
