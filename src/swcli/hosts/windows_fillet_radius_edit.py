@@ -104,6 +104,13 @@ def _verify_radius(value, radius, stage):
                             f"fillet radius differs at {stage}: expected_m={radius / 1000}, actual_m={actual}")
 
 
+def _matches(app, first, second):
+    forward = _identical(app, first, second)
+    require(forward == _identical(app, second, first),
+            "asymmetric native identity", "FilletEditSourceMismatch")
+    return forward
+
+
 def definition(app, document, data, radius, binding):
     # Documented getters only; missing/ill-typed members never default to False.
     for member, expected in (("Type", 0), ("ConicTypeForCrossSectionProfile", 0),
@@ -129,14 +136,18 @@ def definition(app, document, data, radius, binding):
             "single exact edge required", "FilletEditDefinitionMismatch")
     extension = _com_value(document, "Extension")
     edge = resolve_verified_reference(extension, binding.edge_reference)
-    require(_identical(app, edge, edges[0]), "original edge identity differs", "FilletEditSourceMismatch")
+    require(_matches(app, edge, edges[0]), "original edge identity differs", "FilletEditSourceMismatch")
     body = _com_value(edge, "GetBody")
-    require(_identical(app, body, _single_body(document)), "rolled-back body differs")
+    require(_matches(app, body, _single_body(document)), "rolled-back body differs")
     faces = adjacent_faces(app, edge, body)
+    require(len(binding.support_references) == 2, "two support references required", "FilletEditSourceMismatch")
+    matched = set()
     for reference in binding.support_references:
         resolved = resolve_verified_reference(extension, reference)
-        require(sum(_identical(app, resolved, f) for f in faces) == 1,
-                "original support identity differs", "FilletEditSourceMismatch")
+        indices = [i for i, face in enumerate(faces) if _matches(app, resolved, face)]
+        require(len(indices) == 1 and indices[0] not in matched,
+                "original support identity missing or repeated", "FilletEditSourceMismatch")
+        matched.add(indices[0])
     return dict(radius_mm=value*1000, type=0, profile="circular", edge_count=1,
                 **{key: False for key in modes.values()})
 

@@ -206,6 +206,28 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.assertEqual(self.data.setter_calls, 0)
         self.assertFalse(self.binding.consumed)
 
+    def test_support_aliases_refused_before_setter(self):
+        self.resolve.side_effect = lambda ext, ref: self.edge if ref == b"edge" else self.supports[0]
+        with self.assertRaisesRegex(edit._FeatureError, "repeated"):
+            self.run_edit()
+        self.assertFalse(self.binding.consumed)
+        self.assertEqual(self.data.setter_calls, 0)
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_asymmetric_edge_identity_refused_before_setter(self):
+        proxy = object()
+        self.data.Edges = [proxy]
+        self.app.IsSame = lambda a, b: int(a is b or (a is self.edge and b is proxy))
+        with self.assertRaisesRegex(edit._FeatureError, "asymmetric"):
+            self.run_edit()
+        self.assertEqual(self.data.setter_calls, 0)
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_support_enumeration_order_is_irrelevant(self):
+        self.edge.GetTwoAdjacentFaces2 = self.supports[::-1]
+        self.run_edit()
+        self.assertTrue(self.result["mutation"]["committed"])
+
     def test_wrong_edge_or_support_never_uses_coordinate_fallback(self):
         for ref in (b"edge", b"x", b"y"):
             with self.subTest(reference=ref):

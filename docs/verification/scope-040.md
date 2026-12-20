@@ -20,7 +20,7 @@
 | `sketch.set-pitch`、`sketch.set-grid` | [四孔孔距、改径及恢复中心](mixed-contours.md#四孔联动修改并恢复中心)，宿主独立重开 | 既有定位与驱动关系须符合要求。修改后重新获取草图元素 ID |
 | `document.set-variables`、`document.set-curve` | [双配置、强制重建、20 实例放样及独立重开](parametric-edits.md) | 变量按原文匹配，重建当前配置。单条引导线倍率不包括替换放样截面或修复作用范围 |
 | `feature.linear-pattern`、`feature.linear-pattern-set-pitch` | [宿主直接创建](../design/fixed-linear-pattern.md#references-on-creation)和[改距](../design/linear-pattern-edit-a12.md)均有独立重开证据 | 直接创建 6、8、10、12 mm。仅 8 mm 可在创建会话改距一次。创建时请求三条引用，重开用 `feature.linear-pattern-verify-axis` |
-| `feature.set-fillet-radius`、`feature.set-shell-thickness` | [圆角](../design/fillet-radius-edit.md)宿主重开核几何，[抽壳](../design/shell-edit-t18.md) SDK 重开核开口 | 均限创建会话一次修改。圆角 2→1.5、2.5 或 3 mm，跨进程原边身份未证。抽壳 2→3 mm，显式核验开口后刷新更新戳 |
+| `feature.set-fillet-radius`、`feature.set-shell-thickness` | [圆角](../design/fillet-radius-edit.md)宿主重开核几何，[抽壳](../design/shell-edit-t18.md) SDK 重开核开口 | 均限创建会话一次修改。圆角 2→1.5、2.5 或 3 mm，专用程序已跨进程核实原边与两张支撑面，重开无编辑授权。抽壳 2→3 mm，显式核验开口后刷新更新戳 |
 | `entity.reference-create`、`entity.reference-resolve` | [重建后找回指定面](mixed-contours.md#重建后找回指定面) | 可选面映射限已保存路径的单实体零件。不能唯一定位时停止依赖该面的写入 |
 | `assembly.pose.move` | [SDK 偏心移动、保存及独立重开](pose-eccentric.md)核对两组件姿态矩阵 | 固定起点与轴。未验证跨进程原持久引用或连续运动干涉 |
 | `drawing.dimension.create` | [操作范围](../operations.zh-CN.md)覆盖 SDK 指定前视标注。[改宽联动](linked-width.md)验证原边、图纸读数与导出 | 限 A4、2:1、指定直边及落点。联动试验用专用程序改宽，不代表公开入口能编辑任意矩形 |
