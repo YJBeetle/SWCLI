@@ -90,12 +90,13 @@ def scan_solids(app, document, part, angles_deg, **options):
 
 def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving_part, moving_stamp,
                    fixed_component, moving_component, driver, follower, transition_divisions=1,
-                   observe_gap=False, follower_offset_mm=0.):
+                   observe_gap=False, follower_offset_mm=0., adaptive_depth=0):
     """Internal host entry. Driver is the moving component, follower the fixed one."""
     return _scan(app, document, part, angles_deg, cylinders=False, stamp=stamp, part_stamp=part_stamp,
                  moving_part=moving_part, moving_stamp=moving_stamp, fixed_component=fixed_component,
                  moving_component=moving_component, transition_divisions=transition_divisions,
-                 gears=(driver, follower), observe_gap=observe_gap, follower_offset_mm=follower_offset_mm)
+                 gears=(driver, follower), observe_gap=observe_gap, follower_offset_mm=follower_offset_mm,
+                 adaptive_depth=adaptive_depth)
 
 
 def scan_cylinders(app, document, part, angles_deg, **options):
@@ -105,8 +106,9 @@ def scan_cylinders(app, document, part, angles_deg, **options):
 def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, transition_divisions=1,
           rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
-          gears=None, observe_gap=False, follower_offset_mm=0.):
+          gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0):
     """Sample a two-instance assembly without driving the mate solver."""
+    require(gears is not None or adaptive_depth == 0, "adaptive sampling requires a gear pair")
     require(type(observe_gap) is bool and (not observe_gap or gears is not None)
             and type(follower_offset_mm) in (float, int) and -1000 <= follower_offset_mm <= 1000
             and (observe_gap or not follower_offset_mm), "invalid gear gap mode or axial offset")
@@ -182,7 +184,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
 
     try:
         report = scan(angles_deg, measure, volume_limit_mm3=min(item[2]["volume_mm3"] for item in sources),
-                      transition_divisions=transition_divisions)
+                      transition_divisions=transition_divisions, adaptive_depth=adaptive_depth)
         if not cylinders:
             report["source_volumes_mm3"] = [item[2]["volume_mm3"] for item in sources]
         if follower:

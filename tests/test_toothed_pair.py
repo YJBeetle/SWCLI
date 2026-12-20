@@ -43,3 +43,18 @@ class ToothedPairTests(unittest.TestCase):
         self.assertAlmostEqual(sampled["samples"][1]["overlap_mm3"], .000104319, places=8)
         self.assertEqual(sampled["hit_runs"][0]["entry_deg"], [-9, 0])
         self.assertEqual(sampled["hit_runs"][0]["exit_deg"], [0, 9])
+
+    def test_adaptive_midpoint_finds_both_brackets(self):
+        from swcli.assembly_motion import scan
+
+        def measure(angle):
+            volume = overlap(angle, -angle*2/3, (10.99, 12.99))
+            return [volume] if volume else []
+
+        report = scan([-9, 9], measure, volume_limit_mm3=602, adaptive_depth=4)
+        run, = report["hit_runs"]
+        self.assertEqual(run["entry_deg"], [-2.8125, -2.25])
+        self.assertEqual(run["exit_deg"], [2.25, 2.8125])
+        self.assertEqual(report["added_sample_count"], 9)
+        self.assertEqual(report["samples"][report["peak_index"]]["angle_deg"], 0)
+        self.assertAlmostEqual(report["samples"][run["first_index"]]["overlap_mm3"], .00000238018, places=10)

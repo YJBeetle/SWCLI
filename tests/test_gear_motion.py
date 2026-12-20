@@ -40,7 +40,7 @@ class GearMotionTests(TestCase):
         with self.assertRaisesRegex(ValueError, "ratio"):
             self.resolve(replace(DRIVER, teeth=101), replace(FOLLOWER, teeth=1))
 
-    def run_scan(self, angles, divisions=1, driver=DRIVER, observe_gap=False):
+    def run_scan(self, angles, divisions=1, driver=DRIVER, observe_gap=False, adaptive_depth=0):
         assembly, fixed, moving = object(), object(), object()
         states = {doc: dict(update_stamp=i, path=str(i)) for i, doc in enumerate((assembly, fixed, moving))}
         pair = [SimpleNamespace(native=object(), facts=dict(name=name, pose=matrix, reference_sha256=name,
@@ -77,7 +77,7 @@ class GearMotionTests(TestCase):
             return motion.scan_gear_pair(app, assembly, fixed, angles, stamp=0, part_stamp=1, moving_part=moving,
                                          moving_stamp=2, fixed_component="large", moving_component="small",
                                          driver=driver, follower=FOLLOWER, transition_divisions=divisions,
-                                         observe_gap=observe_gap)
+                                         observe_gap=observe_gap, adaptive_depth=adaptive_depth)
 
     def test_host_applies_absolute_angles_and_refines_in_scan_order(self):
         result = self.run_scan([18, 9, 0], 3)
@@ -114,3 +114,14 @@ class GearMotionTests(TestCase):
         self.assertEqual(query.call_count, 4)
         self.assertNotIn("min_gap_index", result)
         self.assertNotIn("gap_observations", self.run_scan([0, 9, 18]))
+
+    def test_adaptive_sampling_keeps_gap_and_angles_aligned(self):
+        with mock.patch.object(motion, "_gap", side_effect=ValueError("missing points")) as query:
+            result = self.run_scan([18, 0], observe_gap=True, adaptive_depth=2)
+        angles = [18, 13.5, 11.25, 9, 6.75, 4.5, 0]
+        self.assertEqual([r["angle_deg"] for r in result["samples"]], angles)
+        self.assertEqual([r["angle_deg"] for r in result["gap_observations"]], angles)
+        self.assertEqual(result["driver_angles_deg"], [a + 11 for a in angles])
+        self.assertEqual(result["follower_angles_deg"], [-7 - 2*a/3 for a in angles])
+        self.assertEqual(query.call_count, 6)
+        self.assertEqual(len(self.rotations), 14)

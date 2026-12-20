@@ -7,12 +7,14 @@ def _positive(value):
     return type(value) in (int, float) and 0 < value <= sys.float_info.max
 
 
-def scan(angles_deg, measure, *, volume_limit_mm3, transition_divisions=1):
+def scan(angles_deg, measure, *, volume_limit_mm3, transition_divisions=1, adaptive_depth=0):
     """Measure each requested pose independently. Indices follow traversal order.
 
     Sample the full input first, then subdivide each observed hit/no-hit
     transition once. Report adjacent brackets, never extrapolated boundaries.
-    Empty intersections imply zero reported volume at a sample, with no claim
+    Alternatively probe empty endpoint pairs at their midpoint once, then
+    bisect unlike pairs for adaptive_depth rounds. Neither scheme can detect
+    every transition. Empty intersections imply zero reported volume, with no claim
     about clearance, contact or the intervals between samples.
     """
     if not _positive(volume_limit_mm3):
@@ -30,6 +32,13 @@ def scan(angles_deg, measure, *, volume_limit_mm3, transition_divisions=1):
             raise ValueError("overlap exceeds the smaller solid volume")
         return dict(angle_deg=angle, overlap_mm3=total, piece_count=len(pieces))
 
+    if type(adaptive_depth) is not int or not 0 <= adaptive_depth <= 12:
+        raise ValueError("expected adaptive depth 0 to 12")
+    if adaptive_depth:
+        angles, ascending = validate_grid(angles_deg, transition_divisions)
+        if transition_divisions != 1:
+            raise ValueError("choose either adaptive or uniform transition refinement")
+        return _adaptive(angles, ascending, observe, adaptive_depth)
     return _collect(angles_deg, transition_divisions, observe)
 
 
@@ -67,6 +76,38 @@ def _collect(angles_deg, transition_divisions, observe):
 
     samples = base + [observe(angle) for angle in extra]
     samples.sort(key=lambda row: row["angle_deg"], reverse=not ascending)
+    return _summarize(samples, len(extra))
+
+
+def _adaptive(angles, ascending, observe, depth):
+    # Each round splits disjoint intervals strictly inside the existing grid.
+    # Keep prior rows (including endpoints) so no angle is measured twice.
+    samples = [observe(angle) for angle in angles]
+    probes = 0
+    for level in range(depth + 1):
+        pending = []
+        for left, right in zip(samples, samples[1:]):
+            a, b = bool(left["piece_count"]), bool(right["piece_count"])
+            if (level == 0 and (a or b)) or (level > 0 and a == b):
+                continue
+            lo, hi = sorted((left["angle_deg"], right["angle_deg"]))
+            mid = (lo + hi) / 2
+            if not lo < mid < hi:
+                raise ValueError("adaptive midpoint not representable at this precision")
+            pending.append(mid)
+        if len(samples) + len(pending) - len(angles) > 128:
+            raise ValueError("adaptive refinement exceeds 128 additional samples")
+        if level == 0:
+            probes = len(pending)
+        elif not pending:
+            break
+        samples.extend(observe(mid) for mid in pending)
+        samples.sort(key=lambda row: row["angle_deg"], reverse=not ascending)
+    return dict(_summarize(samples, len(samples) - len(angles)), adaptive_depth=depth,
+                midpoint_probe_count=probes, continuous_clearance_verified=False)
+
+
+def _summarize(samples, added):
     runs = []
     peak = None
     for index, row in enumerate(samples):
@@ -84,7 +125,7 @@ def _collect(angles_deg, transition_divisions, observe):
     for run in runs:
         run["exit_deg"] = _bracket(samples, run["last_index"] + 1)
     return dict(samples=samples, first_hit_index=runs[0]["first_index"] if runs else None,
-                peak_index=peak, hit_runs=runs, added_sample_count=len(extra))
+                peak_index=peak, hit_runs=runs, added_sample_count=added)
 
 
 def _bracket(samples, index):
