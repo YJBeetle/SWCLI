@@ -139,6 +139,39 @@ class ParametricEdits(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "locked dependent"):
             edits._variable_curve_preflight(Mock(), frame, [CHANGE])
 
+    def test_derived_value_and_formula_readback_is_order_independent(self):
+        def row(expression, value):
+            return dict(global_variable=True, expression=expression, value=value, configuration_option=2)
+        rows = [row('"span" = "middle" + 2', 34), row(CHANGE["expected"], 16),
+                row('"middle" = "宽" * 2', 32), row('"half" = "span" / 2', 17),
+                row('"minus" = "half" - 1', 16), row('"constant" = "宽" * 0', 0),
+                row('"unrelated" = "外部" / 0', 0)]
+        derived = edits._derived_values(rows, [CHANGE])
+        after = [dict(r, value=v) for r, v in zip(rows, [42, 20, 40, 21, 20, 0, 0])]
+        self.assertEqual(edits._verify_derived(list(reversed(after)), derived), {
+            "middle": (32, 40), "span": (34, 42), "half": (17, 21), "minus": (16, 20)})
+        for bad in (after[1:], after + [after[0]], [rows[0]] + after[1:],
+                    [dict(after[0], expression='"span" = 42')] + after[1:],
+                    [dict(after[0], configuration_option=1)] + after[1:]):
+            with self.assertRaises(ValueError):
+                edits._verify_derived(bad, derived)
+        for bad in (row('"v" = "宽" / 0', 1), row('"v" = "宽" * 1e999', 1),
+                    row('"v" = "宽" - 1', 123), rows[0]):
+            with self.assertRaises(ValueError):
+                edits._derived_values(rows + [bad], [CHANGE])
+
+    def test_derived_variable_must_propagate_to_curve(self):
+        def frame(x):
+            curve = dict(xyz=['"span"*t', '0', '0'], parameter_range=[0., 1.], angle_range=False,
+                         rotation_and_offsets=[0., 0., 0.], segment_id=[1, 2],
+                         endpoints_m=[[0., 0., 0.], [x, 0., 0.]])
+            return dict(features=[dict(name="3D", equation_curves=[curve])])
+        values = {"span": (20, 24)}
+        edits._verify_direct_links(frame(.020), frame(.024), [], values)
+        for stale in (.020, .021):
+            with self.assertRaises(ValueError):
+                edits._verify_direct_links(frame(.020), frame(stale), [], values)
+
     def test_suppressed_guide_preflight_does_not_activate_or_write(self):
         doc = Mock()
         sketch = SimpleNamespace(GetSketchSegments=None)

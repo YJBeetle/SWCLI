@@ -1,5 +1,6 @@
 """Bounded edits on the leased, active part. Never save or replay a failed edit."""
 import math
+import operator
 import re
 
 from .. import parametric_edits as contract
@@ -100,11 +101,68 @@ def _variable_curve_preflight(doc, frame, changes):
                 _free_endpoints(sketch, curve)
 
 
+# Only independently recompute unitless, single-input arithmetic. Do not
+# interpret arbitrary SOLIDWORKS formulas or execute user expressions.
+_DERIVED = re.compile(
+    r'"([^"\r\n]+)"\s*=\s*"([^"\r\n]+)"\s*([+*/-])\s*'
+    r'([-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)'
+)
+
+
+def _derived_values(rows, changes):
+    children = {}
+    for row in rows:
+        match = _DERIVED.fullmatch(row["expression"]) if row["global_variable"] else None
+        if match:
+            name, parent, op, number = match.groups()
+            children.setdefault(parent.casefold(), []).append((name, row, op, float(number)))
+    pending = [(c["name"], _checked(rows, c)["value"], c["value"]) for c in changes]
+    seen = {name.casefold() for name, _, _ in pending}
+    derived = {}
+    while pending:
+        parent, old, new = pending.pop()
+        for name, row, op, number in children.get(parent.casefold(), ()):
+            require(name.casefold() not in seen, "ambiguous derived variable")
+            seen.add(name.casefold())
+            require(math.isfinite(number) and (op != "/" or number != 0), "invalid derived constant")
+            compute = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv}[op]
+            prior, target = compute(old, number), compute(new, number)
+            require(math.isfinite(prior) and math.isfinite(target) and
+                    math.isclose(prior, row["value"], rel_tol=1e-12, abs_tol=1e-12),
+                    "derived variable baseline mismatch")
+            derived[name] = (row, target)
+            pending.append((name, prior, target))
+    return derived
+
+
+def _verify_derived(rows, derived):
+    if not derived:
+        return {}
+    current = {}
+    for row in rows:
+        name = row["expression"].partition("=")[0].strip().strip('"')
+        if name in derived and row["global_variable"]:
+            require(name not in current, "ambiguous derived readback")
+            current[name] = row
+    require(current.keys() == derived.keys(), "missing derived variable")
+    changed = {}
+    for name, (before, expected) in derived.items():
+        after = current[name]
+        require(before["configuration_option"] == after["configuration_option"] and
+                before["expression"].partition("=")[2].strip() == after["expression"].partition("=")[2].strip()
+                and math.isclose(after["value"], expected, rel_tol=1e-12, abs_tol=1e-12),
+                "derived variable readback mismatch")
+        if before["value"] != expected:
+            changed[name] = (before["value"], expected)
+    return changed
+
+
 def _set_variables(doc, changes, before, guard, result):
     manager = read(doc, "GetEquationMgr")
     _enabled(manager)
     for change in changes:
         _checked(before["equations"], change)
+    derived = _derived_values(before["equations"], changes)
     _variable_curve_preflight(doc, before, changes)
     stamp = before["update_stamp"]
     for change in changes:
@@ -118,13 +176,18 @@ def _set_variables(doc, changes, before, guard, result):
         stamp = state(doc)[1]
         _verify(equations(manager), change)
         result["completed"].append(change["name"])
+    return derived
 
 
-def _verify_direct_links(before, after, changes):
+def _verify_direct_links(before, after, changes, derived=None):
     """Check direct linear motion and fixed-end quadratic guide motion."""
-    for change in changes:
-        prior = _checked(before["equations"], change)["value"]
-        linear = '"' + change["name"] + '"*t'
+    values = {c["name"]: (_checked(before["equations"], c)["value"], c["value"]) for c in changes}
+    if derived:
+        references = {name for f in before["features"] for curve in f.get("equation_curves", [])
+                      for expr in curve["xyz"] for name in re.findall(r'"([^"]+)"', expr)}
+        values.update({name: pair for name, pair in derived.items() if name in references})
+    for name, (prior, target) in values.items():
+        linear = '"' + name + '"*t'
         quadratic = re.compile(r"-?[0-9]+(?:[.][0-9]+)?[+]" + re.escape(linear + "*(1-t)"))
         for feature in before["features"]:
             for curve in feature.get("equation_curves", []):
@@ -155,7 +218,7 @@ def _verify_direct_links(before, after, changes):
                     new = matches[0]["endpoints_m"][1][axis]
                     require(abs(new - old) > 1e-12, "dependent endpoint did not move")
                     if prior:
-                        require(math.isclose(new, old * change["value"] / prior, abs_tol=1e-9),
+                        require(math.isclose(new, old * target / prior, abs_tol=1e-9),
                                 "dependent endpoint differs")
 
 
@@ -287,7 +350,7 @@ def edit(context, data):
                 require(manager.EditRollback(1, "") is True, "cannot move rollback bar to end")
                 result["completed"].append("roll-to-end")
             elif op == contract.VARIABLES:
-                _set_variables(doc, data["changes"], before, guard, result)
+                derived = _set_variables(doc, data["changes"], before, guard, result)
             elif op == contract.CURVE:
                 _set_curve(doc, data, before, guard, result)
             else:
@@ -321,7 +384,8 @@ def edit(context, data):
                 for change in data["changes"]:
                     _verify(frame["equations"], change)
                 _enabled(read(doc, "GetEquationMgr"))
-                _verify_direct_links(before, frame, data["changes"])
+                changed = _verify_derived(frame["equations"], derived)
+                _verify_direct_links(before, frame, data["changes"], changed)
             if op == contract.CURVE:
                 _verify_curve(before, frame, data)
         finally:
