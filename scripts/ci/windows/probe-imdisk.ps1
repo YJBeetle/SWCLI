@@ -31,31 +31,26 @@ if ($actualDevioSha256 -ne $devioSha256) {
     throw "devio.exe SHA-256 mismatch"
 }
 
-$proxyName = "swcli_iso_$PID"
+$proxyName = "swcli_iso_$([guid]::NewGuid().ToString('N'))"
 Write-Host "[imdisk] Starting user-mode read-only ISO proxy"
 $devio = Start-Process -FilePath $devioPath -ArgumentList @(
     "-r", "shm:$proxyName", ('"{0}"' -f $ImagePath)
 ) -PassThru -WindowStyle Hidden
-[IO.File]::WriteAllText(
-    (Join-Path $StateDirectory "devio.pid"),
-    [string]$devio.Id,
-    [Text.UTF8Encoding]::new($false)
-)
-
+$attached = $false
+$pidPath = Join-Path $StateDirectory "devio.pid"
+$mountPath = Join-Path $StateDirectory "mount-point.txt"
 try {
-    Start-Sleep -Seconds 2
-    $devio.Refresh()
-    if ($devio.HasExited) {
-        throw "devio exited before ImDisk attached, code $($devio.ExitCode)"
-    }
-
+    [IO.File]::WriteAllText($pidPath, [string]$devio.Id, [Text.UTF8Encoding]::new($false))
+    & "$PSScriptRoot\wait-imdisk-proxy.ps1" -Process $devio -Name $proxyName
+    if (Test-Path "${DriveLetter}:\") { throw "Drive ${DriveLetter}: became busy" }
     Write-Host "[imdisk] Attaching shared-memory proxy as read-only CD-ROM"
     & imdisk.exe -a -t proxy -o "shm,ro,cd" -f $proxyName -m "${DriveLetter}:"
     if ($LASTEXITCODE -ne 0) {
         throw "imdisk attach failed with exit code $LASTEXITCODE"
     }
+    $attached = $true
     [IO.File]::WriteAllText(
-        (Join-Path $StateDirectory "mount-point.txt"),
+        $mountPath,
         "${DriveLetter}:",
         [Text.UTF8Encoding]::new($false)
     )
@@ -75,7 +70,22 @@ try {
     throw "ImDisk optical volume did not expose the SOLIDWORKS core MSI within 60 seconds"
 }
 catch {
-    & imdisk.exe -d -m "${DriveLetter}:" 2>$null | Out-Null
-    Stop-Process -Id $devio.Id -Force -ErrorAction SilentlyContinue
-    throw
+    # Keep the original error, including when cleanup itself fails.
+    $failure = $_
+    if ($attached) {
+        try {
+            & imdisk.exe -d -m "${DriveLetter}:" 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "detach exit code $LASTEXITCODE" }
+            Remove-Item -LiteralPath $mountPath -Force -ErrorAction SilentlyContinue
+        } catch { Write-Warning "ImDisk detach failed: $_" }
+    }
+    try {
+        $devio.Refresh()
+        if (-not $devio.HasExited) {
+            Stop-Process -InputObject $devio -Force -ErrorAction Stop
+            if (-not $devio.WaitForExit(5000)) { throw "devio stop timed out" }
+        }
+        Remove-Item -LiteralPath $pidPath -Force -ErrorAction SilentlyContinue
+    } catch { Write-Warning "devio cleanup failed: $_" }
+    throw $failure
 }
