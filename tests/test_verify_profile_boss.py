@@ -147,3 +147,50 @@ class ProfileBossTests(unittest.TestCase):
         faces["entities"][-1]["surface_geometry"]["plane"]["point_mm"][1] = 20
         with self.assertRaisesRegex(ValueError, "planar face"):
             case.check_geometry(measurement, faces, "rectangle", rectangle)
+
+    def test_unique_creation_can_use_cli_or_mcp_in_sdk_session(self):
+        for transport, choice in (("cli", "rectangle"), ("mcp", "plate")):
+            with self.subTest(transport=transport, choice=choice):
+                self.path.write_bytes(b"fixture")
+                client = self.client(choice)
+                extrude = client.feature.extrude_profile
+                refused, created = list(extrude.side_effect)
+                extrude.side_effect = [refused]
+                record = Mock()
+                with patch.object(case, "verify_groups", return_value=self.profiles()), patch.object(
+                        case, "call_client", return_value=created.result) as transported:
+                    saved = case.run_stage(client, self.path, case.digest(self.path), record, choice=choice,
+                                           writer_transport=transport)
+
+                extrude.assert_called_once()
+                self.assertNotEqual(extrude.call_args.kwargs["profile_id"], saved["profile_id"])
+                actual_client, actual_transport, operation, params, ctx, argv, sink = transported.call_args.args
+                self.assertIs(actual_client, client)
+                self.assertIs(sink, record)
+                self.assertEqual((actual_transport, operation), (transport, "feature.extrude-profile"))
+                index, depth, reverse = case.CHOICES[choice]
+                self.assertEqual(params, dict(sketch_id="s-old", depth_mm=depth, reverse=reverse,
+                                              profile_id=self.profiles()[index]["profile_id"]))
+                self.assertEqual(ctx, dict(document_id="d-123456", expected_update_stamp=140, lease_id="lease"))
+                self.assertEqual(argv, [
+                    "feature", "extrude-profile", "s-old", "--profile-id", params["profile_id"],
+                    "--depth-mm", str(depth), "--document", "d-123456", "--if-update-stamp", "140",
+                    "--lease", "lease", "--json",
+                ] + (["--reverse"] if reverse else []))
+                client.document.save.assert_called_once()
+
+    def test_failed_transport_or_wrong_creation_receipt_never_falls_back(self):
+        for wrong_receipt in (False, True):
+            with self.subTest(wrong_receipt=wrong_receipt):
+                client = self.client("plate")
+                extrude = client.feature.extrude_profile
+                refused, created = list(extrude.side_effect)
+                extrude.side_effect = [refused]
+                dispatch = (dict(return_value=dict(created.result, depth_mm=99)) if wrong_receipt
+                            else dict(side_effect=ValueError("transport failed")))
+                with patch.object(case, "verify_groups", return_value=self.profiles()), patch.object(
+                        case, "call_client", **dispatch) as transported, self.assertRaises(ValueError):
+                    case.run_stage(client, self.path, case.digest(self.path), None, writer_transport="mcp")
+                transported.assert_called_once()
+                extrude.assert_called_once()
+                client.document.save.assert_not_called()

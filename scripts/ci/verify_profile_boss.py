@@ -5,6 +5,7 @@ from pathlib import Path
 
 from verify_hub_sdk import digest, require
 from verify_loops_sdk import HOLES
+from verify_loops_transports import call_client
 from verify_material_profiles import verify_groups
 
 
@@ -78,11 +79,26 @@ def _check_proof(proof, geometry):
             "operation proof disagrees with independent geometry")
 
 
-def run_stage(client, path, expected_sha, record, *, choice="plate", previous=None):
-    """Extrude one outline in a private copy, or reopen the writer's saved bytes."""
+def _extrude_arguments(params, context):
+    argv = ["feature", "extrude-profile", params["sketch_id"], "--profile-id", params["profile_id"],
+            "--depth-mm", str(params["depth_mm"]), "--document", context["document_id"],
+            "--if-update-stamp", str(context["expected_update_stamp"]),
+            "--lease", context["lease_id"], "--json"]
+    if params["reverse"]:
+        argv.append("--reverse")
+    return argv
+
+
+def run_stage(client, path, expected_sha, record, *, choice="plate", previous=None, writer_transport="sdk"):
+    """Extrude one outline in a private copy, or reopen the writer's saved bytes.
+
+    The writer transport only selects the genuine creation call. The fake
+    profile probe and document lifecycle always use the public SDK.
+    """
     path = Path(path)
     require(path.is_absolute() and path.suffix.lower() == ".sldprt" and choice in CHOICES,
             "expected an absolute SLDPRT path and a known profile choice")
+    require(writer_transport in ("sdk", "cli", "mcp"), "unknown writer transport")
     reader = previous is not None
     require(digest(path) == expected_sha
             and (not reader or (previous["sha256"] == expected_sha and previous["choice"] == choice)),
@@ -140,12 +156,18 @@ def run_stage(client, path, expected_sha, record, *, choice="plate", previous=No
                 and held["expires_in_seconds"] > 0, "wrong or expired lease")
         lease["lease_id"] = held["lease_id"]
         extrude = client.feature.extrude_profile
-        params = dict(sketch_id=sketch_id, depth_mm=depth, reverse=reverse, **ctx, **lease)
+        write_ctx = dict(**ctx, **lease)
+        params = dict(sketch_id=sketch_id, depth_mm=depth, reverse=reverse)
         fake = "sp-" + profile["outer_contour_id"][3:]
         require(fake not in profile_ids, "fake profile aliases a real profile")
-        receive(extrude, profile_id=fake, refuse=True, **params)
+        receive(extrude, profile_id=fake, refuse=True, **params, **write_ctx)
         require(digest(path) == expected_sha, "refused profile changed saved bytes")
-        result = receive(extrude, profile_id=profile_id, **params)
+        params["profile_id"] = profile_id
+        if writer_transport == "sdk":
+            result = receive(extrude, **params, **write_ctx)
+        else:
+            result = call_client(client, writer_transport, "feature.extrude-profile", params, write_ctx,
+                                 _extrude_arguments(params, write_ctx), record or (lambda **_: None))
         feature = result["feature"]
         require(result["ok"] is True and result["profile"] == profile and result["sketch_id"] == sketch_id
                 and result["depth_mm"] == depth and result["reverse"] is reverse and result["rebuilt"] is True
