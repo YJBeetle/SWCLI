@@ -81,4 +81,8 @@ SDK 使用 `client.document.preview_variables(..., prepare_apply=True)`，重开
 
 应用要求隐藏实例、单独打开的干净独立零件和同一配置。首次写入前再次核对路径、磁盘摘要、方程、活动文档及租约。写入使用预览时保存的计划，强制重建后对照方程和体积。前后体积分别与预览的交集加移除量、交集加新增量比较，绝对容差 0.00001 mm³，相对容差 1e-9。总体积一致无法证明局部形状一致。普通 `set-variables` 继续独立可用。
 
+预览凭据还绑定磁盘文件身份。Windows 宿主从打开的文件句柄读取[卷号和 128 位文件编号](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info)，同时核对[创建、变更及写入时间](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_basic_info)、长度和 SHA-256。元数据变化也可能使凭据失效。原路径换入同字节文件时请重新预览。读取期间会复查文件版本，应用时还会在读取后复查活动文档、更新戳、未保存标记及租约。Windows 清理仅对通过身份和内容核验的独占临时文件句柄[标记删除](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle)。身份无法确认时保留文件并返回清理错误。
+
+这些核对只覆盖各次读取时的状态。预览和重开之间不占用源文件句柄，磁盘核对和 SOLIDWORKS 写入也不构成原子事务。若首次写入后才发现变化，回执保留可能已修改的标记。后续显式保存独立进行，不沿用预览时的文件身份。上述新增检查已做便携测试，Windows 路径待实测。
+
 在 Windows 宿主操作分派入口复用上述四孔板。10 → 8 mm 实测减少 620.929219 mm³，重复提交同一凭据在写前拒绝。另一轮预览后先改至 12 mm，原更新戳被拒绝，使用当前戳时因零件已有修改再次拒绝。两轮均未保存，文件摘要不变，CAD 和任务自然退出 0。三客户端另做便携测试。上述重放脚本同时复核两组新旧实验。

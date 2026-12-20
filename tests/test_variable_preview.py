@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory, mkdtemp
 from types import SimpleNamespace as Obj
 import unittest
@@ -8,11 +9,56 @@ from unittest import mock
 from swcli.cli import build_parser, _typed_operation
 from swcli.daemon.operations import OperationContext
 from swcli.hosts import windows_variable_preview as host
+from swcli.hosts import windows_variable_preview_files as files
 from swcli.mcp import DaemonBridge
 from swcli.operation_schemas import validate_operation_request
 from swcli.parametric_edits import PREVIEW
 from swcli.result_schemas import OperationResultInvalid, validate_operation_result
 from swcli.sdk import Client
+
+
+def replace_identical(path):
+    """A different object at the same path, with both bytes and mtime preserved."""
+    replacement = path.with_suffix(".replacement")
+    shutil.copy2(path, replacement)
+    if replacement.samefile(path):
+        raise AssertionError("expected distinct files")
+    replacement.replace(path)
+
+
+class PreviewFileTests(unittest.TestCase):
+    def windows_version(self, *, high=1, volume=9, created=1, changed=2, attributes=0):
+        def query(stream, kind, info):
+            if kind == 18:
+                info.volume = volume
+                info.number[15] = high
+            else:
+                self.assertEqual(kind, 0)
+                info.created, info.changed, info.attributes = created, changed, attributes
+
+        with mock.patch.object(files, "_file_info", side_effect=query):
+            return files._windows_version(None, 6)
+
+    def test_windows_version_preserves_high_bits_and_file_generation(self):
+        before = self.windows_version()
+        for change in (dict(high=2), dict(volume=8), dict(created=2), dict(changed=3)):
+            with self.subTest(change=change):
+                self.assertNotEqual(self.windows_version(**change), before)
+
+    def test_unknown_or_reparse_windows_identity_is_rejected(self):
+        for change in (dict(high=0), dict(volume=0), dict(created=0), dict(changed=0), dict(attributes=0x0400)):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "identity unavailable"):
+                self.windows_version(**change)
+
+    def test_mid_read_change_is_rejected(self):
+        from dataclasses import replace
+        with TemporaryDirectory() as td:
+            path = Path(td) / "part.SLDPRT"
+            path.write_bytes(b"source")
+            original = files.capture(path).version
+            with mock.patch.object(files, "version", side_effect=[original, replace(original, size=3)]):
+                with self.assertRaisesRegex(ValueError, "changed while reading"):
+                    files.capture(path)
 
 
 class PreviewTests(unittest.TestCase):
@@ -39,6 +85,7 @@ class PreviewTests(unittest.TestCase):
                              GetDocumentDependencies2=lambda *a: None, IsSame=lambda a, b: int(a is b))
         entry = Obj(document=self.part, document_id=self.ids["document_id"])
         docs = mock.Mock()
+        docs._clock.return_value = 10
         docs.resolve.return_value = entry
         docs.acquire_lease.return_value = {"lease_id": "copy"}
         docs.register.side_effect = lambda doc: Obj(document=doc, document_id="d-111111")
@@ -114,6 +161,43 @@ class PreviewTests(unittest.TestCase):
         self.assertTrue(result["source_unchanged"])
         self.assertEqual(next(self.root.glob("swcli-preview-*/*.SLDPRT")).read_bytes(), b"changed")
 
+    def test_temporary_replacement_is_never_unlinked(self):
+        def replace_copy(ctx, data):
+            replace_identical(Path(ctx.entry.document.GetPathName))
+            return self.edit.return_value
+
+        self.edit.side_effect = replace_copy
+        result = host.preview(self.ctx, dict(self.plan, prepare_apply=True))
+        self.assertFalse(result["ok"] or result["discarded"], result)
+        self.assertNotIn("preview_id", result)
+        self.assertTrue(result["source_unchanged"] and result["cleanup_errors"])
+        self.assertEqual(next(self.root.glob("swcli-preview-*/*.SLDPRT")).read_bytes(), b"source")
+
+    def test_unknown_temporary_file_identity_is_never_unlinked(self):
+        original = files.version
+
+        def unavailable(stream):
+            if self.app.CloseDoc.called and self.part.GetPathName != getattr(stream, "name", None):
+                raise OSError("cannot read file identity")
+            return original(stream)
+
+        with mock.patch.object(files, "version", side_effect=unavailable):
+            result = host.preview(self.ctx, self.plan)
+        self.assertFalse(result["ok"] or result["discarded"], result)
+        self.assertEqual(result["cleanup_errors"], ["cannot read file identity"])
+        self.assertEqual(next(self.root.glob("swcli-preview-*/*.SLDPRT")).read_bytes(), b"source")
+
+    def test_same_bytes_do_not_authorize_replaced_source(self):
+        def replace_source(ctx, data):
+            replace_identical(Path(self.part.GetPathName))
+            return self.edit.return_value
+
+        self.edit.side_effect = replace_source
+        result = host.preview(self.ctx, dict(self.plan, prepare_apply=True))
+        self.assertFalse(result["ok"] or result["source_unchanged"], result)
+        self.assertTrue(result["discarded"])
+        self.assertNotIn("preview_id", result)
+
     def test_first_error_survives_cleanup_failure(self):
         self.edit.side_effect = RuntimeError("trial failed")
         self.app.CloseDoc.side_effect = RuntimeError("close failed")
@@ -180,7 +264,6 @@ class PreviewTests(unittest.TestCase):
         from swcli.parametric_edits import APPLY
 
         docs = self.ctx.documents
-        docs._clock.return_value = 10
         preview = host.preview(self.ctx, dict(self.plan, prepare_apply=True))
         self.assertTrue(preview["ok"], preview)
         self.part.IsOpenedReadOnly = False
@@ -239,6 +322,93 @@ class PreviewTests(unittest.TestCase):
         result = host.apply_preview(self.apply_ctx, self.params)
         self.assertFalse(result["ok"] or result["attempted"])
         self.assertIn("unexpected active part state", result["error"]["message"])
+
+    def test_apply_rejects_replaced_file_despite_matching_bytes_and_mtime(self):
+        self.prepare()
+        replace_identical(Path(self.part.GetPathName))
+        result = host.apply_preview(self.apply_ctx, self.params)
+        self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"], result)
+        self.assertIn("file identity", result["error"]["message"])
+        self.assertIsNone(self.ctx.documents.variable_preview)
+        self.measure.assert_not_called()
+        self.edit.assert_not_called()
+
+    def test_replacement_after_volume_check_is_rejected_before_first_write(self):
+        self.prepare()
+        write = mock.Mock()
+
+        def replaced(ctx, plan, *, before_first_write):
+            replace_identical(Path(self.part.GetPathName))
+            before_first_write()
+            write()
+            return self.edit.return_value
+
+        self.edit.side_effect = replaced
+        result = host.apply_preview(self.apply_ctx, self.params)
+        self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"], result)
+        self.assertIn("file identity", result["error"]["message"])
+        self.assertIsNone(self.ctx.documents.variable_preview)
+        write.assert_not_called()
+
+    def test_reused_file_number_does_not_override_a_new_change_time(self):
+        from dataclasses import replace
+        self.prepare()
+        prior = self.ctx.documents.variable_preview.source.version
+        with mock.patch.object(files, "version", return_value=replace(prior, changed=prior.changed+1)):
+            result = host.apply_preview(self.apply_ctx, self.params)
+        self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
+        self.assertIn("file identity", result["error"]["message"])
+        self.edit.assert_not_called()
+
+    def test_digest_is_required_even_with_the_same_file_metadata(self):
+        self.prepare()
+        prior = self.ctx.documents.variable_preview.source.version
+        Path(self.part.GetPathName).write_bytes(b"alter!")
+        with mock.patch.object(files, "version", return_value=prior):
+            result = host.apply_preview(self.apply_ctx, self.params)
+        self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
+        self.assertIn("contents changed", result["error"]["message"])
+        self.edit.assert_not_called()
+
+    def test_dirty_flag_changed_during_final_disk_read_aborts_before_write(self):
+        self.prepare()
+        write = mock.Mock()
+        capture = host.capture
+
+        def dirty(*args, **kwargs):
+            snapshot = capture(*args, **kwargs)
+            self.part.GetSaveFlag = True
+            return snapshot
+
+        def checking(ctx, plan, *, before_first_write):
+            with mock.patch.object(host, "capture", side_effect=dirty):
+                before_first_write()
+            write()
+            return self.edit.return_value
+
+        self.edit.side_effect = checking
+        result = host.apply_preview(self.apply_ctx, self.params)
+        self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"], result)
+        self.assertIn("unexpected active part state", result["error"]["message"])
+        write.assert_not_called()
+
+    def test_post_write_replacement_preserves_mutation(self):
+        self.prepare()
+
+        def changed(ctx, plan, *, before_first_write):
+            before_first_write()
+            self.part.GetSaveFlag = True
+            replace_identical(Path(self.part.GetPathName))
+            return dict(ok=True, attempted=True, may_have_changed=True, completed=["depth", "ForceRebuild3"],
+                        cleanup_errors=[], parametric=dict(update_stamp=7))
+
+        self.edit.side_effect = changed
+        self.measure.side_effect = [dict(ok=True, metrics=dict(volume_mm3=v)) for v in (10, 12)]
+        result = host.apply_preview(self.apply_ctx, self.params)
+        self.assertFalse(result["ok"], result)
+        self.assertTrue(result["attempted"] and result["may_have_changed"])
+        self.assertIn("file identity", result["error"]["message"])
+        self.assertIsNone(self.ctx.documents.variable_preview)
 
     def test_post_write_failure_preserves_mutation(self):
         self.prepare()

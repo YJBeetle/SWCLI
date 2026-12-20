@@ -3,7 +3,6 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 import secrets
 import math
-import hashlib
 from pathlib import Path
 import tempfile
 
@@ -15,17 +14,8 @@ from .windows_measurements import measure_part_windows
 from .windows_multibody_references import scoped_path
 from .windows_parametric import equations
 from .windows_parametric_edits import edit, require
+from .windows_variable_preview_files import Snapshot, capture, discard_copy, version
 from .windows_volume_diff import compare
-
-
-def _digest(path, output=None):
-    sha = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            sha.update(block)
-            if output is not None:
-                output.write(block)
-    return sha.hexdigest()
 
 
 def _standalone(app, doc, path):
@@ -57,7 +47,7 @@ def preview(context, data):
     data = dict(data)
     prepare = data.pop("prepare_apply", False)
     errors = result["cleanup_errors"]
-    root = copy = entry = digest = title = None
+    root = copy = entry = original_file = copy_file = title = None
     opening = False
 
     def guard(count):
@@ -89,9 +79,17 @@ def preview(context, data):
         original = _standalone(app, source, path)
         root = Path(tempfile.mkdtemp(prefix="swcli-preview-"))
         target = root / (root.name + ".SLDPRT")
-        with target.open("xb") as out:
-            digest = _digest(path, out)
-        require(digest == _digest(target) == _digest(path), "copy mismatch")
+        with target.open("x+b") as out:
+            original_file = capture(path, output=out)
+            out.flush()
+            created = version(out).identity
+        # Windows updates write times on close. Match the created handle
+        # before accepting a stable post-close version for later deletion.
+        candidate = capture(target)
+        require(candidate.version.identity == created and candidate.digest == original_file.digest,
+                "copy mismatch")
+        copy_file = candidate
+        capture(path, expected=original_file)
         guard(1)
         opening = True
         opened, copy = open_windows_document_with_handle(str(target), app=app, mode="resolved", read_only=False)
@@ -111,7 +109,8 @@ def preview(context, data):
         lease = docs.acquire_lease(entry, session_id=context.session_id, ttl_seconds=180)
         guard(2)
         _owned(app, source, copy, target, title)
-        require(_digest(path) == digest == _digest(target), "source or copy file changed")
+        capture(path, expected=original_file)
+        capture(target, expected=copy_file)
         trial = replace(context, operation=VARIABLES, entry=entry, document_id=entry.document_id,
                         expected_update_stamp=stamp, lease_id=lease["lease_id"])
         result["copy_attempted"] = True
@@ -144,17 +143,16 @@ def preview(context, data):
                 errors.append(str(exc))
         if root is not None and not opening:
             try:
-                require(not target.is_symlink() and _digest(target) == digest, "preview file changed")
-                target.unlink()
+                discard_copy(target, copy_file)
                 root.rmdir()
                 result["discarded"] = True
             except Exception as exc:
                 errors.append(str(exc))
-        if digest is not None:
+        if original_file is not None:
             try:
                 guard(1)
-                require(_digest(path) == digest and _standalone(app, source, path) == original,
-                        "source no longer matches")
+                require(_standalone(app, source, path) == original, "source no longer matches")
+                capture(path, expected=original_file)
                 guard(1)
                 result["source_unchanged"] = True
             except Exception as exc:
@@ -166,11 +164,11 @@ def preview(context, data):
             token = "pv-" + secrets.token_hex(16)
             docs.variable_preview = _Preview(
                 token, context.session_id, context.document_id, docs._clock() + 300,
-                path, digest, deepcopy(data), original, expected_rows,
+                path, original_file, deepcopy(data), original, expected_rows,
                 metrics["intersection_mm3"] + metrics["removed_mm3"],
                 metrics["intersection_mm3"] + metrics["added_mm3"])
             result["preview_id"] = token
-        result.update(ok=True, source_sha256=digest, completed=completed, **metrics)
+        result.update(ok=True, source_sha256=original_file.digest, completed=completed, **metrics)
     return result
 
 
@@ -181,7 +179,7 @@ class _Preview:
     source_id: str
     expires: float
     path: Path
-    digest: str
+    source: Snapshot
     plan: dict
     original: list
     expected_rows: list
@@ -211,7 +209,7 @@ def apply_preview(context, data):
         require(context.document_id != ticket.source_id and ticket.plan == plan,
                 "reopen the source and use the exact preview plan")
 
-        def check_target(after=False):
+        def target_state(after):
             require(read(app, "Visible") is False and read(app, "GetDocumentCount") == 1
                     and docs.resolve(context.document_id, session_id=context.session_id) is context.entry
                     and docs.require_lease(context.entry, session_id=context.session_id,
@@ -225,10 +223,15 @@ def apply_preview(context, data):
                     and (after or state["update_stamp"] == context.expected_update_stamp),
                     "unexpected active part state")
             scoped_path(doc, state)
-            require(Path(read(doc, "GetPathName")) == ticket.path and _digest(ticket.path) == ticket.digest,
-                    "source path or disk contents changed")
+            require(Path(read(doc, "GetPathName")) == ticket.path, "source path changed")
+            return state
+
+        def check_target(after=False):
+            state = target_state(after)
             rows = _standalone(app, doc, ticket.path)
             require(rows == (ticket.expected_rows if after else ticket.original), "equations differ from preview")
+            capture(ticket.path, expected=ticket.source)
+            require(target_state(after) == state, "part changed during preview recheck")
             require(after or docs._clock() < ticket.expires, "preview expired")
             return state
 
