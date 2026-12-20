@@ -1,8 +1,10 @@
 """Portable geometry and safety checks for the private three-section fixture."""
 import importlib.util
+from copy import deepcopy
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 PATH = Path(__file__).resolve().parents[1] / "scripts/ci/make_loft_three_sections.py"
 SPEC = importlib.util.spec_from_file_location("make_loft_three_sections", PATH)
@@ -11,6 +13,31 @@ SPEC.loader.exec_module(fixture)
 
 
 class ThreeSectionFixtureTests(unittest.TestCase):
+    def test_circle_uses_native_four_argument_signature(self):
+        manager = Mock()
+        result = fixture.create_section_circle(manager, fixture.SECTIONS[1])
+        manager.CreateCircleByRadius.assert_called_once_with(.0022, 0., 0., .0007)
+        self.assertIs(result, manager.CreateCircleByRadius.return_value)
+
+    def test_section_observation_requires_full_top_frame_and_local_circle(self):
+        from swcli.revolve_geometry import STANDARD_REVOLVE_FRAMES
+        top = STANDARD_REVOLVE_FRAMES["top"]
+        frame = list(top)
+        frame[11] = -.015
+        observed = dict(ok=True, geometry_complete=True, editing=False, unit="millimeter",
+                        coordinate_system="sketch-local", model_to_sketch_transform=frame,
+                        segments=[dict(construction=False, geometry=dict(kind="arc", complete_circle=True,
+                                  center_mm=dict(x=2.2, y=0., z=0.), radius_mm=.7))])
+        fixture.verify_section_observation(observed, fixture.SECTIONS[1], top)
+        for mutate in (lambda o: o["model_to_sketch_transform"].__setitem__(0, 0.5),
+                       lambda o: o["model_to_sketch_transform"].__setitem__(11, 0.),
+                       lambda o: o["segments"][0].__setitem__("construction", True),
+                       lambda o: o["segments"][0]["geometry"]["center_mm"].__setitem__("z", .1)):
+            bad = deepcopy(observed)
+            mutate(bad)
+            with self.assertRaises(ValueError):
+                fixture.verify_section_observation(bad, fixture.SECTIONS[1], top)
+
     def test_native_crossings_must_hit_each_section_in_order(self):
         points = [(.0027, 0., 0.), (.0029, .015, 0.), (.0027, .030, 0.)]
         fixture.verify_crossings(fixture.SECTIONS, points)

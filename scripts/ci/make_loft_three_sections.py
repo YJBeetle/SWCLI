@@ -7,6 +7,7 @@ modified. No source files are opened and no product acceptance is implied.
 import hashlib
 import math
 from pathlib import Path
+import sys
 
 # Section coordinates in model mm: center X, plane Y, center Z, radius.
 SECTIONS = ((2., 0., 0., .7), (2.2, 15., 0., .7), (2., 30., 0., .7))
@@ -21,6 +22,31 @@ def on_circle(point_m, section, tolerance_mm=1e-6):
     x, y, z = (1000 * v for v in point_m)
     cx, cy, cz, radius = section
     return abs(y-cy) <= tolerance_mm and abs(math.hypot(x-cx, z-cz)-radius) <= tolerance_mm
+
+
+def create_section_circle(sketch_manager, section):
+    # SOLIDWORKS expects x, y, z, radius in sketch-local meters.
+    return sketch_manager.CreateCircleByRadius(section[0]/1000, 0., 0., section[3]/1000)
+
+
+def verify_section_observation(observed, section, top_frame):
+    require(observed["ok"] and observed["geometry_complete"] and not observed["editing"]
+            and observed["unit"] == "millimeter" and observed["coordinate_system"] == "sketch-local"
+            and len(observed["segments"]) == 1, "section observation failed")
+    segment = observed["segments"][0]
+    geom = segment["geometry"]
+    transform = observed["model_to_sketch_transform"]
+    expected_frame = list(top_frame)
+    expected_frame[11] = -section[1]/1000
+    require(len(transform) == len(expected_frame) and all(
+        math.isclose(a, b, rel_tol=0, abs_tol=1e-12) for a, b in zip(transform, expected_frame)),
+        "section transform differs")
+    center = geom["center_mm"]
+    expected = (center["x"], -1000*transform[11], -center["y"], geom["radius_mm"])
+    require(segment["construction"] is False and geom["kind"] == "arc" and geom["complete_circle"] is True
+            and abs(center["z"]) <= 1e-6 and all(abs(a-b) <= 1e-6 for a, b in zip(expected, section)),
+            "section frame differs")
+    return expected
 
 
 def verify_crossings(sections, points):
@@ -61,6 +87,8 @@ def run(app, output, record):
     from swcli.hosts.windows_feature_selections import _null_dispatch
     from swcli.hosts.windows_feature_inspection import _same
     from swcli.hosts.windows_reference_planes import inventory
+    from swcli.hosts.windows_sweeps import _is_source
+    from swcli.revolve_geometry import STANDARD_REVOLVE_FRAMES
 
     output = Path(output)
     require(output.is_absolute() and output.suffix.lower() == ".sldprt" and output.parent.is_dir()
@@ -143,7 +171,7 @@ def run(app, output, record):
                 old = read(sketches, "AddToDB")
                 try:
                     sketches.AddToDB = True
-                    require(sketches.CreateCircleByRadius(section[0]/1000, 0., section[3]/1000) is not None,
+                    require(create_section_circle(sketches, section) is not None,
                             "section circle failed")
                 finally:
                     sketches.AddToDB = old
@@ -155,14 +183,7 @@ def run(app, output, record):
             require(feature["kind"] == "ProfileFeature", "unexpected section feature")
             handle = doc.FeatureByName(feature["name"])
             observed = inspect_sketch_windows(app=app, document=doc, sketch_feature=handle, max_segments=1)
-            require(observed["ok"] and observed["geometry_complete"] and len(observed["segments"]) == 1,
-                    "section observation failed")
-            geom = observed["segments"][0]["geometry"]
-            transform = observed["model_to_sketch_transform"]
-            expected = (geom["center_mm"]["x"], -1000*transform[11], -geom["center_mm"]["y"],
-                        geom["radius_mm"])
-            require(geom["kind"] == "arc" and geom["complete_circle"]
-                    and all(abs(a-b) <= 1e-6 for a, b in zip(expected, section)), "section frame differs")
+            expected = verify_section_observation(observed, section, STANDARD_REVOLVE_FRAMES["top"])
             profiles.append((feature["name"], handle))
             record(section=expected, name=feature["name"])
 
@@ -194,9 +215,9 @@ def run(app, output, record):
         require(selection.GetSelectedObjectCount2(-1) == 4
                 and selection.GetSelectedObjectCount2(1) == 3
                 and selection.GetSelectedObjectCount2(2) == 1
-                and all(same(selection.GetSelectedObject6(i, 1), profile)
+                and all(_is_source(app, selection.GetSelectedObject6(i, 1), profile)
                         for i, (_, profile) in enumerate(profiles, 1))
-                and same(selection.GetSelectedObject6(1, 2), guide_handle),
+                and _is_source(app, selection.GetSelectedObject6(1, 2), guide_handle),
                 "selected sections or guide differ")
         cut = manager.InsertCutBlend(False, True, False, 1., 0, 0, False, 0., 0., 0, True, True)
         record(cut_returned=cut is not None)
@@ -223,6 +244,13 @@ def run(app, output, record):
             require(read(data, "GetProfileCount") == 3 and read(data, "GetGuideCurvesCount") == 1
                     and read(data, "FeatureScope") is True and read(data, "AutoSelect") is False
                     and read(data, "GetFeatureScopeBodiesCount") == 1, "unexpected loft definition")
+            actual_profiles = read(data, "Profiles")
+            actual_guides = read(data, "GuideCurves")
+            require(isinstance(actual_profiles, (tuple, list)) and len(actual_profiles) == 3
+                    and all(_is_source(app, actual, expected) for actual, (_, expected) in
+                            zip(actual_profiles, profiles))
+                    and isinstance(actual_guides, (tuple, list)) and len(actual_guides) == 1
+                    and _is_source(app, actual_guides[0], guide_handle), "loft definition sources differ")
             scoped, = read(data, "FeatureScopeBodies")
             rollback = [_dispatch(b) for b in doc.GetBodies2(0, False)]
             # In rollback the target still has its original outer cylinder.
@@ -240,7 +268,8 @@ def run(app, output, record):
                 "target changed after scope release")
         saved = save_as_native_windows(str(output), document=doc)
         record(saved=saved)
-        require(saved["ok"] and not saved.get("save_warnings") and not read(doc, "GetSaveFlag"),
+        require(saved["ok"] and saved["save_errors"] == saved["save_warnings"] == 0
+                and not read(doc, "GetSaveFlag"),
                 "fixture save failed")
         digest = hashlib.sha256(output.read_bytes()).hexdigest()
         record(output=str(output), sha256=digest)
@@ -249,10 +278,18 @@ def run(app, output, record):
         raise
     finally:
         # Close only the exact new document, never whichever document is active.
-        title = read(doc, "GetTitle")
-        matches = [d for d in (read(app, "GetDocuments") or ()) if read(d, "GetTitle") == title]
-        require(len(matches) == 1 and same(matches[0], doc), "owned document close identity uncertain")
-        app.CloseDoc(title)
-        record(closed_title=title)
+        failed = sys.exc_info()[0] is not None
+        try:
+            title = read(doc, "GetTitle")
+            matches = [d for d in (read(app, "GetDocuments") or ()) if read(d, "GetTitle") == title]
+            require(len(matches) == 1 and same(matches[0], doc), "owned document close identity uncertain")
+            app.CloseDoc(title)
+            remaining = read(app, "GetDocuments") or ()
+            record(closed_title=title, remaining_documents=len(remaining))
+            require(not remaining, "host is no longer empty after owned document close")
+        except Exception as exc:
+            record(cleanup_error=dict(type=type(exc).__name__, message=str(exc)))
+            if not failed:
+                raise
     require(hashlib.sha256(output.read_bytes()).hexdigest() == digest, "saved fixture changed on close")
     return digest
