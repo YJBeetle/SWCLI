@@ -100,10 +100,14 @@ def verify(client, context, receive):
     require(math.dist(g["axis_point_mm"], [2, 1, 10]) < 1e-6 and
             math.dist(g["axis_direction"], [0, 0, 1]) < 1e-9 and
             abs(g["half_angle_rad"]-math.pi/4) < 1e-9 and abs(g["radius_mm"]-6) < 1e-6, "wrong cone")
+    verify_samples(client, read, cone["entity_id"])
+
+
+def verify_samples(client, read, cone_id):
     points = [[2+r*x, 1+r*y, 16-r] for r in (6.25, 7, 7.75)
               for x, y in ((1, 0), (0, 1), (-1, 0), (0, -1))]
-    samples = read(client.entity.closest_points, points_mm=points, face_ids=[cone["entity_id"]])
-    require([c["face_id"] for c in samples["candidates"]] == [cone["entity_id"]]
+    samples = read(client.entity.closest_points, points_mm=points, face_ids=[cone_id])
+    require([c["face_id"] for c in samples["candidates"]] == [cone_id]
             and len(samples["samples"]) == 12 and
             all(s["distance_mm"] < 1e-6 for s in samples["samples"]), "chamfer samples")
     points = [[x, y, 5.5] for x in (2, 2.75) for y in (-5, -2, 4, 7)]
@@ -112,6 +116,10 @@ def verify(client, context, receive):
 
 
 def run_stage(client, path, expected_digest=None, record=None):
+    return run_part_stage(client, path, expected_digest, record, build, verify)
+
+
+def run_part_stage(client, path, expected_digest, record, build_part, verify_part):
     def receive(response):
         if record:
             record(sdk=response.raw)
@@ -135,8 +143,8 @@ def run_stage(client, path, expected_digest=None, record=None):
     if expected_digest is None:
         lease = receive(doc.lease.acquire(document_id=desc["document_id"], ttl_seconds=240))
         context["lease_id"] = lease["lease"]["lease_id"]
-        build(client, context, receive)
-    verify(client, {k: v for k, v in context.items() if k != "lease_id"}, receive)
+        build_part(client, context, receive)
+    verify_part(client, {k: v for k, v in context.items() if k != "lease_id"}, receive)
     if expected_digest is None:
         require(not path.exists(), "output appeared during build")
         saved = receive(doc.save_as(output=str(path), **context))

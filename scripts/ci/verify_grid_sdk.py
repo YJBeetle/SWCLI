@@ -19,14 +19,19 @@ def digest(path):
 
 
 def anchor(segments):
+    return grid_references(segments, (34, 45), (34, 42), "center")[0]
+
+
+def grid_references(segments, xs, ys, role):
+    """Match references in column-major order independently of native enumeration."""
     circles = [r for r in segments if r["geometry"].get("complete_circle")]
     indexed = {}
     for row in circles:
         p = row["geometry"]["center_mm"]
-        match, = [(x, y) for x in (34, 45) for y in (34, 42) if math.dist([p["x"], p["y"]], [x, y]) < 1e-6]
-        indexed[match] = row["references"]["center"]
+        match, = [(x, y) for x in xs for y in ys if math.dist([p["x"], p["y"]], [x, y]) < 1e-6]
+        indexed[match] = row["references"][role]
     require(len(circles) == len(indexed) == len(set(indexed.values())) == 4, "ambiguous anchor")
-    return indexed[34, 34]
+    return [indexed[x, y] for x in xs for y in ys]
 
 
 def check_plate(bodies):
