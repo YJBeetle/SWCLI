@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 大模型计数预检 · 开发分支
+
+`4d0d6ef6` 提前检查装配面数和多实体成员总数，区分选区与重建拒绝原因。[单实体 12 面 SDK 实测](verification/profile-extrusion.md#只读复核完整面数上限)验证了超限消息和完整返回。[装配超限](verification/assembly-motion.md#128-面边界)与多实体提前拒绝目前仅有模拟测试，未提升上限或开放分页。
+
 ## 按点选区与拉伸 · 开发分支
 
 `2547102c` 增加[已有草图的两步计划](design/batch-references.md#select-one-material-profile-by-a-point)，复用已有操作。[SDK 实机核验](verification/profile-extrusion.md#按点选区的批处理)通过，CLI 已检查请求转发，MCP 仅做离线预检。普通 CI [#1256](https://github.com/YJBeetle/SWCLI/actions/runs/50675457745) 已通过。
