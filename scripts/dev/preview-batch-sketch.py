@@ -3,14 +3,17 @@
 import argparse
 from decimal import Decimal
 import json
+import math
 from pathlib import Path
 import sys
+from typing import NamedTuple, Optional
 from xml.etree import ElementTree as ET
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from swcli.cli import _read_batch
+from swcli.contour_geometry import ContourGeometry, validate_public_contour
 from swcli.sdk import check_batch
 
 
@@ -30,23 +33,74 @@ def fmt(value):
     return format(value.normalize(), "e")
 
 
+class Profile(NamedTuple):
+    name: str
+    points: list[tuple[Decimal, Decimal]]
+    radius: Optional[Decimal] = None
+    contour: Optional[ContourGeometry] = None
+
+
+def contour_extrema(contour):
+    """Include only the cardinal points on each swept arc. Holes are interior."""
+    for edge in contour.segments:
+        yield tuple(map(decimal, edge.start))
+        if edge.center is None:
+            continue
+        x, y = edge.center
+        radius = edge.radius
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            # Test the ray past the circle to avoid contains_angle's endpoint
+            # proximity allowance when a cardinal point lies just off the arc.
+            if edge.contains_angle((x + dx * (radius + 1), y + dy * (radius + 1))):
+                yield decimal(x) + dx * decimal(radius), decimal(y) + dy * decimal(radius)
+
+
+def contour_path(contour, cx, cy, scale):
+    def xy(point):
+        x, y = map(decimal, point)
+        return f"{fmt((x-cx)*scale)} {fmt((cy-y)*scale)}"
+
+    commands = ["M " + xy(contour.segments[0].start)]
+    for edge in contour.segments:
+        end = xy(edge.end)
+        if edge.center is None:
+            commands.append("L " + end)
+        else:
+            radius = fmt(decimal(edge.radius) * scale)
+            # Inverting Y makes a positive sketch sweep a negative SVG sweep.
+            large, sweep = int(abs(edge.sweep) > math.pi), int(edge.sweep < 0)
+            commands.append(f"A {radius} {radius} 0 {large} {sweep} {end}")
+    commands.append("Z")
+    for center, r in contour.holes:
+        x, y = map(decimal, center)
+        left, right = xy((x-decimal(r), y)), xy((x+decimal(r), y))
+        radius = fmt(decimal(r) * scale)
+        half = f"A {radius} {radius} 0 0 1"
+        commands.append(f"M {left} {half} {right} {half} {left} Z")
+    return " ".join(commands)
+
+
 def profile(sketch):
     p = sketch.parameters
+    if p.get("plane") != "front":
+        raise ValueError("expected a front-plane sketch")
     if sketch.operation == "sketch.rectangle":
         x, y = decimal(p["width_mm"]) / 2, decimal(p["height_mm"]) / 2
-        return "Rectangle", [(-x, -y), (x, y)], None
+        return Profile("Rectangle", [(-x, -y), (x, y)])
     if sketch.operation == "sketch.polygon":
         vertices = [(decimal(v["x"]), decimal(v["y"])) for v in p["vertices_mm"]]
-        return "Polygon", vertices, None
+        return Profile("Polygon", vertices)
     if sketch.operation == "sketch.contour":
-        # batch-check requires lower-left and upper-right tangent points,
-        # two horizontal lines and two counterclockwise semicircles.
+        if "profile" in p:
+            contour = validate_public_contour(**p)
+            return Profile("Mixed contour", list(contour_extrema(contour)), contour=contour)
+        # Legacy contours are horizontal capsules with two CCW semicircles.
         a, b = p["start_mm"], p["segments"][1]["end_mm"]
         y0, y1 = decimal(a["y"]), decimal(b["y"])
         radius = (y1 - y0) / 2
-        return "Horizontal capsule", [(decimal(a["x"]) - radius, y0),
-                                      (decimal(b["x"]) + radius, y1)], radius
-    raise ValueError("expected a front rectangle, simple polygon or horizontal capsule")
+        return Profile("Horizontal capsule", [(decimal(a["x"]) - radius, y0),
+                                               (decimal(b["x"]) + radius, y1)], radius)
+    raise ValueError("expected a front rectangle, simple polygon or contour")
 
 
 def preview(plan):
@@ -54,7 +108,7 @@ def preview(plan):
     check = check_batch(steps)
     if len(steps) < 2 or steps[1].operation != "feature.extrude":
         raise ValueError("expected a checked sketch and its referenced extrusion")
-    name, points, radius = profile(steps[0])
+    name, points, radius, contour = profile(steps[0])
     depth = decimal(steps[1].parameters["depth_mm"])
     xs, ys = zip(*points)
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
@@ -90,7 +144,9 @@ def preview(plan):
     plot = add(svg, "g", transform="translate(464 426)")
     style = {"id": "profile", "fill": "#d9f1ed", "stroke": TEAL, "stroke-width": "2.5",
              "stroke-linejoin": "round"}
-    if name == "Polygon":
+    if contour is not None:
+        add(plot, "path", d=contour_path(contour, cx, cy, scale), **{"fill-rule": "evenodd"}, **style)
+    elif name == "Polygon":
         coords = " ".join(f"{fmt((x-cx)*scale)},{fmt((cy-y)*scale)}" for x, y in points)
         add(plot, "polygon", points=coords, **style)
     else:
@@ -132,7 +188,10 @@ def preview(plan):
         text(898, y, label, 17, DIM)
         text(1156, y, fmt(value), min(19, 300 // len(fmt(value))), INK, 400, "end")
     line(svg, 898, 480, 1156, 480)
-    if radius is not None:
+    if contour is not None:
+        count = len(contour.holes)
+        detail = f"{len(contour.segments)} segments   /   {count} hole{'s' if count != 1 else ''}"
+    elif radius is not None:
         detail = "End radius   " + fmt(radius) + " mm"
     else:
         detail = f"{len(points) if name == 'Polygon' else 4} vertices"
@@ -141,6 +200,8 @@ def preview(plan):
     text(898, 593, "Marked by dot" if origin else "Outside plot", 18, INK, 700)
     if min(w, h) < 3:
         text(898, 646, "Thin span below 3 px", 16, TEAL, 700)
+    elif contour and any(2 * decimal(r) * scale < 3 for _, r in contour.holes):
+        text(898, 646, "Hole diameter below 3 px", 16, TEAL, 700)
     line(svg, 44, 690, 1156, 690)
     text(44, 731, "+X right     +Y up     /     Uniform scale", 17, DIM)
     text(1156, 731, "Nominal dimensions only   /   No CAD measurements", 17, DIM, 400, "end")
