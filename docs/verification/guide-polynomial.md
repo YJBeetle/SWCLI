@@ -1,6 +1,6 @@
 # 原位替换放样引导线的四次多项式
 
-基线 59a8aebc，分支 `codex/curve-domain-052`。本轮仅在离线环境验证私有探针。公开 `document.set-curve` 继续拒绝本次表达式结构替换。
+基线 59a8aebc，分支 `codex/curve-domain-052`。私有探针已在 winWorkspace 完成写入和独立只读重开。公开 `document.set-curve` 继续拒绝本次表达式结构替换。
 
 ## 输入及公式
 
@@ -50,3 +50,16 @@ if not check["ok"]:
 - `control` 记录各反例点到当次实体表面的无符号最近距离及本轮面下标。它与有符号径向变化含义不同。有限采样不能证明全工作面偏差上界。未核验全局变量再次编辑、作用范围、跨进程持久引用或任意 XYZ 输入，`native_acceptance=false`。
 
 离线检查运行 `PYTHONPATH=src:tests python -m unittest test_guide_polynomial test_guide_domain_reopen test_guide_domain_probe test_parametric_edits test_equation_guides test_parametric_diagnostics`。
+
+## 合成件实测
+
+使用源文件同字节副本。保存件 SHA-256 为 `dc9b24e6a84b5883d8c06523cba12b65c1a76c569244abf9712a05f77caf4d9f`。
+实际写后和独立宿主只读重开的 60 个采样结果一致。源文件未改，两个进程均自然退出。
+
+| t | 实测径向变化 mm | 新公式点到表面最大距离 mm | 旧点到表面最小距离 mm |
+| --- | ---: | ---: | ---: |
+| 0.25 | −0.062503 | 0.007811 | 0.062486 |
+| 0.50 | −0.125000 | 0 | 0.125000 |
+| 0.75 | −0.062503 | 0.007811 | 0.062486 |
+
+两个四分位截面的实际表面与解析引导线有可测差异。保留既有误差限及各自观测值，不能据此认为引导线上的每个点都精确落在放样面上。
