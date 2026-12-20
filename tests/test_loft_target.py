@@ -139,14 +139,14 @@ class LoftTargetTests(MultibodyFixture):
             (0., 11., 0., 1.), (0., 0., 0., 1.), (0., 30., 0., 1.)])
         native = Obj(Evaluate2=lambda u, n: [.001, {.1: 0., .4: .011, .9: .03}[u], 0.])
         self.start_patch("windows_loft_sections._native_guide", return_value=(None, native, .1, .9))
-        return self.start_patch("windows_loft_sections._intersect", return_value=(hit, parameter))
+        return self.start_patch("windows_loft_sections._intersect", side_effect=[
+            ((.001, 0., 0.), .1), (hit, parameter), ((.001, .03, 0.), .9)])
 
     def test_binds_each_intersection_in_profile_order_and_detects_altered_evidence(self):
         probe = self.three_sections()
         result = self.verify()
         self.assertTrue(result["ok"], result.get("error"))
-        probe.assert_called_once()
-        self.assertAlmostEqual(probe.call_args.args[-1], .011)
+        self.assertEqual([c.args[-1] for c in probe.call_args_list], [0., .011, .03])
         scope = result["loft_scope"]
         self.assertEqual(scope["profiles"], ["P4", "Mid", "P3"])
         self.assertEqual([row["parameter"] for row in scope["guide_intersections"]], [.9, .4, .1])
@@ -186,6 +186,23 @@ class LoftTargetTests(MultibodyFixture):
         result = self.verify()
         self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
         self.assertIn("ambiguous intersection", result["error"]["message"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_last_plane_with_multiple_hits_never_starts_access(self):
+        probe = self.three_sections()
+        probe.side_effect = [((.001, 0., 0.), .1), ((.001, .011, 0.), .4),
+                             ValueError("extra crossing at last plane")]
+        result = self.verify()
+        self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
+        self.assertIn("extra crossing", result["error"]["message"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_endpoint_on_circle_with_wrong_parameter_never_starts_access(self):
+        probe = self.three_sections()
+        probe.side_effect = [((.001, 0., 0.), .2)]
+        result = self.verify()
+        self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
+        self.assertIn("guide limit", result["error"]["message"])
         self.data.AccessSelections.assert_not_called()
 
     def test_rejects_parameters_outside_curve_even_if_point_is_on_section(self):

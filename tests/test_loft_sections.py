@@ -50,10 +50,12 @@ class IntersectionTests(unittest.TestCase):
         frame = dict(endpoints_m=[[.001, .004, 0.], [.001, .001, 0.]])
         curve = Obj(Evaluate2=lambda u, n: (.001, (10-u) / 1000, 0.))
         with patch.object(native, "_native_guide", return_value=(None, curve, 6., 9.)), patch.object(
-                native, "_intersect", side_effect=[([.001, .003, 0.], 7.), ([.001, .002, 0.], 8.)]) as probe:
+                native, "_intersect", side_effect=[([.001, y/1000, 0.], 10.-y) for y in (4, 3, 2, 1)]) as probe:
             hits = native.crossings(None, None, frame, names, circles)
         self.assertEqual([row["profile"] for row in hits], ["r", "s", "q", "p"])
-        self.assertEqual([args.args[3] for args in probe.call_args_list], [.003, .002])
+        self.assertEqual([args.args[3] for args in probe.call_args_list], [.004, .003, .002, .001])
+        for args in probe.call_args_list:
+            self.assertEqual(args.args[2], [.001, .004, 0., .001, .001, 0.])
         loft_sections.validate_crossings(["p", "q", "s", "r"], hits[::-1], frame["endpoints_m"])
         for field, bad in (("center_mm", [0., 4., 0.]), ("radius_mm", .999), ("parameter", 8.5)):
             with self.subTest(field=field), self.assertRaises(ValueError):

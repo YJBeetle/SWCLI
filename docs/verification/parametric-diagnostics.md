@@ -53,7 +53,7 @@ SDK 使用 `client.document.verify_loft_scope`。MCP 通过 `execute` 请求 `do
 
 上述三个计划字段仅适用于单实体零件。多实体零件还需指定[拓扑快照中的单一目标体](#多实体零件中的单一目标体)。两种用法均要求处于特征树末尾，没有活动编辑或选择。目标为未压缩的 BlendCut，具有 2 至 8 个与上视基准面平行的单圆截面和一条三维方程引导线。允许只读打开。成功时，`loft_scope` 中 `explicit` 为 true、`auto_select` 为 false、`body_count` 为 1。原生作用实体与访问前和回退时的指定实体均须双向匹配。`profiles` 按原生定义顺序返回，`guide` 标识引导线。释放选择访问后再次核对特征、实体、配置、修改标志与参数快照。
 
-两截面保持原有返回格式，核对引导线的两端分别落在两个截面圆上。三个及以上截面还要求单段、非闭合、非周期的引导线，截面沿模型 Y 轴依次排列。对每个中间截面，用 [CreatePlanarSurface2](https://help.solidworks.com/2026/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IModeler~CreatePlanarSurface2.html) 构造临时平面，调用 [IntersectCurve2](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISurface~IntersectCurve2.html) 求有界曲线的交点。缺失、多解、曲线回算不符或交点偏离截面圆周时，在选择访问前拒绝。进入选择访问后再核对截面身份和顺序，允许整个顺序与引导线方向相反。
+两截面保持原有返回格式，核对引导线的两端分别落在两个截面圆上。三个及以上截面还要求单段、非闭合、非周期的引导线，截面沿模型 Y 轴依次排列。对包括首尾在内的每个截面，用 [CreatePlanarSurface2](https://help.solidworks.com/2026/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IModeler~CreatePlanarSurface2.html) 构造临时平面，调用 [IntersectCurve2](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISurface~IntersectCurve2.html) 求有界曲线的交点。首尾平面还要分别在曲线原生参数区间的两端相交，避免漏掉折回同一平面的情况。缺失、多解、曲线回算不符或交点偏离截面圆周时，在选择访问前拒绝。进入选择访问后再核对截面身份和顺序，允许整个顺序与引导线方向相反。
 
 三截面及以上的成功回执另含 `loft_scope.guide_intersections`。每行用 `profile` 对应一个原生截面，给出模型坐标系下的 `point_mm`、`center_mm`、`radius_mm` 和曲线原生参数 `parameter`。调用方不能将该参数直接当作方程变量 t 或弧长比例。此核验不会修改放样定义、修复作用范围或保存文档。
 

@@ -1,4 +1,4 @@
-"""Read a bounded equation guide at intermediate parallel section planes."""
+"""Read a bounded equation guide at each parallel section plane."""
 import math
 
 from ..loft_sections import TOL_MM, validate_crossings
@@ -33,7 +33,7 @@ def _intersect(modeler, curve, bounds, y_m):
     point, parameter, uv = (v.value for v in outputs)
     _require(ok is True and all(isinstance(v, (tuple, list)) and len(v) == n
                                 for v, n in ((point, 3), (parameter, 1), (uv, 2))),
-             "expected one native intersection with intermediate section plane")
+             "expected one native intersection with section plane")
     _numbers(uv, 2)
     return _numbers(point, 3), _numbers(parameter, 1)[0]
 
@@ -63,12 +63,14 @@ def crossings(app, guide, expected, names, circles):
     rows = []
     for i in ordered:
         x, y, z, radius = circles[i]
-        if i == ordered[0]:
-            point, parameter = start, lo
-        elif i == ordered[-1]:
-            point, parameter = end, hi
+        # CurveBound takes the ordered endpoint pair. A guide can double
+        # back onto its first or last plane even when both ends match.
+        point, parameter = _intersect(modeler, curve, [*start, *end], y / 1000)
+        if i in (ordered[0], ordered[-1]):
+            limit = lo if i == ordered[0] else hi
+            _require(lo <= parameter <= hi and abs(parameter - limit) <= (hi - lo) * 1e-10,
+                     "end section does not intersect at the guide limit")
         else:
-            point, parameter = _intersect(modeler, curve, [*start, *end], y / 1000)
             _require(lo < parameter < hi, "intersection outside guide domain")
         actual = native_call("loft-scope", "ICurve.Evaluate2", lambda: curve.Evaluate2(parameter, 0))
         _require(math.dist(_numbers(actual[:3], 3), point) * 1000 <= TOL_MM,
