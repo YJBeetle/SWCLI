@@ -3992,6 +3992,11 @@ class SketchContourParametersSegmentsItemVariant3(TypedDict):
     end_mm: SketchContourParametersStartMm
 
 
+class SketchContourParametersHolesItem(TypedDict):
+    center_mm: SketchContourParametersStartMm
+    radius_mm: float
+
+
 class _SketchContourParametersRequired(TypedDict):
     plane: Literal['front', 'top', 'right']
     start_mm: SketchContourParametersStartMm
@@ -4000,6 +4005,7 @@ class _SketchContourParametersRequired(TypedDict):
 
 class SketchContourParameters(_SketchContourParametersRequired, total=False):
     profile: Literal['mixed']
+    holes: List[SketchContourParametersHolesItem]
 
 
 class _SketchContourResultDimensionsRequired(TypedDict):
@@ -4012,6 +4018,7 @@ class _SketchContourResultDimensionsRequired(TypedDict):
 
 class SketchContourResultDimensions(_SketchContourResultDimensionsRequired, total=False):
     profile: Literal['mixed']
+    holes: List[SketchContourParametersHolesItem]
 
 
 class SketchContourResultGeometryVerificationSegmentsItemVariant1(TypedDict):
@@ -4031,11 +4038,20 @@ class SketchContourResultGeometryVerificationSegmentsItemVariant2(TypedDict):
     rotation: Literal[-1, 1]
 
 
-class SketchContourResultGeometryVerification(TypedDict):
+class SketchContourResultGeometryVerificationHolesItem(TypedDict):
+    center_mm: List[float]
+    radius_mm: float
+
+
+class _SketchContourResultGeometryVerificationRequired(TypedDict):
     passed: Literal[True]
     native_closed: Literal[True]
     absolute_tolerance_mm: float
     segments: List[Union[SketchContourResultGeometryVerificationSegmentsItemVariant1, SketchContourResultGeometryVerificationSegmentsItemVariant2]]
+
+
+class SketchContourResultGeometryVerification(_SketchContourResultGeometryVerificationRequired, total=False):
+    holes: List[SketchContourResultGeometryVerificationHolesItem]
 
 
 class _SketchContourResultRequired(TypedDict):

@@ -13,7 +13,7 @@ from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FI
 from . import circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
-from .contour_geometry import match_contour_segments, validate_public_contour
+from .contour_geometry import match_contour_segments, match_holes, validate_public_contour
 from . import contour_schemas, two_hole_plate, three_hole_plate
 from .revolve_geometry import (
     STANDARD_PLANE_REVOLVE_ANGLE, STANDARD_REVOLVE_FRAMES, PARTIAL_REVOLVE_ANGLES,
@@ -4500,9 +4500,10 @@ def validate_operation_result(name: str, result: Any) -> None:
         try:
             dimensions = result["dimensions"]
             expected = validate_public_contour(result["plane"], dimensions["start_mm"], dimensions["segments"],
-                                               profile=dimensions.get("profile"))
+                                               profile=dimensions.get("profile"), holes=dimensions.get("holes"))
+            holes = result["geometry_verification"].get("holes", [])
             rows = result["geometry_verification"]["segments"]
-            if (match_contour_segments(rows, expected) != rows
+            if (match_contour_segments(rows, expected) != rows or match_holes(holes, expected) != holes
                     or not isclose(expected.signed_area_mm2, dimensions["signed_area_mm2"], rel_tol=0, abs_tol=1e-9)
                     or not isclose(expected.perimeter_mm, dimensions["perimeter_mm"], rel_tol=0, abs_tol=1e-9)
                     or result["document"]["type"] != 1 or result.get("warnings")):

@@ -117,7 +117,8 @@ def read_model(sent: BatchStep, result: dict[str, Any], session_id: str) -> _Val
         # geometry to this exact request before forwarding the handle.
         sketch = result["sketch"]
         dimensions = result["dimensions"]
-        if (result["plane"] != params["plane"] or dimensions["start_mm"] != params["start_mm"]
+        if ("profile" in dimensions or "holes" in dimensions
+                or result["plane"] != params["plane"] or dimensions["start_mm"] != params["start_mm"]
                 or dimensions["segments"] != params["segments"] or not sketch["name"].strip()
                 or sketch["type"] != "ProfileFeature" or sketch["dimensions_created"]
                 or not fullmatch(r"s-[a-z0-9]{6}", sketch["sketch_id"])):

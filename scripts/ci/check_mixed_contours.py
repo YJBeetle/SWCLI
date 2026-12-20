@@ -1,4 +1,4 @@
-"""Replay the two independent native mixed contour sessions."""
+"""Replay independent native mixed contour sessions."""
 import math
 from pathlib import Path
 import sys
@@ -42,6 +42,42 @@ def verify_solid(folder, source):
             and abs(end[1][1] - (4000 - 143*math.pi)) < 1e-4, "invalid solid metrics")
 
 
+def verify_holes(folder, source):
+    writer, events = records(folder, "multiloop01",
+        "fc3c0fee9ed53f102e2b8303504cfdfd8f6968e5fc5e8d2de2427af2acfbab38", 0)
+    reader, reopened = records(folder, "multiread01",
+        "df92dcaef9372eee944c41585909f866198db4791f4c9f3a982f200aa624b9f4", 0)
+    key = "f92497aa6a533822907e73e9b715c00af1d2d8337ea5eda8623436e07416e3fa"
+    require(writer != reader and events[-1] == reopened[-1] == {"complete": True}
+            and dict(closed=key, source=source) in events and dict(closed=key, source=key) in reopened,
+            "four-hole lifecycle")
+    save, = [e["saved"] for e in events if "saved" in e]
+    mode, = [e["opened"]["open_mode"] for e in reopened if "opened" in e]
+    require(save["api_saved"] and save["save_errors"] == save["save_warnings"] == 0
+            and not save["document_after"]["modified"] and mode["actual_read_only"]
+            and mode["actual"] == "resolved" and not mode["view_only"]
+            and dict(stamp=267, final=267, dirty=False) in reopened, "save or read-only state")
+    sketch, boss = [e["raw"] for e in events if "raw" in e]
+    proof, = [e["proof"] for e in reopened if "proof" in e]
+    validate_operation_result("sketch.contour", sketch)
+    validate_operation_result("sketch.contour", dict(sketch, geometry_verification=proof))
+    validate_operation_result("feature.extrude", boss)
+    require(sketch["ok"] and len(proof["holes"]) == 4 and boss["ok"] and boss["rebuilt"]
+            and boss["diagnostics"]["healthy"] and boss["sketch_id"] == sketch["sketch"]["sketch_id"],
+            "four-hole sketch or extrusion")
+    for rows in (events, reopened):
+        values, = [e["values"] for e in rows if "values" in e]
+        cylinders, = [e["cylinders"] for e in rows if "cylinders" in e]
+        require(len(values) == 2 and values[0] == [6, 180] and values[1][0] == 12
+                and abs(values[1][1] - (4000 - 215 * math.pi)) < 1e-4 and len(cylinders) == 5,
+                "four-hole body")
+        for x in (34, 46):
+            for y in (34, 42):
+                require(sum(math.dist((x, y), (p[0]*1000, p[1]*1000)) < 1e-6 and abs(abs(p[5])-1) < 1e-9
+                            and abs(p[6]*1000-1.5) < 1e-6 and abs(area-30*math.pi) < 1e-5
+                            for p, area in cylinders) == 1, "missing through cylinder")
+
+
 def verify(folder):
     writer, created = records(folder, "mixedwrite01",
         "8d2f279f0ec96c93a272752283f265ae061e8351d251397d9a188b541cafdaf9", 0)
@@ -68,7 +104,8 @@ def verify(folder):
                 and result["sketch"]["name"] == row["name"], "wrong sketch")
         validate_operation_result("sketch.contour", dict(result, geometry_verification=row["proof"]))
     verify_solid(folder, key)
-    print("Mixed contours, standard planes, boss and cut verified.")
+    verify_holes(folder, key)
+    print("Mixed contours, standard planes, boss, cut and four holes verified.")
 
 
 if __name__ == "__main__":

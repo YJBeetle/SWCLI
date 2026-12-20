@@ -127,7 +127,14 @@ class ContourBatchTests(unittest.TestCase):
                     if k in edge:
                         edge[k][0] += 1
 
-        for change in (shifted, lambda r: r.update(session_id="wrong"),
+        def perforated(result):
+            dims = result["dimensions"]
+            dims.update(profile="mixed", holes=[dict(center_mm=dict(x=0, y=0), radius_mm=1)])
+            dims["signed_area_mm2"] -= math.pi
+            dims["perimeter_mm"] += math.tau
+            result["geometry_verification"]["holes"] = [dict(center_mm=[0, 0], radius_mm=1)]
+
+        for change in (shifted, perforated, lambda r: r.update(session_id="wrong"),
                        lambda r: r["document"].update(document_id=REREAD),
                        lambda r: r["sketch"].update(name=" "),
                        lambda r: r["geometry_verification"]["segments"][1].update(rotation=1),

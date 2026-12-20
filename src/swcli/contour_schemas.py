@@ -16,11 +16,14 @@ _ARC = _record(kind=dict(type="string", enum=["arc"]), end_mm=POINT,
                center_mm=POINT, direction=dict(type="string", enum=["ccw", "cw"]))
 _ARC3 = _record(kind=dict(type="string", enum=["arc3"]), through_mm=POINT, end_mm=POINT)
 SEGMENTS = dict(type="array", minItems=2, maxItems=64, items={"anyOf": [_LINE, _ARC, _ARC3]})
+HOLES = dict(type="array", minItems=1, maxItems=16,
+             items=_record(center_mm=POINT, radius_mm=dict(type="number", exclusiveMinimum=0, maximum=1e6)))
 PROFILE = dict(type="string", enum=["mixed"])
 DIMENSIONS = _record(unit={"const": "millimeter"}, start_mm=POINT, segments=SEGMENTS,
                      signed_area_mm2=_NUMBER,
                      perimeter_mm=dict(type="number", exclusiveMinimum=0))
 DIMENSIONS["properties"]["profile"] = PROFILE
+DIMENSIONS["properties"]["holes"] = HOLES
 _XY = dict(type="array", minItems=2, maxItems=2, items=_NUMBER)
 _LENGTH = dict(type="number", exclusiveMinimum=0)
 _RAW_LINE = _record(kind={"const": 0}, start_mm=_XY, end_mm=_XY, length_mm=_LENGTH)
@@ -29,3 +32,5 @@ _RAW_ARC = _record(kind={"const": 1}, start_mm=_XY, end_mm=_XY, length_mm=_LENGT
 PROOF = _record(passed={"const": True}, native_closed={"const": True},
                 absolute_tolerance_mm={"const": TOLERANCE_MM},
                 segments=dict(type="array", minItems=2, maxItems=64, items={"anyOf": [_RAW_LINE, _RAW_ARC]}))
+PROOF["properties"]["holes"] = dict(type="array", minItems=1, maxItems=16,
+                                    items=_record(center_mm=_XY, radius_mm=_LENGTH))

@@ -109,7 +109,7 @@ def validate_model_geometry(operation: str, parameters: dict, depth_mm: object) 
             _point(point, f"vertices_mm[{index}]")
         metrics = polygon_boss(**parameters, depth_mm=depth_mm)
     elif operation == "sketch.contour":
-        if "profile" in parameters:
+        if "profile" in parameters or "holes" in parameters:
             raise ValueError("mixed contours are not supported by capsule batch estimates")
         _point(parameters["start_mm"], "start_mm")
         for index, segment in enumerate(parameters["segments"]):

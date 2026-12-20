@@ -87,6 +87,7 @@ class ContourGeometry:
     segments: Tuple[Segment, ...]
     signed_area_mm2: float
     perimeter_mm: float
+    holes: Tuple[Tuple[Point, float], ...] = ()
 
 
 def _three_point_arc(start, through, end):
@@ -257,8 +258,75 @@ def validate_contour(start_mm, segments):
     return ContourGeometry(tuple(edges), area, perimeter)
 
 
+def _inside(edges, point):
+    """Count analytic ray crossings. Rotate away from vertices and tangencies."""
+    for i in range(2 * len(edges) + 1):
+        angle = i * math.pi / (2 * len(edges) + 1)
+        ray = math.cos(angle), math.sin(angle)
+        hits = 0
+        for edge in edges:
+            a, b = _sub(edge.start, point), _sub(edge.end, point)
+            y0, y1 = _cross(ray, a), _cross(ray, b)
+            if min(abs(y0), abs(y1)) <= _GAP:
+                break
+            if edge.center is None:
+                if y0 * y1 < 0 and _cross(a, b) / (y1 - y0) > 0:
+                    hits += 1
+                continue
+            c = _sub(edge.center, point)
+            height, radius = abs(_cross(ray, c)), edge.radius
+            if abs(height - radius) <= _GAP:
+                break
+            if height < radius:
+                mid = _dot(ray, c)
+                delta = math.sqrt((radius - height) * (radius + height))
+                for t in (mid - delta, mid + delta):
+                    if t > 0 and edge.contains_angle(_along(point, ray, t)):
+                        hits += 1
+        else:
+            return hits % 2 == 1
+    raise ValueError("ambiguous circle containment")
+
+
+def _with_holes(geometry, holes):
+    if not isinstance(holes, list) or not 1 <= len(holes) <= 16:
+        raise ValueError("expected 1-16 circular holes")
+    circles = []
+    for item in holes:
+        if not isinstance(item, dict) or set(item) != {"center_mm", "radius_mm"}:
+            raise ValueError("invalid circle fields")
+        point, radius = _point(item["center_mm"]), item["radius_mm"]
+        if type(radius) not in (float, int) or not _GAP < radius <= 1e6:
+            raise ValueError("invalid hole radius")
+        if (any(edge.distance(point) <= radius + _GAP for edge in geometry.segments)
+                or not _inside(geometry.segments, point)):
+            raise ValueError("hole must be strictly inside outer contour")
+        if any(math.dist(point, q) <= radius + r + _GAP for q, r in circles):
+            raise ValueError("holes must be disjoint")
+        circles.append((point, float(radius)))
+    area = abs(geometry.signed_area_mm2) - math.fsum(math.pi * r * r for _, r in circles)
+    perimeter = geometry.perimeter_mm + math.fsum(math.tau * r for _, r in circles)
+    if area <= TOLERANCE_MM * perimeter:
+        raise ValueError("ambiguous net area")
+    return ContourGeometry(geometry.segments, math.copysign(area, geometry.signed_area_mm2),
+                           perimeter, tuple(circles))
+
+
+def match_holes(rows, expected):
+    if len(rows) != len(expected.holes):
+        raise ValueError("wrong circle count")
+    ordered = []
+    for point, radius in expected.holes:
+        matches = [row for row in rows if math.dist(row["center_mm"], point) <= TOLERANCE_MM
+                   and abs(row["radius_mm"] - radius) <= TOLERANCE_MM]
+        if len(matches) != 1:
+            raise ValueError("unexpected or duplicate circle")
+        ordered.append(matches[0])
+    return ordered
+
+
 def validate_public_contour(plane: object, start_mm: object, segments: object, *,
-                            profile=None) -> ContourGeometry:
+                            profile=None, holes=None) -> ContourGeometry:
     """Legacy requests remain capsule-only. Mixed loops opt in explicitly."""
     geometry = validate_contour(start_mm, segments)
     if profile is not None:
@@ -267,7 +335,9 @@ def validate_public_contour(plane: object, start_mm: object, segments: object, *
         for edge in geometry.segments:
             if edge.center is not None and any(abs(x) + edge.radius > 1e6 for x in edge.center):
                 raise ValueError("mixed arc envelope outside working domain")
-        return geometry
+        return geometry if holes is None else _with_holes(geometry, holes)
+    if holes is not None:
+        raise ValueError("holes require profile=mixed")
     if plane != "front" or len(geometry.segments) != 4 or any(s["kind"] == "arc3" for s in segments):
         raise ValueError("sketch.contour requires a four-segment front-plane capsule")
     bottom, right, top, left = geometry.segments

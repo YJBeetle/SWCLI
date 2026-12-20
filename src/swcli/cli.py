@@ -902,6 +902,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(contour_parser, required=True)
     contour_parser.add_argument("--plane", choices=tuple(STANDARD_PLANES), required=True)
     contour_parser.add_argument("--profile", choices=("mixed",), help="standard plane loop of lines and arcs (arc3 uses through_mm)")
+    contour_parser.add_argument("--holes", type=_strict_json, default=argparse.SUPPRESS,
+                                help="mixed only: JSON array of 1-16 interior circles with center_mm and radius_mm")
     contour_parser.add_argument("--start-mm", type=_strict_json, required=True,
                                 help='sketch-local start point in mm as JSON {"x":-10,"y":-5}')
     contour_parser.add_argument("--segments", type=_strict_json, required=True,
@@ -2353,6 +2355,8 @@ def _typed_operation(
         parameters = dict(plane=args.plane, start_mm=args.start_mm, segments=args.segments)
         if args.profile is not None:
             parameters["profile"] = args.profile
+        if hasattr(args, "holes"):
+            parameters["holes"] = args.holes
         validate_operation_request("sketch.contour", parameters, document_id=args.document_id,
                                    expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
         return ("sketch.contour", parameters, args.as_json, args.document_id,

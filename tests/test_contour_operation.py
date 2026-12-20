@@ -53,6 +53,72 @@ def argv(params, document_id=CTX["document_id"], stamp=0, lease=CTX["lease_id"])
 
 
 class ContourOperationTests(unittest.TestCase):
+    def test_multiple_holes_match_in_request_order_and_validate_proof(self):
+        from test_contour_native import point
+
+        holes = [dict(center_mm=dict(x=x, y=0), radius_mm=1) for x in (-12, 12)]
+        params = dict(parameters(), profile="mixed", holes=holes)
+        command = argv(params) + ["--profile", "mixed", "--holes", json.dumps(holes)]
+        self.assertEqual(cli._typed_operation(cli.build_parser().parse_args(command))[1], params)
+        expected = validate_public_contour(**params)
+        shape = fixture()
+        for x in (12, -12):
+            shape.GetSketchContours.append(NS(_oleobj_=True, IsClosed=True))
+            shape.GetSketchSegments.append(NS(_oleobj_=True, GetType=1, IsCircle=1,
+                ConstructionGeometry=False, GetCenterPoint2=point(x, 0), GetRadius=.001))
+        result = receipt()
+        result["geometry_verification"] = adapter.observe_contour(shape, expected)
+        dims = result["dimensions"]
+        dims.update(profile="mixed", holes=holes)
+        dims["signed_area_mm2"] -= 2 * math.pi
+        dims["perimeter_mm"] += 4 * math.pi
+        validate_operation_result(OP, result)
+        proof = result["geometry_verification"]
+        self.assertEqual(proof["holes"][0]["center_mm"], [-12, 0])
+        proof["holes"].reverse()
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, result)
+        del proof["holes"]
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, result)
+        shape.GetSketchContours[-1].IsClosed = False
+        with self.assertRaises(ValueError):
+            adapter.observe_contour(shape, expected)
+        shape.GetSketchContours[-1].IsClosed = True
+        shape.GetSketchSegments[-1].GetCenterPoint2 = point(12, 0)
+        with self.assertRaises(ValueError):
+            adapter.observe_contour(shape, expected)
+
+    def test_invalid_holes_rejected_before_dispatch(self):
+        def hole(x, y=0, r=1):
+            return dict(center_mm=dict(x=x, y=y), radius_mm=r)
+
+        for holes in ([], [hole(16.5)], [hole(14)], [hole(0, 4)], [hole(0, r=True)],
+                      [hole(0, r=0)], [hole(0), hole(2)], [hole(0, r=3), hole(1)],
+                      [hole(0)] * 17):
+            with self.subTest(holes=holes), self.assertRaises(ValueError):
+                validate_public_contour(**parameters(), profile="mixed", holes=holes)
+        with self.assertRaises(ValueError):
+            validate_public_contour(**parameters(), holes=[hole(0)])
+
+    def test_concave_arc_excludes_notch_and_clockwise_net_area(self):
+        def p(x, y):
+            return dict(x=x, y=y)
+
+        for y in (-10, 10):
+            segments = [dict(kind="line", end_mm=p(12, 0)), dict(kind="line", end_mm=p(12, y)),
+                        dict(kind="line", end_mm=p(10, y)),
+                        dict(kind="arc3", through_mm=p(5, y / 2), end_mm=p(0, y)),
+                        dict(kind="line", end_mm=p(-2, y)), dict(kind="line", end_mm=p(-2, 0))]
+            for fraction in (.8, .4, .2):
+                holes = [dict(center_mm=p(5, y * fraction), radius_mm=1)]
+                if fraction == .2:
+                    shape = validate_public_contour("top", p(-2, 0), segments, profile="mixed", holes=holes)
+                    self.assertAlmostEqual(shape.signed_area_mm2, math.copysign(140 - 13.5 * math.pi, y))
+                else:
+                    with self.assertRaises(ValueError):
+                        validate_public_contour("top", p(-2, 0), segments, profile="mixed", holes=holes)
+
     def test_cli_stale_actual_handler_and_envelope(self):
         doc = test_daemon.DaemonProtocolTests.FakeDocument("Part1", "")
         doc.GetUpdateStamp = lambda: 0

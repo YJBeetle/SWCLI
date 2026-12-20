@@ -2,7 +2,7 @@
 
 import math
 
-from ..contour_geometry import TOLERANCE_MM, match_contour_segments, validate_public_contour
+from ..contour_geometry import TOLERANCE_MM, match_contour_segments, match_holes, validate_public_contour
 from .native_trace import native_call
 from .windows import _com_value, _dispatch, _error
 from .windows_feature_inspection import _same
@@ -31,34 +31,40 @@ def observe_contour(sketch, expected):
     _require(_com_value(sketch, "Is3D") is False, "not a 2D sketch")
     raw = _com_value(sketch, "GetSketchSegments")
     edges = expected.segments
-    _require(isinstance(raw, (list, tuple)) and len(raw) == len(edges), "wrong segment count")
-    rows = []
+    _require(isinstance(raw, (list, tuple)) and len(raw) == len(edges) + len(expected.holes), "wrong segment count")
+    rows, circles = [], []
     for item in raw:
         segment = _dispatch(item)
         kind = _com_value(segment, "GetType")
         _require(type(kind) is int and kind in (0, 1)
                  and _com_value(segment, "ConstructionGeometry") is False,
                  "expected nonconstruction line or arc")
+        if kind:
+            circle = _com_value(segment, "IsCircle")
+            _require(type(circle) in (int, bool) and circle in (0, 1), "invalid circle flag")
+            if circle:
+                circles.append(dict(center_mm=_point(segment, "GetCenterPoint2"),
+                                    radius_mm=_mm(_com_value(segment, "GetRadius"))))
+                continue
         start, end = (_point(segment, member) for member in ("GetStartPoint2", "GetEndPoint2"))
         length = _mm(_com_value(segment, "GetLength"))
         row = dict(kind=kind, start_mm=start, end_mm=end, length_mm=length)
         if kind:
-            circle = _com_value(segment, "IsCircle")
             direction = _com_value(segment, "GetRotationDir")
-            _require(type(circle) in (int, bool) and circle == 0
-                     and type(direction) is int and direction in (-1, 1), "invalid partial arc")
+            _require(type(direction) is int and direction in (-1, 1), "invalid partial arc")
             center = _point(segment, "GetCenterPoint2")
             radius = _mm(_com_value(segment, "GetRadius"))
             row.update(center_mm=center, radius_mm=radius, rotation=direction)
 
         rows.append(row)
     ordered = match_contour_segments(rows, expected)
+    holes = match_holes(circles, expected)
     loops = _com_value(sketch, "GetSketchContours")
-    _require(isinstance(loops, (tuple, list)) and len(loops) == 1
-             and _com_value(_dispatch(loops[0]), "IsClosed") is True,
-             "expected one closed native contour")
+    _require(isinstance(loops, (tuple, list)) and len(loops) == 1 + len(holes)
+             and all(_com_value(_dispatch(loop), "IsClosed") is True for loop in loops),
+             "expected closed native contours")
     return dict(passed=True, native_closed=True, absolute_tolerance_mm=TOLERANCE_MM,
-                segments=ordered)
+                segments=ordered, **({"holes": holes} if holes else {}))
 
 
 def _create_segments(manager, expected, call):
@@ -75,6 +81,11 @@ def _create_segments(manager, expected, call):
                     *points, 1 if edge.sweep > 0 else -1)
         result = call(f"{name}[{i}]", lambda: primitive(*args))
         _require(result is not None, f"{name} returned no segment")
+        created.append(result)
+    for i, ((x, y), radius) in enumerate(expected.holes):
+        result = call(f"CreateCircleByRadius[{i}]", lambda: manager.CreateCircleByRadius(
+            x / 1000, y / 1000, 0.0, radius / 1000))
+        _require(result is not None, "CreateCircleByRadius returned no circle")
         created.append(result)
     return created
 
@@ -100,9 +111,9 @@ def _create_profile(app, document, plane, expected, call, *, action="private.con
 
 
 def create_contour_sketch_windows_with_handle(*, app, document, plane, start_mm, segments, expected_stamp,
-                                              check_target, profile=None):
+                                              check_target, profile=None, holes=None):
     try:
-        expected = validate_public_contour(plane, start_mm, segments, profile=profile)
+        expected = validate_public_contour(plane, start_mm, segments, profile=profile, holes=holes)
     except (ValueError, OverflowError, TypeError) as exc:
         return dict(ok=False, action="sketch.contour",
                     error=dict(type="InvalidArgument", message=str(exc))), None
@@ -126,4 +137,5 @@ def create_contour_sketch_windows_with_handle(*, app, document, plane, start_mm,
 
     return _create_profile(app, document, plane, expected, call, action="sketch.contour",
                            parameters=dict(start_mm=start_mm, segments=segments,
-                                           **({"profile": profile} if profile else {})), check_target=check_target)
+                                           **({"profile": profile} if profile else {}),
+                                           **({"holes": holes} if holes else {})), check_target=check_target)
