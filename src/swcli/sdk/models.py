@@ -2540,7 +2540,7 @@ class DocumentDiagnoseResultParametricEquationsItem(TypedDict):
     configuration_option: int
 
 
-class DocumentDiagnoseResultParametricFeaturesItemEquationCurvesItem(TypedDict):
+class _DocumentDiagnoseResultParametricFeaturesItemEquationCurvesItemRequired(TypedDict):
     segment_id: List[int]
     xyz: List[str]
     parameter_range: List[float]
@@ -2549,6 +2549,10 @@ class DocumentDiagnoseResultParametricFeaturesItemEquationCurvesItem(TypedDict):
     locked: List[bool]
     endpoints_m: List[List[float]]
     length_m: float
+
+
+class DocumentDiagnoseResultParametricFeaturesItemEquationCurvesItem(_DocumentDiagnoseResultParametricFeaturesItemEquationCurvesItemRequired, total=False):
+    domain_quartiles_m: List[List[float]]
 
 
 class _DocumentDiagnoseResultParametricFeaturesItemRequired(TypedDict):

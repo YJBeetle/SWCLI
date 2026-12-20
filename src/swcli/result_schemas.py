@@ -210,7 +210,8 @@ _CURVE_FIELDS = {
 }
 _PARAMETRIC_FEATURE = _object(
     {"index": INTEGER, "name": STRING, "kind": STRING, "rolled_back": BOOL, "suppressed": BOOL,
-     "equation_curves": {"type": "array", "items": _object(_CURVE_FIELDS, tuple(_CURVE_FIELDS))}},
+     "equation_curves": {"type": "array", "items": _object(
+         {**_CURVE_FIELDS, "domain_quartiles_m": _vector(_vector(NUMBER, 3), 3)}, tuple(_CURVE_FIELDS))}},
     ("index", "name", "kind", "rolled_back", "suppressed"),
 )
 _PARAMETRIC = _object(

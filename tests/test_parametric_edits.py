@@ -125,6 +125,41 @@ class ParametricEdits(unittest.TestCase):
             with self.assertRaises(ValueError):
                 edits._verify_direct_links(frame(.016), frame(x), [CHANGE])
 
+    def test_free_curve_endpoints_require_two_distinct_unconstrained_points(self):
+        def point(x, count=0):
+            return SimpleNamespace(_oleobj_=object(), X=x, Y=0., Z=0., GetRelationsCount=count)
+
+        curve = dict(endpoints_m=[[0., 0., 0.], [.01, 0., 0.]])
+        sketch = SimpleNamespace(GetSketchPoints2=[point(.01), point(0.)])
+        edits._free_endpoints(sketch, curve)
+        for raw in (None, [], [point(.01)], [point(.01), point(.01)],
+                    [point(0.), point(.02)], [point(0.), point(float("nan"))]):
+            sketch.GetSketchPoints2 = raw
+            with self.assertRaises(ValueError):
+                edits._free_endpoints(sketch, curve)
+        for count in (False, 1, -1, None):
+            sketch.GetSketchPoints2 = [point(0.), point(.01, count)]
+            with self.assertRaisesRegex(ValueError, "constrained or unreadable"):
+                edits._free_endpoints(sketch, curve)
+
+    def test_fixed_endpoint_guide_requires_interior_motion(self):
+        def frame(x, end=.0027):
+            curve = dict(xyz=['2.7+"宽"*t*(1-t)', '30*t', '0*t'], parameter_range=[0., 1.],
+                         angle_range=False, rotation_and_offsets=[0., 0., 0.], segment_id=[1, 2],
+                         endpoints_m=[[.0027, 0., 0.], [end, .03, 0.]],
+                         domain_quartiles_m=[[x, .0075 * i, 0.] for i in (1, 2, 3)])
+            row = dict(index=0, global_variable=True, expression=CHANGE["expected"], value=16,
+                       configuration_option=2)
+            return dict(features=[dict(name="引导", equation_curves=[curve])], equations=[row])
+
+        before = frame(.0067)
+        edits._verify_direct_links(before, frame(.0077), [CHANGE])
+        missing = frame(.0077)
+        del missing["features"][0]["equation_curves"][0]["domain_quartiles_m"]
+        for invalid in (frame(.0067), frame(.0077, .003), missing):
+            with self.assertRaises(ValueError):
+                edits._verify_direct_links(before, invalid, [CHANGE])
+
     def test_mid_batch_failure_keeps_first_write(self):
         manager = Mock()
         manager.LinkToFile = False

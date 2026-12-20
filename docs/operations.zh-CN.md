@@ -119,7 +119,7 @@
 | `document.property-summary` | 只读 | 可可禁 | 读取属性摘要 | CLI | — |
 | `document.check-rollback` | 限定 | 必必必 | 临时移至末尾并重建，检查后恢复原回退位置 | — | 受控双配置件 |
 | `document.set-variables` | 限定 | 必必必 | 全配置数值常量，逐项核对原文，强制重建当前配置 | — | 受控双配置件 |
-| `document.set-curve` | 限定 | 必必必 | 单段三维方程曲线，归一化区间内修改线性系数 | — | 受控双配置件 |
+| `document.set-curve` | 限定 | 必必必 | 单段三维方程曲线，两个端点无关系，归一化区间内修改线性系数 | — | 受控双配置件 |
 | `document.rebuild` | 通用 | 可可可 | 触发重建，可能改变更新戳及几何 | — | — |
 | `document.render` | 通用 | 可可可 | 输出渲染图像，受宿主图形环境影响 | — | — |
 | `document.save` | 通用 | 可可可 | 原位保存，检查 document_after 及错误警告 | CLI | — |

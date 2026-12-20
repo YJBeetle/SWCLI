@@ -69,11 +69,12 @@ class ParametricDiagnosticsTests(unittest.TestCase):
         segment = Mock()
         segment.GetID = [1, 2]
         segment.GetLength = .012
-        segment.GetCurve.Evaluate2.side_effect = [(0., 0., 0., 99), (.012, 0., 0., 99)]
+        segment.GetCurve.Evaluate2.side_effect = lambda u, order: ((u - 2) * .003, 0., 0., 99)
         params = (True, '"宽"*t', "0", "0", 0., 0., False, 0., 0., 0., False, True)
         with patch.dict("sys.modules", {"pythoncom": Mock()}), patch.object(
-                host, "_outputs", side_effect=[params, (True, 0., 1., False, False)]):
+                host, "_outputs", side_effect=[params, (True, 2., 6., False, False)]):
             curve = host.spline_parameters(segment)
+        self.assertEqual(curve["domain_quartiles_m"], [[.003 * i, 0., 0.] for i in (1, 2, 3)])
         self.assertEqual(curve["parameter_range"], [0., 0.])
         self.assertEqual(curve["endpoints_m"][1], [.012, 0., 0.])
 

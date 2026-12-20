@@ -59,11 +59,20 @@ def spline_parameters(segment):
     success, lo, hi, _, _ = _outputs(curve._oleobj_, 44, (5, 5, 11, 11), "GetEndParams")
     if not _flag(success):
         raise ValueError("curve domain unavailable")
-    points = [_numbers(curve.Evaluate2(u, 0)[:3], 3) for u in _numbers([lo, hi], 2)]
+    lo, hi = _numbers([lo, hi], 2)
+    if hi <= lo:
+        raise ValueError("invalid native curve domain")
+
+    def point(u):
+        return _numbers(curve.Evaluate2(u, 0)[:3], 3)
+
+    points = [point(lo), point(hi)]
+    # Native curve parameters need not match equation t or arc length.
+    interior = [point(lo + (hi - lo) * fraction) for fraction in (.25, .5, .75)]
     return dict(segment_id=list(read(segment, "GetID")), xyz=[x, y, z],
                 parameter_range=_numbers([start, end], 2), angle_range=_flag(angle),
                 rotation_and_offsets=_numbers([rotation, dx, dy], 3),
-                locked=[_flag(lock_start), _flag(lock_end)], endpoints_m=points,
+                locked=[_flag(lock_start), _flag(lock_end)], endpoints_m=points, domain_quartiles_m=interior,
                 length_m=_numbers([read(segment, "GetLength")], 1)[0])
 
 

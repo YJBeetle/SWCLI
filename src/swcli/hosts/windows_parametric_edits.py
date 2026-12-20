@@ -1,5 +1,6 @@
 """Bounded edits on the leased, active part. Never save or replay a failed edit."""
 import math
+import re
 
 from .. import parametric_edits as contract
 from .windows import _com_value as read, _dispatch
@@ -80,19 +81,33 @@ def _set_variables(doc, changes, before, guard, result):
 
 
 def _verify_direct_links(before, after, changes):
-    """Verify normalized linear axes using the old endpoint as the unit reference."""
+    """Check direct linear motion and fixed-end quadratic guide motion."""
     for change in changes:
         prior = _checked(before["equations"], change)["value"]
         linear = '"' + change["name"] + '"*t'
+        quadratic = re.compile(r"-?[0-9]+(?:[.][0-9]+)?[+]" + re.escape(linear + "*(1-t)"))
         for feature in before["features"]:
             for curve in feature.get("equation_curves", []):
-                if (linear not in curve["xyz"] or curve["parameter_range"] != [0., 1.]
+                bends = [i for i, expr in enumerate(curve["xyz"]) if quadratic.fullmatch(expr)]
+                if ((linear not in curve["xyz"] and not bends) or curve["parameter_range"] != [0., 1.]
                         or curve["rotation_and_offsets"] != [0., 0., 0.] or curve["angle_range"]):
                     continue
                 matches = [item for f in after["features"] if f["name"] == feature["name"]
                            for item in f.get("equation_curves", []) if item["segment_id"] == curve["segment_id"]]
                 require(len(matches) == 1 and matches[0]["xyz"] == curve["xyz"],
                         "dependent curve missing or changed")
+                updated = matches[0]
+                for axis in bends:
+                    # The endpoints are invariant. The native domain is not
+                    # necessarily equation t, so do not assume a fixed ratio.
+                    require(all(abs(a[axis] - b[axis]) <= 1e-9 for a, b in
+                                zip(curve["endpoints_m"], updated["endpoints_m"])),
+                            "dependent guide endpoints changed")
+                    old_samples = curve.get("domain_quartiles_m", [])
+                    new_samples = updated.get("domain_quartiles_m", [])
+                    require(len(old_samples) == len(new_samples) == 3 and
+                            any(abs(a[axis] - b[axis]) > 1e-12 for a, b in zip(old_samples, new_samples)),
+                            "dependent guide interior did not move")
                 for axis, expr in enumerate(curve["xyz"]):
                     if expr != linear:
                         continue
@@ -104,6 +119,24 @@ def _verify_direct_links(before, after, changes):
                                 "dependent endpoint differs")
 
 
+def _free_endpoints(sketch, curve):
+    # Spline parameter locks do not reflect sketch point relations.
+    points = read(sketch, "GetSketchPoints2")
+    require(isinstance(points, (list, tuple)) and len(points) == 2,
+            "expected two unambiguous equation curve endpoints")
+    matched = set()
+    for raw in points:
+        point = _dispatch(raw)
+        count = read(point, "GetRelationsCount")
+        require(type(count) is int and count == 0, "constrained or unreadable curve endpoint")
+        xyz = [read(point, component) for component in "XYZ"]
+        require(all(type(v) in (float, int) and math.isfinite(v) for v in xyz),
+                "invalid endpoint coordinates")
+        hits = [i for i, p in enumerate(curve["endpoints_m"]) if math.dist(p, xyz) <= 1e-9]
+        require(len(hits) == 1 and hits[0] not in matched, "ambiguous curve endpoint")
+        matched.add(hits[0])
+
+
 def _set_curve(doc, data, before, guard, result):
     import pythoncom
     old = _curve(before, data)
@@ -111,6 +144,7 @@ def _set_curve(doc, data, before, guard, result):
     feature = doc.FeatureByName(data["sketch"])
     sketch = read(feature, "GetSpecificFeature2")
     manager = read(doc, "SketchManager")
+    _free_endpoints(sketch, old)
     guard(before["update_stamp"])
     _mark(result)
     try:
@@ -123,6 +157,7 @@ def _set_curve(doc, data, before, guard, result):
         obj, = read(active, "GetSketchSegments")
         segment = _dispatch(obj)
         require(read(segment, "GetType") == 3 and spline_parameters(segment) == old, "curve changed in edit")
+        _free_endpoints(active, old)
         doc.ClearSelection2(True)
         require(segment.Select4(False, _null_dispatch()) is True, "curve selection failed")
         spline = segment._oleobj_.QueryInterface(
