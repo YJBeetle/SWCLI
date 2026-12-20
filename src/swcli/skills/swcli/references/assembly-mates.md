@@ -12,9 +12,12 @@ complete face census requires one solid per part with plane or cylinder faces.
 The list supports healthy aligned plane coincidences and aligned unlocked
 cylindrical concentric mates, with a limit of 16 mates. It also supports an
 assembly whose only mate is a supported fixed plane distance, directed fixed
-plane angle, or anti-aligned plane coincidence. For anti-alignment, the two
-resolved planar faces must have opposing outward normals and a negligible
-gap in the assembly pose. Unknown,
+plane angle, anti-aligned plane coincidence, or anti-aligned unlocked
+concentric. Reversed planes require opposing outward normals and a negligible
+gap in the assembly pose. Reversed cylinders require two instances of one
+source part, both referencing its sole cylindrical face. The transformed axes
+must point in opposite directions and have negligible radial separation.
+Both reversed cases are read-only. Unknown,
 suppressed, ambiguous or drifting objects fail the complete read.
 
 ```text

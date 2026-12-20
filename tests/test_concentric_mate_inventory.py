@@ -1,10 +1,18 @@
-"""Offline private mate controls using the existing complete assembly COM fixture."""
+"""Offline controls for private references and the public read-only inventory."""
+import contextlib
+from copy import copy, deepcopy
 import importlib.util
+import io
 import json
 from pathlib import Path
 from unittest import TestCase, mock
 
+from swcli import cli, mcp
+from swcli.assembly_mate_contracts import CREATE, DELETE, EDIT, OPERATION, SUPPRESS, TARGETS
+from swcli.daemon.operations import DocumentUpdateConflict, execute_operation
 from swcli.hosts.windows_assembly_target_observation import AssemblyTargetObservationError
+from swcli.result_schemas import OperationResultInvalid, validate_operation_result
+from swcli.sdk import Client
 import test_assembly_mate_operations as fixture
 
 
@@ -71,12 +79,114 @@ class ConcentricTests(TestCase):
         with self.assertRaisesRegex(AssemblyTargetObservationError, "cylinder identity"):
             self.observe(expected_alignment="aligned", previous=prior._replace(faces=prior.faces[::-1]))
 
-    def test_public_scope_still_refuses_the_same_anti_cylinder(self):
+    def test_public_read_matches_checked_endpoints_without_granting_mutation(self):
+        proof, _ = self.observe()
+        result = self.f.call()
+        mate, = result["mates"]
+        self.assertEqual((mate["kind"], mate["alignment"]), ("concentric", "anti-aligned"))
+        self.assertEqual(mate["endpoints"], [dict(end, surface_kind="cylinder") for end in proof["endpoints"]])
+        self.assertIs(result["read_gate"]["write_authorized"], False)
+        self.assertNotIn("snapshot_id", result)
+        self.assertFalse(self.f.entry.assembly_targets.issued_ids)
+        self.assertEqual(self.f.call()["mates"], [mate])
+        with self.assertRaises(DocumentUpdateConflict):
+            self.f.call(expected_update_stamp=8)
+
+    def test_public_read_checks_signed_axes_in_the_assembly_frame(self):
+        # Rotate both cylinders away from Z and translate along their shared X axis.
+        self.parts[0].Transform2.ArrayData = [0,0,-1,0,1,0,1,0,0,.02,.03,.04,1,0,0,0]
+        self.moving.Transform2.ArrayData = [0,0,1,0,1,0,-1,0,0,.05,.03,.04,1,0,0,0]
+        self.assertEqual(self.f.call()["mates"][0]["alignment"], "anti-aligned")
+        self.moving.Transform2.ArrayData[11] += .0001
+        self.f.expect_native_failure("offset or not opposing")
+        self.moving.Transform2.ArrayData = self.parts[0].Transform2.ArrayData
+        self.f.expect_native_failure("offset or not opposing")
+
+    def test_public_read_rejects_ambiguous_or_different_source_and_alignment(self):
+        other = copy(self.f.part)
+        with mock.patch.object(self.moving, "GetModelDoc2", lambda: other):
+            self.f.expect_native_failure("two instances of one source")
+        with mock.patch.object(self.tree.GetDefinition, "LockRotation", True):
+            self.f.expect_native_failure("only unlocked")
+        with mock.patch.object(self.f.returned[1][1], "Alignment", 0):
+            self.f.expect_native_failure("relationship is unexpected")
+        with mock.patch.object(self.f.returned[1][1].refs[0].Reference.GetComponent, "return_value", self.parts[0]):
+            self.f.expect_native_failure("endpoint lacks")
+        surface = self.f.f.source_faces[0].GetSurface()
+        surface.IsPlane = False
+        surface.IsCylinder = True
+        self.f.expect_native_failure("unambiguous source cylinder")
+
+    def test_public_read_rejects_face_identity_and_pose_drift_inside_census(self):
+        original = probe.mates.observe_readonly_active_targets
+        for fault in ("identity", "pose"):
+            def changed(**kwargs):
+                census = original(**kwargs)
+                if fault == "identity":
+                    from dataclasses import replace
+                    other = replace(census.bindings[-1], source=object())
+                    return replace(census, bindings=(*census.bindings[:-1], other))
+                census.value["components"][1]["transform"][11] += .005
+                return census
+            with self.subTest(fault=fault), mock.patch.object(probe.mates, "observe_readonly_active_targets", changed):
+                self.f.expect_native_failure("same native source cylinder|pose changed")
+
+    def test_public_result_rejects_inconsistent_anti_cylinder_receipt(self):
+        result = self.f.call()
+        for fault in (
+            lambda mate, src: src[1]["document"].update(path="different.SLDPRT"),
+            lambda mate, src: src[1]["document"].update(configuration="Other"),
+            lambda mate, src: mate["endpoints"][0].update(face_index=0),
+            lambda mate, src: mate["endpoints"].reverse(),
+            lambda mate, src: mate["endpoints"][0].update(surface_kind="plane"),
+            lambda mate, src: mate.update(kind="parallel"),
+        ):
+            invalid = deepcopy(result)
+            fault(invalid["mates"][0], invalid["read_gate"]["sources"])
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OPERATION, invalid)
+
+    def test_public_anti_cylinder_still_refuses_multi_mate_and_all_writes(self):
+        self.f.group.GetFirstSubFeature = self.f.features[0]
+        self.f.all_features = self.f.top + self.f.features
         self.f.expect_native_failure("only aligned mates")
+        self.f.group.GetFirstSubFeature = self.tree
+        self.f.all_features = self.f.top + [self.tree]
         self.f.asm.IsOpenedReadOnly = False
+        lease = self.f.documents.acquire_lease(self.f.entry, session_id="mates", ttl_seconds=60)
+        def call(operation, **kw):
+            return execute_operation(self.f.app, operation, kw, documents=self.f.documents,
+                                     lease_id=lease["lease_id"], **self.f.context)
         with self.assertRaisesRegex(AssemblyTargetObservationError, "only aligned mates"):
-            probe.mates.observe(self.f.app, self.f.asm, document_id="abc", expected_update_stamp=7,
-                                writable=True)
+            call(TARGETS)
+        for operation, options in (
+            (CREATE, dict(kind="concentric", fixed_face_index=1, floating_face_index=1)),
+            (EDIT, dict(mate_id="am-"+"1"*64, fixed_face_index=1, floating_face_index=1)),
+            (DELETE, dict(mate_id="am-"+"1"*64)),
+            (SUPPRESS, dict(mate_id="am-"+"1"*64, configuration_id=1, configuration_name="Peer")),
+        ):
+            with self.subTest(operation=operation):
+                rejected = call(operation, snapshot_id="mc-"+"2"*64, **options)
+                self.assertFalse(rejected["ok"])
+                self.assertFalse(any(rejected["mutation"].values()))
+                self.assertIn("two distinct configurations" if operation == SUPPRESS else "only aligned mates",
+                              rejected["error"]["message"])
+
+    def test_anti_cylinder_receipt_routes_across_cli_sdk_and_mcp(self):
+        result = self.f.call()
+        raw = dict(api_version="swcli/v1", request_id="anti-read", success=True, duration_ms=1, result=result)
+        kwargs = dict(document_id=self.f.entry.document_id, expected_update_stamp=7, request_id="anti-read")
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=raw):
+            self.assertEqual(Client(session_id="mates").assembly.mates.list(**kwargs).require_result(), result)
+        with mock.patch.object(mcp, "call_daemon", return_value=raw):
+            self.assertEqual(mcp.DaemonBridge(session_id="mates").call("execute", dict(
+                operation=OPERATION, parameters={}, **kwargs))["result"], result)
+        out = io.StringIO()
+        with mock.patch.object(cli, "call_daemon", return_value=raw), contextlib.redirect_stdout(out):
+            rc = cli.main(["--session", "mates", "--request-id", "anti-read", "assembly", "mates", "list",
+                           "--document", self.f.entry.document_id, "--if-update-stamp", "7", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out.getvalue()), dict(result, request_id="anti-read"))
 
     def test_stale_swapped_duplicate_and_config_fail_before_owner_reads(self):
         for change in (dict(expected_stamp=6), dict(expected_stamp=True),
