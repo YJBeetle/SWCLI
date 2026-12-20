@@ -1,0 +1,186 @@
+"""Offline tests for the isolated SDK three-section verifier."""
+import copy
+import hashlib
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+PATH = Path(__file__).resolve().parents[1] / "scripts/ci/verify_loft_three_sections_sdk.py"
+SPEC = importlib.util.spec_from_file_location("verify_loft_three_sections_sdk", PATH)
+gate = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(gate)
+
+
+def layout():
+    def item(x):
+        return dict(type={"code": 0}, face_count=1, edge_count=1,
+                    approximate_bounding_box=dict(unit="meter", coordinate_system="model",
+                        minimum=dict(x=(x-2)/1000), maximum=dict(x=(x+2)/1000)))
+
+    def body(x):
+        return dict(faces=[{}], edges=[dict(curve_kind="line", parameter_data=dict(
+            start_point_mm=[x-2, 0, 0], end_point_mm=[x+2, 0, 0]))])
+
+    return dict(bodies=dict(count=2, items=[item(30), item(0)])), [body(30), body(0)]
+
+
+def proof(wrong, index, before, frame, diag, needs):
+    after = before + 2
+    scope = dict(released=True, explicit=True, auto_select=False, body_count=1, solid_count=2,
+                 feature_index=4, feature_name="Cut",
+                 target_body_index=index, identity_verified=not wrong, matches_rollback_body=not wrong,
+                 matches_tree_end_body=not wrong, stamp_before=before, stamp_during=before+1,
+                 stamp_after=after, diagnostics_before=diag, needs_rebuild_before=needs)
+    if not wrong:
+        scope.update(profiles=["P1", "P2", "P3"], guide="G")
+    result = dict(ok=not wrong, attempted=True, may_have_changed=True,
+                  completed=["AccessSelections", "ReleaseSelectionAccess"], cleanup_errors=[],
+                  loft_scope=scope, parametric=dict(frame, update_stamp=after),
+                  diagnostics=diag, needs_rebuild=needs)
+    if wrong:
+        result["error"] = dict(message="loft scope body differs")
+    return result
+
+
+class Reply:
+    counter = 0
+
+    def __init__(self, result, ok=True):
+        Reply.counter += 1
+        self.request_id = str(Reply.counter)
+        self.replayed = False
+        self.result = result
+        self.ok = ok
+        self.raw = dict(result=result, success=ok, request_id=self.request_id)
+
+    def require_result(self):
+        if not self.ok:
+            raise ValueError("unexpected failure")
+        return self.result
+
+
+class FakeClient:
+    def __init__(self, path):
+        self.document = self
+        self.entity = self
+        self.lease = self
+        self.path = path
+        self.stamp = 12
+        self.opened = False
+        self.calls = []
+        self.structure, self.bodies = layout()
+        self.frame = dict(scope="tree_end", update_stamp=12, configuration="Default", features=[
+            dict(name="P1", kind="ProfileFeature"), dict(name="P2", kind="ProfileFeature"),
+            dict(name="P3", kind="ProfileFeature"), dict(name="G", kind="3DProfileFeature",
+                equation_curves=[{}]), dict(name="Cut", index=4, kind="BlendCut", rolled_back=False, suppressed=False)])
+        self.diag = dict(healthy=True, truncated=False)
+
+    def descriptor(self):
+        return dict(document_id="d-abc234", active=True, type=1, update_stamp=self.stamp,
+                    modified=False, path=str(self.path))
+
+    def list(self):
+        return Reply(dict(count=int(self.opened)))
+
+    def open(self, **kwargs):
+        assert kwargs == dict(path=str(self.path), mode="resolved", read_only=True)
+        self.opened = True
+        return Reply(dict(document=self.descriptor(), open_mode=dict(actual="resolved", actual_read_only=True,
+                                                                   view_only=False)))
+
+    def acquire(self, **kwargs):
+        return Reply(dict(lease=dict(document_id="d-abc234", lease_id="l-abc234abc234")))
+
+    def diagnose(self, **kwargs):
+        return Reply(dict(document=self.descriptor(), parametric=self.frame, diagnostics=self.diag, needs_rebuild=0))
+
+    def inspect(self, **kwargs):
+        return Reply(dict(document=self.descriptor(), structure=self.structure))
+
+    def reference_snapshot(self, **kwargs):
+        return Reply(dict(document=self.descriptor(), captured_update_stamp=self.stamp,
+                          observation=dict(unchanged=True), bodies=self.bodies, reference=str(self.stamp)))
+
+    def verify_loft_scope(self, **kwargs):
+        if kwargs["target_reference"] != str(self.stamp):
+            raise ValueError("stale loft target snapshot")
+        index = kwargs["target_body_index"]
+        wrong = index == 0
+        self.calls.append((index, self.stamp))
+        result = proof(wrong, index, self.stamp, self.frame, self.diag, 0)
+        self.stamp += 2
+        result["document"] = self.descriptor()
+        return Reply(result, not wrong)
+
+    def reference_compare(self, **kwargs):
+        return Reply(dict(document=self.descriptor(), bodies=self.bodies, native_status=0,
+                          observation=dict(unchanged=True),
+                          correspondence=[dict(body=i, faces=[0], edges=[0]) for i in range(2)]))
+
+    def close(self, **kwargs):
+        self.opened = False
+        return Reply(dict(closed=True))
+
+
+class ThreeSectionVerifierTests(unittest.TestCase):
+    def test_geometry_checks_mapped_members(self):
+        _, original = layout()
+        current = list(reversed(copy.deepcopy(original)))
+        mapping = [dict(body=i, faces=[0], edges=[0]) for i in (1, 0)]
+        gate.verify_geometry(original, current, mapping)
+        current[0]["edges"][0]["parameter_data"]["start_point_mm"][0] += 1
+        with self.assertRaisesRegex(ValueError, "edges geometry changed"):
+            gate.verify_geometry(original, current, mapping)
+        self.assertFalse(gate.same_geometry(True, 1))
+        self.assertFalse(gate.same_geometry(float("nan"), float("nan")))
+
+    def test_roles_do_not_follow_native_order(self):
+        structure, bodies = layout()
+        self.assertEqual(gate.roles(structure, bodies), (1, 0))
+        bad = copy.deepcopy(bodies)
+        bad[0]["edges"][0]["parameter_data"]["start_point_mm"][0] = 0
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            gate.roles(structure, bad)
+
+    def test_proof_rejects_missing_middle_or_unreleased_access(self):
+        frame = dict(features=[dict(name=n, kind="ProfileFeature") for n in ("P1", "P2", "P3")]
+                     + [dict(name="G", kind="3DProfileFeature", equation_curves=[{}]),
+                        dict(name="Cut", index=4, kind="BlendCut")])
+        diag = dict(healthy=True)
+        good = proof(False, 1, 12, frame, diag, 0)
+        self.assertEqual(gate.verify_proof(good, wrong=False, index=1, before=12, frame=frame,
+                                           diagnostics=diag, needs_rebuild=0), 14)
+        for key, value in (("profiles", ["P1", "P3"]), ("released", False),
+                           ("matches_tree_end_body", False), ("auto_select", True)):
+            bad = copy.deepcopy(good)
+            bad["loft_scope"][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                gate.verify_proof(bad, wrong=False, index=1, before=12, frame=frame,
+                                  diagnostics=diag, needs_rebuild=0)
+
+    def test_complete_readonly_flow_and_stale_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "three.SLDPRT"
+            path.write_bytes(b"fixture")
+            sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            client = FakeClient(path)
+            events = []
+            with patch.object(gate, "validate_operation_result"):
+                self.assertEqual(gate.run_stage(client, path, sha, lambda **event: events.append(event)), sha)
+            self.assertEqual(client.calls, [(0, 12), (1, 14)])
+            self.assertFalse(client.opened)
+            self.assertEqual(path.read_bytes(), b"fixture")
+            self.assertIn(dict(client_rejection="stale loft target snapshot"), events)
+
+    def test_wrong_digest_never_contacts_client(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "three.SLDPRT"
+            path.write_bytes(b"fixture")
+            with self.assertRaisesRegex(ValueError, "wrong isolated copy"):
+                gate.run_stage(None, path, "0"*64, lambda **event: None)
+
+
+if __name__ == "__main__":
+    unittest.main()
