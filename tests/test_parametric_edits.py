@@ -73,7 +73,7 @@ class ParametricEdits(unittest.TestCase):
                 edits._checked([dict(row, **override)], CHANGE)
 
     def test_restore_on_failed_rebuild(self):
-        for restore in (True, False):
+        for restore, observe in ((True, True), (False, True), (True, False)):
             fm = Mock()
             fm.EditRollback.side_effect = [True, restore]
             doc = SimpleNamespace(GetType=1, IsOpenedReadOnly=False, IsOpenedViewOnly=False,
@@ -86,10 +86,24 @@ class ParametricEdits(unittest.TestCase):
             ctx.documents.resolve.return_value = entry
             frame = dict(configuration="A", update_stamp=8, first_rolled_back_index=0,
                          features=[dict(name="草图", rolled_back=True)])
+            issues = [{"name": "阵列", "code": 71, "severity": "error"}]
+
+            def inspect(**kwargs):
+                if kwargs.get("parametric"):
+                    return dict(ok=True, parametric=frame, diagnostics=dict(truncated=False))
+                self.assertEqual(fm.EditRollback.call_count, 1)
+                if not observe:
+                    raise RuntimeError("cannot inspect broken feature")
+                return dict(ok=True, diagnostics=dict(issues=issues), needs_rebuild=1)
+
             with patch.object(edits, "state", return_value=("A", 8, False)), patch.object(
-                    edits, "diagnose_active_windows_document", return_value=dict(ok=True,
-                    parametric=frame, diagnostics=dict(truncated=False))):
+                    edits, "diagnose_active_windows_document", side_effect=inspect):
                 result = edits.edit(ctx, ROLL)
+            if observe:
+                self.assertEqual(result["diagnostics"]["issues"], issues)
+                self.assertEqual(result["needs_rebuild"], 1)
+            else:
+                self.assertNotIn("diagnostics", result)
             self.assertFalse(result["ok"])
             self.assertIn("forced rebuild failed", result["error"]["message"])
             self.assertEqual(result["restored"], restore)

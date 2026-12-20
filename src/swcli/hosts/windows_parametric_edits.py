@@ -218,8 +218,23 @@ def edit(context, data):
             else:
                 raise ValueError("unsupported edit")
             guard(state(doc)[1])
-            require(native_call("write", "ForceRebuild3", lambda: doc.ForceRebuild3(False)) is True,
-                    "forced rebuild failed")
+            try:
+                require(native_call("write", "ForceRebuild3", lambda: doc.ForceRebuild3(False)) is True,
+                        "forced rebuild failed")
+            except Exception:
+                # Broken splines may no longer expose equation parameters. Read
+                # just the feature errors while the rollback bar is still at end.
+                try:
+                    failed_state = state(doc)
+                    guard(failed_state[1])
+                    failure = diagnose_active_windows_document(app=context.app, document=doc)
+                    guard(failed_state[1])
+                    if failure["ok"] and state(doc) == failed_state:
+                        result.update(diagnostics=failure["diagnostics"], needs_rebuild=failure["needs_rebuild"])
+                except Exception:
+                    # A secondary observation must never replace the write error.
+                    pass
+                raise
             result["completed"].append("ForceRebuild3")
             reply = inspect()
             frame = reply["parametric"]
