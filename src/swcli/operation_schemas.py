@@ -1593,6 +1593,12 @@ OPERATION_CATALOG[face_circle.OP] = _operation(
 from . import reference_planes
 OPERATION_CATALOG.update(reference_planes.catalog(_operation))
 OPERATION_CATALOG.update({
+    "entity.counts": _operation(
+        "entity.counts", **_DOCUMENT_READ_CONTEXT,
+        description="Read native face and edge counts per solid and in total without enumerating faces "
+                    "or edges (current part configuration, 1-4 solids, no sheet bodies). Count checks "
+                    "only cover default limits for entity.list and entity.surfaces. No edit handles.",
+    ),
     "entity.surfaces": _operation(
         "entity.surfaces", **_DOCUMENT_READ_CONTEXT,
         description="Read faces grouped by solid in the current part configuration (1-4 solids, "

@@ -349,5 +349,90 @@ class SurfaceReadTests(MultibodyFixture):
             self.assertEqual(transport.call_args.args, (op, {}))
 
 
+class CountReadTests(MultibodyFixture):
+    def test_large_counts_do_not_enumerate_or_allocate(self):
+        self.bodies = self.bodies[:1]
+        body = self.bodies[0]
+        body.GetFaces = body.GetEdges = mock.Mock(spec=[], side_effect=AssertionError("member read"))
+        for faces, edges in ((64, 65), (65, 64), (745, 1001), (1, 0)):
+            body.GetFaceCount, body.GetEdgeCount = faces, edges
+            result = self.call("entity.counts", expected_update_stamp=12)
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["bodies"], [dict(face_count=faces, edge_count=edges)])
+            self.assertEqual(result["count_checks"], dict(limit=64, list_faces=faces <= 64,
+                             surfaces=faces <= 64, list_edges=0 < edges <= 64))
+        body.GetFaces.assert_not_called()
+        self.resolution.assert_not_called()
+        self.app.ActivateDoc3.assert_not_called()
+        self.assertFalse(self.registry._issued_entity_ids)
+
+    def test_reordered_bodies_and_independent_limits(self):
+        a, b = self.bodies
+        a.GetFaceCount, b.GetFaceCount = 60, 4
+        self.doc.GetBodies2.side_effect = [(a, b), None, (b, a), None]
+        result = self.call("entity.counts")
+        self.assertEqual(result["face_count"], 64)
+        self.assertEqual(result["count_checks"], dict(limit=64, list_faces=False, list_edges=False, surfaces=True))
+        self.assertEqual([row["face_count"] for row in result["bodies"]], [60, 4])
+
+    def test_counts_must_match_each_body_even_when_total_is_constant(self):
+        a, b = self.bodies
+        a.GetFaceCount = mock.Mock(spec=[], side_effect=[5, 7])
+        b.GetFaceCount = mock.Mock(spec=[], side_effect=[7, 5])
+        result = self.call("entity.counts")
+        self.assertFalse(result["ok"])
+        self.assertNotIn("bodies", result)
+
+    def test_reject_stale_context_before_any_count(self):
+        with self.assertRaises(DocumentUpdateConflict):
+            self.call("entity.counts", expected_update_stamp=13)
+        self.doc.GetBodies2.assert_not_called()
+
+    def test_count_contract_rejects_inconsistent_results(self):
+        baseline = self.call("entity.counts")
+        for key, value in (("body_count", 1), ("edge_count", 0), ("face_count", 7),
+                           ("ok", False), ("count_checks", dict(baseline["count_checks"], list_edges=True))):
+            with self.subTest(key=key), self.assertRaises(OperationResultInvalid):
+                validate_operation_result("entity.counts", dict(baseline, **{key: value}))
+
+    def test_invalid_counts_or_unsupported_scope_never_publish_partial_results(self):
+        a, b = self.bodies
+        for solids, sheets, count in (([], [], 1), ([a, a], [], 2), ([a], [b], 2),
+                                      ([a], [], -1), ([a], [], True), ([a], [], 1.5)):
+            self.doc.GetBodies2.side_effect = lambda kind, _: sheets if kind else solids
+            a.GetFaceCount = count
+            result = self.call("entity.counts")
+            self.assertFalse(result["ok"])
+            self.assertNotIn("face_count", result)
+
+    def test_changed_state_discards_results(self):
+        from swcli.hosts import windows_multibody_references as native
+        before, edit, foreground = _state(self.app, self.doc)
+        with mock.patch.object(native, "_state", side_effect=[
+                (before, edit, foreground), (dict(before, update_stamp=13), edit, foreground)]):
+            result = self.call("entity.counts")
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["observation"]["unchanged"])
+        self.assertNotIn("count_checks", result)
+
+    def test_cli_sdk_mcp_entity_counts(self):
+        args = build_parser().parse_args(["entity", "counts", "--document", "d-ab12cd",
+                                          "--if-update-stamp", "12", "--json"])
+        self.assertEqual(_typed_operation(args), ("entity.counts", {}, True, "d-ab12cd", 12, None))
+        failed = {"api_version": "swcli/v1", "success": False, "request_id": "id",
+                  "duration_ms": 1, "error": {"code": "NativeFailure", "message": "first"}}
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=failed) as wire:
+            Client(session_id="reader").entity.counts(document_id="d-ab12cd", expected_update_stamp=12, request_id="id")
+            self.assertEqual(wire.call_args.args[:2], ("entity.counts", {}))
+            self.assertEqual(wire.call_args.kwargs["expected_update_stamp"], 12)
+        with mock.patch("swcli.mcp.call_daemon", return_value=failed) as wire:
+            DaemonBridge(session_id="reader").call("execute", {"operation": "entity.counts",
+                "parameters": {}, "document_id": "d-ab12cd", "expected_update_stamp": 12})
+            self.assertEqual(wire.call_args.args[:2], ("entity.counts", {}))
+            self.assertEqual(wire.call_args.kwargs["expected_update_stamp"], 12)
+        with self.assertRaises(ValueError):
+            validate_operation_request("entity.counts", {}, lease_id="l-ab12cd34ef56")
+
+
 if __name__ == "__main__":
     unittest.main()

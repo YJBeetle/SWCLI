@@ -6,7 +6,7 @@
 
 **当前重点是第三批，让一份计划串起建模、改参和重开核验。** 前两批已交付限定场景，仍有通用化工作。已安装版本以运行中的 daemon 公布的能力为准。
 
-v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[开发版清单](operations.zh-CN.md)新增 `sketch.loops` 和 `feature.extrude-profile`，共 211 项操作、199 个直接 CLI 命令。25 项通用、100 项限定、85 项只读，另有 1 项关闭写入。菜单支持度和实机通过数另计。
+v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[开发版清单](operations.zh-CN.md)新增 `entity.counts`、`sketch.loops` 和 `feature.extrude-profile`，共 212 项操作、200 个直接 CLI 命令。25 项通用、100 项限定、86 项只读，另有 1 项关闭写入。菜单支持度和实机通过数另计。
 
 ## 第三批 · 让模型按计划生成并可核验
 

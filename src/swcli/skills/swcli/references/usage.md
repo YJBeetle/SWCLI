@@ -884,6 +884,25 @@ automatic rollback, setter retry, source save or host restart is provided.
 Successful in-memory editing does not save the native part. Save only with task
 authority, then close/reopen and use fresh handles to verify persistence.
 
+## Topology counts
+
+When `entity.counts` is advertised, check the selected part before listing geometry.
+
+```shell
+swcli entity counts --document DOCUMENT_ID --if-update-stamp STAMP --json
+```
+
+The current configuration must have 1–4 solids and no sheet bodies. Hidden
+solids count too. The host reads each solid's face and edge counts twice
+without requesting face or edge arrays. Body positions are local to this
+response. The result contains no selection handles.
+
+`count_checks.list_faces` and `list_edges` use the single-solid requirement
+and default complete count limit. `surfaces` checks the total face budget
+across solids. A true flag only confirms the counts fit. Topology, geometry
+and identity still need verification during the actual read. Pass the same
+update stamp to that read. A false flag does not enable partial listing.
+
 ### Observe exact faces and edges (since a8)
 
 Only use this when both `entity.list` and `entity.inspect` are advertised. They

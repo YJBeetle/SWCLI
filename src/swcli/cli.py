@@ -1170,6 +1170,8 @@ def build_parser() -> argparse.ArgumentParser:
     closest.add_argument("--face-id", action="append", dest="face_ids", help="repeat for live single-solid face IDs")
     closest.add_argument("--tie-details", action="store_true", help="list all nearest faces within 1e-7 mm of the minimum")
     closest.add_argument("--normals", action="store_true", help="include outward normals and signed projections")
+    entity_counts = entity_commands.add_parser(
+        "counts", help="count faces and edges per solid without fetching geometry (1-4 solids, no sheets)")
     entity_surfaces = entity_commands.add_parser(
         "surfaces", help="read face areas and analytic surfaces grouped by solid in the current configuration")
     entity_list_parser = entity_commands.add_parser(
@@ -1200,7 +1202,8 @@ def build_parser() -> argparse.ArgumentParser:
         reference_input = command.add_mutually_exclusive_group(required=True)
         reference_input.add_argument("--reference")
         reference_input.add_argument("--reference-file", help="client JSON containing a captured reference")
-    for command in (entity_reference_resolve, entity_reference_compare, entity_reference_snapshot, entity_surfaces, closest):
+    for command in (entity_reference_resolve, entity_reference_compare, entity_reference_snapshot,
+                    entity_counts, entity_surfaces, closest):
         add_document_selector(command)
         command.add_argument("--json", action="store_true", dest="as_json")
     for entity_subparser in (entity_list_parser, entity_inspect_parser, entity_reference_create):
@@ -2413,7 +2416,7 @@ def _typed_operation(
                 parameters["normals"] = True
             return ("entity.closest-points", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
-        if args.entity_command in ("reference-snapshot", "surfaces"):
+        if args.entity_command in ("reference-snapshot", "counts", "surfaces"):
             return (f"entity.{args.entity_command}", {}, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
         if args.entity_command in ("reference-resolve", "reference-compare"):

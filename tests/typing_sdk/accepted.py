@@ -55,6 +55,7 @@ def workflows(client: Client) -> FileReceipt:
         other_document_id="d-654321", other_update_stamp=13, face_ids=["e-abc123"], other_face_ids=["e-bbbbbb"],
         points_mm=[[1., 2., 3.]], other_points_mm=[[1., 2., 3.]], tolerance_mm=.01, match_limit_mm=.5
     ).require_result()["forward"]["samples"][0]["distance_mm"]
+    client.entity.counts(document_id="d-ab12cd", expected_update_stamp=0).require_result()["count_checks"]["list_faces"]
     client.entity.surfaces(document_id="d-ab12cd", expected_update_stamp=0).require_result()["bodies"]
     mapped = client.entity.reference_create(entity_id="e-ab12cd", document_id="d-ab12cd",
         expected_update_stamp=12, include_face_map=True).require_result()

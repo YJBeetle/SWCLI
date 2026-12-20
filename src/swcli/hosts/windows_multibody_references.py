@@ -91,18 +91,77 @@ def confirm_enumerated_solid_faces(app, body, faces):
     return [BodyCensus(body, faces, ())]
 
 
-def observe_census(app, document, *, faces_only=False):
+def _solid_bodies(app, document, minimum):
     solids = _sequence(native_call("multibody-reference", "IPartDoc.GetBodies2(solids)",
                                    lambda: document.GetBodies2(0, False)), "solid bodies")
     sheets = _sequence(native_call("multibody-reference", "IPartDoc.GetBodies2(sheets)",
                                    lambda: document.GetBodies2(1, False)), "sheet bodies")
-    minimum = 1 if faces_only else 2
     if not minimum <= len(solids) <= MAX_BODIES or sheets:
         raise PersistentReferenceUnsupportedScope(f"{minimum} to {MAX_BODIES} solids and no sheet bodies are required")
-    census = []
     for index, body in enumerate(solids):
         if any(_identical(app, body, previous) for previous in solids[:index]):
             raise PersistentReferenceTopologyChanged("repeated native solid body in the census")
+    return solids
+
+
+def _body_counts(body):
+    faces = _integer(_com_value(body, "GetFaceCount"), "GetFaceCount")
+    edges = _integer(_com_value(body, "GetEdgeCount"), "GetEdgeCount")
+    if faces < 0 or edges < 0:
+        raise PersistentReferenceUnsupportedScope("negative topology count")
+    return {"face_count": faces, "edge_count": edges}
+
+
+def _finish_read(app, document, result, before, edit, foreground, label):
+    try:
+        after, edit_after, foreground_after = _state(app, document)
+        unchanged = (before == after and _same(app, edit, edit_after)
+                     and _same(app, foreground, foreground_after))
+        result["observation"].update(after=after, unchanged=unchanged)
+        if not unchanged:
+            raise RuntimeError(f"document state changed during {label} observation")
+    except Exception as exc:
+        if "error" in result:
+            result["warnings"] = [{"code": f"{label}-state-check-failed", "message": str(exc)}]
+        else:
+            result["error"] = _error(exc)
+
+
+def observe_counts(app, document):
+    """Count only. Never enumerate members or register topology handles."""
+    from ..multibody_reference_contracts import count_summary
+
+    result = {"ok": False, "action": "entity.counts"}
+    before = None
+    try:
+        before, edit, foreground = _state(app, document)
+        result["observation"] = {"before": before, "unchanged": False}
+        if _integer(_com_value(document, "GetType"), "GetType") != 1 or before["editing"]:
+            raise PersistentReferenceUnsupportedScope("a part outside sketch edit is required")
+        solids = _solid_bodies(app, document, 1)
+        rows = [_body_counts(body) for body in solids]
+        current = _solid_bodies(app, document, 1)
+        if len(current) != len(solids):
+            raise PersistentReferenceTopologyChanged("solid count changed")
+        matched = set()
+        for body, expected in zip(solids, rows):
+            index = _unique_index(app, body, current, "counted solid", bidirectional=True)
+            if index in matched or _body_counts(current[index]) != expected:
+                raise PersistentReferenceTopologyChanged("solid identity or counts changed")
+            matched.add(index)
+    except Exception as exc:
+        result["error"] = _error(exc)
+    finally:
+        if before is not None:
+            _finish_read(app, document, result, before, edit, foreground, "count")
+    if "error" not in result:
+        result.update(ok=True, **count_summary(rows))
+    return result
+
+
+def observe_census(app, document, *, faces_only=False):
+    solids = _solid_bodies(app, document, 1 if faces_only else 2)
+    census = []
     # Reject oversized parts before fetching any arrays or comparing member identities.
     face_counts = _counts(solids, "Face")
     edge_counts = [] if faces_only else _counts(solids, "Edge")
@@ -213,18 +272,7 @@ def observe_surfaces(app, document, *, points=None, normals=False, tie_details=F
         result["error"] = _error(exc)
     finally:
         if before is not None:
-            try:
-                after, edit_after, foreground_after = _state(app, document)
-                unchanged = (before == after and _same(app, edit, edit_after)
-                             and _same(app, foreground, foreground_after))
-                result["observation"].update(after=after, unchanged=unchanged)
-                if not unchanged:
-                    raise RuntimeError("document state changed during surface observation")
-            except Exception as exc:
-                if "error" in result:
-                    result["warnings"] = [{"code": "surface-state-check-failed", "message": str(exc)}]
-                else:
-                    result["error"] = _error(exc)
+            _finish_read(app, document, result, before, edit, foreground, "surface")
     if "error" not in result:
         result.update(ok=True, bodies=bodies, body_count=len(bodies),
                       face_count=sum(len(row.faces) for row in census))

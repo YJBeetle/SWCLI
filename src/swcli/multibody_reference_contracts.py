@@ -86,6 +86,48 @@ def _descriptor(schema):
     return result
 
 
+def count_fields():
+    count = {"type": "integer", "minimum": 0}
+    body = _object({"face_count": count, "edge_count": count})
+    fields = {
+        "bodies": _array(body, 1, MAX_BODIES),
+        "body_count": {"type": "integer", "minimum": 1, "maximum": MAX_BODIES},
+        "face_count": count, "edge_count": count,
+        "count_checks": _object({
+            "limit": {"type": "integer", "const": MAX_MEMBERS},
+            "list_faces": {"type": "boolean"}, "list_edges": {"type": "boolean"},
+            "surfaces": {"type": "boolean"},
+        }),
+        "observation": _OBSERVATION,
+    }
+    return fields, ("document", *fields)
+
+
+def count_summary(bodies):
+    faces = sum(row["face_count"] for row in bodies)
+    edges = sum(row["edge_count"] for row in bodies)
+    return dict(bodies=bodies, body_count=len(bodies), face_count=faces, edge_count=edges,
+                count_checks=dict(limit=MAX_MEMBERS,
+                                  list_faces=len(bodies) == 1 and 0 < faces <= MAX_MEMBERS,
+                                  list_edges=len(bodies) == 1 and 0 < edges <= MAX_MEMBERS,
+                                  surfaces=faces <= MAX_MEMBERS and all(row["face_count"] for row in bodies)))
+
+
+def validate_counts(result):
+    if not result["ok"]:
+        if any(k in result for k in ("bodies", "body_count", "face_count", "edge_count", "count_checks")):
+            raise ValueError("failed count published partial data")
+        return
+    state = result["observation"]["before"]
+    document = result["document"]
+    if (state != result["observation"]["after"] or state["editing"] or not state["configuration"].strip()
+            or document["type"] != 1 or document["modified"] != state["modified"]
+            or document["update_stamp"] != state["update_stamp"]):
+        raise ValueError("inconsistent count observation state")
+    if any(result[k] != v for k, v in count_summary(result["bodies"]).items()):
+        raise ValueError("inconsistent topology counts or limits")
+
+
 def surface_fields():
     body = _object({"faces": _array(_descriptor(_FACE), 1, MAX_MEMBERS)})
     fields = {

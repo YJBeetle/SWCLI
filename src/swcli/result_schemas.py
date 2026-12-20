@@ -2288,6 +2288,7 @@ _RESULT_FIELDS.update(reference_result_fields(_ENTITY, _OBSERVATION))
 from . import assembly_reference_contracts, multibody_reference_contracts
 
 _RESULT_FIELDS.update(multibody_reference_contracts.result_fields())
+_RESULT_FIELDS["entity.counts"] = multibody_reference_contracts.count_fields()
 _RESULT_FIELDS["entity.surfaces"] = multibody_reference_contracts.surface_fields()
 _RESULT_FIELDS["entity.closest-points"] = multibody_reference_contracts.closest_fields()
 _RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
@@ -3064,7 +3065,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             }
             for kind, file_format in ((1, "SLDPRT"), (2, "SLDASM"), (3, "SLDDRW"))
         ]
-    if name in ("feature.list", "feature.inspect", "entity.list", "entity.inspect", "entity.surfaces", "entity.closest-points"):
+    if name in ("feature.list", "feature.inspect", "entity.list", "entity.inspect", "entity.counts", "entity.surfaces", "entity.closest-points"):
         schema["then"]["properties"] = {
             "observation": {
                 "required": ["after"],
@@ -5144,6 +5145,11 @@ def validate_operation_result(name: str, result: Any) -> None:
             sample_comparison.validate_result(result)
         except (KeyError, ValueError, TypeError, OverflowError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name == "entity.counts":
+        try:
+            multibody_reference_contracts.validate_counts(result)
+        except ValueError as exc:
+            raise OperationResultInvalid(str(exc)) from exc
     if name in ("entity.surfaces", "entity.closest-points"):
         try:
             multibody_reference_contracts.validate_surfaces(result)

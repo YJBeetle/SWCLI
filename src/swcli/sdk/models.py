@@ -8334,6 +8334,39 @@ class SketchPlaneInspectResult(_SketchPlaneInspectResultRequired, total=False):
     radius_mm: Literal[5]
 
 
+EntityCountsParameters = DocumentLineFontParameters
+
+
+class EntityCountsResultBodiesItem(TypedDict):
+    face_count: int
+    edge_count: int
+
+
+class EntityCountsResultCountChecks(TypedDict):
+    limit: Literal[64]
+    list_faces: bool
+    list_edges: bool
+    surfaces: bool
+
+
+class _EntityCountsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['entity.counts']
+
+
+class EntityCountsResult(_EntityCountsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    bodies: List[EntityCountsResultBodiesItem]
+    body_count: int
+    face_count: int
+    edge_count: int
+    count_checks: EntityCountsResultCountChecks
+    observation: FeatureListResultObservation
+
+
 EntitySurfacesParameters = DocumentLineFontParameters
 
 
