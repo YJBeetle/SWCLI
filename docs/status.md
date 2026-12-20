@@ -4,7 +4,7 @@
 
 ## v0.5.0 · 装配运动分析
 
-[双端沉孔](verification/mixed-contours.md#双端沉孔)已接入 `sketch.circle-on-face`。Windows 宿主在同一零件两端按注册面建圆并定深切除，独立重开后核对孔肩、轴线和体积。[横向交叉孔](verification/mixed-contours.md#横向交叉孔)已用公开操作完成双向切除、保存与独立只读重开。[轮毂外圆倒角](verification/mixed-contours.md#轮毂外圆倒角)已接入 `feature.chamfer`，限定该轮毂上端外圆 2 mm 等距倒角。Windows 宿主验证保存及独立重开，客户端仅回放。下一步验证纯公开客户端完整建模流程。
+[双端沉孔](verification/mixed-contours.md#双端沉孔)已接入 `sketch.circle-on-face`。Windows 宿主在同一零件两端按注册面建圆并定深切除，独立重开后核对孔肩、轴线和体积。[横向交叉孔](verification/mixed-contours.md#横向交叉孔)已用公开操作完成双向切除、保存与独立只读重开。[轮毂外圆倒角](verification/mixed-contours.md#轮毂外圆倒角)已接入 `feature.chamfer`，限定该轮毂上端外圆 2 mm 等距倒角。[公开 SDK 完整轮毂流程](verification/mixed-contours.md#公开-sdk-完整轮毂流程)已在两个独立 Windows 宿主通过，写入 26 次请求、只读重开 8 次。CLI、MCP 尚未分别完成整件原生建模，孔距联动仍需单独验证。
 
 [偏心双实体](verification/assembly-motion.md#偏心双实体)已开放开发版 `assembly.scan-solids`。两份不同尺寸的单实体零件已在 Windows 实测正反扫描和初相位变化。只测 0° 和 360° 会漏掉 180° 的 108 mm³ 交叠。每件最多 128 面，128 面台阶件与 6 面长方体的三点扫描实测约 11.32 秒，仅报告离散交叠，不推断连续间隙。
 

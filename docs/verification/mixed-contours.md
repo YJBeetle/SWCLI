@@ -486,4 +486,26 @@ swcli feature chamfer e-abc123 --distance-mm 2 --document d-abc123 --if-update-s
 
 首轮误判两个孔肩的外法向，写前拒绝。修正后，在新件上拒绝下端外圆和 2.54 mm 宽度，均未尝试倒角。上端等距 2 mm 成功，重建后单实体 11 面，体积 1718.641606 mm³，保存无错误或警告。首次只读验证因脚本误调用字典中断，未重做写入。新进程只读重开同一保存件，复核两圆边、四个平面、六个圆柱面及圆锥面，原件哈希未变。限定圆锥面在半径 6.25、7、7.75 mm 处各取四个正交方向，12 点距离均小于 0.000001 mm，横孔 8 个采样点仍通过。
 
-用 `python scripts/ci/check_hub_chamfer.py <证据目录>` 复核 hubpublic0502 和 hubpublicread0502。Windows 原生验证走宿主操作分发，CLI 子进程、SDK 和 MCP stdio 使用倒角原始结果做本地回放，尚未各自直连 CAD 完成整件。
+用 `python scripts/ci/check_hub_chamfer.py <证据目录>` 复核 hubpublic0502 和 hubpublicread0502。Windows 原生验证走宿主操作分发，CLI 子进程、SDK 和 MCP stdio 使用倒角原始结果做本地回放，该轮尚未各自直连 CAD 完成整件。
+
+### 公开 SDK 完整轮毂流程
+
+[verify_hub_sdk.py](../../scripts/ci/verify_hub_sdk.py) 在 Windows 上通过公开的 `swcli.sdk.Client` 连接真实守护进程。调用端不访问 COM、宿主内部对象或注册表。监督程序负责启动独占守护进程及核对退出。两个阶段使用不同的空闲宿主，访问同一台机器上的同一份文件。指定的输出目录必须存在，写入阶段拒绝已有文件。失败时保留现场供监督程序处理，不自动重试写入或丢弃文档。
+
+在已安装开发版 SDK 的 Windows 环境中，先对独占的空宿主执行以下 PowerShell 命令。`$WriterEndpoint` 和 `$ReaderEndpoint` 分别指向两轮守护进程，`$NewPart` 是新零件的绝对路径。
+
+```powershell
+$Digest = python scripts/ci/verify_hub_sdk.py --endpoint $WriterEndpoint --create $NewPart
+if ($LASTEXITCODE -ne 0) { throw "Hub creation failed" }
+```
+
+关闭第一轮宿主，启动独立空宿主后执行第二轮。
+
+```powershell
+python scripts/ci/verify_hub_sdk.py --endpoint $ReaderEndpoint --read-sha256 $Digest $NewPart
+if ($LASTEXITCODE -ne 0) { throw "Hub verification failed" }
+```
+
+- 写入 26 次请求。从空白零件获取租约，拉伸主体、打中心孔、按新枚举的两端面各建一次圆并定深切除，用 Top 面两次反向切除打横孔，重新枚举边并倒角。更新戳从 140 到 160。每次沿用回执中的实际戳，允许草图操作后戳保持不变。测量后另存、正常关闭并确认文档列表为空。
+- 独立重开 8 次请求。打开前核对 SHA-256，确认 resolved、只读、非 view-only。重开后仍是单实体 11 面，体积 1718.641606130391 mm³，轴向和横向孔的位置、半径及孔肩符合预期。两轮均在指定圆锥面采样 12 点，在横孔采样 8 点。关闭后文件摘要与写入阶段相同。两轮 CAD、工作进程和任务退出码均为 0，无强制退出。
+- 用 `python scripts/ci/check_hub_sdk.py <证据目录>` 复核 hubsdk0501 和 hubsdkread0501 两份归档。验证限定于本节的合成件与原生 SDK 链路。未验证参数化孔距调整、任意尺寸的轮毂倒角或 CLI、MCP 各自完整建模。
