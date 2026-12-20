@@ -1,8 +1,13 @@
 import math
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase, mock
 
 from swcli.hosts import windows_assembly_motion as motion
+from swcli.hosts import windows_assembly_target_observation as targets
+from swcli.hosts import windows_multibody_references as references
 from swcli.hosts.windows_assembly_target_observation import AssemblyTargetObservationError
 from swcli.volume_diff import transform_point
 
@@ -158,3 +163,106 @@ class MotionHostTests(TestCase):
                          dict(fixed_component=None), dict(moving_component=None)):
             with self.subTest(override=override), self.assertRaises(AssemblyTargetObservationError):
                 motion.scan_solids(None, object(), object(), [0], **dict(args, **override))
+
+    def test_solid_scan_counts_every_face_once_per_observation(self):
+        for count in (64, 65, 128, 129):
+            with self.subTest(count=count):
+                error, bodies, identity, sample = self.solid_scan_at_limit(count)
+                if count > 128:
+                    self.assertIsInstance(error, AssemblyTargetObservationError)
+                    self.assertIn("exceeds limit", str(error))
+                    sample.assert_not_called()
+                else:
+                    self.assertIsNone(error)
+                    for body in bodies:
+                        self.assertEqual(body.GetFaces.call_count, 2)
+                    self.assertEqual(sample.call_count, 2)
+                    # Every face is compared to each preceding face in both observations,
+                    # and to every face in the second census, for both source parts.
+                    face_comparisons = sum(
+                        hasattr(a, "GetBody") and hasattr(b, "GetBody") for a, b in
+                        (call.args for call in identity.call_args_list)
+                    )
+                    self.assertEqual(face_comparisons, 4 * count**2 - 2 * count)
+
+    def test_solid_scan_rejects_invalid_native_census(self):
+        for fault in ("duplicate", "missing", "foreign", "replaced"):
+            with self.subTest(fault=fault):
+                error, _, _, sample = self.solid_scan_at_limit(65, fault)
+                self.assertIsInstance(error, (AssemblyTargetObservationError,
+                                              references.PersistentReferenceTopologyChanged))
+                if fault == "replaced":
+                    self.assertIn("absent or ambiguous", str(error))
+                else:
+                    sample.assert_not_called()
+
+    def solid_scan_at_limit(self, count, fault=None):
+        with TemporaryDirectory() as folder:
+            assembly = SimpleNamespace(state={"update_stamp": 7})
+            identity = mock.Mock(side_effect=lambda a, b: int(a is b))
+            app = SimpleNamespace(IsSame=identity, GetModeler=SimpleNamespace(_FlagAsMethod=lambda _: None))
+            documents, bodies = [], []
+            for index, item in enumerate(self.pair):
+                path = Path(folder) / f"source-{index}.SLDPRT"
+                path.write_bytes(b"part fixture")
+                state = dict(path=str(path), configuration="Default", update_stamp=12 + index)
+                body, mapped = self.body(False), self.body(False)
+                for solid in (body, mapped):
+                    faces = [SimpleNamespace(GetBody=solid) for _ in range(count)]
+                    solid.GetFaceCount = count
+                    solid.GetFaces = mock.Mock(spec=[], return_value=tuple(faces))
+                if index == 0:
+                    faces = body.GetFaces.return_value
+                    if fault == "duplicate":
+                        body.GetFaces.return_value = (*faces[:-1], faces[0])
+                    elif fault == "missing":
+                        body.GetFaces.return_value = faces[:-1]
+                    elif fault == "foreign":
+                        faces[0].GetBody = mapped
+                    elif fault == "replaced":
+                        body.GetFaces.side_effect = [faces, (*faces[:-1], SimpleNamespace(GetBody=body))]
+                source = SimpleNamespace(state=state, GetType=1,
+                                         GetBodies2=lambda kind, _, body=body: (body,) if kind == 0 else None)
+                documents.append(source)
+                bodies.extend((body, mapped))
+                item.native.Name2 = f"part-{index}"
+                item.native.IsVirtual = False
+                item.native.GetSuppression2 = 2
+                item.native.IsFixed = index == 0
+                item.native.GetModelDoc2 = source
+                item.native.GetPathName = str(path)
+                item.native.ReferencedConfiguration = state["configuration"]
+                item.facts.update(name=item.native.Name2, state=state, reference_sha256="fixture")
+
+                def get_bodies(kind, info, mapped=mapped):
+                    info.value = (1,)
+                    return (mapped,)
+
+                item.native.GetBodies3 = get_bodies
+
+            modules = {"pythoncom": SimpleNamespace(VT_BYREF=16384, VT_VARIANT=12),
+                       "win32com.client": SimpleNamespace(VARIANT=lambda _, value: SimpleNamespace(value=value))}
+            with mock.patch.dict(sys.modules, modules), \
+                 mock.patch.object(motion, "require_clean_readonly", side_effect=lambda doc: doc.state), \
+                 mock.patch.object(targets, "require_clean_readonly", side_effect=lambda doc: doc.state), \
+                 mock.patch.object(motion.pose, "require_active_assembly"), \
+                 mock.patch.object(motion.pose.mates, "_require_idle_edit"), \
+                 mock.patch.object(motion.pose, "_named_pair", return_value=self.pair), \
+                 mock.patch.object(motion.pose, "_check_refs"), \
+                 mock.patch.object(motion, "_sample", return_value=[]) as sample:
+                error = None
+                try:
+                    motion.scan_solids(app, assembly, documents[0], [0, 1], stamp=7, part_stamp=12,
+                                       moving_part=documents[1], moving_stamp=13,
+                                       fixed_component="part-0", moving_component="part-1")
+                except (AssemblyTargetObservationError, references.PersistentReferenceTopologyChanged) as exc:
+                    error = exc
+            return error, bodies, identity, sample
+
+    def test_default_topology_census_still_rejects_65_faces(self):
+        self.source.GetFaceCount = 65
+        self.source.GetFaces = mock.Mock()
+        source = SimpleNamespace(GetBodies2=lambda kind, _: (self.source,) if kind == 0 else None)
+        with self.assertRaisesRegex(references.PersistentReferenceUnsupportedScope, "Face census"):
+            references.observe_census(None, source, faces_only=True)
+        self.source.GetFaces.assert_not_called()

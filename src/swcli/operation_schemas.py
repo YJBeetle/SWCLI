@@ -1552,7 +1552,7 @@ OPERATION_CATALOG[motion_contract.OP] = _operation(
 OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
     motion_contract.SOLIDS, {**motion_contract.PARAMETERS, **motion_contract.SOLID_OPTIONS},
     required=motion_contract.SOLID_REQUIRED, document_id="required", expected_update_stamp="required",
-    description="Sample overlap volumes of temporary copies of two unmated named solids (1 solid, up to 64 faces "
+    description="Sample overlap volumes of temporary copies of two unmated named solids (1 solid, up to 128 faces "
                 "per part). Open both distinct sources and assembly clean, resolved and read-only. part_document_id "
                 "binds fixed. Rotate moving copy about assembly axis and pivot in mm, optionally couple fixed by "
                 "signed ratio. Discrete overlap only, no clearance or mate solving.",

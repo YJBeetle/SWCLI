@@ -3,14 +3,15 @@ import math
 from pathlib import Path
 
 from ..assembly_motion import scan
-from ..multibody_reference_contracts import MAX_MEMBERS
 from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
 from . import windows_volume_diff as volume
 from .native_trace import native_call
 from .windows import _com_value
 from .windows_assembly_target_observation import require, require_clean_readonly
-from .windows_multibody_references import confirm_census, observe_census
+from .windows_multibody_references import confirm_census, confirm_enumerated_solid_faces, observe_census
+
+_SOLID_SCAN_MAX_FACES = 128
 
 
 def _placed(census, mass, component):
@@ -116,18 +117,24 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
             pair = pose._named_pair(*args, [fixed_component, moving_component], moving_source=binding)
         else:
             pair = pose._pair(*args, ["cylinder-1", "cylinder-2"], False)
-        for item in pair:
+        censuses = []
+        for index, item in enumerate(pair):
             if cylinders:
                 pose._cylinder(app, item.native, item.facts["name"])
             else:
-                pose._component_inputs(app, item.native, item.facts["name"], MAX_MEMBERS)
-        return pair
+                inputs = pose._component_inputs(app, item.native, item.facts["name"], _SOLID_SCAN_MAX_FACES)
+                source = (part, moving_part)[index]
+                require(inputs["state"] == before[index + 1] and pose.mates.same(app, inputs["source"], source),
+                        "component source changed during census")
+                censuses.append(confirm_enumerated_solid_faces(app, inputs["source_body"], inputs["source_faces"]))
+        return pair, censuses
 
-    pair = instances()
+    pair, censuses = instances()
     refs = pose._check_refs(app, document, pair)
     sources = []
-    for doc in (part,) if moving_part is None else (part, moving_part):
-        census = observe_census(app, doc, faces_only=True)
+    documents = (part,) if moving_part is None else (part, moving_part)
+    for index, doc in enumerate(documents):
+        census = observe_census(app, doc, faces_only=True) if cylinders else censuses[index]
         require(len(census) == 1, "expected one solid")
         mass = volume._mass(census[0].body, False)
         if cylinders:
@@ -162,13 +169,13 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
             report.update(gaps=ordered, min_gap_index=min(range(len(ordered)), key=lambda i: ordered[i]["gap_mm"]))
         return report
     finally:
-        late = instances()
+        late, late_censuses = instances()
         pose._check_refs(app, document, late, previous=refs)
         for old, current in zip(pair, late):
             require(old.facts == current.facts and pose.mates.same(app, old.native, current.native),
                     "component changed during motion scan")
-        for doc, census, mass in sources:
-            after = observe_census(app, doc, faces_only=True)
+        for index, (doc, census, mass) in enumerate(sources):
+            after = observe_census(app, doc, faces_only=True) if cylinders else late_censuses[index]
             confirm_census(app, census, after)
             volume._verify(volume._mass(after[0].body, False), mass)
         require(state() == before, "motion input drift")

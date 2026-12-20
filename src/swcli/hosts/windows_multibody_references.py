@@ -53,12 +53,22 @@ def _members(app, body, kind, remaining):
     members = _sequence(_com_value(body, f"Get{kind}s"), f"Get{kind}s")
     if len(members) != count:
         raise PersistentReferenceTopologyChanged(f"incomplete native {kind} census")
+    _confirm_members(app, body, kind, members)
+    return members
+
+
+def _confirm_members(app, body, kind, members):
     for index, member in enumerate(members):
         if not _identical(app, body, _com_value(member, "GetBody")):
             raise PersistentReferenceTopologyChanged(f"native {kind} belongs to another body")
         if any(_identical(app, member, preceding) for preceding in members[:index]):
             raise PersistentReferenceTopologyChanged(f"repeated native {kind} in the census")
-    return members
+
+
+def confirm_enumerated_solid_faces(app, body, faces):
+    """Reuse an already bounded, complete single-solid face enumeration."""
+    _confirm_members(app, body, "Face", faces)
+    return [BodyCensus(body, faces, ())]
 
 
 def observe_census(app, document, *, faces_only=False):
