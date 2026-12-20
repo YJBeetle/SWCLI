@@ -1,6 +1,6 @@
 # 法兰倒角独立只读重开
 
-[读回探针](../../scripts/ci/probe_flange_reopen.py)复用[单圆边探针](flange-chamfer-probe.md)的宿主和几何检查。仅适用于原生 SOLIDWORKS 2025 SP5 的独占 STA。此处仅完成离线验证。
+[读回探针](../../scripts/ci/probe_flange_reopen.py)复用[单圆边探针](flange-chamfer-probe.md)的宿主和几何检查。仅适用于原生 SOLIDWORKS 2025 SP5 的独占 STA。已执行独立副本原生试验。
 
 ## 保存与交接
 
@@ -24,3 +24,7 @@ source 为未倒角原件绝对路径，path 为当前只读打开的倒角件�
 - 成功返回 ok 为 true、cleanup_errors 为空，附 before、after、settings、volume_mm3、source_sha256 和 copy_sha256。公开倒角合同未变。
 
 离线检查使用 `PYTHONPATH=src:tests python -m unittest test_flange_reopen test_flange_chamfer_probe test_flanged_hub_sdk test_disk_grid_sdk test_hub_sdk test_grid_sdk test_hub_pitch_sdk test_hub_orthogonal_sdk`。
+
+## 实测
+
+自有副本倒角后单次 Save3 成功，错误和警告均为 0，修改标志清除。保存件 SHA256 为 `a17ebd842e6253c286fe9afaa3cfbacdd053964c45786e624934f680bdd1009b`。独立实例只读重开同字节副本，更新戳 247，重建标志 0，体积 4157.027332 mm³。两侧距离实测均为 2 mm，EqualDistance 原值为 false。锥面身份、孔系及前后状态通过，两进程正常退出。保存前外层复核了文档数量、路径及修改状态，配置、更新戳和选择状态沿用探针末次检查，未在调用 Save3 前逐项重读。
