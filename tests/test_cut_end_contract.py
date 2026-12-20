@@ -47,6 +47,8 @@ def success(name, offset=2):
                mutation=dict(selection_access_attempted=True, setter_attempted=write,
                              commit_attempted=write, committed=write, may_have_changed=True),
                cleanup_errors=[])
+    if not write:
+        row["document"]["update_stamp"] = row["final_update_stamp"] = 122
     if write:
         row.update(before_geometry=geometry(0), rebuilt=True, previous_end_condition="through-all")
     return row
@@ -89,12 +91,20 @@ class CutEndContractTests(unittest.TestCase):
     def test_invalid_original_references(self):
         too_long = base64.b64encode(b"x" * 65537).decode("ascii")
         for refs in ({"cut": "Y3V0"}, dict(REFS, extra="AAAA"), dict(REFS, cut="****"),
-                     dict(REFS, face="Zh=="), dict(REFS, cut=too_long)):
+                     dict(REFS, face="Zh=="), dict(REFS, face=REFS["cut"]), dict(REFS, cut=too_long)):
             with self.assertRaises(ValueError):
                 validate_operation_request(VERIFY, dict(parameters(VERIFY), references=refs), **CONTEXT)
             for name in (EDIT, VERIFY):
                 with self.assertRaises(OperationResultInvalid):
                     validate_operation_result(name, dict(success(name), references=refs))
+
+    def test_update_stamp_matches_native_access_sequence(self):
+        for name, stamps in ((EDIT, (121, 122, 123, 124.0)), (VERIFY, (121, 122.0, 123, 124))):
+            for stamp in stamps:
+                row = success(name)
+                row["document"]["update_stamp"] = row["final_update_stamp"] = stamp
+                with self.subTest(stamp=stamp, name=name), self.assertRaises(OperationResultInvalid):
+                    validate_operation_result(name, row)
 
     def test_forged_success(self):
         for name in (EDIT, VERIFY):
@@ -163,3 +173,14 @@ class CutEndContractTests(unittest.TestCase):
             reply["result"]["identity_verified"] = False
             with patch("swcli.sdk.client.call_daemon", return_value=reply), self.assertRaises(ProtocolError):
                 method(**params, **CONTEXT, request_id="cut-request")
+
+    def test_bind_reply_to_caller_and_both_original_targets(self):
+        client = Client(session_id="cut-test")
+        for key, value in (("feature_id", "f-zyxwvu"), ("face_id", "e-zyxwvu"), ("session_id", "other"),
+                           ("initial_update_stamp", 119), ("references", dict(REFS, face="bmV3")),
+                           ("document", dict(success(VERIFY)["document"], document_id="d-xyz234"))):
+            row = success(VERIFY)
+            row[key] = value
+            with self.subTest(key=key), patch("swcli.sdk.client.call_daemon", return_value=wire(row)):
+                with self.assertRaises(ProtocolError):
+                    client.feature.verify_cut_end(**parameters(VERIFY), **CONTEXT, request_id="cut-request")

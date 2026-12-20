@@ -756,6 +756,18 @@ the result's `depth_mm` and verified depth/tolerance are `null`. Inspect the
 native end condition and actual before/after geometry; `feature.set-depth`
 remains blind-only.
 
+For a clean saved single-configuration rectangular plate with a final
+through-all circular cut, use `feature set-cut-end CUT --face-id BACK_FACE
+--offset-mm 2` for 2 mm of material at the back or pass 0 to terminate on
+the back face. Confirm the current +Z back face and supply the session,
+document, expected stamp and lease. Check `geometry.depth_mm` for the actual
+hole depth. Save explicitly only after success. Retain both entries of the
+returned `references` JSON. To verify after reopening, rediscover both IDs
+and use `feature verify-cut-end CUT --face-id BACK_FACE --expected-offset-mm 2
+--references "$REFS"` with fresh context. Selection access changes the stamp
+even in read-only mode. Rediscover entity IDs before continuing. Never replay
+the write on a possibly modified document.
+
 
 ### Observe features and edit depth
 

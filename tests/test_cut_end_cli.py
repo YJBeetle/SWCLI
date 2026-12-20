@@ -49,7 +49,7 @@ class CutEndCliTests(unittest.TestCase):
     def test_invalid_offsets(self):
         for command in (SET, VERIFY):
             index = command.index("--offset-mm" if command == SET else "--expected-offset-mm") + 1
-            for offset in ("-1", "nan", "inf", "1e999"):
+            for offset in ("-1", "nan", "inf", "1e999", "1e-400", "-1e-400", "1e-5"):
                 self.reject(command[:index] + [offset] + command[index + 1:])
 
     def test_reject_ambiguous_or_incomplete_references(self):
@@ -57,6 +57,24 @@ class CutEndCliTests(unittest.TestCase):
                     '{"cut":"a","face":"b","other":"c"}', '{"cut":"","face":"b"}',
                     '{"cut":NaN,"face":"b"}', '{"cut":"a","face":false}'):
             self.reject(VERIFY[:-1] + [raw])
+
+    def test_rejected_reply_does_not_echo_raw_references(self):
+        from unittest.mock import patch
+        from swcli import PROTOCOL_VERSION
+        from swcli.cli import main
+        payload = dict(api_version=PROTOCOL_VERSION, request_id="cut-id", duration_ms=1, success=False,
+                       error=dict(code="Error", message="failed"),
+                       result=dict(ok=False, action="feature.set-cut-end", references=REFS,
+                                   error=dict(type="Error", message="failed"),
+                                   mutation=dict(selection_access_attempted=False, setter_attempted=False,
+                                                 commit_attempted=False, committed=False, may_have_changed=False),
+                                   cleanup_errors=[]))
+        with patch("swcli.cli.call_daemon", return_value=payload) as daemon, redirect_stdout(StringIO()) as out:
+            self.assertEqual(main(["--request-id", "cut-id", "feature", *SET]), 1)
+        daemon.assert_called_once()
+        self.assertIn("invalid cut end result", out.getvalue())
+        for token in REFS.values():
+            self.assertNotIn(token, out.getvalue())
 
     def test_render_and_reuse_references(self):
         for command in (SET, VERIFY):

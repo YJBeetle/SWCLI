@@ -103,16 +103,24 @@ def _feature_references(text):
 
 def _cut_end_references(text):
     refs = _feature_references(text)
-    if set(refs) != {"cut", "face"} or not all(isinstance(v, str) and v.strip() for v in refs.values()):
-        raise argparse.ArgumentTypeError("expected original cut and face reference strings")
+    from .cut_end import decode_references
+    try:
+        decode_references(refs)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
     return refs
 
 
 def _cut_end_offset(text):
-    value = float(text)
-    if not isfinite(value) or value < 0:
-        raise argparse.ArgumentTypeError("expected a finite nonnegative offset in mm")
-    return value
+    from decimal import Decimal, InvalidOperation
+    from .cut_end import check_offset
+    try:
+        value = float(text)
+        if value == 0 and not Decimal(text).is_zero():
+            raise ValueError("nonzero offset underflowed to zero")
+        return check_offset(value)
+    except (ValueError, InvalidOperation) as exc:
+        raise argparse.ArgumentTypeError("expected zero or a finite offset greater than 0.00001 mm") from exc
 
 
 def _scan_json(text):

@@ -3660,6 +3660,91 @@ class FeatureSetFilletRadiusResult(_FeatureSetFilletRadiusResultRequired, total=
     after: FeatureSetFilletRadiusResultBefore
 
 
+class FeatureSetCutEndParameters(TypedDict):
+    feature_id: str
+    face_id: str
+    offset_mm: float
+
+
+class FeatureSetCutEndResultReferences(TypedDict):
+    cut: str
+    face: str
+
+
+class FeatureSetCutEndResultGeometry(TypedDict):
+    width_mm: float
+    height_mm: float
+    thickness_mm: float
+    radius_mm: float
+    depth_mm: float
+    volume_mm3: float
+    surface_area_mm2: float
+    center_mm: List[float]
+    face_count: Literal[7, 8]
+
+
+class _FeatureSetCutEndResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.set-cut-end']
+    mutation: FeatureSetFilletRadiusResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureSetCutEndResult(_FeatureSetCutEndResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature_id: str
+    face_id: str
+    offset_mm: float
+    references: FeatureSetCutEndResultReferences
+    end_condition: Literal['offset-from-face']
+    native_end_condition: Literal[5]
+    reference_type: Literal[3]
+    geometry: FeatureSetCutEndResultGeometry
+    initial_update_stamp: int
+    final_update_stamp: int
+    identity_verified: bool
+    selection_released: bool
+    before_geometry: FeatureSetCutEndResultGeometry
+    rebuilt: bool
+    previous_end_condition: Literal['through-all']
+
+
+class FeatureVerifyCutEndParameters(TypedDict):
+    feature_id: str
+    face_id: str
+    expected_offset_mm: float
+    references: FeatureSetCutEndResultReferences
+
+
+class _FeatureVerifyCutEndResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.verify-cut-end']
+    mutation: FeatureSetFilletRadiusResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureVerifyCutEndResult(_FeatureVerifyCutEndResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature_id: str
+    face_id: str
+    offset_mm: float
+    references: FeatureSetCutEndResultReferences
+    end_condition: Literal['offset-from-face']
+    native_end_condition: Literal[5]
+    reference_type: Literal[3]
+    geometry: FeatureSetCutEndResultGeometry
+    initial_update_stamp: int
+    final_update_stamp: int
+    identity_verified: bool
+    selection_released: bool
+
+
 class FeatureSetDepthParameters(TypedDict):
     feature_id: str
     depth_mm: float

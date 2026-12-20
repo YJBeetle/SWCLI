@@ -9,7 +9,7 @@ from math import isfinite
 from re import fullmatch, search
 from typing import Any, Dict, Optional
 
-from . import circle_position, simple_hole, fillet_radius_contract
+from . import circle_position, simple_hole, fillet_radius_contract, cut_end
 from . import sweep_cut
 from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
@@ -839,6 +839,21 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         required=("feature_id", "radius_mm"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description=fillet_radius_contract.DESCRIPTION,
+    ),
+    cut_end.EDIT: _operation(
+        cut_end.EDIT, dict(feature_id=cut_end.FEATURE, face_id=cut_end.FACE, offset_mm=cut_end.OFFSET),
+        required=("feature_id", "face_id", "offset_mm"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Change one through-all circular cut in a saved, clean rectangular plate to offset from its +Z "
+                    "back face. Zero ends on that face. Positive mm leave material. Changes stamp, no save. Windows 33.5.0.",
+    ),
+    cut_end.VERIFY: _operation(
+        cut_end.VERIFY, dict(feature_id=cut_end.FEATURE, face_id=cut_end.FACE,
+                             expected_offset_mm=cut_end.OFFSET, references=cut_end.REFERENCES),
+        required=("feature_id", "face_id", "expected_offset_mm", "references"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Check a saved offset cut against the original cut and +Z face references on a clean part. "
+                    "Selection access advances the stamp and retires entity IDs. No setter or save. Windows 33.5.0.",
     ),
     "feature.set-depth": _operation(
         "feature.set-depth",
@@ -1732,6 +1747,8 @@ def validate_operation_request(
         raise ValueError(f"{operation} requires {', '.join(missing)}")
     if operation == "feature.fillet" and parameters.get("include_references") and parameters["radius_mm"] != 2:
         raise ValueError("fillet reference capture requires a 2 mm source")
+    if operation in cut_end.OPERATIONS:
+        cut_end.validate_parameters(operation, parameters)
     if operation == fillet_radius_contract.OPERATION and ("references" in parameters or "reopen_sha256" in parameters):
         if "expected_radius_mm" not in parameters or type(parameters.get("reopen_sha256")) is not str or len(parameters["reopen_sha256"]) != 64:
             raise ValueError("reopening requires the saved SHA-256 and expected radius")
@@ -1745,7 +1762,7 @@ def validate_operation_request(
             if "references" in parameters:
                 linear_pattern_edit.decode_references(parameters["references"])
     if (operation == "feature.fillet" and parameters.get("include_references")) or operation in (
-        *parametric_edits.OPERATIONS, parametric_edits.PREVIEW, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
+        *cut_end.OPERATIONS, *parametric_edits.OPERATIONS, parametric_edits.PREVIEW, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.set-pitch",

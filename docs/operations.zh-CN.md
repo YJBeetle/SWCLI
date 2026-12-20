@@ -1,6 +1,6 @@
 # SWCLI 开发版操作盘点
 
-新增参数化编辑与核验仅在开发分支提供。历史统计基线 [8a94c1e4](https://github.com/YJBeetle/SWCLI/tree/8a94c1e4b3d63f21d64731429fa7d4ae84ea7a0d)，目标为 SOLIDWORKS 2025。按 [操作目录](../src/swcli/operation_schemas.py)的唯一操作名统计。客户端本地命令（升级、离线计划、预览等）不单独累计。
+以下统计当前开发版的公开操作，与已发布版本可能不同。历史统计基线 [8a94c1e4](https://github.com/YJBeetle/SWCLI/tree/8a94c1e4b3d63f21d64731429fa7d4ae84ea7a0d)，目标为 SOLIDWORKS 2025。按 [操作目录](../src/swcli/operation_schemas.py)的唯一操作名统计。客户端本地命令（升级、离线计划、预览等）不单独累计。
 
 ## 先看结论
 
@@ -12,16 +12,16 @@
 | document | 15 | 25 | 29 | 0 | 69 |
 | drawing | 1 | 16 | 11 | 1 | 29 |
 | entity | 0 | 0 | 10 | 0 | 10 |
-| feature | 0 | 29 | 7 | 0 | 36 |
+| feature | 0 | 31 | 7 | 0 | 38 |
 | part | 0 | 1 | 0 | 0 | 1 |
 | plane | 0 | 1 | 3 | 0 | 4 |
 | sketch | 0 | 17 | 6 | 0 | 23 |
 | workspace | 7 | 0 | 1 | 0 | 8 |
-| 合计 | 25 | 96 | 85 | 1 | 207 |
+| 合计 | 25 | 98 | 85 | 1 | 209 |
 
 - 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
 - 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
-- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 207 项。195 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 209 项。197 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
 - [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
 - 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
 
@@ -211,6 +211,7 @@
 | `feature.revolve` | 限定 | 必必可 | 限定轮廓、构造轴与旋转角 | — | — |
 | `feature.revolve-cut` | 限定 | 必必必 | 已保存单圆柱、固定矩形和构造轴，切除 90° | — | SDK 创建保存 |
 | `feature.set-chamfer-width` | 限定 | 必必必 | 指定单边倒角 2→3 mm | — | — |
+| `feature.set-cut-end` | 限定 | 必必必 | 已保存的矩形板上，将单圆贯穿切除改为相对指定背面向内偏移，0 表示贴面 | — | 见[终止面](design/cut-end.md) |
 | `feature.set-depth` | 限定 | 可可可 | 指定双孔板 1→5 或 10 mm | CLI | — |
 | `feature.set-fillet-radius` | 限定 | 必必必 | 2 mm 单边圆角可改为 1.5、2.5 或 3 mm，可[重开后单次改径](design/fillet-radius-edit.md#重开后单次改径)，创建会话显式保存后可[继续改径](design/fillet-radius-edit.md#同一创建会话连续改径) | — | 三档宿主保存、独立重开核几何 |
 | `feature.set-mirror-seed-depth` | 限定 | 必必必 | 镜向种子深度 4 与 6 mm 间切换，逆向仍待补证 | — | SDK 4→6 重开几何 |
@@ -230,6 +231,7 @@
 | `feature.two-hole-plate` | 限定 | 必必必 | 受支持矩形双孔板 | — | — |
 | `feature.verify-shell-opening` | 限定 | 必必必 | 访问选择核验原开口并释放，更新戳可变化 | — | SDK 核验 |
 | `feature.weldment` | 限定 | 必必必 | 200 mm 路径及指定 AL CHANNEL 型材 | — | — |
+| `feature.verify-cut-end` | 限定 | 必必必 | 显式核对原切除及背面引用、偏移和真实孔深，临时选择访问会改变更新戳 | — | 见[终止面](design/cut-end.md) |
 
 ## part
 
