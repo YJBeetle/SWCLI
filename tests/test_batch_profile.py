@@ -223,6 +223,8 @@ class EditBatch(unittest.TestCase):
         for action in (lambda p: p[3]["parameters"]["profile_id"]["$ref"].update(step=1),
                        lambda p: p[1]["parameters"]["profile_id"]["$ref"]["point_mm"].update(x=1),
                        lambda p: p[2].update(expected_update_stamp=10),
+                       lambda p: p[2]["parameters"].update(material_profiles=1),
+                       lambda p: p[2]["parameters"].update(circle_relations=1.0),
                        lambda p: p[1]["parameters"].update(mode="create"),
                        lambda p: p[1]["parameters"].update(diameter_mm=1),
                        lambda p: p[1]["parameters"]["segment_ids"]["$ref"].update(count=True)):

@@ -57,8 +57,10 @@ def prepare_profile(steps: Sequence[BatchStep], ids: Sequence[str]) -> tuple[_Pr
         if (type(count) is not int or not 2 <= count <= 16 or edit.get("mode") != "set"
                 or _point(edit.pop("profile_id", None), 1) != point):
             raise ValueError("expected the same profile and 2-16 linked holes in set mode")
+        # Validate the supplied reinspection too. Mapping equality treats 1 as True.
+        refresh = MappingProxyType(dict(steps[2].parameters))
         items.extend([_Prepared(BatchStep(operations[1], MappingProxyType(edit)), ids[1], 0, point, count),
-                      _Prepared(BatchStep(operations[2], MappingProxyType(first)), ids[2], None, point)])
+                      _Prepared(BatchStep(operations[2], refresh), ids[2], None, point)])
     items.append(_Prepared(BatchStep(operations[-1], MappingProxyType(last)), ids[-1], len(steps) - 2))
     for item in items:
         schema = OPERATION_CATALOG[item.step.operation].parameters
