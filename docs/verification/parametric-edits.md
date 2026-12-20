@@ -14,6 +14,18 @@ swcli document set-variables --document "$doc" --lease "$lease" --if-update-stam
 
 仅接受 1 至 32 个不同名的数字字面量全局变量。旧表达式逐字匹配，包括空格。只改原本作用于所有配置的变量，拒绝外部链接、存在禁用方程或状态未知的模型。逐项核对前先预检全批。每次写前重新读方程、校验上下文，写后读回。强制重建和几何检查仅覆盖活动配置。对标准化区间内形如 `"span"*t` 的直接引用检查端点变化。尚未提供任意公式改写、单位换算或全部配置几何证明。
 
+### 从指定回退位置修改变量
+
+```json
+{"configuration":"P0B","scope":"all-configurations","restore_before_feature":"3D草图2","changes":[{"name":"span","expected":"\"span\" = 20","value":24}]}
+```
+
+可选字段 `restore_before_feature` 必须与当前首个已回退特征的唯一名称一致。它指定已存在的回退位置，不能用来选择新的位置。先核对变量、表达式和依赖，再临时移至末尾，重新读取特征树和曲线约束，编辑并强制重建。无论编辑是否成功，均在原文档和配置仍活动时尝试恢复，核对位置、特征顺序和压缩状态。若恢复失败，查看 `cleanup_errors`。恢复位置不会撤销已写入的变量。
+
+成功时 `parametric` 为末尾状态，后续请求须使用恢复后的 `document.update_stamp`。即使变量没有写入，移动过回退条也会记录 `attempted=true` 和 `may_have_changed=true`。若用户切换文档或配置，停止恢复并报告错误，不在另一文档上操作。操作不自动切换配置、解除压缩或保存。
+
+双配置副本实测（rolledvars01）由夹具事先在默认配置解除两条草图的压缩。P0B 下回退至第二条曲线之前，省略恢复位置、填错位置和提供过期表达式均被拒绝，更新戳保持 266。指定正确位置后 span 从 20 改到 24，末尾检查戳 284，恢复后为 285。夹具另行移至末尾并切换 P0B、默认、P0B，两条曲线末端 X 均为 24 mm。另一副本（rolledguard01）在回退条之后有固定端点，临时移到末尾后拒绝写入并恢复，方程和特征与原状态一致。两轮通过操作处理器执行，未保存，源和副本哈希不变，任务和 CAD 自然退出 0。两份记录随 `check_parametric_downstream.py` 回放。CLI、SDK 和 MCP 参数路由另有本地测试，未在三个入口分别重做原生写入。
+
 ### document.set-curve
 
 ```json
@@ -28,7 +40,7 @@ swcli document set-variables --document "$doc" --lease "$lease" --if-update-stam
 {"configuration":"P0B","before_feature":"3D草图2"}
 ```
 
-仅从指定的唯一特征之前临时移到末尾。强制重建并诊断，异常路径也尝试恢复，重新检查特征树。检查 `restored` 和 `cleanup_errors`。此操作会改变原生状态，返回的 parametric 对应末尾检查时刻，下一次操作使用恢复后 document.update_stamp。其余两项编辑要求回退条已在末尾。
+仅从指定的唯一特征之前临时移到末尾。强制重建并诊断，异常路径也尝试恢复，重新检查特征树。检查 `restored` 和 `cleanup_errors`。此操作会改变原生状态，返回的 parametric 对应末尾检查时刻，下一次操作使用恢复后 document.update_stamp。曲线编辑和未指定恢复位置的变量编辑要求回退条已在末尾。
 
 三项都不自动保存。写入后失败可能留下部分修改，请读取 attempted、may_have_changed、completed、cleanup_errors 并重新诊断。不要按旧计划自动重试。completed 仅表示已经完成的步骤，无法保证整批回滚。
 

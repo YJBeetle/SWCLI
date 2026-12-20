@@ -11,7 +11,7 @@ XYZ = {"type": "array", "items": TEXT, "minItems": 3, "maxItems": 3}
 CHANGE = {"type": "object", "properties": {"name": TEXT, "expected": TEXT, "value": {"type": "number"}},
           "required": ["name", "expected", "value"], "additionalProperties": False}
 FIELDS = {
-    VARIABLES: {"configuration": TEXT, "scope": {"type": "string", "enum": ["all-configurations"]},
+    VARIABLES: {"configuration": TEXT, "restore_before_feature": TEXT, "scope": {"type": "string", "enum": ["all-configurations"]},
                 "changes": {"type": "array", "items": CHANGE,
                             "minItems": 1, "maxItems": 32}},
     CURVE: {"configuration": TEXT, "sketch": TEXT,

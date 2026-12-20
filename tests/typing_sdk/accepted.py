@@ -167,3 +167,10 @@ def linear_pattern_float_input(client: Client, pitch: float) -> None:
         "feature_id": "f-aaaaaa", "entity_id": "e-bbbbbb", "pitch_mm": pitch, "total_instances": 3,
     }
     client.feature.linear_pattern(**params, document_id="d-aaaaaa", expected_update_stamp=144, lease_id="l-abcdefghjkmn")
+
+
+def edit_rolled_part(client: Client, document: str, lease: str, stamp: int) -> None:
+    client.document.set_variables(
+        configuration="P0B", scope="all-configurations", restore_before_feature="3D草图2",
+        changes=[{"name": "span", "expected": '"span" = 20', "value": 24}],
+        document_id=document, expected_update_stamp=stamp, lease_id=lease)

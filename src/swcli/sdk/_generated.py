@@ -935,12 +935,14 @@ class DocumentOperations:
         return cast("Response[models.DocumentDiagnoseResult]", self._client._execute('document.diagnose', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def set_variables(self, *, configuration: str, scope: Literal['all-configurations'], changes: List[models.DocumentSetVariablesParametersChangesItem], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentSetVariablesResult]:
+    def set_variables(self, *, configuration: str, scope: Literal['all-configurations'], changes: List[models.DocumentSetVariablesParametersChangesItem], restore_before_feature: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentSetVariablesResult]:
         """document.set-variables; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['configuration'] = configuration
         parameters['scope'] = scope
         parameters['changes'] = changes
+        if restore_before_feature is not UNSET:
+            parameters['restore_before_feature'] = restore_before_feature
         return cast("Response[models.DocumentSetVariablesResult]", self._client._execute('document.set-variables', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

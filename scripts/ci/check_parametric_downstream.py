@@ -8,6 +8,8 @@ from swcli.result_schemas import validate_operation_result
 
 
 ARCHIVES = {
+    "rolledvars01": "3d92db18badadd2ed7d0ed4cc37e93b71ee62417862bfbcbd14ab28eed32d2f6",
+    "rolledguard01": "bf3a65007877bf5efc243ee0d1d18a4b4a67cc8dd446c0aad43fe53c125bfb70",
     "cross01": "1fd5f912e3360a0abd718ed4127c89fb60b151eee06c2feeb4e191e2c12556c1",
     "downstream01": "b950e3260bf849b145a606b74ec0e646c0b4531c879467e7eaef54b255776452",
     "failure01": "14f6ad783c1443d86fc5a0d0be542a5ddebf9b88ce8049600ef25c467cb57232",
@@ -23,6 +25,59 @@ def edits(events):
         validate_operation_result("document.set-variables", r)
         require(not r["cleanup_errors"], "cleanup failure")
     return results
+
+
+def verify_configurations(cross):
+    frames = [e for e in cross if "conf" in e]
+    require([(f["conf"], f["eq"][0]["value"]) for f in frames] ==
+            [("P0B", 20), ("默认", 20), ("P0B", 20), ("P0B", 24), ("默认", 24), ("P0B", 24)],
+            "configuration sequence")
+    for frame in frames:
+        x = frame["eq"][0]["value"] / 1000
+        a, b = frame["pts"]
+        require(math.dist(a, [x, .002, .007]) <= 1e-9 and math.dist(b, [x, .003, .008]) <= 1e-9,
+                "stale endpoints")
+
+
+def verify_rolled(runs):
+    positive = runs["rolledvars01"][1]
+    guarded = runs["rolledguard01"][1]
+    for events in (positive, guarded):
+        start, = [e["start"] for e in events if "start" in e]
+        after, = [e["after"] for e in events if "after" in e]
+        result = edits(events)[-1]
+        require(start["scope"] == after["scope"] == "rolled_back" and
+                start["first_rolled_back_index"] == after["first_rolled_back_index"] == 21 and
+                start["configuration"] == after["configuration"] == "P0B" and
+                result["attempted"] and result["may_have_changed"] and result["restored"] and
+                start["update_stamp"] != after["update_stamp"] == result["document"]["update_stamp"],
+                "rollback position or final stamp")
+        require(start["equations"][0]["value"] == 20 and
+                [f["name"] for f in start["features"]] == [f["name"] for f in after["features"]],
+                "original model")
+        if events is guarded:
+            require(not result["ok"] and result["completed"] == ["roll-to-end"] and
+                    result["error"]["message"] == "constrained or unreadable curve endpoint" and
+                    start["features"] == after["features"] and start["equations"] == after["equations"],
+                    "hidden fixed point")
+            initial, = [e["fixed_initial"]["parametric"] for e in events if "fixed_initial" in e]
+            final, = [e["final"] for e in events if "final" in e]
+            require(initial["features"] == final["features"] and initial["equations"] == final["equations"]
+                    and {"fixed": 17, "solver_after": 2} in events, "geometry after rejection")
+        else:
+            refusals = edits(events)[:-1]
+            require(len(refusals) == 3 and {"unchanged": True} in events and
+                    all(not r["ok"] and not r["attempted"] and not r["may_have_changed"] and not r["completed"]
+                        and r["document"]["update_stamp"] == start["update_stamp"] for r in refusals),
+                    "missing boundary, wrong boundary or stale literal")
+            require(result["ok"] and result["completed"] == ["roll-to-end", "span", "ForceRebuild3"]
+                    and result["parametric"]["scope"] == "tree_end" and result["diagnostics"]["healthy"]
+                    and result["needs_rebuild"] == 0 and after["equations"][0]["value"] == 24,
+                    "rolled variable edit")
+            visible = [c for f in after["features"] for c in f.get("equation_curves", [])]
+            require(len(visible) == 1 and math.dist(visible[0]["endpoints_m"][1], [.024, .002, .007]) <= 1e-9,
+                    "visible curve after restoration")
+    verify_configurations(positive)
 
 
 def verify(folder):
@@ -42,15 +97,8 @@ def verify(folder):
     cross = runs["cross01"][1]
     wrong, correct = edits(cross)
     require(not wrong["ok"] and not wrong["attempted"] and correct["ok"], "configuration guard")
-    frames = [e for e in cross if "conf" in e]
-    require([(f["conf"], f["eq"][0]["value"]) for f in frames] ==
-            [("P0B", 20), ("默认", 20), ("P0B", 20), ("P0B", 24), ("默认", 24), ("P0B", 24)],
-            "configuration sequence")
-    for frame in frames:
-        x = frame["eq"][0]["value"] / 1000
-        a, b = frame["pts"]
-        require(math.dist(a, [x, .002, .007]) <= 1e-9 and math.dist(b, [x, .003, .008]) <= 1e-9,
-                "stale endpoints")
+    verify_configurations(cross)
+    verify_rolled(runs)
 
     downstream = runs["downstream01"][1]
     require([r["ok"] for r in edits(downstream)] == [True, True], "edit failed")

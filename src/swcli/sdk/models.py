@@ -2597,10 +2597,14 @@ class DocumentSetVariablesParametersChangesItem(TypedDict):
     value: float
 
 
-class DocumentSetVariablesParameters(TypedDict):
+class _DocumentSetVariablesParametersRequired(TypedDict):
     configuration: str
     scope: Literal['all-configurations']
     changes: List[DocumentSetVariablesParametersChangesItem]
+
+
+class DocumentSetVariablesParameters(_DocumentSetVariablesParametersRequired, total=False):
+    restore_before_feature: str
 
 
 class _DocumentSetVariablesResultRequired(TypedDict):

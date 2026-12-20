@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 
 from swcli.cli import build_parser, _typed_operation
 from swcli.operation_schemas import validate_operation_request
+from swcli.mcp import DaemonBridge
 from swcli.parametric_edits import CURVE, ROLLBACK, VARIABLES
 from swcli.hosts import windows_parametric_edits as edits
 from swcli.sdk._generated import DocumentOperations
@@ -20,7 +21,8 @@ ROLL = dict(configuration="A", before_feature="草图")
 class ParametricEdits(unittest.TestCase):
     def test_context_and_routes(self):
         parser = build_parser()
-        for op, plan in [(VARIABLES, VARS), (CURVE, PLAN), (ROLLBACK, ROLL)]:
+        for op, plan in [(VARIABLES, VARS), (VARIABLES, dict(VARS, restore_before_feature="草图")),
+                         (CURVE, PLAN), (ROLLBACK, ROLL)]:
             with self.subTest(op=op):
                 validate_operation_request(op, plan, **CTX)
                 for key in CTX:
@@ -33,6 +35,57 @@ class ParametricEdits(unittest.TestCase):
                 client = Mock()
                 getattr(DocumentOperations(client), cmd.replace("-", "_"))(**CTX, **plan)
                 client._execute.assert_called_once_with(op, plan, request_id=None, **CTX)
+
+    def test_optional_rollback_boundary(self):
+        args = dict(VARS, restore_before_feature="草图")
+        with patch("swcli.mcp.call_daemon", return_value={"success": True, "result": {}}) as send:
+            DaemonBridge(session_id="p0").call("execute", dict(operation=VARIABLES, parameters=args, **CTX))
+            self.assertEqual(send.call_args.args, (VARIABLES, args))
+        for name in ("", True, None, 1):
+            with self.assertRaises(ValueError):
+                validate_operation_request(VARIABLES, dict(VARS, restore_before_feature=name), **CTX)
+        with self.assertRaises(ValueError):
+            validate_operation_request(CURVE, dict(PLAN, restore_before_feature="草图"), **CTX)
+
+    def test_roll_to_end_preserves_first_failure_and_checks_restoration(self):
+        for failure in ("preflight", "restore", "changed_tree", "switch"):
+            with self.subTest(failure=failure):
+                fm = Mock()
+                fm.EditRollback.side_effect = [True, failure != "restore"]
+                doc = SimpleNamespace(GetType=1, IsOpenedReadOnly=False, IsOpenedViewOnly=False,
+                    SketchManager=SimpleNamespace(ActiveSketch=None), SelectionManager=Mock(),
+                    FeatureManager=fm, GetEquationMgr=SimpleNamespace(GetDisabledEquationCount=0, LinkToFile=False))
+                doc.SelectionManager.GetSelectedObjectCount2.return_value = 0
+                entry = SimpleNamespace(document=doc)
+                ctx = SimpleNamespace(app=object(), documents=Mock(), operation=VARIABLES,
+                                      entry=entry, session_id="p0", **CTX)
+                ctx.documents.resolve.return_value = entry
+                feature = dict(name="草图", kind="3DProfileFeature", index=0, rolled_back=True, suppressed=False)
+                row = dict(expression=CHANGE["expected"], value=16, global_variable=True, configuration_option=2)
+                start = dict(configuration="A", update_stamp=8, first_rolled_back_index=0,
+                             scope="rolled_back", features=[feature], equations=[row])
+                end = dict(start, scope="tree_end", first_rolled_back_index=None,
+                           features=[dict(feature, rolled_back=False)])
+                restored = dict(start, features=[dict(feature, suppressed=True)]) if failure == "changed_tree" else start
+                replies = [dict(ok=True, parametric=f, diagnostics=dict(truncated=False))
+                           for f in (start, end, restored)]
+
+                def fail(*args):
+                    if failure == "switch":
+                        ctx.documents.is_active.return_value = False
+                    raise ValueError("blocked at tree end")
+
+                with patch.object(edits, "state", return_value=("A", 8, False)), patch.object(
+                        edits, "diagnose_active_windows_document", side_effect=replies), patch.object(
+                        edits, "_variable_curve_preflight", side_effect=fail):
+                    result = edits.edit(ctx, dict(VARS, restore_before_feature="草图"))
+                self.assertFalse(result["ok"])
+                self.assertTrue(result["may_have_changed"])
+                self.assertEqual(result["completed"], ["roll-to-end"])
+                self.assertEqual(result["error"]["message"], "blocked at tree end")
+                self.assertEqual(result["restored"], failure == "preflight")
+                self.assertEqual(bool(result["cleanup_errors"]), failure != "preflight")
+                self.assertEqual(fm.EditRollback.call_count, 1 if failure == "switch" else 2)
 
     def test_bad_variable_batches(self):
         for change in [dict(expected='"宽"=2*m'), dict(name="长"), dict(value=True),

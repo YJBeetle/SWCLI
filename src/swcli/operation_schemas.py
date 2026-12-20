@@ -684,10 +684,11 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {"max_features": _integer(minimum=1), "parametric": _boolean()},
         **_DOCUMENT_READ_CONTEXT,
     ),
-    **{op: _operation(op, fields, required=tuple(fields), document_id="required",
+    **{op: _operation(op, fields, required=tuple(k for k in fields if k != "restore_before_feature"),
+                      document_id="required",
                       expected_update_stamp="required", lease_id="required",
                       description={
-                          parametric_edits.VARIABLES: "Change literal global variables in all configurations, force rebuild active part. No save.",
+                          parametric_edits.VARIABLES: "Change literal globals across configurations and rebuild active part. For a rolled-back part supply restore_before_feature to edit at tree end and restore the original boundary. No save.",
                           parametric_edits.CURVE: "Edit numeric t coefficients of a single 3D equation spline and force rebuild. No save.",
                           parametric_edits.ROLLBACK: "Temporarily roll to end, force rebuild, diagnose and restore the rollback bar. No save.",
                       }[op]) for op, fields in parametric_edits.FIELDS.items()},

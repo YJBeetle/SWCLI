@@ -382,6 +382,11 @@ def _verify_curve(before, after, data):
                         zip(old["endpoints_m"], new["endpoints_m"])), "other coordinates changed")
 
 
+def _tree_layout(frame):
+    return [(f["index"], f["name"], f["kind"], f["rolled_back"], f["suppressed"])
+            for f in frame["features"]]
+
+
 def edit(context, data):
     op = context.operation
     result = dict(ok=False, action=op, attempted=False, may_have_changed=False,
@@ -412,12 +417,17 @@ def edit(context, data):
         guard(context.expected_update_stamp)
         before = inspect()["parametric"]
         require(before["update_stamp"] == context.expected_update_stamp, "stale plan")
-        rollback = op == contract.ROLLBACK
+        variable_rollback = op == contract.VARIABLES and "restore_before_feature" in data
+        rollback = op == contract.ROLLBACK or variable_rollback
+        original = before
         if rollback:
             index = before["first_rolled_back_index"]
-            name = data["before_feature"]
+            name = data["restore_before_feature"] if variable_rollback else data["before_feature"]
             require(index is not None and before["features"][index]["name"] == name
                     and sum(f["name"] == name for f in before["features"]) == 1, "wrong rollback boundary")
+            if variable_rollback:
+                _enabled(read(doc, "GetEquationMgr"))
+                _derived_values(before["equations"], data["changes"])
             manager = read(doc, "FeatureManager")
             result["restored"] = False
         else:
@@ -428,11 +438,17 @@ def edit(context, data):
                 _mark(result)
                 require(manager.EditRollback(1, "") is True, "cannot move rollback bar to end")
                 result["completed"].append("roll-to-end")
-            elif op == contract.VARIABLES:
+                if variable_rollback:
+                    before = inspect()["parametric"]
+                    guard(before["update_stamp"])
+                    require(before["scope"] == "tree_end" and
+                            [f[:3] for f in _tree_layout(before)] == [f[:3] for f in _tree_layout(original)],
+                            "unexpected tree after roll to end")
+            if op == contract.VARIABLES:
                 derived = _set_variables(doc, data["changes"], before, guard, result)
             elif op == contract.CURVE:
                 _set_curve(doc, data, before, guard, result)
-            else:
+            elif not rollback:
                 raise ValueError("unsupported edit")
             guard(state(doc)[1])
             try:
@@ -474,14 +490,23 @@ def edit(context, data):
                             "cannot restore after document or configuration switch")
                     require(manager.EditRollback(3, name) is True, "rollback restoration failed")
                     restored = inspect()["parametric"]
-                    require(restored["features"] == before["features"] and
-                            restored["configuration"] == before["configuration"], "restored tree differs")
+                    require(restored["configuration"] == original["configuration"] and
+                            restored["first_rolled_back_index"] == index, "restored boundary differs")
+                    if variable_rollback:
+                        require(_tree_layout(restored) == _tree_layout(original), "restored tree differs")
+                    else:
+                        require(restored["features"] == original["features"], "restored tree differs")
                     result["restored"] = True
                 except Exception as exc:
                     result["cleanup_errors"].append(str(exc))
         require(not result["cleanup_errors"], "restoration not verified")
         if rollback:
             guard(restored["update_stamp"])
+            if variable_rollback:
+                for change in data["changes"]:
+                    _verify(restored["equations"], change)
+                _verify_derived(restored["equations"], derived)
+                _verify_direct_links(original, restored, data["changes"], changed)
         result["ok"] = True
     except Exception as exc:
         result["error"] = {"type": type(exc).__name__, "message": str(exc)}

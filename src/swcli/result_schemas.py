@@ -2514,6 +2514,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         schema["required"].extend(("attempted", "may_have_changed", "completed", "cleanup_errors"))
         schema["then"]["properties"] = {"attempted": {"const": True}, "may_have_changed": {"const": True},
                                         "cleanup_errors": {"maxItems": 0}, "completed": {"minItems": 1}}
+        if name == parametric_edits.VARIABLES:
+            schema["then"]["properties"]["restored"] = {"const": True}
         if name == parametric_edits.ROLLBACK:
             schema["then"]["required"].append("restored")
             schema["then"]["properties"]["restored"] = {"const": True}
