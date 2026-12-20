@@ -244,7 +244,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `sketch.circle` | 限定 | 可可可 | Front、Top 或 Right 面圆 | CLI、协议 | — |
 | `sketch.circle-on-plane` | 限定 | 必必必 | 指定偏置面原点 R5 圆 | — | P7 三入口 |
-| `sketch.contour` | 限定 | 必必必 | Front 水平长圆，直线与逆时针半圆交替 | — | — |
+| `sketch.contour` | 限定 | 必必必 | Front 默认水平长圆，mixed 可混合直线和圆弧 | — | 宿主两例保存重开 |
 | `sketch.dimension-circle-position` | 限定 | 必必可 | 在已标直径的圆上定位圆心 | — | — |
 | `sketch.dimension-diameter` | 限定 | 可可可 | 为指定圆添加直径驱动尺寸 | 协议 | — |
 | `sketch.dimension-rectangle` | 限定 | 可可可 | 为指定矩形添加驱动尺寸 | 协议 | — |

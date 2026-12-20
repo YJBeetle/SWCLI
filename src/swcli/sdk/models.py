@@ -3983,21 +3983,29 @@ class SketchContourParametersSegmentsItemVariant2(TypedDict):
     kind: Literal['arc']
     end_mm: SketchContourParametersStartMm
     center_mm: SketchContourParametersStartMm
-    direction: Literal['ccw']
+    direction: Literal['ccw', 'cw']
 
 
-class SketchContourParameters(TypedDict):
+class _SketchContourParametersRequired(TypedDict):
     plane: Literal['front']
     start_mm: SketchContourParametersStartMm
     segments: List[Union[SketchContourParametersSegmentsItemVariant1, SketchContourParametersSegmentsItemVariant2]]
 
 
-class SketchContourResultDimensions(TypedDict):
+class SketchContourParameters(_SketchContourParametersRequired, total=False):
+    profile: Literal['mixed']
+
+
+class _SketchContourResultDimensionsRequired(TypedDict):
     unit: Literal['millimeter']
     start_mm: SketchContourParametersStartMm
     segments: List[Union[SketchContourParametersSegmentsItemVariant1, SketchContourParametersSegmentsItemVariant2]]
     signed_area_mm2: float
     perimeter_mm: float
+
+
+class SketchContourResultDimensions(_SketchContourResultDimensionsRequired, total=False):
+    profile: Literal['mixed']
 
 
 class SketchContourResultGeometryVerificationSegmentsItemVariant1(TypedDict):

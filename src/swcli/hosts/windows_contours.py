@@ -100,9 +100,9 @@ def _create_profile(app, document, plane, expected, call, *, action="private.con
 
 
 def create_contour_sketch_windows_with_handle(*, app, document, plane, start_mm, segments, expected_stamp,
-                                              check_target):
+                                              check_target, profile=None):
     try:
-        expected = validate_public_contour(plane, start_mm, segments)
+        expected = validate_public_contour(plane, start_mm, segments, profile=profile)
     except (ValueError, OverflowError, TypeError) as exc:
         return dict(ok=False, action="sketch.contour",
                     error=dict(type="InvalidArgument", message=str(exc))), None
@@ -125,4 +125,5 @@ def create_contour_sketch_windows_with_handle(*, app, document, plane, start_mm,
         return native_call("contour", label, function)
 
     return _create_profile(app, document, plane, expected, call, action="sketch.contour",
-                           parameters=dict(start_mm=start_mm, segments=segments), check_target=check_target)
+                           parameters=dict(start_mm=start_mm, segments=segments,
+                                           **({"profile": profile} if profile else {})), check_target=check_target)

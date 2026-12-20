@@ -100,6 +100,53 @@ class ContourOperationTests(unittest.TestCase):
                 cli.main(argv(params))
             transport.assert_not_called()
 
+    def test_mixed_loop_opt_in_and_transport(self):
+        from swcli.sdk import Client
+        from swcli.mcp import DaemonBridge
+        from test_contour_geometry import point, line, arc
+        params = dict(plane="front", start_mm=point(-5, 0),
+                      segments=[line(5, 0), arc(-5, 0, 0, 0, "cw")])
+        with self.assertRaises(ValueError):
+            validate_operation_request(OP, params, **CTX)
+        args = argv(params) + ["--profile", "mixed"]
+        params["profile"] = "mixed"
+        self.assertEqual(cli._typed_operation(cli.build_parser().parse_args(args)), (OP, params, True, *CTX.values()))
+        shape = validate_public_contour(**params)
+        self.assertLess(shape.signed_area_mm2, 0)
+        result = receipt()
+        result["dimensions"].update(start_mm=params["start_mm"], segments=params["segments"], profile="mixed",
+                                    signed_area_mm2=shape.signed_area_mm2, perimeter_mm=shape.perimeter_mm)
+        result["geometry_verification"]["segments"] = [
+            dict(kind=0, start_mm=[-5, 0], end_mm=[5, 0], length_mm=10),
+            dict(kind=1, start_mm=[5, 0], end_mm=[-5, 0], length_mm=5*math.pi,
+                 center_mm=[0, 0], radius_mm=5, rotation=-1)]
+        validate_operation_result(OP, result)
+        envelope = dict(api_version="swcli/v1", request_id="mixed-1", duration_ms=10, success=True, result=result)
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=envelope) as sdk, \
+             mock.patch("swcli.mcp.call_daemon", return_value=envelope) as mcp:
+            Client(session_id="agent").sketch.contour(**params, **CTX, request_id="mixed-1")
+            DaemonBridge(session_id="agent").call("execute", dict(operation=OP, parameters=params,
+                                                                  request_id="mixed-1", **CTX))
+        for wire in (sdk, mcp):
+            self.assertEqual(wire.call_args.args, (OP, params))
+        result["dimensions"].pop("profile")
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, result)
+
+    def test_mixed_loop_rejects_invalid_before_write(self):
+        from test_contour_geometry import point, line, arc
+        for segments in ([line(5, 0), arc(-4, 0, 0, 0)], [line(5, 0), line(-5, 0)],
+                         [line(5, 0), arc(-5, 0, 0, 1e6)],
+                         [line(5, 0), arc(-5, 0, 0, 0)] * 33):
+            params = dict(plane="front", profile="mixed", start_mm=point(-5, 0), segments=segments)
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, params, **CTX)
+            with mock.patch.object(adapter, "_create_profile") as create:
+                result, _ = adapter.create_contour_sketch_windows_with_handle(
+                    app=None, document=None, expected_stamp=0, check_target=mock.Mock(), **params)
+                self.assertFalse(result["ok"])
+                create.assert_not_called()
+
     def test_solved_proof_checked(self):
         validate_operation_result(OP, receipt())
         for mutate in (lambda r: r["geometry_verification"]["segments"][1].update(rotation=1),

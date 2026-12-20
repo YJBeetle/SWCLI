@@ -4499,7 +4499,8 @@ def validate_operation_result(name: str, result: Any) -> None:
     if name == "sketch.contour" and result["ok"] is True:
         try:
             dimensions = result["dimensions"]
-            expected = validate_public_contour(result["plane"], dimensions["start_mm"], dimensions["segments"])
+            expected = validate_public_contour(result["plane"], dimensions["start_mm"], dimensions["segments"],
+                                               profile=dimensions.get("profile"))
             rows = result["geometry_verification"]["segments"]
             if (match_contour_segments(rows, expected) != rows
                     or not isclose(expected.signed_area_mm2, dimensions["signed_area_mm2"], rel_tol=0, abs_tol=1e-9)

@@ -446,6 +446,15 @@ swcli dimension set-circle-position SKETCH_ID --axis y --value-mm 7 --document D
    Compare `dimensions`, `geometry_mm` and `metrics`. Expect (8, 7) mm and
    Ø6 mm here. Never reuse old IDs or infer edit permission from these values.
 
+### Mixed loop
+
+For a single ordered front-plane loop, opt into `sketch contour --profile mixed`
+with an explicit document ID, lease and stamp. Supply a sketch-local start in mm
+and 2–64 segments including both lines and arcs. Each segment needs `kind`
+and `end_mm`. Arcs also need `center_mm` and `direction` (`cw` or `ccw`).
+Return exactly to the start. Check native closure and refresh the stamp.
+Do not use capsule batch estimates for mixed loops.
+
 ### Horizontal capsule
 
 Check that the daemon advertises
@@ -454,7 +463,7 @@ session `modeler`. Set `DOC` to its explicit document ID, `LEASE` to
 `lease.lease_id` from `document lease acquire` and `STAMP` to
 `document.update_stamp` from `document inspect` in that session.
 
-Only one new horizontal capsule on `front` is accepted. Use sketch-local
+Without a profile option, only one new horizontal capsule on `front` is accepted. Use sketch-local
 millimeters, positive span and radius. Start at the lower left tangent point,
 go right, trace the right semicircle counterclockwise, go left, then trace
 the left semicircle counterclockwise. Each center lies midway between the

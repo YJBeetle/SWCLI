@@ -13,7 +13,7 @@ The [usage guide](usage.md) contains the concrete workflows and schema examples.
   and inspect parameter ownership before editing. A diameter is not a radius;
   edits target the current configuration and must not override equations or
   design tables. See the usage guide's parameterized-circle workflow.
-- For `sketch.contour`, follow the [horizontal capsule workflow](usage.md#horizontal-capsule).
+- For `sketch.contour`, use the [horizontal capsule workflow](usage.md#horizontal-capsule) by default or explicitly select a [mixed loop](usage.md#mixed-loop).
   Require a front-plane capsule with explicit closure, a document ID, lease and
   current update stamp. Use a fresh stamp for the blind boss or blind cut.
   Broader offline preview shapes are outside the public write scope.

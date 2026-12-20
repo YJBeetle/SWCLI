@@ -235,9 +235,17 @@ def validate_contour(start_mm, segments):
     return ContourGeometry(tuple(edges), area, perimeter)
 
 
-def validate_public_contour(plane: object, start_mm: object, segments: object) -> ContourGeometry:
-    """Keep writes within the front-plane horizontal capsule family."""
+def validate_public_contour(plane: object, start_mm: object, segments: object, *,
+                            profile=None) -> ContourGeometry:
+    """Legacy requests remain capsule-only. Mixed loops opt in explicitly."""
     geometry = validate_contour(start_mm, segments)
+    if profile is not None:
+        if profile != "mixed" or plane != "front":
+            raise ValueError("mixed contours require the front plane")
+        for edge in geometry.segments:
+            if edge.center is not None and any(abs(x) + edge.radius > 1e6 for x in edge.center):
+                raise ValueError("mixed arc envelope outside working domain")
+        return geometry
     if plane != "front" or len(geometry.segments) != 4:
         raise ValueError("sketch.contour requires a four-segment front-plane capsule")
     bottom, right, top, left = geometry.segments

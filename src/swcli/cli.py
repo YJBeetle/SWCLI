@@ -896,15 +896,16 @@ def build_parser() -> argparse.ArgumentParser:
     rectangle_parser.add_argument("--json", action="store_true", dest="as_json")
 
     contour_parser = sketch_commands.add_parser(
-        "contour", help="create a closed front-plane capsule from two lines and two semicircles"
+        "contour", help="create a front capsule or an ordered mixed line/arc loop"
     )
     add_document_selector(contour_parser, require_stamp=True, require_id=True)
     add_lease_token(contour_parser, required=True)
     contour_parser.add_argument("--plane", choices=("front",), required=True)
+    contour_parser.add_argument("--profile", choices=("mixed",), help="opt into a mixed line/arc loop")
     contour_parser.add_argument("--start-mm", type=_strict_json, required=True,
-                                help='lower-left tangent point as JSON {"x":-10,"y":-5}')
+                                help='sketch-local start point in mm as JSON {"x":-10,"y":-5}')
     contour_parser.add_argument("--segments", type=_strict_json, required=True,
-                                help="JSON array of line, ccw arc, line, ccw arc ending at start-mm")
+                                help="JSON segments ending at start-mm. Default: line, ccw semicircle, line, ccw semicircle")
     contour_parser.add_argument("--json", action="store_true", dest="as_json")
 
     polygon_parser = sketch_commands.add_parser(
@@ -2350,6 +2351,8 @@ def _typed_operation(
         from .operation_schemas import validate_operation_request
 
         parameters = dict(plane=args.plane, start_mm=args.start_mm, segments=args.segments)
+        if args.profile is not None:
+            parameters["profile"] = args.profile
         validate_operation_request("sketch.contour", parameters, document_id=args.document_id,
                                    expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
         return ("sketch.contour", parameters, args.as_json, args.document_id,

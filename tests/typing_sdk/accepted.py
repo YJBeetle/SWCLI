@@ -208,3 +208,11 @@ def verify_loft_scope(client: Client, document: str, lease: str, stamp: int) -> 
     client.document.verify_loft_scope(
         configuration="默认", feature_name="切除-放样1", feature_index=26,
         document_id=document, expected_update_stamp=stamp, lease_id=lease)
+
+
+def mixed_profile(client: Client, doc: str, lease: str, stamp: int) -> None:
+    client.sketch.contour(plane="front", profile="mixed", start_mm={"x": -5., "y": 0.},
+                          segments=[{"kind": "line", "end_mm": {"x": 5., "y": 0.}},
+                                    {"kind": "arc", "end_mm": {"x": -5., "y": 0.},
+                                     "center_mm": {"x": 0., "y": 0.}, "direction": "cw"}],
+                          document_id=doc, lease_id=lease, expected_update_stamp=stamp)

@@ -13,12 +13,13 @@ _COORD = dict(type="number", minimum=-1e6, maximum=1e6)
 POINT = _record(x=_COORD, y=_COORD)
 _LINE = _record(kind=dict(type="string", enum=["line"]), end_mm=POINT)
 _ARC = _record(kind=dict(type="string", enum=["arc"]), end_mm=POINT,
-               center_mm=POINT, direction=dict(type="string", enum=["ccw"]))
-SEGMENTS = dict(type="array", minItems=4, maxItems=4, items={"anyOf": [_LINE, _ARC]},
-                prefixItems=[_LINE, _ARC, _LINE, _ARC])
+               center_mm=POINT, direction=dict(type="string", enum=["ccw", "cw"]))
+SEGMENTS = dict(type="array", minItems=2, maxItems=64, items={"anyOf": [_LINE, _ARC]})
+PROFILE = dict(type="string", enum=["mixed"])
 DIMENSIONS = _record(unit={"const": "millimeter"}, start_mm=POINT, segments=SEGMENTS,
-                     signed_area_mm2=dict(type="number", exclusiveMinimum=0),
+                     signed_area_mm2=_NUMBER,
                      perimeter_mm=dict(type="number", exclusiveMinimum=0))
+DIMENSIONS["properties"]["profile"] = PROFILE
 _XY = dict(type="array", minItems=2, maxItems=2, items=_NUMBER)
 _LENGTH = dict(type="number", exclusiveMinimum=0)
 _RAW_LINE = _record(kind={"const": 0}, start_mm=_XY, end_mm=_XY, length_mm=_LENGTH)
@@ -26,4 +27,4 @@ _RAW_ARC = _record(kind={"const": 1}, start_mm=_XY, end_mm=_XY, length_mm=_LENGT
                    center_mm=_XY, radius_mm=_LENGTH, rotation={"type": "integer", "enum": [-1, 1]})
 PROOF = _record(passed={"const": True}, native_closed={"const": True},
                 absolute_tolerance_mm={"const": TOLERANCE_MM},
-                segments=dict(type="array", minItems=4, maxItems=4, items={"anyOf": [_RAW_LINE, _RAW_ARC]}))
+                segments=dict(type="array", minItems=2, maxItems=64, items={"anyOf": [_RAW_LINE, _RAW_ARC]}))
