@@ -24,6 +24,8 @@ swcli document set-variables --document "$doc" --lease "$lease" --if-update-stam
 
 成功时 `parametric` 为末尾状态，后续请求须使用恢复后的 `document.update_stamp`。即使变量没有写入，移动过回退条也会记录 `attempted=true` 和 `may_have_changed=true`。若用户切换文档或配置，停止恢复并报告错误，不在另一文档上操作。操作不自动切换配置、解除压缩或保存。
 
+恢复前重新核对原文档注册对象、活动状态、配置和租约归属。若文档已换绑，或租约已由其他请求取得，停止恢复，保留首错及 `cleanup_errors`。原租约刚过期且没有新持有者时仍可完成清理。上述切换由[注册表和宿主测试](../../tests/test_parametric_rollback_guard_082.py)覆盖，未对用户正在操作的实例做抢占试验。
+
 双配置副本实测（rolledvars01）由夹具事先在默认配置解除两条草图的压缩。P0B 下回退至第二条曲线之前，省略恢复位置、填错位置和提供过期表达式均被拒绝，更新戳保持 266。指定正确位置后 span 从 20 改到 24，末尾检查戳 284，恢复后为 285。夹具另行移至末尾并切换 P0B、默认、P0B，两条曲线末端 X 均为 24 mm。另一副本（rolledguard01）在回退条之后有固定端点，临时移到末尾后拒绝写入并恢复，方程和特征与原状态一致。两轮通过操作处理器执行，未保存，源和副本哈希不变，任务和 CAD 自然退出 0。两份记录随 `check_parametric_downstream.py` 回放。CLI、SDK 和 MCP 参数路由另有本地测试，未在三个入口分别重做原生写入。
 
 ### document.set-curve

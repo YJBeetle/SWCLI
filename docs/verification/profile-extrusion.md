@@ -22,6 +22,7 @@ SDK 用 `client.feature.extrude_profile(sketch_id=sketch, profile_id=profile, de
 
 - 宿主重新枚举整张草图，核对原生闭环和所有内圆的归属。快照同时绑定会话、文档、草图、更新戳、变换及完整成员。重开或编辑后重新查询。无法匹配时返回 `ProfileReferenceStale`。文档、草图 ID 或更新戳错误可能更早被拒绝。
 - 采用[直接轮廓选择](region-binding.md)，按标记 4 逐项追加并核对完整选择与原生对象身份。没有整张草图、坐标点选或再次写入的回退路径。选区核对通过后只调用一次 `FeatureExtrusion3`。
+- 写入前再次核实轮廓，防止选择变化而文档戳未变。清理时仅接受本轮仍可确认的轮廓，或由 SOLIDWORKS 自动选中的唯一新凸台。后者必须标记为 0、类型为 22，并通过两种选择读取方式与本次调用返回的特征双向比对。其他选择保留并报告清理错误。详见[带等径约束的实测](mixed-contours.md#只联动一个外环内的圆孔)。
 - 重建后检查特征树、实际定义、草图归属及唯一实体。要求两端的外环和每个孔分别与目标匹配，每个边界段各有一个共同侧壁，再核对体积及表面积。裁剪弧在 [IEdge.Evaluate2](https://help.solidworks.com/2025/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IEdge~Evaluate2.html) 的边参数域核对端点和弧中点。原生合并或拆分边、额外面或无法验证的身份会导致拒绝。
 - 超时、断线、`mutation.may_have_changed=true` 或清理出错时，先重新读取文档、选择状态和成品。写后失败可能已留下特征，不能自动重试。不会自动保存或回滚。
 

@@ -4,7 +4,9 @@
 
 ## 后续开发 · 批量建模与核验
 
-`codex/parametric-next-082` 继续[按独立外环编辑孔径](verification/mixed-contours.md#只联动一个外环内的圆孔)，并补充回退恢复遇到文档换绑、新租约持有者时的拒绝和首错记录。分支开发与实机验证单独记载。
+在 `1bc9dca4` 以 SDK 及跨客户端流程验证[只联动一个外环内的圆孔](verification/mixed-contours.md#只联动一个外环内的圆孔)，均已独立重开。修复选区清理及验收脚本识别另存后尺寸名称的问题，保留两次早期失败。另以 SDK 实测[源件改深度与工程图联动](verification/projected-follow.md#修改源件深度)，通过模拟验证回退恢复时拒绝换绑文档或新租约持有者。
+
+`458117e7` 在双实体件上通过[三截面放样作用范围核验](verification/parametric-diagnostics.md#三截面与双实体实测)。SDK、CLI、MCP 均验证正确目标与拒绝错误目标。仅核验，未修复作用范围。
 
 `codex/profile-host-080` 从 `60c8cd26` 实现[按材料区拉伸](verification/profile-extrusion.md)。`74df51a1` 通过三入口只读查询与普通 CI #1247。直接选择区域时边身份不匹配，改用闭合轮廓分别选取并核实归属。`b0460418` 已在 SDK、CLI、MCP 标准流按区域创建凸台。前视同一草图分别选双孔外环和相邻矩形，两件均经 SDK 保存、独立只读重开。上视和右视只测创建。旧读取失败和宿主边参数对照见专项记录。
 
