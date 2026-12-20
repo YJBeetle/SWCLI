@@ -4,7 +4,9 @@
 
 ## v0.5.0 · 装配运动分析
 
-[整周期自适应扫描](verification/gear-cycle.md) 已在相位错开的合成装配找出粗采样漏掉的 60 段交叠。[STL 峰值邻域补测](verification/stl-adaptive-samples.md) 新增 60 个实测点。[法兰倒角保存与独立重开](verification/flange-reopen.md) 通过私有试验。[十二次式校验](verification/guide-twelfth-contract.md) 已提取为独立模块，公开写入仍待接入。
+[四次到十二次引导线](verification/guide-twelfth-public.md)与[联动法兰倒角](verification/flange-chamfer-public.md)均已通过限定样件的公开 SDK 写入、保存和独立重开。[干涉边界](verification/adaptive-gear-public.md)深度 6 通过，深度 10 返回原生矛盾，保持拒绝并报告角度。
+
+[整周期自适应扫描](verification/gear-cycle.md) 已在相位错开的合成装配找出粗采样漏掉的 60 段交叠。[STL 峰值邻域补测](verification/stl-adaptive-samples.md) 新增 60 个实测点。[法兰倒角保存与独立重开](verification/flange-reopen.md) 通过私有试验。[十二次式校验](verification/guide-twelfth-contract.md) 已提取为独立模块，后续已接入上述限定写入。
 [整周期 SDK](verification/gear-cycle.md) 已完成 121 点原生扫描和独立体积复核。[圆盘 STL](verification/stl-region-samples.md) 双向 160 点匹配。[十二次引导线](verification/guide-twelfth.md) 已保存并独立重开，[法兰倒角](verification/flange-chamfer-probe.md) 首轮仅验证内存结果，后两项仍限私有试验。
 
 [非凸齿形件](verification/gear-gap.md)已复现两端分离、中间交叠的漏检场景。内部测距只报告已复核点对，精确接触仍存在原生结果矛盾。[公开 SDK 自适应扫描](verification/adaptive-gear-public.md)能在该案例补测中点并二分转变区间。[四次引导线](verification/guide-quartic-public.md)已通过公开 SDK 原位改写并独立重开，仅支持指定二次式和阵列结构。已另验[单个变量改写](verification/guide-quartic-variable.md)后的曲面联动。

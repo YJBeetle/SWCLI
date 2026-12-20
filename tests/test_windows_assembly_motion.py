@@ -47,6 +47,14 @@ class MotionHostTests(TestCase):
             return motion._sample(None, None, self.census, motion.volume._mass(self.source, False),
                                   self.pair, angle)
 
+    def test_inconsistent_intersection_reports_position_once(self):
+        failure = ValueError("inconsistent interference response")
+        with mock.patch.object(motion.volume, "_intersections", side_effect=failure) as check:
+            with self.assertRaisesRegex(ValueError, "inconsistent interference response .*travel_deg=-2.25, driver_deg=-2.25"):
+                self.sample(-2.25)
+        check.assert_called_once()
+        self.source.ApplyTransform.assert_not_called()
+
     def test_fresh_pair_per_pose_and_assembly_pivot(self):
         with mock.patch.object(motion.volume, '_intersections', return_value=[dict(volume_mm3=2.)]):
             self.assertEqual(self.sample(180), [2.])

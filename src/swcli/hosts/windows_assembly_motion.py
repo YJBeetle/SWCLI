@@ -69,7 +69,13 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
             secondary["translation_mm"] = [follower_offset_mm*u for u in secondary["rotation_axis"]]
         _rotate(app, fixed, anchor, secondary)
     _rotate(app, moving, initial, params)
-    pieces = volume._intersections(modeler, fixed, moving)
+    try:
+        pieces = volume._intersections(modeler, fixed, moving)
+    except ValueError as exc:
+        pose = f"travel_deg={angle}, driver_deg={params['angle_deg']}"
+        if secondary:
+            pose += f", follower_deg={secondary['angle_deg']}"
+        raise ValueError(f"{exc} ({pose})") from exc
     if observations is not None:
         observations[angle] = windows_gear_gap.observe(
             angle, bool(pieces), lambda: _gap(document, fixed, moving, angle, False),

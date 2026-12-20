@@ -112,8 +112,10 @@
 
 ### v0.5.0 · 完整装配运动分析
 
-[整周期自适应扫描](verification/gear-cycle.md) 已在相位错开的合成装配找出粗采样漏掉的 60 段交叠。[STL 峰值邻域补测](verification/stl-adaptive-samples.md) 新增 60 个实测点。[法兰倒角保存与独立重开](verification/flange-reopen.md) 通过私有试验。[十二次式校验](verification/guide-twelfth-contract.md) 已提取为独立模块，公开写入仍待接入。
-[20/30 齿整周期](verification/gear-cycle.md) 已在公开 SDK 分段完成。后续需区分虚拟运动和配合求解。[圆盘双向比较](verification/stl-region-samples.md) 已覆盖真实导出 STL。基础建模并行推进，下一步将[十二次引导线](verification/guide-twelfth.md)的表达式与引用检查、[法兰倒角](verification/flange-chamfer-probe.md)的选边及几何检查移入受限公开操作。
+[四次到十二次引导线](verification/guide-twelfth-public.md)与[联动法兰倒角](verification/flange-chamfer-public.md)均已通过限定样件的公开 SDK 写入、保存和独立重开。[干涉边界](verification/adaptive-gear-public.md)深度 6 通过，深度 10 返回原生矛盾，保持拒绝并报告角度。
+
+[整周期自适应扫描](verification/gear-cycle.md) 已在相位错开的合成装配找出粗采样漏掉的 60 段交叠。[STL 峰值邻域补测](verification/stl-adaptive-samples.md) 新增 60 个实测点。[法兰倒角保存与独立重开](verification/flange-reopen.md) 通过私有试验。[十二次式校验](verification/guide-twelfth-contract.md) 已提取为独立模块，后续已接入上述限定写入。
+[20/30 齿整周期](verification/gear-cycle.md) 已在公开 SDK 分段完成。后续需区分虚拟运动和配合求解。[圆盘双向比较](verification/stl-region-samples.md) 已覆盖真实导出 STL。基础建模并行推进，已将[十二次引导线](verification/guide-twelfth.md)的表达式与引用检查、[法兰倒角](verification/flange-chamfer-probe.md)的选边及几何检查移入受限公开操作。
 
 以完整装配运动分析为主要目标，复用 v0.4.0 的姿态、临时实体和几何复核能力。分开报告虚拟运动与真实配合求解，不能从单个静态位置推断整段运动无干涉。
 
