@@ -4,6 +4,7 @@ from dataclasses import replace
 from ..linear_pattern_edit import EDIT, INSPECT, VERIFY, LinearPatternEditBinding
 from ..hosts.windows_feature_inspection import _state
 from .operations import DocumentUpdateConflict
+from .saved_part import saved_file as _saved_file
 
 
 def record_created(context, values, result, created):
@@ -47,24 +48,6 @@ def record_created(context, values, result, created):
         result.setdefault("error", dict(type="PatternBindingFailed", message=str(exc)))
         result.setdefault("cleanup_errors", []).append(dict(stage="bind-created-pattern", error=str(exc)))
     return result
-
-
-def _saved_file(document, expected):
-    import hashlib
-    from pathlib import Path
-    from ..hosts.windows import _com_value
-
-    path = Path(_com_value(document, "GetPathName"))
-    if (not path.is_absolute() or path.suffix.lower() != ".sldprt" or not path.is_file()
-            or _com_value(document, "IsOpenedReadOnly") is not False):
-        raise DocumentUpdateConflict("expected writable saved part")
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    if digest.hexdigest() != expected:
-        raise DocumentUpdateConflict("saved part SHA-256 differs from request")
-    return path, expected
 
 
 def execute(context, values, with_document):

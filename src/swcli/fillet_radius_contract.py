@@ -1,4 +1,5 @@
 """F17 candidate contract; portable checks are not native acceptance evidence."""
+import base64
 import math
 
 OPERATION = "feature.set-fillet-radius"
@@ -7,7 +8,7 @@ TARGET_RADII_MM = (1.5, 2.5, 3.0)
 DESCRIPTION = (
     "Edit the generated single-edge 2 mm circular fillet to 1.5, 2.5 or 3 mm. "
     "After successful edit and explicit save, pass expected_radius_mm equal to the last verified target. "
-    "Requires the creation session/lease, exact native identities, a clean active "
+    "Reopening requires references, reopen_sha256 and expected_radius_mm. Requires the current session/lease, exact native identities, a clean active "
     "40 x 30 x 10 mm part and complete geometry checks. Native Windows 33.5.0 only; "
     "Windows acceptance pending. No retry, save, target repair or general radius editing."
 )
@@ -59,6 +60,24 @@ def _object(fields, required=None):
             "required": list(fields if required is None else required)}
 
 
+ROLES = ("fillet", "edge", "support_x", "support_y")
+REFERENCES = _object({key: {"type": "string", "minLength": 4, "maxLength": 87384} for key in ROLES})
+
+
+def decode_references(values):
+    if type(values) is not dict or set(values) != set(ROLES):
+        raise ValueError("expected the original fillet, edge and both support references")
+    decoded = {}
+    for role, value in values.items():
+        if type(value) is not str or not 4 <= len(value) <= 87384:
+            raise ValueError("invalid fillet reference length")
+        raw = base64.b64decode(value, validate=True)
+        if not 0 < len(raw) <= 65536 or base64.b64encode(raw).decode("ascii") != value:
+            raise ValueError("noncanonical fillet reference")
+        decoded[role] = raw
+    return decoded
+
+
 DEFINITION_SCHEMA = _object({
     "radius_mm": {"type": "number"}, "type": {"type": "integer", "const": 0},
     "profile": {"const": "circular"}, "edge_count": {"type": "integer", "const": 1},
@@ -75,7 +94,7 @@ OBSERVATION_SCHEMA = _object({"definition": DEFINITION_SCHEMA, "geometry": GEOME
 RESULT_FIELDS = {
     "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"},
     "radius_mm": {"type": "number", "enum": list(TARGET_RADII_MM)},
-    "expected_radius_mm": {"type": "number", "enum": list(TARGET_RADII_MM)},
+    "expected_radius_mm": {"type": "number", "enum": [SOURCE_RADIUS_MM, *TARGET_RADII_MM]},
     "native_acceptance": {"const": False},
     "mutation": _object({key: {"type": "boolean"} for key in MUTATION_KEYS}),
     "ticket_consumed": {"type": "boolean"},

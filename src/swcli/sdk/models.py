@@ -3100,14 +3100,15 @@ class FeatureListParameters(TypedDict, total=False):
     max_features: int
     revolves: bool
     chamfers: bool
+    fillets: bool
 
 
 class FeatureListResultFeaturesItem(TypedDict):
     feature_id: str
     name: str
     type: str
-    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer']
-    kind: Literal['boss-extrude', 'cut-extrude', 'revolve', 'chamfer']
+    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet']
+    kind: Literal['boss-extrude', 'cut-extrude', 'revolve', 'chamfer', 'fillet']
 
 
 class FeatureListResultObservationBefore(TypedDict):
@@ -3137,7 +3138,7 @@ class FeatureListResult(_FeatureListResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['part-extrusions', 'part-revolves', 'part-chamfers']
+    scope: Literal['part-extrusions', 'part-revolves', 'part-chamfers', 'part-fillets']
     features: List[FeatureListResultFeaturesItem]
     count: int
     observation: FeatureListResultObservation
@@ -3580,13 +3581,22 @@ class FeatureSetChamferWidthResult(_FeatureSetChamferWidthResultRequired, total=
     cleanup_error: str
 
 
+class FeatureSetFilletRadiusParametersReferences(TypedDict):
+    fillet: str
+    edge: str
+    support_x: str
+    support_y: str
+
+
 class _FeatureSetFilletRadiusParametersRequired(TypedDict):
     feature_id: str
     radius_mm: float
 
 
 class FeatureSetFilletRadiusParameters(_FeatureSetFilletRadiusParametersRequired, total=False):
-    expected_radius_mm: float
+    expected_radius_mm: Union[Literal[2], float]
+    references: FeatureSetFilletRadiusParametersReferences
+    reopen_sha256: str
 
 
 class FeatureSetFilletRadiusResultMutation(TypedDict):
@@ -5269,9 +5279,13 @@ class FeatureRevolveResult(_FeatureRevolveResultRequired, total=False):
     verified: bool
 
 
-class FeatureFilletParameters(TypedDict):
+class _FeatureFilletParametersRequired(TypedDict):
     entity_id: str
     radius_mm: float
+
+
+class FeatureFilletParameters(_FeatureFilletParametersRequired, total=False):
+    include_references: bool
 
 
 class FeatureFilletResultVerification(TypedDict, total=False):
@@ -5303,6 +5317,7 @@ class FeatureFilletResult(_FeatureFilletResultRequired, total=False):
     before_volume_mm3: float
     after_volume_mm3: float
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    references: FeatureSetFilletRadiusParametersReferences
 
 
 class _FeatureLinearPatternSetPitchParametersRequired(TypedDict):

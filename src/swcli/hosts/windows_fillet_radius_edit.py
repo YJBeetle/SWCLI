@@ -34,6 +34,7 @@ class FilletEditBinding:
     feature_tree: tuple = field(repr=False)
     consumed: bool = False
     source_radius_mm: float = SOURCE_RADIUS_MM
+    reopened: bool = False
 
 
 def require(condition, message, code="FilletEditStateConflict"):
@@ -143,11 +144,21 @@ def definition(app, document, data, radius, binding):
     faces = adjacent_faces(app, edge, body)
     require(len(binding.support_references) == 2, "two support references required", "FilletEditSourceMismatch")
     matched = set()
-    for reference in binding.support_references:
+    if binding.reopened:
+        row = observe_edge_geometry(edge)
+        params = row["parameter_data"]
+        points = sorted((params["start_point_mm"], params["end_point_mm"]), key=lambda p: p[2])
+        require(row["curve_kind"] == "line" and vector(points[0], [20, 15, 0])
+                and vector(points[1], [20, 15, 10]), "reopened source edge differs", "FilletEditSourceMismatch")
+    for role, reference in zip(("x+", "y+"), binding.support_references):
         resolved = resolve_verified_reference(extension, reference)
         indices = [i for i, face in enumerate(faces) if _matches(app, resolved, face)]
         require(len(indices) == 1 and indices[0] not in matched,
                 "original support identity missing or repeated", "FilletEditSourceMismatch")
+        if binding.reopened:
+            plane = _geometry(resolved)
+            require(plane["surface_kind"] == "plane" and _plane_role(plane["surface_geometry"]) == role,
+                    "reopened support role differs", "FilletEditSourceMismatch")
         matched.add(indices[0])
     return dict(radius_mm=value*1000, type=0, profile="circular", edge_count=1,
                 **{key: False for key in modes.values()})

@@ -1175,6 +1175,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     feature_family = feature_list_parser.add_mutually_exclusive_group()
     feature_family.add_argument("--revolves", action="store_true", help="list native revolve handles")
+    feature_family.add_argument("--fillets", action="store_true", help="list native fillet handles")
     feature_family.add_argument("--chamfers", action="store_true", help="list native chamfer handles")
     feature_list_parser.add_argument("--max-features", type=int, default=1000)
     add_document_selector(feature_list_parser)
@@ -1194,6 +1195,8 @@ def build_parser() -> argparse.ArgumentParser:
     fillet_radius_parser.add_argument("--radius-mm", type=float, required=True)
     fillet_radius_parser.add_argument("--expected-radius-mm", type=float,
                                       help="required after explicit save of a previous radius edit")
+    fillet_radius_parser.add_argument("--references", type=_strict_json, help="four original fillet references")
+    fillet_radius_parser.add_argument("--reopen-sha256", help="exact saved part digest for one reopened edit")
     add_document_selector(fillet_radius_parser)
     add_lease_token(fillet_radius_parser)
     fillet_radius_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -1225,6 +1228,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fillet_parser.add_argument("entity_id")
     fillet_parser.add_argument("--radius-mm", type=float, required=True)
+    fillet_parser.add_argument("--include-references", action="store_true", help="capture references for a 2 mm fillet")
     add_document_selector(fillet_parser)
     add_lease_token(fillet_parser)
     fillet_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -2367,6 +2371,10 @@ def _typed_operation(
         parameters = {"feature_id": args.feature_id, "radius_mm": args.radius_mm}
         if args.expected_radius_mm is not None:
             parameters["expected_radius_mm"] = args.expected_radius_mm
+        if args.references is not None:
+            parameters["references"] = args.references
+        if args.reopen_sha256 is not None:
+            parameters["reopen_sha256"] = args.reopen_sha256
         return ("feature.set-fillet-radius", parameters,
                 args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "set-chamfer-width":
@@ -2389,7 +2397,7 @@ def _typed_operation(
             f"feature.{args.feature_command}",
             (
                 {"max_features": args.max_features,
-                 **{family: True for family in ("revolves", "chamfers") if getattr(args, family)}}
+                 **{family: True for family in ("revolves", "chamfers", "fillets") if getattr(args, family)}}
                 if args.feature_command == "list"
                 else {"feature_id": args.feature_id}
             ),
@@ -2427,7 +2435,8 @@ def _typed_operation(
     if args.command == "feature" and args.feature_command == "fillet":
         return (
             "feature.fillet",
-            {"entity_id": args.entity_id, "radius_mm": args.radius_mm},
+            {"entity_id": args.entity_id, "radius_mm": args.radius_mm,
+             **({"include_references": True} if args.include_references else {})},
             args.as_json,
             args.document_id,
             args.expected_update_stamp,

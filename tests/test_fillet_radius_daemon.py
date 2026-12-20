@@ -79,6 +79,55 @@ class FilletRadiusDaemonTests(unittest.TestCase):
         self.assertEqual(successor.support_references, self.binding.support_references)
         self.assertEqual(successor.edge_reference, self.binding.edge_reference)
 
+    def test_reopened_binding_cannot_be_reissued_or_renewed(self):
+        from test_fillet_radius_edit import geometry
+        self.entry.fillet_radius_bindings.clear()
+        self.binding.reopened = True
+        saved = ("part.SLDPRT", "a" * 64)
+        params = dict(PARAMS, expected_radius_mm=2, reopen_sha256=saved[1], references={})
+
+        def native(*a, **k):
+            k["check_target"](12)
+            k["consume"]()
+            k["result"].update(ticket_consumed=True, mutation=dict.fromkeys(MUTATION_KEYS, True),
+                               document={"update_stamp": 12},
+                               before=dict(definition=dict(radius_mm=2), geometry=geometry(2)),
+                               after=dict(definition=dict(radius_mm=3), geometry=geometry(3)))
+
+        with patch.object(wiring, "_reopen", return_value=(self.binding, saved)), patch.object(
+                wiring, "saved_file", return_value=saved), patch.object(wiring, "edit_fillet_radius", side_effect=native):
+            result = wiring.set_fillet_radius(self.context, params, self.finish)
+        self.assertTrue(result["ok"], result)
+        for args in (PARAMS, params):
+            with patch.object(wiring, "edit_fillet_radius") as method:
+                self.assertFalse(wiring.set_fillet_radius(self.context, args, self.finish)["ok"])
+                method.assert_not_called()
+            self.assertTrue(self.entry.fillet_radius_bindings[PARAMS["feature_id"]].consumed)
+
+    def test_reopen_refuses_changed_file_before_selection_access(self):
+        self.entry.fillet_radius_bindings.clear()
+        self.binding.reopened = True
+        saved = ("part.SLDPRT", "a" * 64)
+        with patch.object(wiring, "_reopen", return_value=(self.binding, saved)), patch.object(
+                wiring, "saved_file", return_value=("different.SLDPRT", saved[1])), patch.object(
+                wiring, "edit_fillet_radius", side_effect=lambda *a, **k: k["check_target"](12)):
+            result = wiring.set_fillet_radius(self.context, dict(PARAMS, references={}), self.finish)
+        self.assertFalse(result["ok"])
+        self.assertFalse(any(result["mutation"].values()))
+        self.assertFalse(self.entry.fillet_radius_bindings)
+
+    def test_capture_refuses_before_creation_when_source_unavailable(self):
+        def create_feature(context, values, action, fields, create):
+            return create(binding=object())[0]
+
+        native = Mock()
+        with patch.object(wiring, "supported_host", return_value=False):
+            result = wiring.create_bound_fillet(self.context, dict(radius_mm=2, include_references=True),
+                                                create_feature, native)
+        self.assertFalse(result["ok"])
+        self.assertFalse(any(result["mutation"].values()))
+        native.assert_not_called()
+
     def test_retirement_failure_does_not_issue_successor(self):
         def native(*a, **k):
             k["consume"]()

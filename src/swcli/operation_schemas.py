@@ -768,9 +768,10 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "feature.list": _operation(
         "feature.list",
-        {"max_features": _integer(minimum=1), "revolves": _boolean(), "chamfers": _boolean()},
-        parameter_conditions=[{"not": {"required": ["revolves", "chamfers"],
-                                      "properties": {"revolves": {"const": True}, "chamfers": {"const": True}}}}],
+        {"max_features": _integer(minimum=1), "revolves": _boolean(), "chamfers": _boolean(), "fillets": _boolean()},
+        parameter_conditions=[{"not": {"required": [a, b],
+                                      "properties": {a: {"const": True}, b: {"const": True}}}}
+                              for a, b in (("revolves", "chamfers"), ("revolves", "fillets"), ("chamfers", "fillets"))],
         **_DOCUMENT_READ_CONTEXT,
     ),
     "entity.list": _operation(
@@ -830,7 +831,11 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     fillet_radius_contract.OPERATION: _operation(
         fillet_radius_contract.OPERATION,
         {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "radius_mm": _number(enum=list(fillet_radius_contract.TARGET_RADII_MM)),
-         "expected_radius_mm": _number(enum=list(fillet_radius_contract.TARGET_RADII_MM))},
+         "expected_radius_mm": _number(enum=[2, *fillet_radius_contract.TARGET_RADII_MM]),
+         "references": fillet_radius_contract.REFERENCES,
+         "reopen_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64}},
+        parameter_conditions=[{"if": {"anyOf": [{"required": ["references"]}, {"required": ["reopen_sha256"]}]},
+                               "then": {"required": ["references", "reopen_sha256", "expected_radius_mm"]}}],
         required=("feature_id", "radius_mm"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description=fillet_radius_contract.DESCRIPTION,
@@ -1157,7 +1162,10 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {
             "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
             "radius_mm": _number(exclusiveMinimum=0),
+            "include_references": _boolean(),
         },
+        parameter_conditions=[{"if": {"required": ["include_references"], "properties": {"include_references": {"const": True}}},
+                               "then": {"properties": {"radius_mm": {"const": 2}}}}],
         required=("entity_id", "radius_mm"),
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
@@ -1722,6 +1730,12 @@ def validate_operation_request(
     )
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
+    if operation == "feature.fillet" and parameters.get("include_references") and parameters["radius_mm"] != 2:
+        raise ValueError("fillet reference capture requires a 2 mm source")
+    if operation == fillet_radius_contract.OPERATION and ("references" in parameters or "reopen_sha256" in parameters):
+        if "expected_radius_mm" not in parameters or type(parameters.get("reopen_sha256")) is not str or len(parameters["reopen_sha256"]) != 64:
+            raise ValueError("reopening requires the saved SHA-256 and expected radius")
+        fillet_radius_contract.decode_references(parameters.get("references"))
     if operation in linear_pattern_edit.OPERATIONS:
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError("A12 requires an explicit document ID")
@@ -1891,7 +1905,7 @@ def validate_operation_request(
             raise ValueError("sweep cut requires an exact lease_id")
         if parameters["sketch_id"] == parameters["path_sketch_id"]:
             raise ValueError("sweep cut requires distinct profile and path sketches")
-    if operation == "feature.list" and parameters.get("revolves") and parameters.get("chamfers"):
+    if operation == "feature.list" and sum(bool(parameters.get(k)) for k in ("revolves", "chamfers", "fillets")) > 1:
         raise ValueError("feature.list requires one feature family")
     if operation == "feature.set-revolve-angle":
         from .revolve_geometry import OFFSET_REVOLVE_EDIT_ANGLE

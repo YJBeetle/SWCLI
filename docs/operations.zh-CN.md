@@ -198,21 +198,21 @@
 | `feature.circular-pattern` | 限定 | 必必必 | 指定种子与轴，仅 25°×3、30°×3、45°×2 | — | SDK 25°×3 重开几何 |
 | `feature.cut-extrude` | 限定 | 可可可 | 受支持草图盲切或贯穿，核对母体 | CLI | — |
 | `feature.extrude` | 限定 | 可可可 | 受支持闭合草图的凸台拉伸 | CLI、协议 | — |
-| `feature.fillet` | 限定 | 可可可 | 单体单配置指定边的恒定半径圆角 | CLI | — |
+| `feature.fillet` | 限定 | 可可可 | 单体单配置指定边的恒定半径圆角，2 mm 样件可返回四条原始引用 | CLI | — |
 | `feature.inspect` | 只读 | 可可禁 | 按注册 ID 检查特征 | CLI | — |
 | `feature.inspect-shell` | 只读 | 必必必 | 被动读取抽壳，开口证明不足时拒绝 | — | — |
 | `feature.linear-pattern` | 限定 | 必必必 | 三实例直线阵列，节距 6、8、10 或 12 mm，可用 `--include-references` 返回阵列、种子与方向边引用 | — | [四档宿主创建和独立重开](design/fixed-linear-pattern.md#references-on-creation) |
 | `feature.linear-pattern-inspect` | 只读 | 必禁禁 | 被动读取，方向轴不可见时拒绝 | — | — |
 | `feature.linear-pattern-set-pitch` | 限定 | 必必必 | 创建会话或重开后显式准备的三孔阵列可改至 6、10 或 12 mm，显式保存后可[连续改距](design/linear-pattern-edit-a12.md#同一会话连续改距) | — | 三档宿主保存、独立重开核原阵列、种子和方向 |
 | `feature.linear-pattern-verify-axis` | 限定 | 必必必 | 选择访问核轴并释放，更新戳推进。可写件可凭文件摘要和三条引用[准备一次改距](design/linear-pattern-edit-a12.md#重开后显式准备改距) | — | SDK 核验 |
-| `feature.list` | 只读 | 可可禁 | 枚举特征树 | CLI | — |
+| `feature.list` | 只读 | 可可禁 | 按族枚举特征，支持 `--fillets` | CLI | — |
 | `feature.loft` | 限定 | 必必必 | 两个受支持截面，无通用引导线 | — | — |
 | `feature.mirror` | 限定 | 必必必 | 受支持种子绕 Right 面镜向 | — | — |
 | `feature.revolve` | 限定 | 必必可 | 限定轮廓、构造轴与旋转角 | — | — |
 | `feature.revolve-cut` | 限定 | 必必必 | 已保存单圆柱、固定矩形和构造轴，切除 90° | — | SDK 创建保存 |
 | `feature.set-chamfer-width` | 限定 | 必必必 | 指定单边倒角 2→3 mm | — | — |
 | `feature.set-depth` | 限定 | 可可可 | 指定双孔板 1→5 或 10 mm | CLI | — |
-| `feature.set-fillet-radius` | 限定 | 必必必 | 2 mm 单边圆角可改为 1.5、2.5 或 3 mm，同一会话显式保存后可[继续改径](design/fillet-radius-edit.md#同一创建会话连续改径) | — | 三档宿主保存、独立重开核几何 |
+| `feature.set-fillet-radius` | 限定 | 必必必 | 2 mm 单边圆角可改为 1.5、2.5 或 3 mm，可[重开后单次改径](design/fillet-radius-edit.md#重开后单次改径)，创建会话显式保存后可[继续改径](design/fillet-radius-edit.md#同一创建会话连续改径) | — | 三档宿主保存、独立重开核几何 |
 | `feature.set-mirror-seed-depth` | 限定 | 必必必 | 镜向种子深度 4 与 6 mm 间切换，逆向仍待补证 | — | SDK 4→6 重开几何 |
 | `feature.set-revolve-angle` | 限定 | 必必必 | 指定旋转特征改至 90° | — | — |
 | `feature.set-shell-thickness` | 限定 | 必必必 | 本会话受支持抽壳 2→3 mm | — | SDK 编辑保存 |

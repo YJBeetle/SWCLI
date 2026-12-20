@@ -105,6 +105,17 @@ class FilletRadiusTransactionTests(unittest.TestCase):
                     document=dict(title="Part", path="", type=1, modified=True, update_stamp=16),
                     **({"error": dict(type="NativeFailure", message=error)} if error else {}))
 
+    def test_reopened_swapped_supports_reject_before_setter(self):
+        self.binding.reopened = True
+        self.binding.support_references = (b"y", b"x")
+        edge = dict(curve_kind="line", parameter_data=dict(start_point_mm=[20,15,0], end_point_mm=[20,15,10]))
+        with patch.object(edit, "observe_edge_geometry", return_value=edge), patch.object(
+                edit, "_geometry", return_value=dict(surface_kind="plane", surface_geometry={})), patch.object(
+                edit, "_plane_role", return_value="y+"), self.assertRaisesRegex(Exception, "support role"):
+            self.run_edit()
+        self.assertFalse(self.result["mutation"]["setter_attempted"])
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
     def test_single_setter_commit_and_fresh_postflight_access(self):
         self.run_edit()
         self.assertEqual(self.data.setter_calls, 1)

@@ -1453,7 +1453,7 @@ class FeatureOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
 
-    def list(self, *, max_features: Union[int, Unset] = UNSET, revolves: Union[bool, Unset] = UNSET, chamfers: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.FeatureListResult]:
+    def list(self, *, max_features: Union[int, Unset] = UNSET, revolves: Union[bool, Unset] = UNSET, chamfers: Union[bool, Unset] = UNSET, fillets: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.FeatureListResult]:
         """feature.list; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         if max_features is not UNSET:
@@ -1462,6 +1462,8 @@ class FeatureOperations:
             parameters['revolves'] = revolves
         if chamfers is not UNSET:
             parameters['chamfers'] = chamfers
+        if fillets is not UNSET:
+            parameters['fillets'] = fillets
         return cast("Response[models.FeatureListResult]", self._client._execute('feature.list', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
@@ -1488,13 +1490,17 @@ class FeatureOperations:
         return cast("Response[models.FeatureSetChamferWidthResult]", self._client._execute('feature.set-chamfer-width', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def set_fillet_radius(self, *, feature_id: str, radius_mm: float, expected_radius_mm: Union[float, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetFilletRadiusResult]:
+    def set_fillet_radius(self, *, feature_id: str, radius_mm: float, expected_radius_mm: Union[Union[Literal[2], float], Unset] = UNSET, references: Union[models.FeatureSetFilletRadiusParametersReferences, Unset] = UNSET, reopen_sha256: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetFilletRadiusResult]:
         """feature.set-fillet-radius; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['feature_id'] = feature_id
         parameters['radius_mm'] = radius_mm
         if expected_radius_mm is not UNSET:
             parameters['expected_radius_mm'] = expected_radius_mm
+        if references is not UNSET:
+            parameters['references'] = references
+        if reopen_sha256 is not UNSET:
+            parameters['reopen_sha256'] = reopen_sha256
         return cast("Response[models.FeatureSetFilletRadiusResult]", self._client._execute('feature.set-fillet-radius', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
@@ -1555,11 +1561,13 @@ class FeatureOperations:
         return cast("Response[models.FeatureRevolveResult]", self._client._execute('feature.revolve', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def fillet(self, *, entity_id: str, radius_mm: float, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureFilletResult]:
+    def fillet(self, *, entity_id: str, radius_mm: float, include_references: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureFilletResult]:
         """feature.fillet; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['entity_id'] = entity_id
         parameters['radius_mm'] = radius_mm
+        if include_references is not UNSET:
+            parameters['include_references'] = include_references
         return cast("Response[models.FeatureFilletResult]", self._client._execute('feature.fillet', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

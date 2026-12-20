@@ -1382,11 +1382,11 @@ _FEATURE_DEFINITION_FIELDS = {
     "reverse_draft": BOOL,
 }
 _FEATURE_LIST_DESCRIPTOR = deepcopy(_FEATURE_DESCRIPTOR)
-_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].extend(("Revolution", "Chamfer"))
-_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].extend(("revolve", "chamfer"))
+_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].extend(("Revolution", "Chamfer", "Fillet"))
+_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].extend(("revolve", "chamfer", "fillet"))
 _RESULT_FIELDS["feature.list"] = (
     {
-        "scope": {"enum": ["part-extrusions", "part-revolves", "part-chamfers"]},
+        "scope": {"enum": ["part-extrusions", "part-revolves", "part-chamfers", "part-fillets"]},
         "features": {"type": "array", "items": _FEATURE_LIST_DESCRIPTOR},
         "count": {"type": "integer", "minimum": 0},
         "observation": _FEATURE_OBSERVATION,
@@ -2315,6 +2315,7 @@ def _edge_feature_fields(size_field, shape_fields):
 
 
 _RESULT_FIELDS["feature.fillet"] = _edge_feature_fields("radius_mm", {"profile": {"const": "circular"}})
+_RESULT_FIELDS["feature.fillet"][0]["references"] = fillet_radius_contract.REFERENCES
 _RESULT_FIELDS["feature.chamfer"] = _edge_feature_fields("distance_mm", {
     "target": {"enum": [hub_chamfer.TARGET, flange_chamfer.TARGET, cylinder_chamfer.TARGET, cylinder_chamfer.SECOND_TARGET]},
     "outer_radius_mm": {"type": "number", "exclusiveMinimum": 2},
@@ -3929,7 +3930,7 @@ def _validate_feature_state(name: str, result: Dict[str, Any]) -> None:
     for feature in features:
         is_cut = feature["native_type"] == "Cut"
         native = feature["native_type"]
-        family = {"Revolution": ("part-revolves", "revolve"), "Chamfer": ("part-chamfers", "chamfer")}.get(native)
+        family = {"Revolution": ("part-revolves", "revolve"), "Chamfer": ("part-chamfers", "chamfer"), "Fillet": ("part-fillets", "fillet")}.get(native)
         scope, kind = family or ("part-extrusions", "cut-extrude" if is_cut else "boss-extrude")
         if name == "feature.list" and result["scope"] != scope:
             raise OperationResultInvalid(f"{name}: feature does not match the requested family")
@@ -4826,6 +4827,13 @@ def validate_operation_result(name: str, result: Any) -> None:
                 raise ValueError("native revolve angle/document evidence is inconsistent")
         except (ValueError, TypeError, KeyError, OverflowError) as exc:
             raise OperationResultInvalid("feature.revolve: " + str(exc)) from exc
+    if name == "feature.fillet" and "references" in result:
+        if not result["ok"] or result["radius_mm"] != 2:
+            raise OperationResultInvalid("unexpected fillet references")
+        try:
+            fillet_radius_contract.decode_references(result["references"])
+        except ValueError as exc:
+            raise OperationResultInvalid(str(exc)) from exc
     if name == "feature.fillet" and result["ok"] is True:
         if (not isclose(result["radius_mm"], result["verification"]["radius_mm"],
                         rel_tol=0, abs_tol=1e-9)

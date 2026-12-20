@@ -1,5 +1,29 @@
 # F17 单边圆角半径编辑
 
+## 重开后单次改径
+
+适用于下述 40×30×10 mm 单实体、单配置样件的正 X、正 Y 交线。创建时指定 2 mm 半径，传入明确的文档、更新戳、租约，并要求返回持久引用。
+
+```sh
+swcli --session f17 feature fillet "$EDGE_ID" --radius-mm 2 --include-references \
+  --document "$DOC_ID" --if-update-stamp "$STAMP" --lease "$LEASE" --json
+```
+
+保存响应中的 `references` 对象，包括 `fillet`、`edge`、`support_x`、`support_y`。创建前无法确认源引用会拒绝创建。若创建后无法取得圆角引用，先查看变更回执和模型状态，避免重复创建。显式保存并记录 SLDPRT 的 SHA-256（64 位小写十六进制）。
+
+用新会话打开可写、无未保存修改的文件，获取当前文档 ID、更新戳和租约。先从 `features` 取得唯一圆角的当前 `feature_id`，再交给改径命令。下例从 2 改到 3 mm。
+
+```sh
+swcli --session reopened feature list --fillets --document "$DOC_ID" --if-update-stamp "$STAMP" --json
+swcli --session reopened feature set-fillet-radius "$FEATURE_ID" --expected-radius-mm 2 --radius-mm 3 \
+  --references "$REFS_JSON" --reopen-sha256 "$SHA256" \
+  --document "$DOC_ID" --if-update-stamp "$STAMP" --lease "$LEASE" --json
+```
+
+SDK 和 MCP 对应参数为 `include_references`、`fillets`、`references`、`reopen_sha256`、`expected_radius_mm`。枚举不授予编辑权。写前核对当前文件、原圆角、回退时的原边与两张支撑面、定义及几何。旧值可为 2、1.5、2.5、3 mm，目标限 1.5、2.5、3 mm 且须不同。修改后单独保存。本次打开不续发下一次编辑权限。早先未留四条引用的文件无法直接使用这条路径。
+
+Windows 33.5.0 公开 SDK 使用三个独立进程。首个进程创建 2 mm 基准并保存。第二个进程打开同字节副本，错误摘要和错误旧值均在选择访问前被拒绝，戳保持 148。改到 3 mm 后戳为 155，显式保存成功，错误和警告均为零。带或不带引用的重复改径都被拒绝。第三个进程以 resolved、只读方式重开，单实体 7 面，半径 3 mm，圆柱轴线通过 (17, 12) mm，9 个采样点最大距离小于 0.000001 mm，体积 11980.685835 mm³，文件摘要未变。三阶段均自然退出。该末次读取核对几何，CLI 和 MCP 仅核参数传递。
+
 ## 同一创建会话连续改径
 
 沿用下方的 40×30×10 mm 样件及原始 2 mm 圆角。首次改径省略 `expected_radius_mm`。每次编辑成功后，必须先显式保存并检查保存后的文档状态，再用相同文档、特征、创建会话和有效租约提交下一次编辑。以下示例假定上一次已保存为 3 mm。
@@ -9,7 +33,7 @@ swcli --session f17 feature set-fillet-radius FEATURE_ID --expected-radius-mm 3 
   --document DOCUMENT_ID --if-update-stamp CURRENT_STAMP --lease LEASE_ID --json
 ```
 
-SDK 的 `client.feature.set_fillet_radius` 和 MCP 的 `execute` 均在原业务参数上增加 `expected_radius_mm`。后续旧值和目标均限 1.5、2.5、3 mm，且二者必须不同。旧值缺失或不符会在进入选择访问前拒绝。每次写入消耗当次授权，仅在提交、重建、定义和几何核验、清理及最终上下文检查均成功后生成下一次绑定。继续沿用原边及支撑面引用，禁止从重开件恢复写权限。
+SDK 的 `client.feature.set_fillet_radius` 和 MCP 的 `execute` 均在原业务参数上增加 `expected_radius_mm`。后续旧值和目标均限 1.5、2.5、3 mm，且二者必须不同。旧值缺失或不符会在进入选择访问前拒绝。每次写入消耗当次授权，仅在提交、重建、定义和几何核验、清理及最终上下文检查均成功后生成下一次绑定。继续沿用原边及支撑面引用，重开后不继承创建会话的权限。
 
 Windows 33.5.0 公开 SDK 在同一新件完成 2 → 3 → 1.5 → 2.5 mm，三次显式保存，更新戳分别为 155、162、169。当前 3 mm 时故意传入旧值 2.5 mm，返回 `FilletEditSourceMismatch`，五项变更标志均为 false，戳仍为 155。独立进程只读打开同字节副本，复核单实体、7 面、圆柱半径 2.5 mm、轴线位置、圆角上 9 个点及体积 11986.587385 mm³。两进程自然退出，源件与副本哈希不变。重开仅验证几何。CLI 和 MCP 仅验证参数传递，`native_acceptance=false`。
 
@@ -19,7 +43,7 @@ Windows 33.5.0 公开 SDK 在同一新件完成 2 → 3 → 1.5 → 2.5 mm，三
 
 Windows 宿主用三个新件复用下述编辑流程。专用验证程序保留创建前的原边、两张支撑面引用及创建后的圆角特征引用。写入进程对各件仅修改一次并显式保存。独立进程只读打开同字节副本，将原特征引用解析到唯一圆角。访问选择期间，原边与定义中的唯一边双向匹配，原支撑面引用分别匹配不同的相邻面。重新核实半径 1.5、2.5、3 mm 和单边定义，释放后复核特征健康及几何。三个样件的更新戳均为 155→156→157，选择恢复为空，修改标记保持 false，原件与副本摘要未变。
 
-两次 CAD 和计划任务均自然退出 0。写入归档 SHA-256 为 `0e8f194cc819a821e8411f92a6e5c218d5e62e0551175939cbab9132502a7400`，重开归档为 `4c9c49b3b2ba5fc52ddca1d0a72e8c28af583183cd6e58cccf41e0404cf86c37`。引用仅供专用程序复核，未开放重开后编辑权限，未补测三入口传输。
+两次 CAD 和计划任务均自然退出 0。写入归档 SHA-256 为 `0e8f194cc819a821e8411f92a6e5c218d5e62e0551175939cbab9132502a7400`，重开归档为 `4c9c49b3b2ba5fc52ddca1d0a72e8c28af583183cd6e58cccf41e0404cf86c37`。该轮引用仅供专用程序复核，当时未开放重开后编辑权限，未补测三入口传输。
 
 ## 早期单次编辑验证
 
@@ -60,7 +84,7 @@ Python SDK 使用 `client.feature.set_fillet_radius(feature_id=..., radius_mm=3,
 3. **保持同一 daemon、创建会话及同一有效租约**，显式保存 2 mm 基准，再读取当前更新戳。操作要求 clean、可写、活动、单配置、单实体、无选择、无活动命令和草图编辑。
 4. 首次调用上述编辑时省略旧半径。成功后显式保存，后续改径按下述条件提交。旧边/面短句柄已退役，必须重新发现。
 
-几何同形的外来 Fillet、`feature.list` 重新发现的对象、关闭重开/新进程对象不能获得写授权；不从名字、坐标、体积或请求 JSON 恢复票据。只允许生成时的特征树及准确圆角身份。零/负/bool/非有限/错误单位以及 2、30 或其他不在允许集合内的目标在请求层拒绝；此限制不是一般几何半径范围。
+仅凭同形几何、名称或重新枚举得到的短 ID 不授予写权限。重开件须按上面的单次改径流程核对四条引用及文件摘要。零/负/bool/非有限/错误单位以及 2、30 或其他不在允许集合内的目标在请求层拒绝；此限制不是一般几何半径范围。
 
 ## 实现与未知行为边界
 

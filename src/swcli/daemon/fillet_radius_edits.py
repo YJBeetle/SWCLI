@@ -1,5 +1,11 @@
-"""F17 daemon wiring: generation-only authority and context/lease rechecks."""
+"""F17 daemon wiring: creation and explicit reopen authority and context/lease rechecks."""
+import base64
 from dataclasses import replace
+
+from .saved_part import saved_file
+from ..fillet_radius_contract import ROLES, decode_references
+from ..hosts.windows import _com_value
+from ..hosts.windows_entity_references import capture_verified_reference, resolve_verified_reference
 
 from ..fillet_radius_contract import MUTATION_KEYS, OPERATION, SOURCE_RADIUS_MM, validate_result
 from ..hosts.windows_feature_inspection import _FeatureError, _same, _state
@@ -21,7 +27,9 @@ def create_bound_fillet(context, values, create_entity_feature, create_native):
                 and context.expected_update_stamp is not None):
             try:
                 if not supported_host(context.app):
-                    return create_native(**kwargs)
+                    if not values.get("include_references"):
+                        return create_native(**kwargs)
+                    raise _FeatureError("UnsupportedFilletEditHost", "unsupported reference capture host")
                 before, edit, foreground = _state(context.app, context.entry.document)
                 references = capture_source(context.app, context.entry.document, kwargs["binding"])
                 after, final_edit, final_foreground = _state(context.app, context.entry.document)
@@ -33,6 +41,11 @@ def create_bound_fillet(context, values, create_entity_feature, create_native):
                 # Creation retains its existing contract; no edit authority is
                 # issued on failed/unsupported source capture.
                 reason = str(exc)
+        if values.get("include_references") and source is None:
+            return dict(ok=False, action="feature.fillet", cleanup_errors=[],
+                        mutation=dict(attempted=False, creation_returned=False, may_have_changed=False),
+                        error=dict(type="FilletReferenceCaptureFailed",
+                                   message=reason or "explicit document, lease and stamp required")), None
         result, created = create_native(**kwargs)
         return result, created
 
@@ -44,12 +57,42 @@ def create_bound_fillet(context, values, create_entity_feature, create_native):
             binding = FilletEditBinding(created, context.entry.document, state["configuration"],
                                         context.session_id, context.lease_id, source[0], source[1],
                                         tuple(_list_features(context.app, context.entry.document)))
+            if values.get("include_references"):
+                extension = _com_value(context.entry.document, "Extension")
+                reference = capture_verified_reference(context.app, extension, created)
+                if _state(context.app, context.entry.document)[0] != state:
+                    raise _FeatureError("DocumentUpdateConflict", "fillet changed during reference capture")
+                result["references"] = {role: base64.b64encode(raw).decode("ascii")
+                                        for role, raw in zip(ROLES, (reference, source[0], *source[1]))}
             context.entry.fillet_radius_bindings[feature_id] = binding
         except Exception as exc:
             reason = str(exc)
+    if values.get("include_references") and result["ok"] and "references" not in result:
+        result["ok"] = False
+        result["error"] = dict(type="FilletReferenceCaptureFailed", message=reason or "references unavailable")
     if reason is not None:
         result.setdefault("warnings", []).append(dict(code="fillet-edit-authority-unavailable", message=reason))
     return result
+
+
+def _reopen(context, values, feature):
+    entry, app = context.entry, context.app
+    if entry.fillet_radius_bindings or not supported_host(app):
+        raise _FeatureError("FilletEditSourceMismatch", "requires a fresh supported document")
+    raw = decode_references(values["references"])
+    saved = saved_file(entry.document, values["reopen_sha256"])
+    state, _, active = _state(app, entry.document)
+    if (state["modified"] or state["editing"] or state["update_stamp"] != context.expected_update_stamp
+            or not _same(app, active, entry.document)):
+        raise _FeatureError("DocumentUpdateConflict", "clean active reopened document required")
+    original = resolve_verified_reference(_com_value(entry.document, "Extension"), raw["fillet"])
+    if not (_same(app, feature, original) and _same(app, original, feature)):
+        raise _FeatureError("FilletEditSourceMismatch", "original fillet differs")
+    binding = FilletEditBinding(feature, entry.document, state["configuration"], context.session_id,
+                                context.lease_id, raw["edge"], (raw["support_x"], raw["support_y"]),
+                                tuple(_list_features(app, entry.document)), source_radius_mm=values["expected_radius_mm"],
+                                reopened=True)
+    return binding, saved
 
 
 def set_fillet_radius(context, values, with_document):
@@ -60,11 +103,16 @@ def set_fillet_radius(context, values, with_document):
         result["expected_radius_mm"] = values["expected_radius_mm"]
     registry, entry = context.documents, context.entry
     binding = None
+    saved = None
     try:
         if registry is None or entry is None:
             raise _FeatureError("FilletEditSourceMismatch", "document registry is unavailable")
         feature = registry.resolve_feature(entry, values["feature_id"])
-        binding = entry.fillet_radius_bindings.get(values["feature_id"])
+        if "references" in values:
+            binding, saved = _reopen(context, values, feature)
+            entry.fillet_radius_bindings[values["feature_id"]] = binding
+        else:
+            binding = entry.fillet_radius_bindings.get(values["feature_id"])
         if (binding is None or binding.consumed or binding.session_id != context.session_id
                 or binding.lease_id != context.lease_id):
             raise _FeatureError("FilletEditSourceMismatch", "original creation session/lease and unused authority required")
@@ -74,6 +122,9 @@ def set_fillet_radius(context, values, with_document):
             raise _FeatureError("FilletEditSourceMismatch", "expected radius differs or target is unchanged")
 
         def check_target(stamp):
+            if saved is not None and not result["mutation"]["commit_attempted"]:
+                if saved_file(entry.document, saved[1]) != saved:
+                    raise _FeatureError("DocumentUpdateConflict", "reopened file changed")
             if (context.document_id != entry.document_id
                     or registry.resolve(context.document_id, session_id=context.session_id) is not entry
                     or entry.fillet_radius_bindings.get(values["feature_id"]) is not binding
@@ -125,9 +176,12 @@ def set_fillet_radius(context, values, with_document):
             try:
                 validate_result(result)
                 check_target(result["document"]["update_stamp"])
-                entry.fillet_radius_bindings[values["feature_id"]] = replace(
-                    binding, consumed=False, source_radius_mm=values["radius_mm"])
+                if not binding.reopened:
+                    entry.fillet_radius_bindings[values["feature_id"]] = replace(
+                        binding, consumed=False, source_radius_mm=values["radius_mm"])
             except Exception as exc:
                 result["ok"] = False
                 result["error"] = dict(type="FeatureFinalizationFailed", message=str(exc))
+    elif saved is not None and entry.fillet_radius_bindings.get(values["feature_id"]) is binding:
+        del entry.fillet_radius_bindings[values["feature_id"]]
     return result
