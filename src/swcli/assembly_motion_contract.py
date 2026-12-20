@@ -37,7 +37,8 @@ FOLLOWER = {
     "follower_phase_deg": MOTION["phase_deg"],
 }
 COUPLED = {"follower_angles_deg": _array({"type": "number"}, 1, 489)}
-OPTIONS = {**MOTION, **ROLES, **FOLLOWER, "measure_gap": {"type": "boolean"}}
+SECOND_SOURCE = {"moving_part_document_id": DOC, "moving_part_update_stamp": STAMP}
+OPTIONS = {**SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, "measure_gap": {"type": "boolean"}}
 GAP = _object(dict(angle_deg=ANGLE, gap_mm={"type": "number", "minimum": 0},
                    points_mm=_array(_array({"type": "number"}, 3, 3), 0, 2)))
 GAP_FIELDS = {"gaps": _array(GAP, 1, 489), "min_gap_index": INDEX}
@@ -97,7 +98,12 @@ def validate_request(params, document_id, stamp):
             or document_id == params["part_document_id"] or type(stamp) is not int or stamp < 0
             or type(params["part_update_stamp"]) is not int):
         raise ValueError("distinct assembly and part IDs with current stamps required")
-    selected_roles(params)
+    roles = selected_roles(params)
+    if SECOND_SOURCE.keys() & params.keys():
+        if (not roles or not SECOND_SOURCE.keys() <= params.keys()
+                or params["moving_part_document_id"] in (document_id, params["part_document_id"])
+                or type(params["moving_part_update_stamp"]) is not int):
+            raise ValueError("separate moving source requires named roles, distinct document and current stamp")
     follower_params(params)
     motion_params(params)
     validate_grid(params["angles_deg"], params.get("transition_divisions", 1))
@@ -119,7 +125,8 @@ def validate_result(result):
     if roles:
         placements = result["placements"]
         if ([item["name"] for item in placements] != list(roles.values())
-                or placements[0]["configuration"] != placements[1]["configuration"]
+                or ("moving_part_document_id" not in result
+                    and placements[0]["configuration"] != placements[1]["configuration"])
                 or placements[0]["reference_sha256"] == placements[1]["reference_sha256"]):
             raise ValueError("component role, configuration or reference mismatch")
         poses = [item["transform"] for item in placements]

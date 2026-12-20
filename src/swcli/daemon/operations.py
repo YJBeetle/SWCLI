@@ -1683,6 +1683,10 @@ def assembly_scan_cylinders(context: OperationContext, values: Dict[str, Any]) -
 
     try:
         part = context.documents.resolve(values["part_document_id"], session_id=context.session_id)
+        separate = {}
+        if "moving_part_document_id" in values:
+            moving = context.documents.resolve(values["moving_part_document_id"], session_id=context.session_id)
+            separate = dict(moving_part=moving.document, moving_stamp=values["moving_part_update_stamp"])
         roles = selected_roles(values)
         follower = follower_params(values)
         motion = motion_params(values)
@@ -1690,7 +1694,7 @@ def assembly_scan_cylinders(context: OperationContext, values: Dict[str, Any]) -
         report = scan_cylinders(context.app, context.entry.document, part.document, values["angles_deg"],
                                 stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
                                 transition_divisions=divisions, measure_gap=values.get("measure_gap", False),
-                                **roles, **motion, **({"follower": follower} if follower else {}))
+                                **roles, **motion, **separate, **({"follower": follower} if follower else {}))
         result = dict(values, action=OP, ok=True, profile=NAMED if roles else CUSTOM if motion else PROFILE,
                       transition_divisions=divisions, **motion, **follower,
                       assembly_update_stamp=context.expected_update_stamp, **report)

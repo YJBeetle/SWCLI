@@ -209,3 +209,55 @@ class ScanApiTests(MultibodyFixture):
         for bad in (angles[::-1], angles[:-1], [v+20 for v in angles]):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result(OP, dict(result, follower_angles_deg=bad))
+
+    def test_separate_source_requires_distinct_paired_context(self):
+        roles = dict(fixed_component="固定件-1", moving_component="转子-2")
+        other = self.entry.document_id
+        distinct = next(value for value in ("d-zzzzzz", "d-yyyyyy")
+                        if value not in (other, self.ctx["document_id"]))
+        for fields in (dict(roles, moving_part_document_id=distinct), dict(roles, moving_part_update_stamp=12),
+                       dict(moving_part_document_id=distinct, moving_part_update_stamp=12),
+                       dict(roles, moving_part_document_id=self.ctx["document_id"], moving_part_update_stamp=12),
+                       dict(roles, moving_part_document_id=other, moving_part_update_stamp=12),
+                       dict(roles, moving_part_document_id=distinct, moving_part_update_stamp=True),
+                       dict(roles, moving_part_document_id=distinct, moving_part_update_stamp=-1)):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.params, **fields), **self.ctx)
+        self.host.assert_not_called()
+
+    def test_separate_source_dispatch_and_clients(self):
+        from swcli.hosts.windows_assembly_pose import _ANCHOR, _START
+        from swcli.assembly_motion_contract import NAMED
+        from test_edge_operations import EdgeOperationTests
+
+        moving_doc = EdgeOperationTests.document("Moving")
+        moving_doc.GetPathName = lambda: r"C:\models\moving.SLDPRT"
+        self.app.GetDocuments = lambda: (self.doc, self.foreground, moving_doc)
+        moving = self.registry.register(moving_doc)
+        self.params.update(fixed_component="固定件-1", moving_component="转子-2",
+                           moving_part_document_id=moving.document_id, moving_part_update_stamp=12)
+        self.host.return_value = dict(self.report, placements=[
+            dict(name=name, configuration=config, transform=list(matrix), reference_sha256=digit * 64)
+            for name, config, matrix, digit in (("固定件-1", "Default", _ANCHOR, "a"),
+                                                ("转子-2", "Other", _START, "b"))])
+        result = self.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["profile"], NAMED)
+        self.assertIs(self.host.call_args.kwargs["moving_part"], moving_doc)
+        self.assertEqual(self.host.call_args.kwargs["moving_stamp"], 12)
+        self.assertEqual(result["moving_part_document_id"], moving.document_id)
+        args = ["assembly", "scan-cylinders", "--document", self.assembly.document_id,
+                "--if-update-stamp", "12", "--part-document", self.entry.document_id,
+                "--part-update-stamp", "12", "--angles-deg", "[0,1,2]", "--transition-divisions", "2",
+                "--fixed-component", "固定件-1", "--moving-component", "转子-2",
+                "--moving-part-document", moving.document_id, "--moving-part-update-stamp", "12"]
+        self.assertEqual(_typed_operation(build_parser().parse_args(args)),
+                         (OP, self.params, False, *self.ctx.values(), None))
+        response = dict(api_version="swcli/v1", request_id="scan", duration_ms=1, success=True, result=result)
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=response) as sdk, \
+             mock.patch("swcli.mcp.call_daemon", return_value=response) as mcp:
+            Client(session_id="reader").assembly.scan_cylinders(**self.params, **self.ctx, request_id="scan")
+            DaemonBridge(session_id="reader").call("execute", dict(operation=OP, parameters=self.params,
+                                                                    request_id="scan", **self.ctx))
+        for transport in (sdk, mcp):
+            self.assertEqual(transport.call_args.args, (OP, self.params))

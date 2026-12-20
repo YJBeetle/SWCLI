@@ -26,7 +26,8 @@ def workflows(client: Client) -> FileReceipt:
     client.assembly.scan_cylinders(document_id="d-ab12cd", expected_update_stamp=12,
         part_document_id="d-654321", part_update_stamp=13, angles_deg=[126., 127., 165.], transition_divisions=10,
         rotation_axis=[0., 1., 0.], pivot_mm=[-2., 0., 17.], phase_deg=15., measure_gap=True,
-        fixed_component="cylinder-1", moving_component="cylinder-2",
+        fixed_component="anchor-1", moving_component="driver-1",
+        moving_part_document_id="d-987654", moving_part_update_stamp=16,
         follower_axis=[0., 1., 0.], follower_pivot_mm=[6., 0., 17.], follower_ratio=-2/3, follower_phase_deg=0.
     ).require_result()["gaps"][0]["points_mm"]
     client.entity.volume_diff(document_id="d-ab12cd", expected_update_stamp=12,

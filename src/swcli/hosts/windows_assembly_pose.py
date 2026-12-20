@@ -39,11 +39,13 @@ def _cylinder(app, instance, name):
         require(math.isclose(face["area_mm2"], expected, rel_tol=1e-5), "unexpected face area")
 
 
-def _named_pair(app, document, part, source, part_stamp, names):
+def _named_pair(app, document, part, source, part_stamp, names, *, moving_source=None):
     pair = sorted((mates._component(c) for c in mates._catalog(document)), key=lambda c: not c.facts["fixed"])
     require(len(pair) == 2 and not mates.same(app, pair[0].native, pair[1].native), "expected two instances")
     for index, item in enumerate(pair):
         facts = item.facts
+        if index == 1 and moving_source is not None:
+            part, source, part_stamp = moving_source
         require(facts["fixed"] is (index == 0) and facts["name"] == names[index]
                 and mates.same(app, item.source, part) and Path(facts["path"]) == source
                 and facts["state"]["update_stamp"] == part_stamp

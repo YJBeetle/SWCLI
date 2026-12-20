@@ -1458,6 +1458,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(scan, require_id=True, require_stamp=True)
     scan.add_argument("--part-document", dest="part_document_id", required=True)
     scan.add_argument("--part-update-stamp", type=int, required=True)
+    scan.add_argument("--moving-part-document", dest="moving_part_document_id",
+                      help="separate moving source, requires both names and --moving-part-update-stamp")
+    scan.add_argument("--moving-part-update-stamp", type=int)
     scan.add_argument("--angles-deg", type=_strict_json, required=True, help="monotonic JSON list of scan angles")
     scan.add_argument("--fixed-component", help="exact fixed instance name, requires --moving-component")
     scan.add_argument("--moving-component", help="exact floating instance name, requires --fixed-component")

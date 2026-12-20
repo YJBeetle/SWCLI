@@ -51,6 +51,19 @@ class MotionHostTests(TestCase):
             self.assertLess(math.dist(body.point, center), 1e-10)
         self.source.ApplyTransform.assert_not_called()
 
+    def test_detach_each_component_from_its_own_source(self):
+        moving = self.body(False)
+        moving.Copy = mock.Mock(spec=[], side_effect=self.copy)
+        mass = motion.volume._mass(self.source, False)
+        with mock.patch.object(motion.volume, '_intersections', return_value=[]), \
+             mock.patch.object(motion.volume, '_transform', side_effect=lambda app, params: params):
+            motion._sample(None, None, self.census, mass, self.pair, 90,
+                           moving_source=([SimpleNamespace(body=moving)], mass))
+        self.source.Copy.assert_called_once_with()
+        moving.Copy.assert_called_once_with()
+        moving.ApplyTransform.assert_not_called()
+        self.source.ApplyTransform.assert_not_called()
+
     def test_refuse_source_alias_before_transform(self):
         self.source.Copy.side_effect = lambda: self.source
         with self.assertRaisesRegex(ValueError, 'temporary'):
@@ -118,6 +131,14 @@ class MotionHostTests(TestCase):
             self.pair[1].source = object()
             with self.assertRaises(AssemblyTargetObservationError):
                 motion.pose._named_pair(*args, names)
+
+            other = self.pair[1]
+            other.facts.update(path="driver.SLDPRT", state=dict(update_stamp=13))
+            binding = (other.source, Path("driver.SLDPRT"), 13)
+            self.assertEqual(motion.pose._named_pair(*args, names, moving_source=binding), self.pair)
+            for wrong in [(source, binding[1], 13), (other.source, args[3], 13), (*binding[:2], 12)]:
+                with self.assertRaises(AssemblyTargetObservationError):
+                    motion.pose._named_pair(*args, names, moving_source=wrong)
 
     def test_two_copies_rotate_independently_from_their_own_initial_pose(self):
         follower = dict(follower_axis=[0, 1, 0], follower_pivot_mm=[6, 0, 17],

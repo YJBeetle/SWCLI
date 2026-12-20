@@ -24,7 +24,7 @@ MCP 使用 `execute`，操作名为 `assembly.scan-cylinders`。`document_id` �
 
 ## 按组件名使用实际姿态
 
-在 CLI 同时提供 `--fixed-component` 和 `--moving-component`，SDK 和 MCP 分别使用 `fixed_component`、`moving_component`。按顶层实例的完整名称精确匹配，顺序由固定和浮动角色决定。不得使用零件文件名代替组件名。两个组件仍必须来自同一份已打开的 X24 圆柱零件及同一配置，均已解析，装配仅包含这一对无配合的顶层实例。不接受镜像或缩放。
+在 CLI 同时提供 `--fixed-component` 和 `--moving-component`，SDK 和 MCP 分别使用 `fixed_component`、`moving_component`。按顶层实例的完整名称精确匹配，顺序由固定和浮动角色决定。不得使用零件文件名代替组件名。默认两个组件须来自同一份已打开的 X24 圆柱零件及同一配置。双源用法见下文。两个组件均须已解析，装配仅包含这一对无配合的顶层实例。不接受镜像或缩放。
 
 ```sh
 swcli assembly scan-cylinders --document d-abc123 --if-update-stamp 145 --part-document d-def456 --part-update-stamp 142 --fixed-component cylinder-1 --moving-component cylinder-2 --angles-deg '[-90,90]' --rotation-axis '[1,0,0]' --pivot-mm '[0,17,23]' --measure-gap --json
@@ -129,3 +129,19 @@ Windows 的 CLI 解析和宿主操作分派实测上述 Y 轴示例。6 个基�
 | 1080 | −720 | 0 | 20 |
 
 540° 时从动副本回到初始姿态，主动副本等效于单轴的 180°，体积与圆相交公式一致。1080° 时两者分别转完三圈和反向两圈，间隙回到 20 mm。源文件摘要不变，CAD 和任务退出 0。CLI、SDK 和 MCP stdio 已通过本地回执回放。这里只验证传动比和临时实体计算，尚未使用实际齿面或配合求解，六个采样点也不能证明全程极值。
+
+
+## 两个独立的源文件
+
+先以同一会话只读打开两个零件，最后只读打开装配并保持活动。三个文档须已解析、无修改。沿用上述扫描参数，将 `--part-document` 和 `--part-update-stamp` 绑定固定组件，另传下列四项。示例中的 ID 和戳需替换为打开文档时返回的值。
+
+```text
+--fixed-component anchor-1 --moving-component driver-1
+--moving-part-document d-abc123 --moving-part-update-stamp 142
+```
+
+SDK 与 MCP 使用 `moving_part_document_id` 和 `moving_part_update_stamp`。每个组件分别匹配源文件路径、原生文档身份、当前配置和更新戳。两件各自创建临时副本，扫描后再次核对源实体、组件引用及姿态。省略第二来源仍执行同源检查。
+
+在 Windows SOLIDWORKS 2025 SP5 上分别建模并保存两个半径 4 mm、高 10 mm 的圆柱，使用独立进程重开两个零件与装配。按上表的相交轴和 −2/3 比例复测六点。540° 交叠 117.923491 mm³，起点与 1080° 间隙均为 20 mm。过期的浮动件戳、交换来源、缺少第二来源均被拒绝，未返回采样结果。三个文件的 SHA-256 保持不变，制样和扫描任务及 CAD 均退出 0。
+
+原生验证覆盖 CLI 参数解析和宿主操作分派。CLI 子进程、SDK、MCP stdio 另用真实回执做本地传输回放。不同配置名仅有模拟测试。此例未验证异形零件、齿面或配合求解。

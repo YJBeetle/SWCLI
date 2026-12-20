@@ -8073,6 +8073,8 @@ class _AssemblyScanCylindersParametersRequired(TypedDict):
 
 class AssemblyScanCylindersParameters(_AssemblyScanCylindersParametersRequired, total=False):
     transition_divisions: int
+    moving_part_document_id: str
+    moving_part_update_stamp: int
     rotation_axis: List[float]
     pivot_mm: List[float]
     phase_deg: float
@@ -8133,6 +8135,8 @@ class AssemblyScanCylindersResult(_AssemblyScanCylindersResultRequired, total=Fa
     first_hit_index: Union[int, None]
     peak_index: Union[int, None]
     added_sample_count: int
+    moving_part_document_id: str
+    moving_part_update_stamp: int
     rotation_axis: List[float]
     pivot_mm: List[float]
     phase_deg: float

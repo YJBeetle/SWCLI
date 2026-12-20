@@ -53,9 +53,9 @@ def _rotate(app, body, initial, params):
 
 
 def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0.),
-            pivot_mm=(0., 2., 17.), phase_deg=0., document=None, gaps=None, follower=None):
+            pivot_mm=(0., 2., 17.), phase_deg=0., document=None, gaps=None, follower=None, moving_source=None):
     fixed, anchor = _placed(census, mass, pair[0])
-    moving, initial = _placed(census, mass, pair[1])
+    moving, initial = _placed(*(moving_source or (census, mass)), pair[1])
     params = dict(rotation_axis=rotation_axis, angle_deg=angle + phase_deg,
                   pivot_mm=pivot_mm, translation_mm=[0., 0., 0.])
     secondary = follower_transform(follower, angle) if follower else None
@@ -75,24 +75,33 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
 
 def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transition_divisions=1,
                    rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
-                   fixed_component=None, moving_component=None, follower=None):
+                   fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None):
     """Sample a two-instance cylinder assembly without driving the mate solver."""
+    named = fixed_component is not None or moving_component is not None
+    require((moving_part is None) == (moving_stamp is None), "incomplete moving source")
+    if moving_part is not None:
+        require(named and not pose.mates.same(app, part, moving_part), "expected distinct named sources")
+
     def state():
         pose.require_active_assembly(app, document)
         pose.mates._require_idle_edit(app, document)
         assembly, source = require_clean_readonly(document), require_clean_readonly(part)
         require(assembly["update_stamp"] == stamp and source["update_stamp"] == part_stamp,
                 "motion input changed")
+        if moving_part is not None:
+            other = require_clean_readonly(moving_part)
+            require(other["update_stamp"] == moving_stamp and Path(other["path"]) != Path(source["path"]),
+                    "moving source changed or aliases fixed source")
+            return assembly, source, other
         return assembly, source
 
     before = state()
 
-    named = fixed_component is not None or moving_component is not None
-
     def instances():
         args = (app, document, part, Path(before[1]["path"]), part_stamp)
         if named:
-            pair = pose._named_pair(*args, [fixed_component, moving_component])
+            binding = (moving_part, Path(before[2]["path"]), moving_stamp) if moving_part is not None else None
+            pair = pose._named_pair(*args, [fixed_component, moving_component], moving_source=binding)
         else:
             pair = pose._pair(*args, ["cylinder-1", "cylinder-2"], False)
         for item in pair:
@@ -101,10 +110,13 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transi
 
     pair = instances()
     refs = pose._check_refs(app, document, pair)
-    census = observe_census(app, part, faces_only=True)
-    require(len(census) == 1, "expected one solid")
-    mass = volume._mass(census[0].body, False)
-    volume._verify(mass, dict(centroid_mm=[0., 0., 5.], volume_mm3=160*math.pi))
+    sources = []
+    for doc in (part,) if moving_part is None else (part, moving_part):
+        census = observe_census(app, doc, faces_only=True)
+        require(len(census) == 1, "expected one solid")
+        mass = volume._mass(census[0].body, False)
+        volume._verify(mass, dict(centroid_mm=[0., 0., 5.], volume_mm3=160*math.pi))
+        sources.append((doc, census, mass))
     modeler = _com_value(app, "GetModeler")
     modeler._FlagAsMethod("CheckInterferenceBetweenTwoBodies")
 
@@ -112,11 +124,12 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transi
 
     def measure(angle):
         require(state() == before, "motion input drift")
-        return _sample(app, modeler, census, mass, pair, angle, rotation_axis=rotation_axis,
+        return _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
+                       moving_source=sources[-1][1:],
                        pivot_mm=pivot_mm, phase_deg=phase_deg, document=document, gaps=gaps, follower=follower)
 
     try:
-        report = scan(angles_deg, measure, volume_limit_mm3=mass["volume_mm3"],
+        report = scan(angles_deg, measure, volume_limit_mm3=min(item[2]["volume_mm3"] for item in sources),
                       transition_divisions=transition_divisions)
         if follower:
             report["follower_angles_deg"] = [follower_transform(follower, row["angle_deg"])["angle_deg"]
@@ -136,7 +149,8 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transi
         for old, current in zip(pair, late):
             require(old.facts == current.facts and pose.mates.same(app, old.native, current.native),
                     "component changed during motion scan")
-        after = observe_census(app, part, faces_only=True)
-        confirm_census(app, census, after)
-        volume._verify(volume._mass(after[0].body, False), mass)
+        for doc, census, mass in sources:
+            after = observe_census(app, doc, faces_only=True)
+            confirm_census(app, census, after)
+            volume._verify(volume._mass(after[0].body, False), mass)
         require(state() == before, "motion input drift")
