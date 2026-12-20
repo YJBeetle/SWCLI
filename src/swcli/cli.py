@@ -1096,6 +1096,8 @@ def build_parser() -> argparse.ArgumentParser:
         compare_samples.add_argument("--" + prefix + "points-mm", type=_strict_json, required=True)
     compare_samples.add_argument("--tolerance-mm", type=float, required=True)
     compare_samples.add_argument("--match-limit-mm", type=float, required=True)
+    compare_samples.add_argument("--pair-by-index", action="store_true",
+                                 help="pair the two face ID lists by position instead of searching all targets")
     compare_samples.add_argument("--json", action="store_true", dest="as_json")
     closest = entity_commands.add_parser(
         "closest-points", help="nearest solid face points for part-model coordinates")
@@ -2230,7 +2232,10 @@ def _typed_operation(
                     args.document_id, args.expected_update_stamp, None)
         if args.entity_command == "compare-samples":
             from .sample_comparison import OP, PARAMETERS
-            return (OP, {key: getattr(args, key) for key in PARAMETERS}, args.as_json,
+            values = {key: getattr(args, key) for key in PARAMETERS}
+            if args.pair_by_index:
+                values["pair_by_index"] = True
+            return (OP, values, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
         if args.entity_command == "closest-points":
             parameters = {"points_mm": args.points_mm}

@@ -4,6 +4,8 @@
 
 ## v0.4.0 · 已有零件编辑需求
 
+开发分支 codex/protected-faces-04 基于 1c5f7edf 扩展 [entity.compare-samples](verification/mixed-contours.md)。可指定两侧面 ID 按序配对。20 个放样面双向采样通过相同件、错位、超限和引导线改变对照。配对由调用方提供，尚未覆盖跨截面自动匹配。
+
 开发分支 codex/temporary-solids-04 从 bbc6f1aa 开始，已验证[临时实体体积差异](verification/volume-diff.md)与[隔离变量预览](verification/variable-preview.md)。四孔板 10→12 和 10→8 mm 的增减体积与解析值一致。空间对角线正反旋转的交集体积和质心符合预期。放样件同一实体的两个内存副本求交超出原体积 0.085586 mm³，保留写前拒绝。未提供应用到原件或通用工作面不变保证。
 
 开发版 [entity.surfaces](verification/mixed-contours.md#按实体读取面参数) 已在 Windows 宿主只读复核定位四孔保存件。当前配置 2 个实体共 18 个面，确认 4 个 Ø4 mm 孔壁及 9 × 6 mm 孔距。仅返回本次测量，不生成编辑句柄。开发版 [entity.closest-points](verification/mixed-contours.md#批量查询裁剪面的最近点) 已在同一保存件验证 6 点查询、孔口和外角等距面及另一实体。已支持[限定单实体候选面并读取法向投影](verification/mixed-contours.md#限定候选面和读取外法向)，20 实例放样切除和四孔板已独立只读验证。开发版 [entity.compare-samples](verification/mixed-contours.md#指定面双向采样偏差) 已在 Windows 宿主验证同件副本、引导线变化及匹配距离过小三种情况。[重建后找回指定面](verification/mixed-contours.md#重建后找回指定面)已在同一放样件验证 23 面、42 边完整对应和 20 个实例的逐点核对。[临时实体与体积差异](verification/volume-diff.md)已在开发分支验证两块交集和四孔等径移孔。另已验证绕 X、Y、Z 轴旋转及偏心旋转后平移。已实测同件内部重叠在两个操作数位置都拒绝汇总。下一步准备隔离试改。

@@ -1,4 +1,4 @@
-"""Replay the three aligned loft comparisons from the native read-only run."""
+"""Replay aligned and explicitly paired loft comparisons from read-only runs."""
 import math
 from pathlib import Path
 import sys
@@ -34,12 +34,10 @@ def check_direction(section, source, target, radius, distance, status):
                 and abs(distances[section["peak_index"]] - max(distances)) < 1e-10, "wrong metrics")
 
 
-def verify(folder):
-    _, events = records(folder, "compare01",
-        "e3845213a5713a969c72a8e099e3caa33c8416470901e354afbb2ec3ed8d3c6e", 0)
+def fixture(events, count):
     require({"business": True} in events and events[-1] == {"complete": True}, "incomplete run")
     answers = [e["response"] for e in events if "response" in e]
-    require([r["action"] for r in answers] == ["entity.list"]*3 + ["entity.compare-samples"]*3,
+    require([r["action"] for r in answers] == ["entity.list"]*3 + ["entity.compare-samples"]*count,
             "unexpected operations")
     for result in answers:
         validate_operation_result(result["action"], result)
@@ -62,6 +60,44 @@ def verify(folder):
         require(len(set(ids)) == len(ids) == 20 and answers[i]["face_count"] == 23, "wrong loft")
         faces.append(ids)
     require(len(set(docs)) == 3, "duplicate document")
+    return answers, docs, faces
+
+
+def verify_pairs(folder):
+    _, events = records(folder, "pairs01",
+        "c619760860c796ccb4d3ca39f29ea86e04b1635cb0a8cd0609e7aeee149ec281", 0)
+    answers, docs, faces = fixture(events, 6)
+    # Establish angular order from source observations, never native enumeration order.
+    same, moved = answers[3:5]
+    ordered = [[row["source_face_id"] for row in side["samples"]]
+               for side in (same["forward"], moved["reverse"], same["reverse"])]
+    for tokens, ids in zip(ordered, faces):
+        require(len(tokens) == 20 and set(tokens) == set(ids), "missing angular station")
+    for result, (other, offset, limit, status) in zip(answers[3:], (
+            (2, None, 10, "within"), (1, None, 10, "exceeded"), (2, 0, 10, "within"),
+            (2, 1, 10, "exceeded"), (2, 1, .05, "unknown"), (1, 0, 10, "exceeded"))):
+        ids = faces if offset is None else ordered
+        left, right = ids[0], ids[other]
+        if offset:
+            right = right[offset:] + right[:offset]
+        require(result.get("pair_by_index") is (None if offset is None else True)
+                and result["document"]["document_id"] == docs[0] and result["other_document_id"] == docs[other]
+                and result["document"]["update_stamp"] == 225
+                and result["other_update_stamp"] == answers[other]["document"]["update_stamp"]
+                and result["face_ids"] == left and result["other_face_ids"] == right
+                and result["status"] == status and result["match_limit_mm"] == limit
+                and result["tolerance_mm"] == .005, "wrong pair plan")
+        gap = .789802302816895 if offset else 0.
+        check_direction(result["forward"], left, right, 3.2, .25 if other == 1 else gap, status)
+        check_direction(result["reverse"], right, left, 2.95 if other == 1 else 3.2,
+                        .15 if other == 1 else gap, status)
+    print("Verified 240 samples with region search, explicit matches, shifted pairs and out-of-range pairs.")
+
+
+def verify(folder):
+    _, events = records(folder, "compare01",
+        "e3845213a5713a969c72a8e099e3caa33c8416470901e354afbb2ec3ed8d3c6e", 0)
+    answers, docs, faces = fixture(events, 3)
     cases = [(2, 1, "within"), (1, 1, "exceeded"), (1, .05, "unknown")]
     for r, (other, limit, status) in zip(answers[3:], cases):
         require(r["document"]["document_id"] == docs[0] and r["document"]["update_stamp"] == 225
@@ -79,3 +115,4 @@ def verify(folder):
 
 if __name__ == "__main__":
     verify(Path(sys.argv[1]))
+    verify_pairs(Path(sys.argv[1]))

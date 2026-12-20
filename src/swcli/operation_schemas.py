@@ -1547,10 +1547,12 @@ OPERATION_CATALOG[volume_diff.OP] = _operation(
 
 from . import sample_comparison
 OPERATION_CATALOG[sample_comparison.OP] = _operation(
-    sample_comparison.OP, sample_comparison.PARAMETERS, required=tuple(sample_comparison.PARAMETERS),
+    sample_comparison.OP, {**sample_comparison.PARAMETERS, **sample_comparison.PAIRING},
+    required=tuple(sample_comparison.PARAMETERS),
     document_id="required", expected_update_stamp="required",
     description="Compare two aligned live single-solid parts in model mm, with separate on-face points and "
-                "face IDs per side. Check status, not just ok. Sampled deviations only, no alignment or volume.",
+                "face IDs per side. Set pair_by_index to match each source face only to its counterpart "
+                "in the other ID list. Check status. Sampled deviations only, no alignment or volume.",
 )
 
 from . import revcut

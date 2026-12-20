@@ -20,16 +20,32 @@ def _region(app, entry, ids, stamp):
         if (state != after or not _same(app, edit, current_edit) or not _same(app, foreground, active)):
             raise ValueError("part or foreground changed during comparison")
 
-    def sample(points):
-        rows = sample_faces(census, points, selected=selected)
+    by_id = {token: index for index, token in selected.items()}
+
+    def sample(points, face_id=None):
+        subset = selected if face_id is None else {by_id[face_id]}
+        rows = sample_faces(census, points, selected=subset)
         return [(selected[r["face_index"]], r) for r in rows]
 
     return state["configuration"], sample, check
 
 
-def _direction(source, target, ids, points, params):
+def _direction(source, target, ids, targets, points, params):
     origins = source(points)
-    hits = target([hit["point_mm"] for _, hit in origins])
+    if params.get("pair_by_index"):
+        # Preserve source ambiguity. Only restrict the target search after
+        # locating the sample, and bind each paired face once per direction.
+        pairs = dict(zip(ids, targets))
+        groups = {}
+        for i, (token, _) in enumerate(origins):
+            groups.setdefault(pairs[token], []).append(i)
+        ordered = {}
+        for token, indices in groups.items():
+            group = target([origins[i][1]["point_mm"] for i in indices], token)
+            ordered.update(zip(indices, group))
+        hits = [ordered[i] for i in range(len(origins))]
+    else:
+        hits = target([hit["point_mm"] for _, hit in origins])
     rows = []
     for (a, start), (b, end) in zip(origins, hits):
         row = dict(input_mm=start["input_mm"], source_mm=start["point_mm"], target_mm=end["point_mm"],
@@ -52,8 +68,8 @@ def compare(context, params):
         checks.append(check)
         right, b, check = _region(app, other, params["other_face_ids"], params["other_update_stamp"])
         checks.append(check)
-        forward = _direction(a, b, params["face_ids"], params["points_mm"], params)
-        reverse = _direction(b, a, params["other_face_ids"], params["other_points_mm"], params)
+        forward = _direction(a, b, params["face_ids"], params["other_face_ids"], params["points_mm"], params)
+        reverse = _direction(b, a, params["other_face_ids"], params["face_ids"], params["other_points_mm"], params)
     except Exception as exc:
         result["error"] = _error(exc)
     finally:

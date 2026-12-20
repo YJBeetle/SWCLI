@@ -1331,7 +1331,7 @@ class EntityOperations:
         return cast("Response[models.EntityVolumeDiffResult]", self._client._execute('entity.volume-diff', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def compare_samples(self, *, other_document_id: str, other_update_stamp: int, face_ids: List[str], other_face_ids: List[str], points_mm: List[List[float]], other_points_mm: List[List[float]], tolerance_mm: float, match_limit_mm: float, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntityCompareSamplesResult]:
+    def compare_samples(self, *, other_document_id: str, other_update_stamp: int, face_ids: List[str], other_face_ids: List[str], points_mm: List[List[float]], other_points_mm: List[List[float]], tolerance_mm: float, match_limit_mm: float, pair_by_index: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntityCompareSamplesResult]:
         """entity.compare-samples; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['other_document_id'] = other_document_id
@@ -1342,6 +1342,8 @@ class EntityOperations:
         parameters['other_points_mm'] = other_points_mm
         parameters['tolerance_mm'] = tolerance_mm
         parameters['match_limit_mm'] = match_limit_mm
+        if pair_by_index is not UNSET:
+            parameters['pair_by_index'] = pair_by_index
         return cast("Response[models.EntityCompareSamplesResult]", self._client._execute('entity.compare-samples', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 

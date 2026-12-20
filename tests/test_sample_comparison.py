@@ -98,6 +98,38 @@ class SampleComparisonTests(MultibodyFixture):
         self.assertEqual(result["reverse"]["peak_index"], 1)
         self.assertEqual(result["status"], "exceeded")
 
+    def test_explicit_pairs_do_not_choose_nearer_neighbor(self):
+        swapped = self.params["other_face_ids"][::-1]
+        defaults = dict(other_face_ids=swapped, tolerance_mm=1., match_limit_mm=4.)
+        self.assertEqual(self.run_case(**defaults)["status"], "within")
+        result = self.run_case(**defaults, pair_by_index=True)
+        self.assertEqual(result["status"], "exceeded")
+        for key in ("forward", "reverse"):
+            self.assertAlmostEqual(result[key]["max_mm"], 10**.5)
+            self.assertEqual([s["target_ties"] for s in result[key]["samples"]], [1, 1])
+        for override in (dict(target_face_id=swapped[1]), dict(target_ties=2)):
+            bad = deepcopy(result)
+            bad["forward"]["samples"][0].update(override)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+
+    def test_pairing_preserves_point_order_and_unknown(self):
+        p = dict(pair_by_index=True, points_mm=[[0, 3, 0], [0, 0, 0], [0, 3, 0]])
+        rows = self.run_case(**p)["forward"]["samples"]
+        self.assertEqual([s["input_mm"] for s in rows], p["points_mm"])
+        self.assertEqual([s["target_face_id"] for s in rows],
+                         self.params["other_face_ids"][::-1] + self.params["other_face_ids"][1:])
+        self.assertEqual(self.run_case(pair_by_index=True, match_limit_mm=.9)["status"], "unknown")
+        self.bodies[0].faces[1].GetClosestPointOn.return_value = (.0, .0, .0, .0, .0)
+        self.assertEqual(self.run_case(**p)["forward"]["samples"][1]["status"], "ambiguous")
+
+    def test_pairing_requires_two_equal_id_lists(self):
+        for override in (dict(other_face_ids=self.params["other_face_ids"][:1]), dict(pair_by_index=1)):
+            params = dict(self.params, pair_by_index=True)
+            params.update(override)
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, params, **self.ctx)
+
     def test_clients(self):
         import json
         p = self.params
@@ -110,8 +142,11 @@ class SampleComparisonTests(MultibodyFixture):
                 args.extend(["--" + key.replace("_", "-") + "face-id", face])
         self.assertEqual(_typed_operation(build_parser().parse_args(args + ["--json"])),
                          (OP, p, True, *self.ctx.values(), None))
+        p = dict(p, pair_by_index=True)
+        self.assertEqual(_typed_operation(build_parser().parse_args(args + ["--json", "--pair-by-index"])),
+                         (OP, p, True, *self.ctx.values(), None))
         response = dict(api_version="swcli/v1", request_id="diff", duration_ms=5, success=True,
-                        result=self.run_case())
+                        result=self.run_case(pair_by_index=True))
         with mock.patch("swcli.sdk.client.call_daemon", return_value=response) as sdk, \
              mock.patch("swcli.mcp.call_daemon", return_value=response) as mcp:
             Client(session_id="reader").entity.compare_samples(**p, **self.ctx, request_id="diff")

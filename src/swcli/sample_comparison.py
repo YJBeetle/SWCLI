@@ -26,7 +26,13 @@ PARAMETERS = {
 }
 
 
+PAIRING = {"pair_by_index": {"type": "boolean"}}
+
+
 def validate_request(params, document_id, stamp):
+    if params.get("pair_by_index"):
+        if len(params["face_ids"]) != len(params["other_face_ids"]):
+            raise ValueError("paired comparison requires equal face counts")
     if (type(document_id) is not str or not re.fullmatch(DOC["pattern"], document_id)
             or type(stamp) is not int or stamp < 0 or document_id == params["other_document_id"]):
         raise ValueError("two distinct live document IDs and current update stamps are required")
@@ -86,7 +92,7 @@ def verdict(forward, reverse):
 
 def validate_result(result):
     if not result["ok"]:
-        if FIELDS.keys() & result.keys():
+        if (FIELDS.keys() | PAIRING.keys()) & result.keys():
             raise ValueError("partial comparison published")
         return
     doc = result["document"]
@@ -95,9 +101,12 @@ def validate_result(result):
         raise ValueError("expected a part")
     left, right = result["face_ids"], result["other_face_ids"]
     for key, source, target in (("forward", left, right), ("reverse", right, left)):
+        pairs = dict(zip(source, target)) if result.get("pair_by_index") else None
         section = result[key]
         for row in section["samples"]:
             if (row["source_face_id"] not in source or row["target_face_id"] not in target
+                    or (pairs and (pairs[row["source_face_id"]] != row["target_face_id"]
+                                   or row["target_ties"] != 1))
                     or row["source_ties"] > len(source) or row["target_ties"] > len(target)
                     or not math.isclose(row["distance_mm"], math.dist(row["source_mm"], row["target_mm"]),
                                         abs_tol=1e-10, rel_tol=1e-12)

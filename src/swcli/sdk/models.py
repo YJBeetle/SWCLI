@@ -8080,7 +8080,7 @@ class EntityVolumeDiffResult(_EntityVolumeDiffResultRequired, total=False):
     angle_deg: float
 
 
-class EntityCompareSamplesParameters(TypedDict):
+class _EntityCompareSamplesParametersRequired(TypedDict):
     other_document_id: str
     other_update_stamp: int
     face_ids: List[str]
@@ -8089,6 +8089,10 @@ class EntityCompareSamplesParameters(TypedDict):
     other_points_mm: List[List[float]]
     tolerance_mm: float
     match_limit_mm: float
+
+
+class EntityCompareSamplesParameters(_EntityCompareSamplesParametersRequired, total=False):
+    pair_by_index: bool
 
 
 class EntityCompareSamplesResultForwardSamplesItem(TypedDict):
@@ -8137,6 +8141,7 @@ class EntityCompareSamplesResult(_EntityCompareSamplesResultRequired, total=Fals
     forward: EntityCompareSamplesResultForward
     reverse: EntityCompareSamplesResultForward
     status: Literal['unknown', 'exceeded', 'within']
+    pair_by_index: bool
 
 
 class FeatureRevolveCutParameters(TypedDict):
