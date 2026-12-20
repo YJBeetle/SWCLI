@@ -24,7 +24,7 @@ and read-only reopen, pass its JSON to `feature linear-pattern-verify-axis
 --references JSON` with the new document, current stamp and lease. Selection
 access can advance the stamp. Refresh handles afterward. Capture failure
 after creation retains the mutation report. Inspect the document before
-any further write. Only creation at 8 mm grants a single edit in that session.
+any further write. Only creation at 8 mm can start [a sequence of verified pitch edits](linear-pattern-edit-a12.md#同一会话连续改距) in that session.
 
 Creation verifies the seed, direction persistent reference, exact native
 selection at marks 4 and 1, active configuration and update stamp.

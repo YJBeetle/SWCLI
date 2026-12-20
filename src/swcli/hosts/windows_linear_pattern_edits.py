@@ -49,14 +49,19 @@ def edit_linear_pattern(*, app, document, binding, pitch_mm, check_target, consu
     access_attempted = False
     try:
         require(type(pitch_mm) in (float, int) and pitch_mm in TARGET_PITCHES_MM,
-                "expected a single 8 mm pitch edit to 6, 10 or 12 mm")
+                "expected a pitch edit to 6, 10 or 12 mm")
         pattern = binding.pattern
         initial = ready(app, document, pattern, writing=True)
         require(initial["update_stamp"] == binding.update_stamp and initial["configuration"] == binding.configuration,
                 "generated pattern stamp or configuration changed")
+        source = binding.source_pitch_mm
+        require(source != pitch_mm and (source == 8 or
+                (source in TARGET_PITCHES_MM and binding.references is not None and initial["modified"] is False)),
+                "follow-up edit requires saved previous pitch and original references")
         check_target(initial["update_stamp"])
         bound = dict(pattern=pattern, seed=binding.seed, direction=binding.direction)
-        before, objects, tree = snapshot(app, document, pattern, result["cleanup_errors"], pitch=8, bound=bound,
+        before, objects, tree = snapshot(app, document, pattern, result["cleanup_errors"], pitch=source, bound=bound,
+                                         references=binding.references,
                                          axis_check=check_target, audit=m, edit_state=initial)
         result["before"] = before
         restored = dict(initial, update_stamp=binding.update_stamp + 2)
@@ -70,7 +75,7 @@ def edit_linear_pattern(*, app, document, binding, pitch_mm, check_target, consu
                 "fresh selection access failed")
         access_attempted = True
         live = dict(initial, update_stamp=binding.update_stamp + 3)
-        staged = definition(data, app, document, objects, 8, before["definition"]["D1ReverseDirection"], before["references"])
+        staged = definition(data, app, document, objects, source, before["definition"]["D1ReverseDirection"], before["references"])
         require(staged == before["definition"], "fresh pattern definition drifted")
         state, _, active = _state(app, document)
         same(app, document, active)

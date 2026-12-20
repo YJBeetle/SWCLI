@@ -48,8 +48,20 @@ class ContractTests(unittest.TestCase):
             with self.subTest(target=target):
                 self.check_routes(dict(PARAMS, pitch_mm=target))
 
+    def test_followup_routes_and_results(self):
+        self.check_routes(dict(PARAMS, expected_pitch_mm=6))
+        result = dict(success(), expected_pitch_mm=6, before=dict(fixture(6), update_stamp=12))
+        validate_operation_result(contract.EDIT, result)
+        for source in (10, 12):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(contract.EDIT, dict(result, expected_pitch_mm=source))
+        del result["expected_pitch_mm"]
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(contract.EDIT, result)
+
     def check_routes(self, params):
         args = build_parser().parse_args(["feature","linear-pattern-set-pitch","f-ab12cd","--pitch-mm",str(params["pitch_mm"]),
+            *(["--expected-pitch-mm",str(params["expected_pitch_mm"])] if "expected_pitch_mm" in params else []),
             "--document","d-ab12cd","--if-update-stamp","12","--lease","l-ab12cd34ef56","--json"])
         self.assertEqual(_typed_operation(args),(contract.EDIT,params,True,*CONTEXT.values()))
         validate_operation_request(contract.EDIT,params,**CONTEXT)
@@ -411,6 +423,70 @@ class HandlerTests(unittest.TestCase):
         with patch.object(native,"edit_linear_pattern") as edit,self.assertRaises(DocumentUpdateConflict):
             handler.execute(c,PARAMS,lambda *a,**k:a[0])
         edit.assert_not_called()
+
+    def test_successor_requires_final_stamp_and_original_references(self):
+        c = self.context()
+        original = c.entry.linear_pattern_edit_binding
+        def edit(**kw):
+            kw["consume"]()
+            c.documents.describe.return_value["update_stamp"] = 20
+            result = success()
+            result["after"]["update_stamp"] = 20
+            return result
+
+        def finish(result, *args, **kwargs):
+            return dict(result, document=dict(c.documents.describe.return_value, modified=True,
+                        type=1, title="Part", path="", current=True))
+
+        with patch.object(native, "edit_linear_pattern", side_effect=edit):
+            result = handler.execute(c, PARAMS, finish)
+        self.assertTrue(result["ok"], result)
+        successor = c.entry.linear_pattern_edit_binding
+        self.assertEqual(successor.source_pitch_mm, 10)
+        self.assertEqual(successor.update_stamp, 20)
+        self.assertIs(successor.pattern, original.pattern)
+        self.assertIs(successor.seed, original.seed)
+        self.assertIs(successor.direction, original.direction)
+        result["after"]["references"].clear()
+        self.assertEqual(successor.references, REFS)
+        with patch.object(native, "edit_linear_pattern") as method:
+            for stamp, source, target in [(12,10,6), (20,None,6), (20,12,6), (20,10,10)]:
+                c.expected_update_stamp = stamp
+                params = dict(PARAMS, pitch_mm=target)
+                if source is not None:
+                    params["expected_pitch_mm"] = source
+                with self.assertRaises(DocumentUpdateConflict):
+                    handler.execute(c, params, finish)
+            method.assert_not_called()
+            self.assertIs(c.entry.linear_pattern_edit_binding, successor)
+
+    def test_dirty_or_reference_less_successor_never_enters_selection_access(self):
+        for dirty, refs in ((True, REFS), (False, None)):
+            c = self.context()
+            binding = replace(c.entry.linear_pattern_edit_binding, source_pitch_mm=10, references=refs)
+            initial = dict(configuration="Default", update_stamp=12, modified=dirty)
+            consume = Mock()
+            with patch.object(native, "ready", return_value=initial), patch.object(native, "snapshot") as snap:
+                result = native.edit_linear_pattern(app=c.app, document=c.entry.document, binding=binding,
+                    pitch_mm=6, check_target=Mock(), consume=consume)
+            self.assertFalse(result["ok"])
+            self.assertFalse(result["mutation"]["may_have_changed"])
+            consume.assert_not_called()
+            snap.assert_not_called()
+
+    def test_no_successor_if_final_document_stamp_changed(self):
+        c = self.context()
+        def edit(**kw):
+            kw["consume"]()
+            return success()
+
+        def finish(result, *args, **kwargs):
+            return dict(result, document=dict(c.documents.describe.return_value, modified=True))
+
+        with patch.object(native, "edit_linear_pattern", side_effect=edit):
+            result = handler.execute(c, PARAMS, finish)
+        self.assertFalse(result["ok"])
+        self.assertIsNone(c.entry.linear_pattern_edit_binding)
 
     def test_changed_document_or_expired_lease_no_host(self):
         for mutate in (lambda c:setattr(c.documents.resolve,"return_value",object()),

@@ -1563,11 +1563,13 @@ class FeatureOperations:
         return cast("Response[models.FeatureFilletResult]", self._client._execute('feature.fillet', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def linear_pattern_set_pitch(self, *, feature_id: str, pitch_mm: Literal[6, 10, 12], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLinearPatternSetPitchResult]:
+    def linear_pattern_set_pitch(self, *, feature_id: str, pitch_mm: Literal[6, 10, 12], expected_pitch_mm: Union[Literal[6, 10, 12], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLinearPatternSetPitchResult]:
         """feature.linear-pattern-set-pitch; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['feature_id'] = feature_id
         parameters['pitch_mm'] = pitch_mm
+        if expected_pitch_mm is not UNSET:
+            parameters['expected_pitch_mm'] = expected_pitch_mm
         return cast("Response[models.FeatureLinearPatternSetPitchResult]", self._client._execute('feature.linear-pattern-set-pitch', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

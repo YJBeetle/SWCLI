@@ -1,11 +1,13 @@
 """A12 registry authority and result finalization; no native scheduling."""
+from dataclasses import replace
+
 from ..linear_pattern_edit import EDIT, INSPECT, VERIFY, LinearPatternEditBinding
 from ..hosts.windows_feature_inspection import _state
 from .operations import DocumentUpdateConflict
 
 
 def record_created(context, values, result, created):
-    """Only successful 8 mm creation in this session can grant one edit."""
+    """Only a successful 8 mm creation can start a sequence of verified edits."""
     capture = values.get("include_references") is True
     if result.get("ok") is not True or (values["pitch_mm"] != 8 and not capture):
         return result
@@ -34,7 +36,7 @@ def record_created(context, values, result, created):
             return result
         context.entry.linear_pattern_edit_binding = LinearPatternEditBinding(
             feature_id, pattern, seed, direction, context.session_id, context.lease_id,
-            state["update_stamp"], state["configuration"])
+            state["update_stamp"], state["configuration"], references=dict(refs) if capture else None)
     except Exception as exc:
         context.entry.linear_pattern_edit_binding = None
         result["ok"] = False
@@ -81,8 +83,10 @@ def execute(context, values, with_document):
         binding = entry.linear_pattern_edit_binding
         if (binding is None or binding.feature_id != feature_id or binding.pattern is not pattern
                 or binding.session_id != context.session_id or binding.lease_id != context.lease_id
-                or binding.update_stamp != context.expected_update_stamp):
-            raise DocumentUpdateConflict("expected original unconsumed 8 mm pattern, creation session, lease and stamp")
+                or binding.update_stamp != context.expected_update_stamp
+                or values.get("expected_pitch_mm", 8) != binding.source_pitch_mm
+                or values["pitch_mm"] == binding.source_pitch_mm):
+            raise DocumentUpdateConflict("expected generated pattern, matching prior pitch, creation session, lease and stamp")
         consumed = False
 
         def check_target(stamp, *, postcommit=False):
@@ -116,6 +120,8 @@ def execute(context, values, with_document):
             if entry.entities is not None:
                 entry.entities.retire_scope()
             raise
+        if "expected_pitch_mm" in values:
+            result["expected_pitch_mm"] = values["expected_pitch_mm"]
         if result["mutation"]["may_have_changed"]:
             entry.linear_pattern_edit_binding = None
             if entry.entities is not None:
@@ -135,6 +141,16 @@ def execute(context, values, with_document):
             if (state["document_id"] != context.document_id or state["active"] is not True
                     or state["update_stamp"] != final["update_stamp"] or state["modified"] != final["modified"]):
                 raise DocumentUpdateConflict("final document differs from native pattern snapshot")
+            if context.operation == EDIT:
+                from ..result_schemas import validate_operation_result
+                validate_operation_result(EDIT, result)
+                check_target(final["update_stamp"], postcommit=True)
+                if (entry.linear_pattern_edit_binding is not None or final["modified"] is not True
+                        or result["pitch_mm"] != values["pitch_mm"]):
+                    raise DocumentUpdateConflict("unexpected state after pattern edit")
+                entry.linear_pattern_edit_binding = replace(
+                    binding, update_stamp=final["update_stamp"], source_pitch_mm=values["pitch_mm"],
+                    references=dict(final["references"]))
         return result
     except Exception as exc:
         result["ok"] = False

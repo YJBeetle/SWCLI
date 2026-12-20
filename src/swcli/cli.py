@@ -1235,10 +1235,12 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(axis, required=True)
     axis.add_argument("--json", action="store_true", dest="as_json")
     for name in ("linear-pattern-set-pitch", "linear-pattern-inspect"):
-        candidate = feature_commands.add_parser(name, help="A12 candidate: one in-place 8 to 6, 10 or 12 mm edit or exact native observation")
+        candidate = feature_commands.add_parser(name, help="edit generated pattern pitch to 6, 10 or 12 mm or inspect native state")
         candidate.add_argument("feature_id", **({"nargs": "?"} if name.endswith("inspect") else {}))
         if name.endswith("set-pitch"):
             candidate.add_argument("--pitch-mm", type=float, required=True)
+            candidate.add_argument("--expected-pitch-mm", type=float,
+                                   help="required after saving a previous edit in the creation session")
             add_document_selector(candidate, require_stamp=True)
             add_lease_token(candidate, required=True)
         else:
@@ -2453,6 +2455,8 @@ def _typed_operation(
         parameters = {} if args.feature_id is None else {"feature_id": args.feature_id}
         if args.feature_command.endswith("set-pitch"):
             parameters["pitch_mm"] = args.pitch_mm
+            if args.expected_pitch_mm is not None:
+                parameters["expected_pitch_mm"] = args.expected_pitch_mm
         elif args.references is not None:
             parameters["references"] = json.loads(args.references)
         return ("feature." + args.feature_command, parameters, args.as_json, args.document_id,

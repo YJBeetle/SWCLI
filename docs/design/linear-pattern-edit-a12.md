@@ -1,6 +1,19 @@
-# A12 三孔线性阵列单次改距
+# A12 三孔线性阵列改距
 
-## 开发版原生验证
+## 同一会话连续改距
+
+从本会话创建的 8 mm 三孔阵列开始。首次编辑省略旧间距，后续编辑须先显式保存，沿用原特征 ID、创建会话、有效租约和上次编辑返回的更新戳。示例假定已将 8 mm 改为 10 mm 并保存。
+
+```sh
+swcli --session modeler feature linear-pattern-set-pitch PATTERN_ID --expected-pitch-mm 10 --pitch-mm 6 \
+  --document DOC_ID --if-update-stamp CURRENT_STAMP --lease CREATION_LEASE --json
+```
+
+SDK 的 `client.feature.linear_pattern_set_pitch` 和 MCP 的 `execute` 使用 `expected_pitch_mm`。后续旧值与目标值均限 6、10、12 mm，且必须不同。创建时可用 `include_references=True` 保留三条引用用于独立核验。后续每次改距都要重新解析原阵列、种子切除和方向边，核对完整定义、孔心及孔底。修改不确定、重建失败或清理失败时不再授权。重开件、外来阵列和直接以其他间距创建的阵列不能开始编辑。
+
+Windows 33.5.0 公开 SDK 验证同一特征 8 → 10 → 6 → 12 mm，每次各一次间距写入和提交，每次显式保存，更新戳依次为 158、166、174。10 mm 时故意传入旧值 12 mm，返回 `DocumentUpdateConflict`，文档保持干净，戳与文件摘要不变。独立进程以 resolved、只读方式打开同字节副本，使用创建时的三条引用调用 `feature.linear-pattern-verify-axis`。三项原生身份双向匹配，定义和特征树一致，孔心 X 为 0、12、24 mm。选择访问释放后更新戳从 174 变为 176，修改标记仍为 false。源件和副本哈希未变，两轮 CAD、工作进程及任务自然退出 0。CLI 和 MCP 验证参数传递。
+
+## 早期单次改距验证
 
 基于 1b95334a 在 Windows 宿主用三个独立零件分别创建 8 mm 阵列、保存基准、改距一次、重建并显式保存。每次回执记录一次 D1Spacing 写入和一次 ModifyDefinition。新 SOLIDWORKS 进程以 resolved、只读方式打开同字节副本，用编辑前的三条原始引用调用 `feature.linear-pattern-verify-axis`。原阵列、种子、方向边分别双向匹配，完整定义和特征树与写入后相同。重新注册的特征 ID 与写入时不同。
 
@@ -18,7 +31,7 @@
 
 现有 `feature.linear-pattern` 仍然创建阵列，`feature_id` 仍表示 Cut 种子。新增编辑操作的 `feature_id` **只表示原 LPattern 本身**；两者不混用。
 
-- `feature.linear-pattern-set-pitch` / `client.feature.linear_pattern_set_pitch(...)`：只允许目标 6、10 或 12 mm、本会话成功生成的原 8 mm、含种子总数 3 的固定阵列，原创建租约和戳，单次编辑。
+- `feature.linear-pattern-set-pitch` / `client.feature.linear_pattern_set_pitch(...)`：只允许目标 6、10 或 12 mm、本会话成功生成的原 8 mm、含种子总数 3 的固定阵列，保持创建租约，每次校验当前更新戳。
 - `feature.linear-pattern-inspect` / `client.feature.linear_pattern_inspect(...)`：读取固定 6/8/10/12 mm 定义、原生身份与实际几何。可传已注册 `feature_id`，或原始三角色 `references`，后者只在完整原生验证后发新短 ID。**观察或重开不授予编辑资格**。
 - MCP 统一使用 `execute` 和上述 operation；能力、参数、结果、SDK 同源生成。两项都要求明确文档且原文档已经活动，不临时激活。
 

@@ -5305,9 +5305,13 @@ class FeatureFilletResult(_FeatureFilletResultRequired, total=False):
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
 
 
-class FeatureLinearPatternSetPitchParameters(TypedDict):
+class _FeatureLinearPatternSetPitchParametersRequired(TypedDict):
     feature_id: str
     pitch_mm: Literal[6, 10, 12]
+
+
+class FeatureLinearPatternSetPitchParameters(_FeatureLinearPatternSetPitchParametersRequired, total=False):
+    expected_pitch_mm: Literal[6, 10, 12]
 
 
 class FeatureLinearPatternSetPitchResultCleanupErrorsItem(TypedDict):
@@ -5395,6 +5399,7 @@ class FeatureLinearPatternSetPitchResult(_FeatureLinearPatternSetPitchResultRequ
     after: FeatureLinearPatternSetPitchResultBefore
     rebuilt: bool
     identity_preserved: bool
+    expected_pitch_mm: Literal[6, 10, 12]
 
 
 class FeatureLinearPatternVerifyAxisParameters(TypedDict):

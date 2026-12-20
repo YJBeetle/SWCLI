@@ -12,7 +12,8 @@ TARGET_PITCHES_MM = (6, 10, 12)
 OBSERVABLE_PITCHES_MM = (8, *TARGET_PITCHES_MM)
 ROLES = ("pattern", "seed", "direction")
 DESCRIPTION = (
-    "Candidate: edit the original session-generated three-instance LPattern once from 8 to 6, 10 or 12 mm. "
+    "Edit the generated three-instance LPattern from 8 to 6, 10 or 12 mm. "
+    "After explicit save of an edit, supply expected_pitch_mm matching the last verified target. "
     "Requires its creation session, lease and stamp; preserves native pattern/seed/direction identity. "
     "No recreation, retry, arbitrary imported patterns or unverified native states. Windows acceptance pending."
 )
@@ -28,6 +29,8 @@ class LinearPatternEditBinding:
     lease_id: str = field(repr=False)
     update_stamp: int
     configuration: str
+    source_pitch_mm: float = 8
+    references: Any = field(default=None, repr=False)
 
 
 def obj(properties):
@@ -71,6 +74,7 @@ def parameters(operation):
         return {"references": REFERENCES}
     values = {"feature_id": dict(type="string", pattern="^f-[a-z0-9]{6}$")}
     if operation == EDIT:
+        values["expected_pitch_mm"] = {"type": "number", "enum": list(TARGET_PITCHES_MM)}
         values["pitch_mm"] = {"type": "number", "enum": list(TARGET_PITCHES_MM)}
     else:
         values["references"] = REFERENCES
@@ -87,7 +91,10 @@ def fields(operation):
     if operation == VERIFY:
         values["axis_access"] = obj({"stamp_before": INTEGER, "stamp_during": INTEGER,
                                      "stamp_after": INTEGER, "released": {"const": True}})
-    return values, tuple(values)
+    required = tuple(values)
+    if operation == EDIT:
+        values["expected_pitch_mm"] = parameters(EDIT)["expected_pitch_mm"]
+    return values, required
 
 
 def refine_schema(operation, schema):
@@ -166,7 +173,9 @@ def validate_result(operation, result):
         check_snapshot(result["snapshot"], result["snapshot"]["pitch_mm"])
         return
     before, after = result["before"], result["after"]
-    check_snapshot(before, 8)
+    source = result.get("expected_pitch_mm", 8)
+    require(source != result["pitch_mm"], "pattern pitch must change")
+    check_snapshot(before, source)
     check_snapshot(after, result["pitch_mm"])
     require(before["update_stamp"] != after["update_stamp"], "edit did not advance native stamp")
     for key in ("references", "identity", "tree", "configuration"):
