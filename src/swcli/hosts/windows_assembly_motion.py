@@ -7,6 +7,7 @@ from ..gear_motion import gear_motion
 from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
 from . import windows_volume_diff as volume
+from . import windows_gear_gap
 from .native_trace import native_call
 from .windows import _com_value
 from .windows_assembly_target_observation import require, require_clean_readonly
@@ -56,16 +57,23 @@ def _rotate(app, body, initial, params):
 
 
 def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0.),
-            pivot_mm=(0., 2., 17.), phase_deg=0., document=None, gaps=None, follower=None, moving_source=None):
+            pivot_mm=(0., 2., 17.), phase_deg=0., document=None, gaps=None, follower=None, moving_source=None,
+            observations=None, follower_offset_mm=0.):
     fixed, anchor = _placed(census, mass, pair[0])
     moving, initial = _placed(*(moving_source or (census, mass)), pair[1])
     params = dict(rotation_axis=rotation_axis, angle_deg=angle + phase_deg,
                   pivot_mm=pivot_mm, translation_mm=[0., 0., 0.])
     secondary = follower_transform(follower, angle) if follower else None
     if secondary:
+        if follower_offset_mm:
+            secondary["translation_mm"] = [follower_offset_mm*u for u in secondary["rotation_axis"]]
         _rotate(app, fixed, anchor, secondary)
     _rotate(app, moving, initial, params)
     pieces = volume._intersections(modeler, fixed, moving)
+    if observations is not None:
+        observations[angle] = windows_gear_gap.observe(
+            angle, bool(pieces), lambda: _gap(document, fixed, moving, angle, False),
+            ((census, pair[0].facts["pose"], secondary), (moving_source[0], pair[1].facts["pose"], params)))
     if gaps is not None:
         row = _gap(document, fixed, moving, angle, bool(pieces))
         check_gap(row, bool(pieces), follower=follower, poses=[c.facts["pose"] for c in pair],
@@ -81,12 +89,13 @@ def scan_solids(app, document, part, angles_deg, **options):
 
 
 def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving_part, moving_stamp,
-                   fixed_component, moving_component, driver, follower, transition_divisions=1):
+                   fixed_component, moving_component, driver, follower, transition_divisions=1,
+                   observe_gap=False, follower_offset_mm=0.):
     """Internal host entry. Driver is the moving component, follower the fixed one."""
     return _scan(app, document, part, angles_deg, cylinders=False, stamp=stamp, part_stamp=part_stamp,
                  moving_part=moving_part, moving_stamp=moving_stamp, fixed_component=fixed_component,
                  moving_component=moving_component, transition_divisions=transition_divisions,
-                 gears=(driver, follower))
+                 gears=(driver, follower), observe_gap=observe_gap, follower_offset_mm=follower_offset_mm)
 
 
 def scan_cylinders(app, document, part, angles_deg, **options):
@@ -96,8 +105,11 @@ def scan_cylinders(app, document, part, angles_deg, **options):
 def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, transition_divisions=1,
           rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
-          gears=None):
+          gears=None, observe_gap=False, follower_offset_mm=0.):
     """Sample a two-instance assembly without driving the mate solver."""
+    require(type(observe_gap) is bool and (not observe_gap or gears is not None)
+            and type(follower_offset_mm) in (float, int) and -1000 <= follower_offset_mm <= 1000
+            and (observe_gap or not follower_offset_mm), "invalid gear gap mode or axial offset")
     named = fixed_component is not None or moving_component is not None
     require((moving_part is None) == (moving_stamp is None), "incomplete moving source")
     if not cylinders:
@@ -160,11 +172,12 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
     modeler._FlagAsMethod("CheckInterferenceBetweenTwoBodies")
 
     gaps = {} if measure_gap else None
+    observations = {} if observe_gap else None
 
     def measure(angle):
         require(state() == before, "motion input drift")
         return _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
-                       moving_source=sources[-1][1:],
+                       moving_source=sources[-1][1:], observations=observations, follower_offset_mm=follower_offset_mm,
                        pivot_mm=pivot_mm, phase_deg=phase_deg, document=document, gaps=gaps, follower=follower)
 
     try:
@@ -179,6 +192,9 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
             report["gear_motion"] = dict(driver_teeth=gears[0].teeth, follower_teeth=gears[1].teeth,
                                          **options)
             report["driver_angles_deg"] = [row["angle_deg"] + phase_deg for row in report["samples"]]
+        if observations is not None:
+            report["follower_offset_mm"] = follower_offset_mm
+            report["gap_observations"] = [observations[row["angle_deg"]] for row in report["samples"]]
         if named:
             report["placements"] = [
                 dict(name=item.facts["name"], configuration=item.facts["state"]["configuration"],

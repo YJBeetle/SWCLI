@@ -40,7 +40,7 @@ class GearMotionTests(TestCase):
         with self.assertRaisesRegex(ValueError, "ratio"):
             self.resolve(replace(DRIVER, teeth=101), replace(FOLLOWER, teeth=1))
 
-    def run_scan(self, angles, divisions=1, driver=DRIVER):
+    def run_scan(self, angles, divisions=1, driver=DRIVER, observe_gap=False):
         assembly, fixed, moving = object(), object(), object()
         states = {doc: dict(update_stamp=i, path=str(i)) for i, doc in enumerate((assembly, fixed, moving))}
         pair = [SimpleNamespace(native=object(), facts=dict(name=name, pose=matrix, reference_sha256=name,
@@ -76,7 +76,8 @@ class GearMotionTests(TestCase):
              mock.patch.object(motion.volume, "_intersections", side_effect=intersections):
             return motion.scan_gear_pair(app, assembly, fixed, angles, stamp=0, part_stamp=1, moving_part=moving,
                                          moving_stamp=2, fixed_component="large", moving_component="small",
-                                         driver=driver, follower=FOLLOWER, transition_divisions=divisions)
+                                         driver=driver, follower=FOLLOWER, transition_divisions=divisions,
+                                         observe_gap=observe_gap)
 
     def test_host_applies_absolute_angles_and_refines_in_scan_order(self):
         result = self.run_scan([18, 9, 0], 3)
@@ -103,3 +104,13 @@ class GearMotionTests(TestCase):
         with self.assertRaisesRegex(ValueError, "intersect"):
             self.run_scan([0], driver=replace(DRIVER, pivot_mm=(3, 4, 4)))
         self.assertEqual(self.rotations, [])
+
+    def test_gap_observations_follow_refined_scan_order(self):
+        with mock.patch.object(motion, "_gap", side_effect=ValueError("missing points")) as query:
+            result = self.run_scan([18, 9, 0], 2, observe_gap=True)
+        rows = result["gap_observations"]
+        self.assertEqual([r["angle_deg"] for r in rows], [18, 13.5, 9, 4.5, 0])
+        self.assertEqual([r["state"] for r in rows], ["unknown", "unknown", "overlap", "unknown", "unknown"])
+        self.assertEqual(query.call_count, 4)
+        self.assertNotIn("min_gap_index", result)
+        self.assertNotIn("gap_observations", self.run_scan([0, 9, 18]))
