@@ -7,6 +7,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from .windows import _com_value, _error
 from .windows_documents import _diagnose_features, _inspect_bodies
+from .windows_feature_inspection import _types as _feature_types
 from .windows_sketches import _unabsorbed_profile
 
 _DEPTH_TOLERANCE_MM = 1e-6
@@ -97,6 +98,15 @@ def extrude_sketch_windows_with_handle(
                 "message": "SOLIDWORKS did not create the extrusion feature",
             }
             return result, feature
+        # Instant3D can wrap a later merged boss. Resolve the underlying
+        # family on the creation handle itself, before returning its ID.
+        displayed, native_type = _feature_types(feature)
+        if displayed == "ICE" and native_type not in ("Boss", "Extrusion", "BaseBody"):
+            result["error"] = {
+                "type": "ExtrusionVerificationFailed",
+                "message": "Instant3D did not identify a supported solid boss",
+            }
+            return result, feature
         result.update(
             {
                 "depth_mm": depth_mm,
@@ -104,7 +114,7 @@ def extrude_sketch_windows_with_handle(
                 "merge": merge,
                 "feature": {
                     "name": str(_com_value(feature, "Name")),
-                    "type": str(_com_value(feature, "GetTypeName2")),
+                    "type": native_type,
                 },
             }
         )

@@ -92,6 +92,30 @@ class ExtrusionTests(unittest.TestCase):
         self.assertIs(handle, self.created)
         self.document.FeatureByPositionReverse.assert_not_called()
 
+    def test_instant3d_boss_is_resolved_only_on_the_returned_handle(self):
+        self.created.GetTypeName2 = mock.Mock(spec=[], return_value="ICE")
+        self.created.GetTypeName = mock.Mock(spec=[], return_value="Boss")
+        result, handle = self.with_handle()
+        self.assertTrue(result["ok"], result)
+        self.assertIs(handle, self.created)
+        self.assertEqual(result["feature"]["type"], "Boss")
+        self.created.GetTypeName2.assert_called_once_with()
+        self.created.GetTypeName.assert_called_once_with()
+        self.manager.FeatureExtrusion3.assert_called_once()
+
+    def test_unknown_or_unreadable_instant3d_type_retains_handle_without_retry(self):
+        self.created.GetTypeName2 = lambda: "ICE"
+        for value in ("Cut", "ICE", "", None, RuntimeError("unreadable")):
+            with self.subTest(underlying=value):
+                self.manager.FeatureExtrusion3.reset_mock()
+                self.created.GetTypeName = mock.Mock(spec=[], side_effect=[value])
+                result, handle = self.with_handle()
+                self.assertFalse(result["ok"])
+                self.assertIn("error", result)
+                self.assertIs(handle, self.created)
+                self.manager.FeatureExtrusion3.assert_called_once()
+                self.created.GetTypeName.assert_called_once_with()
+
     def test_pre_creation_failures_never_invent_a_feature_handle(self):
         result, handle = self.with_handle(depth_mm=0)
         self.assertFalse(result["ok"])
