@@ -1,6 +1,6 @@
 # 联动法兰上外圆的公开倒角
 
-[法兰](flanged-hub-sdk.md)在四孔驱动回到 10 × 10 mm、孔径 Ø3 mm 的状态保存。此前已完成[私有倒角](flange-chamfer-probe.md)与[独立只读重开](flange-reopen.md)。本次新增宿主路径需配套结果契约和生成模型，公开 SDK 原生验收待执行。
+[法兰](flanged-hub-sdk.md)在四孔驱动回到 10 × 10 mm、孔径 Ø3 mm 的状态保存。此前已完成[私有倒角](flange-chamfer-probe.md)与[独立只读重开](flange-reopen.md)。已接入结果契约与生成模型，公开 SDK 原生验收限下述样件。
 
 ## 调用
 
@@ -24,3 +24,7 @@ reply = client.feature.chamfer(
 不支持分段外缘、其他孔距或多个目标。失败时保留 mutation、原生错误和清理错误。已尝试写入后不得自动重试或推断已回滚。此操作不添加永久对轴约束。
 
 离线测试使用 `PYTHONPATH=src:tests python -m unittest test_flange_chamfer test_flange_reopen test_flange_chamfer_probe test_windows_fillets test_hub_chamfer test_cylinder_chamfer test_chamfer_contract test_chamfer_width_edit test_flanged_hub_sdk`。
+
+## 公开 SDK 实测
+
+[两阶段脚本](../../scripts/ci/verify_flange_chamfer_sdk.py) 以独立副本单次调用，回执目标为 `flanged-hub-outer-rim`，两侧均 2 mm，关闭切线传播。体积 4337.145311 → 4157.027332 mm³。保存错误及警告均为 0。独立新宿主只读重开，核对锥面面积、孔系、单体体积和健康状态，保存件 SHA256 `0cd4ca745a9345d30e50eade2f7f02d003981567bbaf61b50c87631c4231fdb6` 不变。两阶段均自然退出。未实跑 CLI/MCP，未证明跨进程原边引用。

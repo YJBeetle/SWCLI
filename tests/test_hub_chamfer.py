@@ -83,3 +83,18 @@ class HubChamferTests(unittest.TestCase):
                        dict(verification={k: v for k, v in proof.items() if k != "target"})):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result("feature.chamfer", dict(result, **change))
+
+    def test_flange_result_cannot_be_used_on_other_stock(self):
+        result = success()
+        del result["radius_mm"]
+        result["feature"]["type"] = "Chamfer"
+        proof = dict(passed=True, distance_mm=2, second_distance_mm=2, edge_count=1,
+                     tangent_propagation=False, target="flanged-hub-outer-rim")
+        result.update(action="feature.chamfer", distance_mm=2, before_volume_mm3=4337.145310754717,
+                      after_volume_mm3=4157.027331948902, verification=proof)
+        validate_operation_result("feature.chamfer", result)
+        for change in (dict(before_volume_mm3=4337), dict(after_volume_mm3=4157),
+                       dict(verification=dict(proof, target="cross-drilled-hub-outer-rim")),
+                       dict(verification=dict(proof, second_distance_mm=3))):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("feature.chamfer", dict(result, **change))
