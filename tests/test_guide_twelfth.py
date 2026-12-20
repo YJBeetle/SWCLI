@@ -1,3 +1,4 @@
+from copy import deepcopy
 import hashlib
 import json
 import math
@@ -5,6 +6,8 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch
 
+from swcli import guide_twelfth
+from swcli.hosts import windows_equation_guides as guides, windows_parametric_edits as edits
 from swcli.operation_schemas import validate_operation_request
 import test_guide_polynomial as previous
 
@@ -144,9 +147,134 @@ class TwelfthGuide(unittest.TestCase):
         self.assertEqual(result["stage"], "pattern")
         self.assertEqual(result["samples"][-1]["t"], .5)
 
-    def test_public_contract_closed(self):
-        with self.assertRaises(ValueError):
-            validate_operation_request("document.set-curve", dict(
-                configuration="A", sketch="guide", segment_id=[1, 2], xyz=probe.TWELFTH_XYZ,
-                expected_xyz=probe.POLYNOMIAL_XYZ), document_id="d-123456", expected_update_stamp=1,
-                lease_id="l-123456789012")
+    def public(self, **options):
+        ring = self.ring
+        ring.context.operation = "document.set-curve"
+        ring.curve["domain_quartiles_m"] = [probe._polynomial(t) for t in (.25, .5, .75)]
+        plan = dict(configuration="A", sketch="guide", segment_id=[1, 2],
+                    expected_xyz=probe.POLYNOMIAL_XYZ, xyz=probe.TWELFTH_XYZ)
+
+        def write(doc, data, before, old, guard, result):
+            self.replace(doc, dict(data, parameter_range=[0., 1.]), before, old, guard, result)
+            ring.curve["domain_quartiles_m"] = [point(t) for t in (.249825, .5, .750175)]
+            ring.curve["endpoints_m"] = [[.0027, -7.37e-14, 0.], [.0027, .03, 0.]]
+
+        with patch.object(edits, "state", probe.state), patch.object(
+                edits, "diagnose_active_windows_document",
+                lambda **kw: deepcopy(probe.diagnose_active_windows_document(**kw))), patch.object(
+                guides, "inspect_sketch_windows", ring.section), patch.object(
+                edits, "spline_parameters", lambda _: ring.curve), patch.object(
+                edits, "_outputs", probe._outputs), patch.object(edits, "_write_curve", side_effect=write) as setter:
+            self.setter = setter
+            return edits.edit(ring.context, dict(plan, **options))
+
+    def test_public_request_shape(self):
+        plan = dict(configuration="A", sketch="guide", segment_id=[1, 2], xyz=probe.TWELFTH_XYZ,
+                    expected_xyz=probe.POLYNOMIAL_XYZ)
+        ctx = dict(document_id="d-123456", expected_update_stamp=1, lease_id="l-123456789012")
+        validate_operation_request("document.set-curve", plan, **ctx)
+        for changes in (dict(restore_before_feature="cut"), dict(parameter_range=[0, 1]),
+                        dict(expected_xyz=probe.XYZ), dict(xyz=[probe.TWELFTH_XYZ[0], "31*t", "0*t"]),
+                        dict(xyz=[probe.TWELFTH_XYZ[0].replace("bulge", "other"), "30*t", "0*t"]),
+                        dict(xyz=[probe.TWELFTH_XYZ[0].replace("^5", "^4"), "30*t", "0*t"])):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                validate_operation_request("document.set-curve", dict(plan, **changes), **ctx)
+
+    def test_public_transition_and_followup_variable_refusal(self):
+        with patch.object(guide_twelfth, "sample_native", wraps=guide_twelfth.sample_native) as sample:
+            result = self.public()
+        self.assertTrue(result["ok"], result.get("error"))
+        self.setter.assert_called_once()
+        self.ring.doc.ForceRebuild3.assert_called_once_with(False)
+        self.assertEqual([call.kwargs["edited"] for call in sample.call_args_list], [False, True])
+        self.assertEqual(result["completed"], ["SetEquationParameters2", "ForceRebuild3"])
+        with self.assertRaisesRegex(ValueError, "degree-12 variable changes"):
+            edits._variable_curve_preflight(self.ring.doc, result["parametric"], [dict(name="bulge")])
+
+    def test_reject_before_writing(self):
+        for obj, change in ((self.ring.frame["equations"][0], dict(value=1.5)),
+                            (self.ring.curve, dict(locked=[False, True])),
+                            (self.ring.features[-1], dict(suppressed=True))):
+            with patch.dict(obj, change):
+                result = self.public()
+                self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
+                self.setter.assert_not_called()
+        self.ring.context.expected_update_stamp = 2
+        self.assertIn("stamp", self.public()["error"]["message"])
+        self.setter.assert_not_called()
+
+    def test_unverified_native_domain_refused_before_write(self):
+        with patch.object(probe, "_outputs", return_value=(True, 0., 1., False, True)):
+            result = self.public()
+        self.assertIn("open ring", result["error"]["message"])
+        self.setter.assert_not_called()
+
+    def test_missing_high_order_between_quartiles(self):
+        def evaluate(t, order):
+            if not self.ring.edited:
+                return probe._polynomial(t)
+            p = point(t)
+            if t == .375:
+                p[0] += 6e-7
+            return p
+
+        self.native.Evaluate2 = evaluate
+        result = self.public()
+        self.assertIn("profile differs", result["error"]["message"])
+        self.assertTrue(result["attempted"] and result["may_have_changed"])
+        self.assertEqual(result["completed"], ["SetEquationParameters2", "ForceRebuild3"])
+        self.setter.assert_called_once()
+
+    def test_unchanged_faces_fail_after_successful_rebuild(self):
+        for i, face in enumerate(self.ring.faces[:20]):
+            def closest(x, y, z, angle=i*math.pi/10):
+                radius = probe._polynomial(y/.03)[0]
+                return radius*math.cos(angle), y, radius*math.sin(angle), 0., 0.
+            face.GetClosestPointOn = closest
+        result = self.public()
+        self.assertIn("surface", result["error"]["message"])
+        self.assertTrue(result["may_have_changed"])
+        self.setter.assert_called_once()
+
+    def test_axis_identity_change_fails_after_write(self):
+        def change(_):
+            self.ring.doc.FeatureByName("axis").GetID += 100
+            return True
+
+        self.ring.doc.ForceRebuild3.side_effect = change
+        result = self.public()
+        self.assertIn("binding changed", result["error"]["message"])
+        self.assertTrue(result["may_have_changed"])
+        self.setter.assert_called_once()
+
+    def test_selection_lease_and_constraints_refusal(self):
+        self.ring.context.documents.require_lease.return_value = None
+        self.assertFalse(self.public()["attempted"])
+        self.ring.context.documents.require_lease.return_value = {"lease_id": "lease"}
+        self.ring.doc.SelectionManager.GetSelectedObjectCount2 = lambda _: 1
+        self.assertFalse(self.public()["attempted"])
+        self.ring.doc.SelectionManager.GetSelectedObjectCount2 = lambda _: 0
+        self.ring.doc.FeatureByName("guide").GetSpecificFeature2.GetSketchPoints2[0].GetRelationsCount = 1
+        result = self.public()
+        self.assertIn("constrained", result["error"]["message"])
+        self.assertFalse(result["may_have_changed"])
+        self.setter.assert_not_called()
+
+    def test_rebuild_failure_preserves_first_write(self):
+        self.ring.doc.ForceRebuild3.return_value = False
+        result = self.public()
+        self.assertIn("forced rebuild failed", result["error"]["message"])
+        self.assertTrue(result["may_have_changed"])
+        self.assertEqual(result["completed"], ["SetEquationParameters2"])
+        self.setter.assert_called_once()
+        self.ring.doc.ForceRebuild3.assert_called_once_with(False)
+
+    def test_guide_scope_changed_after_mutation(self):
+        def change(_):
+            self.ring.frame["equations"][0]["configuration_option"] = 1
+            return True
+
+        self.ring.doc.ForceRebuild3.side_effect = change
+        result = self.public()
+        self.assertIn("all-configuration", result["error"]["message"])
+        self.assertTrue(result["attempted"] and result["may_have_changed"])

@@ -4,11 +4,12 @@ import math
 import operator
 import re
 
+from .. import guide_twelfth
 from .. import parametric_edits as contract
 from .windows import _com_value as read, _dispatch
 from .windows_documents import diagnose_active_windows_document
 from .windows_feature_selections import _null_dispatch
-from .windows_parametric import equation_curves, equations, spline_parameters, state
+from .windows_parametric import _outputs, equation_curves, equations, spline_parameters, state
 from .native_trace import native_call
 from .windows_equation_guides import bindings
 from .windows_quartic_guide import ring_samples
@@ -131,6 +132,7 @@ def _variable_curve_preflight(doc, frame, changes, approved_curve=None):
         for curve in curves:
             if any(name.casefold() in affected for expr in curve["xyz"]
                    for name in re.findall(r'"([^"]+)"', expr)):
+                require(curve["xyz"] != list(guide_twelfth.AFTER), "degree-12 variable changes are unverified")
                 require(curve is approved_curve or not any(expr.endswith(contract.QUARTIC_FACTOR)
                                 and contract.BEND.fullmatch(expr[:-len(contract.QUARTIC_FACTOR)])
                                 for expr in curve["xyz"]),
@@ -516,7 +518,26 @@ def _guide_proof(app, doc, frame, data, scale, *, edited=False):
     return links
 
 
-def _quartic_proof(app, doc, frame, data, name, *, edited=False, value=2):
+def _sample_twelfth(doc, frame, data, curve, edited):
+    require(sum(len(f.get("equation_curves", [])) for f in frame["features"]) == 1,
+            "expected one ring equation curve")
+    guide_twelfth.verify_curve(curve, frame["equations"], data["segment_id"], edited=edited)
+    sketch = read(doc.FeatureByName(data["sketch"]), "GetSpecificFeature2")
+    _free_endpoints(sketch, curve)
+    raw, = read(sketch, "GetSketchSegments")
+    segment = _dispatch(raw)
+    require(spline_parameters(segment) == curve, "ring guide changed during observation")
+    native = read(segment, "GetCurve")
+    ok, lo, hi, closed, periodic = _outputs(native._oleobj_, 44, (5, 5, 11, 11), "GetEndParams")
+    require(ok is True and closed is False and periodic is False, "expected open ring guide")
+
+    def evaluate(u, order):
+        return native_call("guide", "ICurve.Evaluate2", lambda: native.Evaluate2(u, order))
+
+    guide_twelfth.sample_native(evaluate, lo, hi, edited=edited)
+
+
+def _ring_proof(app, doc, frame, data, name, *, edited=False, value=2):
     tail = frame["features"][-4:]
     require([f["kind"] for f in tail] == ["3DProfileFeature", "BlendCut", "3DProfileFeature", "CirPattern"]
             and all(not f["suppressed"] and not f["rolled_back"] for f in tail)
@@ -536,11 +557,19 @@ def _quartic_proof(app, doc, frame, data, name, *, edited=False, value=2):
             for a, b in zip(ends, curve["endpoints_m"])), "ring guide endpoints differ")
     samples = curve["domain_quartiles_m"]
     require(len(samples) == 3 and all(abs(p[2]) <= 1e-9 for p in samples), "invalid ring samples")
-    _check_guide_samples(curve, 0, value, ends, quartic=edited)
-    links = bindings(app, doc, frame, set(), data["sketch"], scale_variable=name, quartic=edited)
+    twelfth = guide_twelfth.matches_plan(data)
+    if twelfth:
+        require(data["configuration"] == frame["configuration"], "ring configuration changed")
+        _sample_twelfth(doc, frame, data, curve, edited)
+    else:
+        _check_guide_samples(curve, 0, value, ends, quartic=edited)
+    links = bindings(app, doc, frame, set(), data["sketch"], scale_variable=name,
+                     quartic=not edited if twelfth else edited, twelfth=twelfth and edited)
     ids = tuple(_feature_id(doc.FeatureByName(f["name"])) for f in tail)
     require(len(set(ids)) == 4 and set(links) == {(ids[1], ids[0])}, "expected one matching guided ring cut")
     sections, circles = links[ids[1], ids[0]]
+    if twelfth:
+        require(len(set(ids).union(sections)) == 6, "ambiguous ring feature IDs")
     require(all(math.dist(circles[key], (2.5, y, 0., .2)) <= 1e-6 for key, y in zip(sections, (0., 30.))),
             "unexpected ring profile geometry")
     return ids, links
@@ -551,7 +580,7 @@ def _verify_quartic_variable(app, doc, before, after, plan, connections, baselin
             and len(after["equations"]) == 1 and after["equations"][0]["index"] == before["equations"][0]["index"]
             and sum(len(f.get("equation_curves", [])) for f in after["features"]) == 1,
             "unexpected quartic variable tree or equation change")
-    require(_quartic_proof(app, doc, after, plan, "bulge", edited=True, value=1.5) == connections,
+    require(_ring_proof(app, doc, after, plan, "bulge", edited=True, value=1.5) == connections,
             "quartic variable guide binding changed")
     old, new = _curve(before, plan), _curve(after, plan)
     require(new["length_m"] < old["length_m"] and all(math.dist(a, b) <= 1e-9 for a, b in
@@ -568,6 +597,11 @@ def _verify_curve(before, after, data):
     if "parameter_range" in data:
         require(before["equations"] == after["equations"], "interval edit changed equations")
         _check_range(new, after["equations"], data["parameter_range"])
+        return
+    if guide_twelfth.matches_plan(data):
+        guide_twelfth.verify_transition(old, new, before["equations"], after["equations"], data["segment_id"])
+        require(before["update_stamp"] != after["update_stamp"] and _tree_layout(before) == _tree_layout(after),
+                "degree-12 edit changed tree layout or failed to advance stamp")
         return
     quartic = contract.guide_quartic(data)
     if quartic or contract.guide_scale(data):
@@ -675,7 +709,7 @@ def edit(context, data, *, before_first_write=None):
                 if variable_plan:
                     require(reply_before["diagnostics"]["healthy"] and reply_before["needs_rebuild"] == 0,
                             "unhealthy quartic ring before edit")
-                    connections = _quartic_proof(context.app, doc, before, variable_plan, "bulge", edited=True)
+                    connections = _ring_proof(context.app, doc, before, variable_plan, "bulge", edited=True)
                     baseline = ring_samples(doc, variable=True)
                     guard(before["update_stamp"])
                     approved_curve = _curve(before, variable_plan)
@@ -690,13 +724,14 @@ def edit(context, data, *, before_first_write=None):
                 derived = _set_variables(doc, data["changes"], before, write_guard, result,
                                          approved_curve=approved_curve)
             elif op == contract.CURVE:
-                quartic = contract.guide_quartic(data)
-                scale = None if quartic else contract.guide_scale(data)
-                if quartic:
+                twelfth = guide_twelfth.matches_plan(data)
+                ring_variable = "bulge" if twelfth else contract.guide_quartic(data)
+                scale = None if ring_variable else contract.guide_scale(data)
+                if ring_variable:
                     require(reply_before["diagnostics"]["healthy"] and reply_before["needs_rebuild"] == 0,
                             "unhealthy ring before edit")
-                    connections = _quartic_proof(context.app, doc, before, data, quartic)
-                    baseline = ring_samples(doc)
+                    connections = _ring_proof(context.app, doc, before, data, ring_variable)
+                    baseline = ring_samples(doc, twelfth=twelfth)
                     guard(before["update_stamp"])
                 elif scale:
                     connections = _guide_proof(context.app, doc, before, data, scale)
@@ -744,10 +779,10 @@ def edit(context, data, *, before_first_write=None):
                 guard(frame["update_stamp"])
             if op == contract.CURVE:
                 _verify_curve(before, frame, data)
-                if quartic:
-                    require(_quartic_proof(context.app, doc, frame, data, quartic, edited=True) == connections,
+                if ring_variable:
+                    require(_ring_proof(context.app, doc, frame, data, ring_variable, edited=True) == connections,
                             "ring guide binding changed")
-                    ring_samples(doc, baseline)
+                    ring_samples(doc, baseline, twelfth=twelfth)
                     guard(frame["update_stamp"])
                     require(state(doc)[2] is True, "expected modified ring")
                 elif scale:

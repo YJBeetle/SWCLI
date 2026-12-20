@@ -2,6 +2,7 @@
 import math
 import re
 
+from .. import guide_twelfth
 from ..parametric_edits import BEND, QUARTIC_FACTOR
 from ..revolve_geometry import STANDARD_REVOLVE_FRAMES
 from .windows import _com_value as read, _dispatch
@@ -63,7 +64,7 @@ def _fixed_bend(curve, affected, *, quartic=False):
                      for expr in curve["xyz"]), "loft guide edit must preserve both endpoints")
 
 
-def bindings(app, doc, frame, affected, sketch=None, *, scale_variable=None, quartic=False):
+def bindings(app, doc, frame, affected, sketch=None, *, scale_variable=None, quartic=False, twelfth=False):
     """Do not use AccessSelections here. Even releasing it changes the update stamp."""
     guides = {}
     result = {}
@@ -93,8 +94,12 @@ def bindings(app, doc, frame, affected, sketch=None, *, scale_variable=None, qua
             curve, = guides[guide]
             _require(sketch is None or (scale_variable and kind == "BlendCut"),
                      "loft guide edit must preserve both endpoints")
-            _fixed_bend(curve, {scale_variable.casefold()} if scale_variable else affected,
-                        quartic=quartic)
+            if twelfth:
+                _require(sketch == guide and scale_variable == "bulge" and not quartic
+                         and curve["xyz"] == list(guide_twelfth.AFTER), "expected measured degree-12 guide")
+            else:
+                _fixed_bend(curve, {scale_variable.casefold()} if scale_variable else affected,
+                            quartic=quartic)
             profiles = [p for k, p in typed if k == "ProfileFeature"]
             _require(len(profiles) == 2, "expected two loft sections")
             circles = {_feature_id(p): _circle(inspect_sketch_windows(

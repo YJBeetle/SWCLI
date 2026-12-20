@@ -21,6 +21,8 @@ PLAN = dict(configuration="A", sketch="草图", segment_id=[1, 2],
 BEND = dict(PLAN, expected_xyz=['2.7+"宽"*t*(1-t)', '30*t', '0*t'],
             xyz=['2.7+2*"宽"*t*(1-t)', '30*t', '0*t'])
 QUARTIC = dict(BEND, xyz=['2.7+"宽"*t*(1-t)*(1-t*(1-t))', '30*t', '0*t'])
+TWELFTH = dict(PLAN, expected_xyz=['2.7+"bulge"*t*(1-t)*(1-t*(1-t))', '30*t', '0*t'],
+               xyz=['2.7+"bulge"*t*(1-t)*(1-0.03*(4*t*(1-t))^5)', '30*t', '0*t'])
 INTERVAL = dict(PLAN, xyz=PLAN["expected_xyz"], expected_range=[0, 1], parameter_range=[.25, .75])
 SCOPE = dict(configuration="A", feature_name="切除-放样1", feature_index=26)
 ROLL = dict(configuration="A", before_feature="草图")
@@ -100,7 +102,7 @@ class ParametricEdits(unittest.TestCase):
     def test_context_and_routes(self):
         parser = build_parser()
         for op, plan in [(VARIABLES, VARS), (VARIABLES, RING_VARIABLES), (VARIABLES, FACTOR_PLAN), (VARIABLES, dict(VARS, restore_before_feature="草图")),
-                         (CURVE, PLAN), (CURVE, BEND), (CURVE, QUARTIC), (CURVE, INTERVAL), (CURVE, dict(PLAN, restore_before_feature="草图")),
+                         (CURVE, PLAN), (CURVE, BEND), (CURVE, QUARTIC), (CURVE, TWELFTH), (CURVE, INTERVAL), (CURVE, dict(PLAN, restore_before_feature="草图")),
                          (LOFT_SCOPE, SCOPE), (ROLLBACK, ROLL)]:
             with self.subTest(op=op):
                 validate_operation_request(op, plan, **CTX)
@@ -119,6 +121,11 @@ class ParametricEdits(unittest.TestCase):
         with patch("swcli.mcp.call_daemon", return_value={"success": True, "result": {}}) as send:
             DaemonBridge(session_id="p0").call("execute", dict(operation=VARIABLES, parameters=RING_VARIABLES, **CTX))
             self.assertEqual(send.call_args.args, (VARIABLES, RING_VARIABLES))
+
+    def test_twelfth_mcp_route(self):
+        with patch("swcli.mcp.call_daemon", return_value={"success": True, "result": {}}) as send:
+            DaemonBridge(session_id="p0").call("execute", dict(operation=CURVE, parameters=TWELFTH, **CTX))
+            self.assertEqual(send.call_args.args, (CURVE, TWELFTH))
 
     def test_quartic_mcp_route(self):
         with patch("swcli.mcp.call_daemon", return_value={"success": True, "result": {}}) as send:

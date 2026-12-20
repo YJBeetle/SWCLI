@@ -2,6 +2,8 @@
 import math
 import re
 
+from . import guide_twelfth
+
 APPLY = "document.apply-variables"
 PREVIEW_ID = {"type": "string", "pattern": "^pv-[0-9a-f]{32}$", "maxLength": 35}
 PREVIEW = "document.preview-variables"
@@ -161,7 +163,7 @@ def validate(operation, values):
             return
         if values["xyz"] == values["expected_xyz"]:
             raise ValueError("unchanged curve")
-        if guide_quartic(values) or guide_scale(values):
+        if guide_twelfth.matches_plan(values) or guide_quartic(values) or guide_scale(values):
             return
         for old, new in zip(values["expected_xyz"], values["xyz"]):
             if old == new:
