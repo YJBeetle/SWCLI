@@ -68,6 +68,24 @@ class ProfileDiameterProofTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hole location or diameter"):
             case.check_sketch(info, 5, configuration="Default", driver_name="D1")
 
+    def test_bracket_six_holes_across_quadrants(self):
+        layout = case.BRACKET
+        loops = validate_sketch_loops(case.fixture(layout)).loops
+        self.assertEqual([len(shape.holes) for shape in loops], [6, 1])
+        self.assertEqual(len({(x > 0, y > 0) for x, y in layout.holes}), 4)
+        self.assertTrue(all(math.hypot(x, y) > 2.5 for x, y in layout.holes))
+        ids = list("abcdef")
+        order = [0, 3, 2, 1, 5, 4]
+        result = dict(sketch_id="s", profile_id="p", segment_ids=[ids[i] for i in order],
+                      centers_mm=[layout.holes[i] for i in order], diameters_mm=[5] * 6, mode="set",
+                      from_mm=4, diameter_mm=5, attempted=True, may_have_changed=True, setter_attempted=True,
+                      rebuilt=True, cleanup_errors=[], added_pairs=0)
+        args = ("s", {"profile_id": "p"}, ids, "set", 4, 5, layout)
+        case._check_link(result, *args)
+        result["centers_mm"][1] = case._NEIGHBOR
+        with self.assertRaisesRegex(ValueError, "wrong linked diameter"):
+            case._check_link(result, *args)
+
     def writer(self, *, refused_may_write=False):
         client = Mock(session_id="session")
         doc = client.document
