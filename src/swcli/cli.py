@@ -763,10 +763,11 @@ def build_parser() -> argparse.ArgumentParser:
         help_text = ("check loft cut scope with a lease, changes stamp without rebuilding or saving"
                      if action == "verify-loft-scope" else "leased part operation with forced rebuild, no save")
         if action == "preview-variables":
-            help_text = "rebuild a disposable copy of the only read-only part in a hidden instance"
+            help_text = "rebuild a disposable copy of the only read-only part in a hidden instance. "
+            help_text += "Set prepare_apply to true for a private, single-use preview ID. Keep output private."
         elif action == "apply-variables":
             help_text = "apply the exact plan with preview_id to the reopened writable part, no save"
-        edit_parser = document_commands.add_parser(action, help=help_text)
+        edit_parser = document_commands.add_parser(action, help=help_text, description=help_text)
         add_document_selector(edit_parser, require_stamp=True, require_id=True)
         add_lease_token(edit_parser, required=True)
         edit_parser.add_argument("--plan", required=True, type=_strict_json, help="operation parameters as a JSON object")
@@ -1481,7 +1482,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     poses = assembly_commands.add_parser("pose", help="preview or move the newly generated cylinder pair")
     pose_commands = poses.add_subparsers(dest="pose_command", required=True)
-    preview = pose_commands.add_parser("preview", help="preview a bounded motion profile; eccentric X candidate awaits native acceptance")
+    preview = pose_commands.add_parser("preview", help="preview a bounded motion profile",
+        description="Preview a bounded motion. Keep the snapshot ID private and pass it to move --snapshot-id.")
     move = pose_commands.add_parser("move", help="apply one preview without saving")
     move.add_argument("--snapshot-id", required=True)
     for pose_parser in (preview, move):
@@ -3066,6 +3068,20 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         return
     state = "ok" if payload["ok"] else "failed"
     print(f"SWCLI {payload['action']}: {state}")
+    if payload["ok"] and payload["action"] == "document.preview-variables":
+        print("Volume (mm^3):", "added", payload["added_mm3"], "removed", payload["removed_mm3"],
+              "net", payload["net_mm3"], "intersection", payload["intersection_mm3"])
+        if "preview_id" in payload:
+            print("Preview ID (private, single use):", payload["preview_id"])
+    if payload["ok"] and payload["action"] == "document.apply-variables":
+        print("Applied in memory. Verify the result before saving.")
+    if payload["ok"] and payload["action"] in assembly_pose.OPERATIONS:
+        print("Component:", payload["target"], "update stamp:", payload["update_stamp"])
+        print("Transform (translation in m):", json.dumps(payload["transform"]))
+        if payload["action"] == assembly_pose.PREVIEW:
+            print("Snapshot ID (private, single use):", payload["snapshot_id"])
+        else:
+            print("Moved in memory. Verify the result before saving.")
     if payload["ok"] and payload["action"] == "feature.linear-pattern" and payload.get("references"):
         print("Pattern ID:", payload["feature"]["feature_id"])
         print("References:", json.dumps(payload["references"], separators=(",", ":"), sort_keys=True))

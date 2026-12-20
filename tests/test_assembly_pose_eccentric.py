@@ -175,6 +175,16 @@ class EccentricTests(TestCase):
         self.assertEqual(wire.call_args.args[:2], (name,params))
         self.assertEqual(code, 0 if valid and result['ok'] else 1)
         shown = json.loads(out.getvalue())
+        text_args = [arg for arg in args if arg != '--json']
+        with mock.patch.object(cli, 'call_daemon', return_value=reply), redirect_stdout(StringIO()) as text:
+            self.assertEqual(cli.main(text_args), code)
+        if valid and result['ok']:
+            self.assertIn(json.dumps(result['transform']), text.getvalue())
+            self.assertIn('update stamp: ' + str(result['update_stamp']), text.getvalue())
+        if valid and result['ok'] and name == pose.PREVIEW:
+            self.assertIn(result['snapshot_id'], text.getvalue())
+        else:
+            self.assertNotIn('pm-', text.getvalue())
         with mock.patch('swcli.sdk.client.call_daemon',return_value=reply) as wire:
             method = getattr(Client(session_id='mates').assembly.pose,verb)
             if valid:
