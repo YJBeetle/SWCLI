@@ -15,22 +15,28 @@ ARCHIVES = {
 }
 
 
-def verify_saved_chain(folder):
-    writer, events = records(folder, "chainwrite01",
-        "c032a2315e376f1b355020b56a6257c90e7ea3bcdbfd32b80d28deb2de0f0de2", 0)
-    key = "b65704802140d9a0211651362bcb34550b6d47d73b02bf594d53a688721e8a20"
+def verify_saved_chain(folder, *, write, read, key, expected, changes):
+    writer, events = records(folder, *write, 0)
     require(events[-1] == {"complete": True} and {"business": True} in events and
             {"closed": key, "source": "c562da6734bdf7c1d61224a31a406dd1af888d09fe1edc9bab46308e128cc1c1"}
             in events, "writer lifecycle")
-    edit, = [e["raw"] for e in events if "raw" in e]
+    edits = [e["raw"] for e in events if "raw" in e]
+    if len(changes) == 2:
+        refused, edit = edits
+        validate_operation_result("document.set-variables", refused)
+        require(not refused["ok"] and not refused["attempted"] and not refused["may_have_changed"]
+                and not refused["completed"] and not refused["cleanup_errors"] and {"unchanged": True} in events
+                and refused["error"]["message"] == "invalid derived operand", "intermediate zero")
+    else:
+        edit, = edits
     validate_operation_result("document.set-variables", edit)
     require(edit["ok"] and not edit["cleanup_errors"] and
-            edit["completed"] == ["基数", "ForceRebuild3"], "derived edit")
+            edit["completed"] == changes + ["ForceRebuild3"], "derived edit")
     save, = [e["saved"] for e in events if "saved" in e]
     require(save["ok"] and save["api_saved"] and save["save_errors"] == save["save_warnings"] == 0
             and not save["document_after"]["modified"], "save")
-    reader, evidence, results = transport(folder, "chainread01",
-        "f74fcf64a29676c385b2a33b41868838a5b9cc42c88d36aa720029c7cd424694")
+    reader, evidence, results = transport(folder, *read)
+    x = next(v for (lhs, _), v in expected.items() if lhs == '"span"') / 1000
     opened, checked, closed = results
     mode = opened["open_mode"]
     require(reader != writer and mode["actual"] == "resolved" and mode["actual_read_only"]
@@ -39,18 +45,28 @@ def verify_saved_chain(folder):
             closed["closed"] and {"closed": key, "source": key} in evidence, "independent reopen")
     for frame in (edit["parametric"], checked["parametric"]):
         rows = frame["equations"]
-        require(frame["configuration"] == "P0B" and len(rows) == 3 and
+        require(frame["configuration"] == "P0B" and len(rows) == len(expected) and
                 all(r["global_variable"] and r["configuration_option"] == 2 for r in rows) and
                 {tuple(side.strip() for side in r["expression"].split("=")): r["value"] for r in rows}
-                == {('"基数"', '11'): 11, ('"middle"', '"基数" * 2'): 22, ('"span"', '"middle" + 2'): 24},
+                == expected,
                 "derived equations")
         ends = [c["endpoints_m"][1] for f in frame["features"] for c in f.get("equation_curves", [])]
         require(len(ends) == 2 and all(math.dist(a, b) <= 1e-9 for a, b in
-                zip(ends, [[.024, .002, .007], [.024, .003, .008]])), "derived endpoints")
+                zip(ends, [[x, .002, .007], [x, .003, .008]])), "derived endpoints")
 
 
 def verify(folder):
-    verify_saved_chain(folder)
+    verify_saved_chain(folder, changes=["基数"],
+        write=("chainwrite01", "c032a2315e376f1b355020b56a6257c90e7ea3bcdbfd32b80d28deb2de0f0de2"),
+        read=("chainread01", "f74fcf64a29676c385b2a33b41868838a5b9cc42c88d36aa720029c7cd424694"),
+        key="b65704802140d9a0211651362bcb34550b6d47d73b02bf594d53a688721e8a20",
+        expected={('"基数"', '11'): 11, ('"middle"', '"基数" * 2'): 22, ('"span"', '"middle" + 2'): 24})
+    verify_saved_chain(folder, changes=["上限", "基数"],
+        write=("ratio01", "db8562a1a7a7b42e26ffdaffb13fff4bfa7e69f4297333447438ceadba5d0839"),
+        read=("ratioread01", "af64160cf0d9af2ef0e4af5ab77ecba50fd707271a2f703009eb9500496e55b1"),
+        key="2f7ed9660500f6ddef44636faef248ac74b5335d3d373e6e608b8c5bc3f66663",
+        expected={('"基数"', '11'): 11, ('"上限"', '15'): 15, ('"总量"', '40'): 40,
+                  ('"差值"', '"上限" - "基数"'): 4, ('"span"', '"总量" / "差值"'): 10})
     for name, digest in ARCHIVES.items():
         _, events = records(folder, name, digest, 0)
         require(events[-1] == {"complete": True} and {"business": True} in events, name)

@@ -1,4 +1,5 @@
 """Bounded edits on the leased, active part. Never save or replay a failed edit."""
+from graphlib import CycleError, TopologicalSorter
 import math
 import operator
 import re
@@ -101,37 +102,79 @@ def _variable_curve_preflight(doc, frame, changes):
                 _free_endpoints(sketch, curve)
 
 
-# Only independently recompute unitless, single-input arithmetic. Do not
-# interpret arbitrary SOLIDWORKS formulas or execute user expressions.
+# Independently evaluate only a quoted global and a literal or second global.
+# Never execute user expressions or infer units for arbitrary SW formulas.
 _DERIVED = re.compile(
     r'"([^"\r\n]+)"\s*=\s*"([^"\r\n]+)"\s*([+*/-])\s*'
-    r'([-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)'
+    r'(?:"([^"\r\n]+)"|([-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?))'
 )
+_ARITHMETIC = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv}
 
 
 def _derived_values(rows, changes):
-    children = {}
+    # Each vector holds the baseline followed by every prefix of the batch.
+    # A valid final denominator does not make an intermediate zero safe.
+    values = {}
+    count = len(changes) + 1
+    for i, change in enumerate(changes, 1):
+        old = _checked(rows, change)["value"]
+        values[change["name"].casefold()] = [old] * i + [change["value"]] * (count - i)
+    definitions, children, formulas = {}, {}, {}
     for row in rows:
-        match = _DERIVED.fullmatch(row["expression"]) if row["global_variable"] else None
+        if not row["global_variable"]:
+            continue
+        key = row["expression"].partition("=")[0].strip().strip('"').casefold()
+        definitions.setdefault(key, []).append(row)
+        match = _DERIVED.fullmatch(row["expression"])
         if match:
-            name, parent, op, number = match.groups()
-            children.setdefault(parent.casefold(), []).append((name, row, op, float(number)))
-    pending = [(c["name"], _checked(rows, c)["value"], c["value"]) for c in changes]
-    seen = {name.casefold() for name, _, _ in pending}
-    derived = {}
+            name, left, op, right, number = match.groups()
+            parents = [left.casefold()] + ([right.casefold()] if right else [])
+            formulas[key] = (name, parents, op, number)
+            for parent in parents:
+                children.setdefault(parent, set()).add(key)
+
+    pending = list(values)
+    affected = set()
     while pending:
-        parent, old, new = pending.pop()
-        for name, row, op, number in children.get(parent.casefold(), ()):
-            require(name.casefold() not in seen, "ambiguous derived variable")
-            seen.add(name.casefold())
-            require(math.isfinite(number) and (op != "/" or number != 0), "invalid derived constant")
-            compute = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv}[op]
-            prior, target = compute(old, number), compute(new, number)
-            require(math.isfinite(prior) and math.isfinite(target) and
-                    math.isclose(prior, row["value"], rel_tol=1e-12, abs_tol=1e-12),
-                    "derived variable baseline mismatch")
-            derived[name] = (row, target)
-            pending.append((name, prior, target))
+        for child in children.get(pending.pop(), ()):
+            if child not in affected:
+                affected.add(child)
+                pending.append(child)
+    # Include unchanged arithmetic branches feeding the affected subgraph.
+    graph = {}
+    pending = list(affected)
+    while pending:
+        key = pending.pop()
+        if key in formulas and key not in graph:
+            graph[key] = formulas[key][1]
+            pending.extend(graph[key])
+    try:
+        order = list(TopologicalSorter(graph).static_order())
+    except CycleError as exc:
+        raise ValueError("cyclic derived variable dependency") from exc
+
+    derived = {}
+    for key in order:
+        candidates = definitions.get(key, [])
+        require(len(candidates) == 1, "ambiguous derived variable")
+        row = candidates[0]
+        if key not in graph:
+            if key not in values:
+                literal = contract.LITERAL.fullmatch(row["expression"])
+                require(literal and math.isfinite(row["value"]) and float(literal[2]) == row["value"],
+                        "unsupported secondary variable")
+                values[key] = [row["value"]] * count
+                derived[literal[1]] = (row, row["value"])
+            continue
+        name, parents, op, number = formulas[key]
+        rhs = [float(number)] * count if number is not None else values[parents[1]]
+        require(all(math.isfinite(v) and (op != "/" or v != 0) for v in rhs), "invalid derived operand")
+        vector = [_ARITHMETIC[op](a, b) for a, b in zip(values[parents[0]], rhs)]
+        require(all(math.isfinite(v) for v in vector) and
+                math.isclose(vector[0], row["value"], rel_tol=1e-12, abs_tol=1e-12),
+                "derived variable baseline mismatch")
+        values[key] = vector
+        derived[name] = (row, vector[-1])
     return derived
 
 
@@ -160,8 +203,6 @@ def _verify_derived(rows, derived):
 def _set_variables(doc, changes, before, guard, result):
     manager = read(doc, "GetEquationMgr")
     _enabled(manager)
-    for change in changes:
-        _checked(before["equations"], change)
     derived = _derived_values(before["equations"], changes)
     _variable_curve_preflight(doc, before, changes)
     stamp = before["update_stamp"]

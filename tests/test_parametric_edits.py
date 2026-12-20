@@ -160,6 +160,36 @@ class ParametricEdits(unittest.TestCase):
             with self.assertRaises(ValueError):
                 edits._derived_values(rows + [bad], [CHANGE])
 
+    def test_two_input_chain_rejects_intermediate_division_before_any_write(self):
+        other = dict(name="长", expected='"长"=20', value=22)
+        rows = [dict(expression=expr, value=value, global_variable=True, configuration_option=2)
+                for expr, value in [('"比例"="长"/"差"', 5), ('"差"="长"-"宽"', 4),
+                                    (CHANGE["expected"], 16), (other["expected"], 20)]]
+        manager = SimpleNamespace(GetDisabledEquationCount=0, LinkToFile=False, _oleobj_=Mock())
+        result = dict(attempted=False, completed=[])
+        with self.assertRaisesRegex(ValueError, "invalid derived operand"):
+            edits._set_variables(SimpleNamespace(GetEquationMgr=manager), [CHANGE, other],
+                                 dict(equations=rows, features=[], update_stamp=8), Mock(), result)
+        manager._oleobj_.InvokeTypes.assert_not_called()
+        self.assertFalse(result["attempted"])
+        derived = edits._derived_values(rows, [other, CHANGE])
+        self.assertEqual({k: v for k, (_, v) in derived.items()}, {"差": 2, "比例": 11})
+
+    def test_diamond_and_independent_branch_are_checked_once(self):
+        rows = [dict(expression=expr, value=value, global_variable=True, configuration_option=2)
+                for expr, value in [('"总"="左"+"右"', 64), ('"左"="宽"*"倍"', 48),
+                                    ('"右"="宽"+"偏移"', 16), ('"偏移"="倍"-3', 0),
+                                    ('"倍"=3', 3), (CHANGE["expected"], 16)]]
+        derived = edits._derived_values(rows, [CHANGE])
+        after = [dict(r, value=v) for r, v in zip(rows, [80, 60, 20, 0, 3, 20])]
+        self.assertEqual(edits._verify_derived(after, derived),
+                         {"总": (64, 80), "左": (48, 60), "右": (16, 20)})
+        for expr in ('"倍"="总"+1', '"倍"="不存在"+1', '"倍"=3mm'):
+            with self.assertRaises(ValueError):
+                edits._derived_values(rows[:4] + [dict(rows[4], expression=expr), rows[5]], [CHANGE])
+        with self.assertRaises(ValueError):
+            edits._verify_derived(after[:4] + [dict(after[4], value=4)], derived)
+
     def test_derived_variable_must_propagate_to_curve(self):
         def frame(x):
             curve = dict(xyz=['"span"*t', '0', '0'], parameter_range=[0., 1.], angle_range=False,
