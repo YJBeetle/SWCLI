@@ -220,6 +220,32 @@ def _set_variables(doc, changes, before, guard, result):
     return derived
 
 
+def _check_guide_samples(curve, axis, value, baseline):
+    # Recover equation t from a second, linear coordinate. Native curve
+    # parameter fractions alone do not establish the equation parameter.
+    for index, expr in enumerate(curve["xyz"]):
+        if not re.fullmatch(r"-?[0-9]+(?:[.][0-9]+)?\*t", expr):
+            continue
+        coefficient = float(expr[:-2])
+        start, end = curve["endpoints_m"]
+        if not coefficient:
+            continue
+        require(abs(end[index] - start[index]) > 1e-9 and
+                all(abs(a[index] - b[index]) <= 1e-9 for a, b in zip(baseline, curve["endpoints_m"])),
+                "guide reference axis changed")
+        scale = (end[index] - start[index]) / coefficient
+        require(math.isfinite(scale) and scale > 0 and abs(start[index]) <= 1e-9,
+                "invalid guide reference axis")
+        previous = 0.
+        for point in curve["domain_quartiles_m"]:
+            t = (point[index] - start[index]) / (end[index] - start[index])
+            require(previous < t < 1., "invalid guide sample order")
+            expected = start[axis] + scale * value * t * (1. - t)
+            require(abs(point[axis] - expected) <= 1e-9, "dependent guide profile differs")
+            previous = t
+        return
+
+
 def _verify_direct_links(before, after, changes, derived=None):
     """Check direct linear motion and fixed-end quadratic guide motion."""
     values = {c["name"]: (_checked(before["equations"], c)["value"], c["value"]) for c in changes}
@@ -241,6 +267,9 @@ def _verify_direct_links(before, after, changes, derived=None):
                 require(len(matches) == 1 and matches[0]["xyz"] == curve["xyz"],
                         "dependent curve missing or changed")
                 updated = matches[0]
+                require(all(updated[k] == curve[k] for k in
+                            ("parameter_range", "rotation_and_offsets", "angle_range")),
+                        "dependent curve parameters changed")
                 for axis in bends:
                     # The endpoints are invariant. The native domain is not
                     # necessarily equation t, so do not assume a fixed ratio.
@@ -252,6 +281,8 @@ def _verify_direct_links(before, after, changes, derived=None):
                     require(len(old_samples) == len(new_samples) == 3 and
                             any(abs(a[axis] - b[axis]) > 1e-12 for a, b in zip(old_samples, new_samples)),
                             "dependent guide interior did not move")
+                    _check_guide_samples(curve, axis, prior, curve["endpoints_m"])
+                    _check_guide_samples(updated, axis, target, curve["endpoints_m"])
                 for axis, expr in enumerate(curve["xyz"]):
                     if expr != linear:
                         continue

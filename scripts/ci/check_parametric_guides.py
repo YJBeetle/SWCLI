@@ -5,6 +5,7 @@ import sys
 
 from check_parametric_diagnostics import records, require
 from check_parametric_edits import endpoints, transport
+from swcli.hosts.windows_parametric_edits import _derived_values, _verify_derived, _verify_direct_links
 from swcli.result_schemas import validate_operation_result
 
 
@@ -95,7 +96,65 @@ def verify_recovery(folder):
         endpoints([c["endpoints_m"][1] for c in curves], [[.020, .002, .007], [.020, .003, .009]])
 
 
+def verify_scale(folder):
+    writer, events = records(folder, "scalering01",
+        "0226d2f22b1d90d42d7b0fe1c8f7d2bd819da716a23aa6e07912419e2ef4e368", 0)
+    reader, logs = records(folder, "scaleread01",
+        "160e9af6448fb9d26619f73f0fc8ac5fedac21a8e6b87383a461dc96dc3e8e21", 0)
+    key = "0a2856871a3ad8dcc7ff669e384d9be45660237fd4e593354771083a08688753"
+    require(writer != reader and one(events, "closed") == key and
+            source_hash(events) == "2cf089d092cbcfb68aa6362f49ade83df4dc5ebe11a158d8496656d0a72766b6"
+            and source_hash(logs) == one(logs, "closed") == key, "scale model provenance")
+    for run, phases in ((events, [2, 1]), (logs, [1])):
+        require(one(run, "business") and run[-1] == {"complete": True}, "scale lifecycle")
+        samples(run, [b for b in phases for _ in range(3)])
+        require([row["t"] for row in run if "hits" in row] == [.25, .5, .75] * len(phases),
+                "scale sampling stations")
+    result = one(events, "raw")
+    validate_operation_result("document.set-variables", result)
+    require(result["ok"] and not result["cleanup_errors"] and
+            result["completed"] == ["上0", "下0", "ForceRebuild3"], "scale batch")
+    save = one(events, "saved")
+    require(save["ok"] and save["api_saved"] and save["save_errors"] == save["save_warnings"] == 0
+            and not save["document_after"]["modified"], "scale save")
+    opened, diag = one(logs, "opened"), one(logs, "diag")
+    mode = opened["open_mode"]
+    require(opened["ok"] and mode["actual_read_only"] and mode["actual"] == "resolved"
+            and not mode["view_only"] and not opened["document"]["modified"], "scale reopen")
+    for reply in (result, diag):
+        require(reply["ok"] and reply["diagnostics"]["healthy"] and not reply["diagnostics"]["truncated"]
+                and reply["needs_rebuild"] == 0, "scale health")
+    initial = one(events, "initial")
+    changes = [dict(name=f"{prefix}0", expected=f'"{prefix}0" = {old}', value=new)
+               for prefix, old, new in (("上", 20, 21), ("下", 18, 20))]
+    derived = _derived_values(initial["equations"], changes)
+    for reply in (result, diag):
+        frame = reply["parametric"]
+        changed = _verify_derived(frame["equations"], derived)
+        _verify_direct_links(initial, frame, changes, changed)
+    for frame, a, b in ((initial, 20, 18), (result["parametric"], 21, 20),
+                        (diag["parametric"], 21, 20)):
+        expected = {('"bulge"', '"上19" - "下19"'): a - b}
+        for prefix, base in (("上", a), ("下", b)):
+            expected[(f'"{prefix}0"', str(base))] = base
+            for i in range(1, 20):
+                expected[(f'"{prefix}{i}"', f'"{prefix}{i-1}" + 1')] = base + i
+        rows = frame["equations"]
+        require(frame["scope"] == "tree_end" and len(rows) == 41 and
+                all(r["global_variable"] and r["configuration_option"] == 2 for r in rows) and
+                {tuple(x.strip() for x in r["expression"].split("=")): r["value"] for r in rows}
+                == expected, "scale dependency graph")
+        features = frame["features"]
+        require([f["kind"] for f in features[-4:]] ==
+                ["3DProfileFeature", "BlendCut", "3DProfileFeature", "CirPattern"], "scale tree")
+        guide, = features[-4]["equation_curves"]
+        endpoints(guide["endpoints_m"], [[.0027, 0, 0], [.0027, .03, 0]])
+        endpoints(guide["domain_quartiles_m"],
+                  [[.0027 + .001 * (a - b) * t * (1 - t), .03 * t, 0] for t in (.25, .5, .75)])
+
+
 def verify(folder):
+    verify_scale(folder)
     verify_recovery(folder)
     runs = {}
     failures = {"conflict01", "conflict02", "fixed01"}

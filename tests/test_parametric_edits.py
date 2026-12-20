@@ -281,7 +281,8 @@ class ParametricEdits(unittest.TestCase):
             curve = dict(xyz=['2.7+"宽"*t*(1-t)', '30*t', '0*t'], parameter_range=[0., 1.],
                          angle_range=False, rotation_and_offsets=[0., 0., 0.], segment_id=[1, 2],
                          endpoints_m=[[.0027, 0., 0.], [end, .03, 0.]],
-                         domain_quartiles_m=[[x, .0075 * i, 0.] for i in (1, 2, 3)])
+                         domain_quartiles_m=[[.0027 + (x - .0027) * 4 * t * (1 - t), .03 * t, 0.]
+                                             for t in (.2, .5, .8)])
             row = dict(index=0, global_variable=True, expression=CHANGE["expected"], value=16,
                        configuration_option=2)
             return dict(features=[dict(name="引导", equation_curves=[curve])], equations=[row])
@@ -290,7 +291,16 @@ class ParametricEdits(unittest.TestCase):
         edits._verify_direct_links(before, frame(.0077), [CHANGE])
         missing = frame(.0077)
         del missing["features"][0]["equation_curves"][0]["domain_quartiles_m"]
-        for invalid in (frame(.0067), frame(.0077, .003), missing):
+        distorted = frame(.0077)
+        distorted["features"][0]["equation_curves"][0]["domain_quartiles_m"][2][0] += .0001
+        reordered = frame(.0077)
+        reordered["features"][0]["equation_curves"][0]["domain_quartiles_m"].reverse()
+        rotated = frame(.0077)
+        rotated["features"][0]["equation_curves"][0]["rotation_and_offsets"][0] = 1.
+        collapsed = frame(.0077)
+        collapsed["features"][0]["equation_curves"][0]["endpoints_m"][1][1] = 0.
+        for invalid in (frame(.0067), frame(.0077, .003), frame(.007), missing, distorted, reordered,
+                        rotated, collapsed):
             with self.assertRaises(ValueError):
                 edits._verify_direct_links(before, invalid, [CHANGE])
 
