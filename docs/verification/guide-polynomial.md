@@ -1,6 +1,6 @@
 # 原位替换放样引导线的四次多项式
 
-基线 59a8aebc，分支 `codex/curve-domain-052`。私有探针已在 winWorkspace 完成写入和独立只读重开。公开 `document.set-curve` 继续拒绝本次表达式结构替换。
+基线 59a8aebc，分支 `codex/curve-domain-052`。私有探针已在 winWorkspace 完成写入和独立只读重开。随后[受限公开入口](guide-quartic-public.md)也已完成 SDK 保存重开。
 
 ## 输入及公式
 

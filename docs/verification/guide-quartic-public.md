@@ -1,6 +1,6 @@
 # 通过 document.set-curve 改写四次引导线
 
-基线 1dec5ff7，分支 `codex/curve-domain-053`。本次完成公开参数转发和宿主离线测试。[原生私有探针](guide-polynomial.md)已有保存重开记录，公开入口仍待独立原生验证。
+基线 1dec5ff7，分支 `codex/curve-domain-053`。本次完成公开参数转发和宿主离线测试。[原生私有探针](guide-polynomial.md)已有保存重开记录，开发分支的公开 SDK 已在 winWorkspace 实测。
 
 ## 使用范围
 
@@ -26,3 +26,9 @@ result = client.document.set_curve(
 - 原生验收应使用原始 ring02 新副本，以真实 SDK 发一次请求，记录会话、租约、原始回复、原生调用和清场。可另用私有探针的只读测量函数做写前后和独立重开检查，不重复调用探针的写入函数。公开命令不提供任意公式替换、持久引用证明或全表面偏差保证。
 
 离线运行 `PYTHONPATH=src:tests python -m unittest test_guide_polynomial test_guide_domain_reopen test_guide_domain_probe test_parametric_edits test_equation_guides test_parametric_diagnostics test_operation_schemas test_generated_fingerprint test_variable_preview test_loft_scope`。
+
+## SDK 验证
+
+[两阶段脚本](../../scripts/ci/verify_quartic_sdk.py)调用公开 SDK。第一阶段传入原始 ring02 文件和未占用的副本路径。第二阶段使用独立宿主，将第一阶段的保存件作为输入并传入其摘要 `expected_digest`，在另一份同字节副本上只读检查。
+
+一次 `document.set-curve` 返回 `SetEquationParameters2` 和 `ForceRebuild3` 完成，更新戳 254，清理错误为空。显式保存后摘要为 `a4b9d680750210ff6a2ba7e88a63d1c74512c28b4dce2d35165a376ea1b7a4ff`。写后与独立重开均另用公开最近点查询，三个截面的 60 个新公式采样点最大偏差 0.007811 mm，旧公式 60 个对照点的最小距离 0.062486 mm。源文件摘要保持不变，两次均正常关闭文档及进程。CLI 和 MCP 只核对离线转发。
