@@ -1,4 +1,4 @@
-"""Native-like B-rep inputs for the Front profile extrusion verifier."""
+"""Native-like B-rep inputs for the standard-plane profile extrusion verifier."""
 
 from dataclasses import replace
 import json
@@ -22,19 +22,31 @@ def meters(values):
     return tuple(v/1000 for v in values)
 
 
-def plane(point, normal):
-    return native(IsPlane=True, IsCylinder=False, PlaneParams=(*normal, *meters(point)))
+def model(point, plane_name):
+    u, v, w = point
+    if plane_name == "top":
+        return u, w, -v
+    if plane_name == "right":
+        return w, v, -u
+    return u, v, w
 
 
-def cylinder(center, radius):
-    return native(IsPlane=False, IsCylinder=True, CylinderParams=(*meters((*center, 0)), 0, 0, 1, radius/1000))
+def plane(point, normal, plane_name="front"):
+    return native(IsPlane=True, IsCylinder=False,
+                  PlaneParams=(*model(normal, plane_name), *meters(model(point, plane_name))))
 
 
-def circle_edge(center, radius, z, lo, hi, sense):
+def cylinder(center, radius, plane_name="front"):
+    return native(IsPlane=False, IsCylinder=True, CylinderParams=(
+        *meters(model((*center, 0), plane_name)), *model((0, 0, 1), plane_name), radius/1000))
+
+
+def circle_edge(center, radius, z, lo, hi, sense, plane_name="front"):
     def point(u):
-        return (center[0]+radius*math.cos(u), center[1]+radius*math.sin(u), z)
+        return model((center[0]+radius*math.cos(u), center[1]+radius*math.sin(u), z), plane_name)
 
-    curve = native(IsLine=False, IsCircle=True, CircleParams=(*meters((*center, z)), 0, 0, 1, radius/1000),
+    curve = native(IsLine=False, IsCircle=True, CircleParams=(
+                       *meters(model((*center, z), plane_name)), *model((0, 0, 1), plane_name), radius/1000),
                    Evaluate2=lambda u, order: (*meters(point(u)), _OK),
                    GetLength3=lambda a, b: (b-a)*radius/1000)
     limits = (lo, hi) if sense else (-hi, -lo)
@@ -45,11 +57,12 @@ def circle_edge(center, radius, z, lo, hi, sense):
                   Evaluate2=lambda u, order: (*meters(point(u if sense else -u)), _OK))
 
 
-def line_edge(start, end, z):
+def line_edge(start, end, z, plane_name="front"):
     distance = math.dist(start, end)
     direction = tuple((b-a)/distance for a, b in zip(start, end))
-    curve = native(IsLine=True, IsCircle=False, LineParams=(*meters((*start, z)), *direction, 0))
-    data = native(CurveType=3001, Sense=True, StartPoint=meters((*start, z)), EndPoint=meters((*end, z)),
+    a, b = (meters(model((*p, z), plane_name)) for p in (start, end))
+    curve = native(IsLine=True, IsCircle=False, LineParams=(*a, *model((*direction, 0), plane_name)))
+    data = native(CurveType=3001, Sense=True, StartPoint=a, EndPoint=b,
                   UMinValue=-distance/2000, UMaxValue=distance/2000)
     return native(GetCurve=curve, GetCurveParams3=data)
 
@@ -69,8 +82,9 @@ def rectangle():
 
 
 class Part:
-    def __init__(self, geometry, *, depth=7, reverse=False):
+    def __init__(self, geometry, *, depth=7, reverse=False, plane_name="front"):
         self.depth, self.reverse, self.geometry = depth, reverse, geometry
+        self.plane_name = plane_name
         area = abs(geometry.signed_area_mm2)
         self.mass = [0.0]*12
         self.mass[3] = area*depth/1e9
@@ -79,14 +93,14 @@ class Part:
         self.sides = []
         for edge in geometry.segments:
             if edge.center is not None:
-                face = self.face(cylinder(edge.center, edge.radius), edge.length*depth)
+                face = self.face(cylinder(edge.center, edge.radius, plane_name), edge.length*depth)
             else:
                 dx, dy = (b-a for a, b in zip(edge.start, edge.end))
                 orientation = math.copysign(1, geometry.signed_area_mm2)
                 normal = (orientation*dy/edge.length, -orientation*dx/edge.length, 0)
-                face = self.face(plane((*edge.start, 0), normal), edge.length*depth, normal=normal)
+                face = self.face(plane((*edge.start, 0), normal, plane_name), edge.length*depth, normal=normal)
             self.sides.append(face)
-        self.sides += [self.face(cylinder(center, radius), math.tau*radius*depth, flipped=True)
+        self.sides += [self.face(cylinder(center, radius, plane_name), math.tau*radius*depth, flipped=True)
                        for center, radius in geometry.holes]
         self.caps = []
         self.outer_edges = []
@@ -94,18 +108,18 @@ class Part:
         depths = (-depth, 0) if reverse else (0, depth)
         for i, z in enumerate(depths):
             normal = (0, 0, 2*i-1)
-            cap = self.face(plane((0, 0, z), normal), area, normal=normal)
+            cap = self.face(plane((0, 0, z), normal, plane_name), area, normal=normal)
             edges = []
             for segment in geometry.segments:
                 if segment.center is None:
-                    edge = line_edge(segment.start, segment.end, z)
+                    edge = line_edge(segment.start, segment.end, z, plane_name)
                 else:
                     x, y = (a-b for a, b in zip(segment.start, segment.center))
                     lo = math.atan2(y, x)
                     hi = lo+segment.sweep
-                    edge = circle_edge(segment.center, segment.radius, z, min(lo, hi), max(lo, hi), bool(i))
+                    edge = circle_edge(segment.center, segment.radius, z, min(lo, hi), max(lo, hi), bool(i), plane_name)
                 edges.append(edge)
-            holes = [circle_edge(center, radius, z, 0, math.tau, bool(i)) for center, radius in geometry.holes]
+            holes = [circle_edge(center, radius, z, 0, math.tau, bool(i), plane_name) for center, radius in geometry.holes]
             for edge, side in zip(edges+holes, self.sides):
                 edge.GetTwoAdjacentFaces2 = [side, cap]
             cap.GetLoops = [native(IsOuter=False, GetEdges=[edge]) for edge in reversed(holes)]
@@ -124,7 +138,7 @@ class Part:
 
     def face(self, surface, area, *, normal=None, flipped=False):
         return native(GetSurface=surface, GetArea=area/1e6, GetBody=self.body,
-                      FaceInSurfaceSense=flipped, Normal=normal)
+                      FaceInSurfaceSense=flipped, Normal=None if normal is None else model(normal, self.plane_name))
 
     def get_bodies(self, body_type, visible_only):
         assert (body_type, visible_only) == (-1, False)
@@ -132,7 +146,8 @@ class Part:
 
     def verify(self, **overrides):
         return verify_profile_solid(self.app, self.document, overrides.get("geometry", self.geometry), self.depth,
-                                    reverse=overrides.get("reverse", self.reverse))
+                                    reverse=overrides.get("reverse", self.reverse),
+                                    plane=overrides.get("plane", self.plane_name))
 
 
 class ProfileSolidTests(unittest.TestCase):
@@ -147,6 +162,23 @@ class ProfileSolidTests(unittest.TestCase):
                 self.assertEqual(result["face_count"], len(geometry.segments)+len(geometry.holes)+2)
                 self.assertAlmostEqual(result["volume_mm3"], abs(geometry.signed_area_mm2)*7)
                 self.assertAlmostEqual(result["area_mm2"], 2*abs(geometry.signed_area_mm2)+geometry.perimeter_mm*7)
+
+    def test_three_standard_planes_in_both_directions(self):
+        geometry = d_shape(holes=(((3, -3), 1), ((4, 3), 1.5)))
+        for plane_name, wrong_plane in (("front", "top"), ("top", "right"), ("right", "front")):
+            for reverse in (False, True):
+                with self.subTest(plane=plane_name, reverse=reverse):
+                    part = Part(geometry, reverse=reverse, plane_name=plane_name)
+                    self.assertEqual(part.verify()["hole_count"], 2)
+                    with self.assertRaises(ValueError):
+                        part.verify(reverse=not reverse)
+                    with self.assertRaises(ValueError):
+                        part.verify(plane=wrong_plane)
+
+    def test_nonstandard_planes_rejected_before_native_observation(self):
+        for plane_name in ("oblique", "Front", "top-offset", None, []):
+            with self.subTest(plane=plane_name), self.assertRaisesRegex(ValueError, "unsupported extrusion plane"):
+                verify_profile_solid(None, None, rectangle(), 7, plane=plane_name)
 
     def test_tangent_line_arcs_and_sixteen_inner_loops(self):
         capsule = ContourGeometry((
