@@ -59,6 +59,11 @@ class CycleTests(TestCase):
                       follower_ratio=-2/3, follower_phase_deg=follower_phase,
                       document=dict(document_id="d-a00000", title="pair", path="pair.SLDASM",
                                     type=2, modified=False, update_stamp=7, current=True, active=True))
+        if "peer_component" in params:
+            peer = deepcopy(placements[1])
+            peer.update(name=params["peer_component"], reference_sha256="c"*64)
+            peer["transform"][11] = -.0142
+            result["peer_placement"] = peer
         if params.get("observe_distance"):
             result["distance_observations"] = [self.witness(row) for row in sampled["samples"]]
         raw = dict(request_id=context["request_id"], success=True, result=result,
@@ -80,6 +85,54 @@ class CycleTests(TestCase):
         result["hit_runs"][30]["exit_deg"] = None
         with self.assertRaisesRegex(ValueError, "transition"):
             verify(self.replies, result)
+
+    def test_peer_name_preflight(self):
+        with mock.patch("swcli.sdk.client.call_daemon") as transport:
+            for name in ("", " driver-2", "DRIVER-1", "anchor-1", "sub/driver-2"):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    scan_gear_cycle(self.client, **self.binding, peer_component=name)
+            transport.assert_not_called()
+
+    def test_peer_bound_without_adding_a_measured_placement(self):
+        report = self.cycle(peer_component="另一小轮-2", observe_distance=True, adaptive_depth=1)
+        self.assertEqual(len(self.replies), 3)
+        self.assertEqual([p["name"] for p in report["placements"]], ["anchor-1", "driver-1"])
+        self.assertEqual(report["peer_component"], "另一小轮-2")
+        self.assertEqual(report["peer_placement"]["name"], "另一小轮-2")
+        for raw in self.replies:
+            self.assertEqual(raw["result"]["peer_component"], "另一小轮-2")
+            self.assertEqual(raw["result"]["peer_placement"], report["peer_placement"])
+        self.assertEqual(len(report["distance_observations"]), len(report["samples"]))
+        legacy = self.cycle()
+        for key in ("peer_component", "peer_placement", "placements"):
+            self.assertNotIn(key, legacy)
+        self.assertNotIn("peer_component", self.replies[-1]["result"])
+
+    def test_peer_drift_between_valid_segments_stops_before_third(self):
+        for fault in (
+            lambda r: r["result"]["peer_placement"]["transform"].__setitem__(9, .04),
+            lambda r: r["result"]["peer_placement"].update(reference_sha256="d"*64),
+        ):
+            self.fault = fault
+            self.replies = []
+            with self.assertRaisesRegex(ValueError, "state changed"):
+                self.cycle(peer_component="driver-2", adaptive_depth=1)
+            self.assertEqual(len(self.replies), 2)
+
+    def test_peer_receipt_requires_exact_name_unique_reference_configuration_and_rigid_pose(self):
+        for fault in (
+            lambda r: r["result"].pop("peer_placement"),
+            lambda r: r["result"]["peer_placement"].update(name="DRIVER-2"),
+            lambda r: r["result"]["peer_placement"].update(configuration="other"),
+            lambda r: r["result"]["peer_placement"].update(reference_sha256="b"*64),
+            lambda r: r["result"]["peer_placement"]["transform"].__setitem__(0, 4),
+            lambda r: (r["result"].update(peer_component="driver-3"),
+                       r["result"]["peer_placement"].update(name="driver-3")),
+            lambda r: (r["result"].pop("peer_component"), r["result"].pop("peer_placement")),
+        ):
+            self.fault = fault
+            with self.assertRaises(ProtocolError):
+                self.cycle(peer_component="driver-2")
 
     def test_distance_join_and_first_minimum(self):
         progress = []

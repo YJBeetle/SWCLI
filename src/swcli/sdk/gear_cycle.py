@@ -3,13 +3,17 @@ from __future__ import annotations
 
 from copy import deepcopy
 import math
-from typing import Any, Callable, Dict, List, Mapping, Optional, cast
+from typing import Any, Callable, Dict, List, Mapping, Optional, TypedDict, cast
 
 from ..assembly_motion import _summarize
 from ..cylinder_gap import TOL_MM
 from .client import Client
 from .models import AssemblyScanSolidsParametersDriverGear as Gear
 from .runtime import JSONValue, UNSET
+
+
+class _PeerOption(TypedDict, total=False):
+    peer_component: str
 
 
 def _check_repeat(left: Dict[str, Any], right: Dict[str, Any]) -> None:
@@ -33,7 +37,7 @@ def scan_gear_cycle(
     moving_part_document_id: str, moving_part_update_stamp: int,
     fixed_component: str, moving_component: str, driver_gear: Gear, follower_gear: Gear,
     follower_offset_mm: float = 0., samples_per_pitch: int = 2,
-    adaptive_depth: int = 0, observe_distance: bool = False,
+    adaptive_depth: int = 0, observe_distance: bool = False, peer_component: Optional[str] = None,
     on_progress: Optional[Callable[[Mapping[str, Any]], None]] = None,
     on_reply: Optional[Callable[[Mapping[str, JSONValue]], None]] = None,
 ) -> Dict[str, Any]:
@@ -44,6 +48,8 @@ def scan_gear_cycle(
     on_progress receives a pending range before dispatch and a verified
     segment after validation, excluding the repeated seam. A failure leaves
     the pending range unverified. No progress event authorizes a retry.
+    peer_component binds the other instance of the moving part. It is
+    checked throughout the cycle but excluded from all measurements.
     observe_distance adds aligned distance_observations and the first
     minimum_positive_witness (None if none was observed). This is a
     point-pair measurement, never a global minimum or clearance bound.
@@ -51,6 +57,7 @@ def scan_gear_cycle(
     """
     if type(observe_distance) is not bool:
         raise ValueError("observe_distance must be a boolean")
+    peer: _PeerOption = {} if peer_component is None else {"peer_component": peer_component}
     driver, follower = deepcopy(driver_gear), deepcopy(follower_gear)
     a, b = driver["teeth"], follower["teeth"]
     if any(type(n) is not int or not 1 <= n <= 1000 for n in (a, b)):
@@ -89,7 +96,7 @@ def scan_gear_cycle(
             fixed_component=fixed_component, moving_component=moving_component,
             driver_gear=driver, follower_gear=follower, follower_offset_mm=follower_offset_mm,
             observe_distance=True if observe_distance else UNSET,
-            angles_deg=angles, adaptive_depth=adaptive_depth if adaptive_depth else UNSET,
+            angles_deg=angles, adaptive_depth=adaptive_depth if adaptive_depth else UNSET, **peer,
         )
         if on_reply is not None:
             on_reply(deepcopy(reply.raw))
@@ -97,10 +104,12 @@ def scan_gear_cycle(
         if reply.replayed or reply.request_id in seen:
             raise ValueError("cycle requires fresh segment receipts")
         seen.add(reply.request_id)
-        state = (result["session_id"], result["document"], result["placements"])
+        # The bound scan validates the two measured placements and, if
+        # requested, the distinct third instance of the same moving part.
+        state = (result["session_id"], result["document"], result["placements"], result.get("peer_placement"))
         volumes = result["source_volumes_mm3"]
         if baseline is None:
-            baseline = (state, volumes)
+            baseline = deepcopy((state, volumes))
         elif (state != baseline[0] or any(not math.isclose(x, y, rel_tol=1e-9)
                                            for x, y in zip(volumes, baseline[1]))):
             raise ValueError("source or assembly state changed between segments")
@@ -143,6 +152,10 @@ def scan_gear_cycle(
 
     summarize = cast(Callable[[List[Dict[str, Any]], int], Dict[str, Any]], _summarize)
     extra: Dict[str, Any] = dict(adaptive_depth=adaptive_depth, midpoint_probe_count=probes) if adaptive_depth else {}
+    if peer_component is not None:
+        extra.update(fixed_component=fixed_component, moving_component=moving_component,
+                     peer_component=peer_component, placements=result["placements"],
+                     peer_placement=result["peer_placement"])
     if observe_distance:
         positive = (i for i, row in enumerate(distances) if row["state"] == "positive_witness")
         index = min(positive, key=lambda i: distances[i]["distance_mm"], default=None)

@@ -76,6 +76,39 @@ class GearCycleCsvTests(TestCase):
                 export_gear_cycle_csv(altered, self.path, replies=replies)
             self.assertFalse(self.path.exists())
 
+    def test_csv_peer_labels_and_replay_with_and_without_distances(self):
+        self.fixture.binding["moving_component"] = "小轮,一"
+        for distance in (False, True):
+            self.fixture.replies = []
+            report = self.fixture.cycle(peer_component="=轮二", observe_distance=distance)
+            target = self.path.with_name(f"pair-{distance}.csv")
+            with mock.patch("swcli.sdk.client.call_daemon", side_effect=AssertionError("unexpected transport")):
+                export_gear_cycle_csv(report, target, replies=self.fixture.replies)
+            with target.open(encoding="utf-8", newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 121)
+            for row in rows:
+                self.assertEqual(len(row), 23 if distance else 13)
+                self.assertEqual(row["fixed_component"], "anchor-1")
+                self.assertEqual(row["moving_component"], "小轮,一")
+                self.assertEqual(row["peer_component"], "'=轮二")
+            self.assertEqual(report["peer_component"], "=轮二")
+
+    def test_csv_peer_conflicts_refused_before_creation(self):
+        report = self.fixture.cycle(peer_component="driver-2")
+        for mutate in (
+            lambda r, a: r.update(peer_component="driver-3"),
+            lambda r, a: r["peer_placement"]["transform"].__setitem__(11, .08),
+            lambda r, a: a[1]["result"]["peer_placement"].update(reference_sha256="d"*64),
+            lambda r, a: a[0]["result"].pop("peer_component"),
+            lambda r, a: [row["result"]["peer_placement"].update(reference_sha256="d"*64) for row in a],
+        ):
+            altered, replies = deepcopy(report), deepcopy(self.fixture.replies)
+            mutate(altered, replies)
+            with self.assertRaises(ValueError):
+                export_gear_cycle_csv(altered, self.path, replies=replies)
+            self.assertFalse(self.path.exists())
+
     def test_no_overwrite(self):
         report = self.fixture.cycle()
         self.path.write_bytes(b"previous")
