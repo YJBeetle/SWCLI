@@ -123,6 +123,7 @@ def observe(app, document, *, assembly_path, source_path, expected_stamp, config
     feature = interfaces.bind(native_feature, "IFeature")
     require(mates.same(app, feature, native_feature), "typed feature changed")
     mates._healthy_feature(feature, "concentric", interfaces, native_feature=native_feature)
+    mate_name = text(mates.read(feature, "Name"), "mate name")
     ref = _reference_bytes(mates.read(extension, "GetPersistReference3", feature))
     require(mates.same(app, feature, interfaces.bind(_resolve(extension, ref), "IFeature")),
             "mate feature identity changed")
@@ -157,9 +158,10 @@ def observe(app, document, *, assembly_path, source_path, expected_stamp, config
         active()
         require(mates.same(app, feature, interfaces.bind(_resolve(extension, _reference_bytes(previous.feature)), "IFeature")),
                 "reopened mate identity differs")
-        for old, binding in zip(previous.faces, bindings):
+        for i, (old, binding) in enumerate(zip(previous.faces, bindings)):
             resolved = _resolve(extension, _reference_bytes(old))
-            require(mates.same(app, resolved, binding.resolved), "reopened cylinder identity differs")
+            require(mates.same(app, resolved, binding.resolved)
+                    and not mates.same(app, resolved, bindings[1-i].resolved), "reopened cylinder identity differs")
     active()
     mates._require_idle_edit(app, document)
     for old, new in zip(planned, _instances(app, document, names, source)):
@@ -169,7 +171,8 @@ def observe(app, document, *, assembly_path, source_path, expected_stamp, config
     require((_sha(assembly), _sha(source)) == hashes, "fixture bytes changed")
     result = dict(assembly=state, assembly_sha256=hashes[0], source_sha256=hashes[1],
                   source_configuration=planned[0].facts["state"]["configuration"],
-                  endpoints=endpoints, alignment=expected_alignment, native_alignment=alignment,
+                  endpoints=endpoints, alignment=expected_alignment, native_alignment=alignment, mate_name=mate_name,
+                  transforms=[item.facts["pose"] for item in planned],
                   prior_references_checked=previous is not None, source_cylinder=cylinder,
                   write_authorized=False,
                   public_acceptance=False, **evidence)

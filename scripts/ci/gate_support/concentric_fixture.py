@@ -17,7 +17,7 @@ from swcli.hosts.windows_sketches import create_circle_sketch_windows_with_handl
 from .concentric_mate_inventory import _sha, compare_controls, observe
 
 
-def create_mate(app, part, assembly, alignment, call):
+def create_mate(app, part, assembly, alignment, call, *, retain=False):
     components = sorted(mates._catalog(assembly), key=lambda obj: not read(obj, "IsFixed"))
     require([read(obj, "IsFixed") for obj in components] == [True, False], "need fixed and floating")
     body, = part.GetBodies2(0, False)
@@ -33,7 +33,8 @@ def create_mate(app, part, assembly, alignment, call):
             "staged mate differs")
     feature = call("CreateMate", lambda: assembly.CreateMate(data))
     require(feature is not None and read(assembly, "EditRebuild3") is True, "create or solve failed")
-    return [read(item, "Name2") for item in components]
+    names = [read(item, "Name2") for item in components]
+    return (names, feature, faces) if retain else names
 
 
 def _close_pair(app, assembly, part, source, call, live, frame):
@@ -58,7 +59,7 @@ def _close_pair(app, assembly, part, source, call, live, frame):
     require(integer(read(app, "GetDocumentCount"), "final count") == 0, "catalog not empty")
 
 
-def run_pairs(app, output, call, case, live, *, fixtures, check, asymmetric=False):
+def run_pairs(app, output, call, case, live, *, fixtures, check, asymmetric=False, capture_saved=None):
     """Generate new fixture files. check runs only after a resolved read-only open."""
     from gate_support.assembly_target_public_plan import durable
 
@@ -67,6 +68,8 @@ def run_pairs(app, output, call, case, live, *, fixtures, check, asymmetric=Fals
             "unexpected pair plan")
     if asymmetric:
         require(fixtures == (("free", None), ("mated", 0)), "unexpected plate plan")
+    if capture_saved:
+        require(fixtures == (("aligned", 0), ("anti-aligned", 1)), "capture requires both orientations")
     source = output / ("plate.SLDPRT" if asymmetric else "cylinder.SLDPRT")
 
     def close(doc):
@@ -127,14 +130,20 @@ def run_pairs(app, output, call, case, live, *, fixtures, check, asymmetric=Fals
             require(added["ok"] and added["component_count_after"] == i + 1, "insert failed")
         if alignment is None:
             names = [frame["insert" + str(i)]["component"]["name"] for i in range(2)]
+        elif capture_saved:
+            names, feature, faces = create_mate(app, part, asm, alignment, call, retain=True)
         else:
             names = create_mate(app, part, asm, alignment, call)
         frame["names"] = names
         config = configuration(asm)
         assembly_hash = save(asm, path, frame)
+        previous = None
+        if capture_saved:
+            key = (path, source, (assembly_hash, source_hash), config, tuple(names), label)
+            previous = capture_saved(app, asm, feature, faces, key)
+            del feature, faces
         _close_pair(app, asm, part, source, call, live, frame)
         del asm, part
-        previous = None
         for phase in ("initial", "reopen"):
             row = frame[phase] = {}
             part = opened(source, row)
