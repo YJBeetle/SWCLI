@@ -326,6 +326,36 @@ def verify_replaced_body(folder):
                     == one(events, "replacement_match") == [0, 0], "scope phase mismatch")
         samples(events, [1])
 
+    writer, saved = records(folder, "swapsave01",
+        "9ca89bca48707080772b1825970aa1c243e65fb5428b5b19d68b2d2d6c17df5c", 0)
+    reader, opened = records(folder, "swapread01",
+        "a606cd1d732820f3e7495bd38884cdf8906d272ab6806b1b791a9569ecfc92fc", 0)
+    file_sha = "41cdd87e246f41595ab6471c18707dcc36bcbffdfade9ebfbec96098f6615f62"
+    save = one(saved, "saved")
+    require(writer != reader and source_hash(saved) == key and one(saved, "closed") ==
+            source_hash(opened) == one(opened, "closed") == file_sha, "saved file binding")
+    require(save["ok"] and save["api_saved"] and not save["document_after"]["modified"]
+            and save["save_errors"] == save["save_warnings"] == 0, "replacement save")
+    for events in (saved, opened):
+        require(one(events, "business") and events[-1] == {"complete": True}, "persistence lifecycle")
+        samples(events, [1])
+    mode = one(opened, "opened")["open_mode"]
+    diag = one(opened, "diag")
+    require(mode["actual_read_only"] and mode["actual"] == "resolved" and not mode["view_only"]
+            and diag["diagnostics"]["healthy"] and not diag["document"]["modified"], "replacement reopen")
+    check = one(opened, "check")
+    validate_operation_result("document.verify-loft-scope", check)
+    proof = check["loft_scope"]
+    require(diag["parametric"] == one(saved, "post")["parametric"]
+            and check["parametric"] == dict(diag["parametric"], update_stamp=proof["stamp_after"])
+            and not check["document"]["modified"] and not check["cleanup_errors"]
+            and check["diagnostics"] == diag["diagnostics"] and not check["ok"]
+            and check["error"]["message"] == "loft scope body differs"
+            and proof["released"] and not proof["identity_verified"]
+            and proof["explicit"] and not proof["auto_select"] and proof["body_count"] == 1
+            and proof["matches_rollback_body"] and not proof["matches_tree_end_body"]
+            and proof["stamp_after"] > proof["stamp_before"] == diag["parametric"]["update_stamp"], "scope mismatch after reopen")
+
 
 def verify_scope_modes(folder):
     cases = {
