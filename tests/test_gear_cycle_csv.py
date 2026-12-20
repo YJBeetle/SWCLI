@@ -1,0 +1,88 @@
+from copy import deepcopy
+import csv
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, mock
+
+from swcli.sdk.gear_cycle_csv import export_gear_cycle_csv
+import test_gear_cycle
+
+
+class GearCycleCsvTests(TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "传动.csv"
+        self.fixture = test_gear_cycle.CycleTests()
+        self.fixture.setUp()
+
+    def test_adaptive_round_trip_keeps_both_seam_ids(self):
+        self.fixture.binding["driver_gear"]["phase_deg"] = 4.5
+        self.fixture.binding["follower_gear"]["phase_deg"] = -3.
+        self.fixture.measure = lambda a: [.0001] if a % 18 == 13.5 else []
+        report = self.fixture.cycle(adaptive_depth=1)
+        replies = self.fixture.replies
+        with mock.patch("swcli.sdk.client.call_daemon", side_effect=AssertionError("unexpected transport")):
+            self.assertEqual(export_gear_cycle_csv(json.loads(json.dumps(report)), self.path, replies=replies), 361)
+        with self.path.open(encoding="utf-8", newline="") as data:
+            rows = list(csv.DictReader(data))
+        self.assertEqual(len(rows), 361)
+        self.assertEqual([int(r["sample_index"]) for r in rows if r["repeat_request_id"]], [126, 252])
+        for i, row in enumerate(rows):
+            source = int(row["segment_index"])
+            self.assertEqual(row["request_id"], replies[source]["request_id"])
+            if row["repeat_request_id"]:
+                self.assertEqual(row["repeat_request_id"], replies[source+1]["request_id"])
+            self.assertEqual(float(row["travel_deg"]), report["samples"][i]["angle_deg"])
+            self.assertEqual(float(row["driver_deg"]), report["driver_angles_deg"][i])
+            self.assertEqual(float(row["follower_deg"]), report["follower_angles_deg"][i])
+            self.assertEqual(float(row["overlap_mm3"]), report["samples"][i]["overlap_mm3"])
+            self.assertEqual(int(row["piece_count"]), report["samples"][i]["piece_count"])
+            self.assertEqual(row["continuous_clearance_verified"], "false")
+
+    def test_no_overwrite(self):
+        report = self.fixture.cycle()
+        self.path.write_bytes(b"previous")
+        with self.assertRaises(FileExistsError):
+            export_gear_cycle_csv(report, self.path, replies=self.fixture.replies)
+        self.assertEqual(self.path.read_bytes(), b"previous")
+
+    def test_reject_incomplete_or_conflicting_cycle_before_creation(self):
+        report = self.fixture.cycle()
+        for mutate in (
+            lambda r: r.pop("segments"),
+            lambda r: r["segments"][1].update(first_index=61),
+            lambda r: r["samples"].pop(),
+            lambda r: r["samples"][1].update(piece_count=False),
+            lambda r: r["samples"][2].update(overlap_mm3=float("nan")),
+            lambda r: r["driver_angles_deg"].reverse(),
+            lambda r: r["hit_runs"][30].update(exit_deg=None),
+            lambda r: r.update(continuous_clearance_verified=True),
+        ):
+            changed = deepcopy(report)
+            mutate(changed)
+            with self.assertRaises(ValueError):
+                export_gear_cycle_csv(changed, self.path, replies=self.fixture.replies)
+            self.assertFalse(self.path.exists())
+
+    def test_reject_forged_seam_or_wrong_receipts(self):
+        report = self.fixture.cycle()
+        for mutate in (
+            lambda replies: replies.pop(),
+            lambda replies: replies.reverse(),
+            lambda replies: replies[1]["result"]["samples"].pop(),
+            lambda replies: replies[0].update(replayed=True),
+            lambda replies: replies[1]["result"]["samples"][0].update(piece_count=2),
+            lambda replies: replies[1]["result"]["placements"][1].update(configuration="other"),
+            lambda replies: replies[1]["result"].update(part_update_stamp=11),
+        ):
+            changed = deepcopy(self.fixture.replies)
+            mutate(changed)
+            with self.assertRaises(ValueError):
+                export_gear_cycle_csv(report, self.path, replies=changed)
+            self.assertFalse(self.path.exists())
+        report["segments"][1]["request_id"] = self.fixture.replies[1]["request_id"] = "=123"
+        with self.assertRaises(ValueError):
+            export_gear_cycle_csv(report, self.path, replies=self.fixture.replies)
+        self.assertFalse(self.path.exists())
