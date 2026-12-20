@@ -13,7 +13,7 @@
 | 装配运动分析 | [v0.5.0 核心场景](verification/scope-050.md)已完成原生专项。区分虚拟扫描和真实距离配合求解 | 复杂配合驱动的机构运动、相交面回溯到源模型、接触边界不确定性 |
 | 第三批，按计划执行和核验 | 已能离线检查计划，在限定步骤之间引用先前结果，并复核部分成品 | 让更多公开步骤直接组合，用同一样件对照计划、求解结果和独立重开测量 |
 
-[当前操作清单](operations.zh-CN.md)共 210 项，包括 25 项通用、99 项受限、85 项只读及 1 项写入关闭。198 项有直接 CLI 命令。菜单支持度和实机通过数另计。
+[当前操作清单](operations.zh-CN.md)共 211 项，包括 25 项通用、100 项受限、85 项只读及 1 项写入关闭。199 项有直接 CLI 命令。菜单支持度和实机通过数另计。
 
 ## 产品定位与取舍
 
@@ -238,7 +238,7 @@
 - 可离线[检查计划](design/batch-check.md)、[预览草图](design/batch-sketch-preview.md)、[计算双孔板参数](design/plan-plate.md)。离线检查不能证明模型可在 CAD 中生成。
 - Y25 已加入[引用类型报告与宿主写前文本守卫](design/batch-write-guard.md)，不扩展引用字段或建模组合；Windows 原生专项未运行，不增加菜单覆盖。
 - v0.5.0 后续开发已接通[前视混合轮廓与引用拉伸](design/batch-mixed.md)。SDK 用两批互补圆弧合并成实体，再联动修改孔距和孔径。CLI 用三点弧和两个偏置异径孔核对另一种外形。两件均独立只读重开。MCP 已验证离线检查。
-- [多外环草图](verification/disjoint-loops.md)已通过三个入口创建与 SDK 独立重开。下一步核对下游选区及约束修改后各环的身份，验证孔归属与非目标区域不变。
+- [多外环草图](verification/disjoint-loops.md)已通过三个入口创建与 SDK 独立重开。[按材料区拉伸](verification/profile-extrusion.md)从一张草图选择一个外环和它的内圆。继续核对约束修改后各环的身份，验证孔归属与非目标区域不变。
 - [放样](verification/parametric-diagnostics.md)已在双实体上验证唯一作用目标。多目标、原位换目标和失效范围修复仍待验证。装配已支持[同源反向同心只读](verification/concentric-alignment.md)。[工程图](verification/projected-follow.md)已验证母视图原生移动后投影视图跟随及 SDK 重开，尚无该组合的公开移动入口。
 - [隔离试改](verification/variable-preview.md)已验证同路径换件与异路径拒绝、未换件时单次应用。当前仅处理已保存且干净的单配置零件。
 

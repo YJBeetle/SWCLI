@@ -3172,6 +3172,61 @@ def feature_extrude(
 
 
 @_register_handler
+def feature_extrude_profile(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_profile_extrusion import create_profile_boss
+
+    registry, entry = context.documents, context.entry
+    if registry is None or entry is None:
+        raise RuntimeError("document registry is unavailable")
+    owner, stamp, sketch_id = context.session_id, context.expected_update_stamp, values["sketch_id"]
+    sketch = registry.resolve_sketch(entry, sketch_id)
+
+    def check_target():
+        if (registry.resolve(context.document_id, session_id=owner) is not entry
+                or registry.resolve_sketch(entry, sketch_id) is not sketch):
+            raise DocumentUpdateConflict("registered sketch or part changed")
+        state = registry.describe(entry, session_id=owner)
+        if state["active"] is not True or state["update_stamp"] != stamp:
+            raise DocumentUpdateConflict("active part or update stamp changed before profile extrusion")
+        if registry.require_lease(entry, session_id=owner, lease_id=context.lease_id) is None:
+            raise DocumentUpdateConflict("profile extrusion lease expired")
+
+    result, feature = create_profile_boss(
+        app=context.app, document=entry.document, sketch_feature=sketch,
+        scope=(owner, entry.document_id, sketch_id, stamp), profile_id=values["profile_id"],
+        depth_mm=values["depth_mm"], reverse=values.get("reverse", False), check_target=check_target,
+    )
+    result["session_id"] = owner
+
+    def fail(stage, exc):
+        result["ok"] = False
+        result.setdefault("error", {"type": "ProfileFinalizationFailed", "message": str(exc)})
+        result["cleanup_errors"].append(f"{stage}: {exc}")
+
+    if result["mutation"]["may_have_changed"] and entry.entities is not None:
+        try:
+            entry.entities.retire_scope()
+        except Exception as exc:
+            fail("retire-entities", exc)
+    if feature is not None and "feature" in result:
+        try:
+            result["feature"]["feature_id"] = registry.register_feature(entry, feature)
+        except Exception as exc:
+            fail("register-feature", exc)
+    try:
+        state = registry.describe(entry, session_id=owner)
+        if state["document_id"] != context.document_id:
+            raise DocumentUpdateConflict("profile document changed during finalization")
+        result["document"] = state
+        if result["ok"] and (state["active"] is not True or state["modified"] is not True
+                             or state["update_stamp"] != result["final_update_stamp"]):
+            raise DocumentUpdateConflict("active part or update stamp changed after profile extrusion")
+    except Exception as exc:
+        fail("describe-document", exc)
+    return result
+
+
+@_register_handler
 def feature_simple_hole(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .simple_hole_operations import run
     return run(context, values)

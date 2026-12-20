@@ -26,6 +26,8 @@
 
 [K20 三孔板](design/three-hole-plate-k20.md) 使用带内环的拉伸，沿用现有菜单计数。
 
+[按材料区拉伸](verification/profile-extrusion.md)用 `feature.extrude-profile` 选取外环和所属内圆。与整张草图拉伸共用凸台菜单项，覆盖数不变。
+
 ## H8 简单直孔
 
 [简单直孔](design/simple-hole-candidate.md)已实现 `feature.simple-hole` → `SimpleHole2` → `SketchHole`，三路创建、SDK 保存与重开及显式作用域核验已分别实测，公开增厚未验证。拉伸切除形成的孔不计入此项。

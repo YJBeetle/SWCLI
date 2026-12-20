@@ -2383,6 +2383,38 @@ _RESULT_FIELDS[shell_edit.VERIFY] = (_SHELL_VERIFY_FIELDS, tuple(_SHELL_VERIFY_F
 
 
 _PATTERN_MUTATION = ("attempted", "creation_returned", "may_have_changed")
+_PROFILE_BASE = ("session_id", "sketch_id", "profile_id", "depth_mm", "reverse", "before_update_stamp",
+                 "selection_attempted", "selection_verified", "mutation", "stage", "cleanup_errors")
+_PROFILE_PROOF = {
+    "passed": BOOL, "method": {"const": "native-profile-solid"},
+    "actual_depth_mm": NUMBER, "actual_reverse": BOOL,
+    "outer_segment_count": {"type": "integer", "minimum": 2, "maximum": 64},
+    "solid_body_count": {"const": 1}, "hole_count": {"type": "integer", "minimum": 0, "maximum": 16},
+    "face_count": {"type": "integer", "minimum": 4, "maximum": 82},
+    "volume_mm3": {"type": "number", "exclusiveMinimum": 0},
+    "area_mm2": {"type": "number", "exclusiveMinimum": 0},
+}
+_RESULT_FIELDS["feature.extrude-profile"] = (
+    {
+        "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$", "maxLength": 8},
+        "profile_id": _MATERIAL_PROFILE["properties"]["profile_id"],
+        "depth_mm": {"type": "number", "exclusiveMinimum": 2*TOLERANCE_MM, "maximum": 1e6},
+        "reverse": BOOL, "profile": _MATERIAL_PROFILE, "plane": {"enum": list(STANDARD_REVOLVE_FRAMES)},
+        "before_update_stamp": {"type": "integer", "minimum": 0},
+        "final_update_stamp": {"type": "integer", "minimum": 0},
+        "stage": {"enum": ["preflight", "selection", "create", "verification", "complete"]},
+        "selection_attempted": BOOL, "selection_verified": BOOL,
+        "selected_contour_count": {"type": "integer", "minimum": 1, "maximum": 17},
+        "mutation": _object({key: BOOL for key in _PATTERN_MUTATION}, _PATTERN_MUTATION),
+        "feature": _object(_FEATURE_DESCRIPTOR["properties"], ("name", "type", "native_type", "kind")),
+        "definition": _object({**_FEATURE_DEFINITION_FIELDS, "merge": BOOL}, (*_FEATURE_DEFINITION_FIELDS, "merge")),
+        "rebuilt": BOOL, "diagnostics": DIAGNOSTICS,
+        "geometry_verification": _object(_PROFILE_PROOF, _PROFILE_PROOF),
+        "cleanup_errors": {"type": "array", "items": STRING},
+    },
+    ("document", "profile", "plane", "selected_contour_count", "feature", "definition", "rebuilt",
+     "diagnostics", "geometry_verification", "final_update_stamp"),
+)
 _PATTERN_VERIFICATION = ("passed", "seed_matches", "direction_matches", "pitch_mm",
                          "total_instances", "hole_centers_x_mm")
 _PATTERN_FIELDS = {
@@ -2655,6 +2687,15 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name == "feature.extrude-profile":
+        schema["required"].extend(_PROFILE_BASE)
+        schema["then"]["properties"] = {
+            "stage": {"const": "complete"}, "selection_attempted": {"const": True},
+            "selection_verified": {"const": True}, "rebuilt": {"const": True}, "cleanup_errors": {"maxItems": 0},
+            "mutation": {"properties": {key: {"const": True} for key in _PATTERN_MUTATION}},
+            "feature": {"required": ["feature_id"], "properties": {"kind": {"const": "boss-extrude"}}},
+            "geometry_verification": {"properties": {"passed": {"const": True}}},
+        }
     if name == "sketch.dimension-pitch":
         schema["required"].extend(("added_alignments", "added_dimensions", "may_have_changed", "cleanup_errors"))
     if name == "sketch.set-grid":
@@ -4287,6 +4328,13 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name == "feature.extrude-profile":
+        from .profile_extrusion_replies import validate_result
+
+        try:
+            validate_result(result)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name == parametric_edits.LOFT_SCOPE and "loft_scope" in result:
         scope = result["loft_scope"]
         solids = scope.get("solid_count", 1)

@@ -49,6 +49,8 @@ observed = client.sketch.inspect(sketch_id=created["sketch"]["sketch_id"], refer
 
 `profile_id` 绑定本会话、文档、更新戳和完整草图快照。不要依赖返回顺序，重新打开或编辑后重新查询。当前只识别无构造线、无交叉或嵌套外环的闭合草图，完整圆必须唯一属于某一外环。仅有圆的外环、开环、孤立圆和几何归属不唯一的情况会拒绝。该查询不会选择或写入模型。
 
+要从中选择一个外环和所属孔创建首个凸台，见[按材料区拉伸](profile-extrusion.md)。
+
 ## Windows x64 原生记录
 
 SOLIDWORKS 2025 SP5，全部使用自建零件。三个入口覆盖不同几何和基准面。

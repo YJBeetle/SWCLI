@@ -499,6 +499,16 @@ use `sketch inspect SKETCH_ID --references` with the returned document ID
 and stamp. Reopen requires fresh IDs. A whole-sketch extrusion may include
 other boundaries. Do not use it to target one loop.
 
+For the first solid in an active writable single-configuration part, check
+for `feature.extrude-profile`. Run `sketch inspect SKETCH_ID --material-profiles`
+at the current document ID and stamp. Match segment groups by their
+`references.contour` and verify the chosen profile's outer contour and all
+hole IDs. Use the returned `sp-` ID with `feature extrude-profile SKETCH_ID
+--profile-id PROFILE_ID --depth-mm D --document DOC --if-update-stamp N --lease LEASE`.
+The operation requires an unconsumed sketch on a standard origin plane.
+It includes all inner circles of that outline. Inspect again after edits
+or reopening. Check `mutation` on failure and never repeat an uncertain write.
+
 ### Horizontal capsule
 
 Check that the daemon advertises

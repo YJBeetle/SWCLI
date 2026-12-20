@@ -1,0 +1,38 @@
+# 从一张草图中选择一个材料区拉伸
+
+`feature.extrude-profile` 在活动零件上创建首个单向盲凸台。草图可以有多个分开的外环，只选指定外环及其全部内圆。旧的 `feature.extrude` 保持整张草图的语义。先在正在运行的 daemon 上查询 `swcli capabilities --operation feature.extrude-profile --json`，缺少此操作时不要切换为整张草图拉伸。
+
+## 选择步骤
+
+1. 准备可写、单配置、尚无实体或其他体的零件。用 `sketch list` 或[多外环创建](disjoint-loops.md)返回的草图 ID。要求未吸收的二维草图，坐标系与前视、上视或右视的标准原点坐标系一致。退出编辑和命令，清空选择，回退条位于末尾。
+2. 在同一会话、同一文档和更新戳下读取材料区。将段的 `references.contour` 与材料区的 `outer_contour_id`、`hole_contour_ids` 对照，按成员几何确认目标。禁止按数组顺序猜测。原始 `se-` 引用只用来辨认成员。拉伸传入的是整组的 `sp-` 引用，不能剔除其中某个孔。
+3. 持该文档的写租约提交一次。默认沿草图正法向，`--reverse` 反向。核对返回的 `document.update_stamp`、`feature.feature_id` 和 `geometry_verification`，需要持久化时再显式保存。
+
+```sh
+swcli --session modeler sketch inspect "$SKETCH" --material-profiles \
+  --document "$DOC" --if-update-stamp "$STAMP" --json
+# PROFILE 来自确认过成员归属的 material_profiles 项。
+swcli --session modeler feature extrude-profile "$SKETCH" --profile-id "$PROFILE" \
+  --depth-mm 5.5 --document "$DOC" --if-update-stamp "$STAMP" --lease "$LEASE" --json
+```
+
+SDK 用 `client.feature.extrude_profile(sketch_id=sketch, profile_id=profile, depth_mm=5.5, document_id=doc, expected_update_stamp=stamp, lease_id=lease)`。MCP 用 `execute`，操作名为 `feature.extrude-profile`。将 `sketch_id`、`profile_id`、`depth_mm` 和可选的 `reverse` 放入 `parameters`，文档 ID、预期更新戳和租约随请求传入。
+
+## 写入和失败
+
+- 宿主重新枚举整张草图，核对原生闭环和所有内圆的归属。快照同时绑定会话、文档、草图、更新戳、变换及完整成员。重开或编辑后重新查询。无法匹配时返回 `ProfileReferenceStale`。文档、草图 ID 或更新戳错误可能更早被拒绝。
+- 采用[直接轮廓选择](region-binding.md)，按标记 4 逐项追加并核对完整选择与原生对象身份。没有整张草图、坐标点选或再次写入的回退路径。选区核对通过后只调用一次 `FeatureExtrusion3`。
+- 重建后检查特征树、实际定义、草图归属及唯一实体。要求两端的外环和每个孔分别与目标匹配，每个边界段各有一个共同侧壁，再核对体积及表面积。裁剪弧在 [IEdge.Evaluate2](https://help.solidworks.com/2025/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IEdge~Evaluate2.html) 的边参数域核对端点和弧中点。原生合并或拆分边、额外面或无法验证的身份会导致拒绝。
+- 超时、断线、`mutation.may_have_changed=true` 或清理出错时，先重新读取文档、选择状态和成品。写后失败可能已留下特征，不能自动重试。不会自动保存或回滚。
+
+## Windows x64 原生专项
+
+在 SOLIDWORKS 2025 SP5 上用自建草图的不同副本验证。保留首错，以下宿主对照均未保存。
+
+| 提交 | 实测范围 | 结果 |
+| --- | --- | --- |
+| `74df51a1` | [三个客户端的只读查询](../../scripts/ci/verify_material_profiles.py) | 独立双孔外环与矩形，净面积分别为 716.238928 和 216 mm²，边界总长分别为 142.831853 和 60 mm。相同会话的材料区 ID 一致，更新戳保持 140，文件摘要不变 |
+| `9ecfc226` | 直接宿主创建 | 选取一个外环及两个孔，返回 5.5 mm 盲凸台，重建成功。底层曲线求值与边端点不符，整轮失败。CAD 退出 0，任务退出 1 |
+| `fb6e0a8b` | 独立新副本的边与曲线对照 | 同样的正向 5.5 mm 请求。两个半圆的边端点与边求值吻合，底层曲线按相同区间求值偏离端点约 14.14 mm。四条整圆边的两种求值均吻合。成品 1 个实体、8 个面、2 个孔，体积 3939.314105 mm³，表面积 2218.053048 mm²。CAD 与任务退出 0 |
+
+[前视两阶段脚本](../../scripts/ci/verify_profile_boss.py)和[上视、右视脚本](../../scripts/ci/verify_profile_planes.py)分别检查保存重开和不同方向创建。调用方提供隔离实例、独立副本和原始记录。

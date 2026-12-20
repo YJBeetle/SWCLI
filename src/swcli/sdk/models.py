@@ -6212,6 +6212,71 @@ class FeatureExtrudeResult(_FeatureExtrudeResultRequired, total=False):
     geometry_verification: FeatureExtrudeResultGeometryVerification
 
 
+class _FeatureExtrudeProfileParametersRequired(TypedDict):
+    sketch_id: str
+    profile_id: str
+    depth_mm: float
+
+
+class FeatureExtrudeProfileParameters(_FeatureExtrudeProfileParametersRequired, total=False):
+    reverse: bool
+
+
+class _FeatureExtrudeProfileResultFeatureRequired(TypedDict):
+    name: str
+    type: str
+    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut']
+    kind: Literal['boss-extrude', 'cut-extrude']
+
+
+class FeatureExtrudeProfileResultFeature(_FeatureExtrudeProfileResultFeatureRequired, total=False):
+    feature_id: str
+
+
+class FeatureExtrudeProfileResultGeometryVerification(TypedDict):
+    passed: bool
+    method: Literal['native-profile-solid']
+    actual_depth_mm: float
+    actual_reverse: bool
+    outer_segment_count: int
+    solid_body_count: Literal[1]
+    hole_count: int
+    face_count: int
+    volume_mm3: float
+    area_mm2: float
+
+
+class _FeatureExtrudeProfileResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.extrude-profile']
+    session_id: str
+    sketch_id: str
+    profile_id: str
+    depth_mm: float
+    reverse: bool
+    before_update_stamp: int
+    stage: Literal['preflight', 'selection', 'create', 'verification', 'complete']
+    selection_attempted: bool
+    selection_verified: bool
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[str]
+
+
+class FeatureExtrudeProfileResult(_FeatureExtrudeProfileResultRequired, total=False):
+    document: DocumentState
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    profile: SketchInspectResultMaterialProfilesItem
+    plane: Literal['front', 'top', 'right']
+    final_update_stamp: int
+    selected_contour_count: int
+    feature: FeatureExtrudeProfileResultFeature
+    definition: FeatureInspectResultDefinitionVariant1
+    rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
+    geometry_verification: FeatureExtrudeProfileResultGeometryVerification
+
+
 class _FeatureCutExtrudeParametersRequired(TypedDict):
     sketch_id: str
 

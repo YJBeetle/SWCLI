@@ -1743,6 +1743,17 @@ class FeatureOperations:
         return cast("Response[models.FeatureExtrudeResult]", self._client._execute('feature.extrude', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def extrude_profile(self, *, sketch_id: str, profile_id: str, depth_mm: float, reverse: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureExtrudeProfileResult]:
+        """feature.extrude-profile; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        parameters['profile_id'] = profile_id
+        parameters['depth_mm'] = depth_mm
+        if reverse is not UNSET:
+            parameters['reverse'] = reverse
+        return cast("Response[models.FeatureExtrudeProfileResult]", self._client._execute('feature.extrude-profile', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def cut_extrude(self, *, sketch_id: str, end_condition: Union[Literal['blind', 'through-all'], Unset] = UNSET, depth_mm: Union[float, Unset] = UNSET, reverse: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureCutExtrudeResult]:
         """feature.cut-extrude; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

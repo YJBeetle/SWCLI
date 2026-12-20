@@ -1343,6 +1343,21 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         temporary_activation=True,
         **_DOCUMENT_WRITE_CONTEXT,
     ),
+    "feature.extrude-profile": _operation(
+        "feature.extrude-profile",
+        {
+            "sketch_id": _string(pattern="^s-[a-z0-9]{6}$", maxLength=8),
+            "profile_id": _string(pattern="^sp-[0-9a-f]{32}$", maxLength=35),
+            "depth_mm": _number(exclusiveMinimum=2e-6, maximum=1e6),
+            "reverse": _boolean(),
+        },
+        required=("sketch_id", "profile_id", "depth_mm"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Create the first blind boss in an active writable single-configuration part. "
+                    "Use a standard-plane sketch_id and a profile_id from sketch.inspect(material_profiles=true) "
+                    "in this session at this update stamp. Includes that outer contour and all its round holes. "
+                    "No other outline is selected. Does not save. Inspect before any retry after a failure.",
+    ),
     "feature.cut-extrude": _operation(
         "feature.cut-extrude",
         {
@@ -1772,6 +1787,10 @@ def validate_operation_request(
     )
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
+    if operation == "feature.extrude-profile":
+        for field in ("sketch_id", "profile_id"):
+            if not isinstance(parameters[field], str) or not fullmatch(properties[field]["pattern"], parameters[field]):
+                raise ValueError(f"invalid profile extrusion {field}")
     if operation == "feature.fillet" and parameters.get("include_references") and parameters["radius_mm"] != 2:
         raise ValueError("fillet reference capture requires a 2 mm source")
     if operation in cut_end.OPERATIONS:
@@ -1794,7 +1813,8 @@ def validate_operation_request(
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.set-pitch",
         "sketch.dimension-pitch", "sketch.set-grid", "sketch.perpendicular-lines",
-        WELDMENT_OPERATION, "sketch.contour", "sketch.loops", two_hole_plate.OPERATION, three_hole_plate.OPERATION,
+        WELDMENT_OPERATION, "sketch.contour", "sketch.loops", "feature.extrude-profile",
+        two_hole_plate.OPERATION, three_hole_plate.OPERATION,
         *drawing_view.OPERATIONS, *projected_view.OPERATIONS,
         *boolean_subtract.OPERATIONS,
         *drawing_dimension.OPERATIONS,

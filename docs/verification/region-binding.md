@@ -49,4 +49,6 @@
 - 只在首次读原始段时用几何区分样件角色。之后以原草图双向归属、段类型及原生局部 ID 确认每个成员，按闭合轮廓的完整成员集合判定角色。每次追加后均按全部选择及标记 4 重读所有对象。预期两份列表的数量分别为 1、2、3，各项[原生类型 96](https://help.solidworks.com/2025/English/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swSelectType_e.html)，完整列表中每项标记均为 4。允许列表与成员顺序不同，拒绝重复、缺项、错孔、四边形混入或换到其他草图。
 - `contour_columns` 为四个原始轮廓的枚举顺序，`segment_columns` 为十个原始段的键顺序。每个原始或选中轮廓的 `contour_identity` 按前一组列记双向 `IsSame`，`member_identity` 按 `member_keys` 的行顺序与后一组列记录。每格第一个值为观察对象对原对象，第二个值为反向。另记录轮廓与各成员所属草图的双向原值。
 - `contour_binding.membership_verified` 只证明三次读取的局部键、归属、闭合、实际选择与清场条件成立。`member_identity_verified` 和 `contour_identity_verified` 分别要求相应原生直比矩阵唯一双向匹配目标，其他列全为双向 0。若只有直比不支持或全 0，仍可完成只读观察，`binding_verified` 为 false。若直比明确指向其他对象，或成员、标记、状态不符，保留首错并停止追加。即使三项均通过，`native_verified` 仍为 false。这里不验证拉伸、保存或独立重开后的几何。
-- 便携检查使用 `PYTHONPATH=src:.:tests python -m unittest test_verify_contour_binding test_verify_region_binding`。原生观察需另附回执。
+- 便携检查使用 `PYTHONPATH=src:.:tests python -m unittest test_verify_contour_binding test_verify_region_binding`。
+
+在 SOLIDWORKS 2025 SP5 上，`2ba1e3dc` 的新副本对照依次选到 1、2、3 个类型 96 的轮廓。两套枚举的归属、完整成员和双向身份检查均通过，未选另一个矩形。更新戳保持 140，原始开关 false 已恢复，文件摘要不变，CAD 与任务退出 0。记录包 SHA-256 为 `8ce9fe45ecdbe7ffb77769daf3d0a15768a2e92d1a092df10d24170e53ff3957`。这次只验证选择。实际写入另见[按材料区拉伸](profile-extrusion.md)。

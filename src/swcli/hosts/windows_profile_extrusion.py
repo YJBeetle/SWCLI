@@ -66,7 +66,7 @@ def create_profile_boss(*, app, document, sketch_feature, scope, profile_id, dep
     """No whole-sketch selection or automatic retry. A failed write retains its outcome."""
     mutation = dict(attempted=False, creation_returned=False, may_have_changed=False)
     result = dict(ok=False, action="feature.extrude-profile", sketch_id=scope[2],
-                  profile_id=profile_id, depth_mm=depth_mm, reverse=reverse,
+                  profile_id=profile_id, depth_mm=depth_mm, reverse=reverse, before_update_stamp=scope[-1],
                   mutation=mutation, selection_attempted=False, selection_verified=False,
                   cleanup_errors=[], stage="preflight")
     feature = None
@@ -86,14 +86,15 @@ def create_profile_boss(*, app, document, sketch_feature, scope, profile_id, dep
                                          profile_bindings=bindings)
         if not snapshot["ok"]:
             raise ValueError(snapshot["error"]["message"])
+        plane = calibrated_revolve_plane(snapshot["model_to_sketch_transform"])
         _require(not snapshot["sketch"]["absorbed"] and read(sketch_feature, "IsSuppressed") is False
-                 and read(sketch_feature, "IsFrozen") is False
-                 and calibrated_revolve_plane(snapshot["model_to_sketch_transform"]) == "front",
-                 "expected an unconsumed profile in the standard Front frame")
+                 and read(sketch_feature, "IsFrozen") is False and plane is not None,
+                 "expected an unconsumed profile in a standard origin frame")
         chosen = bindings["profiles"].get(profile_id)
         if chosen is None:
             raise _FeatureError("ProfileReferenceStale", "inspect material profiles again for this sketch")
         result["profile"] = next(p for p in snapshot["material_profiles"] if p["profile_id"] == profile_id)
+        result["plane"] = plane
 
         def checkpoint():
             _require(_writable(app, document) == before, "profile document changed")
@@ -124,7 +125,7 @@ def create_profile_boss(*, app, document, sketch_feature, scope, profile_id, dep
         result.update(_definition(app, document, feature, depth_mm, reverse))
         _require(_both(app, read(sketch_feature, "GetOwnerFeature"), feature),
                  "the new boss does not own the source sketch")
-        measured = verify_profile_solid(app, document, chosen.geometry, depth_mm, reverse=reverse)
+        measured = verify_profile_solid(app, document, chosen.geometry, depth_mm, reverse=reverse, plane=plane)
         after = _writable(app, document)
         _require(after["configuration"] == before["configuration"] and after["modified"]
                  and after["update_stamp"] > before["update_stamp"], "unverified document state after extrusion")
