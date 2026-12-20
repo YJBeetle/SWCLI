@@ -1574,7 +1574,8 @@ OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
                 "translates the fixed copy along its axis. Without a schedule adaptive_depth probes empty endpoint pairs once then "
                 "bisects transitions (transition_divisions=1, at most 128 extra angles). Discrete overlap only, "
                 "no clearance or mate solving. observe_distance requests checked SOLIDWORKS distance point pairs "
-                "in assembly mm per sample. Unknown and overlapping poses have no distance.",
+                "in assembly mm per sample. Unknown and overlapping poses have no distance. interference_details "
+                "includes native face counts and each intersection volume (mm3) and assembly centroid (mm) per sample.",
 )
 from . import volume_diff
 OPERATION_CATALOG[volume_diff.OP] = _operation(

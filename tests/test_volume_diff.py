@@ -68,6 +68,22 @@ class VolumeDiffTests(MultibodyFixture):
         self.copies[1].ApplyTransform.assert_called_once()
         self.app.ActivateDoc3.assert_not_called()
 
+    def test_interference_details_reuse_native_query(self):
+        from swcli.hosts.windows_volume_diff import _intersections
+
+        def check(a, b, coincident, first, second, bodies):
+            first.value, second.value = [object()], [object(), object()]
+            bodies.value = self.pieces
+            return True
+
+        self.kernel.side_effect = check
+        details = {}
+        masses = _intersections(self.app.GetModeler(), *self.copies, details=details)
+        self.kernel.assert_called_once()
+        self.assertEqual(details, dict(fixed_face_count=1, moving_face_count=2, pieces=masses))
+        self.assertEqual([m["volume_mm3"] for m in masses], [4., 2.])
+        self.assertEqual([m["centroid_mm"][2] for m in masses], [.5, .6])
+
     def test_contact_without_intersection_body_stays_unresolved(self):
         from swcli.hosts.windows_volume_diff import _intersections
 

@@ -4,6 +4,8 @@
 
 ## v0.5.0 · 装配运动分析
 
+[干涉分块与质心](verification/assembly-motion.md#干涉分块与质心) 已通过公开 SDK 实测，覆盖完全包含和五个交集分块。两侧面数已读回，尚未映射到源模型面。
+
 [直线往返与主动件停留](verification/assembly-motion.md#直线往返与主动件停留) 已用公开 SDK 实测。逐点模式允许主动角重复或反向，按行号识别各姿态。
 
 [逐点指定主动件平移](verification/assembly-motion.md#逐点指定主动件平移) 已用公开 SDK 验证双轴旋转与 XYZ 平移组合，五个姿态正反回放一致。

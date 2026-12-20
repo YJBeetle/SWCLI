@@ -68,7 +68,8 @@ DISTANCE_ROW["properties"].update(
 DISTANCE_RESULT = {"distance_observations": _array(DISTANCE_ROW, 1, 489)}
 SCHEDULE = "follower_schedule_deg"
 TRANSLATIONS = "moving_translation_schedule_mm"
-SOLID_OPTIONS = {TRANSLATIONS: _array(MOTION["pivot_mm"], 1, 361),
+SOLID_OPTIONS = {"interference_details": {"type": "boolean"},
+                 TRANSLATIONS: _array(MOTION["pivot_mm"], 1, 361),
                  SCHEDULE: PARAMETERS["angles_deg"], "observe_distance": {"type": "boolean"}, "moving_translation_mm": MOTION["pivot_mm"],
                  **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **SCAN_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
@@ -95,7 +96,14 @@ GAP_FIELDS = {"gaps": _array(GAP, 1, 489), "min_gap_index": INDEX}
 BRACKET = {**_array(ANGLE, 2, 2), "type": ["array", "null"]}
 SAMPLE = _object(dict(angle_deg=ANGLE, overlap_mm3={"type": "number", "minimum": 0},
                       piece_count={"type": "integer", "minimum": 0, "maximum": 256}))
-SOLID_SAMPLE = {**SAMPLE, "properties": {**SAMPLE["properties"], "sample_index": INDEX}}
+INTERFERENCE = _object({
+    "fixed_face_count": {"type": "integer", "minimum": 0},
+    "moving_face_count": {"type": "integer", "minimum": 0},
+    "pieces": _array(_object({"volume_mm3": {"type": "number", "exclusiveMinimum": 0},
+                              "centroid_mm": _array({"type": "number"}, 3, 3)}), 0, 256),
+})
+SOLID_SAMPLE = {**SAMPLE, "properties": {**SAMPLE["properties"], "sample_index": INDEX,
+                                        "interference": INTERFERENCE}}
 RUN = _object(dict(first_index=INDEX, last_index=INDEX, peak_index=INDEX, entry_deg=BRACKET, exit_deg=BRACKET))
 FIELDS = {
     **PARAMETERS, "profile": {"type": "string", "enum": [PROFILE, CUSTOM, NAMED]}, "assembly_update_stamp": STAMP,
@@ -244,6 +252,23 @@ def _validate_distances(result):
             raise ValueError("inconsistent distance witness")
 
 
+def _validate_interference(row, requested):
+    if ("interference" in row) != requested:
+        raise ValueError("missing or unexpected interference details")
+    if not requested:
+        return
+    detail = row["interference"]
+    pieces = detail["pieces"]
+    if len(pieces) != row["piece_count"] or (not pieces and (detail["fixed_face_count"] or detail["moving_face_count"])):
+        raise ValueError("inconsistent interference counts")
+    for piece in pieces:
+        if (not 0 < piece["volume_mm3"] <= row["overlap_mm3"]
+                or not all(math.isfinite(x) for x in piece["centroid_mm"])):
+            raise ValueError("invalid interference mass properties")
+    if math.fsum(piece["volume_mm3"] for piece in pieces) != row["overlap_mm3"]:
+        raise ValueError("interference volumes do not sum to overlap")
+
+
 def validate_result(result):
     solids = result["action"] == SOLIDS
     if not result["ok"]:
@@ -300,6 +325,7 @@ def validate_result(result):
         if (not math.isfinite(volume) or (volume > limit and not (solids and math.isclose(volume, limit, rel_tol=1e-9)))
                 or bool(row["piece_count"]) != (volume > 0)):
             raise ValueError("inconsistent solid intersection")
+        _validate_interference(row, result.get("interference_details", False))
         if not indexed:
             by_angle[row["angle_deg"]] = row
     if "adaptive_depth" not in result and ADAPTIVE_RESULT.keys() & result.keys():

@@ -59,7 +59,7 @@ def _rotate(app, body, initial, params):
 
 def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0.),
             pivot_mm=(0., 2., 17.), phase_deg=0., document=None, gaps=None, follower=None, moving_source=None,
-            observations=None, follower_offset_mm=0., moving_translation_mm=None, sample_index=None):
+            observations=None, follower_offset_mm=0., moving_translation_mm=None, sample_index=None, interference=None):
     fixed, anchor = _placed(census, mass, pair[0])
     moving, initial = _placed(*(moving_source or (census, mass)), pair[1])
     params = dict(rotation_axis=rotation_axis, angle_deg=angle + phase_deg,
@@ -71,7 +71,12 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
         _rotate(app, fixed, anchor, secondary)
     _rotate(app, moving, initial, params)
     try:
-        pieces = volume._intersections(modeler, fixed, moving)
+        if interference is None:
+            pieces = volume._intersections(modeler, fixed, moving)
+        else:
+            details = {}
+            pieces = volume._intersections(modeler, fixed, moving, details=details)
+            interference[sample_index if sample_index is not None else angle] = details
     except ValueError as exc:
         pose = f"travel_deg={angle}, driver_deg={params['angle_deg']}"
         if secondary:
@@ -97,13 +102,13 @@ def scan_solids(app, document, part, angles_deg, **options):
 
 def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving_part, moving_stamp,
                    fixed_component, moving_component, driver, follower, transition_divisions=1,
-                   observe_gap=False, follower_offset_mm=0., adaptive_depth=0, observe_distance=False):
+                   observe_gap=False, follower_offset_mm=0., adaptive_depth=0, observe_distance=False, interference_details=False):
     """Internal host entry. Driver is the moving component, follower the fixed one."""
     return _scan(app, document, part, angles_deg, cylinders=False, stamp=stamp, part_stamp=part_stamp,
                  moving_part=moving_part, moving_stamp=moving_stamp, fixed_component=fixed_component,
                  moving_component=moving_component, transition_divisions=transition_divisions,
                  gears=(driver, follower), observe_gap=observe_gap, observe_distance=observe_distance, follower_offset_mm=follower_offset_mm,
-                 adaptive_depth=adaptive_depth)
+                 adaptive_depth=adaptive_depth, interference_details=interference_details)
 
 
 def scan_cylinders(app, document, part, angles_deg, **options):
@@ -114,8 +119,10 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
           rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
           gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None,
-          observe_distance=False, moving_translation_schedule_mm=None):
+          observe_distance=False, moving_translation_schedule_mm=None, interference_details=False):
     """Sample a two-instance assembly without driving the mate solver."""
+    require(type(interference_details) is bool and not (interference_details and cylinders),
+            "invalid interference detail mode")
     require(type(observe_distance) is bool and not (observe_distance and (cylinders or observe_gap)),
             "invalid distance observation mode")
     if moving_translation_mm is not None:
@@ -202,12 +209,14 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
     modeler._FlagAsMethod("CheckInterferenceBetweenTwoBodies")
 
     gaps = {} if measure_gap else None
+    interference = {} if interference_details else None
     observations = {} if observe_gap or observe_distance else None
 
     def measure(angle, index=None):
         require(state() == before, "motion input drift")
         return _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
-                       sample_index=index, moving_translation_mm=shifts[index] if shifts is not None else moving_translation_mm,
+                       sample_index=index, interference=interference,
+                       moving_translation_mm=shifts[index] if shifts is not None else moving_translation_mm,
                        moving_source=sources[-1][1:], observations=observations, follower_offset_mm=follower_offset_mm,
                        pivot_mm=pivot_mm, phase_deg=phase_deg, document=document, gaps=gaps, follower=follower)
 
@@ -229,6 +238,9 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
             report[TRANSLATIONS] = [list(shifts[row["sample_index"]]) for row in report["samples"]]
         if follower_offset_mm or observe_gap:
             report["follower_offset_mm"] = follower_offset_mm
+        if interference is not None:
+            for sample in report["samples"]:
+                sample["interference"] = interference[sample["sample_index"] if indexed else sample["angle_deg"]]
         if observe_distance:
             distances = []
             for sample in report["samples"]:

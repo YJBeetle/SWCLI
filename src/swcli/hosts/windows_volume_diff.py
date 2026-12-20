@@ -71,7 +71,7 @@ def _outputs():
     return [VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None) for _ in range(3)]
 
 
-def _intersections(modeler, a, b):
+def _intersections(modeler, a, b, *, details=None):
     out = _outputs()
     hit = native_call("volume-diff", "CheckInterferenceBetweenTwoBodies",
                       lambda: modeler.CheckInterferenceBetweenTwoBodies(a, b, False, *out))
@@ -82,7 +82,12 @@ def _intersections(modeler, a, b):
         raise ValueError(f"inconsistent interference response: hit={flag}, faces={counts}, bodies={len(pieces)}")
     if len(pieces) > 256:
         raise ValueError("too many intersections")
-    return [_mass(_dispatch(x), True) for x in pieces]
+    masses = [_mass(_dispatch(x), True) for x in pieces]
+    if details is not None:
+        # Keep native array lengths only. Temporary faces are not source references.
+        counts = [len(_sequence(v.value, "interfering faces")) for v in out[:2]]
+        details.update(fixed_face_count=counts[0], moving_face_count=counts[1], pieces=masses)
+    return masses
 
 
 def _source(app, doc, stamp):

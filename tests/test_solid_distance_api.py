@@ -55,7 +55,10 @@ class SolidDistanceApiTests(unittest.TestCase):
         args = ["--session", "reader", "--request-id", "scan", "assembly", "scan-solids",
                 "--document", self.context["document_id"], "--if-update-stamp", "12", "--json"]
         for key, value in params.items():
-            if key != "observe_distance":
+            if key == "interference_details":
+                if value:
+                    args.append("--interference-details")
+            elif key != "observe_distance":
                 args.extend((f"--{keys[key]}", value if isinstance(value, str) else json.dumps(value)))
         if params.get("observe_distance"):
             args.append("--observe-distance")
@@ -260,6 +263,58 @@ class SolidDistanceApiTests(unittest.TestCase):
         self.assertEqual([row["angle_deg"] for row in result["samples"]], angles)
         self.assertEqual([row["sample_index"] for row in result[KEY]], list(range(4)))
         self.assertEqual(result["hit_runs"][0]["last_index"], 1)
+
+    def test_interference_pieces_are_optional_and_match_each_sample(self):
+        self.params.update(observe_distance=True, interference_details=True)
+        self.report[KEY] = observations(self.report["samples"])
+        for sample in self.report["samples"]:
+            hit = sample["piece_count"] > 0
+            pieces = [dict(centroid_mm=[x, 0, 0], volume_mm3=1.) for x in (-1, 1)] if hit else []
+            sample.update(piece_count=len(pieces), interference=dict(
+                fixed_face_count=int(hit), moving_face_count=2*int(hit), pieces=pieces))
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assert_public_success(result)
+        self.assertIs(self.fixture.host.call_args.kwargs["interference_details"], True)
+        for change in ("count", "volume", "missing", "empty_faces", "centroid", "disabled"):
+            bad = copy.deepcopy(result)
+            hit = next(s for s in bad["samples"] if s["piece_count"])
+            piece = hit["interference"]["pieces"][0]
+            if change == "count":
+                hit["piece_count"] = 1
+            elif change == "volume":
+                piece["volume_mm3"] = .5
+            elif change == "missing":
+                del hit["interference"]
+            elif change == "empty_faces":
+                bad["samples"][0]["interference"]["moving_face_count"] = 1
+            elif change == "centroid":
+                piece["centroid_mm"][0] = float("nan")
+            else:
+                bad["interference_details"] = False
+            with self.subTest(change=change), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+        self.params.pop("interference_details")
+        wire = self.envelope(result)
+        with patch("swcli.sdk.client.call_daemon", return_value=wire), self.assertRaises(ProtocolError):
+            self.sdk(self.params)
+        with patch("swcli.cli.call_daemon", return_value=wire), redirect_stdout(StringIO()) as output:
+            self.assertEqual(cli.main(self.argv(self.params)), 1)
+            self.assertTrue(json.loads(output.getvalue())["outcome_unknown"])
+        with patch("swcli.mcp.call_daemon", return_value=wire):
+            self.assertTrue(self.execute(self.params)["outcome_unknown"])
+
+    def test_containment_can_have_no_interfering_faces(self):
+        self.params["interference_details"] = True
+        for sample in self.report["samples"]:
+            pieces = [dict(centroid_mm=[0, 0, 0], volume_mm3=sample["overlap_mm3"])] if sample["piece_count"] else []
+            sample["interference"] = dict(fixed_face_count=0, moving_face_count=0, pieces=pieces)
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assertIsNotNone(result["first_hit_index"])
+        for value in (0, 1, "true", None):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.params, interference_details=value), **self.context)
 
     def test_observation_with_standard_translation(self):
         translation = [2, -3, .25]

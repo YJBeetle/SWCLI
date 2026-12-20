@@ -384,3 +384,35 @@ Windows 公开 SDK 在两份只读零件和装配上实测两组输入。
 - 主动角为 [0, 180, 180, 90, 0]，从动角为 [0, 0, 90, 90, 0]，不加平移。主动件停在 180° 时，从动件单独转动使交叠从 108 降至 60 mm³。其余三个姿态均分离，点对距离为 1.5 mm。
 
 两轮共用只读宿主，文件摘要未变，CAD、工作进程及任务自然退出 0。CLI、MCP 通过模拟传输验证。测试还覆盖同角度下交换、缺失和截断结果行。
+
+## 干涉分块与质心
+
+在 `assembly.scan-solids` 添加 `--interference-details`，SDK 和 MCP 传 `interference_details=True`（JSON 用 `true`）。默认关闭。沿用上节的装配绑定，下面的请求同时覆盖分离、部分交叠与完全包含。
+
+```python
+result = client.assembly.scan_solids(
+    **binding, angles_deg=[0] * 5, interference_details=True,
+    moving_translation_schedule_mm=[[x, 0, 0] for x in (0, -3, -5, -9.5, -3)],
+).require_result()
+for sample in result["samples"]:
+    detail = sample["interference"]
+    print(sample["sample_index"], detail["fixed_face_count"], detail["moving_face_count"])
+    for piece in detail["pieces"]:
+        print(piece["volume_mm3"], piece["centroid_mm"])
+```
+
+每个采样姿态只调用一次 `CheckInterferenceBetweenTwoBodies`。返回的交集临时实体逐块读取质量属性，质心使用装配坐标系，单位 mm。分块数量与 `piece_count` 对应，体积和等于 `overlap_mm3`。分块顺序不提供跨姿态身份。两个面计数是该姿态两侧原生干涉面数组的长度，空返回按 0 计。它们不能定位源面，也不能分配到某个交集分块。
+
+Windows 公开 SDK 只读实测如下。长方体质心的 Y、Z 均在 1e−6 mm 内为零。
+
+| X 平移 mm | 固定侧 / 移动侧面数 | 交叠体积 mm³ | 交集质心 X mm |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 / 0 | 0 | 无分块 |
+| −3 | 1 / 4 | 36 | 4.25 |
+| −5 | 1 / 4 | 84 | 3.25 |
+| −9.5 | 0 / 0 | 144 | 0 |
+| −3 | 1 / 4 | 36 | 4.25 |
+
+**完全包含时两侧面数都可能为零。** 判断体积交叠应读取分块和体积。若原生报告命中但没有交集实体，仍按矛盾结果拒绝。
+
+在[相交轴合成件](gear-motion.md)上，输入 9°、从动初相位 3°，两侧面数 7 和 8，五个分块合计 1.904093397215593 mm³，与此前同姿态总量相同。最小分块约 0.0000068693 mm³，未按显示精度过滤。两套装配和源文件摘要均未改变，CAD、工作进程和任务自然退出 0。CLI 和 MCP 使用模拟传输验证。

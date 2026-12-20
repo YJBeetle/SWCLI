@@ -1494,6 +1494,8 @@ def build_parser() -> argparse.ArgumentParser:
         if solids:
             scan.add_argument("--follower-schedule-deg", type=_scan_json,
                               help="one absolute follower rotation per input angle, without ratio, follower phase or refinement")
+            scan.add_argument("--interference-details", action="store_true", default=None,
+                              help="include native face counts and each intersection volume and centroid")
             scan.add_argument("--observe-distance", action="store_true", default=None,
                               help="request native distance witnesses in assembly mm, not a clearance guarantee")
             scan.add_argument("--moving-translation-schedule-mm", type=_scan_json,
@@ -3180,6 +3182,13 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             gap = payload["gaps"][payload["min_gap_index"]]
             print("Minimum sampled solid gap (mm):", gap["gap_mm"], "at (deg):", gap["angle_deg"])
         print("Discrete samples only. Zero volume does not prove clearance.")
+        if payload.get("interference_details"):
+            for i, sample in enumerate(payload["samples"]):
+                if sample["piece_count"]:
+                    detail = sample["interference"]
+                    print("Sample", i, "fixed/moving face counts:", detail["fixed_face_count"], detail["moving_face_count"])
+                    for piece in detail["pieces"]:
+                        print("Intersection (mm^3):", piece["volume_mm3"], "centroid (mm):", piece["centroid_mm"])
         for run in payload["hit_runs"]:
             peak = payload["samples"][run["peak_index"]]
             if "sample_index" in peak:
