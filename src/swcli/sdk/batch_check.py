@@ -88,7 +88,7 @@ def check_batch(steps: Sequence[BatchStep], *, include_types: bool = False) -> B
     """Validate a reference plan offline or raise ValueError.
 
     Covers front rectangle, polygon, capsule or mixed contour extrusions and text property plans, with
-    optional final save. An inspection may feed a selected-profile extrusion without a save. The result describes dependencies only. It cannot
+    optional final save. A profile plan may edit linked holes and inspect them again before extrusion. The result describes dependencies only. It cannot
     establish document state, leases, live handles, stamps or native success.
     """
     if type(include_types) is not bool:
@@ -117,7 +117,7 @@ def check_batch(steps: Sequence[BatchStep], *, include_types: bool = False) -> B
         static = item.preflight()
         # Contours require live document, lease and stamp arguments. The
         # shared model preflight already checked their full schema and geometry.
-        if static.operation not in ("sketch.contour", "feature.extrude-profile"):
+        if static.operation not in ("sketch.contour", "feature.extrude-profile", "sketch.link-diameter"):
             validate_operation_request(static.operation, dict(static.parameters))
         bindings: list[Binding] = []
         if item.source is not None:

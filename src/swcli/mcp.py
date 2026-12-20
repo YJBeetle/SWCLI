@@ -54,7 +54,7 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
          "Decoded numbers cannot recover original JSON token rounding; dimensions are millimetres, never inferred units. "
          "Never connects to swclid, executes steps, or verifies live capabilities, leases, stamps or geometry.", {
             "include_types": {"type": "boolean", "default": False,
-                              "description": "Describe finite text/sketch-handle/feature-handle/profile-handle binding types."},
+                              "description": "Describe finite text/sketch-handle/feature-handle/profile-handle/circle-handles binding types."},
             "plan": {
                 "type": "array", "minItems": 1, "maxItems": MAX_BATCH_STEPS,
                 "items": {

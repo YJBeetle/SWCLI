@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from re import fullmatch
 from types import MappingProxyType
-from typing import Any, Mapping, Optional, Sequence, Union
+from typing import Any, cast, Mapping, Optional, Sequence, Union
 
 from jsonschema import Draft202012Validator
 
@@ -36,10 +36,20 @@ class _Sketch:
 @dataclass(frozen=True)
 class _Profile:
     row: dict[str, Any]
-    document: dict[str, Any]
+    inspection: dict[str, Any]
+
+    @property
+    def document(self) -> dict[str, Any]:
+        return cast(dict[str, Any], self.inspection["document"])
 
 
-_Value = Union[str, _Sketch, _Boss, _Profile]
+@dataclass(frozen=True)
+class _Edited:
+    before: _Profile
+    result: dict[str, Any]
+
+
+_Value = Union[str, _Sketch, _Boss, _Profile, _Edited]
 _MODEL_STARTS = ("sketch.rectangle", "sketch.polygon", "sketch.contour")
 
 
@@ -49,11 +59,15 @@ class _Prepared:
     request_id: str
     source: Optional[int]
     point: Optional[tuple[float, float]] = None
+    hole_count: Optional[int] = None
 
     def preflight(self) -> BatchStep:
         """Use a schema-valid placeholder only for static envelope validation."""
         if self.source is None:
             return self.step
+        if self.step.operation == "sketch.link-diameter":
+            return BatchStep(self.step.operation, {**self.step.parameters, "profile_id": "sp-" + "0" * 32,
+                             "segment_ids": ["se-" + str(i).zfill(32) for i in range(self.hole_count or 0)]})
         if self.step.operation == "feature.extrude-profile":
             return BatchStep(self.step.operation, {**self.step.parameters, "profile_id": "sp-" + "0" * 32})
         if self.step.operation == "feature.extrude":
@@ -66,7 +80,12 @@ class _Prepared:
         params = dict(self.step.parameters)
         if self.source is not None:
             value = values[self.source]
-            if self.step.operation == "feature.extrude-profile":
+            if self.step.operation == "sketch.link-diameter":
+                from ._batch_profile import diameter_parameters
+                if not isinstance(value, _Profile) or self.point is None:
+                    raise ValueError("missing material profile for diameter edit")
+                params.update(diameter_parameters(value, params, self.point, self.hole_count))
+            elif self.step.operation == "feature.extrude-profile":
                 if not isinstance(value, _Profile):
                     raise ValueError("expected a verified material region")
                 params["profile_id"] = value.row["profile_id"]
@@ -165,7 +184,16 @@ def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
         from ._batch_profile import select_profile
         if item.point is None or result.get("session_id") != session_id:
             raise ValueError("missing profile selector or session")
-        return select_profile(result, sent, item.point)
+        edited = values[-1] if values else None
+        if edited is not None and not isinstance(edited, _Edited):
+            raise ValueError("expected a verified diameter edit")
+        return select_profile(result, sent, item.point, edited)
+    if sent.operation == "sketch.link-diameter":
+        from ._batch_profile import read_diameter
+        source = values[-1]
+        if not isinstance(source, _Profile) or result.get("session_id") != session_id:
+            raise ValueError("missing profile or diameter edit session")
+        return read_diameter(source, sent, result)
     if sent.operation == "feature.extrude-profile":
         profile = values[-1]
         if (not isinstance(profile, _Profile) or result["profile"] != profile.row

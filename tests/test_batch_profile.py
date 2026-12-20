@@ -118,3 +118,118 @@ class ProfileBatch(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.dispatch(rows)
             self.assertFalse(self.calls)
+
+
+def edit_plan(x=0, y=2):
+    from copy import deepcopy
+
+    check, boss = plan(x, y)
+    check["parameters"]["circle_relations"] = True
+    binding = deepcopy(boss["parameters"]["profile_id"])
+    boss["parameters"]["profile_id"]["$ref"]["step"] = 3
+    edit = dict(operation="sketch.link-diameter", parameters=dict(
+        sketch_id=SKETCH, profile_id=binding, mode="set", from_mm=1, diameter_mm=2,
+        segment_ids={"$ref": dict(step=1, field="profile.holes", count=2)}))
+    return [check, edit, deepcopy(check), boss]
+
+
+def inspected(diameter, stamp, neighbor=2):
+    from swcli.material_profile_replies import describe_profiles, profile_index
+    from test_material_profiles_api import DOC, fixture, inspect
+    from test_sdk import document
+
+    scope = OWNER, DOC, SKETCH, stamp
+    host = fixture()
+    host.document.GetUpdateStamp = stamp
+    result = inspect(host, scope)
+    result.update(document=dict(document(stamp), modified=True), session_id=OWNER)
+    result["sketch"]["sketch_id"] = SKETCH
+    circles = sorted((s for s in result["segments"] if s["geometry"].get("complete_circle")),
+                     key=lambda s: s["geometry"]["center_mm"]["x"])
+    for s, r in zip(circles, (diameter/2, diameter/2, neighbor)):
+        s["geometry"]["radius_mm"] = float(r)
+    ids = [s["references"]["segment"] for s in circles[:2]]
+    result["material_profiles"] = describe_profiles(profile_index(
+        result["segments"], result["model_to_sketch_transform"], scope))
+    result["circle_relations"] = [
+        dict(kind="equal_radius", first=ids[0], second=ids[1]),
+        dict(kind="diameter", segment=ids[0], diameter_mm=diameter, driven_state=2, read_only=False,
+             configuration="Default", native_name="D1@Sketch1")]
+    return result, ids
+
+
+class EditBatch(unittest.TestCase):
+    def setUp(self):
+        from test_profile_linked_diameter import scoped
+
+        self.calls = []
+        self.first, self.initial = inspected(1, 10)
+        self.fresh, self.updated = inspected(2, 12)
+        self.profile = next(p for p in self.first["material_profiles"] if len(p["hole_contour_ids"]) == 2)
+        self.edit = dict(scoped(), session_id=OWNER, mode="set", added_pairs=0, sketch_id=SKETCH,
+                         from_mm=1, diameter_mm=2, segment_ids=self.initial, profile_id=self.profile["profile_id"],
+                         centers_mm=[[-2, 2], [2, 2]], diameters_mm=[2, 2], before_update_stamp=10,
+                         final_update_stamp=12, document=self.fresh["document"].copy())
+        self.boss = Case().run()
+
+    def run_plan(self, rows):
+        self.calls.clear()
+        replies = iter((self.first, self.edit, self.fresh, self.boss))
+
+        def send(op, params, **kwargs):
+            self.calls.append((op, params, kwargs))
+            return envelope(next(replies), request_id=kwargs["request_id"])
+
+        with patch("swcli.sdk.client.call_daemon", side_effect=send):
+            return Client(session_id=OWNER).execute_batch(parse_batch_plan(rows),
+                                                        **dict(CTX, expected_update_stamp=10))
+
+    def test_uses_refreshed_profile_and_same_lease(self):
+        report = check_batch(parse_batch_plan(edit_plan()), include_types=True)
+        self.assertEqual(report["steps"][1]["bindings"][1]["value_type"], "circle-handles")
+        results = self.run_plan(edit_plan())
+        self.assertEqual([r.status for r in results], ["succeeded"] * 4, [r.error for r in results])
+        self.assertEqual([r[2]["expected_update_stamp"] for r in self.calls], [10, 10, 12, 12])
+        self.assertEqual([r[2]["lease_id"] for r in self.calls], [None, CTX["lease_id"]] * 2)
+        self.assertEqual(self.calls[1][1]["segment_ids"], self.initial)
+        self.assertNotEqual(self.calls[1][1]["profile_id"], self.calls[3][1]["profile_id"])
+
+    def test_covered_point_stops_before_edit(self):
+        results = self.run_plan(edit_plan(-1.25, 2))
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("cover the material point", str(results[1].error))
+
+    def test_old_driver_count_and_foreign_region(self):
+        for rows in (edit_plan(), edit_plan(21, 4)):
+            rows[1]["parameters"]["segment_ids"]["$ref"]["count"] = 3
+            self.assertEqual(self.run_plan(rows)[1].status, "not_executed")
+            self.assertEqual(len(self.calls), 1)
+        self.first["circle_relations"][1]["read_only"] = True
+        self.assertEqual(self.run_plan(edit_plan())[1].status, "not_executed")
+
+    def test_changed_neighbor_or_swapped_driver_blocks_boss(self):
+        for case in ("neighbor", "swap", "stamp", "name"):
+            self.fresh, ids = inspected(2, 14 if case == "stamp" else 12, 1.9 if case == "neighbor" else 2)
+            if case == "swap":
+                self.fresh["circle_relations"][1]["segment"] = ids[1]
+            if case == "name":
+                self.fresh["circle_relations"][1]["native_name"] = "D2@Sketch1"
+            replies = self.run_plan(edit_plan())
+            self.assertEqual(len(self.calls), 3, case)
+            third = "outcome_unknown" if case == "stamp" else "succeeded"
+            self.assertEqual([r.status for r in replies], ["succeeded", "succeeded", third, "not_executed"])
+
+    def test_static_plan_rejects_old_reference_or_changed_selector(self):
+        for action in (lambda p: p[3]["parameters"]["profile_id"]["$ref"].update(step=1),
+                       lambda p: p[1]["parameters"]["profile_id"]["$ref"]["point_mm"].update(x=1),
+                       lambda p: p[2].update(expected_update_stamp=10),
+                       lambda p: p[1]["parameters"].update(mode="create"),
+                       lambda p: p[1]["parameters"].update(diameter_mm=1),
+                       lambda p: p[1]["parameters"]["segment_ids"]["$ref"].update(count=True)):
+            rows = edit_plan()
+            action(rows)
+            with self.assertRaises(ValueError):
+                check_batch(parse_batch_plan(rows))
+            with self.assertRaises(ValueError):
+                self.run_plan(rows)
+            self.assertFalse(self.calls)

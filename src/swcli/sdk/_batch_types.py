@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-ReferenceType = Literal["text", "sketch-handle", "feature-handle", "profile-handle"]
+ReferenceType = Literal["text", "sketch-handle", "feature-handle", "profile-handle", "circle-handles"]
 
 
 def reference_type(field: str, operation: str, parameter: str) -> ReferenceType:
@@ -15,4 +15,8 @@ def reference_type(field: str, operation: str, parameter: str) -> ReferenceType:
         return "feature-handle"
     if (field, operation, parameter) == ("material_profiles", "feature.extrude-profile", "profile_id"):
         return "profile-handle"
+    if (field, operation, parameter) == ("material_profiles", "sketch.link-diameter", "profile_id"):
+        return "profile-handle"
+    if (field, operation, parameter) == ("profile.holes", "sketch.link-diameter", "segment_ids"):
+        return "circle-handles"
     raise ValueError("unsupported batch reference type or destination")

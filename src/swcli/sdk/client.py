@@ -135,7 +135,8 @@ class Client(GeneratedAPI):
         A front rectangle, polygon, capsule or mixed contour can feed the next extrusion's sketch_id
         using {"$ref": {"step": 1, "field": "sketch.sketch_id"}}.
         An existing sketch inspection can bind material_profiles by point_mm
-        to the profile_id of a single feature.extrude-profile.
+        to the profile_id of a single feature.extrude-profile. An optional
+        sketch.link-diameter set requires a fresh inspection before extrusion.
         Only the rectangle plan may immediately read the returned feature_id
         using {"$ref": {"step": 2, "field": "feature.feature_id"}} without sending the lease.
         """

@@ -124,8 +124,9 @@ def saved_driver(previous, path, title):
     return f"D1@{sketch}@{path.stem}.Part"
 
 
-def run_stage(client, path, expected_sha=None, record=None, *, previous=None, batch_profile=False):
+def run_stage(client, path, expected_sha=None, record=None, *, previous=None, batch_profile=False, batch_edit=False):
     """Write a fresh linked-hole fixture or inspect its saved copy on an empty host."""
+    require(not (batch_edit and batch_profile), "select only one batch route")
     path = Path(path)
     require(path.is_absolute() and path.suffix.lower() == ".sldprt", "absolute SLDPRT path required")
     reader = previous is not None
@@ -247,12 +248,49 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None, ba
         require(profile["profile_id"] != old_id, "edit reused the prior profile ID")
         edit("set", old_id, ids, _LINKED, _FINAL, refusal="ProfileReferenceStale")
         require(inspect(_LINKED) == linked, "stale profile refusal changed source sketch")
-        changed = edit("set", profile["profile_id"], ids, _LINKED, _FINAL)
+        if batch_edit:
+            from swcli.sdk import parse_batch_plan
+
+            def edit_at(x, y):
+                def ref(step):
+                    return {"$ref": dict(step=step, field="material_profiles", point_mm=dict(x=x, y=y))}
+
+                check = dict(operation="sketch.inspect", parameters=dict(
+                    sketch_id=sketch_id, material_profiles=True, circle_relations=True))
+                plan = [check, dict(operation="sketch.link-diameter", parameters=dict(
+                            sketch_id=sketch_id, mode="set", from_mm=_LINKED, diameter_mm=_FINAL,
+                            profile_id=ref(1), segment_ids={"$ref": dict(step=1, field="profile.holes", count=2)})),
+                        check, dict(operation="feature.extrude-profile", parameters=dict(
+                            sketch_id=sketch_id, profile_id=ref(3), depth_mm=_DEPTH))]
+                results = client.execute_batch(parse_batch_plan(plan), **ctx, **lease)
+                if record:
+                    record(profile_plan=plan, steps=[dict(status=r.status, error=str(r.error),
+                           response=r.response.raw if r.response is not None else None) for r in results])
+                require(results[0].status == "succeeded" and results[0].response.require_result()["document"] == desc,
+                        "first inspection changed document")
+                return results
+
+            # The initial material point would fall inside a larger hole.
+            blocked = edit_at(6.25, 5)
+            require(all(r.status == "not_executed" and r.response is None for r in blocked[1:])
+                    and "cover the material point" in str(blocked[1].error), "unsafe point reached edit")
+            require(inspect(_LINKED) == linked, "rejected plan changed sketch")
+            results = edit_at(10, 6)
+            require(all(r.status == "succeeded" for r in results), "profile edit plan failed")
+            changed, refresh, extruded = [r.response.require_result() for r in results[1:]]
+        else:
+            changed = edit("set", profile["profile_id"], ids, _LINKED, _FINAL)
         _check_link(changed, sketch_id, profile, ids, "set", _LINKED, _FINAL)
         require(changed["native_name"] == driver_name and changed["configuration"] == configuration,
                 "set changed the existing diameter driver")
         advance(changed, changed=True)
-        profile, other, ids, neighbor_id = inspect(_FINAL)
+        if batch_edit:
+            require(refresh["document"] == desc and refresh["sketch"]["sketch_id"] == sketch_id,
+                    "stale inspection after editing")
+            profile, other, ids, neighbor_id = check_sketch(
+                refresh, _FINAL, configuration=configuration, driver_name=driver_name)
+        else:
+            profile, other, ids, neighbor_id = inspect(_FINAL)
         if batch_profile:
             from swcli.sdk import parse_batch_plan
 
@@ -277,7 +315,7 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None, ba
             selected = batch_at(10, 6)
             require(selected.status == "succeeded", f"material selection failed: {selected.error}")
             extruded = selected.response.require_result()
-        else:
+        elif not batch_edit:
             extruded = call(client.feature.extrude_profile, sketch_id=sketch_id, profile_id=profile["profile_id"],
                             depth_mm=_DEPTH, reverse=False, **ctx, **lease)
         require(extruded["profile"] == profile and extruded["sketch_id"] == sketch_id

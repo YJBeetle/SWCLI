@@ -236,3 +236,36 @@ and more than 0.000002 mm from the boundaries. Use a point well inside
 the intended material. A missing or ambiguous match leaves step 2
 `not_executed`. The plan ends at extrusion. Inspect the result before
 saving separately. Do not retry an uncertain write.
+
+## Edit linked holes before extrusion
+
+For a sketch with an existing diameter driver and 2–16 linked round holes
+in one material region, add an edit and a fresh inspection. This route
+requires the complete direct equal-radius group with one writable driver.
+The selector must remain in the material at both diameters.
+
+```json
+[
+  {"operation":"sketch.inspect","parameters":{
+    "sketch_id":"s-ab12cd","material_profiles":true,"circle_relations":true}},
+  {"operation":"sketch.link-diameter","parameters":{
+    "sketch_id":"s-ab12cd","mode":"set","from_mm":4,"diameter_mm":5,
+    "profile_id":{"$ref":{"step":1,"field":"material_profiles","point_mm":{"x":10,"y":6}}},
+    "segment_ids":{"$ref":{"step":1,"field":"profile.holes","count":2}}
+  }},
+  {"operation":"sketch.inspect","parameters":{
+    "sketch_id":"s-ab12cd","material_profiles":true,"circle_relations":true}},
+  {"operation":"feature.extrude-profile","parameters":{
+    "sketch_id":"s-ab12cd","depth_mm":6,
+    "profile_id":{"$ref":{"step":3,"field":"material_profiles","point_mm":{"x":10,"y":6}}}
+  }}
+]
+```
+
+The client checks the expected count and diameter, resolves the driving circle
+first and verifies clearance before sending the edit. A second inspection at
+the edit's final stamp supplies fresh handles. The client checks the same
+driver, all hole centers, neighboring diameters and unchanged line/arc
+boundaries. The host also checks native membership. If inspection or extrusion
+fails, an earlier diameter change can remain. Check each receipt and inspect
+the current part before deciding what to do next. This plan has no save step.

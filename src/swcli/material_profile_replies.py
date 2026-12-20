@@ -148,3 +148,56 @@ def profile_at_point(result: dict[str, Any], point: tuple[float, float]) -> dict
     if len(matches) != 1:
         raise ValueError("point must lie strictly inside exactly one material profile")
     return matches[0]
+
+
+def diameter_group(result: dict[str, Any], row: dict[str, Any], diameter: float) -> tuple[list[str], str, str]:
+    """Bind the single existing driver to every hole, with its circle first."""
+    from .linked_diameter import verify_graph
+
+    relations = result.get("circle_relations", [])
+    drivers = [r for r in relations if r["kind"] == "diameter"]
+    if len(drivers) != 1:
+        raise ValueError("expected one existing circle diameter driver")
+    driver = drivers[0]
+    ids = [s["references"]["segment"] for s in result["segments"]
+           if s["references"]["contour"] in row["hole_contour_ids"]]
+    if driver["segment"] not in ids:
+        raise ValueError("diameter driver is outside the chosen profile")
+    ids.remove(driver["segment"])
+    ids = [driver["segment"], *sorted(ids)]
+    name = verify_graph(relations, ids, diameter, driver["configuration"])
+    return ids, name, driver["configuration"]
+
+
+def check_profile_change(before: dict[str, Any], after: dict[str, Any],
+                         selected: dict[str, Any], diameter: float) -> None:
+    """Compare boundaries and holes without relying on transient IDs or enumeration order."""
+    if (before["model_to_sketch_transform"] != after["model_to_sketch_transform"]
+            or before["sketch"]["name"] != after["sketch"]["name"]
+            or len(before["segments"]) != len(after["segments"])
+            or len(before["material_profiles"]) != len(after["material_profiles"])):
+        raise ValueError("sketch frame or membership changed")
+    remaining = list(after["segments"])
+    for original in before["segments"]:
+        shape = original["geometry"]
+        if shape.get("complete_circle"):
+            target = original["references"]["contour"] in selected["hole_contour_ids"]
+            size = diameter if target else shape["radius_mm"] * 2
+            matches = [s for s in remaining if s["geometry"].get("complete_circle")
+                       and math.dist(_xy(shape["center_mm"]), _xy(s["geometry"]["center_mm"])) <= TOLERANCE_MM
+                       and abs(s["geometry"]["radius_mm"] * 2 - size) <= TOLERANCE_MM]
+        else:
+            matches = [s for s in remaining if s["geometry"] == shape
+                       and s.get("rotation") == original.get("rotation")
+                       and s["length_mm"] == original["length_mm"]]
+        if len(matches) != 1:
+            raise ValueError("unverified boundary or hole after diameter change")
+        remaining.remove(matches[0])
+
+
+def check_diameter_selection(result: dict[str, Any], values: dict[str, Any], point: tuple[float, float]) -> None:
+    from .linked_diameter import preflight
+
+    centers = preflight(result["segments"], values, result["material_profiles"])
+    if any(math.dist(center, point) <= values["diameter_mm"] / 2 + 2 * TOLERANCE_MM for center in centers):
+        raise ValueError("edited hole would cover the material point")
