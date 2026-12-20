@@ -123,7 +123,8 @@ def create_profile_boss(*, app, document, sketch_feature, scope, profile_id, dep
         manager = read(document, "FeatureManager")
         _require(callable(getattr(manager, "FeatureExtrusion3", None)), "blind extrusion unavailable")
         result["stage"] = "selection"
-        with selected_profile(app, document, bindings, chosen, checkpoint, result, before_write=before_write):
+        with selected_profile(app, document, bindings, chosen, checkpoint, result,
+                              before_write=before_write, returned_feature=lambda: feature):
             result["stage"] = "create"
             mutation.update(attempted=True, may_have_changed=True)
             feature = native_call("profile-boss", "FeatureExtrusion3",

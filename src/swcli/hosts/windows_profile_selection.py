@@ -10,6 +10,7 @@ from .windows_sketch_references import _key
 
 _MARK = 4
 _CONTOUR = 96  # swSelSKETCHCONTOURS
+_BODY_FEATURE = 22  # swSelBODYFEATURES
 
 
 def _require(condition, reason):
@@ -72,21 +73,36 @@ def _selected(app, manager, contours, index, mark):
     return _identity(app, actual, contours), actual
 
 
-def _clear_owned(app, document, manager, contours, owned):
+def _clear_owned(app, document, manager, contours, owned, feature):
     # The native write can consume the selection. Do not clear a replacement
     # selection or rely on stale member geometry after a rebuild.
     count = _integer(manager.GetSelectedObjectCount2(-1), "selection count")
     _require(0 <= count <= len(owned), "unexpected selection during cleanup")
-    remaining = set(owned)
-    for index in range(1, count + 1):
-        key, _ = _selected(app, manager, contours, index, -1)
-        _require(key in remaining, "unowned selection during cleanup")
-        remaining.remove(key)
-    _counts(manager, count)
+    if (feature is not None and count == 1
+            and _integer(manager.GetSelectedObjectType3(1, -1), "selected type") == _BODY_FEATURE):
+        # SW 2025 can replace the contours with the returned boss. Never treat
+        # an arbitrary feature with the same name or type as our selection.
+        _require(_integer(manager.GetSelectedObjectMark(1), "mark") == 0
+                 and _integer(manager.GetSelectedObjectCount2(0), "unmarked selection count") == 1
+                 and _integer(manager.GetSelectedObjectCount2(_MARK), "contour count") == 0,
+                 "unexpected mark on created feature")
+        for mark in (-1, 0):
+            raw = manager.GetSelectedObject6(1, mark)
+            _require(raw is not None and _both(app, _dispatch(raw), feature),
+                     "selected feature is not the returned boss")
+    else:
+        remaining = set(owned)
+        for index in range(1, count + 1):
+            key, _ = _selected(app, manager, contours, index, -1)
+            _require(key in remaining, "unowned selection during cleanup")
+            remaining.remove(key)
+        _counts(manager, count)
     if count:
         _require(_both(app, read(app, "ActiveDoc"), document), "original document no longer active")
         _require(read(read(document, "SketchManager"), "ActiveSketch") is None,
                  "sketch edit started before cleanup")
+        _require(_integer(manager.GetSelectedObjectCount2(-1), "selection count") == count,
+                 "selection changed before cleanup")
         document.ClearSelection2(True)
         _counts(manager, 0)
 
@@ -112,7 +128,7 @@ def _validate(app, manager, bindings, targets):
 
 
 @contextmanager
-def selected_profile(app, document, bindings, profile, checkpoint, receipt, *, before_write):
+def selected_profile(app, document, bindings, profile, checkpoint, receipt, *, before_write, returned_feature):
     """No selection by coordinates, implicit whole-sketch fallback or retry."""
     targets = (profile.outer_contour_id, *profile.hole_contour_ids)
     _require(len(set(targets)) == len(targets) and set(targets) <= bindings["contours"].keys(),
@@ -155,7 +171,7 @@ def selected_profile(app, document, bindings, profile, checkpoint, receipt, *, b
         if receipt["selection_attempted"]:
             try:
                 _require(_both(app, read(app, "ActiveDoc"), document), "original document no longer active")
-                _clear_owned(app, document, manager, bindings["contours"], owned)
+                _clear_owned(app, document, manager, bindings["contours"], owned, returned_feature())
             except Exception as exc:
                 receipt["cleanup_errors"].append("clear selection: " + str(exc))
         try:

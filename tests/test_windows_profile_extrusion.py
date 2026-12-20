@@ -268,6 +268,36 @@ class TestProfileExtrusion(unittest.TestCase):
                 self.assertIn("unowned selection", result["error"]["message"])
                 m.doc.EditRebuild3.assert_not_called()
 
+    def test_clear_only_native_automatic_selection_of_returned_boss(self):
+        for scenario in ("own", "different", "wrong-mark", "wrong-object-by-mark", "unknown"):
+            m = Model()
+            def write(*args):
+                boss = m.create(*args)
+                boss._oleobj_ = True
+                other = NS(**vars(boss))
+                m.selected[:] = [other if scenario == "different" else boss]
+                m.sm.GetSelectedObjectMark = lambda i: 4 if scenario == "wrong-mark" else 0
+                m.sm.GetSelectedObjectCount2 = lambda mark: len(m.selected) if mark in (-1, 0) else 0
+                m.sm.GetSelectedObjectType3 = lambda i, mark: 22
+                m.sm.GetSelectedObject6 = lambda i, mark: (
+                    other if scenario == "wrong-object-by-mark" and mark == 0 else m.selected[i-1])
+                if scenario == "unknown":
+                    m.app.IsSame = lambda a, b: 2 if b is boss else int(a is b)
+                return boss
+            m.write.side_effect = write
+            result, created = m.run()
+            self.assertIs(created, m.boss)
+            self.assertEqual(result["ok"], scenario == "own", result)
+            self.assertTrue(result["mutation"]["creation_returned"])
+            if scenario == "own":
+                m.doc.ClearSelection2.assert_called_once_with(True)
+                self.assertFalse(m.selected)
+            else:
+                self.assertTrue(result["cleanup_errors"])
+                self.assertTrue(m.selected)
+                m.doc.ClearSelection2.assert_not_called()
+                m.doc.EditRebuild3.assert_not_called()
+
     def test_native_exception_and_null_preserve_uncertainty_never_retry(self):
         for bad in (lambda *a: None, RuntimeError("COM disconnected")):
             m = Model()
