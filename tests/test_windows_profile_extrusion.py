@@ -14,7 +14,7 @@ class Model:
         self.ctx = ctx
         self.app, self.doc, self.profile = ctx.app, ctx.document, ctx.sketch_feature
         self.sketch = self.profile.GetSpecificFeature2
-        self.profile.IsSuppressed = self.profile.IsFrozen = False
+        self.profile.IsSuppressed = self.profile.IsFrozen = self.profile.IsRolledBack = False
         self.app.ActiveDoc = self.doc
         self.groups = inspect(ctx)["material_profiles"]
         self.selected = []
@@ -144,9 +144,12 @@ class TestProfileExtrusion(unittest.TestCase):
                          ("GetSelectedObject6", lambda i, mark: NS(_oleobj_=True))):
             m = Model()
             setattr(m.sm, key, bad)
-            self.assertFalse(self.refused(m)["selection_verified"])
+            result = self.refused(m)
+            self.assertFalse(result["selection_verified"])
             self.assertFalse(m.sm.EnableContourSelection)
-            self.assertEqual(m.selected, [])
+            self.assertTrue(result["cleanup_errors"])
+            self.assertEqual(len(m.selected), 3)
+            m.doc.ClearSelection2.assert_not_called()
 
     def test_stale_selection_and_geometry_drift_do_not_write(self):
         for change in ("stamp", "member", "lease", "length", "body", "sketch"):
@@ -172,6 +175,98 @@ class TestProfileExtrusion(unittest.TestCase):
             m.check.side_effect = interfere
             result = self.refused(m)
             self.assertFalse(result["cleanup_errors"], change)
+
+    def test_late_selection_or_document_change_prevents_native_write(self):
+        for change in ("swap", "extra", "mark", "edit", "rollback", "tree", "suppressed", "frozen", "active"):
+            m = Model()
+
+            def change_at_final_check():
+                # Inject after both member censuses, at the final target check.
+                if m.check.call_count != 7:
+                    return
+                if change == "swap":
+                    m.selected[0] = m.contours[1]
+                elif change == "extra":
+                    m.selected.append(m.contours[1])
+                elif change == "mark":
+                    m.sm.GetSelectedObjectMark = lambda i: 0
+                elif change == "edit":
+                    m.doc.SketchManager.ActiveSketch = m.sketch
+                elif change == "rollback":
+                    m.profile.IsRolledBack = True
+                elif change == "tree":
+                    m.profile.GetNextFeature = NS(IsRolledBack=True)
+                elif change == "suppressed":
+                    m.profile.IsSuppressed = True
+                elif change == "frozen":
+                    m.profile.IsFrozen = True
+                else:
+                    m.app.ActiveDoc = NS()
+
+            with self.subTest(change=change):
+                m.check.side_effect = change_at_final_check
+                result = self.refused(m)
+                self.assertFalse(result["selection_verified"])
+                self.assertEqual(m.check.call_count, 7)
+                if change in ("swap", "extra", "mark", "active", "edit"):
+                    self.assertTrue(result["cleanup_errors"])
+                    m.doc.ClearSelection2.assert_not_called()
+                    self.assertTrue(m.selected)
+
+    def test_extra_selection_before_validation_is_left_intact(self):
+        m = self.m
+        def interfere():
+            if len(m.selected) == 3:
+                m.selected.append(m.contours[1])
+        m.check.side_effect = interfere
+        result = self.refused(m)
+        self.assertIn("selection count", result["error"]["message"])
+        self.assertIn("unexpected selection", result["cleanup_errors"][0])
+        self.assertIs(m.selected[-1], m.contours[1])
+        m.doc.ClearSelection2.assert_not_called()
+
+    def test_cleanup_allows_only_the_attempted_prefix_on_partial_selection_failure(self):
+        for foreign in (False, True):
+            m = Model()
+            def interrupt():
+                if len(m.selected) == 1:
+                    if foreign:
+                        m.selected[0] = m.contours[0]  # target hole not attempted yet
+                    raise RuntimeError("lease expired")
+            m.check.side_effect = interrupt
+            result = self.refused(m)
+            self.assertEqual(result["error"]["message"], "lease expired")
+            self.assertEqual(bool(result["cleanup_errors"]), foreign)
+            self.assertEqual(m.doc.ClearSelection2.call_count, int(not foreign))
+
+    def test_failed_select_cannot_claim_a_new_selection(self):
+        m = self.m
+        def failed(append, data):
+            m.selected.append(m.contours[2])
+            raise RuntimeError("selection failed during COM call")
+        m.contours[2].Select2.side_effect = failed
+        result = self.refused(m)
+        self.assertEqual(result["error"]["message"], "selection failed during COM call")
+        self.assertIn("unexpected selection", result["cleanup_errors"][0])
+        m.doc.ClearSelection2.assert_not_called()
+
+    def test_consumed_selection_or_foreign_selection_after_creation(self):
+        for foreign in (False, True):
+            m = Model()
+            def write(*args):
+                boss = m.create(*args)
+                m.selected[:] = [m.contours[1]] if foreign else []
+                return boss
+            m.write.side_effect = write
+            result, feature = m.run()
+            self.assertIs(feature, m.boss)
+            self.assertEqual(result["ok"], not foreign)
+            m.doc.ClearSelection2.assert_not_called()
+            self.assertTrue(result["mutation"]["creation_returned"])
+            if foreign:
+                self.assertEqual(result["error"]["message"], result["cleanup_errors"][0])
+                self.assertIn("unowned selection", result["error"]["message"])
+                m.doc.EditRebuild3.assert_not_called()
 
     def test_native_exception_and_null_preserve_uncertainty_never_retry(self):
         for bad in (lambda *a: None, RuntimeError("COM disconnected")):

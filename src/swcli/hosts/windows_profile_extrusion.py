@@ -48,6 +48,16 @@ def _health(doc):
     return health
 
 
+def _check_rollback(doc, expected_count):
+    # Recheck the root chain without reading feature errors or equations again.
+    feature = read(doc, "FirstFeature")
+    for _ in range(expected_count):
+        _require(feature is not None and read(feature, "IsRolledBack") is False,
+                 "feature tree changed or part is rolled back")
+        feature = read(feature, "GetNextFeature")
+    _require(feature is None, "feature tree changed during selection")
+
+
 def _definition(app, document, feature, depth, reverse):
     observed, _ = _read_exact_extrusion(app, document, feature)
     definition = observed["definition"]
@@ -79,7 +89,7 @@ def create_profile_boss(*, app, document, sketch_feature, scope, profile_id, dep
         before = _writable(app, document)
         _require(before["update_stamp"] == scope[-1], "stale profile document")
         _empty(document)
-        _health(document)
+        roots = _health(document)["scanned_feature_count"]
         bindings = {}
         snapshot = inspect_sketch_windows(app=app, document=document, sketch_feature=sketch_feature,
                                          reference_scope=scope, max_segments=256, material_profiles=True,
@@ -97,18 +107,23 @@ def create_profile_boss(*, app, document, sketch_feature, scope, profile_id, dep
         result["plane"] = plane
 
         def checkpoint():
-            _require(_writable(app, document) == before, "profile document changed")
             check_target()
+            _require(_writable(app, document) == before, "profile document changed")
+
+        def before_write():
+            check_target()
+            _empty(document)
+            _check_rollback(document, roots)
+            _require(read(sketch_feature, "IsSuppressed") is False and read(sketch_feature, "IsFrozen") is False
+                     and read(sketch_feature, "GetOwnerFeature") is None
+                     and _both(app, read(sketch_feature, "GetSpecificFeature2"), bindings["sketch"]),
+                     "source profile was replaced or consumed")
+            _require(_writable(app, document) == before, "profile document changed")
 
         manager = read(document, "FeatureManager")
         _require(callable(getattr(manager, "FeatureExtrusion3", None)), "blind extrusion unavailable")
         result["stage"] = "selection"
-        with selected_profile(app, document, bindings, chosen, checkpoint, result):
-            checkpoint()
-            _empty(document)
-            _require(read(sketch_feature, "GetOwnerFeature") is None
-                     and _both(app, read(sketch_feature, "GetSpecificFeature2"), bindings["sketch"]),
-                     "source profile was replaced or consumed")
+        with selected_profile(app, document, bindings, chosen, checkpoint, result, before_write=before_write):
             result["stage"] = "create"
             mutation.update(attempted=True, may_have_changed=True)
             feature = native_call("profile-boss", "FeatureExtrusion3",
@@ -117,7 +132,8 @@ def create_profile_boss(*, app, document, sketch_feature, scope, profile_id, dep
             _require(feature is not None, "FeatureExtrusion3 did not return a feature")
 
         result["stage"] = "verification"
-        _require(not result["cleanup_errors"], "profile selection cleanup failed")
+        if result["cleanup_errors"]:
+            raise ValueError(result["cleanup_errors"][0])
         _require(_both(app, read(app, "ActiveDoc"), document), "active document changed after creation")
         result["rebuilt"] = read(document, "EditRebuild3") is True
         _require(result["rebuilt"], "profile boss failed to rebuild")

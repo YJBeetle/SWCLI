@@ -61,6 +61,36 @@ def _members(app, sketch, contour, expected, *, measure):
                      "solved geometry changed during selection")
 
 
+def _selected(app, manager, contours, index, mark):
+    kind = _integer(manager.GetSelectedObjectType3(index, mark), "selected type")
+    _require(kind == _CONTOUR, "expected a selected sketch contour")
+    if mark == -1:
+        _require(_integer(manager.GetSelectedObjectMark(index), "mark") == _MARK, "wrong selection mark")
+    raw = manager.GetSelectedObject6(index, mark)
+    _require(raw is not None, "missing selected contour")
+    actual = _dispatch(raw)
+    return _identity(app, actual, contours), actual
+
+
+def _clear_owned(app, document, manager, contours, owned):
+    # The native write can consume the selection. Do not clear a replacement
+    # selection or rely on stale member geometry after a rebuild.
+    count = _integer(manager.GetSelectedObjectCount2(-1), "selection count")
+    _require(0 <= count <= len(owned), "unexpected selection during cleanup")
+    remaining = set(owned)
+    for index in range(1, count + 1):
+        key, _ = _selected(app, manager, contours, index, -1)
+        _require(key in remaining, "unowned selection during cleanup")
+        remaining.remove(key)
+    _counts(manager, count)
+    if count:
+        _require(_both(app, read(app, "ActiveDoc"), document), "original document no longer active")
+        _require(read(read(document, "SketchManager"), "ActiveSketch") is None,
+                 "sketch edit started before cleanup")
+        document.ClearSelection2(True)
+        _counts(manager, 0)
+
+
 def _validate(app, manager, bindings, targets):
     _counts(manager, len(targets))
     grouped = {target: {} for target in targets}
@@ -68,24 +98,21 @@ def _validate(app, manager, bindings, targets):
         contour = row["references"]["contour"]
         if contour in grouped:
             grouped[contour][key] = (row, segment)
+    order = []
     for mark in (-1, _MARK):
         remaining = set(targets)
         for index in range(1, len(targets) + 1):
-            kind = _integer(manager.GetSelectedObjectType3(index, mark), "selected type")
-            _require(kind == _CONTOUR, "expected a selected sketch contour")
-            if mark == -1:
-                _require(_integer(manager.GetSelectedObjectMark(index), "mark") == _MARK, "wrong selection mark")
-            raw = manager.GetSelectedObject6(index, mark)
-            _require(raw is not None, "missing selected contour")
-            actual = _dispatch(raw)
-            key = _identity(app, actual, bindings["contours"])
+            key, actual = _selected(app, manager, bindings["contours"], index, mark)
             _require(key in remaining and grouped[key], "duplicate or unintended contour selected")
             remaining.remove(key)
             _members(app, bindings["sketch"], actual, grouped[key], measure=mark == -1)
+            if mark == -1:
+                order.append(key)
+    return order
 
 
 @contextmanager
-def selected_profile(app, document, bindings, profile, checkpoint, receipt):
+def selected_profile(app, document, bindings, profile, checkpoint, receipt, *, before_write):
     """No selection by coordinates, implicit whole-sketch fallback or retry."""
     targets = (profile.outer_contour_id, *profile.hole_contour_ids)
     _require(len(set(targets)) == len(targets) and set(targets) <= bindings["contours"].keys(),
@@ -95,7 +122,7 @@ def selected_profile(app, document, bindings, profile, checkpoint, receipt):
     _counts(manager, 0)
     original = read(manager, "EnableContourSelection")
     _require(type(original) is bool, "unknown contour selection setting")
-    tried = False
+    owned = []
     try:
         if not original:
             manager.EnableContourSelection = True
@@ -107,23 +134,28 @@ def selected_profile(app, document, bindings, profile, checkpoint, receipt):
             checkpoint()
             _counts(manager, prior)
             obj = bindings["contours"][target]
-            tried = True
             receipt["selection_attempted"] = True
             selected = native_call("profile-selection", "ISketchContour.Select2", lambda: obj.Select2(True, data))
             _require(selected is True, "native contour selection failed")
+            owned.append(target)
             _counts(manager, prior + 1)
         checkpoint()
-        _validate(app, manager, bindings, targets)
-        _counts(manager, len(targets))
+        order = _validate(app, manager, bindings, targets)
+        before_write()
+        # A selection swap need not change the stamp. Recheck only the
+        # validated identities, not the geometry or the member census.
         _require(read(manager, "EnableContourSelection") is True, "selection mode changed")
+        _counts(manager, len(targets))
+        for index, key in enumerate(order, 1):
+            _selected(app, manager, {key: bindings["contours"][key]}, index, -1)
+        _counts(manager, len(targets))
         receipt.update(selection_verified=True, selected_contour_count=len(targets))
         yield
     finally:
-        if tried:
+        if receipt["selection_attempted"]:
             try:
                 _require(_both(app, read(app, "ActiveDoc"), document), "original document no longer active")
-                document.ClearSelection2(True)
-                _counts(manager, 0)
+                _clear_owned(app, document, manager, bindings["contours"], owned)
             except Exception as exc:
                 receipt["cleanup_errors"].append("clear selection: " + str(exc))
         try:
