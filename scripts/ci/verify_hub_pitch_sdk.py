@@ -26,10 +26,14 @@ def contour():
               for x in INITIAL[0] for y in INITIAL[1]])
 
 
-def expected_volume(diameter):
+def lug_area(diameter):
     # The lug overlaps the hub by a circular segment at distance 6 from its axis.
     overlap = 64*math.acos(6/8) - 6*math.sqrt(64-36)
-    return 1718.64160613 + 2*(18*12 + 18*math.pi - overlap - math.pi*diameter**2)
+    return 18*12 + 18*math.pi - overlap - math.pi*diameter**2
+
+
+def expected_volume(diameter):
+    return 1718.64160613 + 2*lug_area(diameter)
 
 
 def check_faces(faces, grid):
@@ -59,6 +63,10 @@ def check_faces(faces, grid):
                         if f["surface_kind"] == "plane"
                         and abs(f["surface_geometry"]["plane"]["outward_normal"][2]) > .999999)
     require(math.dist(horizontal, [0, 2, 3, 8, 10]) < 1e-6, "lug or shoulder depth changed")
+    top, = [f for f in faces if f["surface_kind"] == "plane"
+            and f["surface_geometry"]["plane"]["outward_normal"][2] > .999999
+            and abs(f["surface_geometry"]["plane"]["point_mm"][2]-2) < 1e-6]
+    require(abs(top["area_mm2"]-lug_area(diameter)) < 1e-5, "wrong exposed lug area")
     face, = [f for f in faces if f["surface_kind"] == "cone"]
     cone = face["surface_geometry"]["cone"]
     require(math.dist(cone["axis_point_mm"], [2, 1, 10]) < 1e-6
@@ -80,7 +88,7 @@ def read(ctx, receive, method, **params):
 def verify(client, ctx, receive, grid=FINAL, *, reader=False):
     metrics = read(ctx, receive, client.document.measure)["metrics"]
     require(metrics["solid_body_count"] == 1
-            and abs(metrics["volume_mm3"]-expected_volume(grid[2])) < 1e-5, "wrong merged volume")
+            and math.isclose(metrics["volume_mm3"], expected_volume(grid[2]), rel_tol=1e-6), "wrong merged volume")
     faces = read(ctx, receive, client.entity.list, kind="face")["entities"]
     cone_id = check_faces(faces, grid)
     hub.verify_samples(client, lambda method, **params: read(ctx, receive, method, **params), cone_id)
@@ -96,11 +104,21 @@ def verify(client, ctx, receive, grid=FINAL, *, reader=False):
 
 
 def add_lug(client, ctx, receive):
-    def write(method, **params):
+    def write(method, *, contour_step=False, **params):
         result = receive(method(**params, **ctx))
         doc = result["document"]
-        require(doc["active"] and doc["document_id"] == ctx["document_id"]
-                and doc["update_stamp"] != ctx["expected_update_stamp"], "wrong target or unchanged stamp")
+        require(doc["active"] and doc["document_id"] == ctx["document_id"], "wrong target")
+        if doc["update_stamp"] == ctx["expected_update_stamp"]:
+            # Exiting the new sketch can leave the stamp unchanged on an existing solid.
+            proof = result.get("geometry_verification", {})
+            require(contour_step and result.get("action") == "sketch.contour"
+                    and result.get("editing") is False and result.get("sketch", {}).get("sketch_id")
+                    and proof.get("passed") and proof.get("native_closed")
+                    and len(proof["segments"]) == 4 and len(proof["holes"]) == 4
+                    and all(math.dist(actual["center_mm"], [wanted["center_mm"]["x"], wanted["center_mm"]["y"]]) < 1e-6
+                            and abs(actual["radius_mm"]-wanted["radius_mm"]) < 1e-6
+                            for actual, wanted in zip(sorted(proof["holes"], key=lambda h: h["center_mm"]),
+                                                      params["holes"])), "unverified target at unchanged stamp")
         ctx["expected_update_stamp"] = doc["update_stamp"]
         return result
 
@@ -114,7 +132,7 @@ def add_lug(client, ctx, receive):
         return grid_references(rows, INITIAL[0], INITIAL[1], role)
 
     sketch = client.sketch
-    profile = write(sketch.contour, **contour())
+    profile = write(sketch.contour, contour_step=True, **contour())
     require(profile["geometry_verification"]["native_closed"], "open lug")
     sid = profile["sketch"]["sketch_id"]
     boss = write(client.feature.extrude, sketch_id=sid, depth_mm=2, reverse=False, merge=True)

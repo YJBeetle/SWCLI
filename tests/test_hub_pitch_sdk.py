@@ -44,7 +44,7 @@ def faces():
     rows = [wall(1, [x, y, 0], [0, 0, 1]) for x in (17, 13) for y in (4.5, 1.5)]
     rows += [wall(.75, [2, y, 5.5], [0, 1, 0]) for y in (-3, 5)]
     rows += [wall(r, [2, 1, 0], [0, 0, 1]) for r in (8, 3, 3, 1.5)]
-    rows += [dict(surface_kind="plane", surface_geometry=dict(plane=dict(
+    rows += [dict(surface_kind="plane", area_mm2=case.lug_area(2), surface_geometry=dict(plane=dict(
         outward_normal=[0, 0, 1], point_mm=[0, 0, z]))) for z in (0, 2, 3, 8, 10)]
     rows.append(dict(surface_kind="cone", entity_id="cone", surface_geometry=dict(cone=dict(
         axis_point_mm=[2, 1, 10], axis_direction=[0, 0, 1], radius_mm=6, half_angle_rad=math.pi/4))))
@@ -68,6 +68,10 @@ class HubPitchTests(unittest.TestCase):
             del rows[i]
             with self.assertRaises(ValueError):
                 case.check_faces(rows, case.FINAL)
+        rows = faces()
+        rows[11]["area_mm2"] += .0001
+        with self.assertRaisesRegex(ValueError, "lug area"):
+            case.check_faces(rows, case.FINAL)
         rows = faces()
         rows[0]["area_mm2"] /= 2
         with self.assertRaises(ValueError):
@@ -117,6 +121,21 @@ class HubPitchTests(unittest.TestCase):
             case.add_lug(client, ctx, lambda result: result)
         self.assertEqual(ctx["expected_update_stamp"], 5)
         self.assertEqual([c.args[-1] for c in verify.call_args_list], [case.AS_BUILT, case.INITIAL])
+
+    def test_contour_can_preserve_stamp_only_with_verified_holes(self):
+        for drift in (0, .01):
+            client = Mock()
+            holes = [dict(center_mm=[x, y], radius_mm=.6) for x in (12, 18) for y in (1, 5)]
+            holes[-1]["center_mm"][1] += drift
+            client.sketch.contour.return_value = dict(
+                document=dict(document_id="d-a", update_stamp=160, active=True),
+                action="sketch.contour", editing=False, sketch=dict(sketch_id="s-a"),
+                geometry_verification=dict(passed=True, native_closed=True, holes=holes, segments=[{}]*4))
+            client.feature.extrude.side_effect = ValueError("reached extrude")
+            ctx = dict(document_id="d-a", expected_update_stamp=160, lease_id="l-a")
+            with self.assertRaisesRegex(ValueError, "unverified target" if drift else "reached extrude"):
+                case.add_lug(client, ctx, lambda r: r)
+            self.assertEqual(client.feature.extrude.call_count, int(not drift))
 
     def test_conflict_or_stale_stamp_stops_before_extrusion(self):
         for doc, stamp in (("d-a", 5), ("d-b", 6)):

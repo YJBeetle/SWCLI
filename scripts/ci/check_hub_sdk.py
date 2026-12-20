@@ -15,7 +15,7 @@ READER = "8d194149fb941bad2e0eb6db64e67214e5872321da3eb850d655371052b15f4d"
 MODEL = "11f0e020cc60c71d9749e5ff9914d7870031c16786ecd53c5a70c76edf130133"
 
 
-def stage(folder, name, sha):
+def stage(folder, name, sha, *, digest_event="closed", model=MODEL):
     path = folder / (name + ".zip.evidence")
     require(hashlib.sha256(path.read_bytes()).hexdigest() == sha, "archive changed")
     with zipfile.ZipFile(path) as data:
@@ -27,7 +27,7 @@ def stage(folder, name, sha):
     stop, = [e for e in events if "stop" in e]
     require(host["owned_by_daemon"] and host["process_id"] == pid and not host["shared_interactive"]
             and stop["worker"] == 0 and stop["stop"]["success"] and not any(e.get("forced") for e in events)
-            and {"closed": MODEL} in events and {"business": True} in events
+            and {digest_event: model} in events and {"business": True} in events
             and events[-1] == {"complete": True}, "incomplete lifecycle")
     receipts = [e["sdk"] for e in events if "sdk" in e]
     require(len({r["request_id"] for r in receipts}) == len(receipts), "duplicate request")

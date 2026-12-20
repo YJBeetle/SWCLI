@@ -6,6 +6,8 @@
 
 Windows 独立宿主已验证[相交轴 20∶30 联动](verification/gear-motion.md)的双长方体正反扫及[三维引导线起点延伸](verification/guide-domain-probe.md)的截面保持。前者仅为临时实体，后者未保存，两者均未新增公开入口。[分区偏差统计](verification/mesh-sample-errors.md)已通过离线测试，仍需外部配对样本。
 
+[四孔安装耳轮毂](verification/hub-pitch-sdk.md)已用公开 SDK 完成合并建模、联动改距和独立只读重开。孔距 6 × 4 → 4 × 3 mm，孔组中心恢复至 (15, 3) mm。尚未覆盖绕轮毂轴分布或重开后继续驱动。
+
 [双端沉孔](verification/mixed-contours.md#双端沉孔)已接入 `sketch.circle-on-face`。Windows 宿主在同一零件两端按注册面建圆并定深切除，独立重开后核对孔肩、轴线和体积。[横向交叉孔](verification/mixed-contours.md#横向交叉孔)已用公开操作完成双向切除、保存与独立只读重开。[轮毂外圆倒角](verification/mixed-contours.md#轮毂外圆倒角)已接入 `feature.chamfer`，该交叉孔轮毂仍限定上端外圆。[普通圆柱和圆管](verification/mixed-contours.md#简单圆柱和圆管外圆倒角)支持分两次加工两端外圆的 2 mm 等距倒角。公开 SDK 在两种零件上验证了第二端加工、保存、独立重开和四个圆锥面的 48 点复核。[公开 SDK 完整轮毂流程](verification/mixed-contours.md#公开-sdk-完整轮毂流程)已在两个独立 Windows 宿主通过，写入 26 次请求、只读重开 8 次。CLI、MCP 尚未分别完成整件原生建模。[四孔板 SDK 联动](verification/mixed-contours.md#四孔板-sdk-联动)已在独立样件验证，轮毂本身尚无对称孔距驱动。
 
 [偏心双实体](verification/assembly-motion.md#偏心双实体)已开放开发版 `assembly.scan-solids`。两份不同尺寸的单实体零件已在 Windows 实测正反扫描和初相位变化。只测 0° 和 360° 会漏掉 180° 的 108 mm³ 交叠。每件最多 128 面，128 面台阶件与 6 面长方体的三点扫描实测约 11.32 秒，仅报告离散交叠，不推断连续间隙。

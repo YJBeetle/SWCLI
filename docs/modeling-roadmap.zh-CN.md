@@ -70,6 +70,8 @@
 
 #### 下一里程碑 · 只用公开操作建成可编辑轮毂
 
+[四孔安装耳轮毂](verification/hub-pitch-sdk.md)已用公开 SDK 完成合并建模、联动改距和独立只读重开。孔距 6 × 4 → 4 × 3 mm，孔组中心恢复至 (15, 3) mm。尚未覆盖绕轮毂轴分布或重开后继续驱动。
+
 [双端沉孔](verification/mixed-contours.md#双端沉孔)已接入 `sketch.circle-on-face`。Windows 宿主在同一零件两端按注册面建圆并定深切除，独立重开后核对孔肩、轴线和体积。[横向交叉孔](verification/mixed-contours.md#横向交叉孔)已用公开操作完成双向切除、保存与独立只读重开。[轮毂外圆倒角](verification/mixed-contours.md#轮毂外圆倒角)已接入 `feature.chamfer`，该交叉孔轮毂仍限定上端外圆。[普通圆柱和圆管](verification/mixed-contours.md#简单圆柱和圆管外圆倒角)支持分两次加工两端外圆的 2 mm 等距倒角。公开 SDK 在两种零件上验证了第二端加工、保存、独立重开和四个圆锥面的 48 点复核。[公开 SDK 完整轮毂流程](verification/mixed-contours.md#公开-sdk-完整轮毂流程)已在两个独立 Windows 宿主通过，写入 26 次请求、只读重开 8 次。CLI、MCP 尚未分别完成整件原生建模。[四孔板 SDK 联动](verification/mixed-contours.md#四孔板-sdk-联动)已在独立样件验证，轮毂本身尚无对称孔距驱动。
 
 以 [四孔一次拉伸](verification/mixed-contours.md#同图四孔拉伸) 为起点。该样例验证了宿主建模与独立重开，后续[孔距试验](verification/mixed-contours.md#四孔孔距试验)已验证以左下孔为基准的两轴联动，已有孔距可用开发版 [sketch.set-pitch](verification/mixed-contours.md#修改已有四孔孔距) 修改，等径四孔可用 [sketch.dimension-pitch](verification/mixed-contours.md#建立四孔定位和孔距尺寸) 建立定位及孔距驱动。以下是后续计划，沿用已有方程、引导线和阵列回归。
