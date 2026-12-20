@@ -946,7 +946,7 @@ class DocumentOperations:
         return cast("Response[models.DocumentSetVariablesResult]", self._client._execute('document.set-variables', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def set_curve(self, *, configuration: str, sketch: str, segment_id: List[int], expected_xyz: List[str], xyz: List[str], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentSetCurveResult]:
+    def set_curve(self, *, configuration: str, sketch: str, segment_id: List[int], expected_xyz: List[str], xyz: List[str], restore_before_feature: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentSetCurveResult]:
         """document.set-curve; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['configuration'] = configuration
@@ -954,6 +954,8 @@ class DocumentOperations:
         parameters['segment_id'] = segment_id
         parameters['expected_xyz'] = expected_xyz
         parameters['xyz'] = xyz
+        if restore_before_feature is not UNSET:
+            parameters['restore_before_feature'] = restore_before_feature
         return cast("Response[models.DocumentSetCurveResult]", self._client._execute('document.set-curve', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

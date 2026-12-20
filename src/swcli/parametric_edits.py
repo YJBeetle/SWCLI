@@ -14,7 +14,7 @@ FIELDS = {
     VARIABLES: {"configuration": TEXT, "restore_before_feature": TEXT, "scope": {"type": "string", "enum": ["all-configurations"]},
                 "changes": {"type": "array", "items": CHANGE,
                             "minItems": 1, "maxItems": 32}},
-    CURVE: {"configuration": TEXT, "sketch": TEXT,
+    CURVE: {"configuration": TEXT, "sketch": TEXT, "restore_before_feature": TEXT,
             "segment_id": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
             "expected_xyz": XYZ, "xyz": XYZ},
     ROLLBACK: {"configuration": TEXT, "before_feature": TEXT},

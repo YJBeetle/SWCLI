@@ -40,7 +40,7 @@ swcli document set-variables --document "$doc" --lease "$lease" --if-update-stam
 {"configuration":"P0B","before_feature":"3D草图2"}
 ```
 
-仅从指定的唯一特征之前临时移到末尾。强制重建并诊断，异常路径也尝试恢复，重新检查特征树。检查 `restored` 和 `cleanup_errors`。此操作会改变原生状态，返回的 parametric 对应末尾检查时刻，下一次操作使用恢复后 document.update_stamp。曲线编辑和未指定恢复位置的变量编辑要求回退条已在末尾。
+仅从指定的唯一特征之前临时移到末尾。强制重建并诊断，异常路径也尝试恢复，重新检查特征树。检查 `restored` 和 `cleanup_errors`。此操作会改变原生状态，返回的 parametric 对应末尾检查时刻，下一次操作使用恢复后 document.update_stamp。未指定恢复位置的曲线和变量编辑要求回退条已在末尾。
 
 三项都不自动保存。写入后失败可能留下部分修改，请读取 attempted、may_have_changed、completed、cleanup_errors 并重新诊断。不要按旧计划自动重试。completed 仅表示已经完成的步骤，无法保证整批回滚。
 
@@ -124,3 +124,15 @@ varfixed01 先将 span 从 20 改为 21，再在第二条曲线的末端增加�
 在编辑前、编辑后和重开后，分别在 Y 为 7.5、15 和 22.5 mm 的截面上检查每隔 18° 的 20 个目标点。每个截面命中 20 个不同面，目标距离均小于 0.01 mm，另一形状的对照点距离均大于 0.05 mm。面下标只在单次枚举中用于去重。该检查由验收脚本完成，覆盖合成件的离散采样，未验证实际齿轮、跨进程面引用或全部曲面。写入使用操作处理器，重开使用宿主诊断，未另走 CLI、SDK 或 MCP 传输。
 
 对上述固定端点二次引导线，若有非零常数乘 t 的独立坐标，产品从该轴的实际坐标恢复三个样本的 t，核对顺序以及弯曲坐标与预期值的偏差（至多 1e-9 m）。没有这种参考轴时仍只检查端点保持和内部移动。参考轴退化或端点变化的拒绝检查在实测后补入，已用模拟异常和两份原始记录做离线回归。运行 `check_parametric_guides.py` 同时回放 scalering01、scaleread01。
+
+## 回退位置的曲线编辑与保存
+
+`document.set-curve` 也接受 `restore_before_feature`。只在回退条与请求指定的唯一边界一致时临时移到末尾。若目标草图在回退条后，先用 `document.check-rollback` 获取末尾的段 ID 和表达式，下一请求使用恢复后的 `document.update_stamp`。示例计划如下。
+
+```json
+{"configuration":"P0B","restore_before_feature":"3D草图2","sketch":"3D草图2","segment_id":[1,2],"expected_xyz":["\"span\"*t","2+t^2","8*t"],"xyz":["\"span\"*t","2+t^2","9*t"]}
+```
+
+操作会重新检查目标、表达式和端点约束，强制重建后在末尾检查曲线。若恢复后目标仍可见，再核对其几何。失败后的 `restored` 仅描述回退位置，不能用来推断参数或草图修改已撤销。保存始终另行请求。
+
+双配置副本 rollcurve01 在 P0B 下回退至第二条曲线之前。省略边界、填错边界和目标不存在均在移条前拒绝。通过操作处理器将 span 从 20 调至 24，再把第二条曲线的 Z 从 8*t 调至 9*t，另行检查末尾并恢复后保存。保存无错误或警告。rollcurveread01 在独立进程中只读重开同字节副本，初始未修改，回退位置仍在第二条曲线之前。夹具在内存中移至末尾并强制重建，末端为 (24,2,7) 和 (24,3,9) mm，诊断健康。再次恢复后内存修改标志为真，未保存，关闭后源及副本摘要不变。两阶段自然退出。回放见 `check_parametric_downstream.py`。仅验证该配置的重开，未验证三个入口各自的原生写入。

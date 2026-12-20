@@ -2627,12 +2627,16 @@ class DocumentSetVariablesResult(_DocumentSetVariablesResultRequired, total=Fals
     needs_rebuild: int
 
 
-class DocumentSetCurveParameters(TypedDict):
+class _DocumentSetCurveParametersRequired(TypedDict):
     configuration: str
     sketch: str
     segment_id: List[int]
     expected_xyz: List[str]
     xyz: List[str]
+
+
+class DocumentSetCurveParameters(_DocumentSetCurveParametersRequired, total=False):
+    restore_before_feature: str
 
 
 class _DocumentSetCurveResultRequired(TypedDict):

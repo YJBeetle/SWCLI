@@ -80,7 +80,61 @@ def verify_rolled(runs):
     verify_configurations(positive)
 
 
+def verify_rolled_curve(folder):
+    writer, events = records(folder, "rollcurve01",
+        "14f6b50383ad5a09afbfd673cca22091ce9bafd9baaf39df2a588fde1ab0ad49", 0)
+    reader, logs = records(folder, "rollcurveread01",
+        "0a2e3aeb8503f5fe66d1c755ec6ccbe11080029951c387f4731aff9b7942a406", 0)
+    key = "9773a08e9fda8b1b6c11d7b4eb7359b89b69fb08b6319ad892e95468c60a5c3e"
+    require(writer != reader and {"closed": key, "source": key} in logs and
+            {"closed": key, "source": "c562da6734bdf7c1d61224a31a406dd1af888d09fe1edc9bab46308e128cc1c1"}
+            in events, "rolled curve files")
+    for run in (events, logs):
+        require({"business": True} in run and run[-1] == {"complete": True}, "rolled curve lifecycle")
+
+    def one(run, field):
+        row, = [e for e in run if field in e]
+        return row
+
+    start = one(events, "start")["start"]
+    replies = [e for e in events if "raw" in e]
+    for event in replies:
+        validate_operation_result(event["operation"], event["raw"])
+        require(not event["raw"]["cleanup_errors"], "rolled curve cleanup")
+    missing, wrong, unknown, variables, edited, checked = [e["raw"] for e in replies]
+    require({"unchanged": True} in events and all(not r["ok"] and not r["attempted"] and
+            not r["may_have_changed"] and not r["completed"] and r["document"]["update_stamp"]
+            == start["update_stamp"] for r in (missing, wrong, unknown)), "rolled curve preflight")
+    for reply, steps in ((variables, ["span"]), (edited, ["SetEquationParameters2"]), (checked, [])):
+        require(reply["ok"] and reply["restored"] and reply["diagnostics"]["healthy"] and
+                reply["needs_rebuild"] == 0 and reply["parametric"]["scope"] == "tree_end" and
+                reply["completed"] == ["roll-to-end", *steps, "ForceRebuild3"], "rolled edit")
+    after, pre, post = [one(events, k)[k] for k in ("after", "presave", "postsave")]
+    save = one(events, "saved")["saved"]
+    require(edited["document"]["update_stamp"] == after["update_stamp"] and
+            checked["document"]["update_stamp"] == pre["update_stamp"] and
+            save["ok"] and save["api_saved"] and save["save_errors"] == save["save_warnings"] == 0
+            and not save["document_after"]["modified"], "save rolled part")
+    mode = one(logs, "opened")["opened"]["open_mode"]
+    observed, back = one(logs, "observed"), one(logs, "back")
+    require(mode["actual_read_only"] and not mode["view_only"] and mode["actual"] == "resolved"
+            and not observed["modified"] and observed["needs"] == 0 and back["modified"],
+            "initial vs rebuilt state")
+    for frame in (start, after, pre, post, observed["observed"], back["back"]):
+        require(frame["scope"] == "rolled_back" and frame["first_rolled_back_index"] == 21 and
+                frame["configuration"] == "P0B" and frame["features"][21]["name"] == "3D草图2" and
+                frame["equations"][0]["value"] == (20 if frame is start else 24), "rollback boundary")
+    final = one(logs, "final")["final"]
+    require(final["diagnostics"]["healthy"] and final["needs_rebuild"] == 0, "reopened tree")
+    for reply in (edited, checked, final):
+        curves = [c for f in reply["parametric"]["features"] for c in f.get("equation_curves", [])]
+        require([c["xyz"][2] for c in curves] == ["7*t", "9*t"] and
+                all(math.dist(c["endpoints_m"][1], p) <= 1e-9 for c, p in
+                    zip(curves, [[.024, .002, .007], [.024, .003, .009]])), "reopened endpoints")
+
+
 def verify(folder):
+    verify_rolled_curve(folder)
     runs = {}
     for name, digest in ARCHIVES.items():
         failed = name == "failure01"

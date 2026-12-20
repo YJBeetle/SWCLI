@@ -417,15 +417,21 @@ def edit(context, data):
         guard(context.expected_update_stamp)
         before = inspect()["parametric"]
         require(before["update_stamp"] == context.expected_update_stamp, "stale plan")
-        variable_rollback = op == contract.VARIABLES and "restore_before_feature" in data
-        rollback = op == contract.ROLLBACK or variable_rollback
+        temporary_edit = op in (contract.VARIABLES, contract.CURVE) and "restore_before_feature" in data
+        rollback = op == contract.ROLLBACK or temporary_edit
         original = before
         if rollback:
             index = before["first_rolled_back_index"]
-            name = data["restore_before_feature"] if variable_rollback else data["before_feature"]
+            name = data["restore_before_feature"] if temporary_edit else data["before_feature"]
             require(index is not None and before["features"][index]["name"] == name
                     and sum(f["name"] == name for f in before["features"]) == 1, "wrong rollback boundary")
-            if variable_rollback:
+            if temporary_edit and op == contract.CURVE:
+                targets = [f for f in original["features"] if f["name"] == data["sketch"]]
+                require(len(targets) == 1 and targets[0]["kind"] == "3DProfileFeature",
+                        "expected one 3D sketch in original tree")
+                if not targets[0]["rolled_back"]:
+                    require(_curve(original, data)["xyz"] == data["expected_xyz"], "curve expression changed")
+            if temporary_edit and op == contract.VARIABLES:
                 _enabled(read(doc, "GetEquationMgr"))
                 _derived_values(before["equations"], data["changes"])
             manager = read(doc, "FeatureManager")
@@ -438,7 +444,7 @@ def edit(context, data):
                 _mark(result)
                 require(manager.EditRollback(1, "") is True, "cannot move rollback bar to end")
                 result["completed"].append("roll-to-end")
-                if variable_rollback:
+                if temporary_edit:
                     before = inspect()["parametric"]
                     guard(before["update_stamp"])
                     require(before["scope"] == "tree_end" and
@@ -492,7 +498,7 @@ def edit(context, data):
                     restored = inspect()["parametric"]
                     require(restored["configuration"] == original["configuration"] and
                             restored["first_rolled_back_index"] == index, "restored boundary differs")
-                    if variable_rollback:
+                    if temporary_edit:
                         require(_tree_layout(restored) == _tree_layout(original), "restored tree differs")
                     else:
                         require(restored["features"] == original["features"], "restored tree differs")
@@ -502,7 +508,9 @@ def edit(context, data):
         require(not result["cleanup_errors"], "restoration not verified")
         if rollback:
             guard(restored["update_stamp"])
-            if variable_rollback:
+            if temporary_edit and op == contract.CURVE and not targets[0]["rolled_back"]:
+                _verify_curve(original, restored, data)
+            if temporary_edit and op == contract.VARIABLES:
                 for change in data["changes"]:
                     _verify(restored["equations"], change)
                 _verify_derived(restored["equations"], derived)

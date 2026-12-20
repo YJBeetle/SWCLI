@@ -689,7 +689,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
                       expected_update_stamp="required", lease_id="required",
                       description={
                           parametric_edits.VARIABLES: "Change literal globals across configurations and rebuild active part. For a rolled-back part supply restore_before_feature to edit at tree end and restore the original boundary. No save.",
-                          parametric_edits.CURVE: "Edit numeric t coefficients of a single 3D equation spline and force rebuild. No save.",
+                          parametric_edits.CURVE: "Edit numeric t coefficients of a single 3D equation spline and force rebuild. For a rolled-back part specify restore_before_feature to edit at tree end and restore the original boundary. No save.",
                           parametric_edits.ROLLBACK: "Temporarily roll to end, force rebuild, diagnose and restore the rollback bar. No save.",
                       }[op]) for op, fields in parametric_edits.FIELDS.items()},
     "document.rebuild": _operation(

@@ -174,3 +174,10 @@ def edit_rolled_part(client: Client, document: str, lease: str, stamp: int) -> N
         configuration="P0B", scope="all-configurations", restore_before_feature="3D草图2",
         changes=[{"name": "span", "expected": '"span" = 20', "value": 24}],
         document_id=document, expected_update_stamp=stamp, lease_id=lease)
+
+
+def edit_rolled_curve(client: Client, document: str, lease: str, stamp: int) -> None:
+    client.document.set_curve(
+        configuration="P0B", sketch="3D草图2", restore_before_feature="3D草图2",
+        segment_id=[1, 2], expected_xyz=['"span"*t', '2+t^2', '8*t'], xyz=['"span"*t', '2+t^2', '9*t'],
+        document_id=document, expected_update_stamp=stamp, lease_id=lease)
