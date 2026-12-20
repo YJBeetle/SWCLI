@@ -1,6 +1,6 @@
 # 在副本上预览变量变化
 
-开发版 `document.preview-variables` 在一个请求内复制磁盘上的零件、比较初始体积、在副本中改变量并强制重建、[比较实体体积](volume-diff.md)，最后关闭并删除副本。成功时不会留下可继续编辑的试验文档。没有保存、自动应用或撤销原件的步骤。
+开发版 `document.preview-variables` 在一个请求内复制磁盘上的零件、比较初始体积、在副本中改变量并强制重建、[比较实体体积](volume-diff.md)，最后关闭并删除副本。成功时不会留下可继续编辑的试验文档。没有保存、自动应用或撤销原件的步骤。可另行[显式应用](#用一次性凭据应用预览)。
 
 在隐藏的 SOLIDWORKS 实例中只打开一个已保存、干净、完全解析的只读 SLDPRT。要求单个非派生配置、无活动草图、无选择、无需重建。发现设计表、链接方程、外部文件引用或辅助引用即拒绝。仅用于可信的独立零件，这些检查无法把任意第三方零件隔离在安全沙箱内。
 
@@ -55,4 +55,30 @@ MCP 使用 `execute`，操作名为 `document.preview-variables`，计划放在 
 
 两轮均在自建副本上操作，没有保存。关闭后文件摘要与原件相同，CAD 和计划任务自然退出 0。运行 `PYTHONPATH=src python scripts/ci/check_variable_replay.py <证据目录>` 复核。
 
-此处的计划传递和磁盘核对由测试脚本完成。现有改参接口不要求提交预览凭据，无法单凭目标变量的旧值发现其他变量或外部文件变化。发生冲突时应重新读取并评估整个计划，不能仅刷新更新戳重试。本轮没有开放自动应用。
+此处的计划传递和磁盘核对由测试脚本完成。现有改参接口不要求提交预览凭据，无法单凭目标变量的旧值发现其他变量或外部文件变化。发生冲突时应重新读取并评估整个计划，不能仅刷新更新戳重试。这组历史实验没有调用后续新增的应用接口。
+
+## 用一次性凭据应用预览
+
+开发版 `document.apply-variables` 把核对工作移入宿主。默认预览仍只在临时副本中试改。要准备应用，请在预览计划内指定 `prepare_apply: true`。仅成功的准备操作会返回 `preview_id`。每个工作进程只保留最近一份准备成功的计划，五分钟内有效。另一份成功的准备、工作进程重启或凭据过期都需要重新预览。
+
+1. 保持同一 daemon 工作进程和会话，先在唯一的只读零件上预览。检查新增、移除和净体积是否符合预期。
+2. 确认要应用后，关闭只读件，在同一路径完全解析、可写重开。读取新文档 ID、当前更新戳并重新取得租约。不要沿用旧文档的上下文。
+3. 将 `prepare_apply` 换成返回的 `preview_id`，原样保留配置、作用范围、有序变量列表和旧表达式。使用新的请求 ID。凭据与会话匹配并进入应用处理后立即消耗，后续核对失败也不能复用。入口的旧戳拒绝可能先于凭据消耗。发生冲突请重新读取并重新预览。
+4. 检查应用回执、特征诊断和所关心的工作面。此命令不保存，也不自动撤销。若 `attempted` 或 `may_have_changed` 为真，先检查当前文档，避免重复写入。
+
+```sh
+swcli --session modeler document preview-variables \
+  --document "$DOC" --if-update-stamp "$STAMP" --lease "$LEASE" \
+  --plan '{"configuration":"P0B","scope":"all-configurations","changes":[{"name":"depth","expected":"\"depth\"= 10","value":8}],"prepare_apply":true}' --json
+
+# 检查预览并完成上述重开步骤，将返回的 preview_id 作为 PREVIEW_ID。
+swcli --session modeler document apply-variables \
+  --document "$NEW_DOC" --if-update-stamp "$NEW_STAMP" --lease "$NEW_LEASE" \
+  --plan '{"configuration":"P0B","scope":"all-configurations","changes":[{"name":"depth","expected":"\"depth\"= 10","value":8}],"preview_id":"'"$PREVIEW_ID"'"}' --json
+```
+
+SDK 使用 `client.document.preview_variables(..., prepare_apply=True)`，重开后使用 `client.document.apply_variables(..., preview_id=preview["preview_id"])`。MCP 通过 `execute` 调用同名操作。凭据仅传给同一受信会话，避免记录到共享日志。
+
+应用要求隐藏实例、单独打开的干净独立零件和同一配置。首次写入前再次核对路径、磁盘摘要、方程、活动文档及租约。写入使用预览时保存的计划，强制重建后对照方程和体积。前后体积分别与预览的交集加移除量、交集加新增量比较，绝对容差 0.00001 mm³，相对容差 1e-9。总体积一致无法证明局部形状一致。普通 `set-variables` 继续独立可用。
+
+在 Windows 宿主操作分派入口复用上述四孔板。10 → 8 mm 实测减少 620.929219 mm³，重复提交同一凭据在写前拒绝。另一轮预览后先改至 12 mm，原更新戳被拒绝，使用当前戳时因零件已有修改再次拒绝。两轮均未保存，文件摘要不变，CAD 和任务自然退出 0。三客户端另做便携测试。上述重放脚本同时复核两组新旧实验。

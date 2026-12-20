@@ -4,9 +4,11 @@
 
 ## v0.4.0 · 已有零件编辑需求
 
-基于 76d3bf0b 的[变量预览后显式重放](verification/variable-preview.md#在同一隔离文件上显式重放计划)已验证体积变化、旧戳及变量冲突拒绝。仅对隔离件调用现有改参接口，尚未开放绑定预览凭据的应用操作。
+基于 76d3bf0b 的[变量预览后显式重放](verification/variable-preview.md#在同一隔离文件上显式重放计划)已验证体积变化、旧戳及变量冲突拒绝。历史试验仅对隔离件调用普通改参接口。
 
 基于 76d3bf0b 的[压缩切槽验证](verification/mixed-contours.md#压缩切槽后的面合并)已通过。两个共面区域出现多对一对应，槽底未匹配，三个旧引用均拒绝。
+
+基于 42c9629a 的 [document.apply-variables](verification/variable-preview.md#用一次性凭据应用预览) 已接通 CLI、SDK 和 MCP。Windows 宿主实测正常重放、重复凭据和中途修改拒绝。102 项定向测试、SDK 严格类型和 66 项类型拒绝通过。未保存或发版。
 
 主线 7c1f1925 已启用原生任务排队，完整回归 #1139 已派发。基于此提交的[切槽保存重开](verification/mixed-contours.md#切槽保存后在独立进程重开)已通过 Windows 宿主验证，旧面拒绝，三个新引用均可解析。
 

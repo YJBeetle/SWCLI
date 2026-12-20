@@ -1,5 +1,8 @@
 """Compare an isolated, unsaved variable edit with its read-only source."""
-from dataclasses import replace
+from copy import deepcopy
+from dataclasses import dataclass, replace
+import secrets
+import math
 import hashlib
 from pathlib import Path
 import tempfile
@@ -8,6 +11,7 @@ from ..parametric_edits import VARIABLES
 from .windows import _com_value as read
 from .windows_documents import open_windows_document_with_handle
 from .windows_feature_inspection import _integer, _same, _state
+from .windows_measurements import measure_part_windows
 from .windows_multibody_references import scoped_path
 from .windows_parametric import equations
 from .windows_parametric_edits import edit, require
@@ -50,6 +54,8 @@ def preview(context, data):
     app, docs, source = context.app, context.documents, context.entry.document
     result = dict(ok=False, action=context.operation, copy_attempted=False, discarded=False,
                   source_unchanged=False, cleanup_errors=[])
+    data = dict(data)
+    prepare = data.pop("prepare_apply", False)
     errors = result["cleanup_errors"]
     root = copy = entry = digest = title = None
     opening = False
@@ -119,6 +125,8 @@ def preview(context, data):
             require(abs(metrics["added_mm3"] - metrics["removed_mm3"] - metrics["net_mm3"]) <= 1e-6,
                     "inconsistent volume difference")
             completed = edited["completed"]
+            if prepare:
+                expected_rows = equations(read(copy, "GetEquationMgr"))
     except Exception as exc:
         result["error"] = dict(type=type(exc).__name__, message=str(exc))
     finally:
@@ -154,5 +162,85 @@ def preview(context, data):
     if errors:
         result.setdefault("error", dict(type="PreviewCleanupFailed", message=errors[0]))
     if "error" not in result:
+        if prepare:
+            token = "pv-" + secrets.token_hex(16)
+            docs.variable_preview = _Preview(
+                token, context.session_id, context.document_id, docs._clock() + 300,
+                path, digest, deepcopy(data), original, expected_rows,
+                metrics["intersection_mm3"] + metrics["removed_mm3"],
+                metrics["intersection_mm3"] + metrics["added_mm3"])
+            result["preview_id"] = token
         result.update(ok=True, source_sha256=digest, completed=completed, **metrics)
+    return result
+
+
+@dataclass(frozen=True)
+class _Preview:
+    token: str
+    session: str
+    source_id: str
+    expires: float
+    path: Path
+    digest: str
+    plan: dict
+    original: list
+    expected_rows: list
+    before_mm3: float
+    after_mm3: float
+
+
+def _check_volume(doc, expected):
+    measurement = measure_part_windows(document=doc)
+    require(measurement["ok"] and math.isclose(measurement["metrics"]["volume_mm3"], expected,
+                                               rel_tol=1e-9, abs_tol=1e-5), "volume differs from preview")
+
+
+def apply_preview(context, data):
+    """Consume one worker-local preview. Never silently fall back to an ordinary edit."""
+    docs, app, doc = context.documents, context.app, context.entry.document
+    result = dict(ok=False, action=context.operation, attempted=False, may_have_changed=False,
+                  completed=[], cleanup_errors=[])
+    try:
+        ticket = docs.variable_preview
+        plan = dict(data)
+        token = plan.pop("preview_id")
+        require(ticket is not None and ticket.token == token and ticket.session == context.session_id,
+                "unknown preview or wrong session")
+        # The worker serializes operations. Retire the ticket even on a failed recheck.
+        docs.variable_preview = None
+        require(context.document_id != ticket.source_id and ticket.plan == plan,
+                "reopen the source and use the exact preview plan")
+
+        def check_target(after=False):
+            require(read(app, "Visible") is False and read(app, "GetDocumentCount") == 1
+                    and docs.resolve(context.document_id, session_id=context.session_id) is context.entry
+                    and docs.require_lease(context.entry, session_id=context.session_id,
+                                           lease_id=context.lease_id) is not None,
+                    "isolated document or lease lost")
+            state, _, active = _state(app, doc)
+            require(_same(app, active, doc) and state["configuration"] == plan["configuration"]
+                    and state["modified"] is after and read(doc, "IsOpenedReadOnly") is False
+                    and read(doc, "IsOpenedViewOnly") is False
+                    and read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 0
+                    and (after or state["update_stamp"] == context.expected_update_stamp),
+                    "unexpected active part state")
+            scoped_path(doc, state)
+            require(Path(read(doc, "GetPathName")) == ticket.path and _digest(ticket.path) == ticket.digest,
+                    "source path or disk contents changed")
+            rows = _standalone(app, doc, ticket.path)
+            require(rows == (ticket.expected_rows if after else ticket.original), "equations differ from preview")
+            require(after or docs._clock() < ticket.expires, "preview expired")
+            return state
+
+        check_target()
+        _check_volume(doc, ticket.before_mm3)
+        result = edit(replace(context, operation=VARIABLES), deepcopy(ticket.plan),
+                      before_first_write=check_target)
+        result["action"] = context.operation
+        if result["ok"]:
+            _check_volume(doc, ticket.after_mm3)
+            final = check_target(after=True)
+            require(final["update_stamp"] == result["parametric"]["update_stamp"], "unexpected final stamp")
+    except Exception as exc:
+        result.update(ok=False, error=dict(type=type(exc).__name__, message=str(exc)))
     return result

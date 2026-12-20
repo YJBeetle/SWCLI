@@ -5,7 +5,7 @@ import sys
 
 from check_parametric_diagnostics import records, require
 from check_variable_preview import PLATE
-from swcli.parametric_edits import PREVIEW, VARIABLES
+from swcli.parametric_edits import APPLY, PREVIEW, VARIABLES
 from swcli.result_schemas import validate_operation_result
 
 
@@ -15,9 +15,11 @@ def single(events, key):
 
 
 def verify(folder):
-    for conflict, name, digest in (
-        (False, "slotapply01", "7529b0eebfffd4ccdfbfadd1a5a8a32dda46030839362e9f0dae15d8ff6d563c"),
-        (True, "slotconflict01", "846d78aab1c885c674ea35552867e8d71a15080b38768803ef8475591788f43b"),
+    for bound, conflict, name, digest in (
+        (False, False, "slotapply01", "7529b0eebfffd4ccdfbfadd1a5a8a32dda46030839362e9f0dae15d8ff6d563c"),
+        (False, True, "slotconflict01", "846d78aab1c885c674ea35552867e8d71a15080b38768803ef8475591788f43b"),
+        (True, False, "applypv01", "9fb6719517930f2e52bd0392ccee69a671466f199b43b77c37ed02723b81b796"),
+        (True, True, "conflictpv01", "92584f93fab7bb2e66b8a77c5f5cb04aafd313ad2d7a52accd84c5f1cfa833f4"),
     ):
         _, events = records(folder, name, digest, 0)
         require(dict(closed=PLATE, source=PLATE) in events and {"business": True} in events
@@ -30,7 +32,8 @@ def verify(folder):
                     and not mode["view_only"] and not event["document"]["modified"], "unexpected open mode")
         preview, edit = single(events, "response"), single(events, "edited")
         validate_operation_result(PREVIEW, preview)
-        validate_operation_result(VARIABLES, edit)
+        require(("preview_id" in preview) == bound, "unexpected preview credential")
+        validate_operation_result(APPLY if bound and not conflict else VARIABLES, edit)
         require(preview["ok"] and preview["source_unchanged"] and preview["discarded"]
                 and preview["source_sha256"] == PLATE and edit["ok"] and edit["attempted"]
                 and edit["completed"] == preview["completed"] == ["depth", "ForceRebuild3"]
@@ -49,16 +52,23 @@ def verify(folder):
         for measurement in measurements[1:]:
             require(abs(measurement["metrics"]["volume_mm3"] - before - (delta if conflict else -delta)) < 1e-5
                     and measurement["document"]["update_stamp"] == 362, "unexpected edit or extra write")
+        if bound and not conflict:
+            duplicate = single(events, "rejected")
+            validate_operation_result(APPLY, duplicate)
+            require(not duplicate["ok"] and not duplicate["attempted"] and not duplicate["may_have_changed"]
+                    and duplicate["document"]["update_stamp"] == 362
+                    and duplicate["error"]["message"] == "unknown preview or wrong session", "credential reuse")
         if conflict:
             require(single(events, "intervening") == dict(plan, changes=[dict(plan["changes"][0], value=12)]),
                     "unexpected intervening edit")
             stale, refreshed = [e for e in events if "expected" in e]
             require(stale["expected"] == 341 and stale["raised"] == "DocumentUpdateConflict", "old stamp")
             refusal = refreshed["rejected"]
-            validate_operation_result(VARIABLES, refusal)
+            validate_operation_result(APPLY if bound else VARIABLES, refusal)
+            reason = "unexpected active part state" if bound else "variable scope, expression or value changed"
             require(refreshed["expected"] == 362 and not refusal["ok"] and not refusal["attempted"]
                     and not refusal["may_have_changed"] and not refusal["completed"]
-                    and refusal["error"]["message"] == "variable scope, expression or value changed", "old value")
+                    and refusal["error"]["message"] == reason, "unexpected conflict")
     print("Verified explicit replay, stale stamp and changed variable on reopened parts.")
 
 

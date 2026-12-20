@@ -192,6 +192,7 @@ class DocumentRegistry:
     ) -> None:
         self.app = app
         self._clock = clock
+        self.variable_preview: Optional[Any] = None
         self.subtract_owner: Optional[Any] = None
         self.view_generation: Optional[Dict[str, Any]] = None
         self.pose_generation: Optional[Dict[str, Any]] = None

@@ -2741,10 +2741,41 @@ class DocumentCheckRollbackResult(_DocumentCheckRollbackResultRequired, total=Fa
     needs_rebuild: int
 
 
-class DocumentPreviewVariablesParameters(TypedDict):
+class DocumentApplyVariablesParameters(TypedDict):
     configuration: str
     scope: Literal['all-configurations']
     changes: List[DocumentSetVariablesParametersChangesItem]
+    preview_id: str
+
+
+class _DocumentApplyVariablesResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.apply-variables']
+    attempted: bool
+    may_have_changed: bool
+    completed: List[str]
+    cleanup_errors: List[str]
+
+
+class DocumentApplyVariablesResult(_DocumentApplyVariablesResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    parametric: DocumentDiagnoseResultParametric
+    diagnostics: DocumentCreateResultDiagnostics
+    restored: bool
+    needs_rebuild: int
+
+
+class _DocumentPreviewVariablesParametersRequired(TypedDict):
+    configuration: str
+    scope: Literal['all-configurations']
+    changes: List[DocumentSetVariablesParametersChangesItem]
+
+
+class DocumentPreviewVariablesParameters(_DocumentPreviewVariablesParametersRequired, total=False):
+    prepare_apply: bool
 
 
 class _DocumentPreviewVariablesResultRequired(TypedDict):
@@ -2767,6 +2798,7 @@ class DocumentPreviewVariablesResult(_DocumentPreviewVariablesResultRequired, to
     removed_mm3: float
     net_mm3: float
     intersection_mm3: float
+    preview_id: str
 
 
 class DocumentRebuildParameters(TypedDict, total=False):

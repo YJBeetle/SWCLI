@@ -2251,7 +2251,8 @@ _PREVIEW_FIELDS = {
     "discarded": BOOL, "source_unchanged": BOOL,
     **{k: volume_diff.FIELDS[k] for k in _PREVIEW_METRICS},
 }
-_RESULT_FIELDS[parametric_edits.PREVIEW] = (_PREVIEW_FIELDS, ("document", *_PREVIEW_FIELDS))
+_RESULT_FIELDS[parametric_edits.PREVIEW] = (
+    {**_PREVIEW_FIELDS, "preview_id": parametric_edits.PREVIEW_ID}, ("document", *_PREVIEW_FIELDS))
 _RESULT_FIELDS[volume_diff.OP] = ({**volume_diff.FIELDS, **volume_diff.ROTATION}, ("document", *volume_diff.FIELDS))
 from . import sample_comparison
 _RESULT_FIELDS[sample_comparison.OP] = (
@@ -2613,6 +2614,9 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         schema["required"].extend(("attempted", "may_have_changed", "completed", "cleanup_errors"))
         schema["then"]["properties"] = {"attempted": {"const": True}, "may_have_changed": {"const": True},
                                         "cleanup_errors": {"maxItems": 0}, "completed": {"minItems": 1}}
+        if name == parametric_edits.APPLY:
+            schema["then"]["properties"].update({"needs_rebuild": {"const": 0},
+                                                  "completed": {"minItems": 2}, "restored": {"not": {}}})
         if name in (parametric_edits.VARIABLES, parametric_edits.CURVE):
             schema["then"]["properties"]["restored"] = {"const": True}
         if name == parametric_edits.LOFT_SCOPE:
@@ -4901,9 +4905,14 @@ def validate_operation_result(name: str, result: Any) -> None:
         _validate_entity_semantics(name, result)
     if name == volume_diff.OP and not result["ok"] and set(result).intersection(volume_diff.FIELDS):
         raise OperationResultInvalid("failed volume analysis must not publish partial measurements")
+    if name == parametric_edits.APPLY and result["ok"]:
+        if (result["completed"][-1] != "ForceRebuild3" or not result["diagnostics"]["healthy"]
+                or result["document"]["update_stamp"] != result["parametric"]["update_stamp"]
+                or not result["document"]["modified"]):
+            raise OperationResultInvalid("incomplete variable application")
     if name == parametric_edits.PREVIEW:
         if not result["ok"]:
-            if set(_PREVIEW_METRICS).intersection(result):
+            if "preview_id" in result or set(_PREVIEW_METRICS).intersection(result):
                 raise OperationResultInvalid("failed preview cannot publish measurements")
         elif (not all(result[k] is True for k in ("discarded", "source_unchanged", "copy_attempted"))
               or result["cleanup_errors"] or len(result["completed"]) < 2

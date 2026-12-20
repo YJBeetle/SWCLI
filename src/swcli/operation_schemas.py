@@ -688,17 +688,18 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
                       document_id="required",
                       expected_update_stamp="required", lease_id="required",
                       description={
+                          parametric_edits.APPLY: "Consume a 5-minute preview_id with the exact plan in the same session after reopening the unchanged part writable. Rebuild and verify volume. May modify even on failure. No save.",
                           parametric_edits.VARIABLES: "Change literal globals or one leading equation multiplier (expected_coefficient and new value) across configurations and rebuild active part. For a rolled-back part supply restore_before_feature to edit at tree end and restore the original boundary. No save.",
                           parametric_edits.CURVE: "Edit numeric t coefficients or trim a free 3D equation spline within [0,1] (expected_range, parameter_range, unchanged xyz) and force rebuild. For a rolled-back part specify restore_before_feature to edit at tree end and restore the original boundary. No save.",
                           parametric_edits.LOFT_SCOPE: "Verify explicit single-body scope of a loft cut by index and name. Temporarily accesses selections and changes update stamp. No repair, rebuild or save.",
                           parametric_edits.ROLLBACK: "Temporarily roll to end, force rebuild, diagnose and restore the rollback bar. No save.",
                       }[op]) for op, fields in parametric_edits.FIELDS.items()},
     parametric_edits.PREVIEW: _operation(
-        parametric_edits.PREVIEW, parametric_edits.PREVIEW_FIELDS,
+        parametric_edits.PREVIEW, {**parametric_edits.PREVIEW_FIELDS, "prepare_apply": _boolean()},
         required=tuple(parametric_edits.PREVIEW_FIELDS), document_id="required",
         expected_update_stamp="required", lease_id="required",
         description="Preview globals on a disposable copy and measure solid volume changes in mm³. "
-                    "Requires one clean read-only standalone part in a hidden instance. No save or apply.",
+                    "Requires one clean read-only standalone part in a hidden instance. Set prepare_apply for a single-use preview_id. No save or apply.",
     ),
     "document.rebuild": _operation(
         "document.rebuild",

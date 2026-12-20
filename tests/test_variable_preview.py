@@ -174,3 +174,108 @@ class PreviewTests(unittest.TestCase):
                                                                  request_id="trial", **self.ids))
         for transport in (sdk, mcp):
             self.assertEqual(transport.call_args.args, (PREVIEW, self.plan))
+
+    def prepare(self):
+        from dataclasses import replace
+        from swcli.parametric_edits import APPLY
+
+        docs = self.ctx.documents
+        docs._clock.return_value = 10
+        preview = host.preview(self.ctx, dict(self.plan, prepare_apply=True))
+        self.assertTrue(preview["ok"], preview)
+        self.part.IsOpenedReadOnly = False
+        entry = Obj(document=self.part, document_id="d-zzzzzz")
+        docs.resolve.return_value = entry
+        self.apply_ctx = replace(self.ctx, operation=APPLY, entry=entry, document_id=entry.document_id)
+        self.edit.reset_mock()
+        self.measure = self.patch("measure_part_windows", return_value=dict(ok=True, metrics=dict(volume_mm3=10)))
+        self.params = dict(self.plan, preview_id=preview["preview_id"])
+
+    def test_apply_rejects_invalid_claims_and_consumes_matching_token(self):
+        from dataclasses import replace
+        self.prepare()
+        for ctx, params in [(replace(self.apply_ctx, session_id="other"), self.params),
+                            (self.apply_ctx, dict(self.params, preview_id="pv-" + "0"*32))]:
+            self.assertFalse(host.apply_preview(ctx, params)["attempted"])
+            self.assertIsNotNone(ctx.documents.variable_preview)
+        changed = dict(self.params, changes=[dict(self.plan["changes"][0], value=13)])
+        self.assertFalse(host.apply_preview(self.apply_ctx, changed)["ok"])
+        self.assertIsNone(self.ctx.documents.variable_preview)
+        self.assertFalse(host.apply_preview(self.apply_ctx, self.params)["ok"])
+        self.edit.assert_not_called()
+
+    def test_apply_rechecks_target(self):
+        from dataclasses import replace
+        self.prepare()
+        docs = self.ctx.documents
+        ticket = docs.variable_preview
+        for obj, key, value in [(self.app, "Visible", True), (self.app, "GetDocumentCount", 2),
+                                (self.part, "GetSaveFlag", True), (self.part, "GetUpdateStamp", 9),
+                                (self.part, "IsOpenedReadOnly", True), (self.part, "IsOpenedViewOnly", True),
+                                (self.part.ConfigurationManager.ActiveConfiguration, "Name", "other"),
+                                (self.part.Extension, "HasDesignTable", True),
+                                (self.app, "ActiveDoc", Obj()), (self.part, "GetPathName", "different"),
+                                (docs._clock, "return_value", 310), (docs.require_lease, "return_value", None),
+                                (self.measure, "return_value", dict(ok=True, metrics=dict(volume_mm3=12.)))]:
+            docs.variable_preview = ticket
+            with self.subTest(key=key), mock.patch.object(obj, key, value):
+                self.assertFalse(host.apply_preview(self.apply_ctx, self.params)["attempted"])
+        docs.variable_preview = replace(ticket, original=[{"value": 4}])
+        self.assertFalse(host.apply_preview(self.apply_ctx, self.params)["attempted"])
+        docs.variable_preview = ticket
+        Path(self.part.GetPathName).write_bytes(b"changed")
+        self.assertFalse(host.apply_preview(self.apply_ctx, self.params)["attempted"])
+        self.edit.assert_not_called()
+
+    def test_apply_checks_again_at_setter(self):
+        self.prepare()
+
+        def switched(ctx, plan, *, before_first_write):
+            self.part.GetSaveFlag = True
+            before_first_write()
+            self.fail("changed document accepted")
+
+        self.edit.side_effect = switched
+        result = host.apply_preview(self.apply_ctx, self.params)
+        self.assertFalse(result["ok"] or result["attempted"])
+        self.assertIn("unexpected active part state", result["error"]["message"])
+
+    def test_post_write_failure_preserves_mutation(self):
+        self.prepare()
+
+        def changed(ctx, plan, *, before_first_write):
+            before_first_write()
+            self.part.GetSaveFlag = True
+            return dict(ok=True, attempted=True, may_have_changed=True, completed=["depth", "ForceRebuild3"],
+                        cleanup_errors=[], parametric=dict(update_stamp=7))
+
+        self.edit.side_effect = changed
+        result = host.apply_preview(self.apply_ctx, self.params)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["attempted"] and result["may_have_changed"])
+        self.assertIn("volume differs", result["error"]["message"])
+        self.assertFalse(host.apply_preview(self.apply_ctx, self.params)["attempted"])
+        self.edit.assert_called_once()
+
+    def test_apply_clients(self):
+        from swcli.parametric_edits import APPLY
+        params = dict(self.plan, preview_id="pv-" + "a"*32)
+        validate_operation_request(APPLY, params, **self.ids)
+        for bad in (self.plan, dict(params, preview_id="bad"), dict(params, prepare_apply=True),
+                    dict(params, restore_before_feature="feature")):
+            with self.assertRaises(ValueError):
+                validate_operation_request(APPLY, bad, **self.ids)
+        args = ["document", "apply-variables", "--document", self.ids["document_id"],
+                "--if-update-stamp", "7", "--lease", self.ids["lease_id"], "--plan", json.dumps(params), "--json"]
+        self.assertEqual(_typed_operation(build_parser().parse_args(args)), (APPLY, params, True, *self.ids.values()))
+        for transport, invoke in [
+            ("swcli.sdk.client.call_daemon", lambda: Client(session_id="test").document.apply_variables(
+                **params, **self.ids, request_id="apply")),
+            ("swcli.mcp.call_daemon", lambda: DaemonBridge(session_id="test").call("execute", dict(
+                operation=APPLY, parameters=params, request_id="apply", **self.ids))),
+        ]:
+            reply = dict(api_version="swcli/v1", request_id="apply", duration_ms=1, success=False,
+                         error=dict(code="ValueError", message="unknown preview"))
+            with mock.patch(transport, return_value=reply) as send:
+                invoke()
+                self.assertEqual(send.call_args.args, (APPLY, params))

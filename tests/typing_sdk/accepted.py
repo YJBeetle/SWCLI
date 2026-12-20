@@ -251,3 +251,9 @@ def mixed_profile(client: Client, doc: str, lease: str, stamp: int) -> None:
                                     {"kind": "arc3", "end_mm": {"x": 7., "y": 6.},
                                      "through_mm": {"x": 10., "y": 9.}}],
                           document_id=doc, lease_id=lease, expected_update_stamp=stamp)
+    client.document.preview_variables(configuration="P0B", scope="all-configurations", prepare_apply=True,
+        changes=[{"name": "depth", "expected": '"depth"= 10', "value": 8}],
+        document_id=doc, lease_id=lease, expected_update_stamp=stamp)
+    client.document.apply_variables(configuration="P0B", scope="all-configurations", preview_id="pv-" + "a"*32,
+        changes=[{"name": "depth", "expected": '"depth"= 10', "value": 8}],
+        document_id=doc, lease_id=lease, expected_update_stamp=stamp)

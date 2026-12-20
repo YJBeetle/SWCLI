@@ -980,12 +980,24 @@ class DocumentOperations:
         return cast("Response[models.DocumentCheckRollbackResult]", self._client._execute('document.check-rollback', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def preview_variables(self, *, configuration: str, scope: Literal['all-configurations'], changes: List[models.DocumentSetVariablesParametersChangesItem], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentPreviewVariablesResult]:
+    def apply_variables(self, *, configuration: str, scope: Literal['all-configurations'], changes: List[models.DocumentSetVariablesParametersChangesItem], preview_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentApplyVariablesResult]:
+        """document.apply-variables; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['configuration'] = configuration
+        parameters['scope'] = scope
+        parameters['changes'] = changes
+        parameters['preview_id'] = preview_id
+        return cast("Response[models.DocumentApplyVariablesResult]", self._client._execute('document.apply-variables', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def preview_variables(self, *, configuration: str, scope: Literal['all-configurations'], changes: List[models.DocumentSetVariablesParametersChangesItem], prepare_apply: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentPreviewVariablesResult]:
         """document.preview-variables; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['configuration'] = configuration
         parameters['scope'] = scope
         parameters['changes'] = changes
+        if prepare_apply is not UNSET:
+            parameters['prepare_apply'] = prepare_apply
         return cast("Response[models.DocumentPreviewVariablesResult]", self._client._execute('document.preview-variables', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

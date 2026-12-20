@@ -485,7 +485,7 @@ def _tree_layout(frame):
             for f in frame["features"]]
 
 
-def edit(context, data):
+def edit(context, data, *, before_first_write=None):
     op = context.operation
     result = dict(ok=False, action=op, attempted=False, may_have_changed=False,
                   completed=[], cleanup_errors=[])
@@ -556,7 +556,12 @@ def edit(context, data):
             if op == contract.VARIABLES:
                 affected = _affected_names(before, data["changes"])
                 connections = bindings(context.app, doc, before, affected)
-                derived = _set_variables(doc, data["changes"], before, guard, result)
+                def write_guard(stamp):
+                    if before_first_write is not None and not result["attempted"]:
+                        before_first_write()
+                    guard(stamp)
+
+                derived = _set_variables(doc, data["changes"], before, write_guard, result)
             elif op == contract.CURVE:
                 if "parameter_range" not in data:
                     bindings(context.app, doc, before, set(), data["sketch"])

@@ -2,12 +2,14 @@
 import math
 import re
 
+APPLY = "document.apply-variables"
+PREVIEW_ID = {"type": "string", "pattern": "^pv-[0-9a-f]{32}$", "maxLength": 35}
 PREVIEW = "document.preview-variables"
 VARIABLES = "document.set-variables"
 CURVE = "document.set-curve"
 ROLLBACK = "document.check-rollback"
 LOFT_SCOPE = "document.verify-loft-scope"
-OPERATIONS = (VARIABLES, CURVE, ROLLBACK, LOFT_SCOPE)
+OPERATIONS = (VARIABLES, APPLY, CURVE, ROLLBACK, LOFT_SCOPE)
 TEXT = {"type": "string", "minLength": 1}
 XYZ = {"type": "array", "items": TEXT, "minItems": 3, "maxItems": 3}
 INTERVAL = {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1},
@@ -27,6 +29,7 @@ FIELDS = {
     ROLLBACK: {"configuration": TEXT, "before_feature": TEXT},
 }
 PREVIEW_FIELDS = {k: v for k, v in FIELDS[VARIABLES].items() if k != "restore_before_feature"}
+FIELDS[APPLY] = {**PREVIEW_FIELDS, "preview_id": PREVIEW_ID}
 LITERAL = re.compile(r'"([^"\r\n]+)"[ \t]*=[ \t]*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)')
 
 
@@ -95,7 +98,7 @@ def coefficient_expression(change):
 
 
 def validate(operation, values):
-    if operation == VARIABLES:
+    if operation in (VARIABLES, APPLY):
         seen = set()
         for change in values["changes"]:
             name = change["name"]
