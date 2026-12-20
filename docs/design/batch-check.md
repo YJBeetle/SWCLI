@@ -79,7 +79,8 @@ The [simple polygon](batch-references.md#front-polygon-to-blind-boss)
 immediately after the sketch and allow only a final save after that.
 An [existing-sketch plan](batch-references.md#select-one-material-profile-by-a-point)
 uses two steps, or [four with a linked diameter edit](batch-references.md#edit-linked-holes-before-extrusion).
-Neither form accepts a save. All other plans may omit the save. A property set needs a literal previous
+Either form can append a [final save](batch-references.md#save-a-profile-plan).
+Only execution can verify an existing path. Saving is optional. A property set needs a literal previous
 value. References are one-based and point backwards. General batches with
 other operations are outside this checker's scope.
 

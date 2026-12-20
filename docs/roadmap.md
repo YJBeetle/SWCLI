@@ -19,9 +19,10 @@ See the [modeling priorities](modeling-roadmap.zh-CN.md#产品定位与取舍).
 A [mixed-contour plan](design/batch-mixed.md) can create a sketch and extrude it.
 For an existing sketch, a plan can [select material by a local point](design/batch-references.md#select-one-material-profile-by-a-point)
 or [edit linked holes and refresh the profile](design/batch-references.md#edit-linked-holes-before-extrusion)
-before extrusion. The caller still saves the part and checks it in a fresh session.
-The [next milestone](modeling-roadmap.zh-CN.md#当前进度) brings explicit saving
-and independent read-only verification into the plan.
+before extrusion. Both plans can [save in place](design/batch-references.md#save-a-profile-plan)
+when the part already has a path. The [next milestone](modeling-roadmap.zh-CN.md#当前进度)
+brings independent read-only verification into the plan. Today the caller
+arranges that check in a fresh session.
 
 | Area | Open work |
 | --- | --- |

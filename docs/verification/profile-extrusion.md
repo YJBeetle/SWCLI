@@ -72,3 +72,13 @@ SDK 用 `client.feature.extrude_profile(sketch_id=sketch, profile_id=profile, de
 - 调用方另存后，独立进程完整解析并只读重开副本。孔位和孔径一致，单实体、8 面、2 孔，体积 1780.380551 mm³，面积 1237.955743 mm²。原件与副本 SHA-256 均为 `c63cc70073818b8be318602e50dcef6d661e99e39613b8848fdde2d59196092d`，核验前后不变。两阶段进程均正常退出。
 
 实机执行限 SDK。保存、重开和测量都在计划外完成。MCP 只检查计划。
+
+## 计划内显式保存
+
+在 Windows x64、SOLIDWORKS 2025 SP5 上用 `ce470177` 的本地构建包执行[公开 SDK 专项](../../scripts/ci/verify_profile_diameters.py)。写入阶段以 `batch_edit=True, batch_save=True` 创建独立测试件，先在计划外另存空白零件并创建带联动孔的草图，再在四步计划末尾追加 [`document.save`](../design/batch-references.md#save-a-profile-plan)。
+
+- 点 (6.25, 5) mm 会被扩孔覆盖。只执行首次检查，后四步均未发出，草图和磁盘文件摘要未变。
+- 点 (10, 6) mm 的五步均成功。改径、复查、拉伸后用戳 146 保存，错误和警告均为 0，保存后戳 146，修改标志为假。
+- 写入进程关闭测试件后，另一个进程以完整解析、只读方式打开同字节副本。两孔直径均为 5 mm，相邻草图孔径 4.5 mm。单实体、8 面、2 孔，体积 1780.380551 mm³。原件和副本 SHA-256 均为 `311ac90053daae8ab3c76691afafc4114115395ca9aa9a9b0b343b0f0023618e`。两阶段均正常退出。
+
+重开由验证脚本独立调度。该轮未执行 CLI 或 MCP 实机写入。

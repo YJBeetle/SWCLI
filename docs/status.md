@@ -8,6 +8,8 @@
 
 `0ef35261` 支持[改径后按新引用拉伸](design/batch-references.md#edit-linked-holes-before-extrusion)。[公开 SDK 实测](verification/profile-extrusion.md#改径后重新选区)覆盖扩孔前拒绝无效选点、联动改径、重新选区和拉伸。调用方另存后已独立只读重开核对。对应[普通 CI #1257](https://github.com/YJBeetle/SWCLI/actions/runs/50676268561)。后续补充了复查参数的严格布尔校验。下方 #1255 未覆盖这两种计划。
 
+`ce470177` 允许上述两种计划以 [`document.save`](design/batch-references.md#save-a-profile-plan) 结束。没有路径时在首次检查后停止。[五步 SDK 实测](verification/profile-extrusion.md#计划内显式保存)已核对保存结果，另用独立进程只读重开。计划本身不会关闭或重开文档。
+
 ## v0.5.0 之后 · 批量建模与核验
 
 本批合入 `01592e53`，对应[主线普通 CI #1254](https://github.com/YJBeetle/SWCLI/actions/runs/50672755280) 和[完整 CI #1255](https://github.com/YJBeetle/SWCLI/actions/runs/50672777985)。
