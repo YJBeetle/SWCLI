@@ -104,13 +104,20 @@ def verify(app, doc, before, plan, guard, inspect, result):
             require((config, dirty) == (baseline[0], baseline[2]), "configuration or save flag changed")
         except Exception as exc:
             result["cleanup_errors"].append("state: " + str(exc))
-    require(not result["cleanup_errors"] and final > stamp, "loft restoration not verified")
-    restored, = objects(doc.GetBodies2(0, False), "restored solids", 1)
-    require(same(app, original, restored) and same(app, cut, doc.FeatureByName(name)), "restored identity differs")
-    reply = inspect()
-    frame = reply["parametric"]
-    require(frame == dict(before, update_stamp=final), "parametric state changed during loft verification")
-    guard(final)
-    result.update({k: reply[k] for k in ("diagnostics", "needs_rebuild", "parametric")})
+        # Even when the definition was rejected, report health only after
+        # independently proving restoration. Preserve the original exception.
+        if proof["released"] and not result["cleanup_errors"]:
+            try:
+                require(final > stamp, "update stamp did not advance")
+                restored, = objects(doc.GetBodies2(0, False), "restored solids", 1)
+                require(same(app, original, restored) and same(app, cut, doc.FeatureByName(name)), "restored identity differs")
+                reply = inspect()
+                frame = reply["parametric"]
+                require(frame == dict(before, update_stamp=final), "parametric state changed during loft verification")
+                guard(final)
+                result.update({k: reply[k] for k in ("diagnostics", "needs_rebuild", "parametric")})
+            except Exception as exc:
+                result["cleanup_errors"].append("restoration: " + str(exc))
+    require(not result["cleanup_errors"], "loft restoration not verified")
     proof["identity_verified"] = True
     result["ok"] = True

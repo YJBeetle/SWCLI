@@ -289,6 +289,47 @@ def verify_loft_failures(folder):
     samples(restore, [1])
 
 
+def verify_scope_modes(folder):
+    cases = {
+        "autoloft01": "302078c7546784692a22512bb73a2a8b27cf8dd032fed534c5eeeb3af780000f",
+        "brokenauto01": "88b65efc640f6c14ae63bf35b33b0e642cb9ac718a618ed58463d93f27dc53f1",
+        "unscoped01": "aba5ce61dcbbdbcf22aaa41df081a5eb2bb4370c211bb45b6e3435829efce00f",
+    }
+    for name, sha in cases.items():
+        _, events = records(folder, name, sha, 0)
+        healthy = name != "brokenauto01"
+        explicit = name != "unscoped01"
+        require(one(events, "business") and events[-1] == {"complete": True}
+                and one(events, "closed") == source_hash(events) ==
+                "cdace363c63a9367297f1c5c2c7ba2a0b86f343a167eac7948a3ac391b82ad95", "scope copies")
+        staged, = [e for e in events if "staged_auto" in e]
+        fresh, = [e for e in events if "bodies" in e]
+        require(one(events, "scope") == one(events, "original") == [1, 1]
+                and staged == dict(staged_auto=explicit, staged_count=0, explicit=explicit)
+                and one(events, "modify") is healthy and one(events, "force") is healthy
+                and one(events, "accessed") and fresh == dict(
+                    count=int(explicit), auto=False, explicit=explicit, bodies=1), "scope definition")
+        check = one(events, "check")
+        validate_operation_result("document.verify-loft-scope", check)
+        proof = check["loft_scope"]
+        require(check["ok"] is explicit and proof["identity_verified"] is explicit
+                and proof["released"] and proof["explicit"] is explicit
+                and proof["body_count"] == int(explicit) and proof["auto_select"] is False
+                and proof["stamp_after"] == check["parametric"]["update_stamp"] > proof["stamp_before"]
+                and not check["cleanup_errors"] and check["diagnostics"] == one(events, "after")["diagnostics"]
+                and check["diagnostics"]["healthy"] is healthy, "health independent of scope")
+        if not explicit:
+            require(check["error"]["message"] == "expected one explicitly scoped loft body"
+                    and check["may_have_changed"] and check["attempted"], "implicit scope refusal")
+        if not healthy:
+            # This check preceded the private AutoSelect experiment.
+            require(one(events, "post_auto")["diagnostics"] == check["diagnostics"]
+                    and [(i["type"], i["code"]) for i in check["diagnostics"]["issues"]]
+                    == [("BlendCut", 1), ("CirPattern", 1)]
+                    and one(events, "recovered")["diagnostics"]["healthy"], "geometry conflict")
+        samples(events, [1])
+
+
 def verify_public_scope(folder):
     from swcli.result_schemas import OperationResultInvalid
 
@@ -336,6 +377,7 @@ def verify_public_scope(folder):
 
 
 def verify(folder):
+    verify_scope_modes(folder)
     verify_public_scope(folder)
     verify_loft_failures(folder)
     verify_guide_sections(folder)

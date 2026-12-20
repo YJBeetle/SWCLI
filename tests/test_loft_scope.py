@@ -73,6 +73,26 @@ class LoftScopeTests(unittest.TestCase):
         self.assertEqual(self.result["cleanup_errors"], ["release: release failed"])
         self.assertFalse(self.result["loft_scope"]["released"])
         self.assertTrue(self.result["may_have_changed"])
+        self.assertNotIn("diagnostics", self.result)
+
+    def test_empty_scope_still_reports_health_after_verified_restoration(self):
+        self.data.GetFeatureScopeBodiesCount = 0
+        with self.assertRaisesRegex(ValueError, "explicitly scoped"):
+            self.run_check()
+        self.assertFalse(self.result["ok"])
+        self.assertFalse(self.result["loft_scope"]["identity_verified"])
+        self.assertTrue(self.result["loft_scope"]["released"])
+        self.assertEqual(self.result["parametric"]["update_stamp"], 12)
+        self.assertFalse(self.result["diagnostics"]["healthy"])
+        self.assertEqual(self.result["cleanup_errors"], [])
+
+    def test_restoration_error_does_not_replace_scope_failure(self):
+        self.data.GetFeatureScopeBodiesCount = 0
+        self.doc.GetBodies2.side_effect = [[self.body], [self.guide]]
+        with self.assertRaisesRegex(ValueError, "explicitly scoped"):
+            self.run_check()
+        self.assertEqual(self.result["cleanup_errors"], ["restoration: restored identity differs"])
+        self.assertNotIn("diagnostics", self.result)
 
     def test_dirty_change_invalidates_result(self):
         with self.assertRaisesRegex(ValueError, "restoration"):
