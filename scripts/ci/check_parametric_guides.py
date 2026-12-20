@@ -245,7 +245,52 @@ def verify_guide_sections(folder):
     samples(read, [1])
 
 
+def verify_loft_failures(folder):
+    source = "cdace363c63a9367297f1c5c2c7ba2a0b86f343a167eac7948a3ac391b82ad95"
+    runs = {}
+    for name, digest in (
+        ("emptyloft01", "0bbb87fc7fe418dbe5642950806f6d0d3c18642768501b23ede18d4c9e7a587f"),
+        ("missloft01", "7a6b6ac321ae19b35176ab141583948d154a0fe4dd70f46e2039d1cadc69a326"),
+        ("restoreloft01", "2890e30a1457551f12189fc52c570af9b8aa1949bf93b7eeeaec94cc06960341"),
+    ):
+        _, run = records(folder, name, digest, 0)
+        require(one(run, "business") and run[-1] == {"complete": True} and
+                one(run, "closed") == source_hash(run) == source, "loft copy changed")
+        require(one(run, "diag")["diagnostics"]["healthy"], "initial loft health")
+        validate_operation_result("document.diagnose", one(run, "after"))
+        runs[name] = run
+    empty, miss, restore = runs["emptyloft01"], runs["missloft01"], runs["restoreloft01"]
+    def scope_count(run):
+        return one([e for e in run if "explicit" in e and "count" in e], "count")
+
+    require(one(empty, "after_set") == 0 and one(empty, "modify") is False
+            and one(empty, "force") and one(empty, "accessed") and scope_count(empty) == 1
+            and one(empty, "after")["diagnostics"]["healthy"], "empty scope was not committed")
+    require(one(miss, "force") is False and one(miss, "accessed") and scope_count(miss) == 1,
+            "missing intersection control")
+    for run in (miss, restore):
+        failed = one(run, "after")
+        require(failed["needs_rebuild"] == 0 and not failed["diagnostics"]["healthy"] and
+                [(i["type"], i["code"], i["severity"]) for i in failed["diagnostics"]["issues"]]
+                == [("BlendCut", 1, "error"), ("CirPattern", 1, "error")], "native loft error changed")
+    require([e["typed"] for e in restore if "typed" in e] == [[1, False], [1, False]]
+            and all(i["code_name"] == "swFeatureErrorUnknown"
+                    for i in one(restore, "after")["diagnostics"]["issues"])
+            and scope_count(restore) == 1 and one(restore, "explicit") and not one(restore, "auto")
+            and one(restore, "same") == [1, 1], "scope or feature error mismatch")
+    radii = [e["radius_after"] for e in restore if "radius_after" in e]
+    require(len(radii) == 4 and all(abs(r - expected) < 1e-9 for r, expected in
+            zip(radii, [.0015, .0015, .005, .005])), "loft section radius")
+    recovered = one(restore, "recovered")
+    validate_operation_result("document.diagnose", recovered)
+    require(recovered["diagnostics"]["healthy"] and recovered["needs_rebuild"] == 0 and
+            recovered["parametric"]["features"] == one(restore, "diag")["parametric"]["features"],
+            "loft recovery")
+    samples(restore, [1])
+
+
 def verify(folder):
+    verify_loft_failures(folder)
     verify_guide_sections(folder)
     verify_interval(folder)
     verify_scale(folder)

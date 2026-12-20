@@ -238,12 +238,16 @@ class DocumentCreateResultViewsItem(_DocumentCreateResultViewsItemRequired, tota
     role: Literal['front', 'top', 'left', 'right']
 
 
-class DocumentCreateResultDiagnosticsIssuesItem(TypedDict):
+class _DocumentCreateResultDiagnosticsIssuesItemRequired(TypedDict):
     index: int
     name: str
     type: str
     code: int
     severity: Literal['error', 'warning']
+
+
+class DocumentCreateResultDiagnosticsIssuesItem(_DocumentCreateResultDiagnosticsIssuesItemRequired, total=False):
+    code_name: Literal['swFeatureErrorUnknown', 'swFeatureErrorCutNotIntersectModel']
 
 
 class DocumentCreateResultDiagnostics(TypedDict):

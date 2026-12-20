@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 from uuid import uuid4
 
+from ..feature_errors import FEATURE_ERROR_NAMES
 from ..artifact_content import capture_content
 from ..document_open_modes import validate_open_mode
 from .windows_open_modes import OpenModeError, open_explicit_document
@@ -516,6 +517,7 @@ def _diagnose_features(document: Any, max_features: int, *, observations=None) -
                     "name": str(_com_value(feature, "Name")),
                     "type": str(_com_value(feature, "GetTypeName2")),
                     "code": code,
+                    **({"code_name": FEATURE_ERROR_NAMES[code]} if code in FEATURE_ERROR_NAMES else {}),
                     "severity": "warning" if bool(warning.value) else "error",
                 }
             )

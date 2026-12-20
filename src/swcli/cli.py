@@ -2924,6 +2924,14 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         return
     state = "ok" if payload["ok"] else "failed"
     print(f"SWCLI {payload['action']}: {state}")
+    if payload["action"] == "document.diagnose" and payload.get("diagnostics"):
+        diagnostics = payload["diagnostics"]
+        health = "incomplete" if diagnostics["truncated"] else ("healthy" if diagnostics["healthy"] else "issues")
+        print("Feature scan", health, "scanned", diagnostics["scanned_feature_count"],
+              "issues", diagnostics["issue_count"], "needs_rebuild", payload.get("needs_rebuild"))
+        for issue in diagnostics["issues"]:
+            print(issue["severity"], issue["index"], json.dumps(issue["name"], ensure_ascii=False),
+                  issue["type"], issue["code"], issue.get("code_name", ""))
     if payload["ok"] and payload["action"] == "document.diagnose" and "parametric" in payload:
         frame = payload["parametric"]
         print("Configuration", frame["configuration"], "scope", frame["scope"],

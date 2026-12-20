@@ -3,6 +3,7 @@
 from . import line_constraints, line_length, perpendicular_lines
 from . import circle_position, simple_hole, fillet_radius_contract
 from . import sweep_cut, parametric_edits
+from .feature_errors import FEATURE_ERROR_NAMES
 from copy import deepcopy
 from functools import lru_cache
 import json
@@ -181,6 +182,7 @@ DIAGNOSTICS = _object(
                     "name": STRING,
                     "type": STRING,
                     "code": INTEGER,
+                    "code_name": {"type": "string", "enum": list(FEATURE_ERROR_NAMES.values())},
                     "severity": {"enum": ["error", "warning"]},
                 },
                 ("index", "name", "type", "code", "severity"),
@@ -193,6 +195,12 @@ DIAGNOSTICS = _object(
     },
     ("healthy", "issues", "issue_count", "scanned_feature_count", "truncated", "limit"),
 )
+# Historical replies omit the optional name. If present it must agree with the raw code.
+DIAGNOSTICS["properties"]["issues"]["items"]["allOf"] = [
+    {"if": {"required": ["code_name"], "properties": {"code_name": {"const": name}}},
+     "then": {"properties": {"code": {"const": code}}}}
+    for code, name in FEATURE_ERROR_NAMES.items()
+]
 def _vector(item, length):
     return {"type": "array", "items": item, "minItems": length, "maxItems": length}
 

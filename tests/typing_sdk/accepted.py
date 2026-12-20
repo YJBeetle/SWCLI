@@ -1,6 +1,6 @@
 from pathlib import Path
 from swcli.sdk import Client, FileReceipt, Response, TLSConfig
-from swcli.sdk.models import DocumentInspectResult
+from swcli.sdk.models import DocumentInspectResult, DocumentDiagnoseResult
 
 
 def inspect_design(client: Client) -> int:
@@ -196,3 +196,9 @@ def trim_equation(client: Client, document: str, lease: str, stamp: int) -> None
         configuration="P0B", sketch="3D草图1", segment_id=[1, 2], expected_xyz=xyz, xyz=xyz,
         expected_range=[0, 1], parameter_range=[.25, .75],
         document_id=document, expected_update_stamp=stamp, lease_id=lease)
+
+
+def feature_errors(result: DocumentDiagnoseResult) -> list[str]:
+    if "diagnostics" not in result:
+        return []
+    return [item.get("code_name", str(item["code"])) for item in result["diagnostics"]["issues"]]

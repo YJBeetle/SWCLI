@@ -6,8 +6,9 @@ from jsonschema import Draft202012Validator
 
 from swcli.cli import build_parser, _typed_operation
 from swcli.hosts import windows_parametric as host
+from swcli.hosts.windows_documents import _diagnose_features
 from swcli.operation_schemas import validate_operation_request
-from swcli.result_schemas import _PARAMETRIC
+from swcli.result_schemas import _PARAMETRIC, DIAGNOSTICS
 from swcli.sdk._generated import DocumentOperations
 
 
@@ -30,6 +31,38 @@ class ParametricDiagnosticsTests(unittest.TestCase):
         self.assertIn("宽", str(output.call_args_list))
         with self.assertRaises(ValueError):
             validate_operation_request("document.diagnose", {"parametric": 1})
+
+    def test_named_feature_errors_and_cli(self):
+        from swcli.cli import _print_action_result
+        def feature(code, warning, following):
+            def report(flag):
+                flag.value = warning
+                return code
+            return SimpleNamespace(GetErrorCode2=report, GetNextFeature=following,
+                                   Name="切除放样", GetTypeName2="BlendCut")
+
+        client = SimpleNamespace(VARIANT=lambda vt, value: SimpleNamespace(value=value))
+        modules = {"pythoncom": SimpleNamespace(VT_BYREF=16384, VT_BOOL=11),
+                   "win32com": SimpleNamespace(client=client), "win32com.client": client}
+        doc = SimpleNamespace(FirstFeature=feature(71, False, feature(1, True, feature(9876, False, None))))
+        with patch.dict("sys.modules", modules):
+            report = _diagnose_features(doc, 10)
+            partial = _diagnose_features(doc, 1)
+        self.assertFalse(report["healthy"])
+        self.assertEqual([(r["code"], r.get("code_name"), r["severity"]) for r in report["issues"]],
+                         [(71, "swFeatureErrorCutNotIntersectModel", "error"),
+                          (1, "swFeatureErrorUnknown", "warning"), (9876, None, "error")])
+        check = Draft202012Validator(DIAGNOSTICS)
+        check.validate(report)
+        with patch("builtins.print") as output:
+            _print_action_result(dict(ok=True, action="document.diagnose", needs_rebuild=0,
+                                      diagnostics=partial), False)
+        self.assertIn("incomplete", str(output.call_args_list))
+        self.assertIn("swFeatureErrorCutNotIntersectModel", str(output.call_args_list))
+        report["issues"][0]["code_name"] = "swFeatureErrorUnknown"
+        self.assertFalse(check.is_valid(report))
+        del report["issues"][0]["code_name"]
+        check.validate(report)
 
     def test_sdk(self):
         client = Mock()

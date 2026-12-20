@@ -26,3 +26,17 @@
 首次制样脚本调用不存在的 GetReadOnlyState，在修改前失败。改用 IsOpenedReadOnly 后在新副本完成制样。正式观察的写入任务退出 0，保存错误和警告均为 0。新进程以只读方式打开相同字节副本。原表达式 `"span" = 16` 重开后为 `"span"= 16`，原脚本逐字比较失败，读取任务退出 1。两个 CAD 进程均自然退出 0，保存件和读取副本关闭后 SHA-256 同为 `68ebceb3682dc488ce2b99abd541be0e1cba2d782cc89390fea56deb040ab748`。
 
 用 `PYTHONPATH=src python scripts/ci/check_parametric_diagnostics.py <证据目录>` 复核私有 edit01.zip.evidence 和 read01.zip.evidence。脚本固定两份原件摘要和本例的两种拼写，其余参数化快照逐项一致。产品不改写原文。后续批量写入需重新读取表达式、校验配置与预期旧值，处理失败和恢复，不依赖本例空白差异推断任意表达式等价。
+
+## 放样失败与恢复对照
+
+`document.diagnose` 的普通文本输出分别显示特征扫描状态、已扫描数量、问题数和 `needs_rebuild`。扫描截断时标记 incomplete。诊断调用成功只表示已取得结果，`needs_rebuild=0` 也不能代替检查 `diagnostics.healthy`、`truncated` 和 `issues`。
+
+CLI JSON、SDK 和 MCP 的 `diagnostics.issues[]` 保留原始 code 和 severity。新增的可选 code_name 按 SOLIDWORKS 2025 SP5 装机 swFeatureError_e 标注 1（swFeatureErrorUnknown）和 71（swFeatureErrorCutNotIntersectModel）。其他代码保留数字，不猜测名称。旧结果可不含名称。错误码不能单独证明作用范围丢失。
+
+复用单实体、两个圆截面、单引导线、20 实例阵列的合成件。三个独立副本均未保存。通过 `check_parametric_guides.py` 回放以下归档。
+
+- emptyloft01 在选择访问期间把临时定义的作用实体数清为 0。ModifyDefinition 返回 false，强制重建成功，重新访问定义仍为 1，未能制造持久的空范围。
+- missloft01 将母体两截面半径从 5 mm 缩至 1.5 mm，使母体与切除分离。强制重建返回 false，放样切除和圆周阵列均报 1，作用实体数仍为 1。
+- restoreloft01 重现上述几何冲突。显式调用 IFeature.GetErrorCode2 核对两个原值均为 1，警告标志均为 false，needs_rebuild 为 0。FeatureScope=true、AutoSelect=false，作用范围内唯一实体与回退时实体双向 IsSame 均为 1。恢复两个原半径并强制重建后，特征快照与最初一致，诊断健康，20 个切除面重新通过位置及反例采样。
+
+三次 CAD 与任务均自然退出 0，原件与副本 SHA 不变。尺寸修改及定义访问由独立验证程序经 COM 执行，产品只负责诊断。未复现原齿轮的错误 71，未验证或开启自动改变作用范围。
