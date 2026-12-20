@@ -1,5 +1,5 @@
 """Observe two live parts without switching, saving or registering new faces."""
-from ..sample_comparison import OP, classify, summarize, verdict
+from ..sample_comparison import OP, classify, coverage, summarize, verdict
 from .windows import _com_value, _error
 from .windows_closest_points import sample_faces
 from .windows_feature_inspection import _same, _state
@@ -85,4 +85,6 @@ def compare(context, params):
         result.update({k: v for k, v in params.items() if k not in ("points_mm", "other_points_mm")})
         result.update(ok=True, configuration=left, other_configuration=right, coordinate_system="part-model",
                       forward=forward, reverse=reverse, status=verdict(forward, reverse))
+        if params.get("analyze_coverage"):
+            result["coverage"] = coverage(forward, reverse, params["face_ids"], params["other_face_ids"])
     return result

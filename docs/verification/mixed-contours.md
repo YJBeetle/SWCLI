@@ -350,6 +350,27 @@ def station(t, bulge):
 
 本地记录 sections01 包含 160 个初始点定位结果与 200 个双向比较读数。文件摘要不变，原件与改件的更新戳分别保持 225 和 249，CAD 与任务正常退出。此组单独核对，未纳入上面的三文档重放脚本。
 
+### 识别拆分和未匹配的采样区域
+
+当两侧的面数可能不同，给 `entity compare-samples` 加 `--analyze-coverage`，SDK 或 MCP 传 `analyze_coverage=true`。沿用上面的选择和公差参数。同一请求不能同时开启 `pair_by_index`，因为限制目标会隐藏一对多关系。
+
+结果的 `coverage.forward` 和 `coverage.reverse` 按各侧面列表排列。每行给出 `face_id`、该方向在匹配上限内命中的 `matched_face_ids` 和 `status`。距离超过公差但仍在匹配上限内的采样依然能提供对应线索。请同时检查顶层几何偏差判定和逐面覆盖报告。
+
+| 逐面状态 | 含义 |
+| --- | --- |
+| `one-to-one` | 双向采样各自仅命中对方 |
+| `one-to-many`、`many-to-one` | 单侧的多个点落到对侧不同面，反向也只命中对应原面。提示拆分或合并候选 |
+| `unmatched` | 本面有采样且全部超出匹配上限，对侧没有有效点命中本面 |
+| `unknown` | 无采样、存在歧义、仅部分匹配、双向冲突或多对多等，不能确定对应 |
+
+示例在 10 × 6 × 3 mm 长方体的工作副本上切宽 2 mm、深 1 mm 的横贯槽。对照件只读。原底面取 (−3,0,0) 和 (3,0,0) mm，修改后两块剩余面各取同位置一点。比较时两侧都选底面，匹配上限 0.05 mm，公差 0.005 mm。
+
+- 体积从 180 降至 168 mm³，面数从 6 增至 10。两个 24 mm² 面与原面上的对应点距离均为零，距离判定为 `within`，覆盖报告仍指出一对多和反向多对一。
+- 另选 12 mm² 的槽底并增加 (0,0,1) mm 采样。槽底距原底面 1 mm，返回 `unmatched`，整体为 `unknown`。其余两面的对应关系仍可检查。
+- 原持久引用因拓扑变化返回 `PersistentReferenceTopologyChanged`，不发新映射。采样无法证明原生身份或断言面已删除，不能据此自动迁移编辑目标。
+
+Windows 宿主测量前后对照件更新戳为 265，切槽后的工作件为 269。关闭时放弃切槽，源件和两份副本 SHA-256 一致。用 `python scripts/ci/check_face_coverage.py <证据目录>` 复核。此次使用宿主操作入口，CLI、SDK 和 MCP 参数另做便携测试。
+
 ## 重建后找回指定面
 
 在已保存路径的单实体零件上，给 `entity reference-create` 和 `entity reference-resolve` 增加 `--include-face-map`。两次都要显式指定同一文档和各自的当前更新戳，目标必须为面。SDK 的 `client.entity.reference_create` 与 `reference_resolve` 以及 MCP 的 `execute` 使用 `include_face_map=true`。默认返回结构保持不变。

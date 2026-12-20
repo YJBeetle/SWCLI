@@ -130,6 +130,51 @@ class SampleComparisonTests(MultibodyFixture):
             with self.assertRaises(ValueError):
                 validate_operation_request(OP, params, **self.ctx)
 
+    def test_sampled_split_merge_and_unmatched(self):
+        from swcli.sample_comparison import coverage
+
+        def group(*matches):
+            return {"samples": [dict(source_face_id=a, target_face_id=b, status=status)
+                                for a, b, status in matches]}
+
+        a = group(("a", "x", "within"), ("a", "y", "within"))
+        b = group(("x", "a", "within"), ("y", "a", "within"), ("z", "a", "outside-limit"))
+        report = coverage(a, b, ["a"], ["x", "y", "z"])
+        self.assertEqual(report["forward"], [dict(face_id="a", matched_face_ids=["x", "y"], status="one-to-many")])
+        self.assertEqual([v["status"] for v in report["reverse"]], ["many-to-one", "many-to-one", "unmatched"])
+        self.assertEqual(coverage(b, a, ["x", "y", "z"], ["a"])["forward"], report["reverse"])
+        for status in ("outside-limit", "off-source", "ambiguous"):
+            b["samples"][1]["status"] = status
+            self.assertEqual(coverage(a, b, ["a"], ["x", "y", "z"])["forward"][0]["status"], "unknown")
+
+    def test_many_to_many_is_not_a_split(self):
+        from swcli.sample_comparison import coverage
+
+        def all_links(left, right):
+            return dict(samples=[dict(source_face_id=a, target_face_id=b, status="within")
+                                 for a in left for b in right])
+        left, right = ["a", "b"], ["x", "y"]
+        r = coverage(all_links(left, right), all_links(right, left), left, right)
+        self.assertTrue(all(row["status"] == "unknown" for row in r["forward"] + r["reverse"]))
+
+    def test_coverage_request_and_result(self):
+        p = dict(self.params, analyze_coverage=True)
+        with self.assertRaises(ValueError):
+            validate_operation_request(OP, dict(p, pair_by_index=True), **self.ctx)
+        r = self.run_case(analyze_coverage=True)
+        self.assertEqual([v["status"] for v in r["coverage"]["forward"]], ["one-to-one"] * 2)
+        self.assertEqual(r["status"], "exceeded")
+        bad = deepcopy(r)
+        bad["coverage"]["forward"][0]["status"] = "one-to-many"
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, bad)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, dict(r, analyze_coverage=False))
+        limited = self.run_case(analyze_coverage=True, match_limit_mm=.9)
+        self.assertEqual(limited["coverage"]["forward"][0]["status"], "unmatched")
+        missing = self.run_case(analyze_coverage=True, points_mm=[[0, 0, 0]])
+        self.assertEqual(missing["coverage"]["forward"][1]["status"], "unknown")
+
     def test_clients(self):
         import json
         p = self.params
@@ -142,6 +187,9 @@ class SampleComparisonTests(MultibodyFixture):
                 args.extend(["--" + key.replace("_", "-") + "face-id", face])
         self.assertEqual(_typed_operation(build_parser().parse_args(args + ["--json"])),
                          (OP, p, True, *self.ctx.values(), None))
+        self.assertEqual(_typed_operation(build_parser().parse_args(args + ["--analyze-coverage", "--json"])),
+                         (OP, dict(p, analyze_coverage=True), True, *self.ctx.values(), None))
+        unpaired = p
         p = dict(p, pair_by_index=True)
         self.assertEqual(_typed_operation(build_parser().parse_args(args + ["--json", "--pair-by-index"])),
                          (OP, p, True, *self.ctx.values(), None))
@@ -155,3 +203,13 @@ class SampleComparisonTests(MultibodyFixture):
         for transport in (sdk, mcp):
             self.assertEqual(transport.call_args.args, (OP, p))
             self.assertEqual(transport.call_args.kwargs["expected_update_stamp"], 12)
+
+        p = dict(unpaired, analyze_coverage=True)
+        response["result"] = self.run_case(analyze_coverage=True)
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=response) as sdk, \
+             mock.patch("swcli.mcp.call_daemon", return_value=response) as mcp:
+            Client(session_id="reader").entity.compare_samples(**p, **self.ctx, request_id="diff")
+            DaemonBridge(session_id="reader").call("execute", dict(operation=OP, parameters=p,
+                                                                    request_id="diff", **self.ctx))
+        for transport in (sdk, mcp):
+            self.assertEqual(transport.call_args.args, (OP, p))

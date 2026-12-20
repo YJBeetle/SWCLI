@@ -8093,6 +8093,7 @@ class _EntityCompareSamplesParametersRequired(TypedDict):
 
 class EntityCompareSamplesParameters(_EntityCompareSamplesParametersRequired, total=False):
     pair_by_index: bool
+    analyze_coverage: bool
 
 
 class EntityCompareSamplesResultForwardSamplesItem(TypedDict):
@@ -8119,6 +8120,17 @@ class EntityCompareSamplesResultForward(_EntityCompareSamplesResultForwardRequir
     peak_index: int
 
 
+class EntityCompareSamplesResultCoverageForwardItem(TypedDict):
+    face_id: str
+    matched_face_ids: List[str]
+    status: Literal['one-to-one', 'one-to-many', 'many-to-one', 'unmatched', 'unknown']
+
+
+class EntityCompareSamplesResultCoverage(TypedDict):
+    forward: List[EntityCompareSamplesResultCoverageForwardItem]
+    reverse: List[EntityCompareSamplesResultCoverageForwardItem]
+
+
 class _EntityCompareSamplesResultRequired(TypedDict):
     ok: bool
     action: Literal['entity.compare-samples']
@@ -8142,6 +8154,8 @@ class EntityCompareSamplesResult(_EntityCompareSamplesResultRequired, total=Fals
     reverse: EntityCompareSamplesResultForward
     status: Literal['unknown', 'exceeded', 'within']
     pair_by_index: bool
+    analyze_coverage: bool
+    coverage: EntityCompareSamplesResultCoverage
 
 
 class FeatureRevolveCutParameters(TypedDict):

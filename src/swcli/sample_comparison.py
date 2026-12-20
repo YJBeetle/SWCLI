@@ -27,10 +27,18 @@ PARAMETERS = {
 
 
 PAIRING = {"pair_by_index": {"type": "boolean"}}
+COVERAGE_OPTION = {"analyze_coverage": {"type": "boolean"}}
+LINKS = _array(_object({
+    "face_id": FACE, "matched_face_ids": _array(FACE, 0),
+    "status": {"enum": ["one-to-one", "one-to-many", "many-to-one", "unmatched", "unknown"]},
+}))
+COVERAGE = {"coverage": _object({"forward": LINKS, "reverse": LINKS})}
 
 
 def validate_request(params, document_id, stamp):
     if params.get("pair_by_index"):
+        if params.get("analyze_coverage"):
+            raise ValueError("coverage requires unrestricted target search")
         if len(params["face_ids"]) != len(params["other_face_ids"]):
             raise ValueError("paired comparison requires equal face counts")
     if (type(document_id) is not str or not re.fullmatch(DOC["pattern"], document_id)
@@ -90,9 +98,53 @@ def verdict(forward, reverse):
     return "unknown" if "unknown" in states else "exceeded" if "exceeded" in states else "within"
 
 
+def coverage(forward, reverse, left, right):
+    """Report reciprocal sampled links only. These are not persistent identities."""
+    def observations(section, ids):
+        groups = {token: [] for token in ids}
+        for row in section["samples"]:
+            groups[row["source_face_id"]].append(row)
+        links, outside, incomplete = {}, set(), set()
+        for token, rows in groups.items():
+            links[token] = {r["target_face_id"] for r in rows if r["status"] in ("within", "exceeded")}
+            if rows and all(r["status"] == "outside-limit" for r in rows):
+                outside.add(token)
+            elif not rows or any(r["status"] not in ("within", "exceeded") for r in rows):
+                incomplete.add(token)
+        return links, outside, incomplete
+
+    a, a_out, a_partial = observations(forward, left)
+    b, b_out, b_partial = observations(reverse, right)
+    links = {**a, **b}  # The request requires globally distinct IDs.
+    incoming = {token: set() for token in links}
+    for source, targets in links.items():
+        for target in targets:
+            incoming[target].add(source)
+
+    # Only classify complete reciprocal stars. A partial or conflicting
+    # spoke makes the entire proposed split/merge uncertain.
+    partial = a_partial | b_partial
+    outside = a_out | b_out
+    statuses = {t: "unmatched" if t in outside and not incoming[t] else "unknown" for t in links}
+    for center, spokes in links.items():
+        if not spokes or center in partial or incoming[center] != spokes:
+            continue
+        if any(t in partial or links[t] != {center} or incoming[t] != {center} for t in spokes):
+            continue
+        statuses[center] = "one-to-many" if len(spokes) > 1 else "one-to-one"
+        for t in spokes:
+            statuses[t] = "many-to-one" if len(spokes) > 1 else "one-to-one"
+
+    def describe(source, target):
+        return [dict(face_id=t, matched_face_ids=[x for x in target if x in links[t]], status=statuses[t])
+                for t in source]
+
+    return dict(forward=describe(left, right), reverse=describe(right, left))
+
+
 def validate_result(result):
     if not result["ok"]:
-        if (FIELDS.keys() | PAIRING.keys()) & result.keys():
+        if (FIELDS.keys() | PAIRING.keys() | COVERAGE.keys() | COVERAGE_OPTION.keys()) & result.keys():
             raise ValueError("partial comparison published")
         return
     doc = result["document"]
@@ -121,5 +173,10 @@ def validate_result(result):
                     raise ValueError("inconsistent comparison distance")
             elif section[field] != value:
                 raise ValueError("inconsistent comparison summary")
+    if result.get("analyze_coverage"):
+        if result.get("coverage") != coverage(result["forward"], result["reverse"], left, right):
+            raise ValueError("inconsistent sampled face coverage")
+    elif "coverage" in result:
+        raise ValueError("unexpected coverage")
     if result["status"] != verdict(result["forward"], result["reverse"]):
         raise ValueError("inconsistent comparison verdict")

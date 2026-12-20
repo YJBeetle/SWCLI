@@ -1096,7 +1096,10 @@ def build_parser() -> argparse.ArgumentParser:
         compare_samples.add_argument("--" + prefix + "points-mm", type=_strict_json, required=True)
     compare_samples.add_argument("--tolerance-mm", type=float, required=True)
     compare_samples.add_argument("--match-limit-mm", type=float, required=True)
-    compare_samples.add_argument("--pair-by-index", action="store_true",
+    matching = compare_samples.add_mutually_exclusive_group()
+    matching.add_argument("--analyze-coverage", action="store_true",
+                          help="report reciprocal sampled face links and unmatched faces")
+    matching.add_argument("--pair-by-index", action="store_true",
                                  help="pair the two face ID lists by position instead of searching all targets")
     compare_samples.add_argument("--json", action="store_true", dest="as_json")
     closest = entity_commands.add_parser(
@@ -2233,6 +2236,8 @@ def _typed_operation(
         if args.entity_command == "compare-samples":
             from .sample_comparison import OP, PARAMETERS
             values = {key: getattr(args, key) for key in PARAMETERS}
+            if args.analyze_coverage:
+                values["analyze_coverage"] = True
             if args.pair_by_index:
                 values["pair_by_index"] = True
             return (OP, values, args.as_json,
