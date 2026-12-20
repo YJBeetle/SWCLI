@@ -13,6 +13,15 @@ from .windows_sketches import _unabsorbed_profile
 _DEPTH_TOLERANCE_MM = 1e-6
 
 
+def _blind_boss(manager, depth_mm, reverse, merge):
+    """One solid extrusion, normal to the selected profile, without draft."""
+    return manager.FeatureExtrusion3(
+        True, False, reverse, 0, 0, depth_mm / 1000, 0.0,
+        False, False, False, False, 0.0, 0.0, False, False, False, False,
+        merge, True, True, 0, 0.0, False,
+    )
+
+
 def extrude_sketch_windows_with_handle(
     *,
     app: Any,
@@ -67,31 +76,7 @@ def extrude_sketch_windows_with_handle(
                 "message": "SOLIDWORKS could not select the registered sketch",
             }
             return result, feature
-        feature = _com_value(document, "FeatureManager").FeatureExtrusion3(
-            True,
-            False,
-            reverse,
-            0,
-            0,
-            depth_mm / 1000,
-            0.0,
-            False,
-            False,
-            False,
-            False,
-            0.0,
-            0.0,
-            False,
-            False,
-            False,
-            False,
-            merge,
-            True,
-            True,
-            0,
-            0.0,
-            False,
-        )
+        feature = _blind_boss(_com_value(document, "FeatureManager"), depth_mm, reverse, merge)
         if feature is None:
             result["error"] = {
                 "type": "ExtrusionFailed",
