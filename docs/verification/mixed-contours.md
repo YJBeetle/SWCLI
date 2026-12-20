@@ -371,6 +371,14 @@ def station(t, bulge):
 
 Windows 宿主测量前后对照件更新戳为 265，切槽后的工作件为 269。关闭时放弃切槽，源件和两份副本 SHA-256 一致。用 `python scripts/ci/check_face_coverage.py <证据目录>` 复核。此次使用宿主操作入口，CLI、SDK 和 MCP 参数另做便携测试。
 
+### 切槽保存后在独立进程重开
+
+在 7c1f1925 的 Windows 宿主上用同一源件的新副本重复切槽，保留切槽前的引用。切槽后首次解析旧引用得到 `PersistentReferenceTopologyChanged`，未返回面映射。保存成功，错误和警告均为 0。此时分别为两个共面区域和槽底创建新引用，关闭文档并退出 SOLIDWORKS。
+
+新进程以 resolved、只读方式打开同一路径下的保存件。旧引用仍以相同错误拒绝。三个新引用逐一解析成功，两个区域的面积各约 24 mm²，槽底约 12 mm²。用解析得到的面 ID 与未切槽的对照件做双向采样，仅看两个共面区域时得到 `within` 和一对多对应。加入槽底后，槽底采样点距原面 1 mm，超过 0.05 mm 的匹配上限，返回 `unmatched` 和整体 `unknown`。这组结果不能用于自动重定向旧引用。
+
+两次 CAD 和计划任务均自然退出 0。重开前后文件摘要一致，读取期间保存件更新戳保持 269，未被修改。用 `python scripts/ci/check_split_reopen.py <证据目录>` 核对两份本地原始记录及传递的引用清单。本轮覆盖宿主操作，未重跑三个客户端。
+
 ## 重建后找回指定面
 
 在已保存路径的单实体零件上，给 `entity reference-create` 和 `entity reference-resolve` 增加 `--include-face-map`。两次都要显式指定同一文档和各自的当前更新戳，目标必须为面。SDK 的 `client.entity.reference_create` 与 `reference_resolve` 以及 MCP 的 `execute` 使用 `include_face_map=true`。默认返回结构保持不变。
