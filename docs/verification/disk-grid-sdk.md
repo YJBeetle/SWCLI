@@ -1,6 +1,6 @@
 # 围绕圆盘轴线的四个可编辑通孔
 
-[独立场景](../../scripts/ci/verify_disk_grid_sdk.py)仅完成离线检查。原生合并、尺寸求解和保存重开均待验证。调用端只使用公开 Python SDK。
+[独立场景](../../scripts/ci/verify_disk_grid_sdk.py)已在 winWorkspace 通过原生合并、尺寸求解、保存和新进程只读重开。保存件 SHA-256 为 `7f72b0cc7b889b450d25dc847dab83643cf08085587fedb4d2332ea060c9362a`。两个阶段均自然退出，重开核对后摘要不变。调用端只使用公开 Python SDK。
 
 ## 几何与驱动
 
