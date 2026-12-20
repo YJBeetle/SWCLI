@@ -86,7 +86,7 @@ def result_fields():
     mate["properties"]["alignment"] = {"enum": ["aligned", "anti-aligned"]}
     mate["allOf"].append({
         "if": {"properties": {"alignment": {"const": "anti-aligned"}}},
-        "then": {"properties": {"kind": {"const": "coincident"}}},
+        "then": {"properties": {"kind": {"enum": ["coincident", "concentric"]}}},
     })
     mates = dict(_FIELDS["mates"], items=mate)
     mates["allOf"] = [{
@@ -287,6 +287,11 @@ def validate_result(result):
         if ({end["component_name"] for end in ends} != components or len(components) != 2
                 or any(end["surface_kind"] != _KINDS[mate["kind"]] for end in ends)):
             raise ValueError("mate endpoint instances or surfaces differ")
+        if mate["alignment"] == "anti-aligned" and mate["kind"] == "concentric":
+            if (sources[0]["document"] != sources[1]["document"]
+                    or ends[0]["face_index"] != ends[1]["face_index"]
+                    or [end["component_name"] for end in ends] != [s["component_name"] for s in sources]):
+                raise ValueError("anti-aligned concentric requires the same source cylinder in fixed/floating order")
         key = (mate["kind"], tuple(sorted((end["component_name"], end["face_index"]) for end in ends)))
         if mate["mate_id"] in identities or key in relationships:
             raise ValueError("mate inventory contains an ambiguous identity or relationship")

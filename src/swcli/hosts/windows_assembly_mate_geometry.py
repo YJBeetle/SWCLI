@@ -32,14 +32,27 @@ def separation(components, endpoints, surface):
     return error, parallel
 
 
-def _plane_normal(component, index):
-    local = component["faces"][index]["geometry"]["surface_geometry"]["plane"]["outward_normal"]
+def _assembly_direction(component, local):
     pose = component["transform"]
     return [sum(local[j] * pose[j * 3 + i] for j in range(3)) for i in range(3)]
 
 
+def _plane_normal(component, index):
+    local = component["faces"][index]["geometry"]["surface_geometry"]["plane"]["outward_normal"]
+    return _assembly_direction(component, local)
+
+
 def _dot(left, right):
     return sum(a * b for a, b in zip(left, right))
+
+
+def signed_cylinder_dot(components, indices):
+    """Axis signs are comparable only for two instances of the same source face."""
+    axes = [
+        _assembly_direction(c, c["faces"][i]["geometry"]["surface_geometry"]["cylinder"]["axis_direction"])
+        for c, i in zip(components, indices)
+    ]
+    return _dot(*axes)
 
 
 def opposite_plane_residual(components, indices):

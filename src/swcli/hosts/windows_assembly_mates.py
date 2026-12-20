@@ -12,7 +12,8 @@ from ..assembly_mate_contracts import (
 from .native_trace import native_call
 from .windows import _com_value
 from .windows_assembly_mate_geometry import (
-    LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, opposite_plane_residual, separation, signed_plane_angle,
+    LINEAR_TOLERANCE_MM, PARALLEL_TOLERANCE, opposite_plane_residual, separation, signed_cylinder_dot,
+    signed_plane_angle,
 )
 from .windows_assembly_target_observation import (
     AssemblyTargetCensus, MAX_FACES, OfficialInterfaces, _observe_active_targets, _resolve, document_state, integer, observe_readonly_active_targets,
@@ -301,6 +302,30 @@ class Inventory:
     features: tuple
 
 
+def _verify_reversed_cylinders(app, planned, census, endpoints):
+    """A cylinder's parametrization has no common sign across unrelated faces."""
+    fixed, moving = planned
+    components = census.value["components"]
+    require(same(app, fixed.source, moving.source) and fixed.facts["state"] == moving.facts["state"],
+            "anti-aligned concentric requires two instances of one source part", "UnsupportedAssemblyMateScope")
+    indices = [end["face_index"] for end in endpoints]
+    require(indices[0] == indices[1] and all(
+        [f["index"] for f in c["faces"] if f["geometry"]["surface_kind"] == "cylinder"] == [index]
+        for c, index in zip(components, indices)
+    ), "anti-aligned concentric requires one unambiguous source cylinder", "UnsupportedAssemblyMateScope")
+    left = census.bindings[indices[0]]
+    right = census.bindings[len(components[0]["faces"]) + indices[1]]
+    require(same(app, left.source, right.source)
+            and components[0]["faces"][indices[0]]["geometry"] == components[1]["faces"][indices[1]]["geometry"],
+            "anti-aligned endpoints differ from the same native source cylinder", "MateTargetMismatch")
+    require(all(c["transform"] == item.facts["pose"] for c, item in zip(components, planned)),
+            "component pose changed during cylinder census", "AssemblyMateStale")
+    offset, _ = separation(components, endpoints, "cylinder")
+    dot = signed_cylinder_dot(components, indices)
+    require(offset <= LINEAR_TOLERANCE_MM and abs(1 + dot) <= PARALLEL_TOLERANCE,
+            "anti-aligned cylinder axes are offset or not opposing", "MateSolveFailed")
+
+
 def observe(app, document, *, document_id, expected_update_stamp, writable=False, allow_modified=False,
             configuration_state=None):
     require_active_assembly(app, document, stage=STAGE)
@@ -433,7 +458,7 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
             else:
                 endpoints, alignment = _endpoints(
                     app, mate, anchors, faces, surface, interfaces, check_active, check_returned_owner=False,
-                    allow_anti_aligned=anti_aligned_read and kind == "coincident")
+                    allow_anti_aligned=anti_aligned_read and kind in ("coincident", "concentric"))
             relation = (native_type, alignment, endpoints)
             require(expected[relation] == 0, "authoritative mates have a repeated endpoint relationship")
             expected[relation] += 1
@@ -441,7 +466,9 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
                        alignment="anti-aligned" if alignment == 1 else "aligned", endpoints=[
                            dict(component_name=names[owner], face_index=face, surface_kind=geometry)
                            for owner, face, geometry in endpoints], **definition)
-            if alignment == 1:
+            if alignment == 1 and kind == "concentric":
+                _verify_reversed_cylinders(app, planned, census, row["endpoints"])
+            elif alignment == 1:
                 components = census.value["components"]
                 gap, _ = separation(components, row["endpoints"], "plane")
                 residual = opposite_plane_residual(components, tuple(end[1] for end in endpoints))
@@ -478,7 +505,7 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
             else:
                 endpoints, alignment = _endpoints(
                     app, mate, anchors, faces, surface, interfaces, check_active, check_returned_owner=True,
-                    allow_anti_aligned=anti_aligned_read and kind == "coincident")
+                    allow_anti_aligned=anti_aligned_read and kind in ("coincident", "concentric"))
             relation = (native_type, alignment, endpoints)
             actual[relation] += 1
             require(actual[relation] <= expected[relation], "component mate relationship is unexpected or repeated")
