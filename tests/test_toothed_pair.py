@@ -1,0 +1,29 @@
+"""Tests for the independent synthetic tooth intersection integral."""
+import math
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "scripts/ci"), *sys.path]):
+    from toothed_pair import _width, overlap, profile
+
+
+class ToothedPairTests(unittest.TestCase):
+    def test_distinct_profiles_and_prism_volumes(self):
+        for count, expected in [(20, 602.2726904), (30, 1379.7757151)]:
+            p = profile(count)
+            self.assertEqual(len(p), count*2)
+            self.assertAlmostEqual(sum(x*v-y*u for (x, y), (u, v) in zip(p, p[1:]+p[:1])), expected)
+        with self.assertRaises(ValueError):
+            profile(24)
+
+    def test_split_scanline_and_clipping(self):
+        polygon = [(0,0), (5,0), (5,4), (4,4), (4,1), (2,1), (2,4), (0,4)]
+        self.assertEqual(_width(polygon, (1,4.5), 2), 1.5)
+        self.assertEqual(_width(polygon, (1,4.5), .5), 3.5)
+
+    def test_period_phase_direction_and_separation(self):
+        self.assertAlmostEqual(overlap(0, 3), overlap(18, 3-12))
+        self.assertGreater(abs(overlap(4, 3-8/3)-overlap(4, 3+8/3)), .1)
+        self.assertEqual(overlap(3, 4, (12, 14)), 0)
