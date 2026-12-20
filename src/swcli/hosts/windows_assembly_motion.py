@@ -1,0 +1,82 @@
+"""Internal X24 experiment. Rotate detached solids in assembly coordinates."""
+import math
+from pathlib import Path
+
+from ..assembly_motion import scan
+from . import windows_assembly_pose as pose
+from . import windows_volume_diff as volume
+from .native_trace import native_call
+from .windows import _com_value
+from .windows_assembly_target_observation import require, require_clean_readonly
+from .windows_multibody_references import confirm_census, observe_census
+
+
+def _placed(census, mass, component):
+    # X24 baseline poses have identity rotation and translations in metres.
+    matrix = component.facts["pose"]
+    transform = _com_value(component.native, "Transform2")
+    pose._match(_com_value(transform, "ArrayData"), matrix)
+    params = dict(translation_mm=[1000*x for x in matrix[9:12]])
+    bodies, observations = volume._copies(census, [mass], transform, params)
+    return bodies[0], observations[0]
+
+
+def _sample(app, modeler, census, mass, pair, angle):
+    fixed, anchor = _placed(census, mass, pair[0])
+    moving, initial = _placed(census, mass, pair[1])
+    params = dict(rotation_axis=[1., 0., 0.], angle_deg=angle,
+                  pivot_mm=[0., 2., 17.], translation_mm=[0., 0., 0.])
+    rotation = volume._transform(app, params)
+    moving._FlagAsMethod("ApplyTransform")
+    require(native_call("assembly-motion", "ApplyTransform",
+                        lambda: moving.ApplyTransform(rotation)) is True, "temporary rotation failed")
+    volume._verify(volume._mass(moving, True), initial, params)
+    pieces = volume._intersections(modeler, fixed, moving)
+    volume._verify(volume._mass(fixed, True), anchor)
+    volume._verify(volume._mass(moving, True), initial, params)
+    return [piece["volume_mm3"] for piece in pieces]
+
+
+def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp):
+    """Sample the unmoved two-instance fixture without driving the mate solver."""
+    def state():
+        pose.require_active_assembly(app, document)
+        pose.mates._require_idle_edit(app, document)
+        assembly, source = require_clean_readonly(document), require_clean_readonly(part)
+        require(assembly["update_stamp"] == stamp and source["update_stamp"] == part_stamp,
+                "motion input changed")
+        return assembly, source
+
+    before = state()
+    def instances():
+        pair = pose._pair(app, document, part, Path(before[1]["path"]), part_stamp,
+                          ["cylinder-1", "cylinder-2"], False)
+        for item in pair:
+            pose._cylinder(app, item.native, item.facts["name"])
+        return pair
+
+    pair = instances()
+    refs = pose._check_refs(app, document, pair)
+    census = observe_census(app, part, faces_only=True)
+    require(len(census) == 1, "expected one solid")
+    mass = volume._mass(census[0].body, False)
+    volume._verify(mass, dict(centroid_mm=[0., 0., 5.], volume_mm3=160*math.pi))
+    modeler = _com_value(app, "GetModeler")
+    modeler._FlagAsMethod("CheckInterferenceBetweenTwoBodies")
+
+    def measure(angle):
+        require(state() == before, "motion input drift")
+        return _sample(app, modeler, census, mass, pair, angle)
+
+    try:
+        return scan(angles_deg, measure, volume_limit_mm3=mass["volume_mm3"])
+    finally:
+        late = instances()
+        pose._check_refs(app, document, late, previous=refs)
+        for old, current in zip(pair, late):
+            require(old.facts == current.facts and pose.mates.same(app, old.native, current.native),
+                    "component changed during motion scan")
+        after = observe_census(app, part, faces_only=True)
+        confirm_census(app, census, after)
+        volume._verify(volume._mass(after[0].body, False), mass)
+        require(state() == before, "motion input drift")

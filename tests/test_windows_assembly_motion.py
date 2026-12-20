@@ -1,0 +1,73 @@
+import math
+from types import SimpleNamespace
+from unittest import TestCase, mock
+
+from swcli.hosts import windows_assembly_motion as motion
+from swcli.hosts.windows_assembly_target_observation import AssemblyTargetObservationError
+from swcli.volume_diff import transform_point
+
+
+class MotionHostTests(TestCase):
+    def setUp(self):
+        self.copies = []
+        self.source = self.body(False)
+        self.source.Copy = mock.Mock(spec=[], side_effect=self.copy)
+        self.census = [SimpleNamespace(body=self.source)]
+        self.pair = []
+        for matrix in (motion.pose._ANCHOR, motion.pose._START):
+            transform = SimpleNamespace(ArrayData=matrix)
+            self.pair.append(SimpleNamespace(native=SimpleNamespace(Transform2=transform),
+                                             facts=dict(pose=matrix)))
+
+    def body(self, temporary):
+        body = SimpleNamespace(IsTemporaryBody=temporary, point=[0., 0., 5.], _FlagAsMethod=lambda _: None)
+        body.GetMassProperties = lambda _: (*[x/1000 for x in body.point], math.pi*160e-9, *([0.]*8))
+
+        def apply(transform):
+            self.assertTrue(temporary)
+            if hasattr(transform, 'ArrayData'):
+                transform = dict(translation_mm=[v*1000 for v in transform.ArrayData[9:12]])
+            body.point = transform_point(transform, body.point)
+            return True
+
+        body.ApplyTransform = mock.Mock(side_effect=apply)
+        return body
+
+    def copy(self):
+        self.copies.append(self.body(True))
+        return self.copies[-1]
+
+    def sample(self, angle):
+        with mock.patch.object(motion.volume, '_transform', side_effect=lambda app, params: params):
+            return motion._sample(None, None, self.census, motion.volume._mass(self.source, False),
+                                  self.pair, angle)
+
+    def test_fresh_pair_per_pose_and_assembly_pivot(self):
+        with mock.patch.object(motion.volume, '_intersections', return_value=[dict(volume_mm3=2.)]):
+            self.assertEqual(self.sample(180), [2.])
+            self.sample(0)
+        self.assertEqual(len(self.copies), 4)
+        for body, center in zip(self.copies, [[0, 0, 0], [0, 4, 4], [0, 0, 0], [0, 0, 30]]):
+            self.assertLess(math.dist(body.point, center), 1e-10)
+        self.source.ApplyTransform.assert_not_called()
+
+    def test_refuse_source_alias_before_transform(self):
+        self.source.Copy.side_effect = lambda: self.source
+        with self.assertRaisesRegex(ValueError, 'temporary'):
+            self.sample(0)
+        self.source.ApplyTransform.assert_not_called()
+
+    def test_pose_drift_before_copy(self):
+        self.pair[0].native.Transform2.ArrayData = motion.pose._START
+        with self.assertRaises(AssemblyTargetObservationError):
+            self.sample(0)
+        self.source.Copy.assert_not_called()
+
+    def test_intersection_must_preserve_operands(self):
+        def disturb(modeler, fixed, moving):
+            fixed.point[0] += 1
+            return []
+
+        with mock.patch.object(motion.volume, '_intersections', side_effect=disturb):
+            with self.assertRaisesRegex(ValueError, 'center of mass'):
+                self.sample(0)

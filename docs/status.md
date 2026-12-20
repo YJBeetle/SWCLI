@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## v0.5.0 · 装配运动分析
+
+[双圆柱临时实体扫描](verification/assembly-motion.md)已完成 Windows 宿主内部验证。正反向扫描共有的 25 个采样点结果一致，组件姿态和文件保持不变。后续补充间隙、传动件与真实配合求解。
+
 ## v0.4.0 · 已有零件编辑需求
 
 [候选版本说明](releases/v0.4.0.md)已整理。变量预览显示新增、移除、净变化及交集体积，装配预览显示变换。准备应用的预览 ID 和移动快照 ID 仅供受信会话使用。完整回归需绑定最终提交，未打标签或发布。
