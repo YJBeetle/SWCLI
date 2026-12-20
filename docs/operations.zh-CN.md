@@ -194,7 +194,7 @@
 
 | 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
 | --- | --- | --- | --- | --- | --- |
-| `feature.chamfer` | 限定 | 必必必 | 指定竖边等距 2 或 2.54 mm，45° | — | — |
+| `feature.chamfer` | 限定 | 必必必 | 指定竖边等距 2 mm 或 2.54 mm / 45°，另支持[轮毂上端外圆](verification/mixed-contours.md#轮毂外圆倒角)等距 2 mm | — | — |
 | `feature.circular-pattern` | 限定 | 必必必 | 指定种子与轴，仅 25°×3、30°×3、45°×2 | — | SDK 25°×3 重开几何 |
 | `feature.cut-extrude` | 限定 | 可可可 | 受支持草图盲切或贯穿，核对母体 | CLI | — |
 | `feature.extrude` | 限定 | 可可可 | 受支持闭合草图的凸台拉伸 | CLI、协议 | — |

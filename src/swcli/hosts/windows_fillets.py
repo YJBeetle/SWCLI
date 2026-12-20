@@ -8,6 +8,7 @@ from itertools import product
 import math
 import sys
 
+from .. import hub_chamfer
 from ..windows_tray import is_wine
 
 from .native_trace import native_call
@@ -165,6 +166,7 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
     result[size_field] = size_mm
     feature = selection = None
     before = None
+    hub = False
     owned_selection = False
 
     def call(name, function):
@@ -208,14 +210,21 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
                _identical(app, matches[0].body, binding.body), "edge identity or owning solid changed")
         if kind == "Chamfer":
             index = next(i for i, item in enumerate(live) if item is matches[0])
-            _check(_chamfer_fixture(observed["edges"], index),
-                   "chamfer requires the verified straight edge on the centered 40 x 30 x 10 mm box")
+            hub = observed["edges"][index]["curve_kind"] == "circle"
+            if hub:
+                from .windows_hub_chamfer import verify_hub
+                _check(size_mm == 2, "hub rim requires equal 2 mm distances")
+                verify_hub(app, document, observed["edges"], live, index)
+            else:
+                _check(_chamfer_fixture(observed["edges"], index),
+                       "chamfer requires the verified straight edge on the centered 40 x 30 x 10 mm box")
         extension = _com_value(document, "Extension")
         _check(capture_verified_reference(app, extension, binding.edge) == binding.reference,
                "target persistent reference changed")
         result["before_volume_mm3"] = _volume(document, "feature-" + operation)
         if kind == "Chamfer":
-            _check(math.isclose(result["before_volume_mm3"], 12000, rel_tol=0, abs_tol=1e-5),
+            _check(math.isclose(result["before_volume_mm3"], hub_chamfer.STOCK_VOLUME_MM3 if hub else 12000,
+                                rel_tol=0, abs_tol=1e-5),
                    "chamfer fixture volume differs")
         data = _com_value(selection, "CreateSelectData")
         mark = 0 if kind == "Chamfer" else 1
@@ -276,7 +285,15 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
         before_volume, after_volume = result["before_volume_mm3"], result["after_volume_mm3"]
         _check(not math.isclose(before_volume, after_volume, rel_tol=1e-12, abs_tol=1e-9),
                f"{operation} did not measurably change solid volume")
-        if kind == "Chamfer":
+        if hub:
+            post, post_handles = observe_part_edges_with_handles(app, document)
+            _check(post["ok"], "incomplete chamfer edge observation")
+            verify_hub(app, document, post["edges"], post_handles)
+            _check(math.isclose(before_volume-after_volume, hub_chamfer.REMOVAL_MM3,
+                                rel_tol=0, abs_tol=hub_chamfer.REMOVAL_TOLERANCE_MM3),
+                   "hub chamfer removal differs")
+            verification["target"] = hub_chamfer.TARGET
+        elif kind == "Chamfer":
             post, _ = observe_part_edges_with_handles(app, document)
             _check(post["ok"] and _chamfer_setbacks(post["edges"], size_mm)
                    and math.isclose(after_volume, 12000 - 5 * size_mm ** 2, rel_tol=0, abs_tol=1e-5),

@@ -1,5 +1,6 @@
 """Contracts for operation results, distinct from transport error envelopes."""
 
+from . import hub_chamfer
 from . import line_constraints, line_length, perpendicular_lines
 from . import circle_position, simple_hole, fillet_radius_contract
 from . import sweep_cut, parametric_edits
@@ -2313,6 +2314,7 @@ def _edge_feature_fields(size_field, shape_fields):
 
 _RESULT_FIELDS["feature.fillet"] = _edge_feature_fields("radius_mm", {"profile": {"const": "circular"}})
 _RESULT_FIELDS["feature.chamfer"] = _edge_feature_fields("distance_mm", {
+    "target": {"const": hub_chamfer.TARGET},
     "angle_deg": {"type": "number", "exclusiveMinimum": 0},
     "second_distance_mm": {"type": "number", "exclusiveMinimum": 0},
 })
@@ -4879,10 +4881,16 @@ def validate_operation_result(name: str, result: Any) -> None:
         distance = result["distance_mm"]
         symmetric = distance == 2
         other_measure = proof["second_distance_mm"] if symmetric else proof["angle_deg"]
+        hub = "target" in proof
+        if hub and not symmetric:
+            raise OperationResultInvalid("feature.chamfer: hub requires equal distances")
+        before = hub_chamfer.STOCK_VOLUME_MM3 if hub else 12000
+        after = result["before_volume_mm3"] - hub_chamfer.REMOVAL_MM3 if hub else before - 5*distance**2
         if (not isclose(proof["distance_mm"], distance, rel_tol=0, abs_tol=1e-9)
                 or not isclose(other_measure, 2 if symmetric else 45, rel_tol=0, abs_tol=1e-8)
-                or not isclose(result["before_volume_mm3"], 12000, rel_tol=0, abs_tol=1e-5)
-                or not isclose(result["after_volume_mm3"], 12000 - 5 * distance ** 2, rel_tol=0, abs_tol=1e-5)):
+                or not isclose(result["before_volume_mm3"], before, rel_tol=0, abs_tol=1e-5)
+                or not isclose(result["after_volume_mm3"], after, rel_tol=0,
+                               abs_tol=hub_chamfer.REMOVAL_TOLERANCE_MM3 if hub else 1e-5)):
             raise OperationResultInvalid("feature.chamfer: inconsistent fixture or definition evidence")
     if name in ("entity.reference-create", "entity.reference-resolve"):
         from .topology_references import validate_reference_result

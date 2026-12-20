@@ -466,10 +466,24 @@ Windows 2025 SP5 首轮退出草图时自动选中了新草图，清理检查拒
 
 ### 外圆边倒角的公开能力缺口
 
-`feature.chamfer` 目前仅接受特定长方体的直边。私有试验在另一件同结构轮毂上选中 z=10 mm 的外圆边，单次插入等距 2 mm 倒角。原生读回两侧距离均为 2 mm，未传播到相切边。外圆边由 (半径 8, z=10) 变为 (8, 8) 和 (6, 10)，其余七条圆边保留。移除体积 92.153371 mm³，与理论值 92.153385 mm³ 四舍五入至小数点后四位相同。此对比限于本次观测。当时新增面报告 `unclassified`，未核验圆锥面参数、保存重开或公开写入。
+`feature.chamfer` 当时仅接受特定长方体的直边。私有试验在另一件同结构轮毂上选中 z=10 mm 的外圆边，单次插入等距 2 mm 倒角。原生读回两侧距离均为 2 mm，未传播到相切边。外圆边由 (半径 8, z=10) 变为 (8, 8) 和 (6, 10)，其余七条圆边保留。移除体积 92.153371 mm³，与理论值 92.153385 mm³ 四舍五入至小数点后四位相同。此对比限于本次观测。当时新增面报告 `unclassified`，未核验圆锥面参数、保存重开或公开写入。
 
 ### 圆锥面读回
 
 `entity.list`、`entity.inspect`、`entity.surfaces` 和 `entity.closest-points` 均可返回 `surface_kind=cone`。按 [ConeParams2](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISurface~ConeParams2.html) 读取 11 个原生数值，输出 `surface_geometry.cone` 下的 `axis_point_mm`、`axis_direction`、`radius_mm`、`half_angle_rad`。保留原生方向与角度符号，不能从支撑面推断裁剪范围。缺项、非有限值、非单位轴、负半径或退化半角均使整组观察失败。
 
 在新建轮毂上的私有等距倒角之后，Windows 宿主实测上述四项读取。参考点为 (2, 1, 10) mm，轴向 +Z，参考半径 6 mm，半角 π/4。两圆边半径 6 和 8 mm，近似面积 124.400722 mm²。限定该面采样 (9, 1, 9) mm，距离小于 0.000001 mm。此轮未保存。
+
+### 轮毂外圆倒角
+
+开发分支的 `feature.chamfer` 增加一种限定目标。完成上节交叉孔后，重新用 `entity.list` 枚举边，选圆心 (2, 1, 10) mm、半径 8 mm 的完整外圆。用真实注册 ID、当前戳和写租约替换示例值。
+
+```sh
+swcli feature chamfer e-abc123 --distance-mm 2 --document d-abc123 --if-update-stamp 156 --lease l-123456789abc --json
+```
+
+仅支持该尺寸和位置的单实体交叉孔轮毂。检查圆边、端面内外环、孔肩和轴线，保留宿主对配置、文档、选择和持久引用的检查。原生质量属性按本样件实测基线 1810.7949771507087 mm³ 核对（绝对差不超过 0.00001 mm³）。倒角移除的三角截面面积为 2 mm²，形心半径为 8−2/3 mm，理论移除体积为 4π(8−2/3) mm³，允许绝对差 0.0001 mm³。该范围只用于此样件。成功回执含 `verification.target=cross-drilled-hub-outer-rim`。原长方体路径不变，尚不支持任意外圆、内孔倒角或修改该倒角宽度。
+
+首轮误判两个孔肩的外法向，写前拒绝。修正后，在新件上拒绝下端外圆和 2.54 mm 宽度，均未尝试倒角。上端等距 2 mm 成功，重建后单实体 11 面，体积 1718.641606 mm³，保存无错误或警告。首次只读验证因脚本误调用字典中断，未重做写入。新进程只读重开同一保存件，复核两圆边、四个平面、六个圆柱面及圆锥面，原件哈希未变。限定圆锥面在半径 6.25、7、7.75 mm 处各取四个正交方向，12 点距离均小于 0.000001 mm，横孔 8 个采样点仍通过。
+
+用 `python scripts/ci/check_hub_chamfer.py <证据目录>` 复核 hubpublic0502 和 hubpublicread0502。Windows 原生验证走宿主操作分发，CLI 子进程、SDK 和 MCP stdio 使用倒角原始结果做本地回放，尚未各自直连 CAD 完成整件。
