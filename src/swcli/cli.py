@@ -1272,7 +1272,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(mirror_parser)
     mirror_parser.add_argument("--json", action="store_true", dest="as_json")
     chamfer_parser = feature_commands.add_parser(
-        "chamfer", help="chamfer the verified box edge or the cross-drilled hub outer top rim (2 mm only)"
+        "chamfer", help="chamfer the verified box edge or an outer rim of a plain cylinder, tube or supported hub (2 mm only)"
     )
     chamfer_parser.add_argument("entity_id")
     chamfer_parser.add_argument("--distance-mm", type=float, required=True)

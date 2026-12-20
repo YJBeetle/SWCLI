@@ -5791,7 +5791,10 @@ class FeatureChamferResultVerification(TypedDict, total=False):
     passed: bool
     distance_mm: float
     edge_count: int
-    target: Literal['cross-drilled-hub-outer-rim']
+    target: Literal['cross-drilled-hub-outer-rim', 'cylinder-outer-rim']
+    outer_radius_mm: float
+    bore_radius_mm: float
+    length_mm: float
     angle_deg: float
     second_distance_mm: float
     tangent_propagation: bool
