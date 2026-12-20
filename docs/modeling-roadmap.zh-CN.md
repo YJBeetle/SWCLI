@@ -59,7 +59,7 @@
 以 [四孔一次拉伸](verification/mixed-contours.md#同图四孔拉伸) 为起点。该样例验证了宿主建模与独立重开，后续[孔距试验](verification/mixed-contours.md#四孔孔距试验)已验证以左下孔为基准的两轴联动，已有孔距可用开发版 [sketch.set-pitch](verification/mixed-contours.md#修改已有四孔孔距) 修改，等径四孔可用 [sketch.dimension-pitch](verification/mixed-contours.md#建立四孔定位和孔距尺寸) 建立定位及孔距驱动。以下是后续计划，沿用已有方程、引导线和阵列回归。
 
 1. **可编辑草图**。开发分支已为闭环直线和圆弧提供[只读元素引用](verification/mixed-contours.md#只读元素引用)，验证了跨草图和重建后拒绝旧 ID。已支持[读取整圆等径关系和直径尺寸](verification/mixed-contours.md#整圆等径与直径尺寸)，开发版 [sketch.link-diameter](verification/mixed-contours.md#整组圆联动改径) 已在宿主验证四孔等径创建、原驱动改径和独立重开。已通过原点和圆心引用核实两轴驱动，宿主改距并独立重开通过。已串联等径、定位和单轴改距。开发版 [sketch.set-grid](verification/mixed-contours.md#四孔联动修改并恢复中心) 已验证中间净距预检、分步恢复中心、定位后改径及独立重开，部分写入有便携负控。下一步验证持续对称约束，再扩展已有草图增删几何、构造线、重合、穿透和其他驱动尺寸。再覆盖纯直线闭环、多个分离外环、实体平面与偏置基准面。用双侧壁、四个开口槽和多级槽检查轮廓选择。
-2. **几何读回**。开发版 [entity.surfaces](verification/mixed-contours.md#按实体读取面参数) 已在双实体件读回平面、圆柱和面积，独立核对四孔孔位与孔径。下一步开放裁剪面批量最近点查询，逐点返回面 ID、距离、法向、UV 或失败原因，注明单位和坐标系。用它独立检查孔位和孔径。网格、通用批处理和装配干涉后续扩展。
+2. **几何读回**。开发版 [entity.surfaces](verification/mixed-contours.md#按实体读取面参数) 已在双实体件读回平面、圆柱和面积，独立核对四孔孔位与孔径。开发版 [entity.closest-points](verification/mixed-contours.md#批量查询裁剪面的最近点) 已验证双实体批量最近点、距离、原生 UV 和并列面数。下一步支持限定候选面、法向和自由曲面采样，明确跨重建引用及失败范围。网格、通用批处理和装配干涉后续扩展。
 3. **方程曲线**。分别验证参数域从 [0, 1] 延伸到 [−0.01, 1] 和 XYZ 表达式结构替换。用四次、十次项改为含一次、四次和十二次项的样例，核对原段、端点、中段、穿透、放样和阵列，保存重开后再核对。
 4. **放样诊断与修复**。先记录原始错误和警告，再读取选择访问前后的作用范围、自动选择状态、实体数量及释放结果。区分空范围、多实体和未知值。显式核验与修改分开，修复须指定目标实体或明确选择自动模式，多实体不得静默扩围。通用创建覆盖有序截面、引导线和放样切除。
 
@@ -77,7 +77,7 @@
 
 | 现有基础 | 当前证据边界 | 待补能力 |
 | --- | --- | --- |
-| `document.measure`、`entity.inspect`、`entity.reference-compare` | 公开测量和引用比对，开发版 `entity.surfaces` 按实体读取面参数。圆角与直孔的 Windows 实现内部使用最近点查询 | 裁剪面批量采样、临时实体运算、区域几何差异 |
+| `document.measure`、`entity.inspect`、`entity.reference-compare` | 公开测量和引用比对，开发版 `entity.surfaces` 按实体读取面参数。圆角与直孔的 Windows 实现内部使用最近点查询 | 限定受保护面的批量采样、临时实体运算、区域几何差异 |
 | `feature.loft`、`document.verify-loft-scope`、`feature.circular-pattern`、`feature.set-fillet-radius` | 特定截面、作用范围、阵列组合和单边圆角有各自限制，详见[操作清单](operations.zh-CN.md) | 已有特征的可编辑定义、依赖检查及修改后保护区域复核 |
 | `assembly.pose.preview`、`assembly.pose.move`、`assembly.mates.list` | 有限姿态和配合操作，尚不能据此判断整段运动是否干涉 | 分开验证临时实体运动和真实配合求解 |
 

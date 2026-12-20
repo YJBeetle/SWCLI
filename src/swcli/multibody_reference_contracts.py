@@ -180,3 +180,36 @@ def validate_result(name, result):
             for kind in ("faces", "edges"):
                 if sorted(row[kind]) != list(range(len(bodies[row["body"]][kind]))):
                     raise ValueError("member correspondence is not a complete bijection")
+
+
+def closest_fields():
+    xyz = _array({"type": "number"}, 3, 3)
+    sample = _object({
+        "input_mm": _array({"type": "number", "minimum": -1e6, "maximum": 1e6}, 3, 3),
+        "point_mm": xyz, "distance_mm": {"type": "number", "minimum": 0},
+        "uv_native": _array({"type": "number"}, 2, 2),
+        "body_index": {"type": "integer", "minimum": 0, "maximum": MAX_BODIES - 1},
+        "face_index": {"type": "integer", "minimum": 0, "maximum": MAX_MEMBERS - 1},
+        "tied_faces": {"type": "integer", "minimum": 1, "maximum": MAX_MEMBERS},
+    })
+    fields, _ = surface_fields()
+    fields.update(samples=_array(sample, 1, 32), coordinate_system={"const": "part-model"},
+                  distance_kind={"const": "unsigned"})
+    return fields, ("document", *fields)
+
+
+def validate_closest(result):
+    import math
+
+    if not result["ok"]:
+        if "samples" in result:
+            raise ValueError("failed query exposed partial samples")
+        return
+    for row in result["samples"]:
+        i, j = row["body_index"], row["face_index"]
+        if (type(i) is not int or type(j) is not int or i >= len(result["bodies"])
+                or j >= len(result["bodies"][i]["faces"]) or row["tied_faces"] > result["face_count"]):
+            raise ValueError("invalid closest face reference")
+        if not math.isclose(math.dist(row["input_mm"], row["point_mm"]), row["distance_mm"],
+                            rel_tol=1e-12, abs_tol=1e-10):
+            raise ValueError("inconsistent point distance")

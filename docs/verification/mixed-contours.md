@@ -226,3 +226,42 @@ SDK 使用 `client.entity.surfaces(document_id=doc, expected_update_stamp=stamp)
 在独立 Windows 宿主上只读打开上节保存件的副本。P0B 配置共 18 个面，另一实体为 6 个平面，板件为 7 个平面和 5 个圆柱面。按轴向、半径、位置和面积核对，四个孔壁半径 2 mm，轴线与 XY 平面的交点为 (35,35)、(35,41)、(44,35)、(44,41) mm，孔距 9 × 6 mm。另一个半径 5 mm 的圆柱面属于外轮廓。不能仅按圆柱面数量推断孔数。
 
 更新戳保持 299，未修改，源和副本摘要不变，CAD 与任务退出 0。原生验证经宿主操作分派，CLI、SDK 和 MCP 的请求另做便携测试。用 `scripts/ci/check_part_surfaces.py` 回放归档。
+
+## 批量查询裁剪面的最近点
+
+开发版 `entity.closest-points` 在同一零件配置下复用上节的实体面清单。每批 1 至 32 个 XYZ 点，按输入顺序返回，重复点保留。坐标系为零件模型，单位 mm，每个坐标绝对值不超过 1,000,000。跨批采样建议显式指定同一文档和更新戳。
+
+```sh
+swcli --session modeler entity closest-points --document "$DOC" --if-update-stamp "$STAMP" \
+  --points-mm '[[36,35,5],[36,35,11],[52,28,12]]' --json
+```
+
+```python
+result = client.entity.closest_points(
+    document_id=doc, expected_update_stamp=stamp,
+    points_mm=[[36., 35., 5.], [36., 35., 11.], [52., 28., 12.]],
+).require_result()
+for sample in result["samples"]:
+    face = result["bodies"][sample["body_index"]]["faces"][sample["face_index"]]
+    print(sample["point_mm"], sample["distance_mm"], sample["tied_faces"], face["surface_kind"])
+```
+
+MCP 使用 `execute`，操作名为 `entity.closest-points`，业务参数为 `{"points_mm":[[36,35,5]]}`。所有入口共享如下语义。
+
+- 每个面只绑定一次 IFace2，针对每个输入点调用每个面的 GetClosestPointOn。候选读取失败时整批失败，不返回部分测量。一次请求内的原生最近点调用次数为采样点数乘以面数。
+- `distance_mm` 为输入点与最近点的无符号欧氏距离，不推断内外、穿透深度或侧隙。`uv_native` 保留所选面的原生参数，不能统一按 mm 解释。
+- 两个索引均从 0 开始，只在本次回执内有效。返回距离最小的一个候选，精确等距时取当前枚举顺序靠前者。`tied_faces` 包含与最小距离之差不超过 0.0000001 mm 的所有候选面，包含所选面。它不统计同一面上的多个解，也不保证重开后仍选到同一面。
+
+### Windows 宿主验证
+
+复用上节双实体件的同字节副本，通过公开操作分派一次读取 6 点，包含重复首点。CLI、SDK 和 MCP 参数由便携测试覆盖。独立只读重开前后文件摘要不变，更新戳保持 299，CAD 和任务自然退出 0。用 `scripts/ci/check_closest_points.py` 回放。
+
+| 位置 | 输入 mm | 最近点 mm | 距离 mm | 并列面数 |
+| --- | --- | --- | ---: | ---: |
+| 孔内 | (36,35,5) | (37,35,5) | 1 | 1 |
+| 孔口上方 | (36,35,11) | (37,35,10) | √2 | 2 |
+| 板外角 | (52,28,12) | (50,30,10) | √12 | 3 |
+| 另一实体上方 | (0,0,4) | (0,0,3) | 1 | 1 |
+| 板面上方 | (39,38,11) | (39,38,10) | 1 | 1 |
+
+孔口上方的点投到无限平面会落在孔内，实测最近点位于孔口边缘。该样例覆盖平面和圆柱面，尚未验证自由曲面和周期接缝。

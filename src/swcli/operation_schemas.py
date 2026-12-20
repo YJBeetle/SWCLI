@@ -1515,6 +1515,15 @@ OPERATION_CATALOG.update({
                     "no sheet bodies, up to 64 faces total). Plane and cylinder parameters describe "
                     "untrimmed surfaces. Array positions are local to this result. No edit handles.",
     ),
+    "entity.closest-points": _operation(
+        "entity.closest-points",
+        {"points_mm": {"type": "array", "minItems": 1, "maxItems": 32,
+                       "items": {"type": "array", "minItems": 3, "maxItems": 3,
+                                 "items": _number(minimum=-1e6, maximum=1e6)}}},
+        required=("points_mm",), **_DOCUMENT_READ_CONTEXT,
+        description="Query 1-32 part-model XYZ points in mm against all solid faces (1-4 solids, "
+                    "64 faces total). Unsigned distances, native UV and zero-based indices in this response only.",
+    ),
 })
 
 from . import revcut

@@ -11,18 +11,23 @@ from .windows_entity_geometry import _numbers
 IFACE2_IID = "{4A8BA4D8-DA25-4B75-8E2D-4922B74D81ED}"
 
 
-def closest_point(face, point, evidence):
+def bind_closest_point(face, evidence, stage="simple-hole-face"):
     import pythoncom
     from pywintypes import IID
     from win32com.client.dynamic import DumbDispatch
 
-    raw = native_call("simple-hole-face", "QueryInterface(IFace2)", lambda:
+    raw = native_call(stage, "QueryInterface(IFace2)", lambda:
                      DumbDispatch(face)._oleobj_.QueryInterface(IID(IFACE2_IID), pythoncom.IID_IDispatch))
     require(raw is not None, "IFace2 QueryInterface unavailable")
     evidence["face_query_interface"] = True
     native_face = DumbDispatch(raw)
     native_face._FlagAsMethod("GetClosestPointOn")
     evidence["closest_point_method_dispatch"] = True
+    return native_face
+
+
+def closest_point(face, point, evidence):
+    native_face = bind_closest_point(face, evidence)
     values = native_call("simple-hole-face", "IFace2.GetClosestPointOn", lambda: native_face.GetClosestPointOn(*point))
     # Actual r4 return: (X,Y,Z,U,V). UV is parametric, not another XYZ or mm.
     values = _numbers(values, 5, "IFace2 closest point XYZ(m)/UV(native)")

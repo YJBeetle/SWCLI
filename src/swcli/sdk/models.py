@@ -7934,6 +7934,39 @@ class EntitySurfacesResult(_EntitySurfacesResultRequired, total=False):
     observation: FeatureListResultObservation
 
 
+class EntityClosestPointsParameters(TypedDict):
+    points_mm: List[List[float]]
+
+
+class EntityClosestPointsResultSamplesItem(TypedDict):
+    input_mm: List[float]
+    point_mm: List[float]
+    distance_mm: float
+    uv_native: List[float]
+    body_index: int
+    face_index: int
+    tied_faces: int
+
+
+class _EntityClosestPointsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['entity.closest-points']
+
+
+class EntityClosestPointsResult(_EntityClosestPointsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    bodies: List[EntitySurfacesResultBodiesItem]
+    body_count: int
+    face_count: int
+    observation: FeatureListResultObservation
+    samples: List[EntityClosestPointsResultSamplesItem]
+    coordinate_system: Literal['part-model']
+    distance_kind: Literal['unsigned']
+
+
 class FeatureRevolveCutParameters(TypedDict):
     sketch_id: str
     expected_profile_mm: List[float]

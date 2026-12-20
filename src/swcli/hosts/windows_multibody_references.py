@@ -145,9 +145,9 @@ def describe_census(census):
              "edges": [observe_edge_geometry(edge) for edge in row.edges]} for row in census]
 
 
-def observe_surfaces(app, document):
+def observe_surfaces(app, document, *, points=None):
     """Read the current configuration only. No persistent IDs or edge traversal."""
-    result = {"ok": False, "action": "entity.surfaces"}
+    result = {"ok": False, "action": "entity.surfaces" if points is None else "entity.closest-points"}
     before = None
     try:
         before, edit, foreground = _state(app, document)
@@ -156,6 +156,9 @@ def observe_surfaces(app, document):
             raise PersistentReferenceUnsupportedScope("a part outside sketch edit is required")
         census = observe_census(app, document, faces_only=True)
         bodies = [{"faces": [_geometry(face) for face in row.faces]} for row in census]
+        if points is not None:
+            from .windows_closest_points import sample_faces
+            samples = sample_faces(census, points)
         confirm_census(app, census, observe_census(app, document, faces_only=True))
     except Exception as exc:
         result["error"] = _error(exc)
@@ -176,4 +179,6 @@ def observe_surfaces(app, document):
     if "error" not in result:
         result.update(ok=True, bodies=bodies, body_count=len(bodies),
                       face_count=sum(len(row.faces) for row in census))
+        if points is not None:
+            result.update(samples=samples, coordinate_system="part-model", distance_kind="unsigned")
     return result

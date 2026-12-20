@@ -1073,6 +1073,9 @@ def build_parser() -> argparse.ArgumentParser:
         "entity", help="observe bounded part geometry and topology references"
     )
     entity_commands = entity_parser.add_subparsers(dest="entity_command", required=True)
+    closest = entity_commands.add_parser(
+        "closest-points", help="nearest solid face points for part-model coordinates")
+    closest.add_argument("--points-mm", type=_strict_json, required=True, help="JSON array of XYZ triples in mm")
     entity_surfaces = entity_commands.add_parser(
         "surfaces", help="read face areas and analytic surfaces grouped by solid in the current configuration")
     entity_list_parser = entity_commands.add_parser(
@@ -1098,7 +1101,7 @@ def build_parser() -> argparse.ArgumentParser:
         reference_input = command.add_mutually_exclusive_group(required=True)
         reference_input.add_argument("--reference")
         reference_input.add_argument("--reference-file", help="client JSON containing a captured reference")
-    for command in (entity_reference_resolve, entity_reference_compare, entity_reference_snapshot, entity_surfaces):
+    for command in (entity_reference_resolve, entity_reference_compare, entity_reference_snapshot, entity_surfaces, closest):
         add_document_selector(command)
         command.add_argument("--json", action="store_true", dest="as_json")
     for entity_subparser in (entity_list_parser, entity_inspect_parser, entity_reference_create):
@@ -2190,6 +2193,9 @@ def _typed_operation(
             None,
         )
     if args.command == "entity":
+        if args.entity_command == "closest-points":
+            return ("entity.closest-points", {"points_mm": args.points_mm}, args.as_json,
+                    args.document_id, args.expected_update_stamp, None)
         if args.entity_command in ("reference-snapshot", "surfaces"):
             return (f"entity.{args.entity_command}", {}, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
