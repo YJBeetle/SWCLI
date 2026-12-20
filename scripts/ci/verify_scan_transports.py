@@ -67,9 +67,15 @@ def stop_client(process, outcome):
 
 
 def run_cli(endpoint, session, parameters, context, request_id, event):
+    return invoke_cli(endpoint, session, cli_arguments(parameters, context), request_id, event)
+
+
+def invoke_cli(endpoint, session, arguments, request_id, event):
+    """Run a CLI client with the same interpreter and package as the test runner."""
     argv = [*prefix(), "--endpoint", endpoint, "--session", session, "--request-id", request_id,
-            "--request-timeout", str(TIMEOUT), *cli_arguments(parameters, context)]
-    event.update(argv=argv, request_id=request_id)
+            "--request-timeout", str(TIMEOUT), *arguments]
+    event.update(argv=["<lease>" if i and argv[i-1] == "--lease" else arg
+                       for i, arg in enumerate(argv)], request_id=request_id)
     process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     event["pid"] = process.pid
     try:
