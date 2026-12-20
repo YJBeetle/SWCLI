@@ -680,7 +680,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "document.diagnose": _operation(
         "document.diagnose",
-        {"max_features": _integer(minimum=1)},
+        {"max_features": _integer(minimum=1), "parametric": _boolean()},
         **_DOCUMENT_READ_CONTEXT,
     ),
     "document.rebuild": _operation(

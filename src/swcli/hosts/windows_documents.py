@@ -494,7 +494,7 @@ def _inspect_features(document: Any, max_features: int) -> Dict[str, Any]:
     }
 
 
-def _diagnose_features(document: Any, max_features: int) -> Dict[str, Any]:
+def _diagnose_features(document: Any, max_features: int, *, observations=None) -> Dict[str, Any]:
     import pythoncom
     import win32com.client
 
@@ -505,6 +505,9 @@ def _diagnose_features(document: Any, max_features: int) -> Dict[str, Any]:
         warning = win32com.client.VARIANT(
             pythoncom.VT_BYREF | pythoncom.VT_BOOL, False
         )
+        if observations is not None:
+            from .windows_parametric import observe_feature
+            observations.append(observe_feature(feature, scanned))
         code = int(feature.GetErrorCode2(warning))
         if code != 0:
             issues.append(
@@ -1284,7 +1287,7 @@ def close_active_windows_document(
 
 
 def diagnose_active_windows_document(
-    *, max_features: int = 500, app: Any = None, document: Any = None
+    *, parametric: bool = False, max_features: int = 500, app: Any = None, document: Any = None
 ) -> Dict[str, Any]:
     """Report rebuild state and per-feature errors without modifying the model."""
 
@@ -1322,7 +1325,17 @@ def diagnose_active_windows_document(
         extension = _com_value(document, "Extension")
         result["document"] = _describe_document(document)
         result["needs_rebuild"] = int(_com_value(extension, "NeedsRebuild2"))
-        result["diagnostics"] = _diagnose_features(document, max_features)
+        if parametric:
+            from .windows_parametric import state, snapshot
+            if _com_value(document, "GetType") != 1:
+                raise ValueError("parametric diagnostics require a part")
+            before = state(document)
+            features = []
+            diagnostics = _diagnose_features(document, max_features, observations=features)
+            result["parametric"] = snapshot(document, before, features, diagnostics["truncated"])
+            result["diagnostics"] = diagnostics
+        else:
+            result["diagnostics"] = _diagnose_features(document, max_features)
         result["ok"] = True
         return result
     except Exception as exc:

@@ -756,6 +756,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_document_selector(diagnose_parser)
     diagnose_parser.add_argument("--max-features", type=int, default=500)
+    diagnose_parser.add_argument("--parametric", action="store_true",
+                                 help="include part equations, rollback state and 3D equation curves")
     diagnose_parser.add_argument("--json", action="store_true", dest="as_json")
     rebuild_parser = document_commands.add_parser(
         "rebuild", help="rebuild the active SOLIDWORKS document"
@@ -2795,7 +2797,7 @@ def _typed_operation(
         if command == "diagnose":
             return (
                 "document.diagnose",
-                {"max_features": args.max_features},
+                {"max_features": args.max_features, **({"parametric": True} if args.parametric else {})},
                 args.as_json,
                 args.document_id,
                 args.expected_update_stamp,
@@ -2911,6 +2913,16 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         return
     state = "ok" if payload["ok"] else "failed"
     print(f"SWCLI {payload['action']}: {state}")
+    if payload["ok"] and payload["action"] == "document.diagnose" and "parametric" in payload:
+        frame = payload["parametric"]
+        print("Configuration", frame["configuration"], "scope", frame["scope"],
+              "stamp", frame["update_stamp"])
+        for row in frame["equations"]:
+            print("Equation", row["index"], json.dumps(row["expression"], ensure_ascii=False),
+                  "value", row["value"])
+        for feature in frame["features"]:
+            if feature["rolled_back"] or feature["suppressed"] or "equation_curves" in feature:
+                print(json.dumps(feature, ensure_ascii=False))
     if payload["ok"] and payload["action"] == drawing_dimension.PREFLIGHT:
         observation = payload["observation"]
         print(f"{observation['sheet']} / {observation['view']} / {observation['entity_id']}")

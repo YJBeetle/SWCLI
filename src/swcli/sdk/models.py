@@ -2529,6 +2529,47 @@ class DocumentSaveAsResult(_DocumentSaveAsResultRequired, total=False):
 
 class DocumentDiagnoseParameters(TypedDict, total=False):
     max_features: int
+    parametric: bool
+
+
+class DocumentDiagnoseResultParametricEquationsItem(TypedDict):
+    index: int
+    expression: str
+    value: float
+    global_variable: bool
+    configuration_option: int
+
+
+class DocumentDiagnoseResultParametricFeaturesItemEquationCurvesItem(TypedDict):
+    segment_id: List[int]
+    xyz: List[str]
+    parameter_range: List[float]
+    angle_range: bool
+    rotation_and_offsets: List[float]
+    locked: List[bool]
+    endpoints_m: List[List[float]]
+    length_m: float
+
+
+class _DocumentDiagnoseResultParametricFeaturesItemRequired(TypedDict):
+    index: int
+    name: str
+    kind: str
+    rolled_back: bool
+    suppressed: bool
+
+
+class DocumentDiagnoseResultParametricFeaturesItem(_DocumentDiagnoseResultParametricFeaturesItemRequired, total=False):
+    equation_curves: List[DocumentDiagnoseResultParametricFeaturesItemEquationCurvesItem]
+
+
+class DocumentDiagnoseResultParametric(TypedDict):
+    configuration: str
+    update_stamp: int
+    equations: List[DocumentDiagnoseResultParametricEquationsItem]
+    features: List[DocumentDiagnoseResultParametricFeaturesItem]
+    first_rolled_back_index: Union[int, None]
+    scope: Literal['truncated', 'rolled_back', 'tree_end']
 
 
 class _DocumentDiagnoseResultRequired(TypedDict):
@@ -2543,6 +2584,7 @@ class DocumentDiagnoseResult(_DocumentDiagnoseResultRequired, total=False):
     error: DocumentCreateResultError
     needs_rebuild: int
     diagnostics: DocumentCreateResultDiagnostics
+    parametric: DocumentDiagnoseResultParametric
 
 
 class DocumentRebuildParameters(TypedDict, total=False):

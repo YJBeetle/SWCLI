@@ -193,6 +193,34 @@ DIAGNOSTICS = _object(
     },
     ("healthy", "issues", "issue_count", "scanned_feature_count", "truncated", "limit"),
 )
+def _vector(item, length):
+    return {"type": "array", "items": item, "minItems": length, "maxItems": length}
+
+
+_EQUATION_ROW = _object(
+    {"index": INTEGER, "expression": STRING, "value": NUMBER, "global_variable": BOOL,
+     "configuration_option": INTEGER},
+    ("index", "expression", "value", "global_variable", "configuration_option"),
+)
+_CURVE_FIELDS = {
+    "segment_id": _vector(INTEGER, 2), "xyz": _vector(STRING, 3),
+    "parameter_range": _vector(NUMBER, 2), "angle_range": BOOL,
+    "rotation_and_offsets": _vector(NUMBER, 3), "locked": _vector(BOOL, 2),
+    "endpoints_m": _vector(_vector(NUMBER, 3), 2), "length_m": NUMBER,
+}
+_PARAMETRIC_FEATURE = _object(
+    {"index": INTEGER, "name": STRING, "kind": STRING, "rolled_back": BOOL, "suppressed": BOOL,
+     "equation_curves": {"type": "array", "items": _object(_CURVE_FIELDS, tuple(_CURVE_FIELDS))}},
+    ("index", "name", "kind", "rolled_back", "suppressed"),
+)
+_PARAMETRIC = _object(
+    {"configuration": STRING, "update_stamp": INTEGER,
+     "equations": {"type": "array", "items": _EQUATION_ROW},
+     "features": {"type": "array", "items": _PARAMETRIC_FEATURE},
+     "first_rolled_back_index": {"type": ["integer", "null"]},
+     "scope": {"enum": ["truncated", "rolled_back", "tree_end"]}},
+    ("configuration", "update_stamp", "equations", "features", "first_rolled_back_index", "scope"),
+)
 PIXEL_SIZE = _object(
     {"width": INTEGER, "height": INTEGER, "unit": {"const": "pixel"}},
     ("width", "height", "unit"),
@@ -1016,7 +1044,7 @@ _RESULT_FIELDS = {
         ),
     ),
     "document.diagnose": (
-        {"needs_rebuild": INTEGER, "diagnostics": DIAGNOSTICS},
+        {"needs_rebuild": INTEGER, "diagnostics": DIAGNOSTICS, "parametric": _PARAMETRIC},
         ("document", "needs_rebuild", "diagnostics"),
     ),
     "document.rebuild": (

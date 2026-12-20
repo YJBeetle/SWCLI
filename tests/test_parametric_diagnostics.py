@@ -1,0 +1,83 @@
+import unittest
+from unittest.mock import Mock, patch
+from types import SimpleNamespace
+
+from jsonschema import Draft202012Validator
+
+from swcli.cli import build_parser, _typed_operation
+from swcli.hosts import windows_parametric as host
+from swcli.operation_schemas import validate_operation_request
+from swcli.result_schemas import _PARAMETRIC
+from swcli.sdk._generated import DocumentOperations
+
+
+class ParametricDiagnosticsTests(unittest.TestCase):
+    def test_cli_opt_in(self):
+        parser = build_parser()
+        for flags, expected in [([], {}), (["--parametric"], {"parametric": True})]:
+            op, args, *_ = _typed_operation(parser.parse_args(["document", "diagnose", *flags]))
+            self.assertEqual(op, "document.diagnose")
+            self.assertEqual(args, dict(max_features=500, **expected))
+            validate_operation_request(op, args)
+
+    def test_text_output_and_wrong_flag_type(self):
+        from swcli.cli import _print_action_result
+        frame = dict(configuration="A", scope="rolled_back", update_stamp=7,
+                     equations=[dict(index=0, expression='"宽"=12', value=12)], features=[])
+        with patch("builtins.print") as output:
+            _print_action_result(dict(ok=True, action="document.diagnose", parametric=frame), False)
+        self.assertIn("rolled_back", str(output.call_args_list))
+        self.assertIn("宽", str(output.call_args_list))
+        with self.assertRaises(ValueError):
+            validate_operation_request("document.diagnose", {"parametric": 1})
+
+    def test_sdk(self):
+        client = Mock()
+        DocumentOperations(client).diagnose(parametric=True, document_id="d", expected_update_stamp=4)
+        client._execute.assert_called_once_with("document.diagnose", {"parametric": True},
+                                                request_id=None, document_id="d", expected_update_stamp=4)
+
+    def test_rolled_back_and_suppressed_are_distinct(self):
+        for rolled, suppressed in [(True, False), (False, True)]:
+            obj = SimpleNamespace(Name="引导", GetTypeName2="3DProfileFeature",
+                                  IsRolledBack=rolled, IsSuppressed=suppressed)
+            row = host.observe_feature(obj, 0)
+            self.assertNotIn("equation_curves", row)
+            self.assertEqual(row["suppressed"], suppressed)
+            self.assertEqual(row["rolled_back"], rolled)
+
+    def test_unknown_flags_fail(self):
+        with self.assertRaises(ValueError):
+            host.observe_feature(SimpleNamespace(Name="a", GetTypeName2="a", IsRolledBack=None), 0)
+
+    def test_scope_and_stale_state(self):
+        doc = SimpleNamespace(ConfigurationManager=SimpleNamespace(ActiveConfiguration=SimpleNamespace(Name="A")),
+                              GetUpdateStamp=7, GetSaveFlag=False, GetEquationMgr=SimpleNamespace(GetCount=0))
+        before = host.state(doc)
+        row = dict(index=0, name="草图", kind="3DProfileFeature", rolled_back=True, suppressed=False)
+        for items, truncated, scope in [([], False, "tree_end"), ([row], False, "rolled_back"),
+                                        ([row], True, "truncated")]:
+            frame = host.snapshot(doc, before, items, truncated)
+            Draft202012Validator(_PARAMETRIC).validate(frame)
+            self.assertEqual(frame["scope"], scope)
+            self.assertEqual(frame["first_rolled_back_index"], 0 if items else None)
+        for stale in [("B", 7, False), ("A", 8, False), ("A", 7, True)]:
+            with self.assertRaises(ValueError):
+                host.snapshot(doc, stale, [], False)
+
+    def test_spline_endpoints_independent_of_expression_range(self):
+        segment = Mock()
+        segment.GetID = [1, 2]
+        segment.GetLength = .012
+        segment.GetCurve.Evaluate2.side_effect = [(0., 0., 0., 99), (.012, 0., 0., 99)]
+        params = (True, '"宽"*t', "0", "0", 0., 0., False, 0., 0., 0., False, True)
+        with patch.dict("sys.modules", {"pythoncom": Mock()}), patch.object(
+                host, "_outputs", side_effect=[params, (True, 0., 1., False, False)]):
+            curve = host.spline_parameters(segment)
+        self.assertEqual(curve["parameter_range"], [0., 0.])
+        self.assertEqual(curve["endpoints_m"][1], [.012, 0., 0.])
+
+    def test_bad_numeric_readings(self):
+        for value in (True, None, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                host._numbers([value], 1)

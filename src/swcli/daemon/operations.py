@@ -1311,6 +1311,7 @@ def document_diagnose(
     context: OperationContext, values: Dict[str, Any]
 ) -> Dict[str, Any]:
     result = diagnose_active_windows_document(
+        **({"parametric": True} if values.get("parametric") else {}),
         max_features=int(values.get("max_features", 500)),
         app=context.app,
         document=context.entry.document if context.entry is not None else None,
