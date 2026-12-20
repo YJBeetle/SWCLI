@@ -25,6 +25,18 @@ class CycleTests(TestCase):
         self.measure = lambda a: [.000104319] if a % 18 == 0 else []
         self.fault = None
 
+    @staticmethod
+    def witness(sample):
+        angle = sample["angle_deg"]
+        row = dict(angle_deg=angle, distance_mm=None, points_mm=[])
+        if sample["piece_count"]:
+            return dict(row, state="overlap")
+        if angle == 9:
+            return dict(row, state="unknown", stage="fixed", error=dict(type="OffBody", message="invalid"))
+        distance = 0. if angle == 27 else 0.25 if angle in (45, 63) else 1.
+        return dict(row, state="positive_witness" if distance else "zero_witness",
+                    distance_mm=distance, points_mm=[[1, 2, 3], [1, 2, 3 + distance]])
+
     def serve(self, name, params, **context):
         angles = params["angles_deg"]
         placements = [
@@ -47,6 +59,8 @@ class CycleTests(TestCase):
                       follower_ratio=-2/3, follower_phase_deg=follower_phase,
                       document=dict(document_id="d-a00000", title="pair", path="pair.SLDASM",
                                     type=2, modified=False, update_stamp=7, current=True, active=True))
+        if params.get("observe_distance"):
+            result["distance_observations"] = [self.witness(row) for row in sampled["samples"]]
         raw = dict(request_id=context["request_id"], success=True, result=result,
                    duration_ms=1, api_version="swcli/v1")
         if self.fault and angles[0] > 0:
@@ -66,6 +80,63 @@ class CycleTests(TestCase):
         result["hit_runs"][30]["exit_deg"] = None
         with self.assertRaisesRegex(ValueError, "transition"):
             verify(self.replies, result)
+
+    def test_distance_join_and_first_minimum(self):
+        progress = []
+        self.binding["driver_gear"]["phase_deg"] = 4.5
+        result = self.cycle(observe_distance=True, adaptive_depth=1, on_progress=progress.append)
+        rows = result["distance_observations"]
+        self.assertTrue(all(raw["result"]["observe_distance"] for raw in self.replies))
+        self.assertEqual([r["angle_deg"] for r in rows], [r["angle_deg"] for r in result["samples"]])
+        self.assertEqual(rows, [r for event in progress if event["stage"] == "verified"
+                                for r in event["distance_observations"]])
+        self.assertEqual({r["state"] for r in rows}, {"unknown", "overlap", "zero_witness", "positive_witness"})
+        i = next(i for i, r in enumerate(rows) if r["angle_deg"] == 45)
+        self.assertEqual(result["minimum_positive_witness"], dict(
+            sample_index=i, travel_deg=45., driver_deg=49.5, follower_deg=-30., distance_mm=.25,
+            points_mm=[[1, 2, 3], [1, 2, 3.25]]))
+        self.assertFalse(result["continuous_clearance_verified"])
+
+    def test_no_positive_witness_and_legacy_mode(self):
+        self.measure = lambda angle: [1.]
+        result = self.cycle(observe_distance=True)
+        self.assertIsNone(result["minimum_positive_witness"])
+        self.assertEqual(result["samples"][1]["overlap_mm3"], 1.)
+        self.assertIsNone(result["distance_observations"][1]["distance_mm"])
+        old = self.cycle(observe_distance=False)
+        self.assertNotIn("distance_observations", old)
+        self.assertNotIn("minimum_positive_witness", old)
+        self.assertNotIn("observe_distance", self.replies[-1]["result"])
+
+    def test_distance_seam_and_periodic_closure(self):
+        self.measure = lambda angle: []
+        for index in (0, -1):
+            for value in (0., 2.):
+                def fault(raw):
+                    raw["result"]["distance_observations"][index].update(
+                        state="positive_witness" if value else "zero_witness", distance_mm=value,
+                        points_mm=[[0, 0, 0], [0, 0, value]])
+                self.fault = fault
+                with self.assertRaisesRegex(ValueError, "inconsistent distance"):
+                    self.cycle(observe_distance=True)
+        self.fault = lambda raw: raw["result"]["distance_observations"][0].update(
+            points_mm=[[0, 0, 0], [0, 0, 1]])
+        self.assertEqual(self.cycle(observe_distance=True)["distance_observations"][60]["points_mm"][0],
+                         [1, 2, 3])
+
+    def test_distance_preflight_and_bound_segments(self):
+        with self.assertRaises(ValueError):
+            self.cycle(observe_distance=1)
+        self.assertEqual(self.replies, [])
+        for fault in (
+            lambda r: r["result"].pop("distance_observations"),
+            lambda r: r["result"]["distance_observations"][1].update(angle_deg=12),
+            lambda r: r["result"]["distance_observations"][1].update(distance_mm=34),
+            lambda r: (r["result"].pop("observe_distance"), r["result"].pop("distance_observations")),
+        ):
+            self.fault = fault
+            with self.assertRaises(ProtocolError):
+                self.cycle(observe_distance=True)
 
     def test_offset_comparison(self):
         from swcli.sdk.gear_offsets import scan_gear_offsets
