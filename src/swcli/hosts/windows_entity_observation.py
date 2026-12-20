@@ -111,6 +111,12 @@ def _geometry(face: Any) -> Dict[str, Any]:
     if not math.isfinite(area_mm2):
         raise EntityObservationUnavailable("native face area conversion overflowed")
     kind = "plane" if plane else "cylinder" if cylinder else "unclassified"
+    if kind == "unclassified":
+        cone = _com_value(surface, "IsCone")
+        if not isinstance(cone, bool):
+            raise EntityObservationUnavailable("native cone classification is unreadable")
+        if cone:
+            kind = "cone"
     return {
         "kind": "face",
         "surface_kind": kind,

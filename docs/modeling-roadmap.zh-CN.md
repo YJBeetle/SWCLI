@@ -68,7 +68,7 @@
 
 #### 下一里程碑 · 只用公开操作建成可编辑轮毂
 
-[双端沉孔](verification/mixed-contours.md#双端沉孔)已接入 `sketch.circle-on-face`。Windows 宿主在同一零件两端按注册面建圆并定深切除，独立重开后核对孔肩、轴线和体积。[横向交叉孔](verification/mixed-contours.md#横向交叉孔)已用公开操作完成双向切除、保存与独立只读重开。圆边倒角仅在私有试验中完成，下一步核验圆锥面并补公开入口。
+[双端沉孔](verification/mixed-contours.md#双端沉孔)已接入 `sketch.circle-on-face`。Windows 宿主在同一零件两端按注册面建圆并定深切除，独立重开后核对孔肩、轴线和体积。[横向交叉孔](verification/mixed-contours.md#横向交叉孔)已用公开操作完成双向切除、保存与独立只读重开。圆锥面已能通过实体接口读取，圆边倒角仍待接入公开写入。
 
 以 [四孔一次拉伸](verification/mixed-contours.md#同图四孔拉伸) 为起点。该样例验证了宿主建模与独立重开，后续[孔距试验](verification/mixed-contours.md#四孔孔距试验)已验证以左下孔为基准的两轴联动，已有孔距可用开发版 [sketch.set-pitch](verification/mixed-contours.md#修改已有四孔孔距) 修改，等径四孔可用 [sketch.dimension-pitch](verification/mixed-contours.md#建立四孔定位和孔距尺寸) 建立定位及孔距驱动。以下是后续计划，沿用已有方程、引导线和阵列回归。
 

@@ -220,7 +220,7 @@ swcli --session modeler entity surfaces --document "$DOC" --if-update-stamp "$ST
 SDK 使用 `client.entity.surfaces(document_id=doc, expected_update_stamp=stamp).require_result()`。MCP 通过 `execute` 调用 `entity.surfaces`，业务参数为空对象，文档 ID 和更新戳作为上下文传入。
 
 - `bodies[].faces[]` 按实体分组。序号只在本次读取中有效，不能用于编辑。需要单实体编辑句柄时使用 `entity.list`。
-- `area_mm2` 是实际面的近似面积。解析参数描述未裁剪的支撑曲面，坐标系为零件模型，坐标和半径单位为 mm。平面返回面上一点、曲面法向和实体外法向。圆柱返回轴上一点、轴方向和半径，轴上点不一定在端面上。其他面保留面积并标为 `unclassified`。
+- `area_mm2` 是实际面的近似面积。解析参数描述未裁剪的支撑曲面，坐标系为零件模型，坐标和半径单位为 mm。平面返回面上一点、曲面法向和实体外法向。圆柱返回轴上一点、轴方向和半径，轴上点不一定在端面上。圆锥返回轴上参考点、轴方向、参考半径和半角（弧度），参考点未必是锥顶。其他面保留面积并标为 `unclassified`。
 - 宿主核对两次枚举的实体、面归属和唯一对应关系，同时检查配置、更新戳、修改标志及前台对象。任一检查失败都不返回部分面集。
 
 在独立 Windows 宿主上只读打开上节保存件的副本。P0B 配置共 18 个面，另一实体为 6 个平面，板件为 7 个平面和 5 个圆柱面。按轴向、半径、位置和面积核对，四个孔壁半径 2 mm，轴线与 XY 平面的交点为 (35,35)、(35,41)、(44,35)、(44,41) mm，孔距 9 × 6 mm。另一个半径 5 mm 的圆柱面属于外轮廓。不能仅按圆柱面数量推断孔数。
@@ -466,4 +466,10 @@ Windows 2025 SP5 首轮退出草图时自动选中了新草图，清理检查拒
 
 ### 外圆边倒角的公开能力缺口
 
-`feature.chamfer` 目前仅接受特定长方体的直边。私有试验在另一件同结构轮毂上选中 z=10 mm 的外圆边，单次插入等距 2 mm 倒角。原生读回两侧距离均为 2 mm，未传播到相切边。外圆边由 (半径 8, z=10) 变为 (8, 8) 和 (6, 10)，其余七条圆边保留。移除体积 92.153371 mm³，与理论值 92.153385 mm³ 四舍五入至小数点后四位相同。此对比限于本次观测。新增面仍报告 `unclassified`，未核验圆锥面参数、保存重开或公开写入。
+`feature.chamfer` 目前仅接受特定长方体的直边。私有试验在另一件同结构轮毂上选中 z=10 mm 的外圆边，单次插入等距 2 mm 倒角。原生读回两侧距离均为 2 mm，未传播到相切边。外圆边由 (半径 8, z=10) 变为 (8, 8) 和 (6, 10)，其余七条圆边保留。移除体积 92.153371 mm³，与理论值 92.153385 mm³ 四舍五入至小数点后四位相同。此对比限于本次观测。当时新增面报告 `unclassified`，未核验圆锥面参数、保存重开或公开写入。
+
+### 圆锥面读回
+
+`entity.list`、`entity.inspect`、`entity.surfaces` 和 `entity.closest-points` 均可返回 `surface_kind=cone`。按 [ConeParams2](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISurface~ConeParams2.html) 读取 11 个原生数值，输出 `surface_geometry.cone` 下的 `axis_point_mm`、`axis_direction`、`radius_mm`、`half_angle_rad`。保留原生方向与角度符号，不能从支撑面推断裁剪范围。缺项、非有限值、非单位轴、负半径或退化半角均使整组观察失败。
+
+在新建轮毂上的私有等距倒角之后，Windows 宿主实测上述四项读取。参考点为 (2, 1, 10) mm，轴向 +Z，参考半径 6 mm，半角 π/4。两圆边半径 6 和 8 mm，近似面积 124.400722 mm²。限定该面采样 (9, 1, 9) mm，距离小于 0.000001 mm。此轮未保存。

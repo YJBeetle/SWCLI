@@ -52,12 +52,12 @@ def _millimeters(value: List[float], member: str) -> List[float]:
 
 
 def observe_surface_geometry(face: Any, surface: Any, kind: str) -> Dict[str, Any]:
-    """Observe calibrated planes/cylinders; explicitly mark other kinds absent.
+    """Observe calibrated planes, cylinders and cones; explicitly mark other kinds absent.
 
     FaceInSurfaceSense true means *opposite* surface/face normals. Cylinder
     axis orientation is not a constant face normal or an inside/outside label.
     """
-    if kind not in ("plane", "cylinder"):
+    if kind not in ("plane", "cylinder", "cone"):
         return {"available": False, "reason": "unsupported-surface-kind"}
     sense = _com_value(face, "FaceInSurfaceSense")
     if not isinstance(sense, bool):
@@ -84,6 +84,17 @@ def observe_surface_geometry(face: Any, surface: Any, kind: str) -> Dict[str, An
             "point_mm": _millimeters(values[3:], "plane point"),
             "surface_normal": normal,
             "outward_normal": outward,
+        }
+    elif kind == "cone":
+        values = _numbers(_com_value(surface, "ConeParams2"), 11, "ConeParams2")
+        radius = _millimeters(values[6:7], "cone reference radius")[0]
+        if radius < 0 or not 0 < abs(values[7]) < math.pi / 2:
+            raise EntityGeometryUnavailable("invalid cone reference radius or half angle")
+        result["cone"] = {
+            "axis_point_mm": _millimeters(values[:3], "cone axis point"),
+            "axis_direction": _direction(values[3:6], "cone axis"),
+            "radius_mm": radius,
+            "half_angle_rad": values[7],
         }
     else:
         values = _numbers(_com_value(surface, "CylinderParams"), 7, "CylinderParams")

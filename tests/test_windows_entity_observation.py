@@ -119,7 +119,7 @@ class EntityObservationTests(unittest.TestCase):
             CylinderParams=(0, 0, 0, 0, 0, 1, 0.003),
         )
         self.faces[2].GetSurface = lambda: SimpleNamespace(
-            IsPlane=False, IsCylinder=False
+            IsPlane=False, IsCylinder=False, IsCone=False
         )
         result, _ = self.read()
         self.assertEqual(
@@ -127,6 +127,24 @@ class EntityObservationTests(unittest.TestCase):
             ["plane", "cylinder", "unclassified"],
         )
         self.assertFalse(result["faces"][2]["surface_geometry"]["available"])
+
+    def test_cone_native_parameters_and_atomic_refusal(self):
+        params = (.002, .001, .010, 0, 0, 1, .006, .7853981633974483, -1, 0, 0)
+        surface = SimpleNamespace(IsPlane=False, IsCylinder=False, IsCone=True, ConeParams2=params)
+        self.faces[-1].GetSurface = lambda: surface
+        result, _ = self.read()
+        cone = result["faces"][-1]
+        self.assertEqual(cone["surface_kind"], "cone")
+        self.assertEqual(cone["surface_geometry"]["cone"], dict(
+            axis_point_mm=[2, 1, 10], axis_direction=[0, 0, 1], radius_mm=6,
+            half_angle_rad=params[7]))
+        for index, bad in ((0, True), (5, 2), (6, -1), (7, 0), (7, 1.6), (10, float("nan"))):
+            surface.ConeParams2 = params[:index] + (bad,) + params[index+1:]
+            self.refused()
+        surface.ConeParams2 = params[:8]
+        self.refused()
+        surface.IsCone = 0
+        self.refused()
 
     def test_bad_analytic_geometry_discards_every_face_and_binding(self):
         self.faces[-1].Normal = (-1, 0, 0)

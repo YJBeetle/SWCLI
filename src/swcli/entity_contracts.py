@@ -61,6 +61,16 @@ _GEOMETRIES = {
     "unclassified": _object(
         {"available": {"const": False}, "reason": {"const": "unsupported-surface-kind"}}
     ),
+    "cone": _object({
+        **_GEOMETRY_BASE,
+        "cone": _object({
+            "axis_point_mm": _VECTOR,
+            "axis_direction": _VECTOR,
+            "radius_mm": {"type": "number", "minimum": 0},
+            "half_angle_rad": {"type": "number", "exclusiveMinimum": -math.pi / 2,
+                               "exclusiveMaximum": math.pi / 2, "not": {"const": 0}},
+        }),
+    }),
 }
 _FACE = {
     "oneOf": [
@@ -238,7 +248,7 @@ def validate_entity_semantics(name, result):
         directions = (
             [geometry["plane"]["surface_normal"], geometry["plane"]["outward_normal"]]
             if kind == "plane"
-            else [geometry["cylinder"]["axis_direction"]]
+            else [geometry[kind]["axis_direction"]]
         )
         require(
             all(

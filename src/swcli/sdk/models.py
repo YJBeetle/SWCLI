@@ -3209,35 +3209,28 @@ class EntityListResultEntitiesItemVariant3(TypedDict):
     surface_geometry: EntityListResultEntitiesItemVariant3SurfaceGeometry
 
 
-class EntityListResultEntitiesItemVariant4ParameterData(TypedDict):
-    coordinate_system: Literal['part-model']
-    interpretation: Literal['native-edge-parameter-data']
-    start_point_mm: List[float]
-    end_point_mm: List[float]
-    u_min_native: float
-    u_max_native: float
-    curve_and_edge_same_direction: bool
-    curve_type: Literal[3001]
+class EntityListResultEntitiesItemVariant4SurfaceGeometryCone(TypedDict):
+    axis_point_mm: List[float]
+    axis_direction: List[float]
+    radius_mm: float
+    half_angle_rad: float
 
 
-class EntityListResultEntitiesItemVariant4CurveGeometryLine(TypedDict):
-    root_point_mm: List[float]
-    direction: List[float]
-
-
-class EntityListResultEntitiesItemVariant4CurveGeometry(TypedDict):
+class EntityListResultEntitiesItemVariant4SurfaceGeometry(TypedDict):
     available: Literal[True]
     coordinate_system: Literal['part-model']
-    boundary: Literal['untrimmed-curve']
-    line: EntityListResultEntitiesItemVariant4CurveGeometryLine
+    boundary: Literal['untrimmed-surface']
+    face_normal_opposes_surface: bool
+    cone: EntityListResultEntitiesItemVariant4SurfaceGeometryCone
 
 
 class EntityListResultEntitiesItemVariant4(TypedDict):
     entity_id: str
-    kind: Literal['edge']
-    curve_kind: Literal['line']
-    parameter_data: EntityListResultEntitiesItemVariant4ParameterData
-    curve_geometry: EntityListResultEntitiesItemVariant4CurveGeometry
+    kind: Literal['face']
+    surface_kind: Literal['cone']
+    area_mm2: float
+    area_accuracy: Literal['approximate']
+    surface_geometry: EntityListResultEntitiesItemVariant4SurfaceGeometry
 
 
 class EntityListResultEntitiesItemVariant5ParameterData(TypedDict):
@@ -3248,26 +3241,25 @@ class EntityListResultEntitiesItemVariant5ParameterData(TypedDict):
     u_min_native: float
     u_max_native: float
     curve_and_edge_same_direction: bool
-    curve_type: Literal[3002]
+    curve_type: Literal[3001]
 
 
-class EntityListResultEntitiesItemVariant5CurveGeometryCircle(TypedDict):
-    center_mm: List[float]
-    axis_direction: List[float]
-    radius_mm: float
+class EntityListResultEntitiesItemVariant5CurveGeometryLine(TypedDict):
+    root_point_mm: List[float]
+    direction: List[float]
 
 
 class EntityListResultEntitiesItemVariant5CurveGeometry(TypedDict):
     available: Literal[True]
     coordinate_system: Literal['part-model']
     boundary: Literal['untrimmed-curve']
-    circle: EntityListResultEntitiesItemVariant5CurveGeometryCircle
+    line: EntityListResultEntitiesItemVariant5CurveGeometryLine
 
 
 class EntityListResultEntitiesItemVariant5(TypedDict):
     entity_id: str
     kind: Literal['edge']
-    curve_kind: Literal['circle']
+    curve_kind: Literal['line']
     parameter_data: EntityListResultEntitiesItemVariant5ParameterData
     curve_geometry: EntityListResultEntitiesItemVariant5CurveGeometry
 
@@ -3280,20 +3272,52 @@ class EntityListResultEntitiesItemVariant6ParameterData(TypedDict):
     u_min_native: float
     u_max_native: float
     curve_and_edge_same_direction: bool
-    curve_type: int
+    curve_type: Literal[3002]
+
+
+class EntityListResultEntitiesItemVariant6CurveGeometryCircle(TypedDict):
+    center_mm: List[float]
+    axis_direction: List[float]
+    radius_mm: float
 
 
 class EntityListResultEntitiesItemVariant6CurveGeometry(TypedDict):
-    available: Literal[False]
-    reason: Literal['unsupported-curve-kind']
+    available: Literal[True]
+    coordinate_system: Literal['part-model']
+    boundary: Literal['untrimmed-curve']
+    circle: EntityListResultEntitiesItemVariant6CurveGeometryCircle
 
 
 class EntityListResultEntitiesItemVariant6(TypedDict):
     entity_id: str
     kind: Literal['edge']
-    curve_kind: Literal['unclassified']
+    curve_kind: Literal['circle']
     parameter_data: EntityListResultEntitiesItemVariant6ParameterData
     curve_geometry: EntityListResultEntitiesItemVariant6CurveGeometry
+
+
+class EntityListResultEntitiesItemVariant7ParameterData(TypedDict):
+    coordinate_system: Literal['part-model']
+    interpretation: Literal['native-edge-parameter-data']
+    start_point_mm: List[float]
+    end_point_mm: List[float]
+    u_min_native: float
+    u_max_native: float
+    curve_and_edge_same_direction: bool
+    curve_type: int
+
+
+class EntityListResultEntitiesItemVariant7CurveGeometry(TypedDict):
+    available: Literal[False]
+    reason: Literal['unsupported-curve-kind']
+
+
+class EntityListResultEntitiesItemVariant7(TypedDict):
+    entity_id: str
+    kind: Literal['edge']
+    curve_kind: Literal['unclassified']
+    parameter_data: EntityListResultEntitiesItemVariant7ParameterData
+    curve_geometry: EntityListResultEntitiesItemVariant7CurveGeometry
 
 
 class _EntityListResultRequired(TypedDict):
@@ -3311,7 +3335,7 @@ class EntityListResult(_EntityListResultRequired, total=False):
     face_count: int
     edge_count: int
     observation: FeatureListResultObservation
-    entities: List[Union[EntityListResultEntitiesItemVariant1, EntityListResultEntitiesItemVariant2, EntityListResultEntitiesItemVariant3, EntityListResultEntitiesItemVariant4, EntityListResultEntitiesItemVariant5, EntityListResultEntitiesItemVariant6]]
+    entities: List[Union[EntityListResultEntitiesItemVariant1, EntityListResultEntitiesItemVariant2, EntityListResultEntitiesItemVariant3, EntityListResultEntitiesItemVariant4, EntityListResultEntitiesItemVariant5, EntityListResultEntitiesItemVariant6, EntityListResultEntitiesItemVariant7]]
 
 
 class _EntityInspectParametersRequired(TypedDict):
@@ -3337,7 +3361,7 @@ class EntityInspectResult(_EntityInspectResultRequired, total=False):
     face_count: int
     edge_count: int
     observation: FeatureListResultObservation
-    entity: Union[EntityListResultEntitiesItemVariant1, EntityListResultEntitiesItemVariant2, EntityListResultEntitiesItemVariant3, EntityListResultEntitiesItemVariant4, EntityListResultEntitiesItemVariant5, EntityListResultEntitiesItemVariant6]
+    entity: Union[EntityListResultEntitiesItemVariant1, EntityListResultEntitiesItemVariant2, EntityListResultEntitiesItemVariant3, EntityListResultEntitiesItemVariant4, EntityListResultEntitiesItemVariant5, EntityListResultEntitiesItemVariant6, EntityListResultEntitiesItemVariant7]
 
 
 class _EntityReferenceCreateParametersRequired(TypedDict):
@@ -3409,7 +3433,7 @@ class EntityReferenceResolveResult(_EntityReferenceResolveResultRequired, total=
     edge_count: int
     observation: FeatureListResultObservation
     native_status: int
-    entity: Union[EntityListResultEntitiesItemVariant1, EntityListResultEntitiesItemVariant2, EntityListResultEntitiesItemVariant3, EntityListResultEntitiesItemVariant4, EntityListResultEntitiesItemVariant5, EntityListResultEntitiesItemVariant6]
+    entity: Union[EntityListResultEntitiesItemVariant1, EntityListResultEntitiesItemVariant2, EntityListResultEntitiesItemVariant3, EntityListResultEntitiesItemVariant4, EntityListResultEntitiesItemVariant5, EntityListResultEntitiesItemVariant6, EntityListResultEntitiesItemVariant7]
     resolution: Literal['resolved']
     topology_verified: Literal[True]
 
@@ -7499,29 +7523,37 @@ class EntityReferenceSnapshotResultBodiesItemFacesItemVariant3(TypedDict):
     surface_geometry: EntityListResultEntitiesItemVariant3SurfaceGeometry
 
 
+class EntityReferenceSnapshotResultBodiesItemFacesItemVariant4(TypedDict):
+    kind: Literal['face']
+    surface_kind: Literal['cone']
+    area_mm2: float
+    area_accuracy: Literal['approximate']
+    surface_geometry: EntityListResultEntitiesItemVariant4SurfaceGeometry
+
+
 class EntityReferenceSnapshotResultBodiesItemEdgesItemVariant1(TypedDict):
     kind: Literal['edge']
     curve_kind: Literal['line']
-    parameter_data: EntityListResultEntitiesItemVariant4ParameterData
-    curve_geometry: EntityListResultEntitiesItemVariant4CurveGeometry
+    parameter_data: EntityListResultEntitiesItemVariant5ParameterData
+    curve_geometry: EntityListResultEntitiesItemVariant5CurveGeometry
 
 
 class EntityReferenceSnapshotResultBodiesItemEdgesItemVariant2(TypedDict):
     kind: Literal['edge']
     curve_kind: Literal['circle']
-    parameter_data: EntityListResultEntitiesItemVariant5ParameterData
-    curve_geometry: EntityListResultEntitiesItemVariant5CurveGeometry
+    parameter_data: EntityListResultEntitiesItemVariant6ParameterData
+    curve_geometry: EntityListResultEntitiesItemVariant6CurveGeometry
 
 
 class EntityReferenceSnapshotResultBodiesItemEdgesItemVariant3(TypedDict):
     kind: Literal['edge']
     curve_kind: Literal['unclassified']
-    parameter_data: EntityListResultEntitiesItemVariant6ParameterData
-    curve_geometry: EntityListResultEntitiesItemVariant6CurveGeometry
+    parameter_data: EntityListResultEntitiesItemVariant7ParameterData
+    curve_geometry: EntityListResultEntitiesItemVariant7CurveGeometry
 
 
 class EntityReferenceSnapshotResultBodiesItem(TypedDict):
-    faces: List[Union[AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant1, AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant2, EntityReferenceSnapshotResultBodiesItemFacesItemVariant3]]
+    faces: List[Union[AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant1, AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant2, EntityReferenceSnapshotResultBodiesItemFacesItemVariant3, EntityReferenceSnapshotResultBodiesItemFacesItemVariant4]]
     edges: List[Union[EntityReferenceSnapshotResultBodiesItemEdgesItemVariant1, EntityReferenceSnapshotResultBodiesItemEdgesItemVariant2, EntityReferenceSnapshotResultBodiesItemEdgesItemVariant3]]
 
 
@@ -8024,7 +8056,7 @@ EntitySurfacesParameters = DocumentLineFontParameters
 
 
 class EntitySurfacesResultBodiesItem(TypedDict):
-    faces: List[Union[AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant1, AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant2, EntityReferenceSnapshotResultBodiesItemFacesItemVariant3]]
+    faces: List[Union[AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant1, AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant2, EntityReferenceSnapshotResultBodiesItemFacesItemVariant3, EntityReferenceSnapshotResultBodiesItemFacesItemVariant4]]
 
 
 class _EntitySurfacesResultRequired(TypedDict):

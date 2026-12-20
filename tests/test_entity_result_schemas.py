@@ -61,6 +61,22 @@ def face_result(name="entity.list", *, public=True):
 
 
 class EntityResultSchemaTests(unittest.TestCase):
+    def test_cone_requires_reference_radius_direction_and_half_angle(self):
+        result = face_result()
+        row = result["entities"][0]
+        row["surface_kind"] = "cone"
+        geometry = row["surface_geometry"]
+        del geometry["plane"]
+        cone = dict(axis_point_mm=[2, 1, 10], axis_direction=[0, 0, 1],
+                    radius_mm=6, half_angle_rad=.7853981633974483)
+        geometry["cone"] = cone
+        validate_entity_result("entity.list", result)
+        for change in (dict(radius_mm=-1), dict(half_angle_rad=0), dict(half_angle_rad=45),
+                       dict(axis_direction=[0, 0, .5])):
+            geometry["cone"] = dict(cone, **change)
+            with self.assertRaises(OperationResultInvalid):
+                validate_entity_result("entity.list", result)
+
     def test_result_contracts_match_advertised_read_only_operations(self):
         for name in ("entity.list", "entity.inspect"):
             self.assertEqual(
