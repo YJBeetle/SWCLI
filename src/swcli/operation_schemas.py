@@ -961,9 +961,12 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "max_segments": _integer(minimum=1),
             "references": _boolean(),
             "circle_relations": _boolean(),
+            "material_profiles": _boolean(),
             "element_id": _string(pattern="^se-[0-9a-f]{32}$", maxLength=35),
         },
         required=("sketch_id",),
+        description="Read a registered 2D sketch. material_profiles includes element IDs, "
+                    "separate closed line/arc outlines, their round holes and local net areas.",
         **_DOCUMENT_READ_CONTEXT,
     ),
     "sketch.rectangle": _operation(

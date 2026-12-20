@@ -4155,6 +4155,7 @@ class SketchInspectParameters(_SketchInspectParametersRequired, total=False):
     max_segments: int
     references: bool
     circle_relations: bool
+    material_profiles: bool
     element_id: str
 
 
@@ -4195,7 +4196,17 @@ class _SketchInspectResultSegmentsItemRequired(TypedDict):
 
 
 class SketchInspectResultSegmentsItem(_SketchInspectResultSegmentsItemRequired, total=False):
+    length_mm: float
+    rotation: Literal[-1, 1]
     references: SketchInspectResultSegmentsItemReferences
+
+
+class SketchInspectResultMaterialProfilesItem(TypedDict):
+    profile_id: str
+    outer_contour_id: str
+    hole_contour_ids: List[str]
+    net_area_mm2: float
+    perimeter_mm: float
 
 
 class SketchInspectResultCircleRelationsItemVariant1(TypedDict):
@@ -4234,6 +4245,7 @@ class SketchInspectResult(_SketchInspectResultRequired, total=False):
     profile_segment_count: int
     geometry_complete: bool
     matched_element_id: str
+    material_profiles: List[SketchInspectResultMaterialProfilesItem]
     circle_relations: List[Union[SketchInspectResultCircleRelationsItemVariant1, SketchInspectResultCircleRelationsItemVariant2]]
 
 

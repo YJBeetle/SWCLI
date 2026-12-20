@@ -163,48 +163,71 @@ def list_sketches_windows_with_handles(
         return result, []
 
 
-def _point_mm(point: Any) -> Dict[str, float]:
-    values = {axis.lower(): float(_com_value(point, axis)) * 1000 for axis in "XYZ"}
+def _point_mm(point: Any, *, profile=False) -> Dict[str, float]:
+    raw = {axis.lower(): _com_value(point, axis) for axis in "XYZ"}
+    if profile and any(type(v) not in (int, float) for v in raw.values()):
+        raise ValueError("invalid native sketch point")
+    values = {key: float(v) * 1000 for key, v in raw.items()}
     if not all(math.isfinite(value) for value in values.values()):
         raise RuntimeError("SOLIDWORKS returned nonfinite sketch coordinates")
     return values
 
 
-def _segment(segment: Any, index: int) -> Dict[str, Any]:
-    kind = int(_com_value(segment, "GetType"))
+def _segment(segment: Any, index: int, *, profile=False) -> Dict[str, Any]:
+    def point(member):
+        return _point_mm(_com_value(segment, member), profile=profile)
+
+    raw_type = _com_value(segment, "GetType")
+    construction = _com_value(segment, "ConstructionGeometry")
+    if profile and (type(raw_type) is not int or raw_type not in (0, 1) or construction is not False):
+        raise ValueError("expected nonconstruction lines and arcs")
+    kind = int(raw_type)
     item: Dict[str, Any] = {
         "index": index,
         "type_code": kind,
-        "construction": bool(_com_value(segment, "ConstructionGeometry")),
+        "construction": bool(construction),
         "geometry": None,
     }
     if kind == 0:
         item["geometry"] = {
             "kind": "line",
-            "start_mm": _point_mm(_com_value(segment, "GetStartPoint2")),
-            "end_mm": _point_mm(_com_value(segment, "GetEndPoint2")),
+            "start_mm": point("GetStartPoint2"),
+            "end_mm": point("GetEndPoint2"),
         }
     elif kind == 1:
-        radius = float(_com_value(segment, "GetRadius")) * 1000
+        raw_radius = _com_value(segment, "GetRadius")
+        full = _com_value(segment, "IsCircle")
+        if profile and (type(raw_radius) not in (int, float)
+                        or type(full) not in (int, bool) or full not in (0, 1)):
+            raise ValueError("unreadable native arc")
+        radius = float(raw_radius) * 1000
         if not math.isfinite(radius) or radius <= 0:
             raise RuntimeError("SOLIDWORKS returned an invalid sketch arc radius")
         item["geometry"] = {
             "kind": "arc",
-            "complete_circle": int(_com_value(segment, "IsCircle")) == 1,
+            "complete_circle": int(full) == 1,
             "radius_mm": radius,
-            "center_mm": _point_mm(_com_value(segment, "GetCenterPoint2")),
+            "center_mm": point("GetCenterPoint2"),
         }
         if not item["geometry"]["complete_circle"]:
             item["geometry"].update(
-                start_mm=_point_mm(_com_value(segment, "GetStartPoint2")),
-                end_mm=_point_mm(_com_value(segment, "GetEndPoint2")),
+                start_mm=point("GetStartPoint2"),
+                end_mm=point("GetEndPoint2"),
             )
+    if profile and not item["geometry"].get("complete_circle"):
+        length = _com_value(segment, "GetLength")
+        if type(length) not in (int, float) or not math.isfinite(length) or length <= 0:
+            raise ValueError("invalid native segment length")
+        item["length_mm"] = length * 1000.0
+        if kind:
+            item["rotation"] = _com_value(segment, "GetRotationDir")
     return item
 
 
 def inspect_sketch_windows(
     *, app: Any, document: Any, sketch_feature: Any, max_segments: int = 1000,
     reference_scope=None, element_id=None, circle_relations=False, native_index=None,
+    material_profiles=False, profile_bindings=None,
 ) -> Dict[str, Any]:
     """Observe without selection, activation, rebuild or entering sketch edit."""
     result: Dict[str, Any] = {"ok": False, "action": "sketch.inspect"}
@@ -248,18 +271,22 @@ def inspect_sketch_windows(
                 "message": f"sketch has {len(segments)} segments; limit is {max_segments}",
             }
             return result
-        items = [_segment(segment, index) for index, segment in enumerate(segments)]
-        transform = [
-            float(v)
-            for v in _com_value(
-                _com_value(sketch, "ModelToSketchTransform"), "ArrayData"
-            )
-        ]
+        if material_profiles and (reference_scope is None or not 1 <= len(segments) <= 256
+                                  or _com_value(sketch, "Is3D") is not False):
+            raise ValueError("material profiles require 1-256 segments of a registered 2D sketch")
+        items = [_segment(segment, index, profile=material_profiles) for index, segment in enumerate(segments)]
+        matrix = _com_value(_com_value(sketch, "ModelToSketchTransform"), "ArrayData")
+        if material_profiles and (not isinstance(matrix, (tuple, list))
+                                  or any(type(v) not in (int, float) for v in matrix)):
+            raise ValueError("unreadable native sketch transform")
+        transform = [float(v) for v in matrix]
         if len(transform) != 16 or not all(math.isfinite(v) for v in transform):
             raise RuntimeError(
                 "SOLIDWORKS returned an invalid sketch coordinate transform"
             )
         active = _com_value(_com_value(document, "SketchManager"), "ActiveSketch")
+        if material_profiles and active is not None:
+            raise ValueError("finish the sketch edit before reading material profiles")
         unreported = [item["index"] for item in items if item["geometry"] is None]
         result.update(
             {
@@ -279,7 +306,16 @@ def inspect_sketch_windows(
         if reference_scope is not None:
             from .windows_sketch_references import attach_references, SketchElementStale
 
-            indexed = attach_references(app, sketch, segments, result, reference_scope, element_id)
+            contours = {} if material_profiles else None
+            indexed = attach_references(app, sketch, segments, result, reference_scope, element_id,
+                                        contour_index=contours)
+            if material_profiles:
+                from ..material_profile_replies import describe_profiles, profile_index
+
+                if result["sketch"]["constraint_status"] not in (2, 3):
+                    raise ValueError("unresolved sketch constraints")
+                profiles = profile_index(items, transform, reference_scope)
+                result["material_profiles"] = describe_profiles(profiles)
             if circle_relations:
                 from .windows_circle_relations import observe_relations
 
@@ -289,6 +325,9 @@ def inspect_sketch_windows(
                 raise SketchElementStale("document changed during sketch inspection")
             if native_index is not None:
                 native_index.update(indexed)
+            if material_profiles and profile_bindings is not None:
+                profile_bindings.update(sketch=sketch, profiles=profiles, contours=contours,
+                                        members=indexed, segments=segments)
         if unreported:
             result["warnings"] = [
                 {

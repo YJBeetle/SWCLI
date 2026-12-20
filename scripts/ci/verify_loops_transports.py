@@ -40,12 +40,22 @@ def arguments(params, ctx):
 
 
 def _create(client, transport, params, ctx, record):
+    result = call_client(client, transport, "sketch.loops", params, ctx, arguments(params, ctx), record)
+    require(result["document"]["modified"] and result["document"]["update_stamp"] >= ctx["expected_update_stamp"]
+            and result["plane"] == params["plane"] and result["dimensions"]["loops"] == params["loops"],
+            "wrong sketch or document")
+    return result
+
+
+def call_client(client, transport, operation, params, ctx, argv, record):
+    """Use the same daemon session and keep client exit evidence for each call."""
+    require(transport in ("cli", "mcp"), "unknown client")
     rid, event = str(uuid4()), {}
-    record(intent=transport, request_id=rid, parameters=params, document_id=ctx["document_id"],
+    record(intent=transport, operation=operation, request_id=rid, parameters=params, document_id=ctx["document_id"],
            stamp=ctx["expected_update_stamp"])
     try:
         if transport == "cli":
-            payload = invoke_cli(client.endpoint, client.session_id, arguments(params, ctx), rid, event)
+            payload = invoke_cli(client.endpoint, client.session_id, argv, rid, event)
             require(event["exit_code"] == 0 and not event.get("terminated"), "CLI failed")
             result = {k: v for k, v in payload.items() if k != "request_id"}
         else:
@@ -54,20 +64,17 @@ def _create(client, transport, params, ctx, record):
                                    clientInfo=dict(name="swcli-loop-verifier", version="1")), 1)
                 require(init["serverInfo"]["name"] == "swcli", "unexpected MCP server")
                 rpc.send(dict(jsonrpc="2.0", method="notifications/initialized"))
-                params_mcp = dict(operation="sketch.loops", parameters=params, request_id=rid,
+                params_mcp = dict(operation=operation, parameters=params, request_id=rid,
                                   session_id=client.session_id, **ctx)
                 reply = rpc.request("tools/call", dict(name="execute", arguments=params_mcp), 2)
                 payload = reply["structuredContent"]
                 require(not reply.get("isError") and payload.get("success") is True, "MCP failed")
                 result = payload["result"]
         require(payload.get("request_id") == rid and not payload.get("replayed"), "wrong request")
-        validate_operation_result("sketch.loops", result)
+        validate_operation_result(operation, result)
         require(result["ok"] and result["session_id"] == client.session_id
                 and result["document"]["document_id"] == ctx["document_id"]
-                and result["document"]["active"] and result["document"]["modified"]
-                and result["document"]["update_stamp"] >= ctx["expected_update_stamp"]
-                and result["plane"] == params["plane"] and result["dimensions"]["loops"] == params["loops"],
-                "wrong sketch or document")
+                and result["document"]["active"], "wrong session or document")
         return result
     finally:
         for item in event.get("messages", ()):

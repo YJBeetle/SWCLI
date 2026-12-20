@@ -28,7 +28,7 @@ def _digest(value):
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
-def attach_references(app, sketch, segments, result, scope, requested):
+def attach_references(app, sketch, segments, result, scope, requested, *, contour_index=None):
     """Use native local keys, not enumeration indices or coincident coordinates."""
     rows = result["segments"]
     if (result["editing"] or not 1 <= len(rows) <= 256 or not result["geometry_complete"]
@@ -43,10 +43,17 @@ def attach_references(app, sketch, segments, result, scope, requested):
     contours = read(sketch, "GetSketchContours")
     if not isinstance(contours, (list, tuple)) or not 1 <= len(contours) <= len(rows):
         raise ValueError("missing sketch contours")
-    groups = []
+    groups, contours_by_group = [], []
     remaining = set(indexed)
     for item in contours:
         contour = _dispatch(item)
+        if contour_index is not None:
+            parent = read(contour, "Sketch")
+            for a, b in ((parent, sketch), (sketch, parent)):
+                same = app.IsSame(a, b)
+                if type(same) is not int or same != 1:
+                    raise ValueError("unverified native contour ownership")
+            contours_by_group.append(contour)
         members = read(contour, "GetSketchSegments")
         if (read(contour, "IsClosed") is not True or not isinstance(members, (tuple, list))
                 or not 1 <= len(members) <= len(remaining)):
@@ -64,8 +71,10 @@ def attach_references(app, sketch, segments, result, scope, requested):
     snapshot = _digest([scope, result["model_to_sketch_transform"], sorted(groups),
                         sorted((key, row["geometry"]) for key, row in indexed.items())])
     issued = set()
-    for group in groups:
+    for i, group in enumerate(groups):
         contour_id = "se-" + _digest([snapshot, "contour", group])
+        if contour_index is not None:
+            contour_index[contour_id] = contours_by_group[i]
         issued.add(contour_id)
         for key in group:
             row = indexed[key]

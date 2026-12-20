@@ -41,6 +41,14 @@ observed = client.sketch.inspect(sketch_id=created["sketch"]["sketch_id"], refer
 
 索引只用于解释当次回执。可引用元素来自 [sketch.inspect](mixed-contours.md#只读元素引用)。重新打开文件要重新发现草图和元素。后续拉伸是否能只作用于一个材料区，需要独立的选择与作用范围核验。
 
+## 逐个读取外环及其孔
+
+在同一会话执行 `swcli --session modeler sketch inspect "$SKETCH" --material-profiles --document "$DOC" --if-update-stamp "$STAMP" --json`，或用 SDK 的 `client.sketch.inspect(sketch_id=..., material_profiles=True, ...)`。MCP 在 `sketch.inspect` 的参数中传 `"material_profiles": true`。读取不需要租约。
+
+返回的 `segments` 带草图元素引用。线段及部分弧另有原生长度 `length_mm`，部分弧还保留 `rotation` 方向。按 `material_profiles` 中每项的 `outer_contour_id` 与 `hole_contour_ids` 反查段的 `references.contour`，即可获得该外环和每个孔的成员。`net_area_mm2` 扣除内圆面积，`perimeter_mm` 包括孔周长。两者由实测草图段计算，单位分别为 mm² 和 mm。
+
+`profile_id` 绑定本会话、文档、更新戳和完整草图快照。不要依赖返回顺序，重新打开或编辑后重新查询。当前只识别无构造线、无交叉或嵌套外环的闭合草图，完整圆必须唯一属于某一外环。仅有圆的外环、开环、孤立圆和几何归属不唯一的情况会拒绝。该查询不会选择或写入模型。
+
 ## Windows x64 原生记录
 
 SOLIDWORKS 2025 SP5，全部使用自建零件。三个入口覆盖不同几何和基准面。
