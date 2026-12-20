@@ -1508,6 +1508,14 @@ OPERATION_CATALOG.update({
 
 from . import reference_planes
 OPERATION_CATALOG.update(reference_planes.catalog(_operation))
+OPERATION_CATALOG.update({
+    "entity.surfaces": _operation(
+        "entity.surfaces", **_DOCUMENT_READ_CONTEXT,
+        description="Read faces grouped by solid in the current part configuration (1-4 solids, "
+                    "no sheet bodies, up to 64 faces total). Plane and cylinder parameters describe "
+                    "untrimmed surfaces. Array positions are local to this result. No edit handles.",
+    ),
+})
 
 from . import revcut
 OPERATION_CATALOG[revcut.OPERATION] = _operation(

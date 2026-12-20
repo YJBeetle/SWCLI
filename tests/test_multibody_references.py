@@ -23,7 +23,7 @@ from test_edge_result_schemas import edge_result
 from test_entity_result_schemas import face_result
 
 
-class MultibodyReferenceTests(unittest.TestCase):
+class MultibodyFixture(unittest.TestCase):
     def setUp(self):
         self.objects = {}
         self.bodies = [self.body("left"), self.body("right")]
@@ -78,6 +78,8 @@ class MultibodyReferenceTests(unittest.TestCase):
         validate_operation_result(operation, result)
         return result
 
+
+class MultibodyReferenceTests(MultibodyFixture):
     def capture(self):
         value = self.call(SNAPSHOT)
         self.assertTrue(value["ok"], value)
@@ -243,6 +245,92 @@ class MultibodyReferenceTests(unittest.TestCase):
             self.assertEqual(wire.call_args.args[:2], (COMPARE, {"reference": reference}))
         with self.assertRaises(ValueError):
             validate_operation_request(COMPARE, {"reference": reference}, lease_id="l-ab12cd34ef56")
+
+
+class SurfaceReadTests(MultibodyFixture):
+    def test_current_configuration_without_edge_or_persistence_calls(self):
+        self.doc.GetConfigurationCount = lambda: 2
+        for body in self.bodies:
+            body.GetEdges = body.GetEdgeCount = mock.Mock(side_effect=AssertionError)
+        for count in (2, 1):
+            result = self.call("entity.surfaces", expected_update_stamp=12)
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["body_count"], count)
+            self.assertEqual(result["face_count"], count * 2)
+            self.assertNotIn("entity_id", result["bodies"][0]["faces"][0])
+            self.assertTrue(result["observation"]["unchanged"])
+            self.bodies.pop()
+        self.assertFalse(self.registry._issued_entity_ids)
+        self.resolution.assert_not_called()
+        self.app.ActivateDoc3.assert_not_called()
+
+    def test_incomplete_or_changed_census(self):
+        a, b = self.bodies
+        for bodies in ([], [a, a], [a, b, a, b, a]):
+            self.bodies = bodies
+            self.assertFalse(self.call("entity.surfaces")["ok"])
+        self.bodies = [a, b]
+        a.GetFaceCount = lambda: 64
+        self.assertFalse(self.call("entity.surfaces")["ok"])
+        a.GetFaceCount = lambda: 2
+        a.GetFaces = mock.Mock(side_effect=[a.faces, [a.faces[0], b.faces[1]]])
+        error = self.call("entity.surfaces")
+        self.assertFalse(error["ok"])
+        self.assertNotIn("bodies", error)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("entity.surfaces", dict(error, face_count=4))
+
+    def test_total_limit_and_sheet_bodies(self):
+        a, b = self.bodies
+        a.faces.extend(self.native_object(f"extra-{i}", GetBody=lambda: a) for i in range(60))
+        self.assertEqual(self.call("entity.surfaces")["face_count"], 64)
+        b.faces.append(self.native_object("excess", GetBody=lambda: b))
+        self.assertFalse(self.call("entity.surfaces")["ok"])
+        self.doc.GetBodies2.side_effect = lambda kind, visible: [a] if kind == 0 else [b]
+        self.assertFalse(self.call("entity.surfaces")["ok"])
+
+    def test_changed_foreground_drops_geometry(self):
+        current = self.app.ActiveDoc
+        def switch():
+            self.app.ActiveDoc = self.doc
+            return self.bodies[0].faces
+        self.bodies[0].GetFaces = switch
+        error = self.call("entity.surfaces")
+        self.assertFalse(error["ok"])
+        self.assertFalse(error["observation"]["unchanged"])
+        self.assertNotIn("bodies", error)
+        self.assertIsNot(current, self.app.ActiveDoc)
+        self.app.ActivateDoc3.assert_not_called()
+
+    def test_refuse_stale_and_invalid_receipts(self):
+        with self.assertRaises(DocumentUpdateConflict):
+            self.call("entity.surfaces", expected_update_stamp=11)
+        self.doc.GetBodies2.assert_not_called()
+        result = self.call("entity.surfaces")
+        for change in (dict(body_count=1), dict(face_count=2), dict(bodies=result["bodies"][:1])):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("entity.surfaces", dict(result, **change))
+        result["observation"]["after"]["modified"] = True
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("entity.surfaces", result)
+
+    def test_surface_clients(self):
+        op = "entity.surfaces"
+        ctx = dict(document_id="d-abc123", expected_update_stamp=12)
+        args = build_parser().parse_args(["entity", "surfaces", "--document", ctx["document_id"],
+                                          "--if-update-stamp", "12", "--json"])
+        self.assertEqual(_typed_operation(args), (op, {}, True, *ctx.values(), None))
+        with self.assertRaises(ValueError):
+            validate_operation_request(op, {"kind": "edge"}, **ctx)
+        response = dict(api_version="swcli/v1", request_id="read", duration_ms=5, success=True,
+                        result=self.call(op))
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=response) as sdk, \
+             mock.patch("swcli.mcp.call_daemon", return_value=response) as mcp:
+            Client(session_id="reader").entity.surfaces(**ctx, request_id="read")
+            DaemonBridge(session_id="reader").call("execute", dict(operation=op, parameters={},
+                                                                    request_id="read", **ctx))
+        for transport in (sdk, mcp):
+            self.assertEqual(transport.call_args.args, (op, {}))
 
 
 if __name__ == "__main__":

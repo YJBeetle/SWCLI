@@ -2240,6 +2240,7 @@ _RESULT_FIELDS.update(reference_result_fields(_ENTITY, _OBSERVATION))
 from . import assembly_reference_contracts, multibody_reference_contracts
 
 _RESULT_FIELDS.update(multibody_reference_contracts.result_fields())
+_RESULT_FIELDS["entity.surfaces"] = multibody_reference_contracts.surface_fields()
 _RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
 
 
@@ -2924,7 +2925,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             }
             for kind, file_format in ((1, "SLDPRT"), (2, "SLDASM"), (3, "SLDDRW"))
         ]
-    if name in ("feature.list", "feature.inspect", "entity.list", "entity.inspect"):
+    if name in ("feature.list", "feature.inspect", "entity.list", "entity.inspect", "entity.surfaces"):
         schema["then"]["properties"] = {
             "observation": {
                 "required": ["after"],
@@ -4883,6 +4884,11 @@ def validate_operation_result(name: str, result: Any) -> None:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in ("entity.list", "entity.inspect"):
         _validate_entity_semantics(name, result)
+    if name == "entity.surfaces":
+        try:
+            multibody_reference_contracts.validate_surfaces(result)
+        except (ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(str(exc)) from exc
     if name in ("feature.list", "feature.inspect"):
         _validate_feature_state(name, result)
     if name in ("feature.set-depth", _mirror_depth.OPERATION):

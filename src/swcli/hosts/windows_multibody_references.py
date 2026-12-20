@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from typing import Any, Tuple
 
 from .native_trace import native_call
-from .windows import _com_value
+from .windows import _com_value, _error
+from .windows_feature_inspection import _same, _state
 from .windows_edge_geometry import observe_edge_geometry
 from .windows_entity_observation import _geometry, _identical, _integer, _sequence
 from .windows_entity_references import _resolve_native, capture_verified_reference
@@ -60,20 +61,21 @@ def _members(app, body, kind, remaining):
     return members
 
 
-def observe_census(app, document):
+def observe_census(app, document, *, faces_only=False):
     solids = _sequence(native_call("multibody-reference", "IPartDoc.GetBodies2(solids)",
                                    lambda: document.GetBodies2(0, False)), "solid bodies")
     sheets = _sequence(native_call("multibody-reference", "IPartDoc.GetBodies2(sheets)",
                                    lambda: document.GetBodies2(1, False)), "sheet bodies")
-    if not 2 <= len(solids) <= MAX_BODIES or sheets:
-        raise PersistentReferenceUnsupportedScope("two to four solids and no sheet bodies are required")
+    minimum = 1 if faces_only else 2
+    if not minimum <= len(solids) <= MAX_BODIES or sheets:
+        raise PersistentReferenceUnsupportedScope(f"{minimum} to {MAX_BODIES} solids and no sheet bodies are required")
     census = []
     faces_left = edges_left = MAX_MEMBERS
     for index, body in enumerate(solids):
         if any(_identical(app, body, previous) for previous in solids[:index]):
             raise PersistentReferenceTopologyChanged("repeated native solid body in the census")
         faces = _members(app, body, "Face", faces_left)
-        edges = _members(app, body, "Edge", edges_left)
+        edges = () if faces_only else _members(app, body, "Edge", edges_left)
         faces_left -= len(faces)
         edges_left -= len(edges)
         census.append(BodyCensus(body, faces, edges))
@@ -141,3 +143,37 @@ def confirm_census(app, before, after):
 def describe_census(census):
     return [{"faces": [_geometry(face) for face in row.faces],
              "edges": [observe_edge_geometry(edge) for edge in row.edges]} for row in census]
+
+
+def observe_surfaces(app, document):
+    """Read the current configuration only. No persistent IDs or edge traversal."""
+    result = {"ok": False, "action": "entity.surfaces"}
+    before = None
+    try:
+        before, edit, foreground = _state(app, document)
+        result["observation"] = {"before": before, "unchanged": False}
+        if _integer(_com_value(document, "GetType"), "GetType") != 1 or before["editing"]:
+            raise PersistentReferenceUnsupportedScope("a part outside sketch edit is required")
+        census = observe_census(app, document, faces_only=True)
+        bodies = [{"faces": [_geometry(face) for face in row.faces]} for row in census]
+        confirm_census(app, census, observe_census(app, document, faces_only=True))
+    except Exception as exc:
+        result["error"] = _error(exc)
+    finally:
+        if before is not None:
+            try:
+                after, edit_after, foreground_after = _state(app, document)
+                unchanged = (before == after and _same(app, edit, edit_after)
+                             and _same(app, foreground, foreground_after))
+                result["observation"].update(after=after, unchanged=unchanged)
+                if not unchanged:
+                    raise RuntimeError("document state changed during surface observation")
+            except Exception as exc:
+                if "error" in result:
+                    result["warnings"] = [{"code": "surface-state-check-failed", "message": str(exc)}]
+                else:
+                    result["error"] = _error(exc)
+    if "error" not in result:
+        result.update(ok=True, bodies=bodies, body_count=len(bodies),
+                      face_count=sum(len(row.faces) for row in census))
+    return result

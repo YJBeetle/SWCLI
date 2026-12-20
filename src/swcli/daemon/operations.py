@@ -1659,6 +1659,14 @@ def assembly_mates_suppress(context: OperationContext, values: Dict[str, Any]) -
 
 
 @_register_handler
+def entity_surfaces(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_multibody_references import observe_surfaces
+
+    result = observe_surfaces(context.app, context.entry.document)
+    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+
+
+@_register_handler
 def entity_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     kind = values.get("kind", "face")
     result, bindings = _observe_entities(context, kind, values.get(f"max_{kind}s", 64))

@@ -1070,9 +1070,11 @@ def build_parser() -> argparse.ArgumentParser:
     dimension_set_parser.add_argument("--json", action="store_true", dest="as_json")
 
     entity_parser = subcommands.add_parser(
-        "entity", help="observe exact faces or edges of a bounded single-solid part"
+        "entity", help="observe bounded part geometry and topology references"
     )
     entity_commands = entity_parser.add_subparsers(dest="entity_command", required=True)
+    entity_surfaces = entity_commands.add_parser(
+        "surfaces", help="read face areas and analytic surfaces grouped by solid in the current configuration")
     entity_list_parser = entity_commands.add_parser(
         "list", help="discover a complete entity kind without activation or model changes"
     )
@@ -1096,7 +1098,7 @@ def build_parser() -> argparse.ArgumentParser:
         reference_input = command.add_mutually_exclusive_group(required=True)
         reference_input.add_argument("--reference")
         reference_input.add_argument("--reference-file", help="client JSON containing a captured reference")
-    for command in (entity_reference_resolve, entity_reference_compare, entity_reference_snapshot):
+    for command in (entity_reference_resolve, entity_reference_compare, entity_reference_snapshot, entity_surfaces):
         add_document_selector(command)
         command.add_argument("--json", action="store_true", dest="as_json")
     for entity_subparser in (entity_list_parser, entity_inspect_parser, entity_reference_create):
@@ -2188,8 +2190,8 @@ def _typed_operation(
             None,
         )
     if args.command == "entity":
-        if args.entity_command == "reference-snapshot":
-            return ("entity.reference-snapshot", {}, args.as_json,
+        if args.entity_command in ("reference-snapshot", "surfaces"):
+            return (f"entity.{args.entity_command}", {}, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
         if args.entity_command in ("reference-resolve", "reference-compare"):
             reference = _reference_argument(args)

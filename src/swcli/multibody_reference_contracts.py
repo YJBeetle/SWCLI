@@ -86,6 +86,32 @@ def _descriptor(schema):
     return result
 
 
+def surface_fields():
+    body = _object({"faces": _array(_descriptor(_FACE), 1, MAX_MEMBERS)})
+    fields = {
+        "bodies": _array(body, 1, MAX_BODIES),
+        "body_count": {"type": "integer", "minimum": 1, "maximum": MAX_BODIES},
+        "face_count": {"type": "integer", "minimum": 1, "maximum": MAX_MEMBERS},
+        "observation": _OBSERVATION,
+    }
+    return fields, ("document", *fields)
+
+
+def validate_surfaces(result):
+    if not result["ok"]:
+        if any(k in result for k in ("bodies", "body_count", "face_count")):
+            raise ValueError("failed read exposed partial surfaces")
+        return
+    bodies = result["bodies"]
+    faces = [face for body in bodies for face in body["faces"]]
+    if (len(bodies) != result["body_count"] or result["observation"]["after"]["editing"]):
+        raise ValueError("invalid solid count or active sketch")
+    validate_entity_semantics("entity.list", {
+        "ok": True, "document": result["document"], "scope": "single-solid-part-faces",
+        "observation": result["observation"], "entities": faces, "face_count": result["face_count"],
+    })
+
+
 def result_fields():
     body = _object({
         "faces": _array(_descriptor(_FACE), 1, MAX_MEMBERS),

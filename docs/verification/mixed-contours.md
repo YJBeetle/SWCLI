@@ -208,3 +208,21 @@ SDK 使用 `client.sketch.set_grid`，MCP 使用 `execute` 调用 `sketch.set-gr
 检查 `attempted_steps` 和 `completed_steps` 确认最后尝试和验证完成的步骤。若 `may_have_changed=true` 且操作失败，中心可能仍偏移，先重新读取文档、草图和尺寸。操作不自动回滚或保存。重建后重新获取圆心和更新戳。
 
 Windows 宿主实测上例，中心保持在 (39.5, 38) mm。中间越界、旧直径不符、孔相切及重用旧圆心均在写前拒绝。仅改直径至 3.5 再恢复 4 mm，显式保存后独立只读重开，五个驱动、圆心关系、贯穿柱面及体积通过，更新戳保持 299。回放入口为 `scripts/ci/check_set_grid.py`。原生验证经宿主操作分派，CLI、SDK、MCP 的参数传递另有便携测试。
+
+## 按实体读取面参数
+
+开发版 `entity.surfaces` 可用来独立检查改孔后的结果。一次读取零件当前配置下的所有原生实体面，包括隐藏实体。支持 1 至 4 个实体，总计最多 64 个面，拒绝曲面体和活动草图。无需切换配置、激活文档、生成持久引用或遍历边。图形体和网格三角片不在统计范围内。
+
+```sh
+swcli --session modeler entity surfaces --document "$DOC" --if-update-stamp "$STAMP" --json
+```
+
+SDK 使用 `client.entity.surfaces(document_id=doc, expected_update_stamp=stamp).require_result()`。MCP 通过 `execute` 调用 `entity.surfaces`，业务参数为空对象，文档 ID 和更新戳作为上下文传入。
+
+- `bodies[].faces[]` 按实体分组。序号只在本次读取中有效，不能用于编辑。需要单实体编辑句柄时使用 `entity.list`。
+- `area_mm2` 是实际面的近似面积。解析参数描述未裁剪的支撑曲面，坐标系为零件模型，坐标和半径单位为 mm。平面返回面上一点、曲面法向和实体外法向。圆柱返回轴上一点、轴方向和半径，轴上点不一定在端面上。其他面保留面积并标为 `unclassified`。
+- 宿主核对两次枚举的实体、面归属和唯一对应关系，同时检查配置、更新戳、修改标志及前台对象。任一检查失败都不返回部分面集。
+
+在独立 Windows 宿主上只读打开上节保存件的副本。P0B 配置共 18 个面，另一实体为 6 个平面，板件为 7 个平面和 5 个圆柱面。按轴向、半径、位置和面积核对，四个孔壁半径 2 mm，轴线与 XY 平面的交点为 (35,35)、(35,41)、(44,35)、(44,41) mm，孔距 9 × 6 mm。另一个半径 5 mm 的圆柱面属于外轮廓。不能仅按圆柱面数量推断孔数。
+
+更新戳保持 299，未修改，源和副本摘要不变，CAD 与任务退出 0。原生验证经宿主操作分派，CLI、SDK 和 MCP 的请求另做便携测试。用 `scripts/ci/check_part_surfaces.py` 回放归档。

@@ -7911,6 +7911,29 @@ class SketchPlaneInspectResult(_SketchPlaneInspectResultRequired, total=False):
     radius_mm: Literal[5]
 
 
+EntitySurfacesParameters = DocumentLineFontParameters
+
+
+class EntitySurfacesResultBodiesItem(TypedDict):
+    faces: List[Union[AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant1, AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant2, EntityReferenceSnapshotResultBodiesItemFacesItemVariant3]]
+
+
+class _EntitySurfacesResultRequired(TypedDict):
+    ok: bool
+    action: Literal['entity.surfaces']
+
+
+class EntitySurfacesResult(_EntitySurfacesResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    bodies: List[EntitySurfacesResultBodiesItem]
+    body_count: int
+    face_count: int
+    observation: FeatureListResultObservation
+
+
 class FeatureRevolveCutParameters(TypedDict):
     sketch_id: str
     expected_profile_mm: List[float]
