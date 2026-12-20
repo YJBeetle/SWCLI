@@ -10,6 +10,8 @@
 
 `ce470177` 允许上述两种计划以 [`document.save`](design/batch-references.md#save-a-profile-plan) 结束。没有路径时在首次检查后停止。[五步 SDK 实测](verification/profile-extrusion.md#计划内显式保存)已核对保存结果，另用独立进程只读重开。计划本身不会关闭或重开文档。
 
+`74b00685` 在同一产品包上复用五步计划，[不对称六孔支架](verification/profile-extrusion.md#跨四象限六孔支架)已通过公开 SDK 保存和独立只读重开。验证了跨四象限定位与从动孔乱序返回，未覆盖已有实体按区切除。
+
 ## v0.5.0 之后 · 批量建模与核验
 
 本批合入 `01592e53`，对应[主线普通 CI #1254](https://github.com/YJBeetle/SWCLI/actions/runs/50672755280) 和[完整 CI #1255](https://github.com/YJBeetle/SWCLI/actions/runs/50672777985)。

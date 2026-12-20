@@ -126,7 +126,7 @@
 | `document.apply-variables` | 限定 | 必必必 | 凭一次性预览 ID 重放同一变量计划并核对体积，不保存 | — | [四孔板、重复凭据与冲突](verification/variable-preview.md#用一次性凭据应用预览) |
 | `document.preview-variables` | 限定 | 必必必 | 在临时副本上预览变量变更并比较体积，随后丢弃 | — | 隐藏实例中的单配置只读零件 |
 | `document.set-variables` | 限定 | 必必必 | 全配置数值常量，逐项核对原文，强制重建当前配置 | — | 受控双配置件 |
-| `document.set-curve` | 限定 | 必必必 | 单段三维方程曲线，无端点约束，限定线性系数、末尾区间或单条放样引导线倍率 | — | 双配置件及 20 实例放样件 |
+| `document.set-curve` | 限定 | 必必必 | 单段三维方程曲线，无端点约束，限定线性系数、末尾区间、单条放样引导线倍率及指定多项式替换，不接受任意 XYZ 表达式 | — | 双配置件及 20 实例放样件，[四次到十二次替换](verification/guide-twelfth-public.md) |
 | `document.rebuild` | 通用 | 可可可 | 触发重建，可能改变更新戳及几何 | — | — |
 | `document.render` | 通用 | 可可可 | 输出渲染图像，受宿主图形环境影响 | — | — |
 | `document.save` | 通用 | 可可可 | 原位保存，检查 document_after 及错误警告 | CLI | — |

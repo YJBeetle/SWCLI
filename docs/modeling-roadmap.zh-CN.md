@@ -18,7 +18,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 ### 通用建模验收
 
-复用[四孔联动件](verification/flanged-hub-sdk.md)和[多外环草图](verification/disjoint-loops.md)，更换外形、孔数和布局。调用端只用公开接口。记录首次仍需直接调用 COM 的步骤及缺失输入，避免把单个样件的参数写进接口。
+复用[四孔联动件](verification/flanged-hub-sdk.md)和[多外环草图](verification/disjoint-loops.md)，以[六孔支架](verification/profile-extrusion.md#跨四象限六孔支架)为基线，下一步在已有实体上选择局部轮廓切除，核对目标体、深度与未选区域。调用端只用公开接口。记录首次仍需直接调用 COM 的步骤及缺失输入，避免把单个样件的参数写进接口。
 
 ## 第一批 · 基础创建的剩余工作
 
@@ -32,17 +32,24 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 | 方向 | 下一步与验证边界 |
 | --- | --- |
-| 方程和曲线 | 扩展[多配置编辑](verification/parametric-edits.md)和曲线端点锁定。核对原引用、截面交点、工作面变化和下游阵列，保留首次重建错误 |
+| 方程和曲线 | 在[限定多项式替换](verification/guide-twelfth-public.md)之外验证不同变量名、幂次和三角函数。单独测试参数域延伸、[多配置编辑](verification/parametric-edits.md)和端点锁定。核对原引用、截面交点、工作面变化和下游阵列，保留首次重建错误 |
 | 放样与作用范围 | [三截面实测](verification/parametric-diagnostics.md#三截面与双实体实测)仅核验一个目标。补测四至八截面、多引导线和显式修复。区分未知范围和空范围，多实体时不得自动扩大目标 |
-| 其他特征 | 逐项扩展阵列种子、圆角边集合、移动面、基准面翻转及[切除终止条件](design/cut-end.md)。压缩、解除和删除分别检查依赖 |
+| 其他特征 | 验证整周等距 20/30 实例、任意轴和多种子，扩展小半径圆角边集合、移动面、基准面翻转及[切除终止条件](design/cut-end.md)。压缩、解除和删除分别检查依赖 |
 | 工程图 | 扩大[关联尺寸](design/drawing-dimension-candidate.md)的附着范围，核对源件变化、遮挡及视图移动后的引用、位置与导出物 |
-| 隔离试改 | [当前范围](verification/variable-preview.md)限已保存且干净的单配置零件。扩展前验证换件、用户切换文档、占用和中途修改的冲突处理 |
+| 隔离试改 | [当前范围](verification/variable-preview.md)限已保存且干净的单配置零件。扩展到多配置和未保存内存副本前，验证换件、用户切换文档、占用和中途修改的冲突处理 |
 
 ## 装配与几何核验
 
+优先排查大模型的输入上限。[多实体引用](../src/swcli/multibody_reference_contracts.py)当前限制 64 个成员，[实体扫描](../src/swcli/hosts/windows_assembly_motion.py)输入面数上限为 128。先让只读预检分别报告选区数、重建状态、只读状态、实际面数及限制，明确全量上限与分页大小的区别。评估从已有装配只取指定两件的临时实体，保持选区、姿态与文档不变。分别测量求交、局部查面和完整拓扑核对的耗时、内存与 COM 调用次数。用 64/65、128/129、463、762 和千面以上合成件对照。优化后仍需拒绝重复、缺面、错归属及更新戳变化。
+
 - [同心配合](verification/concentric-alignment.md)可读取同源两实例的对齐方向，反向写入仍未开放。下一步验证更多配合驱动的机构运动，区分真实求解和临时实体扫描。
-- 将[干涉面](verification/assembly-motion.md)追溯到源模型，标明接触边界的不确定性。离散姿态无交叠不能证明区间内连续无碰撞。
-- 补齐大模型拓扑筛选与分页、短边碎面诊断、网格与原生面映射及遗漏报告。[双向采样](verification/mesh-sample-errors.md)须记录单位、坐标系、采样密度和未匹配数量。
+- 将[干涉面](verification/assembly-motion.md)追溯到源模型，区分同源实例、配置与两侧初相位。正反向采样时报告接触区间及不确定性，参数搜索由调用方决定。离散姿态无交叠不能证明区间内连续无碰撞。
+- 补齐大模型拓扑筛选与分页、短边碎面诊断、网格与原生面映射及遗漏报告。[双向采样](verification/mesh-sample-errors.md)补充从 STL 对齐到分区报告的示例，记录单位、坐标系、采样密度和未匹配数量。用等体积移料及碎面验证保护区偏差。
+
+## 使用体验
+
+- 诊断摘要注明检查范围。重建正常不代表已检查干涉。
+- 更新超时应注明下载阶段和目标文件。评估支持校验官方摘要的离线更新，保留守护进程停机与回滚保护。
 
 ## 长期验收案例
 
