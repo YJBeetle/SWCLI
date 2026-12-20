@@ -1566,7 +1566,10 @@ OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
                 "binds fixed. Rotate moving copy about assembly axis and pivot in mm, optionally couple fixed by "
                 "signed ratio. Alternatively supply driver_gear (moving) and follower_gear (fixed) together, "
                 "each with local unit axis, pivot_mm, teeth and phase_deg. Axes must intersect. Follower angle "
-                "is input times -driver teeth/follower teeth plus its own phase. Discrete overlap only, no clearance or mate solving.",
+                "is input times -driver teeth/follower teeth plus its own phase. Only for gears, follower_offset_mm "
+                "translates the fixed copy along its axis. adaptive_depth probes empty endpoint pairs once then "
+                "bisects transitions (transition_divisions=1, at most 128 extra angles). Discrete overlap only, "
+                "no clearance or mate solving.",
 )
 from . import volume_diff
 OPERATION_CATALOG[volume_diff.OP] = _operation(

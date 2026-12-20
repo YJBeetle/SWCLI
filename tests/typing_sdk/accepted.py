@@ -33,6 +33,7 @@ def workflows(client: Client) -> FileReceipt:
     ).require_result()["source_volumes_mm3"][0]
     client.assembly.scan_solids(document_id="d-ab12cd", expected_update_stamp=12,
         part_document_id="d-654321", part_update_stamp=13, angles_deg=[0., 180., 360.],
+        adaptive_depth=4, follower_offset_mm=1.79,
         driver_gear={"teeth": 20, "axis": [0., 0., 1.], "pivot_mm": [-3., 0., 3.], "phase_deg": 0.},
         follower_gear={"teeth": 30, "axis": [1., 0., 0.], "pivot_mm": [0., 0., 4.], "phase_deg": 120.},
         fixed_component="anchor-1", moving_component="driver-1",

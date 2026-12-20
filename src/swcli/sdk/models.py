@@ -8244,6 +8244,8 @@ class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=
     follower_phase_deg: float
     driver_gear: AssemblyScanSolidsParametersDriverGear
     follower_gear: AssemblyScanSolidsParametersDriverGear
+    adaptive_depth: int
+    follower_offset_mm: float
 
 
 class _AssemblyScanSolidsResultRequired(TypedDict):
@@ -8280,10 +8282,14 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     follower_phase_deg: float
     driver_gear: AssemblyScanSolidsParametersDriverGear
     follower_gear: AssemblyScanSolidsParametersDriverGear
+    adaptive_depth: int
+    follower_offset_mm: float
     placements: List[AssemblyScanCylindersResultPlacementsItem]
     follower_angles_deg: List[float]
     driver_angles_deg: List[float]
     source_volumes_mm3: List[float]
+    midpoint_probe_count: int
+    continuous_clearance_verified: Literal[False]
 
 
 class _EntityVolumeDiffParametersRequired(TypedDict):

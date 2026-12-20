@@ -46,13 +46,22 @@ OPERATIONS = (SOLIDS,)
 GEAR = _object(dict(teeth={"type": "integer", "minimum": 1, "maximum": 1000},
                     axis=MOTION["rotation_axis"], pivot_mm=MOTION["pivot_mm"], phase_deg=MOTION["phase_deg"]))
 GEARS = {"driver_gear": GEAR, "follower_gear": GEAR}
+GEAR_OPTIONS = {
+    "adaptive_depth": {"type": "integer", "minimum": 1, "maximum": 12},
+    "follower_offset_mm": {"type": "number", "minimum": -1000, "maximum": 1000},
+}
+ADAPTIVE_RESULT = {
+    "midpoint_probe_count": {"type": "integer", "minimum": 0, "maximum": 128},
+    "continuous_clearance_verified": {"type": "boolean", "const": False},
+}
 DRIVER_ANGLES = {"driver_angles_deg": COUPLED["follower_angles_deg"]}
-SOLID_OPTIONS = {**SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS}
+SOLID_OPTIONS = {**SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **GEAR_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
 SOLID_MODES = [{"oneOf": [
-    {"required": ["rotation_axis", "pivot_mm"], "not": {"anyOf": [{"required": [k]} for k in GEARS]}},
+    {"required": ["rotation_axis", "pivot_mm"], "not": {"anyOf": [{"required": [k]} for k in (*GEARS, *GEAR_OPTIONS)]}},
     {"required": list(GEARS), "not": {"anyOf": [{"required": [k]} for k in (*MOTION, *FOLLOWER)]}},
-]}]
+]}, {"if": {"required": ["adaptive_depth"]},
+     "then": {"properties": {"transition_divisions": {"const": 1}}}}]
 SOLID_VOLUMES = {"source_volumes_mm3": _array({"type": "number", "exclusiveMinimum": 0}, 2, 2)}
 GAP = _object(dict(angle_deg=ANGLE, gap_mm={"type": "number", "minimum": 0},
                    points_mm=_array(_array({"type": "number"}, 3, 3), 0, 2)))
@@ -137,6 +146,13 @@ def validate_request(params, document_id, stamp):
                 or params["moving_part_document_id"] in (document_id, params["part_document_id"])
                 or type(params["moving_part_update_stamp"]) is not int):
             raise ValueError("separate moving source requires named roles, distinct document and current stamp")
+    if GEAR_OPTIONS.keys() & params.keys() and not GEARS.keys() <= params.keys():
+        raise ValueError("adaptive depth and axial offset require both local gears")
+    if "adaptive_depth" in params and (type(params["adaptive_depth"]) is not int
+                                       or params.get("transition_divisions", 1) != 1):
+        raise ValueError("integer adaptive depth requires transition_divisions=1")
+    if "follower_offset_mm" in params and not math.isfinite(params["follower_offset_mm"]):
+        raise ValueError("expected finite axial offset")
     gear_params(params)
     follower_params(params)
     motion_params(params)
@@ -146,7 +162,9 @@ def validate_request(params, document_id, stamp):
 def validate_result(result):
     solids = result["action"] == SOLIDS
     if not result["ok"]:
-        if set(result).intersection({**GEARS, **DRIVER_ANGLES, **SOLID_VOLUMES, **FIELDS, **OPTIONS, **GAP_FIELDS, **PLACEMENTS, **COUPLED}):
+        if any(result.keys() & group.keys() for group in (
+                SOLID_OPTIONS, DRIVER_ANGLES, SOLID_VOLUMES, FIELDS, OPTIONS, GAP_FIELDS,
+                PLACEMENTS, COUPLED, ADAPTIVE_RESULT)):
             raise ValueError("failed scan must not report samples or conclusions")
         return
     doc = result["document"]
@@ -189,7 +207,10 @@ def validate_result(result):
                 or bool(row["piece_count"]) != (volume > 0)):
             raise ValueError("inconsistent solid intersection")
         by_angle[row["angle_deg"]] = row
-    expected = _collect(result["angles_deg"], result["transition_divisions"], by_angle.__getitem__)
+    if "adaptive_depth" not in result and ADAPTIVE_RESULT.keys() & result.keys():
+        raise ValueError("unexpected adaptive observations")
+    expected = _collect(result["angles_deg"], result["transition_divisions"], by_angle.__getitem__,
+                        adaptive_depth=result.get("adaptive_depth", 0))
     if any(result[key] != value for key, value in expected.items()):
         raise ValueError("inconsistent motion grid, brackets or peaks")
     gears = gear_params(result)

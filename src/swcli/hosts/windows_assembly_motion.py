@@ -111,7 +111,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
     require(gears is not None or adaptive_depth == 0, "adaptive sampling requires a gear pair")
     require(type(observe_gap) is bool and (not observe_gap or gears is not None)
             and type(follower_offset_mm) in (float, int) and -1000 <= follower_offset_mm <= 1000
-            and (observe_gap or not follower_offset_mm), "invalid gear gap mode or axial offset")
+            and (gears is not None or not follower_offset_mm), "invalid gear gap mode or axial offset")
     named = fixed_component is not None or moving_component is not None
     require((moving_part is None) == (moving_stamp is None), "incomplete moving source")
     if not cylinders:
@@ -194,8 +194,9 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
             report["gear_motion"] = dict(driver_teeth=gears[0].teeth, follower_teeth=gears[1].teeth,
                                          **options)
             report["driver_angles_deg"] = [row["angle_deg"] + phase_deg for row in report["samples"]]
-        if observations is not None:
+        if follower_offset_mm or observations is not None:
             report["follower_offset_mm"] = follower_offset_mm
+        if observations is not None:
             report["gap_observations"] = [observations[row["angle_deg"]] for row in report["samples"]]
         if named:
             report["placements"] = [

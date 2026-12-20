@@ -296,3 +296,97 @@ class ScanSolidsApiTests(MultibodyFixture):
         response["error"]["message"] = "foreign failure"
         with self.assertRaises(ValueError):
             validate_reply(OP, response, request)
+
+    def adaptive(self):
+        scanner = self.gears()
+        self.parameters.pop("transition_divisions")
+        self.parameters.update(angles_deg=[-9, 9], adaptive_depth=4, follower_offset_mm=1.79)
+        self.report.update(scan([-9, 9], lambda a: [1.] if abs(a) < 2.5 else [],
+                                volume_limit_mm3=3, adaptive_depth=4))
+        angles = [r["angle_deg"] for r in self.report["samples"]]
+        self.report.update(follower_offset_mm=1.79, driver_angles_deg=[10+a for a in angles],
+                           follower_angles_deg=[120-a*2/3 for a in angles])
+        return scanner
+
+    def test_adaptive_dispatch_and_replay(self):
+        scanner = self.adaptive()
+        result = self.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(scanner.call_args.kwargs["adaptive_depth"], 4)
+        self.assertEqual(scanner.call_args.kwargs["follower_offset_mm"], 1.79)
+        self.assertNotIn("observe_gap", scanner.call_args.kwargs)
+        self.assertEqual(result["hit_runs"][0]["entry_deg"], [-2.8125, -2.25])
+        self.assertEqual(result["hit_runs"][0]["exit_deg"], [2.25, 2.8125])
+        self.assertEqual(result["midpoint_probe_count"], 1)
+        self.assertIs(result["continuous_clearance_verified"], False)
+        for key, value in (("adaptive_depth", 3), ("transition_divisions", 2), ("midpoint_probe_count", 2),
+                           ("continuous_clearance_verified", True), ("added_sample_count", 8),
+                           ("samples", result["samples"][1:]), ("samples", result["samples"][::-1]),
+                           ("follower_offset_mm", float("nan"))):
+            with self.subTest(key=key), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(result, **{key: value}))
+        for key in ("adaptive_depth", "midpoint_probe_count", "continuous_clearance_verified"):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, {k: v for k, v in result.items() if k != key})
+        self.report["follower_offset_mm"] = -1.79
+        refusal = self.run_scan()
+        self.assertFalse(refusal["ok"])
+        self.assertNotIn("samples", refusal)
+
+    def test_gear_only_options_and_budget(self):
+        from jsonschema import Draft202012Validator
+        from swcli.operation_schemas import OPERATION_SCHEMAS
+        validator = Draft202012Validator(OPERATION_SCHEMAS[OP])
+        for override in (dict(adaptive_depth=1), dict(follower_offset_mm=0.)):
+            bad = dict(self.parameters, **override)
+            self.assertFalse(validator.is_valid(bad))
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, bad, **self.context)
+        self.adaptive()
+        validator.validate(self.parameters)
+        for override in (dict(adaptive_depth=0), dict(adaptive_depth=True), dict(adaptive_depth=13),
+                         dict(follower_offset_mm=1001), dict(follower_offset_mm=False), dict(transition_divisions=2)):
+            bad = dict(self.parameters, **override)
+            self.assertFalse(validator.is_valid(bad))
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, bad, **self.context)
+        result = self.run_scan()
+        result.update(angles_deg=list(range(130)), samples=[
+            dict(angle_deg=i, overlap_mm3=0., piece_count=0) for i in range(130)])
+        with self.assertRaisesRegex(OperationResultInvalid, "128"):
+            validate_operation_result(OP, result)
+
+    def test_adaptive_clients_bind_even_when_discrete_results_match(self):
+        import json
+        from swcli.cli import main
+        from swcli.sdk import ProtocolError
+        self.adaptive()
+        p = self.parameters
+        argv = ["--session", "reader", "--request-id", "scan", "assembly", "scan-solids",
+                "--document", self.context["document_id"], "--if-update-stamp", "12",
+                "--part-document", p["part_document_id"], "--part-update-stamp", "12",
+                "--moving-part-document", p["moving_part_document_id"], "--moving-part-update-stamp", "12",
+                "--fixed-component", p["fixed_component"], "--moving-component", p["moving_component"],
+                "--angles-deg", "[-9,9]", "--driver-gear", json.dumps(p["driver_gear"]),
+                "--follower-gear", json.dumps(p["follower_gear"]), "--adaptive-depth", "4",
+                "--follower-offset-mm", "1.79", "--json"]
+        reply = dict(api_version="swcli/v1", request_id="scan", duration_ms=1, success=True, result=self.run_scan())
+        with mock.patch("swcli.cli.call_daemon", return_value=reply) as cli, \
+             mock.patch("swcli.sdk.client.call_daemon", return_value=reply) as sdk, \
+             mock.patch("swcli.mcp.call_daemon", return_value=reply) as mcp:
+            client = Client(session_id="reader")
+            bridge = DaemonBridge(session_id="reader")
+            args = dict(operation=OP, parameters=p, request_id="scan", **self.context)
+            with redirect_stdout(StringIO()):
+                self.assertEqual(main(argv), 0)
+            self.assertEqual(client.assembly.scan_solids(**p, **self.context, request_id="scan")
+                             .require_result()["added_sample_count"], 9)
+            self.assertTrue(bridge.call("execute", args)["success"])
+            for transport in (cli, sdk, mcp):
+                self.assertEqual(transport.call_args.args, (OP, p))
+            reply["result"]["follower_offset_mm"] = 1.81
+            with redirect_stdout(StringIO()):
+                self.assertEqual(main(argv), 1)
+            with self.assertRaises(ProtocolError):
+                client.assembly.scan_solids(**p, **self.context, request_id="scan")
+            self.assertFalse(bridge.call("execute", args)["success"])

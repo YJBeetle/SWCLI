@@ -466,7 +466,7 @@ class AssemblyOperations:
         return cast("Response[models.AssemblyScanCylindersResult]", self._client._execute('assembly.scan-cylinders', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def scan_solids(self, *, part_document_id: str, part_update_stamp: int, angles_deg: List[float], moving_part_document_id: str, moving_part_update_stamp: int, fixed_component: str, moving_component: str, transition_divisions: Union[int, Unset] = UNSET, rotation_axis: Union[List[float], Unset] = UNSET, pivot_mm: Union[List[float], Unset] = UNSET, phase_deg: Union[float, Unset] = UNSET, follower_axis: Union[List[float], Unset] = UNSET, follower_pivot_mm: Union[List[float], Unset] = UNSET, follower_ratio: Union[float, Unset] = UNSET, follower_phase_deg: Union[float, Unset] = UNSET, driver_gear: Union[models.AssemblyScanSolidsParametersDriverGear, Unset] = UNSET, follower_gear: Union[models.AssemblyScanSolidsParametersDriverGear, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.AssemblyScanSolidsResult]:
+    def scan_solids(self, *, part_document_id: str, part_update_stamp: int, angles_deg: List[float], moving_part_document_id: str, moving_part_update_stamp: int, fixed_component: str, moving_component: str, transition_divisions: Union[int, Unset] = UNSET, rotation_axis: Union[List[float], Unset] = UNSET, pivot_mm: Union[List[float], Unset] = UNSET, phase_deg: Union[float, Unset] = UNSET, follower_axis: Union[List[float], Unset] = UNSET, follower_pivot_mm: Union[List[float], Unset] = UNSET, follower_ratio: Union[float, Unset] = UNSET, follower_phase_deg: Union[float, Unset] = UNSET, driver_gear: Union[models.AssemblyScanSolidsParametersDriverGear, Unset] = UNSET, follower_gear: Union[models.AssemblyScanSolidsParametersDriverGear, Unset] = UNSET, adaptive_depth: Union[int, Unset] = UNSET, follower_offset_mm: Union[float, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.AssemblyScanSolidsResult]:
         """assembly.scan-solids; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['part_document_id'] = part_document_id
@@ -496,6 +496,10 @@ class AssemblyOperations:
             parameters['driver_gear'] = driver_gear
         if follower_gear is not UNSET:
             parameters['follower_gear'] = follower_gear
+        if adaptive_depth is not UNSET:
+            parameters['adaptive_depth'] = adaptive_depth
+        if follower_offset_mm is not UNSET:
+            parameters['follower_offset_mm'] = follower_offset_mm
         return cast("Response[models.AssemblyScanSolidsResult]", self._client._execute('assembly.scan-solids', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 

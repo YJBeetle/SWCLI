@@ -89,8 +89,8 @@ class GearGapTests(TestCase):
         for actual, expected in zip(point, [2, 3, 4]):
             self.assertAlmostEqual(actual, expected)
 
-    def test_offsets_rejected_without_opt_in_or_out_of_range(self):
-        for enabled, offset in ((False, .1), (1, 0), (True, True), (True, float("nan")), (True, 1001)):
+    def test_invalid_gap_mode_or_offset_rejected(self):
+        for enabled, offset in ((False, -1001), (1, 0), (True, True), (True, float("nan")), (True, 1001)):
             with self.assertRaises(AssemblyTargetObservationError):
                 motion.scan_gear_pair(None, None, None, [0], stamp=1, part_stamp=2, moving_part=None,
                                       moving_stamp=3, fixed_component="A", moving_component="B", driver=None,

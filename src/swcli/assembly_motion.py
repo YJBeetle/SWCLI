@@ -32,14 +32,18 @@ def scan(angles_deg, measure, *, volume_limit_mm3, transition_divisions=1, adapt
             raise ValueError("overlap exceeds the smaller solid volume")
         return dict(angle_deg=angle, overlap_mm3=total, piece_count=len(pieces))
 
+    return _collect(angles_deg, transition_divisions, observe, adaptive_depth=adaptive_depth)
+
+
+def _collect(angles_deg, transition_divisions, observe, *, adaptive_depth=0):
+    angles, ascending = validate_grid(angles_deg, transition_divisions)
     if type(adaptive_depth) is not int or not 0 <= adaptive_depth <= 12:
         raise ValueError("expected adaptive depth 0 to 12")
     if adaptive_depth:
-        angles, ascending = validate_grid(angles_deg, transition_divisions)
         if transition_divisions != 1:
             raise ValueError("choose either adaptive or uniform transition refinement")
         return _adaptive(angles, ascending, observe, adaptive_depth)
-    return _collect(angles_deg, transition_divisions, observe)
+    return _uniform(angles, ascending, transition_divisions, observe)
 
 
 def validate_grid(angles_deg, transition_divisions):
@@ -57,8 +61,7 @@ def validate_grid(angles_deg, transition_divisions):
     return angles, ascending
 
 
-def _collect(angles_deg, transition_divisions, observe):
-    angles, ascending = validate_grid(angles_deg, transition_divisions)
+def _uniform(angles, ascending, transition_divisions, observe):
     base = [observe(angle) for angle in angles]
     extra = []
     if transition_divisions > 1:

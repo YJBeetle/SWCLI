@@ -1692,7 +1692,7 @@ def assembly_scan_solids(context: OperationContext, values: Dict[str, Any]) -> D
 
 def _motion_scan(context, values, operation, scanner):
     from ..assembly_motion_contract import (
-        CUSTOM, NAMED, OP, PROFILE, SOLID_PROFILE, follower_params, gear_params, motion_params, selected_roles,
+        CUSTOM, GEAR_OPTIONS, NAMED, OP, PROFILE, SOLID_PROFILE, follower_params, gear_params, motion_params, selected_roles,
     )
     from ..hosts.windows import _error
 
@@ -1704,6 +1704,7 @@ def _motion_scan(context, values, operation, scanner):
             separate = dict(moving_part=moving.document, moving_stamp=values["moving_part_update_stamp"])
         roles = selected_roles(values)
         gears = gear_params(values)
+        gears.update({k: values[k] for k in GEAR_OPTIONS if k in values})
         follower = follower_params(values)
         motion = motion_params(values)
         divisions = values.get("transition_divisions", 1)
@@ -1715,6 +1716,9 @@ def _motion_scan(context, values, operation, scanner):
                          **({"follower": follower} if follower else {}))
         if gears:
             report = dict(report)
+            if (report.get("adaptive_depth") != values.get("adaptive_depth")
+                    or report.get("follower_offset_mm", 0.) != values.get("follower_offset_mm", 0.)):
+                raise ValueError("host refinement or offset differs from request")
             motion = dict(report.pop("gear_motion"))
             follower = motion.pop("follower")
             if (motion.pop("driver_teeth") != gears["driver"].teeth
