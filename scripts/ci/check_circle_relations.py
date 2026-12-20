@@ -11,14 +11,14 @@ SOURCE = "f92497aa6a533822907e73e9b715c00af1d2d8337ea5eda8623436e07416e3fa"
 SAVED = "02a3ec9e50362513cf2692255a5026ce6b23ce29ffb15039bd89022c36fa4946"
 
 
-def body_geometry(events, radius, volume):
+def body_geometry(events, radius, volume, *, xs=(34, 46), ys=(34, 42)):
     values, = [e["values"] for e in events if "values" in e]
     surfaces, = [e["cylinders"] for e in events if "cylinders" in e]
     require(len(values) == 2 and values[0] == [6, 180] and values[1][0] == 12
             and abs(values[1][1] - volume) < 1e-4 and len(surfaces) == 5,
             "unexpected linked body volume")
-    for x in (34, 46):
-        for y in (34, 42):
+    for x in xs:
+        for y in ys:
             require(sum(math.dist((x, y), (p[0]*1000, p[1]*1000)) < 1e-6 and abs(abs(p[5])-1) < 1e-9
                         and abs(p[6]*1000-radius) < 1e-6 and abs(area-20*radius*math.pi) < 1e-5
                         for p, area in surfaces) == 1, "incorrect through cylinder")

@@ -1,0 +1,82 @@
+"""Geometric planning only. Callers must separately establish relation ownership."""
+
+import math
+
+from .polygon_geometry import TOLERANCE_MM as TOL, _cross, _point_segment_distance
+
+
+def _number(value):
+    if type(value) not in (float, int) or not -1e6 <= value <= 1e6:
+        raise ValueError("expected bounded millimeter coordinate")
+    return float(value)
+
+
+def _xy(point):
+    if abs(_number(point["z"])) > TOL:
+        raise ValueError("expected sketch-local XY coordinates")
+    return _number(point["x"]), _number(point["y"])
+
+
+def _distance(point, a, b):
+    return math.dist(point, a) if a == b else _point_segment_distance(point, a, b)
+
+
+def _clearance(a, b, edge):
+    if edge["kind"] == "line":
+        c, d = _xy(edge["start_mm"]), _xy(edge["end_mm"])
+        if math.dist(c, d) <= 2*TOL:
+            raise ValueError("degenerate profile line")
+        if (_cross(a, b, c) * _cross(a, b, d) < 0
+                and _cross(c, d, a) * _cross(c, d, b) < 0):
+            return 0.
+        return min(_distance(a, c, d), _distance(b, c, d),
+                   _distance(c, a, b), _distance(d, a, b))
+    if edge["kind"] != "arc" or edge["complete_circle"] is not False:
+        raise ValueError("unsupported boundary")
+    center = _xy(edge["center_mm"])
+    radius = _number(edge["radius_mm"])
+    if radius <= TOL:
+        raise ValueError("degenerate profile arc")
+    # The range of distances along the path is continuous. Conservatively
+    # include the entire supporting circle, even beyond the trimmed arc.
+    nearest = _distance(center, a, b)
+    farthest = max(math.dist(center, a), math.dist(center, b))
+    return max(0., nearest - radius, radius - farthest)
+
+
+def pitch_frames(rows, *, from_xy, to_xy):
+    """Predict anchor/upper-left/lower-right/upper-right before, after X and after Y.
+
+    Requires a complete, validated planar profile snapshot. This checks the
+    intended path, not the trajectory of an unconstrained native solver.
+    """
+    circles, edges = [], []
+    for row in rows:
+        g = row["geometry"]
+        if g["kind"] == "arc" and g["complete_circle"] is True:
+            circles.append((_xy(g["center_mm"]), _number(g["radius_mm"])))
+        else:
+            edges.append(g)
+    if len(circles) != 4 or not edges:
+        raise ValueError("expected a bounded four-circle profile")
+    radii = [r for _, r in circles]
+    radius = max(radii)
+    if min(radii) <= TOL or radius - min(radii) > TOL:
+        raise ValueError("expected equal positive radii")
+    x = min(p[0] for p, _ in circles)
+    y = min(p[1] for p, _ in circles)
+    dx, dy = map(_number, from_xy)
+    width, height = map(_number, to_xy)
+    if min(dx, dy, width, height) <= 2*radius + 2*TOL:
+        raise ValueError("insufficient hole spacing")
+    if max(abs(width-dx), abs(height-dy)) <= TOL:
+        raise ValueError("no pitch change")
+    frames = [((x, y), (x, y+h), (x+w, y), (x+w, y+h))
+              for w, h in ((dx, dy), (width, dy), (width, height))]
+    if any(sum(math.dist(p, q) <= TOL for q, _ in circles) != 1 for p in frames[0]):
+        raise ValueError("initial centers do not match pitch")
+    for before, after in zip(frames, frames[1:]):
+        for a, b in zip(before, after):
+            if any(_clearance(a, b, edge) <= radius + 2*TOL for edge in edges):
+                raise ValueError("hole path touches profile")
+    return frames
