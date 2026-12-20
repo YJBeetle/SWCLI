@@ -4,7 +4,7 @@
 
 ## v0.4.0 · 已有零件编辑需求
 
-开发分支 codex/protected-faces-04 基于 1c5f7edf 扩展 [entity.compare-samples](verification/mixed-contours.md)。可指定两侧面 ID 按序配对。20 个放样面双向采样通过相同件、错位、超限和引导线改变对照。配对由调用方提供，尚未覆盖跨截面自动匹配。
+开发分支 codex/protected-faces-04 基于 1c5f7edf 扩展 [entity.compare-samples](verification/mixed-contours.md)。可指定两侧面 ID 按序配对。20 个放样面双向采样通过相同件、错位、超限和引导线改变对照。已复核五个采样位置的 200 个双向读数。配对由调用方提供，尚未覆盖拓扑拆分后的自动匹配。
 
 开发分支 codex/temporary-solids-04 从 bbc6f1aa 开始，已验证[临时实体体积差异](verification/volume-diff.md)与[隔离变量预览](verification/variable-preview.md)。四孔板 10→12 和 10→8 mm 的增减体积与解析值一致。空间对角线正反旋转的交集体积和质心符合预期。放样件同一实体的两个内存副本求交超出原体积 0.085586 mm³，保留写前拒绝。未提供应用到原件或通用工作面不变保证。
 

@@ -321,6 +321,35 @@ Windows 宿主只读打开 20 实例放样件、相同副本和改变引导线�
 
 反向最近点可以落在原件截面的另一侧，因此双向距离可以不同。采样结果不能证明整张面的最大偏差或体积变化。三个文件关闭后哈希不变，文档更新戳和修改状态未变。用 `python scripts/ci/check_sample_comparison.py <证据目录>` 重放宿主记录。CLI、SDK 和 MCP 另做便携契约测试。
 
+### 沿引导线检查多个位置
+
+同一对合成放样件在独立只读会话中复测。先按上例在中截面比较两件，按两个方向的 `samples[i].source_face_id` 分别记录角度顺序，每侧必须恰好覆盖 20 个不同面。沿用这两份 ID 列表，在其他四个位置启用 `pair_by_index`。每次只改变参数 t，匹配上限为 10 mm。
+
+下表给出源点的 Y 坐标。每个方向在各自的源面上取 20 点，再求对侧裁剪面上的最近点。目标点的 Y 坐标可以不同，因此读数是点到面的距离。
+
+| 源点 Y（mm） | 正向峰值（mm） | 反向峰值（mm） |
+| ---: | ---: | ---: |
+| 3 | 0.089968 | 0.089872 |
+| 7.5 | 0.187474 | 0.187396 |
+| 15 | 0.250000 | 0.150000 |
+| 22.5 | 0.187474 | 0.187396 |
+| 27 | 0.089968 | 0.089872 |
+
+仅针对该样件，在模型坐标系中生成初始点。原件 bulge 取 2，改件取 1。
+
+```python
+import math
+
+def station(t, bulge):
+    r = 2.7 + bulge * t * (1 - t)
+    return [[r * math.cos(i * math.pi / 10), 30 * t, r * math.sin(i * math.pi / 10)]
+            for i in range(20)]
+```
+
+在 t 取 0.1、0.25、0.75、0.9 时，先用 `entity.closest-points` 分别查询两侧初始点。以 `candidates` 将每个 `face_index` 映射到面 ID，要求与中截面相应角度的 ID 一致、无并列且距离小于 1e-8 mm。通过后将两侧的 `point_mm` 分别作为 `points_mm`、`other_points_mm`。若初始点偏离预期面，先报告定位失败，不能直接用投影点替换并判合格。
+
+本地记录 sections01 包含 160 个初始点定位结果与 200 个双向比较读数。文件摘要不变，原件与改件的更新戳分别保持 225 和 249，CAD 与任务正常退出。此组单独核对，未纳入上面的三文档重放脚本。
+
 ## 重建后找回指定面
 
 在已保存路径的单实体零件上，给 `entity reference-create` 和 `entity reference-resolve` 增加 `--include-face-map`。两次都要显式指定同一文档和各自的当前更新戳，目标必须为面。SDK 的 `client.entity.reference_create` 与 `reference_resolve` 以及 MCP 的 `execute` 使用 `include_face_map=true`。默认返回结构保持不变。
