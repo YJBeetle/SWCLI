@@ -21,8 +21,6 @@ def _nearest(faces, point):
 
 def ring_samples(doc, baseline=None, *, variable=False, twelfth=False):
     """Check 60 distinct angle/station pairs. Face ordinals are local to this census."""
-    if variable and twelfth:
-        raise ValueError("cannot combine guide and variable edits")
     body, = doc.GetBodies2(0, False)
     body = _dispatch(body)
     faces = [_dispatch(face) for face in read(body, "GetFaces")]
@@ -32,8 +30,8 @@ def ring_samples(doc, baseline=None, *, variable=False, twelfth=False):
     assignment = {}
     for t in (.25, .5, .75):
         if twelfth:
-            original = guide_twelfth.point_m(t, edited=False)[0]
-            target_radius = guide_twelfth.point_m(t, edited=True)[0]
+            original = guide_twelfth.point_m(t, edited=variable)[0]
+            target_radius = guide_twelfth.point_m(t, edited=True, bulge=1.5 if variable else 2)[0]
         else:
             shape = t - 2*t**2 + 2*t**3 - t**4
             original = .0027 + .002*(shape if variable else t*(1-t))

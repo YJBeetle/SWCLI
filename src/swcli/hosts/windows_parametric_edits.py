@@ -91,12 +91,12 @@ def _affected_names(frame, changes):
     return affected
 
 
-def _quartic_variable_plan(frame, data):
-    """Admit only the single-variable quartic ring after full-tree inspection."""
+def _ring_variable_plan(frame, data):
+    """Admit only the single-variable quartic or degree-12 ring after full-tree inspection."""
     xyz = ['2.7+"bulge"*t*(1-t)' + contract.QUARTIC_FACTOR, '30*t', '0*t']
     curves = [(feature, curve) for feature in frame["features"]
               for curve in feature.get("equation_curves", [])]
-    if (not any(curve["xyz"] == xyz for _, curve in curves)
+    if (not any(curve["xyz"] in (xyz, list(guide_twelfth.AFTER)) for _, curve in curves)
             or "bulge" not in _affected_names(frame, data["changes"])):
         return None
     require(frame["scope"] == "tree_end" and "restore_before_feature" not in data
@@ -105,9 +105,13 @@ def _quartic_variable_plan(frame, data):
     change, = data["changes"]
     require(set(change) == {"name", "expected", "value"} and change["name"] == "bulge"
             and change["value"] == 1.5 and _checked(frame["equations"], change)["value"] == 2,
-            "expected quartic bulge 2 to 1.5")
+            "expected ring bulge 2 to 1.5")
     feature, curve = curves[0]
-    return dict(sketch=feature["name"], segment_id=curve["segment_id"], xyz=xyz)
+    if curve["xyz"] == list(guide_twelfth.AFTER):
+        require(curve["segment_id"] == [1, 2] and change["expected"] == '"bulge"= 2'
+                and data["configuration"] == frame["configuration"], "unexpected degree-12 source")
+    return dict(sketch=feature["name"], segment_id=curve["segment_id"], xyz=curve["xyz"],
+                configuration=data["configuration"])
 
 
 def _variable_curve_preflight(doc, frame, changes, approved_curve=None):
@@ -132,7 +136,8 @@ def _variable_curve_preflight(doc, frame, changes, approved_curve=None):
         for curve in curves:
             if any(name.casefold() in affected for expr in curve["xyz"]
                    for name in re.findall(r'"([^"]+)"', expr)):
-                require(curve["xyz"] != list(guide_twelfth.AFTER), "degree-12 variable changes are unverified")
+                require(curve is approved_curve or curve["xyz"] != list(guide_twelfth.AFTER),
+                        "degree-12 variable changes require the measured ring")
                 require(curve is approved_curve or not any(expr.endswith(contract.QUARTIC_FACTOR)
                                 and contract.BEND.fullmatch(expr[:-len(contract.QUARTIC_FACTOR)])
                                 for expr in curve["xyz"]),
@@ -518,10 +523,10 @@ def _guide_proof(app, doc, frame, data, scale, *, edited=False):
     return links
 
 
-def _sample_twelfth(doc, frame, data, curve, edited):
+def _sample_twelfth(doc, frame, data, curve, edited, value):
     require(sum(len(f.get("equation_curves", [])) for f in frame["features"]) == 1,
             "expected one ring equation curve")
-    guide_twelfth.verify_curve(curve, frame["equations"], data["segment_id"], edited=edited)
+    guide_twelfth.verify_curve(curve, frame["equations"], data["segment_id"], edited=edited, bulge=value)
     sketch = read(doc.FeatureByName(data["sketch"]), "GetSpecificFeature2")
     _free_endpoints(sketch, curve)
     raw, = read(sketch, "GetSketchSegments")
@@ -534,7 +539,7 @@ def _sample_twelfth(doc, frame, data, curve, edited):
     def evaluate(u, order):
         return native_call("guide", "ICurve.Evaluate2", lambda: native.Evaluate2(u, order))
 
-    guide_twelfth.sample_native(evaluate, lo, hi, edited=edited)
+    guide_twelfth.sample_native(evaluate, lo, hi, edited=edited, bulge=value)
 
 
 def _ring_proof(app, doc, frame, data, name, *, edited=False, value=2):
@@ -557,10 +562,10 @@ def _ring_proof(app, doc, frame, data, name, *, edited=False, value=2):
             for a, b in zip(ends, curve["endpoints_m"])), "ring guide endpoints differ")
     samples = curve["domain_quartiles_m"]
     require(len(samples) == 3 and all(abs(p[2]) <= 1e-9 for p in samples), "invalid ring samples")
-    twelfth = guide_twelfth.matches_plan(data)
+    twelfth = data["xyz"] == list(guide_twelfth.AFTER)
     if twelfth:
         require(data["configuration"] == frame["configuration"], "ring configuration changed")
-        _sample_twelfth(doc, frame, data, curve, edited)
+        _sample_twelfth(doc, frame, data, curve, edited, value)
     else:
         _check_guide_samples(curve, 0, value, ends, quartic=edited)
     links = bindings(app, doc, frame, set(), data["sketch"], scale_variable=name,
@@ -575,20 +580,20 @@ def _ring_proof(app, doc, frame, data, name, *, edited=False, value=2):
     return ids, links
 
 
-def _verify_quartic_variable(app, doc, before, after, plan, connections, baseline):
+def _verify_ring_variable(app, doc, before, after, plan, connections, baseline):
     require(_tree_layout(before) == _tree_layout(after) and before["update_stamp"] != after["update_stamp"]
             and len(after["equations"]) == 1 and after["equations"][0]["index"] == before["equations"][0]["index"]
             and sum(len(f.get("equation_curves", [])) for f in after["features"]) == 1,
-            "unexpected quartic variable tree or equation change")
+            "unexpected ring variable tree or equation change")
     require(_ring_proof(app, doc, after, plan, "bulge", edited=True, value=1.5) == connections,
-            "quartic variable guide binding changed")
+            "ring variable guide binding changed")
     old, new = _curve(before, plan), _curve(after, plan)
     require(new["length_m"] < old["length_m"] and all(math.dist(a, b) <= 1e-9 for a, b in
-            zip(old["endpoints_m"], new["endpoints_m"])), "quartic variable length or endpoints differ")
+            zip(old["endpoints_m"], new["endpoints_m"])), "ring variable length or endpoints differ")
     sketch = read(doc.FeatureByName(plan["sketch"]), "GetSpecificFeature2")
     _free_endpoints(sketch, new)
-    ring_samples(doc, baseline, variable=True)
-    require(state(doc)[2] is True, "expected modified quartic ring")
+    ring_samples(doc, baseline, variable=True, twelfth=plan["xyz"] == list(guide_twelfth.AFTER))
+    require(state(doc)[2] is True, "expected modified ring")
 
 
 def _verify_curve(before, after, data):
@@ -640,7 +645,13 @@ def edit(context, data, *, before_first_write=None):
         registry, entry = context.documents, context.entry
         doc = entry.document
 
+        twelfth_variable = False
+
         def guard(stamp, idle=True):
+            if twelfth_variable:
+                count = read(context.app, "GetDocumentCount")
+                require(type(count) is int and count == 1 and read(context.app, "Visible") is False,
+                        "expected isolated degree-12 ring")
             require(registry.resolve(context.document_id, session_id=context.session_id) is entry
                     and registry.is_active(entry), "active part changed")
             require(registry.require_lease(entry, session_id=context.session_id,
@@ -683,7 +694,7 @@ def edit(context, data, *, before_first_write=None):
                 if not targets[0]["rolled_back"]:
                     require(_curve(original, data)["xyz"] == data["expected_xyz"], "curve expression changed")
             if temporary_edit and op == contract.VARIABLES:
-                _quartic_variable_plan(before, data)
+                _ring_variable_plan(before, data)
                 _enabled(read(doc, "GetEquationMgr"))
                 _derived_values(before["equations"], data["changes"])
             manager = read(doc, "FeatureManager")
@@ -704,19 +715,29 @@ def edit(context, data, *, before_first_write=None):
                             "unexpected tree after roll to end")
             if op == contract.VARIABLES:
                 affected = _affected_names(before, data["changes"])
-                variable_plan = _quartic_variable_plan(before, data)
+                variable_plan = _ring_variable_plan(before, data)
                 approved_curve = None
+                twelfth_variable = variable_plan is not None and variable_plan["xyz"] == list(guide_twelfth.AFTER)
+
+                def require_clean_ring():
+                    if twelfth_variable:
+                        require(before_first_write is None and state(doc)[2] is False,
+                                "expected direct edit of a clean degree-12 ring")
+
                 if variable_plan:
+                    guard(before["update_stamp"])
+                    require_clean_ring()
                     require(reply_before["diagnostics"]["healthy"] and reply_before["needs_rebuild"] == 0,
-                            "unhealthy quartic ring before edit")
+                            "unhealthy ring before edit")
                     connections = _ring_proof(context.app, doc, before, variable_plan, "bulge", edited=True)
-                    baseline = ring_samples(doc, variable=True)
+                    baseline = ring_samples(doc, variable=True, twelfth=twelfth_variable)
                     guard(before["update_stamp"])
                     approved_curve = _curve(before, variable_plan)
                 else:
                     connections = bindings(context.app, doc, before, affected)
 
                 def write_guard(stamp):
+                    require_clean_ring()
                     if before_first_write is not None and not result["attempted"]:
                         before_first_write()
                     guard(stamp)
@@ -772,7 +793,7 @@ def edit(context, data, *, before_first_write=None):
                 changed = _verify_derived(frame["equations"], derived)
                 _verify_direct_links(before, frame, data["changes"], changed)
                 if variable_plan:
-                    _verify_quartic_variable(context.app, doc, before, frame, variable_plan, connections, baseline)
+                    _verify_ring_variable(context.app, doc, before, frame, variable_plan, connections, baseline)
                 else:
                     require(bindings(context.app, doc, frame, affected) == connections,
                             "loft section or guide binding changed")
