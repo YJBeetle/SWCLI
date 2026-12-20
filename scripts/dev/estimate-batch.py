@@ -1,4 +1,4 @@
-"""Estimate an isolated rectangle, polygon or capsule boss from a checked batch, without execution."""
+"""Estimate an isolated front-plane boss from a checked batch, without execution."""
 
 import argparse
 import json
@@ -8,7 +8,7 @@ import sys
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from swcli._model_metrics import capsule_boss, polygon_boss, rectangle_boss
+from swcli._model_metrics import capsule_boss, mixed_boss, polygon_boss, rectangle_boss
 from swcli.cli import _read_batch
 from swcli.sdk import check_batch
 
@@ -19,10 +19,10 @@ def estimate(plan):
     check = check_batch(steps)
     operations = [step.operation for step in steps]
     estimators = {"sketch.rectangle": rectangle_boss, "sketch.polygon": polygon_boss,
-                  "sketch.contour": capsule_boss}
+                  "sketch.contour": mixed_boss if steps[0].parameters.get("profile") == "mixed" else capsule_boss}
     estimator = estimators.get(operations[0])
     if estimator is None or operations[1:2] != ["feature.extrude"]:
-        raise ValueError("expected a front rectangle, polygon or capsule and its referenced extrusion")
+        raise ValueError("expected a front rectangle, polygon, capsule or mixed contour and its referenced extrusion")
     metrics = estimator(**steps[0].parameters, depth_mm=steps[1].parameters["depth_mm"])
     return {
         "action": "batch.estimate",

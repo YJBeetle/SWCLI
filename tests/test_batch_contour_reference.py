@@ -89,7 +89,8 @@ class ContourBatchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_batch(parse_batch_plan(literal))
         bad = [PLAN + PLAN[-1:], PLAN[:2] + [model.FEATURE_PLAN[2]], [PLAN[0], PLAN[2], PLAN[1]]]
-        for mutate in (lambda p: p[0]["parameters"].update(profile="mixed"),
+        for mutate in (lambda p: p[0]["parameters"].update(profile="unsupported"),
+                       lambda p: p[0]["parameters"].update(holes=[]),
                        lambda p: p[0]["parameters"].update(plane="right"),
                        lambda p: p[0]["parameters"]["segments"][1].update(direction="cw"),
                        lambda p: p[0]["parameters"]["segments"][3]["end_mm"].update(x=-12),

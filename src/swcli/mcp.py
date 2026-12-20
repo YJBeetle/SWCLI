@@ -49,7 +49,7 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
             "operation": {"type": "string", "minLength": 1},
         }),
         ("execute", "Run one advertised operation. Check its schema, session/document, lease and stamp first. Writes/save/close require authority. No startup or recovery. Render/export attach up to 8 MiB unless include_content=false. Check artifact.content.status separately from CAD success.", execute),
-        ("batch_check", "Check an inline text property plan or a front rectangle, polygon or horizontal capsule followed by an extrusion offline. "
+        ("batch_check", "Check an inline text property plan or a front rectangle, polygon, capsule or mixed contour followed by an extrusion offline. "
          "Validates bounded, nondegenerate analytic plan geometry and one-based $ref bindings with the installed SDK. "
          "Decoded numbers cannot recover original JSON token rounding; dimensions are millimetres, never inferred units. "
          "Never connects to swclid, executes steps, or verifies live capabilities, leases, stamps or geometry.", {

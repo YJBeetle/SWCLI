@@ -193,7 +193,10 @@ def compare(root):
     definition = receipt("definition", "feature.inspect")
     match(profile, document=reader, geometry_complete=True, editing=False, unit="millimeter",
           model_to_sketch_transform=sketch["model_to_sketch_transform"], segment_count=len(profile["segments"]))
-    count = len(params["vertices_mm"]) if "vertices_mm" in params else 4  # rectangle and capsule each have four edges
+    if "segments" in params:
+        count = len(params["segments"]) + len(params.get("holes", ()))
+    else:
+        count = len(params["vertices_mm"]) if "vertices_mm" in params else 4
     match(profile, profile_segment_count=count)
     require(sum(edge["construction"] is False for edge in profile["segments"]) == count, "profile edge count")
     match(definition, document=reader)

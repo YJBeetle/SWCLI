@@ -132,7 +132,7 @@ class Client(GeneratedAPI):
         prior successful receipt's document stamp. Each step has a fresh request ID.
         Text property plans may bind value to an earlier property.evaluated_value
         using {"$ref": {"step": 1, "field": "property.evaluated_value"}}.
-        A front rectangle, polygon or horizontal capsule can feed the next extrusion's sketch_id
+        A front rectangle, polygon, capsule or mixed contour can feed the next extrusion's sketch_id
         using {"$ref": {"step": 1, "field": "sketch.sketch_id"}}.
         Only the rectangle plan may immediately read the returned feature_id
         using {"$ref": {"step": 2, "field": "feature.feature_id"}} without sending the lease.

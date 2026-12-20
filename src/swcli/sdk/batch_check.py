@@ -84,7 +84,7 @@ def _prepare_steps(steps: Sequence[BatchStep]) -> tuple[_Prepared, ...]:
 def check_batch(steps: Sequence[BatchStep], *, include_types: bool = False) -> BatchCheck:
     """Validate a reference plan offline or raise ValueError.
 
-    Covers front rectangle, polygon or horizontal capsule extrusions and text property plans, with
+    Covers front rectangle, polygon, capsule or mixed contour extrusions and text property plans, with
     optional final save. The result describes dependencies only. It cannot
     establish document state, leases, live handles, stamps or native success.
     """

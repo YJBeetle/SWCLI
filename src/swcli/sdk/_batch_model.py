@@ -10,7 +10,6 @@ from typing import Any, Mapping, Sequence
 from jsonschema import Draft202012Validator
 
 from ..batch_preflight import validate_model_geometry
-from ..contour_geometry import validate_public_contour
 from ..operation_schemas import OPERATION_CATALOG
 from ..polygon_geometry import validate_polygon
 from ._batch_references import _Boss, _Plan, _Prepared, _Value
@@ -41,7 +40,7 @@ def prepare_model_steps(steps: Sequence[BatchStep], request_ids: Sequence[str]) 
         operations.pop()
     if operations not in (pair, pair + ["feature.inspect"],
                           ["sketch.polygon", "feature.extrude"], ["sketch.contour", "feature.extrude"]):
-        raise ValueError("expected a front rectangle, polygon or horizontal capsule and its referenced extrusion")
+        raise ValueError("expected a front rectangle, polygon, capsule or mixed contour and its referenced extrusion")
     items = []
     for i, step in enumerate(steps):
         if type(step.operation) is not str or not isinstance(step.parameters, Mapping):
@@ -56,9 +55,14 @@ def prepare_model_steps(steps: Sequence[BatchStep], request_ids: Sequence[str]) 
                 raise ValueError("expected a single front polygon")
             validate_polygon(params["vertices_mm"])
         elif step.operation == "sketch.contour":
-            if set(params) != {"plane", "start_mm", "segments"}:
-                raise ValueError("expected only the front capsule parameters")
-            validate_public_contour(params["plane"], params["start_mm"], params["segments"])
+            # Check the exact variant before schema and analytic preflight.
+            # A standalone contour can use other planes, a plan assumes Front.
+            base = {"plane", "start_mm", "segments"}
+            if (params.get("plane") != "front"
+                    or (set(params) != base and not (
+                        params.get("profile") == "mixed"
+                        and set(params) in (base | {"profile"}, base | {"profile", "holes"})))):
+                raise ValueError("expected a front capsule or explicit mixed contour")
         elif i == 0:
             if params.get("plane") != "front" or set(params) != {"plane", "width_mm", "height_mm"}:
                 raise ValueError("expected a centered front rectangle")
@@ -89,9 +93,9 @@ def prepare_model_steps(steps: Sequence[BatchStep], request_ids: Sequence[str]) 
     return tuple(items)
 
 
-def _near(actual: float, expected: float) -> bool:
+def _near(actual: float, expected: float, *, abs_tol: float = 1e-6) -> bool:
     try:
-        return math.isclose(actual, expected, rel_tol=0, abs_tol=1e-6)
+        return math.isclose(actual, expected, rel_tol=0, abs_tol=abs_tol)
     except OverflowError:
         return False
 
@@ -117,12 +121,18 @@ def read_model(sent: BatchStep, result: dict[str, Any], session_id: str) -> _Val
         # geometry to this exact request before forwarding the handle.
         sketch = result["sketch"]
         dimensions = result["dimensions"]
-        if ("profile" in dimensions or "holes" in dimensions
-                or result["plane"] != params["plane"] or dimensions["start_mm"] != params["start_mm"]
-                or dimensions["segments"] != params["segments"] or not sketch["name"].strip()
+        echoed = {k: v for k, v in dimensions.items() if k not in ("unit", "signed_area_mm2", "perimeter_mm")}
+        if (result["plane"] != params["plane"] or echoed != {k: v for k, v in params.items() if k != "plane"}
+                or not sketch["name"].strip()
                 or sketch["type"] != "ProfileFeature" or sketch["dimensions_created"]
                 or not fullmatch(r"s-[a-z0-9]{6}", sketch["sketch_id"])):
-            raise ValueError("contour receipt differs from the requested capsule")
+            raise ValueError("contour receipt differs from the requested profile")
+        if params.get("profile") == "mixed":
+            frame = result["model_to_sketch_transform"]
+            front = (1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+            if (sketch["constraint_status"] not in (2, 3) or len(frame) != len(front)
+                    or not all(_near(a, b, abs_tol=1e-9) for a, b in zip(frame, front))):
+                raise ValueError("mixed contour requires a solvable sketch in the standard Front frame")
         return str(sketch["sketch_id"])
     if sent.operation == "sketch.rectangle":
         width, height = _size(params["width_mm"]), _size(params["height_mm"])
