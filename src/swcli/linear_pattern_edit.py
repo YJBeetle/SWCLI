@@ -14,7 +14,7 @@ ROLES = ("pattern", "seed", "direction")
 DESCRIPTION = (
     "Edit the generated three-instance LPattern from 8 to 6, 10 or 12 mm. "
     "After explicit save of an edit, supply expected_pitch_mm matching the last verified target. "
-    "Requires its creation session, lease and stamp; preserves native pattern/seed/direction identity. "
+    "Requires creation or explicit reopen preparation, matching session, lease and stamp. "
     "No recreation, retry, arbitrary imported patterns or unverified native states. Windows acceptance pending."
 )
 
@@ -31,6 +31,7 @@ class LinearPatternEditBinding:
     configuration: str
     source_pitch_mm: float = 8
     references: Any = field(default=None, repr=False)
+    saved_file: Any = field(default=None, repr=False)
 
 
 def obj(properties):
@@ -71,10 +72,11 @@ CLEANUP = dict(type="array", items=obj({"stage": STRING, "error": STRING}))
 
 def parameters(operation):
     if operation == VERIFY:
-        return {"references": REFERENCES}
+        return {"references": REFERENCES, "prepare_edit_sha256": {
+            "type": "string", "pattern": "^[0-9a-f]{64}$", "minLength": 64, "maxLength": 64}}
     values = {"feature_id": dict(type="string", pattern="^f-[a-z0-9]{6}$")}
     if operation == EDIT:
-        values["expected_pitch_mm"] = {"type": "number", "enum": list(TARGET_PITCHES_MM)}
+        values["expected_pitch_mm"] = {"type": "number", "enum": list(OBSERVABLE_PITCHES_MM)}
         values["pitch_mm"] = {"type": "number", "enum": list(TARGET_PITCHES_MM)}
     else:
         values["references"] = REFERENCES
@@ -94,6 +96,8 @@ def fields(operation):
     required = tuple(values)
     if operation == EDIT:
         values["expected_pitch_mm"] = parameters(EDIT)["expected_pitch_mm"]
+    if operation == VERIFY:
+        values["prepared_edit_sha256"] = parameters(VERIFY)["prepare_edit_sha256"]
     return values, required
 
 
@@ -156,6 +160,7 @@ def validate_result(operation, result):
         require(not m["committed"] or m["commit_attempted"], "unattempted commit")
         require(not m["setter_attempted"] or m["may_have_changed"], "uncertain write hidden")
     if not result["ok"]:
+        require("prepared_edit_sha256" not in result, "failed verification cannot grant an edit")
         return
     if "document" in result:
         document = result["document"]

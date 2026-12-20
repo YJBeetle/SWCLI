@@ -1,5 +1,25 @@
 # A12 三孔线性阵列改距
 
+## 重开后显式准备改距
+
+创建时用 `include_references=True` 留下阵列、种子和方向边的三条原始引用。保存后记录文件 SHA-256。重开时选择可写、无未保存修改的 SLDPRT，获取当前文档的租约与更新戳。下例把已保存的 12 mm 改为 6 mm。
+
+```sh
+swcli --session modeler feature linear-pattern-verify-axis --references "$REFS_JSON" \
+  --prepare-edit-sha256 "$SHA256" --document "$DOC_ID" --if-update-stamp "$STAMP" --lease "$LEASE" --json
+```
+
+确认回执 `prepared_edit_sha256` 与文件摘要一致。用本次返回的 `feature_id` 和 `snapshot.update_stamp` 作为下方的 `PATTERN_ID` 与 `NEW_STAMP`。选择访问会推进更新戳，使旧实体 ID 失效。
+
+```sh
+swcli --session modeler feature linear-pattern-set-pitch "$PATTERN_ID" --expected-pitch-mm 12 --pitch-mm 6 \
+  --document "$DOC_ID" --if-update-stamp "$NEW_STAMP" --lease "$LEASE" --json
+```
+
+SDK 与 MCP 参数为 `prepare_edit_sha256`（64 位小写十六进制）和 `expected_pitch_mm`。原间距限 6、8、10、12 mm，目标限 6、10、12 mm 且须不同。文档、文件路径及摘要、会话、租约、更新戳和原生身份均须匹配。一次准备只允许一次改距。确认结果后另行保存。普通只读核验不传摘要，不授予编辑权限。
+
+Windows 33.5.0 公开 SDK 在 12 mm 副本上准备时更新戳 174 → 176，写入与提交各一次，保存后为 184。错误摘要、以种子替代方向边、错误旧值、再次改距均遭拒绝。独立进程只读重开后使用最初 8 mm 创建时的三条引用，双向身份全部匹配，定义和特征树与保存时一致，孔心 X 为 0、6、12 mm。核验后戳为 186，文件摘要不变。两阶段均自然退出。CLI 和 MCP 仅测参数传递。
+
 ## 同一会话连续改距
 
 从本会话创建的 8 mm 三孔阵列开始。首次编辑省略旧间距，后续编辑须先显式保存，沿用原特征 ID、创建会话、有效租约和上次编辑返回的更新戳。示例假定已将 8 mm 改为 10 mm 并保存。
@@ -9,7 +29,7 @@ swcli --session modeler feature linear-pattern-set-pitch PATTERN_ID --expected-p
   --document DOC_ID --if-update-stamp CURRENT_STAMP --lease CREATION_LEASE --json
 ```
 
-SDK 的 `client.feature.linear_pattern_set_pitch` 和 MCP 的 `execute` 使用 `expected_pitch_mm`。后续旧值与目标值均限 6、10、12 mm，且必须不同。创建时可用 `include_references=True` 保留三条引用用于独立核验。后续每次改距都要重新解析原阵列、种子切除和方向边，核对完整定义、孔心及孔底。修改不确定、重建失败或清理失败时不再授权。重开件、外来阵列和直接以其他间距创建的阵列不能开始编辑。
+SDK 的 `client.feature.linear_pattern_set_pitch` 和 MCP 的 `execute` 使用 `expected_pitch_mm`。后续旧值与目标值均限 6、10、12 mm，且必须不同。创建时可用 `include_references=True` 保留三条引用用于独立核验。后续每次改距都要重新解析原阵列、种子切除和方向边，核对完整定义、孔心及孔底。修改不确定、重建失败或清理失败时不再授权。只有本会话创建的 8 mm 阵列可开始连续编辑。重开件须走上方的一次性准备流程。
 
 Windows 33.5.0 公开 SDK 验证同一特征 8 → 10 → 6 → 12 mm，每次各一次间距写入和提交，每次显式保存，更新戳依次为 158、166、174。10 mm 时故意传入旧值 12 mm，返回 `DocumentUpdateConflict`，文档保持干净，戳与文件摘要不变。独立进程以 resolved、只读方式打开同字节副本，使用创建时的三条引用调用 `feature.linear-pattern-verify-axis`。三项原生身份双向匹配，定义和特征树一致，孔心 X 为 0、12、24 mm。选择访问释放后更新戳从 174 变为 176，修改标记仍为 false。源件和副本哈希未变，两轮 CAD、工作进程及任务自然退出 0。CLI 和 MCP 验证参数传递。
 
@@ -23,7 +43,7 @@ Windows 33.5.0 公开 SDK 验证同一特征 8 → 10 → 6 → 12 mm，每次�
 | 10 | 0、10、20 | −0.08448357 |
 | 12 | 0、12、24 | −0.10138029 |
 
-三孔底均在 Z=4 mm。核验轴时选择访问与释放使更新戳从 158 变到 159、160，文档保持未修改，文件哈希不变。两进程自然退出 0。写入归档 SHA-256 为 `aaf1a550da39b8b0e8014c15e87831e01c461c3376ef35c1dd1b52cb3f0179f2`，独立重开归档为 `c685a9449c9d1bc7fa79b343ecaa8ff933d4a495715fb48ca4a6e8453a74cc7f`。本轮三入口仅做便携参数转发测试。创建仍只允许 8 或 10 mm，重开核验不恢复写入权限。
+三孔底均在 Z=4 mm。核验轴时选择访问与释放使更新戳从 158 变到 159、160，文档保持未修改，文件哈希不变。两进程自然退出 0。写入归档 SHA-256 为 `aaf1a550da39b8b0e8014c15e87831e01c461c3376ef35c1dd1b52cb3f0179f2`，独立重开归档为 `c685a9449c9d1bc7fa79b343ecaa8ff933d4a495715fb48ca4a6e8453a74cc7f`。本轮三入口仅做便携参数转发测试。当时创建仅允许 8 或 10 mm，普通只读重开核验不恢复写入权限。
 
 ## 状态与边界
 
@@ -31,8 +51,8 @@ Windows 33.5.0 公开 SDK 验证同一特征 8 → 10 → 6 → 12 mm，每次�
 
 现有 `feature.linear-pattern` 仍然创建阵列，`feature_id` 仍表示 Cut 种子。新增编辑操作的 `feature_id` **只表示原 LPattern 本身**；两者不混用。
 
-- `feature.linear-pattern-set-pitch` / `client.feature.linear_pattern_set_pitch(...)`：只允许目标 6、10 或 12 mm、本会话成功生成的原 8 mm、含种子总数 3 的固定阵列，保持创建租约，每次校验当前更新戳。
-- `feature.linear-pattern-inspect` / `client.feature.linear_pattern_inspect(...)`：读取固定 6/8/10/12 mm 定义、原生身份与实际几何。可传已注册 `feature_id`，或原始三角色 `references`，后者只在完整原生验证后发新短 ID。**观察或重开不授予编辑资格**。
+- `feature.linear-pattern-set-pitch` / `client.feature.linear_pattern_set_pitch(...)`：只允许目标 6、10 或 12 mm、含种子总数 3 的固定阵列，保持创建或准备时的租约，每次校验当前更新戳。
+- `feature.linear-pattern-inspect` / `client.feature.linear_pattern_inspect(...)`：读取固定 6/8/10/12 mm 定义、原生身份与实际几何。可传已注册 `feature_id`，或原始三角色 `references`，后者只在完整原生验证后发新短 ID。**被动检查或仅打开文件不授予编辑资格**。
 - MCP 统一使用 `execute` 和上述 operation；能力、参数、结果、SDK 同源生成。两项都要求明确文档且原文档已经活动，不临时激活。
 
 ## 调用
@@ -121,7 +141,7 @@ Reader 先校验 writer 自然退出、原件摘要与三个路线，再启动�
 
 ## 2026-12-15 独立重开的方向边核验
 
-被动查询保持原合同。当前实机在未访问选择时 D1Axis 为空，单凭父特征和四条平行边不能证明被选边。新增候选 `feature.linear-pattern-verify-axis` 专用于只读打开的干净 SLDPRT。传入原始 pattern、seed、direction 三条持久引用，明确提供文档、租约和更新戳。
+被动查询保持原合同。当前实机在未访问选择时 D1Axis 为空，单凭父特征和四条平行边不能证明被选边。未传准备摘要时，`feature.linear-pattern-verify-axis` 用于只读打开的干净 SLDPRT。传入原始 pattern、seed、direction 三条持久引用，明确提供文档、租约和更新戳。
 
 ```sh
 swcli feature linear-pattern-verify-axis --references '<原始三条引用的 JSON>' --document <document-id> --if-update-stamp <stamp> --lease <lease-id> --json

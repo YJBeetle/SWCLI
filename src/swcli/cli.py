@@ -1229,8 +1229,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(fillet_parser)
     fillet_parser.add_argument("--json", action="store_true", dest="as_json")
     axis = feature_commands.add_parser("linear-pattern-verify-axis",
-        help="verify original LPattern direction via selection access on a read-only part; changes stamp")
+        help="verify original LPattern axis or prepare one edit on a writable part; changes stamp")
     axis.add_argument("--references", required=True, help="original pattern/seed/direction JSON")
+    axis.add_argument("--prepare-edit-sha256", help="explicitly prepare one edit of a clean writable saved part")
     add_document_selector(axis, require_stamp=True, require_id=True)
     add_lease_token(axis, required=True)
     axis.add_argument("--json", action="store_true", dest="as_json")
@@ -1240,7 +1241,7 @@ def build_parser() -> argparse.ArgumentParser:
         if name.endswith("set-pitch"):
             candidate.add_argument("--pitch-mm", type=float, required=True)
             candidate.add_argument("--expected-pitch-mm", type=float,
-                                   help="required after saving a previous edit in the creation session")
+                                   help="required after a previous edit or explicit reopen preparation")
             add_document_selector(candidate, require_stamp=True)
             add_lease_token(candidate, required=True)
         else:
@@ -2449,7 +2450,10 @@ def _typed_operation(
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "linear-pattern-verify-axis":
-        return ("feature." + args.feature_command, {"references": json.loads(args.references)}, args.as_json,
+        parameters = {"references": json.loads(args.references)}
+        if args.prepare_edit_sha256 is not None:
+            parameters["prepare_edit_sha256"] = args.prepare_edit_sha256
+        return ("feature." + args.feature_command, parameters, args.as_json,
                 args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command in ("linear-pattern-set-pitch", "linear-pattern-inspect"):
         parameters = {} if args.feature_id is None else {"feature_id": args.feature_id}

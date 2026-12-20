@@ -1171,7 +1171,8 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         linear_pattern_edit.VERIFY, linear_pattern_edit.parameters(linear_pattern_edit.VERIFY),
         required=("references",), document_id="required", expected_update_stamp="required", lease_id="required",
         description="Verify the original exact axis on a clean read-only saved LPattern using selection access. "
-                    "Advances the update stamp and invalidates entity IDs. No edit authority.",
+                    "Advances the update stamp and invalidates entity IDs. On a clean writable saved part, "
+                    "prepare_edit_sha256 explicitly binds one edit to the exact file and original references.",
     ),
     linear_pattern_edit.INSPECT: _operation(
         linear_pattern_edit.INSPECT, linear_pattern_edit.parameters(linear_pattern_edit.INSPECT),

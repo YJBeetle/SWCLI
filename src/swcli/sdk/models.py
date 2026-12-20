@@ -5311,7 +5311,7 @@ class _FeatureLinearPatternSetPitchParametersRequired(TypedDict):
 
 
 class FeatureLinearPatternSetPitchParameters(_FeatureLinearPatternSetPitchParametersRequired, total=False):
-    expected_pitch_mm: Literal[6, 10, 12]
+    expected_pitch_mm: Literal[8, 6, 10, 12]
 
 
 class FeatureLinearPatternSetPitchResultCleanupErrorsItem(TypedDict):
@@ -5399,11 +5399,15 @@ class FeatureLinearPatternSetPitchResult(_FeatureLinearPatternSetPitchResultRequ
     after: FeatureLinearPatternSetPitchResultBefore
     rebuilt: bool
     identity_preserved: bool
-    expected_pitch_mm: Literal[6, 10, 12]
+    expected_pitch_mm: Literal[8, 6, 10, 12]
 
 
-class FeatureLinearPatternVerifyAxisParameters(TypedDict):
+class _FeatureLinearPatternVerifyAxisParametersRequired(TypedDict):
     references: FeatureLinearPatternSetPitchResultBeforeReferences
+
+
+class FeatureLinearPatternVerifyAxisParameters(_FeatureLinearPatternVerifyAxisParametersRequired, total=False):
+    prepare_edit_sha256: str
 
 
 class FeatureLinearPatternVerifyAxisResultAxisAccess(TypedDict):
@@ -5428,6 +5432,7 @@ class FeatureLinearPatternVerifyAxisResult(_FeatureLinearPatternVerifyAxisResult
     feature_id: str
     snapshot: FeatureLinearPatternSetPitchResultBefore
     axis_access: FeatureLinearPatternVerifyAxisResultAxisAccess
+    prepared_edit_sha256: str
 
 
 class FeatureLinearPatternInspectParameters(TypedDict, total=False):

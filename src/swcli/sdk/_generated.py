@@ -1563,7 +1563,7 @@ class FeatureOperations:
         return cast("Response[models.FeatureFilletResult]", self._client._execute('feature.fillet', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def linear_pattern_set_pitch(self, *, feature_id: str, pitch_mm: Literal[6, 10, 12], expected_pitch_mm: Union[Literal[6, 10, 12], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLinearPatternSetPitchResult]:
+    def linear_pattern_set_pitch(self, *, feature_id: str, pitch_mm: Literal[6, 10, 12], expected_pitch_mm: Union[Literal[8, 6, 10, 12], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLinearPatternSetPitchResult]:
         """feature.linear-pattern-set-pitch; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['feature_id'] = feature_id
@@ -1573,10 +1573,12 @@ class FeatureOperations:
         return cast("Response[models.FeatureLinearPatternSetPitchResult]", self._client._execute('feature.linear-pattern-set-pitch', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def linear_pattern_verify_axis(self, *, references: models.FeatureLinearPatternSetPitchResultBeforeReferences, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLinearPatternVerifyAxisResult]:
+    def linear_pattern_verify_axis(self, *, references: models.FeatureLinearPatternSetPitchResultBeforeReferences, prepare_edit_sha256: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLinearPatternVerifyAxisResult]:
         """feature.linear-pattern-verify-axis; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['references'] = references
+        if prepare_edit_sha256 is not UNSET:
+            parameters['prepare_edit_sha256'] = prepare_edit_sha256
         return cast("Response[models.FeatureLinearPatternVerifyAxisResult]", self._client._execute('feature.linear-pattern-verify-axis', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

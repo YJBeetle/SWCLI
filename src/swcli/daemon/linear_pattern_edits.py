@@ -9,7 +9,10 @@ from .operations import DocumentUpdateConflict
 def record_created(context, values, result, created):
     """Only a successful 8 mm creation can start a sequence of verified edits."""
     capture = values.get("include_references") is True
-    if result.get("ok") is not True or (values["pitch_mm"] != 8 and not capture):
+    if result.get("ok") is not True:
+        return result
+    context.entry.linear_pattern_preparation_used = True
+    if values["pitch_mm"] != 8 and not capture:
         return result
     try:
         from ..result_schemas import validate_operation_result
@@ -46,11 +49,36 @@ def record_created(context, values, result, created):
     return result
 
 
+def _saved_file(document, expected):
+    import hashlib
+    from pathlib import Path
+    from ..hosts.windows import _com_value
+
+    path = Path(_com_value(document, "GetPathName"))
+    if (not path.is_absolute() or path.suffix.lower() != ".sldprt" or not path.is_file()
+            or _com_value(document, "IsOpenedReadOnly") is not False):
+        raise DocumentUpdateConflict("expected writable saved part")
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != expected:
+        raise DocumentUpdateConflict("saved part SHA-256 differs from request")
+    return path, expected
+
+
 def execute(context, values, with_document):
     from ..hosts.windows_linear_pattern_edits import edit_linear_pattern, inspect_linear_pattern
     registry, entry = context.documents, context.entry
     if registry is None or entry is None:
         raise RuntimeError("document registry unavailable")
+    preparation = values.get("prepare_edit_sha256")
+    prepared = {}
+    if preparation is not None:
+        if (context.operation != VERIFY or entry.linear_pattern_edit_binding is not None
+                or entry.linear_pattern_preparation_used):
+            raise DocumentUpdateConflict("pattern preparation unavailable in this document")
+        saved = _saved_file(entry.document, preparation)
     feature_id = values.get("feature_id")
     if feature_id is not None:
         pattern = registry.resolve_feature(entry, feature_id)
@@ -62,7 +90,10 @@ def execute(context, values, with_document):
         pattern = resolve_verified_reference(_com_value(entry.document, "Extension"), raw["pattern"])
     if context.operation in (INSPECT, VERIFY):
         if context.operation == VERIFY:
-            result = _verify_axis(context, pattern, values["references"])
+            result = _verify_axis(context, pattern, values["references"],
+                                  prepared if preparation is not None else None)
+            if preparation is not None and result["modification_may_have_happened"]:
+                entry.linear_pattern_preparation_used = True
         else:
             result = inspect_linear_pattern(app=context.app, document=entry.document, pattern=pattern,
                                             references=values.get("references"))
@@ -72,6 +103,8 @@ def execute(context, values, with_document):
                 try:
                     entry.entities.retire_scope()
                 except Exception as exc:
+                    result["ok"] = False
+                    result.setdefault("error", dict(type="PatternFinalizationFailed", message=str(exc)))
                     result["cleanup_errors"].append(dict(stage="retire-inspection-topology", error=str(exc)))
         if result["ok"] and feature_id is None:
             try:
@@ -84,6 +117,7 @@ def execute(context, values, with_document):
         if (binding is None or binding.feature_id != feature_id or binding.pattern is not pattern
                 or binding.session_id != context.session_id or binding.lease_id != context.lease_id
                 or binding.update_stamp != context.expected_update_stamp
+                or (binding.saved_file is not None and "expected_pitch_mm" not in values)
                 or values.get("expected_pitch_mm", 8) != binding.source_pitch_mm
                 or values["pitch_mm"] == binding.source_pitch_mm):
             raise DocumentUpdateConflict("expected generated pattern, matching prior pitch, creation session, lease and stamp")
@@ -94,6 +128,9 @@ def execute(context, values, with_document):
                     or registry.resolve_feature(entry, feature_id) is not pattern
                     or (not consumed and entry.linear_pattern_edit_binding is not binding)):
                 raise DocumentUpdateConflict("generated pattern authority changed")
+            if binding.saved_file is not None and not postcommit:
+                if _saved_file(entry.document, binding.saved_file[1]) != binding.saved_file:
+                    raise DocumentUpdateConflict("prepared pattern file changed")
             state = registry.describe(entry, session_id=context.session_id)
             if (state["document_id"] != context.document_id or state["active"] is not True
                     or type(state["update_stamp"]) is not int or state["update_stamp"] != stamp
@@ -141,6 +178,18 @@ def execute(context, values, with_document):
             if (state["document_id"] != context.document_id or state["active"] is not True
                     or state["update_stamp"] != final["update_stamp"] or state["modified"] != final["modified"]):
                 raise DocumentUpdateConflict("final document differs from native pattern snapshot")
+            if preparation is not None:
+                from ..result_schemas import validate_operation_result
+                validate_operation_result(VERIFY, result)
+                if (_saved_file(entry.document, preparation) != saved
+                        or registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None
+                        or registry.resolve_feature(entry, feature_id) is not pattern):
+                    raise DocumentUpdateConflict("preparation file, lease or feature changed")
+                entry.linear_pattern_edit_binding = LinearPatternEditBinding(
+                    feature_id, pattern, prepared["seed"], prepared["direction"], context.session_id,
+                    context.lease_id, final["update_stamp"], final["configuration"], final["pitch_mm"],
+                    dict(final["references"]), saved)
+                result["prepared_edit_sha256"] = preparation
             if context.operation == EDIT:
                 from ..result_schemas import validate_operation_result
                 validate_operation_result(EDIT, result)
@@ -148,9 +197,10 @@ def execute(context, values, with_document):
                 if (entry.linear_pattern_edit_binding is not None or final["modified"] is not True
                         or result["pitch_mm"] != values["pitch_mm"]):
                     raise DocumentUpdateConflict("unexpected state after pattern edit")
-                entry.linear_pattern_edit_binding = replace(
-                    binding, update_stamp=final["update_stamp"], source_pitch_mm=values["pitch_mm"],
-                    references=dict(final["references"]))
+                if binding.saved_file is None:
+                    entry.linear_pattern_edit_binding = replace(
+                        binding, update_stamp=final["update_stamp"], source_pitch_mm=values["pitch_mm"],
+                        references=dict(final["references"]))
         return result
     except Exception as exc:
         result["ok"] = False
@@ -158,7 +208,7 @@ def execute(context, values, with_document):
         result["cleanup_errors"].append(dict(stage="describe-document", error=str(exc)))
         return result
 
-def _verify_axis(context, pattern, references):
+def _verify_axis(context, pattern, references, prepared=None):
     from ..hosts.windows_linear_pattern_observation import snapshot
     from ..hosts.windows import _error
 
@@ -178,8 +228,11 @@ def _verify_axis(context, pattern, references):
 
     try:
         checkpoint(context.expected_update_stamp)
-        row, _, _ = snapshot(context.app, entry.document, pattern, result["cleanup_errors"],
-                             references=references, axis_check=checkpoint, audit=result)
+        row, objects, _ = snapshot(context.app, entry.document, pattern, result["cleanup_errors"],
+                                   references=references, axis_check=checkpoint, audit=result,
+                                   preparing=prepared is not None)
+        if prepared is not None:
+            prepared.update(objects)
         checkpoint(row["update_stamp"])
         result.update(ok=True, snapshot=row)
     except Exception as exc:

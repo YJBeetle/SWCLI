@@ -196,13 +196,13 @@ def geometry(app, document, pitch, edges, edge_handles):
                 centroid_mm=[metrics["centroid_mm"][k] for k in "xyz"], body_count=1, face_count=12)
 
 
-def _axis_window(app, document, pattern, objects, pitch, reverse, refs, initial, errors, audit, checkpoint, *, editing=False):
+def _axis_window(app, document, pattern, objects, pitch, reverse, refs, initial, errors, audit, checkpoint, *, editing=False, preparing=False):
     """Verify the actual selected edge in one bounded selection-access window."""
     if editing:
         require(get(document, "IsOpenedReadOnly") is False, "writable edit target required")
     else:
-        require(initial["modified"] is False and get(document, "IsOpenedReadOnly") is True
-                and get(document, "GetPathName").lower().endswith(".sldprt"), "clean saved read-only part required")
+        require(initial["modified"] is False and get(document, "IsOpenedReadOnly") is (not preparing)
+                and get(document, "GetPathName").lower().endswith(".sldprt"), "clean saved part with matching access required")
     fresh = call("IFeature.GetDefinition", lambda: get(pattern, "GetDefinition"))
     require(fresh is not None and ready(app, document, pattern) == initial, "axis verification preflight changed")
     start = initial["update_stamp"]
@@ -220,7 +220,7 @@ def _axis_window(app, document, pattern, objects, pitch, reverse, refs, initial,
         release(fresh, errors)
     require(not errors, "axis release failed")
     restored = ready(app, document, pattern)
-    require(restored == dict(initial, update_stamp=start + 2) and get(document, "IsOpenedReadOnly") is (not editing),
+    require(restored == dict(initial, update_stamp=start + 2) and get(document, "IsOpenedReadOnly") is (not editing and not preparing),
             "axis release did not restore the part")
     checkpoint(restored["update_stamp"])
     if editing:
@@ -231,7 +231,7 @@ def _axis_window(app, document, pattern, objects, pitch, reverse, refs, initial,
 
 
 def snapshot(app, document, pattern, cleanup_errors, *, pitch=None, references=None, bound=None, tree=None,
-             axis_check=None, audit=None, edit_state=None):
+             axis_check=None, audit=None, edit_state=None, preparing=False):
     initial = ready(app, document, pattern)
     if axis_check is not None and bound is not None:
         require(initial == edit_state, "unexpected state before edit verification")
@@ -258,7 +258,7 @@ def snapshot(app, document, pattern, cleanup_errors, *, pitch=None, references=N
         require((references is not None or bound is not None) and audit is not None and get(data, "D1Axis") is None,
                 "expected original references and unavailable passive axis")
         values, initial = _axis_window(app, document, pattern, objects, pitch, reverse, refs, initial,
-                                       cleanup_errors, audit, axis_check, editing=bound is not None)
+                                       cleanup_errors, audit, axis_check, editing=bound is not None, preparing=preparing)
         # Do not measure post-rollback geometry using handles cached before access.
         live_axis, current_reverse, edges, edge_handles = direction(app, document)
         same(app, live_axis, axis, "restored axis")

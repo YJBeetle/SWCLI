@@ -1,6 +1,6 @@
 # Fixed one-direction linear feature pattern
 
-Creation remains separate from the [A12 single-use edit from 8 to 6, 10 or 12 mm](linear-pattern-edit-a12.md). The edit candidate preserves the original LPattern and is pending native acceptance; this document's creation evidence does not prove editing.
+Creation remains separate from the [A12 pitch edits during creation and after explicit reopen preparation](linear-pattern-edit-a12.md). The edit candidate preserves the original LPattern and is pending native acceptance; this document's creation evidence does not prove editing.
 
 This candidate accepts the calibrated Windows SOLIDWORKS 33.5.0 part only.
 Its fixture is a centered 60 × 30 mm front-plane profile extruded from Z=0

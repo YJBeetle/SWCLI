@@ -1,7 +1,7 @@
 """A12 in-place edit: exactly one spacing setter and one original ModifyDefinition.
 
 No CreateFeature/Delete/Undo/retry path exists here. Caller owns the one-shot
-creation binding. An attempted/uncertain write consumes it permanently.
+creation or reopen binding. An attempted/uncertain write consumes it permanently.
 """
 from ..linear_pattern_edit import EDIT, INSPECT, MUTATION_KEYS, TARGET_PITCHES_MM, near, require
 from .windows import _error
@@ -54,6 +54,9 @@ def edit_linear_pattern(*, app, document, binding, pitch_mm, check_target, consu
         initial = ready(app, document, pattern, writing=True)
         require(initial["update_stamp"] == binding.update_stamp and initial["configuration"] == binding.configuration,
                 "generated pattern stamp or configuration changed")
+        if binding.saved_file is not None:
+            require(initial["modified"] is False and binding.references is not None,
+                    "prepared edit requires a clean part and original references")
         source = binding.source_pitch_mm
         require(source != pitch_mm and (source == 8 or
                 (source in TARGET_PITCHES_MM and binding.references is not None and initial["modified"] is False)),

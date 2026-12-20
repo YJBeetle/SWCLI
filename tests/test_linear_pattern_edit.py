@@ -424,6 +424,80 @@ class HandlerTests(unittest.TestCase):
             handler.execute(c,PARAMS,lambda *a,**k:a[0])
         edit.assert_not_called()
 
+    def test_reopen_preparation_is_bound_to_file_and_single_use(self):
+        for case in ("ok", "changed-file", "retire-failed"):
+            c = self.context()
+            c.operation = contract.VERIFY
+            c.entry.linear_pattern_edit_binding = None
+            c.entry.linear_pattern_preparation_used = False
+            c.entry.document = NS(Extension=object())
+            if case == "retire-failed":
+                c.entry.entities.retire_scope.side_effect = RuntimeError("retire")
+            c.documents.register_feature.return_value = PARAMS["feature_id"]
+            digest = "a" * 64
+            saved = ("plate.SLDPRT", digest)
+            params = dict(references=REFS, prepare_edit_sha256=digest)
+
+            def verify(context, pattern, references, prepared):
+                prepared.update(seed=object(), direction=object())
+                return dict(ok=True, action=contract.VERIFY, modification_may_have_happened=True,
+                            snapshot=dict(fixture(12), update_stamp=14, modified=False), cleanup_errors=[],
+                            axis_access=dict(stamp_before=12, stamp_during=13, stamp_after=14, released=True))
+
+            def finish(result, *args, **kwargs):
+                return dict(result, document=dict(c.documents.describe.return_value, modified=False,
+                            type=1, title="Part", path=saved[0], current=True, update_stamp=14))
+
+            files = [saved, saved if case != "changed-file" else DocumentUpdateConflict("changed")]
+            with patch.object(handler, "_saved_file", side_effect=files), patch.object(
+                    handler, "_verify_axis", side_effect=verify), patch(
+                    "swcli.hosts.windows_entity_references.resolve_verified_reference",
+                    return_value=c.documents.resolve_feature.return_value):
+                result = handler.execute(c, params, finish)
+                self.assertEqual(result["ok"], case == "ok", result)
+                self.assertTrue(c.entry.linear_pattern_preparation_used)
+                with self.assertRaises(DocumentUpdateConflict):
+                    handler.execute(c, params, finish)
+            if case != "ok":
+                self.assertIsNone(c.entry.linear_pattern_edit_binding)
+                self.assertNotIn("prepared_edit_sha256", result)
+                continue
+            validate_operation_result(contract.VERIFY, result)
+            self.assertEqual(result["prepared_edit_sha256"], digest)
+            binding = c.entry.linear_pattern_edit_binding
+            self.assertEqual((binding.source_pitch_mm, binding.saved_file, binding.update_stamp), (12, saved, 14))
+            c.operation = contract.EDIT
+            c.expected_update_stamp = 14
+            with self.assertRaises(DocumentUpdateConflict):
+                handler.execute(c, PARAMS, finish)
+
+    def test_prepared_edit_does_not_issue_successor(self):
+        c = self.context()
+        saved = ("plate.SLDPRT", "a" * 64)
+        c.entry.linear_pattern_edit_binding = replace(c.entry.linear_pattern_edit_binding,
+                                                      saved_file=saved, references=REFS)
+
+        def edit(**kwargs):
+            kwargs["consume"]()
+            c.documents.describe.return_value["update_stamp"] = 20
+            result = success()
+            result["before"]["modified"] = False
+            result["after"]["update_stamp"] = 20
+            return result
+
+        def finish(result, *args, **kwargs):
+            return dict(result, document=dict(c.documents.describe.return_value, modified=True,
+                        type=1, title="Part", path=saved[0], current=True))
+
+        with patch.object(handler, "_saved_file", return_value=saved), patch.object(
+                native, "edit_linear_pattern", side_effect=edit) as method:
+            with self.assertRaises(DocumentUpdateConflict):
+                handler.execute(c, PARAMS, finish)
+            result = handler.execute(c, dict(PARAMS, expected_pitch_mm=8), finish)
+            self.assertTrue(result["ok"], result)
+            self.assertIsNone(c.entry.linear_pattern_edit_binding)
+            method.assert_called_once()
+
     def test_successor_requires_final_stamp_and_original_references(self):
         c = self.context()
         original = c.entry.linear_pattern_edit_binding

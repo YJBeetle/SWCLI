@@ -139,6 +139,7 @@ class DocumentEntry:
     subtract_source: Optional[Any] = None
 
     linear_pattern_edit_binding: Optional[Any] = None
+    linear_pattern_preparation_used: bool = False
     shell_edit_binding: Optional[Any] = None
     fillet_radius_bindings: Dict[str, Any] = field(default_factory=dict)
     projected_view_state: Dict[str, Any] = field(default_factory=dict, repr=False)

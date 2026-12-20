@@ -36,12 +36,61 @@ class AxisTests(unittest.TestCase):
         self.audit, self.errors = {}, []
         self.definition = Mock(return_value=fixture()["definition"])
 
-    def window(self):
+    def window(self, preparing=False):
         with patch.multiple(obs, ready=Mock(side_effect=[self.initial,self.final]),
                             _state=lambda *a:(self.during,None,self.doc), _null_dispatch=lambda:None,
                             definition=self.definition):
             return obs._axis_window(NS(IsSame=lambda a,b:int(a is b)), self.doc, self.pattern, {},
-                                    8, False, REFS, self.initial, self.errors, self.audit, Mock())
+                                    8, False, REFS, self.initial, self.errors, self.audit, Mock(), preparing=preparing)
+
+    def test_explicit_preparation_requires_writable_clean_file(self):
+        with self.assertRaises(ValueError):
+            self.window(preparing=True)
+        self.data.AccessSelections.assert_not_called()
+        self.doc.IsOpenedReadOnly = False
+        _, after = self.window(preparing=True)
+        self.assertTrue(self.audit["axis_access"]["released"])
+        self.assertEqual(after, self.final)
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_preparation_file_check(self):
+        from hashlib import sha256
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from swcli.daemon.linear_pattern_edits import _saved_file, DocumentUpdateConflict
+
+        with TemporaryDirectory() as root:
+            path = Path(root) / "plate.SLDPRT"
+            path.write_bytes(b"before")
+            key = sha256(b"before").hexdigest()
+            doc = NS(IsOpenedReadOnly=False, GetPathName=str(path))
+            self.assertEqual(_saved_file(doc, key), (path, key))
+            doc.IsOpenedReadOnly = True
+            with self.assertRaises(DocumentUpdateConflict):
+                _saved_file(doc, key)
+            doc.IsOpenedReadOnly = False
+            path.write_bytes(b"after")
+            with self.assertRaises(DocumentUpdateConflict):
+                _saved_file(doc, key)
+
+    def test_preparation_routes(self):
+        from swcli.sdk._generated import FeatureOperations
+        from swcli.mcp import DaemonBridge
+        params = dict(references=REFS, prepare_edit_sha256="a"*64)
+        validate_operation_request(VERIFY, params, **CONTEXT)
+        for bad in (True, "a"*63, "x"*64, "0"*65, None):
+            with self.assertRaises(ValueError):
+                validate_operation_request(VERIFY, dict(params, prepare_edit_sha256=bad), **CONTEXT)
+        args = build_parser().parse_args(["feature", "linear-pattern-verify-axis", "--references", json.dumps(REFS),
+            "--prepare-edit-sha256", "a"*64, "--document", CONTEXT["document_id"], "--lease", CONTEXT["lease_id"],
+            "--if-update-stamp", "12", "--json"])
+        self.assertEqual(_typed_operation(args), (VERIFY, params, True, CONTEXT["document_id"], 12, CONTEXT["lease_id"]))
+        client = Mock()
+        FeatureOperations(client).linear_pattern_verify_axis(**params, **CONTEXT)
+        client._execute.assert_called_once_with(VERIFY, params, request_id=None, **CONTEXT)
+        with patch("swcli.mcp.call_daemon", return_value={"success": True}) as call:
+            DaemonBridge(session_id="reopen").call("execute", dict(operation=VERIFY, parameters=params, **CONTEXT))
+        self.assertEqual(call.call_args.args, (VERIFY, params))
 
     def test_receipt(self):
         _, after = self.window()
