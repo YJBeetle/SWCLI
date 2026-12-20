@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 
 from ..assembly_motion import scan
+from ..scan_preflight import MAX_FACES as _SOLID_SCAN_MAX_FACES
 from ..assembly_motion_contract import MAX_FACE_OBSERVATIONS, SCHEDULE, TRANSLATIONS, valid_translation, valid_translations, validate_schedule
 from ..gear_motion import gear_motion
 from ..cylinder_gap import check_gap, follower_transform
@@ -16,8 +17,6 @@ from .windows_entity_geometry import _numbers
 from .windows_simple_hole_dispatch import bind_closest_point
 from .windows_assembly_target_observation import require, require_clean_readonly
 from .windows_multibody_references import confirm_census, confirm_enumerated_solid_faces, observe_census
-
-_SOLID_SCAN_MAX_FACES = 128
 
 
 def _placed(census, mass, component):

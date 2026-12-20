@@ -4,11 +4,11 @@
 
 ## 先看结论
 
-安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 212 项。新增 `entity.counts`、[多外环草图](verification/disjoint-loops.md)和[按区拉伸](verification/profile-extrusion.md)。按区改径和多截面放样核验扩展已有操作，未重复计数。切换版本前请向当前 daemon 查询操作及参数。
+安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 213 项。新增 `assembly.scan-preflight`、`entity.counts`、[多外环草图](verification/disjoint-loops.md)和[按区拉伸](verification/profile-extrusion.md)。按区改径和多截面放样核验扩展已有操作，未重复计数。切换版本前请向当前 daemon 查询操作及参数。
 
 | 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| assembly | 1 | 5 | 11 | 0 | 17 |
+| assembly | 1 | 5 | 12 | 0 | 18 |
 | daemon | 1 | 0 | 3 | 0 | 4 |
 | dimension | 0 | 2 | 4 | 0 | 6 |
 | document | 15 | 25 | 29 | 0 | 69 |
@@ -19,11 +19,11 @@
 | plane | 0 | 1 | 3 | 0 | 4 |
 | sketch | 0 | 18 | 6 | 0 | 24 |
 | workspace | 7 | 0 | 1 | 0 | 8 |
-| 合计 | 25 | 100 | 86 | 1 | 212 |
+| 合计 | 25 | 100 | 87 | 1 | 213 |
 
 - 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
 - 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
-- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 212 项。200 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 213 项。201 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
 - [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
 - 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
 
@@ -45,6 +45,7 @@
 | `assembly.reference-compare` | 只读 | 可可禁 | 比较装配引用，组件变化须核实 | — | — |
 | `assembly.reference-snapshot` | 只读 | 可可禁 | 捕获装配引用快照，不保证跨重建唯一 | — | — |
 | `assembly.scan-cylinders` | 只读 | 必必禁 | 同源或双源 X24 双圆柱副本扫描交叠体积，支持指定实例、双轴比例联动、采样间隙及最近点 | — | [宿主验证](verification/assembly-motion.md) |
+| `assembly.scan-preflight` | 只读 | 必必禁 | 活动装配的选区数、重建及读写状态，最多 64 个顶层组件的源件面数，不判定能否扫描 | — | [装配预检](verification/assembly-motion.md#装配预检) |
 | `assembly.scan-solids` | 只读 | 必必禁 | 两个单实体副本按装配轴旋转，支持[显式排除同源的第三实例](verification/assembly-pairs.md)，可[逐点指定从动角](verification/assembly-motion.md#逐点指定从动角)、[固定平移](verification/assembly-motion.md#旋转后平移移动件)、[逐点平移](verification/assembly-motion.md#逐点指定主动件平移)、[往返与停留](verification/assembly-motion.md#直线往返与主动件停留)或[沿从动轴偏移](verification/assembly-motion.md#沿从动轴偏移)，或按[成对局部轴与齿数](verification/gear-motion.md)联动，逐姿态测量交叠体积，可选[干涉面的面积与坐标](verification/assembly-motion.md#干涉面的面积与坐标)、[分块与质心](verification/assembly-motion.md#干涉分块与质心)和[原生点对距离](verification/assembly-motion.md#原生点对距离) | — | [偏心双实体](verification/assembly-motion.md#偏心双实体) |
 | `assembly.targets.list` | 只读 | 必必可 | 按组件清单枚举装配目标 | — | — |
 | `assembly.targets.validate` | 只读 | 必必必 | 校验目标身份与上下文，歧义拒绝 | — | — |

@@ -2292,6 +2292,8 @@ _RESULT_FIELDS["entity.counts"] = multibody_reference_contracts.count_fields()
 _RESULT_FIELDS["entity.surfaces"] = multibody_reference_contracts.surface_fields()
 _RESULT_FIELDS["entity.closest-points"] = multibody_reference_contracts.closest_fields()
 _RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
+from . import scan_preflight
+_RESULT_FIELDS[scan_preflight.OP] = (scan_preflight.FIELDS, ("document", *scan_preflight.FIELDS))
 from . import assembly_motion_contract as motion_contract
 _RESULT_FIELDS[motion_contract.SOLIDS] = (
     {**motion_contract.FIELDS, **motion_contract.SOLID_OPTIONS, **motion_contract.PLACEMENTS,
@@ -5130,6 +5132,11 @@ def validate_operation_result(name: str, result: Any) -> None:
               or not isclose(result["added_mm3"] - result["removed_mm3"],
                              result["net_mm3"], abs_tol=1e-6)):
             raise OperationResultInvalid("incomplete variable preview")
+    if name == scan_preflight.OP:
+        try:
+            scan_preflight.validate(result)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in (motion_contract.OP, motion_contract.SOLIDS):
         try:
             motion_contract.validate_result(result)

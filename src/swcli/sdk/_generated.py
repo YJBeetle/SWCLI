@@ -431,6 +431,12 @@ class AssemblyOperations:
         return cast("Response[models.AssemblyReferenceCompareResult]", self._client._execute('assembly.reference-compare', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
+    def scan_preflight(self, *, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.AssemblyScanPreflightResult]:
+        """assembly.scan-preflight; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.AssemblyScanPreflightResult]", self._client._execute('assembly.scan-preflight', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
     def scan_cylinders(self, *, part_document_id: str, part_update_stamp: int, angles_deg: List[float], transition_divisions: Union[int, Unset] = UNSET, moving_part_document_id: Union[str, Unset] = UNSET, moving_part_update_stamp: Union[int, Unset] = UNSET, rotation_axis: Union[List[float], Unset] = UNSET, pivot_mm: Union[List[float], Unset] = UNSET, phase_deg: Union[float, Unset] = UNSET, fixed_component: Union[str, Unset] = UNSET, moving_component: Union[str, Unset] = UNSET, follower_axis: Union[List[float], Unset] = UNSET, follower_pivot_mm: Union[List[float], Unset] = UNSET, follower_ratio: Union[float, Unset] = UNSET, follower_phase_deg: Union[float, Unset] = UNSET, measure_gap: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.AssemblyScanCylindersResult]:
         """assembly.scan-cylinders; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

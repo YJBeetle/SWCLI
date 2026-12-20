@@ -368,6 +368,14 @@ Native ASM/DRW saving does not package references; keep them accessible on
 reopen. Check the running daemon's schemas instead of assuming a client version
 also upgrades a managed DockerSW/MacSW host.
 
+For an already active assembly, `swcli assembly scan-preflight --document DOC_ID
+--if-update-stamp STAMP --json` reads selection count, rebuild state, document
+flags and up to 64 top-level component instances. A writable assembly or a
+nonempty selection can be inspected without clearing it. A component's
+`within_limit` means only that its loaded source in the matching configuration
+fits the face budget. Missing counts are unknown. This check neither solves
+mates nor verifies assembly-context topology or interference.
+
 For a virtual motion check, open the saved fixed and moving parts and then
 their assembly resolved, read-only and clean in one session. Keep the assembly
 active. `assembly scan-solids` uses two distinct one-solid source documents,

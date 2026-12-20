@@ -8449,6 +8449,49 @@ class EntityClosestPointsResult(_EntityClosestPointsResultRequired, total=False)
     candidates: List[EntityClosestPointsResultCandidatesItem]
 
 
+AssemblyScanPreflightParameters = DrawingSheetListParameters
+
+
+class AssemblyScanPreflightResultAssembly(TypedDict):
+    configuration: str
+    update_stamp: int
+    modified: bool
+    readonly: bool
+    view_only: bool
+
+
+class _AssemblyScanPreflightResultComponentsItemRequired(TypedDict):
+    name: str
+    suppression: int
+    status: Literal['unresolved', 'unloaded', 'not_part', 'configuration_mismatch', 'unsupported_bodies', 'within_limit', 'over_limit']
+
+
+class AssemblyScanPreflightResultComponentsItem(_AssemblyScanPreflightResultComponentsItemRequired, total=False):
+    referenced_configuration: str
+    source: AssemblyScanPreflightResultAssembly
+    solid_count: int
+    sheet_count: int
+    source_face_count: int
+
+
+class _AssemblyScanPreflightResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.scan-preflight']
+
+
+class AssemblyScanPreflightResult(_AssemblyScanPreflightResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    assembly: AssemblyScanPreflightResultAssembly
+    selection_count: int
+    needs_rebuild: int
+    face_limit: Literal[128]
+    component_count: int
+    components: List[AssemblyScanPreflightResultComponentsItem]
+
+
 class _AssemblyScanCylindersParametersRequired(TypedDict):
     part_document_id: str
     part_update_stamp: int

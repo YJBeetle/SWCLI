@@ -26,6 +26,7 @@ def workflows(client: Client) -> FileReceipt:
     client.sketch.circle_on_face(entity_id="e-abc123", center_mm=[2., 1., 10.], radius_mm=3.,
         document_id="d-ab12cd", expected_update_stamp=144, lease_id="l-123456789abc",
     ).require_result()["sketch_id"]
+    client.assembly.scan_preflight(document_id="d-ab12cd", expected_update_stamp=12).require_result()["components"]
     client.assembly.scan_solids(document_id="d-ab12cd", expected_update_stamp=12,
         part_document_id="d-654321", part_update_stamp=13, angles_deg=[0., 90., 180.],
         rotation_axis=[0., 0., 1.], pivot_mm=[6.5, 0., 0.], fixed_component="anchor-1",

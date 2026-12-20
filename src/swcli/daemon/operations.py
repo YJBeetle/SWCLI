@@ -1604,6 +1604,14 @@ def assembly_reference_compare(context: OperationContext, values: Dict[str, Any]
 
 
 @_register_handler
+def assembly_scan_preflight(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_scan_preflight import observe
+
+    result = observe(context.app, context.entry.document, context.expected_update_stamp)
+    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+
+
+@_register_handler
 def assembly_targets_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .assembly_target_operations import run
     return run(context, values)

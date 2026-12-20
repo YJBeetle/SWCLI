@@ -1622,6 +1622,14 @@ OPERATION_CATALOG.update({
 })
 
 from . import assembly_motion_contract as motion_contract
+from . import scan_preflight
+OPERATION_CATALOG[scan_preflight.OP] = _operation(
+    scan_preflight.OP, document_id="required", expected_update_stamp="required",
+    description="Observe active assembly selection count, rebuild and document flags, and up to 64 "
+                "top-level components. Check loaded source part face counts against the scan-solids "
+                "limit without loading unresolved parts, clearing selection, solving or scanning. "
+                "Source counts do not establish scan eligibility.",
+)
 OPERATION_CATALOG[motion_contract.OP] = _operation(
     motion_contract.OP, {**motion_contract.PARAMETERS, **motion_contract.OPTIONS},
     required=("part_document_id", "part_update_stamp", "angles_deg"),
@@ -2070,6 +2078,12 @@ def validate_operation_request(
                 valid_profile = -300 <= x <= 300 and -300 <= y <= 300 and 0.1 <= radius <= 25
             if not (valid_profile and 0 < px <= 300 and 0 < py <= 300):
                 raise ValueError("derived view profile or sheet placement exceeds supported bounds")
+    if operation == scan_preflight.OP:
+        import re
+        if type(document_id) is not str or re.fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
+            raise ValueError("scan preflight requires an explicit document ID")
+        if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+            raise ValueError("scan preflight requires an update stamp")
     if operation in ("assembly.targets.list", "assembly.targets.validate"):
         import re
         if type(document_id) is not str or re.fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
