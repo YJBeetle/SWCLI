@@ -73,7 +73,7 @@ def _selected(app, manager, contours, index, mark):
     return _identity(app, actual, contours), actual
 
 
-def _clear_owned(app, document, manager, contours, owned, feature):
+def _cleanup_selection(app, manager, contours, owned, feature):
     # The native write can consume the selection. Do not clear a replacement
     # selection or rely on stale member geometry after a rebuild.
     count = _integer(manager.GetSelectedObjectCount2(-1), "selection count")
@@ -90,18 +90,27 @@ def _clear_owned(app, document, manager, contours, owned, feature):
             raw = manager.GetSelectedObject6(1, mark)
             _require(raw is not None and _both(app, _dispatch(raw), feature),
                      "selected feature is not the returned boss")
-    else:
-        remaining = set(owned)
-        for index in range(1, count + 1):
-            key, _ = _selected(app, manager, contours, index, -1)
-            _require(key in remaining, "unowned selection during cleanup")
-            remaining.remove(key)
-        _counts(manager, count)
-    if count:
+        return (_BODY_FEATURE,)
+    remaining = set(owned)
+    order = []
+    _counts(manager, count)
+    for index in range(1, count + 1):
+        key, _ = _selected(app, manager, contours, index, -1)
+        _require(key in remaining, "unowned selection during cleanup")
+        remaining.remove(key)
+        order.append(key)
+    return tuple(order)
+
+
+def _clear_owned(app, document, manager, contours, owned, feature):
+    original = _cleanup_selection(app, manager, contours, owned, feature)
+    if original:
         _require(_both(app, read(app, "ActiveDoc"), document), "original document no longer active")
         _require(read(read(document, "SketchManager"), "ActiveSketch") is None,
                  "sketch edit started before cleanup")
-        _require(_integer(manager.GetSelectedObjectCount2(-1), "selection count") == count,
+        # A document or sketch check can yield to the UI. Count and stamp
+        # cannot distinguish a same-size replacement from our selection.
+        _require(_cleanup_selection(app, manager, contours, owned, feature) == original,
                  "selection changed before cleanup")
         document.ClearSelection2(True)
         _counts(manager, 0)

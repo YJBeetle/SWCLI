@@ -268,6 +268,35 @@ class TestProfileExtrusion(unittest.TestCase):
                 self.assertIn("unowned selection", result["error"]["message"])
                 m.doc.EditRebuild3.assert_not_called()
 
+    def test_same_count_selection_swap_during_final_cleanup_is_preserved(self):
+        for swap in ("foreign", "reordered", "another-boss"):
+            with self.subTest(swap=swap):
+                m = Model()
+                def interfere():
+                    if swap == "reordered":
+                        m.selected.reverse()
+                    else:
+                        m.selected[0] = m.contours[1] if swap == "foreign" else NS(_oleobj_=True)
+                    return None
+                def write(*args):
+                    boss = m.create(*args)
+                    if swap == "another-boss":
+                        boss._oleobj_ = True
+                        m.selected[:] = [boss]
+                        m.sm.GetSelectedObjectMark = lambda i: 0
+                        m.sm.GetSelectedObjectCount2 = lambda mark: len(m.selected) if mark in (-1, 0) else 0
+                        m.sm.GetSelectedObjectType3 = lambda i, mark: 22
+                    m.doc.SketchManager.ActiveSketch = interfere
+                    return boss
+                m.write.side_effect = write
+                result, created = m.run()
+                self.assertIs(created, m.boss)
+                self.assertFalse(result["ok"])
+                self.assertTrue(result["mutation"]["creation_returned"])
+                self.assertTrue(result["cleanup_errors"])
+                m.doc.ClearSelection2.assert_not_called()
+                m.doc.EditRebuild3.assert_not_called()
+
     def test_clear_only_native_automatic_selection_of_returned_boss(self):
         for scenario in ("own", "different", "wrong-mark", "wrong-object-by-mark", "unknown"):
             m = Model()
