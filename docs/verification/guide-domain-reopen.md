@@ -1,6 +1,6 @@
 # 延伸后的放样引导线及阵列面复核
 
-基线 b87d9907，分支 `codex/curve-domain-051`。本次只做离线开发。[domain0501](guide-domain-probe.md) 未保存模型，独立重开需要新建一轮受监督的 ring02 副本。不得把未保存的旧回执当作本轮写后基准。
+基线 b87d9907，分支 `codex/curve-domain-051`。已在 Windows 独立宿主完成两阶段私有验证。[domain0501](guide-domain-probe.md) 未保存模型，独立重开需要新建一轮受监督的 ring02 副本。不得把未保存的旧回执当作本轮写后基准。
 
 ## 同一函数用于写后与重开
 
@@ -29,3 +29,7 @@ if not check["ok"]:
 - 这是指定截面的有限采样。即使通过，`native_acceptance=false` 仍保留。未证明持久引用、作用范围或整个工作面的最大偏差，未开放负参数域的公开接口。
 
 离线检查运行 `PYTHONPATH=src:tests python -m unittest test_guide_domain_reopen test_guide_domain_probe test_parametric_edits test_equation_guides test_parametric_diagnostics`。
+
+## 实测结果
+
+domainpersist0511 对全新副本延伸后强制重建，写后复核通过才保存。domainread0511 在新进程只读打开保存件的同字节副本。两阶段分别检查 20 个面在三个截面上的 60 个正例和 60 个反例，正例均低于 0.01 mm，反例的最小距离为 0.15 mm。两阶段更新戳均为 254，保存前为已修改，重开后为未修改。保存件与副本摘要均为 `0fe4f9b9bab88a4323bb2117ce1ff37938feffe4d22f0e9961a5b0bcbf50a7d2`。两个独立 CAD 进程及任务自然退出 0。
