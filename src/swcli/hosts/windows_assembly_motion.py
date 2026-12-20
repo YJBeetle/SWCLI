@@ -13,13 +13,19 @@ from .windows_multibody_references import confirm_census, observe_census
 
 
 def _placed(census, mass, component):
-    # X24 baseline poses have identity rotation and translations in metres.
     matrix = component.facts["pose"]
     transform = _com_value(component.native, "Transform2")
     pose._match(_com_value(transform, "ArrayData"), matrix)
-    params = dict(translation_mm=[1000*x for x in matrix[9:12]])
-    bodies, observations = volume._copies(census, [mass], transform, params)
-    return bodies[0], observations[0]
+    bodies, _ = volume._copies(census, [mass], None, None)
+    body, = bodies
+    body._FlagAsMethod("ApplyTransform")
+    require(native_call("assembly-motion", "ApplyTransform",
+                        lambda: body.ApplyTransform(transform)) is True, "temporary placement failed")
+    center = [1000*matrix[9+k] + sum(matrix[3*j+k]*mass["centroid_mm"][j] for j in range(3))
+              for k in range(3)]
+    observed = volume._mass(body, True)
+    volume._verify(observed, dict(mass, centroid_mm=center))
+    return body, observed
 
 
 def _gap(document, fixed, moving, angle, overlap):
@@ -52,7 +58,8 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
     pieces = volume._intersections(modeler, fixed, moving)
     if gaps is not None:
         row = _gap(document, fixed, moving, angle, bool(pieces))
-        check_gap(row, bool(pieces), rotation_axis=rotation_axis, pivot_mm=pivot_mm, phase_deg=phase_deg)
+        check_gap(row, bool(pieces), poses=[c.facts["pose"] for c in pair],
+                  rotation_axis=rotation_axis, pivot_mm=pivot_mm, phase_deg=phase_deg)
         gaps[angle] = row
     volume._verify(volume._mass(fixed, True), anchor)
     volume._verify(volume._mass(moving, True), initial, params)
@@ -60,8 +67,9 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
 
 
 def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transition_divisions=1,
-                   rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False):
-    """Sample the unmoved two-instance fixture without driving the mate solver."""
+                   rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
+                   fixed_component=None, moving_component=None):
+    """Sample a two-instance cylinder assembly without driving the mate solver."""
     def state():
         pose.require_active_assembly(app, document)
         pose.mates._require_idle_edit(app, document)
@@ -72,9 +80,14 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transi
 
     before = state()
 
+    named = fixed_component is not None or moving_component is not None
+
     def instances():
-        pair = pose._pair(app, document, part, Path(before[1]["path"]), part_stamp,
-                          ["cylinder-1", "cylinder-2"], False)
+        args = (app, document, part, Path(before[1]["path"]), part_stamp)
+        if named:
+            pair = pose._named_pair(*args, [fixed_component, moving_component])
+        else:
+            pair = pose._pair(*args, ["cylinder-1", "cylinder-2"], False)
         for item in pair:
             pose._cylinder(app, item.native, item.facts["name"])
         return pair
@@ -98,6 +111,11 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transi
     try:
         report = scan(angles_deg, measure, volume_limit_mm3=mass["volume_mm3"],
                       transition_divisions=transition_divisions)
+        if named:
+            report["placements"] = [
+                dict(name=item.facts["name"], configuration=item.facts["state"]["configuration"],
+                     transform=list(item.facts["pose"]), reference_sha256=item.facts["reference_sha256"])
+                for item in pair]
         if gaps is not None:
             ordered = [gaps[row["angle_deg"]] for row in report["samples"]]
             report.update(gaps=ordered, min_gap_index=min(range(len(ordered)), key=lambda i: ordered[i]["gap_mm"]))

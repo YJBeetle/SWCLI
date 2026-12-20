@@ -1,7 +1,8 @@
-"""Public contract for sampled overlap on the unmoved X24 fixture."""
+"""Public contract for sampled overlap on two instances of the X24 cylinder."""
 import math
 import re
 
+from .assembly_pose_profiles import rigid
 from .assembly_motion import _collect, validate_grid
 from .cylinder_gap import check_gap
 from .entity_contracts import _object
@@ -23,7 +24,14 @@ PARAMETERS = {
     "transition_divisions": {"type": "integer", "minimum": 1, "maximum": 32},
 }
 INDEX = {"type": "integer", "minimum": 0, "maximum": 488}
-OPTIONS = {**MOTION, "measure_gap": {"type": "boolean"}}
+NAMED = "x24-named-cylinder-pair"
+NAME = {"type": "string", "minLength": 1, "maxLength": 255}
+ROLES = {"fixed_component": NAME, "moving_component": NAME}
+PLACEMENT = _object(dict(name=NAME, transform=_array({"type": "number"}, 16, 16),
+                         configuration={"type": "string", "minLength": 1},
+                         reference_sha256={"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64}))
+PLACEMENTS = {"placements": _array(PLACEMENT, 2, 2)}
+OPTIONS = {**MOTION, **ROLES, "measure_gap": {"type": "boolean"}}
 GAP = _object(dict(angle_deg=ANGLE, gap_mm={"type": "number", "minimum": 0},
                    points_mm=_array(_array({"type": "number"}, 3, 3), 0, 2)))
 GAP_FIELDS = {"gaps": _array(GAP, 1, 489), "min_gap_index": INDEX}
@@ -32,7 +40,7 @@ SAMPLE = _object(dict(angle_deg=ANGLE, overlap_mm3={"type": "number", "minimum":
                       piece_count={"type": "integer", "minimum": 0, "maximum": 256}))
 RUN = _object(dict(first_index=INDEX, last_index=INDEX, peak_index=INDEX, entry_deg=BRACKET, exit_deg=BRACKET))
 FIELDS = {
-    **PARAMETERS, "profile": {"type": "string", "enum": [PROFILE, CUSTOM]}, "assembly_update_stamp": STAMP,
+    **PARAMETERS, "profile": {"type": "string", "enum": [PROFILE, CUSTOM, NAMED]}, "assembly_update_stamp": STAMP,
     "samples": _array(SAMPLE, 1, 489), "hit_runs": _array(RUN, 0, 245),
     "first_hit_index": {**INDEX, "type": ["integer", "null"]},
     "peak_index": {**INDEX, "type": ["integer", "null"]},
@@ -54,18 +62,29 @@ def motion_params(params):
     return dict(rotation_axis=axis, pivot_mm=pivot, phase_deg=phase)
 
 
+def selected_roles(params):
+    if not ROLES.keys() & params.keys():
+        return {}
+    names = [params.get(k) for k in ROLES]
+    if (any(not isinstance(n, str) or not n.strip() or n.strip() != n or not n.isprintable()
+            or "/" in n or "\\" in n for n in names) or names[0].casefold() == names[1].casefold()):
+        raise ValueError("specify two distinct top-level component names, fixed and moving")
+    return dict(zip(ROLES, names))
+
+
 def validate_request(params, document_id, stamp):
     if (not isinstance(document_id, str) or not re.fullmatch(DOC["pattern"], document_id)
             or document_id == params["part_document_id"] or type(stamp) is not int or stamp < 0
             or type(params["part_update_stamp"]) is not int):
         raise ValueError("distinct assembly and part IDs with current stamps required")
+    selected_roles(params)
     motion_params(params)
     validate_grid(params["angles_deg"], params.get("transition_divisions", 1))
 
 
 def validate_result(result):
     if not result["ok"]:
-        if set(result).intersection({**FIELDS, **OPTIONS, **GAP_FIELDS}):
+        if set(result).intersection({**FIELDS, **OPTIONS, **GAP_FIELDS, **PLACEMENTS}):
             raise ValueError("failed scan must not report samples or conclusions")
         return
     doc = result["document"]
@@ -74,7 +93,20 @@ def validate_result(result):
             or doc["update_stamp"] != result["assembly_update_stamp"]):
         raise ValueError("inconsistent assembly state")
     motion = motion_params(result)
-    if (result["profile"] != (CUSTOM if motion else PROFILE)
+    roles = selected_roles(result)
+    poses = None
+    if roles:
+        placements = result["placements"]
+        if ([item["name"] for item in placements] != list(roles.values())
+                or placements[0]["configuration"] != placements[1]["configuration"]
+                or placements[0]["reference_sha256"] == placements[1]["reference_sha256"]):
+            raise ValueError("component role, configuration or reference mismatch")
+        poses = [item["transform"] for item in placements]
+        for matrix in poses:
+            rigid(matrix)
+    elif "placements" in result:
+        raise ValueError("unexpected named component poses")
+    if (result["profile"] != (NAMED if roles else CUSTOM if motion else PROFILE)
             or any(key not in result for key in motion)):
         raise ValueError("incomplete or mismatched assembly rotation profile")
     by_angle = {}
@@ -94,7 +126,7 @@ def validate_result(result):
         for sample, gap in zip(result["samples"], gaps):
             if gap["angle_deg"] != sample["angle_deg"]:
                 raise ValueError("misaligned gap observation")
-            check_gap(gap, bool(sample["piece_count"]), **motion)
+            check_gap(gap, bool(sample["piece_count"]), poses=poses, **motion)
         if result["min_gap_index"] != min(range(len(gaps)), key=lambda i: gaps[i]["gap_mm"]):
             raise ValueError("wrong sampled minimum gap")
     elif set(result).intersection(GAP_FIELDS):

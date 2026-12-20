@@ -93,3 +93,28 @@ class MotionHostTests(TestCase):
             out[0].value, out[1].value = (0., 0., .005), (0., 0., .025)
             row = motion._gap(doc, None, None, 0, False)
             self.assertEqual(row, dict(angle_deg=0, gap_mm=20., points_mm=[[0, 0, 5], [0, 0, 25]]))
+
+    def test_named_pair_checks_role_even_when_catalog_reversed(self):
+        from pathlib import Path
+        source = object()
+        names = ["机架-1", "转子-2"]
+        for index, item in enumerate(self.pair):
+            item.source = source
+            item.native.IsSpeedPak = False
+            item.native.GetMates = None
+            item.facts.update(name=names[index], fixed=index == 0, path="fixture.SLDPRT",
+                              state=dict(update_stamp=12))
+        self.pair[1].facts["pose"] = motion.pose.pose.profiles.ECCENTRIC.final
+        app = SimpleNamespace(IsSame=lambda a, b: int(a is b))
+        mates = motion.pose.mates
+        args = (app, object(), source, Path("fixture.SLDPRT"), 12)
+        with mock.patch.object(mates, "_catalog", return_value=self.pair[::-1]), \
+             mock.patch.object(mates, "_component", side_effect=lambda item: item):
+            self.assertEqual(motion.pose._named_pair(*args, names), self.pair)
+            with self.assertRaises(AssemblyTargetObservationError):
+                motion.pose._named_pair(*args, names[::-1])
+            with self.assertRaises(AssemblyTargetObservationError):
+                motion.pose._pair(*args, names, False)
+            self.pair[1].source = object()
+            with self.assertRaises(AssemblyTargetObservationError):
+                motion.pose._named_pair(*args, names)

@@ -8076,6 +8076,8 @@ class AssemblyScanCylindersParameters(_AssemblyScanCylindersParametersRequired, 
     rotation_axis: List[float]
     pivot_mm: List[float]
     phase_deg: float
+    fixed_component: str
+    moving_component: str
     measure_gap: bool
 
 
@@ -8099,6 +8101,13 @@ class AssemblyScanCylindersResultGapsItem(TypedDict):
     points_mm: List[List[float]]
 
 
+class AssemblyScanCylindersResultPlacementsItem(TypedDict):
+    name: str
+    transform: List[float]
+    configuration: str
+    reference_sha256: str
+
+
 class _AssemblyScanCylindersResultRequired(TypedDict):
     ok: bool
     action: Literal['assembly.scan-cylinders']
@@ -8113,7 +8122,7 @@ class AssemblyScanCylindersResult(_AssemblyScanCylindersResultRequired, total=Fa
     part_update_stamp: int
     angles_deg: List[float]
     transition_divisions: int
-    profile: Literal['x24-virtual-x-pivot-0-2-17-mm', 'x24-virtual-assembly-axis']
+    profile: Literal['x24-virtual-x-pivot-0-2-17-mm', 'x24-virtual-assembly-axis', 'x24-named-cylinder-pair']
     assembly_update_stamp: int
     samples: List[AssemblyScanCylindersResultSamplesItem]
     hit_runs: List[AssemblyScanCylindersResultHitRunsItem]
@@ -8123,9 +8132,12 @@ class AssemblyScanCylindersResult(_AssemblyScanCylindersResultRequired, total=Fa
     rotation_axis: List[float]
     pivot_mm: List[float]
     phase_deg: float
+    fixed_component: str
+    moving_component: str
     measure_gap: bool
     gaps: List[AssemblyScanCylindersResultGapsItem]
     min_gap_index: int
+    placements: List[AssemblyScanCylindersResultPlacementsItem]
 
 
 class _EntityVolumeDiffParametersRequired(TypedDict):

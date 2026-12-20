@@ -39,7 +39,7 @@ def _cylinder(app, instance, name):
         require(math.isclose(face["area_mm2"], expected, rel_tol=1e-5), "unexpected face area")
 
 
-def _pair(app, document, part, source, part_stamp, names, moved, motion=pose.profiles.LEGACY):
+def _named_pair(app, document, part, source, part_stamp, names):
     pair = sorted((mates._component(c) for c in mates._catalog(document)), key=lambda c: not c.facts["fixed"])
     require(len(pair) == 2 and not mates.same(app, pair[0].native, pair[1].native), "expected two instances")
     for index, item in enumerate(pair):
@@ -50,7 +50,13 @@ def _pair(app, document, part, source, part_stamp, names, moved, motion=pose.pro
                 and mates.read(item.native, "IsSpeedPak") is False, "instance identity or state changed")
         require(not sequence(mates.read(item.native, "GetMates"), "component mates", 32), "component has mates")
         pose.profiles.rigid(facts["pose"])
-        _match(facts["pose"], _ANCHOR if index == 0 else motion.final if moved else _START)
+    return pair
+
+
+def _pair(app, document, part, source, part_stamp, names, moved, motion=pose.profiles.LEGACY):
+    pair = _named_pair(app, document, part, source, part_stamp, names)
+    for index, item in enumerate(pair):
+        _match(item.facts["pose"], _ANCHOR if index == 0 else motion.final if moved else _START)
     return pair
 
 

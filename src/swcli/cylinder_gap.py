@@ -23,7 +23,14 @@ def _support(point, other, center_z):
         raise ValueError("points do not bound the minimum gap")
 
 
-def check_gap(row, overlap, *, rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0.):
+def in_part(matrix, point):
+    # Transform2 images of the local basis are rows. Undo translation (m)
+    # then project onto those basis vectors. Input and output points are mm.
+    delta = [point[k] - 1000*matrix[9+k] for k in range(3)]
+    return [sum(matrix[3*j+k]*delta[k] for k in range(3)) for j in range(3)]
+
+
+def check_gap(row, overlap, *, poses=None, rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0.):
     distance, points = row["gap_mm"], row["points_mm"]
     if not math.isfinite(distance) or distance < 0:
         raise ValueError("invalid solid gap")
@@ -38,5 +45,10 @@ def check_gap(row, overlap, *, rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.
         raise ValueError("gap differs from witness distance")
     inverse = dict(rotation_axis=rotation_axis, pivot_mm=pivot_mm, translation_mm=[0., 0., 0.],
                    angle_deg=-(row["angle_deg"] + phase_deg))
-    _support(a, b, 0.)
-    _support(transform_point(inverse, b), transform_point(inverse, a), 30.)
+    start_b, start_a = transform_point(inverse, b), transform_point(inverse, a)
+    if poses is None:
+        _support(a, b, 0.)
+        _support(start_b, start_a, 30.)
+    else:
+        _support(in_part(poses[0], a), in_part(poses[0], b), 5.)
+        _support(in_part(poses[1], start_b), in_part(poses[1], start_a), 5.)

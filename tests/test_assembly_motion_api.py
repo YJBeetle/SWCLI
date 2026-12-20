@@ -148,3 +148,40 @@ class ScanApiTests(MultibodyFixture):
         result["gaps"][0]["gap_mm"] = 1.
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(OP, result)
+
+    def test_explicit_component_names_are_paired_and_distinct(self):
+        for anchor, moving in [(None, "A"), ("A", None), ("A", "a"), ("A", "A"),
+                               ("A", " B"), ("A", "B/C"), ("A", "B\\C"), (" ", "B")]:
+            roles = {k: v for k, v in (("fixed_component", anchor), ("moving_component", moving)) if v}
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.params, **roles), **self.ctx)
+        self.host.assert_not_called()
+
+    def test_explicit_roles_verify_restored_pose_and_gap(self):
+        from swcli.assembly_pose_profiles import ECCENTRIC
+        from swcli.hosts.windows_assembly_pose import _ANCHOR
+        from swcli.assembly_motion_contract import NAMED
+        self.params.update(fixed_component="固定件-1", moving_component="转子-2", angles_deg=[90],
+                           measure_gap=True)
+        self.host.return_value = dict(scan([90], lambda _: [], volume_limit_mm3=503),
+            placements=[dict(name=name, configuration="默认", transform=list(matrix), reference_sha256=digit*64)
+                        for name, matrix, digit in (("固定件-1", _ANCHOR, "a"), ("转子-2", ECCENTRIC.final, "b"))])
+        self.params.update(rotation_axis=[1, 0, 0], pivot_mm=[0, 17, 23])
+        from math import hypot
+        length = hypot(1, 17)
+        x, y = 4/length, 68/length
+        self.host.return_value.update(
+            gaps=[dict(angle_deg=90, gap_mm=hypot(length-8, 8), points_mm=[[x, y, 5], [1-x, 17-y, 13]])],
+            min_gap_index=0)
+        result = self.run_scan()
+        self.assertEqual(result["profile"], NAMED)
+        self.assertEqual(self.host.call_args.kwargs["moving_component"], "转子-2")
+        for override in (dict(name="其他"), dict(configuration="其他"), dict(reference_sha256="a"*64),
+                         dict(transform=list(_ANCHOR)), dict(transform=[0.]*16)):
+            bad = deepcopy(result)
+            bad["placements"][1].update(override)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+        del result["placements"]
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, result)

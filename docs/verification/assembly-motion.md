@@ -1,10 +1,10 @@
 # 双圆柱装配的虚拟运动扫描
 
-开发分支提供只读操作 `assembly.scan-cylinders`。复用 [X24](pose-eccentric.md) 移动前的装配和源零件，分别以 resolved、只读、未修改状态打开零件和装配，保持装配活动。两实例无配合，固定件和浮动件均引用同一半径 4 mm、高 10 mm 的圆柱。初始质心为 (0,0,0) 和 (0,0,30) mm。
+开发分支提供只读操作 `assembly.scan-cylinders`。复用 [X24](pose-eccentric.md) 移动前、偏心移动后的装配和同一源零件，分别以 resolved、只读、未修改状态打开零件和装配，保持装配活动。两实例无配合，固定件和浮动件均引用同一半径 4 mm、高 10 mm 的圆柱。移动前的初始质心为 (0,0,0) 和 (0,0,30) mm。
 
 ## 公开入口
 
-先以同一会话打开源零件，再打开移动前的装配。使用本次打开得到的两个文档 ID 和当前更新戳替换下例中的值。仅接受活动装配，组件名称必须为 `cylinder-1` 和 `cylinder-2`，不自动切换文档。两文档均须只读且无修改，不传租约。
+先以同一会话打开源零件，再打开装配。使用本次打开得到的两个文档 ID 和当前更新戳替换下例中的值。仅接受活动装配，不自动切换文档。省略组件参数时仍要求移动前的姿态，固定件为 `cylinder-1`，浮动件为 `cylinder-2`。两文档均须只读且无修改，不传租约。
 
 ```sh
 swcli assembly scan-cylinders --document d-abc123 --if-update-stamp 144 --part-document d-def456 --part-update-stamp 132 --angles-deg '[126,127,165,198,199]' --transition-divisions 10 --json
@@ -20,11 +20,21 @@ if report["peak_index"] is not None:
     print(report["samples"][report["peak_index"]])
 ```
 
-MCP 使用 `execute`，操作名为 `assembly.scan-cylinders`。`document_id` 和 `expected_update_stamp` 放在请求上下文，其余 SDK 参数放在 `parameters`。未指定轴或相位时，结果中的 `profile` 为 `x24-virtual-x-pivot-0-2-17-mm`。失败时不返回部分采样或交叠结论。
+MCP 使用 `execute`，操作名为 `assembly.scan-cylinders`。`document_id` 和 `expected_update_stamp` 放在请求上下文，其余 SDK 参数放在 `parameters`。未指定组件、轴或相位时，结果中的 `profile` 为 `x24-virtual-x-pivot-0-2-17-mm`。失败时不返回部分采样或交叠结论。
+
+## 按组件名使用实际姿态
+
+在 CLI 同时提供 `--fixed-component` 和 `--moving-component`，SDK 和 MCP 分别使用 `fixed_component`、`moving_component`。按顶层实例的完整名称精确匹配，顺序由固定和浮动角色决定。不得使用零件文件名代替组件名。两个组件仍必须来自同一份已打开的 X24 圆柱零件及同一配置，均已解析，装配仅包含这一对无配合的顶层实例。不接受镜像或缩放。
+
+```sh
+swcli assembly scan-cylinders --document d-abc123 --if-update-stamp 145 --part-document d-def456 --part-update-stamp 142 --fixed-component cylinder-1 --moving-component cylinder-2 --angles-deg '[-90,90]' --rotation-axis '[1,0,0]' --pivot-mm '[0,17,23]' --measure-gap --json
+```
+
+命名模式返回 `profile=x24-named-cylinder-pair`，`placements` 按固定件、浮动件列出名称、配置、原始组件持久引用的 SHA-256 和实际 `Transform2` 数组。前九项是局部基向量在装配中的方向，第 10 至 12 项平移以米为单位。扫描轴心和最近点仍以毫米表示。先按原始姿态放置副本，再绕装配坐标轴旋转浮动件。校验间隙时逆向撤销虚拟旋转，再分别将最近点转换到两个零件局部坐标系。摘要只用于记录，实际身份通过原生引用解析核对。
 
 ## 自定义轴和初相位
 
-`--rotation-axis` 和 `--pivot-mm` 必须成对提供，分别是装配坐标系中的单位方向向量和轴上一点（每个分量 ±1000 mm 以内）。默认绕经过 (0,2,17) mm 的正 X 轴旋转。可单独设置 `--phase-deg`（±360°，默认 0）。SDK 与 MCP 对应 `rotation_axis`、`pivot_mm`、`phase_deg`。只要提供其中任一选项，返回 `x24-virtual-assembly-axis` 和三项实际参数。每个副本相对原姿态按右手规则旋转“采样角度 + 初相位”。采样表、进入和退出区间始终使用未加相位的输入角度。
+`--rotation-axis` 和 `--pivot-mm` 必须成对提供，分别是装配坐标系中的单位方向向量和轴上一点（每个分量 ±1000 mm 以内）。默认绕经过 (0,2,17) mm 的正 X 轴旋转。可单独设置 `--phase-deg`（±360°，默认 0）。SDK 与 MCP 对应 `rotation_axis`、`pivot_mm`、`phase_deg`。未指定组件而提供其中任一选项时，返回 `x24-virtual-assembly-axis` 和三项实际参数。每个副本相对原姿态按右手规则旋转“采样角度 + 初相位”。采样表、进入和退出区间始终使用未加相位的输入角度。
 
 例如在上例中改用 `--angles-deg '[111,112,150,165,183,184]' --rotation-axis '[0,1,0]' --pivot-mm '[-2,0,17]' --phase-deg 15`。这相当于将基准轴和轴心绕装配 Z 轴转 90°，再把扫描角度整体提前 15°。
 
@@ -88,3 +98,9 @@ Windows 的 CLI 解析和宿主操作分派实测上述 Y 轴示例。6 个基�
 ## 间隙实测
 
 在 Windows 宿主用上述 Y 轴、轴心 (−6,0,15) mm 示例，0°、45°、180° 分别返回 20、10.823922 和 4 mm。起点为端面间距 30 − 10 = 20 mm，终点为平行轴距 12 mm 减去两倍半径，最小值索引为 2。另一组轴心 (−2,0,17) mm、相位 15°、输入 [150,184]°、两等分，在 150° 和补点 167° 均有交叠，184° 的间隙为 0.015780702 mm，最小值索引为 0。两次操作在同一只读会话完成，文件摘要不变，CAD 和任务退出 0。 另用第二组原生回执进行本地 TCP 回放，CLI 子进程、SDK 和 MCP stdio 均完整读回间隙和最近点。
+
+## 已有姿态实测
+
+在偏心移动并保存的装配上，交换固定与浮动角色、指定不存在的组件、遗漏组件参数三项均被拒绝，未返回采样。按名称指定后，浮动件的初始质心为 (1,12,23) mm，局部 Z 轴指向装配负 Y 方向。执行上述 ±90° 扫描，两轴平行后的径向净距为 √290 − 8 mm，轴向净距分别为 18 和 8 mm。两者按勾股定理计算的距离与实测 20.137771 和 12.063574 mm 一致。
+
+另一次进程打开移动前的装配，命名和默认模式的三个角度、体积、间隙及最近点逐项相等。两次 CAD 和任务均退出 0，文件摘要不变。CLI、SDK、MCP stdio 已本地回放偏心移动件的原生回执。中文自定义名称及枚举顺序颠倒有模拟测试，原生两轮均使用原有组件名。

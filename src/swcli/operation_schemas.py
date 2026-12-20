@@ -1544,7 +1544,7 @@ OPERATION_CATALOG[motion_contract.OP] = _operation(
     motion_contract.OP, {**motion_contract.PARAMETERS, **motion_contract.OPTIONS},
     required=("part_document_id", "part_update_stamp", "angles_deg"),
     document_id="required", expected_update_stamp="required",
-    description="Virtual X24 cylinder pair only. Both documents clean and read-only. Rotate a copy of cylinder-2 "
+    description="Two X24 cylinders, both documents clean and read-only. Specify fixed_component and moving_component together to use their actual poses. Rotate the floating copy "
                 "about an assembly unit axis and pivot in mm (default +X through [0,2,17]). Add phase_deg "
                 "to each angle. Optionally measure sampled solid gaps. No mate motion or continuous guarantee.",
 )

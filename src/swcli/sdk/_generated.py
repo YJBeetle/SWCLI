@@ -431,7 +431,7 @@ class AssemblyOperations:
         return cast("Response[models.AssemblyReferenceCompareResult]", self._client._execute('assembly.reference-compare', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def scan_cylinders(self, *, part_document_id: str, part_update_stamp: int, angles_deg: List[float], transition_divisions: Union[int, Unset] = UNSET, rotation_axis: Union[List[float], Unset] = UNSET, pivot_mm: Union[List[float], Unset] = UNSET, phase_deg: Union[float, Unset] = UNSET, measure_gap: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.AssemblyScanCylindersResult]:
+    def scan_cylinders(self, *, part_document_id: str, part_update_stamp: int, angles_deg: List[float], transition_divisions: Union[int, Unset] = UNSET, rotation_axis: Union[List[float], Unset] = UNSET, pivot_mm: Union[List[float], Unset] = UNSET, phase_deg: Union[float, Unset] = UNSET, fixed_component: Union[str, Unset] = UNSET, moving_component: Union[str, Unset] = UNSET, measure_gap: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.AssemblyScanCylindersResult]:
         """assembly.scan-cylinders; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['part_document_id'] = part_document_id
@@ -445,6 +445,10 @@ class AssemblyOperations:
             parameters['pivot_mm'] = pivot_mm
         if phase_deg is not UNSET:
             parameters['phase_deg'] = phase_deg
+        if fixed_component is not UNSET:
+            parameters['fixed_component'] = fixed_component
+        if moving_component is not UNSET:
+            parameters['moving_component'] = moving_component
         if measure_gap is not UNSET:
             parameters['measure_gap'] = measure_gap
         return cast("Response[models.AssemblyScanCylindersResult]", self._client._execute('assembly.scan-cylinders', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
