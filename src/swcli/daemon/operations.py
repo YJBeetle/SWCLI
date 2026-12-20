@@ -2460,6 +2460,12 @@ def sketch_polygon(context: OperationContext, values: Dict[str, Any]) -> Dict[st
 
 
 @_register_handler
+def sketch_circle_on_face(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .face_circle_operations import run
+    return run(context, values)
+
+
+@_register_handler
 def sketch_circle(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")

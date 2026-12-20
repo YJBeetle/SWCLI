@@ -1,6 +1,29 @@
 """Pure geometry checks for concentric circles on circular planar faces."""
 
 import math
+import re
+
+OP = "sketch.circle-on-face"
+POINT = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+PARAMS = {
+    "entity_id": {"type": "string", "pattern": "^e-[a-z0-9]{6}$", "maxLength": 8},
+    "center_mm": POINT,
+    "radius_mm": {"type": "number", "exclusiveMinimum": 0},
+}
+
+
+def validate_request(values, document_id, stamp, lease_id):
+    for value, pattern in ((document_id, r"d-[a-z0-9]{6}"), (lease_id, r"l-[a-z0-9]{12}"),
+                           (values["entity_id"], r"e-[a-z0-9]{6}")):
+        if not isinstance(value, str) or not re.fullmatch(pattern, value):
+            raise ValueError("explicit document, face and lease required")
+    if type(stamp) is not int or stamp < 0:
+        raise ValueError("current document stamp required")
+    _numbers(values["center_mm"], 3, "model center")
+    radius, = _numbers([values["radius_mm"]], 1, "radius")
+    if radius <= _LENGTH_TOLERANCE_MM:
+        raise ValueError("radius below supported resolution")
+
 
 
 _LENGTH_TOLERANCE_MM = 1e-6
@@ -73,7 +96,7 @@ def _circle(loop, normal, plane_point, center):
     return radius, offset
 
 
-def prepare_face_circle(*, surface, loops, center_mm, radius_mm, model_to_sketch, sketch_to_model):
+def check_boundary(*, surface, loops, center_mm, radius_mm):
     """Return a sketch circle for a verified disk or concentric annulus.
 
     Supply the complete face loop census, each with native outer status,
@@ -114,6 +137,12 @@ def prepare_face_circle(*, surface, loops, center_mm, radius_mm, model_to_sketch
     if not inner_limit + _LENGTH_TOLERANCE_MM < radius < outer_radius - outer_offset - _LENGTH_TOLERANCE_MM:
         raise ValueError("requested circle lacks positive clearance from the face boundaries")
 
+    return center, radius, normal
+
+
+def prepare_face_circle(*, surface, loops, center_mm, radius_mm, model_to_sketch, sketch_to_model):
+    """Map an admissible model circle through a verified pair of native transforms."""
+    center, radius, normal = check_boundary(surface=surface, loops=loops, center_mm=center_mm, radius_mm=radius_mm)
     forward = _frame(model_to_sketch, "model-to-sketch transform")
     reverse = _frame(sketch_to_model, "sketch-to-model transform")
     center_m = tuple(value / 1000.0 for value in center)

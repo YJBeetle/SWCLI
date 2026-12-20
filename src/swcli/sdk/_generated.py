@@ -1989,6 +1989,15 @@ class SketchOperations:
         return cast("Response[models.SketchDimensionRectangleResult]", self._client._execute('sketch.dimension-rectangle', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def circle_on_face(self, *, entity_id: str, center_mm: List[float], radius_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchCircleOnFaceResult]:
+        """sketch.circle-on-face; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['entity_id'] = entity_id
+        parameters['center_mm'] = center_mm
+        parameters['radius_mm'] = radius_mm
+        return cast("Response[models.SketchCircleOnFaceResult]", self._client._execute('sketch.circle-on-face', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def circle_on_plane(self, *, feature_id: str, radius_mm: Literal[5], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchCircleOnPlaneResult]:
         """sketch.circle-on-plane; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

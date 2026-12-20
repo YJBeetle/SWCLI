@@ -930,6 +930,14 @@ def build_parser() -> argparse.ArgumentParser:
                                 help="JSON array of 3–64 [x, y] pairs; closure is implicit")
     polygon_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    face_circle = sketch_commands.add_parser("circle-on-face", help="create a concentric circle on a disk or annulus")
+    add_document_selector(face_circle, require_id=True, require_stamp=True)
+    add_lease_token(face_circle, required=True)
+    face_circle.add_argument("entity_id", help="registered face ID")
+    face_circle.add_argument("--center-mm", nargs=3, type=float, required=True, help="part-model XYZ in mm")
+    face_circle.add_argument("--radius-mm", type=float, required=True)
+    face_circle.add_argument("--json", action="store_true", dest="as_json")
+
     circle_parser = sketch_commands.add_parser(
         "circle", help="create and close a new full-circle sketch"
     )
@@ -2528,6 +2536,9 @@ def _typed_operation(
             "sketch.polygon", {"plane": args.plane, "vertices_mm": args.vertices_mm},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "sketch" and args.sketch_command == "circle-on-face":
+        return ("sketch.circle-on-face", dict(entity_id=args.entity_id, center_mm=args.center_mm,
+                radius_mm=args.radius_mm), args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "sketch" and args.sketch_command == "circle":
         return (
             "sketch.circle",
@@ -3100,6 +3111,9 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         return
     state = "ok" if payload["ok"] else "failed"
     print(f"SWCLI {payload['action']}: {state}")
+    if payload["ok"] and payload["action"] == "sketch.circle-on-face":
+        print("Sketch:", payload["sketch_id"], "radius (mm):", payload["radius_mm"],
+              "update stamp:", payload["update_stamp"])
     if payload["ok"] and payload["action"] == "document.preview-variables":
         print("Volume (mm^3):", "added", payload["added_mm3"], "removed", payload["removed_mm3"],
               "net", payload["net_mm3"], "intersection", payload["intersection_mm3"])

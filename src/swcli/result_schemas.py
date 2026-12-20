@@ -2210,6 +2210,15 @@ _RESULT_FIELDS.update(entity_result_fields())
 from .assembly_target_contracts import result_fields as assembly_target_result_fields
 _RESULT_FIELDS.update(assembly_target_result_fields())
 from . import assembly_pose, drawing_dimension, drawing_view, drawing_sheet_edits, boolean_subtract, projected_view
+from . import face_circle
+_RESULT_FIELDS[face_circle.OP] = (
+    {**face_circle.PARAMS, "center_sketch_mm": face_circle.POINT,
+     "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$", "maxLength": 8},
+     "support_verified": BOOL, "update_stamp": {"type": "integer", "minimum": 0},
+     "mutation": _object({"attempted": BOOL, "may_have_changed": BOOL}, ("attempted", "may_have_changed")),
+     "cleanup_errors": STRING_LIST},
+    ("document", "session_id", *face_circle.PARAMS, "center_sketch_mm", "sketch_id", "support_verified", "update_stamp"))
+
 from . import reference_planes
 _RESULT_FIELDS.update(reference_planes.result_fields())
 _RESULT_FIELDS.update(projected_view.result_fields())
@@ -2656,6 +2665,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
     if name in boolean_subtract.OPERATIONS:
         boolean_subtract.extend_result_schema(name, schema)
 
+    if name == face_circle.OP:
+        schema["required"].extend(("mutation", "cleanup_errors"))
     if name in reference_planes.OPERATIONS:
         schema["required"].extend(("mutation", "cleanup_errors"))
         schema["then"]["properties"] = {"cleanup_errors": {"maxItems": 0}}
@@ -4257,6 +4268,20 @@ def validate_operation_result(name: str, result: Any) -> None:
             validate_result(result)
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise OperationResultInvalid(f"{name}: {exc}") from exc
+    if name == face_circle.OP:
+        mutation = result["mutation"]
+        if (mutation["attempted"] or result["cleanup_errors"]) and not mutation["may_have_changed"]:
+            raise OperationResultInvalid("unsafe face circle mutation state")
+        if result["ok"]:
+            doc = result["document"]
+            if (not mutation["attempted"] or result["cleanup_errors"] or not result["support_verified"]
+                    or doc["type"] != 1 or not doc["active"] or not doc["modified"] or doc["path"]
+                    or doc["update_stamp"] != result["update_stamp"] or result["center_sketch_mm"][2] != 0
+                    or not all(math.isfinite(v) for v in (*result["center_mm"], *result["center_sketch_mm"],
+                                                          result["radius_mm"]))):
+                raise OperationResultInvalid("incomplete face circle verification")
+        elif "sketch_id" in result or result.get("support_verified"):
+            raise OperationResultInvalid("refused face circle cannot issue a verified sketch")
     if name in reference_planes.OPERATIONS:
         try:
             reference_planes.validate_result(name, result)

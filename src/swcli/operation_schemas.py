@@ -1515,6 +1515,14 @@ OPERATION_CATALOG.update({
     for name in boolean_subtract.OPERATIONS
 })
 
+from . import face_circle
+OPERATION_CATALOG[face_circle.OP] = _operation(
+    face_circle.OP, face_circle.PARAMS, required=tuple(face_circle.PARAMS),
+    document_id="required", expected_update_stamp="required", lease_id="required",
+    description="Create one concentric circle on a registered planar disk or annulus in an isolated unsaved "
+                "part (native Windows SOLIDWORKS 2025 SP5). Model center XYZ and radius in mm. No cut or save.",
+)
+
 from . import reference_planes
 OPERATION_CATALOG.update(reference_planes.catalog(_operation))
 OPERATION_CATALOG.update({
@@ -1763,6 +1771,8 @@ def validate_operation_request(
     if (operation == "feature.circular-pattern"
             and (parameters["pitch_deg"], parameters["total_instances"]) not in CIRCULAR_PATTERN_PAIRS):
         raise ValueError(CIRCULAR_PATTERN_DESCRIPTION)
+    if operation == face_circle.OP:
+        face_circle.validate_request(parameters, document_id, expected_update_stamp, lease_id)
     if operation in reference_planes.OPERATIONS:
         reference_planes.validate_request(operation, parameters, document_id, expected_update_stamp, lease_id)
     if operation == "document.open":

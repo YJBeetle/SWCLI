@@ -7813,6 +7813,33 @@ class FeatureSubtractResult(_FeatureSubtractResultRequired, total=False):
     volume_accounting: FeatureSubtractResultVolumeAccounting
 
 
+class SketchCircleOnFaceParameters(TypedDict):
+    entity_id: str
+    center_mm: List[float]
+    radius_mm: float
+
+
+class _SketchCircleOnFaceResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.circle-on-face']
+    mutation: DrawingBomEditResultMutation
+    cleanup_errors: List[str]
+
+
+class SketchCircleOnFaceResult(_SketchCircleOnFaceResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    entity_id: str
+    center_mm: List[float]
+    radius_mm: float
+    center_sketch_mm: List[float]
+    sketch_id: str
+    support_verified: bool
+    update_stamp: int
+
+
 class PlaneOffsetParameters(TypedDict):
     base_plane: Literal['top']
     distance_mm: Literal[30]
