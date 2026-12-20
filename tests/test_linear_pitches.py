@@ -23,13 +23,15 @@ PARAMS = dict(feature_id="f-ab12cd", entity_id="e-ab12cd", pitch_mm=8, total_ins
 
 class PitchTests(unittest.TestCase):
     def test_public_transports(self):
-        for p in (8, 10):
+        for p, capture in ((8, False), (10, False), (8, True), (10, True)):
             params = dict(PARAMS, pitch_mm=p)
+            if capture:
+                params["include_references"] = True
             validate_operation_request(gate.OP, params, **CONTEXT)
             args = build_parser().parse_args([
                 "feature", "linear-pattern", "f-ab12cd", "e-ab12cd", "--pitch-mm", str(p),
                 "--total-instances", "3", "--document", "d-ab12cd", "--if-update-stamp", "12",
-                "--lease", "l-ab12cd34ef56", "--json"])
+                "--lease", "l-ab12cd34ef56", "--json", *(["--include-references"] if capture else [])])
             self.assertEqual(_typed_operation(args), (gate.OP, params, True, *CONTEXT.values()))
             client = Mock()
             FeatureOperations(client).linear_pattern(**params, **CONTEXT)

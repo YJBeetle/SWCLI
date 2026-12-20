@@ -2352,7 +2352,8 @@ _PATTERN_FIELDS = {
     "cleanup_errors": {"type": "array", "items": _object(
         {"stage": STRING, "error": STRING}, ("stage", "error"))},
 }
-_RESULT_FIELDS["feature.linear-pattern"] = (_PATTERN_FIELDS, tuple(_PATTERN_FIELDS))
+_RESULT_FIELDS["feature.linear-pattern"] = (
+    {**_PATTERN_FIELDS, "references": linear_pattern_edit.REFERENCES}, tuple(_PATTERN_FIELDS))
 _CIRCULAR_VERIFICATION = ("passed", "seed_matches", "axis_matches", "pitch_deg",
                           "total_instances", "hole_centers_xy_mm")
 _CIRCULAR_PITCH = {"type": "number", "enum": [pitch for pitch, _ in CIRCULAR_PATTERN_PAIRS]}
@@ -2853,6 +2854,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "cleanup_errors": {"maxItems": 0},
         }
     if name == "feature.linear-pattern":
+        schema["else"] = {"not": {"required": ["references"]}}
         schema["allOf"] = [
             {"if": {"required": ["pitch_mm"], "properties": {"pitch_mm": {"const": pitch}}},
              "then": {"properties": {"verification": {"properties": {"pitch_mm": {"const": pitch}}}}}}
@@ -4797,6 +4799,11 @@ def validate_operation_result(name: str, result: Any) -> None:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name == "feature.linear-pattern" and result["ok"] is True:
         from math import pi
+        if "references" in result:
+            try:
+                linear_pattern_edit.decode_references(result["references"])
+            except ValueError as exc:
+                raise OperationResultInvalid(name + ": " + str(exc)) from exc
         pitch = result["pitch_mm"]
         if (result["feature_id"] == result["feature"]["feature_id"]
                 or any(not isclose(actual, expected, rel_tol=0, abs_tol=1e-5)

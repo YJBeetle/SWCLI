@@ -308,7 +308,7 @@ class HandlerTests(unittest.TestCase):
         registry.describe.return_value=dict(document_id=CONTEXT["document_id"],active=True,update_stamp=12)
         return NS(operation=contract.EDIT,documents=registry,entry=entry,app=object(),session_id="session",**CONTEXT)
 
-    def test_creation_binding_only_after_validated_eight_mm_creation(self):
+    def creation(self):
         c=self.context();c.entry.linear_pattern_edit_binding=None
         pattern=c.documents.resolve_feature.return_value
         values=dict(feature_id="f-seed12",entity_id="e-ab12cd",pitch_mm=8,total_instances=3)
@@ -319,6 +319,49 @@ class HandlerTests(unittest.TestCase):
             rebuilt=True,diagnostics=dict(healthy=True,truncated=False,issue_count=0,issues=[],scanned_feature_count=5,limit=200),
             before_volume_mm3=18000-16*math.pi,after_volume_mm3=18000-48*math.pi)
         created=dict(pattern=pattern,seed=object(),direction=object())
+        return c, values, result, created
+
+    def test_creation_references(self):
+        for pitch in (8, 10):
+            c, values, result, created = self.creation()
+            c.app = NS(IsSame=lambda a,b: int(a is b))
+            values.update(pitch_mm=pitch, include_references=True)
+            result.update(pitch_mm=pitch)
+            result["verification"].update(pitch_mm=pitch, hole_centers_x_mm=[0,pitch,2*pitch])
+            state = dict(editing=False,update_stamp=12,configuration="Default")
+            with patch.object(handler,"_state",return_value=(state,None,c.entry.document)), patch.object(
+                    observation,"reference_identity",return_value=(REFS,{})) as capture:
+                out = handler.record_created(c,values,result,created)
+            capture.assert_called_once_with(c.app,c.entry.document,created)
+            self.assertTrue(out["ok"],out)
+            self.assertEqual(out["references"],REFS)
+            self.assertEqual(c.entry.linear_pattern_edit_binding is not None,pitch==8)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("feature.linear-pattern",dict(out, references=dict(REFS,pattern="Zh==")))
+
+    def test_capture_failure_preserves_write_and_revokes_binding(self):
+        for failure in ("stamp","foreground","invalid","exception"):
+            c, values, result, created = self.creation()
+            c.app = NS(IsSame=lambda a,b: int(a is b))
+            state = dict(editing=False,update_stamp=12,configuration="Default")
+            before = (state,None,c.entry.document)
+            after = (dict(state,update_stamp=13 if failure=="stamp" else 12),None,
+                     object() if failure=="foreground" else c.entry.document)
+            with patch.object(handler,"_state",side_effect=[before,after]), patch.object(
+                    observation,"reference_identity",return_value=({} if failure=="invalid" else REFS,{}),
+                    side_effect=ValueError("identity") if failure=="exception" else None):
+                out = handler.record_created(c,dict(values,include_references=True),result,created)
+            self.assertFalse(out["ok"])
+            self.assertTrue(all(out["mutation"].values()))
+            self.assertNotIn("references",out)
+            self.assertIsNone(c.entry.linear_pattern_edit_binding)
+            validate_operation_result("feature.linear-pattern",out)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result("feature.linear-pattern",dict(out,references=REFS))
+
+    def test_creation_binding_only_after_validated_eight_mm_creation(self):
+        c, values, result, created = self.creation()
+        pattern = created["pattern"]
         with patch.object(handler,"_state",return_value=(dict(editing=False,update_stamp=12,configuration="Default"),None,None)):
             out=handler.record_created(c,values,result,created)
         self.assertTrue(out["ok"],out)

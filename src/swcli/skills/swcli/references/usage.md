@@ -1024,6 +1024,11 @@ the change, and rediscover face and edge handles after a write attempt.
 
 ### Three-instance linear pattern pitch
 
+For later verification without editing, add `--include-references` to
+`feature linear-pattern` at 8 or 10 mm. Retain the complete `references`
+object for `feature linear-pattern-verify-axis --references JSON`. If capture
+fails after creation, check mutation and inspect the document before writing again.
+
 Use `feature linear-pattern-set-pitch PATTERN_ID --pitch-mm 6 --document DOCUMENT_ID
 --if-update-stamp STAMP --lease LEASE_ID` once on the original 8 mm pattern.
 Targets are 6, 10 and 12 mm. Keep the creation session, lease and update stamp.

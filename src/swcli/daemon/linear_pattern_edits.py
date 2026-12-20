@@ -6,23 +6,39 @@ from .operations import DocumentUpdateConflict
 
 def record_created(context, values, result, created):
     """Only successful 8 mm creation in this session can grant one edit."""
-    if result.get("ok") is not True or values["pitch_mm"] != 8:
+    capture = values.get("include_references") is True
+    if result.get("ok") is not True or (values["pitch_mm"] != 8 and not capture):
         return result
     try:
         from ..result_schemas import validate_operation_result
         validate_operation_result("feature.linear-pattern", result)
         pattern, seed, direction = (created[k] for k in ("pattern", "seed", "direction"))
         feature_id = result["feature"]["feature_id"]
-        state = _state(context.app, context.entry.document)[0]
+        state, _, foreground = _state(context.app, context.entry.document)
         if (not context.session_id or not context.lease_id or state["editing"]
                 or context.documents.resolve_feature(context.entry, feature_id) is not pattern):
             raise DocumentUpdateConflict("exact generated pattern binding unavailable")
+        if capture:
+            from ..hosts.windows_linear_pattern_observation import reference_identity, same
+            document = context.entry.document
+            same(context.app, document, foreground, "active document")
+            refs, _ = reference_identity(context.app, document, created)
+            after, _, active = _state(context.app, document)
+            same(context.app, document, active, "active document after reference capture")
+            if after != state:
+                raise DocumentUpdateConflict("document changed during pattern reference capture")
+            validate_operation_result("feature.linear-pattern", dict(result, references=refs))
+            result["references"] = refs
+        if values["pitch_mm"] != 8:
+            context.entry.linear_pattern_edit_binding = None
+            return result
         context.entry.linear_pattern_edit_binding = LinearPatternEditBinding(
             feature_id, pattern, seed, direction, context.session_id, context.lease_id,
             state["update_stamp"], state["configuration"])
     except Exception as exc:
         context.entry.linear_pattern_edit_binding = None
         result["ok"] = False
+        result.pop("references", None)
         result.setdefault("error", dict(type="PatternBindingFailed", message=str(exc)))
         result.setdefault("cleanup_errors", []).append(dict(stage="bind-created-pattern", error=str(exc)))
     return result

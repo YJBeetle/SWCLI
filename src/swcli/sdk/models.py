@@ -5417,11 +5417,15 @@ class FeatureLinearPatternInspectResult(_FeatureLinearPatternInspectResultRequir
     snapshot: FeatureLinearPatternSetPitchResultBefore
 
 
-class FeatureLinearPatternParameters(TypedDict):
+class _FeatureLinearPatternParametersRequired(TypedDict):
     feature_id: str
     entity_id: str
     pitch_mm: float
     total_instances: int
+
+
+class FeatureLinearPatternParameters(_FeatureLinearPatternParametersRequired, total=False):
+    include_references: bool
 
 
 class FeatureLinearPatternResultVerification(TypedDict):
@@ -5455,6 +5459,7 @@ class FeatureLinearPatternResult(_FeatureLinearPatternResultRequired, total=Fals
     before_volume_mm3: float
     after_volume_mm3: float
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    references: FeatureLinearPatternSetPitchResultBeforeReferences
 
 
 class FeatureCircularPatternParameters(TypedDict):

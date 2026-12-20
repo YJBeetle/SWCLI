@@ -1185,6 +1185,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
             "pitch_mm": {**_number(), "enum": list(linear_pattern.PITCHES_MM)},
             "total_instances": _integer(minimum=3, maximum=3),
+            "include_references": _boolean(),
         },
         required=("feature_id", "entity_id", "pitch_mm", "total_instances"),
         description=linear_pattern.DESCRIPTION,

@@ -1,6 +1,6 @@
 # Fixed one-direction linear feature pattern
 
-Creation remains separate from the [A12 single-use 8→10 mm in-place edit candidate](linear-pattern-edit-a12.md). The edit candidate preserves the original LPattern and is pending native acceptance; this document's creation evidence does not prove editing.
+Creation remains separate from the [A12 single-use edit from 8 to 6, 10 or 12 mm](linear-pattern-edit-a12.md). The edit candidate preserves the original LPattern and is pending native acceptance; this document's creation evidence does not prove editing.
 
 This candidate accepts the calibrated Windows SOLIDWORKS 33.5.0 part only.
 Its fixture is a centered 60 × 30 mm front-plane profile extruded from Z=0
@@ -17,7 +17,16 @@ swcli --session model feature linear-pattern CUT_ID EDGE_ID --pitch-mm 8 --total
 
 The operation is `feature.linear-pattern` through the schema and MCP
 `execute`, and `client.feature.linear_pattern(...)` through the SDK.
-It verifies the seed, direction persistent reference, exact native
+For either pitch, add `--include-references` (SDK `include_references=True`,
+MCP `include_references: true`) to capture the original pattern, seed and
+direction edge. Keep the entire `references` object. After explicit save
+and read-only reopen, pass its JSON to `feature linear-pattern-verify-axis
+--references JSON` with the new document, current stamp and lease. Selection
+access can advance the stamp. Refresh handles afterward. Capture failure
+after creation retains the mutation report. Inspect the document before
+any further write. Only creation at 8 mm grants a single edit in that session.
+
+Creation verifies the seed, direction persistent reference, exact native
 selection at marks 4 and 1, active configuration and update stamp.
 The installed SW2025 private probe confirmed
 `CreateDefinition(swFmLPattern=6)` and `CreateFeature`. A Cut may report
@@ -82,3 +91,19 @@ journal is separately retained in the candidate evidence alongside the
 private native digest manifest. The [public 10 mm run](linear-pattern-windows-evidence.md) also passed.
 
 [Official pattern feature data mapping](https://help.solidworks.com/2025/english/api/sldworksapiprogguide/Overview/Pattern_Features_and_their_Feature_Data_Objects.htm?id=2addcab287b54c25b9172129bc9aa23d)
+
+## References on creation
+
+Windows host validation used two generated plates and the operation dispatcher.
+The writer created each pattern with references enabled, saved and closed it
+without editing the pitch. A separate SOLIDWORKS process opened byte-identical
+copies resolved and read-only. Both sets of pattern, seed and direction
+references matched in both directions. Hole centers along X were 0/8/16 and
+0/10/20 mm. Selection access was released, the update stamp advanced by two,
+and both files stayed clean with unchanged SHA-256. Both processes and tasks
+exited with code zero. CLI, SDK and MCP request routing was tested separately
+in portable tests.
+
+Private evidence SHA-256
+- Writer `8d3bbdfcb5eaee5fc7e346750b1d7c76fe7e6c537c10fbc9ff7eaffac43035b7`
+- Reader `a091c6b575932f0effa47663047a1f5c604f495b1b6a80fcb47783cfddea6e6c`
