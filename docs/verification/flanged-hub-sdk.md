@@ -1,6 +1,6 @@
 # 正交横孔与联动四孔共用一个轮毂
 
-[脚本](../../scripts/ci/verify_flanged_hub_sdk.py)在一个空白零件上执行全部公开 SDK 请求。新增组合仅做了离线校验，两个前序样件的原生结果不能代替本次实测。
+[脚本](../../scripts/ci/verify_flanged_hub_sdk.py)在一个空白零件上执行全部公开 SDK 请求。已在 winWorkspace 通过真实建模、改距、保存与独立只读重开。
 
 ## 结构选择
 
@@ -29,3 +29,9 @@ verified = run_stage(reader, path, expected_digest=saved, record=record)
 path 为尚不存在的绝对 SLDPRT 路径。record 接收 `sdk=reply.raw`。单独调用脚本时参数分别为 `--endpoint $writer --create $path` 和 `--endpoint $reader --read-sha256 $saved $path`。遇到首错即停，不重试、不自动放弃文档，保留原始回执和进程退出情况。
 
 离线测试使用 `PYTHONPATH=src:tests python -m unittest test_flanged_hub_sdk test_disk_grid_sdk test_hub_sdk test_grid_sdk test_hub_pitch_sdk test_hub_orthogonal_sdk`。包括各步净距、相同半径的不同孔、错误坐标变换、错驱动、缺面和堵孔。
+
+## 实测结果
+
+两个横孔完成后体积为 4205.198419 mm³。按原驱动先缩径，再缩小横纵孔距并分别恢复中心，最终体积为 4337.145311 mm³。体积增量与 42π mm³ 一致，误差小于 0.0001 mm³。
+
+保存件 SHA-256 为 `40109621ce062f722e427cc04b6d79865b4fa7d615b6bffbf535614a9e95afcd`。独立宿主只读重开后再次核验几何和健康，文件摘要不变。两个阶段均正常退出。此件未添加倒角。孔组中心由驱动步骤恢复，未建立与轴心永久同心的约束。
