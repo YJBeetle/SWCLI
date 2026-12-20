@@ -1496,7 +1496,7 @@ def build_parser() -> argparse.ArgumentParser:
                               help="request native distance witnesses in assembly mm, not a clearance guarantee")
             scan.add_argument("--moving-translation-mm", type=_scan_json,
                               help="XYZ assembly mm applied to the moving copy after rotation, without local gears")
-            scan.add_argument("--adaptive-depth", type=int, help="gears only: probe empty pairs then bisect "
+            scan.add_argument("--adaptive-depth", type=int, help="probe empty pairs then bisect "
                               "transitions for 1..12 rounds (requires --transition-divisions 1)")
             scan.add_argument("--follower-offset-mm", type=float, help="gears only: signed axial shift "
                               "of the follower copy in mm")

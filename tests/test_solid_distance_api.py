@@ -82,6 +82,25 @@ class SolidDistanceApiTests(unittest.TestCase):
             transport.assert_called_once()
             self.assertEqual(transport.call_args.args, (OP, self.params))
 
+    def test_adaptive_assembly_axis_probes_interior_and_binds_distance_rows(self):
+        from swcli.assembly_motion import scan
+
+        self.params.update(angles_deg=[0, 360], adaptive_depth=2, transition_divisions=1,
+                           observe_distance=True, moving_translation_mm=[1, 0, 0])
+        self.report.update(scan([0, 360], lambda a: [2.] if a == 180 else [],
+                                volume_limit_mm3=3, adaptive_depth=2))
+        self.report.update(moving_translation_mm=[1, 0, 0], distance_observations=observations(self.report["samples"]))
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.fixture.host.call_args.kwargs["adaptive_depth"], 2)
+        self.assertEqual(result["midpoint_probe_count"], 1)
+        self.assertFalse(result["continuous_clearance_verified"])
+        self.assertEqual([r["angle_deg"] for r in result[KEY]], [0, 90, 135, 180, 225, 270, 360])
+        self.assertEqual(result[KEY][3]["state"], "overlap")
+        self.assert_public_success(result)
+        self.report.pop("adaptive_depth")
+        self.assertFalse(self.fixture.run_scan()["ok"])
+
     def test_observation_with_standard_translation(self):
         translation = [2, -3, .25]
         self.params.update(observe_distance=True, moving_translation_mm=translation)

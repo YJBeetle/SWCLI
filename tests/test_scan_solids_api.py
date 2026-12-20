@@ -333,11 +333,11 @@ class ScanSolidsApiTests(MultibodyFixture):
         self.assertFalse(refusal["ok"])
         self.assertNotIn("samples", refusal)
 
-    def test_gear_only_options_and_budget(self):
+    def test_axial_offset_requires_gears_and_adaptive_budget(self):
         from jsonschema import Draft202012Validator
         from swcli.operation_schemas import OPERATION_SCHEMAS
         validator = Draft202012Validator(OPERATION_SCHEMAS[OP])
-        for override in (dict(adaptive_depth=1), dict(follower_offset_mm=0.)):
+        for override in (dict(adaptive_depth=1), dict(follower_offset_mm=0., transition_divisions=1)):
             bad = dict(self.parameters, **override)
             self.assertFalse(validator.is_valid(bad))
             with self.assertRaises(ValueError):

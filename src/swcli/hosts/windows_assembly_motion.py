@@ -122,7 +122,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
         require(not cylinders and gears is None and valid_translation(moving_translation_mm),
                 "invalid moving solid translation")
         moving_translation_mm = tuple(moving_translation_mm)
-    require(gears is not None or adaptive_depth == 0, "adaptive sampling requires a gear pair")
+    require(not cylinders or adaptive_depth == 0, "adaptive sampling requires scan-solids")
     require(type(observe_gap) is bool and (not observe_gap or gears is not None)
             and type(follower_offset_mm) in (float, int) and -1000 <= follower_offset_mm <= 1000
             and (gears is not None or not follower_offset_mm), "invalid gear gap mode or axial offset")

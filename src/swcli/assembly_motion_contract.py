@@ -46,7 +46,7 @@ OPERATIONS = (SOLIDS,)
 GEAR = _object(dict(teeth={"type": "integer", "minimum": 1, "maximum": 1000},
                     axis=MOTION["rotation_axis"], pivot_mm=MOTION["pivot_mm"], phase_deg=MOTION["phase_deg"]))
 GEARS = {"driver_gear": GEAR, "follower_gear": GEAR}
-GEAR_OPTIONS = {
+SCAN_OPTIONS = {
     "adaptive_depth": {"type": "integer", "minimum": 1, "maximum": 12},
     "follower_offset_mm": {"type": "number", "minimum": -1000, "maximum": 1000},
 }
@@ -66,10 +66,10 @@ DISTANCE_ROW["properties"].update(
     error=_object({"type": {"type": "string", "minLength": 1}, "message": {"type": "string"}}))
 DISTANCE_RESULT = {"distance_observations": _array(DISTANCE_ROW, 1, 489)}
 SOLID_OPTIONS = {"observe_distance": {"type": "boolean"}, "moving_translation_mm": MOTION["pivot_mm"],
-                 **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **GEAR_OPTIONS}
+                 **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **SCAN_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
 SOLID_MODES = [{"oneOf": [
-    {"required": ["rotation_axis", "pivot_mm"], "not": {"anyOf": [{"required": [k]} for k in (*GEARS, *GEAR_OPTIONS)]}},
+    {"required": ["rotation_axis", "pivot_mm"], "not": {"anyOf": [{"required": [k]} for k in (*GEARS, "follower_offset_mm")]}},
     {"required": list(GEARS), "not": {"anyOf": [{"required": [k]} for k in (*MOTION, *FOLLOWER, "moving_translation_mm")]}},
 ]}, {"if": {"required": ["adaptive_depth"]},
      "then": {"properties": {"transition_divisions": {"const": 1}}}}]
@@ -165,8 +165,8 @@ def validate_request(params, document_id, stamp):
                 or params["moving_part_document_id"] in (document_id, params["part_document_id"])
                 or type(params["moving_part_update_stamp"]) is not int):
             raise ValueError("separate moving source requires named roles, distinct document and current stamp")
-    if GEAR_OPTIONS.keys() & params.keys() and not GEARS.keys() <= params.keys():
-        raise ValueError("adaptive depth and axial offset require both local gears")
+    if "follower_offset_mm" in params and not GEARS.keys() <= params.keys():
+        raise ValueError("axial offset requires both local gears")
     if "adaptive_depth" in params and (type(params["adaptive_depth"]) is not int
                                        or params.get("transition_divisions", 1) != 1):
         raise ValueError("integer adaptive depth requires transition_divisions=1")

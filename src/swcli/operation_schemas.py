@@ -1568,7 +1568,7 @@ OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
                 "vector in assembly mm. Alternatively, without translation, supply driver_gear (moving) and follower_gear (fixed) together, "
                 "each with local unit axis, pivot_mm, teeth and phase_deg. Axes must intersect. Follower angle "
                 "is input times -driver teeth/follower teeth plus its own phase. Only for gears, follower_offset_mm "
-                "translates the fixed copy along its axis. adaptive_depth probes empty endpoint pairs once then "
+                "translates the fixed copy along its axis. In either mode adaptive_depth probes empty endpoint pairs once then "
                 "bisects transitions (transition_divisions=1, at most 128 extra angles). Discrete overlap only, "
                 "no clearance or mate solving. observe_distance requests checked SOLIDWORKS distance point pairs "
                 "in assembly mm per sample. Unknown and overlapping poses have no distance.",
