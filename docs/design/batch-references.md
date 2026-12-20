@@ -234,8 +234,7 @@ verified profile ID and checks its complete membership again. Selection
 requires exactly one outer loop containing the point, outside all its holes
 and more than 0.000002 mm from the boundaries. Use a point well inside
 the intended material. A missing or ambiguous match leaves step 2
-`not_executed`. The plan ends at extrusion. Inspect the result before
-saving separately. Do not retry an uncertain write.
+`not_executed`. The example ends at extrusion. You can [append an explicit save](#save-a-profile-plan). Do not retry an uncertain write.
 
 ## Edit linked holes before extrusion
 
@@ -269,3 +268,17 @@ driver, all hole centers, neighboring diameters and unchanged line/arc
 boundaries. The host also checks native membership. If inspection or extrusion
 fails, an earlier diameter change can remain. Check each receipt and inspect
 the current part before deciding what to do next. This plan has no save step.
+
+## Save a profile plan
+
+To save in place, append `{"operation":"document.save"}` as the last array
+element of either profile example. The initial inspection must show a part
+with an existing path. An unnamed part stops before the first write. Save
+uses the extrusion's update stamp and the original lease. It saves the
+**whole document**, including earlier unsaved changes. Use a working copy
+if those changes must stay separate.
+
+Omit this step to leave the part in memory. A failed edit or an inconsistent
+extrusion receipt stops the plan before saving. If the save outcome is
+unknown, check the document and the file before doing anything else.
+The batch does not close the document or open a second SOLIDWORKS instance.

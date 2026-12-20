@@ -137,6 +137,7 @@ class Client(GeneratedAPI):
         An existing sketch inspection can bind material_profiles by point_mm
         to the profile_id of a single feature.extrude-profile. An optional
         sketch.link-diameter set requires a fresh inspection before extrusion.
+        Profile plans may end in document.save on a part with an existing path.
         Only the rectangle plan may immediately read the returned feature_id
         using {"$ref": {"step": 2, "field": "feature.feature_id"}} without sending the lease.
         """

@@ -124,8 +124,10 @@ def saved_driver(previous, path, title):
     return f"D1@{sketch}@{path.stem}.Part"
 
 
-def run_stage(client, path, expected_sha=None, record=None, *, previous=None, batch_profile=False, batch_edit=False):
+def run_stage(client, path, expected_sha=None, record=None, *, previous=None, batch_profile=False, batch_edit=False,
+              batch_save=False):
     """Write a fresh linked-hole fixture or inspect its saved copy on an empty host."""
+    require(not batch_save or (batch_edit and previous is None), "save requires the edit writer")
     require(not (batch_edit and batch_profile), "select only one batch route")
     path = Path(path)
     require(path.is_absolute() and path.suffix.lower() == ".sldprt", "absolute SLDPRT path required")
@@ -178,7 +180,7 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None, ba
         nonlocal desc
         desc = result["document"]
         require(desc["document_id"] == ctx["document_id"] and desc["active"] is True
-                and desc["modified"] is True and desc["path"] == ""
+                and desc["modified"] is True and desc["path"] == (str(path) if batch_save else "")
                 and (not changed or desc["update_stamp"] != ctx["expected_update_stamp"]),
                 "unexpected edited part state")
         ctx["expected_update_stamp"] = desc["update_stamp"]
@@ -199,6 +201,15 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None, ba
         require(held["session_id"] == client.session_id and held["document_id"] == ctx["document_id"]
                 and held["expires_in_seconds"] > 0, "wrong or expired lease")
         lease = dict(lease_id=held["lease_id"])
+        if batch_save:
+            initial_save = call(doc.save_as, output=str(path), **ctx, **lease)
+            desc = initial_save["document"]
+            require(initial_save["api_saved"] is True and initial_save["save_errors"] == initial_save["save_warnings"] == 0
+                    and desc["document_id"] == ctx["document_id"] and desc["modified"] is False
+                    and Path(desc["path"]) == path and desc["title"] in (path.name, path.stem), "initial save failed")
+            ctx["expected_update_stamp"] = desc["update_stamp"]
+            created_title = path.stem
+            initial_sha = digest(path)
         loops = fixture()
         created = call(client.sketch.loops, plane="front", loops=loops, **ctx, **lease)
         require(created["plane"] == "front" and not created["editing"]
@@ -262,6 +273,8 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None, ba
                             profile_id=ref(1), segment_ids={"$ref": dict(step=1, field="profile.holes", count=2)})),
                         check, dict(operation="feature.extrude-profile", parameters=dict(
                             sketch_id=sketch_id, profile_id=ref(3), depth_mm=_DEPTH))]
+                if batch_save:
+                    plan.append(dict(operation="document.save", parameters={}))
                 results = client.execute_batch(parse_batch_plan(plan), **ctx, **lease)
                 if record:
                     record(profile_plan=plan, steps=[dict(status=r.status, error=str(r.error),
@@ -275,9 +288,11 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None, ba
             require(all(r.status == "not_executed" and r.response is None for r in blocked[1:])
                     and "cover the material point" in str(blocked[1].error), "unsafe point reached edit")
             require(inspect(_LINKED) == linked, "rejected plan changed sketch")
+            if batch_save:
+                require(digest(path) == initial_sha, "blocked plan saved the part")
             results = edit_at(10, 6)
             require(all(r.status == "succeeded" for r in results), "profile edit plan failed")
-            changed, refresh, extruded = [r.response.require_result() for r in results[1:]]
+            changed, refresh, extruded = [r.response.require_result() for r in results[1:4]]
         else:
             changed = edit("set", profile["profile_id"], ids, _LINKED, _FINAL)
         _check_link(changed, sketch_id, profile, ids, "set", _LINKED, _FINAL)
@@ -326,19 +341,28 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None, ba
         feature_name = extruded["feature"]["name"]
         require(feature_name, "missing extrusion feature name")
         advance(extruded, changed=True)
+        if batch_save:
+            saved = results[4].response.require_result()
+            after = saved["document_after"]
+            require(saved["document"] == desc and saved["api_saved"] is True
+                    and saved["save_errors"] == saved["save_warnings"] == 0 and after["modified"] is False
+                    and Path(after["path"]) == path and digest(path) != initial_sha, "batch save differs")
+            ctx["expected_update_stamp"] = after["update_stamp"]
+            desc = dict(desc, modified=False, update_stamp=after["update_stamp"])
 
     geometry = check_body(read(doc.measure)["metrics"], read(client.entity.list, kind="face"), profile)
     if reader:
         require(all(_near(geometry[key], previous["geometry"][key]) for key in geometry), "reopen geometry differs")
     else:
         _check_proof(extruded["geometry_verification"], geometry)
-        require(not path.exists() and not path.is_symlink(), "output appeared during writer stage")
-        saved = call(doc.save_as, output=str(path), **ctx, **lease)
-        after = saved["document"]
-        require(saved["api_saved"] is True and saved["save_errors"] == saved["save_warnings"] == 0
-                and after["document_id"] == ctx["document_id"] and after["modified"] is False
-                and Path(after["path"]) == path, "save verification failed")
-        ctx["expected_update_stamp"] = after["update_stamp"]
+        if not batch_save:
+            require(not path.exists() and not path.is_symlink(), "output appeared during writer stage")
+            saved = call(doc.save_as, output=str(path), **ctx, **lease)
+            after = saved["document"]
+            require(saved["api_saved"] is True and saved["save_errors"] == saved["save_warnings"] == 0
+                    and after["document_id"] == ctx["document_id"] and after["modified"] is False
+                    and Path(after["path"]) == path, "save verification failed")
+            ctx["expected_update_stamp"] = after["update_stamp"]
         sha256 = digest(path)
 
     closed = call(doc.close, **ctx, **lease)

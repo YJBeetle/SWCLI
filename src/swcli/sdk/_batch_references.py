@@ -202,7 +202,9 @@ def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
                 or any(result[k] != sent.parameters[k] for k in ("profile_id", "sketch_id", "depth_mm"))
                 or result["reverse"] is not sent.parameters.get("reverse", False)):
             raise ValueError("extrusion differs from the selected material profile")
-        return profile
+        doc, feature = result["document"], result["feature"]
+        return _Boss(feature["feature_id"], feature["name"], feature["native_type"], result["depth_mm"],
+                     doc["update_stamp"], doc["path"], doc["title"])
     if sent.operation == "feature.inspect":
         from ._batch_model import read_boss
         boss = values[-1]
@@ -266,6 +268,9 @@ class _Plan:
         index = len(values)
         item = self.steps[index]
         value = _read(item, receipt, item.materialize(values), self.document_id, self.session_id, values)
+        if (isinstance(value, _Profile) and self.steps[-1].step.operation == "document.save"
+                and (value.document["type"] != 1 or not value.document["path"].strip())):
+            raise ValueError("saving a profile requires an existing part path before editing")
         if isinstance(value, _Sketch) and self.steps[-1].step.operation == "document.save" and not value.path:
             raise ValueError("a modeling batch with a final save requires a part with an existing path")
         values.append(value)
@@ -282,7 +287,7 @@ class _Plan:
             return
         result = _verified(item, receipt, sent, self.document_id, self.session_id)
         doc, after = result["document"], result["document_after"]
-        if self.steps[0].step.operation in _MODEL_STARTS:
+        if self.steps[0].step.operation in (*_MODEL_STARTS, "sketch.inspect"):
             # Save3 captures document before saving. The stamp may change in document_after.
             boss = values[-1]
             if (not isinstance(boss, _Boss) or result.get("session_id") != self.session_id

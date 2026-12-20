@@ -45,6 +45,12 @@ class ProfileBatch(unittest.TestCase):
         self.assertEqual(self.calls[1][2]["lease_id"], CTX["lease_id"])
         self.assertEqual([row[2]["expected_update_stamp"] for row in self.calls], [12, 12])
 
+    def test_save_on_pathless_part_stops_before_extrusion(self):
+        rows = plan() + [dict(operation="document.save")]
+        check_batch(parse_batch_plan(rows))
+        self.assertEqual([r.status for r in self.dispatch(rows)], ["succeeded", "not_executed", "not_executed"])
+        self.assertEqual(len(self.calls), 1)
+
     def test_offline_clients_agree(self):
         from swcli.mcp import DaemonBridge
         from test_batch_inspect_preflight import cli
@@ -113,7 +119,7 @@ class ProfileBatch(unittest.TestCase):
             code, result = BatchCliTests().run_plan(plan(), options=["--session", OWNER], context=context)
         self.assertEqual(code, 0, result)
         self.assertEqual(self.calls[1][1], self.case.params)
-        for rows in [plan(1e-322), plan(1e7), plan() + [dict(operation="document.save")],
+        for rows in [plan(1e-322), plan(1e7), plan() + [dict(operation="document.save-as")],
                      [dict(plan()[0], expected_update_stamp=11), plan()[1]]]:
             with self.assertRaises(ValueError):
                 self.dispatch(rows)
@@ -174,7 +180,7 @@ class EditBatch(unittest.TestCase):
 
     def run_plan(self, rows):
         self.calls.clear()
-        replies = iter((self.first, self.edit, self.fresh, self.boss))
+        replies = iter((self.first, self.edit, self.fresh, self.boss, getattr(self, "save", None)))
 
         def send(op, params, **kwargs):
             self.calls.append((op, params, kwargs))
@@ -183,6 +189,49 @@ class EditBatch(unittest.TestCase):
         with patch("swcli.sdk.client.call_daemon", side_effect=send):
             return Client(session_id=OWNER).execute_batch(parse_batch_plan(rows),
                                                         **dict(CTX, expected_update_stamp=10))
+
+    def saved_plan(self):
+        for reply in (self.first, self.edit, self.fresh, self.boss):
+            reply["document"]["path"] = "part.SLDPRT"
+        doc = self.boss["document"].copy()
+        self.save = dict(action="document.save", ok=True, session_id=OWNER, document=doc,
+                         document_after=dict(doc, modified=False, update_stamp=15), api_saved=True,
+                         save_errors=0, save_warnings=0, save_error_names=[], save_warning_names=[])
+        return edit_plan() + [dict(operation="document.save", parameters={})]
+
+    def test_explicit_save_after_verified_boss(self):
+        rows = self.saved_plan()
+        check_batch(parse_batch_plan(rows))
+        results = self.run_plan(rows)
+        self.assertEqual([r.status for r in results], ["succeeded"] * 5, [r.error for r in results])
+        self.assertEqual(self.calls[-1][:2], ("document.save", {}))
+        self.assertEqual(self.calls[-1][2]["expected_update_stamp"], 14)
+        self.assertEqual(self.calls[-1][2]["lease_id"], CTX["lease_id"])
+
+    def test_save_requires_existing_path_before_edit(self):
+        rows = self.saved_plan()
+        self.first["document"]["path"] = ""
+        self.assertEqual([r.status for r in self.run_plan(rows)], ["succeeded"] + ["not_executed"] * 4)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_save_stops_after_wrong_boss(self):
+        rows = self.saved_plan()
+        self.boss["document"]["path"] = "other.SLDPRT"
+        self.assertEqual(self.run_plan(rows)[-1].status, "not_executed")
+        self.assertEqual(len(self.calls), 4)
+
+    def test_wrong_save_stamp_is_uncertain(self):
+        rows = self.saved_plan()
+        self.save["document"]["update_stamp"] = 12
+        self.assertEqual(self.run_plan(rows)[-1].status, "outcome_unknown")
+
+    def test_no_duplicate_or_configurable_save(self):
+        rows = self.saved_plan()
+        for extra in (rows[-1:], [dict(operation="document.save", parameters=dict(output="x"))],
+                      [dict(operation="document.save", parameters={}, expected_update_stamp=14)]):
+            with self.assertRaises(ValueError):
+                self.run_plan((rows if extra == rows[-1:] else rows[:-1]) + extra)
+            self.assertFalse(self.calls)
 
     def test_uses_refreshed_profile_and_same_lease(self):
         report = check_batch(parse_batch_plan(edit_plan()), include_types=True)

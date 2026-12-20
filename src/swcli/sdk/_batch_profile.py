@@ -33,6 +33,12 @@ def _point(value: object, step: int) -> tuple[float, float]:
 
 def prepare_profile(steps: Sequence[BatchStep], ids: Sequence[str]) -> tuple[_Prepared, ...]:
     operations = [s.operation for s in steps]
+    if operations[-1:] == ["document.save"]:
+        save = steps[-1]
+        if save.parameters or save.expected_update_stamp is not None or operations[-2:-1] != ["feature.extrude-profile"]:
+            raise ValueError("expected a parameterless final save after profile extrusion")
+        prefix = prepare_profile(steps[:-1], ids[:-1])
+        return (*prefix, _Prepared(BatchStep("document.save", MappingProxyType({})), ids[-1], None))
     pair = ["sketch.inspect", "feature.extrude-profile"]
     editing = operations == ["sketch.inspect", "sketch.link-diameter", *pair]
     if not editing and operations != pair:
