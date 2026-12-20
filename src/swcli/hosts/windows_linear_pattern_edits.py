@@ -3,7 +3,7 @@
 No CreateFeature/Delete/Undo/retry path exists here. Caller owns the one-shot
 creation binding. An attempted/uncertain write consumes it permanently.
 """
-from ..linear_pattern_edit import EDIT, INSPECT, MUTATION_KEYS, near, require
+from ..linear_pattern_edit import EDIT, INSPECT, MUTATION_KEYS, TARGET_PITCHES_MM, near, require
 from .windows import _error
 from .windows_linear_pattern_observation import (
     _null_dispatch, _state, call, definition, get, ready, reference_identity,
@@ -48,7 +48,8 @@ def edit_linear_pattern(*, app, document, binding, pitch_mm, check_target, consu
     initial = data = None
     access_attempted = False
     try:
-        require(type(pitch_mm) in (float, int) and pitch_mm == 10, "only a single 8 to 10 mm edit is supported")
+        require(type(pitch_mm) in (float, int) and pitch_mm in TARGET_PITCHES_MM,
+                "expected a single 8 mm pitch edit to 6, 10 or 12 mm")
         pattern = binding.pattern
         initial = ready(app, document, pattern, writing=True)
         require(initial["update_stamp"] == binding.update_stamp and initial["configuration"] == binding.configuration,
@@ -77,9 +78,10 @@ def edit_linear_pattern(*, app, document, binding, pitch_mm, check_target, consu
         check_target(live["update_stamp"])
         consume()  # Before the setter, including a setter that raises or leaves partial state.
         m.update(setter_attempted=True, setter_calls=1, may_have_changed=True)
-        call("ILinearPatternFeatureData.D1Spacing.set", lambda: setattr(data, "D1Spacing", .010))
-        require(near(get(data, "D1Spacing"), .010, 1e-12), "spacing staging readback differs")
-        updated = definition(data, app, document, objects, 10, before["definition"]["D1ReverseDirection"], before["references"])
+        spacing_m = pitch_mm / 1000
+        call("ILinearPatternFeatureData.D1Spacing.set", lambda: setattr(data, "D1Spacing", spacing_m))
+        require(near(get(data, "D1Spacing"), spacing_m, 1e-12), "spacing staging readback differs")
+        updated = definition(data, app, document, objects, pitch_mm, before["definition"]["D1ReverseDirection"], before["references"])
         require(dict(updated, D1Spacing=staged["D1Spacing"]) == staged, "staging changed non-spacing properties")
         state, _, active = _state(app, document)
         same(app, document, active)
@@ -97,7 +99,7 @@ def edit_linear_pattern(*, app, document, binding, pitch_mm, check_target, consu
         rebuilt = ready(app, document, pattern, writing=True)
         require(rebuilt["update_stamp"] > live["update_stamp"], "commit did not advance stamp")
         check_target(rebuilt["update_stamp"], postcommit=True)
-        after, _, _ = snapshot(app, document, pattern, result["cleanup_errors"], pitch=10,
+        after, _, _ = snapshot(app, document, pattern, result["cleanup_errors"], pitch=pitch_mm,
                                references=before["references"], bound=objects, tree=tree,
                                axis_check=lambda stamp: check_target(stamp, postcommit=True), audit=m, edit_state=rebuilt)
         require(after["update_stamp"] == rebuilt["update_stamp"] + 2, "unexpected postflight stamp")

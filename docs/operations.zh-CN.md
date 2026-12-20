@@ -201,7 +201,7 @@
 | `feature.inspect-shell` | 只读 | 必必必 | 被动读取抽壳，开口证明不足时拒绝 | — | — |
 | `feature.linear-pattern` | 限定 | 必必必 | 三实例直线阵列，节距 8 或 10 mm | — | — |
 | `feature.linear-pattern-inspect` | 只读 | 必禁禁 | 被动读取，方向轴不可见时拒绝 | — | — |
-| `feature.linear-pattern-set-pitch` | 限定 | 必必必 | 原阵列一次 8→10 mm，保留种子和方向 | — | SDK 保存、重开补证 |
+| `feature.linear-pattern-set-pitch` | 限定 | 必必必 | 原 8 mm 阵列一次改至 6、10 或 12 mm | — | 三档宿主保存、独立重开核原阵列、种子和方向 |
 | `feature.linear-pattern-verify-axis` | 限定 | 必必必 | 显式访问选择验证轴并释放，更新戳可变化 | — | SDK 核验 |
 | `feature.list` | 只读 | 可可禁 | 枚举特征树 | CLI | — |
 | `feature.loft` | 限定 | 必必必 | 两个受支持截面，无通用引导线 | — | — |

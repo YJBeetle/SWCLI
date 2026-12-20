@@ -8,9 +8,11 @@ EDIT = "feature.linear-pattern-set-pitch"
 INSPECT = "feature.linear-pattern-inspect"
 VERIFY = "feature.linear-pattern-verify-axis"
 OPERATIONS = (EDIT, INSPECT, VERIFY)
+TARGET_PITCHES_MM = (6, 10, 12)
+OBSERVABLE_PITCHES_MM = (8, *TARGET_PITCHES_MM)
 ROLES = ("pattern", "seed", "direction")
 DESCRIPTION = (
-    "Candidate: edit the original session-generated three-instance LPattern once from 8 to 10 mm. "
+    "Candidate: edit the original session-generated three-instance LPattern once from 8 to 6, 10 or 12 mm. "
     "Requires its creation session, lease and stamp; preserves native pattern/seed/direction identity. "
     "No recreation, retry, arbitrary imported patterns or unverified native states. Windows acceptance pending."
 )
@@ -69,7 +71,7 @@ def parameters(operation):
         return {"references": REFERENCES}
     values = {"feature_id": dict(type="string", pattern="^f-[a-z0-9]{6}$")}
     if operation == EDIT:
-        values["pitch_mm"] = {"type": "number", "enum": [10]}
+        values["pitch_mm"] = {"type": "number", "enum": list(TARGET_PITCHES_MM)}
     else:
         values["references"] = REFERENCES
     return values
@@ -78,7 +80,7 @@ def parameters(operation):
 def fields(operation):
     values = dict(feature_id=parameters(EDIT)["feature_id"], cleanup_errors=CLEANUP)
     if operation == EDIT:
-        values.update(pitch_mm={"type": "number", "enum": [10]}, before=SNAPSHOT, after=SNAPSHOT,
+        values.update(pitch_mm={"type": "number", "enum": list(TARGET_PITCHES_MM)}, before=SNAPSHOT, after=SNAPSHOT,
                       mutation=MUTATION, rebuilt=BOOL, identity_preserved=BOOL)
     else:
         values.update(snapshot=SNAPSHOT, modification_may_have_happened=BOOL)
@@ -124,7 +126,7 @@ def decode_references(values):
 
 
 def check_snapshot(row, pitch):
-    require(near(row["pitch_mm"], pitch, 1e-12) and pitch in (8, 10), "unsupported pitch snapshot")
+    require(near(row["pitch_mm"], pitch, 1e-12) and pitch in OBSERVABLE_PITCHES_MM, "unsupported pitch snapshot")
     require(near(row["definition"]["D1Spacing"], pitch / 1000, 1e-12), "definition/geometry pitch mismatch")
     decode_references(row["references"])
     geometry = row["geometry"]
@@ -165,7 +167,7 @@ def validate_result(operation, result):
         return
     before, after = result["before"], result["after"]
     check_snapshot(before, 8)
-    check_snapshot(after, 10)
+    check_snapshot(after, result["pitch_mm"])
     require(before["update_stamp"] != after["update_stamp"], "edit did not advance native stamp")
     for key in ("references", "identity", "tree", "configuration"):
         require(before[key] == after[key], "native continuity differs: " + key)

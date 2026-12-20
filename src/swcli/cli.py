@@ -1216,7 +1216,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(axis, required=True)
     axis.add_argument("--json", action="store_true", dest="as_json")
     for name in ("linear-pattern-set-pitch", "linear-pattern-inspect"):
-        candidate = feature_commands.add_parser(name, help="A12 candidate: one in-place 8 to 10 mm edit or exact native observation")
+        candidate = feature_commands.add_parser(name, help="A12 candidate: one in-place 8 to 6, 10 or 12 mm edit or exact native observation")
         candidate.add_argument("feature_id", **({"nargs": "?"} if name.endswith("inspect") else {}))
         if name.endswith("set-pitch"):
             candidate.add_argument("--pitch-mm", type=float, required=True)

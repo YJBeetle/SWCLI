@@ -44,16 +44,21 @@ def success():
 
 class ContractTests(unittest.TestCase):
     def test_three_public_routes(self):
-        args = build_parser().parse_args(["feature","linear-pattern-set-pitch","f-ab12cd","--pitch-mm","10",
+        for target in (6, 10, 12):
+            with self.subTest(target=target):
+                self.check_routes(dict(PARAMS, pitch_mm=target))
+
+    def check_routes(self, params):
+        args = build_parser().parse_args(["feature","linear-pattern-set-pitch","f-ab12cd","--pitch-mm",str(params["pitch_mm"]),
             "--document","d-ab12cd","--if-update-stamp","12","--lease","l-ab12cd34ef56","--json"])
-        self.assertEqual(_typed_operation(args),(contract.EDIT,PARAMS,True,*CONTEXT.values()))
-        validate_operation_request(contract.EDIT,PARAMS,**CONTEXT)
+        self.assertEqual(_typed_operation(args),(contract.EDIT,params,True,*CONTEXT.values()))
+        validate_operation_request(contract.EDIT,params,**CONTEXT)
         client=Mock()
-        FeatureOperations(client).linear_pattern_set_pitch(**PARAMS,**CONTEXT)
-        client._execute.assert_called_once_with(contract.EDIT,PARAMS,request_id=None,**CONTEXT)
+        FeatureOperations(client).linear_pattern_set_pitch(**params,**CONTEXT)
+        client._execute.assert_called_once_with(contract.EDIT,params,request_id=None,**CONTEXT)
         with patch("swcli.mcp.call_daemon",return_value={"success":True}) as call:
-            DaemonBridge(session_id="a12").call("execute",dict(operation=contract.EDIT,parameters=PARAMS,**CONTEXT))
-        self.assertEqual(call.call_args.args,(contract.EDIT,PARAMS))
+            DaemonBridge(session_id="a12").call("execute",dict(operation=contract.EDIT,parameters=params,**CONTEXT))
+        self.assertEqual(call.call_args.args,(contract.EDIT,params))
         for k,v in CONTEXT.items(): self.assertEqual(call.call_args.kwargs[k],v)
 
     def test_inspect_routes_and_refs(self):
@@ -115,7 +120,7 @@ class ContractTests(unittest.TestCase):
 
 class AdapterTests(unittest.TestCase):
     def run_edit(self, *, target=10, drift=None, modify=True, setter_error=False, rebuild=True, snapshot_error=False, release_error=False, access_delta=1, preflight_delta=2):
-        before=fixture(); after=fixture(10)
+        before=fixture(); after=fixture(target)
         self.events=[]
         class Data:
             D1Spacing=.008
@@ -131,6 +136,7 @@ class AdapterTests(unittest.TestCase):
         doc=NS(EditRebuild3=lambda: rebuild)
         pattern=NS(GetDefinition=lambda:data)
         def commit(*a):
+            self.assertEqual(data.D1Spacing, target / 1000)
             self.events.append("modify")
             if isinstance(modify,Exception): raise modify
             state["update_stamp"] += 1
@@ -141,12 +147,13 @@ class AdapterTests(unittest.TestCase):
         def snap(*a,**k):
             if snapshot_error: raise ValueError("preflight unknown")
             p=k["pitch"]
+            self.assertEqual(p, target if "modify" in self.events else 8)
             state["update_stamp"] += preflight_delta
             (before if p == 8 else after)["update_stamp"] = state["update_stamp"]
             return deepcopy(before if p==8 else after),dict(pattern=pattern,seed=binding.seed,direction=binding.direction),[pattern]
         def definition(*a):
             value=deepcopy(before["definition"] if a[4]==8 else after["definition"])
-            if drift and a[4]==10: value.update(drift)
+            if drift and a[4]==target: value.update(drift)
             return value
         self.consume=Mock(side_effect=lambda:self.events.append("consume"))
         self.guard=Mock()
@@ -163,6 +170,20 @@ class AdapterTests(unittest.TestCase):
         self.assertTrue(r["ok"],r)
         self.assertEqual(self.events,["access","consume","set:D1Spacing","modify"])
         validate_operation_result(contract.EDIT,r)
+
+    def test_changed_pitch_must_match_geometry_and_original_references(self):
+        for pitch in (6, 12):
+            with self.subTest(pitch=pitch):
+                result = self.run_edit(target=pitch)
+                self.assertTrue(result["ok"], result)
+                self.assertEqual(self.events, ["access", "consume", "set:D1Spacing", "modify"])
+                validate_operation_result(contract.EDIT, result)
+                with self.assertRaises(OperationResultInvalid):
+                    validate_operation_result(contract.EDIT, dict(result, pitch_mm=10))
+                stale = deepcopy(result)
+                stale["after"]["geometry"]["centroid_mm"] = stale["before"]["geometry"]["centroid_mm"]
+                with self.assertRaises(OperationResultInvalid):
+                    validate_operation_result(contract.EDIT, stale)
 
     def test_reject_wrong_access_and_release_stamp_before_setter(self):
         for args in (dict(access_delta=0), dict(access_delta=2), dict(preflight_delta=3)):

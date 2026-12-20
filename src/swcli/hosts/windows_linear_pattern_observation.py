@@ -6,7 +6,7 @@ reference API. Unknown COM shapes/statuses fail; no names or coordinates rebind.
 import base64
 import math
 
-from ..linear_pattern_edit import ROLES, check_snapshot, decode_references, near, require
+from ..linear_pattern_edit import OBSERVABLE_PITCHES_MM, ROLES, check_snapshot, decode_references, near, require
 from .native_trace import native_call
 from .windows import _com_value as get
 from .windows_edge_observation import observe_part_edges_with_handles
@@ -249,8 +249,8 @@ def snapshot(app, document, pattern, cleanup_errors, *, pitch=None, references=N
     require(not cleanup_errors, "prior cleanup failure")
     spacing = get(data, "D1Spacing")
     if pitch is None:
-        candidates = [p for p in (8, 10) if near(spacing, p/1000, 1e-12)]
-        require(len(candidates) == 1, "only native 8 or 10 mm pitch is observable")
+        candidates = [p for p in OBSERVABLE_PITCHES_MM if near(spacing, p/1000, 1e-12)]
+        require(len(candidates) == 1, "unsupported native pattern spacing")
         pitch = candidates[0]
     if axis_check is None:
         values = definition(data, app, document, objects, pitch, reverse, refs)

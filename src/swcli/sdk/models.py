@@ -5278,7 +5278,7 @@ class FeatureFilletResult(_FeatureFilletResultRequired, total=False):
 
 class FeatureLinearPatternSetPitchParameters(TypedDict):
     feature_id: str
-    pitch_mm: Literal[10]
+    pitch_mm: Literal[6, 10, 12]
 
 
 class FeatureLinearPatternSetPitchResultCleanupErrorsItem(TypedDict):
@@ -5353,7 +5353,7 @@ class _FeatureLinearPatternSetPitchResultRequired(TypedDict):
     action: Literal['feature.linear-pattern-set-pitch']
     feature_id: str
     cleanup_errors: List[FeatureLinearPatternSetPitchResultCleanupErrorsItem]
-    pitch_mm: Literal[10]
+    pitch_mm: Literal[6, 10, 12]
     mutation: FeatureLinearPatternSetPitchResultMutation
 
 

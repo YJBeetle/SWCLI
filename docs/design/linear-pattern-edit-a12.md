@@ -1,4 +1,16 @@
-# A12：原生线性阵列单次 8→10 mm 编辑候选
+# A12 三孔线性阵列单次改距
+
+## 开发版原生验证
+
+基于 1b95334a 在 Windows 宿主用三个独立零件分别创建 8 mm 阵列、保存基准、改距一次、重建并显式保存。每次回执记录一次 D1Spacing 写入和一次 ModifyDefinition。新 SOLIDWORKS 进程以 resolved、只读方式打开同字节副本，用编辑前的三条原始引用调用 `feature.linear-pattern-verify-axis`。原阵列、种子、方向边分别双向匹配，完整定义和特征树与写入后相同。重新注册的特征 ID 与写入时不同。
+
+| 节距 mm | 孔心 X 坐标 mm | 重开质心 X 坐标 mm |
+|---:|---|---:|
+| 6 | 0、6、12 | −0.05069014 |
+| 10 | 0、10、20 | −0.08448357 |
+| 12 | 0、12、24 | −0.10138029 |
+
+三孔底均在 Z=4 mm。核验轴时选择访问与释放使更新戳从 158 变到 159、160，文档保持未修改，文件哈希不变。两进程自然退出 0。写入归档 SHA-256 为 `aaf1a550da39b8b0e8014c15e87831e01c461c3376ef35c1dd1b52cb3f0179f2`，独立重开归档为 `c685a9449c9d1bc7fa79b343ecaa8ff933d4a495715fb48ca4a6e8453a74cc7f`。本轮三入口仅做便携参数转发测试。创建仍只允许 8 或 10 mm，重开核验不恢复写入权限。
 
 ## 状态与边界
 
@@ -6,8 +18,8 @@
 
 现有 `feature.linear-pattern` 仍然创建阵列，`feature_id` 仍表示 Cut 种子。新增编辑操作的 `feature_id` **只表示原 LPattern 本身**；两者不混用。
 
-- `feature.linear-pattern-set-pitch` / `client.feature.linear_pattern_set_pitch(...)`：只允许目标 10 mm、本会话成功生成的原 8 mm、含种子总数 3 的固定阵列，原创建租约和戳，单次编辑。
-- `feature.linear-pattern-inspect` / `client.feature.linear_pattern_inspect(...)`：读取固定 8/10 mm 定义、原生身份与实际几何。可传已注册 `feature_id`，或原始三角色 `references`，后者只在完整原生验证后发新短 ID。**观察或重开不授予编辑资格**。
+- `feature.linear-pattern-set-pitch` / `client.feature.linear_pattern_set_pitch(...)`：只允许目标 6、10 或 12 mm、本会话成功生成的原 8 mm、含种子总数 3 的固定阵列，原创建租约和戳，单次编辑。
+- `feature.linear-pattern-inspect` / `client.feature.linear_pattern_inspect(...)`：读取固定 6/8/10/12 mm 定义、原生身份与实际几何。可传已注册 `feature_id`，或原始三角色 `references`，后者只在完整原生验证后发新短 ID。**观察或重开不授予编辑资格**。
 - MCP 统一使用 `execute` 和上述 operation；能力、参数、结果、SDK 同源生成。两项都要求明确文档且原文档已经活动，不临时激活。
 
 ## 调用
@@ -39,11 +51,11 @@ MCP `execute` 的编辑参数为 `{"feature_id":"f-…","pitch_mm":10}`，文档
 
 定义检查包括间距、实例数、SpacingAndInstances、非实体/非几何阵列、无第二方向、无跳过、无可变实例/草图、原种子数组和原方向。原方向必须为 Y=15、Z=0 的精确板边，原反向设置必须与 +X 一致。种子为原生 4 mm 盲 Cut。每个角色使用原始持久引用解析，并严格要求双向 `IsSame` 的整数返回 1；不把 `True`、未知值、同名或同形当身份。
 
-只读阶段直接通过 `GetDefinition` 读取完整定义，禁止调用 `AccessSelections`。种子数组或方向引用不可读时立即拒绝。读取前后更新戳和状态必须一致，再核验三孔几何。写阶段重新取得定义与访问权，仅一次 `D1Spacing = 0.010`、一次**原对象** `ModifyDefinition`。成功后由提交负责恢复旧定义。编辑前后各在租约内用独立定义访问方向边并释放，逐次检查戳 +1、+2，重新获取几何句柄。写入窗口要求原创建戳 +3，setter 前和提交前都检查。重建后重新核验原引用及间距，返回最终戳。独立重开采用显式 verify-axis，被动 inspect 仍禁止访问选择集。
+只读阶段直接通过 `GetDefinition` 读取完整定义，禁止调用 `AccessSelections`。种子数组或方向引用不可读时立即拒绝。读取前后更新戳和状态必须一致，再核验三孔几何。写阶段重新取得定义与访问权，仅一次 `D1Spacing = pitch_mm / 1000`、一次**原对象** `ModifyDefinition`。成功后由提交负责恢复旧定义。编辑前后各在租约内用独立定义访问方向边并释放，逐次检查戳 +1、+2，重新获取几何句柄。写入窗口要求原创建戳 +3，setter 前和提交前都检查。重建后重新核验原引用及间距，返回最终戳。独立重开采用显式 verify-axis，被动 inspect 仍禁止访问选择集。
 
 消费资格发生在 setter 前。setter、提交、重建、后验或最终描述失败均不重试；可能变化时撤销资格并退役旧拓扑句柄。提交 false/异常意味着访问所有权未知：记录首错、清理错误、`may_have_changed=true`，不猜测释放、不 Undo、不删后重建。读访问未恢复也撤销资格。当前更新戳的第二次请求依然拒绝。
 
-几何要求固定 60×30×10 mm 单可见实体、零片体、12 面，孔径 4 mm、盲深 4 mm。孔 X 从 0/8/16 到 0/10/20。验证外板平面、圆柱壁、底部圆边中心和墙—底面真实邻接、体积、面积、质心；任意平面参数点的 X/Y 不用作孔心。体积与面积相同不能证明节距编辑。
+几何要求固定 60×30×10 mm 单可见实体、零片体、12 面，孔径 4 mm、盲深 4 mm。孔 X 从 0/8/16 到 0/p/2p，p 为目标节距。验证外板平面、圆柱壁、底部圆边中心和墙—底面真实邻接、体积、面积、质心；任意平面参数点的 X/Y 不用作孔心。体积与面积相同不能证明节距编辑。
 
 ## Windows 三路专项（仍需完整运行）
 
@@ -56,7 +68,7 @@ python -I scripts/ci/verify-public-linear-pattern-edit-read.py --writer "$env:RU
 if ($LASTEXITCODE -ne 0) { throw "A12 reader failed; do not retry mutation" }
 ```
 
-Writer 每条 CLI / typed SDK / MCP stdio 路线分别创建隔离 8 mm 件、保存真实 before 文件、拒绝旧戳/非 10 目标/种子代阵列/错租约，独立核拒绝后几何；然后公开编辑一次、核当前戳重复拒绝与旧拓扑句柄失效，保存 after、关闭。保存 before 若改变创建戳则停线，不更新绑定绕过。每份 checkpoint 使用排他新建并 fsync，不复用报告名、原地替换正在打开的文件或循环重试 WinError 5。
+Writer 每条 CLI / typed SDK / MCP stdio 路线分别创建隔离 8 mm 件、保存真实 before 文件、拒绝旧戳/9 mm 越界目标/种子代阵列/错租约，独立核拒绝后几何；然后公开编辑一次、核当前戳重复拒绝与旧拓扑句柄失效，保存 after、关闭。保存 before 若改变创建戳则停线，不更新绑定绕过。每份 checkpoint 使用排他新建并 fsync，不复用报告名、原地替换正在打开的文件或循环重试 WinError 5。
 
 Reader 先校验 writer 自然退出、原件摘要与三个路线，再启动新宿主；比较 CAD/daemon 进程、拒绝旧短 ID、用 writer 的原始三角色引用重新解析，实际 resolved/read-only 打开，核定义、原生身份、几何、健康和关闭后字节不变。观察失败不得切换为可写、重建或保存。复用的宿主管理器在失败超时可能强退**其自身**进程；任何强退都会使验收失败，必须保留该事实。
 

@@ -1176,7 +1176,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         linear_pattern_edit.INSPECT, linear_pattern_edit.parameters(linear_pattern_edit.INSPECT),
         required=(), document_id="required",
         parameter_conditions=[{"anyOf": [{"required": ["feature_id"]}, {"required": ["references"]}]}],
-        description="Candidate read-only observation of the fixed 8/10 mm LPattern, optionally resolving original native references. No edit authority is granted.",
+        description="Candidate read-only observation of the fixed 6/8/10/12 mm LPattern, optionally resolving original native references. No edit authority is granted.",
     ),
     "feature.linear-pattern": _operation(
         "feature.linear-pattern",

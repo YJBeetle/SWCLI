@@ -1022,6 +1022,17 @@ Use `client.feature.set_chamfer_width(...)` in the SDK or
 setbacks and volume before and after the edit. Save explicitly to persist
 the change, and rediscover face and edge handles after a write attempt.
 
+### Three-instance linear pattern pitch
+
+Use `feature linear-pattern-set-pitch PATTERN_ID --pitch-mm 6 --document DOCUMENT_ID
+--if-update-stamp STAMP --lease LEASE_ID` once on the original 8 mm pattern.
+Targets are 6, 10 and 12 mm. Keep the creation session, lease and update stamp.
+Pass the pattern ID, never its seed. Save explicitly and retain all three
+references from the edit receipt. On a clean read-only copy, use
+`feature linear-pattern-verify-axis` with the original references and a new
+lease. Refresh the stamp and entity handles after selection access. Verification
+does not grant edit authority.
+
 ### Candidate single-edit fillet radius (F17)
 
 `feature set-fillet-radius FEATURE_ID --radius-mm 3 --document DOCUMENT_ID
