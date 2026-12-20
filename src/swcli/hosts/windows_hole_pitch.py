@@ -2,7 +2,7 @@
 
 import math
 
-from ..hole_pitch import TOL, axes, pitch_frames
+from ..hole_pitch import GRID_ROLES, TOL, axes, grid_plan, pitch_frames
 from ..linked_diameter import center, require
 from .native_trace import native_call
 from .windows import _com_value as read, _dispatch, _error
@@ -101,10 +101,19 @@ def _bindings(app, doc, feature, sketch, indexed, keys, config):
 
 
 def set_pitch(app, doc, feature, scope, values, guard):
-    result = dict(ok=False, action="sketch.set-pitch", attempted_axes=[], completed_axes=[],
-                  may_have_changed=False, cleanup_errors=[], **values)
+    return _edit_grid(app, doc, feature, scope, values, guard, centered=False)
+
+
+def set_grid(app, doc, feature, scope, values, guard):
+    return _edit_grid(app, doc, feature, scope, values, guard, centered=True)
+
+
+def _edit_grid(app, doc, feature, scope, values, guard, *, centered):
+    attempted, completed = [], []
+    progress = (dict(action="sketch.set-grid", attempted_steps=attempted, completed_steps=completed)
+                if centered else dict(action="sketch.set-pitch", attempted_axes=attempted, completed_axes=completed))
+    result = dict(ok=False, may_have_changed=False, cleanup_errors=[], **progress, **values)
     try:
-        changes = axes(values)
         require(_native_windows() and read(app, "RevisionNumber") == "33.5.0", "expected SW 2025 SP5")
         config = _configuration(doc)
         stamp = scope[-1]
@@ -129,21 +138,28 @@ def set_pitch(app, doc, feature, scope, values, guard):
 
         initial, transform = snapshot()
         frames = pitch_frames(initial.values(), from_xy=(values["from_x_mm"], values["from_y_mm"]),
-                              to_xy=(values["pitch_x_mm"], values["pitch_y_mm"]))
+                              to_xy=None if centered else (values["pitch_x_mm"], values["pitch_y_mm"]))
         keys = []
         for xy in frames[0]:
             key, = [k for k, row in initial.items() if row["geometry"].get("complete_circle")
                     and math.dist(center(row["geometry"]), xy) <= TOL]
             keys.append(key)
         require(initial[keys[0]]["references"]["center"] == values["anchor_id"], "stale or wrong anchor")
+        diameter = 2*initial[keys[0]]["geometry"]["radius_mm"]
+        if centered:
+            plan = grid_plan(initial.values(), values)
+            result["original_center_mm"] = [(a+b)/2 for a, b in zip(frames[0][0], frames[0][-1])]
+        else:
+            plan = [(axis, values["pitch_" + axis + "_mm"], frames[1 if axis == "x" else 2], diameter)
+                    for axis in axes(values)]
         sketch = read(feature, "GetSpecificFeature2")
         names, dims, points = _bindings(app, doc, feature, sketch, initial, keys, config)
-        result.update(drivers=[names["width"], names["height"]], configuration=config)
-        for axis in changes:
-            label = "width" if axis == "x" else "height"
-            target = values["pitch_" + axis + "_mm"]
+        roles = GRID_ROLES if centered else ("width", "height")
+        result.update(drivers=[names[role] for role in roles], configuration=config)
+        for axis, target, expected, expected_diameter in plan:
+            label = axis if centered else ("width" if axis == "x" else "height")
             check()
-            result["attempted_axes"].append(axis)
+            attempted.append(axis)
             result["may_have_changed"] = True
             status = native_call("hole-pitch", "SetSystemValue3." + axis,
                                  lambda: dims[label].SetSystemValue3(target/1000, _CURRENT_CONFIGURATION,
@@ -159,12 +175,11 @@ def set_pitch(app, doc, feature, scope, values, guard):
             stamp = new_stamp
             current, frame = snapshot()
             require(frame == transform and initial.keys() == current.keys(), "profile topology changed")
-            expected = frames[1 if axis == "x" else 2]
             for k, row in initial.items():
                 g = current[k]["geometry"]
                 original = row["geometry"]
                 if k in keys:
-                    require(g.get("complete_circle") and abs(g["radius_mm"]-original["radius_mm"]) <= TOL
+                    require(g.get("complete_circle") and abs(2*g["radius_mm"]-expected_diameter) <= TOL
                             and math.dist(center(g), expected[keys.index(k)]) <= TOL, "unexpected hole movement")
                 else:
                     require(g == original, "profile boundary changed")
@@ -172,9 +187,15 @@ def set_pitch(app, doc, feature, scope, values, guard):
             after, dims, now = _bindings(app, doc, feature, fresh, current, keys, config)
             require(after == names and now == points, "driver or center identity changed")
             check()
-            result["completed_axes"].append(axis)
-        result.update(ok=True, centers_mm=[center(current[k]["geometry"]) for k in keys],
-                      diameter_mm=2*current[keys[0]]["geometry"]["radius_mm"])
+            completed.append(axis)
+        centers = [center(current[k]["geometry"]) for k in keys]
+        if centered:
+            actual = [(a+b)/2 for a, b in zip(centers[0], centers[-1])]
+            require(math.dist(actual, result["original_center_mm"]) <= TOL, "grid center changed")
+            result["measured_diameter_mm"] = 2*current[keys[0]]["geometry"]["radius_mm"]
+        else:
+            result["diameter_mm"] = 2*current[keys[0]]["geometry"]["radius_mm"]
+        result.update(ok=True, centers_mm=centers)
     except Exception as exc:
         result["error"] = _error(exc)
     return result

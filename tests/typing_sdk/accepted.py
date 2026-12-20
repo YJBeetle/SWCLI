@@ -214,6 +214,9 @@ def mixed_profile(client: Client, doc: str, lease: str, stamp: int) -> None:
     client.sketch.dimension_pitch(sketch_id="s-ab12cd", anchor_id="se-" + "a"*32,
                                   pitch_x_mm=12., pitch_y_mm=8., document_id=doc, lease_id=lease,
                                   expected_update_stamp=stamp)
+    client.sketch.set_grid(sketch_id="s-ab12cd", anchor_id="se-" + "a"*32, from_x_mm=11., from_y_mm=8.,
+                           pitch_x_mm=9., pitch_y_mm=6., from_diameter_mm=3.5, diameter_mm=4.,
+                           document_id=doc, lease_id=lease, expected_update_stamp=stamp)
     client.sketch.set_pitch(sketch_id="s-ab12cd", anchor_id="se-" + "a"*32, from_x_mm=10., from_y_mm=7.,
                             pitch_x_mm=11., pitch_y_mm=8., document_id=doc, lease_id=lease, expected_update_stamp=stamp)
     client.sketch.link_diameter(sketch_id="s-ab12cd", mode="create", from_mm=3., diameter_mm=4.,

@@ -138,3 +138,84 @@ def _verify_centers(result):
             or any(math.dist(p, q) > TOL for p, q in zip(result["centers_mm"],
                  ((x, y), (x, y+h), (x+w, y), (x+w, y+h))))):
         raise ValueError("wrong pitch geometry")
+
+
+GRID_ROLES = ("width", "center_x", "height", "center_y", "diameter")
+
+
+def grid_steps(values):
+    """Shrink before moving, enlarge only after both axes have settled."""
+    steps = []
+    for axis, role in (("x", "width"), ("y", "height"), ("diameter", "diameter")):
+        before = _number(values["from_" + axis + "_mm"])
+        after = _number(values["diameter_mm" if axis == "diameter" else "pitch_" + axis + "_mm"])
+        if not 0.01 <= min(before, after) <= max(before, after) <= 10000:
+            raise ValueError("grid dimension outside supported range")
+        if before == after:
+            continue
+        if abs(after-before) <= (TOL if axis == "diameter" else 2*TOL):
+            raise ValueError("ambiguous grid change")
+        if axis == "diameter":
+            steps.insert(0 if after < before else len(steps), role)
+        else:
+            steps.extend((role, "center_" + axis))
+    if not steps:
+        raise ValueError("no grid change")
+    return steps
+
+
+def grid_plan(rows, values):
+    """All intended intermediate states, including temporary center offsets."""
+    rows = list(rows)
+    w, h, d = (values["from_" + key + "_mm"] for key in ("x", "y", "diameter"))
+    steps = grid_steps(values)
+    frame = pitch_frames(rows, from_xy=(w, h), to_xy=None)[0]
+    x, y = frame[0]
+    cx, cy = x + w/2, y + h/2
+    edges = []
+    for row in rows:
+        g = row["geometry"]
+        if g.get("complete_circle"):
+            if abs(2*g["radius_mm"] - d) > TOL:
+                raise ValueError("unexpected initial grid diameter")
+        else:
+            edges.append(g)
+    plan = []
+    for role in steps:
+        before, old = frame, d
+        if role == "width":
+            target = w = values["pitch_x_mm"]
+        elif role == "height":
+            target = h = values["pitch_y_mm"]
+        elif role == "center_x":
+            target = x = cx - w/2
+        elif role == "center_y":
+            target = y = cy - h/2
+        else:
+            target = d = values["diameter_mm"]
+        if min(x, y) <= TOL or min(w, h) <= d + 2*TOL:
+            raise ValueError("grid leaves positive quadrant or holes touch")
+        frame = ((x, y), (x, y+h), (x+w, y), (x+w, y+h))
+        for a, b in zip(before, frame):
+            if any(_clearance(a, b, edge) <= max(old, d)/2 + 3*TOL for edge in edges):
+                raise ValueError("intermediate grid path touches profile")
+        plan.append((role, target, frame, d))
+    return plan
+
+
+def validate_grid(result):
+    steps = grid_steps(result)
+    attempted, done = result["attempted_steps"], result["completed_steps"]
+    if (result["may_have_changed"] != bool(attempted) or attempted != steps[:len(attempted)]
+            or done != attempted[:len(done)] or len(attempted)-len(done) > 1):
+        raise ValueError("inconsistent grid progress")
+    if result["ok"]:
+        if (abs(result["measured_diameter_mm"] - result["diameter_mm"]) > TOL
+                or done != steps or result["cleanup_errors"] or not result["configuration"].strip()
+                or result["document"]["type"] != 1 or not result["document"]["active"]
+                or any(not name.strip() for name in result["drivers"])):
+            raise ValueError("incomplete grid edit")
+        _verify_centers(result)
+        a, _, _, b = result["centers_mm"]
+        if math.dist([(u+v)/2 for u, v in zip(a, b)], result["original_center_mm"]) > TOL:
+            raise ValueError("grid center changed")

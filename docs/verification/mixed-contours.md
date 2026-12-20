@@ -191,3 +191,20 @@ grid01 使用无约束四孔板副本，先从直径 3 改为 3.5 mm 并联动�
 首尾比较，每个孔在两轴均向中心移动 1 mm。每次缩小孔距后中心也暂时偏移了 1 mm，随后通过原点定位尺寸恢复。没有添加原生对称关系。若中间任一步失败，中心可能停在偏移位置。公开接口要先覆盖中间净距和部分写入。
 
 显式保存无错误或警告。symread01 在新 CAD 中对同字节副本只读重开，五个驱动名称及值、原点与圆心连接、等径关系、四个贯穿柱面及板体积 3104.646094 mm³ 通过检查，文件摘要不变，更新戳保持 293。两次 CAD 和任务均自然退出 0。回放入口为 `scripts/ci/check_recentered_pitch.py`。本次没有扩展公开命令。
+
+## 四孔联动修改并恢复中心
+
+开发版 `sketch.set-grid` 复用上述定位四孔的五个驱动尺寸。用当前更新戳下 `sketch inspect --references` 返回的左下孔圆心作为锚点。输入当前横距、纵距和直径，再指定目标值，单位均为 mm。只改直径或单轴时，其余目标填原值。
+
+```sh
+swcli --session modeler sketch set-grid "$SKETCH" --anchor-id "$ANCHOR" \
+  --from-x-mm 11 --from-y-mm 8 --from-diameter-mm 3.5 \
+  --pitch-x-mm 9 --pitch-y-mm 6 --diameter-mm 4 \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+SDK 使用 `client.sketch.set_grid`，MCP 使用 `execute` 调用 `sketch.set-grid`。原 `set-pitch` 保持左下孔不动。新操作先检查每一步孔间距、正象限和外轮廓净距，圆弧按所在整圆保守处理。缩径在移动前，扩径在移动后。每改一轴孔距就调整对应定位尺寸，组中心会暂时偏移，没有新增对称约束。每步仅修改当前配置，重建后复核轮廓、孔位、孔径、引用和驱动。
+
+检查 `attempted_steps` 和 `completed_steps` 确认最后尝试和验证完成的步骤。若 `may_have_changed=true` 且操作失败，中心可能仍偏移，先重新读取文档、草图和尺寸。操作不自动回滚或保存。重建后重新获取圆心和更新戳。
+
+Windows 宿主实测上例，中心保持在 (39.5, 38) mm。中间越界、旧直径不符、孔相切及重用旧圆心均在写前拒绝。仅改直径至 3.5 再恢复 4 mm，显式保存后独立只读重开，五个驱动、圆心关系、贯穿柱面及体积通过，更新戳保持 299。回放入口为 `scripts/ci/check_set_grid.py`。原生验证经宿主操作分派，CLI、SDK、MCP 的参数传递另有便携测试。

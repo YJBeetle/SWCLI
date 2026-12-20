@@ -2024,6 +2024,14 @@ _GRID_FIELDS = {k: v for k, v in _PITCH_FIELDS.items()
 _GRID_FIELDS.update({k: {"type": "integer", "minimum": 0, "maximum": 4}
                      for k in ("added_alignments", "added_dimensions")})
 _RESULT_FIELDS["sketch.dimension-pitch"] = (_GRID_FIELDS, ("document", "session_id", *_GRID_FIELDS))
+_GRID_STEPS = dict(type="array", maxItems=5, uniqueItems=True, items={"type": "string", "enum": [
+    "width", "center_x", "height", "center_y", "diameter"]})
+_SET_GRID_FIELDS = {k: v for k, v in _PITCH_FIELDS.items() if k not in ("attempted_axes", "completed_axes")}
+_SET_GRID_FIELDS.update(
+    attempted_steps=_GRID_STEPS, completed_steps=_GRID_STEPS, from_diameter_mm=NUMBER,
+    measured_diameter_mm=NUMBER, original_center_mm=dict(type="array", minItems=2, maxItems=2, items=NUMBER),
+    drivers=dict(type="array", minItems=5, maxItems=5, uniqueItems=True, items=STRING))
+_RESULT_FIELDS["sketch.set-grid"] = (_SET_GRID_FIELDS, ("document", "session_id", *_SET_GRID_FIELDS))
 _RESULT_FIELDS["sketch.dimension-diameter"] = (
     {
         "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
@@ -2577,6 +2585,10 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
     }
     if name == "sketch.dimension-pitch":
         schema["required"].extend(("added_alignments", "added_dimensions", "may_have_changed", "cleanup_errors"))
+    if name == "sketch.set-grid":
+        schema["required"].extend(("attempted_steps", "completed_steps", "may_have_changed", "cleanup_errors",
+                                   "from_x_mm", "from_y_mm", "pitch_x_mm", "pitch_y_mm",
+                                   "from_diameter_mm", "diameter_mm"))
     if name == "sketch.set-pitch":
         schema["required"].extend(("attempted_axes", "completed_axes", "may_have_changed", "cleanup_errors"))
     if name == "sketch.link-diameter":
@@ -4550,11 +4562,13 @@ def validate_operation_result(name: str, result: Any) -> None:
                     or any(before[key] != after[key] for key in ANNOTATION_FIELDS if key != field)
                     or (changed and result["document"]["modified"] is not True)):
                 raise OperationResultInvalid(name + ": inconsistent annotation edit lifecycle")
-    if name in ("sketch.set-pitch", "sketch.dimension-pitch"):
-        from .hole_pitch import validate_creation, validate_receipt
+    if name in ("sketch.set-pitch", "sketch.dimension-pitch", "sketch.set-grid"):
+        from .hole_pitch import validate_creation, validate_grid, validate_receipt
         try:
             if name == "sketch.set-pitch":
                 validate_receipt(result)
+            elif name == "sketch.set-grid":
+                validate_grid(result)
             else:
                 validate_creation(result)
         except (ValueError, TypeError, OverflowError, KeyError) as exc:

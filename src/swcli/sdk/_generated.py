@@ -1683,6 +1683,20 @@ class SketchOperations:
         return cast("Response[models.SketchDimensionPitchResult]", self._client._execute('sketch.dimension-pitch', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def set_grid(self, *, sketch_id: str, anchor_id: str, from_x_mm: float, from_y_mm: float, pitch_x_mm: float, pitch_y_mm: float, from_diameter_mm: float, diameter_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchSetGridResult]:
+        """sketch.set-grid; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        parameters['anchor_id'] = anchor_id
+        parameters['from_x_mm'] = from_x_mm
+        parameters['from_y_mm'] = from_y_mm
+        parameters['pitch_x_mm'] = pitch_x_mm
+        parameters['pitch_y_mm'] = pitch_y_mm
+        parameters['from_diameter_mm'] = from_diameter_mm
+        parameters['diameter_mm'] = diameter_mm
+        return cast("Response[models.SketchSetGridResult]", self._client._execute('sketch.set-grid', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def set_pitch(self, *, sketch_id: str, anchor_id: str, from_x_mm: float, from_y_mm: float, pitch_x_mm: float, pitch_y_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchSetPitchResult]:
         """sketch.set-pitch; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

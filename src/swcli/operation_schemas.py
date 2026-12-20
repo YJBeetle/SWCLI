@@ -854,6 +854,18 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
                     "existing pitch. Requires the lower-left driver center and a hidden owned worker. "
                     "Temporarily suppresses dimension prompts. Partial changes possible. No save.",
     ),
+    "sketch.set-grid": _operation(
+        "sketch.set-grid",
+        {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$"),
+         "anchor_id": _string(pattern="^se-[0-9a-f]{32}$", maxLength=35),
+         **{key: _number(minimum=0.01, maximum=10000)
+            for key in ("from_x_mm", "from_y_mm", "pitch_x_mm", "pitch_y_mm", "from_diameter_mm", "diameter_mm")}},
+        required=("sketch_id", "anchor_id", "from_x_mm", "from_y_mm", "pitch_x_mm", "pitch_y_mm",
+                  "from_diameter_mm", "diameter_mm"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Edit existing four-hole pitch and diameter. Restore group center after each changed axis "
+                    "by editing origin offsets. Temporary displacement and partial writes possible. No save.",
+    ),
     "sketch.set-pitch": _operation(
         "sketch.set-pitch",
         {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$"),
@@ -1630,7 +1642,7 @@ def validate_operation_request(
         "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.set-pitch",
-        "sketch.dimension-pitch", "sketch.perpendicular-lines",
+        "sketch.dimension-pitch", "sketch.set-grid", "sketch.perpendicular-lines",
         WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, three_hole_plate.OPERATION, *drawing_view.OPERATIONS, *projected_view.OPERATIONS,
         *boolean_subtract.OPERATIONS,
         *drawing_dimension.OPERATIONS,
@@ -1802,12 +1814,14 @@ def validate_operation_request(
             raise ValueError("K20 inspection requires a nonnegative integer update stamp")
     if operation == two_hole_plate.OPERATION:
         two_hole_plate.validate(**parameters)
-    if operation in ("sketch.set-pitch", "sketch.dimension-pitch"):
-        from .hole_pitch import axes, validate_initial_pitch
+    if operation in ("sketch.set-pitch", "sketch.dimension-pitch", "sketch.set-grid"):
+        from .hole_pitch import axes, grid_steps, validate_initial_pitch
         if not isinstance(parameters["anchor_id"], str) or not fullmatch(r"se-[0-9a-f]{32}", parameters["anchor_id"]):
             raise ValueError("expected center reference")
         if operation == "sketch.set-pitch":
             axes(parameters)
+        elif operation == "sketch.set-grid":
+            grid_steps(parameters)
         else:
             validate_initial_pitch(parameters)
     if operation == "sketch.link-diameter":

@@ -2186,6 +2186,12 @@ def sketch_dimension_pitch(context: OperationContext, values: Dict[str, Any]) ->
 
 
 @_register_handler
+def sketch_set_grid(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_hole_pitch import set_grid
+    return _edit_circle_group(context, values, set_grid)
+
+
+@_register_handler
 def sketch_set_pitch(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_hole_pitch import set_pitch
     return _edit_circle_group(context, values, set_pitch)

@@ -3681,6 +3681,46 @@ class SketchDimensionPitchResult(_SketchDimensionPitchResultRequired, total=Fals
     centers_mm: List[List[float]]
 
 
+class SketchSetGridParameters(TypedDict):
+    sketch_id: str
+    anchor_id: str
+    from_x_mm: float
+    from_y_mm: float
+    pitch_x_mm: float
+    pitch_y_mm: float
+    from_diameter_mm: float
+    diameter_mm: float
+
+
+class _SketchSetGridResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.set-grid']
+    from_x_mm: float
+    from_y_mm: float
+    pitch_x_mm: float
+    pitch_y_mm: float
+    may_have_changed: bool
+    cleanup_errors: List[str]
+    diameter_mm: float
+    attempted_steps: List[Literal['width', 'center_x', 'height', 'center_y', 'diameter']]
+    completed_steps: List[Literal['width', 'center_x', 'height', 'center_y', 'diameter']]
+    from_diameter_mm: float
+
+
+class SketchSetGridResult(_SketchSetGridResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    anchor_id: str
+    configuration: str
+    drivers: List[str]
+    centers_mm: List[List[float]]
+    measured_diameter_mm: float
+    original_center_mm: List[float]
+
+
 class SketchSetPitchParameters(TypedDict):
     sketch_id: str
     anchor_id: str
