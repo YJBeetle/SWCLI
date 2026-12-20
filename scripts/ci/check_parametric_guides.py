@@ -289,6 +289,58 @@ def verify_loft_failures(folder):
     samples(restore, [1])
 
 
+def verify_phase_references(folder):
+    key = "41cdd87e246f41595ab6471c18707dcc36bcbffdfade9ebfbec96098f6615f62"
+    archives = {
+        "phasecapture01": "3042c69bf3ab0ac76ff3af21bb52d58163e32cd50363cad93dd88d91dc6952cf",
+        "phaseread01": "697540e194a501d299237a7e5cba14e03c9f73477676eb159dc4bd9be674f462",
+        "phaseproduct01": "13ea0dd6678906eb13dc3efb264b88694d91947d20634fdb040e3689fc695562",
+    }
+    pids = set()
+    captured = None
+    for name, sha in archives.items():
+        pid, events = records(folder, name, sha, 0)
+        mode = one(events, "opened")["open_mode"]
+        require(pid not in pids and mode["actual_read_only"] and mode["actual"] == "resolved"
+                and not mode["view_only"] and one(events, "business") and events[-1] == {"complete": True}
+                and source_hash(events) == one(events, "closed") == key, "phase reader lifecycle")
+        pids.add(pid)
+        samples(events, [1])
+        diag = one(events, "diag")
+        post = one(events, "check" if name == "phaseproduct01" else "post")
+        require(diag["diagnostics"]["healthy"] and diag["diagnostics"] == post["diagnostics"]
+                and not post["document"]["modified"] and post["parametric"] ==
+                dict(diag["parametric"], update_stamp=post["parametric"]["update_stamp"])
+                and post["parametric"]["update_stamp"] > diag["parametric"]["update_stamp"], "phase restoration")
+        if name == "phaseproduct01":
+            validate_operation_result("document.verify-loft-scope", post)
+            proof = post["loft_scope"]
+            require(not post["ok"] and post["error"]["message"] == "loft scope body differs"
+                    and not post["cleanup_errors"] and proof["released"] and not proof["identity_verified"]
+                    and proof["matches_rollback_body"] and not proof["matches_tree_end_body"]
+                    and proof["scope_reference_status"] == "matches_tree_end", "unsafe reference promotion")
+            continue
+        tokens = one(events, "tokens")
+        require(set(tokens) == {"end", "cut", "live", "scope"} and all(bytes.fromhex(t) for t in tokens.values())
+                and one(events, "released") and one(events, "live") == [1, 1] and one(events, "end") == [0, 0],
+                "reference capture")
+        # Byte equality only checks transport. The actual proof is the native matrix below.
+        require(captured is None or tokens == captured, "reader did not use the original references")
+        rows = [e for e in events if "role" in e]
+        expected = [(stage, role) for stage in ("before", "during", "after") for role in tokens
+                    if captured is not None or stage != "before" or role in ("end", "cut")]
+        require([(e["stage"], e["role"]) for e in rows] == expected, "missing reference observation")
+        for row in rows:
+            pairs = {"end": [1, 1]}
+            if row["role"] == "cut":
+                pairs = {"cut": [1, 1]}
+            elif row["stage"] == "during":
+                pairs = {"end": [0, 0], "live": [1, 1], "scope": [1, 1]}
+            require(type(row["status"]) is int and row["status"] == 0 and row["present"] is True
+                    and row["pairs"] == pairs, "wrong native reference target")
+        captured = tokens
+
+
 def verify_replaced_body(folder):
     key = "cdace363c63a9367297f1c5c2c7ba2a0b86f343a167eac7948a3ac391b82ad95"
     _, first = records(folder, "swapbody01",
@@ -430,6 +482,7 @@ def verify_public_scope(folder):
                 "scope roles or stamps")
         for field, invalid in (("body_count", -1), ("auto_select", True), ("released", False),
                                ("matches_rollback_body", False), ("matches_tree_end_body", False),
+                               ("scope_reference_status", "matches_tree_end"),
                                ("identity_verified", False), ("stamp_after", stamps[0])):
             try:
                 validate_operation_result(op, dict(result, loft_scope=dict(proof, **{field: invalid})))
@@ -446,6 +499,7 @@ def verify_public_scope(folder):
 
 
 def verify(folder):
+    verify_phase_references(folder)
     verify_replaced_body(folder)
     verify_scope_modes(folder)
     verify_public_scope(folder)

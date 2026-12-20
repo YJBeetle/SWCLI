@@ -1,6 +1,7 @@
 """Explicit, leased selection access for a single-body guided loft cut."""
 from .native_trace import native_call
 from .windows import _com_value as read, _dispatch
+from .windows_entity_references import _reference_bytes, resolve_verified_reference
 from .windows_equation_guides import _bind_ends, _circle
 from .windows_feature_inspection import _same
 from .windows_feature_selections import _null_dispatch
@@ -25,7 +26,19 @@ def same(app, a, b):
     return forward
 
 
-def _definition(app, doc, data, original, profiles, guide, proof):
+def _scope_reference(app, doc, scoped):
+    from win32com.client.dynamic import DumbDispatch
+
+    extension = DumbDispatch(read(doc, "Extension")._oleobj_)
+    raw = native_call("loft-scope", "IModelDocExtension.GetPersistReference3",
+                      lambda: extension.GetPersistReference3(scoped))
+    token = _reference_bytes(raw)
+    require(same(app, resolve_verified_reference(extension, token), scoped),
+            "scope reference did not round-trip")
+    return extension, token
+
+
+def _definition(app, doc, data, original, profiles, guide, proof, references):
     for key, member in (("explicit", "FeatureScope"), ("auto_select", "AutoSelect")):
         value = read(data, member)
         require(type(value) is bool, "unknown scope flag")
@@ -39,6 +52,13 @@ def _definition(app, doc, data, original, profiles, guide, proof):
     live, = objects(doc.GetBodies2(0, False), "rollback solids", 1)
     proof["matches_rollback_body"] = same(app, scoped, live)
     proof["matches_tree_end_body"] = same(app, scoped, original)
+    # Diagnostic only. A reference can follow the current rollback phase even
+    # when the two live COM objects compare unequal. Keep the direct refusal.
+    if proof["matches_rollback_body"] and not proof["matches_tree_end_body"]:
+        try:
+            references.append(_scope_reference(app, doc, scoped))
+        except Exception:
+            proof["scope_reference_status"] = "capture_failed"
     require(proof["matches_rollback_body"] and proof["matches_tree_end_body"], "loft scope body differs")
     for member, expected in (("GetProfileCount", 2), ("GetGuideCurvesCount", 1)):
         actual = read(data, member)
@@ -83,6 +103,7 @@ def verify(app, doc, before, plan, guard, inspect, result):
     guard(stamp)
     proof = result["loft_scope"] = dict(feature_name=name, feature_index=index, stamp_before=stamp,
                                         released=False, identity_verified=False)
+    references = []
     result.update(attempted=True, may_have_changed=True)
     try:
         require(native_call("loft-scope", "AccessSelections",
@@ -90,7 +111,7 @@ def verify(app, doc, before, plan, guard, inspect, result):
                 "loft access refused")
         result["completed"].append("AccessSelections")
         try:
-            _definition(app, doc, data, original, profiles, guide, proof)
+            _definition(app, doc, data, original, profiles, guide, proof, references)
         finally:
             try:
                 native_call("loft-scope", "ReleaseSelectionAccess", lambda: read(data, "ReleaseSelectionAccess"))
@@ -113,6 +134,14 @@ def verify(app, doc, before, plan, guard, inspect, result):
                 require(final > stamp, "update stamp did not advance")
                 restored, = objects(doc.GetBodies2(0, False), "restored solids", 1)
                 require(same(app, original, restored) and same(app, cut, doc.FeatureByName(name)), "restored identity differs")
+                if references:
+                    try:
+                        resolved = resolve_verified_reference(*references[0])
+                        matched = same(app, resolved, restored)
+                    except Exception:
+                        proof["scope_reference_status"] = "resolution_failed"
+                    else:
+                        proof["scope_reference_status"] = "matches_tree_end" if matched else "different_tree_end"
                 reply = inspect()
                 frame = reply["parametric"]
                 require(frame == dict(before, update_stamp=final), "parametric state changed during loft verification")

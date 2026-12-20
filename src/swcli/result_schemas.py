@@ -1065,6 +1065,8 @@ _RESULT_FIELDS = {
              "explicit": BOOL, "auto_select": BOOL, "body_count": INTEGER, "identity_verified": BOOL,
              "released": BOOL, "profiles": STRING_LIST, "guide": STRING,
              "matches_rollback_body": BOOL, "matches_tree_end_body": BOOL,
+             "scope_reference_status": {"type": "string", "enum": [
+                 "capture_failed", "resolution_failed", "matches_tree_end", "different_tree_end"]},
          }, ("feature_name", "feature_index", "stamp_before", "identity_verified", "released"))}
             if op == parametric_edits.LOFT_SCOPE else {})},
         ("document", "parametric", "diagnostics", "needs_rebuild"),
@@ -2538,6 +2540,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                     "required": ["stamp_after", "explicit", "auto_select", "body_count", "profiles", "guide"],
                     "properties": {"explicit": {"const": True}, "auto_select": {"const": False},
                                    "body_count": {"const": 1}, "identity_verified": {"const": True},
+                                   "scope_reference_status": {"not": {}},
                                    "matches_rollback_body": {"const": True},
                                    "matches_tree_end_body": {"const": True},
                                    "released": {"const": True},

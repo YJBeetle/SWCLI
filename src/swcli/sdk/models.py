@@ -2692,6 +2692,7 @@ class DocumentVerifyLoftScopeResultLoftScope(_DocumentVerifyLoftScopeResultLoftS
     guide: str
     matches_rollback_body: bool
     matches_tree_end_body: bool
+    scope_reference_status: Literal['capture_failed', 'resolution_failed', 'matches_tree_end', 'different_tree_end']
 
 
 class _DocumentVerifyLoftScopeResultRequired(TypedDict):

@@ -76,6 +76,45 @@ class LoftScopeTests(unittest.TestCase):
                 self.assertFalse(proof["identity_verified"])
                 self.assertEqual(self.result["cleanup_errors"], [])
 
+    def test_reference_observation_never_overrides_direct_mismatch(self):
+        for status in ("matches_tree_end", "different_tree_end", "resolution_failed", "capture_failed"):
+            with self.subTest(status=status):
+                self.setUp()
+                end = Obj(_oleobj_=object())
+                self.doc.GetBodies2.side_effect = [[end], [self.body], [end]]
+                with patch.object(scope, "_scope_reference", return_value=("extension", b"secret")) as capture, patch.object(
+                        scope, "resolve_verified_reference", return_value=end if status == "matches_tree_end" else self.body
+                ) as resolve:
+                    if status == "capture_failed":
+                        capture.side_effect = ValueError("unknown")
+                    if status == "resolution_failed":
+                        resolve.side_effect = ValueError("unknown")
+                    with self.assertRaisesRegex(ValueError, "loft scope body differs"):
+                        self.run_check()
+                    self.assertEqual(resolve.call_count, int(status != "capture_failed"))
+                proof = self.result["loft_scope"]
+                self.assertEqual(proof["scope_reference_status"], status)
+                self.assertFalse(proof["identity_verified"])
+                self.assertNotIn("secret", str(self.result))
+                self.assertEqual(self.result["cleanup_errors"], [])
+
+    def test_no_reference_resolution_after_losing_lease(self):
+        end = Obj(_oleobj_=object())
+        self.doc.GetBodies2.side_effect = [[end], [self.body]]
+        self.guard.side_effect = [None, ValueError("lease lost")]
+        with patch.object(scope, "_scope_reference", return_value=("extension", b"token")), patch.object(
+                scope, "resolve_verified_reference") as resolve:
+            with self.assertRaisesRegex(ValueError, "loft scope body differs"):
+                self.run_check()
+            resolve.assert_not_called()
+        self.assertEqual(self.result["cleanup_errors"], ["state: lease lost"])
+        self.assertNotIn("scope_reference_status", self.result["loft_scope"])
+
+    def test_normal_path_skips_reference_collection(self):
+        with patch.object(scope, "_scope_reference") as capture:
+            self.run_check()
+            capture.assert_not_called()
+
     def test_multiple_solids_refused_before_access(self):
         self.doc.GetBodies2.return_value = [self.body, self.guide]
         with self.assertRaisesRegex(ValueError, "initial solids"):
