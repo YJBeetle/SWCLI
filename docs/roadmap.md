@@ -4,6 +4,16 @@ Capabilities from the running daemon remain authoritative. Historical increment
 plans and their acceptance boundaries are preserved in [roadmap history](roadmap-history.md).
 Release details belong in [versioned release notes](releases/).
 
+## Product focus
+
+Expose reusable SOLIDWORKS operations through the CLI, Python SDK and MCP.
+Prioritize steps that still require callers to use COM directly. Preserve
+native measurements, units, object identity, state changes and failure details.
+Distinguish measured values from derived estimates. Callers choose search
+strategies, optimization objectives and engineering tolerances. Use parts
+such as gears and hubs as regression fixtures and document any fixture limits.
+See the [modeling priorities](modeling-roadmap.zh-CN.md#产品定位与取舍).
+
 ## v0.3.2 in progress
 
 The [v0.3.1 inventory](operations.zh-CN.md) covers 190 SDK operations.
