@@ -416,3 +416,25 @@ Windows 公开 SDK 只读实测如下。长方体质心的 Y、Z 均在 1e−6 m
 **完全包含时两侧面数都可能为零。** 判断体积交叠应读取分块和体积。若原生报告命中但没有交集实体，仍按矛盾结果拒绝。
 
 在[相交轴合成件](gear-motion.md)上，输入 9°、从动初相位 3°，两侧面数 7 和 8，五个分块合计 1.904093397215593 mm³，与此前同姿态总量相同。最小分块约 0.0000068693 mm³，未按显示精度过滤。两套装配和源文件摘要均未改变，CAD、工作进程和任务自然退出 0。CLI 和 MCP 使用模拟传输验证。
+
+## 干涉面的面积与坐标
+
+在上节基础上同时传入 `--interference-details --interference-faces`。SDK 使用下面的参数，MCP 的两个布尔值均用 `true`。
+
+```python
+result = client.assembly.scan_solids(
+    **binding, angles_deg=[180], interference_details=True, interference_faces=True,
+).require_result()
+for sample in result["samples"]:
+    for side in ("fixed_faces", "moving_faces"):
+        for face in sample["interference"][side]:
+            print(side, face["area_mm2"], face["assembly_point_mm"], face["part_point_mm"])
+```
+
+每项是 SOLIDWORKS 返回的整个临时面的面积和面上一个取样点。以面包围盒中心为查询起点，取 `IFace2.GetClosestPointOn` 的 XYZ，再逆向撤销平移、旋转和组件安装变换。取样点可以落在交叠区之外，面积也不能当成接触面积。每侧每姿态最多 128 项，整次扫描最多 4096 项，超限应拆分请求。仅请求分块时跳过逐面查询。
+
+可按两侧对应的零件文档和更新戳将 `part_point_mm` 交给 `entity.closest-points` 复核。检查距离及 `tied_faces`，边界处可能有多个等距候选。数组顺序和最近面的索引都不能作为持久引用。独立诊断中，即使用 `Copy2(True)`，两个长方体的源面、复制面、变换后的面及干涉面读取的 `GetFaceId` 都为 0。
+
+Windows SDK 实测沿用上节的长方体。平移 −3 mm 时固定侧一个面为 48 mm²，装配点 (5, 0, 0) mm 在零件中为 (5, 0, 4) mm。移动侧四个面分别为 24、24、36、36 mm²。首次断言漏算两个组件的 Z 安装偏移，任务退出 1，按原始变换重放五个姿态通过。另一次绕 (6.5, 0, 0) mm 的 Z 轴旋转 180°，交叠 108 mm³，逐面核对逆变换通过，任务退出 0。两轮文件摘要不变。CLI 和 MCP 使用模拟传输验证。
+
+在上节相交轴非凸样件上，公开 SDK 用相同输入取得 5 个分块。随后对两个源零件分别调用 `entity.closest-points`，固定侧 7 点、移动侧 8 点的 `tied_faces` 均为 1，最大距离小于 3×10⁻¹⁵ mm。该数值仅反映此次坐标往返，不能作为通用精度指标。文件摘要不变，CAD、工作进程和任务自然退出 0。

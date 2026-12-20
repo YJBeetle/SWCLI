@@ -1494,6 +1494,8 @@ def build_parser() -> argparse.ArgumentParser:
         if solids:
             scan.add_argument("--follower-schedule-deg", type=_scan_json,
                               help="one absolute follower rotation per input angle, without ratio, follower phase or refinement")
+            scan.add_argument("--interference-faces", action="store_true", default=None,
+                              help="with --interference-details include temporary face areas and assembly/part points")
             scan.add_argument("--interference-details", action="store_true", default=None,
                               help="include native face counts and each intersection volume and centroid")
             scan.add_argument("--observe-distance", action="store_true", default=None,
@@ -3187,6 +3189,10 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
                 if sample["piece_count"]:
                     detail = sample["interference"]
                     print("Sample", i, "fixed/moving face counts:", detail["fixed_face_count"], detail["moving_face_count"])
+                    for side in ("fixed", "moving"):
+                        for face in detail.get(side + "_faces", []):
+                            print(side, "face (mm^2):", face["area_mm2"], "assembly (mm):", face["assembly_point_mm"],
+                                  "part (mm):", face["part_point_mm"])
                     for piece in detail["pieces"]:
                         print("Intersection (mm^3):", piece["volume_mm3"], "centroid (mm):", piece["centroid_mm"])
         for run in payload["hit_runs"]:

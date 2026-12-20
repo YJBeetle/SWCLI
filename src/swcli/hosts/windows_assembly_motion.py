@@ -3,7 +3,7 @@ import math
 from pathlib import Path
 
 from ..assembly_motion import scan
-from ..assembly_motion_contract import SCHEDULE, TRANSLATIONS, valid_translation, valid_translations, validate_schedule
+from ..assembly_motion_contract import MAX_FACE_OBSERVATIONS, SCHEDULE, TRANSLATIONS, valid_translation, valid_translations, validate_schedule
 from ..gear_motion import gear_motion
 from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
@@ -11,6 +11,8 @@ from . import windows_volume_diff as volume
 from . import windows_gear_gap
 from .native_trace import native_call
 from .windows import _com_value
+from .windows_entity_geometry import _numbers
+from .windows_simple_hole_dispatch import bind_closest_point
 from .windows_assembly_target_observation import require, require_clean_readonly
 from .windows_multibody_references import confirm_census, confirm_enumerated_solid_faces, observe_census
 
@@ -57,9 +59,23 @@ def _rotate(app, body, initial, params):
     volume._verify(volume._mass(body, True), initial, params)
 
 
+def _face_observation(face, matrix, motion):
+    # The box midpoint is only the query seed. It may be outside the trimmed face.
+    box = _numbers(_com_value(face, "GetBox"), 6, "interfering face box")
+    area = _com_value(face, "GetArea")
+    require(type(area) is float and math.isfinite(area) and area > 0, "invalid interfering face area")
+    seed = [(box[k] + box[k+3]) / 2 for k in range(3)]
+    native = bind_closest_point(face, {}, "assembly-motion")
+    raw = native_call("assembly-motion", "IFace2.GetClosestPointOn", lambda: native.GetClosestPointOn(*seed))
+    point = [1000*x for x in _numbers(raw, 5, "interfering face XYZ/UV")[:3]]
+    return dict(area_mm2=area*1e6, assembly_point_mm=point,
+                part_point_mm=windows_gear_gap._unplace(point, matrix, motion))
+
+
 def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0.),
             pivot_mm=(0., 2., 17.), phase_deg=0., document=None, gaps=None, follower=None, moving_source=None,
-            observations=None, follower_offset_mm=0., moving_translation_mm=None, sample_index=None, interference=None):
+            observations=None, follower_offset_mm=0., moving_translation_mm=None, sample_index=None, interference=None,
+            interference_faces=False):
     fixed, anchor = _placed(census, mass, pair[0])
     moving, initial = _placed(*(moving_source or (census, mass)), pair[1])
     params = dict(rotation_axis=rotation_axis, angle_deg=angle + phase_deg,
@@ -75,7 +91,12 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
             pieces = volume._intersections(modeler, fixed, moving)
         else:
             details = {}
-            pieces = volume._intersections(modeler, fixed, moving, details=details)
+
+            def observe_face(i, face):
+                return _face_observation(face, pair[i].facts["pose"], (secondary, params)[i])
+
+            pieces = volume._intersections(modeler, fixed, moving, details=details,
+                                           observe_face=observe_face if interference_faces else None)
             interference[sample_index if sample_index is not None else angle] = details
     except ValueError as exc:
         pose = f"travel_deg={angle}, driver_deg={params['angle_deg']}"
@@ -102,13 +123,15 @@ def scan_solids(app, document, part, angles_deg, **options):
 
 def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving_part, moving_stamp,
                    fixed_component, moving_component, driver, follower, transition_divisions=1,
-                   observe_gap=False, follower_offset_mm=0., adaptive_depth=0, observe_distance=False, interference_details=False):
+                   observe_gap=False, follower_offset_mm=0., adaptive_depth=0, observe_distance=False,
+                   interference_details=False, interference_faces=False):
     """Internal host entry. Driver is the moving component, follower the fixed one."""
     return _scan(app, document, part, angles_deg, cylinders=False, stamp=stamp, part_stamp=part_stamp,
                  moving_part=moving_part, moving_stamp=moving_stamp, fixed_component=fixed_component,
                  moving_component=moving_component, transition_divisions=transition_divisions,
                  gears=(driver, follower), observe_gap=observe_gap, observe_distance=observe_distance, follower_offset_mm=follower_offset_mm,
-                 adaptive_depth=adaptive_depth, interference_details=interference_details)
+                 adaptive_depth=adaptive_depth, interference_details=interference_details,
+                 interference_faces=interference_faces)
 
 
 def scan_cylinders(app, document, part, angles_deg, **options):
@@ -119,8 +142,11 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
           rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
           gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None,
-          observe_distance=False, moving_translation_schedule_mm=None, interference_details=False):
+          observe_distance=False, moving_translation_schedule_mm=None, interference_details=False,
+          interference_faces=False):
     """Sample a two-instance assembly without driving the mate solver."""
+    require(type(interference_faces) is bool and (not interference_faces or interference_details),
+            "face observations require interference details")
     require(type(interference_details) is bool and not (interference_details and cylinders),
             "invalid interference detail mode")
     require(type(observe_distance) is bool and not (observe_distance and (cylinders or observe_gap)),
@@ -212,13 +238,22 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
     interference = {} if interference_details else None
     observations = {} if observe_gap or observe_distance else None
 
+    face_count = 0
+
     def measure(angle, index=None):
+        nonlocal face_count
         require(state() == before, "motion input drift")
-        return _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
-                       sample_index=index, interference=interference,
+        values = _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
+                       sample_index=index, interference=interference, interference_faces=interference_faces,
                        moving_translation_mm=shifts[index] if shifts is not None else moving_translation_mm,
                        moving_source=sources[-1][1:], observations=observations, follower_offset_mm=follower_offset_mm,
                        pivot_mm=pivot_mm, phase_deg=phase_deg, document=document, gaps=gaps, follower=follower)
+
+        if interference_faces:
+            detail = interference[index if index is not None else angle]
+            face_count += detail["fixed_face_count"] + detail["moving_face_count"]
+            require(face_count <= MAX_FACE_OBSERVATIONS, "too many face observations, split the scan")
+        return values
 
     try:
         report = scan(angles_deg, measure, volume_limit_mm3=min(item[2]["volume_mm3"] for item in sources),

@@ -55,9 +55,9 @@ class SolidDistanceApiTests(unittest.TestCase):
         args = ["--session", "reader", "--request-id", "scan", "assembly", "scan-solids",
                 "--document", self.context["document_id"], "--if-update-stamp", "12", "--json"]
         for key, value in params.items():
-            if key == "interference_details":
+            if key in ("interference_details", "interference_faces"):
                 if value:
-                    args.append("--interference-details")
+                    args.append("--" + keys[key])
             elif key != "observe_distance":
                 args.extend((f"--{keys[key]}", value if isinstance(value, str) else json.dumps(value)))
         if params.get("observe_distance"):
@@ -303,6 +303,39 @@ class SolidDistanceApiTests(unittest.TestCase):
             self.assertTrue(json.loads(output.getvalue())["outcome_unknown"])
         with patch("swcli.mcp.call_daemon", return_value=wire):
             self.assertTrue(self.execute(self.params)["outcome_unknown"])
+
+    def test_face_observations_require_details_and_match_counts(self):
+        self.params.update(observe_distance=True, interference_faces=True)
+        for extra in ({}, {"interference_details": False}):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.params, **extra), **self.context)
+        self.params["interference_details"] = True
+        self.report[KEY] = observations(self.report["samples"])
+        for sample in self.report["samples"]:
+            hit = sample["piece_count"] > 0
+            faces = [dict(area_mm2=12., assembly_point_mm=[1, 2, 3], part_point_mm=[0, 2, 3])] if hit else []
+            pieces = [dict(centroid_mm=[0, 0, 0], volume_mm3=sample["overlap_mm3"])] if hit else []
+            sample["interference"] = dict(fixed_face_count=len(faces), moving_face_count=0,
+                                          fixed_faces=faces, moving_faces=[], pieces=pieces)
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assert_public_success(result)
+        self.assertIs(self.fixture.host.call_args.kwargs["interference_faces"], True)
+        for change in ("missing", "count", "area", "point", "unexpected"):
+            bad = copy.deepcopy(result)
+            detail = next(s["interference"] for s in bad["samples"] if s["piece_count"])
+            if change == "missing":
+                del detail["moving_faces"]
+            elif change == "count":
+                detail["fixed_faces"].clear()
+            elif change == "area":
+                detail["fixed_faces"][0]["area_mm2"] = 0
+            elif change == "point":
+                detail["fixed_faces"][0]["part_point_mm"][0] = float("nan")
+            else:
+                bad.pop("interference_faces")
+            with self.subTest(change=change), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
 
     def test_containment_can_have_no_interfering_faces(self):
         self.params["interference_details"] = True

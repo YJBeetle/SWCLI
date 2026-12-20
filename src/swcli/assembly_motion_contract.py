@@ -68,12 +68,15 @@ DISTANCE_ROW["properties"].update(
 DISTANCE_RESULT = {"distance_observations": _array(DISTANCE_ROW, 1, 489)}
 SCHEDULE = "follower_schedule_deg"
 TRANSLATIONS = "moving_translation_schedule_mm"
-SOLID_OPTIONS = {"interference_details": {"type": "boolean"},
+SOLID_OPTIONS = {"interference_faces": {"type": "boolean"},
+                 "interference_details": {"type": "boolean"},
                  TRANSLATIONS: _array(MOTION["pivot_mm"], 1, 361),
                  SCHEDULE: PARAMETERS["angles_deg"], "observe_distance": {"type": "boolean"}, "moving_translation_mm": MOTION["pivot_mm"],
                  **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **SCAN_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
-SOLID_MODES = [{"oneOf": [
+SOLID_MODES = [{"if": {"required": ["interference_faces"], "properties": {"interference_faces": {"const": True}}},
+                "then": {"required": ["interference_details"], "properties": {"interference_details": {"const": True}}}},
+               {"oneOf": [
     {"required": ["rotation_axis", "pivot_mm"], "not": {"anyOf": [{"required": [k]} for k in GEARS]},
      "if": {"required": ["follower_offset_mm"]},
      "then": {"required": ["follower_axis", "follower_pivot_mm"],
@@ -102,6 +105,14 @@ INTERFERENCE = _object({
     "pieces": _array(_object({"volume_mm3": {"type": "number", "exclusiveMinimum": 0},
                               "centroid_mm": _array({"type": "number"}, 3, 3)}), 0, 256),
 })
+MAX_FACE_OBSERVATIONS = 4096
+FACE_OBSERVATION = _object({
+    "area_mm2": {"type": "number", "exclusiveMinimum": 0},
+    "assembly_point_mm": _array({"type": "number"}, 3, 3),
+    "part_point_mm": _array({"type": "number"}, 3, 3),
+})
+for side in ("fixed", "moving"):
+    INTERFERENCE["properties"][side + "_faces"] = _array(FACE_OBSERVATION, 0, 128)
 SOLID_SAMPLE = {**SAMPLE, "properties": {**SAMPLE["properties"], "sample_index": INDEX,
                                         "interference": INTERFERENCE}}
 RUN = _object(dict(first_index=INDEX, last_index=INDEX, peak_index=INDEX, entry_deg=BRACKET, exit_deg=BRACKET))
@@ -198,6 +209,8 @@ def has_schedule(params):
 
 
 def validate_request(params, document_id, stamp):
+    if params.get("interference_faces") and not params.get("interference_details"):
+        raise ValueError("face observations require interference details")
     if TRANSLATIONS in params and ({"moving_translation_mm", "adaptive_depth", *GEARS} & params.keys()
             or params.get("transition_divisions", 1) != 1
             or not valid_translations(params[TRANSLATIONS], params["angles_deg"])):
@@ -252,12 +265,22 @@ def _validate_distances(result):
             raise ValueError("inconsistent distance witness")
 
 
-def _validate_interference(row, requested):
+def _validate_interference(row, requested, observe_faces):
     if ("interference" in row) != requested:
         raise ValueError("missing or unexpected interference details")
     if not requested:
         return
     detail = row["interference"]
+    for side in ("fixed", "moving"):
+        key = side + "_faces"
+        if (key in detail) != observe_faces:
+            raise ValueError("missing or unexpected face observations")
+        if observe_faces:
+            if len(detail[key]) != detail[side + "_face_count"]:
+                raise ValueError("inconsistent interfering face count")
+            for face in detail[key]:
+                if not all(math.isfinite(x) for x in (face["area_mm2"], *face["assembly_point_mm"], *face["part_point_mm"])):
+                    raise ValueError("invalid face observation")
     pieces = detail["pieces"]
     if len(pieces) != row["piece_count"] or (not pieces and (detail["fixed_face_count"] or detail["moving_face_count"])):
         raise ValueError("inconsistent interference counts")
@@ -313,6 +336,7 @@ def validate_result(result):
     indexed = has_schedule(result)
     if indexed and len(result["samples"]) != len(result["angles_deg"]):
         raise ValueError("missing scheduled samples")
+    face_count = 0
     by_angle = {}
     for index, row in enumerate(result["samples"]):
         if indexed:
@@ -325,7 +349,12 @@ def validate_result(result):
         if (not math.isfinite(volume) or (volume > limit and not (solids and math.isclose(volume, limit, rel_tol=1e-9)))
                 or bool(row["piece_count"]) != (volume > 0)):
             raise ValueError("inconsistent solid intersection")
-        _validate_interference(row, result.get("interference_details", False))
+        _validate_interference(row, result.get("interference_details", False), result.get("interference_faces", False))
+        if result.get("interference_faces"):
+            detail = row["interference"]
+            face_count += detail["fixed_face_count"] + detail["moving_face_count"]
+            if face_count > MAX_FACE_OBSERVATIONS:
+                raise ValueError("too many face observations")
         if not indexed:
             by_angle[row["angle_deg"]] = row
     if "adaptive_depth" not in result and ADAPTIVE_RESULT.keys() & result.keys():

@@ -68,6 +68,25 @@ class VolumeDiffTests(MultibodyFixture):
         self.copies[1].ApplyTransform.assert_called_once()
         self.app.ActivateDoc3.assert_not_called()
 
+    def test_face_point_uses_trimmed_query_and_undoes_pose_and_motion(self):
+        from swcli.hosts import windows_assembly_motion as host
+
+        face = SimpleNamespace(GetBox=[0., 0., 0., .01, .02, .03], GetArea=.000048)
+        matrix = [1., 0., 0., 0., 1., 0., 0., 0., 1., .0095, 0., -.003, 1., 0., 0., 0.]
+        motion = dict(rotation_axis=[0, 0, 1], pivot_mm=[6.5, 0, 0], angle_deg=180, translation_mm=[1, 0, 0])
+        with mock.patch.object(host, "bind_closest_point") as bind:
+            closest = bind.return_value.GetClosestPointOn
+            closest.return_value = [.0045, -.002, 0., .1, .2]
+            result = host._face_observation(face, matrix, motion)
+            closest.assert_called_once_with(.005, .01, .015)
+            self.assertEqual(result["assembly_point_mm"], [4.5, -2., 0.])
+            self.assertAlmostEqual(result["area_mm2"], 48.)
+            for actual, expected in zip(result["part_point_mm"], [0., 2., 3.]):
+                self.assertAlmostEqual(actual, expected)
+            closest.return_value = [0.] * 4
+            with self.assertRaises(RuntimeError):
+                host._face_observation(face, matrix, motion)
+
     def test_interference_details_reuse_native_query(self):
         from swcli.hosts.windows_volume_diff import _intersections
 

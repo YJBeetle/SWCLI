@@ -8235,6 +8235,7 @@ class _AssemblyScanSolidsParametersRequired(TypedDict):
 
 class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=False):
     transition_divisions: int
+    interference_faces: bool
     interference_details: bool
     moving_translation_schedule_mm: List[List[float]]
     follower_schedule_deg: List[float]
@@ -8258,10 +8259,21 @@ class AssemblyScanSolidsResultSamplesItemInterferencePiecesItem(TypedDict):
     centroid_mm: List[float]
 
 
-class AssemblyScanSolidsResultSamplesItemInterference(TypedDict):
+class AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItem(TypedDict):
+    area_mm2: float
+    assembly_point_mm: List[float]
+    part_point_mm: List[float]
+
+
+class _AssemblyScanSolidsResultSamplesItemInterferenceRequired(TypedDict):
     fixed_face_count: int
     moving_face_count: int
     pieces: List[AssemblyScanSolidsResultSamplesItemInterferencePiecesItem]
+
+
+class AssemblyScanSolidsResultSamplesItemInterference(_AssemblyScanSolidsResultSamplesItemInterferenceRequired, total=False):
+    fixed_faces: List[AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItem]
+    moving_faces: List[AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItem]
 
 
 class _AssemblyScanSolidsResultSamplesItemRequired(TypedDict):
@@ -8314,6 +8326,7 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     first_hit_index: Union[int, None]
     peak_index: Union[int, None]
     added_sample_count: int
+    interference_faces: bool
     interference_details: bool
     moving_translation_schedule_mm: List[List[float]]
     follower_schedule_deg: List[float]
