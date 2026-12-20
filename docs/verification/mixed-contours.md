@@ -75,3 +75,24 @@ swcli --session modeler sketch inspect "$SKETCH" --document "$DOC" --element-id 
 第二条命令重新检查完整草图，成功时返回 matched_element_id 和全部段，可按 ID 找出所属段或整个闭环。引用绑定会话、文档、草图、更新戳、局部段标识、几何、变换与闭环成员。遇到 SketchElementStale 应重新读取。该 ID 仅用于只读定位，不能授权编辑，也不提供跨重开持久身份。
 
 在 SOLIDWORKS 2025 SP5 上，refread01 从只读四孔副本取得 10 个段和 5 个闭环，复查圆心、段、起点与轮廓成功，向另一草图提交该圆心 ID 被拒绝，戳保持 267。refregen01 在另一可写副本强制重建，戳 267 → 288，全部 ID 更新，旧圆心 ID 被拒绝。该副本已修改但未保存。两轮源文件与副本摘要不变，CAD 和任务退出 0。实测覆盖宿主操作，CLI、SDK 和 MCP 另做便携接线测试。
+
+## 整圆等径与直径尺寸
+
+```sh
+swcli --session modeler sketch inspect "$SKETCH" --document "$DOC" --circle-relations --json
+```
+
+SDK 使用 `client.sketch.inspect(sketch_id=sketch_id, document_id=doc, circle_relations=True)`，MCP execute 的 parameters 使用同名布尔字段。该选项同时启用只读元素引用。普通 inspect 不增加关系查询。
+
+成功时将 circle_relations 中的引用与 segments 各项的 references.segment 对应。
+
+- equal_radius 的 first 和 second 指向存在原生等径关系的两个整圆。几何半径相同且没有任何约束时返回空数组。
+- diameter 的 segment 指向尺寸标注所属的圆。diameter_mm 为当前配置下的直径，driven_state 为 2 表示驱动，1 表示从动。configuration、native_name 和 read_only 分别记录配置名、原生尺寸名和尺寸自身的只读标志。驱动状态本身不能授予写权限。
+
+当前仅接受满足上节引用条件且含整圆的草图，最多 256 条关系。要求全部关系都是未压缩的整圆等径或直径尺寸。出现悬空、过定义、外部或其他关系时拒绝此次查询，避免将不完整结果当作无约束。可去掉该选项读取普通草图几何。
+
+### 实测范围
+
+在 SOLIDWORKS 2025 SP5 的合成四孔副本中，私有原生试验 equalholes01 添加三条等径关系及一项直径驱动，临时关闭尺寸输入提示并立即恢复核对。只将该驱动从 3 改为 4 mm，重建后四孔半径均为 2 mm，孔心不动，板体积为 3104.646094 mm³，原有另一实体仍为 180 mm³。原圆心引用失效。保存错误和警告均为 0。独立进程 equalread01 只读重开，确认关系、驱动尺寸、孔位、柱面面积和体积，更新戳保持 271。
+
+eqinspect01 通过开发版 sketch.inspect 宿主入口分别只读检查两份副本。原四孔件返回空数组，联动件返回三对等径关系和一个 4 mm 驱动尺寸。两份文件摘要和更新戳保持不变。三个进程与任务均退出 0。回放入口为 scripts/ci/check_circle_relations.py。CLI、SDK、MCP 已做便携接线检查。创建关系和改径仍为私有原生试验，未开放多孔写入，也未验证孔距联动。

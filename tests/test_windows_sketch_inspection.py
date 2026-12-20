@@ -131,6 +131,51 @@ class SketchInspectionTests(unittest.TestCase):
             with mock.patch.object(obj, member, value):
                 self.assertFalse(self.call(reference_scope=scope)["ok"])
 
+    def test_circle_relation_membership_and_refusals(self):
+        scope = self.reference_fixture()
+        other = copy.copy(self.circle)
+        other.GetID = lambda: (1, 2)
+        other.GetCenterPoint2 = lambda: point(.04, .02)
+        second = SimpleNamespace(_oleobj_=True, IsClosed=True, GetSketchSegments=lambda: [other])
+        self.sketch.GetSketchSegments = lambda: [other, self.circle]
+        self.sketch.GetSketchContours = lambda: [self.loop, second]
+        pair = SimpleNamespace(_oleobj_=True, GetRelationType=14, Suppressed=False,
+                               GetEntitiesType=[4, 4], GetEntitiesCount=2,
+                               GetDefinitionEntities2=[self.circle, other])
+        group = []
+        manager = SimpleNamespace(GetRelationsCount=lambda i: len(group) if i == 0 else 0,
+                                  GetRelations=lambda i: group or None)
+        self.sketch.RelationManager = manager
+
+        def observe():
+            return self.call(reference_scope=scope, circle_relations=True)
+
+        self.assertEqual(self.schema_check(observe())["circle_relations"], [])
+        group.append(pair)
+        result = self.schema_check(observe())
+        a, b = [r["references"]["segment"] for r in result["segments"]]
+        self.assertEqual(result["circle_relations"], [dict(kind="equal_radius", first=b, second=a)])
+        dim = dict(kind="diameter", segment=a, diameter_mm=8, configuration="Default",
+                   native_name="D1@Sketch1", read_only=False, driven_state=2)
+        result["circle_relations"].append(dim)
+        self.schema_check(result)
+        for bad in (dict(dim, diameter_mm=9), dict(dim, segment="se-"+"a"*32),
+                    dict(kind="equal_radius", first=a, second=b), dict(kind="equal_radius", first=a, second=a)):
+            altered = copy.deepcopy(result)
+            altered["circle_relations"][-1] = bad
+            with self.assertRaises(OperationResultInvalid):
+                self.schema_check(altered)
+        for target, key, value in (
+            (pair, "GetEntitiesCount", 1), (pair, "GetEntitiesType", [4, 3]),
+            (pair, "GetDefinitionEntities2", [self.circle, self.circle]),
+            (pair, "Suppressed", True), (pair, "GetRelationType", 7),
+            (other, "GetRadius", lambda: .005),
+            (manager, "GetRelationsCount", lambda i: 1),
+        ):
+            with self.subTest(key=key), mock.patch.object(target, key, value):
+                self.assertFalse(observe()["ok"])
+        self.document.ClearSelection2.assert_not_called()
+
     def test_reference_cli_sdk_mcp(self):
         from swcli import cli
         from swcli.mcp import DaemonBridge
@@ -138,11 +183,11 @@ class SketchInspectionTests(unittest.TestCase):
 
         result = self.schema_check(self.call(reference_scope=self.reference_fixture()))
         token = result["segments"][0]["references"]["center"]
-        result.update(matched_element_id=token)
-        args = cli.build_parser().parse_args(["sketch", "inspect", "s-ab12cd", "--element-id", token])
+        result.update(matched_element_id=token, circle_relations=[])
+        args = cli.build_parser().parse_args(["sketch", "inspect", "s-ab12cd", "--element-id", token, "--circle-relations"])
         op, params = cli._typed_operation(args)[:2]
         self.assertEqual(op, "sketch.inspect")
-        self.assertEqual(params, dict(sketch_id="s-ab12cd", max_segments=1000, element_id=token))
+        self.assertEqual(params, dict(sketch_id="s-ab12cd", max_segments=1000, element_id=token, circle_relations=True))
         packet = dict(api_version="swcli/v1", request_id="elem-1", duration_ms=1, success=True, result=result)
         with mock.patch("swcli.sdk.client.call_daemon", return_value=packet) as sdk, \
              mock.patch("swcli.mcp.call_daemon", return_value=packet) as mcp:

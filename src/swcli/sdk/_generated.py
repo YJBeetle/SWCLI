@@ -1708,7 +1708,7 @@ class SketchOperations:
         return cast("Response[models.SketchPerpendicularLinesInspectResult]", self._client._execute('sketch.perpendicular-lines-inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def inspect(self, *, sketch_id: str, max_segments: Union[int, Unset] = UNSET, references: Union[bool, Unset] = UNSET, element_id: Union[str, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.SketchInspectResult]:
+    def inspect(self, *, sketch_id: str, max_segments: Union[int, Unset] = UNSET, references: Union[bool, Unset] = UNSET, circle_relations: Union[bool, Unset] = UNSET, element_id: Union[str, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.SketchInspectResult]:
         """sketch.inspect; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['sketch_id'] = sketch_id
@@ -1716,6 +1716,8 @@ class SketchOperations:
             parameters['max_segments'] = max_segments
         if references is not UNSET:
             parameters['references'] = references
+        if circle_relations is not UNSET:
+            parameters['circle_relations'] = circle_relations
         if element_id is not UNSET:
             parameters['element_id'] = element_id
         return cast("Response[models.SketchInspectResult]", self._client._execute('sketch.inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))

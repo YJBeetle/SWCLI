@@ -249,7 +249,7 @@
 | `sketch.dimension-diameter` | 限定 | 可可可 | 为指定圆添加直径驱动尺寸 | 协议 | — |
 | `sketch.dimension-rectangle` | 限定 | 可可可 | 为指定矩形添加驱动尺寸 | 协议 | — |
 | `sketch.fix-center` | 限定 | 可可可 | 固定指定矩形的中心点 | 协议 | — |
-| `sketch.inspect` | 只读 | 可可禁 | 读取草图几何及约束，可选闭环元素只读 ID | CLI、协议 | 四孔件重建后拒绝旧 ID |
+| `sketch.inspect` | 只读 | 可可禁 | 读取草图几何及约束，可选闭环元素只读 ID、整圆等径与直径关系 | CLI、协议 | 四孔件重建后拒绝旧 ID、约束读回 |
 | `sketch.line-constraints` | 限定 | 必必必 | 生成受支持的水平和垂直约束 | — | — |
 | `sketch.line-constraints-inspect` | 只读 | 必可禁 | 核查直线约束 | — | — |
 | `sketch.line-length` | 限定 | 必必必 | 指定两线草图添加 11 mm 水平驱动尺寸 | — | — |

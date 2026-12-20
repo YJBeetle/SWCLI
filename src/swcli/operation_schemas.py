@@ -878,6 +878,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "sketch_id": _string(pattern="^s-[a-z0-9]{6}$"),
             "max_segments": _integer(minimum=1),
             "references": _boolean(),
+            "circle_relations": _boolean(),
             "element_id": _string(pattern="^se-[0-9a-f]{32}$", maxLength=35),
         },
         required=("sketch_id",),

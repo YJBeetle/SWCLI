@@ -881,6 +881,8 @@ def build_parser() -> argparse.ArgumentParser:
     sketch_inspect_parser.add_argument("--max-segments", type=int, default=1000)
     sketch_inspect_parser.add_argument("--references", action="store_true",
                                        help="include read-only IDs for closed line/arc profiles")
+    sketch_inspect_parser.add_argument("--circle-relations", action="store_true",
+                                       help="include references, equal-radius pairs and diameter dimensions")
     sketch_inspect_parser.add_argument("--element-id", help="resolve a sketch element at the original update stamp")
     add_document_selector(sketch_inspect_parser)
     sketch_inspect_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -2129,6 +2131,7 @@ def _typed_operation(
             "sketch.inspect",
             {"sketch_id": args.sketch_id, "max_segments": args.max_segments,
              **({"references": True} if args.references else {}),
+             **({"circle_relations": True} if args.circle_relations else {}),
              **({"element_id": args.element_id} if args.element_id is not None else {})},
             args.as_json,
             args.document_id,

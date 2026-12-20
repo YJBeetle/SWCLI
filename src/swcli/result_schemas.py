@@ -1308,6 +1308,19 @@ _RESULT_FIELDS["sketch.inspect"] = (
         "profile_segment_count": {"type": "integer", "minimum": 0},
         "geometry_complete": BOOL,
         "matched_element_id": _SKETCH_ELEMENT_ID,
+        "circle_relations": {
+            "type": "array", "maxItems": 256,
+            "items": {"anyOf": [
+                _object({"kind": {"const": "equal_radius"}, "first": _SKETCH_ELEMENT_ID,
+                         "second": _SKETCH_ELEMENT_ID}, ("kind", "first", "second")),
+                _object({"kind": {"const": "diameter"}, "segment": _SKETCH_ELEMENT_ID,
+                         "diameter_mm": {"type": "number", "exclusiveMinimum": 0},
+                         "driven_state": {"type": "integer", "enum": [1, 2]},
+                         "read_only": BOOL, "configuration": STRING, "native_name": STRING},
+                        ("kind", "segment", "diameter_mm", "driven_state", "read_only",
+                         "configuration", "native_name")),
+            ]},
+        },
     },
     (
         "document",
@@ -4504,7 +4517,7 @@ def validate_operation_result(name: str, result: Any) -> None:
                 raise OperationResultInvalid(name + ": inconsistent annotation edit lifecycle")
     if name == "sketch.inspect" and result["ok"] is True:
         rows = result["segments"]
-        if "matched_element_id" in result or any("references" in row for row in rows):
+        if "matched_element_id" in result or "circle_relations" in result or any("references" in row for row in rows):
             if (not 1 <= len(rows) <= 256 or result["editing"] or not result["geometry_complete"]
                     or len(rows) != result["segment_count"] or len(rows) != result["profile_segment_count"]):
                 raise OperationResultInvalid("invalid sketch reference scope")
@@ -4525,6 +4538,12 @@ def validate_operation_result(name: str, result: Any) -> None:
             if elements & contours or ("matched_element_id" in result
                                        and result["matched_element_id"] not in elements | contours):
                 raise OperationResultInvalid("unbound sketch reference")
+            if "circle_relations" in result:
+                from .circle_relations import validate_relations
+                try:
+                    validate_relations(rows, result["circle_relations"])
+                except (KeyError, ValueError, OverflowError) as exc:
+                    raise OperationResultInvalid("inconsistent circle relation evidence") from exc
     if name == "sketch.contour" and result["ok"] is True:
         try:
             dimensions = result["dimensions"]

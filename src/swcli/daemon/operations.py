@@ -2238,7 +2238,7 @@ def sketch_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[st
     sketch_id = values["sketch_id"]
     feature = context.documents.resolve_sketch(context.entry, sketch_id)
     options: Dict[str, Any] = {}
-    if values.get("references") or "element_id" in values:
+    if values.get("references") or values.get("circle_relations") or "element_id" in values:
         from ..hosts.windows import _com_value
 
         stamp = _com_value(context.entry.document, "GetUpdateStamp")
@@ -2246,6 +2246,7 @@ def sketch_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[st
             raise DocumentUpdateConflict("sketch reference update stamp unavailable")
         options["reference_scope"] = (context.session_id, context.entry.document_id, sketch_id, stamp)
         options["element_id"] = values.get("element_id")
+        options["circle_relations"] = values.get("circle_relations", False)
     result = inspect_sketch_windows(
         app=context.app,
         document=context.entry.document,

@@ -3798,6 +3798,7 @@ class _SketchInspectParametersRequired(TypedDict):
 class SketchInspectParameters(_SketchInspectParametersRequired, total=False):
     max_segments: int
     references: bool
+    circle_relations: bool
     element_id: str
 
 
@@ -3841,6 +3842,22 @@ class SketchInspectResultSegmentsItem(_SketchInspectResultSegmentsItemRequired, 
     references: SketchInspectResultSegmentsItemReferences
 
 
+class SketchInspectResultCircleRelationsItemVariant1(TypedDict):
+    kind: Literal['equal_radius']
+    first: str
+    second: str
+
+
+class SketchInspectResultCircleRelationsItemVariant2(TypedDict):
+    kind: Literal['diameter']
+    segment: str
+    diameter_mm: float
+    driven_state: Literal[1, 2]
+    read_only: bool
+    configuration: str
+    native_name: str
+
+
 class _SketchInspectResultRequired(TypedDict):
     ok: bool
     action: Literal['sketch.inspect']
@@ -3861,6 +3878,7 @@ class SketchInspectResult(_SketchInspectResultRequired, total=False):
     profile_segment_count: int
     geometry_complete: bool
     matched_element_id: str
+    circle_relations: List[Union[SketchInspectResultCircleRelationsItemVariant1, SketchInspectResultCircleRelationsItemVariant2]]
 
 
 class _SketchRectangleParametersRequired(TypedDict):

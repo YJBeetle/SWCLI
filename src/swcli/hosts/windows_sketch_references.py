@@ -79,3 +79,4 @@ def attach_references(app, sketch, segments, result, scope, requested):
         if requested not in issued:
             raise SketchElementStale("element is absent from this sketch snapshot; inspect again")
         result["matched_element_id"] = requested
+    return indexed
