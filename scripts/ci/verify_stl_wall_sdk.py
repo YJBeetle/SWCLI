@@ -14,7 +14,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def wall(count, offset):
+def wall(count, offset, *, local=False):
     radius = 10 + offset
     data = bytearray(struct.pack("<80sI", b"wall", 2 * count))
     for i in range(count):
@@ -22,15 +22,23 @@ def wall(count, offset):
         x, y = -4 + radius * math.cos(a), 3 + radius * math.sin(a)
         u, v = -4 + radius * math.cos(b), 3 + radius * math.sin(b)
         for triangle in [(x, y, 2, u, v, 2, u, v, 10), (x, y, 2, u, v, 10, x, y, 10)]:
-            data.extend(struct.pack("<12fH", math.cos((a+b)/2), math.sin((a+b)/2), 0, *triangle, 0))
+            normal = (math.cos((a+b)/2), math.sin((a+b)/2), 0)
+            if local:
+                # Independent fixture coordinates. Local +Y is model +Z.
+                normal = (normal[0], 0, -normal[1])
+                triangle = tuple(value for j in range(0, 9, 3)
+                                 for value in (triangle[j]+4, triangle[j+2]-2, 3-triangle[j+1]))
+            data.extend(struct.pack("<12fH", *normal, *triangle, 0))
     with tempfile.TemporaryDirectory() as root:
         path = Path(root) / "wall.stl"
         path.write_bytes(data)
         return read_stl(path, unit="mm")
 
 
-def compare(closest, face_id, count, offset):
-    mesh = wall(count, offset)
+def compare(closest, face_id, count, offset, *, registration=None):
+    mesh = wall(count, offset, local=registration is not None)
+    if registration is not None:
+        mesh = registration.transform_mesh(mesh)
     indices = list(range(1, count * 2, count // 6))
     points = []
     for index in indices:
@@ -49,8 +57,23 @@ def compare(closest, face_id, count, offset):
         forward.append(dict(source_triangle_id=index, target_face_id=face_id, source_mm=point,
                             target_mm=native, distance_mm=hit["distance_mm"],
                             status="within" if hit["distance_mm"] <= .01 else "exceeded"))
+    if registration is not None:
+        # Probe a different height, sector and azimuth from the forward set.
+        indices = [i + 1 for i in indices]
+        probes = [math.tau * (i//2 + .61) / count for i in indices]
+        queries = [[-4 + 11*math.cos(t), 3 + 11*math.sin(t), 4.1] for t in probes]
+        hits = closest(queries)
+        require(len(hits) == len(queries), "missing reverse samples")
+        for query, t, hit in zip(queries, probes, hits):
+            expected = [-4 + 10*math.cos(t), 3 + 10*math.sin(t), 4.1]
+            require(hit["input_mm"] == query and hit["tied_faces"] == 1
+                    and abs(hit["distance_mm"]-1) < 1e-6 and math.dist(hit["point_mm"], expected) < 1e-6,
+                    "reverse cylinder projection mismatch")
+    for index, hit in zip(indices, hits):
+        native = hit["point_mm"]
+        z = native[2]
         row = mesh.brep_sample(face_id, native, tolerance_mm=.01, match_limit_mm=.5)
-        theta = math.pi * index / count
+        theta = math.pi * (2*(index//2)+1) / count
         chord = (10+offset)*math.cos(math.pi/count)
         signed = (native[0]+4)*math.cos(theta) + (native[1]-3)*math.sin(theta) - chord
         projected = [native[0]-signed*math.cos(theta), native[1]-signed*math.sin(theta), z]
@@ -63,7 +86,7 @@ def compare(closest, face_id, count, offset):
         triangle_regions={i: "wall" for i in range(2*count)}, face_regions={face_id: "wall"})
 
 
-def run_stage(client, path, expected_digest, record):
+def run_stage(client, path, expected_digest, record, *, registration=None):
     def ok(response):
         record(sdk=response.raw)
         return response.require_result()
@@ -86,7 +109,7 @@ def run_stage(client, path, expected_digest, record):
         def closest(points):
             return ok(client.entity.closest_points(points_mm=points, face_ids=[fid], **ctx))["samples"]
 
-        reports = [compare(closest, fid, n, delta) for n, delta in [(24, 0), (96, 0), (96, .1)]]
+        reports = [compare(closest, fid, n, delta, registration=registration) for n, delta in [(24, 0), (96, 0), (96, .1)]]
         record(comparisons=reports)
         for direction in ("mesh_to_brep", "brep_to_mesh"):
             rows = [report[direction]["wall"] for report in reports]
