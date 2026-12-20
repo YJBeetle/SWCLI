@@ -163,6 +163,53 @@ class SolidDistanceApiTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_operation_request(OP, {k: v for k, v in valid.items() if k != key}, **self.context)
 
+    def test_paired_translation_and_follower_schedules_are_ordered(self):
+        from swcli.assembly_motion import scan
+
+        shifts = [[1, 0, 0], [-1, 1, 0], [0, 0, 0]]
+        key = "moving_translation_schedule_mm"
+        self.params.update(angles_deg=[180, 90, 0], transition_divisions=1,
+                           follower_axis=[0, 0, 1], follower_pivot_mm=[0, 0, 0],
+                           follower_schedule_deg=[90, 0, 0], moving_translation_schedule_mm=shifts,
+                           observe_distance=True)
+        self.report.update(scan([180, 90, 0], lambda a: [2.] if a else [], volume_limit_mm3=3))
+        self.report.update(follower_angles_deg=[90, 0, 0], moving_translation_schedule_mm=copy.deepcopy(shifts),
+                           distance_observations=observations(self.report["samples"]))
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assert_public_success(result)
+        sent = self.fixture.host.call_args.kwargs[key]
+        self.assertEqual(sent, shifts)
+        self.assertIsNot(sent[0], shifts[0])
+        self.report[key] = shifts[::-1]
+        self.assertFalse(self.fixture.run_scan()["ok"])
+        del self.report[key]
+        self.assertFalse(self.fixture.run_scan()["ok"])
+        wire = self.envelope(dict(result, moving_translation_schedule_mm=shifts[::-1]))
+        with patch("swcli.sdk.client.call_daemon", return_value=wire), self.assertRaises(ProtocolError):
+            self.sdk(self.params)
+        with patch("swcli.cli.call_daemon", return_value=wire), redirect_stdout(StringIO()) as output:
+            self.assertEqual(cli.main(self.argv(self.params)), 1)
+            self.assertTrue(json.loads(output.getvalue())["outcome_unknown"])
+        with patch("swcli.mcp.call_daemon", return_value=wire):
+            self.assertTrue(self.execute(self.params)["outcome_unknown"])
+
+    def test_translation_schedule_rejects_ambiguous_or_malformed_inputs(self):
+        shifts = [[0, 0, 0], [1000, -1000, .5], [0, 0, 0]]
+        valid = dict(self.params, transition_divisions=1, moving_translation_schedule_mm=shifts)
+        validate_operation_request(OP, valid, **self.context)
+        for rows in (shifts[1:], shifts + [[0, 0, 0]], [0, 1, 2],
+                     *([row, *shifts[1:]] for row in ([0, 1], [0, False, 0], [0, float("nan"), 0], [0, 0, 1001]))):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(valid, moving_translation_schedule_mm=rows), **self.context)
+        for option in (dict(moving_translation_mm=[0, 0, 0]), dict(transition_divisions=2), dict(adaptive_depth=1)):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(valid, **option), **self.context)
+        self.fixture.gears()
+        with self.assertRaises(ValueError):
+            validate_operation_request(OP, dict(self.params, transition_divisions=1,
+                                       moving_translation_schedule_mm=shifts), **self.context)
+
     def test_observation_with_standard_translation(self):
         translation = [2, -3, .25]
         self.params.update(observe_distance=True, moving_translation_mm=translation)

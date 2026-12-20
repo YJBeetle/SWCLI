@@ -1692,7 +1692,8 @@ def assembly_scan_solids(context: OperationContext, values: Dict[str, Any]) -> D
 
 def _motion_scan(context, values, operation, scanner):
     from ..assembly_motion_contract import (
-        CUSTOM, SCAN_OPTIONS, NAMED, OP, PROFILE, SOLID_PROFILE, follower_params, gear_params, motion_params, selected_roles,
+        CUSTOM, SCAN_OPTIONS, NAMED, OP, PROFILE, SOLID_PROFILE, TRANSLATIONS,
+        follower_params, gear_params, motion_params, selected_roles,
     )
     from ..hosts.windows import _error
 
@@ -1712,15 +1713,17 @@ def _motion_scan(context, values, operation, scanner):
             separate["measure_gap"] = values.get("measure_gap", False)
         if values.get("observe_distance"):
             separate["observe_distance"] = True
+        if TRANSLATIONS in values:
+            separate[TRANSLATIONS] = [list(row) for row in values[TRANSLATIONS]]
         if "moving_translation_mm" in values:
             separate["moving_translation_mm"] = list(values["moving_translation_mm"])
         report = scanner(context.app, context.entry.document, part.document, values["angles_deg"],
                          stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
                          transition_divisions=divisions, **roles, **motion, **separate, **gears,
                          **({"follower": follower} if follower else {}))
-        if ("moving_translation_mm" in report) != ("moving_translation_mm" in values) or (
-                report.get("moving_translation_mm") != values.get("moving_translation_mm")):
-            raise ValueError("host translation differs from request")
+        for key in ("moving_translation_mm", TRANSLATIONS):
+            if (key in report) != (key in values) or report.get(key) != values.get(key):
+                raise ValueError("host translation differs from request")
         if (report.get("adaptive_depth") != values.get("adaptive_depth")
                 or report.get("follower_offset_mm", 0.) != values.get("follower_offset_mm", 0.)):
             raise ValueError("host refinement or offset differs from request")

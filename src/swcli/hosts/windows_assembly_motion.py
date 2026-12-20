@@ -3,7 +3,7 @@ import math
 from pathlib import Path
 
 from ..assembly_motion import scan
-from ..assembly_motion_contract import SCHEDULE, valid_translation, validate_schedule
+from ..assembly_motion_contract import SCHEDULE, TRANSLATIONS, valid_translation, valid_translations, validate_schedule
 from ..gear_motion import gear_motion
 from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
@@ -114,7 +114,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
           rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
           gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None,
-          observe_distance=False):
+          observe_distance=False, moving_translation_schedule_mm=None):
     """Sample a two-instance assembly without driving the mate solver."""
     require(type(observe_distance) is bool and not (observe_distance and (cylinders or observe_gap)),
             "invalid distance observation mode")
@@ -122,6 +122,13 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
         require(not cylinders and gears is None and valid_translation(moving_translation_mm),
                 "invalid moving solid translation")
         moving_translation_mm = tuple(moving_translation_mm)
+    shifts = None
+    if moving_translation_schedule_mm is not None:
+        require(not cylinders and gears is None and moving_translation_mm is None
+                and not adaptive_depth and transition_divisions == 1
+                and valid_translations(moving_translation_schedule_mm, angles_deg),
+                "invalid moving translation schedule")
+        shifts = dict(zip(angles_deg, map(tuple, moving_translation_schedule_mm)))
     require(not cylinders or adaptive_depth == 0, "adaptive sampling requires scan-solids")
     if follower and SCHEDULE in follower:
         require(not cylinders and gears is None and not adaptive_depth and transition_divisions == 1
@@ -200,7 +207,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
     def measure(angle):
         require(state() == before, "motion input drift")
         return _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
-                       moving_translation_mm=moving_translation_mm,
+                       moving_translation_mm=shifts[angle] if shifts is not None else moving_translation_mm,
                        moving_source=sources[-1][1:], observations=observations, follower_offset_mm=follower_offset_mm,
                        pivot_mm=pivot_mm, phase_deg=phase_deg, document=document, gaps=gaps, follower=follower)
 
@@ -218,6 +225,8 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
             report["driver_angles_deg"] = [row["angle_deg"] + phase_deg for row in report["samples"]]
         if moving_translation_mm is not None:
             report["moving_translation_mm"] = list(moving_translation_mm)
+        if shifts is not None:
+            report[TRANSLATIONS] = [list(shifts[row["angle_deg"]]) for row in report["samples"]]
         if follower_offset_mm or observe_gap:
             report["follower_offset_mm"] = follower_offset_mm
         if observe_distance:

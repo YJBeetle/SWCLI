@@ -1496,6 +1496,8 @@ def build_parser() -> argparse.ArgumentParser:
                               help="one absolute follower rotation per input angle, without ratio, follower phase or refinement")
             scan.add_argument("--observe-distance", action="store_true", default=None,
                               help="request native distance witnesses in assembly mm, not a clearance guarantee")
+            scan.add_argument("--moving-translation-schedule-mm", type=_scan_json,
+                              help="one XYZ assembly shift in mm after rotation per angle, without refinement")
             scan.add_argument("--moving-translation-mm", type=_scan_json,
                               help="XYZ assembly mm applied to the moving copy after rotation, without local gears")
             scan.add_argument("--adaptive-depth", type=int, help="probe empty pairs then bisect "
@@ -3158,6 +3160,8 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             for row in payload["distance_observations"]:
                 print("Distance witness (deg, state, mm, XYZ mm):", row["angle_deg"], row["state"],
                       row["distance_mm"], row["points_mm"], row.get("stage", ""), row.get("error", ""))
+        if "moving_translation_schedule_mm" in payload:
+            print("Moving shifts XYZ per angle (assembly mm):", payload["moving_translation_schedule_mm"])
         if "moving_translation_mm" in payload:
             print("Moving translation XYZ (assembly mm):", payload["moving_translation_mm"])
         if "follower_offset_mm" in payload:

@@ -66,7 +66,9 @@ DISTANCE_ROW["properties"].update(
     error=_object({"type": {"type": "string", "minLength": 1}, "message": {"type": "string"}}))
 DISTANCE_RESULT = {"distance_observations": _array(DISTANCE_ROW, 1, 489)}
 SCHEDULE = "follower_schedule_deg"
-SOLID_OPTIONS = {SCHEDULE: PARAMETERS["angles_deg"], "observe_distance": {"type": "boolean"}, "moving_translation_mm": MOTION["pivot_mm"],
+TRANSLATIONS = "moving_translation_schedule_mm"
+SOLID_OPTIONS = {TRANSLATIONS: _array(MOTION["pivot_mm"], 1, 361),
+                 SCHEDULE: PARAMETERS["angles_deg"], "observe_distance": {"type": "boolean"}, "moving_translation_mm": MOTION["pivot_mm"],
                  **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **SCAN_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
 SOLID_MODES = [{"oneOf": [
@@ -74,9 +76,12 @@ SOLID_MODES = [{"oneOf": [
      "if": {"required": ["follower_offset_mm"]},
      "then": {"required": ["follower_axis", "follower_pivot_mm"],
               "oneOf": [{"required": ["follower_ratio"]}, {"required": [SCHEDULE]}]}},
-    {"required": list(GEARS), "not": {"anyOf": [{"required": [k]} for k in (*MOTION, *FOLLOWER, SCHEDULE, "moving_translation_mm")]}},
+    {"required": list(GEARS), "not": {"anyOf": [{"required": [k]} for k in (*MOTION, *FOLLOWER, SCHEDULE, TRANSLATIONS, "moving_translation_mm")]}},
 ]}, {"if": {"required": ["adaptive_depth"]},
      "then": {"properties": {"transition_divisions": {"const": 1}}}},
+    {"if": {"required": [TRANSLATIONS]},
+     "then": {"properties": {"transition_divisions": {"const": 1}},
+              "not": {"anyOf": [{"required": [k]} for k in ("moving_translation_mm", "adaptive_depth")]}}},
     {"if": {"required": [SCHEDULE]},
      "then": {"required": ["follower_axis", "follower_pivot_mm"],
               "properties": {"transition_divisions": {"const": 1}},
@@ -174,7 +179,15 @@ def valid_translation(vector):
             and all(type(v) in (int, float) and -1000 <= v <= 1000 for v in vector))
 
 
+def valid_translations(rows, angles):
+    return isinstance(rows, list) and len(rows) == len(angles) and all(valid_translation(row) for row in rows)
+
+
 def validate_request(params, document_id, stamp):
+    if TRANSLATIONS in params and ({"moving_translation_mm", "adaptive_depth", *GEARS} & params.keys()
+            or params.get("transition_divisions", 1) != 1
+            or not valid_translations(params[TRANSLATIONS], params["angles_deg"])):
+        raise ValueError("provide one XYZ shift per angle without constant translation, local gears or refinement")
     if "moving_translation_mm" in params and (GEARS.keys() & params.keys()
             or not valid_translation(params["moving_translation_mm"])):
         raise ValueError("expected three finite assembly translations in ±1000 mm without local gears")

@@ -324,3 +324,35 @@ CLI 使用 `--follower-schedule-deg '[0,0,90,90,0]'` 替换 `--follower-ratio`�
 | 360° | 0° | 0 | 1.5 |
 
 180° 时交集尺寸为 2.5 × 4 × 6 mm。没有插值、求解配合或移动真实组件。三个文件摘要不变，CAD、工作进程和任务自然退出 0。CLI 和 MCP 通过模拟传输验证，三种入口都会拒绝与请求不一致的从动角回执。
+
+## 逐点指定主动件平移
+
+在 `assembly.scan-solids` 装配轴模式下，用 `moving_translation_schedule_mm` 为每个输入角指定一个 XYZ 向量。先从原始装配姿态旋转主动件副本，再沿装配坐标系平移。每行独立生效，数值不累加。每个坐标分量的范围为 −1000 至 1000 mm。
+
+沿用上节的装配绑定、主动角和从动角，在每个姿态加上不同的平移。
+
+```python
+result = client.assembly.scan_solids(
+    **binding, angles_deg=[0, 90, 180, 270, 360],
+    follower_axis=[0, 0, 1], follower_pivot_mm=[0, 0, 0],
+    follower_schedule_deg=[0, 0, 90, 90, 0],
+    moving_translation_schedule_mm=[
+        [1, 0, 0], [-1, -1, 0], [0, 0, 4], [-2, 2, 0], [0, 0, 0],
+    ],
+    observe_distance=True,
+).require_result()
+```
+
+CLI 使用 `--moving-translation-schedule-mm '[[1,0,0],[-1,-1,0],[0,0,4],[-2,2,0],[0,0,0]]'`。MCP 的 `execute` 使用与 SDK 相同的参数名。平移行数必须与严格单调的 `angles_deg` 一致。不可同时传 `moving_translation_mm`、局部齿轮或 `adaptive_depth`，`transition_divisions` 只能省略或为 1。调用方需要更密的采样时应提供完整姿态。固定主动角下的多次纯平移需分次调用。
+
+在 Windows 公开 SDK 上将三列输入同时倒序重放，正反两次均得到下列结果，交叠体积与解析值误差小于 1e−6 mm³，分离点对距离误差小于 1e−6 mm。
+
+| 主动角 | 从动角 | 平移 XYZ（mm） | 实测 |
+| ---: | ---: | --- | --- |
+| 0° | 0° | (1, 0, 0) | 分离 2.5 mm |
+| 90° | 0° | (−1, −1, 0) | 交叠 36 mm³ |
+| 180° | 90° | (0, 0, 4) | 交叠 30 mm³ |
+| 270° | 90° | (−2, 2, 0) | 交叠 18 mm³ |
+| 360° | 0° | (0, 0, 0) | 分离 1.5 mm |
+
+三个文件只读打开，关闭后摘要不变。CAD、工作进程与任务均自然退出 0。CLI 与 MCP 使用模拟传输，三个入口均拒绝与请求顺序不同的平移回执。结果仅适用于所给姿态。
