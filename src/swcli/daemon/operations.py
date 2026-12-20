@@ -1685,13 +1685,14 @@ def assembly_scan_cylinders(context: OperationContext, values: Dict[str, Any]) -
 @_register_handler
 def assembly_scan_solids(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..assembly_motion_contract import SOLIDS
-    from ..hosts.windows_assembly_motion import scan_solids
-    return _motion_scan(context, values, SOLIDS, scan_solids)
+    from ..hosts.windows_assembly_motion import scan_gear_pair, scan_solids
+    scanner = scan_gear_pair if "driver_gear" in values else scan_solids
+    return _motion_scan(context, values, SOLIDS, scanner)
 
 
 def _motion_scan(context, values, operation, scanner):
     from ..assembly_motion_contract import (
-        CUSTOM, NAMED, OP, PROFILE, SOLID_PROFILE, follower_params, motion_params, selected_roles,
+        CUSTOM, NAMED, OP, PROFILE, SOLID_PROFILE, follower_params, gear_params, motion_params, selected_roles,
     )
     from ..hosts.windows import _error
 
@@ -1702,6 +1703,7 @@ def _motion_scan(context, values, operation, scanner):
             moving = context.documents.resolve(values["moving_part_document_id"], session_id=context.session_id)
             separate = dict(moving_part=moving.document, moving_stamp=values["moving_part_update_stamp"])
         roles = selected_roles(values)
+        gears = gear_params(values)
         follower = follower_params(values)
         motion = motion_params(values)
         divisions = values.get("transition_divisions", 1)
@@ -1709,8 +1711,15 @@ def _motion_scan(context, values, operation, scanner):
             separate["measure_gap"] = values.get("measure_gap", False)
         report = scanner(context.app, context.entry.document, part.document, values["angles_deg"],
                          stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
-                         transition_divisions=divisions, **roles, **motion, **separate,
+                         transition_divisions=divisions, **roles, **motion, **separate, **gears,
                          **({"follower": follower} if follower else {}))
+        if gears:
+            report = dict(report)
+            motion = dict(report.pop("gear_motion"))
+            follower = motion.pop("follower")
+            if (motion.pop("driver_teeth") != gears["driver"].teeth
+                    or motion.pop("follower_teeth") != gears["follower"].teeth):
+                raise ValueError("host gear counts differ from request")
         profile = (NAMED if roles else CUSTOM if motion else PROFILE) if operation == OP else SOLID_PROFILE
         result = dict(values, action=operation, ok=True, profile=profile,
                       transition_divisions=divisions, **motion, **follower,

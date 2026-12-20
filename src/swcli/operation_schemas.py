@@ -1559,11 +1559,14 @@ OPERATION_CATALOG[motion_contract.OP] = _operation(
 
 OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
     motion_contract.SOLIDS, {**motion_contract.PARAMETERS, **motion_contract.SOLID_OPTIONS},
-    required=motion_contract.SOLID_REQUIRED, document_id="required", expected_update_stamp="required",
+    required=motion_contract.SOLID_REQUIRED, parameter_conditions=motion_contract.SOLID_MODES,
+    document_id="required", expected_update_stamp="required",
     description="Sample overlap volumes of temporary copies of two unmated named solids (1 solid, up to 128 faces "
                 "per part). Open both distinct sources and assembly clean, resolved and read-only. part_document_id "
                 "binds fixed. Rotate moving copy about assembly axis and pivot in mm, optionally couple fixed by "
-                "signed ratio. Discrete overlap only, no clearance or mate solving.",
+                "signed ratio. Alternatively supply driver_gear (moving) and follower_gear (fixed) together, "
+                "each with local unit axis, pivot_mm, teeth and phase_deg. Axes must intersect. Follower angle "
+                "is input times -driver teeth/follower teeth plus its own phase. Discrete overlap only, no clearance or mate solving.",
 )
 from . import volume_diff
 OPERATION_CATALOG[volume_diff.OP] = _operation(
@@ -2023,6 +2026,8 @@ def validate_operation_request(
                 or type(lease_id) is not str or not fullmatch(r"l-[a-z0-9]{12}", lease_id)):
             raise ValueError("rectangle anchor requires explicit document, update stamp and lease")
     if operation in (motion_contract.OP, motion_contract.SOLIDS):
+        if operation == motion_contract.SOLIDS:
+            motion_contract.validate_solid_mode(parameters)
         motion_contract.validate_request(parameters, document_id, expected_update_stamp)
     if operation == volume_diff.OP:
         volume_diff.validate_rotation(parameters)

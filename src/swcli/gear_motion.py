@@ -19,8 +19,7 @@ def _vector(values, bound):
             and all(type(v) in (int, float) and -bound <= v <= bound for v in values))
 
 
-def _placed_axis(gear, matrix):
-    rigid(matrix)
+def _validate(gear):
     if not isinstance(gear, LocalGear) or type(gear.teeth) is not int or not 1 <= gear.teeth <= 1000:
         raise ValueError("expected an integer tooth count from 1 to 1000")
     if type(gear.phase_deg) not in (float, int) or not -360 <= gear.phase_deg <= 360:
@@ -30,6 +29,18 @@ def _placed_axis(gear, matrix):
     if not _vector(gear.pivot_mm, 1000):
         raise ValueError("invalid local pivot")
 
+
+def gear_ratio(driver, follower):
+    _validate(driver)
+    _validate(follower)
+    ratio = -driver.teeth / follower.teeth
+    if not 0.001 <= abs(ratio) <= 100:
+        raise ValueError("unsupported follower ratio")
+    return ratio
+
+
+def _placed_axis(gear, matrix):
+    rigid(matrix)
     # Transform2 rows are the images of the local basis vectors. Translation
     # is in metres and applies only to points, never to directions.
     def rotate(vector):
@@ -44,6 +55,7 @@ def _placed_axis(gear, matrix):
 
 def gear_motion(*, driver, follower, moving_pose, fixed_pose):
     """Build assembly-frame options for the existing detached solid sampler."""
+    ratio = gear_ratio(driver, follower)
     a, p = _placed_axis(driver, moving_pose)
     b, q = _placed_axis(follower, fixed_pose)
     normal = [a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]]
@@ -53,9 +65,6 @@ def gear_motion(*, driver, follower, moving_pose, fixed_pose):
     distance = abs(sum((x-y)*n for x, y, n in zip(p, q, normal))) / sine
     if distance > 1e-6:
         raise ValueError("gear axes do not intersect")
-    ratio = -driver.teeth / follower.teeth
-    if not 0.001 <= abs(ratio) <= 100:
-        raise ValueError("unsupported follower ratio")
     return dict(rotation_axis=a, pivot_mm=p, phase_deg=driver.phase_deg,
                 follower=dict(follower_axis=b, follower_pivot_mm=q,
                               follower_phase_deg=follower.phase_deg, follower_ratio=ratio))

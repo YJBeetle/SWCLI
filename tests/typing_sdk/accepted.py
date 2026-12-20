@@ -31,6 +31,13 @@ def workflows(client: Client) -> FileReceipt:
         rotation_axis=[0., 0., 1.], pivot_mm=[6.5, 0., 0.], fixed_component="anchor-1",
         moving_component="driver-1", moving_part_document_id="d-987654", moving_part_update_stamp=16,
     ).require_result()["source_volumes_mm3"][0]
+    client.assembly.scan_solids(document_id="d-ab12cd", expected_update_stamp=12,
+        part_document_id="d-654321", part_update_stamp=13, angles_deg=[0., 180., 360.],
+        driver_gear={"teeth": 20, "axis": [0., 0., 1.], "pivot_mm": [-3., 0., 3.], "phase_deg": 0.},
+        follower_gear={"teeth": 30, "axis": [1., 0., 0.], "pivot_mm": [0., 0., 4.], "phase_deg": 120.},
+        fixed_component="anchor-1", moving_component="driver-1",
+        moving_part_document_id="d-987654", moving_part_update_stamp=16,
+    ).require_result()["driver_angles_deg"][0]
     client.assembly.scan_cylinders(document_id="d-ab12cd", expected_update_stamp=12,
         part_document_id="d-654321", part_update_stamp=13, angles_deg=[126., 127., 165.], transition_divisions=10,
         rotation_axis=[0., 1., 0.], pivot_mm=[-2., 0., 17.], phase_deg=15., measure_gap=True,

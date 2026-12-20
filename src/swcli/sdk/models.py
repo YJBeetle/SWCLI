@@ -8216,25 +8216,34 @@ class AssemblyScanCylindersResult(_AssemblyScanCylindersResultRequired, total=Fa
     follower_angles_deg: List[float]
 
 
+class AssemblyScanSolidsParametersDriverGear(TypedDict):
+    teeth: int
+    axis: List[float]
+    pivot_mm: List[float]
+    phase_deg: float
+
+
 class _AssemblyScanSolidsParametersRequired(TypedDict):
     part_document_id: str
     part_update_stamp: int
     angles_deg: List[float]
     moving_part_document_id: str
     moving_part_update_stamp: int
-    rotation_axis: List[float]
-    pivot_mm: List[float]
     fixed_component: str
     moving_component: str
 
 
 class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=False):
     transition_divisions: int
+    rotation_axis: List[float]
+    pivot_mm: List[float]
     phase_deg: float
     follower_axis: List[float]
     follower_pivot_mm: List[float]
     follower_ratio: float
     follower_phase_deg: float
+    driver_gear: AssemblyScanSolidsParametersDriverGear
+    follower_gear: AssemblyScanSolidsParametersDriverGear
 
 
 class _AssemblyScanSolidsResultRequired(TypedDict):
@@ -8269,8 +8278,11 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     follower_pivot_mm: List[float]
     follower_ratio: float
     follower_phase_deg: float
+    driver_gear: AssemblyScanSolidsParametersDriverGear
+    follower_gear: AssemblyScanSolidsParametersDriverGear
     placements: List[AssemblyScanCylindersResultPlacementsItem]
     follower_angles_deg: List[float]
+    driver_angles_deg: List[float]
     source_volumes_mm3: List[float]
 
 

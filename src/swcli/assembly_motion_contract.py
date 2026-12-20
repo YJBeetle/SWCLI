@@ -6,6 +6,7 @@ from .assembly_pose_profiles import rigid
 from .assembly_motion import _collect, validate_grid
 from .cylinder_gap import check_gap
 from .entity_contracts import _object
+from .gear_motion import LocalGear, gear_motion, gear_ratio
 from .sample_comparison import DOC, _array
 
 OP = "assembly.scan-cylinders"
@@ -41,9 +42,17 @@ FOLLOWER = {
 COUPLED = {"follower_angles_deg": _array({"type": "number"}, 1, 489)}
 SECOND_SOURCE = {"moving_part_document_id": DOC, "moving_part_update_stamp": STAMP}
 OPTIONS = {**SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, "measure_gap": {"type": "boolean"}}
-SOLID_OPTIONS = {**SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER}
-SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES,
-                  "rotation_axis", "pivot_mm")
+OPERATIONS = (SOLIDS,)
+GEAR = _object(dict(teeth={"type": "integer", "minimum": 1, "maximum": 1000},
+                    axis=MOTION["rotation_axis"], pivot_mm=MOTION["pivot_mm"], phase_deg=MOTION["phase_deg"]))
+GEARS = {"driver_gear": GEAR, "follower_gear": GEAR}
+DRIVER_ANGLES = {"driver_angles_deg": COUPLED["follower_angles_deg"]}
+SOLID_OPTIONS = {**SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS}
+SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
+SOLID_MODES = [{"oneOf": [
+    {"required": ["rotation_axis", "pivot_mm"], "not": {"anyOf": [{"required": [k]} for k in GEARS]}},
+    {"required": list(GEARS), "not": {"anyOf": [{"required": [k]} for k in (*MOTION, *FOLLOWER)]}},
+]}]
 SOLID_VOLUMES = {"source_volumes_mm3": _array({"type": "number", "exclusiveMinimum": 0}, 2, 2)}
 GAP = _object(dict(angle_deg=ANGLE, gap_mm={"type": "number", "minimum": 0},
                    points_mm=_array(_array({"type": "number"}, 3, 3), 0, 2)))
@@ -99,6 +108,24 @@ def follower_params(params):
                 follower_ratio=ratio, follower_phase_deg=phase)
 
 
+def validate_solid_mode(params):
+    if GEARS.keys() & params.keys():
+        if any(k in params for k in (*MOTION, *FOLLOWER)):
+            raise ValueError("local gears cannot be combined with assembly axes, phases or ratio")
+    elif not {"rotation_axis", "pivot_mm"} <= params.keys():
+        raise ValueError("provide both assembly rotation_axis and pivot_mm or both local gears")
+
+
+def gear_params(params):
+    if not GEARS.keys() & params.keys():
+        return {}
+    if not GEARS.keys() <= params.keys():
+        raise ValueError("both local gears required")
+    driver, follower = (LocalGear(**params[key]) for key in GEARS)
+    gear_ratio(driver, follower)
+    return dict(driver=driver, follower=follower)
+
+
 def validate_request(params, document_id, stamp):
     if (not isinstance(document_id, str) or not re.fullmatch(DOC["pattern"], document_id)
             or document_id == params["part_document_id"] or type(stamp) is not int or stamp < 0
@@ -110,6 +137,7 @@ def validate_request(params, document_id, stamp):
                 or params["moving_part_document_id"] in (document_id, params["part_document_id"])
                 or type(params["moving_part_update_stamp"]) is not int):
             raise ValueError("separate moving source requires named roles, distinct document and current stamp")
+    gear_params(params)
     follower_params(params)
     motion_params(params)
     validate_grid(params["angles_deg"], params.get("transition_divisions", 1))
@@ -118,7 +146,7 @@ def validate_request(params, document_id, stamp):
 def validate_result(result):
     solids = result["action"] == SOLIDS
     if not result["ok"]:
-        if set(result).intersection({**SOLID_VOLUMES, **FIELDS, **OPTIONS, **GAP_FIELDS, **PLACEMENTS, **COUPLED}):
+        if set(result).intersection({**GEARS, **DRIVER_ANGLES, **SOLID_VOLUMES, **FIELDS, **OPTIONS, **GAP_FIELDS, **PLACEMENTS, **COUPLED}):
             raise ValueError("failed scan must not report samples or conclusions")
         return
     doc = result["document"]
@@ -164,6 +192,16 @@ def validate_result(result):
     expected = _collect(result["angles_deg"], result["transition_divisions"], by_angle.__getitem__)
     if any(result[key] != value for key, value in expected.items()):
         raise ValueError("inconsistent motion grid, brackets or peaks")
+    gears = gear_params(result)
+    if gears:
+        resolved = gear_motion(**gears, fixed_pose=poses[0], moving_pose=poses[1])
+        secondary = resolved.pop("follower")
+        if (any(result[k] != v for k, v in {**resolved, **secondary}.items())
+                or result["driver_angles_deg"] != [row["angle_deg"] + resolved["phase_deg"]
+                                                   for row in result["samples"]]):
+            raise ValueError("local gear inputs disagree with assembly motion")
+    elif "driver_angles_deg" in result:
+        raise ValueError("unexpected driver angles")
     follower = follower_params(result)
     if follower:
         angles = [sample["angle_deg"] * follower["follower_ratio"] + follower["follower_phase_deg"]
@@ -184,3 +222,37 @@ def validate_result(result):
             raise ValueError("wrong sampled minimum gap")
     elif set(result).intersection(GAP_FIELDS):
         raise ValueError("unexpected gap observations")
+
+
+def validate_reply(name, response, request):
+    """Bind the sampled motion, including the mode and defaults, to this call."""
+    from jsonschema import Draft202012Validator
+    from .protocol import load_schema
+    from .result_schemas import validate_operation_result
+
+    Draft202012Validator(load_schema("response")).validate(response)
+    if response["request_id"] != request["request_id"]:
+        raise ValueError("scan request ID mismatch")
+    if "result" not in response:
+        return
+    result = response["result"]
+    validate_operation_result(name, result)
+    if result["ok"] is not response["success"] or result.get("session_id") != request["session_id"]:
+        raise ValueError("scan status or session mismatch")
+    if not result["ok"]:
+        error = result["error"]
+        if error["type"] != response["error"]["code"] or error["message"] != response["error"]["message"]:
+            raise ValueError("scan failure differs from envelope")
+        return
+    params = request["parameters"]
+    expected = dict(params, transition_divisions=params.get("transition_divisions", 1))
+    keys = {*PARAMETERS, *SOLID_OPTIONS}
+    if "driver_gear" in params:
+        # These are derived from both placements, checked by validate_result.
+        keys.difference_update(MOTION, FOLLOWER)
+    else:
+        expected.update(motion_params(params), **follower_params(params))
+    if (result["document"]["document_id"] != request["document_id"]
+            or result["assembly_update_stamp"] != request["expected_update_stamp"]
+            or {key: result[key] for key in keys if key in result} != expected):
+        raise ValueError("solid scan differs from requested assembly, sources or motion")

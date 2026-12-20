@@ -94,6 +94,13 @@ def _strict_json(text):
     return result
 
 
+def _scan_json(text):
+    value = _strict_json(text)
+    if value is None:
+        raise argparse.ArgumentTypeError("null is not a motion parameter")
+    return value
+
+
 def _document_preference_json(text):
     try:
         result = _strict_json(text)
@@ -1473,18 +1480,23 @@ def build_parser() -> argparse.ArgumentParser:
         scan.add_argument("--moving-part-document", required=solids, dest="moving_part_document_id",
                           help="separate moving source, requires both names and --moving-part-update-stamp")
         scan.add_argument("--moving-part-update-stamp", required=solids, type=int)
-        scan.add_argument("--angles-deg", type=_strict_json, required=True, help="monotonic JSON list of scan angles")
+        scan.add_argument("--angles-deg", type=_scan_json, required=True, help="monotonic JSON list of scan angles")
         scan.add_argument("--fixed-component", required=solids, help="exact fixed instance name, requires --moving-component")
         scan.add_argument("--moving-component", required=solids, help="exact floating instance name, requires --fixed-component")
-        scan.add_argument("--follower-axis", type=_strict_json, help="unit axis for the fixed copy in assembly coordinates")
-        scan.add_argument("--follower-pivot-mm", type=_strict_json, help="point on follower axis in assembly mm")
+        scan.add_argument("--follower-axis", type=_scan_json, help="unit axis for the fixed copy in assembly coordinates")
+        scan.add_argument("--follower-pivot-mm", type=_scan_json, help="point on follower axis in assembly mm")
         scan.add_argument("--follower-ratio", type=float, help="signed multiplier of input angle, e.g. -0.6666666666666666")
         scan.add_argument("--follower-phase-deg", type=float, help="follower phase added after multiplication")
-        scan.add_argument("--rotation-axis", required=solids, type=_strict_json, help="assembly unit vector" if solids else "assembly unit vector, default [1,0,0]")
-        scan.add_argument("--pivot-mm", required=solids, type=_strict_json, help="point on axis (mm)" if solids else "point on axis, default [0,2,17] mm")
+        scan.add_argument("--rotation-axis", type=_scan_json, help="assembly unit vector" if solids else "assembly unit vector, default [1,0,0]")
+        scan.add_argument("--pivot-mm", type=_scan_json, help="point on axis (mm)" if solids else "point on axis, default [0,2,17] mm")
         scan.add_argument("--phase-deg", type=float, help="initial rotation added to every sample, default 0")
         scan.add_argument("--transition-divisions", type=int, help="1..32 divisions per observed transition")
-        if not solids:
+        if solids:
+            for role, part in (("driver", "moving"), ("follower", "fixed")):
+                scan.add_argument(f"--{role}-gear", type=_scan_json,
+                                  help=f"{part} part JSON with teeth, local axis, pivot_mm and phase_deg. "
+                                       "Supply both gears instead of assembly axes, phases and ratio.")
+        else:
             scan.add_argument("--measure-gap", action="store_true", default=None, help="measure sampled minimum solid gap in mm")
         scan.add_argument("--json", action="store_true", dest="as_json")
 
@@ -2573,7 +2585,12 @@ def _typed_operation(
             from .assembly_motion_contract import OPTIONS, PARAMETERS, SOLID_OPTIONS
             options = SOLID_OPTIONS if args.assembly_command == "scan-solids" else OPTIONS
             parameters = {key: getattr(args, key) for key in (*PARAMETERS, *options) if getattr(args, key) is not None}
-            return "assembly." + args.assembly_command, parameters, args.as_json, args.document_id, args.expected_update_stamp, None
+            operation = "assembly." + args.assembly_command
+            if args.assembly_command == "scan-solids":
+                from .operation_schemas import validate_operation_request
+                validate_operation_request(operation, parameters, document_id=args.document_id,
+                                           expected_update_stamp=args.expected_update_stamp)
+            return operation, parameters, args.as_json, args.document_id, args.expected_update_stamp, None
         if args.assembly_command in ("reference-snapshot", "reference-compare"):
             parameters = {}
             if args.assembly_command == "reference-compare":
@@ -3124,6 +3141,9 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
     if payload["ok"] and payload["action"] in ("assembly.scan-cylinders", "assembly.scan-solids"):
         if "placements" in payload:
             print("Fixed:", payload["fixed_component"], "moving:", payload["moving_component"])
+        if "driver_gear" in payload:
+            print("Driver/follower teeth:", payload["driver_gear"]["teeth"], payload["follower_gear"]["teeth"])
+            print("Follower assembly axis:", payload["follower_axis"], "pivot (mm):", payload["follower_pivot_mm"])
         if "follower_ratio" in payload:
             print("Virtual follower ratio:", payload["follower_ratio"], "phase (deg):", payload["follower_phase_deg"])
         if "rotation_axis" in payload:

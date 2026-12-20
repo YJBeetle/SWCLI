@@ -2256,7 +2256,7 @@ _RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
 from . import assembly_motion_contract as motion_contract
 _RESULT_FIELDS[motion_contract.SOLIDS] = (
     {**motion_contract.FIELDS, **motion_contract.SOLID_OPTIONS, **motion_contract.PLACEMENTS,
-     **motion_contract.COUPLED, **motion_contract.SOLID_VOLUMES,
+     **motion_contract.COUPLED, **motion_contract.DRIVER_ANGLES, **motion_contract.SOLID_VOLUMES,
      "profile": {"type": "string", "enum": [motion_contract.SOLID_PROFILE]}},
     ("document", *motion_contract.FIELDS, *motion_contract.SECOND_SOURCE, *motion_contract.ROLES,
      *motion_contract.MOTION, *motion_contract.PLACEMENTS, *motion_contract.SOLID_VOLUMES))
