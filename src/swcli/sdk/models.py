@@ -8125,6 +8125,7 @@ class _EntityCompareSamplesParametersRequired(TypedDict):
 
 class EntityCompareSamplesParameters(_EntityCompareSamplesParametersRequired, total=False):
     pair_by_index: bool
+    report_pairs: bool
     analyze_coverage: bool
 
 
@@ -8163,6 +8164,25 @@ class EntityCompareSamplesResultCoverage(TypedDict):
     reverse: List[EntityCompareSamplesResultCoverageForwardItem]
 
 
+class _EntityCompareSamplesResultPairsItemForwardRequired(TypedDict):
+    sample_count: int
+    status: Literal['unknown', 'exceeded', 'within']
+
+
+class EntityCompareSamplesResultPairsItemForward(_EntityCompareSamplesResultPairsItemForwardRequired, total=False):
+    max_mm: float
+    rms_mm: float
+    peak_index: int
+
+
+class EntityCompareSamplesResultPairsItem(TypedDict):
+    face_id: str
+    other_face_id: str
+    status: Literal['unknown', 'exceeded', 'within']
+    forward: EntityCompareSamplesResultPairsItemForward
+    reverse: EntityCompareSamplesResultPairsItemForward
+
+
 class _EntityCompareSamplesResultRequired(TypedDict):
     ok: bool
     action: Literal['entity.compare-samples']
@@ -8186,8 +8206,10 @@ class EntityCompareSamplesResult(_EntityCompareSamplesResultRequired, total=Fals
     reverse: EntityCompareSamplesResultForward
     status: Literal['unknown', 'exceeded', 'within']
     pair_by_index: bool
+    report_pairs: bool
     analyze_coverage: bool
     coverage: EntityCompareSamplesResultCoverage
+    pairs: List[EntityCompareSamplesResultPairsItem]
 
 
 class FeatureRevolveCutParameters(TypedDict):

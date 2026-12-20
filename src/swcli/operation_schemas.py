@@ -1553,7 +1553,8 @@ OPERATION_CATALOG[sample_comparison.OP] = _operation(
     document_id="required", expected_update_stamp="required",
     description="Compare two aligned live single-solid parts in model mm, with separate on-face points and "
                 "face IDs per side. Set pair_by_index to match each source face only to its counterpart "
-                "in the other ID list. Alternatively analyze_coverage reports sampled face links "
+                "in the other ID list. Add report_pairs for per-pair bidirectional sample metrics. "
+                "Alternatively analyze_coverage reports sampled face links "
                 "without asserting persistent identity. Check status. No alignment or volume.",
 )
 

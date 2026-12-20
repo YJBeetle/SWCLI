@@ -26,7 +26,7 @@ PARAMETERS = {
 }
 
 
-PAIRING = {"pair_by_index": {"type": "boolean"}}
+PAIRING = {"pair_by_index": {"type": "boolean"}, "report_pairs": {"type": "boolean"}}
 COVERAGE_OPTION = {"analyze_coverage": {"type": "boolean"}}
 LINKS = _array(_object({
     "face_id": FACE, "matched_face_ids": _array(FACE, 0),
@@ -36,6 +36,8 @@ COVERAGE = {"coverage": _object({"forward": LINKS, "reverse": LINKS})}
 
 
 def validate_request(params, document_id, stamp):
+    if params.get("report_pairs") and not params.get("pair_by_index"):
+        raise ValueError("report_pairs requires pair_by_index")
     if params.get("pair_by_index"):
         if params.get("analyze_coverage"):
             raise ValueError("coverage requires unrestricted target search")
@@ -71,6 +73,18 @@ FIELDS = {
 }
 
 
+PAIR_DIRECTION = _object({
+    "sample_count": {"type": "integer", "minimum": 0, "maximum": 32},
+    "status": DIRECTION["properties"]["status"],
+})
+for key in ("max_mm", "rms_mm", "peak_index"):
+    PAIR_DIRECTION["properties"][key] = DIRECTION["properties"][key]
+PAIR_REPORT = {"pairs": _array(_object({
+    "face_id": FACE, "other_face_id": FACE, "status": DIRECTION["properties"]["status"],
+    "forward": PAIR_DIRECTION, "reverse": PAIR_DIRECTION,
+}))}
+
+
 def classify(row, tolerance, limit):
     if math.dist(row["input_mm"], row["source_mm"]) > 1e-6:
         return "off-source"
@@ -96,6 +110,23 @@ def summarize(rows, ids):
 def verdict(forward, reverse):
     states = {forward["status"], reverse["status"]}
     return "unknown" if "unknown" in states else "exceeded" if "exceeded" in states else "within"
+
+
+def pair_report(forward, reverse, left, right):
+    """Group existing samples by source. Keep peak indices in the original direction array."""
+    def group(section, ids):
+        groups = {token: [] for token in ids}
+        for index, row in enumerate(section["samples"]):
+            groups[row["source_face_id"]].append((index, row))
+        for token, items in groups.items():
+            summary = summarize([row for _, row in items], [token])
+            del summary["uncovered_face_ids"]
+            if "peak_index" in summary:
+                summary["peak_index"] = items[summary["peak_index"]][0]
+            yield dict(sample_count=len(items), **summary)
+
+    return [dict(face_id=a, other_face_id=b, forward=f, reverse=r, status=verdict(f, r))
+            for a, b, f, r in zip(left, right, group(forward, left), group(reverse, right))]
 
 
 def coverage(forward, reverse, left, right):
@@ -142,9 +173,20 @@ def coverage(forward, reverse, left, right):
     return dict(forward=describe(left, right), reverse=describe(right, left))
 
 
+def _check_summary(actual, expected):
+    if actual.keys() != expected.keys():
+        raise ValueError("incomplete comparison metrics")
+    for field, value in expected.items():
+        if field in ("max_mm", "rms_mm"):
+            if not math.isclose(value, actual[field], abs_tol=1e-10, rel_tol=1e-12):
+                raise ValueError("inconsistent comparison distance")
+        elif actual[field] != value:
+            raise ValueError("inconsistent comparison summary")
+
+
 def validate_result(result):
     if not result["ok"]:
-        if (FIELDS.keys() | PAIRING.keys() | COVERAGE.keys() | COVERAGE_OPTION.keys()) & result.keys():
+        if (FIELDS.keys() | PAIRING.keys() | PAIR_REPORT.keys() | COVERAGE.keys() | COVERAGE_OPTION.keys()) & result.keys():
             raise ValueError("partial comparison published")
         return
     doc = result["document"]
@@ -164,15 +206,19 @@ def validate_result(result):
                                         abs_tol=1e-10, rel_tol=1e-12)
                     or row["status"] != classify(row, result["tolerance_mm"], result["match_limit_mm"])):
                 raise ValueError("invalid correspondence")
-        summary = summarize(section["samples"], source)
-        if set(section) != set(summary) | {"samples"}:
-            raise ValueError("incomplete comparison metrics")
-        for field, value in summary.items():
-            if field in ("max_mm", "rms_mm"):
-                if not math.isclose(value, section[field], abs_tol=1e-10, rel_tol=1e-12):
-                    raise ValueError("inconsistent comparison distance")
-            elif section[field] != value:
-                raise ValueError("inconsistent comparison summary")
+        _check_summary({k: v for k, v in section.items() if k != "samples"}, summarize(section["samples"], source))
+    if result.get("report_pairs"):
+        expected = pair_report(result["forward"], result["reverse"], left, right)
+        actual = result.get("pairs", [])
+        if len(actual) != len(expected):
+            raise ValueError("incomplete paired face report")
+        for row, reference in zip(actual, expected):
+            if any(row[k] != reference[k] for k in ("face_id", "other_face_id", "status")):
+                raise ValueError("inconsistent paired face report")
+            for direction in ("forward", "reverse"):
+                _check_summary(row[direction], reference[direction])
+    elif "pairs" in result:
+        raise ValueError("unexpected paired face report")
     if result.get("analyze_coverage"):
         if result.get("coverage") != coverage(result["forward"], result["reverse"], left, right):
             raise ValueError("inconsistent sampled face coverage")

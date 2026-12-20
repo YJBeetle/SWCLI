@@ -193,8 +193,11 @@ class SampleComparisonTests(MultibodyFixture):
         p = dict(p, pair_by_index=True)
         self.assertEqual(_typed_operation(build_parser().parse_args(args + ["--json", "--pair-by-index"])),
                          (OP, p, True, *self.ctx.values(), None))
+        p = dict(p, report_pairs=True)
+        self.assertEqual(_typed_operation(build_parser().parse_args(args + ["--json", "--pair-by-index", "--report-pairs"])),
+                         (OP, p, True, *self.ctx.values(), None))
         response = dict(api_version="swcli/v1", request_id="diff", duration_ms=5, success=True,
-                        result=self.run_case(pair_by_index=True))
+                        result=self.run_case(pair_by_index=True, report_pairs=True))
         with mock.patch("swcli.sdk.client.call_daemon", return_value=response) as sdk, \
              mock.patch("swcli.mcp.call_daemon", return_value=response) as mcp:
             Client(session_id="reader").entity.compare_samples(**p, **self.ctx, request_id="diff")
@@ -213,3 +216,40 @@ class SampleComparisonTests(MultibodyFixture):
                                                                     request_id="diff", **self.ctx))
         for transport in (sdk, mcp):
             self.assertEqual(transport.call_args.args, (OP, p))
+
+    def test_report_pairs_keeps_global_indices_and_reuses_hits(self):
+        points = [[0, 3, 0], [0, 0, 0], [0, 3, 0]]
+        plain = self.run_case(points_mm=points, pair_by_index=True)
+        calls = self.bind.call_count
+        self.bind.reset_mock()
+        report = self.run_case(points_mm=points, pair_by_index=True, report_pairs=True)
+        self.assertEqual(self.bind.call_count, calls)
+        self.assertNotIn("pairs", plain)
+        self.assertEqual(plain["forward"], report["forward"])
+        first, second = report["pairs"]
+        self.assertEqual(first["forward"]["peak_index"], 1)
+        self.assertEqual(second["forward"], dict(sample_count=2, peak_index=0, max_mm=1.,
+                                                rms_mm=1., status="exceeded"))
+        self.assertEqual(second["reverse"]["peak_index"], 1)
+        for change in (dict(status="within"), dict(face_id=first["face_id"]),
+                       dict(forward=dict(second["forward"], sample_count=1)),
+                       dict(forward=dict(second["forward"], rms_mm=0.5)),
+                       dict(reverse=dict(second["reverse"], peak_index=0))):
+            bad = deepcopy(report)
+            bad["pairs"][1].update(change)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+
+    def test_pair_report_preserves_local_evidence_and_global_unknown(self):
+        result = self.run_case(pair_by_index=True, report_pairs=True, points_mm=[[0, 0, 0]])
+        self.assertEqual(result["status"], "unknown")
+        first, second = result["pairs"]
+        self.assertEqual(first["status"], "exceeded")
+        self.assertEqual(second["status"], "unknown")
+        self.assertEqual(second["forward"], dict(sample_count=0, status="unknown"))
+        self.assertEqual(second["reverse"]["status"], "exceeded")
+        for bad in (dict(result, pairs=[]), dict(result, report_pairs=False), dict(result, pair_by_index=False)):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+        with self.assertRaises(ValueError):
+            validate_operation_request(OP, dict(self.params, report_pairs=True), **self.ctx)

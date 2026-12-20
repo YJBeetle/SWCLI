@@ -2257,7 +2257,7 @@ _RESULT_FIELDS[volume_diff.OP] = ({**volume_diff.FIELDS, **volume_diff.ROTATION}
 from . import sample_comparison
 _RESULT_FIELDS[sample_comparison.OP] = (
     {**sample_comparison.FIELDS, **sample_comparison.PAIRING, **sample_comparison.COVERAGE_OPTION,
-     **sample_comparison.COVERAGE}, ("document", *sample_comparison.FIELDS))
+     **sample_comparison.COVERAGE, **sample_comparison.PAIR_REPORT}, ("document", *sample_comparison.FIELDS))
 
 
 def _edge_feature_fields(size_field, shape_fields):
