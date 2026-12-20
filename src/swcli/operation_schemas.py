@@ -1005,6 +1005,17 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
                     "or arc3 with through_mm). End exactly at start_mm. Optional mixed holes: 1-16 "
                     "disjoint interior circles with center_mm and radius_mm.",
     ),
+    "sketch.loops": _operation(
+        "sketch.loops",
+        {"plane": _string(enum=list(STANDARD_PLANES)), "loops": contour_schemas.LOOPS},
+        required=("plane", "loops"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        temporary_activation=True,
+        description="Create one sketch with 1-16 disjoint, non-nested outer loops in sketch-local mm. "
+                    "Each loop has start_mm, 3-64 lines or 2-64 mixed line/arc/arc3 segments ending "
+                    "at start_mm, and optionally 1-16 interior circular holes. At most 256 segments "
+                    "including holes. Use sketch.inspect with references for element IDs.",
+    ),
     "sketch.circle": _operation(
         "sketch.circle",
         {
@@ -1443,7 +1454,13 @@ OPERATION_CATALOG.update({
     ),
     "assembly.mates.list": _operation(
         "assembly.mates.list", {}, document_id="required", expected_update_stamp="required", lease_id="optional",
-        description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active clean readonly ASM with one or two resolved top-level parts in a single configuration. Supports aligned plane parallel mates, aligned plane coincidences, aligned unlocked cylindrical concentrics, aligned fixed plane distances, directed fixed plane angles and empty inventories.",
+        description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active "
+                    "clean readonly ASM with one or two resolved top-level parts in a single configuration. "
+                    "Supports aligned plane parallel mates, aligned plane coincidences, aligned unlocked "
+                    "cylindrical concentrics, aligned fixed plane distances, directed fixed plane angles and "
+                    "empty inventories. A sole anti-aligned plane coincidence or unlocked concentric requires "
+                    "a signed geometry check. Reversed cylinders require the same unique face on two instances "
+                    "of one part.",
     ),
     TARGETS: _operation(
         TARGETS, {}, document_id="required", expected_update_stamp="required", lease_id="required",
@@ -1774,7 +1791,8 @@ def validate_operation_request(
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.set-pitch",
         "sketch.dimension-pitch", "sketch.set-grid", "sketch.perpendicular-lines",
-        WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, three_hole_plate.OPERATION, *drawing_view.OPERATIONS, *projected_view.OPERATIONS,
+        WELDMENT_OPERATION, "sketch.contour", "sketch.loops", two_hole_plate.OPERATION, three_hole_plate.OPERATION,
+        *drawing_view.OPERATIONS, *projected_view.OPERATIONS,
         *boolean_subtract.OPERATIONS,
         *drawing_dimension.OPERATIONS,
         revcut.OPERATION,
@@ -1964,6 +1982,9 @@ def validate_operation_request(
         validate_input(parameters)
     if operation == "sketch.contour":
         validate_public_contour(**parameters)
+    if operation == "sketch.loops":
+        from .sketch_loops import validate_sketch_loops
+        validate_sketch_loops(parameters["loops"])
     if operation == "sketch.polygon":
         validate_polygon(parameters["vertices_mm"])
     if operation == "document.create":

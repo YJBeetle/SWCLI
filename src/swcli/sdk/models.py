@@ -2669,10 +2669,15 @@ class DocumentSetCurveResult(_DocumentSetCurveResultRequired, total=False):
     needs_rebuild: int
 
 
-class DocumentVerifyLoftScopeParameters(TypedDict):
+class _DocumentVerifyLoftScopeParametersRequired(TypedDict):
     configuration: str
     feature_name: str
     feature_index: int
+
+
+class DocumentVerifyLoftScopeParameters(_DocumentVerifyLoftScopeParametersRequired, total=False):
+    target_reference: str
+    target_body_index: int
 
 
 class _DocumentVerifyLoftScopeResultLoftScopeRequired(TypedDict):
@@ -2685,6 +2690,15 @@ class _DocumentVerifyLoftScopeResultLoftScopeRequired(TypedDict):
 
 class DocumentVerifyLoftScopeResultLoftScope(_DocumentVerifyLoftScopeResultLoftScopeRequired, total=False):
     stamp_after: int
+    stamp_during: int
+    diagnostics_before: DocumentCreateResultDiagnostics
+    needs_rebuild_before: int
+    solid_count: int
+    target_body_index: int
+    target_reference_sha256: str
+    passive_explicit: bool
+    passive_auto_select: bool
+    passive_body_count: int
     explicit: bool
     auto_select: bool
     body_count: int
@@ -4448,6 +4462,60 @@ class SketchContourResult(_SketchContourResultRequired, total=False):
     dimensions: SketchContourResultDimensions
     sketch: SketchPolygonResultSketch
     geometry_verification: SketchContourResultGeometryVerification
+    editing: bool
+
+
+class _SketchLoopsParametersLoopsItemRequired(TypedDict):
+    start_mm: SketchContourParametersStartMm
+    segments: List[Union[SketchContourParametersSegmentsItemVariant1, SketchContourParametersSegmentsItemVariant2, SketchContourParametersSegmentsItemVariant3]]
+
+
+class SketchLoopsParametersLoopsItem(_SketchLoopsParametersLoopsItemRequired, total=False):
+    holes: List[SketchContourParametersHolesItem]
+
+
+class SketchLoopsParameters(TypedDict):
+    plane: Literal['front', 'top', 'right']
+    loops: List[SketchLoopsParametersLoopsItem]
+
+
+class SketchLoopsResultDimensions(TypedDict):
+    unit: Literal['millimeter']
+    loops: List[SketchLoopsParametersLoopsItem]
+    area_mm2: float
+    perimeter_mm: float
+
+
+class SketchLoopsResultGeometryVerificationLoopsItem(TypedDict):
+    segment_indices: List[int]
+    hole_indices: List[int]
+
+
+class SketchLoopsResultGeometryVerification(TypedDict):
+    passed: Literal[True]
+    native_closed: Literal[True]
+    absolute_tolerance_mm: float
+    segments: List[Union[SketchContourResultGeometryVerificationSegmentsItemVariant1, SketchContourResultGeometryVerificationSegmentsItemVariant2]]
+    holes: List[SketchContourResultGeometryVerificationHolesItem]
+    loops: List[SketchLoopsResultGeometryVerificationLoopsItem]
+
+
+class _SketchLoopsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.loops']
+
+
+class SketchLoopsResult(_SketchLoopsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    plane: Literal['front', 'top', 'right']
+    coordinate_system: Literal['sketch-local']
+    model_to_sketch_transform: List[float]
+    dimensions: SketchLoopsResultDimensions
+    sketch: SketchPolygonResultSketch
+    geometry_verification: SketchLoopsResultGeometryVerification
     editing: bool
 
 

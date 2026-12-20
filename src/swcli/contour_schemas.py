@@ -1,7 +1,8 @@
-"""Shared request geometry and solved native observations for sketch.contour."""
+"""Sketch-local line and arc requests and solved native observations."""
 
 
 from .polygon_geometry import TOLERANCE_MM
+from .sketch_loops import MAX_LOOPS, MAX_SEGMENTS
 
 
 def _record(**fields):
@@ -34,3 +35,17 @@ PROOF = _record(passed={"const": True}, native_closed={"const": True},
                 segments=dict(type="array", minItems=2, maxItems=64, items={"anyOf": [_RAW_LINE, _RAW_ARC]}))
 PROOF["properties"]["holes"] = dict(type="array", minItems=1, maxItems=16,
                                     items=_record(center_mm=_XY, radius_mm=_LENGTH))
+
+_LOOP = _record(start_mm=POINT, segments=SEGMENTS)
+_LOOP["properties"]["holes"] = HOLES
+LOOPS = dict(type="array", minItems=1, maxItems=MAX_LOOPS, items=_LOOP)
+LOOP_DIMENSIONS = _record(unit={"const": "millimeter"}, loops=LOOPS, area_mm2=_LENGTH, perimeter_mm=_LENGTH)
+_INDEX = dict(type="integer", minimum=0, maximum=MAX_SEGMENTS - 1)
+_MATCH = _record(segment_indices=dict(type="array", minItems=2, maxItems=64, items=_INDEX),
+                 hole_indices=dict(type="array", maxItems=16, items=_INDEX))
+LOOP_PROOF = _record(
+    passed={"const": True}, native_closed={"const": True}, absolute_tolerance_mm={"const": TOLERANCE_MM},
+    segments=dict(PROOF["properties"]["segments"], maxItems=MAX_SEGMENTS),
+    holes=dict(PROOF["properties"]["holes"], minItems=0, maxItems=MAX_SEGMENTS),
+    loops=dict(type="array", minItems=1, maxItems=MAX_LOOPS, items=_MATCH),
+)

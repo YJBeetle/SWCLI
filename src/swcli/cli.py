@@ -955,6 +955,15 @@ def build_parser() -> argparse.ArgumentParser:
     contour_parser.add_argument("--segments", type=_strict_json, required=True,
                                 help="JSON segments ending at start-mm. Default: line, ccw semicircle, line, ccw semicircle")
     contour_parser.add_argument("--json", action="store_true", dest="as_json")
+    loops_parser = sketch_commands.add_parser(
+        "loops", help="create disjoint, closed line or mixed line/arc loops in one sketch"
+    )
+    add_document_selector(loops_parser, require_stamp=True, require_id=True)
+    add_lease_token(loops_parser, required=True)
+    loops_parser.add_argument("--plane", choices=tuple(STANDARD_PLANES), required=True)
+    loops_parser.add_argument("--loops", type=_strict_json, required=True,
+                              help="JSON array of 1-16 outer loops with start_mm, segments and optional holes")
+    loops_parser.add_argument("--json", action="store_true", dest="as_json")
 
     polygon_parser = sketch_commands.add_parser(
         "polygon", help="create a simple closed polygon from ordered sketch-local vertices"
@@ -2629,6 +2638,14 @@ def _typed_operation(
             args.expected_update_stamp,
             args.lease_id,
         )
+    if args.command == "sketch" and args.sketch_command == "loops":
+        from .operation_schemas import validate_operation_request
+
+        parameters = dict(plane=args.plane, loops=args.loops)
+        validate_operation_request("sketch.loops", parameters, document_id=args.document_id,
+                                   expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
+        return ("sketch.loops", parameters, args.as_json, args.document_id,
+                args.expected_update_stamp, args.lease_id)
     if args.command == "sketch" and args.sketch_command == "contour":
         from .operation_schemas import validate_operation_request
 

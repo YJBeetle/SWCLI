@@ -2461,6 +2461,17 @@ def sketch_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[st
 def sketch_contour(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_contours import create_contour_sketch_windows_with_handle
 
+    return _create_contours(context, values, create_contour_sketch_windows_with_handle)
+
+
+@_register_handler
+def sketch_loops(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_sketch_loops import create_loops_sketch_windows_with_handle
+
+    return _create_contours(context, values, create_loops_sketch_windows_with_handle)
+
+
+def _create_contours(context, values, create):
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
 
@@ -2474,7 +2485,7 @@ def sketch_contour(context: OperationContext, values: Dict[str, Any]) -> Dict[st
         if context.documents.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None:
             raise DocumentUpdateConflict("contour writer lease expired")
 
-    result, feature = create_contour_sketch_windows_with_handle(
+    result, feature = create(
         app=context.app, document=context.entry.document, expected_stamp=context.expected_update_stamp,
         check_target=check_target, **values)
     if feature is not None:

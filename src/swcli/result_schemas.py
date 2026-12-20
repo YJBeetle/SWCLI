@@ -1793,6 +1793,10 @@ _CONTOUR_FIELDS = deepcopy(_POLYGON_FIELDS)
 _CONTOUR_FIELDS.update(dimensions=contour_schemas.DIMENSIONS,
                        geometry_verification=contour_schemas.PROOF)
 _RESULT_FIELDS["sketch.contour"] = (_CONTOUR_FIELDS, _POLYGON_REQUIRED)
+_LOOP_FIELDS = deepcopy(_POLYGON_FIELDS)
+_LOOP_FIELDS.update(dimensions=contour_schemas.LOOP_DIMENSIONS,
+                    geometry_verification=contour_schemas.LOOP_PROOF)
+_RESULT_FIELDS["sketch.loops"] = (_LOOP_FIELDS, _POLYGON_REQUIRED)
 
 _RECTANGLE_GEOMETRY = _object(
     {
@@ -3056,13 +3060,13 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                         "absolute_depth_tolerance_mm": {"type": "number"}}},
                 }},
             }]
-    if name in ("sketch.rectangle", "sketch.circle", "sketch.polygon", "sketch.contour"):
+    if name in ("sketch.rectangle", "sketch.circle", "sketch.polygon", "sketch.contour", "sketch.loops"):
         schema["then"]["properties"] = {
             "editing": {"const": False},
             "sketch": {"required": ["sketch_id"]},
             "geometry_verification": {"properties": {"passed": {"const": True}}},
         }
-        if name in ("sketch.polygon", "sketch.contour"):
+        if name in ("sketch.polygon", "sketch.contour", "sketch.loops"):
             schema["then"]["properties"]["sketch"]["required"] = [
                 "sketch_id", "name", "type", "constraint_status", "dimensions_created"]
         if name == "sketch.circle":
@@ -4701,6 +4705,12 @@ def validate_operation_result(name: str, result: Any) -> None:
                     validate_relations(rows, result["circle_relations"])
                 except (KeyError, ValueError, OverflowError) as exc:
                     raise OperationResultInvalid("inconsistent circle relation evidence") from exc
+    if name == "sketch.loops" and result["ok"] is True:
+        from .sketch_loop_replies import validate_success
+        try:
+            validate_success(result)
+        except (KeyError, ValueError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid("sketch.loops: " + str(exc)) from exc
     if name == "sketch.contour" and result["ok"] is True:
         try:
             dimensions = result["dimensions"]

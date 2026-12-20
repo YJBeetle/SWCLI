@@ -1049,12 +1049,16 @@ class DocumentOperations:
         return cast("Response[models.DocumentSetCurveResult]", self._client._execute('document.set-curve', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def verify_loft_scope(self, *, configuration: str, feature_name: str, feature_index: int, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentVerifyLoftScopeResult]:
+    def verify_loft_scope(self, *, configuration: str, feature_name: str, feature_index: int, target_reference: Union[str, Unset] = UNSET, target_body_index: Union[int, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentVerifyLoftScopeResult]:
         """document.verify-loft-scope; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['configuration'] = configuration
         parameters['feature_name'] = feature_name
         parameters['feature_index'] = feature_index
+        if target_reference is not UNSET:
+            parameters['target_reference'] = target_reference
+        if target_body_index is not UNSET:
+            parameters['target_body_index'] = target_body_index
         return cast("Response[models.DocumentVerifyLoftScopeResult]", self._client._execute('document.verify-loft-scope', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
@@ -2002,6 +2006,14 @@ class SketchOperations:
         if holes is not UNSET:
             parameters['holes'] = holes
         return cast("Response[models.SketchContourResult]", self._client._execute('sketch.contour', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def loops(self, *, plane: Literal['front', 'top', 'right'], loops: List[models.SketchLoopsParametersLoopsItem], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchLoopsResult]:
+        """sketch.loops; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['plane'] = plane
+        parameters['loops'] = loops
+        return cast("Response[models.SketchLoopsResult]", self._client._execute('sketch.loops', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
     def circle(self, *, plane: Literal['front', 'top', 'right'], radius_mm: float, center_x_mm: Union[float, Unset] = UNSET, center_y_mm: Union[float, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.SketchCircleResult]:
