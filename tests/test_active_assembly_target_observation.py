@@ -25,7 +25,7 @@ class ActiveAssemblyTargetsTests(unittest.TestCase):
         for name in ('source.SLDPRT','assembly.SLDASM'):(self.folder/name).write_bytes(b'fixed fixture bytes')
         self.names=['anchor-1','moving-1'];self.source_body=NS();self.source_faces=[]
         for index in range(2):
-            surface=NS(IsPlane=index==0,IsCylinder=index==1,PlaneParams=(1,0,0,0,0,0),CylinderParams=(0,0,0,0,0,1,.003))
+            surface=NS(IsPlane=index==0,IsCylinder=index==1,IsCone=False,PlaneParams=(1,0,0,0,0,0),CylinderParams=(0,0,0,0,0,1,.003))
             self.source_faces.append(NS(GetBody=lambda:self.source_body,GetSurface=lambda surface=surface:surface,
                 FaceInSurfaceSense=False,Normal=(1,0,0),GetArea=lambda index=index:.001*(index+1)))
         self.source_body.GetFaceCount=lambda:2;self.source_body.GetFaces=lambda:tuple(self.source_faces)
@@ -233,6 +233,15 @@ class ActiveAssemblyTargetsTests(unittest.TestCase):
         surface=self.source_faces[1].GetSurface();surface.IsPlane=False;surface.IsCylinder=False
         with self.assertRaisesRegex(targets.AssemblyTargetObservationError,'unsupported face'):self.read()
         self.assertEqual([o.call_count for o in self.owners],[1,0,0,0])
+
+    def test_classified_cone_remains_outside_assembly_target_scope(self):
+        surface = self.source_faces[1].GetSurface()
+        surface.IsCylinder = False
+        surface.IsCone = True
+        surface.ConeParams2 = (.002, .001, .010, 0, 0, 1, .006, .7853981633974483, -1, 0, 0)
+        with self.assertRaisesRegex(targets.AssemblyTargetObservationError, 'unsupported face'):
+            self.read()
+        self.assertEqual([owner.call_count for owner in self.owners], [1, 0, 0, 0])
 
     def test_fixed_scope_drift_between_initial_check_and_input_capture_is_rejected(self):
         flags=iter((True,False))
