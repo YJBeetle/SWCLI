@@ -47,6 +47,22 @@ export_gear_cycle_csv(report, "cycle-distance.csv", replies=replies)
 
 报告的 `minimum_positive_witness` 包含该行的 `sample_index`、`travel_deg`、`driver_deg`、`follower_deg`、`distance_mm` 和 `points_mm`（先从动件后主动件）。没有正值时为 `None`。最小值仅取自去重后实测的正距离点对，即使同一周期有交叠、零距离或未知也可能存在。它不能证明全局最小间隙或连续无碰撞。
 
+## 三组件装配中选择一对
+
+在同一装配中有一个固定件和来自同一源零件、同一配置的两个浮动实例时，按精确实例名指定 `peer_component`。本次只测量 `fixed_component` 和 `moving_component`。第三件只核验身份与姿态，不能从这一对的结果推断另一对或整个装配的干涉状态。
+
+```python
+replies = []
+report = scan_gear_cycle(
+    client, **binding, peer_component="driver-2", observe_distance=True, on_reply=replies.append,
+)
+export_gear_cycle_csv(report, "pair-1.csv", replies=replies)
+```
+
+以上假设 `binding` 的 `moving_component` 为 `driver-1`。测量另一侧时，交换两个浮动实例的角色，按该侧局部轴、安装距和初相位另行扫描，另存原始响应。三件的名称、配置、引用摘要和刚体姿态必须逐段一致。报告的 `placements` 只包含受测两件，`peer_placement` 单列第三件。离线导出会从全部原回执重建并核对这些字段。
+
+三组件模式在每行末尾追加 `fixed_component`、`moving_component`、`peer_component`，共 13 列，开启测距时共 23 列。为避免表格软件把名称当作公式，若名称以 `=`、`+`、`-`、`@`、对应全角符号或英文单引号开头，CSV 单元格会多一个前导英文单引号。报告和原回执保留原名。省略 `peer_component` 时不追加角色列。
+
 ## 离线复核
 
 ```sh
@@ -60,3 +76,5 @@ python scripts/ci/verify-sdk-types.py
 - `toothsdk0551`，SHA-256 `2fea3bdc669e1c30f246c3f8420783a7a44b22e81b3c3b881d540cd621fc0feb`。固定步长两段合计 122 个读数，导出 121 行，540° 重测点位于序号 60。
 
 上述两份原生回执未开启测距。已用新增测距版本离线重放并核对十列兼容性。新增列、接缝冲突及状态校验使用模拟传输测试，尚待整周期测距原生验证。导出函数位于 Python SDK 独立模块，CLI 和 MCP 没有新增命令。
+
+三组件整周期接口通过便携模拟传输与原回执格式回放测试，尚待三组件原生整周期实测。

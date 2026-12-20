@@ -61,6 +61,7 @@ def _verified(report: Mapping[str, Any], replies: Sequence[Mapping[str, Any]]) -
         moving_part_document_id=first["moving_part_document_id"],
         moving_part_update_stamp=first["moving_part_update_stamp"],
         fixed_component=first["fixed_component"], moving_component=first["moving_component"],
+        peer_component=first.get("peer_component"),
         driver_gear=first["driver_gear"], follower_gear=first["follower_gear"],
         follower_offset_mm=first["follower_offset_mm"], samples_per_pitch=report["samples_per_pitch"],
         adaptive_depth=first.get("adaptive_depth", 0), observe_distance=first.get("observe_distance", False),
@@ -68,6 +69,12 @@ def _verified(report: Mapping[str, Any], replies: Sequence[Mapping[str, Any]]) -
     if client.cursor != len(ids) or _canonical(report) != _canonical(expected):
         raise ValueError("cycle report differs from segment receipts")
     return expected
+
+
+def _component_cell(name: str) -> str:
+    # Quoting CSV alone does not protect spreadsheet readers from formulas.
+    # Escape the escape prefix too so that exact names can be recovered.
+    return "'" + name if name.startswith(("=", "+", "-", "@", "'", "＝", "＋", "－", "＠")) else name
 
 
 def export_gear_cycle_csv(
@@ -90,9 +97,11 @@ def export_gear_cycle_csv(
         minimum = cycle.get("minimum_positive_witness")
         columns = ("distance_state", "distance_mm", "fixed_x_mm", "fixed_y_mm", "fixed_z_mm",
                    "moving_x_mm", "moving_y_mm", "moving_z_mm", "distance_stage", "minimum_positive_witness")
+        roles = ("fixed_component", "moving_component", "peer_component") if "peer_component" in cycle else ()
+        components = [_component_cell(cycle[key]) for key in roles]
         writer.writerow(("sample_index", "travel_deg", "driver_deg", "follower_deg", "overlap_mm3",
                          "piece_count", "segment_index", "request_id", "repeat_request_id",
-                         "continuous_clearance_verified", *(columns if distances is not None else ())))
+                         "continuous_clearance_verified", *(columns if distances is not None else ()), *roles))
         segments = cycle["segments"]
         segment = 0
         for i, sample in enumerate(cycle["samples"]):
@@ -109,5 +118,5 @@ def export_gear_cycle_csv(
             writer.writerow((i, sample["angle_deg"], cycle["driver_angles_deg"][i],
                              cycle["follower_angles_deg"][i], sample["overlap_mm3"], sample["piece_count"],
                              segment, source["request_id"], segments[segment+1]["request_id"] if repeated else "",
-                             "false", *fields))
+                             "false", *fields, *components))
     return len(cycle["samples"])
