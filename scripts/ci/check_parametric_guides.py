@@ -153,7 +153,55 @@ def verify_scale(folder):
                   [[.0027 + .001 * (a - b) * t * (1 - t), .03 * t, 0] for t in (.25, .5, .75)])
 
 
+def verify_interval(folder):
+    writer, events = records(folder, "interval01",
+        "27b9e51d8d1a5ee8459ba4c33a09f4470b67f0184ad2e90d214d5df3d79c76ef", 0)
+    reader, reopened, results = transport(folder, "intervalread01",
+        "33b8393ae7c3ff6f001cc4f67971c58e5332f1a0035569ce50c545e23e787f67")
+    _, guard = records(folder, "intervalguard01",
+        "000aff78269526becec9b9c830703ac5527f692bc6cb1b6a69bbb8b99a69c61f", 0)
+    for run in (events, guard):
+        require(one(run, "business") and one(run, "unchanged") and run[-1] == {"complete": True},
+                "interval lifecycle")
+    stale, trim, update = [e["raw"] for e in events if "raw" in e]
+    for reply, reason in ((stale, "unsupported curve state"),
+                          (one(guard, "raw"), "interval edit requires a trailing 3D sketch without downstream features")):
+        validate_operation_result("document.set-curve", reply)
+        require(not reply["ok"] and not reply["attempted"] and not reply["may_have_changed"]
+                and not reply["completed"] and not reply["cleanup_errors"]
+                and reply["error"]["message"] == reason, "interval refusal")
+    require(source_hash(guard) == one(guard, "closed") ==
+            "2cf089d092cbcfb68aa6362f49ade83df4dc5ebe11a158d8496656d0a72766b6", "guide changed")
+    samples(guard, [2])
+    for reply, action, step in ((trim, "set-curve", "SetEquationParameters2"), (update, "set-variables", "总量")):
+        validate_operation_result("document." + action, reply)
+        require(reply["ok"] and reply["completed"] == [step, "ForceRebuild3"]
+                and not reply["cleanup_errors"], "interval edit")
+    key = "b5a5bb600979e8d66d0956470a2d1c4fa0199b73ed9cfe78dc9db780eeda4f78"
+    save = one(events, "saved")
+    require(save["ok"] and save["api_saved"] and save["save_errors"] == save["save_warnings"] == 0
+            and not save["document_after"]["modified"] and one(events, "closed") == key
+            and source_hash(events) == "1c08582458d99548c9267bb89cab320b5c31dedc8b5bc863be26db430ac136bf",
+            "interval save")
+    opened, checked, closed = results
+    mode = opened["open_mode"]
+    require(reader != writer and mode["actual"] == "resolved" and mode["actual_read_only"]
+            and not mode["view_only"] and not opened["document"]["modified"] and closed["closed"]
+            and one(reopened, "closed") == source_hash(reopened) == key, "interval reopen")
+    original = one(events, "before")
+    for reply, span in ((trim, 15), (update, 12), (checked, 12)):
+        frame = reply["parametric"]
+        a, b = [c for f in frame["features"] for c in f.get("equation_curves", [])]
+        require(frame["configuration"] == "P0B" and reply["diagnostics"]["healthy"] and reply["needs_rebuild"] == 0
+                and a["xyz"] == original["xyz"] and a["segment_id"] == original["segment_id"]
+                and a["parameter_range"] == [.25, .75] and 0 < a["length_m"] < original["length_m"]
+                and b["parameter_range"] == [0, 1], "interval state")
+        endpoints(a["endpoints_m"], [[span*t/1000, (1+t*t)/1000, 7*t/1000] for t in (.25, .75)])
+        endpoints(b["endpoints_m"], [[0, .002, 0], [span/1000, .003, .008]])
+
+
 def verify(folder):
+    verify_interval(folder)
     verify_scale(folder)
     verify_recovery(folder)
     runs = {}

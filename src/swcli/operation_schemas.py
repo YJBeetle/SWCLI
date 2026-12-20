@@ -684,12 +684,12 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {"max_features": _integer(minimum=1), "parametric": _boolean()},
         **_DOCUMENT_READ_CONTEXT,
     ),
-    **{op: _operation(op, fields, required=tuple(k for k in fields if k != "restore_before_feature"),
+    **{op: _operation(op, fields, required=tuple(k for k in fields if k not in ("restore_before_feature", "expected_range", "parameter_range")),
                       document_id="required",
                       expected_update_stamp="required", lease_id="required",
                       description={
                           parametric_edits.VARIABLES: "Change literal globals or one leading equation multiplier (expected_coefficient and new value) across configurations and rebuild active part. For a rolled-back part supply restore_before_feature to edit at tree end and restore the original boundary. No save.",
-                          parametric_edits.CURVE: "Edit numeric t coefficients of a single 3D equation spline and force rebuild. For a rolled-back part specify restore_before_feature to edit at tree end and restore the original boundary. No save.",
+                          parametric_edits.CURVE: "Edit numeric t coefficients or trim a free 3D equation spline within [0,1] (expected_range, parameter_range, unchanged xyz) and force rebuild. For a rolled-back part specify restore_before_feature to edit at tree end and restore the original boundary. No save.",
                           parametric_edits.ROLLBACK: "Temporarily roll to end, force rebuild, diagnose and restore the rollback bar. No save.",
                       }[op]) for op, fields in parametric_edits.FIELDS.items()},
     "document.rebuild": _operation(

@@ -8,6 +8,8 @@ ROLLBACK = "document.check-rollback"
 OPERATIONS = (VARIABLES, CURVE, ROLLBACK)
 TEXT = {"type": "string", "minLength": 1}
 XYZ = {"type": "array", "items": TEXT, "minItems": 3, "maxItems": 3}
+INTERVAL = {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1},
+            "minItems": 2, "maxItems": 2}
 CHANGE = {"type": "object", "properties": {"name": TEXT, "expected": TEXT, "value": {"type": "number"},
                                     "expected_coefficient": {"type": "number"}},
           "required": ["name", "expected", "value"], "additionalProperties": False}
@@ -17,7 +19,8 @@ FIELDS = {
                             "minItems": 1, "maxItems": 32}},
     CURVE: {"configuration": TEXT, "sketch": TEXT, "restore_before_feature": TEXT,
             "segment_id": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
-            "expected_xyz": XYZ, "xyz": XYZ},
+            "expected_xyz": XYZ, "xyz": XYZ,
+            "expected_range": INTERVAL, "parameter_range": INTERVAL},
     ROLLBACK: {"configuration": TEXT, "before_feature": TEXT},
 }
 LITERAL = re.compile(r'"([^"\r\n]+)"[ \t]*=[ \t]*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)')
@@ -106,6 +109,13 @@ def validate(operation, values):
             if change["value"] == float(match[2]) or not abs(change["value"]) <= 1e9:
                 raise ValueError("expected a changed finite variable within +/-1e9")
     elif operation == CURVE:
+        if "expected_range" in values or "parameter_range" in values:
+            old, new = values.get("expected_range"), values.get("parameter_range")
+            if not (old and new and old != new and all(0 <= a < b <= 1 for a, b in (old, new))):
+                raise ValueError("require two distinct increasing parameter ranges within [0,1]")
+            if values["xyz"] != values["expected_xyz"] or "restore_before_feature" in values:
+                raise ValueError("edit only the interval at tree end")
+            return
         if values["xyz"] == values["expected_xyz"]:
             raise ValueError("unchanged curve")
         for old, new in zip(values["expected_xyz"], values["xyz"]):

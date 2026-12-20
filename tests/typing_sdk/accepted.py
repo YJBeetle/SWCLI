@@ -188,3 +188,11 @@ def edit_multiplier(client: Client, document: str, lease: str, stamp: int) -> No
         configuration="P0B", scope="all-configurations",
         changes=[{"name": "齿高", "expected": '"齿高" = 1.2 * "模数"', "expected_coefficient": 1.2, "value": 1.25}],
         document_id=document, expected_update_stamp=stamp, lease_id=lease)
+
+
+def trim_equation(client: Client, document: str, lease: str, stamp: int) -> None:
+    xyz = ['"span"*t', '1+t^2', '7*t']
+    client.document.set_curve(
+        configuration="P0B", sketch="3D草图1", segment_id=[1, 2], expected_xyz=xyz, xyz=xyz,
+        expected_range=[0, 1], parameter_range=[.25, .75],
+        document_id=document, expected_update_stamp=stamp, lease_id=lease)

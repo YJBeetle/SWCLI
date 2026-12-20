@@ -46,12 +46,13 @@ def _verify(rows, change):
             and float(match[2]) == row["value"] == change["value"], "variable readback mismatch")
 
 
-def _curve(frame, data):
+def _curve(frame, data, *, edited=False):
     features = [f for f in frame["features"] if f["name"] == data["sketch"]]
     require(len(features) == 1 and len(features[0].get("equation_curves", [])) == 1,
             "expected one 3D equation curve")
     curve = features[0]["equation_curves"][0]
-    require(curve["segment_id"] == data["segment_id"] and curve["parameter_range"] == [0., 1.]
+    interval = data.get("parameter_range" if edited else "expected_range", [0., 1.])
+    require(curve["segment_id"] == data["segment_id"] and curve["parameter_range"] == interval
             and not curve["angle_range"] and curve["rotation_and_offsets"] == [0., 0., 0.]
             and curve["locked"] == [False, False], "unsupported curve state")
     return curve
@@ -293,7 +294,7 @@ def _verify_direct_links(before, after, changes, derived=None):
         for feature in before["features"]:
             for curve in feature.get("equation_curves", []):
                 bends = [i for i, expr in enumerate(curve["xyz"]) if quadratic.fullmatch(expr)]
-                if ((linear not in curve["xyz"] and not bends) or curve["parameter_range"] != [0., 1.]
+                if ((linear not in curve["xyz"] and not bends) or (bends and curve["parameter_range"] != [0., 1.])
                         or curve["rotation_and_offsets"] != [0., 0., 0.] or curve["angle_range"]):
                     continue
                 matches = [item for f in after["features"] if f["name"] == feature["name"]
@@ -304,6 +305,16 @@ def _verify_direct_links(before, after, changes, derived=None):
                 require(all(updated[k] == curve[k] for k in
                             ("parameter_range", "rotation_and_offsets", "angle_range")),
                         "dependent curve parameters changed")
+                if curve["parameter_range"] != [0., 1.]:
+                    lo, hi = curve["parameter_range"]
+                    if 0 <= lo < hi <= 1:
+                        for axis, expr in enumerate(curve["xyz"]):
+                            if expr == linear:
+                                for index, t in enumerate((lo, hi)):
+                                    require(abs(curve["endpoints_m"][index][axis] - prior*t/1000) <= 1e-9
+                                            and abs(updated["endpoints_m"][index][axis] - target*t/1000) <= 1e-9,
+                                            "dependent interval endpoint differs")
+                    continue
                 for axis in bends:
                     # The endpoints are invariant. The native domain is not
                     # necessarily equation t, so do not assume a fixed ratio.
@@ -346,10 +357,53 @@ def _free_endpoints(sketch, curve):
         matched.add(hits[0])
 
 
+def _range_points(curve, rows, interval):
+    """Evaluate supported millimetre coordinates at equation t, not spline u."""
+    axes = []
+    for expr in curve["xyz"]:
+        variable = re.fullmatch(r'"([^"]+)"\*t', expr)
+        linear = re.fullmatch(r"(-?[0-9]+(?:\.[0-9]+)?)\*t", expr)
+        quadratic = re.fullmatch(r"(?:(-?[0-9]+(?:\.[0-9]+)?)\+)?t\^2", expr)
+        if variable:
+            slope = _row(rows, variable[1])["value"]
+            axes.append([slope * t for t in interval])
+        elif linear:
+            axes.append([float(linear[1]) * t for t in interval])
+        elif quadratic:
+            axes.append([float(quadratic[1] or 0) + t*t for t in interval])
+        else:
+            raise ValueError("unsupported equation for interval edit")
+    points = [[value / 1000 for value in point] for point in zip(*axes)]
+    require(all(math.isfinite(v) for p in points for v in p) and math.dist(*points) > 1e-9,
+            "unusable equation interval")
+    return points
+
+
+def _check_range(curve, rows, interval):
+    expected = _range_points(curve, rows, interval)
+    require(len(curve["endpoints_m"]) == 2 and all(math.dist(p, q) <= 1e-9 for p, q in
+            zip(expected, curve["endpoints_m"])), "equation interval endpoints differ")
+
+
+def _range_preflight(before, data, old):
+    # A guide shortened away from its section can leave a nominally healthy loft.
+    features = before["features"]
+    index = next(i for i, f in enumerate(features) if f["name"] == data["sketch"])
+    require(all(f["kind"] == "3DProfileFeature" for f in features[index:]),
+            "interval edit requires a trailing 3D sketch without downstream features")
+    _check_range(old, before["equations"], data["expected_range"])
+    target = _range_points(old, before["equations"], data["parameter_range"])
+    for i, (a, b) in enumerate(zip(data["expected_range"], data["parameter_range"])):
+        if a != b:
+            require(math.dist(old["endpoints_m"][i], target[i]) > 2e-9, "interval change too small")
+
+
 def _set_curve(doc, data, before, guard, result):
     import pythoncom
     old = _curve(before, data)
     require(old["xyz"] == data["expected_xyz"], "curve expression changed")
+    if "parameter_range" in data:
+        _range_preflight(before, data, old)
     feature = doc.FeatureByName(data["sketch"])
     sketch = read(feature, "GetSpecificFeature2")
     manager = read(doc, "SketchManager")
@@ -375,7 +429,7 @@ def _set_curve(doc, data, before, guard, result):
         require(segment.Select4(False, _null_dispatch()) is True, "curve selection failed")
         spline = segment._oleobj_.QueryInterface(
             pythoncom.MakeIID("{83A33DCB-27C5-11CE-BFD4-00400513BB57}"), pythoncom.IID_IDispatch)
-        args = (*data["xyz"], 0., 1., False, 0., 0., 0., False, False)
+        args = (*data["xyz"], *data.get("parameter_range", [0., 1.]), False, 0., 0., 0., False, False)
         signature = tuple((t, 1) for t in (8, 8, 8, 5, 5, 11, 5, 5, 5, 11, 11))
         require(read(manager, "ActiveSketch")._oleobj_ == sketch._oleobj_
                 and read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 1,
@@ -401,8 +455,12 @@ def _set_curve(doc, data, before, guard, result):
 
 
 def _verify_curve(before, after, data):
-    old, new = _curve(before, data), _curve(after, data)
+    old, new = _curve(before, data), _curve(after, data, edited=True)
     require(new["xyz"] == data["xyz"] and new["length_m"] > 0, "curve readback mismatch")
+    if "parameter_range" in data:
+        require(before["equations"] == after["equations"], "interval edit changed equations")
+        _check_range(new, after["equations"], data["parameter_range"])
+        return
     for i, (a, b) in enumerate(zip(old["xyz"], new["xyz"])):
         if a != b:
             start, end = (p[i] for p in new["endpoints_m"])

@@ -17,6 +17,7 @@ FACTOR = dict(name="齿高", expected='"齿高" = 1.2 * "模数"', expected_coef
 FACTOR_PLAN = dict(VARS, changes=[FACTOR])
 PLAN = dict(configuration="A", sketch="草图", segment_id=[1, 2],
             expected_xyz=['"宽"*t', 't^2', '3*t'], xyz=['"宽"*t', 't^2', '7*t'])
+INTERVAL = dict(PLAN, xyz=PLAN["expected_xyz"], expected_range=[0, 1], parameter_range=[.25, .75])
 ROLL = dict(configuration="A", before_feature="草图")
 
 
@@ -53,7 +54,7 @@ class ParametricEdits(unittest.TestCase):
     def test_context_and_routes(self):
         parser = build_parser()
         for op, plan in [(VARIABLES, VARS), (VARIABLES, FACTOR_PLAN), (VARIABLES, dict(VARS, restore_before_feature="草图")),
-                         (CURVE, PLAN), (CURVE, dict(PLAN, restore_before_feature="草图")),
+                         (CURVE, PLAN), (CURVE, INTERVAL), (CURVE, dict(PLAN, restore_before_feature="草图")),
                          (ROLLBACK, ROLL)]:
             with self.subTest(op=op):
                 validate_operation_request(op, plan, **CTX)
@@ -130,6 +131,50 @@ class ParametricEdits(unittest.TestCase):
                      dict(VARS, scope="current")]:
             with self.assertRaises(ValueError):
                 validate_operation_request(VARIABLES, plan, **CTX)
+
+    def test_interval_contract(self):
+        with patch("swcli.mcp.call_daemon", return_value={"success": True, "result": {}}) as send:
+            DaemonBridge(session_id="p0").call("execute", dict(operation=CURVE, parameters=INTERVAL, **CTX))
+            self.assertEqual(send.call_args.args, (CURVE, INTERVAL))
+        for key in ("expected_range", "parameter_range"):
+            for value in ([0, 0], [.5, .25], [-1, 1], [0, 2], [0], [False, 1], None):
+                with self.assertRaises(ValueError):
+                    validate_operation_request(CURVE, dict(INTERVAL, **{key: value}), **CTX)
+            incomplete = INTERVAL.copy()
+            del incomplete[key]
+            with self.assertRaises(ValueError):
+                validate_operation_request(CURVE, incomplete, **CTX)
+        for kwargs in (dict(restore_before_feature="草图"), dict(xyz=PLAN["xyz"]), dict(parameter_range=[0, 1])):
+            with self.assertRaises(ValueError):
+                validate_operation_request(CURVE, dict(INTERVAL, **kwargs), **CTX)
+
+    def test_interval_geometry(self):
+        def frame(lo, hi, width=16):
+            curve = dict(segment_id=[1, 2], xyz=INTERVAL["xyz"], parameter_range=[lo, hi],
+                         rotation_and_offsets=[0, 0, 0], locked=[False, False], angle_range=False,
+                         endpoints_m=[[width*t/1000, t*t/1000, .003*t] for t in (lo, hi)], length_m=.01)
+            return dict(features=[dict(name="草图", kind="3DProfileFeature", equation_curves=[curve])],
+                        equations=[dict(expression=CHANGE["expected"], value=width, global_variable=True,
+                                        configuration_option=2)])
+        before, after = frame(0, 1), frame(.25, .75)
+        old = edits._curve(before, INTERVAL)
+        edits._range_preflight(before, INTERVAL, old)
+        edits._verify_curve(before, after, INTERVAL)
+        edits._verify_curve(after, before, dict(INTERVAL, expected_range=[.25, .75], parameter_range=[0, 1]))
+        edits._verify_direct_links(after, frame(.25, .75, 20), [CHANGE])
+        with self.assertRaises(ValueError):
+            edits._verify_direct_links(after, after, [CHANGE])
+        with self.assertRaises(ValueError):
+            edits._verify_curve(before, before, INTERVAL)
+        after["features"][0]["equation_curves"][0]["endpoints_m"][0][1] += .001
+        with self.assertRaises(ValueError):
+            edits._verify_curve(before, after, INTERVAL)
+        before["features"].append(dict(kind="BlendCut"))
+        with self.assertRaisesRegex(ValueError, "downstream"):
+            edits._range_preflight(before, INTERVAL, old)
+        for expr in ("sin(t)", '"missing"*t', "3*t+1"):
+            with self.assertRaises(ValueError):
+                edits._range_points(dict(xyz=[expr, "0*t", "1*t"]), [], [0, 1])
 
     def test_bad_curve_plans(self):
         for change in [dict(segment_id=[1]), dict(segment_id=[False, 2]), dict(xyz=PLAN["expected_xyz"]),

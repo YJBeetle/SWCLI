@@ -2641,6 +2641,8 @@ class _DocumentSetCurveParametersRequired(TypedDict):
 
 class DocumentSetCurveParameters(_DocumentSetCurveParametersRequired, total=False):
     restore_before_feature: str
+    expected_range: List[float]
+    parameter_range: List[float]
 
 
 class _DocumentSetCurveResultRequired(TypedDict):
