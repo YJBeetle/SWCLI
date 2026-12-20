@@ -4,6 +4,8 @@
 
 ## v0.5.0 · 装配运动分析
 
+[轴向偏置对照](verification/gear-offsets.md) 在三个偏置完成 57 个姿态的原生实测。[整周期 CSV](verification/gear-cycle-csv.md) 支持离线核对分段回执。[倒角后改孔距](verification/flange-repitch-sdk.md) 与[圆盘保护区](verification/disk-protected-sdk.md) 通过公开 SDK 验证。[十二次曲线变量联动](verification/guide-twelfth-variable.md) 已在私有探针完成保存重开，公开写入仍关闭。
+
 [整周期进度](verification/gear-cycle.md) 已支持按段保留验证结果。[近接触边界](verification/gear-boundary.md) 深度 8 通过，深度 10 仍拒绝。[法兰截面](verification/flange-sections-sdk.md) 108 点原生通过。另完成[两轮保护区比较](verification/mesh-protected-samples.md)、[引导线回执复核](verification/guide-twelfth-sdk-replay.md)及[三入口模拟传输](verification/parametric-flange-transports.md)。
 
 [四次到十二次引导线](verification/guide-twelfth-public.md)与[联动法兰倒角](verification/flange-chamfer-public.md)均已通过限定样件的公开 SDK 写入、保存和独立重开。[干涉边界](verification/adaptive-gear-public.md)深度 6 通过，深度 10 返回原生矛盾，保持拒绝并报告角度。

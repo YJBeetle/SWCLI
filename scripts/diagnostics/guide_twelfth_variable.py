@@ -84,6 +84,14 @@ def _pattern(doc, rows, baseline=None):
                 require(abs(shift-(new-old)) < 2e-5, "radial shift mismatch")
 
 
+def _same_document(app, previous, current):
+    if previous is current:
+        return True
+    # Registry sync can refresh a wrapper without changing the native document.
+    pair = (app.IsSame(previous, current), app.IsSame(current, previous))
+    return all(type(v) is int and v == 1 for v in pair)
+
+
 def _guard(app, doc, pid, path, configuration, context=None):
     require(type(pid) is int and pid > 0 and read(app, "GetProcessID") == pid
             and read(app, "Visible") is False and read(app, "GetDocumentCount") == 1,
@@ -98,7 +106,7 @@ def _guard(app, doc, pid, path, configuration, context=None):
     if context is not None:
         registry, entry = context.documents, context.entry
         require(registry.resolve(context.document_id, session_id=context.session_id) is entry
-                and entry.document is doc and registry.is_active(entry) and registry.require_lease(
+                and _same_document(app, doc, entry.document) and registry.is_active(entry) and registry.require_lease(
                     entry, session_id=context.session_id, lease_id=context.lease_id) is not None,
                 "document identity or lease changed")
     state = host.state(doc)
@@ -227,6 +235,12 @@ def run(context, *, source, copy, pid, configuration, sketch, segment_id):
     return result
 
 
+def _saved_equations(rows):
+    row, = rows
+    require(row["expression"] in ('"bulge" = 1.5', '"bulge"= 1.5'), "unexpected saved expression")
+    return dict(row, expression='"bulge"= 1.5')
+
+
 def verify(app, doc, *, pid, copy, configuration, sketch, reference, saved_sha256):
     result = _report(pid)
     try:
@@ -245,7 +259,8 @@ def verify(app, doc, *, pid, copy, configuration, sketch, reference, saved_sha25
         result["stage"] = "reopen"
         after = result["after"] = {}
         _observe(app, doc, guard, sketch, after, reference["baseline_m"])
-        require(all(reference[k] == after[k] for k in ("tree", "ids", "circles", "equations"))
+        require(all(reference[k] == after[k] for k in ("tree", "ids", "circles"))
+                and _saved_equations(reference["equations"]) == _saved_equations(after["equations"])
                 and all(reference["curve"][k] == after["curve"][k] for k in
                         ("xyz", "parameter_range", "locked", "segment_id", "angle_range", "rotation_and_offsets"))
                 and abs(reference["curve"]["length_m"]-after["curve"]["length_m"]) <= 1e-9,

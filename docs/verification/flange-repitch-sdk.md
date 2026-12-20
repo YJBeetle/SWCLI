@@ -16,4 +16,4 @@ source 为原件绝对路径。path 为尚不存在的 SLDPRT 绝对路径，写
 2. 核对四步进度、新戳和新孔心引用。写前、写后及独立只读重开分别检查单实体、原轴台和沉孔、正交横孔、安装孔和倒角。重复八方位 88 个截面查询及 20 个孔系净距查询，安装孔坐标跟随孔距。移动等径贯穿孔的体积差须小于 0.0001 mm³。
 3. 核对源件和副本文件摘要后只保存一次。使用 document_after 核实保存后已清除修改标记。关闭后再次核对摘要，读回阶段重新发现草图和孔心，禁止复用旧句柄。首错停止，超时不重试，不自动丢弃或保存部分结果。
 
-离线命令为 `PYTHONPATH=src:tests python -m unittest test_flange_repitch_sdk test_flange_sections_sdk test_flanged_hub_sdk test_disk_grid_sdk test_hub_pitch_reopen_sdk`。本轮新增场景尚待原生验证。
+离线命令为 `PYTHONPATH=src:tests python -m unittest test_flange_repitch_sdk test_flange_sections_sdk test_flanged_hub_sdk test_disk_grid_sdk test_hub_pitch_reopen_sdk`。Windows 公开 SDK 改距、保存和独立新进程只读重开均通过。保存件 SHA256 为 9b067abb66eba1a12e09b5fb5365222200645f7900dc94876e43746f4c9228aa，源件不变。

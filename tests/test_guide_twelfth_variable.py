@@ -95,6 +95,23 @@ class Variable(unittest.TestCase):
         self.assertIn("distance", result["error"]["message"])
         self.assertTrue(result["may_have_changed"])
 
+    def test_refreshed_document_proxy(self):
+        from unittest.mock import Mock
+        for values in ((1, 1), (0, 1), (1, 2), (True, 1)):
+            app = Mock()
+            app.IsSame.side_effect = values
+            self.assertIs(probe._same_document(app, object(), object()), all(
+                type(x) is int and x == 1 for x in values))
+
+    def test_only_observed_saved_spellings(self):
+        row = dict(expression='"bulge" = 1.5', configuration_option=2)
+        saved = dict(row, expression='"bulge"= 1.5')
+        self.assertEqual(probe._saved_equations([row]), saved)
+        self.assertNotEqual(probe._saved_equations([dict(row, configuration_option=1)]), saved)
+        for expr in ('"bulge"= 1.50', '"bulge"= 1+0.5', '"bul ge"= 1.5'):
+            with self.assertRaises(ValueError):
+                probe._saved_equations([dict(row, expression=expr)])
+
     def test_bad_lease(self):
         self.ring.context.documents.require_lease.return_value = None
         self.assertFalse(self.write()["attempted"])
