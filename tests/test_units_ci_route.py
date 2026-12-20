@@ -89,4 +89,5 @@ class IntegratedUnitsWorkflowTests(unittest.TestCase):
             if step.get('id') in ('native_tests','property_fixtures'):
                 self.assertEqual(step['if'],"${{ needs.native-profile.outputs.profile == 'full' }}")
         self.assertEqual(job['concurrency']['cancel-in-progress'],'false')
-        self.assertEqual(job['concurrency']['queue'], 'max')
+        self.assertNotIn('queue', job['concurrency'])
+        self.assertTrue(job['concurrency']['group'].endswith("|| 'swcli-hosted-windows-solidworks' }}"))
