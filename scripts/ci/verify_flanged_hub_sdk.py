@@ -32,8 +32,11 @@ def expected_volume(diameter):
     return section*math.pi - 2*radial_loss()
 
 
-def check_faces(rows, pitch, diameter):
+def check_faces(rows, pitch, diameter, *, chamfered=False):
     areas = {0: 225-9-diameter**2, 3: 9-2.25, 6: 225-16-diameter**2, 14: 9-2.25, 16: 16-9}
+    if chamfered:
+        areas[6] -= 15**2 - 13**2
+    rim_height = 4 if chamfered else 6
     planes = dict.fromkeys(areas, 0.)
     mounts = dict.fromkeys(disk.centers(pitch), 0.)
     coaxial = [1.5, 3, 3, 4]
@@ -72,7 +75,7 @@ def check_faces(rows, pitch, diameter):
             point, = [p for p in mounts if math.dist(p, [x, y]) < 1e-6]
             require(abs(2*r-diameter) < 1e-6 and shape["face_normal_opposes_surface"], "mount diameter")
             mounts[point] += area
-    require(not coaxial and cross == [2, 2] and abs(rim-180*math.pi) < 1e-4, "missing hub wall")
+    require(not coaxial and cross == [2, 2] and abs(rim-30*rim_height*math.pi) < 1e-4, "missing hub wall")
     require(all(abs(a-areas[z]*math.pi) < 1e-4 for z, a in planes.items()), "end or shoulder area")
     require(all(abs(a-6*math.pi*diameter) < 1e-4 for a in mounts.values()), "short mounting bore")
 
