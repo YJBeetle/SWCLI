@@ -1,4 +1,18 @@
-# F17：圆角 2→3 mm 单次编辑候选
+# F17 单边圆角半径编辑
+
+## 开发版验证范围
+
+在 5a610e85 基础上扩展目标半径。每个样件从 2 mm 开始，只能编辑一次。写入值按毫米转米，提交前只接受旧值或本次目标值。提交后重新获取定义，核对请求半径、几何半径、体积及面积。其他合法目标值也不能替代本次请求。
+
+Windows 33.5.0 的宿主操作入口分别创建三个独立样件，保存基准、修改、重建并显式保存。新进程以 resolved、只读、非 view-only 打开同字节副本。三个样件均有 7 面、15 边、10 点，邻接与 6 处相切采样通过。观察前后更新戳不变，文档保持干净，原件和副本哈希未变。
+
+| 目标 mm | 重开体积 mm³ | 重开面积 mm² |
+|---:|---:|---:|
+| 1.5 | 11995.171459 | 3792.596237 |
+| 2.5 | 11986.587385 | 3786.587385 |
+| 3 | 11980.685835 | 3783.261057 |
+
+写入及重开进程均自然退出 0。原始归档 SHA-256 分别为 `1e34eac02e1e2694860d5cccedf74bac8c006f43682359f58364facb047e53c1` 和 `6d1a4c9a81b041180d8df0b27663c8371b80a4520c5139db25f65962d1c3a9d2`。三入口参数转发经便携测试覆盖。尚未验证各入口原生传输和跨进程原边身份，保留 `native_acceptance=false`。
 
 ## 2026-12-15 F17 提交后复核
 
@@ -8,7 +22,7 @@
 
 
 
-状态：**已实现可执行产品候选，Windows 原生校准/验收未执行，不可据此合入或发版。**
+### 初版候选记录（历史）
 基线 `bfa9cc751798550769ff2d7ce00f8577a193b92a`，候选分支 `codex/astra-f17-1214`。本次由一个独立对话直接开发，不使用子代理；Codex 负责原生调度、独立复核、整合及唯一清理。本功能不增加插入菜单创建项计数。
 
 ## 实际入口
@@ -25,14 +39,14 @@ Python SDK 使用 `client.feature.set_fillet_radius(feature_id=..., radius_mm=3,
 3. **保持同一 daemon、创建会话及同一有效租约**，显式保存 2 mm 基准，再读取当前更新戳。操作要求 clean、可写、活动、单配置、单实体、无选择、无活动命令和草图编辑。
 4. 调用上述编辑一次。成功后显式保存。旧边/面短句柄已退役，必须重新发现。
 
-几何同形的外来 Fillet、`feature.list` 重新发现的对象、关闭重开/新进程对象不能获得写授权；不从名字、坐标、体积或请求 JSON 恢复票据。只允许生成时的特征树及准确圆角身份。零/负/bool/非有限/错误单位以及 2、30 或其他非 3 mm 目标在请求层拒绝；此限制不是一般几何半径范围。
+几何同形的外来 Fillet、`feature.list` 重新发现的对象、关闭重开/新进程对象不能获得写授权；不从名字、坐标、体积或请求 JSON 恢复票据。只允许生成时的特征树及准确圆角身份。零/负/bool/非有限/错误单位以及 2、30 或其他不在允许集合内的目标在请求层拒绝；此限制不是一般几何半径范围。
 
 ## 实现与未知行为边界
 
 - 独立模块：`fillet_radius_contract.py`、`daemon/fillet_radius_edits.py`、`hosts/windows_fillet_radius_edit.py`、`hosts/windows_fillet_geometry.py`。公共文件仅增加注册、一个文档私有绑定字段、CLI 路由及生成 SDK。
 - 候选平台限定 native Windows 33.5.0，不外推 Wine、其他版本或 Windows ARM64 原生 Python。版本匹配**不代表 F17 已校准**。
 - 完整读取 `Type`、profile、asymmetric/multiple/constant-width/curvature/partial/propagation 和 edge/face/loop/feature/hold-line/setback 数量。缺字段、整数冒充 BOOL、BOOL 冒充整数、未支持枚举全部拒绝，不默认 False。
-- `GetDefinition → AccessSelections → 完整定义与原边/支撑身份 → 最后上下文/租约检查 → 消耗票据 → DefaultRadius=.003 → 回读 → 一次 ModifyDefinition → 一次 EditRebuild3 → 全树 GetErrorCode2 → 独立定义/几何后验`。
+- `GetDefinition → AccessSelections → 完整定义与原边/支撑身份 → 最后上下文/租约检查 → 消耗票据 → DefaultRadius=radius_mm/1000 → 回读 → 一次 ModifyDefinition → 一次 EditRebuild3 → 全树 GetErrorCode2 → 独立定义/几何后验`。
 - AccessSelections 的回滚过程中若更新戳改变，当前实现**写前拒绝**，不猜测或归一化戳。这是必须原生校准的行为，不为让测试通过而放宽。
 - 成功 commit 后不释放旧 data；独立后验访问用新 GetDefinition 并释放。未 commit 且确认获得的访问释放一次。AccessSelections False/非 BOOL/异常和失败/异常 commit 的访问所有权未知，不猜测释放、不强制重建修复；保留 `rollback_restored=null`、可能影响及消费票据。
 - setter 前即标记可能写入并消费票据。setter、commit、后验或清理失败均保留首错与部分特征；清理错误独立列出。没有自动回滚、修复 missing references、重放、删除特征或隐式保存。

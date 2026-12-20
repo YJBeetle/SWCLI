@@ -3604,7 +3604,7 @@ class _FeatureSetFilletRadiusResultRequired(TypedDict):
     ok: bool
     action: Literal['feature.set-fillet-radius']
     feature_id: str
-    radius_mm: Literal[3]
+    radius_mm: float
     native_acceptance: Literal[False]
     mutation: FeatureSetFilletRadiusResultMutation
     ticket_consumed: bool

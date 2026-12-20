@@ -1026,6 +1026,7 @@ the change, and rediscover face and edge handles after a write attempt.
 
 `feature set-fillet-radius FEATURE_ID --radius-mm 3 --document DOCUMENT_ID
 --if-update-stamp STAMP --lease LEASE_ID` edits a generated 2 mm fillet once.
+Choose exactly 1.5, 2.5 or 3 mm as the target.
 Use `client.feature.set_fillet_radius(...)` or MCP `execute` with operation
 `feature.set-fillet-radius` and identical explicit context. Native Windows
 33.5.0 candidate only; **Windows acceptance is pending**.

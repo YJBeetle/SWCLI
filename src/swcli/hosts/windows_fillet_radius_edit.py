@@ -1,4 +1,4 @@
-"""Candidate one-shot 2 -> 3 mm fillet edit; no repair/retry/save/activation.
+"""Candidate one-shot 2 mm source fillet edit; no repair/retry/save/activation.
 
 Native BOOLs, modes, references and geometry are strict. An uncertain selection
 access or commit is not cleaned up speculatively and permanently burns authority.
@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 import sys
 
-from ..fillet_radius_contract import MUTATION_KEYS, close, vector
+from ..fillet_radius_contract import MUTATION_KEYS, TARGET_RADII_MM, close, vector
 from ..windows_tray import is_wine
 from .native_trace import native_call
 from .windows import _com_value
@@ -91,9 +91,9 @@ def _radius_accessors(data):
     def get():
         return dispatch.InvokeTypes(2, 0, pythoncom.DISPATCH_PROPERTYGET, (pythoncom.VT_R8, 0), ())
 
-    def put():
+    def put(metres):
         return dispatch.InvokeTypes(2, 0, pythoncom.DISPATCH_PROPERTYPUT, (pythoncom.VT_VOID, 0),
-                                    ((pythoncom.VT_R8, 1),), .003)
+                                    ((pythoncom.VT_R8, 1),), metres)
     return get, put
 
 
@@ -193,7 +193,8 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
                   rollback_restored=True, cleanup_errors=[], native_acceptance=False)
     before = None
     try:
-        require(type(radius_mm) in (int, float) and radius_mm == 3, "only a 3 mm target is supported", "UnsupportedFilletEditRadius")
+        require(type(radius_mm) in (int, float) and radius_mm in TARGET_RADII_MM,
+                "expected a 1.5, 2.5 or 3 mm target", "UnsupportedFilletEditRadius")
         require(supported_host(app), "candidate requires native Windows SOLIDWORKS 33.5.0", "UnsupportedFilletEditHost")
         require(isinstance(binding, FilletEditBinding) and not binding.consumed,
                 "unconsumed generated fillet authority required", "FilletEditSourceMismatch")
@@ -242,14 +243,15 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
             consume()
             result["ticket_consumed"] = True
             result["mutation"]["setter_attempted"] = True
-            require(call("set.DefaultRadius", put_radius) is None,
+            target_m = radius_mm / 1000
+            require(call("set.DefaultRadius", lambda: put_radius(target_m)) is None,
                     "unexpected typed radius setter result", "FilletEditDefinitionMismatch")
             staged = call("DefaultRadius.after-set", get_radius)
             # SW 33.5 can expose the pre-commit value until ModifyDefinition.
             # Neither allowed observation establishes the committed radius.
-            require(type(staged) is float and staged in (.002, .003),
+            require(type(staged) is float and staged in (.002, target_m),
                     "unknown radius immediately after setter", "FilletEditDefinitionMismatch")
-            definition(app, document, data, 2 if staged == .002 else 3, binding)
+            definition(app, document, data, 2 if staged == .002 else radius_mm, binding)
             guard(live)
             result["mutation"]["commit_attempted"] = True
             returned = call("ModifyDefinition", lambda: feature.ModifyDefinition(data, document, _null_dispatch()))
@@ -267,11 +269,11 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
         restored = dict(rebuilt, update_stamp=rebuilt["update_stamp"] + 2)
         with access(feature, document, result, guard=lambda: guard(rebuilt)) as data:
             guard(observing)
-            observed = definition(app, document, data, 3, binding)
+            observed = definition(app, document, data, radius_mm, binding)
             guard(observing)
         guard(restored)
         require(not result["cleanup_errors"], "postflight selection release failed", "FilletEditRestorationFailed")
-        geometry = observe_fillet_geometry(app, document, 3)
+        geometry = observe_fillet_geometry(app, document, radius_mm)
         guard(restored)
         result["after"] = dict(definition=observed, geometry=geometry)
     finally:

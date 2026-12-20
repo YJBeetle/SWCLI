@@ -3,9 +3,9 @@ import math
 
 OPERATION = "feature.set-fillet-radius"
 SOURCE_RADIUS_MM = 2.0
-TARGET_RADIUS_MM = 3.0
+TARGET_RADII_MM = (1.5, 2.5, 3.0)
 DESCRIPTION = (
-    "Candidate: edit once the generated single-edge 2 mm circular fillet to 3 mm. "
+    "Candidate: edit once the generated single-edge 2 mm circular fillet to 1.5, 2.5 or 3 mm. "
     "Requires the creation session/lease, exact native identities, a clean active "
     "40 x 30 x 10 mm part and complete geometry checks. Native Windows 33.5.0 only; "
     "Windows acceptance pending. No retry, save, target repair or general radius editing."
@@ -73,7 +73,7 @@ GEOMETRY_SCHEMA = _object({
 OBSERVATION_SCHEMA = _object({"definition": DEFINITION_SCHEMA, "geometry": GEOMETRY_SCHEMA})
 RESULT_FIELDS = {
     "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"},
-    "radius_mm": {"type": "number", "const": 3},
+    "radius_mm": {"type": "number", "enum": list(TARGET_RADII_MM)},
     "native_acceptance": {"const": False},
     "mutation": _object({key: {"type": "boolean"} for key in MUTATION_KEYS}),
     "ticket_consumed": {"type": "boolean"},
@@ -105,7 +105,7 @@ def validate_result(result):
     if result["cleanup_errors"] and not m["may_have_changed"]:
         raise ValueError("fillet cleanup failure cannot claim no possible change")
     if result["ok"]:
-        for key, radius in (("before", 2), ("after", 3)):
+        for key, radius in (("before", SOURCE_RADIUS_MM), ("after", result["radius_mm"])):
             observation = result[key]
             geometry = observation["geometry"]
             if not (close(observation["definition"]["radius_mm"], radius, 1e-9)

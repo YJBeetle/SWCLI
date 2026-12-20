@@ -4,6 +4,8 @@
 
 ## v0.4.0 · 已有零件编辑需求
 
+基于 5a610e85 扩展[单边圆角](design/fillet-radius-edit.md)至 1.5、2.5、3 mm。三个独立的 2 mm 样件均经 Windows 宿主单次编辑、显式保存、新进程只读重开及完整几何复核。跨进程原边身份和新目标三入口原生验证仍待补。
+
 基于 e1e7cdce 的 [entity.compare-samples 逐对报告](verification/mixed-contours.md#等体积移槽与逐面偏差) 实测等体积移槽。两侧壁分别偏移 0.1 mm，槽底三个采样点重合。原生运行后统一了汇总值的浮点校验，原始记录经最终代码重放通过。
 
 基于 76d3bf0b 的[变量预览后显式重放](verification/variable-preview.md#在同一隔离文件上显式重放计划)已验证体积变化、旧戳及变量冲突拒绝。历史试验仅对隔离件调用普通改参接口。

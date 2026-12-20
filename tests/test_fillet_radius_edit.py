@@ -73,7 +73,7 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.addCleanup(stack.close)
         stack.enter_context(patch.object(edit, "_null_dispatch", return_value=None))
         self.typed = stack.enter_context(patch.object(edit, "_radius_accessors",
-            side_effect=lambda data: (lambda: data.DefaultRadius, lambda: setattr(data, "DefaultRadius", .003))))
+            side_effect=lambda data: (lambda: data.DefaultRadius, lambda metres: setattr(data, "DefaultRadius", metres))))
         self.host = stack.enter_context(patch.object(edit, "supported_host", return_value=True))
         stack.enter_context(patch.object(edit, "_list_features", return_value=[self.feature]))
         stack.enter_context(patch.object(edit, "_single_body", return_value=self.body))
@@ -117,6 +117,21 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.assertTrue(all(self.result["mutation"].values()))
         self.assertEqual(self.result["after"]["geometry"], geometry(3))
         validate_operation_result(OPERATION, self.receipt())
+
+    def test_fractional_targets_are_bound_to_the_committed_geometry(self):
+        for radius in (1.5, 2.5):
+            with self.subTest(radius=radius):
+                case = FilletRadiusTransactionTests()
+                self.addCleanup(case.doCleanups)
+                case.setUp()
+                validate_operation_request(OPERATION, dict(PARAMS, radius_mm=radius), **CONTEXT)
+                case.run_edit(radius_mm=radius)
+                case.feature.ModifyDefinition.assert_called_once()
+                self.assertEqual(case.data.setter_calls, 1)
+                self.assertEqual(case.result["after"]["geometry"], geometry(radius))
+                validate_operation_result(OPERATION, dict(case.receipt(), radius_mm=radius))
+                with self.assertRaises(OperationResultInvalid):
+                    validate_operation_result(OPERATION, case.receipt())
 
     def test_rollback_must_advance_exactly_one_stamp_before_setter(self):
         normal = self.state.side_effect
@@ -261,7 +276,7 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.data.ReleaseSelectionAccess.assert_called_once()
 
     def test_unknown_staged_radius_never_commits(self):
-        for value in (None, True, .00201, .004, float("nan")):
+        for value in (None, True, .0015, .0025, .00201, .004, float("nan")):
             with self.subTest(value=value):
                 case = FilletRadiusTransactionTests()
                 self.addCleanup(case.doCleanups)
@@ -334,21 +349,26 @@ class FilletRadiusTransactionTests(unittest.TestCase):
 
 class FilletRadiusPublicTests(unittest.TestCase):
     def test_cli_sdk_and_mcp_forward_same_operation_and_context(self):
-        args = build_parser().parse_args(["feature", "set-fillet-radius", PARAMS["feature_id"], "--radius-mm", "3",
+        for radius in (1.5, 2.5, 3):
+            with self.subTest(radius=radius):
+                self.check_routes(dict(PARAMS, radius_mm=radius))
+
+    def check_routes(self, params):
+        args = build_parser().parse_args(["feature", "set-fillet-radius", params["feature_id"], "--radius-mm", str(params["radius_mm"]),
                                         "--document", CONTEXT["document_id"], "--if-update-stamp", "12",
                                         "--lease", CONTEXT["lease_id"], "--json"])
-        self.assertEqual(_typed_operation(args), (OPERATION, PARAMS, True, *CONTEXT.values()))
-        validate_operation_request(OPERATION, PARAMS, **CONTEXT)
+        self.assertEqual(_typed_operation(args), (OPERATION, params, True, *CONTEXT.values()))
+        validate_operation_request(OPERATION, params, **CONTEXT)
         client = Mock()
-        FeatureOperations(client).set_fillet_radius(**PARAMS, **CONTEXT)
-        client._execute.assert_called_once_with(OPERATION, PARAMS, request_id=None, **CONTEXT)
+        FeatureOperations(client).set_fillet_radius(**params, **CONTEXT)
+        client._execute.assert_called_once_with(OPERATION, params, request_id=None, **CONTEXT)
         from swcli.mcp import DaemonBridge
         with patch("swcli.mcp.DaemonManager") as manager, patch("swcli.mcp.call_daemon") as transport:
             transport.return_value = dict(api_version=PROTOCOL_VERSION, request_id="f17", success=True,
                                           duration_ms=0, result={"ok": True})
             bridge = DaemonBridge(session_id="f17")
-            self.assertTrue(bridge.call("execute", dict(operation=OPERATION, parameters=PARAMS, **CONTEXT))["success"])
-            self.assertEqual(transport.call_args.args, (OPERATION, PARAMS))
+            self.assertTrue(bridge.call("execute", dict(operation=OPERATION, parameters=params, **CONTEXT))["success"])
+            self.assertEqual(transport.call_args.args, (OPERATION, params))
             for key, value in CONTEXT.items():
                 self.assertEqual(transport.call_args.kwargs[key], value)
             manager.return_value.start.assert_not_called()
@@ -398,9 +418,9 @@ class TypedRadiusTests(unittest.TestCase):
         with patch.dict("sys.modules", pythoncom=com):
             get, put = edit._radius_accessors(obj)
             self.assertEqual(get(), .002)
-            self.assertIsNone(put())
+            self.assertIsNone(put(.0015))
             self.assertEqual(get(), .002)
         obj._oleobj_.QueryInterface.assert_called_once_with("fillet", "dispatch")
         self.assertEqual(dispatch.InvokeTypes.call_count, 3)
         self.assertEqual(dispatch.InvokeTypes.call_args_list[1].args,
-                         (2, 0, 4, (24, 0), ((5, 1),), .003))
+                         (2, 0, 4, (24, 0), ((5, 1),), .0015))

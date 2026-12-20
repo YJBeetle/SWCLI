@@ -829,7 +829,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     fillet_radius_contract.OPERATION: _operation(
         fillet_radius_contract.OPERATION,
-        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "radius_mm": _number(enum=[3.0])},
+        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "radius_mm": _number(enum=list(fillet_radius_contract.TARGET_RADII_MM))},
         required=("feature_id", "radius_mm"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description=fillet_radius_contract.DESCRIPTION,

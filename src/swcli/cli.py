@@ -1171,7 +1171,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(chamfer_width_parser)
     chamfer_width_parser.add_argument("--json", action="store_true", dest="as_json")
     fillet_radius_parser = feature_commands.add_parser(
-        "set-fillet-radius", help="candidate: edit one generated 2 mm fillet to 3 mm (native acceptance pending)"
+        "set-fillet-radius", help="candidate: edit one generated 2 mm fillet to 1.5, 2.5 or 3 mm (native acceptance pending)"
     )
     fillet_radius_parser.add_argument("feature_id")
     fillet_radius_parser.add_argument("--radius-mm", type=float, required=True)
