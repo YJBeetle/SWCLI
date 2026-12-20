@@ -17,12 +17,55 @@ FACTOR = dict(name="齿高", expected='"齿高" = 1.2 * "模数"', expected_coef
 FACTOR_PLAN = dict(VARS, changes=[FACTOR])
 PLAN = dict(configuration="A", sketch="草图", segment_id=[1, 2],
             expected_xyz=['"宽"*t', 't^2', '3*t'], xyz=['"宽"*t', 't^2', '7*t'])
+BEND = dict(PLAN, expected_xyz=['2.7+"宽"*t*(1-t)', '30*t', '0*t'],
+            xyz=['2.7+2*"宽"*t*(1-t)', '30*t', '0*t'])
 INTERVAL = dict(PLAN, xyz=PLAN["expected_xyz"], expected_range=[0, 1], parameter_range=[.25, .75])
 SCOPE = dict(configuration="A", feature_name="切除-放样1", feature_index=26)
 ROLL = dict(configuration="A", before_feature="草图")
 
 
 class ParametricEdits(unittest.TestCase):
+    def test_scale_only_one_fixed_end_bend(self):
+        with patch("swcli.mcp.call_daemon", return_value={"success": True, "result": {}}) as send:
+            DaemonBridge(session_id="p0").call("execute", dict(operation=CURVE, parameters=BEND, **CTX))
+            self.assertEqual(send.call_args.args, (CURVE, BEND))
+        validate_operation_request(CURVE, dict(BEND, expected_xyz=BEND["xyz"], xyz=BEND["expected_xyz"]), **CTX)
+        for expr in ('2.7+0*"宽"*t*(1-t)', '2.7+11*"宽"*t*(1-t)', '2.7+1*"宽"*t*(1-t)',
+                     '2.8+2*"宽"*t*(1-t)', '2.7+2*"长"*t*(1-t)', '2.7+2*"宽"*t*(1+t)'):
+            with self.subTest(expr=expr), self.assertRaises(ValueError):
+                validate_operation_request(CURVE, dict(BEND, xyz=[expr, '30*t', '0*t']), **CTX)
+        for change in (dict(restore_before_feature="切除"), dict(xyz=[BEND["xyz"][0], "31*t", "0*t"])):
+            with self.assertRaises(ValueError):
+                validate_operation_request(CURVE, dict(BEND, **change), **CTX)
+
+    def test_guide_scale_requires_bound_sections_and_actual_interior_change(self):
+        def frame(factor):
+            curve = dict(xyz=BEND["expected_xyz" if factor == 1 else "xyz"], segment_id=[1, 2],
+                         parameter_range=[0., 1.], locked=[False, False], angle_range=False,
+                         rotation_and_offsets=[0., 0., 0.], endpoints_m=[[.0027, 0., 0.], [.0027, .03, 0.]],
+                         length_m=.04, domain_quartiles_m=[
+                             [.0027+.016*factor*t*(1-t), .03*t, 0.] for t in (.2, .5, .8)])
+            return dict(features=[dict(index=1, name="草图", kind="3DProfileFeature", rolled_back=False,
+                                       suppressed=False, equation_curves=[curve])],
+                        equations=[dict(global_variable=True, configuration_option=2,
+                                        expression=CHANGE["expected"], value=16)])
+        before, after = frame(1), frame(2)
+        scale = edits.contract.guide_scale(BEND)
+        with patch.object(edits, "bindings", return_value={1: "sections"}) as links:
+            edits._guide_proof(None, None, before, BEND, scale)
+            edits._guide_proof(None, None, after, BEND, scale, edited=True)
+            edits._verify_curve(before, after, BEND)
+            links.return_value = {}
+            with self.assertRaisesRegex(ValueError, "one guided loft"):
+                edits._guide_proof(None, None, before, BEND, scale)
+            curve = after["features"][0]["equation_curves"][0]
+            curve["domain_quartiles_m"][1][0] += .0001
+            with self.assertRaisesRegex(ValueError, "profile differs"):
+                edits._guide_proof(None, None, after, BEND, scale, edited=True)
+            curve["domain_quartiles_m"] = before["features"][0]["equation_curves"][0]["domain_quartiles_m"]
+            with self.assertRaisesRegex(ValueError, "did not move"):
+                edits._verify_curve(before, after, BEND)
+
     def test_coefficient_input_limits(self):
         for changes in ([FACTOR, CHANGE], [dict(FACTOR, name="模数")], [dict(FACTOR, value=1.2)],
                         [dict(FACTOR, expected_coefficient=1.25)], [dict(FACTOR, expected_coefficient=True)],
@@ -55,7 +98,7 @@ class ParametricEdits(unittest.TestCase):
     def test_context_and_routes(self):
         parser = build_parser()
         for op, plan in [(VARIABLES, VARS), (VARIABLES, FACTOR_PLAN), (VARIABLES, dict(VARS, restore_before_feature="草图")),
-                         (CURVE, PLAN), (CURVE, INTERVAL), (CURVE, dict(PLAN, restore_before_feature="草图")),
+                         (CURVE, PLAN), (CURVE, BEND), (CURVE, INTERVAL), (CURVE, dict(PLAN, restore_before_feature="草图")),
                          (LOFT_SCOPE, SCOPE), (ROLLBACK, ROLL)]:
             with self.subTest(op=op):
                 validate_operation_request(op, plan, **CTX)

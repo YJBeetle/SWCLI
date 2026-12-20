@@ -498,7 +498,57 @@ def verify_public_scope(folder):
     samples(broken, [1])
 
 
+def verify_local_guide_factor(folder):
+    original = "cdace363c63a9367297f1c5c2c7ba2a0b86f343a167eac7948a3ac391b82ad95"
+    saved = "de20c6d48b26ddd3e46c4df72fcb6b89a719b5a201c219486559f3e1143e58a3"
+    writer, events = records(folder, "loftfactor01",
+        "57b354015e4fcf9935a4666842d77a336a4b67839f9a50369abe68e868a49af5", 0)
+    reader, reopened = records(folder, "loftfactorread01",
+        "d5c7193490643320f1c0e315aa37b1bf21987516688513772645a92d420f1581", 0)
+    _, failed = records(folder, "loftfactorlink01",
+        "e2249b307be3d5209deab21da892d3703735d6e70210994f07f06a462f0de3dc", 1)
+    _, linked = records(folder, "loftfactorrelink01",
+        "033ae8181de8effb46a24858a1b3cc9dab2078ca9bf26624caaff53defd9086b", 0)
+    require("KeyError: 'open_mode'" in failed[-1]["error"] and not any("raw" in e for e in failed),
+            "unexpected first fixture failure")
+    mode = one(reopened, "opened")["open_mode"]
+    require(writer != reader and mode["actual"] == "resolved" and mode["actual_read_only"]
+            and not mode["view_only"], "independent resolved read-only host")
+    require(source_hash(events) == original and one(events, "closed") == saved and all(
+        source_hash(run) == one(run, "closed") == saved for run in (reopened, failed, linked)), "guide copies")
+    save = one(events, "saved")
+    require(save["ok"] and save["api_saved"] and not save["document_after"]["modified"]
+            and save["save_errors"] == save["save_warnings"] == 0, "guide save")
+    reference = one(events, "curve")
+    scope = "document.verify-loft-scope"
+    for run, phases, ops in ((events, [1, 2], [scope, "document.set-curve", scope]),
+                             (reopened, [2], [scope]), (linked, [2, 1], [scope, "document.set-variables", scope])):
+        require(one(run, "business") and run[-1] == {"complete": True}, "guide lifecycle")
+        samples(run, phases)
+        replies = [e["raw"] for e in run if "raw" in e]
+        require([r["action"] for r in replies] == ops, "guide operation sequence")
+        for i, reply in enumerate(replies):
+            validate_operation_result(ops[i], reply)
+            require(reply["ok"] and reply["diagnostics"]["healthy"] and reply["needs_rebuild"] == 0,
+                    "guide health")
+            frame = reply["parametric"]
+            item = curve(frame)
+            factor = "" if run is events and i == 0 else "2*"
+            value = .5 if run is linked and i else 1.
+            require(item["xyz"] == ['2.7+' + factor + '"bulge"*t*(1-t)', '30*t', '0*t']
+                    and item["segment_id"] == reference["segment_id"]
+                    and frame["equations"][0]["value"] == value, "guide expression or segment")
+            endpoints(item["endpoints_m"], reference["endpoints_m"])
+            if ops[i] == scope:
+                proof = reply["loft_scope"]
+                require(proof["guide"] == frame["features"][-4]["name"] and proof["identity_verified"]
+                        and frame["features"][-1]["kind"] == "CirPattern", "guide ownership")
+            elif run is events:
+                require(reply["completed"] == ["SetEquationParameters2", "ForceRebuild3"], "guide write")
+
+
 def verify(folder):
+    verify_local_guide_factor(folder)
     verify_phase_references(folder)
     verify_replaced_body(folder)
     verify_scope_modes(folder)

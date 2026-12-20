@@ -296,10 +296,10 @@ def _verify_direct_links(before, after, changes, derived=None):
         values.update({name: pair for name, pair in derived.items() if name in references})
     for name, (prior, target) in values.items():
         linear = '"' + name + '"*t'
-        quadratic = re.compile(r"-?[0-9]+(?:[.][0-9]+)?[+]" + re.escape(linear + "*(1-t)"))
         for feature in before["features"]:
             for curve in feature.get("equation_curves", []):
-                bends = [i for i, expr in enumerate(curve["xyz"]) if quadratic.fullmatch(expr)]
+                bends = {i: float(match[2] or 1) for i, expr in enumerate(curve["xyz"])
+                         if (match := contract.BEND.fullmatch(expr)) and match[3] == name}
                 if ((linear not in curve["xyz"] and not bends) or (bends and curve["parameter_range"] != [0., 1.])
                         or curve["rotation_and_offsets"] != [0., 0., 0.] or curve["angle_range"]):
                     continue
@@ -332,8 +332,8 @@ def _verify_direct_links(before, after, changes, derived=None):
                     require(len(old_samples) == len(new_samples) == 3 and
                             any(abs(a[axis] - b[axis]) > 1e-12 for a, b in zip(old_samples, new_samples)),
                             "dependent guide interior did not move")
-                    _check_guide_samples(curve, axis, prior, curve["endpoints_m"])
-                    _check_guide_samples(updated, axis, target, curve["endpoints_m"])
+                    _check_guide_samples(curve, axis, prior * bends[axis], curve["endpoints_m"])
+                    _check_guide_samples(updated, axis, target * bends[axis], curve["endpoints_m"])
                 for axis, expr in enumerate(curve["xyz"]):
                     if expr != linear:
                         continue
@@ -460,12 +460,41 @@ def _set_curve(doc, data, before, guard, result):
     require(not result["cleanup_errors"], "sketch cleanup failed")
 
 
+def _guide_proof(app, doc, frame, data, scale, *, edited=False):
+    name, prior, target = scale
+    curve = _curve(frame, data)
+    require(curve["xyz"] == data["xyz" if edited else "expected_xyz"], "guide expression changed")
+    row = _row(frame["equations"], name)
+    match = contract.LITERAL.fullmatch(row["expression"])
+    require(match and row["configuration_option"] == 2 and row["value"] == float(match[2])
+            and math.isfinite(row["value"]) and abs((target-prior)*row["value"]) > 1e-5,
+            "expected a nonzero literal guide variable and measurable change")
+    factor = target if edited else prior
+    offset = float(contract.BEND.fullmatch(curve["xyz"][0])[1])
+    span = float(curve["xyz"][1][:-2])
+    ends = [[offset/1000, y/1000, 0.] for y in (0., span)]
+    require(len(curve["endpoints_m"]) == 2 and all(math.dist(a, b) <= 1e-9
+            for a, b in zip(ends, curve["endpoints_m"])), "guide endpoints differ")
+    samples = curve.get("domain_quartiles_m", [])
+    require(len(samples) == 3 and all(abs(p[2]) <= 1e-9 for p in samples), "invalid guide samples")
+    _check_guide_samples(curve, 0, factor * row["value"], ends)
+    links = bindings(app, doc, frame, set(), data["sketch"], scale_variable=name)
+    require(len(links) == 1, "expected one guided loft cut")
+    return links
+
+
 def _verify_curve(before, after, data):
     old, new = _curve(before, data), _curve(after, data, edited=True)
     require(new["xyz"] == data["xyz"] and new["length_m"] > 0, "curve readback mismatch")
     if "parameter_range" in data:
         require(before["equations"] == after["equations"], "interval edit changed equations")
         _check_range(new, after["equations"], data["parameter_range"])
+        return
+    if contract.guide_scale(data):
+        require(before["equations"] == after["equations"] and _tree_layout(before) == _tree_layout(after),
+                "guide edit changed equations or feature layout")
+        require(any(abs(a[0]-b[0]) > 1e-9 for a, b in zip(old["domain_quartiles_m"], new["domain_quartiles_m"])),
+                "guide interior did not move")
         return
     for i, (a, b) in enumerate(zip(old["xyz"], new["xyz"])):
         if a != b:
@@ -563,7 +592,10 @@ def edit(context, data, *, before_first_write=None):
 
                 derived = _set_variables(doc, data["changes"], before, write_guard, result)
             elif op == contract.CURVE:
-                if "parameter_range" not in data:
+                scale = contract.guide_scale(data)
+                if scale:
+                    connections = _guide_proof(context.app, doc, before, data, scale)
+                elif "parameter_range" not in data:
                     bindings(context.app, doc, before, set(), data["sketch"])
                 _set_curve(doc, data, before, guard, result)
             elif not rollback:
@@ -604,6 +636,10 @@ def edit(context, data, *, before_first_write=None):
                 guard(frame["update_stamp"])
             if op == contract.CURVE:
                 _verify_curve(before, frame, data)
+                if scale:
+                    require(_guide_proof(context.app, doc, frame, data, scale, edited=True) == connections,
+                            "loft cut, sections or guide changed")
+                    guard(frame["update_stamp"])
         finally:
             if rollback and result["attempted"]:
                 try:

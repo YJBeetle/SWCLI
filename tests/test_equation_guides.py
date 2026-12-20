@@ -48,6 +48,9 @@ class EquationGuideTests(unittest.TestCase):
 
     def test_moving_end_or_unknown_dependency_is_rejected(self):
         guides._fixed_bend(self.curve, {"弯曲"})
+        for factor in (0, 11):
+            with self.assertRaises(ValueError):
+                guides._fixed_bend(dict(self.curve, xyz=[f'2.7+{factor}*"弯曲"*t*(1-t)', '30*t', '0*t']), {"弯曲"})
         for change in (dict(parameter_range=[.1, 1]), dict(angle_range=True),
                        dict(xyz=['"弯曲"*t', '30*t', '0*t']),
                        dict(xyz=[self.curve["xyz"][0], '"弯曲"*t', '0*t']),

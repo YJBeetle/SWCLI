@@ -97,6 +97,25 @@ def coefficient_expression(change):
     return expression[:match.start(2)] + str(change["value"]) + expression[match.end(2):]
 
 
+BEND = re.compile(r'(-?[0-9]+(?:\.[0-9]+)?)\+(?:([0-9]{1,3}(?:\.[0-9]{1,6})?)\*)?"([^"\r\n]+)"\*t\*\(1-t\)')
+
+
+def guide_scale(values):
+    """Only scale X on a normalized guide spanning Y. Preserve variable and offset."""
+    old, new = values["expected_xyz"], values["xyz"]
+    if old[0] == new[0] or not BEND.fullmatch(old[0]):
+        return None
+    a, b = BEND.fullmatch(old[0]), BEND.fullmatch(new[0])
+    if (not b or (a[1], a[3]) != (b[1], b[3]) or old[1:] != new[1:] or old[2] != "0*t"
+            or not re.fullmatch(r"-?[0-9]{1,6}(?:\.[0-9]{1,9})?\*t", old[1]) or not float(old[1][:-2])
+            or "restore_before_feature" in values):
+        raise ValueError("change only the fixed-end loft guide multiplier at tree end")
+    start, end = float(a[2] or 1), float(b[2] or 1)
+    if start == end or not (0 < start <= 10 and 0 < end <= 10):
+        raise ValueError("expected distinct guide multipliers in (0,10]")
+    return a[3], start, end
+
+
 def validate(operation, values):
     if operation in (VARIABLES, APPLY):
         seen = set()
@@ -125,6 +144,8 @@ def validate(operation, values):
             return
         if values["xyz"] == values["expected_xyz"]:
             raise ValueError("unchanged curve")
+        if guide_scale(values):
+            return
         for old, new in zip(values["expected_xyz"], values["xyz"]):
             if old == new:
                 continue
