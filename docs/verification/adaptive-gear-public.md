@@ -36,4 +36,11 @@ PYTHONPATH=src:tests python -m unittest test_adaptive_motion test_toothed_pair t
 python scripts/ci/verify-sdk-types.py
 ```
 
-80 项离线测试、SDK 生成检查、严格类型和 66 项类型拒绝检查通过。CLI、SDK、MCP DaemonBridge 使用模拟传输。此前 Windows 原生数据来自内部宿主，本次公开入口仍待原生验证。
+80 项离线测试、SDK 生成检查、严格类型和 66 项类型拒绝检查通过。CLI、SDK、MCP DaemonBridge 使用模拟传输。
+
+## 公开 SDK 实测
+
+在 winWorkspace 对同一 20/30 齿合成装配执行上面的请求。两个端点之间新增 9 个采样角度，返回 11 点。
+0° 峰值为 0.000104319 mm³，进入区间 [−2.8125°, −2.25°]，退出区间 [2.25°, 2.8125°]。
+逐点与截面积分 `overlap(a, -a*2/3, (10.99, 12.99))` 对照，最大体积差约 2.14 × 10⁻¹⁶ mm³。
+三个源文件的摘要不变，进程正常退出。反向原生实测仍限内部宿主，公开 CLI 和 MCP 未在此装配上实跑。
