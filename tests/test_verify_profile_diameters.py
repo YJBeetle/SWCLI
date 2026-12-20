@@ -71,7 +71,7 @@ class ProfileDiameterProofTests(unittest.TestCase):
     def writer(self, *, refused_may_write=False):
         client = Mock(session_id="session")
         doc = client.document
-        initial = dict(document_id="part", active=True, type=1, path="", modified=False, update_stamp=140)
+        initial = dict(document_id="part", active=True, type=1, title="零件1", path="", modified=False, update_stamp=140)
         states = {diameter: dict(initial, modified=True, update_stamp=139+diameter) for diameter in (3, 4, 5)}
         sketch = dict(sketch_id="sketch", name="Sketch", absorbed=False, dimensions_created=False)
         active = 3
@@ -83,7 +83,10 @@ class ProfileDiameterProofTests(unittest.TestCase):
             editing=False, dimensions=dict(loops=case.fixture()), geometry_verification=dict(passed=True, native_closed=True)))
 
         def inspect(**params):
-            return receipt(observation(states[active], sketch, active, str(active)))
+            info = observation(states[active], sketch, active, str(active))
+            if info["circle_relations"]:
+                info["circle_relations"][0]["native_name"] = "D1@Sketch@零件1.Part"
+            return receipt(info)
 
         def link(**params):
             nonlocal active
@@ -99,7 +102,7 @@ class ProfileDiameterProofTests(unittest.TestCase):
             values = {key: params[key] for key in ("sketch_id", "profile_id", "segment_ids", "mode", "from_mm", "diameter_mm")}
             return receipt(dict(ok=True, document=states[active], attempted=True, may_have_changed=True,
                 setter_attempted=True, added_pairs=int(params["mode"] == "create"), cleanup_errors=[],
-                rebuilt=True, native_name="D1", configuration="Default", centers_mm=case._TARGET,
+                rebuilt=True, native_name="D1@Sketch@零件1.Part", configuration="Default", centers_mm=case._TARGET,
                 diameters_mm=[active, active], **values))
 
         client.sketch.inspect.side_effect = inspect
@@ -123,6 +126,16 @@ class ProfileDiameterProofTests(unittest.TestCase):
         doc.close.return_value = receipt(dict(closed=True))
         return client, geometry
 
+    def test_only_accepts_known_document_qualifier_change(self):
+        prior = dict(driver_name="D1@草图1@零件1.Part", sketch_name="草图1", created_title="零件1")
+        self.assertEqual(case.saved_driver(prior, self.path, "part.SLDPRT"), "D1@草图1@part.Part")
+        for change in (dict(driver_name="D2@草图1@零件1.Part"), dict(sketch_name="草图2"),
+                       dict(created_title="零件2"), dict(driver_name="D1@草图1@part.Part")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "original driver"):
+                case.saved_driver(dict(prior, **change), self.path, "part")
+        with self.assertRaisesRegex(ValueError, "saved title"):
+            case.saved_driver(prior, self.path, "unrelated.SLDPRT")
+
     def test_writer_refreshes_references_and_reader_reuses_only_geometry_and_driver(self):
         writer, geometry = self.writer()
         with patch.object(case, "check_body", return_value=geometry):
@@ -137,20 +150,24 @@ class ProfileDiameterProofTests(unittest.TestCase):
         writer.document.save_as.assert_called_once()
 
         reader = Mock(session_id="session")
-        state = dict(document_id="reopened", active=True, type=1, path=str(self.path), modified=False, update_stamp=200)
+        state = dict(document_id="reopened", active=True, type=1, title=self.path.name,
+                     path=str(self.path), modified=False, update_stamp=200)
         sketch = dict(name="Sketch", sketch_id="fresh-sketch", absorbed=True, owner={"name": "Boss"})
         reader.document.list.return_value = receipt(dict(count=0))
         reader.document.open.return_value = receipt(dict(document=state, open_mode=dict(
             actual_read_only=True, actual="resolved", view_only=False)))
         reader.sketch.list.return_value = receipt(dict(document=state, session_id="session", count=1, sketches=[sketch]))
-        reader.sketch.inspect.return_value = receipt(observation(state, sketch, 5, "reopened"))
+        info = observation(state, sketch, 5, "reopened")
+        info["circle_relations"][0]["native_name"] = "D1@Sketch@part.Part"
+        reader.sketch.inspect.return_value = receipt(info)
         reader.document.measure.return_value = receipt(dict(document=state, session_id="session", metrics={}))
         reader.entity.list.return_value = receipt(dict(document=state, session_id="session"))
         reader.document.close.return_value = receipt(dict(closed=True))
         with patch.object(case, "check_body", return_value=geometry):
             reopened = case.run_stage(reader, self.path, saved["sha256"], previous=saved)
         self.assertEqual(reopened["sha256"], saved["sha256"])
-        self.assertEqual(reopened["driver_name"], saved["driver_name"])
+        self.assertEqual(saved["driver_name"], "D1@Sketch@零件1.Part")
+        self.assertEqual(reopened["driver_name"], "D1@Sketch@part.Part")
         reader.sketch.link_diameter.assert_not_called()
         reader.feature.extrude_profile.assert_not_called()
         reader.document.save_as.assert_not_called()

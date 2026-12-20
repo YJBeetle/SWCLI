@@ -114,6 +114,16 @@ def check_body(metrics, observed, profile):
     return dict(face_count=8, hole_count=2, volume_mm3=metrics["volume_mm3"], area_mm2=metrics["surface_area_mm2"])
 
 
+def saved_driver(previous, path, title):
+    """Save As changes only the document qualifier on the native dimension."""
+    name = previous["driver_name"]
+    old_title, sketch = previous["created_title"], previous["sketch_name"]
+    require(old_title and sketch and "@" not in old_title and "@" not in sketch
+            and title in (path.name, path.stem) and "@" not in path.stem
+            and name == f"D1@{sketch}@{old_title}.Part", "unexpected original driver or saved title")
+    return f"D1@{sketch}@{path.stem}.Part"
+
+
 def run_stage(client, path, expected_sha=None, record=None, *, previous=None):
     """Write a fresh linked-hole fixture or inspect its saved copy on an empty host."""
     path = Path(path)
@@ -179,8 +189,11 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None):
         require(sketch["absorbed"] is True and sketch["owner"]["name"] == previous["feature_name"]
                 and sketch["name"] == previous["sketch_name"] and sketch["sketch_id"] != previous["sketch_id"],
                 "wrong saved sketch")
-        driver_name, configuration = previous["driver_name"], previous["configuration"]
+        created_title = previous["created_title"]
+        driver_name = saved_driver(previous, path, desc["title"])
+        configuration = previous["configuration"]
     else:
+        created_title = desc["title"]
         held = call(doc.lease.acquire, document_id=ctx["document_id"], ttl_seconds=240)["lease"]
         require(held["session_id"] == client.session_id and held["document_id"] == ctx["document_id"]
                 and held["expires_in_seconds"] > 0, "wrong or expired lease")
@@ -270,7 +283,7 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None):
             "closed document or saved bytes differ")
     receipt = dict(sha256=sha256, sketch_id=sketch_id, sketch_name=sketch["name"], feature_name=feature_name,
                    profile_ids=[profile["profile_id"], other["profile_id"]], segment_ids=[*ids, neighbor_id],
-                   geometry=geometry, driver_name=driver_name, configuration=configuration)
+                   geometry=geometry, driver_name=driver_name, created_title=created_title, configuration=configuration)
     if record:
         record(**{"profile_diameters_read" if reader else "profile_diameters_saved": receipt})
     return receipt
