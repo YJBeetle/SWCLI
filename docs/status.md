@@ -2,11 +2,15 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
-## v0.5.0 · 核心场景收尾
+## v0.5.0 · 已发布
+
+[v0.5.0](https://github.com/YJBeetle/SWCLI/releases/tag/v0.5.0) 对应 `b3a03151`。[标签运行 #1249](https://github.com/YJBeetle/SWCLI/actions/runs/50667595953)复用了同一提交的[主线完整 CI #1242](https://github.com/YJBeetle/SWCLI/actions/runs/50650263195)，未重复安装 SOLIDWORKS。发布后已匿名下载全部五份附件，核对原包与验证来源。在隔离环境从 v0.4.0 通过 `swcli update` 升级到 v0.5.0，复核了版本和命令入口。
 
 [能力和原生验证范围](verification/scope-050.md)汇总了两条独立流程。临时实体扫描已核对三组件双侧整周期，每侧 241 行，120 个输入姿态只有一侧干涉。另用真实 CLI 和 MCP 标准流检查两组件和三组件扫描、开关测距和过期更新戳拒绝。真实配合求解已用公开 SDK 创建 5、7.5、10 mm 三档距离和从 7.5 改到 10 mm 的对照，四份装配均在独立进程重开复核。
 
-相对 v0.4.0，[公开清单](operations.zh-CN.md)从 204 项增加至 209 项。新增两种临时实体扫描、面上建圆、切除终止面编辑与核验。保留原 SDK 枚举边类型的编号。旧客户端可能拒绝新增圆锥面结果，请同步升级 daemon 和客户端。专项原件按对应源码分别记录，最终完整 CI 由主线候选触发。
+相对 v0.4.0，[公开清单](operations.zh-CN.md)从 204 项增加至 209 项。新增两种临时实体扫描、面上建圆、切除终止面编辑与核验。保留原 SDK 枚举边类型的编号。旧客户端可能拒绝新增圆锥面结果，请同步升级 daemon 和客户端。[新增操作的实机记录](verification/scope-050.md#最终版本的跨客户端复核)包含双圆柱扫描、跨客户端切除终止面核验和正反两端面建圆。
+
+后续按[建模路线图](modeling-roadmap.zh-CN.md#当前进度)推进多步建模计划、分区草图和已有特征编辑。用合成样件对照计划尺寸、实际几何和独立重开结果，保留通用接口。
 
 ## v0.5.0 · 已有特征编辑
 

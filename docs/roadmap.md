@@ -27,10 +27,11 @@ See the [implementation roadmap](modeling-roadmap.zh-CN.md) for limits by client
   part change, assembly and drawing updates, and STEP, PDF and DWG exports.
 - [v0.4.0](verification/scope-040.md) delivered the core of stages 1 and 2,
   including bounded edits of existing parts and isolated previews.
-- [v0.5.0](verification/scope-050.md) adds virtual interference scans,
+- [v0.5.0](https://github.com/YJBeetle/SWCLI/releases/tag/v0.5.0) adds virtual interference scans,
   distance observations, independent mate solves and more saved-feature edits.
   A two-sided cycle check found 120 sampled poses with overlap on one side
-  only. A clear sample does not certify the interval around it.
+  only. A clear sample does not certify the interval around it. See the
+  [verification record](verification/scope-050.md) for native cases by client.
 - Stage 3 remains open. Expand composable public steps and compare requested
   dimensions with measured geometry after saving and independently reopening.
 
