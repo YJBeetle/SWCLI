@@ -1687,7 +1687,7 @@ def assembly_scan_cylinders(context: OperationContext, values: Dict[str, Any]) -
         divisions = values.get("transition_divisions", 1)
         report = scan_cylinders(context.app, context.entry.document, part.document, values["angles_deg"],
                                 stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
-                                transition_divisions=divisions, **motion)
+                                transition_divisions=divisions, measure_gap=values.get("measure_gap", False), **motion)
         result = dict(values, action=OP, ok=True, profile=CUSTOM if motion else PROFILE,
                       transition_divisions=divisions, **motion,
                       assembly_update_stamp=context.expected_update_stamp, **report)

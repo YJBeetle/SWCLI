@@ -42,7 +42,7 @@
 | `assembly.pose.preview` | 只读 | 必必必 | 预演支持的位姿变换，不提交变换 | — | — |
 | `assembly.reference-compare` | 只读 | 可可禁 | 比较装配引用，组件变化须核实 | — | — |
 | `assembly.reference-snapshot` | 只读 | 可可禁 | 捕获装配引用快照，不保证跨重建唯一 | — | — |
-| `assembly.scan-cylinders` | 只读 | 必必禁 | X24 双圆柱副本按角度扫描交叠体积，不保证连续间隙 | — | [宿主验证](verification/assembly-motion.md) |
+| `assembly.scan-cylinders` | 只读 | 必必禁 | X24 双圆柱副本扫描交叠体积，可指定轴和相位、测量采样间隙及最近点 | — | [宿主验证](verification/assembly-motion.md) |
 | `assembly.targets.list` | 只读 | 必必可 | 按组件清单枚举装配目标 | — | — |
 | `assembly.targets.validate` | 只读 | 必必必 | 校验目标身份与上下文，歧义拒绝 | — | — |
 

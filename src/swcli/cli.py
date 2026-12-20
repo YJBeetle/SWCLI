@@ -1454,7 +1454,7 @@ def build_parser() -> argparse.ArgumentParser:
     component_parser.add_argument("--json", action="store_true", dest="as_json")
 
     scan = assembly_commands.add_parser(
-        "scan-cylinders", help="sample virtual overlap for the read-only X24 cylinder pair, not clearance")
+        "scan-cylinders", help="sample virtual overlap for the read-only X24 cylinder pair")
     add_document_selector(scan, require_id=True, require_stamp=True)
     scan.add_argument("--part-document", dest="part_document_id", required=True)
     scan.add_argument("--part-update-stamp", type=int, required=True)
@@ -1463,6 +1463,7 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--pivot-mm", type=_strict_json, help="point on axis, default [0,2,17] mm")
     scan.add_argument("--phase-deg", type=float, help="initial rotation added to every sample, default 0")
     scan.add_argument("--transition-divisions", type=int, help="1..32 divisions per observed transition")
+    scan.add_argument("--measure-gap", action="store_true", default=None, help="measure sampled minimum solid gap in mm")
     scan.add_argument("--json", action="store_true", dest="as_json")
 
     assembly_reference_snapshot = assembly_commands.add_parser(
@@ -2544,8 +2545,8 @@ def _typed_operation(
         )
     if args.command == "assembly":
         if args.assembly_command == "scan-cylinders":
-            from .assembly_motion_contract import MOTION, OP, PARAMETERS
-            parameters = {key: getattr(args, key) for key in (*PARAMETERS, *MOTION) if getattr(args, key) is not None}
+            from .assembly_motion_contract import OPTIONS, OP, PARAMETERS
+            parameters = {key: getattr(args, key) for key in (*PARAMETERS, *OPTIONS) if getattr(args, key) is not None}
             return OP, parameters, args.as_json, args.document_id, args.expected_update_stamp, None
         if args.assembly_command in ("reference-snapshot", "reference-compare"):
             parameters = {}
@@ -3096,7 +3097,10 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             print("Assembly axis:", payload["rotation_axis"], "pivot (mm):", payload["pivot_mm"],
                   "phase added to scan angles (deg):", payload["phase_deg"])
         print("Virtual samples:", len(payload["samples"]), "added:", payload["added_sample_count"])
-        print("Sampled overlap only. Zero volume does not prove clearance.")
+        if payload.get("measure_gap"):
+            gap = payload["gaps"][payload["min_gap_index"]]
+            print("Minimum sampled solid gap (mm):", gap["gap_mm"], "at (deg):", gap["angle_deg"])
+        print("Discrete samples only. Zero volume does not prove clearance.")
         for run in payload["hit_runs"]:
             peak = payload["samples"][run["peak_index"]]
             print("Entry/exit brackets (deg):", run["entry_deg"], run["exit_deg"],

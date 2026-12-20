@@ -36,7 +36,7 @@ class ScanApiTests(MultibodyFixture):
         result = self.run_scan()
         self.assertTrue(result["ok"], result)
         self.host.assert_called_once_with(self.app, self.foreground, self.doc, [0, 1, 2],
-                                          stamp=12, part_stamp=12, transition_divisions=2)
+                                          stamp=12, part_stamp=12, transition_divisions=2, measure_gap=False)
         self.app.ActivateDoc3.assert_not_called()
         with redirect_stdout(StringIO()) as out:
             _print_action_result(result, False)
@@ -116,3 +116,35 @@ class ScanApiTests(MultibodyFixture):
                         dict(phase_deg=True), dict(phase_deg=float("nan"))):
             with self.assertRaises(ValueError):
                 validate_operation_request(OP, dict(self.params, **invalid), **self.ctx)
+
+    def test_min_gap_validates_order_witness_and_minimum(self):
+        self.params.update(rotation_axis=[0, 1, 0], pivot_mm=[-6, 0, 15],
+                           angles_deg=[0, 180], measure_gap=True)
+        self.host.return_value = dict(scan([0, 180], lambda _: [], volume_limit_mm3=503),
+                                      min_gap_index=1, gaps=[
+            dict(angle_deg=0, gap_mm=20., points_mm=[[0., 0., 5.], [0., 0., 25.]]),
+            dict(angle_deg=180, gap_mm=4., points_mm=[[-4., 0., 0.], [-8., 0., 0.]])])
+        result = self.run_scan()
+        self.assertTrue(self.host.call_args.kwargs["measure_gap"])
+        for invalid in (dict(min_gap_index=0), dict(gaps=result["gaps"][::-1]),
+                        dict(gaps=[]), dict(measure_gap=False)):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(result, **invalid))
+        for distance, points in [(25., [[0, 0, 5], [0, 0, 25]]), (20., [[0, 0, 4], [0, 0, 24]]),
+                                 (30., [[0, 0, -5], [0, 0, 25]]), (20., [])]:
+            bad = deepcopy(result)
+            bad["gaps"][0].update(gap_mm=distance, points_mm=points)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+
+    def test_gap_overlap_and_ties(self):
+        self.params.update(angles_deg=[165, 180], measure_gap=True)
+        self.host.return_value = dict(scan([165, 180], lambda _: [1.], volume_limit_mm3=503),
+                                      min_gap_index=0, gaps=[
+            dict(angle_deg=a, gap_mm=0., points_mm=[]) for a in (165, 180)])
+        result = self.run_scan()
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, dict(result, min_gap_index=1))
+        result["gaps"][0]["gap_mm"] = 1.
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, result)

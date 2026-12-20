@@ -3,6 +3,7 @@ import math
 import re
 
 from .assembly_motion import _collect, validate_grid
+from .cylinder_gap import check_gap
 from .entity_contracts import _object
 from .sample_comparison import DOC, _array
 
@@ -22,6 +23,10 @@ PARAMETERS = {
     "transition_divisions": {"type": "integer", "minimum": 1, "maximum": 32},
 }
 INDEX = {"type": "integer", "minimum": 0, "maximum": 488}
+OPTIONS = {**MOTION, "measure_gap": {"type": "boolean"}}
+GAP = _object(dict(angle_deg=ANGLE, gap_mm={"type": "number", "minimum": 0},
+                   points_mm=_array(_array({"type": "number"}, 3, 3), 0, 2)))
+GAP_FIELDS = {"gaps": _array(GAP, 1, 489), "min_gap_index": INDEX}
 BRACKET = {**_array(ANGLE, 2, 2), "type": ["array", "null"]}
 SAMPLE = _object(dict(angle_deg=ANGLE, overlap_mm3={"type": "number", "minimum": 0},
                       piece_count={"type": "integer", "minimum": 0, "maximum": 256}))
@@ -60,7 +65,7 @@ def validate_request(params, document_id, stamp):
 
 def validate_result(result):
     if not result["ok"]:
-        if set(result).intersection({**FIELDS, **MOTION}):
+        if set(result).intersection({**FIELDS, **OPTIONS, **GAP_FIELDS}):
             raise ValueError("failed scan must not report samples or conclusions")
         return
     doc = result["document"]
@@ -82,3 +87,15 @@ def validate_result(result):
     expected = _collect(result["angles_deg"], result["transition_divisions"], by_angle.__getitem__)
     if any(result[key] != value for key, value in expected.items()):
         raise ValueError("inconsistent motion grid, brackets or peaks")
+    if result.get("measure_gap", False):
+        gaps = result["gaps"]
+        if len(gaps) != len(result["samples"]):
+            raise ValueError("missing gap observations")
+        for sample, gap in zip(result["samples"], gaps):
+            if gap["angle_deg"] != sample["angle_deg"]:
+                raise ValueError("misaligned gap observation")
+            check_gap(gap, bool(sample["piece_count"]), **motion)
+        if result["min_gap_index"] != min(range(len(gaps)), key=lambda i: gaps[i]["gap_mm"]):
+            raise ValueError("wrong sampled minimum gap")
+    elif set(result).intersection(GAP_FIELDS):
+        raise ValueError("unexpected gap observations")

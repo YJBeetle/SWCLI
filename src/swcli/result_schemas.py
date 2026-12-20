@@ -2245,7 +2245,7 @@ _RESULT_FIELDS["entity.closest-points"] = multibody_reference_contracts.closest_
 _RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
 from . import assembly_motion_contract as motion_contract
 _RESULT_FIELDS[motion_contract.OP] = (
-    {**motion_contract.FIELDS, **motion_contract.MOTION}, ("document", *motion_contract.FIELDS))
+    {**motion_contract.FIELDS, **motion_contract.OPTIONS, **motion_contract.GAP_FIELDS}, ("document", *motion_contract.FIELDS))
 
 from . import volume_diff
 _PREVIEW_METRICS = ("added_mm3", "removed_mm3", "net_mm3", "intersection_mm3")

@@ -80,3 +80,16 @@ class MotionHostTests(TestCase):
                                self.pair, angle, rotation_axis=[0, 1, 0], pivot_mm=[-2, 0, 17], phase_deg=15)
                 self.assertLess(math.dist(self.copies[-1].point, expected), 1e-10)
         self.source.ApplyTransform.assert_not_called()
+
+    def test_gap_requires_real_points_unless_overlapping(self):
+        doc = mock.Mock()
+        self.assertEqual(motion._gap(doc, None, None, 180, True)["points_mm"], [])
+        doc.ClosestDistance.assert_not_called()
+        doc.ClosestDistance.return_value = .02
+        out = [SimpleNamespace(value=None) for _ in range(3)]
+        with mock.patch.object(motion.volume, "_outputs", return_value=out):
+            with self.assertRaises(AssemblyTargetObservationError):
+                motion._gap(doc, None, None, 0, False)
+            out[0].value, out[1].value = (0., 0., .005), (0., 0., .025)
+            row = motion._gap(doc, None, None, 0, False)
+            self.assertEqual(row, dict(angle_deg=0, gap_mm=20., points_mm=[[0, 0, 5], [0, 0, 25]]))

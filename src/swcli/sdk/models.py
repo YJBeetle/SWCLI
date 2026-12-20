@@ -8076,6 +8076,7 @@ class AssemblyScanCylindersParameters(_AssemblyScanCylindersParametersRequired, 
     rotation_axis: List[float]
     pivot_mm: List[float]
     phase_deg: float
+    measure_gap: bool
 
 
 class AssemblyScanCylindersResultSamplesItem(TypedDict):
@@ -8090,6 +8091,12 @@ class AssemblyScanCylindersResultHitRunsItem(TypedDict):
     peak_index: int
     entry_deg: Union[List[float], None]
     exit_deg: Union[List[float], None]
+
+
+class AssemblyScanCylindersResultGapsItem(TypedDict):
+    angle_deg: float
+    gap_mm: float
+    points_mm: List[List[float]]
 
 
 class _AssemblyScanCylindersResultRequired(TypedDict):
@@ -8116,6 +8123,9 @@ class AssemblyScanCylindersResult(_AssemblyScanCylindersResultRequired, total=Fa
     rotation_axis: List[float]
     pivot_mm: List[float]
     phase_deg: float
+    measure_gap: bool
+    gaps: List[AssemblyScanCylindersResultGapsItem]
+    min_gap_index: int
 
 
 class _EntityVolumeDiffParametersRequired(TypedDict):

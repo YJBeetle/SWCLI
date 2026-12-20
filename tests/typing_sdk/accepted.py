@@ -25,8 +25,8 @@ def workflows(client: Client) -> FileReceipt:
                                  face_ids=["e-abc123"], normals=True).require_result()["samples"][0]["outward_normal"]
     client.assembly.scan_cylinders(document_id="d-ab12cd", expected_update_stamp=12,
         part_document_id="d-654321", part_update_stamp=13, angles_deg=[126., 127., 165.], transition_divisions=10,
-        rotation_axis=[0., 1., 0.], pivot_mm=[-2., 0., 17.], phase_deg=15.
-    ).require_result()["hit_runs"][0]["entry_deg"]
+        rotation_axis=[0., 1., 0.], pivot_mm=[-2., 0., 17.], phase_deg=15., measure_gap=True
+    ).require_result()["gaps"][0]["points_mm"]
     client.entity.volume_diff(document_id="d-ab12cd", expected_update_stamp=12,
         other_document_id="d-654321", other_update_stamp=13, translation_mm=[0., 0., 1.]
     ).require_result()["intersections"][0]["centroid_mm"]
