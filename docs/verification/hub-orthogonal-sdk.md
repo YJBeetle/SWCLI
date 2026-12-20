@@ -1,6 +1,6 @@
 # 三个标准平面上的交叉孔轮毂
 
-[独立驱动](../../scripts/ci/verify_hub_orthogonal_sdk.py)只依赖同目录的 [verify_hub_sdk.py](../../scripts/ci/verify_hub_sdk.py) 和已安装的公开 SDK。原有[完整轮毂](mixed-contours.md#公开-sdk-完整轮毂流程)已包含轴孔、两个深度的沉孔、沿 Y 的横孔和上端外圆倒角。本次新增第二条正交横孔及同轴分布的四个安装孔，尚待原生实测。
+[独立驱动](../../scripts/ci/verify_hub_orthogonal_sdk.py)只依赖同目录的 [verify_hub_sdk.py](../../scripts/ci/verify_hub_sdk.py) 和已安装的公开 SDK。原有[完整轮毂](mixed-contours.md#公开-sdk-完整轮毂流程)已包含轴孔、两个深度的沉孔、沿 Y 的横孔和上端外圆倒角。本次新增第二条正交横孔及同轴分布的四个安装孔，已在 winWorkspace 完成公开 SDK 原生验证。
 
 ## 建模与核验
 
@@ -26,3 +26,8 @@ verified = run_stage(reader, path, expected_digest=saved, record=record)
 脚本命令行参数分别为 `--endpoint $writer --create $path` 和 `--endpoint $reader --read-sha256 $saved $path`。执行时用监督程序留存原始回执、摘要和各进程实际退出情况。遇到首错停止，不自动重试或放弃文档。
 
 离线运行 `PYTHONPATH=src:tests python -m unittest test_hub_orthogonal_sdk test_hub_sdk`。测试使用真实 SDK 请求预检及模拟返回，包含坐标不符时切除前拒绝、缺面、孔道堵塞、体积异常和只读变脏。
+
+## 实测结果
+
+原单横孔体积 1718.641606 mm³，增加 X 向横孔后 1695.530658 mm³，四个安装孔完成后 1650.291724 mm³。最终体积与积分近似值相差约 0.00553 mm³，在事先设定的 0.02 mm³ 内。
+保存后由新宿主只读重开，复核单实体、17 个面、孔壁和倒角采样及体积。保存件 SHA-256 为 `d2be0289c1d6b0eb585ad49687f49488263cd71bdfcb5234a741aca23219c1f3`，重开关闭后不变。两阶段均自然退出。

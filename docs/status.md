@@ -4,9 +4,9 @@
 
 ## v0.5.0 · 装配运动分析
 
-[非凸齿形件](verification/gear-gap.md)已复现两端分离、中间交叠的漏检场景。内部测距只报告已复核点对，精确接触仍存在原生结果矛盾。[四次引导线](verification/guide-polynomial.md)已在私有探针中原位改写并独立重开，尚未开放通用公式替换。
+[非凸齿形件](verification/gear-gap.md)已复现两端分离、中间交叠的漏检场景。内部测距只报告已复核点对，精确接触仍存在原生结果矛盾。[自适应扫描](verification/adaptive-gear-motion.md)能在该案例补测中点并二分转变区间。[四次引导线](verification/guide-quartic-public.md)已通过公开 SDK 原位改写并独立重开，仅支持指定二次式和阵列结构。
 
-公开 SDK 已完成[圆盘四孔联动](verification/disk-grid-sdk.md)及独立重开。公开 SDK 已在[20 与 30 齿合成装配](verification/gear-motion.md)中按组件局部轴扫描交叠。私有[引导线延伸](verification/guide-domain-reopen.md)已验证保存及独立重开的 20 个阵列面，公开写入仍限制参数域。[STL 读取及最近三角形](verification/stl-samples.md)已对接[分区偏差统计](verification/mesh-sample-errors.md)，圆盘侧壁双向采样已在 winWorkspace 实测。
+公开 SDK 已完成[正交横孔轮毂](verification/hub-orthogonal-sdk.md)、[圆盘四孔联动](verification/disk-grid-sdk.md)及独立重开。公开 SDK 已在[20 与 30 齿合成装配](verification/gear-motion.md)中按组件局部轴扫描交叠。私有[引导线延伸](verification/guide-domain-reopen.md)已验证保存及独立重开的 20 个阵列面，公开写入仍限制参数域。[STL 读取及最近三角形](verification/stl-samples.md)已对接[分区偏差统计](verification/mesh-sample-errors.md)，圆盘侧壁双向采样已在 winWorkspace 实测。
 
 [四孔安装耳轮毂](verification/hub-pitch-sdk.md)已用公开 SDK 完成合并建模、联动改距和独立只读重开。孔距 6 × 4 → 4 × 3 mm，孔组中心恢复至 (15, 3) mm。已在[重开的副本](verification/hub-pitch-reopen-sdk.md)上重新识别四孔并恢复至 6 × 4 mm、Ø1.6 mm，再次保存并独立验证。尚未覆盖绕轮毂轴分布。
 
