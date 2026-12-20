@@ -56,7 +56,7 @@ class ParametricEdits(unittest.TestCase):
         manager.GetDisabledEquationCount = 0
         manager._oleobj_.InvokeTypes.return_value = False
         doc = SimpleNamespace(GetEquationMgr=manager)
-        before = dict(update_stamp=8, equations=[dict(index=0, global_variable=True,
+        before = dict(update_stamp=8, features=[], equations=[dict(index=0, global_variable=True,
                       expression=CHANGE["expected"], value=16, configuration_option=2)])
         result = dict(attempted=False, completed=[])
         with self.assertRaises(ValueError):
@@ -125,6 +125,20 @@ class ParametricEdits(unittest.TestCase):
             with self.assertRaises(ValueError):
                 edits._verify_direct_links(frame(.016), frame(x), [CHANGE])
 
+    def test_variable_dependencies_include_transitive_and_cyclic_references(self):
+        curve = dict(xyz=['"二级"*t', '0', '0'], locked=[False, False])
+        frame = dict(features=[dict(name="引导", equation_curves=[curve])],
+                     equations=[dict(expression=e) for e in
+                                ('"二级" = "一级"', '"一级" = "宽" + "二级"')])
+        with patch.object(edits, "_free_endpoints") as check:
+            edits._variable_curve_preflight(Mock(), frame, [dict(name="宽度")])
+            check.assert_not_called()
+            edits._variable_curve_preflight(Mock(), frame, [CHANGE])
+            check.assert_called_once()
+        curve["locked"][0] = True
+        with self.assertRaisesRegex(ValueError, "locked dependent"):
+            edits._variable_curve_preflight(Mock(), frame, [CHANGE])
+
     def test_free_curve_endpoints_require_two_distinct_unconstrained_points(self):
         def point(x, count=0):
             return SimpleNamespace(_oleobj_=object(), X=x, Y=0., Z=0., GetRelationsCount=count)
@@ -174,7 +188,7 @@ class ParametricEdits(unittest.TestCase):
         guard = Mock(side_effect=[None, ValueError("lease expired")])
         with patch.object(edits, "equations", side_effect=[rows, later, later]), patch.object(
                 edits, "state", return_value=("A", 9, True)), self.assertRaisesRegex(ValueError, "expired"):
-            edits._set_variables(doc, changes, dict(equations=rows, update_stamp=8), guard, result)
+            edits._set_variables(doc, changes, dict(equations=rows, features=[], update_stamp=8), guard, result)
         self.assertEqual(result["completed"], ["宽"])
         self.assertTrue(result["may_have_changed"])
         self.assertEqual(sum(c.args[2] == 4 for c in manager._oleobj_.InvokeTypes.call_args_list), 1)

@@ -61,11 +61,38 @@ def _enabled(manager):
     require(read(manager, "LinkToFile") is False, "linked equations are read-only")
 
 
+def _variable_curve_preflight(doc, frame, changes):
+    """Follow quoted equation dependencies in the observed active configuration."""
+    features = [f for f in frame["features"] if f.get("equation_curves")]
+    if not features:
+        return
+    dependents = {}
+    for row in frame["equations"]:
+        lhs, _, rhs = row["expression"].partition("=")
+        for name in re.findall(r'"([^"]+)"', rhs):
+            dependents.setdefault(name.casefold(), set()).add(lhs.strip().strip('"').casefold())
+    pending = [c["name"].casefold() for c in changes]
+    affected = set()
+    while pending:
+        name = pending.pop()
+        if name not in affected:
+            affected.add(name)
+            pending.extend(dependents.get(name, ()))
+    for feature in features:
+        for curve in feature["equation_curves"]:
+            if any(name.casefold() in affected for expr in curve["xyz"]
+                   for name in re.findall(r'"([^"]+)"', expr)):
+                require(curve["locked"] == [False, False], "locked dependent curve")
+                sketch = read(doc.FeatureByName(feature["name"]), "GetSpecificFeature2")
+                _free_endpoints(sketch, curve)
+
+
 def _set_variables(doc, changes, before, guard, result):
     manager = read(doc, "GetEquationMgr")
     _enabled(manager)
     for change in changes:
         _checked(before["equations"], change)
+    _variable_curve_preflight(doc, before, changes)
     stamp = before["update_stamp"]
     for change in changes:
         _enabled(manager)

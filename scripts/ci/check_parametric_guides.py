@@ -8,6 +8,8 @@ from swcli.result_schemas import validate_operation_result
 
 
 ARCHIVES = {
+    "guard02": "166427f7c7dd1e33935b44b15efdb6da4c066ae86771cd0f521f8a15c7002a0a",
+    "varfixed01": "caa2e0a5bda7f796e91a838f9f047586ab8b95c815498826f9b2a3cad6af02ff",
     "guide01": "cf854e2090bba29a5aed5017961ebd9d09539ccf416c22d5bf53fb4b493cd58e",
     "ring01": "1d14d5503682dc7142ac60ed4c5b279c1280a1d112165526c51cef278fbe49a2",
     "ring02": "3d430450d6fe716571f5b14a7657b52c3243953ab024b194a2a0254f81f48ac7",
@@ -73,7 +75,7 @@ def verify(folder):
     require(save["api_saved"] and save["save_errors"] == save["save_warnings"] == 0
             and not save["document_after"]["modified"], "save failure")
     require(one(writer, "exit_pid") != one(reader, "exit_pid"), "shared process")
-    for name in ("ringread01", "guard01", *failures, "checkfixed01", "fixedguard01"):
+    for name in ("ringread01", "guard01", "guard02", *failures, "checkfixed01", "fixedguard01"):
         require(source_hash(runs[name]) == one(writer, "closed"), "unrelated fixture")
     mode = one(reader, "opened")["open_mode"]
     require(mode["actual"] == "resolved" and mode["actual_read_only"] and not mode["view_only"], "open")
@@ -82,6 +84,14 @@ def verify(folder):
             and diag["needs_rebuild"] == 0, "dirty or unhealthy reopen")
     samples(reader, [2])
     samples(runs["guard01"], [2, 1.5])
+    samples(runs["guard02"], [2, 1.25])
+    batch = runs["varfixed01"]
+    accepted, blocked = [e["raw"] for e in batch if "raw" in e]
+    require(accepted["ok"] and accepted["completed"] == ["span", "ForceRebuild3"]
+            and one(batch, "fixed") == 17 and one(batch, "unchanged") and not blocked["ok"]
+            and blocked["error"]["message"] == "constrained or unreadable curve endpoint"
+            and not blocked["attempted"] and not blocked["may_have_changed"]
+            and not blocked["completed"], "dependent endpoint preflight")
     for frame, x in ((diag["parametric"], .0032), (one(runs["guard01"], "raw")["parametric"], .003075)):
         c = curve(frame)
         require(math.dist(c["domain_quartiles_m"][1], [x, .015, 0]) < 1e-9 and
