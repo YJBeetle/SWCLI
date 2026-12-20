@@ -135,3 +135,16 @@ class MotionScanTests(unittest.TestCase):
                 self.assertEqual(run["entry_deg" if entry else "exit_deg"],
                                  [start + .9, start + 1][::direction])
                 self.assertIsNone(run["exit_deg" if entry else "entry_deg"])
+
+    def test_zero_endpoints_do_not_rule_out_an_interior_hit(self):
+        # A narrow synthetic hit, then three observed X24 samples.
+        for angles, volume in [([0, .001, 1], 1e-6), ([126, 165, 199], 287.1357967823928)]:
+            def measure(angle):
+                return [volume] if angle == angles[1] else []
+
+            coarse = scan(angles[::2], measure, volume_limit_mm3=160*math.pi, transition_divisions=10)
+            self.assertEqual(coarse["hit_runs"], [])
+            self.assertEqual(coarse["added_sample_count"], 0)
+            detailed = scan(angles, measure, volume_limit_mm3=160*math.pi)
+            self.assertEqual(detailed["peak_index"], 1)
+            self.assertEqual(detailed["samples"][1]["overlap_mm3"], volume)
