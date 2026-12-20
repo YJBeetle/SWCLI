@@ -19,8 +19,9 @@ See the [modeling priorities](modeling-roadmap.zh-CN.md#产品定位与取舍).
 The next milestone is a plan that selects a material profile, changes
 hole diameters, refreshes references, extrudes the chosen region and checks
 the saved part in a fresh session. Today a [mixed-contour plan](design/batch-mixed.md)
-can create a sketch and extrude it. The caller still coordinates profile edits
-and reopening. See the [implementation sequence](modeling-roadmap.zh-CN.md#当前进度).
+can create a sketch and extrude it. A [separate two-step plan](design/batch-references.md#select-one-material-profile-by-a-point)
+selects material by a local point and extrudes it. The caller still coordinates
+diameter changes and reopening. See the [implementation sequence](modeling-roadmap.zh-CN.md#当前进度).
 
 | Area | Open work |
 | --- | --- |

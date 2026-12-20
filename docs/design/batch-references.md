@@ -103,7 +103,7 @@ before allowing another step. A failure can leave a sketch or boss in memory.
 Inspect the individual responses before recovery. The document ID is always
 literal. Property copies and modeling use separate plans.
 
-The only allowed batch read is step 3 above. It takes just the second
+This rectangle plan permits a read at step 3. It takes just the second
 step's returned `feature.feature_id`, never a literal ID, another field,
 a nested path or a handle from another batch. The client sends the same
 session, document and post-extrusion stamp. The read contract excludes a

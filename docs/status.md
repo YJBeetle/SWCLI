@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 按点选区与拉伸 · 开发分支
+
+`2547102c` 增加[已有草图的两步计划](design/batch-references.md#select-one-material-profile-by-a-point)，复用已有操作。[SDK 实机核验](verification/profile-extrusion.md#按点选区的批处理)通过，CLI 已检查请求转发，MCP 仅做离线预检。普通 CI [#1256](https://github.com/YJBeetle/SWCLI/actions/runs/50675457745) 单独跟踪。下方 #1255 没有覆盖本次变更。
+
 ## v0.5.0 之后 · 批量建模与核验
 
 本批合入 `01592e53`，对应[主线普通 CI #1254](https://github.com/YJBeetle/SWCLI/actions/runs/50672755280) 和[完整 CI #1255](https://github.com/YJBeetle/SWCLI/actions/runs/50672777985)。

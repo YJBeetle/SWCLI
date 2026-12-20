@@ -52,3 +52,13 @@ SDK 用 `client.feature.extrude_profile(sketch_id=sketch, profile_id=profile, de
 | MCP 标准流右视，半圆 | −X 3.25 mm | 4 / 0 | 183.783170 | 213.358392 | 未保存 |
 
 两次前视的错误材料区引用均返回 `ProfileReferenceStale`，未选取或写入。使用新查询的有效引用创建后，独立实例只读重开保存件副本，重新识别被吸收的草图和两个材料区。两组材料区 ID 均未复用，特征、端面、孔、体积和面积与各自写入结果一致，文件摘要不变。上视、右视的相邻三角形都未拉伸。此处未覆盖非标准支撑坐标系、合并到已有实体或一次选取多个材料区。
+
+## 按点选区的批处理
+
+在 Windows x64、SOLIDWORKS 2025 SP5 上以 `2547102c` 的本地构建包运行[公开 SDK 专项](../../scripts/ci/verify_profile_diameters.py)。写入阶段使用 `run_stage(..., batch_profile=True)`，在同一草图中准备矩形两孔区和三角形单孔区。改径已在计划外完成。
+
+- 第一份[两步计划](../design/batch-references.md#select-one-material-profile-by-a-point)指定孔心 (4, 5) mm。检查成功，拉伸为 `not_executed`，再次核对原草图和更新戳未变。
+- 第二份计划指定 (10, 6) mm。检查后在戳 144 用当前分区引用拉伸 6 mm，完成时戳为 146。结果为单实体、8 面、2 个直径 5 mm 的孔，体积 1780.380551 mm³。相邻区的圆仍为直径 4.5 mm。
+- 调用方显式另存。独立进程以完整解析、只读方式打开副本，复核草图、原驱动、孔位及实体几何。原件与副本 SHA-256 均为 `9499779ebe555a93aaaabf474d6b5cc53e4d6de71a1d3e3f2d2f97b71d7c026c`。两阶段均正常退出，无强制清理。
+
+本轮原生证据限 SDK。CLI 在本地以模拟回执验证调度，MCP 仅支持离线检查。计划没有自动改径、保存或重开。
