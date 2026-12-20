@@ -60,6 +60,18 @@ def face_result(name="entity.list", *, public=True):
     }
 
 
+class EntitySdkCompatibilityTests(unittest.TestCase):
+    def test_v040_edge_types_keep_their_names_when_cones_are_added(self):
+        from typing import get_args, get_type_hints
+        from swcli.sdk import models
+        prefix = "EntityListResultEntitiesItemVariant"
+        for i, kind in enumerate(("line", "circle", "unclassified"), 4):
+            fields = get_type_hints(getattr(models, prefix + str(i)))
+            self.assertEqual(get_args(fields["curve_kind"]), (kind,))
+            self.assertIs(fields["parameter_data"], getattr(models, prefix + str(i) + "ParameterData"))
+        self.assertEqual(get_args(get_type_hints(getattr(models, prefix + "7"))["surface_kind"]), ("cone",))
+
+
 class EntityResultSchemaTests(unittest.TestCase):
     def test_cone_requires_reference_radius_direction_and_half_angle(self):
         result = face_result()

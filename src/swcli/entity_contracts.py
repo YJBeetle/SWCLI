@@ -129,7 +129,10 @@ _EDGE = {
         for kind, geometry in _CURVES.items()
     ]
 }
-_ENTITY = {"oneOf": [*_FACE["oneOf"], *_EDGE["oneOf"]]}
+# The SDK names the variants by their positions. Keep v0.4's first three
+# surfaces and three curves stable when appending new geometry kinds.
+_ENTITY = {"oneOf": [*_FACE["oneOf"][:3], *_EDGE["oneOf"][:3],
+                     *_FACE["oneOf"][3:], *_EDGE["oneOf"][3:]]}
 
 
 def entity_result_fields():
