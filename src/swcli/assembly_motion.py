@@ -7,12 +7,16 @@ def _positive(value):
     return type(value) in (int, float) and 0 < value <= sys.float_info.max
 
 
-def scan(angles_deg, measure, *, volume_limit_mm3):
+def scan(angles_deg, measure, *, volume_limit_mm3, transition_divisions=1):
     """Measure each requested pose independently. Indices follow traversal order.
 
+    Sample the full input first, then subdivide each observed hit/no-hit
+    transition once. Report adjacent brackets, never extrapolated boundaries.
     Empty intersections imply zero reported volume at a sample, with no claim
     about clearance, contact or the intervals between samples.
     """
+    if type(transition_divisions) is not int or not 1 <= transition_divisions <= 32:
+        raise ValueError("expected 1 to 32 divisions per transition")
     if not _positive(volume_limit_mm3):
         raise ValueError("expected a positive finite overlap volume limit")
     if not isinstance(angles_deg, (list, tuple)) or not 1 <= len(angles_deg) <= 361:
@@ -24,9 +28,7 @@ def scan(angles_deg, measure, *, volume_limit_mm3):
     if any(a == b or (a < b) != ascending for a, b in zip(angles, angles[1:])):
         raise ValueError("expected strictly monotonic angles")
 
-    samples = []
-    first = peak = None
-    for index, angle in enumerate(angles):
+    def observe(angle):
         pieces = measure(angle)
         if not isinstance(pieces, list) or not all(_positive(v) for v in pieces):
             raise ValueError("invalid intersection volumes")
@@ -36,10 +38,47 @@ def scan(angles_deg, measure, *, volume_limit_mm3):
             raise ValueError("intersection volume overflow") from exc
         if total > volume_limit_mm3 and not math.isclose(total, volume_limit_mm3, rel_tol=1e-9):
             raise ValueError("overlap exceeds the smaller solid volume")
-        if pieces:
-            if first is None:
-                first = index
-            if peak is None or total > samples[peak]["overlap_mm3"]:
-                peak = index
-        samples.append(dict(angle_deg=angle, overlap_mm3=total, piece_count=len(pieces)))
-    return dict(samples=samples, first_hit_index=first, peak_index=peak)
+        return dict(angle_deg=angle, overlap_mm3=total, piece_count=len(pieces))
+
+    base = [observe(angle) for angle in angles]
+    extra = []
+    if transition_divisions > 1:
+        for left, right in zip(base, base[1:]):
+            if bool(left["piece_count"]) == bool(right["piece_count"]):
+                continue
+            if len(extra) + transition_divisions - 1 > 128:
+                raise ValueError("transition refinement exceeds 128 additional samples")
+            # Compute the same grid in either traversal direction.
+            lo, hi = sorted((left["angle_deg"], right["angle_deg"]))
+            grid = [lo + (hi-lo)*i/transition_divisions for i in range(1, transition_divisions)]
+            if any(a >= b for a, b in zip([lo, *grid], [*grid, hi])):
+                raise ValueError("transition angles not representable at this precision")
+            extra.extend(grid if ascending else reversed(grid))
+
+    samples = base + [observe(angle) for angle in extra]
+    samples.sort(key=lambda row: row["angle_deg"], reverse=not ascending)
+    runs = []
+    peak = None
+    for index, row in enumerate(samples):
+        if not row["piece_count"]:
+            continue
+        if peak is None or row["overlap_mm3"] > samples[peak]["overlap_mm3"]:
+            peak = index
+        if not index or not samples[index-1]["piece_count"]:
+            runs.append(dict(first_index=index, peak_index=index,
+                             entry_deg=_bracket(samples, index)))
+        run = runs[-1]
+        run["last_index"] = index
+        if row["overlap_mm3"] > samples[run["peak_index"]]["overlap_mm3"]:
+            run["peak_index"] = index
+    for run in runs:
+        run["exit_deg"] = _bracket(samples, run["last_index"] + 1)
+    return dict(samples=samples, first_hit_index=runs[0]["first_index"] if runs else None,
+                peak_index=peak, hit_runs=runs, added_sample_count=len(extra))
+
+
+def _bracket(samples, index):
+    """Adjacent observations in scan order. Never extrapolate past an end."""
+    if 0 < index < len(samples):
+        return [samples[index-1]["angle_deg"], samples[index]["angle_deg"]]
+    return None

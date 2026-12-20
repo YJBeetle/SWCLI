@@ -37,7 +37,7 @@ def _sample(app, modeler, census, mass, pair, angle):
     return [piece["volume_mm3"] for piece in pieces]
 
 
-def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp):
+def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transition_divisions=1):
     """Sample the unmoved two-instance fixture without driving the mate solver."""
     def state():
         pose.require_active_assembly(app, document)
@@ -48,6 +48,7 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp):
         return assembly, source
 
     before = state()
+
     def instances():
         pair = pose._pair(app, document, part, Path(before[1]["path"]), part_stamp,
                           ["cylinder-1", "cylinder-2"], False)
@@ -69,7 +70,8 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp):
         return _sample(app, modeler, census, mass, pair, angle)
 
     try:
-        return scan(angles_deg, measure, volume_limit_mm3=mass["volume_mm3"])
+        return scan(angles_deg, measure, volume_limit_mm3=mass["volume_mm3"],
+                    transition_divisions=transition_divisions)
     finally:
         late = instances()
         pose._check_refs(app, document, late, previous=refs)
