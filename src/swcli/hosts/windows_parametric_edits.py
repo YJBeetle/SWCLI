@@ -677,7 +677,7 @@ def edit(context, data, *, before_first_write=None):
         require(before["update_stamp"] == context.expected_update_stamp, "stale plan")
         if op == contract.LOFT_SCOPE:
             from .windows_loft_scope import verify
-            verify(context.app, doc, before, data, guard, inspect, result)
+            verify(context.app, doc, reply_before, data, guard, inspect, result)
             return result
         temporary_edit = op in (contract.VARIABLES, contract.CURVE) and "restore_before_feature" in data
         rollback = op == contract.ROLLBACK or temporary_edit

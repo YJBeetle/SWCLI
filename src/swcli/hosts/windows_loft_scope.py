@@ -1,10 +1,13 @@
-"""Explicit, leased selection access for a single-body guided loft cut."""
+"""Leased selection access for a guided loft cut scoped to exactly one solid."""
+from ..parametric_edits import loft_reference_digest, loft_target
 from .native_trace import native_call
 from .windows import _com_value as read, _dispatch
+from .windows_entity_observation import _sequence
 from .windows_entity_references import _reference_bytes, resolve_verified_reference
 from .windows_equation_guides import _bind_ends, _circle
-from .windows_feature_inspection import _same
+from .windows_feature_inspection import _same, _state
 from .windows_feature_selections import _null_dispatch
+from .windows_multibody_references import compare_census, observe_census, scoped_path
 from .windows_parametric import state
 from .windows_sketch_inspection import _feature_id, inspect_sketch_windows
 
@@ -38,23 +41,59 @@ def _scope_reference(app, doc, scoped):
     return extension, token
 
 
-def _definition(app, doc, data, original, profiles, guide, proof, references):
+def _tree_bodies(app, doc, snapshot, phase):
+    if snapshot is None:
+        return objects(doc.GetBodies2(0, False), phase + " solids", 1)
+    # The snapshot stamp is checked once against the request. AccessSelections
+    # advances it. After release, resolve the same topology at the new stamp.
+    current, _, _ = _state(app, doc)
+    require(scoped_path(doc, current) == snapshot["document_path"]
+            and current["configuration"] == snapshot["configuration"],
+            "loft target snapshot document or configuration differs")
+    census = observe_census(app, doc)
+    mapping = compare_census(app, read(doc, "Extension"), snapshot["bodies"], census, bidirectional=True)
+    observed, _, _ = _state(app, doc)
+    require(observed == current and scoped_path(doc, observed) == snapshot["document_path"],
+            "document changed during loft topology comparison")
+    return [census[row["body"]].body for row in mapping]
+
+
+def _matches(app, obj, candidates):
+    return [i for i, other in enumerate(candidates) if same(app, obj, other)]
+
+
+def _body_order(app, originals, current):
+    matches = [_matches(app, body, current) for body in originals]
+    require(sorted(matches) == [[i] for i in range(len(current))], "solid identity differs or is ambiguous")
+    return [row[0] for row in matches]
+
+
+def _read_scope(data, proof, prefix=""):
     for key, member in (("explicit", "FeatureScope"), ("auto_select", "AutoSelect")):
         value = read(data, member)
         require(type(value) is bool, "unknown scope flag")
-        proof[key] = value
+        proof[prefix + key] = value
     count = read(data, "GetFeatureScopeBodiesCount")
     require(type(count) is int, "unknown scope count")
-    proof["body_count"] = count
-    require(proof["explicit"] and not proof["auto_select"] and count == 1,
+    proof[prefix + "body_count"] = count
+
+
+def _definition(app, doc, data, originals, profiles, guide, proof, references):
+    _read_scope(data, proof)
+    require(proof["explicit"] and not proof["auto_select"] and proof["body_count"] == 1,
             "expected one explicitly scoped loft body")
     scoped, = objects(read(data, "FeatureScopeBodies"), "scope array", 1)
-    live, = objects(doc.GetBodies2(0, False), "rollback solids", 1)
-    proof["matches_rollback_body"] = same(app, scoped, live)
-    proof["matches_tree_end_body"] = same(app, scoped, original)
+    live = objects(doc.GetBodies2(0, False), "rollback solids", len(originals))
+    target = proof.get("target_body_index", 0)
+    rollback = 0
+    if len(originals) > 1:
+        require(not _sequence(doc.GetBodies2(1, False), "rollback sheets"), "unexpected rollback sheets")
+        rollback = _body_order(app, originals, live)[target]
+    proof["matches_rollback_body"] = _matches(app, scoped, live) == [rollback]
+    proof["matches_tree_end_body"] = _matches(app, scoped, originals) == [target]
     # Diagnostic only. A reference can follow the current rollback phase even
     # when the two live COM objects compare unequal. Keep the direct refusal.
-    if proof["matches_rollback_body"] and not proof["matches_tree_end_body"]:
+    if len(originals) == 1 and proof["matches_rollback_body"] and not proof["matches_tree_end_body"]:
         try:
             references.append(_scope_reference(app, doc, scoped))
         except Exception:
@@ -73,16 +112,32 @@ def _definition(app, doc, data, original, profiles, guide, proof, references):
     proof["guide"] = read(guide, "Name")
 
 
-def verify(app, doc, before, plan, guard, inspect, result):
+def verify(app, doc, reply_before, plan, guard, inspect, result):
+    before = reply_before["parametric"]
     name, index = plan["feature_name"], plan["feature_index"]
     targets = [f for f in before["features"] if f["name"] == name]
     require(before["scope"] == "tree_end" and len(targets) == 1 and targets[0]["index"] == index
             and targets[0]["kind"] == "BlendCut" and not targets[0]["suppressed"], "wrong loft cut target")
     baseline = state(doc)
     stamp = before["update_stamp"]
-    original, = objects(doc.GetBodies2(0, False), "initial solids", 1)
+    require(type(stamp) is int and baseline[1] == stamp, "stale loft preflight")
+    proof = result["loft_scope"] = dict(feature_name=name, feature_index=index, stamp_before=stamp,
+                                        released=False, identity_verified=False)
+    proof.update(diagnostics_before=reply_before["diagnostics"],
+                 needs_rebuild_before=reply_before["needs_rebuild"])
+    snapshot = loft_target(plan, stamp)
+    originals = _tree_bodies(app, doc, snapshot, "initial")
+    proof["solid_count"] = len(originals)
+    if snapshot is not None:
+        proof["target_body_index"] = plan["target_body_index"]
+        proof["target_reference_sha256"] = loft_reference_digest(plan["target_reference"])
     cut = doc.FeatureByName(name)
     require(read(cut, "GetTypeName2") == "BlendCut" and read(cut, "Name") == name, "loft changed")
+    # Keep a passive observation even for an unsupported section or guide.
+    # Never reuse this definition for rollback or infer scope from its count.
+    passive = read(cut, "GetDefinition")
+    require(passive is not None, "loft definition unavailable")
+    _read_scope(passive, proof, "passive_")
     raw = read(cut, "GetParents")
     require(isinstance(raw, (list, tuple)) and 3 <= len(raw) <= 1000, "unknown loft parents")
     parents = objects(raw, "parents", len(raw))
@@ -101,8 +156,6 @@ def verify(app, doc, before, plan, guard, inspect, result):
     data = read(cut, "GetDefinition")
     require(data is not None and state(doc) == baseline, "loft preflight unavailable or changed")
     guard(stamp)
-    proof = result["loft_scope"] = dict(feature_name=name, feature_index=index, stamp_before=stamp,
-                                        released=False, identity_verified=False)
     references = []
     result.update(attempted=True, may_have_changed=True)
     try:
@@ -111,7 +164,12 @@ def verify(app, doc, before, plan, guard, inspect, result):
                 "loft access refused")
         result["completed"].append("AccessSelections")
         try:
-            _definition(app, doc, data, original, profiles, guide, proof, references)
+            during = state(doc)[1]
+            require(type(during) is int and during >= stamp, "invalid loft access stamp")
+            proof["stamp_during"] = during
+            guard(during, idle=False)
+            _definition(app, doc, data, originals, profiles, guide, proof, references)
+            guard(during, idle=False)
         finally:
             try:
                 native_call("loft-scope", "ReleaseSelectionAccess", lambda: read(data, "ReleaseSelectionAccess"))
@@ -122,6 +180,7 @@ def verify(app, doc, before, plan, guard, inspect, result):
     finally:
         try:
             config, final, dirty = state(doc)
+            require(type(final) is int, "unreadable final stamp")
             proof["stamp_after"] = final
             guard(final)
             require((config, dirty) == (baseline[0], baseline[2]), "configuration or save flag changed")
@@ -131,13 +190,14 @@ def verify(app, doc, before, plan, guard, inspect, result):
         # independently proving restoration. Preserve the original exception.
         if proof["released"] and not result["cleanup_errors"]:
             try:
-                require(final > stamp, "update stamp did not advance")
-                restored, = objects(doc.GetBodies2(0, False), "restored solids", 1)
-                require(same(app, original, restored) and same(app, cut, doc.FeatureByName(name)), "restored identity differs")
+                require(final > stamp and final >= proof.get("stamp_during", stamp), "update stamp did not advance")
+                restored = _tree_bodies(app, doc, snapshot, "restored")
+                require(_body_order(app, originals, restored) == list(range(len(originals)))
+                        and same(app, cut, doc.FeatureByName(name)), "restored identity differs")
                 if references:
                     try:
                         resolved = resolve_verified_reference(*references[0])
-                        matched = same(app, resolved, restored)
+                        matched = same(app, resolved, restored[0])
                     except Exception:
                         proof["scope_reference_status"] = "resolution_failed"
                     else:
@@ -146,6 +206,7 @@ def verify(app, doc, before, plan, guard, inspect, result):
                 frame = reply["parametric"]
                 require(frame == dict(before, update_stamp=final), "parametric state changed during loft verification")
                 guard(final)
+                require(state(doc) == (config, final, dirty), "configuration, update stamp or save flag changed")
                 result.update({k: reply[k] for k in ("diagnostics", "needs_rebuild", "parametric")})
             except Exception as exc:
                 result["cleanup_errors"].append("restoration: " + str(exc))

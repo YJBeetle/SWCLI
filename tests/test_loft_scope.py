@@ -19,9 +19,9 @@ class LoftScopeTests(unittest.TestCase):
                            FeatureScopeBodies=[self.body], GetProfileCount=2, GetGuideCurvesCount=1,
                            Profiles=self.profiles[::-1], GuideCurves=[self.guide],
                            AccessSelections=Mock(return_value=True), ReleaseSelectionAccess=Mock(spec=lambda: None))
-        cut = native(Name="L", GetTypeName2="BlendCut", GetParents=self.profiles+[self.guide],
-                     GetDefinition=self.data)
-        self.doc = Obj(GetBodies2=Mock(return_value=[self.body]), FeatureByName={"G": self.guide, "L": cut}.get)
+        self.passive = native(FeatureScope=True, AutoSelect=False, GetFeatureScopeBodiesCount=-1)
+        self.cut = native(Name="L", GetTypeName2="BlendCut", GetParents=self.profiles+[self.guide])
+        self.doc = Obj(GetBodies2=Mock(return_value=[self.body]), FeatureByName={"G": self.guide, "L": self.cut}.get)
         self.plan = dict(feature_name="L", feature_index=1)
         self.frame = dict(scope="tree_end", update_stamp=10, features=[
             dict(name="G", equation_curves=[dict(endpoints_m=[[.001, 0, 0], [.001, .03, 0]])]),
@@ -29,13 +29,26 @@ class LoftScopeTests(unittest.TestCase):
         self.result = dict(ok=False, completed=[], cleanup_errors=[])
         self.guard = Mock()
 
-    def run_check(self, dirty=False):
-        with patch.object(scope, "state", side_effect=[("A", 10, False), ("A", 10, False), ("A", 12, dirty)]), patch.object(
+    def run_check(self, dirty=False, *, during=11, final=12):
+        self.cut.GetDefinition = Mock(spec=lambda: None, side_effect=[self.passive, self.data])
+        states = [("A", 10, False)]*2 + [("A", during, False)] + [("A", final, dirty)]*2
+        with patch.object(scope, "state", side_effect=states), patch.object(
                 scope, "_null_dispatch", return_value=None), patch.object(scope, "inspect_sketch_windows"), patch.object(
                 scope, "_circle", side_effect=[(0, 0, 0, 1), (0, 30, 0, 1)]):
-            scope.verify(self.app, self.doc, self.frame, self.plan, self.guard,
+            prior = dict(parametric=self.frame, diagnostics={"issues": [{"code": 71, "severity": "error"}]},
+                         needs_rebuild=0)
+            scope.verify(self.app, self.doc, prior, self.plan, self.guard,
                          lambda: dict(parametric=dict(self.frame, update_stamp=12),
                                       diagnostics={"healthy": False}, needs_rebuild=0), self.result)
+
+    def test_unsupported_guides_retain_passive_values_without_access(self):
+        self.cut.GetParents = self.profiles
+        with self.assertRaisesRegex(ValueError, "loft parents"):
+            self.run_check()
+        self.assertEqual(self.result["loft_scope"]["passive_body_count"], -1)
+        self.assertNotIn("body_count", self.result["loft_scope"])
+        self.cut.GetDefinition.assert_called_once()
+        self.data.AccessSelections.assert_not_called()
 
     def test_native_order_and_health_are_independent(self):
         self.run_check()
@@ -44,7 +57,11 @@ class LoftScopeTests(unittest.TestCase):
         proof = self.result["loft_scope"]
         self.assertEqual(proof["profiles"], ["P2", "P1"])
         self.assertTrue(proof["released"] and proof["identity_verified"])
+        self.assertEqual(proof["passive_body_count"], -1)
+        self.assertEqual(proof["body_count"], 1)
+        self.assertEqual(proof["stamp_during"], 11)
         self.assertEqual(proof["stamp_after"], 12)
+        self.assertEqual(self.cut.GetDefinition.call_count, 2)
         self.data.ReleaseSelectionAccess.assert_called_once()
 
     def test_rejects_unknown_or_wrong_scope(self):
@@ -101,7 +118,7 @@ class LoftScopeTests(unittest.TestCase):
     def test_no_reference_resolution_after_losing_lease(self):
         end = Obj(_oleobj_=object())
         self.doc.GetBodies2.side_effect = [[end], [self.body]]
-        self.guard.side_effect = [None, ValueError("lease lost")]
+        self.guard.side_effect = [None, None, ValueError("lease lost")]
         with patch.object(scope, "_scope_reference", return_value=("extension", b"token")), patch.object(
                 scope, "resolve_verified_reference") as resolve:
             with self.assertRaisesRegex(ValueError, "loft scope body differs"):
@@ -128,6 +145,9 @@ class LoftScopeTests(unittest.TestCase):
             self.run_check()
         self.assertEqual(self.result["cleanup_errors"], ["release: release failed"])
         self.assertFalse(self.result["loft_scope"]["released"])
+        proof = self.result["loft_scope"]
+        self.assertEqual(proof["diagnostics_before"]["issues"], [{"code": 71, "severity": "error"}])
+        self.assertEqual((proof["passive_body_count"], proof["body_count"]), (-1, 0))
         self.assertTrue(self.result["may_have_changed"])
         self.assertNotIn("diagnostics", self.result)
 
@@ -147,7 +167,7 @@ class LoftScopeTests(unittest.TestCase):
         self.doc.GetBodies2.side_effect = [[self.body], [self.guide]]
         with self.assertRaisesRegex(ValueError, "explicitly scoped"):
             self.run_check()
-        self.assertEqual(self.result["cleanup_errors"], ["restoration: restored identity differs"])
+        self.assertEqual(self.result["cleanup_errors"], ["restoration: solid identity differs or is ambiguous"])
         self.assertNotIn("diagnostics", self.result)
 
     def test_dirty_change_invalidates_result(self):
@@ -157,11 +177,37 @@ class LoftScopeTests(unittest.TestCase):
         self.assertTrue(self.result["cleanup_errors"])
 
     def test_lease_lost_after_access(self):
-        self.guard.side_effect = [None, ValueError("lease lost")]
+        self.guard.side_effect = [None, None, None, ValueError("lease lost")]
         with self.assertRaisesRegex(ValueError, "restoration"):
             self.run_check()
         self.assertEqual(self.result["cleanup_errors"], ["state: lease lost"])
         self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_lost_lease_during_rollback_still_releases_once(self):
+        self.guard.side_effect = [None, ValueError("access lease lost"), None, None]
+        with self.assertRaisesRegex(ValueError, "access lease lost"):
+            self.run_check()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+        self.assertTrue(self.result["loft_scope"]["released"])
+        self.assertFalse(self.result["loft_scope"]["identity_verified"])
+
+    def test_refuse_stamp_regression_or_no_advance(self):
+        for during, final in ((9, 12), (10, 10), (13, 12)):
+            with self.subTest(during=during, final=final):
+                self.setUp()
+                with self.assertRaises(ValueError):
+                    self.run_check(during=during, final=final)
+                self.data.ReleaseSelectionAccess.assert_called_once()
+                self.assertFalse(self.result["loft_scope"]["identity_verified"])
+
+    def test_bad_passive_types_never_start_access(self):
+        for key, value in (("FeatureScope", 1), ("AutoSelect", None), ("GetFeatureScopeBodiesCount", True)):
+            with self.subTest(key=key), patch.object(self.passive, key, value):
+                with self.assertRaisesRegex(ValueError, "unknown scope"):
+                    self.run_check()
+                self.data.AccessSelections.assert_not_called()
+                self.data.ReleaseSelectionAccess.assert_not_called()
+                self.assertIn("diagnostics_before", self.result["loft_scope"])
 
     def test_access_refusal_is_not_a_verified_release(self):
         self.data.AccessSelections.return_value = False
