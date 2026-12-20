@@ -63,7 +63,7 @@ def _verified(report: Mapping[str, Any], replies: Sequence[Mapping[str, Any]]) -
         fixed_component=first["fixed_component"], moving_component=first["moving_component"],
         driver_gear=first["driver_gear"], follower_gear=first["follower_gear"],
         follower_offset_mm=first["follower_offset_mm"], samples_per_pitch=report["samples_per_pitch"],
-        adaptive_depth=first.get("adaptive_depth", 0),
+        adaptive_depth=first.get("adaptive_depth", 0), observe_distance=first.get("observe_distance", False),
     )
     if client.cursor != len(ids) or _canonical(report) != _canonical(expected):
         raise ValueError("cycle report differs from segment receipts")
@@ -86,9 +86,13 @@ def export_gear_cycle_csv(
 
     with Path(path).open("x", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
+        distances = cycle.get("distance_observations")
+        minimum = cycle.get("minimum_positive_witness")
+        columns = ("distance_state", "distance_mm", "fixed_x_mm", "fixed_y_mm", "fixed_z_mm",
+                   "moving_x_mm", "moving_y_mm", "moving_z_mm", "distance_stage", "minimum_positive_witness")
         writer.writerow(("sample_index", "travel_deg", "driver_deg", "follower_deg", "overlap_mm3",
                          "piece_count", "segment_index", "request_id", "repeat_request_id",
-                         "continuous_clearance_verified"))
+                         "continuous_clearance_verified", *(columns if distances is not None else ())))
         segments = cycle["segments"]
         segment = 0
         for i, sample in enumerate(cycle["samples"]):
@@ -96,8 +100,14 @@ def export_gear_cycle_csv(
                 segment += 1
             source = segments[segment]
             repeated = i == source["last_index"] and segment + 1 < len(segments)
+            fields = []
+            if distances is not None:
+                row = distances[i]
+                coordinates = [x for point in row["points_mm"] for x in point]
+                fields = [row["state"], row["distance_mm"], *(coordinates or [None] * 6),
+                          row.get("stage"), "true" if minimum and minimum["sample_index"] == i else "false"]
             writer.writerow((i, sample["angle_deg"], cycle["driver_angles_deg"][i],
                              cycle["follower_angles_deg"][i], sample["overlap_mm3"], sample["piece_count"],
                              segment, source["request_id"], segments[segment+1]["request_id"] if repeated else "",
-                             "false"))
+                             "false", *fields))
     return len(cycle["samples"])

@@ -28,6 +28,7 @@ class GearCycleCsvTests(TestCase):
         with self.path.open(encoding="utf-8", newline="") as data:
             rows = list(csv.DictReader(data))
         self.assertEqual(len(rows), 361)
+        self.assertEqual(len(rows[0]), 10)
         self.assertEqual([int(r["sample_index"]) for r in rows if r["repeat_request_id"]], [126, 252])
         for i, row in enumerate(rows):
             source = int(row["segment_index"])
@@ -40,6 +41,40 @@ class GearCycleCsvTests(TestCase):
             self.assertEqual(float(row["overlap_mm3"]), report["samples"][i]["overlap_mm3"])
             self.assertEqual(int(row["piece_count"]), report["samples"][i]["piece_count"])
             self.assertEqual(row["continuous_clearance_verified"], "false")
+
+    def test_csv_optional_distance_and_missing_witnesses(self):
+        report = self.fixture.cycle(observe_distance=True)
+        replies = self.fixture.replies
+        self.assertEqual(export_gear_cycle_csv(report, self.path, replies=replies), 121)
+        with self.path.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual([r["sample_index"] for r in rows if r["minimum_positive_witness"] == "true"], ["5"])
+        self.assertEqual([rows[i]["distance_state"] for i in (0, 1, 3, 5)],
+                         ["overlap", "unknown", "zero_witness", "positive_witness"])
+        self.assertEqual(rows[1]["distance_stage"], "fixed")
+        for i in (0, 1):
+            self.assertEqual(rows[i]["distance_mm"], "")
+            self.assertEqual(rows[i]["fixed_x_mm"], "")
+        self.assertGreater(float(rows[0]["overlap_mm3"]), 0.)
+        self.assertEqual(float(rows[3]["distance_mm"]), 0.)
+        self.assertEqual(float(rows[5]["moving_z_mm"]), 3.25)
+        self.assertEqual(rows[60]["repeat_request_id"], replies[1]["request_id"])
+
+    def test_distance_tampering_before_csv_creation(self):
+        self.fixture.measure = lambda a: []
+        report = self.fixture.cycle(observe_distance=True)
+        for mutate in (
+            lambda r, a: r["minimum_positive_witness"].update(sample_index=2),
+            lambda r, a: r["distance_observations"][1].update(state="overlap"),
+            lambda r, a: a[1]["result"]["distance_observations"][0].update(
+                distance_mm=2., points_mm=[[0, 0, 0], [0, 0, 2]]),
+            lambda r, a: a[1]["result"].pop("observe_distance"),
+        ):
+            altered, replies = deepcopy(report), deepcopy(self.fixture.replies)
+            mutate(altered, replies)
+            with self.assertRaises(ValueError):
+                export_gear_cycle_csv(altered, self.path, replies=replies)
+            self.assertFalse(self.path.exists())
 
     def test_no_overwrite(self):
         report = self.fixture.cycle()
