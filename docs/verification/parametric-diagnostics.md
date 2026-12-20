@@ -40,3 +40,24 @@ CLI JSON、SDK 和 MCP 的 `diagnostics.issues[]` 保留原始 code 和 severity
 - restoreloft01 重现上述几何冲突。显式调用 IFeature.GetErrorCode2 核对两个原值均为 1，警告标志均为 false，needs_rebuild 为 0。FeatureScope=true、AutoSelect=false，作用范围内唯一实体与回退时实体双向 IsSame 均为 1。恢复两个原半径并强制重建后，特征快照与最初一致，诊断健康，20 个切除面重新通过位置及反例采样。
 
 三次 CAD 与任务均自然退出 0，原件与副本 SHA 不变。尺寸修改及定义访问由独立验证程序经 COM 执行，产品只负责诊断。未复现原齿轮的错误 71，未验证或开启自动改变作用范围。
+
+## 显式放样作用范围核验
+
+先用 `document diagnose --parametric` 确认当前配置、顶层特征名和从零开始的索引。取得文档租约后，用同一文档的最新更新戳请求核验。以下名称与索引仅对应合成样件。
+
+```sh
+swcli document verify-loft-scope --document "$doc" --lease "$lease" --if-update-stamp "$stamp" --plan '{"configuration":"默认","feature_name":"切除-放样1","feature_index":26}' --json
+```
+
+SDK 使用 `client.document.verify_loft_scope`。MCP 通过 `execute` 请求 `document.verify-loft-scope`。两者均须传入上述三个计划字段，以及 document_id、lease_id 和 expected_update_stamp。
+
+仅处理处于特征树末尾、没有活动编辑或选择的单实体零件，目标为未压缩的 BlendCut，具有两个平行圆截面和一条连接两截面的三维方程引导线。允许只读打开。成功时，loft_scope 中 explicit 为 true、auto_select 为 false、body_count 为 1。原生作用实体与访问前和回退时的实体均须双向匹配。profiles 按原生定义顺序返回，guide 标识引导线。释放选择访问后再次核对特征、实体、配置、修改标志与参数快照。
+
+普通诊断不进入选择访问。此命令会临时回退，attempted 和 may_have_changed 均为 true。检查 released、identity_verified 及 stamp_before / stamp_after，后续使用 document.update_stamp 并重新获取实体引用。发生清理错误时先重新读取文档状态。命令不改定义、不重建、不保存，也不自动扩大作用范围。单独检查 diagnostics 判断模型健康，不能仅看操作是否成功或 needs_rebuild 是否为零。
+
+SOLIDWORKS 2025 SP5 原生验证复用同一组带 20 个切除面的合成件。
+
+- publicscope01 通过 SDK 和 daemon 打开只读副本。索引 27 与名称不符，在访问前拒绝，更新戳保持 249。索引 26 核验成功，截面为草图4、草图5，引导线为 3D草图1，更新戳 249 → 251。
+- brokenscope01 由独立程序将母体半径从 5 mm 缩至 1.5 mm，通过宿主操作入口核验。作用实体仍正确，更新戳 285 → 288。放样与阵列各报错误 1，健康状态为 false，needs_rebuild 为 0。独立程序恢复半径并复核 20 个切除面，未保存。
+
+两轮文件摘要不变，CAD 与任务均自然退出 0。CLI、MCP 仅验证本地路由，未复现错误 71 或持久空作用范围。未验证自动修复。

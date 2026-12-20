@@ -690,6 +690,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
                       description={
                           parametric_edits.VARIABLES: "Change literal globals or one leading equation multiplier (expected_coefficient and new value) across configurations and rebuild active part. For a rolled-back part supply restore_before_feature to edit at tree end and restore the original boundary. No save.",
                           parametric_edits.CURVE: "Edit numeric t coefficients or trim a free 3D equation spline within [0,1] (expected_range, parameter_range, unchanged xyz) and force rebuild. For a rolled-back part specify restore_before_feature to edit at tree end and restore the original boundary. No save.",
+                          parametric_edits.LOFT_SCOPE: "Verify explicit single-body scope of a loft cut by index and name. Temporarily accesses selections and changes update stamp. No repair, rebuild or save.",
                           parametric_edits.ROLLBACK: "Temporarily roll to end, force rebuild, diagnose and restore the rollback bar. No save.",
                       }[op]) for op, fields in parametric_edits.FIELDS.items()},
     "document.rebuild": _operation(

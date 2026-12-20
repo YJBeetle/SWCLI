@@ -202,3 +202,9 @@ def feature_errors(result: DocumentDiagnoseResult) -> list[str]:
     if "diagnostics" not in result:
         return []
     return [item.get("code_name", str(item["code"])) for item in result["diagnostics"]["issues"]]
+
+
+def verify_loft_scope(client: Client, document: str, lease: str, stamp: int) -> None:
+    client.document.verify_loft_scope(
+        configuration="默认", feature_name="切除-放样1", feature_index=26,
+        document_id=document, expected_update_stamp=stamp, lease_id=lease)

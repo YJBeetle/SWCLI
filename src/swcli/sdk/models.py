@@ -2669,6 +2669,50 @@ class DocumentSetCurveResult(_DocumentSetCurveResultRequired, total=False):
     needs_rebuild: int
 
 
+class DocumentVerifyLoftScopeParameters(TypedDict):
+    configuration: str
+    feature_name: str
+    feature_index: int
+
+
+class _DocumentVerifyLoftScopeResultLoftScopeRequired(TypedDict):
+    feature_name: str
+    feature_index: int
+    stamp_before: int
+    identity_verified: bool
+    released: bool
+
+
+class DocumentVerifyLoftScopeResultLoftScope(_DocumentVerifyLoftScopeResultLoftScopeRequired, total=False):
+    stamp_after: int
+    explicit: bool
+    auto_select: bool
+    body_count: int
+    profiles: List[str]
+    guide: str
+
+
+class _DocumentVerifyLoftScopeResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.verify-loft-scope']
+    attempted: bool
+    may_have_changed: bool
+    completed: List[str]
+    cleanup_errors: List[str]
+
+
+class DocumentVerifyLoftScopeResult(_DocumentVerifyLoftScopeResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    parametric: DocumentDiagnoseResultParametric
+    diagnostics: DocumentCreateResultDiagnostics
+    restored: bool
+    needs_rebuild: int
+    loft_scope: DocumentVerifyLoftScopeResultLoftScope
+
+
 class DocumentCheckRollbackParameters(TypedDict):
     configuration: str
     before_feature: str

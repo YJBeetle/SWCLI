@@ -1341,6 +1341,11 @@ def document_set_curve(context, values):
 
 
 @_register_handler
+def document_verify_loft_scope(context, values):
+    return _parametric_edit(context, values)
+
+
+@_register_handler
 def document_check_rollback(context, values):
     return _parametric_edit(context, values)
 

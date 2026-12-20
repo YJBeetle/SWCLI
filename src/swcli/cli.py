@@ -759,8 +759,10 @@ def build_parser() -> argparse.ArgumentParser:
     diagnose_parser.add_argument("--parametric", action="store_true",
                                  help="include part equations, rollback state and 3D equation curves")
     diagnose_parser.add_argument("--json", action="store_true", dest="as_json")
-    for action in ("set-variables", "set-curve", "check-rollback"):
-        edit_parser = document_commands.add_parser(action, help="leased part operation with forced rebuild, no save")
+    for action in ("set-variables", "set-curve", "check-rollback", "verify-loft-scope"):
+        help_text = ("check loft cut scope with a lease, changes stamp without rebuilding or saving"
+                     if action == "verify-loft-scope" else "leased part operation with forced rebuild, no save")
+        edit_parser = document_commands.add_parser(action, help=help_text)
         add_document_selector(edit_parser, require_stamp=True, require_id=True)
         add_lease_token(edit_parser, required=True)
         edit_parser.add_argument("--plan", required=True, type=_strict_json, help="operation parameters as a JSON object")
@@ -2809,7 +2811,7 @@ def _typed_operation(
                 args.expected_update_stamp,
                 None,
             )
-        if command in ("set-variables", "set-curve", "check-rollback"):
+        if command in ("set-variables", "set-curve", "check-rollback", "verify-loft-scope"):
             if not isinstance(args.plan, dict):
                 raise ValueError("--plan requires a JSON object")
             return ("document." + command, args.plan, args.as_json, args.document_id,
@@ -2924,7 +2926,9 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         return
     state = "ok" if payload["ok"] else "failed"
     print(f"SWCLI {payload['action']}: {state}")
-    if payload["action"] == "document.diagnose" and payload.get("diagnostics"):
+    if payload["action"] == "document.verify-loft-scope" and "loft_scope" in payload:
+        print("Loft scope", json.dumps(payload["loft_scope"], ensure_ascii=False))
+    if payload["action"] in ("document.diagnose", "document.verify-loft-scope") and payload.get("diagnostics"):
         diagnostics = payload["diagnostics"]
         health = "incomplete" if diagnostics["truncated"] else ("healthy" if diagnostics["healthy"] else "issues")
         print("Feature scan", health, "scanned", diagnostics["scanned_feature_count"],

@@ -1,0 +1,109 @@
+from types import SimpleNamespace as Obj
+import unittest
+from unittest.mock import Mock, patch
+
+from swcli.hosts import windows_loft_scope as scope
+
+
+class LoftScopeTests(unittest.TestCase):
+    def setUp(self):
+        def native(**fields):
+            return Obj(_oleobj_=object(), **fields)
+
+        self.app = Obj(IsSame=lambda a, b: int(a is b))
+        self.body = native()
+        self.profiles = [native(Name="P1", GetTypeName2="ProfileFeature", GetID=10),
+                         native(Name="P2", GetTypeName2="ProfileFeature", GetID=11)]
+        self.guide = native(Name="G", GetTypeName2="3DProfileFeature")
+        self.data = native(FeatureScope=True, AutoSelect=False, GetFeatureScopeBodiesCount=1,
+                           FeatureScopeBodies=[self.body], GetProfileCount=2, GetGuideCurvesCount=1,
+                           Profiles=self.profiles[::-1], GuideCurves=[self.guide],
+                           AccessSelections=Mock(return_value=True), ReleaseSelectionAccess=Mock(spec=lambda: None))
+        cut = native(Name="L", GetTypeName2="BlendCut", GetParents=self.profiles+[self.guide],
+                     GetDefinition=self.data)
+        self.doc = Obj(GetBodies2=Mock(return_value=[self.body]), FeatureByName={"G": self.guide, "L": cut}.get)
+        self.plan = dict(feature_name="L", feature_index=1)
+        self.frame = dict(scope="tree_end", update_stamp=10, features=[
+            dict(name="G", equation_curves=[dict(endpoints_m=[[.001, 0, 0], [.001, .03, 0]])]),
+            dict(name="L", index=1, kind="BlendCut", suppressed=False)])
+        self.result = dict(ok=False, completed=[], cleanup_errors=[])
+        self.guard = Mock()
+
+    def run_check(self, dirty=False):
+        with patch.object(scope, "state", side_effect=[("A", 10, False), ("A", 10, False), ("A", 12, dirty)]), patch.object(
+                scope, "_null_dispatch", return_value=None), patch.object(scope, "inspect_sketch_windows"), patch.object(
+                scope, "_circle", side_effect=[(0, 0, 0, 1), (0, 30, 0, 1)]):
+            scope.verify(self.app, self.doc, self.frame, self.plan, self.guard,
+                         lambda: dict(parametric=dict(self.frame, update_stamp=12),
+                                      diagnostics={"healthy": False}, needs_rebuild=0), self.result)
+
+    def test_native_order_and_health_are_independent(self):
+        self.run_check()
+        self.assertTrue(self.result["ok"])
+        self.assertFalse(self.result["diagnostics"]["healthy"])
+        proof = self.result["loft_scope"]
+        self.assertEqual(proof["profiles"], ["P2", "P1"])
+        self.assertTrue(proof["released"] and proof["identity_verified"])
+        self.assertEqual(proof["stamp_after"], 12)
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_rejects_unknown_or_wrong_scope(self):
+        for key, bad in (("FeatureScope", 1), ("AutoSelect", True), ("GetFeatureScopeBodiesCount", -1),
+                         ("GetFeatureScopeBodiesCount", 0), ("GetFeatureScopeBodiesCount", True),
+                         ("FeatureScopeBodies", []), ("FeatureScopeBodies", [self.guide]),
+                         ("Profiles", self.profiles[:1]*2), ("GuideCurves", self.profiles[:1])):
+            with self.subTest(member=key, value=bad), patch.object(self.data, key, bad):
+                self.data.ReleaseSelectionAccess.reset_mock()
+                with self.assertRaises(ValueError):
+                    self.run_check()
+                self.data.ReleaseSelectionAccess.assert_called_once()
+                self.assertFalse(self.result["loft_scope"]["identity_verified"])
+
+    def test_multiple_solids_refused_before_access(self):
+        self.doc.GetBodies2.return_value = [self.body, self.guide]
+        with self.assertRaisesRegex(ValueError, "initial solids"):
+            self.run_check()
+        self.data.AccessSelections.assert_not_called()
+
+    def test_preserve_first_error_when_release_fails(self):
+        self.data.GetFeatureScopeBodiesCount = 0
+        self.data.ReleaseSelectionAccess.side_effect = RuntimeError("release failed")
+        with self.assertRaisesRegex(ValueError, "explicitly scoped"):
+            self.run_check()
+        self.assertEqual(self.result["cleanup_errors"], ["release: release failed"])
+        self.assertFalse(self.result["loft_scope"]["released"])
+        self.assertTrue(self.result["may_have_changed"])
+
+    def test_dirty_change_invalidates_result(self):
+        with self.assertRaisesRegex(ValueError, "restoration"):
+            self.run_check(dirty=True)
+        self.assertFalse(self.result["ok"])
+        self.assertTrue(self.result["cleanup_errors"])
+
+    def test_lease_lost_after_access(self):
+        self.guard.side_effect = [None, ValueError("lease lost")]
+        with self.assertRaisesRegex(ValueError, "restoration"):
+            self.run_check()
+        self.assertEqual(self.result["cleanup_errors"], ["state: lease lost"])
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_access_refusal_is_not_a_verified_release(self):
+        self.data.AccessSelections.return_value = False
+        with self.assertRaisesRegex(ValueError, "access refused"):
+            self.run_check()
+        self.data.ReleaseSelectionAccess.assert_not_called()
+        self.assertFalse(self.result["loft_scope"]["released"])
+        self.assertTrue(self.result["attempted"])
+
+    def test_health_is_visible_when_scope_verified(self):
+        from swcli.cli import _print_action_result
+        payload = dict(ok=True, action="document.verify-loft-scope", needs_rebuild=0,
+                       loft_scope=dict(identity_verified=True, stamp_after=288),
+                       diagnostics=dict(healthy=False, truncated=False, scanned_feature_count=29,
+                                        issue_count=1, issues=[dict(index=26, name="L", type="BlendCut",
+                                                                   severity="error", code=1)]))
+        with patch("builtins.print") as output:
+            _print_action_result(payload, False)
+        text = str(output.call_args_list)
+        for field in ("stamp_after", "288", "BlendCut", "error"):
+            self.assertIn(field, text)

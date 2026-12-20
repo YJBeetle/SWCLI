@@ -498,8 +498,9 @@ def edit(context, data):
                     and registry.is_active(entry), "active part changed")
             require(registry.require_lease(entry, session_id=context.session_id,
                                            lease_id=context.lease_id) is not None, "lease expired")
-            require(read(doc, "GetType") == 1 and read(doc, "IsOpenedReadOnly") is False
-                    and read(doc, "IsOpenedViewOnly") is False, "expected writable part")
+            require(read(doc, "GetType") == 1 and read(doc, "IsOpenedViewOnly") is False, "expected part")
+            if op != contract.LOFT_SCOPE:
+                require(read(doc, "IsOpenedReadOnly") is False, "expected writable part")
             if idle:
                 require(read(read(doc, "SketchManager"), "ActiveSketch") is None and
                         read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 0, "active sketch or selection")
@@ -515,6 +516,10 @@ def edit(context, data):
         guard(context.expected_update_stamp)
         before = inspect()["parametric"]
         require(before["update_stamp"] == context.expected_update_stamp, "stale plan")
+        if op == contract.LOFT_SCOPE:
+            from .windows_loft_scope import verify
+            verify(context.app, doc, before, data, guard, inspect, result)
+            return result
         temporary_edit = op in (contract.VARIABLES, contract.CURVE) and "restore_before_feature" in data
         rollback = op == contract.ROLLBACK or temporary_edit
         original = before

@@ -5,7 +5,8 @@ import re
 VARIABLES = "document.set-variables"
 CURVE = "document.set-curve"
 ROLLBACK = "document.check-rollback"
-OPERATIONS = (VARIABLES, CURVE, ROLLBACK)
+LOFT_SCOPE = "document.verify-loft-scope"
+OPERATIONS = (VARIABLES, CURVE, ROLLBACK, LOFT_SCOPE)
 TEXT = {"type": "string", "minLength": 1}
 XYZ = {"type": "array", "items": TEXT, "minItems": 3, "maxItems": 3}
 INTERVAL = {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1},
@@ -21,6 +22,7 @@ FIELDS = {
             "segment_id": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
             "expected_xyz": XYZ, "xyz": XYZ,
             "expected_range": INTERVAL, "parameter_range": INTERVAL},
+    LOFT_SCOPE: {"configuration": TEXT, "feature_name": TEXT, "feature_index": {"type": "integer", "minimum": 0}},
     ROLLBACK: {"configuration": TEXT, "before_feature": TEXT},
 }
 LITERAL = re.compile(r'"([^"\r\n]+)"[ \t]*=[ \t]*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)')

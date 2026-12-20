@@ -289,7 +289,54 @@ def verify_loft_failures(folder):
     samples(restore, [1])
 
 
+def verify_public_scope(folder):
+    from swcli.result_schemas import OperationResultInvalid
+
+    reader, observed, results = transport(folder, "publicscope01",
+        "0804bce7effc73769f9d40988d98a48478cb90b2417653130764f7acdc88c557")
+    other, broken = records(folder, "brokenscope01",
+        "53307086eb59d026805c026572d77889b2d0a3ebe18baf8e85d02b25f6bb1450", 0)
+    key = "cdace363c63a9367297f1c5c2c7ba2a0b86f343a167eac7948a3ac391b82ad95"
+    require(reader != other and one(broken, "business") and broken[-1] == {"complete": True},
+            "scope lifecycle")
+    for events in (observed, broken):
+        require(one(events, "closed") == source_hash(events) == key, "scope file changed")
+    opened, before, lease, good, released, closed = results
+    mode = opened["open_mode"]
+    require(mode["actual_read_only"] and mode["actual"] == "resolved" and not mode["view_only"]
+            and not good["document"]["modified"] and closed["closed"], "scope reader mode")
+    op = "document.verify-loft-scope"
+    refused = one(observed, "refusal")["result"]
+    validate_operation_result(op, refused)
+    require(not refused["ok"] and not refused["attempted"] and not refused["may_have_changed"]
+            and not refused["completed"] and not refused["cleanup_errors"]
+            and refused["document"]["update_stamp"] == before["parametric"]["update_stamp"]
+            and refused["error"]["message"] == "wrong loft cut target", "wrong index not refused cleanly")
+    bad = one(broken, "check")
+    for result, stamps in ((good, (249, 251)), (bad, (285, 288))):
+        validate_operation_result(op, result)
+        proof = result["loft_scope"]
+        require(result["ok"] and (proof["stamp_before"], proof["stamp_after"]) == stamps
+                and proof["profiles"] == ["草图4", "草图5"] and proof["guide"] == "3D草图1",
+                "scope roles or stamps")
+        for field, invalid in (("body_count", -1), ("auto_select", True), ("released", False),
+                               ("identity_verified", False), ("stamp_after", stamps[0])):
+            try:
+                validate_operation_result(op, dict(result, loft_scope=dict(proof, **{field: invalid})))
+            except OperationResultInvalid:
+                continue
+            raise ValueError("invalid scope proof accepted: " + field)
+    require(good["parametric"] == dict(before["parametric"], update_stamp=251)
+            and good["diagnostics"]["healthy"] and not bad["diagnostics"]["healthy"]
+            and bad["diagnostics"] == one(broken, "after")["diagnostics"]
+            and [(i["type"], i["code"]) for i in bad["diagnostics"]["issues"]]
+            == [("BlendCut", 1), ("CirPattern", 1)], "scope check masked model health")
+    require(one(broken, "recovered")["diagnostics"]["healthy"], "geometry not restored")
+    samples(broken, [1])
+
+
 def verify(folder):
+    verify_public_scope(folder)
     verify_loft_failures(folder)
     verify_guide_sections(folder)
     verify_interval(folder)

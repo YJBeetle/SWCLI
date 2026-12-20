@@ -963,6 +963,15 @@ class DocumentOperations:
         return cast("Response[models.DocumentSetCurveResult]", self._client._execute('document.set-curve', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def verify_loft_scope(self, *, configuration: str, feature_name: str, feature_index: int, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentVerifyLoftScopeResult]:
+        """document.verify-loft-scope; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['configuration'] = configuration
+        parameters['feature_name'] = feature_name
+        parameters['feature_index'] = feature_index
+        return cast("Response[models.DocumentVerifyLoftScopeResult]", self._client._execute('document.verify-loft-scope', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def check_rollback(self, *, configuration: str, before_feature: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentCheckRollbackResult]:
         """document.check-rollback; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

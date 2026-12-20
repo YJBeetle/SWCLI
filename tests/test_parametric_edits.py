@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 from swcli.cli import build_parser, _typed_operation
 from swcli.operation_schemas import validate_operation_request
 from swcli.mcp import DaemonBridge
-from swcli.parametric_edits import CURVE, ROLLBACK, VARIABLES
+from swcli.parametric_edits import CURVE, ROLLBACK, VARIABLES, LOFT_SCOPE
 from swcli.hosts import windows_parametric_edits as edits
 from swcli.sdk._generated import DocumentOperations
 
@@ -18,6 +18,7 @@ FACTOR_PLAN = dict(VARS, changes=[FACTOR])
 PLAN = dict(configuration="A", sketch="草图", segment_id=[1, 2],
             expected_xyz=['"宽"*t', 't^2', '3*t'], xyz=['"宽"*t', 't^2', '7*t'])
 INTERVAL = dict(PLAN, xyz=PLAN["expected_xyz"], expected_range=[0, 1], parameter_range=[.25, .75])
+SCOPE = dict(configuration="A", feature_name="切除-放样1", feature_index=26)
 ROLL = dict(configuration="A", before_feature="草图")
 
 
@@ -55,7 +56,7 @@ class ParametricEdits(unittest.TestCase):
         parser = build_parser()
         for op, plan in [(VARIABLES, VARS), (VARIABLES, FACTOR_PLAN), (VARIABLES, dict(VARS, restore_before_feature="草图")),
                          (CURVE, PLAN), (CURVE, INTERVAL), (CURVE, dict(PLAN, restore_before_feature="草图")),
-                         (ROLLBACK, ROLL)]:
+                         (LOFT_SCOPE, SCOPE), (ROLLBACK, ROLL)]:
             with self.subTest(op=op):
                 validate_operation_request(op, plan, **CTX)
                 for key in CTX:
@@ -68,6 +69,15 @@ class ParametricEdits(unittest.TestCase):
                 client = Mock()
                 getattr(DocumentOperations(client), cmd.replace("-", "_"))(**CTX, **plan)
                 client._execute.assert_called_once_with(op, plan, request_id=None, **CTX)
+
+    def test_verify_loft_scope_route(self):
+        with patch("swcli.mcp.call_daemon", return_value={"success": True, "result": {}}) as send:
+            DaemonBridge(session_id="p0").call("execute", dict(operation=LOFT_SCOPE, parameters=SCOPE, **CTX))
+            self.assertEqual(send.call_args.args, (LOFT_SCOPE, SCOPE))
+        for change in (dict(feature_index=False), dict(feature_index=-1), dict(feature_name=""),
+                       dict(auto_select=True), dict(restore_before_feature="切除-放样1")):
+            with self.assertRaises(ValueError):
+                validate_operation_request(LOFT_SCOPE, dict(SCOPE, **change), **CTX)
 
     def test_optional_rollback_boundary(self):
         for op, plan in ((VARIABLES, VARS), (VARIABLES, FACTOR_PLAN), (CURVE, PLAN)):

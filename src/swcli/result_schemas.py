@@ -1059,7 +1059,13 @@ _RESULT_FIELDS = {
     **{op: (
         {"attempted": BOOL, "may_have_changed": BOOL, "completed": STRING_LIST,
          "cleanup_errors": STRING_LIST, "parametric": _PARAMETRIC, "diagnostics": DIAGNOSTICS,
-         "restored": BOOL, "needs_rebuild": INTEGER},
+         "restored": BOOL, "needs_rebuild": INTEGER,
+         **({"loft_scope": _object({
+             "feature_name": STRING, "feature_index": INTEGER, "stamp_before": INTEGER, "stamp_after": INTEGER,
+             "explicit": BOOL, "auto_select": BOOL, "body_count": INTEGER, "identity_verified": BOOL,
+             "released": BOOL, "profiles": STRING_LIST, "guide": STRING,
+         }, ("feature_name", "feature_index", "stamp_before", "identity_verified", "released"))}
+            if op == parametric_edits.LOFT_SCOPE else {})},
         ("document", "parametric", "diagnostics", "needs_rebuild"),
     ) for op in parametric_edits.OPERATIONS},
     "document.rebuild": (
@@ -2524,6 +2530,18 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                                         "cleanup_errors": {"maxItems": 0}, "completed": {"minItems": 1}}
         if name in (parametric_edits.VARIABLES, parametric_edits.CURVE):
             schema["then"]["properties"]["restored"] = {"const": True}
+        if name == parametric_edits.LOFT_SCOPE:
+            schema["then"]["required"].append("loft_scope")
+            schema["then"]["properties"].update({
+                "loft_scope": {
+                    "required": ["stamp_after", "explicit", "auto_select", "body_count", "profiles", "guide"],
+                    "properties": {"explicit": {"const": True}, "auto_select": {"const": False},
+                                   "body_count": {"const": 1}, "identity_verified": {"const": True},
+                                   "released": {"const": True},
+                                   "profiles": {"minItems": 2, "maxItems": 2, "uniqueItems": True}},
+                },
+                "completed": {"const": ["AccessSelections", "ReleaseSelectionAccess"]},
+            })
         if name == parametric_edits.ROLLBACK:
             schema["then"]["required"].append("restored")
             schema["then"]["properties"]["restored"] = {"const": True}
@@ -4116,6 +4134,17 @@ def _validate_document_preference_result(name, result):
 
 def validate_operation_result(name: str, result: Any) -> None:
     _validate_result(name, result, _validator(name))
+    if name == parametric_edits.LOFT_SCOPE and result["ok"]:
+        scope = result["loft_scope"]
+        frame = result["parametric"]
+        if (scope["stamp_before"] >= scope["stamp_after"] or
+                scope["stamp_after"] != frame["update_stamp"] or
+                scope["stamp_after"] != result["document"].get("update_stamp") or
+                frame["scope"] != "tree_end" or not any(
+                    f["index"] == scope["feature_index"] and f["name"] == scope["feature_name"]
+                    and f["kind"] == "BlendCut" and not f["suppressed"] and not f["rolled_back"]
+                    for f in frame["features"])):
+            raise OperationResultInvalid("inconsistent loft scope verification")
     if name == "feature.revolve-cut":
         from .revcut import validate_result
         try:
