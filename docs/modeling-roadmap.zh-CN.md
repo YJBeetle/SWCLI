@@ -68,6 +68,8 @@
 
 #### 下一里程碑 · 只用公开操作建成可编辑轮毂
 
+[轮毂端面建圆](verification/mixed-contours.md#圆形端面上的同心圆)已在实心和带通孔的端面上验证圆边、支撑身份、草图坐标和整圆读回。当前为内部验证，下一步接入按端面 ID 建圆和定深盲切。
+
 以 [四孔一次拉伸](verification/mixed-contours.md#同图四孔拉伸) 为起点。该样例验证了宿主建模与独立重开，后续[孔距试验](verification/mixed-contours.md#四孔孔距试验)已验证以左下孔为基准的两轴联动，已有孔距可用开发版 [sketch.set-pitch](verification/mixed-contours.md#修改已有四孔孔距) 修改，等径四孔可用 [sketch.dimension-pitch](verification/mixed-contours.md#建立四孔定位和孔距尺寸) 建立定位及孔距驱动。以下是后续计划，沿用已有方程、引导线和阵列回归。
 
 1. **可编辑草图**。开发分支已为闭环直线和圆弧提供[只读元素引用](verification/mixed-contours.md#只读元素引用)，验证了跨草图和重建后拒绝旧 ID。已支持[读取整圆等径关系和直径尺寸](verification/mixed-contours.md#整圆等径与直径尺寸)，开发版 [sketch.link-diameter](verification/mixed-contours.md#整组圆联动改径) 已在宿主验证四孔等径创建、原驱动改径和独立重开。已通过原点和圆心引用核实两轴驱动，宿主改距并独立重开通过。已串联等径、定位和单轴改距。开发版 [sketch.set-grid](verification/mixed-contours.md#四孔联动修改并恢复中心) 已验证中间净距预检、分步恢复中心、定位后改径及独立重开，部分写入有便携负控。下一步验证持续对称约束，再扩展已有草图增删几何、构造线、重合、穿透和其他驱动尺寸。再覆盖纯直线闭环、多个分离外环、实体平面与偏置基准面。用双侧壁、四个开口槽和多级槽检查轮廓选择。对已有线、弧、圆补测相切、对称和过约束拒绝，重建后复核非目标轮廓。
