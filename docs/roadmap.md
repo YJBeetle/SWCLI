@@ -14,18 +14,25 @@ strategies, optimization objectives and engineering tolerances. Use parts
 such as gears and hubs as regression fixtures and document any fixture limits.
 See the [modeling priorities](modeling-roadmap.zh-CN.md#产品定位与取舍).
 
-## v0.3.2 in progress
+## Progress through v0.5.0
 
-The [v0.3.1 inventory](operations.zh-CN.md) covers 190 SDK operations.
-It distinguishes 25 general, 85 bounded and 79 read-only operations.
-Sheet reordering accepts only an unchanged order. Structured success records
-in native run #1077 identify 53 distinct operations under the documented filter.
+The [operation inventory](operations.zh-CN.md) covers 209 SDK operations.
+It distinguishes 25 general, 98 bounded and 85 read-only operations.
+Sheet reordering accepts only an unchanged order. There are 197 direct
+CLI command paths. These counts describe the public interfaces.
 See the [implementation roadmap](modeling-roadmap.zh-CN.md) for limits by client.
 
-Current work reduces document lookups and checks four real STEP exports
-alongside separate drawing controls. Next, exercise an assembly change and
-drawing export in one real project. Once a newer stable release exists, verify
-the [installed updater](cli-update.md) starting from v0.3.1.
+- [v0.3.2](releases/v0.3.2.md) strengthened parameter checks and document
+  lookup. A [project regression](verification/assembly-batch.md) covers a
+  part change, assembly and drawing updates, and STEP, PDF and DWG exports.
+- [v0.4.0](verification/scope-040.md) delivered the core of stages 1 and 2,
+  including bounded edits of existing parts and isolated previews.
+- [v0.5.0](verification/scope-050.md) adds virtual interference scans,
+  distance observations, independent mate solves and more saved-feature edits.
+  A two-sided cycle check found 120 sampled poses with overlap on one side
+  only. A clear sample does not certify the interval around it.
+- Stage 3 remains open. Expand composable public steps and compare requested
+  dimensions with measured geometry after saving and independently reopening.
 
 ## SOLIDWORKS version baseline
 
@@ -83,10 +90,10 @@ The public protocol does not accept arbitrary COM calls or Python programs.
 ## Native modeling roadmap
 
 The [existing-part editing priorities](modeling-roadmap.zh-CN.md#已有零件编辑优先项)
-for v0.4.0 start with equations and global variables, 3D equation curves, and
-rollback-aware diagnostics. Larger topology queries, body measurements and
-editing existing features follow. A synthetic two-configuration gear will
-exercise rebuilds, downstream failures and reopening. These items are planned.
+include equations, global variables, 3D equation curves and rollback-aware
+diagnostics. [Synthetic two-configuration parts](verification/parametric-edits.md)
+exercise rebuilds, downstream failures and reopening. Editing arbitrary
+imported feature trees or automatically repairing a failed loft remains open.
 
 [中文进度与下一步](modeling-roadmap.zh-CN.md)
 
