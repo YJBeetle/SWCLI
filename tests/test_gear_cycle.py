@@ -67,6 +67,45 @@ class CycleTests(TestCase):
         with self.assertRaisesRegex(ValueError, "transition"):
             verify(self.replies, result)
 
+    def test_offset_comparison(self):
+        from swcli.sdk.gear_offsets import scan_gear_offsets
+        binding = dict(self.binding)
+        del binding["follower_offset_mm"]
+
+        def compare(offsets):
+            return scan_gear_offsets(self.client, **binding, angles_deg=[0, 4, 9],
+                                     offsets_mm=offsets, on_reply=self.replies.append)
+
+        def serve(name, params, **context):
+            self.measure = lambda t: [1.] if params["follower_offset_mm"] == t else []
+            raw = self.serve(name, params, **context)
+            if self.fault and params["follower_offset_mm"] == 4:
+                self.fault(raw)
+            return raw
+
+        with mock.patch("swcli.sdk.client.call_daemon", side_effect=serve) as call:
+            for invalid in ([0], [0, -0.], [1, True], [0, float("nan")], [2, 1001]):
+                with self.assertRaises(ValueError):
+                    compare(invalid)
+            call.assert_not_called()
+            rows = compare([0, 4, 1])["comparisons"]
+            self.assertEqual(rows[1]["new_hits_deg"], [4])
+            self.assertEqual(rows[1]["cleared_hits_deg"], [0])
+            self.assertEqual(rows[1]["delta_mm3"], [-1., 1., 0.])
+            self.assertIsNone(rows[2]["peak_index"])
+            self.assertEqual(rows[2]["cleared_hits_deg"], [0])
+            self.assertEqual(len(self.replies), 3)
+            for fault in (
+                lambda r: r.update(replayed=True),
+                lambda r: r["result"]["placements"][0].update(configuration="other"),
+                lambda r: r["result"]["source_volumes_mm3"].__setitem__(0, 1500),
+            ):
+                self.fault = fault
+                self.replies = []
+                with self.assertRaises(ValueError):
+                    compare([0, 4, 1])
+                self.assertEqual(len(self.replies), 2)
+
     def test_progress_contains_only_validated_deduplicated_rows(self):
         events = []
         report = self.cycle(on_progress=events.append, adaptive_depth=1)

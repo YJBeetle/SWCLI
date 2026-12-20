@@ -1,6 +1,7 @@
 """Discrete overlap observations for virtual assembly motion."""
 import math
 import sys
+from typing import Sequence, Tuple
 
 
 def _positive(value):
@@ -46,7 +47,7 @@ def _collect(angles_deg, transition_divisions, observe, *, adaptive_depth=0):
     return _uniform(angles, ascending, transition_divisions, observe)
 
 
-def validate_grid(angles_deg, transition_divisions):
+def validate_grid(angles_deg: Sequence[float], transition_divisions: int) -> Tuple[Tuple[float, ...], bool]:
     if type(transition_divisions) is not int or not 1 <= transition_divisions <= 32:
         raise ValueError("expected 1 to 32 divisions per transition")
     if not isinstance(angles_deg, (list, tuple)) or not 1 <= len(angles_deg) <= 361:
