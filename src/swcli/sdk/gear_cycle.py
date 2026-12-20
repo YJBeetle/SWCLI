@@ -24,12 +24,16 @@ def scan_gear_cycle(
     fixed_component: str, moving_component: str, driver_gear: Gear, follower_gear: Gear,
     follower_offset_mm: float = 0., samples_per_pitch: int = 2,
     adaptive_depth: int = 0,
+    on_progress: Optional[Callable[[Mapping[str, Any]], None]] = None,
     on_reply: Optional[Callable[[Mapping[str, JSONValue]], None]] = None,
 ) -> Dict[str, Any]:
     """Sample both gears until both return to their initial orientations.
 
     Use up to 60 intervals per request, repeating one endpoint at each
     boundary. Fail without retry on a refusal, replay or inconsistent state.
+    on_progress receives a pending range before dispatch and a verified
+    segment after validation, excluding the repeated seam. A failure leaves
+    the pending range unverified. No progress event authorizes a retry.
     Results cover discrete poses only. The caller owns file integrity checks.
     """
     driver, follower = deepcopy(driver_gear), deepcopy(follower_gear)
@@ -58,6 +62,10 @@ def scan_gear_cycle(
     for start in range(0, intervals, stride):
         stop = min(start + stride, intervals)
         angles = [i * 360 * turns / intervals for i in range(start, stop + 1)]
+        if on_progress is not None:
+            on_progress(dict(stage="pending", first_deg=angles[0], last_deg=angles[-1],
+                             remaining_to_deg=360*turns, verified_count=len(samples),
+                             requested_deg=list(angles), continuous_clearance_verified=False))
         reply = client.assembly.scan_solids(
             document_id=document_id, expected_update_stamp=expected_update_stamp,
             part_document_id=part_document_id, part_update_stamp=part_update_stamp,
@@ -87,6 +95,8 @@ def scan_gear_cycle(
                     or follower_angles[-1] != result["follower_angles_deg"][0]):
                 raise ValueError("inconsistent segment endpoint angles")
             _check_repeat(samples[-1], rows[0])
+        if stop == intervals:
+            _check_repeat(samples[0] if samples else rows[0], rows[-1])
         skip = int(start != 0)
         first_index = len(samples) - skip
         if adaptive_depth:
@@ -97,7 +107,14 @@ def scan_gear_cycle(
         segments.append(dict(request_id=reply.request_id, first_index=first_index, last_index=len(samples)-1,
                              duration_ms=reply.duration_ms))
 
-    _check_repeat(samples[0], samples[-1])
+        if on_progress is not None:
+            on_progress(deepcopy(dict(stage="verified", request_id=reply.request_id,
+                                      first_deg=angles[0], last_deg=angles[-1],
+                                      verified_count=len(samples), final=stop == intervals,
+                                      samples=rows[skip:], driver_angles_deg=result["driver_angles_deg"][skip:],
+                                      follower_angles_deg=result["follower_angles_deg"][skip:],
+                                      continuous_clearance_verified=False)))
+
     summarize = cast(Callable[[List[Dict[str, Any]], int], Dict[str, Any]], _summarize)
     extra = dict(adaptive_depth=adaptive_depth, midpoint_probe_count=probes) if adaptive_depth else {}
     return dict(summarize(samples, len(samples) - intervals - 1), **extra, segments=segments, driver_angles_deg=driver_angles,

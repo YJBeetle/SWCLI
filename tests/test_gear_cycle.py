@@ -67,6 +67,26 @@ class CycleTests(TestCase):
         with self.assertRaisesRegex(ValueError, "transition"):
             verify(self.replies, result)
 
+    def test_progress_contains_only_validated_deduplicated_rows(self):
+        events = []
+        report = self.cycle(on_progress=events.append, adaptive_depth=1)
+        verified = events[1::2]
+        self.assertEqual([row for event in verified for row in event["samples"]], report["samples"])
+        self.assertEqual([e["final"] for e in verified], [False, False, True])
+        self.assertEqual(verified[-1]["verified_count"], len(report["samples"]))
+        verified[0]["samples"][0].clear()
+        self.assertIn("angle_deg", report["samples"][0])
+
+    def test_failed_closure_never_completes_progress(self):
+        events = []
+        self.fault = lambda r: r["result"]["samples"][-1].update(overlap_mm3=.000001)
+        with self.assertRaises(ValueError):
+            self.cycle(on_progress=events.append)
+        self.assertEqual([e["stage"] for e in events], ["pending", "verified", "pending"])
+        self.assertEqual(events[-1]["verified_count"], 61)
+        self.assertEqual(events[-1]["requested_deg"], list(range(540, 1081, 9)))
+        self.assertEqual(len(self.replies), 2)
+
     def test_hidden_hits_across_cycle(self):
         self.measure = lambda a: [1.] if a % 18 == 4.5 else []
         report = self.cycle(adaptive_depth=2)
