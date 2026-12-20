@@ -77,7 +77,9 @@ def _intersections(modeler, a, b):
                       lambda: modeler.CheckInterferenceBetweenTwoBodies(a, b, False, *out))
     pieces = _sequence(out[2].value, "intersection bodies")
     if hit is not bool(pieces) or (not hit and any(_sequence(v.value, "interfering faces") for v in out[:2])):
-        raise ValueError("inconsistent interference response")
+        counts = tuple(len(_sequence(v.value, "interfering faces")) for v in out[:2])
+        flag = str(hit) if type(hit) is bool else type(hit).__name__
+        raise ValueError(f"inconsistent interference response: hit={flag}, faces={counts}, bodies={len(pieces)}")
     if len(pieces) > 256:
         raise ValueError("too many intersections")
     return [_mass(_dispatch(x), True) for x in pieces]

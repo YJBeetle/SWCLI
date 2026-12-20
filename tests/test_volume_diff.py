@@ -68,6 +68,19 @@ class VolumeDiffTests(MultibodyFixture):
         self.copies[1].ApplyTransform.assert_called_once()
         self.app.ActivateDoc3.assert_not_called()
 
+    def test_contact_without_intersection_body_stays_unresolved(self):
+        from swcli.hosts.windows_volume_diff import _intersections
+
+        for flag in (True, False):
+            def contact(a, b, coincident, first, second, bodies):
+                first.value, second.value = [object()], [object(), object()]
+                return flag
+
+            self.kernel.side_effect = contact
+            with self.assertRaises(ValueError) as caught:
+                _intersections(self.app.GetModeler(), *self.copies[:2])
+            self.assertIn(f"hit={flag}, faces=(1, 2), bodies=0", str(caught.exception))
+
     def test_empty_and_asymmetric(self):
         self.pieces = []
         self.bodies[1].GetMassProperties = solid(volume=12.).GetMassProperties

@@ -42,4 +42,20 @@ report = scan_gear_pair(
 PYTHONPATH=src:tests python -m unittest test_gear_gap test_scan_solids_api test_gear_motion test_windows_assembly_motion test_assembly_motion test_assembly_motion_api
 ```
 
-64 项通过，覆盖轴向偏移、逆变换、交叠跳过测距、缺失或矛盾的点对、更近的对侧面、反向补点与默认关闭观测。仅模拟宿主和传输。以上三档解析对照尚待 SOLIDWORKS 实测。
+64 项通过，覆盖轴向偏移、逆变换、交叠跳过测距、缺失或矛盾的点对、更近的对侧面、反向补点与默认关闭观测。仅模拟宿主和传输。
+
+## winWorkspace 原生记录
+
+内部宿主对上面的合成装配做只读扫描，表中距离均为通过源面复核的点对距离。
+
+| 沿从动轴偏移 mm | 0° 和 18° | 9° |
+| ---: | --- | --- |
+| 2 | 距离 0.2 mm | 距离 0.335428 mm |
+| 0 | 交叠 4.480852 mm³ | 交叠 4.375719 mm³ |
+| 1.81 | 距离 0.01 mm | 距离 0.145428 mm |
+| 1.79 | 交叠 0.000104319 mm³ | 距离 0.125428 mm |
+
+两轮都在最后测 1.8 mm 时失败，保留任务退出码 1。第二轮记录到 `CheckInterferenceBetweenTwoBodies` 返回 True，双方干涉面数量均为 0，交集实体数为 0。无法据此核定接触或交叠量，仍拒绝该返回组合。两轮 CAD 均自然退出 0，三份文件摘要不变。
+
+独立第三轮使用 1.79 mm，角度为 −9°、0°、9°，任务与 CAD 均退出 0，文件摘要不变。两端点对距离均为 0.125428 mm，中点交叠 0.000104319 mm³。三点体积逐项对照 `overlap(a, -a*2/3, x_limits=(10.99, 12.99))`，绝对差小于 1e−8 mm³。
+[回归测试](../../tests/test_toothed_pair.py)覆盖两端均无交叠时，即使开启转变区间细分也不会自动测中点的风险。

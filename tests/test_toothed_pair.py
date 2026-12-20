@@ -27,3 +27,19 @@ class ToothedPairTests(unittest.TestCase):
         self.assertAlmostEqual(overlap(0, 3), overlap(18, 3-12))
         self.assertGreater(abs(overlap(4, 3-8/3)-overlap(4, 3+8/3)), .1)
         self.assertEqual(overlap(3, 4, (12, 14)), 0)
+
+    def test_equal_clear_endpoints_hide_mid_pitch_overlap(self):
+        from swcli.assembly_motion import scan
+
+        def measure(angle):
+            volume = overlap(angle, -angle*2/3, (10.99, 12.99))
+            return [volume] if volume else []
+
+        coarse = scan([-9, 9], measure, volume_limit_mm3=602, transition_divisions=8)
+        self.assertIsNone(coarse["first_hit_index"])
+        self.assertEqual(coarse["added_sample_count"], 0)
+        sampled = scan([-9, 0, 9], measure, volume_limit_mm3=602)
+        self.assertEqual(sampled["first_hit_index"], 1)
+        self.assertAlmostEqual(sampled["samples"][1]["overlap_mm3"], .000104319, places=8)
+        self.assertEqual(sampled["hit_runs"][0]["entry_deg"], [-9, 0])
+        self.assertEqual(sampled["hit_runs"][0]["exit_deg"], [0, 9])
