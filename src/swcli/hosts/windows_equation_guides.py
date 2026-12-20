@@ -2,7 +2,7 @@
 import math
 import re
 
-from ..parametric_edits import BEND
+from ..parametric_edits import BEND, QUARTIC_FACTOR
 from ..revolve_geometry import STANDARD_REVOLVE_FRAMES
 from .windows import _com_value as read, _dispatch
 from .windows_feature_inspection import _same
@@ -48,18 +48,22 @@ def _bind_ends(points, circles):
     return tuple(row[0] for row in hits)
 
 
-def _fixed_bend(curve, affected):
+def _fixed_bend(curve, affected, *, quartic=False):
     _require(curve["parameter_range"] == [0., 1.] and not curve["angle_range"]
              and curve["rotation_and_offsets"] == [0., 0., 0.], "unsupported loft guide parameters")
     changed = [expr for expr in curve["xyz"]
                if any(v.casefold() in affected for v in re.findall(r'"([^"]+)"', expr))]
+    if quartic:
+        # Only the dedicated post-write proof can admit this expression.
+        _require(len(changed) == 1 and changed[0].endswith(QUARTIC_FACTOR), "expected quartic guide")
+        changed = [changed[0][:-len(QUARTIC_FACTOR)]]
     bend = BEND.fullmatch(changed[0]) if len(changed) == 1 else None
     _require(bend and 0 < float(bend[2] or 1) <= 10
              and any(re.fullmatch(r"-?[0-9]+(?:[.][0-9]+)?\*t", expr) and float(expr[:-2]) != 0
                      for expr in curve["xyz"]), "loft guide edit must preserve both endpoints")
 
 
-def bindings(app, doc, frame, affected, sketch=None, *, scale_variable=None):
+def bindings(app, doc, frame, affected, sketch=None, *, scale_variable=None, quartic=False):
     """Do not use AccessSelections here. Even releasing it changes the update stamp."""
     guides = {}
     result = {}
@@ -89,7 +93,8 @@ def bindings(app, doc, frame, affected, sketch=None, *, scale_variable=None):
             curve, = guides[guide]
             _require(sketch is None or (scale_variable and kind == "BlendCut"),
                      "loft guide edit must preserve both endpoints")
-            _fixed_bend(curve, {scale_variable.casefold()} if scale_variable else affected)
+            _fixed_bend(curve, {scale_variable.casefold()} if scale_variable else affected,
+                        quartic=quartic)
             profiles = [p for k, p in typed if k == "ProfileFeature"]
             _require(len(profiles) == 2, "expected two loft sections")
             circles = {_feature_id(p): _circle(inspect_sketch_windows(

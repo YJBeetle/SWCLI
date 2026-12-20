@@ -11,6 +11,8 @@ from .windows_feature_selections import _null_dispatch
 from .windows_parametric import equation_curves, equations, spline_parameters, state
 from .native_trace import native_call
 from .windows_equation_guides import bindings
+from .windows_quartic_guide import ring_samples
+from .windows_sketch_inspection import _feature_id
 
 
 def require(ok, reason):
@@ -110,6 +112,10 @@ def _variable_curve_preflight(doc, frame, changes):
         for curve in curves:
             if any(name.casefold() in affected for expr in curve["xyz"]
                    for name in re.findall(r'"([^"]+)"', expr)):
+                require(not any(expr.endswith(contract.QUARTIC_FACTOR)
+                                and contract.BEND.fullmatch(expr[:-len(contract.QUARTIC_FACTOR)])
+                                for expr in curve["xyz"]),
+                        "quartic guide variable changes are unverified")
                 require(curve["locked"] == [False, False], "locked dependent curve")
                 if sketch is None:
                     sketch = read(doc.FeatureByName(feature["name"]), "GetSpecificFeature2")
@@ -260,7 +266,7 @@ def _set_variables(doc, changes, before, guard, result):
     return derived
 
 
-def _check_guide_samples(curve, axis, value, baseline):
+def _check_guide_samples(curve, axis, value, baseline, *, quartic=False):
     # Recover equation t from a second, linear coordinate. Native curve
     # parameter fractions alone do not establish the equation parameter.
     for index, expr in enumerate(curve["xyz"]):
@@ -280,7 +286,8 @@ def _check_guide_samples(curve, axis, value, baseline):
         for point in curve["domain_quartiles_m"]:
             t = (point[index] - start[index]) / (end[index] - start[index])
             require(previous < t < 1., "invalid guide sample order")
-            expected = start[axis] + scale * value * t * (1. - t)
+            shape = t - 2*t**2 + 2*t**3 - t**4 if quartic else t * (1. - t)
+            expected = start[axis] + scale * value * shape
             require(abs(point[axis] - expected) <= 1e-9, "dependent guide profile differs")
             previous = t
         return
@@ -488,6 +495,36 @@ def _guide_proof(app, doc, frame, data, scale, *, edited=False):
     return links
 
 
+def _quartic_proof(app, doc, frame, data, name, *, edited=False):
+    tail = frame["features"][-4:]
+    require([f["kind"] for f in tail] == ["3DProfileFeature", "BlendCut", "3DProfileFeature", "CirPattern"]
+            and all(not f["suppressed"] and not f["rolled_back"] for f in tail)
+            and tail[0]["name"] == data["sketch"], "expected active ring guide, cut, axis and pattern")
+    curve = _curve(frame, data, edited=edited)
+    require(curve["xyz"] == data["xyz" if edited else "expected_xyz"]
+            and curve["length_m"] > 0, "ring guide expression changed")
+    _enabled(read(doc, "GetEquationMgr"))
+    row = _row(frame["equations"], name)
+    require(sum(r["expression"].partition("=")[0].strip().casefold() == f'"{name}"'.casefold()
+                for r in frame["equations"]) == 1, "ambiguous guide variable")
+    literal = contract.LITERAL.fullmatch(row["expression"])
+    require(literal and literal[1] == name and row["configuration_option"] == 2
+            and row["value"] == float(literal[2]) == 2, "expected all-configuration literal guide value 2")
+    ends = [[.0027, 0., 0.], [.0027, .03, 0.]]
+    require(len(curve["endpoints_m"]) == 2 and all(math.dist(a, b) <= 1e-9
+            for a, b in zip(ends, curve["endpoints_m"])), "ring guide endpoints differ")
+    samples = curve["domain_quartiles_m"]
+    require(len(samples) == 3 and all(abs(p[2]) <= 1e-9 for p in samples), "invalid ring samples")
+    _check_guide_samples(curve, 0, 2, ends, quartic=edited)
+    links = bindings(app, doc, frame, set(), data["sketch"], scale_variable=name, quartic=edited)
+    ids = tuple(_feature_id(doc.FeatureByName(f["name"])) for f in tail)
+    require(len(set(ids)) == 4 and set(links) == {(ids[1], ids[0])}, "expected one matching guided ring cut")
+    sections, circles = links[ids[1], ids[0]]
+    require(all(math.dist(circles[key], (2.5, y, 0., .2)) <= 1e-6 for key, y in zip(sections, (0., 30.))),
+            "unexpected ring profile geometry")
+    return ids, links
+
+
 def _verify_curve(before, after, data):
     old, new = _curve(before, data), _curve(after, data, edited=True)
     require(new["xyz"] == data["xyz"] and new["length_m"] > 0, "curve readback mismatch")
@@ -495,7 +532,12 @@ def _verify_curve(before, after, data):
         require(before["equations"] == after["equations"], "interval edit changed equations")
         _check_range(new, after["equations"], data["parameter_range"])
         return
-    if contract.guide_scale(data):
+    quartic = contract.guide_quartic(data)
+    if quartic or contract.guide_scale(data):
+        if quartic:
+            require(new["length_m"] < old["length_m"] and before["update_stamp"] != after["update_stamp"]
+                    and all(math.dist(a, b) <= 1e-9 for a, b in zip(old["endpoints_m"], new["endpoints_m"])),
+                    "expected shorter quartic with unchanged endpoints and new stamp")
         require(before["equations"] == after["equations"] and _tree_layout(before) == _tree_layout(after),
                 "guide edit changed equations or feature layout")
         require(any(abs(a[0]-b[0]) > 1e-9 for a, b in zip(old["domain_quartiles_m"], new["domain_quartiles_m"])),
@@ -548,7 +590,8 @@ def edit(context, data, *, before_first_write=None):
             return reply
 
         guard(context.expected_update_stamp)
-        before = inspect()["parametric"]
+        reply_before = inspect()
+        before = reply_before["parametric"]
         require(before["update_stamp"] == context.expected_update_stamp, "stale plan")
         if op == contract.LOFT_SCOPE:
             from .windows_loft_scope import verify
@@ -597,8 +640,15 @@ def edit(context, data, *, before_first_write=None):
 
                 derived = _set_variables(doc, data["changes"], before, write_guard, result)
             elif op == contract.CURVE:
-                scale = contract.guide_scale(data)
-                if scale:
+                quartic = contract.guide_quartic(data)
+                scale = None if quartic else contract.guide_scale(data)
+                if quartic:
+                    require(reply_before["diagnostics"]["healthy"] and reply_before["needs_rebuild"] == 0,
+                            "unhealthy ring before edit")
+                    connections = _quartic_proof(context.app, doc, before, data, quartic)
+                    baseline = ring_samples(doc)
+                    guard(before["update_stamp"])
+                elif scale:
                     connections = _guide_proof(context.app, doc, before, data, scale)
                 elif "parameter_range" not in data:
                     bindings(context.app, doc, before, set(), data["sketch"])
@@ -641,7 +691,13 @@ def edit(context, data, *, before_first_write=None):
                 guard(frame["update_stamp"])
             if op == contract.CURVE:
                 _verify_curve(before, frame, data)
-                if scale:
+                if quartic:
+                    require(_quartic_proof(context.app, doc, frame, data, quartic, edited=True) == connections,
+                            "ring guide binding changed")
+                    ring_samples(doc, baseline)
+                    guard(frame["update_stamp"])
+                    require(state(doc)[2] is True, "expected modified ring")
+                elif scale:
                     require(_guide_proof(context.app, doc, frame, data, scale, edited=True) == connections,
                             "loft cut, sections or guide changed")
                     guard(frame["update_stamp"])

@@ -1,3 +1,4 @@
+from copy import deepcopy
 import hashlib
 import importlib.util
 import json
@@ -8,6 +9,7 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch
 
+from swcli.hosts import windows_equation_guides as guides, windows_parametric_edits as edits
 from swcli.operation_schemas import validate_operation_request
 from swcli.revolve_geometry import STANDARD_REVOLVE_FRAMES
 
@@ -41,7 +43,7 @@ class Polynomial(unittest.TestCase):
                           equations=[dict(global_variable=True, expression='"bulge" = 2',
                                           configuration_option=2, value=2)])
         native = NS(_oleobj_=object(), Evaluate2=lambda u, order: [radius(u, self.edited), .03*u, 0.])
-        guide = NS(_oleobj_=object(), GetTypeName2="3DProfileFeature", GetID=81,
+        guide = NS(Name="guide", _oleobj_=object(), GetTypeName2="3DProfileFeature", GetID=81,
                    GetSpecificFeature2=NS(GetSketchSegments=[NS(_oleobj_=object(), GetCurve=native)]))
         profiles = [NS(_oleobj_=object(), GetTypeName2="ProfileFeature", GetID=i) for i in (79, 80)]
         loft = NS(GetParents=[guide, *profiles], GetID=82)
@@ -50,7 +52,7 @@ class Polynomial(unittest.TestCase):
         self.doc = NS(GetPathName=str(copy), GetType=1, IsOpenedReadOnly=False, IsOpenedViewOnly=False,
                       SelectionManager=NS(GetSelectedObjectCount2=lambda _: 0), SketchManager=NS(ActiveSketch=None),
                       GetBodies2=lambda *_: [body], ForceRebuild3=Mock(return_value=True),
-                      FeatureByName={"guide": guide, "cut": loft, "pattern": NS(GetID=96)}.__getitem__)
+                      FeatureByName={"guide": guide, "cut": loft, "axis": NS(GetID=95), "pattern": NS(GetID=96)}.__getitem__)
         self.app = NS(GetProcessID=17, GetDocumentCount=1, Visible=False, ActiveDoc=self.doc,
                       IsSame=lambda a, b: int(a is b))
         entry = NS(document=self.doc)
@@ -150,9 +152,116 @@ class Polynomial(unittest.TestCase):
         self.assertEqual(result["stage"], "baseline")
         self.write.assert_not_called()
 
-    def test_public_curve_remains_closed(self):
-        with self.assertRaises(ValueError):
-            validate_operation_request("document.set-curve", dict(
-                configuration="A", sketch="guide", segment_id=[1, 2], xyz=probe.POLYNOMIAL_XYZ,
-                expected_xyz=probe.XYZ), document_id="d-123456", expected_update_stamp=1,
-                lease_id="l-123456789012")
+    def public(self, **changes):
+        self.context.operation = "document.set-curve"
+        self.doc.GetEquationMgr = NS(GetDisabledEquationCount=0, LinkToFile=False)
+        self.curve["domain_quartiles_m"] = [[radius(t, False), .03*t, 0.] for t in (.21, .5, .77)]
+
+        def write(doc, data, before, old, guard, result):
+            self.edit(doc, dict(data, parameter_range=[0., 1.]), before, old, guard, result)
+            self.curve["domain_quartiles_m"] = [[radius(t, True), .03*t, 0.] for t in (.21, .5, .77)]
+
+        plan = dict(configuration="A", sketch="guide", segment_id=[1, 2],
+                    xyz=probe.POLYNOMIAL_XYZ, expected_xyz=probe.XYZ)
+        with patch.object(edits, "state", probe.state), patch.object(
+                edits, "diagnose_active_windows_document",
+                lambda **kw: deepcopy(probe.diagnose_active_windows_document(**kw))), patch.object(
+                guides, "inspect_sketch_windows", self.section), patch.object(
+                edits, "_write_curve", side_effect=write) as setter:
+            self.setter = setter
+            return edits.edit(self.context, dict(plan, **changes))
+
+    def test_public_quartic_succeeds_once_and_readback_preserves_variable(self):
+        result = self.public()
+        self.assertTrue(result["ok"], result.get("error"))
+        self.setter.assert_called_once()
+        self.doc.ForceRebuild3.assert_called_once_with(False)
+        self.assertEqual(result["completed"], ["SetEquationParameters2", "ForceRebuild3"])
+        self.assertEqual(result["parametric"]["features"][0]["equation_curves"][0]["xyz"],
+                         probe.POLYNOMIAL_XYZ)
+        with self.assertRaisesRegex(ValueError, "preserve both endpoints"):
+            guides.bindings(self.app, self.doc, self.frame, {"bulge"})
+
+    def test_quartic_variable_rejected_even_without_visible_loft(self):
+        self.curve["xyz"] = probe.POLYNOMIAL_XYZ
+        frame = dict(self.frame, features=self.features[:1])
+        with self.assertRaisesRegex(ValueError, "quartic guide variable"):
+            edits._variable_curve_preflight(self.doc, frame, [dict(name="bulge")])
+
+    def test_ambiguous_case_variant_rejected(self):
+        self.frame["equations"].append(dict(self.frame["equations"][0], expression='"Bulge" = 2'))
+        result = self.public()
+        self.assertIn("ambiguous guide variable", result["error"]["message"])
+        self.setter.assert_not_called()
+
+    def test_postwrite_identity_and_samples_must_match(self):
+        def change(top_only):
+            self.doc.FeatureByName("pattern").GetID = 200
+            return True
+        self.doc.ForceRebuild3.side_effect = change
+        result = self.public()
+        self.assertIn("binding changed", result["error"]["message"])
+        self.assertTrue(result["may_have_changed"])
+
+    def test_stale_guide_interior_rejected_after_rebuild(self):
+        def stale(top_only):
+            self.curve["domain_quartiles_m"][1][0] = radius(.5, False)
+            return True
+        self.doc.ForceRebuild3.side_effect = stale
+        result = self.public()
+        self.assertIn("guide profile differs", result["error"]["message"])
+        self.assertTrue(result["may_have_changed"])
+
+    def test_surface_mismatch_after_rebuild_keeps_write_status(self):
+        self.stale = True
+        result = self.public()
+        self.assertFalse(result["ok"])
+        self.assertIn("surface", result["error"]["message"])
+        self.assertTrue(result["attempted"] and result["may_have_changed"])
+        self.assertEqual(result["completed"], ["SetEquationParameters2", "ForceRebuild3"])
+        self.setter.assert_called_once()
+
+    def test_original_surface_required_before_selection(self):
+        self.faces.pop()
+        result = self.public()
+        self.assertIn("23-face", result["error"]["message"])
+        self.assertFalse(result["attempted"] or result["may_have_changed"])
+        self.setter.assert_not_called()
+
+    def test_wrong_or_derived_variable_blocks_edit(self):
+        original = self.frame["equations"][0]
+        for change in (dict(value=1), dict(expression='"bulge" = "other" + 1'), dict(configuration_option=1),
+                       dict(global_variable=False)):
+            self.frame["equations"] = [dict(original, **change)]
+            result = self.public()
+            self.assertFalse(result["attempted"] or result["ok"] or result["may_have_changed"])
+            self.setter.assert_not_called()
+
+    def test_original_segment_and_locks_required(self):
+        for change in (dict(locked=[True, False]), dict(segment_id=[1, 3]), dict(parameter_range=[-.01, 1.])):
+            with patch.dict(self.curve, change):
+                result = self.public()
+                self.assertIn("unsupported curve state", result["error"]["message"])
+                self.assertFalse(result["attempted"] or result["may_have_changed"])
+                self.setter.assert_not_called()
+
+    def test_wrong_tree_or_stamp_blocks_write(self):
+        self.context.expected_update_stamp = 9
+        self.assertFalse(self.public()["attempted"])
+        self.context.expected_update_stamp = 1
+        self.features[-1]["suppressed"] = True
+        self.assertFalse(self.public()["attempted"])
+        self.setter.assert_not_called()
+
+    def test_public_request_rejects_other_mappings(self):
+        plan = dict(configuration="A", sketch="guide", segment_id=[1, 2], xyz=probe.POLYNOMIAL_XYZ,
+                    expected_xyz=probe.XYZ)
+        ctx = dict(document_id="d-123456", expected_update_stamp=1, lease_id="l-123456789012")
+        validate_operation_request("document.set-curve", plan, **ctx)
+        for change in (dict(xyz=[probe.POLYNOMIAL_XYZ[0].replace("bulge", "other"), "30*t", "0*t"]),
+                       dict(xyz=[probe.POLYNOMIAL_XYZ[0], "40*t", "0*t"]),
+                       dict(xyz=[probe.POLYNOMIAL_XYZ[0]+"+0", "30*t", "0*t"]),
+                       dict(xyz=probe.XYZ, expected_xyz=probe.POLYNOMIAL_XYZ),
+                       dict(restore_before_feature="cut"), dict(expected_range=[0., 1.], parameter_range=[0., .9])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate_operation_request("document.set-curve", dict(plan, **change), **ctx)

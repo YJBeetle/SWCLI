@@ -100,6 +100,23 @@ def coefficient_expression(change):
 BEND = re.compile(r'(-?[0-9]+(?:\.[0-9]+)?)\+(?:([0-9]{1,3}(?:\.[0-9]{1,6})?)\*)?"([^"\r\n]+)"\*t\*\(1-t\)')
 
 
+QUARTIC_FACTOR = "*(1-t*(1-t))"
+
+
+def guide_quartic(values):
+    """Recognize only the measured quadratic to quartic transition."""
+    old, new = values["expected_xyz"], values["xyz"]
+    match = BEND.fullmatch(old[0])
+    if (not match or match[1] != "2.7" or match[2] or old[1:] != ["30*t", "0*t"]
+            or new != [old[0] + QUARTIC_FACTOR, *old[1:]]):
+        return None
+    name = match[3]
+    if (name != name.strip() or "=" in name or any(
+            k in values for k in ("restore_before_feature", "expected_range", "parameter_range"))):
+        raise ValueError("replace only the quadratic guide at tree end with unchanged domain")
+    return name
+
+
 def guide_scale(values):
     """Only scale X on a normalized guide spanning Y. Preserve variable and offset."""
     old, new = values["expected_xyz"], values["xyz"]
@@ -144,7 +161,7 @@ def validate(operation, values):
             return
         if values["xyz"] == values["expected_xyz"]:
             raise ValueError("unchanged curve")
-        if guide_scale(values):
+        if guide_quartic(values) or guide_scale(values):
             return
         for old, new in zip(values["expected_xyz"], values["xyz"]):
             if old == new:
