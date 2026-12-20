@@ -8000,6 +8000,49 @@ class EntityClosestPointsResult(_EntityClosestPointsResultRequired, total=False)
     candidates: List[EntityClosestPointsResultCandidatesItem]
 
 
+class EntityVolumeDiffParameters(TypedDict):
+    other_document_id: str
+    other_update_stamp: int
+    translation_mm: List[float]
+
+
+class EntityVolumeDiffResultBodiesItem(TypedDict):
+    centroid_mm: List[float]
+    volume_mm3: float
+
+
+class EntityVolumeDiffResultIntersectionsItem(TypedDict):
+    centroid_mm: List[float]
+    volume_mm3: float
+    body_index: int
+    other_body_index: int
+
+
+class _EntityVolumeDiffResultRequired(TypedDict):
+    ok: bool
+    action: Literal['entity.volume-diff']
+
+
+class EntityVolumeDiffResult(_EntityVolumeDiffResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    other_document_id: str
+    other_update_stamp: int
+    translation_mm: List[float]
+    coordinate_system: Literal['part-model']
+    configuration: str
+    other_configuration: str
+    bodies: List[EntityVolumeDiffResultBodiesItem]
+    translated_bodies: List[EntityVolumeDiffResultBodiesItem]
+    intersections: List[EntityVolumeDiffResultIntersectionsItem]
+    intersection_mm3: float
+    added_mm3: float
+    removed_mm3: float
+    net_mm3: float
+
+
 class EntityCompareSamplesParameters(TypedDict):
     other_document_id: str
     other_update_stamp: int

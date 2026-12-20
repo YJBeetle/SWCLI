@@ -1,0 +1,145 @@
+from copy import deepcopy
+from types import SimpleNamespace
+from unittest import mock
+
+from swcli.cli import build_parser, _typed_operation
+from swcli.mcp import DaemonBridge
+from swcli.operation_schemas import validate_operation_request
+from swcli.result_schemas import OperationResultInvalid, validate_operation_result
+from swcli.sdk import Client
+from swcli.volume_diff import OP
+from test_multibody_references import MultibodyFixture
+
+
+def solid(center=0., volume=10., temporary=True):
+    obj = SimpleNamespace(IsTemporaryBody=temporary, center=center, _FlagAsMethod=lambda name: None)
+    obj.GetMassProperties = lambda density: (0., 0., obj.center/1000, volume/1e9) + (0.,)*8
+
+    def move(delta):
+        obj.center += delta[2]
+        return True
+
+    obj.ApplyTransform = mock.Mock(side_effect=move)
+    return obj
+
+
+class VolumeDiffTests(MultibodyFixture):
+    def setUp(self):
+        super().setUp()
+        self.other = self.registry.register(self.foreground)
+        self.ctx = dict(document_id=self.entry.document_id, expected_update_stamp=12)
+        self.params = dict(other_document_id=self.other.document_id, other_update_stamp=12,
+                           translation_mm=[0., 0., 1.])
+        self.doc.GetBodies2 = lambda k, visible: self.bodies[:1] if k == 0 else None
+        self.foreground.GetBodies2 = lambda k, visible: self.bodies[1:] if k == 0 else None
+        self.copies = [solid(), solid()]
+        for b, temp in zip(self.bodies, self.copies):
+            b.IsTemporaryBody = False
+            b.Copy = mock.Mock(spec=[], return_value=temp)
+            b.GetMassProperties = solid().GetMassProperties
+        self.pieces = [solid(.5, 4.), solid(.6, 2.)]
+
+        def check(a, b, coincident, f1, f2, output):
+            self.assertFalse(coincident)
+            self.assertTrue(a.IsTemporaryBody and b.IsTemporaryBody)
+            output.value = self.pieces
+            return bool(self.pieces)
+
+        self.kernel = mock.Mock(side_effect=check)
+        self.app.GetModeler = lambda: SimpleNamespace(_FlagAsMethod=lambda name: None,
+                                                     CheckInterferenceBetweenTwoBodies=self.kernel)
+        self.start_patch("windows_volume_diff._outputs",
+                         side_effect=lambda: [SimpleNamespace(value=None) for _ in range(3)])
+        self.start_patch("windows_volume_diff._dispatch", side_effect=lambda obj: obj)
+        self.start_patch("windows_volume_diff._translation", side_effect=lambda app, delta: delta)
+
+    def run_case(self, **kw):
+        return self.call(OP, dict(self.params, **kw), expected_update_stamp=12)
+
+    def test_equal_net_hidden_changes_and_temporary_only(self):
+        r = self.run_case()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["net_mm3"], 0.)
+        self.assertEqual(r["intersection_mm3"], 6.)
+        self.assertEqual(r["added_mm3"], 4.)
+        self.assertEqual(r["removed_mm3"], 4.)
+        self.assertEqual(r["translated_bodies"][0]["centroid_mm"], [0., 0., 1.])
+        self.copies[0].ApplyTransform.assert_not_called()
+        self.copies[1].ApplyTransform.assert_called_once()
+        self.app.ActivateDoc3.assert_not_called()
+
+    def test_empty_and_asymmetric(self):
+        self.pieces = []
+        self.bodies[1].GetMassProperties = solid(volume=12.).GetMassProperties
+        self.bodies[1].Copy.return_value = solid(volume=12.)
+        r = self.run_case(translation_mm=[0., 0., 0.])
+        self.assertEqual((r["intersection_mm3"], r["net_mm3"], r["added_mm3"], r["removed_mm3"]),
+                         (0., 2., 12., 10.))
+
+    def test_wrong_scope_stops_before_copy(self):
+        self.assertFalse(self.run_case(other_update_stamp=13)["ok"])
+        for b in self.bodies:
+            b.Copy.assert_not_called()
+        for bad in (dict(other_document_id=self.entry.document_id), dict(translation_mm=[1, 2]),
+                    dict(translation_mm=[1, 2, True]), dict(translation_mm=[0, 0, 1e7])):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.params, **bad), **self.ctx)
+
+    def test_refuse_source_as_copy(self):
+        self.bodies[1].Copy.return_value = self.bodies[1]
+        self.assertFalse(self.run_case()["ok"])
+        self.kernel.assert_not_called()
+
+    def test_unapplied_translation(self):
+        self.copies[1].ApplyTransform.side_effect = lambda delta: True
+        self.assertFalse(self.run_case()["ok"])
+        self.kernel.assert_not_called()
+
+    def test_internal_overlap(self):
+        self.doc.GetBodies2 = lambda k, visible: self.bodies if k == 0 else None
+        self.bodies[1].Copy.side_effect = lambda: solid()
+        result = self.run_case()
+        self.assertFalse(result["ok"])
+        self.assertIn("double count", result["error"]["message"])
+
+    def test_changed_document_withholds_metrics(self):
+        self.kernel.side_effect = lambda *args: setattr(self.app, "ActiveDoc", self.doc) or False
+        result = self.run_case()
+        self.assertFalse(result["ok"])
+        self.assertNotIn("net_mm3", result)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, dict(result, net_mm3=0.))
+
+    def test_malformed_kernel_evidence(self):
+        for pieces in ([solid(volume=11.)], [solid(volume=float("nan"))], [solid(temporary=False)]):
+            self.pieces = pieces
+            self.assertFalse(self.run_case()["ok"])
+        self.kernel.side_effect = lambda *args: True
+        self.assertFalse(self.run_case()["ok"])
+
+    def test_semantics(self):
+        result = self.run_case()
+        for key in ("added_mm3", "net_mm3", "intersection_mm3", "removed_mm3"):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(result, **{key: 7.}))
+        bad = deepcopy(result)
+        bad["intersections"][0]["body_index"] = 1
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, bad)
+
+    def test_clients(self):
+        args = ["entity", "volume-diff", "--document", self.entry.document_id, "--if-update-stamp", "12",
+                "--other-document", self.other.document_id, "--other-update-stamp", "12",
+                "--translation-mm", "[0,0,1]", "--json"]
+        self.assertEqual(_typed_operation(build_parser().parse_args(args)),
+                         (OP, self.params, True, *self.ctx.values(), None))
+        response = dict(api_version="swcli/v1", request_id="diff", duration_ms=5, success=True,
+                        result=self.run_case())
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=response) as sdk, \
+             mock.patch("swcli.mcp.call_daemon", return_value=response) as mcp:
+            Client(session_id="reader").entity.volume_diff(**self.params, **self.ctx, request_id="diff")
+            DaemonBridge(session_id="reader").call("execute", dict(operation=OP, parameters=self.params,
+                                                                    request_id="diff", **self.ctx))
+        for transport in (sdk, mcp):
+            self.assertEqual(transport.call_args.args, (OP, self.params))
+            self.assertEqual(transport.call_args.kwargs["expected_update_stamp"], 12)

@@ -1,0 +1,139 @@
+"""Temporary copies live only for this operation on the owning worker."""
+import math
+from itertools import combinations
+
+from ..volume_diff import OP, totals
+from .native_trace import native_call
+from .windows import _com_value, _dispatch, _error
+from .windows_dimensions import _variant
+from .windows_entity_observation import _integer, _sequence
+from .windows_feature_inspection import _same, _state
+from .windows_multibody_references import confirm_census, observe_census
+
+
+def _mass(body, temporary):
+    if _com_value(body, "IsTemporaryBody") is not temporary:
+        raise ValueError("unexpected source or temporary body")
+    raw = native_call("volume-diff", "GetMassProperties", lambda: body.GetMassProperties(1.))
+    if (not isinstance(raw, (list, tuple)) or len(raw) != 12
+            or not all(type(v) in (float, int) and math.isfinite(v) for v in raw[:4]) or raw[3] <= 0):
+        raise ValueError("invalid solid mass properties")
+    return dict(centroid_mm=[v*1000 for v in raw[:3]], volume_mm3=raw[3]*1e9)
+
+
+def _verify(actual, expected, delta=(0., 0., 0.)):
+    center = [v+d for v, d in zip(expected["centroid_mm"], delta)]
+    if (not math.isclose(actual["volume_mm3"], expected["volume_mm3"], rel_tol=1e-9)
+            or math.dist(actual["centroid_mm"], center) > 1e-6):
+        raise ValueError("unexpected volume or center of mass")
+
+
+def _translation(app, delta):
+    utility = _com_value(app, "GetMathUtility")
+    utility._FlagAsMethod("CreateTransform")
+    matrix = [1., 0., 0., 0., 1., 0., 0., 0., 1., *(v/1000 for v in delta), 1., 0., 0., 0.]
+    return utility.CreateTransform(_variant("double-array", matrix))
+
+
+def _copies(census, masses, transform, delta):
+    bodies, results = [], []
+    for row, mass in zip(census, masses):
+        body = _com_value(row.body, "Copy")
+        observed = _mass(body, True)
+        _verify(observed, mass)
+        if transform is not None:
+            body._FlagAsMethod("ApplyTransform")
+            if native_call("volume-diff", "ApplyTransform", lambda: body.ApplyTransform(transform)) is not True:
+                raise ValueError("temporary body transform failed")
+            observed = _mass(body, True)
+            _verify(observed, mass, delta)
+        bodies.append(body)
+        results.append(observed)
+    return bodies, results
+
+
+def _outputs():
+    import pythoncom
+    from win32com.client import VARIANT
+    return [VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None) for _ in range(3)]
+
+
+def _intersections(modeler, a, b):
+    out = _outputs()
+    hit = native_call("volume-diff", "CheckInterferenceBetweenTwoBodies",
+                      lambda: modeler.CheckInterferenceBetweenTwoBodies(a, b, False, *out))
+    pieces = _sequence(out[2].value, "intersection bodies")
+    if hit is not bool(pieces) or (not hit and any(_sequence(v.value, "interfering faces") for v in out[:2])):
+        raise ValueError("inconsistent interference response")
+    if len(pieces) > 256:
+        raise ValueError("too many intersections")
+    return [_mass(_dispatch(x), True) for x in pieces]
+
+
+def _source(app, doc, stamp):
+    before, edit, active = _state(app, doc)
+    if (before["editing"] or before["update_stamp"] != stamp
+            or _integer(_com_value(doc, "GetType"), "GetType") != 1):
+        raise ValueError("an unchanged part outside sketch edit is required")
+    census = observe_census(app, doc, faces_only=True)
+    masses = [_mass(row.body, False) for row in census]
+
+    def check():
+        confirm_census(app, census, observe_census(app, doc, faces_only=True))
+        for row, mass in zip(census, masses):
+            _verify(_mass(row.body, False), mass)
+        state, current, foreground = _state(app, doc)
+        if state != before or not _same(app, edit, current) or not _same(app, active, foreground):
+            raise ValueError("source or active document changed during analysis")
+
+    return before["configuration"], census, masses, check
+
+
+def compare(context, params):
+    app = context.app
+    checks = []
+    result = dict(action=OP, ok=False)
+    try:
+        other = context.documents.resolve(params["other_document_id"], session_id=context.session_id)
+        if _same(app, context.entry.document, other.document):
+            raise ValueError("distinct documents required")
+        left, source, masses, check = _source(app, context.entry.document, context.expected_update_stamp)
+        checks.append(check)
+        right, target, other_masses, check = _source(app, other.document, params["other_update_stamp"])
+        checks.append(check)
+        delta = params["translation_mm"]
+        transform = _translation(app, delta) if any(delta) else None
+        if any(delta) and transform is None:
+            raise ValueError("missing translation")
+        a, first = _copies(source, masses, None, None)
+        b, second = _copies(target, other_masses, transform, delta)
+        modeler = _com_value(app, "GetModeler")
+        modeler._FlagAsMethod("CheckInterferenceBetweenTwoBodies")
+        for group in (a, b):
+            for x, y in combinations(group, 2):
+                if _intersections(modeler, x, y):
+                    raise ValueError("overlapping bodies within a part would double count volume")
+        pieces = []
+        for i, x in enumerate(a):
+            for j, y in enumerate(b):
+                for mass in _intersections(modeler, x, y):
+                    pieces.append(dict(mass, body_index=i, other_body_index=j))
+                    if len(pieces) > 256:
+                        raise ValueError("too many intersections")
+        metrics = totals(first, second, pieces)
+    except Exception as exc:
+        result["error"] = _error(exc)
+    finally:
+        for check in reversed(checks):
+            try:
+                check()
+            except Exception as exc:
+                if "error" in result:
+                    result.setdefault("warnings", []).append(dict(code="volume-diff-state", message=str(exc)))
+                else:
+                    result["error"] = _error(exc)
+    if "error" not in result:
+        result.update(params, ok=True, coordinate_system="part-model", configuration=left,
+                      other_configuration=right, bodies=first, translated_bodies=second,
+                      intersections=pieces, **metrics)
+    return result

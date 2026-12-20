@@ -1530,6 +1530,14 @@ OPERATION_CATALOG.update({
     ),
 })
 
+from . import volume_diff
+OPERATION_CATALOG[volume_diff.OP] = _operation(
+    volume_diff.OP, volume_diff.PARAMETERS, required=tuple(volume_diff.PARAMETERS),
+    document_id="required", expected_update_stamp="required",
+    description="Compare solid volumes in two open parts. Translate only copies of the second part by "
+                "XYZ mm. Includes hidden solids. Zero intersection does not prove clearance.",
+)
+
 from . import sample_comparison
 OPERATION_CATALOG[sample_comparison.OP] = _operation(
     sample_comparison.OP, sample_comparison.PARAMETERS, required=tuple(sample_comparison.PARAMETERS),
@@ -1971,6 +1979,10 @@ def validate_operation_request(
                 or type(expected_update_stamp) is not int or expected_update_stamp < 0
                 or type(lease_id) is not str or not fullmatch(r"l-[a-z0-9]{12}", lease_id)):
             raise ValueError("rectangle anchor requires explicit document, update stamp and lease")
+    if operation == volume_diff.OP and (document_id == parameters["other_document_id"]
+            or type(document_id) is not str or not fullmatch(r"d-[a-z0-9]{6}", document_id)
+            or type(expected_update_stamp) is not int or expected_update_stamp < 0):
+        raise ValueError("volume comparison requires two distinct documents and current stamps")
     if operation == sample_comparison.OP:
         sample_comparison.validate_request(parameters, document_id, expected_update_stamp)
     if operation == "entity.closest-points" and "face_ids" in parameters:

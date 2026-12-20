@@ -2243,6 +2243,8 @@ _RESULT_FIELDS.update(multibody_reference_contracts.result_fields())
 _RESULT_FIELDS["entity.surfaces"] = multibody_reference_contracts.surface_fields()
 _RESULT_FIELDS["entity.closest-points"] = multibody_reference_contracts.closest_fields()
 _RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
+from . import volume_diff
+_RESULT_FIELDS[volume_diff.OP] = (volume_diff.FIELDS, ("document", *volume_diff.FIELDS))
 from . import sample_comparison
 _RESULT_FIELDS[sample_comparison.OP] = (sample_comparison.FIELDS, ("document", *sample_comparison.FIELDS))
 
@@ -4887,6 +4889,13 @@ def validate_operation_result(name: str, result: Any) -> None:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name in ("entity.list", "entity.inspect"):
         _validate_entity_semantics(name, result)
+    if name == volume_diff.OP and not result["ok"] and set(result).intersection(volume_diff.FIELDS):
+        raise OperationResultInvalid("failed volume analysis must not publish partial measurements")
+    if name == volume_diff.OP and result["ok"]:
+        try:
+            volume_diff.validate_result(result)
+        except (KeyError, ValueError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name == sample_comparison.OP:
         try:
             sample_comparison.validate_result(result)

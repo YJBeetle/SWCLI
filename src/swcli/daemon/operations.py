@@ -1659,6 +1659,13 @@ def assembly_mates_suppress(context: OperationContext, values: Dict[str, Any]) -
 
 
 @_register_handler
+def entity_volume_diff(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_volume_diff import compare
+
+    return _with_document(compare(context, values), context.documents, context.entry, session_id=context.session_id)
+
+
+@_register_handler
 def entity_compare_samples(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_sample_comparison import compare
 
