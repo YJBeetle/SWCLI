@@ -1,6 +1,6 @@
 # v0.4.0 核心能力核对
 
-产品基线 `2f6adbdd`。本页汇总各功能已有的专项记录。记录中的版本和入口各自有效，最终候选仍须核对对应提交的完整 CI。尚未打标签。
+本页基于 `2f6adbdd` 汇总当时的专项记录，各项的版本和入口单独注明。最终 [v0.4.0](https://github.com/YJBeetle/SWCLI/releases/tag/v0.4.0) 对应 `45c27338`，[标签运行 #1191](https://github.com/YJBeetle/SWCLI/actions/runs/50630718444) 复用了[完整回归 #1165](https://github.com/YJBeetle/SWCLI/actions/runs/50615537962) 的产物。
 
 下表保留 v0.4.0 当时的边界。开发版的连续编辑和重开后单次编辑另见[单边圆角](../design/fillet-radius-edit.md)和[三孔阵列](../design/linear-pattern-edit-a12.md)。
 
