@@ -6,7 +6,7 @@ from .. import parametric_edits as contract
 from .windows import _com_value as read, _dispatch
 from .windows_documents import diagnose_active_windows_document
 from .windows_feature_selections import _null_dispatch
-from .windows_parametric import equations, spline_parameters, state
+from .windows_parametric import equation_curves, equations, spline_parameters, state
 from .native_trace import native_call
 
 
@@ -63,7 +63,8 @@ def _enabled(manager):
 
 def _variable_curve_preflight(doc, frame, changes):
     """Follow quoted equation dependencies in the observed active configuration."""
-    features = [f for f in frame["features"] if f.get("equation_curves")]
+    features = [f for f in frame["features"] if f.get("equation_curves") or
+                (f.get("kind") == "3DProfileFeature" and f.get("suppressed"))]
     if not features:
         return
     dependents = {}
@@ -79,11 +80,23 @@ def _variable_curve_preflight(doc, frame, changes):
             affected.add(name)
             pending.extend(dependents.get(name, ()))
     for feature in features:
-        for curve in feature["equation_curves"]:
+        sketch = None
+        curves = feature.get("equation_curves")
+        if feature.get("suppressed"):
+            # All-configuration writes can affect a guide hidden in this
+            # configuration. Never unsuppress it or switch configurations.
+            native = doc.FeatureByName(feature["name"])
+            require(native is not None and read(native, "IsSuppressed") is True and
+                    read(native, "GetTypeName2") == "3DProfileFeature", "suppressed sketch changed")
+            sketch = read(native, "GetSpecificFeature2")
+            require(sketch is not None, "suppressed sketch unavailable")
+            curves = equation_curves(sketch)
+        for curve in curves:
             if any(name.casefold() in affected for expr in curve["xyz"]
                    for name in re.findall(r'"([^"]+)"', expr)):
                 require(curve["locked"] == [False, False], "locked dependent curve")
-                sketch = read(doc.FeatureByName(feature["name"]), "GetSpecificFeature2")
+                if sketch is None:
+                    sketch = read(doc.FeatureByName(feature["name"]), "GetSpecificFeature2")
                 _free_endpoints(sketch, curve)
 
 

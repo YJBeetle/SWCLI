@@ -139,6 +139,26 @@ class ParametricEdits(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "locked dependent"):
             edits._variable_curve_preflight(Mock(), frame, [CHANGE])
 
+    def test_suppressed_guide_preflight_does_not_activate_or_write(self):
+        doc = Mock()
+        sketch = SimpleNamespace(GetSketchSegments=None)
+        doc.FeatureByName.return_value = SimpleNamespace(IsSuppressed=True, GetTypeName2="3DProfileFeature",
+                                                         GetSpecificFeature2=sketch)
+        frame = dict(features=[dict(name="引导", kind="3DProfileFeature", suppressed=True)],
+                     equations=[dict(expression='"span" = "宽" * 2')])
+        with self.assertRaisesRegex(ValueError, "unavailable 3D sketch segments"):
+            edits._variable_curve_preflight(doc, frame, [CHANGE])
+        curve = dict(xyz=['"span"*t', '0', '0'], locked=[False, False])
+        with patch.object(edits, "equation_curves", return_value=[curve]), patch.object(
+                edits, "_free_endpoints", side_effect=ValueError("fixed")) as check:
+            edits._variable_curve_preflight(doc, frame, [dict(name="无关")])
+            check.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "fixed"):
+                edits._variable_curve_preflight(doc, frame, [CHANGE])
+            check.assert_called_once_with(sketch, curve)
+        doc.ShowConfiguration2.assert_not_called()
+        doc.EditUnsuppress2.assert_not_called()
+
     def test_free_curve_endpoints_require_two_distinct_unconstrained_points(self):
         def point(x, count=0):
             return SimpleNamespace(_oleobj_=object(), X=x, Y=0., Z=0., GetRelationsCount=count)

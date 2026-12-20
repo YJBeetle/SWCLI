@@ -76,23 +76,27 @@ def spline_parameters(segment):
                 length_m=_numbers([read(segment, "GetLength")], 1)[0])
 
 
+def equation_curves(sketch):
+    raw = read(sketch, "GetSketchSegments")
+    if not isinstance(raw, (tuple, list)):
+        raise ValueError("unavailable 3D sketch segments")
+    curves = []
+    for value in raw:
+        segment = _dispatch(value)
+        if read(segment, "GetType") == 3:
+            params = spline_parameters(segment)
+            if params is not None:
+                curves.append(params)
+    return curves
+
+
 def observe_feature(feature, index):
     item = dict(index=index, name=read(feature, "Name"), kind=read(feature, "GetTypeName2"),
                 rolled_back=_flag(read(feature, "IsRolledBack")),
                 suppressed=_flag(read(feature, "IsSuppressed")))
     if item["kind"] == "3DProfileFeature" and not (item["rolled_back"] or item["suppressed"]):
         sketch = read(feature, "GetSpecificFeature2")
-        raw = read(sketch, "GetSketchSegments")
-        if not isinstance(raw, (tuple, list)):
-            raise ValueError("unavailable 3D sketch segments")
-        curves = []
-        for value in raw:
-            segment = _dispatch(value)
-            if read(segment, "GetType") == 3:
-                params = spline_parameters(segment)
-                if params is not None:
-                    curves.append(params)
-        item["equation_curves"] = curves
+        item["equation_curves"] = equation_curves(sketch)
     return item
 
 
