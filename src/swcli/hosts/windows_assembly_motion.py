@@ -8,6 +8,7 @@ from ..gear_motion import gear_motion
 from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
 from . import windows_volume_diff as volume
+from . import windows_motion_peer
 from . import windows_gear_gap
 from .native_trace import native_call
 from .windows import _com_value
@@ -143,7 +144,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
           gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None,
           observe_distance=False, moving_translation_schedule_mm=None, interference_details=False,
-          interference_faces=False):
+          interference_faces=False, peer_component=None):
     """Sample a two-instance assembly without driving the mate solver."""
     require(type(interference_faces) is bool and (not interference_faces or interference_details),
             "face observations require interference details")
@@ -173,6 +174,8 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
     require(type(observe_gap) is bool and (not observe_gap or gears is not None)
             and type(follower_offset_mm) in (float, int) and -1000 <= follower_offset_mm <= 1000
             and (not follower_offset_mm or (not cylinders and coupled)), "invalid gear gap mode or axial offset")
+    require(peer_component is None or (not cylinders and moving_part is not None
+            and type(peer_component) is str and bool(peer_component.strip())), "invalid peer component")
     named = fixed_component is not None or moving_component is not None
     require((moving_part is None) == (moving_stamp is None), "incomplete moving source")
     if not cylinders:
@@ -198,7 +201,11 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
 
     def instances():
         args = (app, document, part, Path(before[1]["path"]), part_stamp)
-        if named:
+        if peer_component is not None:
+            all_items = windows_motion_peer.observe(app, document, part, moving_part,
+                [fixed_component, moving_component, peer_component], before, _SOLID_SCAN_MAX_FACES)
+            pair = all_items[:2]
+        elif named:
             binding = (moving_part, Path(before[2]["path"]), moving_stamp) if moving_part is not None else None
             pair = pose._named_pair(*args, [fixed_component, moving_component], moving_source=binding)
         else:
@@ -213,49 +220,49 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
                 require(inputs["state"] == before[index + 1] and pose.mates.same(app, inputs["source"], source),
                         "component source changed during census")
                 censuses.append(confirm_enumerated_solid_faces(app, inputs["source_body"], inputs["source_faces"]))
-        return pair, censuses
+        return pair, censuses, all_items if peer_component is not None else pair
 
-    pair, censuses = instances()
-    if gears is not None:
-        options = gear_motion(driver=gears[0], follower=gears[1],
-                              moving_pose=pair[1].facts["pose"], fixed_pose=pair[0].facts["pose"])
-        rotation_axis, pivot_mm = options["rotation_axis"], options["pivot_mm"]
-        phase_deg, follower = options["phase_deg"], options["follower"]
-    refs = pose._check_refs(app, document, pair)
+    pair, censuses, all_items = instances()
+    refs = pose._check_refs(app, document, all_items)
     sources = []
-    documents = (part,) if moving_part is None else (part, moving_part)
-    for index, doc in enumerate(documents):
-        census = observe_census(app, doc, faces_only=True) if cylinders else censuses[index]
-        require(len(census) == 1, "expected one solid")
-        mass = volume._mass(census[0].body, False)
-        if cylinders:
-            volume._verify(mass, dict(centroid_mm=[0., 0., 5.], volume_mm3=160*math.pi))
-        sources.append((doc, census, mass))
-    modeler = _com_value(app, "GetModeler")
-    modeler._FlagAsMethod("CheckInterferenceBetweenTwoBodies")
-
-    gaps = {} if measure_gap else None
-    interference = {} if interference_details else None
-    observations = {} if observe_gap or observe_distance else None
-
-    face_count = 0
-
-    def measure(angle, index=None):
-        nonlocal face_count
-        require(state() == before, "motion input drift")
-        values = _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
-                       sample_index=index, interference=interference, interference_faces=interference_faces,
-                       moving_translation_mm=shifts[index] if shifts is not None else moving_translation_mm,
-                       moving_source=sources[-1][1:], observations=observations, follower_offset_mm=follower_offset_mm,
-                       pivot_mm=pivot_mm, phase_deg=phase_deg, document=document, gaps=gaps, follower=follower)
-
-        if interference_faces:
-            detail = interference[index if index is not None else angle]
-            face_count += detail["fixed_face_count"] + detail["moving_face_count"]
-            require(face_count <= MAX_FACE_OBSERVATIONS, "too many face observations, split the scan")
-        return values
-
     try:
+        if gears is not None:
+            options = gear_motion(driver=gears[0], follower=gears[1],
+                                  moving_pose=pair[1].facts["pose"], fixed_pose=pair[0].facts["pose"])
+            rotation_axis, pivot_mm = options["rotation_axis"], options["pivot_mm"]
+            phase_deg, follower = options["phase_deg"], options["follower"]
+        documents = (part,) if moving_part is None else (part, moving_part)
+        for index, doc in enumerate(documents):
+            census = observe_census(app, doc, faces_only=True) if cylinders else censuses[index]
+            require(len(census) == 1, "expected one solid")
+            mass = volume._mass(census[0].body, False)
+            if cylinders:
+                volume._verify(mass, dict(centroid_mm=[0., 0., 5.], volume_mm3=160*math.pi))
+            sources.append((doc, census, mass))
+        modeler = _com_value(app, "GetModeler")
+        modeler._FlagAsMethod("CheckInterferenceBetweenTwoBodies")
+
+        gaps = {} if measure_gap else None
+        interference = {} if interference_details else None
+        observations = {} if observe_gap or observe_distance else None
+
+        face_count = 0
+
+        def measure(angle, index=None):
+            nonlocal face_count
+            require(state() == before, "motion input drift")
+            values = _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
+                           sample_index=index, interference=interference, interference_faces=interference_faces,
+                           moving_translation_mm=shifts[index] if shifts is not None else moving_translation_mm,
+                           moving_source=sources[-1][1:], observations=observations, follower_offset_mm=follower_offset_mm,
+                           pivot_mm=pivot_mm, phase_deg=phase_deg, document=document, gaps=gaps, follower=follower)
+
+            if interference_faces:
+                detail = interference[index if index is not None else angle]
+                face_count += detail["fixed_face_count"] + detail["moving_face_count"]
+                require(face_count <= MAX_FACE_OBSERVATIONS, "too many face observations, split the scan")
+            return values
+
         report = scan(angles_deg, measure, volume_limit_mm3=min(item[2]["volume_mm3"] for item in sources),
                       transition_divisions=transition_divisions, adaptive_depth=adaptive_depth, indexed=indexed)
         if not cylinders:
@@ -293,14 +300,16 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
                 dict(name=item.facts["name"], configuration=item.facts["state"]["configuration"],
                      transform=list(item.facts["pose"]), reference_sha256=item.facts["reference_sha256"])
                 for item in pair]
+        if peer_component is not None:
+            report["peer_placement"] = windows_motion_peer.placement(all_items[2])
         if gaps is not None:
             ordered = [gaps[row["angle_deg"]] for row in report["samples"]]
             report.update(gaps=ordered, min_gap_index=min(range(len(ordered)), key=lambda i: ordered[i]["gap_mm"]))
         return report
     finally:
-        late, late_censuses = instances()
-        pose._check_refs(app, document, late, previous=refs)
-        for old, current in zip(pair, late):
+        late, late_censuses, late_all = instances()
+        pose._check_refs(app, document, late_all, previous=refs)
+        for old, current in zip(all_items, late_all):
             require(old.facts == current.facts and pose.mates.same(app, old.native, current.native),
                     "component changed during motion scan")
         for index, (doc, census, mass) in enumerate(sources):
