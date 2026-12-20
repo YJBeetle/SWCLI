@@ -196,3 +196,32 @@ result = client.assembly.scan_solids(
 ```
 
 Windows 公开 SDK 实测由外部脚本分十次各传一个角度。48.515625° 未检出交叠，49.21875° 交叠约 0.001261 mm³，90° 为 9 mm³，180° 为 108 mm³。十次与独立矩形裁剪面积乘轴向交叠长度的差均小于 1e-10 mm³。关闭后三个文件摘要不变。未求解配合或测量最小距离。两个观测点不能排除其他区间的干涉。
+
+### 旋转后平移移动件
+
+`assembly.scan-solids` 的装配轴模式可传 `moving_translation_mm`。它是装配坐标系下的 XYZ 向量，每轴范围为 −1000 至 1000 mm。每个角度都从原始姿态重新复制实体，先按装配轴和轴心旋转，再平移同一个向量。仅平移时传 `angles_deg=[0]`，保持初相位为零。固定件仍可按独立轴和有符号速比联动。该选项不与局部齿轮输入混用，也不适用于圆柱间隙操作。
+
+沿用上节两个长方体与三个只读文档。以下 SDK 示例使用原生临时实体变换和求交。
+
+```python
+result = client.assembly.scan_solids(
+    document_id=assembly["document_id"], expected_update_stamp=assembly["update_stamp"],
+    part_document_id=fixed["document_id"], part_update_stamp=fixed["update_stamp"],
+    moving_part_document_id=moving["document_id"], moving_part_update_stamp=moving["update_stamp"],
+    fixed_component="anchor-1", moving_component="driver-1",
+    rotation_axis=[0, 0, 1], pivot_mm=[6.5, 0, 0], angles_deg=[0, 90, 180],
+    moving_translation_mm=[-4, 2, 2],
+).require_result()
+```
+
+CLI 在单轴命令中加入 `--moving-translation-mm '[-4,2,2]'`。MCP 在 `execute` 的 `parameters` 内传同名数组 `moving_translation_mm`。省略时按原行为执行。显式传入零向量时回执仍须包含该向量。
+
+Windows 公开 SDK 实测如下，CLI 与 MCP 本轮验证参数传递、回执和拒绝路径。三份只读文件关闭后摘要不变。未改变实际组件姿态或驱动配合。
+
+| XYZ 平移量 (mm) | 角度 (°) | SOLIDWORKS 交叠体积 (mm³) |
+| --- | --- | --- |
+| −4, 2, 2 | 0 / 90 / 180 | 37.5 / 20 / 90 |
+| 4, −2, −2 | 0 | 0 |
+| −9.5, 0, 0 | 0 | 144 |
+
+五个结果与长方体交集尺寸计算值之差均小于 1e-7 mm³。最后一项是小实体完全落在大实体内。零体积不能区分分离和相切。

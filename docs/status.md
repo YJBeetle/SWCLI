@@ -4,6 +4,8 @@
 
 ## v0.5.0 · 装配运动分析
 
+[装配坐标平移](verification/assembly-motion.md#旋转后平移移动件) 已在公开 SDK 验证纯平移和旋转后平移。五个长方体姿态覆盖分离、部分交叠和完全包含，原装配保持只读。
+
 [轴向偏置对照](verification/gear-offsets.md) 在三个偏置完成 57 个姿态的原生实测。[整周期 CSV](verification/gear-cycle-csv.md) 支持离线核对分段回执。[倒角后改孔距](verification/flange-repitch-sdk.md) 与[圆盘保护区](verification/disk-protected-sdk.md) 通过公开 SDK 验证。[十二次曲线变量联动](verification/guide-twelfth-variable-sdk.md) 已通过公开 SDK 定向写入、强制重建与独立重开，仅限已核验的单变量场景。[偏心长方体](verification/assembly-motion.md#单轴旋转与外部取样) 已用公开 SDK 验证单轴旋转求交。
 
 [整周期进度](verification/gear-cycle.md) 已支持按段保留验证结果。[近接触边界](verification/gear-boundary.md) 深度 8 通过，深度 10 仍拒绝。[法兰截面](verification/flange-sections-sdk.md) 108 点原生通过。另完成[两轮保护区比较](verification/mesh-protected-samples.md)、[引导线回执复核](verification/guide-twelfth-sdk-replay.md)及[三入口模拟传输](verification/parametric-flange-transports.md)。

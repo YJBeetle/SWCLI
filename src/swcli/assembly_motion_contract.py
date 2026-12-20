@@ -55,11 +55,12 @@ ADAPTIVE_RESULT = {
     "continuous_clearance_verified": {"type": "boolean", "const": False},
 }
 DRIVER_ANGLES = {"driver_angles_deg": COUPLED["follower_angles_deg"]}
-SOLID_OPTIONS = {**SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **GEAR_OPTIONS}
+SOLID_OPTIONS = {"moving_translation_mm": MOTION["pivot_mm"],
+                 **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **GEAR_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
 SOLID_MODES = [{"oneOf": [
     {"required": ["rotation_axis", "pivot_mm"], "not": {"anyOf": [{"required": [k]} for k in (*GEARS, *GEAR_OPTIONS)]}},
-    {"required": list(GEARS), "not": {"anyOf": [{"required": [k]} for k in (*MOTION, *FOLLOWER)]}},
+    {"required": list(GEARS), "not": {"anyOf": [{"required": [k]} for k in (*MOTION, *FOLLOWER, "moving_translation_mm")]}},
 ]}, {"if": {"required": ["adaptive_depth"]},
      "then": {"properties": {"transition_divisions": {"const": 1}}}}]
 SOLID_VOLUMES = {"source_volumes_mm3": _array({"type": "number", "exclusiveMinimum": 0}, 2, 2)}
@@ -135,7 +136,15 @@ def gear_params(params):
     return dict(driver=driver, follower=follower)
 
 
+def valid_translation(vector):
+    return (isinstance(vector, list) and len(vector) == 3
+            and all(type(v) in (int, float) and -1000 <= v <= 1000 for v in vector))
+
+
 def validate_request(params, document_id, stamp):
+    if "moving_translation_mm" in params and (GEARS.keys() & params.keys()
+            or not valid_translation(params["moving_translation_mm"])):
+        raise ValueError("expected three finite assembly translations in ±1000 mm without local gears")
     if (not isinstance(document_id, str) or not re.fullmatch(DOC["pattern"], document_id)
             or document_id == params["part_document_id"] or type(stamp) is not int or stamp < 0
             or type(params["part_update_stamp"]) is not int):

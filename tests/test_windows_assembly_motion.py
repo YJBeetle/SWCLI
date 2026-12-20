@@ -153,6 +153,17 @@ class MotionHostTests(TestCase):
                 with self.assertRaises(AssemblyTargetObservationError):
                     motion.pose._named_pair(*args, names, moving_source=wrong)
 
+    def test_translation_after_rotation_in_assembly_axes(self):
+        with mock.patch.object(motion.volume, '_transform', side_effect=lambda app, params: params), \
+             mock.patch.object(motion.volume, '_intersections', return_value=[]):
+            for angle in (0, 90):
+                motion._sample(None, None, self.census, motion.volume._mass(self.source, False),
+                               self.pair, angle, rotation_axis=[0, 1, 0], pivot_mm=[0, 0, 0],
+                               moving_translation_mm=[-3, 4, 5])
+        self.assertLess(math.dist(self.copies[1].point, [-3, 4, 35]), 1e-10)
+        self.assertLess(math.dist(self.copies[3].point, [27, 4, 5]), 1e-10)
+        self.source.ApplyTransform.assert_not_called()
+
     def test_two_copies_rotate_independently_from_their_own_initial_pose(self):
         follower = dict(follower_axis=[0, 1, 0], follower_pivot_mm=[6, 0, 17],
                         follower_ratio=-2/3, follower_phase_deg=0)

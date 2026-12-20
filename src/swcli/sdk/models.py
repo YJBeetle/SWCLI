@@ -8235,6 +8235,7 @@ class _AssemblyScanSolidsParametersRequired(TypedDict):
 
 class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=False):
     transition_divisions: int
+    moving_translation_mm: List[float]
     rotation_axis: List[float]
     pivot_mm: List[float]
     phase_deg: float
@@ -8269,6 +8270,7 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     first_hit_index: Union[int, None]
     peak_index: Union[int, None]
     added_sample_count: int
+    moving_translation_mm: List[float]
     moving_part_document_id: str
     moving_part_update_stamp: int
     rotation_axis: List[float]

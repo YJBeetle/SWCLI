@@ -1710,10 +1710,15 @@ def _motion_scan(context, values, operation, scanner):
         divisions = values.get("transition_divisions", 1)
         if operation == OP:
             separate["measure_gap"] = values.get("measure_gap", False)
+        if "moving_translation_mm" in values:
+            separate["moving_translation_mm"] = list(values["moving_translation_mm"])
         report = scanner(context.app, context.entry.document, part.document, values["angles_deg"],
                          stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
                          transition_divisions=divisions, **roles, **motion, **separate, **gears,
                          **({"follower": follower} if follower else {}))
+        if ("moving_translation_mm" in report) != ("moving_translation_mm" in values) or (
+                report.get("moving_translation_mm") != values.get("moving_translation_mm")):
+            raise ValueError("host translation differs from request")
         if gears:
             report = dict(report)
             if (report.get("adaptive_depth") != values.get("adaptive_depth")
