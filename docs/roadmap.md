@@ -16,12 +16,12 @@ See the [modeling priorities](modeling-roadmap.zh-CN.md#产品定位与取舍).
 
 ## Native modeling roadmap
 
-The next milestone is a plan that selects a material profile, changes
-hole diameters, refreshes references, extrudes the chosen region and checks
-the saved part in a fresh session. Today a [mixed-contour plan](design/batch-mixed.md)
-can create a sketch and extrude it. A [separate two-step plan](design/batch-references.md#select-one-material-profile-by-a-point)
-selects material by a local point and extrudes it. The caller still coordinates
-diameter changes and reopening. See the [implementation sequence](modeling-roadmap.zh-CN.md#当前进度).
+A [mixed-contour plan](design/batch-mixed.md) can create a sketch and extrude it.
+For an existing sketch, a plan can [select material by a local point](design/batch-references.md#select-one-material-profile-by-a-point)
+or [edit linked holes and refresh the profile](design/batch-references.md#edit-linked-holes-before-extrusion)
+before extrusion. The caller still saves the part and checks it in a fresh session.
+The [next milestone](modeling-roadmap.zh-CN.md#当前进度) brings explicit saving
+and independent read-only verification into the plan.
 
 | Area | Open work |
 | --- | --- |

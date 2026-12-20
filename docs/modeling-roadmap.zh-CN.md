@@ -10,12 +10,9 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 ## 第三批 · 让模型按计划生成并可核验
 
-现有[混合轮廓计划](design/batch-mixed.md)可以从草图执行到拉伸。已有草图可以[按点选区并拉伸](design/batch-references.md#select-one-material-profile-by-a-point)。下一步把改径、刷新引用和重开检查接入同一计划。
+[混合轮廓计划](design/batch-mixed.md)可以从草图执行到拉伸。对已有草图，可以[按点选区并拉伸](design/batch-references.md#select-one-material-profile-by-a-point)，也可以[先改联动孔径，再按新引用拉伸](design/batch-references.md#edit-linked-holes-before-extrusion)。后者已用公开 SDK [实测保存件](verification/profile-extrusion.md#改径后重新选区)，保存和重开仍由调用方安排。
 
-| 顺序 | 待办 | 验收条件 |
-| --- | --- | --- |
-| 1 | 按几何选区并联动改径，再次检查草图，按新引用拉伸 | 拒绝旧引用，核对目标孔径和相邻区不变。中途失败时列出已完成步骤，停止后续写入 |
-| 2 | 把显式保存与独立只读重开纳入计划 | 比对计划尺寸和实测孔位、孔径、体积及实体数。分开报告[离线检查](design/batch-check.md)、原生执行与重开结果 |
+**下一步**将显式保存与独立只读重开纳入计划，核对孔位、孔径、体积与实体数。分别报告[离线检查](design/batch-check.md)、原生执行和重开结果。中途失败时列出已完成步骤，停止后续写入。
 
 <a id="editable-part-example"></a>
 

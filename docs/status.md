@@ -4,7 +4,9 @@
 
 ## 按点选区与拉伸 · 开发分支
 
-`2547102c` 增加[已有草图的两步计划](design/batch-references.md#select-one-material-profile-by-a-point)，复用已有操作。[SDK 实机核验](verification/profile-extrusion.md#按点选区的批处理)通过，CLI 已检查请求转发，MCP 仅做离线预检。普通 CI [#1256](https://github.com/YJBeetle/SWCLI/actions/runs/50675457745) 单独跟踪。下方 #1255 没有覆盖本次变更。
+`2547102c` 增加[已有草图的两步计划](design/batch-references.md#select-one-material-profile-by-a-point)，复用已有操作。[SDK 实机核验](verification/profile-extrusion.md#按点选区的批处理)通过，CLI 已检查请求转发，MCP 仅做离线预检。普通 CI [#1256](https://github.com/YJBeetle/SWCLI/actions/runs/50675457745) 已通过。
+
+`0ef35261` 支持[改径后按新引用拉伸](design/batch-references.md#edit-linked-holes-before-extrusion)。[公开 SDK 实测](verification/profile-extrusion.md#改径后重新选区)覆盖扩孔前拒绝无效选点、联动改径、重新选区和拉伸。调用方另存后已独立只读重开核对。对应[普通 CI #1257](https://github.com/YJBeetle/SWCLI/actions/runs/50676268561)。后续补充了复查参数的严格布尔校验。下方 #1255 未覆盖这两种计划。
 
 ## v0.5.0 之后 · 批量建模与核验
 

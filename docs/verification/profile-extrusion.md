@@ -62,3 +62,13 @@ SDK 用 `client.feature.extrude_profile(sketch_id=sketch, profile_id=profile, de
 - 调用方显式另存。独立进程以完整解析、只读方式打开副本，复核草图、原驱动、孔位及实体几何。原件与副本 SHA-256 均为 `9499779ebe555a93aaaabf474d6b5cc53e4d6de71a1d3e3f2d2f97b71d7c026c`。两阶段均正常退出，无强制清理。
 
 本轮原生证据限 SDK。CLI 在本地以模拟回执验证调度，MCP 仅支持离线检查。计划没有自动改径、保存或重开。
+
+## 改径后重新选区
+
+在 Windows x64、SOLIDWORKS 2025 SP5 上用 `0ef35261` 的本地构建包运行[公开 SDK 专项](../../scripts/ci/verify_profile_diameters.py)，写入阶段指定 `run_stage(..., batch_edit=True)`。样件已在计划外建立等径关系和驱动尺寸。以下坐标均为草图局部坐标，单位 mm。
+
+- 点 (6.25, 5) 距孔心 (4, 5) 为 2.25。直径从 4 增至 5 会覆盖该点。[四步计划](../design/batch-references.md#edit-linked-holes-before-extrusion)仅发出首次检查，其余三步均为 `not_executed`。复查草图未变，更新戳仍为 142。
+- 改选 (10, 6) 后，孔心 (4, 5) 和 (16, 8) 对应的孔从直径 4 联动改至 5，相邻三角区孔径仍为 4.5。重新检查后以新材料区引用拉伸 6，更新戳 142 → 144 → 146。
+- 调用方另存后，独立进程完整解析并只读重开副本。孔位和孔径一致，单实体、8 面、2 孔，体积 1780.380551 mm³，面积 1237.955743 mm²。原件与副本 SHA-256 均为 `c63cc70073818b8be318602e50dcef6d661e99e39613b8848fdde2d59196092d`，核验前后不变。两阶段进程均正常退出。
+
+实机执行限 SDK。保存、重开和测量都在计划外完成。MCP 只检查计划。
