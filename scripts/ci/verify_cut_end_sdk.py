@@ -148,7 +148,12 @@ def writer(client: Client, path, offset_mm) -> dict:
     _advance(context, edited["document"], path=path)
     saved = _result(client.document.save(**context))
     _saved(saved)
-    _advance(context, saved["document_after"], path=path, clean=True)
+    _check_document(saved["document"], document_id=context["document_id"], path=path)
+    # document_after is a raw native descriptor, without the session registry fields.
+    after = saved["document_after"]
+    require(after["type"] == 1 and Path(after["path"]) == path and after["modified"] is False
+            and type(after["update_stamp"]) is int, "unexpected part state after save")
+    context["expected_update_stamp"] = after["update_stamp"]
     return dict(sha256=_close(client, context, path), offset_mm=offset, references=references)
 
 

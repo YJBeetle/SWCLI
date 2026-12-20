@@ -76,7 +76,7 @@ class VerifyCutEndSDKTests(unittest.TestCase):
             self.path.write_bytes(b"edited")
             return response(api_saved=True, save_errors=0, save_warnings=0,
                             document=self.document(147, modified=True),
-                            document_after=self.document(148, modified=saved_modified))
+                            document_after=dict(path=str(self.path), type=1, update_stamp=148, modified=saved_modified))
 
         doc.save.side_effect = save
         return client
