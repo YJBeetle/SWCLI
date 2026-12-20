@@ -268,6 +268,31 @@ class ParametricEdits(unittest.TestCase):
         derived = edits._derived_values(rows, [other, CHANGE])
         self.assertEqual({k: v for k, (_, v) in derived.items()}, {"差": 2, "比例": 11})
 
+    def test_compound_arithmetic_preserves_precedence_and_operand_order(self):
+        def row(expression, value):
+            return dict(global_variable=True, expression=expression, value=value, configuration_option=2)
+        rows = [row(CHANGE["expected"], 16), row('"齿高"=1.25*"宽"', 20),
+                row('"差" = 50 - 2 * ("齿高" - 1)', 12), row('"比"=48/"差"/2', 2),
+                row('"复用"="宽" + "宽" * -1e-1', 14.4)]
+        result = edits._derived_values(rows, [CHANGE])
+        self.assertEqual({name: target for name, (_, target) in result.items()},
+                         {"齿高": 25, "差": 2, "比": 12, "复用": 18})
+        for expr in ('1/("宽"-20)', '("宽"*1e308)/1e308', '1e999*"宽"'):
+            with self.assertRaises(ValueError):
+                edits._derived_values(rows + [row('"错误"='+expr, -0.25)], [CHANGE])
+        for expr in ('cos("宽")', '"宽"+2mm', '("宽"', '"宽")', '"宽"+', '"宽"**2',
+                     '"宽" "宽"', '2("宽")', '"宽".real', '"宽"+__import__("sys")'):
+            self.assertIsNone(edits._formula('"拒绝"='+expr))
+
+    def test_nested_denominator_checks_intermediate_batch_state(self):
+        rows = [dict(global_variable=True, expression=e, value=v, configuration_option=2)
+                for e, v in [(CHANGE["expected"], 16), ('"长"=20', 20),
+                             ('"比"=1.25 * 32 / ("长" - "宽")', 10)]]
+        other = dict(name="长", expected='"长"=20', value=22)
+        with self.assertRaisesRegex(ValueError, "invalid derived operand"):
+            edits._derived_values(rows, [CHANGE, other])
+        self.assertEqual(edits._derived_values(rows, [other, CHANGE])["比"][1], 20)
+
     def test_diamond_and_independent_branch_are_checked_once(self):
         rows = [dict(expression=expr, value=value, global_variable=True, configuration_option=2)
                 for expr, value in [('"总"="左"+"右"', 64), ('"左"="宽"*"倍"', 48),

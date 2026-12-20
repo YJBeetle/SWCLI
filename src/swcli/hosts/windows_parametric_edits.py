@@ -102,13 +102,76 @@ def _variable_curve_preflight(doc, frame, changes):
                 _free_endpoints(sketch, curve)
 
 
-# Independently evaluate only a quoted global and a literal or second global.
-# Never execute user expressions or infer units for arbitrary SW formulas.
-_DERIVED = re.compile(
-    r'"([^"\r\n]+)"\s*=\s*"([^"\r\n]+)"\s*([+*/-])\s*'
-    r'(?:"([^"\r\n]+)"|([-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?))'
-)
+# Only numeric constants, quoted globals and basic arithmetic have a known
+# interpretation here. Leave functions and unit conversions to the host.
+_OPERAND = re.compile(r'"([^"\r\n]+)"|[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?')
 _ARITHMETIC = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv}
+_PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2}
+
+
+def _formula(expression):
+    """Convert a supported global assignment to postfix without evaluating code."""
+    lhs, _, rhs = expression.partition("=")
+    match = re.fullmatch(r'"([^"\r\n]+)"', lhs.strip())
+    if not match or '"' not in rhs:
+        return None
+    rhs = rhs.strip()
+    output, operators, parents = [], [], []
+    pos, operand = 0, True
+    while pos < len(rhs):
+        token = rhs[pos]
+        if token.isspace():
+            pos += 1
+            continue
+        if operand and token == "(":
+            operators.append(token)
+        elif operand:
+            item = _OPERAND.match(rhs, pos)
+            if not item:
+                return None
+            if item[1]:
+                parents.append(item[1].casefold())
+                output.append(("ref", parents[-1]))
+            else:
+                output.append(("number", float(item[0])))
+            pos, operand = item.end(), False
+            continue
+        elif token == ")":
+            while operators and operators[-1] != "(":
+                output.append(("op", operators.pop()))
+            if not operators:
+                return None
+            operators.pop()
+        elif token in _ARITHMETIC:
+            while operators and _PRECEDENCE.get(operators[-1], 0) >= _PRECEDENCE[token]:
+                output.append(("op", operators.pop()))
+            operators.append(token)
+            operand = True
+        else:
+            return None
+        pos += 1
+    if operand or "(" in operators:
+        return None
+    output.extend(("op", op) for op in reversed(operators))
+    return match[1], parents, output
+
+
+def _evaluate_formula(program, values, count):
+    stack = []
+    for kind, token in program:
+        if kind == "ref":
+            stack.append(values[token])
+        elif kind == "number":
+            require(math.isfinite(token), "invalid derived operand")
+            stack.append([token] * count)
+        else:
+            right, left = stack.pop(), stack.pop()
+            require(token != "/" or all(v != 0 for v in right), "invalid derived operand")
+            vector = [_ARITHMETIC[token](a, b) for a, b in zip(left, right)]
+            require(all(math.isfinite(v) for v in vector), "non-finite derived intermediate")
+            stack.append(vector)
+    result, = stack
+    return result
 
 
 def _derived_values(rows, changes):
@@ -125,12 +188,10 @@ def _derived_values(rows, changes):
             continue
         key = row["expression"].partition("=")[0].strip().strip('"').casefold()
         definitions.setdefault(key, []).append(row)
-        match = _DERIVED.fullmatch(row["expression"])
-        if match:
-            name, left, op, right, number = match.groups()
-            parents = [left.casefold()] + ([right.casefold()] if right else [])
-            formulas[key] = (name, parents, op, number)
-            for parent in parents:
+        formula = _formula(row["expression"])
+        if formula:
+            formulas[key] = formula
+            for parent in formula[1]:
                 children.setdefault(parent, set()).add(key)
 
     pending = list(values)
@@ -166,10 +227,8 @@ def _derived_values(rows, changes):
                 values[key] = [row["value"]] * count
                 derived[literal[1]] = (row, row["value"])
             continue
-        name, parents, op, number = formulas[key]
-        rhs = [float(number)] * count if number is not None else values[parents[1]]
-        require(all(math.isfinite(v) and (op != "/" or v != 0) for v in rhs), "invalid derived operand")
-        vector = [_ARITHMETIC[op](a, b) for a, b in zip(values[parents[0]], rhs)]
+        name, _, program = formulas[key]
+        vector = _evaluate_formula(program, values, count)
         require(all(math.isfinite(v) for v in vector) and
                 math.isclose(vector[0], row["value"], rel_tol=1e-12, abs_tol=1e-12),
                 "derived variable baseline mismatch")

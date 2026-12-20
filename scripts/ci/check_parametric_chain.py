@@ -56,6 +56,12 @@ def verify_saved_chain(folder, *, write, read, key, expected, changes):
 
 
 def verify(folder):
+    verify_saved_chain(folder, changes=["上限", "基数"],
+        write=("compound01", "76599367f0217d2e9bf866adf2dace8805b1d3631d0126517235816bb98226d6"),
+        read=("compoundread01", "8ff37f8d44e3e4b9820c9096c87da7798b10e93b1048b5abeaeae117ebda39d5"),
+        key="4ea1fdb798b422397249245b048ab1caa83b797421e693701e64ea2b4251f129",
+        expected={('"基数"', '11'): 11, ('"上限"', '15'): 15, ('"总量"', '32'): 32,
+                  ('"span"', '1.25 * "总量" / ("上限" - "基数")'): 10})
     verify_saved_chain(folder, changes=["基数"],
         write=("chainwrite01", "c032a2315e376f1b355020b56a6257c90e7ea3bcdbfd32b80d28deb2de0f0de2"),
         read=("chainread01", "f74fcf64a29676c385b2a33b41868838a5b9cc42c88d36aa720029c7cd424694"),
