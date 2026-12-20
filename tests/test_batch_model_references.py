@@ -321,6 +321,18 @@ class ModelBatchTests(unittest.TestCase):
         self.assertEqual((code, reply["receipts"]), (2, []))
         send.assert_not_called()
 
+    def test_instant3d_display_requires_the_exact_created_underlying_type(self):
+        for underlying in ("Boss", "Extrusion", "ICE", "Cut"):
+            self.alter = lambda i, raw: raw["result"]["feature"].update(
+                type="ICE", native_type=underlying) if i == 3 else None
+            with self.subTest(underlying=underlying):
+                receipts = self.run_plan(FEATURE_PLAN)
+                if underlying == "Boss":
+                    self.assertEqual([r.status for r in receipts], ["succeeded"] * 4)
+                else:
+                    self.assertEqual(receipts[-1].status, "not_executed")
+                    self.assertEqual(len(self.requests), 3)
+
     def test_inspection_checks_observed_identity_stamp_and_definition(self):
         def drift(r):
             r["document"]["update_stamp"] = 14

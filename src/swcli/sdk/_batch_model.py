@@ -179,7 +179,7 @@ def read_boss(sent: BatchStep, result: dict[str, Any], session_id: str, boss: _B
             or doc["type"] != 1 or not doc["modified"] or doc["update_stamp"] != boss.stamp
             or doc["path"] != boss.path or doc["title"] != boss.title
             or sent.parameters["feature_id"] != boss.feature_id or feature["feature_id"] != boss.feature_id
-            or feature["name"] != boss.name or feature["type"] != boss.native_type
+            or feature["name"] != boss.name or feature["type"] not in ("ICE", boss.native_type)
             or feature["native_type"] != boss.native_type or feature["kind"] != "boss-extrude"
             or not observation["unchanged"] or observation["before"] != observation["after"]
             or observation["before"]["editing"] or observation["before"]["update_stamp"] != boss.stamp

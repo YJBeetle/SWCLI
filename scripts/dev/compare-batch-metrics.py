@@ -201,12 +201,15 @@ def compare(root):
     require(sum(edge["construction"] is False for edge in profile["segments"]) == count, "profile edge count")
     match(definition, document=reader)
     match(definition["feature"], kind="boss-extrude", native_type=boss["feature"]["type"])
+    displayed = definition["feature"]["type"]
+    require(displayed in ("ICE", boss["feature"]["type"]), "reopened boss display type changed")
     for key, result, observed, prefix in (("sketch", sketch, profile, "s"), ("feature", boss, definition, "f")):
         field = key + "_id"
         new = business["reopened_" + field]
         require(new != business[field] and re.fullmatch(prefix + "-[a-z0-9]{6}", new), "invalid reopened ID")
-        match(observed[key], name=result[key]["name"], type=result[key]["type"], **{field: new})
-    match(profile["sketch"], absorbed=True, owner={k: boss["feature"][k] for k in ("name", "type")})
+        match(observed[key], name=result[key]["name"], type=displayed if key == "feature" else result[key]["type"],
+              **{field: new})
+    match(profile["sketch"], absorbed=True, owner=dict(name=boss["feature"]["name"], type=displayed))
     match(definition["definition"], depth_mm=depth, both_directions=False, reverse_direction=False,
           end_condition=0, merge=True, thin=False, forward_draft=False, reverse_draft=False)
 
