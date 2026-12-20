@@ -26,7 +26,30 @@ def _valid_id(value: Any, kind: str) -> bool:
     return type(value) is str and bool(value.strip())
 
 
-def _direction(rows, source_kind, target_kind, regions, source_regions):
+def _regional_rejection(row, index, source_region, target_region):
+    tied = False
+    for key in ("source_ties", "target_ties"):
+        if key in row:
+            count = row[key]
+            if type(count) is not int or count < 1:
+                raise ValueError(f"sample {index} has invalid {key}")
+            tied |= count > 1
+    if tied:
+        return "ambiguous"
+    if target_region is None:
+        return "target-region-unmapped"
+    if target_region != source_region:
+        return "cross-region"
+    return None
+
+
+def _count_unmatched(summary, status):
+    summary["unmatched_count"] += 1
+    counts = summary["unmatched_by_status"]
+    counts[status] = counts.get(status, 0) + 1
+
+
+def _direction(rows, source_kind, target_kind, regions, source_regions, target_regions):
     source_key = f"source_{source_kind}_id"
     target_key = f"target_{target_kind}_id"
     summaries = {
@@ -43,9 +66,7 @@ def _direction(rows, source_kind, target_kind, regions, source_regions):
         summary["sample_count"] += 1
         status = row.get("status")
         if status in _UNMATCHED:
-            summary["unmatched_count"] += 1
-            counts = summary["unmatched_by_status"]
-            counts[status] = counts.get(status, 0) + 1
+            _count_unmatched(summary, status)
             continue
         if status not in _MATCHED:
             raise ValueError(f"sample {index} has an unsupported correspondence status")
@@ -58,6 +79,17 @@ def _direction(rows, source_kind, target_kind, regions, source_regions):
         if (type(reported) not in (int, float) or reported < 0 or not math.isfinite(distance)
                 or not math.isclose(distance, reported, abs_tol=1e-10, rel_tol=1e-12)):
             raise ValueError(f"sample {index} has inconsistent distance_mm")
+        if target_regions is not None:
+            target_region = target_regions.get(target_id)
+            rejection = _regional_rejection(row, index, region, target_region)
+            if rejection is not None:
+                _count_unmatched(summary, rejection)
+                if rejection != "ambiguous":
+                    summary.setdefault("region_mismatches", []).append({
+                        "sample_index": index, source_key: source_id, target_key: target_id,
+                        "target_region": target_region, "status": rejection,
+                    })
+                continue
         summary["matched_count"] += 1
         distances[region].append(distance)
         if "peak" not in summary or distance > summary["peak"]["distance_mm"]:
@@ -82,8 +114,11 @@ def summarize_mesh_sample_errors(
     triangle_regions: Mapping[int | str, str],
     face_regions: Mapping[str, str],
     coordinate_system: str,
+    require_same_region: bool = False,
 ) -> dict[str, Any]:
     """Group precomputed correspondences by source region in a common mm frame."""
+    if type(require_same_region) is not bool:
+        raise ValueError("require_same_region must be a boolean")
     if not isinstance(coordinate_system, str) or not coordinate_system.strip():
         raise ValueError("coordinate_system must name the common model frame")
     regions = set()
@@ -98,6 +133,8 @@ def summarize_mesh_sample_errors(
     return {
         "units": "mm",
         "coordinate_system": coordinate_system,
-        "mesh_to_brep": _direction(mesh_to_brep, "triangle", "face", ordered_regions, triangle_regions),
-        "brep_to_mesh": _direction(brep_to_mesh, "face", "triangle", ordered_regions, face_regions),
+        "mesh_to_brep": _direction(mesh_to_brep, "triangle", "face", ordered_regions, triangle_regions,
+                                   face_regions if require_same_region else None),
+        "brep_to_mesh": _direction(brep_to_mesh, "face", "triangle", ordered_regions, face_regions,
+                                   triangle_regions if require_same_region else None),
     }

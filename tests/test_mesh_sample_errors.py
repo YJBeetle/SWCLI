@@ -66,3 +66,57 @@ class MeshSampleErrorsTests(unittest.TestCase):
         for row, error in cases:
             with self.subTest(row=row), self.assertRaisesRegex(ValueError, error):
                 self.summarize([row])
+
+
+class RegionalCorrespondenceTests(unittest.TestCase):
+    def summarize(self, forward, reverse, **options):
+        return summarize_mesh_sample_errors(
+            mesh_to_brep=forward, brep_to_mesh=reverse,
+            triangle_regions={0: "cylinder", 1: "chamfer"},
+            face_regions={"e-main": "cylinder", "e-bevel": "chamfer"},
+            coordinate_system="part-model", **options,
+        )
+
+    def test_cross_region_in_both_directions_and_default_compatibility(self):
+        rows = [dict(forward(0.5), target_face_id="e-main"),
+                dict(forward(1), target_face_id="e-bevel"),
+                dict(forward(2), target_face_id="e-missing")]
+        reverse = [{"source_face_id": "e-bevel", "target_triangle_id": 0,
+                    "source_mm": [0, 0, 0], "target_mm": [0, 0, 0],
+                    "distance_mm": 0, "status": "within"}]
+        default = self.summarize(rows, reverse)
+        self.assertEqual(default, self.summarize(rows, reverse, require_same_region=False))
+        self.assertEqual(default["mesh_to_brep"]["cylinder"]["matched_count"], 3)
+        self.assertEqual(default["brep_to_mesh"]["chamfer"]["matched_count"], 1)
+        strict = self.summarize(rows, reverse, require_same_region=True)
+        cylinder = strict["mesh_to_brep"]["cylinder"]
+        self.assertEqual(cylinder["peak"]["sample_index"], 0)
+        self.assertEqual(cylinder["rms_mm"], 0.5)
+        self.assertEqual(cylinder["unmatched_by_status"], {"cross-region": 1, "target-region-unmapped": 1})
+        self.assertEqual(cylinder["region_mismatches"], [
+            {"sample_index": 1, "source_triangle_id": 0, "target_face_id": "e-bevel",
+             "target_region": "chamfer", "status": "cross-region"},
+            {"sample_index": 2, "source_triangle_id": 0, "target_face_id": "e-missing",
+             "target_region": None, "status": "target-region-unmapped"},
+        ])
+        chamfer = strict["brep_to_mesh"]["chamfer"]
+        self.assertEqual(chamfer["unmatched_by_status"], {"cross-region": 1})
+        self.assertEqual(chamfer["region_mismatches"][0]["target_triangle_id"], 0)
+        self.assertNotIn("peak", chamfer)
+
+    def test_ties_take_precedence_and_report_legacy_unmatched_statuses(self):
+        rows = [dict(forward(0), target_ties=2, target_face_id="e-bevel"),
+                dict(forward(0), source_ties=2, target_face_id="e-main"),
+                {"source_triangle_id": 0, "status": "ambiguous"},
+                {"source_triangle_id": 0, "status": "outside-limit"}]
+        cylinder = self.summarize(rows, (), require_same_region=True)["mesh_to_brep"]["cylinder"]
+        self.assertEqual(cylinder["matched_count"], 0)
+        self.assertEqual(cylinder["unmatched_by_status"], {"ambiguous": 3, "outside-limit": 1})
+        self.assertNotIn("region_mismatches", cylinder)
+
+    def test_invalid_tie_counts_and_missing_source_mapping_still_reject(self):
+        with self.assertRaisesRegex(ValueError, "requires a mapped source_triangle_id"):
+            self.summarize([forward(0, triangle=2)], (), require_same_region=True)
+        for invalid in (0, -1, False, "1", None):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "invalid target_ties"):
+                self.summarize([dict(forward(0), target_ties=invalid)], (), require_same_region=True)
