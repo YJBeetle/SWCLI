@@ -32,6 +32,34 @@ class ParametricDiagnosticsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_operation_request("document.diagnose", {"parametric": 1})
 
+    def test_error_pair_captured_before_parametric_details(self):
+        client = SimpleNamespace(VARIANT=lambda vt, value: SimpleNamespace(value=value))
+        modules = {"pythoncom": SimpleNamespace(VT_BYREF=16384, VT_BOOL=11),
+                   "win32com": SimpleNamespace(client=client), "win32com.client": client}
+        state = {"code": 71, "warning": False}
+        calls = []
+
+        def error(flag):
+            calls.append("error")
+            flag.value = state["warning"]
+            return state["code"]
+
+        def details(feature, index):
+            calls.append("details")
+            state.update(code=1, warning=True)
+            return {"index": index}
+
+        feature = SimpleNamespace(Name="L", GetTypeName2="BlendCut", GetErrorCode2=error, GetNextFeature=None)
+        doc = SimpleNamespace(FirstFeature=feature)
+        observations = []
+        with patch.dict("sys.modules", modules), patch.object(host, "observe_feature", side_effect=details):
+            report = _diagnose_features(doc, 1, observations=observations)
+            later = _diagnose_features(doc, 1)
+        self.assertEqual(calls, ["error", "details", "error"])
+        self.assertEqual(observations, [{"index": 0}])
+        self.assertEqual([(r["issues"][0]["code"], r["issues"][0]["severity"])
+                          for r in (report, later)], [(71, "error"), (1, "warning")])
+
     def test_named_feature_errors_and_cli(self):
         from swcli.cli import _print_action_result
         def feature(code, warning, following):

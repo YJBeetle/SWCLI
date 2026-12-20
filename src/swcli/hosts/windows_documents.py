@@ -506,10 +506,12 @@ def _diagnose_features(document: Any, max_features: int, *, observations=None) -
         warning = win32com.client.VARIANT(
             pythoncom.VT_BYREF | pythoncom.VT_BOOL, False
         )
+        # Keep the first native error pair before optional feature inspection.
+        code = int(feature.GetErrorCode2(warning))
+        is_warning = bool(warning.value)
         if observations is not None:
             from .windows_parametric import observe_feature
             observations.append(observe_feature(feature, scanned))
-        code = int(feature.GetErrorCode2(warning))
         if code != 0:
             issues.append(
                 {
@@ -518,7 +520,7 @@ def _diagnose_features(document: Any, max_features: int, *, observations=None) -
                     "type": str(_com_value(feature, "GetTypeName2")),
                     "code": code,
                     **({"code_name": FEATURE_ERROR_NAMES[code]} if code in FEATURE_ERROR_NAMES else {}),
-                    "severity": "warning" if bool(warning.value) else "error",
+                    "severity": "warning" if is_warning else "error",
                 }
             )
         scanned += 1
