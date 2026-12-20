@@ -1107,6 +1107,9 @@ def build_parser() -> argparse.ArgumentParser:
     entity_reference_create.add_argument("entity_id")
     entity_reference_resolve = entity_commands.add_parser(
         "reference-resolve", help="resolve only with an exact complete topology bijection")
+    for command in (entity_reference_create, entity_reference_resolve):
+        command.add_argument("--include-face-map", action="store_true",
+                             help="return all live face IDs in capture order (requires document and stamp)")
     entity_reference_compare = entity_commands.add_parser(
         "reference-compare", help="compare a complete multi-solid part reference snapshot")
     entity_reference_snapshot = entity_commands.add_parser(
@@ -2224,13 +2227,18 @@ def _typed_operation(
                     args.document_id, args.expected_update_stamp, None)
         if args.entity_command in ("reference-resolve", "reference-compare"):
             reference = _reference_argument(args)
-            return (f"entity.{args.entity_command}", {"reference": reference}, args.as_json,
+            parameters = {"reference": reference}
+            if args.entity_command == "reference-resolve" and args.include_face_map:
+                parameters["include_face_map"] = True
+            return (f"entity.{args.entity_command}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
         parameters = (
             {key: getattr(args, key) for key in ("max_faces", "max_edges")
              if getattr(args, key) is not None}
             if args.entity_command == "list" else {"entity_id": args.entity_id}
         )
+        if args.entity_command == "reference-create" and args.include_face_map:
+            parameters["include_face_map"] = True
         if args.kind != "face":
             parameters["kind"] = args.kind
         if (

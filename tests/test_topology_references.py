@@ -88,6 +88,40 @@ class ReferenceOperationTests(unittest.TestCase):
         with self.assertRaises(EntityReferenceStale):
             self.entry.entities.resolve(captured["entity_id"], configuration="Default", update_stamp=13)
 
+    def test_face_map_opt_in_and_failures(self):
+        captured = self.capture()
+        self.assertNotIn("face_map", captured)
+        self.assertNotIn("face_map", self.resolve(captured))
+        current = self.call_reference("entity.reference-create",
+            dict(entity_id=captured["entity_id"], include_face_map=True), expected_update_stamp=12)
+        expected = dict(face_ids=[captured["entity_id"]], target_index=0)
+        self.assertEqual(current["face_map"], expected)
+        params = dict(reference=current["reference"], include_face_map=True)
+        result = self.call_reference("entity.reference-resolve", params, expected_update_stamp=12)
+        self.assertEqual(result["face_map"], expected)
+        for bad in (dict(target_index=1), dict(face_ids=["e-xxxxxx", "e-xxxxxx"]),
+                    dict(face_ids=["e-xxxxxx"])):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(result["action"], dict(result, face_map={**expected, **bad}))
+        self.resolve_native.side_effect = lambda ext, ref: (None, 1)
+        failure = self.call_reference("entity.reference-resolve", params, expected_update_stamp=12)
+        self.assertFalse(failure["ok"])
+        self.assertNotIn("face_map", failure)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(failure["action"], dict(failure, face_map=expected))
+
+    def test_face_map_requires_explicit_scope_and_face_kind(self):
+        for kind in ("face", "edge"):
+            ref = self.capture(kind)
+            for op, params in (("entity.reference-create", dict(entity_id=ref["entity_id"], kind=kind)),
+                               ("entity.reference-resolve", dict(reference=ref["reference"]))):
+                params.update(include_face_map=True)
+                for doc, stamp in ((None, 12), ("d-ab12cd", None), ("d-ab12cd", 12)):
+                    if kind == "face" and doc and stamp:
+                        continue
+                    with self.assertRaises(ValueError):
+                        validate_operation_request(op, params, document_id=doc, expected_update_stamp=stamp)
+
     def test_close_reopen_new_registry_accepts_portable_reference_not_old_short_id(self):
         captured = self.capture("edge")
         self.registry.forget(self.entry.document_id)
@@ -271,6 +305,14 @@ class ReferenceEnvelopeTests(unittest.TestCase):
                             [FaceBinding(f1, body, b"face"), FaceBinding(f1, body, b"duplicate")]):
                 with self.assertRaises(PersistentReferenceTopologyChanged):
                     verify_reference(app, object(), payload, faces=changed, edges=edges)
+        # Enumeration order changed. Return indices in capture order only after all edges resolve.
+        swapped = [FaceBinding(f2, body, b"other"), *faces]
+        original = {**payload, "faces": [*payload["faces"], "b3RoZXI"]}
+        with mock.patch("swcli.hosts.windows_topology_references._resolve_native",
+                        side_effect=[(f1, 0), (f2, 0), (e1, 0)]) as resolve:
+            self.assertEqual(verify_reference(app, object(), original, faces=swapped, edges=edges,
+                                              include_face_map=True), (1, [1, 0]))
+            self.assertEqual(resolve.call_count, 3)
         # Counts stay the same but two old faces resolve to one current face.
         payload["faces"].append("b3RoZXI")
         faces.append(FaceBinding(f2, body, b"other"))
@@ -278,6 +320,27 @@ class ReferenceEnvelopeTests(unittest.TestCase):
             with self.assertRaises(PersistentReferenceTopologyChanged):
                 verify_reference(app, object(), payload, faces=faces, edges=edges)
             self.assertEqual(native.call_count, 2)
+
+    def test_face_map_clients(self):
+        reference = encode_reference(self.payload())
+        ctx = dict(document_id="d-ab12cd", expected_update_stamp=12)
+        failure = dict(api_version="swcli/v1", success=False, request_id="id", duration_ms=1,
+                       error={"code": "NativeFailure", "message": "original"})
+        for command, args, params in (
+                ("reference-create", ["e-ab12cd"], dict(entity_id="e-ab12cd")),
+                ("reference-resolve", ["--reference", reference], dict(reference=reference))):
+            op = "entity." + command
+            params["include_face_map"] = True
+            parsed = build_parser().parse_args(["entity", command, *args, "--include-face-map",
+                                                "--document", "d-ab12cd", "--if-update-stamp", "12"])
+            self.assertEqual(_typed_operation(parsed)[:2], (op, params))
+            with mock.patch("swcli.sdk.client.call_daemon", return_value=failure) as wire:
+                getattr(Client(session_id="reader").entity, command.replace("-", "_"))(
+                    **params, **ctx, request_id="id")
+                self.assertEqual(wire.call_args.args[:2], (op, params))
+            with mock.patch("swcli.mcp.call_daemon", return_value=failure) as wire:
+                DaemonBridge(session_id="reader").call("execute", dict(operation=op, parameters=params, **ctx))
+                self.assertEqual(wire.call_args.args[:2], (op, params))
 
     def test_cli_sdk_and_mcp_share_same_reference_contract_and_context(self):
         reference = encode_reference(self.payload())

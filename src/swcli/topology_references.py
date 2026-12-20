@@ -93,7 +93,12 @@ def decode_reference(value: Any) -> Dict[str, Any]:
 
 
 def reference_result_fields(entity_schema, observation_schema):
-    common = {"reference_scope": SCOPE_SCHEMA, "topology_policy": {"const": POLICY},
+    face_map = {"type": "object", "additionalProperties": False, "required": ["face_ids", "target_index"],
+                "properties": {"target_index": {"type": "integer", "minimum": 0, "maximum": 63},
+                               "face_ids": {"type": "array", "minItems": 1, "maxItems": 64,
+                                            "uniqueItems": True,
+                                            "items": {"type": "string", "pattern": "^e-[a-z0-9]{6}$"}}}}
+    common = {"face_map": face_map, "reference_scope": SCOPE_SCHEMA, "topology_policy": {"const": POLICY},
               "kind": {"enum": ["face", "edge"]},
               "captured_update_stamp": {"type": "integer"},
               "face_count": {"type": "integer", "minimum": 1, "maximum": 64},
@@ -124,8 +129,17 @@ def validate_reference_result(name, result):
             or scope["configuration"] != state["configuration"]
             or scope["document_path"] != document_path(document["path"])):
         raise ValueError("inconsistent persistent reference scope/state")
+    if "face_map" in result:
+        ids = result["face_map"]["face_ids"]
+        index = result["face_map"]["target_index"]
+        target = result["entity_id"] if name == "entity.reference-create" else result["entity"]["entity_id"]
+        if (result["kind"] != "face" or len(set(ids)) != len(ids) or len(ids) != result["face_count"]
+                or not 0 <= index < len(ids) or ids[index] != target):
+            raise ValueError("inconsistent face mapping")
     if name == "entity.reference-create":
         payload = decode_reference(result["reference"])
+        if "face_map" in result and result["face_map"]["target_index"] != payload["target_index"]:
+            raise ValueError("face mapping does not identify the captured target")
         if (payload["document_path"] != scope["document_path"]
                 or payload["configuration"] != scope["configuration"]
                 or payload["kind"] != result["kind"]

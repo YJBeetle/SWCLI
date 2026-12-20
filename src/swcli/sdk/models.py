@@ -3280,7 +3280,18 @@ class EntityInspectResult(_EntityInspectResultRequired, total=False):
     entity: Union[EntityListResultEntitiesItemVariant1, EntityListResultEntitiesItemVariant2, EntityListResultEntitiesItemVariant3, EntityListResultEntitiesItemVariant4, EntityListResultEntitiesItemVariant5, EntityListResultEntitiesItemVariant6]
 
 
-EntityReferenceCreateParameters = EntityInspectParameters
+class _EntityReferenceCreateParametersRequired(TypedDict):
+    entity_id: str
+
+
+class EntityReferenceCreateParameters(_EntityReferenceCreateParametersRequired, total=False):
+    include_face_map: bool
+    kind: Literal['face', 'edge']
+
+
+class EntityReferenceCreateResultFaceMap(TypedDict):
+    target_index: int
+    face_ids: List[str]
 
 
 class EntityReferenceCreateResultReferenceScope(TypedDict):
@@ -3298,6 +3309,7 @@ class EntityReferenceCreateResult(_EntityReferenceCreateResultRequired, total=Fa
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    face_map: EntityReferenceCreateResultFaceMap
     reference_scope: EntityReferenceCreateResultReferenceScope
     topology_policy: Literal['complete-face-edge-bijection']
     kind: Literal['face', 'edge']
@@ -3310,8 +3322,12 @@ class EntityReferenceCreateResult(_EntityReferenceCreateResultRequired, total=Fa
     entity_id: str
 
 
-class EntityReferenceResolveParameters(TypedDict):
+class _EntityReferenceResolveParametersRequired(TypedDict):
     reference: str
+
+
+class EntityReferenceResolveParameters(_EntityReferenceResolveParametersRequired, total=False):
+    include_face_map: bool
 
 
 class _EntityReferenceResolveResultRequired(TypedDict):
@@ -3324,6 +3340,7 @@ class EntityReferenceResolveResult(_EntityReferenceResolveResultRequired, total=
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    face_map: EntityReferenceCreateResultFaceMap
     reference_scope: EntityReferenceCreateResultReferenceScope
     topology_policy: Literal['complete-face-edge-bijection']
     kind: Literal['face', 'edge']

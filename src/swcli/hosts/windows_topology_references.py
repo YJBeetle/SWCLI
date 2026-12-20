@@ -56,7 +56,7 @@ def make_reference(app, target, *, path, state, kind, faces, edges):
     return encode_reference(payload)
 
 
-def verify_reference(app, extension, payload, *, faces, edges):
+def verify_reference(app, extension, payload, *, faces, edges, include_face_map=False):
     if not _identical(app, faces[0].body, edges[0].body):
         raise PersistentReferenceTopologyChanged("face and edge observations span different bodies")
     target = None
@@ -68,6 +68,7 @@ def verify_reference(app, extension, payload, *, faces, edges):
     if type(status) is not int or status != 0 or entity is None:
         raise PersistentReferenceNativeState(status)
     target = unique_index(app, entity, faces if kind == "face" else edges)
+    face_order = []
     for field, bindings in (("faces", faces), ("edges", edges)):
         if len(payload[field]) != len(bindings):
             raise PersistentReferenceTopologyChanged("complete face/edge topology counts changed")
@@ -84,4 +85,6 @@ def verify_reference(app, extension, payload, *, faces, edges):
             if match in seen:
                 raise PersistentReferenceTopologyChanged("multiple old references map to one current entity")
             seen.add(match)
-    return target
+            if include_face_map and field == "faces":
+                face_order.append(match)
+    return (target, face_order) if include_face_map else target

@@ -316,3 +316,21 @@ Windows 宿主只读打开 20 实例放样件、相同副本和改变引导线�
 | 原件与改件 | 0.05 | 未匹配 20 面 | 未匹配 20 面 | unknown |
 
 反向最近点可以落在原件截面的另一侧，因此双向距离可以不同。采样结果不能证明整张面的最大偏差或体积变化。三个文件关闭后哈希不变，文档更新戳和修改状态未变。用 `python scripts/ci/check_sample_comparison.py <证据目录>` 重放宿主记录。CLI、SDK 和 MCP 另做便携契约测试。
+
+## 重建后找回指定面
+
+在已保存路径的单实体零件上，给 `entity reference-create` 和 `entity reference-resolve` 增加 `--include-face-map`。两次都要显式指定同一文档和各自的当前更新戳，目标必须为面。SDK 的 `client.entity.reference_create` 与 `reference_resolve` 以及 MCP 的 `execute` 使用 `include_face_map=true`。默认返回结构保持不变。
+
+```sh
+swcli --session modeler entity reference-create "$FACE" --include-face-map \
+  --document "$DOC" --if-update-stamp "$BEFORE" --json > capture.json
+# 完成改参重建，读取当前更新戳 AFTER
+swcli --session modeler entity reference-resolve --reference-file capture.json --include-face-map \
+  --document "$DOC" --if-update-stamp "$AFTER" --json > resolved.json
+```
+
+1. 在捕获结果的 `face_map.face_ids` 中查找每个待保护面 ID 的下标，保留这组下标和该次捕获文件。`target_index` 指向本次命令指定的面。引用可能超过命令行长度限制，建议使用文件。
+2. 解析同一引用时逐一核实原生引用、面和边的完整一一对应关系。返回的是按捕获顺序排列的当前 ID。用原下标取出新 ID，传给 `entity.compare-samples`。不能用本次枚举顺序、邻近位置或其他捕获文件的下标代替。
+3. 沿用单实体最多 64 面、64 边及原路径和配置限制。分裂、合并或缺失引用导致完整对应关系无法证明时，整组拒绝。此映射只提供当前短期 ID，无法证明形状未变。
+
+Windows 宿主在工作副本和同字节只读对照上先验证截面相同，再将工作副本变量 bulge 从 2 改为 1 并强制重建。更新戳从 225 到 249，原 23 面和 42 边全部解析通过，23 个面 ID 全部更新。用旧 ID 查询最近点得到 `EntityReferenceStale`。两个方向各 20 个角度均对应到原放样面。改件到原件峰值 0.15 mm，原件到改件峰值 0.25 mm。工作副本未保存，关闭后源件及两份副本哈希一致。此次原生验证使用宿主操作入口，三客户端另做契约测试。用 `python scripts/ci/check_rebuilt_face_map.py <证据目录>` 重放。

@@ -790,12 +790,12 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "entity.reference-create": _operation(
         "entity.reference-create",
-        {"entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
+        {"include_face_map": _boolean(), "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
          "kind": _string(enum=["face", "edge"])},
         required=("entity_id",), **_DOCUMENT_READ_CONTEXT,
     ),
     "entity.reference-resolve": _operation(
-        "entity.reference-resolve", {"reference": TOKEN_SCHEMA},
+        "entity.reference-resolve", {"reference": TOKEN_SCHEMA, "include_face_map": _boolean()},
         required=("reference",), **_DOCUMENT_READ_CONTEXT,
     ),
     "feature.inspect": _operation(
@@ -1979,8 +1979,13 @@ def validate_operation_request(
                 or not fullmatch(r"d-[a-z0-9]{6}", document_id)
                 or type(expected_update_stamp) is not int or expected_update_stamp < 0):
             raise ValueError("face filtering requires distinct IDs, an explicit document and update stamp")
-    if operation == "entity.reference-resolve":
-        decode_reference(parameters["reference"])
+    if operation in ("entity.reference-create", "entity.reference-resolve"):
+        kind = (decode_reference(parameters["reference"])["kind"] if operation == "entity.reference-resolve"
+                else parameters.get("kind", "face"))
+        if parameters.get("include_face_map") and (
+                kind != "face" or type(document_id) is not str or not fullmatch(r"d-[a-z0-9]{6}", document_id)
+                or type(expected_update_stamp) is not int or expected_update_stamp < 0):
+            raise ValueError("face mapping requires a face, explicit document and current stamp")
     if operation == "entity.list":
         kind = parameters.get("kind", "face")
         wrong_limit = "max_faces" if kind == "edge" else "max_edges"

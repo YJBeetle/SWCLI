@@ -15,6 +15,7 @@ def reference_operation(context, values, *, observe, register, with_document):
     registry = context.entry.entities
     document = context.entry.document
     bindings = None
+    include_map = values.get("include_face_map", False)
     try:
         before, edit_before, foreground_before = _state(context.app, document)
         result["observation"] = {"before": before, "unchanged": False}
@@ -50,9 +51,17 @@ def reference_operation(context, values, *, observe, register, with_document):
                                        kind=kind, faces=faces, edges=edges)
             result.update(reference=reference, entity_id=values["entity_id"],
                           captured_update_stamp=before["update_stamp"])
+            if include_map:
+                captured_index = decode_reference(reference)["target_index"]
+                face_order = range(len(faces))
         else:
-            index = verify_reference(context.app, _com_value(document, "Extension"), payload,
-                                     faces=faces, edges=edges)
+            verified = verify_reference(context.app, _com_value(document, "Extension"), payload,
+                                        faces=faces, edges=edges, include_face_map=include_map)
+            if include_map:
+                index, face_order = verified
+                captured_index = payload["target_index"]
+            else:
+                index = verified
             result.update(captured_update_stamp=payload["captured_update_stamp"],
                           native_status=0, resolution="resolved", topology_verified=True)
             # Defer handle issuance until the final state check succeeds.
@@ -87,6 +96,10 @@ def reference_operation(context, values, *, observe, register, with_document):
             observed, native_bindings, index, kind = bindings
             tokens = register(context, observed, native_bindings, kind)
             result["entity"] = {**observed["entities"][index], "entity_id": tokens[index]}
+        if include_map:
+            if bindings is None:
+                tokens = register(context, observations["face"], faces, "face")
+            result["face_map"] = {"target_index": captured_index, "face_ids": [tokens[i] for i in face_order]}
         result["ok"] = True
     try:
         return with_document(result, context.documents, context.entry, session_id=context.session_id)
