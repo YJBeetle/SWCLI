@@ -1,4 +1,6 @@
+from dataclasses import replace
 import json
+import os
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory, mkdtemp
@@ -26,32 +28,34 @@ def replace_identical(path):
     replacement.replace(path)
 
 
+def windows_version(*, high=1, volume=9, created=1, changed=2, attributes=0):
+    def query(stream, kind, info):
+        if kind == 18:
+            info.volume = volume
+            info.number[15] = high
+        elif kind == 0:
+            info.created, info.changed, info.attributes = created, changed, attributes
+            info.written = 3
+        else:
+            raise AssertionError("unexpected file information class")
+
+    with mock.patch.object(files, "_file_info", side_effect=query):
+        return files._windows_version(None, 6)
+
+
 class PreviewFileTests(unittest.TestCase):
-    def windows_version(self, *, high=1, volume=9, created=1, changed=2, attributes=0):
-        def query(stream, kind, info):
-            if kind == 18:
-                info.volume = volume
-                info.number[15] = high
-            else:
-                self.assertEqual(kind, 0)
-                info.created, info.changed, info.attributes = created, changed, attributes
-
-        with mock.patch.object(files, "_file_info", side_effect=query):
-            return files._windows_version(None, 6)
-
     def test_windows_version_preserves_high_bits_and_file_generation(self):
-        before = self.windows_version()
+        before = windows_version()
         for change in (dict(high=2), dict(volume=8), dict(created=2), dict(changed=3)):
             with self.subTest(change=change):
-                self.assertNotEqual(self.windows_version(**change), before)
+                self.assertNotEqual(windows_version(**change), before)
 
     def test_unknown_or_reparse_windows_identity_is_rejected(self):
         for change in (dict(high=0), dict(volume=0), dict(created=0), dict(changed=0), dict(attributes=0x0400)):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "identity unavailable"):
-                self.windows_version(**change)
+                windows_version(**change)
 
     def test_mid_read_change_is_rejected(self):
-        from dataclasses import replace
         with TemporaryDirectory() as td:
             path = Path(td) / "part.SLDPRT"
             path.write_bytes(b"source")
@@ -173,6 +177,53 @@ class PreviewTests(unittest.TestCase):
         self.assertTrue(result["source_unchanged"] and result["cleanup_errors"])
         self.assertEqual(next(self.root.glob("swcli-preview-*/*.SLDPRT")).read_bytes(), b"source")
 
+    def test_copy_metadata_change_records_exact_stages_but_still_refuses(self):
+        source = Path(self.part.GetPathName).stat()
+        initial = windows_version()
+        flushed = replace(initial, changed=1, written=1)
+        opened = windows_version(changed=4)
+        closed = windows_version(changed=5)
+        real_version = files.version
+
+        def observing(stream):
+            if os.path.samestat(os.fstat(stream.fileno()), source):
+                return real_version(stream)
+            if self.app.CloseDoc.called:
+                return closed
+            return opened if self.opened.called else initial
+
+        with mock.patch.object(host, "version", return_value=flushed), \
+             mock.patch.object(files, "version", side_effect=observing):
+            result = host.preview(self.ctx, self.plan)
+        self.assertFalse(result["ok"] or result["discarded"] or result["copy_attempted"], result)
+        self.assertTrue(result["source_unchanged"])
+        self.assertIn("copy before edit", result["error"]["message"])
+        self.assertIn("ChangeTime=2->4", result["error"]["message"])
+        self.assertIn("writer flush->close", result["error"]["message"])
+        self.assertIn("LastWriteTime=1->3", result["error"]["message"])
+        self.assertIn("copy cleanup", result["cleanup_errors"][0])
+        self.assertIn("ChangeTime=2->5", result["cleanup_errors"][0])
+        self.edit.assert_not_called()
+
+    def test_copy_rewritten_with_same_bytes_while_open_is_preserved(self):
+        source = Path(self.part.GetPathName).stat()
+        initial = windows_version()
+        rewritten = replace(initial, changed=9, written=9)
+        real_version = files.version
+
+        def observing(stream):
+            if os.path.samestat(os.fstat(stream.fileno()), source):
+                return real_version(stream)
+            return rewritten if self.opened.called else initial
+
+        with mock.patch.object(host, "version", return_value=initial), \
+             mock.patch.object(files, "version", side_effect=observing):
+            result = host.preview(self.ctx, self.plan)
+        self.assertFalse(result["ok"] or result["discarded"] or result["copy_attempted"])
+        self.assertIn("LastWriteTime=3->9", result["error"]["message"])
+        self.assertEqual(next(self.root.glob("swcli-preview-*/*.SLDPRT")).read_bytes(), b"source")
+        self.edit.assert_not_called()
+
     def test_unknown_temporary_file_identity_is_never_unlinked(self):
         original = files.version
 
@@ -260,7 +311,6 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(transport.call_args.args, (PREVIEW, self.plan))
 
     def prepare(self):
-        from dataclasses import replace
         from swcli.parametric_edits import APPLY
 
         docs = self.ctx.documents
@@ -275,7 +325,6 @@ class PreviewTests(unittest.TestCase):
         self.params = dict(self.plan, preview_id=preview["preview_id"])
 
     def test_apply_rejects_invalid_claims_and_consumes_matching_token(self):
-        from dataclasses import replace
         self.prepare()
         for ctx, params in [(replace(self.apply_ctx, session_id="other"), self.params),
                             (self.apply_ctx, dict(self.params, preview_id="pv-" + "0"*32))]:
@@ -288,7 +337,6 @@ class PreviewTests(unittest.TestCase):
         self.edit.assert_not_called()
 
     def test_apply_rechecks_target(self):
-        from dataclasses import replace
         self.prepare()
         docs = self.ctx.documents
         ticket = docs.variable_preview
@@ -351,7 +399,6 @@ class PreviewTests(unittest.TestCase):
         write.assert_not_called()
 
     def test_reused_file_number_does_not_override_a_new_change_time(self):
-        from dataclasses import replace
         self.prepare()
         prior = self.ctx.documents.variable_preview.source.version
         with mock.patch.object(files, "version", return_value=replace(prior, changed=prior.changed+1)):
@@ -359,6 +406,28 @@ class PreviewTests(unittest.TestCase):
         self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
         self.assertIn("file identity", result["error"]["message"])
         self.edit.assert_not_called()
+
+    def test_reused_file_number_does_not_override_a_new_creation_time(self):
+        self.prepare()
+        ticket = self.ctx.documents.variable_preview
+        self.ctx.documents.variable_preview = replace(ticket, source=replace(ticket.source, version=windows_version()))
+        with mock.patch.object(files, "version", return_value=windows_version(created=5)):
+            result = host.apply_preview(self.apply_ctx, self.params)
+        self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
+        self.assertIn("file identity", result["error"]["message"])
+        self.edit.assert_not_called()
+
+    def test_reopened_metadata_alone_is_still_rejected(self):
+        self.prepare()
+        ticket = self.ctx.documents.variable_preview
+        self.ctx.documents.variable_preview = replace(ticket, source=replace(ticket.source, version=windows_version()))
+        reopened = windows_version(changed=4)
+        with mock.patch.object(files, "version", return_value=reopened):
+            result = host.apply_preview(self.apply_ctx, self.params)
+        self.edit.assert_not_called()
+        self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
+        self.assertIn("apply reopen", result["error"]["message"])
+        self.assertIn("ChangeTime=2->4", result["error"]["message"])
 
     def test_digest_is_required_even_with_the_same_file_metadata(self):
         self.prepare()

@@ -63,26 +63,46 @@ def version(stream):
     return FileVersion((info.st_dev, info.st_ino), info.st_ctime_ns, info.st_mtime_ns, info.st_size)
 
 
-def _capture(path, stream, output=None, expected=None):
+def differences(prior, current):
+    """Report which fields differed without revealing host or file identifiers."""
+    fields = []
+    for i, name in enumerate(("VolumeSerialNumber", "FileId", "CreationTime")):
+        if prior.identity[i:i+1] != current.identity[i:i+1]:
+            fields.append(name)
+    for name, key in (("ChangeTime", "changed"), ("LastWriteTime", "written"), ("Size", "size")):
+        old, new = getattr(prior, key), getattr(current, key)
+        if old != new:
+            fields.append(f"{name}={old}->{new}")
+    return ", ".join(fields) or "unchanged"
+
+
+def _capture(path, stream, output=None, expected=None, *, stage="file"):
     before = version(stream)
-    if expected is not None:
-        require(before == expected.version, "file identity or version changed")
+    if expected is not None and before != expected.version:
+        message = "file identity or version changed"
+        # Keep the existing refusal for a different object at the original
+        # path on reopen. Report unexpected version drift independently.
+        if stage != "apply reopen" or before.identity == expected.version.identity:
+            message += f" ({stage}: {differences(expected.version, before)})"
+        raise ValueError(message)
     sha = hashlib.sha256()
     for block in iter(lambda: stream.read(1024 * 1024), b""):
         sha.update(block)
         if output is not None:
             output.write(block)
-    require(stream.tell() == before.size and version(stream) == before, "file changed while reading")
+    after = version(stream)
+    if stream.tell() != before.size or after != before:
+        raise ValueError(f"file changed while reading ({stage}: {differences(before, after)}, read={stream.tell()})")
     if os.name != "nt":
         require(os.path.samestat(path.lstat(), os.fstat(stream.fileno())), "file identity changed")
     snapshot = Snapshot(before, sha.hexdigest())
-    require(expected is None or snapshot == expected, "file contents changed")
+    require(expected is None or snapshot == expected, f"file contents changed ({stage})")
     return snapshot
 
 
-def capture(path, *, output=None, expected=None):
+def capture(path, *, output=None, expected=None, stage="file"):
     with path.open("rb") as stream:
-        return _capture(path, stream, output, expected)
+        return _capture(path, stream, output, expected, stage=stage)
 
 
 def _open_for_discard(path):
@@ -107,15 +127,15 @@ def _open_for_discard(path):
         raise
 
 
-def discard_copy(path, expected):
+def discard_copy(path, expected, *, stage="copy cleanup"):
     require(expected is not None and not path.is_symlink(), "preview file ownership unavailable")
     if os.name == "nt":
         with _open_for_discard(path) as stream:
             require(os.fstat(stream.fileno()).st_nlink == 1, "preview file has other links")
-            _capture(path, stream, expected=expected)
+            _capture(path, stream, expected=expected, stage=stage)
             _file_info(stream, 4, ctypes.c_ubyte(1), write=True)  # FileDispositionInfo
     else:
         with path.open("rb") as stream:
             require(os.fstat(stream.fileno()).st_nlink == 1, "preview file has other links")
-            _capture(path, stream, expected=expected)
+            _capture(path, stream, expected=expected, stage=stage)
             path.unlink()

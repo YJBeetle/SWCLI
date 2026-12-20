@@ -14,7 +14,7 @@ from .windows_measurements import measure_part_windows
 from .windows_multibody_references import scoped_path
 from .windows_parametric import equations
 from .windows_parametric_edits import edit, require
-from .windows_variable_preview_files import Snapshot, capture, discard_copy, version
+from .windows_variable_preview_files import Snapshot, capture, differences, discard_copy, version
 from .windows_volume_diff import compare
 
 
@@ -48,6 +48,7 @@ def preview(context, data):
     prepare = data.pop("prepare_apply", False)
     errors = result["cleanup_errors"]
     root = copy = entry = original_file = copy_file = title = None
+    writer_transition = "writer close unconfirmed"
     opening = False
 
     def guard(count):
@@ -80,16 +81,17 @@ def preview(context, data):
         root = Path(tempfile.mkdtemp(prefix="swcli-preview-"))
         target = root / (root.name + ".SLDPRT")
         with target.open("x+b") as out:
-            original_file = capture(path, output=out)
+            original_file = capture(path, output=out, stage="source while copying")
             out.flush()
-            created = version(out).identity
+            created = version(out)
         # Windows updates write times on close. Match the created handle
         # before accepting a stable post-close version for later deletion.
-        candidate = capture(target)
-        require(candidate.version.identity == created and candidate.digest == original_file.digest,
-                "copy mismatch")
+        candidate = capture(target, stage="copy after writer close")
+        writer_transition = "writer flush->close " + differences(created, candidate.version)
+        require(candidate.version.identity == created.identity and candidate.digest == original_file.digest,
+                f"copy mismatch ({writer_transition})")
         copy_file = candidate
-        capture(path, expected=original_file)
+        capture(path, expected=original_file, stage="source after copy")
         guard(1)
         opening = True
         opened, copy = open_windows_document_with_handle(str(target), app=app, mode="resolved", read_only=False)
@@ -109,8 +111,8 @@ def preview(context, data):
         lease = docs.acquire_lease(entry, session_id=context.session_id, ttl_seconds=180)
         guard(2)
         _owned(app, source, copy, target, title)
-        capture(path, expected=original_file)
-        capture(target, expected=copy_file)
+        capture(path, expected=original_file, stage="source before edit")
+        capture(target, expected=copy_file, stage=f"copy before edit, {writer_transition}")
         trial = replace(context, operation=VARIABLES, entry=entry, document_id=entry.document_id,
                         expected_update_stamp=stamp, lease_id=lease["lease_id"])
         result["copy_attempted"] = True
@@ -143,7 +145,7 @@ def preview(context, data):
                 errors.append(str(exc))
         if root is not None and not opening:
             try:
-                discard_copy(target, copy_file)
+                discard_copy(target, copy_file, stage=f"copy cleanup, {writer_transition}")
                 root.rmdir()
                 result["discarded"] = True
             except Exception as exc:
@@ -152,7 +154,7 @@ def preview(context, data):
             try:
                 guard(1)
                 require(_standalone(app, source, path) == original, "source no longer matches")
-                capture(path, expected=original_file)
+                capture(path, expected=original_file, stage="source after cleanup")
                 guard(1)
                 result["source_unchanged"] = True
             except Exception as exc:
@@ -226,23 +228,23 @@ def apply_preview(context, data):
             require(Path(read(doc, "GetPathName")) == ticket.path, "source path changed")
             return state
 
-        def check_target(after=False):
+        def check_target(after=False, *, stage="apply before first write"):
             state = target_state(after)
             rows = _standalone(app, doc, ticket.path)
             require(rows == (ticket.expected_rows if after else ticket.original), "equations differ from preview")
-            capture(ticket.path, expected=ticket.source)
+            capture(ticket.path, expected=ticket.source, stage=stage)
             require(target_state(after) == state, "part changed during preview recheck")
             require(after or docs._clock() < ticket.expires, "preview expired")
             return state
 
-        check_target()
+        check_target(stage="apply reopen")
         _check_volume(doc, ticket.before_mm3)
         result = edit(replace(context, operation=VARIABLES), deepcopy(ticket.plan),
                       before_first_write=check_target)
         result["action"] = context.operation
         if result["ok"]:
             _check_volume(doc, ticket.after_mm3)
-            final = check_target(after=True)
+            final = check_target(after=True, stage="apply after edit")
             require(final["update_stamp"] == result["parametric"]["update_stamp"], "unexpected final stamp")
     except Exception as exc:
         result.update(ok=False, error=dict(type=type(exc).__name__, message=str(exc)))
