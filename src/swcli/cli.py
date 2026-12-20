@@ -1126,6 +1126,7 @@ def build_parser() -> argparse.ArgumentParser:
         "closest-points", help="nearest solid face points for part-model coordinates")
     closest.add_argument("--points-mm", type=_strict_json, required=True, help="JSON array of XYZ triples in mm")
     closest.add_argument("--face-id", action="append", dest="face_ids", help="repeat for live single-solid face IDs")
+    closest.add_argument("--tie-details", action="store_true", help="list all nearest faces within 1e-7 mm of the minimum")
     closest.add_argument("--normals", action="store_true", help="include outward normals and signed projections")
     entity_surfaces = entity_commands.add_parser(
         "surfaces", help="read face areas and analytic surfaces grouped by solid in the current configuration")
@@ -2319,6 +2320,8 @@ def _typed_operation(
             parameters = {"points_mm": args.points_mm}
             if args.face_ids:
                 parameters["face_ids"] = args.face_ids
+            if args.tie_details:
+                parameters["tie_details"] = True
             if args.normals:
                 parameters["normals"] = True
             return ("entity.closest-points", parameters, args.as_json,

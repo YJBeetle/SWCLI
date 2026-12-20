@@ -171,7 +171,7 @@ def _selected_faces(app, census, registry, ids, state):
     return selected
 
 
-def observe_surfaces(app, document, *, points=None, normals=False, face_ids=None, registry=None):
+def observe_surfaces(app, document, *, points=None, normals=False, tie_details=False, face_ids=None, registry=None):
     """Read the current configuration only. No persistent IDs or edge traversal."""
     result = {"ok": False, "action": "entity.surfaces" if points is None else "entity.closest-points"}
     before = None
@@ -185,7 +185,7 @@ def observe_surfaces(app, document, *, points=None, normals=False, face_ids=None
         if points is not None:
             from .windows_closest_points import sample_faces
             selected = None if face_ids is None else _selected_faces(app, census, registry, face_ids, before)
-            samples = sample_faces(census, points, selected=selected, normals=normals)
+            samples = sample_faces(census, points, selected=selected, normals=normals, tie_details=tie_details)
         confirm_census(app, census, observe_census(app, document, faces_only=True))
     except Exception as exc:
         result["error"] = _error(exc)

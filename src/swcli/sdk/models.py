@@ -8086,6 +8086,15 @@ class _EntityClosestPointsParametersRequired(TypedDict):
 class EntityClosestPointsParameters(_EntityClosestPointsParametersRequired, total=False):
     face_ids: List[str]
     normals: bool
+    tie_details: bool
+
+
+class EntityClosestPointsResultSamplesItemTiesItem(TypedDict):
+    body_index: int
+    face_index: int
+    point_mm: List[float]
+    distance_mm: float
+    uv_native: List[float]
 
 
 class _EntityClosestPointsResultSamplesItemRequired(TypedDict):
@@ -8099,6 +8108,7 @@ class _EntityClosestPointsResultSamplesItemRequired(TypedDict):
 
 
 class EntityClosestPointsResultSamplesItem(_EntityClosestPointsResultSamplesItemRequired, total=False):
+    ties: List[EntityClosestPointsResultSamplesItemTiesItem]
     outward_normal: List[float]
     normal_projection_mm: float
 

@@ -182,6 +182,9 @@ def validate_result(name, result):
                     raise ValueError("member correspondence is not a complete bijection")
 
 
+TIE_MM = 1e-7
+
+
 def closest_fields():
     xyz = _array({"type": "number"}, 3, 3)
     sample = _object({
@@ -192,6 +195,9 @@ def closest_fields():
         "face_index": {"type": "integer", "minimum": 0, "maximum": MAX_MEMBERS - 1},
         "tied_faces": {"type": "integer", "minimum": 1, "maximum": MAX_MEMBERS},
     })
+    tie = _object({key: sample["properties"][key] for key in
+                   ("body_index", "face_index", "point_mm", "distance_mm", "uv_native")})
+    sample["properties"]["ties"] = _array(tie, 1, MAX_MEMBERS)
     sample["properties"].update(outward_normal=xyz, normal_projection_mm={"type": "number"})
     fields, _ = surface_fields()
     fields.update(samples=_array(sample, 1, 32), coordinate_system={"const": "part-model"},
@@ -217,6 +223,7 @@ def validate_closest(result):
                        or len({c["face_id"] for c in candidates}) != len(candidates)
                        or any(type(i) is not int or i >= result["face_count"] for i in indices)):
         raise ValueError("invalid face candidates")
+    details = "ties" in result["samples"][0]
     normals = "outward_normal" in result["samples"][0]
     for row in result["samples"]:
         i, j = row["body_index"], row["face_index"]
@@ -228,6 +235,27 @@ def validate_closest(result):
             raise ValueError("inconsistent point distance")
         if candidates and (j not in indices or row["tied_faces"] > len(indices)):
             raise ValueError("closest face outside selection")
+        if ("ties" in row) != details:
+            raise ValueError("incomplete nearest face details")
+        if details:
+            ties = row["ties"]
+            if len(ties) != row["tied_faces"] or any(row[key] != value for key, value in ties[0].items()):
+                raise ValueError("nearest face details disagree with primary result")
+            seen = set()
+            previous = None
+            for tie in ties:
+                b, f, d = tie["body_index"], tie["face_index"], tie["distance_mm"]
+                order = (d, b, f)
+                if (type(b) is not int or type(f) is not int or b >= len(result["bodies"])
+                        or f >= len(result["bodies"][b]["faces"]) or (candidates and f not in indices)
+                        or (b, f) in seen or (previous is not None and order <= previous)
+                        or not all(math.isfinite(x) for x in (d, *tie["point_mm"], *tie["uv_native"]))
+                        or d - row["distance_mm"] > TIE_MM
+                        or not math.isclose(math.dist(row["input_mm"], tie["point_mm"]), d,
+                                            rel_tol=1e-12, abs_tol=1e-10)):
+                    raise ValueError("invalid nearest face details")
+                seen.add((b, f))
+                previous = order
         if ("outward_normal" in row) != normals or ("normal_projection_mm" in row) != normals:
             raise ValueError("incomplete normal results")
         if normals:

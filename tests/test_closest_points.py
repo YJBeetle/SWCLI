@@ -36,6 +36,41 @@ class ClosestPointsTests(MultibodyFixture):
         self.bodies[1].faces[1].GetClosestPointOn.assert_called_with(.002, 0., 0.)
         self.app.ActivateDoc3.assert_not_called()
 
+    def test_all_nearest_faces_reuse_queries_and_include_body(self):
+        result = self.call(OP, dict(PARAMS, tie_details=True))
+        rows = result["samples"]
+        self.assertEqual([len(r["ties"]) for r in rows], [1, 1, 2, 1])
+        self.assertEqual([(t["body_index"], t["face_index"], t["point_mm"][0])
+                          for t in rows[2]["ties"]], [(0, 0, 0.), (1, 0, 10.)])
+        self.assertEqual(self.bind.call_count, 4)
+        for body in self.bodies:
+            for face in body.faces:
+                self.assertEqual(face.GetClosestPointOn.call_count, 4)
+        for key, value in (("body_index", 0), ("face_index", 2), ("distance_mm", 5.1),
+                           ("point_mm", [8, 0, 0]), ("uv_native", [0, float("inf")])):
+            bad = deepcopy(result)
+            bad["samples"][2]["ties"][1][key] = value
+            with self.subTest(key=key), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+        for index in (0, 1):
+            bad = deepcopy(result)
+            bad["samples"][2]["ties"].pop(index)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+
+    def test_tie_window_orders_by_distance_before_index(self):
+        result = self.call(OP, dict(points_mm=[[5.00000004, 0, 0], [5.00000006, 0, 0]], tie_details=True))
+        self.assertEqual([[t["body_index"] for t in row["ties"]] for row in result["samples"]], [[1, 0], [1]])
+
+    def test_reply_bound_to_tie_option_and_point_order(self):
+        from swcli.sdk import ProtocolError
+
+        response = dict(api_version="swcli/v1", request_id="read", duration_ms=5, success=True,
+                        result=self.call(OP, PARAMS))
+        for params in (dict(PARAMS, tie_details=True), dict(points_mm=PARAMS["points_mm"][1:])):
+            with mock.patch("swcli.sdk.client.call_daemon", return_value=response), self.assertRaises(ProtocolError):
+                Client(session_id="reader").entity.closest_points(**params, request_id="read")
+
     def test_one_bad_candidate_invalidates_entire_batch(self):
         for invalid in (None, (0., 0., 0.), (1, 2, 3, True, 0), (1, 2, 3, 4, float("nan"))):
             self.bodies[-1].faces[-1].GetClosestPointOn.side_effect = [(1., 2., 3., 4., 5.), invalid]
@@ -68,15 +103,16 @@ class ClosestPointsTests(MultibodyFixture):
                                           json.dumps(PARAMS["points_mm"]), "--json"])
         self.assertEqual(_typed_operation(args), (OP, PARAMS, True, None, None, None))
         result = self.call(OP, PARAMS)
+        self.assertNotIn("ties", result["samples"][0])
         self.assertNotIn("candidates", result)
         self.assertNotIn("outward_normal", result["samples"][0])
 
     def test_clients(self):
-        ctx = dict(document_id="d-abc123", expected_update_stamp=12)
+        ctx = dict(document_id=self.entry.document_id, expected_update_stamp=12)
         ids = self.select_faces()
-        params = dict(PARAMS, face_ids=ids, normals=True)
+        params = dict(PARAMS, face_ids=ids, normals=True, tie_details=True)
         args = build_parser().parse_args(["entity", "closest-points", "--document", ctx["document_id"],
-               "--face-id", ids[0], "--face-id", ids[1], "--normals",
+               "--face-id", ids[0], "--face-id", ids[1], "--normals", "--tie-details",
                "--points-mm", json.dumps(params["points_mm"]), "--if-update-stamp", "12", "--json"])
         self.assertEqual(_typed_operation(args), (OP, params, True, *ctx.values(), None))
         for face in self.bodies[0].faces:
@@ -89,8 +125,9 @@ class ClosestPointsTests(MultibodyFixture):
         with mock.patch("swcli.sdk.client.call_daemon", return_value=response) as sdk, \
              mock.patch("swcli.mcp.call_daemon", return_value=response) as mcp:
             Client(session_id="reader").entity.closest_points(**params, **ctx, request_id="read")
-            DaemonBridge(session_id="reader").call("execute", dict(operation=OP, parameters=params,
-                                                                    request_id="read", **ctx))
+            reply = DaemonBridge(session_id="reader").call("execute", dict(
+                operation=OP, parameters=params, request_id="read", **ctx))
+            self.assertEqual(reply, response)
         for transport in (sdk, mcp):
             self.assertEqual(transport.call_args.args, (OP, params))
             self.assertEqual(transport.call_args.kwargs["expected_update_stamp"], 12)

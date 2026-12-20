@@ -252,6 +252,25 @@ MCP 使用 `execute`，操作名为 `entity.closest-points`，业务参数为 `{
 - `distance_mm` 为输入点与最近点的无符号欧氏距离，不推断内外、穿透深度或侧隙。`uv_native` 保留所选面的原生参数，不能统一按 mm 解释。
 - 两个索引均从 0 开始，只在本次回执内有效。返回距离最小的一个候选，精确等距时取当前枚举顺序靠前者。`tied_faces` 包含与最小距离之差不超过 0.0000001 mm 的所有候选面，包含所选面。它不统计同一面上的多个解，也不保证重开后仍选到同一面。
 
+### 并列最近面
+
+CLI 添加 `--tie-details`，SDK 传 `tie_details=True`，MCP 在 `execute` 参数中传 `"tie_details": true`。默认仅返回数量。开启后，每个点的 `ties` 包含全部并列面，按距离、实体索引、面索引升序排列。每项独立返回 `point_mm`、`distance_mm`、`uv_native`、`body_index`、`face_index`。首项与原有主结果一致。可选法向和投影仍只对应首项。限制 `face_ids` 时只在这些面中比较，可通过回执的 `candidates` 还原对应的短期 ID。
+
+下面将[干涉面取样点](assembly-motion.md#干涉面的面积与坐标)送回固定侧零件。先确认零件配置和更新戳仍与扫描时一致。空数组无需查询，超过 32 点时分批读取。
+
+```python
+points = [f["part_point_mm"] for f in sample["interference"]["fixed_faces"]]
+for start in range(0, len(points), 32):
+    result = client.entity.closest_points(
+        document_id=fixed_id, expected_update_stamp=fixed_stamp,
+        points_mm=points[start:start+32], tie_details=True,
+    ).require_result()
+    for row in result["samples"]:
+        print(row["input_mm"], row["distance_mm"], row["ties"])
+```
+
+Windows SDK 在两个只读长方体上实测。180° 旋转后的 5 个干涉面取样点各有一个最近面，公共边中点各有 2 个，顶点各有 3 个。固定件中心对应 Y = ±3 mm 两点，移动件中心对应 Y = ±2 mm 两点，说明等距面的最近点也可能不同。重复输入得到相同结果，装配和两个零件摘要未变，CAD、工作进程、任务均正常退出。CLI 与 MCP 使用模拟传输。并列明细复用同一批原生查询，不增加逐面调用。
+
 ### Windows 宿主验证
 
 复用上节双实体件的同字节副本，通过公开操作分派一次读取 6 点，包含重复首点。CLI、SDK 和 MCP 参数由便携测试覆盖。独立只读重开前后文件摘要不变，更新戳保持 299，CAD 和任务自然退出 0。用 `scripts/ci/check_closest_points.py` 回放。

@@ -1539,11 +1539,12 @@ OPERATION_CATALOG.update({
                                  "items": _number(minimum=-1e6, maximum=1e6)}},
          "face_ids": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": True,
                       "items": _string(pattern="^e-[a-z0-9]{6}$", maxLength=8)},
-         "normals": _boolean()},
+         "normals": _boolean(), "tie_details": _boolean()},
         required=("points_mm",), **_DOCUMENT_READ_CONTEXT,
         description="Query 1-32 part-model XYZ points in mm (1-4 solids, 64 faces). Optional face_ids "
                     "from entity.list require one solid, document ID and stamp. normals adds the selected "
-                    "face outward normal and signed projection. Indices are local to this response.",
+                    "face outward normal and signed projection. tie_details lists XYZ, UV and distance for "
+                    "every face within 1e-7 mm of the minimum. Indices are local to this response.",
     ),
 })
 

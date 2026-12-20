@@ -1771,7 +1771,8 @@ def entity_closest_points(context: OperationContext, values: Dict[str, Any]) -> 
     from ..hosts.windows_multibody_references import observe_surfaces
 
     result = observe_surfaces(context.app, context.entry.document, points=values["points_mm"],
-                              normals=values.get("normals", False), face_ids=values.get("face_ids"),
+                              normals=values.get("normals", False), tie_details=values.get("tie_details", False),
+                              face_ids=values.get("face_ids"),
                               registry=context.entry.entities)
     return _with_document(result, context.documents, context.entry, session_id=context.session_id)
 

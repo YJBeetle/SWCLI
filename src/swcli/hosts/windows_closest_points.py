@@ -1,6 +1,7 @@
 """Unsigned nearest points on actual faces, with no persistent or edit handles."""
 import math
 
+from ..multibody_reference_contracts import TIE_MM
 from .native_trace import native_call
 from .windows import _com_value
 from .windows_entity_geometry import _direction, _millimeters, _numbers
@@ -20,7 +21,7 @@ def _normal(face, uv, hit):
     return [-x for x in normal] if sense else normal
 
 
-def sample_faces(census, points, *, selected=None, normals=False):
+def sample_faces(census, points, *, selected=None, normals=False, tie_details=False):
     # Bind once per face. Never skip a failed candidate: it could be the nearest.
     faces = [(i, j, bind_closest_point(face, {}, "closest-points"))
              for i, body in enumerate(census) for j, face in enumerate(body.faces)
@@ -42,9 +43,14 @@ def sample_faces(census, points, *, selected=None, normals=False):
                 raise RuntimeError(f"sample {index}, body {i}, face {j}: {exc}") from exc
             candidates.append((distance, i, j, hit, values[3:]))
         distance, i, j, hit, uv = min(candidates)
-        tied = sum(abs(c[0] - distance) <= 1e-7 for c in candidates)
+        tied = [c for c in candidates if c[0] - distance <= TIE_MM]
         samples.append(dict(input_mm=point, point_mm=hit, uv_native=uv, distance_mm=distance,
-                            body_index=i, face_index=j, tied_faces=tied))
+                            body_index=i, face_index=j, tied_faces=len(tied)))
+        if tie_details:
+            samples[-1]["ties"] = [
+                dict(distance_mm=d, body_index=b, face_index=f, point_mm=p, uv_native=u)
+                for d, b, f, p, u in sorted(tied)
+            ]
         if normals:
             try:
                 normal = _normal(census[i].faces[j], uv, hit)
