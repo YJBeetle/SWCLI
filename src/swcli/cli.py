@@ -900,8 +900,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_document_selector(contour_parser, require_stamp=True, require_id=True)
     add_lease_token(contour_parser, required=True)
-    contour_parser.add_argument("--plane", choices=("front",), required=True)
-    contour_parser.add_argument("--profile", choices=("mixed",), help="opt into a mixed line/arc loop")
+    contour_parser.add_argument("--plane", choices=tuple(STANDARD_PLANES), required=True)
+    contour_parser.add_argument("--profile", choices=("mixed",), help="standard plane loop of lines and arcs (arc3 uses through_mm)")
     contour_parser.add_argument("--start-mm", type=_strict_json, required=True,
                                 help='sketch-local start point in mm as JSON {"x":-10,"y":-5}')
     contour_parser.add_argument("--segments", type=_strict_json, required=True,

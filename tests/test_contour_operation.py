@@ -133,6 +133,34 @@ class ContourOperationTests(unittest.TestCase):
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(OP, result)
 
+    def test_arc3_standard_planes_and_branch_selection(self):
+        from test_contour_geometry import point, line
+        for plane in ("front", "top", "right"):
+            for mid, sweep in ((point(3, 4), math.pi/2), (point(-5, 0), -3*math.pi/2)):
+                params = dict(plane=plane, profile="mixed", start_mm=point(5, 0),
+                              segments=[dict(kind="arc3", through_mm=mid, end_mm=point(0, 5)), line(5, 0)])
+                validate_operation_request(OP, params, **CTX)
+                args = cli.build_parser().parse_args(argv(params) + ["--profile", "mixed"])
+                self.assertEqual(cli._typed_operation(args)[1], params)
+                edge = validate_public_contour(**params).segments[0]
+                self.assertEqual(edge.center, (0, 0))
+                self.assertAlmostEqual(edge.sweep, sweep)
+                self.assertAlmostEqual(edge.distance(tuple(mid.values())), 0)
+
+    def test_arc3_ambiguous_inputs_and_legacy_capsule(self):
+        from test_contour_geometry import point, line
+        for through in (point(-5, 0), point(5, 0), point(0, 0), point(0, 1e-9),
+                        point(True, 1), point(0, math.inf), None):
+            params = dict(plane="top", profile="mixed", start_mm=point(-5, 0),
+                          segments=[line(5, 0), dict(kind="arc3", through_mm=through, end_mm=point(-5, 0))])
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, params, **CTX)
+        capsule = parameters()
+        capsule["segments"][1] = dict(kind="arc3", through_mm=point(15, 0), end_mm=point(10, 5))
+        validate_operation_request(OP, dict(capsule, profile="mixed"), **CTX)
+        with self.assertRaises(ValueError):
+            validate_operation_request(OP, capsule, **CTX)
+
     def test_mixed_loop_rejects_invalid_before_write(self):
         from test_contour_geometry import point, line, arc
         for segments in ([line(5, 0), arc(-4, 0, 0, 0)], [line(5, 0), line(-5, 0)],

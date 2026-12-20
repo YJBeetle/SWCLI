@@ -7,6 +7,41 @@ from check_parametric_diagnostics import records, require
 from swcli.result_schemas import validate_operation_result
 
 
+def verify_solid(folder, source):
+    writer, events = records(folder, "mixedsolid01",
+        "c7dba2f6d4a38e7d28ae727e752ec819bde150902efbfd3121d3170614506dfd", 0)
+    reader, reopened = records(folder, "mixedreopen01",
+        "66f6d4ab6d171df56175b1aecdff8f294e0057c96e3b92916d21ec55ea332672", 0)
+    key = "6c598d87319674f2e4824a69b2eeb3be6ec41e669ae31b36037515f903bbbcfb"
+    require(writer != reader and events[-1] == reopened[-1] == {"complete": True}
+            and dict(closed=key, source=source) in events and dict(closed=key, source=key) in reopened,
+            "mixed solid lifecycle")
+    save, = [e["saved"] for e in events if "saved" in e]
+    require(save["api_saved"] and save["save_errors"] == save["save_warnings"] == 0
+            and not save["document_after"]["modified"], "solid save")
+    mode, = [e["opened"]["open_mode"] for e in reopened if "opened" in e]
+    require(mode["actual_read_only"] and mode["actual"] == "resolved" and not mode["view_only"]
+            and dict(stamp=269, final=269, dirty=False) in reopened, "solid reader state")
+    top, right, boss, front, cut = [e["raw"] for e in events if "raw" in e]
+    for result, action in ((boss, "feature.extrude"), (cut, "feature.cut-extrude")):
+        validate_operation_result(action, result)
+        require(result["ok"] and result["rebuilt"] and result["diagnostics"]["healthy"], "feature health")
+    require(cut["sketch_id"] == front["sketch"]["sketch_id"], "wrong cut sketch")
+    rows = [e for e in reopened if "plane" in e]
+    require(len(rows) == 3, "missing plane")
+    for plane, result, row in zip(("top", "right", "front"), (top, right, front), rows):
+        require(result["plane"] == row["plane"] == plane and row["name"] == result["sketch"]["name"]
+                and result["dimensions"]["segments"][1]["kind"] == "arc3"
+                and result["model_to_sketch_transform"] == row["transform"], "sketch frame")
+        validate_operation_result("sketch.contour", result)
+        validate_operation_result("sketch.contour", dict(result, geometry_verification=row["proof"]))
+    before, middle, end = [e["values"] for e in events if "stage" in e]
+    require(before == [[6, 180]] and middle[:1] == end[:1] == before and len(middle) == len(end) == 2
+            and middle[1][0] == 8 and end[1][0] == 11 and dict(values=end) in reopened
+            and abs(middle[1][1] - (4000 - 125*math.pi)) < 1e-4
+            and abs(end[1][1] - (4000 - 143*math.pi)) < 1e-4, "invalid solid metrics")
+
+
 def verify(folder):
     writer, created = records(folder, "mixedwrite01",
         "8d2f279f0ec96c93a272752283f265ae061e8351d251397d9a188b541cafdaf9", 0)
@@ -32,7 +67,8 @@ def verify(folder):
                 and math.isclose(dims["signed_area_mm2"], area)
                 and result["sketch"]["name"] == row["name"], "wrong sketch")
         validate_operation_result("sketch.contour", dict(result, geometry_verification=row["proof"]))
-    print("Mixed contour save and reopen verified.")
+    verify_solid(folder, key)
+    print("Mixed contours, standard planes, boss and cut verified.")
 
 
 if __name__ == "__main__":

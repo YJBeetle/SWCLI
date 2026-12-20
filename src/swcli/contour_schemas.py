@@ -14,7 +14,8 @@ POINT = _record(x=_COORD, y=_COORD)
 _LINE = _record(kind=dict(type="string", enum=["line"]), end_mm=POINT)
 _ARC = _record(kind=dict(type="string", enum=["arc"]), end_mm=POINT,
                center_mm=POINT, direction=dict(type="string", enum=["ccw", "cw"]))
-SEGMENTS = dict(type="array", minItems=2, maxItems=64, items={"anyOf": [_LINE, _ARC]})
+_ARC3 = _record(kind=dict(type="string", enum=["arc3"]), through_mm=POINT, end_mm=POINT)
+SEGMENTS = dict(type="array", minItems=2, maxItems=64, items={"anyOf": [_LINE, _ARC, _ARC3]})
 PROFILE = dict(type="string", enum=["mixed"])
 DIMENSIONS = _record(unit={"const": "millimeter"}, start_mm=POINT, segments=SEGMENTS,
                      signed_area_mm2=_NUMBER,

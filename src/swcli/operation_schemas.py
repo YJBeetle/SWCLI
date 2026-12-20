@@ -908,14 +908,15 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "sketch.contour": _operation(
         "sketch.contour",
-        {"plane": _string(enum=["front"]), "start_mm": contour_schemas.POINT,
+        {"plane": _string(enum=list(STANDARD_PLANES)), "start_mm": contour_schemas.POINT,
          "segments": contour_schemas.SEGMENTS, "profile": contour_schemas.PROFILE},
         required=("plane", "start_mm", "segments"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         temporary_activation=True,
-        description="Front sketch in local mm. Default: horizontal capsule from lower left tangent, "
+        description="Sketch-local mm. Default: front horizontal capsule from lower left tangent, "
                     "line, ccw semicircle, line, ccw semicircle. With profile=mixed supply 2-64 ordered "
-                    "segments including both lines and center-defined cw/ccw arcs. End exactly at start_mm.",
+                    "segments on front/top/right including lines and arcs (arc with center_mm and direction, "
+                    "or arc3 with through_mm). End exactly at start_mm.",
     ),
     "sketch.circle": _operation(
         "sketch.circle",

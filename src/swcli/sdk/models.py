@@ -3986,10 +3986,16 @@ class SketchContourParametersSegmentsItemVariant2(TypedDict):
     direction: Literal['ccw', 'cw']
 
 
+class SketchContourParametersSegmentsItemVariant3(TypedDict):
+    kind: Literal['arc3']
+    through_mm: SketchContourParametersStartMm
+    end_mm: SketchContourParametersStartMm
+
+
 class _SketchContourParametersRequired(TypedDict):
-    plane: Literal['front']
+    plane: Literal['front', 'top', 'right']
     start_mm: SketchContourParametersStartMm
-    segments: List[Union[SketchContourParametersSegmentsItemVariant1, SketchContourParametersSegmentsItemVariant2]]
+    segments: List[Union[SketchContourParametersSegmentsItemVariant1, SketchContourParametersSegmentsItemVariant2, SketchContourParametersSegmentsItemVariant3]]
 
 
 class SketchContourParameters(_SketchContourParametersRequired, total=False):
@@ -3999,7 +4005,7 @@ class SketchContourParameters(_SketchContourParametersRequired, total=False):
 class _SketchContourResultDimensionsRequired(TypedDict):
     unit: Literal['millimeter']
     start_mm: SketchContourParametersStartMm
-    segments: List[Union[SketchContourParametersSegmentsItemVariant1, SketchContourParametersSegmentsItemVariant2]]
+    segments: List[Union[SketchContourParametersSegmentsItemVariant1, SketchContourParametersSegmentsItemVariant2, SketchContourParametersSegmentsItemVariant3]]
     signed_area_mm2: float
     perimeter_mm: float
 
@@ -4042,7 +4048,7 @@ class SketchContourResult(_SketchContourResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    plane: Literal['front']
+    plane: Literal['front', 'top', 'right']
     coordinate_system: Literal['sketch-local']
     model_to_sketch_transform: List[float]
     dimensions: SketchContourResultDimensions

@@ -448,10 +448,11 @@ swcli dimension set-circle-position SKETCH_ID --axis y --value-mm 7 --document D
 
 ### Mixed loop
 
-For a single ordered front-plane loop, opt into `sketch contour --profile mixed`
+For a single ordered loop on front, top or right, opt into `sketch contour --profile mixed`
 with an explicit document ID, lease and stamp. Supply a sketch-local start in mm
 and 2–64 segments including both lines and arcs. Each segment needs `kind`
-and `end_mm`. Arcs also need `center_mm` and `direction` (`cw` or `ccw`).
+and `end_mm`. Use `arc` with `center_mm` and `direction` (`cw` or `ccw`),
+or `arc3` with `through_mm` for a point along the desired arc.
 Return exactly to the start. Check native closure and refresh the stamp.
 Do not use capsule batch estimates for mixed loops.
 

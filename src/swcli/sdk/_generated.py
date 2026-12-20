@@ -1738,7 +1738,7 @@ class SketchOperations:
         return cast("Response[models.SketchPolygonResult]", self._client._execute('sketch.polygon', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def contour(self, *, plane: Literal['front'], start_mm: models.SketchContourParametersStartMm, segments: List[Union[models.SketchContourParametersSegmentsItemVariant1, models.SketchContourParametersSegmentsItemVariant2]], profile: Union[Literal['mixed'], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchContourResult]:
+    def contour(self, *, plane: Literal['front', 'top', 'right'], start_mm: models.SketchContourParametersStartMm, segments: List[Union[models.SketchContourParametersSegmentsItemVariant1, models.SketchContourParametersSegmentsItemVariant2, models.SketchContourParametersSegmentsItemVariant3]], profile: Union[Literal['mixed'], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchContourResult]:
         """sketch.contour; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['plane'] = plane

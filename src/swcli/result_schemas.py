@@ -1763,7 +1763,7 @@ _POLYGON_FIELDS["geometry_verification"] = _object({
 _RESULT_FIELDS["sketch.polygon"] = (_POLYGON_FIELDS, _POLYGON_REQUIRED)
 
 _CONTOUR_FIELDS = deepcopy(_POLYGON_FIELDS)
-_CONTOUR_FIELDS.update(plane={"const": "front"}, dimensions=contour_schemas.DIMENSIONS,
+_CONTOUR_FIELDS.update(dimensions=contour_schemas.DIMENSIONS,
                        geometry_verification=contour_schemas.PROOF)
 _RESULT_FIELDS["sketch.contour"] = (_CONTOUR_FIELDS, _POLYGON_REQUIRED)
 

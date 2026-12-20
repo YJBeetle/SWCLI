@@ -216,3 +216,8 @@ def mixed_profile(client: Client, doc: str, lease: str, stamp: int) -> None:
                                     {"kind": "arc", "end_mm": {"x": -5., "y": 0.},
                                      "center_mm": {"x": 0., "y": 0.}, "direction": "cw"}],
                           document_id=doc, lease_id=lease, expected_update_stamp=stamp)
+    client.sketch.contour(plane="right", profile="mixed", start_mm={"x": 7., "y": 6.},
+                          segments=[{"kind": "line", "end_mm": {"x": 13., "y": 6.}},
+                                    {"kind": "arc3", "end_mm": {"x": 7., "y": 6.},
+                                     "through_mm": {"x": 10., "y": 9.}}],
+                          document_id=doc, lease_id=lease, expected_update_stamp=stamp)

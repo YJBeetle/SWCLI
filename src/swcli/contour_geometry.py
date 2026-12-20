@@ -89,7 +89,29 @@ class ContourGeometry:
     perimeter_mm: float
 
 
+def _three_point_arc(start, through, end):
+    # Solve in a translated frame. The oriented triangle selects the branch
+    # through the middle point, including arcs longer than a semicircle.
+    u, v = _sub(through, start), _sub(end, start)
+    cross = _cross(u, v)
+    longest = max(math.dist(start, through), math.dist(start, end), math.dist(through, end))
+    if abs(cross) <= _GAP * longest:
+        raise ValueError("three-point arc is collinear or indistinguishable")
+    uu, vv = _dot(u, u), _dot(v, v)
+    center = (start[0] + (uu*v[1] - vv*u[1]) / (2*cross),
+              start[1] + (vv*u[0] - uu*v[0]) / (2*cross))
+    edge = _segment(start, dict(kind="arc", center_mm=dict(zip("xy", center)),
+                                end_mm=dict(zip("xy", end)), direction="ccw" if cross > 0 else "cw"))
+    if edge.distance(through) > TOLERANCE_MM / 10:
+        raise ValueError("three-point arc does not pass through middle point")
+    return edge
+
+
 def _segment(start, raw):
+    if isinstance(raw, dict) and raw.get("kind") == "arc3":
+        if set(raw) != {"kind", "through_mm", "end_mm"}:
+            raise ValueError("arc3 requires only through_mm and end_mm")
+        return _three_point_arc(start, _point(raw["through_mm"]), _point(raw["end_mm"]))
     if not isinstance(raw, dict) or raw.get("kind") not in ("line", "arc"):
         raise ValueError("each contour segment must be a line or arc")
     arc = raw["kind"] == "arc"
@@ -240,13 +262,13 @@ def validate_public_contour(plane: object, start_mm: object, segments: object, *
     """Legacy requests remain capsule-only. Mixed loops opt in explicitly."""
     geometry = validate_contour(start_mm, segments)
     if profile is not None:
-        if profile != "mixed" or plane != "front":
-            raise ValueError("mixed contours require the front plane")
+        if profile != "mixed" or plane not in ("front", "top", "right"):
+            raise ValueError("mixed contours require a standard plane")
         for edge in geometry.segments:
             if edge.center is not None and any(abs(x) + edge.radius > 1e6 for x in edge.center):
                 raise ValueError("mixed arc envelope outside working domain")
         return geometry
-    if plane != "front" or len(geometry.segments) != 4:
+    if plane != "front" or len(geometry.segments) != 4 or any(s["kind"] == "arc3" for s in segments):
         raise ValueError("sketch.contour requires a four-segment front-plane capsule")
     bottom, right, top, left = geometry.segments
     if (bottom.center is not None or top.center is not None
