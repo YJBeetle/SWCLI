@@ -1673,6 +1673,16 @@ class SketchOperations:
         return cast("Response[models.SketchLineConstraintsResult]", self._client._execute('sketch.line-constraints', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def dimension_pitch(self, *, sketch_id: str, anchor_id: str, pitch_x_mm: float, pitch_y_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchDimensionPitchResult]:
+        """sketch.dimension-pitch; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        parameters['anchor_id'] = anchor_id
+        parameters['pitch_x_mm'] = pitch_x_mm
+        parameters['pitch_y_mm'] = pitch_y_mm
+        return cast("Response[models.SketchDimensionPitchResult]", self._client._execute('sketch.dimension-pitch', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def set_pitch(self, *, sketch_id: str, anchor_id: str, from_x_mm: float, from_y_mm: float, pitch_x_mm: float, pitch_y_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchSetPitchResult]:
         """sketch.set-pitch; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

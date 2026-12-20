@@ -66,10 +66,10 @@ def pitch_frames(rows, *, from_xy, to_xy):
     x = min(p[0] for p, _ in circles)
     y = min(p[1] for p, _ in circles)
     dx, dy = map(_number, from_xy)
-    width, height = map(_number, to_xy)
+    width, height = (dx, dy) if to_xy is None else map(_number, to_xy)
     if min(dx, dy, width, height) <= 2*radius + 2*TOL:
         raise ValueError("insufficient hole spacing")
-    if max(abs(width-dx), abs(height-dy)) <= TOL:
+    if to_xy is not None and max(abs(width-dx), abs(height-dy)) <= TOL:
         raise ValueError("no pitch change")
     frames = [((x, y), (x, y+h), (x+w, y), (x+w, y+h))
               for w, h in ((dx, dy), (width, dy), (width, height))]
@@ -110,9 +110,31 @@ def validate_receipt(result):
                 or not result["configuration"].strip() or result["document"]["type"] != 1
                 or not result["document"]["active"]):
             raise ValueError("incomplete pitch edit")
-        x, y = result["centers_mm"][0]
-        w, h = result["pitch_x_mm"], result["pitch_y_mm"]
-        if (min(x, y) <= 0 or min(w, h) <= result["diameter_mm"] + 2*TOL
-                or any(math.dist(p, q) > TOL for p, q in zip(result["centers_mm"],
-                     ((x, y), (x, y+h), (x+w, y), (x+w, y+h))))):
-            raise ValueError("wrong pitch geometry")
+        _verify_centers(result)
+
+
+def validate_initial_pitch(values):
+    if not all(0.01 <= _number(values[key]) <= 10000 for key in ("pitch_x_mm", "pitch_y_mm")):
+        raise ValueError("expected current pitch in millimeters")
+
+
+def validate_creation(result):
+    align, dims = result["added_alignments"], result["added_dimensions"]
+    if (dims and align != 4) or ((align or dims) and not result["may_have_changed"]):
+        raise ValueError("inconsistent pitch creation progress")
+    if result["ok"]:
+        validate_initial_pitch(result)
+        if (dims != 4 or result["cleanup_errors"] or not result["configuration"].strip()
+                or len(set(result["drivers"])) != 2 or not all(s.strip() for s in result["drivers"])
+                or result["document"]["type"] != 1 or not result["document"]["active"]):
+            raise ValueError("incomplete pitch creation")
+        _verify_centers(result)
+
+
+def _verify_centers(result):
+    x, y = result["centers_mm"][0]
+    w, h = result["pitch_x_mm"], result["pitch_y_mm"]
+    if (min(x, y) <= 0 or min(w, h) <= result["diameter_mm"] + 2*TOL
+            or any(math.dist(p, q) > TOL for p, q in zip(result["centers_mm"],
+                 ((x, y), (x, y+h), (x+w, y), (x+w, y+h))))):
+        raise ValueError("wrong pitch geometry")

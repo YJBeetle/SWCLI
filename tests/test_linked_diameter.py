@@ -126,33 +126,37 @@ class LinkedDiameterTests(unittest.TestCase):
         self.assertEqual(response["result"]["added_pairs"], 1)
 
     def test_worker_retires_after_unrestored_prompt_and_refuses_attached_create(self):
-        from contextlib import nullcontext
-        from unittest.mock import Mock
-        from swcli.daemon import server
+        check_dimension_worker(self, OP, PARAMS, receipt())
 
-        req = dict(request_id="link-1", operation=OP, parameters=PARAMS, **CTX)
-        app = NS(GetProcessID=1234, RevisionNumber="33.5.0")
-        failure = dict(receipt(), ok=False, cleanup_errors=["restore dimension prompt: failed"],
-                       error=dict(type="RuntimeError", message="first error"))
-        for owned in (False, True):
-            client, responses, lifecycle = Mock(), Mock(), Mock()
-            with patch.dict("sys.modules", {"pythoncom": Mock(), "win32com": Mock(client=client),
-                                             "win32com.client": client}), \
-                    patch.object(server, "acquire_resident_app", return_value=(app, owned)), \
-                    patch.object(server, "wait_windows_host_ready", return_value=0), \
-                    patch.object(server, "_describe_app", return_value={"process_id": 1234}), \
-                    patch.object(server, "_wait_for_worker_request", side_effect=[req, None]) as wait, \
-                    patch.object(server, "native_api_sequence", return_value=nullcontext()), \
-                    patch.object(server, "execute_operation", return_value=failure) as execute:
-                server._worker_main(Mock(), responses, lifecycle, False, 120, not owned)
-            responses.put.assert_called_once()
-            reply = responses.put.call_args.args[0]
-            self.assertFalse(reply["success"])
-            if owned:
-                execute.assert_called_once()
-                self.assertEqual(reply["result"]["error"]["message"], "first error")
-                self.assertEqual(wait.call_count, 1)
-                self.assertEqual(lifecycle.put.call_args.args[0]["event"], "host-disconnected")
-            else:
-                execute.assert_not_called()
-                self.assertIn("hidden worker", reply["error"]["message"])
+
+def check_dimension_worker(self, operation, params, success):
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+    from swcli.daemon import server
+
+    req = dict(request_id="link-1", operation=operation, parameters=params, **CTX)
+    app = NS(GetProcessID=1234, RevisionNumber="33.5.0")
+    failure = dict(success, ok=False, cleanup_errors=["restore dimension prompt: failed"],
+                   error=dict(type="RuntimeError", message="first error"))
+    for owned in (False, True):
+        client, responses, lifecycle = Mock(), Mock(), Mock()
+        with patch.dict("sys.modules", {"pythoncom": Mock(), "win32com": Mock(client=client),
+                                         "win32com.client": client}), \
+                patch.object(server, "acquire_resident_app", return_value=(app, owned)), \
+                patch.object(server, "wait_windows_host_ready", return_value=0), \
+                patch.object(server, "_describe_app", return_value={"process_id": 1234}), \
+                patch.object(server, "_wait_for_worker_request", side_effect=[req, None]) as wait, \
+                patch.object(server, "native_api_sequence", return_value=nullcontext()), \
+                patch.object(server, "execute_operation", return_value=failure) as execute:
+            server._worker_main(Mock(), responses, lifecycle, False, 120, not owned)
+        responses.put.assert_called_once()
+        reply = responses.put.call_args.args[0]
+        self.assertFalse(reply["success"])
+        if owned:
+            execute.assert_called_once()
+            self.assertEqual(reply["result"]["error"]["message"], "first error")
+            self.assertEqual(wait.call_count, 1)
+            self.assertEqual(lifecycle.put.call_args.args[0]["event"], "host-disconnected")
+        else:
+            execute.assert_not_called()
+            self.assertIn("hidden worker", reply["error"]["message"])

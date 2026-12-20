@@ -153,3 +153,24 @@ SDK 调用 `client.sketch.set_pitch`，MCP 通过 `execute` 调用 `sketch.set-p
 先检查整条路径和全部驱动，再按 X、Y 顺序只写变化的轴。每次写后重建、重新读取关系和驱动，确认孔位后才继续。回执的 `attempted_axes` 记录已尝试写入的轴，`completed_axes` 仅记录已通过重建后检查的轴。若 `may_have_changed` 为真，即使完成列表为空也应重新检查文档。无自动回滚、重试或保存。核验限当前配置，不承诺其他配置隔离。成功时 `centers_mm` 依次为左下、左上、右下、右上，新操作前重新获取引用。
 
 setpitch01 在宿主操作入口先拒绝穿越板边的 21 mm 横距和错误定位孔，均未尝试写入，更新戳保持 279。随后从 10 × 7 改为 11 × 8 mm，左下孔保持 (34, 34) mm，右上孔移到 (45, 42) mm。显式保存无错误或警告。setread01 在独立 CAD 只读重开，确认原点定位、孔距端点、五项驱动及四个直径 3.5 mm 贯穿孔，文件摘要不变，更新戳保持 285。两次 CAD 与任务均自然退出 0。回放入口为 `scripts/ci/check_set_pitch.py`。三种客户端仅验证便携接线，第二项变为只读的失败路径使用模拟测试。
+
+## 建立四孔定位和孔距尺寸
+
+开发版 `sketch.dimension-pitch` 为正象限内已有的轴对齐矩形四孔添加尺寸。两个输入值是**当前孔距**，必须与孔心实测值一致。创建时保留原孔位和直径，改距另用 `sketch.set-pitch`。
+
+适用范围为原生 Windows SOLIDWORKS 2025 SP5、daemon 自建隐藏实例内的活动可写零件。先退出编辑、清空选择。草图必须是已注册的二维闭环轮廓，有四个整圆，左下圆有唯一可写直径驱动，另外三个圆分别与它直接等径，无其余尺寸或关系。可以先用 `sketch.link-diameter --mode create` 建立等径，再重新读取引用。
+
+```sh
+swcli --session modeler sketch inspect "$SKETCH" --document "$DOC" --references --json
+# 从本次返回的 segments 中取左下整圆的 references.center，并更新 STAMP
+swcli --session modeler sketch dimension-pitch "$SKETCH" --anchor-id "$ANCHOR" \
+  --pitch-x-mm 12 --pitch-y-mm 8 --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+SDK 使用 `client.sketch.dimension_pitch`，MCP 使用 `execute` 与操作名 `sketch.dimension-pitch`。参数为 `sketch_id`、`anchor_id`、`pitch_x_mm`、`pitch_y_mm`，上下文为 `document_id`、`lease_id`、`expected_update_stamp`。
+
+操作添加两行水平、两列垂直的圆心关系，再从零件原点定位左下孔，标注下行横距和左列纵距。仅添加尺寸期间临时关闭尺寸提示，结束时恢复并核对。成功后读回五个驱动尺寸和十二条关系，核实外部关系仅为两项原点定位尺寸。再次编辑须用 `--references` 取得新圆心 ID。此时普通 `--circle-relations` 和 `link-diameter` 不接受带定位关系的草图。
+
+失败时 `added_alignments` 和 `added_dimensions` 记录返回了原生对象的数量。即使数量为零，若 `may_have_changed` 为真也需重新检查模型。使用 `cleanup_errors` 检查尺寸提示、选择及草图编辑恢复情况。不会自动回滚、重试或保存。
+
+grid01 使用无约束四孔板副本，先从直径 3 改为 3.5 mm 并联动，再按现有 12 × 8 mm 建立四项尺寸，孔心不变。重新读取引用后只将横距改成 11 mm，纵距仍为 8 mm。缺少等径驱动、定位孔错误及重复创建都在写入前拒绝。尺寸提示恢复，显式保存无错误或警告。gridread01 独立只读重开，确认定位及孔距端点、等径关系、尺寸和四个贯穿柱面。文件摘要及更新戳 278 不变。两次 CAD 和任务均自然退出 0。实机使用宿主操作入口，三种客户端做便携接线测试。可用 `scripts/ci/check_dimension_pitch.py` 回放。

@@ -9,6 +9,20 @@ from check_parametric_diagnostics import records, require
 from swcli.result_schemas import validate_operation_result
 
 
+def verify_saved_grid(w, r, edit, stamp):
+    body_geometry(w, 1.75, 4000 - 247.5 * math.pi, xs=(34, 45), ys=(34, 42))
+    save, = [e["saved"] for e in w if "saved" in e]
+    require(save["api_saved"] and not save["document_after"]["modified"]
+            and save["save_errors"] == save["save_warnings"] == 0, "save failed")
+    mode, = [e["opened"]["open_mode"] for e in r if "opened" in e]
+    require(mode["actual_read_only"] and not mode["view_only"] and mode["actual"] == "resolved"
+            and dict(stamp=stamp, final=stamp, dirty=False) in r, "reader state changed")
+    positions(r, [(11, 8)])
+    params = inspect_grid(r, 11, 8)
+    bindings(r, params, 11, 8)
+    require(edit["drivers"] == [p["native_name"] for p in params[3:]], "wrong drivers")
+
+
 def verify(folder):
     writer, w = records(folder, "setpitch01",
         "b674bbc9225a94999ee1bdbb0242ae8607b5262214a285e0e3f167ea9a29cb6d", 0)
@@ -30,17 +44,7 @@ def verify(folder):
     require(edit["ok"] and edit["completed_axes"] == ["x", "y"]
             and [edit[k] for k in ("from_x_mm", "from_y_mm", "pitch_x_mm", "pitch_y_mm")] == [10, 7, 11, 8]
             and math.isclose(edit["diameter_mm"], 3.5), "wrong edit")
-    body_geometry(w, 1.75, 4000 - 247.5 * math.pi, xs=(34, 45), ys=(34, 42))
-    save, = [e["saved"] for e in w if "saved" in e]
-    require(save["api_saved"] and not save["document_after"]["modified"]
-            and save["save_errors"] == save["save_warnings"] == 0, "save failed")
-    mode, = [e["opened"]["open_mode"] for e in r if "opened" in e]
-    require(mode["actual_read_only"] and not mode["view_only"] and mode["actual"] == "resolved"
-            and dict(stamp=285, final=285, dirty=False) in r, "reader state changed")
-    positions(r, [(11, 8)])
-    params = inspect_grid(r, 11, 8)
-    bindings(r, params, 11, 8)
-    require(edit["drivers"] == [p["native_name"] for p in params[3:]], "wrong drivers")
+    verify_saved_grid(w, r, edit, 285)
     print("Verified public pitch handler, two pre-write refusals and independent reopen.")
 
 

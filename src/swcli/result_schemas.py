@@ -2019,6 +2019,11 @@ _PITCH_FIELDS = {
     "centers_mm": dict(_LINK_FIELDS["centers_mm"], minItems=4, maxItems=4),
 }
 _RESULT_FIELDS["sketch.set-pitch"] = (_PITCH_FIELDS, ("document", "session_id", *_PITCH_FIELDS))
+_GRID_FIELDS = {k: v for k, v in _PITCH_FIELDS.items()
+                if k not in ("from_x_mm", "from_y_mm", "attempted_axes", "completed_axes")}
+_GRID_FIELDS.update({k: {"type": "integer", "minimum": 0, "maximum": 4}
+                     for k in ("added_alignments", "added_dimensions")})
+_RESULT_FIELDS["sketch.dimension-pitch"] = (_GRID_FIELDS, ("document", "session_id", *_GRID_FIELDS))
 _RESULT_FIELDS["sketch.dimension-diameter"] = (
     {
         "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
@@ -2570,6 +2575,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name == "sketch.dimension-pitch":
+        schema["required"].extend(("added_alignments", "added_dimensions", "may_have_changed", "cleanup_errors"))
     if name == "sketch.set-pitch":
         schema["required"].extend(("attempted_axes", "completed_axes", "may_have_changed", "cleanup_errors"))
     if name == "sketch.link-diameter":
@@ -4543,10 +4550,13 @@ def validate_operation_result(name: str, result: Any) -> None:
                     or any(before[key] != after[key] for key in ANNOTATION_FIELDS if key != field)
                     or (changed and result["document"]["modified"] is not True)):
                 raise OperationResultInvalid(name + ": inconsistent annotation edit lifecycle")
-    if name == "sketch.set-pitch":
-        from .hole_pitch import validate_receipt as validate_pitch
+    if name in ("sketch.set-pitch", "sketch.dimension-pitch"):
+        from .hole_pitch import validate_creation, validate_receipt
         try:
-            validate_pitch(result)
+            if name == "sketch.set-pitch":
+                validate_receipt(result)
+            else:
+                validate_creation(result)
         except (ValueError, TypeError, OverflowError, KeyError) as exc:
             raise OperationResultInvalid("inconsistent pitch result") from exc
     if name == "sketch.link-diameter":

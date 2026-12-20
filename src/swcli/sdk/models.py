@@ -3650,6 +3650,37 @@ class SketchLineConstraintsResult(_SketchLineConstraintsResultRequired, total=Fa
     modification_may_have_happened: bool
 
 
+class SketchDimensionPitchParameters(TypedDict):
+    sketch_id: str
+    anchor_id: str
+    pitch_x_mm: float
+    pitch_y_mm: float
+
+
+class _SketchDimensionPitchResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.dimension-pitch']
+    may_have_changed: bool
+    cleanup_errors: List[str]
+    added_alignments: int
+    added_dimensions: int
+
+
+class SketchDimensionPitchResult(_SketchDimensionPitchResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    anchor_id: str
+    pitch_x_mm: float
+    pitch_y_mm: float
+    configuration: str
+    drivers: List[str]
+    diameter_mm: float
+    centers_mm: List[List[float]]
+
+
 class SketchSetPitchParameters(TypedDict):
     sketch_id: str
     anchor_id: str

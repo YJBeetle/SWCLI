@@ -15,13 +15,13 @@
 | feature | 0 | 29 | 7 | 0 | 36 |
 | part | 0 | 1 | 0 | 0 | 1 |
 | plane | 0 | 1 | 3 | 0 | 4 |
-| sketch | 0 | 14 | 6 | 0 | 20 |
+| sketch | 0 | 15 | 6 | 0 | 21 |
 | workspace | 7 | 0 | 1 | 0 | 8 |
-| 合计 | 25 | 91 | 79 | 1 | 196 |
+| 合计 | 25 | 92 | 79 | 1 | 197 |
 
 - 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
 - 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
-- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 196 项。184 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 197 项。185 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
 - [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
 - 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
 
@@ -254,6 +254,7 @@
 | `sketch.line-constraints-inspect` | 只读 | 必可禁 | 核查直线约束 | — | — |
 | `sketch.line-length` | 限定 | 必必必 | 指定两线草图添加 11 mm 水平驱动尺寸 | — | — |
 | `sketch.line-length-inspect` | 只读 | 必可禁 | 核查长度约束和驱动值 | — | — |
+| `sketch.dimension-pitch` | 限定 | 必必必 | 为等径四孔添加原点定位尺寸、行列约束及孔距驱动 | — | 宿主创建、单轴改距与独立重开 |
 | `sketch.set-pitch` | 限定 | 必必必 | 修改原点定位四孔草图的已有横纵孔距驱动 | — | 宿主两轴改距与独立只读重开 |
 | `sketch.link-diameter` | 限定 | 必必必 | 为整组圆建立等径和直径驱动，或修改原驱动 | — | 四孔宿主两次改径与独立只读重开 |
 | `sketch.list` | 只读 | 可可禁 | 枚举草图 | CLI、协议 | — |
