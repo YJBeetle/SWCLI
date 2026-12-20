@@ -2,7 +2,7 @@
 
 from . import line_constraints, line_length, perpendicular_lines
 from . import circle_position, simple_hole, fillet_radius_contract
-from . import sweep_cut
+from . import sweep_cut, parametric_edits
 from copy import deepcopy
 from functools import lru_cache
 import json
@@ -1047,6 +1047,12 @@ _RESULT_FIELDS = {
         {"needs_rebuild": INTEGER, "diagnostics": DIAGNOSTICS, "parametric": _PARAMETRIC},
         ("document", "needs_rebuild", "diagnostics"),
     ),
+    **{op: (
+        {"attempted": BOOL, "may_have_changed": BOOL, "completed": STRING_LIST,
+         "cleanup_errors": STRING_LIST, "parametric": _PARAMETRIC, "diagnostics": DIAGNOSTICS,
+         "restored": BOOL, "needs_rebuild": INTEGER},
+        ("document", "parametric", "diagnostics", "needs_rebuild"),
+    ) for op in parametric_edits.OPERATIONS},
     "document.rebuild": (
         {
             "force": BOOL,
@@ -2503,6 +2509,13 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name in parametric_edits.OPERATIONS:
+        schema["required"].extend(("attempted", "may_have_changed", "completed", "cleanup_errors"))
+        schema["then"]["properties"] = {"attempted": {"const": True}, "may_have_changed": {"const": True},
+                                        "cleanup_errors": {"maxItems": 0}, "completed": {"minItems": 1}}
+        if name == parametric_edits.ROLLBACK:
+            schema["then"]["required"].append("restored")
+            schema["then"]["properties"]["restored"] = {"const": True}
     if name in drawing_sheet_edits.WRITES:
         schema["required"].extend(("mutation", "cleanup_errors"))
 

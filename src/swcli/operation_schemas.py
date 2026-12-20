@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from . import parametric_edits
 from dataclasses import dataclass, replace
 from math import isfinite
 from re import fullmatch, search
@@ -683,6 +684,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         {"max_features": _integer(minimum=1), "parametric": _boolean()},
         **_DOCUMENT_READ_CONTEXT,
     ),
+    **{op: _operation(op, fields, required=tuple(fields), document_id="required",
+                      expected_update_stamp="required", lease_id="required",
+                      description={
+                          parametric_edits.VARIABLES: "Change literal global variables in all configurations, force rebuild active part. No save.",
+                          parametric_edits.CURVE: "Edit numeric t coefficients of a single 3D equation spline and force rebuild. No save.",
+                          parametric_edits.ROLLBACK: "Temporarily roll to end, force rebuild, diagnose and restore the rollback bar. No save.",
+                      }[op]) for op, fields in parametric_edits.FIELDS.items()},
     "document.rebuild": _operation(
         "document.rebuild",
         {
@@ -1574,7 +1582,7 @@ def validate_operation_request(
             if "references" in parameters:
                 linear_pattern_edit.decode_references(parameters["references"])
     if operation in (
-        linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
+        *parametric_edits.OPERATIONS, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", "sketch.perpendicular-lines",
@@ -1623,6 +1631,8 @@ def validate_operation_request(
     if operation not in _DOCUMENT_PREFERENCE_OPERATIONS:
         for name, value in parameters.items():
             _validate_parameter(name, value, properties[name])
+    if operation in parametric_edits.OPERATIONS:
+        parametric_edits.validate(operation, parameters)
     if (operation == "feature.circular-pattern"
             and (parameters["pitch_deg"], parameters["total_instances"]) not in CIRCULAR_PATTERN_PAIRS):
         raise ValueError(CIRCULAR_PATTERN_DESCRIPTION)

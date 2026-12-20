@@ -759,6 +759,12 @@ def build_parser() -> argparse.ArgumentParser:
     diagnose_parser.add_argument("--parametric", action="store_true",
                                  help="include part equations, rollback state and 3D equation curves")
     diagnose_parser.add_argument("--json", action="store_true", dest="as_json")
+    for action in ("set-variables", "set-curve", "check-rollback"):
+        edit_parser = document_commands.add_parser(action, help="leased part operation with forced rebuild, no save")
+        add_document_selector(edit_parser, require_stamp=True, require_id=True)
+        add_lease_token(edit_parser, required=True)
+        edit_parser.add_argument("--plan", required=True, type=_strict_json, help="operation parameters as a JSON object")
+        edit_parser.add_argument("--json", action="store_true", dest="as_json")
     rebuild_parser = document_commands.add_parser(
         "rebuild", help="rebuild the active SOLIDWORKS document"
     )
@@ -2803,6 +2809,11 @@ def _typed_operation(
                 args.expected_update_stamp,
                 None,
             )
+        if command in ("set-variables", "set-curve", "check-rollback"):
+            if not isinstance(args.plan, dict):
+                raise ValueError("--plan requires a JSON object")
+            return ("document." + command, args.plan, args.as_json, args.document_id,
+                    args.expected_update_stamp, args.lease_id)
         if command == "rebuild":
             return (
                 "document.rebuild",

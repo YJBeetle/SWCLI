@@ -1,6 +1,6 @@
-# SWCLI v0.3.1 操作盘点
+# SWCLI 开发版操作盘点
 
-基线 [8a94c1e4](https://github.com/YJBeetle/SWCLI/tree/8a94c1e4b3d63f21d64731429fa7d4ae84ea7a0d)，目标为 SOLIDWORKS 2025。按 [操作目录](../src/swcli/operation_schemas.py)的唯一操作名统计。客户端本地命令（升级、离线计划、预览等）不单独累计。
+新增三项参数化编辑仅在开发分支提供。历史统计基线 [8a94c1e4](https://github.com/YJBeetle/SWCLI/tree/8a94c1e4b3d63f21d64731429fa7d4ae84ea7a0d)，目标为 SOLIDWORKS 2025。按 [操作目录](../src/swcli/operation_schemas.py)的唯一操作名统计。客户端本地命令（升级、离线计划、预览等）不单独累计。
 
 ## 先看结论
 
@@ -9,7 +9,7 @@
 | assembly | 1 | 5 | 9 | 0 | 15 |
 | daemon | 1 | 0 | 3 | 0 | 4 |
 | dimension | 0 | 2 | 4 | 0 | 6 |
-| document | 15 | 19 | 29 | 0 | 63 |
+| document | 15 | 22 | 29 | 0 | 66 |
 | drawing | 1 | 16 | 11 | 1 | 29 |
 | entity | 0 | 0 | 6 | 0 | 6 |
 | feature | 0 | 29 | 7 | 0 | 36 |
@@ -17,11 +17,11 @@
 | plane | 0 | 1 | 3 | 0 | 4 |
 | sketch | 0 | 12 | 6 | 0 | 18 |
 | workspace | 7 | 0 | 1 | 0 | 8 |
-| 合计 | 25 | 85 | 79 | 1 | 190 |
+| 合计 | 25 | 88 | 79 | 1 | 193 |
 
 - 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
 - 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
-- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 190 项。178 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 193 项。181 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
 - [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
 - 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
 
@@ -117,6 +117,9 @@
 | `document.property-delete` | 通用 | 可可可 | 删除已存在的指定属性 | CLI | — |
 | `document.property-set` | 通用 | 可可可 | 修改已有属性，可要求原类型为文本 | CLI | — |
 | `document.property-summary` | 只读 | 可可禁 | 读取属性摘要 | CLI | — |
+| `document.check-rollback` | 限定 | 必必必 | 临时移至末尾并重建，检查后恢复原回退位置 | — | 受控双配置件 |
+| `document.set-variables` | 限定 | 必必必 | 全配置数值常量，逐项核对原文，强制重建当前配置 | — | 受控双配置件 |
+| `document.set-curve` | 限定 | 必必必 | 单段三维方程曲线，归一化区间内修改线性系数 | — | 受控双配置件 |
 | `document.rebuild` | 通用 | 可可可 | 触发重建，可能改变更新戳及几何 | — | — |
 | `document.render` | 通用 | 可可可 | 输出渲染图像，受宿主图形环境影响 | — | — |
 | `document.save` | 通用 | 可可可 | 原位保存，检查 document_after 及错误警告 | CLI | — |

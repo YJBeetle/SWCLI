@@ -1,0 +1,138 @@
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from swcli.cli import build_parser, _typed_operation
+from swcli.operation_schemas import validate_operation_request
+from swcli.parametric_edits import CURVE, ROLLBACK, VARIABLES
+from swcli.hosts import windows_parametric_edits as edits
+from swcli.sdk._generated import DocumentOperations
+
+CTX = dict(document_id="d-123456", expected_update_stamp=8, lease_id="l-123456789012")
+CHANGE = dict(name="宽", expected='"宽"=16', value=20)
+VARS = dict(configuration="A", scope="all-configurations", changes=[CHANGE])
+PLAN = dict(configuration="A", sketch="草图", segment_id=[1, 2],
+            expected_xyz=['"宽"*t', 't^2', '3*t'], xyz=['"宽"*t', 't^2', '7*t'])
+ROLL = dict(configuration="A", before_feature="草图")
+
+
+class ParametricEdits(unittest.TestCase):
+    def test_context_and_routes(self):
+        parser = build_parser()
+        for op, plan in [(VARIABLES, VARS), (CURVE, PLAN), (ROLLBACK, ROLL)]:
+            with self.subTest(op=op):
+                validate_operation_request(op, plan, **CTX)
+                for key in CTX:
+                    with self.assertRaises(ValueError):
+                        validate_operation_request(op, plan, **dict(CTX, **{key: None}))
+                cmd = op.split(".")[1]
+                parsed = parser.parse_args(["document", cmd, "--document", CTX["document_id"],
+                    "--if-update-stamp", "8", "--lease", CTX["lease_id"], "--plan", json.dumps(plan)])
+                self.assertEqual(_typed_operation(parsed), (op, plan, False, *CTX.values()))
+                client = Mock()
+                getattr(DocumentOperations(client), cmd.replace("-", "_"))(**CTX, **plan)
+                client._execute.assert_called_once_with(op, plan, request_id=None, **CTX)
+
+    def test_bad_variable_batches(self):
+        for change in [dict(expected='"宽"=2*m'), dict(name="长"), dict(value=True),
+                       dict(value=float("inf")), dict(value=16), dict(value=1e11), dict(extra=True)]:
+            with self.assertRaises(ValueError):
+                validate_operation_request(VARIABLES, dict(VARS, changes=[dict(CHANGE, **change)]), **CTX)
+        for plan in [dict(VARS, changes=[]), dict(VARS, changes=[CHANGE, CHANGE]),
+                     dict(VARS, scope="current")]:
+            with self.assertRaises(ValueError):
+                validate_operation_request(VARIABLES, plan, **CTX)
+
+    def test_bad_curve_plans(self):
+        for change in [dict(segment_id=[1]), dict(segment_id=[False, 2]), dict(xyz=PLAN["expected_xyz"]),
+                       dict(xyz=["0*t", "t^2", "3*t"]), dict(xyz=PLAN["xyz"][:2]+["x*t"])]:
+            with self.assertRaises(ValueError):
+                validate_operation_request(CURVE, dict(PLAN, **change), **CTX)
+
+    def test_all_rows_checked_before_put(self):
+        manager = Mock()
+        manager.LinkToFile = False
+        manager.GetDisabledEquationCount = 0
+        manager._oleobj_.InvokeTypes.return_value = False
+        doc = SimpleNamespace(GetEquationMgr=manager)
+        before = dict(update_stamp=8, equations=[dict(index=0, global_variable=True,
+                      expression=CHANGE["expected"], value=16, configuration_option=2)])
+        result = dict(attempted=False, completed=[])
+        with self.assertRaises(ValueError):
+            edits._set_variables(doc, [CHANGE, dict(name="长", expected='"长"=1', value=2)],
+                                 before, Mock(), result)
+        self.assertFalse(result["attempted"])
+        self.assertFalse(any(c.args[2] == 4 for c in manager._oleobj_.InvokeTypes.call_args_list))
+
+    def test_bad_scope_and_drift(self):
+        for override in [dict(value=8), dict(configuration_option=1), dict(global_variable=False),
+                         dict(expression='"宽" =16')]:
+            row = dict(value=16, expression=CHANGE["expected"], configuration_option=2, global_variable=True)
+            with self.assertRaises(ValueError):
+                edits._checked([dict(row, **override)], CHANGE)
+
+    def test_restore_on_failed_rebuild(self):
+        for restore in (True, False):
+            fm = Mock()
+            fm.EditRollback.side_effect = [True, restore]
+            doc = SimpleNamespace(GetType=1, IsOpenedReadOnly=False, IsOpenedViewOnly=False,
+                  SketchManager=SimpleNamespace(ActiveSketch=None), SelectionManager=Mock(),
+                  FeatureManager=fm, ForceRebuild3=Mock(return_value=False))
+            doc.SelectionManager.GetSelectedObjectCount2.return_value = 0
+            entry = SimpleNamespace(document=doc)
+            ctx = SimpleNamespace(app=object(), documents=Mock(), operation=ROLLBACK,
+                                  entry=entry, session_id="session", **CTX)
+            ctx.documents.resolve.return_value = entry
+            frame = dict(configuration="A", update_stamp=8, first_rolled_back_index=0,
+                         features=[dict(name="草图", rolled_back=True)])
+            with patch.object(edits, "state", return_value=("A", 8, False)), patch.object(
+                    edits, "diagnose_active_windows_document", return_value=dict(ok=True,
+                    parametric=frame, diagnostics=dict(truncated=False))):
+                result = edits.edit(ctx, ROLL)
+            self.assertFalse(result["ok"])
+            self.assertIn("forced rebuild failed", result["error"]["message"])
+            self.assertEqual(result["restored"], restore)
+            self.assertEqual(bool(result["cleanup_errors"]), not restore)
+            self.assertTrue(result["may_have_changed"])
+            self.assertEqual(fm.EditRollback.call_count, 2)
+            doc.ForceRebuild3.assert_called_once_with(False)
+
+    def test_linked_curve_staleness(self):
+        def frame(x):
+            curve = dict(xyz=['"宽"*t', 't^2', '3*t'], parameter_range=[0., 1.], angle_range=False,
+                         rotation_and_offsets=[0., 0., 0.], segment_id=[1, 2],
+                         endpoints_m=[[0., 0., 0.], [x, .001, .003]])
+            row = dict(index=0, global_variable=True, expression=CHANGE["expected"], value=16,
+                       configuration_option=2)
+            return dict(features=[dict(name="3D", equation_curves=[curve])], equations=[row])
+        edits._verify_direct_links(frame(.016), frame(.020), [CHANGE])
+        for x in (.016, .017, -.020):
+            with self.assertRaises(ValueError):
+                edits._verify_direct_links(frame(.016), frame(x), [CHANGE])
+
+    def test_mid_batch_failure_keeps_first_write(self):
+        manager = Mock()
+        manager.LinkToFile = False
+        manager.GetDisabledEquationCount = 0
+        manager._oleobj_.InvokeTypes.return_value = False
+        doc = SimpleNamespace(GetEquationMgr=manager)
+        changes = [CHANGE, dict(name="长", expected='"长"=1', value=2)]
+        rows = [dict(index=i, global_variable=True, expression=c["expected"], value=v,
+                     configuration_option=2) for i, (c, v) in enumerate(zip(changes, (16, 1)))]
+        later = [dict(rows[0], expression='"宽"=20', value=20), rows[1]]
+        result = dict(attempted=False, completed=[])
+        guard = Mock(side_effect=[None, ValueError("lease expired")])
+        with patch.object(edits, "equations", side_effect=[rows, later, later]), patch.object(
+                edits, "state", return_value=("A", 9, True)), self.assertRaisesRegex(ValueError, "expired"):
+            edits._set_variables(doc, changes, dict(equations=rows, update_stamp=8), guard, result)
+        self.assertEqual(result["completed"], ["宽"])
+        self.assertTrue(result["may_have_changed"])
+        self.assertEqual(sum(c.args[2] == 4 for c in manager._oleobj_.InvokeTypes.call_args_list), 1)
+
+    def test_disabled_or_ambiguous_equation_inventory(self):
+        for count in (True, False, -1, 1, None):
+            with self.assertRaises(ValueError):
+                edits._enabled(SimpleNamespace(GetDisabledEquationCount=count, LinkToFile=False))
+        with self.assertRaises(ValueError):
+            edits._enabled(SimpleNamespace(GetDisabledEquationCount=0, LinkToFile=True))

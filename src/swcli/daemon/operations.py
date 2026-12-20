@@ -1325,6 +1325,26 @@ def document_diagnose(
     )
 
 
+def _parametric_edit(context, values):
+    from ..hosts.windows_parametric_edits import edit
+    return _with_document_or_observation_error(edit(context, values), context)
+
+
+@_register_handler
+def document_set_variables(context, values):
+    return _parametric_edit(context, values)
+
+
+@_register_handler
+def document_set_curve(context, values):
+    return _parametric_edit(context, values)
+
+
+@_register_handler
+def document_check_rollback(context, values):
+    return _parametric_edit(context, values)
+
+
 @_register_handler
 def document_rebuild(
     context: OperationContext, values: Dict[str, Any]

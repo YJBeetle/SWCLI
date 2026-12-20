@@ -1,0 +1,255 @@
+"""Bounded edits on the leased, active part. Never save or replay a failed edit."""
+import math
+
+from .. import parametric_edits as contract
+from .windows import _com_value as read, _dispatch
+from .windows_documents import diagnose_active_windows_document
+from .windows_feature_selections import _null_dispatch
+from .windows_parametric import equations, spline_parameters, state
+from .native_trace import native_call
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def _row(rows, name):
+    candidates = [r for r in rows if r["global_variable"] and
+                  r["expression"].partition("=")[0].strip() == '"' + name + '"']
+    require(len(candidates) == 1, "global variable missing or ambiguous")
+    return candidates[0]
+
+
+def _checked(rows, change):
+    row = _row(rows, change["name"])
+    require(row["configuration_option"] == 2 and row["expression"] == change["expected"]
+            and row["value"] == float(contract.LITERAL.fullmatch(change["expected"])[2]),
+            "variable scope, expression or value changed")
+    return row
+
+
+def _verify(rows, change):
+    row = _row(rows, change["name"])
+    match = contract.LITERAL.fullmatch(row["expression"])
+    require(match and match[1] == change["name"] and row["configuration_option"] == 2
+            and float(match[2]) == row["value"] == change["value"], "variable readback mismatch")
+
+
+def _curve(frame, data):
+    features = [f for f in frame["features"] if f["name"] == data["sketch"]]
+    require(len(features) == 1 and len(features[0].get("equation_curves", [])) == 1,
+            "expected one 3D equation curve")
+    curve = features[0]["equation_curves"][0]
+    require(curve["segment_id"] == data["segment_id"] and curve["parameter_range"] == [0., 1.]
+            and not curve["angle_range"] and curve["rotation_and_offsets"] == [0., 0., 0.]
+            and curve["locked"] == [False, False], "unsupported curve state")
+    return curve
+
+
+def _mark(result):
+    result.update(attempted=True, may_have_changed=True)
+
+
+def _enabled(manager):
+    # SW 2025 SP5 returned Disabled(1)=True for a newly created, active
+    # variable even when the model's disabled count was zero. Reject the
+    # whole model if any equation is disabled, including unlisted rows.
+    count = read(manager, "GetDisabledEquationCount")
+    require(type(count) is int and count == 0, "disabled equations or unknown equation state")
+    require(read(manager, "LinkToFile") is False, "linked equations are read-only")
+
+
+def _set_variables(doc, changes, before, guard, result):
+    manager = read(doc, "GetEquationMgr")
+    _enabled(manager)
+    for change in changes:
+        _checked(before["equations"], change)
+    stamp = before["update_stamp"]
+    for change in changes:
+        _enabled(manager)
+        row = _checked(equations(manager), change)
+        line = '"{}" = {}'.format(change["name"], change["value"])
+        guard(stamp)
+        _mark(result)
+        native_call("write", "Equation", lambda: manager._oleobj_.InvokeTypes(
+            8, 0, 4, (24, 0), ((3, 1), (8, 1)), row["index"], line))
+        stamp = state(doc)[1]
+        _verify(equations(manager), change)
+        result["completed"].append(change["name"])
+
+
+def _verify_direct_links(before, after, changes):
+    """Verify normalized linear axes using the old endpoint as the unit reference."""
+    for change in changes:
+        prior = _checked(before["equations"], change)["value"]
+        linear = '"' + change["name"] + '"*t'
+        for feature in before["features"]:
+            for curve in feature.get("equation_curves", []):
+                if (linear not in curve["xyz"] or curve["parameter_range"] != [0., 1.]
+                        or curve["rotation_and_offsets"] != [0., 0., 0.] or curve["angle_range"]):
+                    continue
+                matches = [item for f in after["features"] if f["name"] == feature["name"]
+                           for item in f.get("equation_curves", []) if item["segment_id"] == curve["segment_id"]]
+                require(len(matches) == 1 and matches[0]["xyz"] == curve["xyz"],
+                        "dependent curve missing or changed")
+                for axis, expr in enumerate(curve["xyz"]):
+                    if expr != linear:
+                        continue
+                    old = curve["endpoints_m"][1][axis]
+                    new = matches[0]["endpoints_m"][1][axis]
+                    require(abs(new - old) > 1e-12, "dependent endpoint did not move")
+                    if prior:
+                        require(math.isclose(new, old * change["value"] / prior, abs_tol=1e-9),
+                                "dependent endpoint differs")
+
+
+def _set_curve(doc, data, before, guard, result):
+    import pythoncom
+    old = _curve(before, data)
+    require(old["xyz"] == data["expected_xyz"], "curve expression changed")
+    feature = doc.FeatureByName(data["sketch"])
+    sketch = read(feature, "GetSpecificFeature2")
+    manager = read(doc, "SketchManager")
+    guard(before["update_stamp"])
+    _mark(result)
+    try:
+        require(feature.Select2(False, 0) is True, "sketch selection failed")
+        guard(before["update_stamp"], idle=False)
+        read(doc, "EditSketch")
+        active = read(manager, "ActiveSketch")
+        require(active is not None and active._oleobj_ == sketch._oleobj_, "wrong active sketch")
+        edit_stamp = state(doc)[1]
+        obj, = read(active, "GetSketchSegments")
+        segment = _dispatch(obj)
+        require(read(segment, "GetType") == 3 and spline_parameters(segment) == old, "curve changed in edit")
+        doc.ClearSelection2(True)
+        require(segment.Select4(False, _null_dispatch()) is True, "curve selection failed")
+        spline = segment._oleobj_.QueryInterface(
+            pythoncom.MakeIID("{83A33DCB-27C5-11CE-BFD4-00400513BB57}"), pythoncom.IID_IDispatch)
+        args = (*data["xyz"], 0., 1., False, 0., 0., 0., False, False)
+        signature = tuple((t, 1) for t in (8, 8, 8, 5, 5, 11, 5, 5, 5, 11, 11))
+        require(read(manager, "ActiveSketch")._oleobj_ == sketch._oleobj_
+                and read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 1,
+                "active sketch or selection changed")
+        guard(edit_stamp, idle=False)
+        require(native_call("write", "SetEquationParameters2", lambda: spline.InvokeTypes(
+            25, 0, 1, (11, 0), signature, *args)) is True, "curve setter failed")
+        result["completed"].append("SetEquationParameters2")
+    finally:
+        try:
+            current = read(manager, "ActiveSketch")
+            if current is not None:
+                require(current._oleobj_ == sketch._oleobj_, "cannot exit another sketch")
+                manager.Insert3DSketch(True)
+            require(read(manager, "ActiveSketch") is None, "sketch remained open")
+            doc.ClearSelection2(True)
+        except Exception as exc:
+            result["cleanup_errors"].append(str(exc))
+    require(not result["cleanup_errors"], "sketch cleanup failed")
+
+
+def _verify_curve(before, after, data):
+    old, new = _curve(before, data), _curve(after, data)
+    require(new["xyz"] == data["xyz"] and new["length_m"] > 0, "curve readback mismatch")
+    for i, (a, b) in enumerate(zip(old["xyz"], new["xyz"])):
+        if a != b:
+            start, end = (p[i] for p in new["endpoints_m"])
+            prior = old["endpoints_m"][1][i]
+            require(abs(start) <= 1e-9 and abs(end - prior) > 1e-12, "unexpected endpoint movement")
+            if float(a[:-2]):
+                require(math.isclose(end, prior * float(b[:-2]) / float(a[:-2]), abs_tol=1e-9),
+                        "edited endpoint differs")
+        else:
+            require(all(math.isclose(x[i], y[i], abs_tol=1e-9) for x, y in
+                        zip(old["endpoints_m"], new["endpoints_m"])), "other coordinates changed")
+
+
+def edit(context, data):
+    op = context.operation
+    result = dict(ok=False, action=op, attempted=False, may_have_changed=False,
+                  completed=[], cleanup_errors=[])
+    try:
+        registry, entry = context.documents, context.entry
+        doc = entry.document
+
+        def guard(stamp, idle=True):
+            require(registry.resolve(context.document_id, session_id=context.session_id) is entry
+                    and registry.is_active(entry), "active part changed")
+            require(registry.require_lease(entry, session_id=context.session_id,
+                                           lease_id=context.lease_id) is not None, "lease expired")
+            require(read(doc, "GetType") == 1 and read(doc, "IsOpenedReadOnly") is False
+                    and read(doc, "IsOpenedViewOnly") is False, "expected writable part")
+            if idle:
+                require(read(read(doc, "SketchManager"), "ActiveSketch") is None and
+                        read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 0, "active sketch or selection")
+            require(type(stamp) is int and state(doc)[:2] == (data["configuration"], stamp),
+                    "configuration or stamp changed")
+
+        def inspect():
+            reply = diagnose_active_windows_document(app=context.app, document=doc, parametric=True)
+            require(reply["ok"], str(reply.get("error")))
+            require(not reply["diagnostics"]["truncated"], "partial tree")
+            return reply
+
+        guard(context.expected_update_stamp)
+        before = inspect()["parametric"]
+        require(before["update_stamp"] == context.expected_update_stamp, "stale plan")
+        rollback = op == contract.ROLLBACK
+        if rollback:
+            index = before["first_rolled_back_index"]
+            name = data["before_feature"]
+            require(index is not None and before["features"][index]["name"] == name
+                    and sum(f["name"] == name for f in before["features"]) == 1, "wrong rollback boundary")
+            manager = read(doc, "FeatureManager")
+            result["restored"] = False
+        else:
+            require(before["scope"] == "tree_end", "restore rollback bar before editing")
+        try:
+            if rollback:
+                guard(before["update_stamp"])
+                _mark(result)
+                require(manager.EditRollback(1, "") is True, "cannot move rollback bar to end")
+                result["completed"].append("roll-to-end")
+            elif op == contract.VARIABLES:
+                _set_variables(doc, data["changes"], before, guard, result)
+            elif op == contract.CURVE:
+                _set_curve(doc, data, before, guard, result)
+            else:
+                raise ValueError("unsupported edit")
+            guard(state(doc)[1])
+            require(native_call("write", "ForceRebuild3", lambda: doc.ForceRebuild3(False)) is True,
+                    "forced rebuild failed")
+            result["completed"].append("ForceRebuild3")
+            reply = inspect()
+            frame = reply["parametric"]
+            result.update({k: reply[k] for k in ("diagnostics", "needs_rebuild", "parametric")})
+            guard(frame["update_stamp"])
+            require(frame["scope"] == "tree_end" and reply["diagnostics"]["healthy"]
+                    and reply["needs_rebuild"] == 0, "unhealthy after rebuild")
+            if op == contract.VARIABLES:
+                for change in data["changes"]:
+                    _verify(frame["equations"], change)
+                _enabled(read(doc, "GetEquationMgr"))
+                _verify_direct_links(before, frame, data["changes"])
+            if op == contract.CURVE:
+                _verify_curve(before, frame, data)
+        finally:
+            if rollback and result["attempted"]:
+                try:
+                    require(registry.is_active(entry) and state(doc)[0] == data["configuration"],
+                            "cannot restore after document or configuration switch")
+                    require(manager.EditRollback(3, name) is True, "rollback restoration failed")
+                    restored = inspect()["parametric"]
+                    require(restored["features"] == before["features"] and
+                            restored["configuration"] == before["configuration"], "restored tree differs")
+                    result["restored"] = True
+                except Exception as exc:
+                    result["cleanup_errors"].append(str(exc))
+        require(not result["cleanup_errors"], "restoration not verified")
+        if rollback:
+            guard(restored["update_stamp"])
+        result["ok"] = True
+    except Exception as exc:
+        result["error"] = {"type": type(exc).__name__, "message": str(exc)}
+    return result

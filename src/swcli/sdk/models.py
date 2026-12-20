@@ -2587,6 +2587,91 @@ class DocumentDiagnoseResult(_DocumentDiagnoseResultRequired, total=False):
     parametric: DocumentDiagnoseResultParametric
 
 
+class DocumentSetVariablesParametersChangesItem(TypedDict):
+    name: str
+    expected: str
+    value: float
+
+
+class DocumentSetVariablesParameters(TypedDict):
+    configuration: str
+    scope: Literal['all-configurations']
+    changes: List[DocumentSetVariablesParametersChangesItem]
+
+
+class _DocumentSetVariablesResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.set-variables']
+    attempted: bool
+    may_have_changed: bool
+    completed: List[str]
+    cleanup_errors: List[str]
+
+
+class DocumentSetVariablesResult(_DocumentSetVariablesResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    parametric: DocumentDiagnoseResultParametric
+    diagnostics: DocumentCreateResultDiagnostics
+    restored: bool
+    needs_rebuild: int
+
+
+class DocumentSetCurveParameters(TypedDict):
+    configuration: str
+    sketch: str
+    segment_id: List[int]
+    expected_xyz: List[str]
+    xyz: List[str]
+
+
+class _DocumentSetCurveResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.set-curve']
+    attempted: bool
+    may_have_changed: bool
+    completed: List[str]
+    cleanup_errors: List[str]
+
+
+class DocumentSetCurveResult(_DocumentSetCurveResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    parametric: DocumentDiagnoseResultParametric
+    diagnostics: DocumentCreateResultDiagnostics
+    restored: bool
+    needs_rebuild: int
+
+
+class DocumentCheckRollbackParameters(TypedDict):
+    configuration: str
+    before_feature: str
+
+
+class _DocumentCheckRollbackResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.check-rollback']
+    attempted: bool
+    may_have_changed: bool
+    completed: List[str]
+    cleanup_errors: List[str]
+
+
+class DocumentCheckRollbackResult(_DocumentCheckRollbackResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    parametric: DocumentDiagnoseResultParametric
+    diagnostics: DocumentCreateResultDiagnostics
+    restored: bool
+    needs_rebuild: int
+
+
 class DocumentRebuildParameters(TypedDict, total=False):
     force: bool
     top_only: bool

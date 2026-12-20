@@ -935,6 +935,34 @@ class DocumentOperations:
         return cast("Response[models.DocumentDiagnoseResult]", self._client._execute('document.diagnose', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
+    def set_variables(self, *, configuration: str, scope: Literal['all-configurations'], changes: List[models.DocumentSetVariablesParametersChangesItem], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentSetVariablesResult]:
+        """document.set-variables; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['configuration'] = configuration
+        parameters['scope'] = scope
+        parameters['changes'] = changes
+        return cast("Response[models.DocumentSetVariablesResult]", self._client._execute('document.set-variables', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def set_curve(self, *, configuration: str, sketch: str, segment_id: List[int], expected_xyz: List[str], xyz: List[str], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentSetCurveResult]:
+        """document.set-curve; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['configuration'] = configuration
+        parameters['sketch'] = sketch
+        parameters['segment_id'] = segment_id
+        parameters['expected_xyz'] = expected_xyz
+        parameters['xyz'] = xyz
+        return cast("Response[models.DocumentSetCurveResult]", self._client._execute('document.set-curve', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def check_rollback(self, *, configuration: str, before_feature: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentCheckRollbackResult]:
+        """document.check-rollback; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['configuration'] = configuration
+        parameters['before_feature'] = before_feature
+        return cast("Response[models.DocumentCheckRollbackResult]", self._client._execute('document.check-rollback', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def rebuild(self, *, force: Union[bool, Unset] = UNSET, top_only: Union[bool, Unset] = UNSET, max_features: Union[int, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.DocumentRebuildResult]:
         """document.rebuild; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
