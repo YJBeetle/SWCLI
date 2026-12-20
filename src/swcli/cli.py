@@ -1461,6 +1461,10 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--angles-deg", type=_strict_json, required=True, help="monotonic JSON list of scan angles")
     scan.add_argument("--fixed-component", help="exact fixed instance name, requires --moving-component")
     scan.add_argument("--moving-component", help="exact floating instance name, requires --fixed-component")
+    scan.add_argument("--follower-axis", type=_strict_json, help="unit axis for the fixed copy in assembly coordinates")
+    scan.add_argument("--follower-pivot-mm", type=_strict_json, help="point on follower axis in assembly mm")
+    scan.add_argument("--follower-ratio", type=float, help="signed multiplier of input angle, e.g. -0.6666666666666666")
+    scan.add_argument("--follower-phase-deg", type=float, help="follower phase added after multiplication")
     scan.add_argument("--rotation-axis", type=_strict_json, help="assembly unit vector, default [1,0,0]")
     scan.add_argument("--pivot-mm", type=_strict_json, help="point on axis, default [0,2,17] mm")
     scan.add_argument("--phase-deg", type=float, help="initial rotation added to every sample, default 0")
@@ -3097,6 +3101,8 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
     if payload["ok"] and payload["action"] == "assembly.scan-cylinders":
         if "placements" in payload:
             print("Fixed:", payload["fixed_component"], "moving:", payload["moving_component"])
+        if "follower_ratio" in payload:
+            print("Virtual follower ratio:", payload["follower_ratio"], "phase (deg):", payload["follower_phase_deg"])
         if "rotation_axis" in payload:
             print("Assembly axis:", payload["rotation_axis"], "pivot (mm):", payload["pivot_mm"],
                   "phase added to scan angles (deg):", payload["phase_deg"])

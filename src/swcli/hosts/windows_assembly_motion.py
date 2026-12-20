@@ -3,7 +3,7 @@ import math
 from pathlib import Path
 
 from ..assembly_motion import scan
-from ..cylinder_gap import check_gap
+from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
 from . import windows_volume_diff as volume
 from .native_trace import native_call
@@ -44,31 +44,38 @@ def _gap(document, fixed, moving, angle, overlap):
     return dict(angle_deg=angle, gap_mm=distance*1000, points_mm=points)
 
 
+def _rotate(app, body, initial, params):
+    rotation = volume._transform(app, params)
+    body._FlagAsMethod("ApplyTransform")
+    require(native_call("assembly-motion", "ApplyTransform",
+                        lambda: body.ApplyTransform(rotation)) is True, "temporary rotation failed")
+    volume._verify(volume._mass(body, True), initial, params)
+
+
 def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0.),
-            pivot_mm=(0., 2., 17.), phase_deg=0., document=None, gaps=None):
+            pivot_mm=(0., 2., 17.), phase_deg=0., document=None, gaps=None, follower=None):
     fixed, anchor = _placed(census, mass, pair[0])
     moving, initial = _placed(census, mass, pair[1])
     params = dict(rotation_axis=rotation_axis, angle_deg=angle + phase_deg,
                   pivot_mm=pivot_mm, translation_mm=[0., 0., 0.])
-    rotation = volume._transform(app, params)
-    moving._FlagAsMethod("ApplyTransform")
-    require(native_call("assembly-motion", "ApplyTransform",
-                        lambda: moving.ApplyTransform(rotation)) is True, "temporary rotation failed")
-    volume._verify(volume._mass(moving, True), initial, params)
+    secondary = follower_transform(follower, angle) if follower else None
+    if secondary:
+        _rotate(app, fixed, anchor, secondary)
+    _rotate(app, moving, initial, params)
     pieces = volume._intersections(modeler, fixed, moving)
     if gaps is not None:
         row = _gap(document, fixed, moving, angle, bool(pieces))
-        check_gap(row, bool(pieces), poses=[c.facts["pose"] for c in pair],
+        check_gap(row, bool(pieces), follower=follower, poses=[c.facts["pose"] for c in pair],
                   rotation_axis=rotation_axis, pivot_mm=pivot_mm, phase_deg=phase_deg)
         gaps[angle] = row
-    volume._verify(volume._mass(fixed, True), anchor)
+    volume._verify(volume._mass(fixed, True), anchor, secondary)
     volume._verify(volume._mass(moving, True), initial, params)
     return [piece["volume_mm3"] for piece in pieces]
 
 
 def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transition_divisions=1,
                    rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
-                   fixed_component=None, moving_component=None):
+                   fixed_component=None, moving_component=None, follower=None):
     """Sample a two-instance cylinder assembly without driving the mate solver."""
     def state():
         pose.require_active_assembly(app, document)
@@ -106,11 +113,14 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transi
     def measure(angle):
         require(state() == before, "motion input drift")
         return _sample(app, modeler, census, mass, pair, angle, rotation_axis=rotation_axis,
-                       pivot_mm=pivot_mm, phase_deg=phase_deg, document=document, gaps=gaps)
+                       pivot_mm=pivot_mm, phase_deg=phase_deg, document=document, gaps=gaps, follower=follower)
 
     try:
         report = scan(angles_deg, measure, volume_limit_mm3=mass["volume_mm3"],
                       transition_divisions=transition_divisions)
+        if follower:
+            report["follower_angles_deg"] = [follower_transform(follower, row["angle_deg"])["angle_deg"]
+                                             for row in report["samples"]]
         if named:
             report["placements"] = [
                 dict(name=item.facts["name"], configuration=item.facts["state"]["configuration"],

@@ -185,3 +185,27 @@ class ScanApiTests(MultibodyFixture):
         del result["placements"]
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(OP, result)
+
+    def test_follower_requires_complete_axis_and_named_pair(self):
+        roles = dict(fixed_component="a", moving_component="b")
+        follower = dict(follower_axis=[0, 1, 0], follower_pivot_mm=[6, 0, 17], follower_ratio=-2/3)
+        for options in [follower, dict(roles, follower_phase_deg=10),
+                        dict(roles, **dict(follower, follower_axis=[1, 1, 0])),
+                        *(dict(roles, **dict(follower, follower_ratio=r)) for r in (0, 1e-6, 101, True)),
+                        *(dict(roles, **{k: v for k, v in follower.items() if k != key}) for key in follower)]:
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.params, **options), **self.ctx)
+
+    def test_follower_uses_input_angles_including_refinement(self):
+        from swcli.hosts.windows_assembly_pose import _ANCHOR, _START
+        self.params.update(fixed_component="a", moving_component="b", phase_deg=20, follower_phase_deg=5,
+                           follower_axis=[0, 1, 0], follower_pivot_mm=[6, 0, 17], follower_ratio=-2/3)
+        angles = [5 - row["angle_deg"]*(2/3) for row in self.report["samples"]]
+        self.host.return_value.update(follower_angles_deg=angles, placements=[
+            dict(name=n, transform=list(m), configuration="default", reference_sha256=n*64)
+            for n, m in (("a", _ANCHOR), ("b", _START))])
+        result = self.run_scan()
+        self.assertEqual(self.host.call_args.kwargs["follower"]["follower_phase_deg"], 5)
+        for bad in (angles[::-1], angles[:-1], [v+20 for v in angles]):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(result, follower_angles_deg=bad))

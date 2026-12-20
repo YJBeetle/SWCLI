@@ -31,7 +31,13 @@ PLACEMENT = _object(dict(name=NAME, transform=_array({"type": "number"}, 16, 16)
                          configuration={"type": "string", "minLength": 1},
                          reference_sha256={"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64}))
 PLACEMENTS = {"placements": _array(PLACEMENT, 2, 2)}
-OPTIONS = {**MOTION, **ROLES, "measure_gap": {"type": "boolean"}}
+FOLLOWER = {
+    "follower_axis": MOTION["rotation_axis"], "follower_pivot_mm": MOTION["pivot_mm"],
+    "follower_ratio": {"type": "number", "minimum": -100, "maximum": 100},
+    "follower_phase_deg": MOTION["phase_deg"],
+}
+COUPLED = {"follower_angles_deg": _array({"type": "number"}, 1, 489)}
+OPTIONS = {**MOTION, **ROLES, **FOLLOWER, "measure_gap": {"type": "boolean"}}
 GAP = _object(dict(angle_deg=ANGLE, gap_mm={"type": "number", "minimum": 0},
                    points_mm=_array(_array({"type": "number"}, 3, 3), 0, 2)))
 GAP_FIELDS = {"gaps": _array(GAP, 1, 489), "min_gap_index": INDEX}
@@ -72,19 +78,34 @@ def selected_roles(params):
     return dict(zip(ROLES, names))
 
 
+def follower_params(params):
+    if not FOLLOWER.keys() & params.keys():
+        return {}
+    if not selected_roles(params) or not all(k in params for k in ("follower_axis", "follower_pivot_mm", "follower_ratio")):
+        raise ValueError("coupled motion requires both component names, follower axis, pivot and signed ratio")
+    ratio = params["follower_ratio"]
+    if not 0.001 <= abs(ratio) <= 100:
+        raise ValueError("expected a nonzero signed follower ratio of magnitude 0.001 to 100")
+    phase = params.get("follower_phase_deg", 0.)
+    motion_params(dict(rotation_axis=params["follower_axis"], pivot_mm=params["follower_pivot_mm"], phase_deg=phase))
+    return dict(follower_axis=params["follower_axis"], follower_pivot_mm=params["follower_pivot_mm"],
+                follower_ratio=ratio, follower_phase_deg=phase)
+
+
 def validate_request(params, document_id, stamp):
     if (not isinstance(document_id, str) or not re.fullmatch(DOC["pattern"], document_id)
             or document_id == params["part_document_id"] or type(stamp) is not int or stamp < 0
             or type(params["part_update_stamp"]) is not int):
         raise ValueError("distinct assembly and part IDs with current stamps required")
     selected_roles(params)
+    follower_params(params)
     motion_params(params)
     validate_grid(params["angles_deg"], params.get("transition_divisions", 1))
 
 
 def validate_result(result):
     if not result["ok"]:
-        if set(result).intersection({**FIELDS, **OPTIONS, **GAP_FIELDS, **PLACEMENTS}):
+        if set(result).intersection({**FIELDS, **OPTIONS, **GAP_FIELDS, **PLACEMENTS, **COUPLED}):
             raise ValueError("failed scan must not report samples or conclusions")
         return
     doc = result["document"]
@@ -119,6 +140,14 @@ def validate_result(result):
     expected = _collect(result["angles_deg"], result["transition_divisions"], by_angle.__getitem__)
     if any(result[key] != value for key, value in expected.items()):
         raise ValueError("inconsistent motion grid, brackets or peaks")
+    follower = follower_params(result)
+    if follower:
+        angles = [sample["angle_deg"] * follower["follower_ratio"] + follower["follower_phase_deg"]
+                  for sample in result["samples"]]
+        if "follower_phase_deg" not in result or result["follower_angles_deg"] != angles:
+            raise ValueError("inconsistent follower angles")
+    elif "follower_angles_deg" in result:
+        raise ValueError("unexpected follower angles")
     if result.get("measure_gap", False):
         gaps = result["gaps"]
         if len(gaps) != len(result["samples"]):
@@ -126,7 +155,7 @@ def validate_result(result):
         for sample, gap in zip(result["samples"], gaps):
             if gap["angle_deg"] != sample["angle_deg"]:
                 raise ValueError("misaligned gap observation")
-            check_gap(gap, bool(sample["piece_count"]), poses=poses, **motion)
+            check_gap(gap, bool(sample["piece_count"]), poses=poses, follower=follower, **motion)
         if result["min_gap_index"] != min(range(len(gaps)), key=lambda i: gaps[i]["gap_mm"]):
             raise ValueError("wrong sampled minimum gap")
     elif set(result).intersection(GAP_FIELDS):

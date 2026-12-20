@@ -1677,21 +1677,22 @@ def assembly_mates_suppress(context: OperationContext, values: Dict[str, Any]) -
 
 @_register_handler
 def assembly_scan_cylinders(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
-    from ..assembly_motion_contract import CUSTOM, NAMED, OP, PROFILE, motion_params, selected_roles
+    from ..assembly_motion_contract import CUSTOM, NAMED, OP, PROFILE, follower_params, motion_params, selected_roles
     from ..hosts.windows_assembly_motion import scan_cylinders
     from ..hosts.windows import _error
 
     try:
         part = context.documents.resolve(values["part_document_id"], session_id=context.session_id)
         roles = selected_roles(values)
+        follower = follower_params(values)
         motion = motion_params(values)
         divisions = values.get("transition_divisions", 1)
         report = scan_cylinders(context.app, context.entry.document, part.document, values["angles_deg"],
                                 stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
                                 transition_divisions=divisions, measure_gap=values.get("measure_gap", False),
-                                **roles, **motion)
+                                **roles, **motion, **({"follower": follower} if follower else {}))
         result = dict(values, action=OP, ok=True, profile=NAMED if roles else CUSTOM if motion else PROFILE,
-                      transition_divisions=divisions, **motion,
+                      transition_divisions=divisions, **motion, **follower,
                       assembly_update_stamp=context.expected_update_stamp, **report)
         descriptor = context.documents.describe(context.entry, session_id=context.session_id)
         if (descriptor["update_stamp"] != context.expected_update_stamp or descriptor["modified"]

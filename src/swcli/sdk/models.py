@@ -8078,6 +8078,10 @@ class AssemblyScanCylindersParameters(_AssemblyScanCylindersParametersRequired, 
     phase_deg: float
     fixed_component: str
     moving_component: str
+    follower_axis: List[float]
+    follower_pivot_mm: List[float]
+    follower_ratio: float
+    follower_phase_deg: float
     measure_gap: bool
 
 
@@ -8134,10 +8138,15 @@ class AssemblyScanCylindersResult(_AssemblyScanCylindersResultRequired, total=Fa
     phase_deg: float
     fixed_component: str
     moving_component: str
+    follower_axis: List[float]
+    follower_pivot_mm: List[float]
+    follower_ratio: float
+    follower_phase_deg: float
     measure_gap: bool
     gaps: List[AssemblyScanCylindersResultGapsItem]
     min_gap_index: int
     placements: List[AssemblyScanCylindersResultPlacementsItem]
+    follower_angles_deg: List[float]
 
 
 class _EntityVolumeDiffParametersRequired(TypedDict):

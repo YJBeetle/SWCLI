@@ -30,7 +30,13 @@ def in_part(matrix, point):
     return [sum(matrix[3*j+k]*delta[k] for k in range(3)) for j in range(3)]
 
 
-def check_gap(row, overlap, *, poses=None, rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0.):
+def follower_transform(follower, angle):
+    return dict(rotation_axis=follower["follower_axis"], pivot_mm=follower["follower_pivot_mm"],
+                angle_deg=angle*follower["follower_ratio"] + follower["follower_phase_deg"],
+                translation_mm=[0., 0., 0.])
+
+
+def check_gap(row, overlap, *, poses=None, follower=None, rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0.):
     distance, points = row["gap_mm"], row["points_mm"]
     if not math.isfinite(distance) or distance < 0:
         raise ValueError("invalid solid gap")
@@ -46,6 +52,10 @@ def check_gap(row, overlap, *, poses=None, rotation_axis=(1., 0., 0.), pivot_mm=
     inverse = dict(rotation_axis=rotation_axis, pivot_mm=pivot_mm, translation_mm=[0., 0., 0.],
                    angle_deg=-(row["angle_deg"] + phase_deg))
     start_b, start_a = transform_point(inverse, b), transform_point(inverse, a)
+    if follower:
+        undo = follower_transform(follower, row["angle_deg"])
+        undo["angle_deg"] *= -1
+        a, b = transform_point(undo, a), transform_point(undo, b)
     if poses is None:
         _support(a, b, 0.)
         _support(start_b, start_a, 30.)

@@ -38,6 +38,16 @@ swcli assembly scan-cylinders --document d-abc123 --if-update-stamp 145 --part-d
 
 例如在上例中改用 `--angles-deg '[111,112,150,165,183,184]' --rotation-axis '[0,1,0]' --pivot-mm '[-2,0,17]' --phase-deg 15`。这相当于将基准轴和轴心绕装配 Z 轴转 90°，再把扫描角度整体提前 15°。
 
+## 双轴虚拟联动
+
+按名称选择两组件后，可让装配中固定件的临时副本作为从动件，浮动件副本作为主动件。原装配的固定状态、姿态和配合不变。两个轴和轴心均在装配坐标系中给出。需要同时传入 `follower_axis`、`follower_pivot_mm` 和有符号 `follower_ratio`，比例绝对值为 0.001 至 100。可独立设置 `follower_phase_deg`（默认 0，范围 ±360°）。
+
+对每个输入角 θ，包括自动补点，主动角为 θ + `phase_deg`，从动角为 θ × `follower_ratio` + `follower_phase_deg`。两侧相位独立。返回的 `follower_angles_deg` 与 `samples` 逐项对齐，不折算到单圈。未传从动参数时固定件副本保持原姿态。
+
+```sh
+swcli assembly scan-cylinders --document d-abc123 --if-update-stamp 144 --part-document d-def456 --part-update-stamp 142 --fixed-component cylinder-1 --moving-component cylinder-2 --angles-deg '[0,270,540,1080]' --rotation-axis '[1,0,0]' --pivot-mm '[0,2,17]' --follower-axis '[0,1,0]' --follower-pivot-mm '[6,0,17]' --follower-ratio -0.6666666666666666 --transition-divisions 2 --measure-gap --json
+```
+
 ## 可选的逐点实体间隙
 
 CLI 加 `--measure-gap`，SDK 传 `measure_gap=True`，MCP 在参数中传 `"measure_gap": true`。示例如下。
@@ -104,3 +114,18 @@ Windows 的 CLI 解析和宿主操作分派实测上述 Y 轴示例。6 个基�
 在偏心移动并保存的装配上，交换固定与浮动角色、指定不存在的组件、遗漏组件参数三项均被拒绝，未返回采样。按名称指定后，浮动件的初始质心为 (1,12,23) mm，局部 Z 轴指向装配负 Y 方向。执行上述 ±90° 扫描，两轴平行后的径向净距为 √290 − 8 mm，轴向净距分别为 18 和 8 mm。两者按勾股定理计算的距离与实测 20.137771 和 12.063574 mm 一致。
 
 另一次进程打开移动前的装配，命名和默认模式的三个角度、体积、间隙及最近点逐项相等。两次 CAD 和任务均退出 0，文件摘要不变。CLI、SDK、MCP stdio 已本地回放偏心移动件的原生回执。中文自定义名称及枚举顺序颠倒有模拟测试，原生两轮均使用原有组件名。
+
+## 相交轴 20/30 比例对照
+
+在原始装配上按上述命令参数运行 Windows 宿主分派。两条轴相交于 (6,2,17) mm。按 −2/3 比例驱动两个临时圆柱，采样 405° 和 810° 是自动补点。
+
+| 输入角 (°) | 从动角 (°) | 交叠体积 (mm³) | 实体间隙 (mm) |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 20 |
+| 270 | −180 | 0 | 11.955035 |
+| 405 | −270 | 0 | 2.179539 |
+| 540 | −360 | 117.923491 | 0 |
+| 810 | −540 | 0 | 13.025583 |
+| 1080 | −720 | 0 | 20 |
+
+540° 时从动副本回到初始姿态，主动副本等效于单轴的 180°，体积与圆相交公式一致。1080° 时两者分别转完三圈和反向两圈，间隙回到 20 mm。源文件摘要不变，CAD 和任务退出 0。CLI、SDK 和 MCP stdio 已通过本地回执回放。这里只验证传动比和临时实体计算，尚未使用实际齿面或配合求解，六个采样点也不能证明全程极值。

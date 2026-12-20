@@ -1546,7 +1546,7 @@ OPERATION_CATALOG[motion_contract.OP] = _operation(
     document_id="required", expected_update_stamp="required",
     description="Two X24 cylinders, both documents clean and read-only. Specify fixed_component and moving_component together to use their actual poses. Rotate the floating copy "
                 "about an assembly unit axis and pivot in mm (default +X through [0,2,17]). Add phase_deg "
-                "to each angle. Optionally measure sampled solid gaps. No mate motion or continuous guarantee.",
+                "to each angle. Optionally measure sampled solid gaps. With named roles the fixed copy can follow by signed ratio about its own assembly axis. No mate motion or continuous guarantee.",
 )
 
 from . import volume_diff
