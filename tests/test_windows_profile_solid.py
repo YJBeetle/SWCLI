@@ -41,7 +41,8 @@ def circle_edge(center, radius, z, lo, hi, sense):
     first, end = (point(lo), point(hi)) if sense else (point(hi), point(lo))
     data = native(CurveType=3002, Sense=sense, StartPoint=meters(first), EndPoint=meters(end),
                   UMinValue=limits[0], UMaxValue=limits[1])
-    return native(GetCurve=curve, GetCurveParams3=data)
+    return native(GetCurve=curve, GetCurveParams3=data,
+                  Evaluate2=lambda u, order: (*meters(point(u if sense else -u)), _OK))
 
 
 def line_edge(start, end, z):
@@ -160,6 +161,18 @@ class ProfileSolidTests(unittest.TestCase):
 
     def test_separately_retained_arcs_on_the_same_support(self):
         self.assertEqual(Part(d_shape(split=True)).verify()["face_count"], 5)
+
+    def test_evaluates_edge_in_its_own_domain_including_negative_sense(self):
+        part = Part(d_shape())
+        edge = part.outer_edges[0][0]
+        edge.GetCurve.Evaluate2 = lambda *a: self.fail("untrimmed curve cannot locate the cap")
+        self.assertEqual(part.verify()["face_count"], 4)
+        edge.Evaluate2 = lambda u, order: (0., 0., 0., _OK)
+        with self.assertRaisesRegex(ValueError, "trim evaluation"):
+            part.verify()
+        edge.Evaluate2 = lambda u, order: (0., 0., 0., 0.)
+        with self.assertRaisesRegex(ValueError, "evaluation failed"):
+            part.verify()
 
     def test_refuses_complementary_same_radius_arc_with_same_endpoints(self):
         part = Part(d_shape())

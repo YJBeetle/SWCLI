@@ -56,11 +56,10 @@ def _edge(edge):
     circle = geom["circle"]
     axis = circle["axis_direction"]
     _require(_near(axis, _Z) or _near(axis, (0, 0, -1)), "cap circle axis differs")
-    if not data["curve_and_edge_same_direction"]:
-        low, high = -high, -low
-
     def evaluate(u):
-        raw = _call("ICurve.Evaluate2", lambda: curve.Evaluate2(u, 0))
+        # UMinValue/UMaxValue belong to the trimmed edge. An underlying
+        # periodic curve can have a different parameter origin even at Sense=True.
+        raw = _call("IEdge.Evaluate2", lambda: edge.Evaluate2(u, 0))
         _require(isinstance(raw, (list, tuple)) and len(raw) == 4 and type(raw[3]) is float
                  and struct.unpack("<ii", struct.pack("<d", raw[3]))[0] == 1,
                  "native arc evaluation failed")
@@ -68,8 +67,12 @@ def _edge(edge):
 
     first, last = evaluate(low), evaluate(high)
     _require((_near(first, start) and _near(last, end)) or (_near(first, end) and _near(last, start)),
-             "native arc endpoints and trim evaluation differ")
-    length = _numbers([_call("ICurve.GetLength3", lambda: curve.GetLength3(low, high))], 1,
+             f"native arc endpoints and trim evaluation differ at {(low, high)}: "
+             f"{(first, last)} versus {(start, end)} mm")
+    # The analytic circle has constant speed. Sense affects curve interval
+    # direction but must not be applied to edge evaluation.
+    a, b = (low, high) if data["curve_and_edge_same_direction"] else (-high, -low)
+    length = _numbers([_call("ICurve.GetLength3", lambda: curve.GetLength3(a, b))], 1,
                       "trimmed arc length")[0]*1000
     center, radius = circle["center_mm"], circle["radius_mm"]
     _require(length > 0 and abs(length-radius*(high-low)) <= TOLERANCE_MM,
