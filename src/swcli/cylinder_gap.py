@@ -31,8 +31,10 @@ def in_part(matrix, point):
 
 
 def follower_transform(follower, angle):
+    rotation = (follower["angles_by_input"][angle] if "angles_by_input" in follower
+                else angle*follower["follower_ratio"] + follower["follower_phase_deg"])
     return dict(rotation_axis=follower["follower_axis"], pivot_mm=follower["follower_pivot_mm"],
-                angle_deg=angle*follower["follower_ratio"] + follower["follower_phase_deg"],
+                angle_deg=rotation,
                 translation_mm=[0., 0., 0.])
 
 

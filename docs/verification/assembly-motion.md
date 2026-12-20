@@ -294,3 +294,33 @@ CLI 在双轴参数后加 `--follower-offset-mm -4 --moving-translation-mm '[0,0
 | +8 | 0 | 1.802776 | 分离，点对距离 1 mm |
 
 180° 时两件在 XY 平面交叠 4.5 × 4 mm。前两组 Z 方向交叠分别为 3 和 1 mm，第三组相隔 1 mm。三组均与解析值一致。装配和两份零件只读打开，关闭后文件摘要未变，CAD、工作进程和任务均自然退出 0。CLI、MCP 已验证模拟传输，未单独启动原生实例。
+
+## 逐点指定从动角
+
+当两个组件没有固定速比时，向 `assembly.scan-solids` 提供两列等长角度。第 i 个从动角是从动件相对装配原始姿态的旋转量，不累加。它可以重复、换向，也可在主动件运动时保持不变。主动角仍按 `angles_deg` 加 `phase_deg` 计算。
+
+沿用上节的 `binding`，用公开 SDK 同时测量五个姿态。
+
+```python
+result = client.assembly.scan_solids(
+    **binding, angles_deg=[0, 90, 180, 270, 360],
+    follower_axis=[0, 0, 1], follower_pivot_mm=[0, 0, 0],
+    follower_schedule_deg=[0, 0, 90, 90, 0], observe_distance=True,
+).require_result()
+for sample, angle in zip(result["samples"], result["follower_angles_deg"]):
+    print(sample["angle_deg"], angle, sample["overlap_mm3"])
+```
+
+CLI 使用 `--follower-schedule-deg '[0,0,90,90,0]'` 替换 `--follower-ratio`。MCP 使用同名下划线参数。输入角仍须严格递增或递减，1 至 361 个点，两列各项均须在 ±3600° 以内。可组合轴向偏移和主动件平移。不得同时指定速比、从动初相位、局部齿轮或自适应深度。`transition_divisions` 只能省略或设为 1。需要更密的采样时，由调用方同时补充两列角度。
+
+在 Windows 公开 SDK 上运行上述偏心双实体，再将两列角度同时倒序回放。对应姿态的结果在 1e−6 mm³ 和 1e−6 mm 内一致。
+
+| 主动角 | 从动角 | 交叠体积 mm³ | 分离时点对距离 mm |
+| ---: | ---: | ---: | ---: |
+| 0° | 0° | 0 | 1.5 |
+| 90° | 0° | 9 | — |
+| 180° | 90° | 60 | — |
+| 270° | 90° | 0 | 1.5 |
+| 360° | 0° | 0 | 1.5 |
+
+180° 时交集尺寸为 2.5 × 4 × 6 mm。没有插值、求解配合或移动真实组件。三个文件摘要不变，CAD、工作进程和任务自然退出 0。CLI 和 MCP 通过模拟传输验证，三种入口都会拒绝与请求不一致的从动角回执。

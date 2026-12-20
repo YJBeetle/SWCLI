@@ -65,16 +65,23 @@ DISTANCE_ROW["properties"].update(
     stage={"type": "string", "enum": ["ClosestDistance", "fixed", "moving"]},
     error=_object({"type": {"type": "string", "minLength": 1}, "message": {"type": "string"}}))
 DISTANCE_RESULT = {"distance_observations": _array(DISTANCE_ROW, 1, 489)}
-SOLID_OPTIONS = {"observe_distance": {"type": "boolean"}, "moving_translation_mm": MOTION["pivot_mm"],
+SCHEDULE = "follower_schedule_deg"
+SOLID_OPTIONS = {SCHEDULE: PARAMETERS["angles_deg"], "observe_distance": {"type": "boolean"}, "moving_translation_mm": MOTION["pivot_mm"],
                  **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **SCAN_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
 SOLID_MODES = [{"oneOf": [
     {"required": ["rotation_axis", "pivot_mm"], "not": {"anyOf": [{"required": [k]} for k in GEARS]},
      "if": {"required": ["follower_offset_mm"]},
-     "then": {"required": ["follower_axis", "follower_pivot_mm", "follower_ratio"]}},
-    {"required": list(GEARS), "not": {"anyOf": [{"required": [k]} for k in (*MOTION, *FOLLOWER, "moving_translation_mm")]}},
+     "then": {"required": ["follower_axis", "follower_pivot_mm"],
+              "oneOf": [{"required": ["follower_ratio"]}, {"required": [SCHEDULE]}]}},
+    {"required": list(GEARS), "not": {"anyOf": [{"required": [k]} for k in (*MOTION, *FOLLOWER, SCHEDULE, "moving_translation_mm")]}},
 ]}, {"if": {"required": ["adaptive_depth"]},
-     "then": {"properties": {"transition_divisions": {"const": 1}}}}]
+     "then": {"properties": {"transition_divisions": {"const": 1}}}},
+    {"if": {"required": [SCHEDULE]},
+     "then": {"required": ["follower_axis", "follower_pivot_mm"],
+              "properties": {"transition_divisions": {"const": 1}},
+              "not": {"anyOf": [{"required": [key]} for key in
+                                ("follower_ratio", "follower_phase_deg", "adaptive_depth")]}}}]
 SOLID_VOLUMES = {"source_volumes_mm3": _array({"type": "number", "exclusiveMinimum": 0}, 2, 2)}
 GAP = _object(dict(angle_deg=ANGLE, gap_mm={"type": "number", "minimum": 0},
                    points_mm=_array(_array({"type": "number"}, 3, 3), 0, 2)))
@@ -116,7 +123,21 @@ def selected_roles(params):
     return dict(zip(ROLES, names))
 
 
+def validate_schedule(schedule, angles):
+    if (not isinstance(schedule, list) or len(schedule) != len(angles)
+            or any(type(a) not in (float, int) or not -3600 <= a <= 3600 for a in schedule)):
+        raise ValueError("provide one finite follower angle within ±3600 degrees per driver sample")
+
+
 def follower_params(params):
+    if SCHEDULE in params:
+        if (not selected_roles(params) or not {"follower_axis", "follower_pivot_mm"} <= params.keys()
+                or {"follower_ratio", "follower_phase_deg", "adaptive_depth", *GEARS} & params.keys()
+                or params.get("transition_divisions", 1) != 1):
+            raise ValueError("explicit follower angles require a follower axis and pivot without ratio, follower phase or refinement")
+        validate_schedule(params[SCHEDULE], params["angles_deg"])
+        motion_params(dict(rotation_axis=params["follower_axis"], pivot_mm=params["follower_pivot_mm"]))
+        return {key: params[key] for key in ("follower_axis", "follower_pivot_mm", SCHEDULE)}
     if not FOLLOWER.keys() & params.keys():
         return {}
     if not selected_roles(params) or not all(k in params for k in ("follower_axis", "follower_pivot_mm", "follower_ratio")):
@@ -268,7 +289,10 @@ def validate_result(result):
     elif "driver_angles_deg" in result:
         raise ValueError("unexpected driver angles")
     follower = follower_params(result)
-    if follower:
+    if SCHEDULE in follower:
+        if result.get("follower_angles_deg") != follower[SCHEDULE]:
+            raise ValueError("inconsistent explicit follower angles")
+    elif follower:
         angles = [sample["angle_deg"] * follower["follower_ratio"] + follower["follower_phase_deg"]
                   for sample in result["samples"]]
         if "follower_phase_deg" not in result or result["follower_angles_deg"] != angles:

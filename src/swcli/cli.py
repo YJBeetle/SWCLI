@@ -1492,6 +1492,8 @@ def build_parser() -> argparse.ArgumentParser:
         scan.add_argument("--phase-deg", type=float, help="initial rotation added to every sample, default 0")
         scan.add_argument("--transition-divisions", type=int, help="1..32 divisions per observed transition")
         if solids:
+            scan.add_argument("--follower-schedule-deg", type=_scan_json,
+                              help="one absolute follower rotation per input angle, without ratio, follower phase or refinement")
             scan.add_argument("--observe-distance", action="store_true", default=None,
                               help="request native distance witnesses in assembly mm, not a clearance guarantee")
             scan.add_argument("--moving-translation-mm", type=_scan_json,
@@ -3162,6 +3164,8 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             print("Follower axial offset (mm):", payload["follower_offset_mm"])
         if "adaptive_depth" in payload:
             print("Adaptive depth:", payload["adaptive_depth"], "midpoint probes:", payload["midpoint_probe_count"])
+        if "follower_schedule_deg" in payload:
+            print("Explicit follower angles (deg):", payload["follower_angles_deg"])
         if "follower_ratio" in payload:
             print("Virtual follower ratio:", payload["follower_ratio"], "phase (deg):", payload["follower_phase_deg"])
         if "rotation_axis" in payload:

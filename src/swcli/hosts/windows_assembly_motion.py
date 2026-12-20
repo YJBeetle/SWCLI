@@ -3,7 +3,7 @@ import math
 from pathlib import Path
 
 from ..assembly_motion import scan
-from ..assembly_motion_contract import valid_translation
+from ..assembly_motion_contract import SCHEDULE, valid_translation, validate_schedule
 from ..gear_motion import gear_motion
 from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
@@ -123,6 +123,12 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
                 "invalid moving solid translation")
         moving_translation_mm = tuple(moving_translation_mm)
     require(not cylinders or adaptive_depth == 0, "adaptive sampling requires scan-solids")
+    if follower and SCHEDULE in follower:
+        require(not cylinders and gears is None and not adaptive_depth and transition_divisions == 1
+                and set(follower) == {SCHEDULE, "follower_axis", "follower_pivot_mm"},
+                "invalid explicit follower mode")
+        validate_schedule(follower[SCHEDULE], angles_deg)
+        follower = dict(follower, angles_by_input=dict(zip(angles_deg, follower[SCHEDULE])))
     coupled = gears is not None or bool(follower)
     require(type(observe_gap) is bool and (not observe_gap or gears is not None)
             and type(follower_offset_mm) in (float, int) and -1000 <= follower_offset_mm <= 1000

@@ -43,7 +43,7 @@
 | `assembly.reference-compare` | 只读 | 可可禁 | 比较装配引用，组件变化须核实 | — | — |
 | `assembly.reference-snapshot` | 只读 | 可可禁 | 捕获装配引用快照，不保证跨重建唯一 | — | — |
 | `assembly.scan-cylinders` | 只读 | 必必禁 | 同源或双源 X24 双圆柱副本扫描交叠体积，支持指定实例、双轴比例联动、采样间隙及最近点 | — | [宿主验证](verification/assembly-motion.md) |
-| `assembly.scan-solids` | 只读 | 必必禁 | 两个单实体副本按装配轴旋转并可[平移移动件](verification/assembly-motion.md#旋转后平移移动件)或[沿从动轴偏移](verification/assembly-motion.md#沿从动轴偏移)，或按[成对局部轴与齿数](verification/gear-motion.md)联动，逐角度测量交叠体积和可选[原生点对距离](verification/assembly-motion.md#原生点对距离) | — | [偏心双实体](verification/assembly-motion.md#偏心双实体) |
+| `assembly.scan-solids` | 只读 | 必必禁 | 两个单实体副本按装配轴旋转，可[逐点指定从动角](verification/assembly-motion.md#逐点指定从动角)、[平移移动件](verification/assembly-motion.md#旋转后平移移动件)或[沿从动轴偏移](verification/assembly-motion.md#沿从动轴偏移)，或按[成对局部轴与齿数](verification/gear-motion.md)联动，逐角度测量交叠体积和可选[原生点对距离](verification/assembly-motion.md#原生点对距离) | — | [偏心双实体](verification/assembly-motion.md#偏心双实体) |
 | `assembly.targets.list` | 只读 | 必必可 | 按组件清单枚举装配目标 | — | — |
 | `assembly.targets.validate` | 只读 | 必必必 | 校验目标身份与上下文，歧义拒绝 | — | — |
 

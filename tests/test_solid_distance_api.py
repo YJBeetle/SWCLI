@@ -121,6 +121,48 @@ class SolidDistanceApiTests(unittest.TestCase):
         self.report["follower_offset_mm"] = 4
         self.assertFalse(self.fixture.run_scan()["ok"])
 
+    def test_explicit_follower_angles_hold_reverse_and_bind_reply(self):
+        from swcli.assembly_motion import scan
+
+        self.params.update(angles_deg=[180, 90, 0], transition_divisions=1,
+                           follower_axis=[0, 0, 1], follower_pivot_mm=[0, 0, 0],
+                           follower_schedule_deg=[90, 90, -30], follower_offset_mm=1, observe_distance=True)
+        self.report.update(scan([180, 90, 0], lambda a: [1.] if a == 180 else [], volume_limit_mm3=3))
+        self.report.update(follower_angles_deg=[90, 90, -30], follower_offset_mm=1,
+                           distance_observations=observations(self.report["samples"]))
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assert_public_success(result)
+        follower = self.fixture.host.call_args.kwargs["follower"]
+        self.assertEqual(follower["follower_schedule_deg"], [90, 90, -30])
+        self.assertNotIn("follower_ratio", follower)
+        altered = dict(result, follower_angles_deg=[90, 90, 30])
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, altered)
+        altered["follower_schedule_deg"] = [90, 90, 30]
+        wire = self.envelope(altered)
+        with patch("swcli.sdk.client.call_daemon", return_value=wire), self.assertRaises(ProtocolError):
+            self.sdk(self.params)
+        with patch("swcli.cli.call_daemon", return_value=wire), redirect_stdout(StringIO()) as output:
+            self.assertEqual(cli.main(self.argv(self.params)), 1)
+            self.assertTrue(json.loads(output.getvalue())["outcome_unknown"])
+        with patch("swcli.mcp.call_daemon", return_value=wire):
+            self.assertTrue(self.execute(self.params)["outcome_unknown"])
+
+    def test_invalid_schedule_prevents_dispatch(self):
+        valid = dict(self.params, transition_divisions=1, follower_axis=[0, 0, 1],
+                     follower_pivot_mm=[0, 0, 0], follower_schedule_deg=[0, 45, 0])
+        for bad in ([0, 1], [1, 2, 3, 4], [0, 0, True], [0, 0, 3601], [0, float("nan"), 0]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(valid, follower_schedule_deg=bad), **self.context)
+        for key, value in (("follower_phase_deg", 0), ("follower_ratio", -1),
+                           ("adaptive_depth", 1), ("transition_divisions", 2)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(valid, **{key: value}), **self.context)
+        for key in ("follower_axis", "follower_pivot_mm"):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, {k: v for k, v in valid.items() if k != key}, **self.context)
+
     def test_observation_with_standard_translation(self):
         translation = [2, -3, .25]
         self.params.update(observe_distance=True, moving_translation_mm=translation)

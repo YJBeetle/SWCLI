@@ -4,6 +4,8 @@
 
 ## v0.5.0 · 装配运动分析
 
+[逐点指定从动角](verification/assembly-motion.md#逐点指定从动角) 已通过公开 SDK 正反回放。支持停留和换向，仅测量输入的姿态。
+
 [沿从动轴偏移](verification/assembly-motion.md#沿从动轴偏移) 已在普通双轴长方体装配验证，覆盖正负偏移及其与主动件平移的组合。
 
 [普通旋转件中点补测](verification/assembly-motion.md#普通旋转件中点补测) 已用公开 SDK 在偏心长方体复现两端分离、中途交叠。仅需装配轴和轴心。
