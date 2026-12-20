@@ -11,7 +11,7 @@ Already decoded SDK/MCP inputs cannot recover discarded original tokens.
 
 Model plans also require bounded, nondegenerate analytic geometry: rectangle
 width/height and extrusion depth in `(2e-6, 1e6] mm`, profile coordinates and
-conservative capsule arc envelopes within `+/- 1e6 mm`, and no nonzero coordinate
+conservative capsule and mixed arc envelopes within `+/- 1e6 mm`, and no nonzero coordinate
 lost on conversion to metres. These are offline policy limits, not native kernel
 guarantees. The shared reference executor rejects these cases before sending its
 first request; unrelated single operations and non-reference batches retain their
@@ -72,10 +72,10 @@ assert summary["steps"][1]["bindings"] == [
 ```
 
 The checker shares the [reference plan rules](batch-references.md) for
-text property add/set steps and three front-plane profiles feeding a
+text property add/set steps and four front-plane profiles feeding a
 blind extrusion. The rectangle plan allows an additional inspection.
 The [simple polygon](batch-references.md#front-polygon-to-blind-boss)
-and [horizontal capsule](batch-contour.md) plans require the extrusion
+[horizontal capsule](batch-contour.md) and [mixed contour](batch-mixed.md) plans require the extrusion
 immediately after the sketch and allow only a final save after that.
 All plans may omit the save. A property set needs a literal previous
 value. References are one-based and point backwards. General batches with

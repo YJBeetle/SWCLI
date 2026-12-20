@@ -186,6 +186,14 @@ It supplies `sketch.sketch_id` to the immediately following blind
 extrusion. Only an optional save may follow. The rectangle inspection
 step is unavailable in this sequence.
 
+## Mixed contour to blind boss
+
+Use the [mixed contour plan](batch-mixed.md) for an explicit front-plane
+`profile="mixed"` with line and arc segments and optional round openings.
+The next step must be a blind extrusion referencing that exact sketch.
+Only an optional save may follow. The offline checker and previewer use
+the supplied arc direction or through point.
+
 ## Verification
 
 `tests/test_batch_reference_wire.py` exercises the SDK, CLI and wire verifier

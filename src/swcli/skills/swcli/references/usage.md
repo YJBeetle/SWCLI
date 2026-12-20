@@ -187,7 +187,7 @@ inspect the drawing and its active tab again before deciding how to proceed.
 ### Run an ordered batch
 
 For text property plans and front-plane extrusions of a centered
-rectangle, a simple polygon or a horizontal capsule, use
+rectangle, a simple polygon, a horizontal capsule or a mixed contour, use
 `swcli batch-check PLAN.json --json` first. This offline check reports the
 reference edges and stamp sources without accessing the daemon. It does
 not check live state, create a lease or authorize execution.
@@ -245,6 +245,11 @@ A [horizontal capsule](#horizontal-capsule) may also supply its sketch ID
 to the immediately following blind extrusion. Use `sketch.contour` with
 `plane`, `start_mm` and `segments` as step 1 and the same sketch binding
 and literal depth in step 2. Only an optional save may follow.
+
+For a [mixed loop](#mixed-loop) on `front`, include `profile: "mixed"`
+in the same plan. Omit `holes` or supply 1–16 internal circular holes
+with `center_mm` and `radius_mm`. Review the preview and measurements
+of each boss separately when combining several plans in one part.
 
 The CLI uses [the SDK batch dispatcher](sdk.md#ordered-batches). It validates
 the entire plan locally before sending requests. Each step has a separate
@@ -473,7 +478,8 @@ and 2–64 segments including both lines and arcs. Each segment needs `kind`
 and `end_mm`. Use `arc` with `center_mm` and `direction` (`cw` or `ccw`),
 or `arc3` with `through_mm` for a point along the desired arc.
 Return exactly to the start. Check native closure and refresh the stamp.
-Do not use capsule batch estimates for mixed loops.
+Batch preflight and estimates for this profile require the front plane.
+Estimates describe an isolated extrusion. Measure again after merging solids.
 
 ### Horizontal capsule
 

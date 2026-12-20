@@ -47,9 +47,18 @@ class NumericStdioTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(checked.isError, checked.content)
                 self.assertTrue(checked.structuredContent["result"]["offline"])
                 self.assertFalse(checked.structuredContent["result"]["executed"])
+                mixed = capsule()
+                mixed[0]["parameters"].update(profile="mixed", holes=[
+                    {"center_mm": {"x": -5, "y": 1}, "radius_mm": 1},
+                    {"center_mm": {"x": 4, "y": -1}, "radius_mm": 2}])
+                reply = await session.call_tool("batch_check", {"plan": mixed})
+                self.assertFalse(reply.isError, reply.content)
+                self.assertEqual(reply.structuredContent["result"]["steps"][1]["bindings"],
+                                 [{"step": 1, "parameter": "sketch_id", "field": "sketch.sketch_id"}])
+                mixed[0]["parameters"]["holes"][0]["center_mm"]["x"] = 4
                 outside = deepcopy(positive)
                 outside[0]["parameters"]["width_mm"] = 1000001
-                for plan in (outside, model(depth=2e-6), model(depth=True), capsule(x=999989),
+                for plan in (mixed, outside, model(depth=2e-6), model(depth=True), capsule(x=999989),
                              polygon(((5e-324, 0), (10, 0), (10, 10), (0, 10)))):
                     reply = await session.call_tool("batch_check", {"plan": plan})
                     self.assertTrue(reply.isError, reply.content)

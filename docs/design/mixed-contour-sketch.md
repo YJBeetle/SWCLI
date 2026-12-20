@@ -1,6 +1,11 @@
 # One closed line and arc contour
 
-The public operation `sketch.contour` creates one fresh, horizontal capsule in
+With `profile="mixed"`, `sketch.contour` creates a closed line and arc loop
+on a standard plane with optional round openings. See the
+[front-plane batch example](batch-mixed.md) for the syntax, extrusion
+binding and limits. The example below covers the default capsule form.
+
+Without a profile, `sketch.contour` creates one fresh, horizontal capsule in
 a writable part on the front plane. Start at the lower left tangent point and
 supply the bottom line, right CCW semicircle, top line and left CCW semicircle,
 in that order. The centers lie halfway up their respective ends. Position,

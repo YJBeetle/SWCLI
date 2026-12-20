@@ -1,5 +1,8 @@
 # Horizontal capsule to blind boss in one batch
 
+For other line and arc profiles and optional circular holes, see the
+[mixed contour plan](batch-mixed.md).
+
 For a fresh part, this example makes a front-plane capsule with a 20 mm straight
 span and 5 mm end radii, then extrudes it 10 mm and saves the part. Save the
 array as `capsule-batch.json`.

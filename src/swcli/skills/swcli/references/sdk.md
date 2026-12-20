@@ -267,6 +267,11 @@ the [front capsule parameters](usage.md#horizontal-capsule) as the first step.
 Use the same step 1 sketch ID binding in the extrusion and omit the inspection.
 Only an optional save can follow.
 
+The same binding accepts a [mixed loop](usage.md#mixed-loop) with
+`plane="front"` and `profile="mixed"`. Optional circular openings belong
+to that sketch. Check the ordered receipts before starting another plan.
+An unverified sketch blocks its extrusion even if a sketch ID was returned.
+
 The first step defaults to the supplied initial stamp. A later step defaults
 to the stamp in the preceding successful receipt's `document` for the same
 document ID. Outside the modeling plan, supply `expected_update_stamp` on a step when you already know
