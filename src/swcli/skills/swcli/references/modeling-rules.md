@@ -14,6 +14,7 @@ The [usage guide](usage.md) contains the concrete workflows and schema examples.
   edits target the current configuration and must not override equations or
   design tables. See the usage guide's parameterized-circle workflow.
 - For `sketch.contour`, use the [horizontal capsule workflow](usage.md#horizontal-capsule) by default or explicitly select a [mixed loop](usage.md#mixed-loop).
+- Use [sketch.loops](usage.md#disjoint-loops) for independent outer boundaries in one sketch. Fetch fresh element references after creation. A sketch ID alone addresses the whole sketch.
   Require a front-plane capsule with explicit closure, a document ID, lease and
   current update stamp. Use a fresh stamp for the blind boss or blind cut.
   Broader offline preview shapes are outside the public write scope.

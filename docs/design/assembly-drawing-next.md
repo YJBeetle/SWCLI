@@ -28,13 +28,12 @@ before and after observation. Record application exit separately. Reject a stale
 stamp, a background document and a writable document without changing state.
 A successful list provides no guarantee that tables render in PDF output.
 
-## Private concentric alignment probe
+## Concentric alignment readback
 
-The list result contract permits one anti-aligned coincident mate. It does not
-admit anti-aligned concentric mates. The read adapter rejects that combination
-both in MateGroup and in the component GetMates cross-check. Neither public
-gate changes here. The historical [native37 face census](../verification/assembly-mates-mate37-complete-readonly-success-2026-11-15.md)
-and the separate anti-aligned plane read do not verify reversed cylinders.
+The [public read adapter and independent controls](../verification/concentric-alignment.md)
+now cover a sole anti-aligned unlocked concentric between two instances of
+one part with a single cylindrical face. They check both mate inventories,
+the signed axes and radial separation. Alignment writes remain closed.
 
 On the owning STA, call `scripts/ci/gate_support/concentric_mate_inventory.py`
 with two distinct saved assembly copies. One must contain a single aligned
@@ -64,7 +63,6 @@ paths, file hashes and instance names independently before opening.
    swapped component identities without making any CAD writes.
 
 The portable controls in `tests/test_concentric_mate_inventory.py` simulate
-native objects. The [Windows controls and public sheet results](../verification/public-modeling-sheets-2026-12-12.md) include both alignments. Before any
-public read change, review the two native inventory paths and result schema,
-then verify CLI, SDK and MCP reads and their refusal cases. No alignment write
+native objects. The [Windows controls and public sheet results](../verification/public-modeling-sheets-2026-12-12.md) include both alignments. The separate
+SDK read has passed. CLI and MCP still need live read and rejection checks. No alignment write
 or suppression path is authorized by this diagnostic.

@@ -119,7 +119,7 @@
 | `document.property-delete` | 通用 | 可可可 | 删除已存在的指定属性 | CLI | — |
 | `document.property-set` | 通用 | 可可可 | 修改已有属性，可要求原类型为文本 | CLI | — |
 | `document.property-summary` | 只读 | 可可禁 | 读取属性摘要 | CLI | — |
-| `document.verify-loft-scope` | 限定 | 必必必 | 核对放样切除的唯一目标，多实体时指定原快照和目标索引，释放选择访问后返回新戳 | — | 双圆截面与单引导线 |
+| `document.verify-loft-scope` | 限定 | 必必必 | 核对放样切除的唯一目标，多实体时指定原快照和目标索引，释放选择访问后返回新戳 | — | [双实体件选错目标与正确目标](verification/parametric-diagnostics.md) |
 | `document.check-rollback` | 限定 | 必必必 | 临时移至末尾并重建，检查后恢复原回退位置 | — | 受控双配置件 |
 | `document.apply-variables` | 限定 | 必必必 | 凭一次性预览 ID 重放同一变量计划并核对体积，不保存 | — | [四孔板、重复凭据与冲突](verification/variable-preview.md#用一次性凭据应用预览) |
 | `document.preview-variables` | 限定 | 必必必 | 在临时副本上预览变量变更并比较体积，随后丢弃 | — | 隐藏实例中的单配置只读零件 |
@@ -269,7 +269,7 @@
 | `sketch.set-grid` | 限定 | 必必必 | 修改定位四孔的孔径和孔距，每轴改距后恢复组中心 | — | 宿主联动修改与独立只读重开 |
 | `sketch.set-pitch` | 限定 | 必必必 | 修改原点定位四孔草图的已有横纵孔距驱动 | — | 宿主两轴改距与独立只读重开 |
 | `sketch.link-diameter` | 限定 | 必必必 | 为整组圆建立等径和直径驱动，或修改原驱动 | — | 四孔宿主两次改径与独立只读重开 |
-| `sketch.loops` | 限定 | 必必必 | 三标准面，1 至 16 个分离外环，每环可带内圆。求解后核对各轮廓成员 | — | — |
+| `sketch.loops` | 限定 | 必必必 | 三标准面，1 至 16 个分离外环，每环可带内圆。求解后核对各轮廓成员 | — | [SDK 保存重开，CLI 与 MCP 标准流创建](verification/disjoint-loops.md) |
 | `sketch.list` | 只读 | 可可禁 | 枚举草图 | CLI、协议 | — |
 | `sketch.perpendicular-lines` | 限定 | 必必必 | 原生 AMD64 Windows 两线垂直约束 | — | SDK 保存重开 |
 | `sketch.perpendicular-lines-inspect` | 只读 | 必可禁 | 以端点、草图与持久引用核验垂直关系 | — | SDK 重开 |

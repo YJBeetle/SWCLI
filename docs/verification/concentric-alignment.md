@@ -6,7 +6,7 @@
 - 以各实例的 Transform2 旋转源面轴向，在装配坐标系验证有符号点积和轴线径向间距。反向要求点积在 −1 的 1e−8 范围内，径向间距不超过 1e−5 mm。轴向平移不影响同心。不同来源的曲面可能有不同的参数化方向，不在此范围内。
 - CLI 使用 `assembly mates list --document DOC --if-update-stamp STAMP --json`，SDK 使用 `client.assembly.mates.list(document_id=doc, expected_update_stamp=stamp)`。MCP 的 `execute` 使用操作 `assembly.mates.list` 和空参数。已有租约时各入口需带同一租约。返回的配合 ID 仅属于当前快照。
 
-[早期私有试验](public-modeling-sheets-2026-12-12.md)做过同一进程内的重开。下面新增的独立进程原生验收和 Windows 公开接口验收尚待执行。离线覆盖包含 COM 替身、旧引用错误解析、几何和姿态反例、CLI/SDK/MCP 回执及可写路径拒绝。
+[早期私有试验](public-modeling-sheets-2026-12-12.md)做过同一进程内的重开。下面的独立进程和公开 SDK 已实测。CLI 和 MCP 只做了离线回执检查。离线覆盖包含 COM 替身、旧引用错误解析、几何和姿态反例、CLI/SDK/MCP 回执及可写路径拒绝。
 
 ## 1. 制样并保留最初引用
 
@@ -42,3 +42,7 @@ frames = run(endpoint, record, cad_pid=owned_pid, writer_root=writer,
 每份装配先以错误更新戳调用列表，应收到 DocumentUpdateConflict 且无配合清单。用当前戳读取列表和完整面清单，根据固定及浮动姿态重新计算有符号点积和径向间距，验证同向 +1、反向 −1。核对实际打开状态、来源、名称、端点、更新戳、关闭后的空目录和磁盘摘要。无配合创建、保存和修改请求。此步骤不把原生引用传入 SDK。跨进程原生引用证据来自第 2 步。
 
 监督者分别保留每轮的首错、清场错误、原始回执、CAD 和外层任务退出码及任何强制清理。任何阶段失败都应保留原件并停在首错。公开 CLI 与 MCP 标准流的原生验证仍需另外运行。
+
+## 4. 原生结果
+
+Windows x64 SOLIDWORKS 2025 SP5，`a38a4a1e`。三个独立 CAD 进程依次制样、解析最初的配合和装配面引用、通过公开 SDK 读取。写端清单 SHA-256 为 `6802b264e6eb9d2b9ef89901bd5ddc916ca7e8284623a2291ee915983e0786e0`。两种方向的旧引用均按预期唯一解析，新实例与旧实例的位姿和端点相符。SDK 两次错误更新戳请求均拒绝，正确请求从面和姿态复算的有符号点积为 +1 和 −1，轴间距均为 0 mm。文件摘要未变。三个 CAD 进程及任务、SDK 工作进程均自然退出 0。

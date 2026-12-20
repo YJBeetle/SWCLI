@@ -481,6 +481,24 @@ Return exactly to the start. Check native closure and refresh the stamp.
 Batch preflight and estimates for this profile require the front plane.
 Estimates describe an isolated extrusion. Measure again after merging solids.
 
+### Disjoint loops
+
+Check for `sketch.loops` in daemon capabilities. Use a writable part, an
+explicit document ID, its current update stamp and a lease from the same
+session. Supply `--plane front`, `top` or `right` and `--loops` with one JSON
+array of 1–16 outer loops. Each has a sketch-local `start_mm`, ordered
+`segments` and optional `holes`. Use 3–64 straight edges or the mixed
+line and arc syntax above. Close each loop exactly. Keep outer loops
+separate, without touching, crossing or nesting them. Each hole needs
+`center_mm` and `radius_mm` inside its own loop. Omit empty hole lists.
+Allow at most 16 holes per outer loop and 256 primitives in total.
+
+The zero-based indices in `geometry_verification.loops` describe the
+returned segment and hole arrays. To get live contour and endpoint IDs,
+use `sketch inspect SKETCH_ID --references` with the returned document ID
+and stamp. Reopen requires fresh IDs. A whole-sketch extrusion may include
+other boundaries. Do not use it to target one loop.
+
 ### Horizontal capsule
 
 Check that the daemon advertises
