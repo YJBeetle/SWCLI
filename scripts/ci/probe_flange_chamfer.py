@@ -91,7 +91,7 @@ def _boundary(app, face, count, *targets):
         edges.pop(hits[0])
 
 
-def _geometry(app, doc, finished, record):
+def _geometry(app, doc, finished, record, *, chamfer=None):
     observed, edges = observe_part_edges_with_handles(app, doc)
     require(observed["ok"], f"edge observation failed: {observed.get('error')}")
     rims = _rims(observed["edges"], finished, record)
@@ -104,19 +104,22 @@ def _geometry(app, doc, finished, record):
     _boundary(app, faces[wall].face, 2, side.edge, edges[rims[0]].edge)
     if finished:
         _boundary(app, faces[cones[0]].face, 2, target.edge, side.edge)
+    if chamfer is not None:
+        created, = _members(chamfer, "GetFaces", "GetFaceCount", 1)
+        require(_both(app, created, faces[cones[0]].face), "chamfer does not own the cone")
     volume = _volume(doc, "flange-chamfer")
     require(abs(volume-expected_volume(3)+(LOSS if finished else 0)) < .02, "wrong flange volume")
     return target, volume
 
 
-def _guard(app, doc, path, count):
+def _guard(app, doc, path, count, *, read_only=False):
     state, edit, active = _state(app, doc)
     require(_same(app, active, doc) and _same(app, doc, active) and edit is None
             and not _running_command(app)["ui_active"], "inactive part or active command")
     for owner, name in ((app, "GetDocumentCount"), (doc, "GetType"), (doc, "GetConfigurationCount")):
         value = read(owner, name)
         require(type(value) is int and value == 1, name)
-    require(Path(read(doc, "GetPathName")) == path and read(doc, "IsOpenedReadOnly") is False
+    require(Path(read(doc, "GetPathName")) == path and read(doc, "IsOpenedReadOnly") is read_only
             and read(doc, "IsOpenedViewOnly") is False
             and list(read(doc, "GetConfigurationNames")) == [state["configuration"]], "wrong document mode")
     n = read(doc, "SelectionManager").GetSelectedObjectCount2(-1)
