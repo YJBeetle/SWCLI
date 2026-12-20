@@ -2244,6 +2244,12 @@ _RESULT_FIELDS["entity.surfaces"] = multibody_reference_contracts.surface_fields
 _RESULT_FIELDS["entity.closest-points"] = multibody_reference_contracts.closest_fields()
 _RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
 from . import assembly_motion_contract as motion_contract
+_RESULT_FIELDS[motion_contract.SOLIDS] = (
+    {**motion_contract.FIELDS, **motion_contract.SOLID_OPTIONS, **motion_contract.PLACEMENTS,
+     **motion_contract.COUPLED, **motion_contract.SOLID_VOLUMES,
+     "profile": {"type": "string", "enum": [motion_contract.SOLID_PROFILE]}},
+    ("document", *motion_contract.FIELDS, *motion_contract.SECOND_SOURCE, *motion_contract.ROLES,
+     *motion_contract.MOTION, *motion_contract.PLACEMENTS, *motion_contract.SOLID_VOLUMES))
 _RESULT_FIELDS[motion_contract.OP] = (
     {**motion_contract.FIELDS, **motion_contract.OPTIONS, **motion_contract.GAP_FIELDS, **motion_contract.PLACEMENTS,
      **motion_contract.COUPLED},
@@ -4934,7 +4940,7 @@ def validate_operation_result(name: str, result: Any) -> None:
               or not isclose(result["added_mm3"] - result["removed_mm3"],
                              result["net_mm3"], abs_tol=1e-6)):
             raise OperationResultInvalid("incomplete variable preview")
-    if name == motion_contract.OP:
+    if name in (motion_contract.OP, motion_contract.SOLIDS):
         try:
             motion_contract.validate_result(result)
         except (KeyError, ValueError, TypeError, OverflowError) as exc:

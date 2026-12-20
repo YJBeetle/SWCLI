@@ -1453,27 +1453,32 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(component_parser)
     component_parser.add_argument("--json", action="store_true", dest="as_json")
 
-    scan = assembly_commands.add_parser(
-        "scan-cylinders", help="sample virtual overlap for the read-only X24 cylinder pair")
-    add_document_selector(scan, require_id=True, require_stamp=True)
-    scan.add_argument("--part-document", dest="part_document_id", required=True)
-    scan.add_argument("--part-update-stamp", type=int, required=True)
-    scan.add_argument("--moving-part-document", dest="moving_part_document_id",
-                      help="separate moving source, requires both names and --moving-part-update-stamp")
-    scan.add_argument("--moving-part-update-stamp", type=int)
-    scan.add_argument("--angles-deg", type=_strict_json, required=True, help="monotonic JSON list of scan angles")
-    scan.add_argument("--fixed-component", help="exact fixed instance name, requires --moving-component")
-    scan.add_argument("--moving-component", help="exact floating instance name, requires --fixed-component")
-    scan.add_argument("--follower-axis", type=_strict_json, help="unit axis for the fixed copy in assembly coordinates")
-    scan.add_argument("--follower-pivot-mm", type=_strict_json, help="point on follower axis in assembly mm")
-    scan.add_argument("--follower-ratio", type=float, help="signed multiplier of input angle, e.g. -0.6666666666666666")
-    scan.add_argument("--follower-phase-deg", type=float, help="follower phase added after multiplication")
-    scan.add_argument("--rotation-axis", type=_strict_json, help="assembly unit vector, default [1,0,0]")
-    scan.add_argument("--pivot-mm", type=_strict_json, help="point on axis, default [0,2,17] mm")
-    scan.add_argument("--phase-deg", type=float, help="initial rotation added to every sample, default 0")
-    scan.add_argument("--transition-divisions", type=int, help="1..32 divisions per observed transition")
-    scan.add_argument("--measure-gap", action="store_true", default=None, help="measure sampled minimum solid gap in mm")
-    scan.add_argument("--json", action="store_true", dest="as_json")
+    for command, help_text in (
+        ("scan-cylinders", "sample virtual overlap for the read-only X24 cylinder pair"),
+        ("scan-solids", "sample virtual overlap for two distinct read-only single-solid parts"),
+    ):
+        solids = command == "scan-solids"
+        scan = assembly_commands.add_parser(command, help=help_text)
+        add_document_selector(scan, require_id=True, require_stamp=True)
+        scan.add_argument("--part-document", dest="part_document_id", required=True)
+        scan.add_argument("--part-update-stamp", type=int, required=True)
+        scan.add_argument("--moving-part-document", required=solids, dest="moving_part_document_id",
+                          help="separate moving source, requires both names and --moving-part-update-stamp")
+        scan.add_argument("--moving-part-update-stamp", required=solids, type=int)
+        scan.add_argument("--angles-deg", type=_strict_json, required=True, help="monotonic JSON list of scan angles")
+        scan.add_argument("--fixed-component", required=solids, help="exact fixed instance name, requires --moving-component")
+        scan.add_argument("--moving-component", required=solids, help="exact floating instance name, requires --fixed-component")
+        scan.add_argument("--follower-axis", type=_strict_json, help="unit axis for the fixed copy in assembly coordinates")
+        scan.add_argument("--follower-pivot-mm", type=_strict_json, help="point on follower axis in assembly mm")
+        scan.add_argument("--follower-ratio", type=float, help="signed multiplier of input angle, e.g. -0.6666666666666666")
+        scan.add_argument("--follower-phase-deg", type=float, help="follower phase added after multiplication")
+        scan.add_argument("--rotation-axis", required=solids, type=_strict_json, help="assembly unit vector" if solids else "assembly unit vector, default [1,0,0]")
+        scan.add_argument("--pivot-mm", required=solids, type=_strict_json, help="point on axis (mm)" if solids else "point on axis, default [0,2,17] mm")
+        scan.add_argument("--phase-deg", type=float, help="initial rotation added to every sample, default 0")
+        scan.add_argument("--transition-divisions", type=int, help="1..32 divisions per observed transition")
+        if not solids:
+            scan.add_argument("--measure-gap", action="store_true", default=None, help="measure sampled minimum solid gap in mm")
+        scan.add_argument("--json", action="store_true", dest="as_json")
 
     assembly_reference_snapshot = assembly_commands.add_parser(
         "reference-snapshot", help="capture a complete read-only same-source assembly reference")
@@ -2553,10 +2558,11 @@ def _typed_operation(
             args.lease_id,
         )
     if args.command == "assembly":
-        if args.assembly_command == "scan-cylinders":
-            from .assembly_motion_contract import OPTIONS, OP, PARAMETERS
-            parameters = {key: getattr(args, key) for key in (*PARAMETERS, *OPTIONS) if getattr(args, key) is not None}
-            return OP, parameters, args.as_json, args.document_id, args.expected_update_stamp, None
+        if args.assembly_command in ("scan-cylinders", "scan-solids"):
+            from .assembly_motion_contract import OPTIONS, PARAMETERS, SOLID_OPTIONS
+            options = SOLID_OPTIONS if args.assembly_command == "scan-solids" else OPTIONS
+            parameters = {key: getattr(args, key) for key in (*PARAMETERS, *options) if getattr(args, key) is not None}
+            return "assembly." + args.assembly_command, parameters, args.as_json, args.document_id, args.expected_update_stamp, None
         if args.assembly_command in ("reference-snapshot", "reference-compare"):
             parameters = {}
             if args.assembly_command == "reference-compare":
@@ -3101,7 +3107,7 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             print("Preview ID (private, single use):", payload["preview_id"])
     if payload["ok"] and payload["action"] == "document.apply-variables":
         print("Applied in memory. Verify the result before saving.")
-    if payload["ok"] and payload["action"] == "assembly.scan-cylinders":
+    if payload["ok"] and payload["action"] in ("assembly.scan-cylinders", "assembly.scan-solids"):
         if "placements" in payload:
             print("Fixed:", payload["fixed_component"], "moving:", payload["moving_component"])
         if "follower_ratio" in payload:

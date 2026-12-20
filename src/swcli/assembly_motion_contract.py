@@ -1,4 +1,4 @@
-"""Public contract for sampled overlap on two instances of the X24 cylinder."""
+"""Public contract for sampled overlap on two component instances."""
 import math
 import re
 
@@ -9,6 +9,8 @@ from .entity_contracts import _object
 from .sample_comparison import DOC, _array
 
 OP = "assembly.scan-cylinders"
+SOLIDS = "assembly.scan-solids"
+SOLID_PROFILE = "named-solid-pair"
 PROFILE = "x24-virtual-x-pivot-0-2-17-mm"
 ANGLE = {"type": "number", "minimum": -3600, "maximum": 3600}
 CUSTOM = "x24-virtual-assembly-axis"
@@ -39,6 +41,10 @@ FOLLOWER = {
 COUPLED = {"follower_angles_deg": _array({"type": "number"}, 1, 489)}
 SECOND_SOURCE = {"moving_part_document_id": DOC, "moving_part_update_stamp": STAMP}
 OPTIONS = {**SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, "measure_gap": {"type": "boolean"}}
+SOLID_OPTIONS = {**SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER}
+SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES,
+                  "rotation_axis", "pivot_mm")
+SOLID_VOLUMES = {"source_volumes_mm3": _array({"type": "number", "exclusiveMinimum": 0}, 2, 2)}
 GAP = _object(dict(angle_deg=ANGLE, gap_mm={"type": "number", "minimum": 0},
                    points_mm=_array(_array({"type": "number"}, 3, 3), 0, 2)))
 GAP_FIELDS = {"gaps": _array(GAP, 1, 489), "min_gap_index": INDEX}
@@ -110,8 +116,9 @@ def validate_request(params, document_id, stamp):
 
 
 def validate_result(result):
+    solids = result["action"] == SOLIDS
     if not result["ok"]:
-        if set(result).intersection({**FIELDS, **OPTIONS, **GAP_FIELDS, **PLACEMENTS, **COUPLED}):
+        if set(result).intersection({**SOLID_VOLUMES, **FIELDS, **OPTIONS, **GAP_FIELDS, **PLACEMENTS, **COUPLED}):
             raise ValueError("failed scan must not report samples or conclusions")
         return
     doc = result["document"]
@@ -134,15 +141,25 @@ def validate_result(result):
             rigid(matrix)
     elif "placements" in result:
         raise ValueError("unexpected named component poses")
-    if (result["profile"] != (NAMED if roles else CUSTOM if motion else PROFILE)
+    profile = NAMED if roles else CUSTOM if motion else PROFILE
+    limit = 160*math.pi*(1+2e-9)
+    if solids:
+        profile = SOLID_PROFILE
+        if not all(key in result for key in SOLID_REQUIRED):
+            raise ValueError("incomplete solid source or motion binding")
+        volumes = result["source_volumes_mm3"]
+        if not all(math.isfinite(v) and v > 0 for v in volumes):
+            raise ValueError("invalid source volumes")
+        limit = min(volumes)
+    if (result["profile"] != profile
             or any(key not in result for key in motion)):
         raise ValueError("incomplete or mismatched assembly rotation profile")
     by_angle = {}
     for row in result["samples"]:
         volume = row["overlap_mm3"]
-        if (not math.isfinite(volume) or volume > 160*math.pi*(1+2e-9)
+        if (not math.isfinite(volume) or (volume > limit and not (solids and math.isclose(volume, limit, rel_tol=1e-9)))
                 or bool(row["piece_count"]) != (volume > 0)):
-            raise ValueError("inconsistent cylinder intersection")
+            raise ValueError("inconsistent solid intersection")
         by_angle[row["angle_deg"]] = row
     expected = _collect(result["angles_deg"], result["transition_divisions"], by_angle.__getitem__)
     if any(result[key] != value for key, value in expected.items()):

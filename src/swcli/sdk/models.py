@@ -8153,6 +8153,64 @@ class AssemblyScanCylindersResult(_AssemblyScanCylindersResultRequired, total=Fa
     follower_angles_deg: List[float]
 
 
+class _AssemblyScanSolidsParametersRequired(TypedDict):
+    part_document_id: str
+    part_update_stamp: int
+    angles_deg: List[float]
+    moving_part_document_id: str
+    moving_part_update_stamp: int
+    rotation_axis: List[float]
+    pivot_mm: List[float]
+    fixed_component: str
+    moving_component: str
+
+
+class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=False):
+    transition_divisions: int
+    phase_deg: float
+    follower_axis: List[float]
+    follower_pivot_mm: List[float]
+    follower_ratio: float
+    follower_phase_deg: float
+
+
+class _AssemblyScanSolidsResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.scan-solids']
+
+
+class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    part_document_id: str
+    part_update_stamp: int
+    angles_deg: List[float]
+    transition_divisions: int
+    profile: Literal['named-solid-pair']
+    assembly_update_stamp: int
+    samples: List[AssemblyScanCylindersResultSamplesItem]
+    hit_runs: List[AssemblyScanCylindersResultHitRunsItem]
+    first_hit_index: Union[int, None]
+    peak_index: Union[int, None]
+    added_sample_count: int
+    moving_part_document_id: str
+    moving_part_update_stamp: int
+    rotation_axis: List[float]
+    pivot_mm: List[float]
+    phase_deg: float
+    fixed_component: str
+    moving_component: str
+    follower_axis: List[float]
+    follower_pivot_mm: List[float]
+    follower_ratio: float
+    follower_phase_deg: float
+    placements: List[AssemblyScanCylindersResultPlacementsItem]
+    follower_angles_deg: List[float]
+    source_volumes_mm3: List[float]
+
+
 class _EntityVolumeDiffParametersRequired(TypedDict):
     other_document_id: str
     other_update_stamp: int

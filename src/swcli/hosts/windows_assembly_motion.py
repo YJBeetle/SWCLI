@@ -1,8 +1,9 @@
-"""Read-only X24 overlap scan. Rotate detached solids in assembly coordinates."""
+"""Read-only assembly overlap scan. Rotate detached solids in assembly coordinates."""
 import math
 from pathlib import Path
 
 from ..assembly_motion import scan
+from ..multibody_reference_contracts import MAX_MEMBERS
 from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
 from . import windows_volume_diff as volume
@@ -73,12 +74,23 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
     return [piece["volume_mm3"] for piece in pieces]
 
 
-def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transition_divisions=1,
-                   rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
-                   fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None):
-    """Sample a two-instance cylinder assembly without driving the mate solver."""
+def scan_solids(app, document, part, angles_deg, **options):
+    return _scan(app, document, part, angles_deg, cylinders=False, **options)
+
+
+def scan_cylinders(app, document, part, angles_deg, **options):
+    return _scan(app, document, part, angles_deg, cylinders=True, **options)
+
+
+def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, transition_divisions=1,
+          rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
+          fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None):
+    """Sample a two-instance assembly without driving the mate solver."""
     named = fixed_component is not None or moving_component is not None
     require((moving_part is None) == (moving_stamp is None), "incomplete moving source")
+    if not cylinders:
+        require(moving_part is not None and fixed_component and moving_component and not measure_gap,
+                "solid overlap requires two named sources and no gap request")
     if moving_part is not None:
         require(named and not pose.mates.same(app, part, moving_part), "expected distinct named sources")
 
@@ -105,7 +117,10 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transi
         else:
             pair = pose._pair(*args, ["cylinder-1", "cylinder-2"], False)
         for item in pair:
-            pose._cylinder(app, item.native, item.facts["name"])
+            if cylinders:
+                pose._cylinder(app, item.native, item.facts["name"])
+            else:
+                pose._component_inputs(app, item.native, item.facts["name"], MAX_MEMBERS)
         return pair
 
     pair = instances()
@@ -115,7 +130,8 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transi
         census = observe_census(app, doc, faces_only=True)
         require(len(census) == 1, "expected one solid")
         mass = volume._mass(census[0].body, False)
-        volume._verify(mass, dict(centroid_mm=[0., 0., 5.], volume_mm3=160*math.pi))
+        if cylinders:
+            volume._verify(mass, dict(centroid_mm=[0., 0., 5.], volume_mm3=160*math.pi))
         sources.append((doc, census, mass))
     modeler = _com_value(app, "GetModeler")
     modeler._FlagAsMethod("CheckInterferenceBetweenTwoBodies")
@@ -131,6 +147,8 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transi
     try:
         report = scan(angles_deg, measure, volume_limit_mm3=min(item[2]["volume_mm3"] for item in sources),
                       transition_divisions=transition_divisions)
+        if not cylinders:
+            report["source_volumes_mm3"] = [item[2]["volume_mm3"] for item in sources]
         if follower:
             report["follower_angles_deg"] = [follower_transform(follower, row["angle_deg"])["angle_deg"]
                                              for row in report["samples"]]

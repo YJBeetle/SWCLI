@@ -1677,8 +1677,22 @@ def assembly_mates_suppress(context: OperationContext, values: Dict[str, Any]) -
 
 @_register_handler
 def assembly_scan_cylinders(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
-    from ..assembly_motion_contract import CUSTOM, NAMED, OP, PROFILE, follower_params, motion_params, selected_roles
+    from ..assembly_motion_contract import OP
     from ..hosts.windows_assembly_motion import scan_cylinders
+    return _motion_scan(context, values, OP, scan_cylinders)
+
+
+@_register_handler
+def assembly_scan_solids(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..assembly_motion_contract import SOLIDS
+    from ..hosts.windows_assembly_motion import scan_solids
+    return _motion_scan(context, values, SOLIDS, scan_solids)
+
+
+def _motion_scan(context, values, operation, scanner):
+    from ..assembly_motion_contract import (
+        CUSTOM, NAMED, OP, PROFILE, SOLID_PROFILE, follower_params, motion_params, selected_roles,
+    )
     from ..hosts.windows import _error
 
     try:
@@ -1691,11 +1705,14 @@ def assembly_scan_cylinders(context: OperationContext, values: Dict[str, Any]) -
         follower = follower_params(values)
         motion = motion_params(values)
         divisions = values.get("transition_divisions", 1)
-        report = scan_cylinders(context.app, context.entry.document, part.document, values["angles_deg"],
-                                stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
-                                transition_divisions=divisions, measure_gap=values.get("measure_gap", False),
-                                **roles, **motion, **separate, **({"follower": follower} if follower else {}))
-        result = dict(values, action=OP, ok=True, profile=NAMED if roles else CUSTOM if motion else PROFILE,
+        if operation == OP:
+            separate["measure_gap"] = values.get("measure_gap", False)
+        report = scanner(context.app, context.entry.document, part.document, values["angles_deg"],
+                         stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
+                         transition_divisions=divisions, **roles, **motion, **separate,
+                         **({"follower": follower} if follower else {}))
+        profile = (NAMED if roles else CUSTOM if motion else PROFILE) if operation == OP else SOLID_PROFILE
+        result = dict(values, action=operation, ok=True, profile=profile,
                       transition_divisions=divisions, **motion, **follower,
                       assembly_update_stamp=context.expected_update_stamp, **report)
         descriptor = context.documents.describe(context.entry, session_id=context.session_id)
@@ -1703,7 +1720,7 @@ def assembly_scan_cylinders(context: OperationContext, values: Dict[str, Any]) -
                 or not descriptor["active"] or descriptor["type"] != 2):
             raise ValueError("assembly changed during scan finalization")
     except Exception as exc:
-        return dict(action=OP, ok=False, error=_error(exc), session_id=context.session_id)
+        return dict(action=operation, ok=False, error=_error(exc), session_id=context.session_id)
     return _with_document(result, context.documents, context.entry, session_id=context.session_id,
                           descriptor=descriptor)
 

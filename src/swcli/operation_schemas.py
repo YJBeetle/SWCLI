@@ -1549,6 +1549,14 @@ OPERATION_CATALOG[motion_contract.OP] = _operation(
                 "to each angle. Optionally measure sampled solid gaps. With named roles the fixed copy can follow by signed ratio about its own assembly axis. No mate motion or continuous guarantee.",
 )
 
+OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
+    motion_contract.SOLIDS, {**motion_contract.PARAMETERS, **motion_contract.SOLID_OPTIONS},
+    required=motion_contract.SOLID_REQUIRED, document_id="required", expected_update_stamp="required",
+    description="Sample overlap volumes of temporary copies of two unmated named solids (1 solid, up to 64 faces "
+                "per part). Open both distinct sources and assembly clean, resolved and read-only. part_document_id "
+                "binds fixed. Rotate moving copy about assembly axis and pivot in mm, optionally couple fixed by "
+                "signed ratio. Discrete overlap only, no clearance or mate solving.",
+)
 from . import volume_diff
 OPERATION_CATALOG[volume_diff.OP] = _operation(
     volume_diff.OP, {**volume_diff.PARAMETERS, **volume_diff.ROTATION}, required=tuple(volume_diff.PARAMETERS),
@@ -2004,7 +2012,7 @@ def validate_operation_request(
                 or type(expected_update_stamp) is not int or expected_update_stamp < 0
                 or type(lease_id) is not str or not fullmatch(r"l-[a-z0-9]{12}", lease_id)):
             raise ValueError("rectangle anchor requires explicit document, update stamp and lease")
-    if operation == motion_contract.OP:
+    if operation in (motion_contract.OP, motion_contract.SOLIDS):
         motion_contract.validate_request(parameters, document_id, expected_update_stamp)
     if operation == volume_diff.OP:
         volume_diff.validate_rotation(parameters)

@@ -145,3 +145,31 @@ SDK 与 MCP 使用 `moving_part_document_id` 和 `moving_part_update_stamp`。�
 在 Windows SOLIDWORKS 2025 SP5 上分别建模并保存两个半径 4 mm、高 10 mm 的圆柱，使用独立进程重开两个零件与装配。按上表的相交轴和 −2/3 比例复测六点。540° 交叠 117.923491 mm³，起点与 1080° 间隙均为 20 mm。过期的浮动件戳、交换来源、缺少第二来源均被拒绝，未返回采样结果。三个文件的 SHA-256 保持不变，制样和扫描任务及 CAD 均退出 0。
 
 原生验证覆盖 CLI 参数解析和宿主操作分派。CLI 子进程、SDK、MCP stdio 另用真实回执做本地传输回放。不同配置名仅有模拟测试。此例未验证异形零件、齿面或配合求解。
+
+## 偏心双实体
+
+开发版 `assembly.scan-solids` 在内存中旋转两个实体的临时副本。以同一会话依次打开固定件、浮动件、装配，三个文档均须只读、已解析且无修改，装配保持活动。只接受两个无配合顶层组件，分别来自两个不同的外部零件。每件一个正常实体、无曲面体、最多 64 面。组件引用配置须与各自零件的当前配置一致。
+
+用实际的文档 ID、更新戳和实例名替换示例值。旋转轴和轴心为装配坐标，轴心单位为毫米。
+
+```sh
+swcli assembly scan-solids --document d-abc123 --if-update-stamp 144 \
+  --part-document d-abc124 --part-update-stamp 142 \
+  --moving-part-document d-abc125 --moving-part-update-stamp 142 \
+  --fixed-component anchor-1 --moving-component driver-1 \
+  --rotation-axis '[0,0,1]' --pivot-mm '[6.5,0,0]' --angles-deg '[0,90,180,270,360]' \
+  --follower-axis '[0,0,1]' --follower-pivot-mm '[0,0,0]' --follower-ratio -1 --json
+```
+
+SDK 调用 `client.assembly.scan_solids`。MCP 用 `execute` 指定 `assembly.scan-solids`。主动角为输入角加 `phase_deg`，从动角为输入角乘 `follower_ratio` 再加 `follower_phase_deg`。省略从动参数时固定件副本保持原姿态。返回的 `source_volumes_mm3` 按固定件、浮动件排序，每个采样点的交叠体积不得超过较小实体体积（允许浮点舍入）。不支持 `measure_gap`，也不驱动真实配合。
+
+在 SOLIDWORKS 2025 SP5 上分别创建 10×6×8 和 6×4×6 mm 长方体，装配质心位于 (0,0,0) 和 (9.5,0,0) mm。独立进程只读打开，源体积为 480 和 144 mm³。四组结果如下。
+
+| 主动初相位 | 输入角度（度） | 交叠体积（mm³） |
+| --- | --- | --- |
+| 0° | 0、90、180、270、360 | 0、0、108、0、0 |
+| 180° | 0、180、360 | 108、0、108 |
+| 0° | 360、270、180、90、0 | 0、0、108、0、0 |
+| 0° | 0、360 | 0、0 |
+
+零初相位时输入 180°，浮动件中心移至 x=3.5 mm，交集尺寸 4.5×4×6 mm，与实测一致。仅测两个端点会漏掉中途干涉。局部加密只细分已见的状态转变，无法排除这种漏检。文件摘要不变，制样和扫描两轮 CAD 与任务均退出 0。Windows 实测覆盖 CLI 参数解析及宿主操作分派，CLI 子进程、SDK、MCP stdio 使用原始回执在本地回放。未验证真实齿面。

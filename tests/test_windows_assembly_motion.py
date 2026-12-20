@@ -150,3 +150,11 @@ class MotionHostTests(TestCase):
         self.assertLess(math.dist(self.copies[0].point, [12, 0, 34]), 1e-10)
         self.assertLess(math.dist(self.copies[1].point, [0, 0, 30]), 1e-10)
         self.source.ApplyTransform.assert_not_called()
+
+    def test_general_solid_scan_cannot_fall_back_to_cylinder_defaults(self):
+        args = dict(stamp=12, part_stamp=13, moving_stamp=14, moving_part=object(),
+                    fixed_component="anchor-1", moving_component="driver-1")
+        for override in (dict(measure_gap=True), dict(moving_part=None, moving_stamp=None),
+                         dict(fixed_component=None), dict(moving_component=None)):
+            with self.subTest(override=override), self.assertRaises(AssemblyTargetObservationError):
+                motion.scan_solids(None, object(), object(), [0], **dict(args, **override))
