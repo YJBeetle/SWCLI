@@ -8,7 +8,7 @@ from itertools import product
 import math
 import sys
 
-from .. import cylinder_chamfer, hub_chamfer
+from .. import cylinder_chamfer, flange_chamfer, hub_chamfer
 from ..windows_tray import is_wine
 
 from .native_trace import native_call
@@ -167,7 +167,7 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
     feature = selection = None
     before = None
     stock = None
-    hub = False
+    rim_contract = None
     owned_selection = False
 
     def call(name, function):
@@ -211,16 +211,29 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
                _identical(app, matches[0].body, binding.body), "edge identity or owning solid changed")
         if kind == "Chamfer":
             index = next(i for i, item in enumerate(live) if item is matches[0])
-            hub = observed["edges"][index]["curve_kind"] == "circle"
-            if hub and len(live) in (2, 3, 4, 5):
+            circle = observed["edges"][index]["curve_kind"] == "circle"
+            if circle and len(live) in (2, 3, 4, 5):
                 from .windows_cylinder_chamfer import verify_cylinder
                 _check(size_mm == 2, "cylinder rim requires equal 2 mm distances")
                 stock = verify_cylinder(app, document, observed["edges"], live, selected=index)
-                hub = False
-            elif hub:
-                from .windows_hub_chamfer import verify_hub
+            elif circle:
+                from .windows_flange_chamfer import both, is_flange_candidate, verify_flange
                 _check(size_mm == 2, "hub rim requires equal 2 mm distances")
-                verify_hub(app, document, observed["edges"], live, index)
+                if is_flange_candidate(observed["edges"][index]):
+                    rim_contract = flange_chamfer
+                    count = _com_value(app, "GetDocumentCount")
+                    _check(type(count) is int and count == 1 and before["modified"] is False
+                           and _same(app, foreground_before, document)
+                           and both(app, matches[0].edge, binding.edge)
+                           and both(app, matches[0].body, binding.body), "flange requires one clean owned part")
+                    diagnostics = call("diagnose-before", lambda: _diagnose_features(document, 200))
+                    _check(diagnostics["healthy"] is True and diagnostics["truncated"] is False,
+                           "flange preflight diagnostics are incomplete or unhealthy")
+                    verify_flange(app, document, observed["edges"], live, selected=index)
+                else:
+                    from .windows_hub_chamfer import verify_hub
+                    rim_contract = hub_chamfer
+                    verify_hub(app, document, observed["edges"], live, index)
             else:
                 _check(_chamfer_fixture(observed["edges"], index),
                        "chamfer requires the verified straight edge on the centered 40 x 30 x 10 mm box")
@@ -229,11 +242,16 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
                "target persistent reference changed")
         result["before_volume_mm3"] = _volume(document, "feature-" + operation)
         if kind == "Chamfer":
-            expected = hub_chamfer.STOCK_VOLUME_MM3 if hub else 12000
+            expected = rim_contract.STOCK_VOLUME_MM3 if rim_contract else 12000
             if stock is not None:
                 expected, after_expected = cylinder_chamfer.volumes(*stock[2:])
             _check(math.isclose(result["before_volume_mm3"], expected, rel_tol=0, abs_tol=1e-5),
                    "chamfer fixture volume differs")
+        if rim_contract is flange_chamfer:
+            state, _, foreground = _state(app, document)
+            count = selection.GetSelectedObjectCount2(-1)
+            _check(state == before and _same(app, document, foreground)
+                   and type(count) is int and count == 0, "flange changed before selection")
         data = _com_value(selection, "CreateSelectData")
         mark = 0 if kind == "Chamfer" else 1
         data.Mark = mark
@@ -262,6 +280,19 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
                     4, 1, distance_m, _CHAMFER_ANGLE_RAD, 0.0, 0.0, 0.0, 0.0))
         else:
             create = _prepare_fillet(manager, size_mm, call)
+        if rim_contract is flange_chamfer:
+            state, _, foreground = _state(app, document)
+            actual_mark = selection.GetSelectedObjectMark(1)
+            count = selection.GetSelectedObjectCount2(-1)
+            docs = _com_value(app, "GetDocumentCount")
+            _check(type(docs) is int and docs == 1 and not _running_command(app)["ui_active"]
+                   and _com_value(document, "IsOpenedReadOnly") is False
+                   and _com_value(document, "IsOpenedViewOnly") is False
+                   and state == before and _same(app, document, foreground) and _same(app, foreground, document)
+                   and type(count) is int and count == 1 and type(actual_mark) is int and actual_mark == 0
+                   and both(app, selection.GetSelectedObject6(1, 0), binding.edge)
+                   and capture_verified_reference(app, extension, binding.edge) == binding.reference,
+                   "flange selection or state changed during initialization")
         result["mutation"].update(attempted=True, may_have_changed=True)
         feature = create()
         result["mutation"]["creation_returned"] = feature is not None
@@ -302,14 +333,21 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
             verification.update(target=cylinder_chamfer.SECOND_TARGET if stock[5] else cylinder_chamfer.TARGET,
                                 outer_radius_mm=stock[2],
                                 bore_radius_mm=stock[3], length_mm=stock[4])
-        elif hub:
+        elif rim_contract:
             post, post_handles = observe_part_edges_with_handles(app, document)
             _check(post["ok"], "incomplete chamfer edge observation")
-            verify_hub(app, document, post["edges"], post_handles)
-            _check(math.isclose(before_volume-after_volume, hub_chamfer.REMOVAL_MM3,
-                                rel_tol=0, abs_tol=hub_chamfer.REMOVAL_TOLERANCE_MM3),
+            if rim_contract is flange_chamfer:
+                verify_flange(app, document, post["edges"], post_handles, feature=feature)
+                state, _, foreground = _state(app, document)
+                _check(state["modified"] is True and state["update_stamp"] != before["update_stamp"]
+                       and _same(app, document, foreground) and _same(app, foreground, document),
+                       "unexpected flange post-state")
+            else:
+                verify_hub(app, document, post["edges"], post_handles)
+            _check(math.isclose(before_volume-after_volume, rim_contract.REMOVAL_MM3,
+                                rel_tol=0, abs_tol=rim_contract.REMOVAL_TOLERANCE_MM3),
                    "hub chamfer removal differs")
-            verification["target"] = hub_chamfer.TARGET
+            verification["target"] = rim_contract.TARGET
         elif kind == "Chamfer":
             post, _ = observe_part_edges_with_handles(app, document)
             _check(post["ok"] and _chamfer_setbacks(post["edges"], size_mm)
