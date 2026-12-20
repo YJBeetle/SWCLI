@@ -32,6 +32,8 @@ def observations(samples):
         else:
             row = dict(state="unknown", distance_mm=None, points_mm=[], stage="ClosestDistance",
                        error=dict(type="RuntimeError", message="native distance unavailable"))
+        if "sample_index" in sample:
+            row["sample_index"] = sample["sample_index"]
         rows.append(dict(row, angle_deg=angle))
     return rows
 
@@ -127,7 +129,7 @@ class SolidDistanceApiTests(unittest.TestCase):
         self.params.update(angles_deg=[180, 90, 0], transition_divisions=1,
                            follower_axis=[0, 0, 1], follower_pivot_mm=[0, 0, 0],
                            follower_schedule_deg=[90, 90, -30], follower_offset_mm=1, observe_distance=True)
-        self.report.update(scan([180, 90, 0], lambda a: [1.] if a == 180 else [], volume_limit_mm3=3))
+        self.report.update(scan([180, 90, 0], lambda a, i: [1.] if a == 180 else [], volume_limit_mm3=3, indexed=True))
         self.report.update(follower_angles_deg=[90, 90, -30], follower_offset_mm=1,
                            distance_observations=observations(self.report["samples"]))
         result = self.fixture.run_scan()
@@ -172,7 +174,7 @@ class SolidDistanceApiTests(unittest.TestCase):
                            follower_axis=[0, 0, 1], follower_pivot_mm=[0, 0, 0],
                            follower_schedule_deg=[90, 0, 0], moving_translation_schedule_mm=shifts,
                            observe_distance=True)
-        self.report.update(scan([180, 90, 0], lambda a: [2.] if a else [], volume_limit_mm3=3))
+        self.report.update(scan([180, 90, 0], lambda a, i: [2.] if a else [], volume_limit_mm3=3, indexed=True))
         self.report.update(follower_angles_deg=[90, 0, 0], moving_translation_schedule_mm=copy.deepcopy(shifts),
                            distance_observations=observations(self.report["samples"]))
         result = self.fixture.run_scan()
@@ -209,6 +211,55 @@ class SolidDistanceApiTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_operation_request(OP, dict(self.params, transition_divisions=1,
                                        moving_translation_schedule_mm=shifts), **self.context)
+
+    def test_linear_motion_keeps_distinct_samples_at_same_angle(self):
+        from swcli.assembly_motion import scan
+
+        shifts = [[x, 0, 0] for x in (0, -2, -3, -1, 0)]
+        angles = [0] * len(shifts)
+        self.params.update(angles_deg=angles, transition_divisions=1, phase_deg=0,
+                           moving_translation_schedule_mm=shifts, observe_distance=True)
+        self.report.update(scan(angles, lambda a, i: [i] if i in (1, 2) else [],
+                                volume_limit_mm3=3, indexed=True))
+        self.report.update(moving_translation_schedule_mm=shifts, distance_observations=observations(self.report["samples"]))
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assert_public_success(result)
+        self.assertEqual(result["hit_runs"], [dict(first_index=1, last_index=2, peak_index=2,
+                                                  entry_deg=[0, 0], exit_deg=[0, 0])])
+        self.assertEqual(result["peak_index"], 2)
+        for key in ("samples", KEY):
+            for action in ("drop", "swap", "short"):
+                bad = copy.deepcopy(result)
+                rows = bad[key]
+                if action == "drop":
+                    del rows[0]["sample_index"]
+                elif action == "swap":
+                    rows[0], rows[4] = rows[4], rows[0]
+                else:
+                    rows.pop()
+                with self.subTest(key=key, action=action), self.assertRaises(OperationResultInvalid):
+                    validate_operation_result(OP, bad)
+        del self.params["moving_translation_schedule_mm"]
+        with self.assertRaises(ValueError):
+            validate_operation_request(OP, self.params, **self.context)
+
+    def test_driver_reversal_and_hold_with_follower_only(self):
+        from swcli.assembly_motion import scan
+
+        angles = [0, 180, 180, 0]
+        follower = [0, 0, 90, 0]
+        self.params.update(angles_deg=angles, transition_divisions=1, follower_schedule_deg=follower,
+                           follower_axis=[0, 0, 1], follower_pivot_mm=[0, 0, 0], observe_distance=True)
+        self.report.update(scan(angles, lambda a, i: [1.] if i == 1 else [],
+                                volume_limit_mm3=3, indexed=True))
+        self.report.update(follower_angles_deg=follower, distance_observations=observations(self.report["samples"]))
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assert_public_success(result)
+        self.assertEqual([row["angle_deg"] for row in result["samples"]], angles)
+        self.assertEqual([row["sample_index"] for row in result[KEY]], list(range(4)))
+        self.assertEqual(result["hit_runs"][0]["last_index"], 1)
 
     def test_observation_with_standard_translation(self):
         translation = [2, -3, .25]

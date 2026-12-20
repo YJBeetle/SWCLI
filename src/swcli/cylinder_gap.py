@@ -30,8 +30,8 @@ def in_part(matrix, point):
     return [sum(matrix[3*j+k]*delta[k] for k in range(3)) for j in range(3)]
 
 
-def follower_transform(follower, angle):
-    rotation = (follower["angles_by_input"][angle] if "angles_by_input" in follower
+def follower_transform(follower, angle, index=None):
+    rotation = (follower["follower_schedule_deg"][index] if "follower_schedule_deg" in follower
                 else angle*follower["follower_ratio"] + follower["follower_phase_deg"])
     return dict(rotation_axis=follower["follower_axis"], pivot_mm=follower["follower_pivot_mm"],
                 angle_deg=rotation,

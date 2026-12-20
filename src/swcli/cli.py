@@ -1480,7 +1480,7 @@ def build_parser() -> argparse.ArgumentParser:
         scan.add_argument("--moving-part-document", required=solids, dest="moving_part_document_id",
                           help="separate moving source, requires both names and --moving-part-update-stamp")
         scan.add_argument("--moving-part-update-stamp", required=solids, type=int)
-        scan.add_argument("--angles-deg", type=_scan_json, required=True, help="monotonic JSON list of scan angles")
+        scan.add_argument("--angles-deg", type=_scan_json, required=True, help="JSON angles, repeats and reversals require a schedule" if solids else "monotonic JSON list of scan angles")
         scan.add_argument("--fixed-component", required=solids, help="exact fixed instance name, requires --moving-component")
         scan.add_argument("--moving-component", required=solids, help="exact floating instance name, requires --fixed-component")
         scan.add_argument("--follower-axis", type=_scan_json, help="unit axis for the fixed copy in assembly coordinates")
@@ -3182,6 +3182,8 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         print("Discrete samples only. Zero volume does not prove clearance.")
         for run in payload["hit_runs"]:
             peak = payload["samples"][run["peak_index"]]
+            if "sample_index" in peak:
+                print("Hit indices (first/last/peak):", run["first_index"], run["last_index"], run["peak_index"])
             print("Entry/exit brackets (deg):", run["entry_deg"], run["exit_deg"],
                   "peak (mm^3):", peak["overlap_mm3"], "at (deg):", peak["angle_deg"])
     if payload["ok"] and payload["action"] in assembly_pose.OPERATIONS:

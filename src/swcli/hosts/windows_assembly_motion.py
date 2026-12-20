@@ -59,12 +59,12 @@ def _rotate(app, body, initial, params):
 
 def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0.),
             pivot_mm=(0., 2., 17.), phase_deg=0., document=None, gaps=None, follower=None, moving_source=None,
-            observations=None, follower_offset_mm=0., moving_translation_mm=None):
+            observations=None, follower_offset_mm=0., moving_translation_mm=None, sample_index=None):
     fixed, anchor = _placed(census, mass, pair[0])
     moving, initial = _placed(*(moving_source or (census, mass)), pair[1])
     params = dict(rotation_axis=rotation_axis, angle_deg=angle + phase_deg,
                   pivot_mm=pivot_mm, translation_mm=list(moving_translation_mm or (0., 0., 0.)))
-    secondary = follower_transform(follower, angle) if follower else None
+    secondary = follower_transform(follower, angle, sample_index) if follower else None
     if secondary:
         if follower_offset_mm:
             secondary["translation_mm"] = [follower_offset_mm*u for u in secondary["rotation_axis"]]
@@ -78,7 +78,7 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
             pose += f", follower_deg={secondary['angle_deg']}"
         raise ValueError(f"{exc} ({pose})") from exc
     if observations is not None:
-        observations[angle] = windows_gear_gap.observe(
+        observations[sample_index if sample_index is not None else angle] = windows_gear_gap.observe(
             angle, bool(pieces), lambda: _gap(document, fixed, moving, angle, False),
             ((census, pair[0].facts["pose"], secondary), (moving_source[0], pair[1].facts["pose"], params)))
     if gaps is not None:
@@ -128,14 +128,14 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
                 and not adaptive_depth and transition_divisions == 1
                 and valid_translations(moving_translation_schedule_mm, angles_deg),
                 "invalid moving translation schedule")
-        shifts = dict(zip(angles_deg, map(tuple, moving_translation_schedule_mm)))
+        shifts = tuple(map(tuple, moving_translation_schedule_mm))
     require(not cylinders or adaptive_depth == 0, "adaptive sampling requires scan-solids")
     if follower and SCHEDULE in follower:
         require(not cylinders and gears is None and not adaptive_depth and transition_divisions == 1
                 and set(follower) == {SCHEDULE, "follower_axis", "follower_pivot_mm"},
                 "invalid explicit follower mode")
         validate_schedule(follower[SCHEDULE], angles_deg)
-        follower = dict(follower, angles_by_input=dict(zip(angles_deg, follower[SCHEDULE])))
+    indexed = shifts is not None or bool(follower and SCHEDULE in follower)
     coupled = gears is not None or bool(follower)
     require(type(observe_gap) is bool and (not observe_gap or gears is not None)
             and type(follower_offset_mm) in (float, int) and -1000 <= follower_offset_mm <= 1000
@@ -204,20 +204,20 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
     gaps = {} if measure_gap else None
     observations = {} if observe_gap or observe_distance else None
 
-    def measure(angle):
+    def measure(angle, index=None):
         require(state() == before, "motion input drift")
         return _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
-                       moving_translation_mm=shifts[angle] if shifts is not None else moving_translation_mm,
+                       sample_index=index, moving_translation_mm=shifts[index] if shifts is not None else moving_translation_mm,
                        moving_source=sources[-1][1:], observations=observations, follower_offset_mm=follower_offset_mm,
                        pivot_mm=pivot_mm, phase_deg=phase_deg, document=document, gaps=gaps, follower=follower)
 
     try:
         report = scan(angles_deg, measure, volume_limit_mm3=min(item[2]["volume_mm3"] for item in sources),
-                      transition_divisions=transition_divisions, adaptive_depth=adaptive_depth)
+                      transition_divisions=transition_divisions, adaptive_depth=adaptive_depth, indexed=indexed)
         if not cylinders:
             report["source_volumes_mm3"] = [item[2]["volume_mm3"] for item in sources]
         if follower:
-            report["follower_angles_deg"] = [follower_transform(follower, row["angle_deg"])["angle_deg"]
+            report["follower_angles_deg"] = [follower_transform(follower, row["angle_deg"], row.get("sample_index"))["angle_deg"]
                                              for row in report["samples"]]
         if gears is not None:
             report["gear_motion"] = dict(driver_teeth=gears[0].teeth, follower_teeth=gears[1].teeth,
@@ -226,14 +226,19 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
         if moving_translation_mm is not None:
             report["moving_translation_mm"] = list(moving_translation_mm)
         if shifts is not None:
-            report[TRANSLATIONS] = [list(shifts[row["angle_deg"]]) for row in report["samples"]]
+            report[TRANSLATIONS] = [list(shifts[row["sample_index"]]) for row in report["samples"]]
         if follower_offset_mm or observe_gap:
             report["follower_offset_mm"] = follower_offset_mm
         if observe_distance:
-            report["distance_observations"] = [
-                {key: value for key, value in observations[sample["angle_deg"]].items()
-                 if key in ("angle_deg", "state", "distance_mm", "points_mm", "stage", "error")}
-                for sample in report["samples"]]
+            distances = []
+            for sample in report["samples"]:
+                observed = observations[sample["sample_index"] if indexed else sample["angle_deg"]]
+                row = {key: value for key, value in observed.items()
+                       if key in ("angle_deg", "state", "distance_mm", "points_mm", "stage", "error")}
+                if indexed:
+                    row["sample_index"] = sample["sample_index"]
+                distances.append(row)
+            report["distance_observations"] = distances
         if observe_gap:
             report["gap_observations"] = [observations[row["angle_deg"]] for row in report["samples"]]
         if named:

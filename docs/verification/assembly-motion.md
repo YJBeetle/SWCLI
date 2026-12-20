@@ -311,7 +311,7 @@ for sample, angle in zip(result["samples"], result["follower_angles_deg"]):
     print(sample["angle_deg"], angle, sample["overlap_mm3"])
 ```
 
-CLI 使用 `--follower-schedule-deg '[0,0,90,90,0]'` 替换 `--follower-ratio`。MCP 使用同名下划线参数。输入角仍须严格递增或递减，1 至 361 个点，两列各项均须在 ±3600° 以内。可组合轴向偏移和主动件平移。不得同时指定速比、从动初相位、局部齿轮或自适应深度。`transition_divisions` 只能省略或设为 1。需要更密的采样时，由调用方同时补充两列角度。
+CLI 使用 `--follower-schedule-deg '[0,0,90,90,0]'` 替换 `--follower-ratio`。MCP 使用同名下划线参数。输入角允许停留或反向，共 1 至 361 个点，两列各项均须在 ±3600° 以内。可组合轴向偏移和主动件平移。不得同时指定速比、从动初相位、局部齿轮或自适应深度。`transition_divisions` 只能省略或设为 1。需要更密的采样时，由调用方同时补充两列角度。
 
 在 Windows 公开 SDK 上运行上述偏心双实体，再将两列角度同时倒序回放。对应姿态的结果在 1e−6 mm³ 和 1e−6 mm 内一致。
 
@@ -343,7 +343,7 @@ result = client.assembly.scan_solids(
 ).require_result()
 ```
 
-CLI 使用 `--moving-translation-schedule-mm '[[1,0,0],[-1,-1,0],[0,0,4],[-2,2,0],[0,0,0]]'`。MCP 的 `execute` 使用与 SDK 相同的参数名。平移行数必须与严格单调的 `angles_deg` 一致。不可同时传 `moving_translation_mm`、局部齿轮或 `adaptive_depth`，`transition_divisions` 只能省略或为 1。调用方需要更密的采样时应提供完整姿态。固定主动角下的多次纯平移需分次调用。
+CLI 使用 `--moving-translation-schedule-mm '[[1,0,0],[-1,-1,0],[0,0,4],[-2,2,0],[0,0,0]]'`。MCP 的 `execute` 使用与 SDK 相同的参数名。平移行数必须与 `angles_deg` 的长度一致。不可同时传 `moving_translation_mm`、局部齿轮或 `adaptive_depth`，`transition_divisions` 只能省略或为 1。调用方需要更密的采样时应提供完整姿态。固定主动角下可以[一次测量多个位置](#直线往返与主动件停留)。
 
 在 Windows 公开 SDK 上将三列输入同时倒序重放，正反两次均得到下列结果，交叠体积与解析值误差小于 1e−6 mm³，分离点对距离误差小于 1e−6 mm。
 
@@ -356,3 +356,31 @@ CLI 使用 `--moving-translation-schedule-mm '[[1,0,0],[-1,-1,0],[0,0,4],[-2,2,0
 | 360° | 0° | (0, 0, 0) | 分离 1.5 mm |
 
 三个文件只读打开，关闭后摘要不变。CAD、工作进程与任务均自然退出 0。CLI 与 MCP 使用模拟传输，三个入口均拒绝与请求顺序不同的平移回执。结果仅适用于所给姿态。
+
+## 直线往返与主动件停留
+
+提供 `moving_translation_schedule_mm` 或 `follower_schedule_deg` 时，`assembly.scan-solids` 按输入顺序逐行取样。主动角可以重复或反向。未提供这两种列表时，角度仍须严格单调。扫描不会在两行之间插值。
+
+沿用偏心长方体装配的 `binding`。保持主动角为零，从原始位置沿装配 X 轴前进和返回，最后越过起点 1 mm。
+
+```python
+result = client.assembly.scan_solids(
+    **binding, angles_deg=[0] * 5, observe_distance=True,
+    moving_translation_schedule_mm=[[x, 0, 0] for x in (0, -3, -5, -3, 1)],
+).require_result()
+for row in result["samples"]:
+    i = row["sample_index"]
+    print(i, result["moving_translation_schedule_mm"][i], row["overlap_mm3"],
+          result["distance_observations"][i]["distance_mm"])
+```
+
+CLI 对应 `--angles-deg '[0,0,0,0,0]' --moving-translation-schedule-mm '[[0,0,0],[-3,0,0],[-5,0,0],[-3,0,0],[1,0,0]]' --observe-distance`。MCP 的 `execute` 使用与 SDK 相同的参数名。
+
+逐点模式的 `samples` 和可选的 `distance_observations` 都带从零开始的 `sample_index`。用 `hit_runs` 的 `first_index`、`last_index` 和 `peak_index` 定位姿态。纯平移时相邻角度可以同为 0°，因此不能仅用角度识别位置。
+
+Windows 公开 SDK 在两份只读零件和装配上实测两组输入。
+
+- 直线往返的交叠体积依次为 0、36、84、36、0 mm³，首尾点对距离分别为 1.5 和 2.5 mm。命中行 1 至 3，峰值行 2。两次回到 −3 mm 时读数相同。
+- 主动角为 [0, 180, 180, 90, 0]，从动角为 [0, 0, 90, 90, 0]，不加平移。主动件停在 180° 时，从动件单独转动使交叠从 108 降至 60 mm³。其余三个姿态均分离，点对距离为 1.5 mm。
+
+两轮共用只读宿主，文件摘要未变，CAD、工作进程及任务自然退出 0。CLI、MCP 通过模拟传输验证。测试还覆盖同角度下交换、缺失和截断结果行。

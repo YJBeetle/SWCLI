@@ -4,6 +4,8 @@
 
 ## v0.5.0 · 装配运动分析
 
+[直线往返与主动件停留](verification/assembly-motion.md#直线往返与主动件停留) 已用公开 SDK 实测。逐点模式允许主动角重复或反向，按行号识别各姿态。
+
 [逐点指定主动件平移](verification/assembly-motion.md#逐点指定主动件平移) 已用公开 SDK 验证双轴旋转与 XYZ 平移组合，五个姿态正反回放一致。
 
 [逐点指定从动角](verification/assembly-motion.md#逐点指定从动角) 已通过公开 SDK 正反回放。支持停留和换向，仅测量输入的姿态。

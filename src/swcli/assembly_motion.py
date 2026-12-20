@@ -8,7 +8,7 @@ def _positive(value):
     return type(value) in (int, float) and 0 < value <= sys.float_info.max
 
 
-def scan(angles_deg, measure, *, volume_limit_mm3, transition_divisions=1, adaptive_depth=0):
+def scan(angles_deg, measure, *, volume_limit_mm3, transition_divisions=1, adaptive_depth=0, indexed=False):
     """Measure each requested pose independently. Indices follow traversal order.
 
     Sample the full input first, then subdivide each observed hit/no-hit
@@ -21,8 +21,8 @@ def scan(angles_deg, measure, *, volume_limit_mm3, transition_divisions=1, adapt
     if not _positive(volume_limit_mm3):
         raise ValueError("expected a positive finite overlap volume limit")
 
-    def observe(angle):
-        pieces = measure(angle)
+    def observe(angle, index=None):
+        pieces = measure(angle, index) if indexed else measure(angle)
         if not isinstance(pieces, list) or not all(_positive(v) for v in pieces):
             raise ValueError("invalid intersection volumes")
         try:
@@ -31,15 +31,23 @@ def scan(angles_deg, measure, *, volume_limit_mm3, transition_divisions=1, adapt
             raise ValueError("intersection volume overflow") from exc
         if total > volume_limit_mm3 and not math.isclose(total, volume_limit_mm3, rel_tol=1e-9):
             raise ValueError("overlap exceeds the smaller solid volume")
-        return dict(angle_deg=angle, overlap_mm3=total, piece_count=len(pieces))
+        row = dict(angle_deg=angle, overlap_mm3=total, piece_count=len(pieces))
+        if indexed:
+            row["sample_index"] = index
+        return row
 
-    return _collect(angles_deg, transition_divisions, observe, adaptive_depth=adaptive_depth)
+    return _collect(angles_deg, transition_divisions, observe, adaptive_depth=adaptive_depth, indexed=indexed)
 
 
-def _collect(angles_deg, transition_divisions, observe, *, adaptive_depth=0):
-    angles, ascending = validate_grid(angles_deg, transition_divisions)
+def _collect(angles_deg, transition_divisions, observe, *, adaptive_depth=0, indexed=False):
+    angles, ascending = validate_grid(angles_deg, transition_divisions, indexed=indexed)
     if type(adaptive_depth) is not int or not 0 <= adaptive_depth <= 12:
         raise ValueError("expected adaptive depth 0 to 12")
+    if indexed:
+        if adaptive_depth or transition_divisions != 1:
+            raise ValueError("explicit poses cannot be refined")
+        # A single angle may describe multiple distinct translations or follower poses.
+        return _summarize([observe(angle, i) for i, angle in enumerate(angles)], 0)
     if adaptive_depth:
         if transition_divisions != 1:
             raise ValueError("choose either adaptive or uniform transition refinement")
@@ -47,7 +55,7 @@ def _collect(angles_deg, transition_divisions, observe, *, adaptive_depth=0):
     return _uniform(angles, ascending, transition_divisions, observe)
 
 
-def validate_grid(angles_deg: Sequence[float], transition_divisions: int) -> Tuple[Tuple[float, ...], bool]:
+def validate_grid(angles_deg: Sequence[float], transition_divisions: int, *, indexed=False) -> Tuple[Tuple[float, ...], bool]:
     if type(transition_divisions) is not int or not 1 <= transition_divisions <= 32:
         raise ValueError("expected 1 to 32 divisions per transition")
     if not isinstance(angles_deg, (list, tuple)) or not 1 <= len(angles_deg) <= 361:
@@ -56,7 +64,7 @@ def validate_grid(angles_deg: Sequence[float], transition_divisions: int) -> Tup
     if any(type(a) not in (float, int) or not -3600 <= a <= 3600 for a in angles):
         raise ValueError("angle outside the supported range")
     ascending = angles[-1] > angles[0]
-    if any(a == b or (a < b) != ascending for a, b in zip(angles, angles[1:])):
+    if not indexed and any(a == b or (a < b) != ascending for a, b in zip(angles, angles[1:])):
         raise ValueError("expected strictly monotonic angles")
 
     return angles, ascending

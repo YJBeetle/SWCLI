@@ -62,6 +62,7 @@ DISTANCE_ROW = _object({
     "points_mm": _array(_array({"type": "number"}, 3, 3), 0, 2),
 })
 DISTANCE_ROW["properties"].update(
+    sample_index=INDEX,
     stage={"type": "string", "enum": ["ClosestDistance", "fixed", "moving"]},
     error=_object({"type": {"type": "string", "minLength": 1}, "message": {"type": "string"}}))
 DISTANCE_RESULT = {"distance_observations": _array(DISTANCE_ROW, 1, 489)}
@@ -94,6 +95,7 @@ GAP_FIELDS = {"gaps": _array(GAP, 1, 489), "min_gap_index": INDEX}
 BRACKET = {**_array(ANGLE, 2, 2), "type": ["array", "null"]}
 SAMPLE = _object(dict(angle_deg=ANGLE, overlap_mm3={"type": "number", "minimum": 0},
                       piece_count={"type": "integer", "minimum": 0, "maximum": 256}))
+SOLID_SAMPLE = {**SAMPLE, "properties": {**SAMPLE["properties"], "sample_index": INDEX}}
 RUN = _object(dict(first_index=INDEX, last_index=INDEX, peak_index=INDEX, entry_deg=BRACKET, exit_deg=BRACKET))
 FIELDS = {
     **PARAMETERS, "profile": {"type": "string", "enum": [PROFILE, CUSTOM, NAMED]}, "assembly_update_stamp": STAMP,
@@ -183,6 +185,10 @@ def valid_translations(rows, angles):
     return isinstance(rows, list) and len(rows) == len(angles) and all(valid_translation(row) for row in rows)
 
 
+def has_schedule(params):
+    return SCHEDULE in params or TRANSLATIONS in params
+
+
 def validate_request(params, document_id, stamp):
     if TRANSLATIONS in params and ({"moving_translation_mm", "adaptive_depth", *GEARS} & params.keys()
             or params.get("transition_divisions", 1) != 1
@@ -211,7 +217,7 @@ def validate_request(params, document_id, stamp):
     if "follower_offset_mm" in params and not (gears or follower):
         raise ValueError("axial offset requires a coupled follower")
     motion_params(params)
-    validate_grid(params["angles_deg"], params.get("transition_divisions", 1))
+    validate_grid(params["angles_deg"], params.get("transition_divisions", 1), indexed=has_schedule(params))
 
 
 def _validate_distances(result):
@@ -224,7 +230,8 @@ def _validate_distances(result):
         raise ValueError("missing distance observations")
     for sample, row in zip(result["samples"], rows):
         state, distance, points = row["state"], row["distance_mm"], row["points_mm"]
-        if (row["angle_deg"] != sample["angle_deg"]
+        if (row.get("sample_index") != sample.get("sample_index")
+                or row["angle_deg"] != sample["angle_deg"]
                 or bool(sample["piece_count"]) != (state == "overlap")
                 or any((k in row) != (state == "unknown") for k in ("stage", "error"))):
             raise ValueError("distance state does not match sample")
@@ -278,17 +285,28 @@ def validate_result(result):
     if (result["profile"] != profile
             or any(key not in result for key in motion)):
         raise ValueError("incomplete or mismatched assembly rotation profile")
+    indexed = has_schedule(result)
+    if indexed and len(result["samples"]) != len(result["angles_deg"]):
+        raise ValueError("missing scheduled samples")
     by_angle = {}
-    for row in result["samples"]:
+    for index, row in enumerate(result["samples"]):
+        if indexed:
+            if (type(row.get("sample_index")) is not int or row["sample_index"] != index
+                    or row["angle_deg"] != result["angles_deg"][index]):
+                raise ValueError("scheduled sample order mismatch")
+        elif "sample_index" in row:
+            raise ValueError("unexpected sample index")
         volume = row["overlap_mm3"]
         if (not math.isfinite(volume) or (volume > limit and not (solids and math.isclose(volume, limit, rel_tol=1e-9)))
                 or bool(row["piece_count"]) != (volume > 0)):
             raise ValueError("inconsistent solid intersection")
-        by_angle[row["angle_deg"]] = row
+        if not indexed:
+            by_angle[row["angle_deg"]] = row
     if "adaptive_depth" not in result and ADAPTIVE_RESULT.keys() & result.keys():
         raise ValueError("unexpected adaptive observations")
-    expected = _collect(result["angles_deg"], result["transition_divisions"], by_angle.__getitem__,
-                        adaptive_depth=result.get("adaptive_depth", 0))
+    observe = (lambda angle, i: result["samples"][i]) if indexed else by_angle.__getitem__
+    expected = _collect(result["angles_deg"], result["transition_divisions"], observe,
+                        adaptive_depth=result.get("adaptive_depth", 0), indexed=indexed)
     if any(result[key] != value for key, value in expected.items()):
         raise ValueError("inconsistent motion grid, brackets or peaks")
     gears = gear_params(result)

@@ -8252,6 +8252,16 @@ class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=
     follower_offset_mm: float
 
 
+class _AssemblyScanSolidsResultSamplesItemRequired(TypedDict):
+    angle_deg: float
+    overlap_mm3: float
+    piece_count: int
+
+
+class AssemblyScanSolidsResultSamplesItem(_AssemblyScanSolidsResultSamplesItemRequired, total=False):
+    sample_index: int
+
+
 class AssemblyScanSolidsResultDistanceObservationsItemError(TypedDict):
     type: str
     message: str
@@ -8265,6 +8275,7 @@ class _AssemblyScanSolidsResultDistanceObservationsItemRequired(TypedDict):
 
 
 class AssemblyScanSolidsResultDistanceObservationsItem(_AssemblyScanSolidsResultDistanceObservationsItemRequired, total=False):
+    sample_index: int
     stage: Literal['ClosestDistance', 'fixed', 'moving']
     error: AssemblyScanSolidsResultDistanceObservationsItemError
 
@@ -8285,7 +8296,7 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     transition_divisions: int
     profile: Literal['named-solid-pair']
     assembly_update_stamp: int
-    samples: List[AssemblyScanCylindersResultSamplesItem]
+    samples: List[AssemblyScanSolidsResultSamplesItem]
     hit_runs: List[AssemblyScanCylindersResultHitRunsItem]
     first_hit_index: Union[int, None]
     peak_index: Union[int, None]
