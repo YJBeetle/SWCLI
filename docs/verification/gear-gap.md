@@ -1,6 +1,6 @@
 # 非凸临时实体的间距观测
 
-在[齿形件扫描](gear-motion.md)基础上，给内部宿主 `windows_assembly_motion.scan_gear_pair` 增加可选观测。公开 `assembly.scan-solids` 参数和回执不变。原圆柱最小间隙的凸体支撑平面检查不适用于非凸齿面。
+在[齿形件扫描](gear-motion.md)基础上，给内部宿主 `windows_assembly_motion.scan_gear_pair` 增加可选观测。该阶段未改公开接口。后续已开放[原生点对距离](assembly-motion.md#原生点对距离)。原圆柱最小间隙的凸体支撑平面检查不适用于非凸齿面。
 
 ## 独立宿主验证步骤
 

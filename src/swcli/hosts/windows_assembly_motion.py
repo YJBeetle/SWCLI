@@ -97,12 +97,12 @@ def scan_solids(app, document, part, angles_deg, **options):
 
 def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving_part, moving_stamp,
                    fixed_component, moving_component, driver, follower, transition_divisions=1,
-                   observe_gap=False, follower_offset_mm=0., adaptive_depth=0):
+                   observe_gap=False, follower_offset_mm=0., adaptive_depth=0, observe_distance=False):
     """Internal host entry. Driver is the moving component, follower the fixed one."""
     return _scan(app, document, part, angles_deg, cylinders=False, stamp=stamp, part_stamp=part_stamp,
                  moving_part=moving_part, moving_stamp=moving_stamp, fixed_component=fixed_component,
                  moving_component=moving_component, transition_divisions=transition_divisions,
-                 gears=(driver, follower), observe_gap=observe_gap, follower_offset_mm=follower_offset_mm,
+                 gears=(driver, follower), observe_gap=observe_gap, observe_distance=observe_distance, follower_offset_mm=follower_offset_mm,
                  adaptive_depth=adaptive_depth)
 
 
@@ -113,8 +113,11 @@ def scan_cylinders(app, document, part, angles_deg, **options):
 def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, transition_divisions=1,
           rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
-          gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None):
+          gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None,
+          observe_distance=False):
     """Sample a two-instance assembly without driving the mate solver."""
+    require(type(observe_distance) is bool and not (observe_distance and (cylinders or observe_gap)),
+            "invalid distance observation mode")
     if moving_translation_mm is not None:
         require(not cylinders and gears is None and valid_translation(moving_translation_mm),
                 "invalid moving solid translation")
@@ -185,7 +188,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
     modeler._FlagAsMethod("CheckInterferenceBetweenTwoBodies")
 
     gaps = {} if measure_gap else None
-    observations = {} if observe_gap else None
+    observations = {} if observe_gap or observe_distance else None
 
     def measure(angle):
         require(state() == before, "motion input drift")
@@ -208,9 +211,14 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
             report["driver_angles_deg"] = [row["angle_deg"] + phase_deg for row in report["samples"]]
         if moving_translation_mm is not None:
             report["moving_translation_mm"] = list(moving_translation_mm)
-        if follower_offset_mm or observations is not None:
+        if follower_offset_mm or observe_gap:
             report["follower_offset_mm"] = follower_offset_mm
-        if observations is not None:
+        if observe_distance:
+            report["distance_observations"] = [
+                {key: value for key, value in observations[sample["angle_deg"]].items()
+                 if key in ("angle_deg", "state", "distance_mm", "points_mm", "stage", "error")}
+                for sample in report["samples"]]
+        if observe_gap:
             report["gap_observations"] = [observations[row["angle_deg"]] for row in report["samples"]]
         if named:
             report["placements"] = [

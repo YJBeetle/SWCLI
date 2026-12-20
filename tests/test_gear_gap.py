@@ -82,6 +82,9 @@ class GearGapTests(TestCase):
             self.assertEqual(row["native"]["gap_mm"], .2)
             self.assertIsNone(row["distance_mm"])
 
+    def test_fixed_witness_without_follower_uses_only_assembly_placement(self):
+        self.assertEqual(gap._unplace([5, -2, 26], LEGACY.final, None), [0., 0., 0.])
+
     def test_undo_rotation_after_translation(self):
         motion_params = dict(rotation_axis=[0, 0, 1], pivot_mm=[5, -2, 26],
                              translation_mm=[2, 0, 0], angle_deg=90)

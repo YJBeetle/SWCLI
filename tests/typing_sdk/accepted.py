@@ -29,9 +29,9 @@ def workflows(client: Client) -> FileReceipt:
     client.assembly.scan_solids(document_id="d-ab12cd", expected_update_stamp=12,
         part_document_id="d-654321", part_update_stamp=13, angles_deg=[0., 90., 180.],
         rotation_axis=[0., 0., 1.], pivot_mm=[6.5, 0., 0.], fixed_component="anchor-1",
-        moving_translation_mm=[-4., 2., 2.],
+        moving_translation_mm=[-4., 2., 2.], observe_distance=True,
         moving_component="driver-1", moving_part_document_id="d-987654", moving_part_update_stamp=16,
-    ).require_result()["source_volumes_mm3"][0]
+    ).require_result()["distance_observations"][0]["distance_mm"]
     client.assembly.scan_solids(document_id="d-ab12cd", expected_update_stamp=12,
         part_document_id="d-654321", part_update_stamp=13, angles_deg=[0., 180., 360.],
         adaptive_depth=4, follower_offset_mm=1.79,

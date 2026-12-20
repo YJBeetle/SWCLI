@@ -120,6 +120,8 @@
 
 ### v0.5.0 · 完整装配运动分析
 
+[原生点对距离](verification/assembly-motion.md#原生点对距离) 已通过公开 SDK 在长方体和非凸齿形件实测。结果区分交叠、零距离点对、正距离点对和未知。
+
 [装配坐标平移](verification/assembly-motion.md#旋转后平移移动件) 已在公开 SDK 验证纯平移和旋转后平移。五个长方体姿态覆盖分离、部分交叠和完全包含，原装配保持只读。
 
 [轴向偏置对照](verification/gear-offsets.md) 在三个偏置完成 57 个姿态的原生实测。[整周期 CSV](verification/gear-cycle-csv.md) 支持离线核对分段回执。[倒角后改孔距](verification/flange-repitch-sdk.md) 与[圆盘保护区](verification/disk-protected-sdk.md) 通过公开 SDK 验证。[十二次曲线变量联动](verification/guide-twelfth-variable-sdk.md) 已通过公开 SDK 定向写入、强制重建与独立重开，仅限已核验的单变量场景。[偏心长方体](verification/assembly-motion.md#单轴旋转与外部取样) 已用公开 SDK 验证单轴旋转求交。

@@ -8235,6 +8235,7 @@ class _AssemblyScanSolidsParametersRequired(TypedDict):
 
 class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=False):
     transition_divisions: int
+    observe_distance: bool
     moving_translation_mm: List[float]
     rotation_axis: List[float]
     pivot_mm: List[float]
@@ -8247,6 +8248,23 @@ class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=
     follower_gear: AssemblyScanSolidsParametersDriverGear
     adaptive_depth: int
     follower_offset_mm: float
+
+
+class AssemblyScanSolidsResultDistanceObservationsItemError(TypedDict):
+    type: str
+    message: str
+
+
+class _AssemblyScanSolidsResultDistanceObservationsItemRequired(TypedDict):
+    angle_deg: float
+    state: Literal['overlap', 'unknown', 'zero_witness', 'positive_witness']
+    distance_mm: Union[float, None]
+    points_mm: List[List[float]]
+
+
+class AssemblyScanSolidsResultDistanceObservationsItem(_AssemblyScanSolidsResultDistanceObservationsItemRequired, total=False):
+    stage: Literal['ClosestDistance', 'fixed', 'moving']
+    error: AssemblyScanSolidsResultDistanceObservationsItemError
 
 
 class _AssemblyScanSolidsResultRequired(TypedDict):
@@ -8270,6 +8288,7 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     first_hit_index: Union[int, None]
     peak_index: Union[int, None]
     added_sample_count: int
+    observe_distance: bool
     moving_translation_mm: List[float]
     moving_part_document_id: str
     moving_part_update_stamp: int
@@ -8292,6 +8311,7 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     source_volumes_mm3: List[float]
     midpoint_probe_count: int
     continuous_clearance_verified: Literal[False]
+    distance_observations: List[AssemblyScanSolidsResultDistanceObservationsItem]
 
 
 class _EntityVolumeDiffParametersRequired(TypedDict):

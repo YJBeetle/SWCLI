@@ -1,0 +1,190 @@
+"""Public scan-solids distance observations and request-bound receipts."""
+
+import copy
+import json
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+from unittest.mock import patch
+
+import test_scan_solids_api as fixtures
+from swcli import PROTOCOL_VERSION, cli
+from swcli.mcp import DaemonBridge
+from swcli.operation_schemas import validate_operation_request
+from swcli.result_schemas import OperationResultInvalid, validate_operation_result
+from swcli.sdk import Client, ProtocolError
+
+
+OP = "assembly.scan-solids"
+KEY = "distance_observations"
+
+
+def observations(samples):
+    rows = []
+    for sample in samples:
+        angle = sample["angle_deg"]
+        if sample["overlap_mm3"] > 0:
+            row = dict(state="overlap", distance_mm=None, points_mm=[])
+        elif angle == 0:
+            row = dict(state="positive_witness", distance_mm=2, points_mm=[[0, 0, 0], [2, 0, 0]])
+        elif angle == 2:
+            row = dict(state="zero_witness", distance_mm=0, points_mm=[[1, 0, 0], [1, 0, 0]])
+        else:
+            row = dict(state="unknown", distance_mm=None, points_mm=[], stage="ClosestDistance",
+                       error=dict(type="RuntimeError", message="native distance unavailable"))
+        rows.append(dict(row, angle_deg=angle))
+    return rows
+
+
+class SolidDistanceApiTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = fixtures.ScanSolidsApiTests()
+        self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
+        self.params = self.fixture.parameters
+        self.context = self.fixture.context
+        self.report = self.fixture.report
+        self.client = Client(session_id="reader")
+        self.bridge = DaemonBridge(session_id="reader")
+
+    def argv(self, params):
+        keys = {key: key.replace("_", "-") for key in params}
+        keys.update(part_document_id="part-document", moving_part_document_id="moving-part-document")
+        args = ["--session", "reader", "--request-id", "scan", "assembly", "scan-solids",
+                "--document", self.context["document_id"], "--if-update-stamp", "12", "--json"]
+        for key, value in params.items():
+            if key != "observe_distance":
+                args.extend((f"--{keys[key]}", value if isinstance(value, str) else json.dumps(value)))
+        if params.get("observe_distance"):
+            args.append("--observe-distance")
+        return args
+
+    def envelope(self, result):
+        return dict(api_version=PROTOCOL_VERSION, request_id="scan", duration_ms=1,
+                    success=True, result=result)
+
+    def execute(self, params):
+        return self.bridge.call("execute", dict(operation=OP, parameters=params, request_id="scan", **self.context))
+
+    def sdk(self, params):
+        return self.client.assembly.scan_solids(**params, **self.context, request_id="scan")
+
+    def assert_public_success(self, result):
+        wire = self.envelope(result)
+        with patch("swcli.cli.call_daemon", return_value=wire) as command, redirect_stdout(StringIO()) as output:
+            self.assertEqual(cli.main(self.argv(self.params)), 0)
+            self.assertEqual(json.loads(output.getvalue())[KEY], self.report[KEY])
+        with patch("swcli.sdk.client.call_daemon", return_value=wire) as sdk:
+            self.assertEqual(self.sdk(self.params).require_result(), result)
+        with patch("swcli.mcp.call_daemon", return_value=wire) as mcp:
+            self.assertEqual(self.execute(self.params), wire)
+        for transport in (command, sdk, mcp):
+            transport.assert_called_once()
+            self.assertEqual(transport.call_args.args, (OP, self.params))
+
+    def test_observation_with_standard_translation(self):
+        translation = [2, -3, .25]
+        self.params.update(observe_distance=True, moving_translation_mm=translation)
+        self.report.update(moving_translation_mm=translation, distance_observations=observations(self.report["samples"]))
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result[KEY], self.report[KEY])
+        self.assertEqual({row["state"] for row in result[KEY]},
+                         {"positive_witness", "zero_witness", "unknown", "overlap"})
+        scanner = self.fixture.host
+        scanner.assert_called_once()
+        self.assertIs(scanner.call_args.kwargs["observe_distance"], True)
+        self.assertEqual(scanner.call_args.kwargs["moving_translation_mm"], translation)
+        self.assert_public_success(result)
+
+    def test_observation_with_two_local_gears(self):
+        scanner = self.fixture.gears()
+        self.params["observe_distance"] = True
+        self.report[KEY] = observations(self.report["samples"])
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result[KEY], self.report[KEY])
+        scanner.assert_called_once()
+        self.assertIs(scanner.call_args.kwargs["observe_distance"], True)
+        self.fixture.host.assert_not_called()
+        self.assert_public_success(result)
+
+    def test_disabled_or_omitted_option_has_no_distance_report(self):
+        for explicit in (False, True):
+            if explicit:
+                self.params["observe_distance"] = False
+            with self.subTest(explicit=explicit):
+                result = self.fixture.run_scan()
+                self.assertTrue(result["ok"], result)
+                self.assertNotIn(KEY, result)
+                self.assertFalse(self.fixture.host.call_args.kwargs.get("observe_distance", False))
+
+    def test_invalid_option_is_rejected(self):
+        for value in (None, 0, 1, "true", []):
+            bad = dict(self.params, observe_distance=value)
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate_operation_request(OP, bad, **self.context)
+        with patch("swcli.sdk.client.call_daemon") as sdk, self.assertRaises(ValueError):
+            self.sdk(dict(self.params, observe_distance="true"))
+        sdk.assert_not_called()
+        with (patch("swcli.cli.call_daemon") as command, redirect_stderr(StringIO()),
+              self.assertRaises(SystemExit)):
+            cli.main(self.argv(self.params) + ["--observe-distance", "false"])
+        command.assert_not_called()
+        self.fixture.host.assert_not_called()
+
+    def test_distance_receipt_rejects_wrong_sample_geometry_or_unknown_evidence(self):
+        self.params["observe_distance"] = True
+        self.report[KEY] = observations(self.report["samples"])
+        result = self.fixture.run_scan()
+        witness = next(i for i, row in enumerate(result[KEY]) if row["state"] == "positive_witness")
+        zero = next(i for i, row in enumerate(result[KEY]) if row["state"] == "zero_witness")
+        unknown = next(i for i, row in enumerate(result[KEY]) if row["state"] == "unknown")
+        overlap = next(i for i, row in enumerate(result[KEY]) if row["state"] == "overlap")
+        for stage in ("fixed", "moving"):
+            applicable = copy.deepcopy(result)
+            applicable[KEY][unknown]["stage"] = stage
+            with self.subTest(stage=stage):
+                validate_operation_result(OP, applicable)
+        cases = (
+            (witness, dict(angle_deg=-45)), (witness, dict(distance_mm=-2)),
+            (witness, dict(distance_mm=float("nan"))), (witness, dict(distance_mm=0)),
+            (witness, dict(points_mm=[[0, 0], [2, 0]])),
+            (zero, dict(distance_mm=2)), (zero, dict(points_mm=[])),
+            (unknown, dict(stage="unexpected")), (unknown, dict(error=dict(type="RuntimeError"))),
+            (unknown, dict(distance_mm=2)), (overlap, dict(points_mm=[[0, 0, 0], [0, 0, 0]])),
+        )
+        for index, override in cases:
+            corrupted = copy.deepcopy(result)
+            corrupted[KEY][index].update(override)
+            with self.subTest(override=override), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, corrupted)
+        for index, field in ((unknown, "error"), (unknown, "stage")):
+            corrupted = copy.deepcopy(result)
+            del corrupted[KEY][index][field]
+            with self.subTest(field=field), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, corrupted)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, dict(result, **{KEY: result[KEY][:-1]}))
+
+    def test_three_entries_do_not_accept_missing_or_unrequested_observations(self):
+        self.params["observe_distance"] = True
+        self.report[KEY] = observations(self.report["samples"])
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        missing = {k: v for k, v in result.items() if k != KEY}
+        for params, forged in ((self.params, missing), (dict(self.params, observe_distance=False), result)):
+            wire = self.envelope(forged)
+            with self.subTest(requested=params["observe_distance"]):
+                with patch("swcli.cli.call_daemon", return_value=wire) as command, redirect_stdout(StringIO()) as output:
+                    self.assertEqual(cli.main(self.argv(params)), 1)
+                    self.assertTrue(json.loads(output.getvalue())["outcome_unknown"])
+                    command.assert_called_once()
+                with patch("swcli.sdk.client.call_daemon", return_value=wire) as sdk, self.assertRaises(ProtocolError):
+                    self.sdk(params)
+                sdk.assert_called_once()
+                with patch("swcli.mcp.call_daemon", return_value=wire) as mcp:
+                    refused = self.execute(params)
+                    self.assertFalse(refused["success"])
+                    self.assertTrue(refused["outcome_unknown"])
+                    mcp.assert_called_once()

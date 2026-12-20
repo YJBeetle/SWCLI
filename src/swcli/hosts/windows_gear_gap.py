@@ -7,6 +7,8 @@ from .windows_closest_points import sample_faces
 
 
 def _unplace(point, pose, motion):
+    if motion is None:
+        return in_part(pose, point)
     # The forward operation rotates then translates in assembly coordinates.
     shifted = [v-d for v, d in zip(point, motion["translation_mm"])]
     undo = dict(motion, angle_deg=-motion["angle_deg"], translation_mm=[0., 0., 0.])

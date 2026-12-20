@@ -4,7 +4,7 @@ import re
 
 from .assembly_pose_profiles import rigid
 from .assembly_motion import _collect, validate_grid
-from .cylinder_gap import check_gap
+from .cylinder_gap import check_gap, TOL_MM
 from .entity_contracts import _object
 from .gear_motion import LocalGear, gear_motion, gear_ratio
 from .sample_comparison import DOC, _array
@@ -55,7 +55,17 @@ ADAPTIVE_RESULT = {
     "continuous_clearance_verified": {"type": "boolean", "const": False},
 }
 DRIVER_ANGLES = {"driver_angles_deg": COUPLED["follower_angles_deg"]}
-SOLID_OPTIONS = {"moving_translation_mm": MOTION["pivot_mm"],
+DISTANCE_ROW = _object({
+    "angle_deg": ANGLE,
+    "state": {"type": "string", "enum": ["overlap", "unknown", "zero_witness", "positive_witness"]},
+    "distance_mm": {"type": ["number", "null"], "minimum": 0},
+    "points_mm": _array(_array({"type": "number"}, 3, 3), 0, 2),
+})
+DISTANCE_ROW["properties"].update(
+    stage={"type": "string", "enum": ["ClosestDistance", "fixed", "moving"]},
+    error=_object({"type": {"type": "string", "minLength": 1}, "message": {"type": "string"}}))
+DISTANCE_RESULT = {"distance_observations": _array(DISTANCE_ROW, 1, 489)}
+SOLID_OPTIONS = {"observe_distance": {"type": "boolean"}, "moving_translation_mm": MOTION["pivot_mm"],
                  **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **GEAR_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
 SOLID_MODES = [{"oneOf": [
@@ -168,6 +178,29 @@ def validate_request(params, document_id, stamp):
     validate_grid(params["angles_deg"], params.get("transition_divisions", 1))
 
 
+def _validate_distances(result):
+    if not result.get("observe_distance"):
+        if "distance_observations" in result:
+            raise ValueError("unexpected distance observations")
+        return
+    rows = result.get("distance_observations", [])
+    if len(rows) != len(result["samples"]):
+        raise ValueError("missing distance observations")
+    for sample, row in zip(result["samples"], rows):
+        state, distance, points = row["state"], row["distance_mm"], row["points_mm"]
+        if (row["angle_deg"] != sample["angle_deg"]
+                or bool(sample["piece_count"]) != (state == "overlap")
+                or any((k in row) != (state == "unknown") for k in ("stage", "error"))):
+            raise ValueError("distance state does not match sample")
+        if state in ("unknown", "overlap"):
+            if distance is not None or points:
+                raise ValueError("unexpected witness for unavailable distance")
+        elif (distance is None or not math.isfinite(distance) or (distance == 0) != (state == "zero_witness")
+              or len(points) != 2 or not all(math.isfinite(x) for p in points for x in p)
+              or abs(math.dist(*points) - distance) > TOL_MM):
+            raise ValueError("inconsistent distance witness")
+
+
 def validate_result(result):
     solids = result["action"] == SOLIDS
     if not result["ok"]:
@@ -240,6 +273,7 @@ def validate_result(result):
             raise ValueError("inconsistent follower angles")
     elif "follower_angles_deg" in result:
         raise ValueError("unexpected follower angles")
+    _validate_distances(result)
     if result.get("measure_gap", False):
         gaps = result["gaps"]
         if len(gaps) != len(result["samples"]):

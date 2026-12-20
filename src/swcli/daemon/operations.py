@@ -1710,6 +1710,8 @@ def _motion_scan(context, values, operation, scanner):
         divisions = values.get("transition_divisions", 1)
         if operation == OP:
             separate["measure_gap"] = values.get("measure_gap", False)
+        if values.get("observe_distance"):
+            separate["observe_distance"] = True
         if "moving_translation_mm" in values:
             separate["moving_translation_mm"] = list(values["moving_translation_mm"])
         report = scanner(context.app, context.entry.document, part.document, values["angles_deg"],

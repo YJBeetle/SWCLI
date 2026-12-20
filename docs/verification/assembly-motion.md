@@ -225,3 +225,31 @@ Windows 公开 SDK 实测如下，CLI 与 MCP 本轮验证参数传递、回执�
 | −9.5, 0, 0 | 0 | 144 |
 
 五个结果与长方体交集尺寸计算值之差均小于 1e-7 mm³。最后一项是小实体完全落在大实体内。零体积不能区分分离和相切。
+
+### 原生点对距离
+
+`assembly.scan-solids` 默认只测交叠。CLI 可增加 `--observe-distance`，SDK 可传 `observe_distance=True`，MCP 的 `execute` 可在 `parameters` 传 `"observe_distance": true`。装配轴、平移与局部齿轮模式均适用。逐姿态测距会增加 COM 调用，关闭时不返回 `distance_observations`。
+
+```python
+report = client.assembly.scan_solids(
+    document_id=assembly["document_id"], expected_update_stamp=assembly["update_stamp"],
+    part_document_id=fixed["document_id"], part_update_stamp=fixed["update_stamp"],
+    moving_part_document_id=moving["document_id"], moving_part_update_stamp=moving["update_stamp"],
+    fixed_component="anchor-1", moving_component="driver-1",
+    rotation_axis=[0, 0, 1], pivot_mm=[6.5, 0, 0], angles_deg=[0, 90, 180],
+    observe_distance=True,
+).require_result()
+for row in report["distance_observations"]:
+    print(row["angle_deg"], row["state"], row["distance_mm"], row["points_mm"])
+    if row["state"] == "unknown":
+        print(row["stage"], row["error"])
+```
+
+数组与 `samples` 一一对应，包括加密点。先求交，有体积时返回 `overlap` 并跳过测距。其余姿态通过 SOLIDWORKS 的 ClosestDistance 读取距离和两点，顺序为固定件、移动件，单位为装配坐标系毫米。反变换后在各自源实体上逐面检查两端点归属和反向距离，容差 1e−6 mm。通过时按原生距离是否为零返回 `zero_witness` 或 `positive_witness`。测距失败或点对不一致返回 `unknown` 和失败阶段。交叠和未知均使用 null 距离与空点集。求交失败或文档状态漂移仍使操作失败。非凸体上无法据此证明全局最小距离。
+
+Windows 公开 SDK 实测两组装配，均正常关闭且源文件摘要不变。
+
+- 偏心长方体在 0° 的两点为 (5, 0, 0) 和 (6.5, 0, 0) mm，距离 1.5 mm。平移 (4, −2, −2) mm 后距离 5.5 mm。未平移时 90° 和 180° 都报告交叠。
+- [双轴齿形件](gear-gap.md) 从动轴偏置 1.79 mm，−9° 和 9° 分别测得 0.125428253 mm，0° 报告交叠。不能用两端测点推断中途无碰撞。
+
+CLI 和 MCP 本轮覆盖离线请求转发、回执校验与失败对照。

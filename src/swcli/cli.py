@@ -1492,6 +1492,8 @@ def build_parser() -> argparse.ArgumentParser:
         scan.add_argument("--phase-deg", type=float, help="initial rotation added to every sample, default 0")
         scan.add_argument("--transition-divisions", type=int, help="1..32 divisions per observed transition")
         if solids:
+            scan.add_argument("--observe-distance", action="store_true", default=None,
+                              help="request native distance witnesses in assembly mm, not a clearance guarantee")
             scan.add_argument("--moving-translation-mm", type=_scan_json,
                               help="XYZ assembly mm applied to the moving copy after rotation, without local gears")
             scan.add_argument("--adaptive-depth", type=int, help="gears only: probe empty pairs then bisect "
@@ -3150,6 +3152,10 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         if "driver_gear" in payload:
             print("Driver/follower teeth:", payload["driver_gear"]["teeth"], payload["follower_gear"]["teeth"])
             print("Follower assembly axis:", payload["follower_axis"], "pivot (mm):", payload["follower_pivot_mm"])
+        if payload.get("observe_distance"):
+            for row in payload["distance_observations"]:
+                print("Distance witness (deg, state, mm, XYZ mm):", row["angle_deg"], row["state"],
+                      row["distance_mm"], row["points_mm"], row.get("stage", ""), row.get("error", ""))
         if "moving_translation_mm" in payload:
             print("Moving translation XYZ (assembly mm):", payload["moving_translation_mm"])
         if "follower_offset_mm" in payload:
