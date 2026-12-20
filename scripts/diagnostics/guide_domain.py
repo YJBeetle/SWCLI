@@ -164,3 +164,112 @@ def run(context, *, source, copy, pid, configuration, sketch, segment_id):
             except Exception as cleanup:
                 result["cleanup_errors"].append(str(cleanup))
     return result
+
+
+def _check_reference(reference, observed):
+    """Compare writer observations, allowing JSON string keys and tuple conversion."""
+    before, now = reference["binding"], observed["binding"]
+    for field in ("guide", "loft", "pattern"):
+        require(before[field] == now[field], f"{field} feature ID changed")
+    require(list(before["sections"]) == list(now["sections"]), "profile assignment changed")
+    circles = {str(k): v for k, v in before["circles"].items()}
+    require(len(circles) == len(before["circles"]) == len(now["circles"]) == 2,
+            "ambiguous profile IDs")
+    for key, circle in now["circles"].items():
+        require(math.dist(_numbers(circles[str(key)], 4), circle) <= 1e-6,
+                "profile geometry changed")
+    old_curve, curve = reference["curve"], observed["curve"]
+    for field in ("segment_id", "xyz", "locked", "parameter_range", "rotation_and_offsets", "angle_range"):
+        require(old_curve[field] == curve[field], f"guide {field} changed")
+    require(abs(old_curve["length_m"] - curve["length_m"]) <= 1e-9, "guide length changed")
+
+
+def _nearest(faces, point):
+    best = None
+    for index, face in enumerate(faces):
+        raw = native_call("guide-domain", "IFace2.GetClosestPointOn", lambda: face.GetClosestPointOn(*point))
+        xyz = _numbers(raw, 5)[:3]
+        distance = math.dist(xyz, point) * 1000
+        require(math.isfinite(distance), "nonfinite closest distance")
+        if best is None or distance < best[0]:
+            best = distance, index, xyz
+    distance, index, closest = best
+    return [distance, index], dict(query_m=point, closest_m=closest)
+
+
+def _pattern_samples(doc, rows):
+    body, = doc.GetBodies2(0, False)
+    body = _dispatch(body)
+    faces = [_dispatch(face) for face in read(body, "GetFaces")]
+    require(len(faces) == read(body, "GetFaceCount") == 23, "unexpected ring face census")
+    assignment = None
+    for t in (.25, .5, .75):
+        row = dict(t=t, bulge=2, count=len(faces), hits=[], control=[], points=[], control_points=[])
+        rows.append(row)
+        for index in range(20):
+            angle = index * math.pi / 10
+            for bulge, hits, points in ((2, "hits", "points"), (1, "control", "control_points")):
+                radius = .001 * (2.7 + t*(1-t)*bulge)
+                point = [radius*math.cos(angle), .03*t, radius*math.sin(angle)]
+                hit, pair = _nearest(faces, point)
+                row[hits].append(hit)
+                row[points].append(pair)
+        indices = [i for _, i in row["hits"]]
+        require(len(set(indices)) == 20 and (assignment is None or assignment == indices),
+                "duplicated or inconsistent ring face assignment")
+        require(max(e for e, _ in row["hits"]) < .01, "cut face outside 0.01 mm")
+        require(min(e for e, _ in row["control"]) > .05, "bulge=1 control within 0.05 mm")
+        assignment = indices
+
+
+def verify_extended(app, doc, *, pid, copy, configuration, sketch, reference, reopened):
+    """Read only. Supply the original run()['after'] for either phase, never a fresh reference."""
+    result = dict(ok=False, native_acceptance=False, reopened=reopened, stage="preflight",
+                  cleanup_errors=[], samples=[])
+
+    def guard():
+        require(type(pid) is int and pid > 0 and read(app, "GetProcessID") == pid
+                and read(app, "Visible") is False and read(app, "GetDocumentCount") == 1,
+                "expected one hidden owned document")
+        require(Path(read(doc, "GetPathName")).resolve(strict=True) == path
+                and Path(read(read(app, "ActiveDoc"), "GetPathName")).resolve(strict=True) == path
+                and read(doc, "GetType") == 1 and read(doc, "IsOpenedReadOnly") is reopened
+                and read(doc, "IsOpenedViewOnly") is False, "unexpected document or open mode")
+        require(read(read(doc, "SketchManager"), "ActiveSketch") is None
+                and read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 0, "not idle")
+        return state(doc)
+
+    try:
+        path = Path(copy).resolve(strict=True)
+        require(type(reopened) is bool and path.suffix.lower() == ".sldprt", "invalid phase or copy")
+        initial = result["state_before"] = guard()
+        require(initial[0] == configuration and type(initial[1]) is int and initial[2] is (not reopened)
+                and (reopened or initial[1] == reference["stamp"]), "unexpected phase state")
+        result["stage"] = "diagnose"
+        reply = diagnose_active_windows_document(app=app, document=doc, parametric=True)
+        result["diagnostics"] = reply.get("diagnostics")
+        require(reply["ok"] and reply["diagnostics"]["healthy"] and not reply["diagnostics"]["truncated"]
+                and reply["needs_rebuild"] == 0, "unhealthy or incomplete extended ring")
+        frame = reply["parametric"]
+        require(frame["scope"] == "tree_end" and frame["update_stamp"] == initial[1]
+                and frame["configuration"] == configuration, "unexpected tree state")
+        result["stage"] = "guide"
+        data = dict(sketch=sketch, segment_id=reference["curve"]["segment_id"], parameter_range=[-.01, 1.])
+        result["observation"] = _observe(app, doc, frame, data, True)
+        _check_reference(reference, result["observation"])
+        require(guard() == initial, "state changed during guide observation")
+        result["stage"] = "pattern"
+        _pattern_samples(doc, result["samples"])
+        result["stage"] = "final-state"
+    except Exception as exc:
+        result["error"] = dict(type=type(exc).__name__, message=str(exc))
+    if "state_before" in result:
+        try:
+            result["state_after"] = guard()
+            require(result["state_after"] == result["state_before"], "document changed during inspection")
+        except Exception as exc:
+            result["cleanup_errors"].append(str(exc))
+            result.setdefault("error", dict(type=type(exc).__name__, message=str(exc)))
+    if "error" not in result:
+        result.update(ok=True, stage="complete")
+    return result
