@@ -1,8 +1,10 @@
 # SWCLI 进度与交接
 
-[协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
+[协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
 ## v0.5.0 之后 · 批量建模与核验
+
+本批合入 `01592e53`，对应[主线普通 CI #1254](https://github.com/YJBeetle/SWCLI/actions/runs/50672755280) 和[完整 CI #1255](https://github.com/YJBeetle/SWCLI/actions/runs/50672777985)。
 
 以下内容属于开发版。安装包和开发版分别见[发布记录](verification/scope-050.md)与[操作清单](operations.zh-CN.md)。本批从 209 项增加到 211 项，新增 `sketch.loops` 和 `feature.extrude-profile`。后续工作见[建模路线图](modeling-roadmap.zh-CN.md#当前进度)。
 

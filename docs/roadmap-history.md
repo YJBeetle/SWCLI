@@ -2,6 +2,50 @@
 
 This preserves earlier planning language and evidence boundaries. For current priorities see [the roadmap](roadmap.md).
 
+## 建模里程碑与验收索引
+
+回到[当前建模路线](modeling-roadmap.zh-CN.md)或[产品路线](roadmap.md)。下表按版本整理。专项结果仅适用于记录中的客户端、样件和环境。
+
+| 阶段 | 交付与证据 |
+| --- | --- |
+| v0.3.x | [命令行更新](cli-update.md)、[v0.3.2 能力盘点](releases/v0.3.2.md)、[零件到装配与工程图的回归](verification/assembly-batch.md) |
+| v0.4.0 | [前两批核心场景核对表](verification/scope-040.md)、[已有模型参数编辑](verification/parametric-edits.md)、[临时实体与体积差异](verification/volume-diff.md) |
+| v0.5.0 | [版本范围与跨客户端核验](verification/scope-050.md)、[装配扫描](verification/assembly-motion.md)、[切除终止面](design/cut-end.md) |
+| v0.5.0 后续开发 | [开发版交接](status.md)、[多外环草图](verification/disjoint-loops.md)、[选区拉伸](verification/profile-extrusion.md)、[分区孔径联动](verification/mixed-contours.md#自动选中与改选保护)、[三截面放样核验](verification/parametric-diagnostics.md#三截面与双实体实测) |
+
+如需核对早期失败、补证、实测数值和当时的计划，可查阅整理前的[建模路线全文](https://github.com/YJBeetle/SWCLI/blob/01592e5321eebc1594b730948e241bfc63e37b08/docs/modeling-roadmap.zh-CN.md)和[产品路线全文](https://github.com/YJBeetle/SWCLI/blob/01592e5321eebc1594b730948e241bfc63e37b08/docs/roadmap.md)。两份快照固定在 `01592e53`，其中的待办以当前路线为准。
+
+## Tooling available by v0.5.0
+
+- CLI and MCP share explicit daemon lifecycle management without implicit startup.
+- MCP exposes short tool names, schema discovery, bounded image/file attachments
+  and optional workspace upload/download tools.
+- Windows tray supports status, protected shutdown and hiding the icon; Wine
+  defaults to no tray. Background startup and status probes avoid consoles.
+- Certificate-verified TLS and token-file authentication protect daemon transport.
+  Workspace transfers use bounded chunks, hashes, atomic publication and explicit
+  overwrite/resume. Shared tokens are not multi-user authorization.
+- The typed Python SDK, published in 0.2.4, is generated from operation schemas
+  and preserves sessions, leases, CAS, native refusals and uncertain outcomes.
+- Native Windows tag CI gates publication of original packages. DockerSW/MacSW
+  validate their own delivery independently.
+
+### GLB part export investigation
+
+Use the native SOLIDWORKS GLB exporter and retain content validation. GLB
+acceptance covers assembly fixtures. In one SOLIDWORKS 2025 SP5 cylinder
+reproduction, both the installed CLI and the SOLIDWORKS Save As dialog produced
+a GLB declaring a 9,360-byte buffer with an empty BIN chunk. Content validation
+rejects the incomplete file and preserves any existing destination. Revisit
+part coverage when native SOLIDWORKS produces a valid part GLB.
+
+Keep `.gltf` plus its external `.bin` as a fallback design option. For one
+reproduced part, the external buffer contained the full mesh and repacking it
+into a GLB preserved the geometry and imported in Blender. The original glTF
+also needed its GBK-encoded buffer URI normalized to UTF-8. Adoption would
+require an explicit conversion path with verified buffer lengths, mesh data and
+materials. This option is deferred. The current series uses native GLB.
+
 # Product roadmap
 
 This is the project's execution roadmap, not a promise of release dates or
