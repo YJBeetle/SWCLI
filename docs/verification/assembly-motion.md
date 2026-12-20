@@ -1,6 +1,28 @@
 # 双圆柱装配的虚拟运动扫描
 
-仅供 Windows 宿主内部验证。复用 [X24](pose-eccentric.md) 移动前的装配和源零件，分别以 resolved、只读、未修改状态打开零件和装配，保持装配活动。两实例无配合，固定件和浮动件均引用同一半径 4 mm、高 10 mm 的圆柱。初始质心为 (0,0,0) 和 (0,0,30) mm。
+开发分支提供只读操作 `assembly.scan-cylinders`。复用 [X24](pose-eccentric.md) 移动前的装配和源零件，分别以 resolved、只读、未修改状态打开零件和装配，保持装配活动。两实例无配合，固定件和浮动件均引用同一半径 4 mm、高 10 mm 的圆柱。初始质心为 (0,0,0) 和 (0,0,30) mm。
+
+## 公开入口
+
+先以同一会话打开源零件，再打开移动前的装配。使用本次打开得到的两个文档 ID 和当前更新戳替换下例中的值。仅接受活动装配，组件名称必须为 `cylinder-1` 和 `cylinder-2`，不自动切换文档。两文档均须只读且无修改，不传租约。
+
+```sh
+swcli assembly scan-cylinders --document d-abc123 --if-update-stamp 144 --part-document d-def456 --part-update-stamp 132 --angles-deg '[126,127,165,198,199]' --transition-divisions 10 --json
+```
+
+```python
+report = client.assembly.scan_cylinders(
+    document_id=assembly_id, expected_update_stamp=assembly_stamp,
+    part_document_id=part_id, part_update_stamp=part_stamp,
+    angles_deg=[126., 127., 165., 198., 199.], transition_divisions=10,
+).require_result()
+if report["peak_index"] is not None:
+    print(report["samples"][report["peak_index"]])
+```
+
+MCP 使用 `execute`，操作名为 `assembly.scan-cylinders`。`document_id` 和 `expected_update_stamp` 放在请求上下文，另四个 SDK 参数放在 `parameters`。结果中的 `profile` 为 `x24-virtual-x-pivot-0-2-17-mm`。失败时不返回部分采样或交叠结论。
+
+## 宿主计算
 
 在拥有文档的工作线程调用 `windows_assembly_motion.scan_cylinders(app, document, part, angles_deg, stamp=..., part_stamp=...)`，传入打开时的两个更新戳。按请求顺序给出 1 至 361 个严格递增或递减的角度，范围 ±3600°。每个角度重新复制两个实体，用各自的组件矩阵放置，再绕经过 (0,2,17) mm 的装配正 X 向轴旋转浮动件副本。只向临时实体应用变换。用原生 CheckInterferenceBetweenTwoBodies 返回的交集实体体积求和。
 
@@ -23,7 +45,7 @@
 
 第三个独立进程以 0.1° 步长复核 126° 至 127°、198° 至 199° 两段，共 22 点。126.9° 未检出，127° 检出 0.000304506 mm³，198.9° 仍检出 0.0000064933 mm³，199° 未检出。三轮 CAD 与任务退出码均为 0。
 
-仅覆盖离散虚拟运动。零体积不能区分相切和分离，采样峰值和过渡区间不能代替连续极值及精确接触角。尚未开放 CLI、SDK、MCP，未验证真实配合驱动、传动件或最小间隙。
+仅覆盖离散虚拟运动。零体积不能区分相切和分离，采样峰值和过渡区间不能代替连续极值及精确接触角。未验证真实配合驱动、传动件或最小间隙。
 
 ## 三轮记录的离线回放
 
@@ -34,3 +56,7 @@
 在新的 SOLIDWORKS 进程内只给出 [126, 127, 165, 198, 199]°，设置 `transition_divisions=10`。宿主追加 18 点，23 个采样体积逐项与前三轮原始读数相等，进入和退出区间与正向回放一致。原组件姿态及文件摘要不变，关闭后打开文档数为零，CAD 和任务退出码均为 0。
 
 **漏检对照**。回放 126° 和 199° 两个点时均未检出交叠，自动加密不会触发。加入 165° 后检出 287.135797 mm³。另有合成窄区间测试。调用方仍需根据几何和角速度设置基础采样密度。
+
+## 公开操作验证范围
+
+SOLIDWORKS 2025 SP5 新进程通过 CLI 参数解析器和驻留工作线程的操作分派入口验证。故意传入比实际值大 1 的零件更新戳，操作拒绝且没有采样。使用当前戳后，5 个基础点及 18 个补点通过，装配戳保持 144，文件摘要未变，关闭后文档数为 0，CAD 和任务均退出 0。此轮在进程内调用，未经过独立 CLI 子进程或网络传输。另用本地回环 TCP 服务回放原生成功回执。CLI 子进程、SDK 和 MCP stdio 分别发送一次相同的扫描参数与双文档上下文，读回完整结果逐项一致。回放不代表三入口分别连接真实 CAD 做过端到端验证。

@@ -1,4 +1,4 @@
-"""Internal X24 experiment. Rotate detached solids in assembly coordinates."""
+"""Read-only X24 overlap scan. Rotate detached solids in assembly coordinates."""
 import math
 from pathlib import Path
 

@@ -1676,6 +1676,30 @@ def assembly_mates_suppress(context: OperationContext, values: Dict[str, Any]) -
 
 
 @_register_handler
+def assembly_scan_cylinders(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..assembly_motion_contract import OP, PROFILE
+    from ..hosts.windows_assembly_motion import scan_cylinders
+    from ..hosts.windows import _error
+
+    try:
+        part = context.documents.resolve(values["part_document_id"], session_id=context.session_id)
+        divisions = values.get("transition_divisions", 1)
+        report = scan_cylinders(context.app, context.entry.document, part.document, values["angles_deg"],
+                                stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
+                                transition_divisions=divisions)
+        result = dict(values, action=OP, ok=True, profile=PROFILE, transition_divisions=divisions,
+                      assembly_update_stamp=context.expected_update_stamp, **report)
+        descriptor = context.documents.describe(context.entry, session_id=context.session_id)
+        if (descriptor["update_stamp"] != context.expected_update_stamp or descriptor["modified"]
+                or not descriptor["active"] or descriptor["type"] != 2):
+            raise ValueError("assembly changed during scan finalization")
+    except Exception as exc:
+        return dict(action=OP, ok=False, error=_error(exc), session_id=context.session_id)
+    return _with_document(result, context.documents, context.entry, session_id=context.session_id,
+                          descriptor=descriptor)
+
+
+@_register_handler
 def entity_volume_diff(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_volume_diff import compare
 

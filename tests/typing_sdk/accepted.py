@@ -23,6 +23,9 @@ def workflows(client: Client) -> FileReceipt:
     client.entity.closest_points(points_mm=[[1., 2., 3.]], document_id="d-ab12cd").require_result()["samples"]
     client.entity.closest_points(points_mm=[[1., 2., 3.]], document_id="d-ab12cd", expected_update_stamp=12,
                                  face_ids=["e-abc123"], normals=True).require_result()["samples"][0]["outward_normal"]
+    client.assembly.scan_cylinders(document_id="d-ab12cd", expected_update_stamp=12,
+        part_document_id="d-654321", part_update_stamp=13, angles_deg=[126., 127., 165.], transition_divisions=10
+    ).require_result()["hit_runs"][0]["entry_deg"]
     client.entity.volume_diff(document_id="d-ab12cd", expected_update_stamp=12,
         other_document_id="d-654321", other_update_stamp=13, translation_mm=[0., 0., 1.]
     ).require_result()["intersections"][0]["centroid_mm"]

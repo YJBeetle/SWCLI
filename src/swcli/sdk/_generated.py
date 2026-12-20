@@ -431,6 +431,17 @@ class AssemblyOperations:
         return cast("Response[models.AssemblyReferenceCompareResult]", self._client._execute('assembly.reference-compare', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
+    def scan_cylinders(self, *, part_document_id: str, part_update_stamp: int, angles_deg: List[float], transition_divisions: Union[int, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.AssemblyScanCylindersResult]:
+        """assembly.scan-cylinders; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['part_document_id'] = part_document_id
+        parameters['part_update_stamp'] = part_update_stamp
+        parameters['angles_deg'] = angles_deg
+        if transition_divisions is not UNSET:
+            parameters['transition_divisions'] = transition_divisions
+        return cast("Response[models.AssemblyScanCylindersResult]", self._client._execute('assembly.scan-cylinders', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
 class DaemonOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client

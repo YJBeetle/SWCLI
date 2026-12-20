@@ -1453,6 +1453,15 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(component_parser)
     component_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    scan = assembly_commands.add_parser(
+        "scan-cylinders", help="sample virtual overlap for the read-only X24 cylinder pair, not clearance")
+    add_document_selector(scan, require_id=True, require_stamp=True)
+    scan.add_argument("--part-document", dest="part_document_id", required=True)
+    scan.add_argument("--part-update-stamp", type=int, required=True)
+    scan.add_argument("--angles-deg", type=_strict_json, required=True, help="monotonic JSON list about +X at [0,2,17] mm")
+    scan.add_argument("--transition-divisions", type=int, help="1..32 divisions per observed transition")
+    scan.add_argument("--json", action="store_true", dest="as_json")
+
     assembly_reference_snapshot = assembly_commands.add_parser(
         "reference-snapshot", help="capture a complete read-only same-source assembly reference")
     assembly_reference_snapshot.add_argument(
@@ -2531,6 +2540,10 @@ def _typed_operation(
             args.lease_id,
         )
     if args.command == "assembly":
+        if args.assembly_command == "scan-cylinders":
+            from .assembly_motion_contract import OP, PARAMETERS
+            parameters = {key: getattr(args, key) for key in PARAMETERS if getattr(args, key) is not None}
+            return OP, parameters, args.as_json, args.document_id, args.expected_update_stamp, None
         if args.assembly_command in ("reference-snapshot", "reference-compare"):
             parameters = {}
             if args.assembly_command == "reference-compare":
@@ -3075,6 +3088,13 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             print("Preview ID (private, single use):", payload["preview_id"])
     if payload["ok"] and payload["action"] == "document.apply-variables":
         print("Applied in memory. Verify the result before saving.")
+    if payload["ok"] and payload["action"] == "assembly.scan-cylinders":
+        print("Virtual samples:", len(payload["samples"]), "added:", payload["added_sample_count"])
+        print("Sampled overlap only. Zero volume does not prove clearance.")
+        for run in payload["hit_runs"]:
+            peak = payload["samples"][run["peak_index"]]
+            print("Entry/exit brackets (deg):", run["entry_deg"], run["exit_deg"],
+                  "peak (mm^3):", peak["overlap_mm3"], "at (deg):", peak["angle_deg"])
     if payload["ok"] and payload["action"] in assembly_pose.OPERATIONS:
         print("Component:", payload["target"], "update stamp:", payload["update_stamp"])
         print("Transform (translation in m):", json.dumps(payload["transform"]))

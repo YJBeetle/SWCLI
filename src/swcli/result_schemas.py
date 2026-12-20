@@ -2243,6 +2243,9 @@ _RESULT_FIELDS.update(multibody_reference_contracts.result_fields())
 _RESULT_FIELDS["entity.surfaces"] = multibody_reference_contracts.surface_fields()
 _RESULT_FIELDS["entity.closest-points"] = multibody_reference_contracts.closest_fields()
 _RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
+from . import assembly_motion_contract as motion_contract
+_RESULT_FIELDS[motion_contract.OP] = (motion_contract.FIELDS, ("document", *motion_contract.FIELDS))
+
 from . import volume_diff
 _PREVIEW_METRICS = ("added_mm3", "removed_mm3", "net_mm3", "intersection_mm3")
 _PREVIEW_FIELDS = {
@@ -4928,6 +4931,11 @@ def validate_operation_result(name: str, result: Any) -> None:
               or not isclose(result["added_mm3"] - result["removed_mm3"],
                              result["net_mm3"], abs_tol=1e-6)):
             raise OperationResultInvalid("incomplete variable preview")
+    if name == motion_contract.OP:
+        try:
+            motion_contract.validate_result(result)
+        except (KeyError, ValueError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid(name + ": " + str(exc)) from exc
     if name == volume_diff.OP and result["ok"]:
         try:
             volume_diff.validate_result(result)

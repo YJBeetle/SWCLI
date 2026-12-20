@@ -1539,6 +1539,15 @@ OPERATION_CATALOG.update({
     ),
 })
 
+from . import assembly_motion_contract as motion_contract
+OPERATION_CATALOG[motion_contract.OP] = _operation(
+    motion_contract.OP, motion_contract.PARAMETERS,
+    required=("part_document_id", "part_update_stamp", "angles_deg"),
+    document_id="required", expected_update_stamp="required",
+    description="Virtual X24 cylinder pair only. Both documents clean and read-only. Rotate a copy of cylinder-2 "
+                "about assembly +X through [0,2,17] mm. Sample overlap volumes, not clearance or mate motion.",
+)
+
 from . import volume_diff
 OPERATION_CATALOG[volume_diff.OP] = _operation(
     volume_diff.OP, {**volume_diff.PARAMETERS, **volume_diff.ROTATION}, required=tuple(volume_diff.PARAMETERS),
@@ -1994,6 +2003,8 @@ def validate_operation_request(
                 or type(expected_update_stamp) is not int or expected_update_stamp < 0
                 or type(lease_id) is not str or not fullmatch(r"l-[a-z0-9]{12}", lease_id)):
             raise ValueError("rectangle anchor requires explicit document, update stamp and lease")
+    if operation == motion_contract.OP:
+        motion_contract.validate_request(parameters, document_id, expected_update_stamp)
     if operation == volume_diff.OP:
         volume_diff.validate_rotation(parameters)
     if operation == volume_diff.OP and (document_id == parameters["other_document_id"]

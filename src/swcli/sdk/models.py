@@ -8065,6 +8065,53 @@ class EntityClosestPointsResult(_EntityClosestPointsResultRequired, total=False)
     candidates: List[EntityClosestPointsResultCandidatesItem]
 
 
+class _AssemblyScanCylindersParametersRequired(TypedDict):
+    part_document_id: str
+    part_update_stamp: int
+    angles_deg: List[float]
+
+
+class AssemblyScanCylindersParameters(_AssemblyScanCylindersParametersRequired, total=False):
+    transition_divisions: int
+
+
+class AssemblyScanCylindersResultSamplesItem(TypedDict):
+    angle_deg: float
+    overlap_mm3: float
+    piece_count: int
+
+
+class AssemblyScanCylindersResultHitRunsItem(TypedDict):
+    first_index: int
+    last_index: int
+    peak_index: int
+    entry_deg: Union[List[float], None]
+    exit_deg: Union[List[float], None]
+
+
+class _AssemblyScanCylindersResultRequired(TypedDict):
+    ok: bool
+    action: Literal['assembly.scan-cylinders']
+
+
+class AssemblyScanCylindersResult(_AssemblyScanCylindersResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    part_document_id: str
+    part_update_stamp: int
+    angles_deg: List[float]
+    transition_divisions: int
+    profile: Literal['x24-virtual-x-pivot-0-2-17-mm']
+    assembly_update_stamp: int
+    samples: List[AssemblyScanCylindersResultSamplesItem]
+    hit_runs: List[AssemblyScanCylindersResultHitRunsItem]
+    first_hit_index: Union[int, None]
+    peak_index: Union[int, None]
+    added_sample_count: int
+
+
 class _EntityVolumeDiffParametersRequired(TypedDict):
     other_document_id: str
     other_update_stamp: int

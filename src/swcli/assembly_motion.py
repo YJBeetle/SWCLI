@@ -15,18 +15,8 @@ def scan(angles_deg, measure, *, volume_limit_mm3, transition_divisions=1):
     Empty intersections imply zero reported volume at a sample, with no claim
     about clearance, contact or the intervals between samples.
     """
-    if type(transition_divisions) is not int or not 1 <= transition_divisions <= 32:
-        raise ValueError("expected 1 to 32 divisions per transition")
     if not _positive(volume_limit_mm3):
         raise ValueError("expected a positive finite overlap volume limit")
-    if not isinstance(angles_deg, (list, tuple)) or not 1 <= len(angles_deg) <= 361:
-        raise ValueError("expected 1 to 361 angles")
-    angles = tuple(angles_deg)
-    if any(type(a) not in (float, int) or not -3600 <= a <= 3600 for a in angles):
-        raise ValueError("angle outside the supported range")
-    ascending = angles[-1] > angles[0]
-    if any(a == b or (a < b) != ascending for a, b in zip(angles, angles[1:])):
-        raise ValueError("expected strictly monotonic angles")
 
     def observe(angle):
         pieces = measure(angle)
@@ -40,6 +30,26 @@ def scan(angles_deg, measure, *, volume_limit_mm3, transition_divisions=1):
             raise ValueError("overlap exceeds the smaller solid volume")
         return dict(angle_deg=angle, overlap_mm3=total, piece_count=len(pieces))
 
+    return _collect(angles_deg, transition_divisions, observe)
+
+
+def validate_grid(angles_deg, transition_divisions):
+    if type(transition_divisions) is not int or not 1 <= transition_divisions <= 32:
+        raise ValueError("expected 1 to 32 divisions per transition")
+    if not isinstance(angles_deg, (list, tuple)) or not 1 <= len(angles_deg) <= 361:
+        raise ValueError("expected 1 to 361 angles")
+    angles = tuple(angles_deg)
+    if any(type(a) not in (float, int) or not -3600 <= a <= 3600 for a in angles):
+        raise ValueError("angle outside the supported range")
+    ascending = angles[-1] > angles[0]
+    if any(a == b or (a < b) != ascending for a, b in zip(angles, angles[1:])):
+        raise ValueError("expected strictly monotonic angles")
+
+    return angles, ascending
+
+
+def _collect(angles_deg, transition_divisions, observe):
+    angles, ascending = validate_grid(angles_deg, transition_divisions)
     base = [observe(angle) for angle in angles]
     extra = []
     if transition_divisions > 1:
