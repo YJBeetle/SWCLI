@@ -379,6 +379,14 @@ Windows 宿主测量前后对照件更新戳为 265，切槽后的工作件为 2
 
 两次 CAD 和计划任务均自然退出 0。重开前后文件摘要一致，读取期间保存件更新戳保持 269，未被修改。用 `python scripts/ci/check_split_reopen.py <证据目录>` 核对两份本地原始记录及传递的引用清单。本轮覆盖宿主操作，未重跑三个客户端。
 
+### 压缩切槽后的面合并
+
+在 76d3bf0b 上复制上一轮保存的切槽件，分别打开只读对照和可写副本。在可写副本上重新捕获两个共面区域及槽底的引用。仅制样脚本调用原生 `SetSuppression2` 压缩 P0B 配置中的切槽，重建并确认压缩状态。此操作未开放为通用特征压缩命令。
+
+- 由十面变为六面。两个共面区域的旧引用返回 `PersistentReferenceTopologyChanged`。槽底引用返回 `PersistentReferenceNativeState`，原生状态码 1。三次均无面映射。
+- 与只读对照双向比较，原先两个区域对应同一个面。槽底采样点到该面为 1 mm，超出 0.05 mm 匹配范围，计为未匹配。仅凭未匹配不能断定面已删除。本例另有压缩状态和完整面枚举作为依据。
+- 读操作期间两件更新戳保持 269 和 270。放弃副本修改，三份文件 SHA-256 一致，CAD 和任务自然退出 0。运行 `python scripts/ci/check_face_merge.py <证据目录>` 复核。
+
 ## 重建后找回指定面
 
 在已保存路径的单实体零件上，给 `entity reference-create` 和 `entity reference-resolve` 增加 `--include-face-map`。两次都要显式指定同一文档和各自的当前更新戳，目标必须为面。SDK 的 `client.entity.reference_create` 与 `reference_resolve` 以及 MCP 的 `execute` 使用 `include_face_map=true`。默认返回结构保持不变。
