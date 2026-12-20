@@ -10,6 +10,36 @@ PARAMETERS = {
     "other_document_id": DOC, "other_update_stamp": {"type": "integer", "minimum": 0},
     "translation_mm": {**XYZ, "items": {"type": "number", "minimum": -1e6, "maximum": 1e6}},
 }
+ROTATION = {
+    "rotation_axis": {**XYZ, "items": {"type": "number", "minimum": -1, "maximum": 1}},
+    "pivot_mm": PARAMETERS["translation_mm"],
+    "angle_deg": {"type": "number", "minimum": -360, "maximum": 360},
+}
+
+
+def validate_rotation(params):
+    keys = ROTATION.keys() & params.keys()
+    if keys and (keys != ROTATION.keys() or abs(math.hypot(*params["rotation_axis"]) - 1.) > 1e-10):
+        raise ValueError("supply a unit rotation axis, pivot in mm and angle in degrees together")
+
+
+def transform_point(params, point):
+    """Right-handed rotation about a part-model pivot, then translation."""
+    delta = params["translation_mm"]
+    if "rotation_axis" not in params:
+        return [x+d for x, d in zip(point, delta)]
+    axis, pivot = params["rotation_axis"], params["pivot_mm"]
+    angle = math.radians(params["angle_deg"])
+    c, s = math.cos(angle), math.sin(angle)
+    norm = math.hypot(*axis)
+    u = [x/norm for x in axis]
+    v = [x-p for x, p in zip(point, pivot)]
+    dot = sum(a*b for a, b in zip(u, v))
+    cross = (u[1]*v[2] - u[2]*v[1], u[2]*v[0] - u[0]*v[2], u[0]*v[1] - u[1]*v[0])
+    return [pivot[i] + c*v[i] + s*cross[i]
+            + (1-c)*dot*u[i] + delta[i] for i in range(3)]
+
+
 NONNEGATIVE = {"type": "number", "minimum": 0}
 MASS = {"centroid_mm": XYZ, "volume_mm3": NONNEGATIVE}
 INDEX = {"type": "integer", "minimum": 0, "maximum": MAX_BODIES - 1}
@@ -43,6 +73,7 @@ def totals(left, right, pieces):
 
 
 def validate_result(result):
+    validate_rotation(result)
     if result["document"]["document_id"] == result["other_document_id"]:
         raise ValueError("expected distinct documents")
     expected = totals(result["bodies"], result["translated_bodies"], result["intersections"])

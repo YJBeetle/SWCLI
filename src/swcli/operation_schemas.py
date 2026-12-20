@@ -1532,9 +1532,9 @@ OPERATION_CATALOG.update({
 
 from . import volume_diff
 OPERATION_CATALOG[volume_diff.OP] = _operation(
-    volume_diff.OP, volume_diff.PARAMETERS, required=tuple(volume_diff.PARAMETERS),
+    volume_diff.OP, {**volume_diff.PARAMETERS, **volume_diff.ROTATION}, required=tuple(volume_diff.PARAMETERS),
     document_id="required", expected_update_stamp="required",
-    description="Compare solid volumes in two open parts. Translate only copies of the second part by "
+    description="Compare solid volumes in two open parts. Optionally rotate copies of B about a unit axis and pivot, then translate by "
                 "XYZ mm. Includes hidden solids. Zero intersection does not prove clearance.",
 )
 
@@ -1979,6 +1979,8 @@ def validate_operation_request(
                 or type(expected_update_stamp) is not int or expected_update_stamp < 0
                 or type(lease_id) is not str or not fullmatch(r"l-[a-z0-9]{12}", lease_id)):
             raise ValueError("rectangle anchor requires explicit document, update stamp and lease")
+    if operation == volume_diff.OP:
+        volume_diff.validate_rotation(parameters)
     if operation == volume_diff.OP and (document_id == parameters["other_document_id"]
             or type(document_id) is not str or not fullmatch(r"d-[a-z0-9]{6}", document_id)
             or type(expected_update_stamp) is not int or expected_update_stamp < 0):

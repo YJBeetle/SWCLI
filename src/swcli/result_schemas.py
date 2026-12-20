@@ -2244,7 +2244,7 @@ _RESULT_FIELDS["entity.surfaces"] = multibody_reference_contracts.surface_fields
 _RESULT_FIELDS["entity.closest-points"] = multibody_reference_contracts.closest_fields()
 _RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
 from . import volume_diff
-_RESULT_FIELDS[volume_diff.OP] = (volume_diff.FIELDS, ("document", *volume_diff.FIELDS))
+_RESULT_FIELDS[volume_diff.OP] = ({**volume_diff.FIELDS, **volume_diff.ROTATION}, ("document", *volume_diff.FIELDS))
 from . import sample_comparison
 _RESULT_FIELDS[sample_comparison.OP] = (sample_comparison.FIELDS, ("document", *sample_comparison.FIELDS))
 

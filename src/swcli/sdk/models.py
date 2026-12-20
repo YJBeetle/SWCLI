@@ -8000,10 +8000,16 @@ class EntityClosestPointsResult(_EntityClosestPointsResultRequired, total=False)
     candidates: List[EntityClosestPointsResultCandidatesItem]
 
 
-class EntityVolumeDiffParameters(TypedDict):
+class _EntityVolumeDiffParametersRequired(TypedDict):
     other_document_id: str
     other_update_stamp: int
     translation_mm: List[float]
+
+
+class EntityVolumeDiffParameters(_EntityVolumeDiffParametersRequired, total=False):
+    rotation_axis: List[float]
+    pivot_mm: List[float]
+    angle_deg: float
 
 
 class EntityVolumeDiffResultBodiesItem(TypedDict):
@@ -8041,6 +8047,9 @@ class EntityVolumeDiffResult(_EntityVolumeDiffResultRequired, total=False):
     added_mm3: float
     removed_mm3: float
     net_mm3: float
+    rotation_axis: List[float]
+    pivot_mm: List[float]
+    angle_deg: float
 
 
 class EntityCompareSamplesParameters(TypedDict):

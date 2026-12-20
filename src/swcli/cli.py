@@ -1079,6 +1079,9 @@ def build_parser() -> argparse.ArgumentParser:
     volume_diff.add_argument("--other-document", dest="other_document_id", required=True)
     volume_diff.add_argument("--other-update-stamp", type=int, required=True)
     volume_diff.add_argument("--translation-mm", type=_strict_json, required=True, help="XYZ shift of second part")
+    volume_diff.add_argument("--rotation-axis", type=_strict_json, help="right-handed unit axis [x,y,z]")
+    volume_diff.add_argument("--pivot-mm", type=_strict_json, help="rotation center [x,y,z] before translation")
+    volume_diff.add_argument("--angle-deg", type=float, help="rotation angle in degrees")
     volume_diff.add_argument("--json", action="store_true", dest="as_json")
     compare_samples = entity_commands.add_parser(
         "compare-samples", help="compare sampled face regions of two aligned parts in both directions")
@@ -2218,8 +2221,10 @@ def _typed_operation(
         )
     if args.command == "entity":
         if args.entity_command == "volume-diff":
-            from .volume_diff import OP, PARAMETERS
-            return (OP, {key: getattr(args, key) for key in PARAMETERS}, args.as_json,
+            from .volume_diff import OP, PARAMETERS, ROTATION
+            params = {k: getattr(args, k) for k in PARAMETERS}
+            params.update({k: getattr(args, k) for k in ROTATION if getattr(args, k) is not None})
+            return (OP, params, args.as_json,
                     args.document_id, args.expected_update_stamp, None)
         if args.entity_command == "compare-samples":
             from .sample_comparison import OP, PARAMETERS

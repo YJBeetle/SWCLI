@@ -51,7 +51,7 @@ class VolumeDiffTests(MultibodyFixture):
         self.start_patch("windows_volume_diff._outputs",
                          side_effect=lambda: [SimpleNamespace(value=None) for _ in range(3)])
         self.start_patch("windows_volume_diff._dispatch", side_effect=lambda obj: obj)
-        self.start_patch("windows_volume_diff._translation", side_effect=lambda app, delta: delta)
+        self.start_patch("windows_volume_diff._transform", side_effect=lambda app, params: params["translation_mm"])
 
     def run_case(self, **kw):
         return self.call(OP, dict(self.params, **kw), expected_update_stamp=12)
@@ -127,10 +127,31 @@ class VolumeDiffTests(MultibodyFixture):
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(OP, bad)
 
+    def test_rotation_order_and_direction(self):
+        from swcli.volume_diff import transform_point
+        p = dict(rotation_axis=[0., 0., 1.], pivot_mm=[1., 2., 3.], angle_deg=90.,
+                 translation_mm=[2., 3., 4.])
+        for actual, expected in zip(transform_point(p, [4., 1., 1.]), [4., 8., 5.]):
+            self.assertAlmostEqual(actual, expected)
+        p.update(rotation_axis=[1., 0., 0.], angle_deg=-90.)
+        for actual, expected in zip(transform_point(p, [4., 1., 1.]), [6., 3., 8.]):
+            self.assertAlmostEqual(actual, expected)
+
+    def test_invalid_rotation(self):
+        p = dict(self.params, rotation_axis=[1., 0., 0.], pivot_mm=[0., 0., 0.], angle_deg=90.)
+        for field in ("rotation_axis", "pivot_mm", "angle_deg"):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, {k: v for k, v in p.items() if k != field}, **self.ctx)
+        for override in (dict(angle_deg=361.), dict(rotation_axis=[1, 1, 0]), dict(rotation_axis=[0, 0, 0])):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(p, **override), **self.ctx)
+
     def test_clients(self):
+        self.params.update(rotation_axis=[0., 0., 1.], pivot_mm=[0., 0., 0.], angle_deg=90.)
         args = ["entity", "volume-diff", "--document", self.entry.document_id, "--if-update-stamp", "12",
                 "--other-document", self.other.document_id, "--other-update-stamp", "12",
-                "--translation-mm", "[0,0,1]", "--json"]
+                "--translation-mm", "[0,0,1]", "--json",
+                "--rotation-axis", "[0,0,1]", "--angle-deg", "90", "--pivot-mm", "[0,0,0]"]
         self.assertEqual(_typed_operation(build_parser().parse_args(args)),
                          (OP, self.params, True, *self.ctx.values(), None))
         response = dict(api_version="swcli/v1", request_id="diff", duration_ms=5, success=True,

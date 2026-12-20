@@ -2,7 +2,8 @@
 import math
 from itertools import combinations
 
-from ..volume_diff import OP, totals
+from ..assembly_pose_profiles import rigid
+from ..volume_diff import OP, totals, transform_point
 from .native_trace import native_call
 from .windows import _com_value, _dispatch, _error
 from .windows_dimensions import _variant
@@ -21,21 +22,33 @@ def _mass(body, temporary):
     return dict(centroid_mm=[v*1000 for v in raw[:3]], volume_mm3=raw[3]*1e9)
 
 
-def _verify(actual, expected, delta=(0., 0., 0.)):
-    center = [v+d for v, d in zip(expected["centroid_mm"], delta)]
+def _verify(actual, expected, params=None):
+    center = expected["centroid_mm"]
+    if params is not None:
+        center = transform_point(params, center)
     if (not math.isclose(actual["volume_mm3"], expected["volume_mm3"], rel_tol=1e-9)
             or math.dist(actual["centroid_mm"], center) > 1e-6):
         raise ValueError("unexpected volume or center of mass")
 
 
-def _translation(app, delta):
+def _transform(app, params):
     utility = _com_value(app, "GetMathUtility")
     utility._FlagAsMethod("CreateTransform")
-    matrix = [1., 0., 0., 0., 1., 0., 0., 0., 1., *(v/1000 for v in delta), 1., 0., 0., 0.]
-    return utility.CreateTransform(_variant("double-array", matrix))
+    # SOLIDWORKS stores the images of the three basis vectors as rows.
+    origin = transform_point(params, [0., 0., 0.])
+    pure = dict(params, pivot_mm=[0., 0., 0.], translation_mm=[0., 0., 0.])
+    rotation = [v for i in range(3) for v in transform_point(pure, [int(j == i) for j in range(3)])]
+    matrix = [*rotation, *(v/1000 for v in origin), 1., 0., 0., 0.]
+    rigid(matrix)
+    transform = utility.CreateTransform(_variant("double-array", matrix))
+    actual = _com_value(transform, "ArrayData")
+    rigid(actual)
+    if max(abs(a-b) for a, b in zip(actual, matrix)) > 1e-10:
+        raise ValueError("native transform differs from requested motion")
+    return transform
 
 
-def _copies(census, masses, transform, delta):
+def _copies(census, masses, transform, params):
     bodies, results = [], []
     for row, mass in zip(census, masses):
         body = _com_value(row.body, "Copy")
@@ -46,7 +59,7 @@ def _copies(census, masses, transform, delta):
             if native_call("volume-diff", "ApplyTransform", lambda: body.ApplyTransform(transform)) is not True:
                 raise ValueError("temporary body transform failed")
             observed = _mass(body, True)
-            _verify(observed, mass, delta)
+            _verify(observed, mass, params)
         bodies.append(body)
         results.append(observed)
     return bodies, results
@@ -101,12 +114,12 @@ def compare(context, params):
         checks.append(check)
         right, target, other_masses, check = _source(app, other.document, params["other_update_stamp"])
         checks.append(check)
-        delta = params["translation_mm"]
-        transform = _translation(app, delta) if any(delta) else None
-        if any(delta) and transform is None:
+        moving = any(params["translation_mm"]) or bool(params.get("angle_deg"))
+        transform = _transform(app, params) if moving else None
+        if moving and transform is None:
             raise ValueError("missing translation")
         a, first = _copies(source, masses, None, None)
-        b, second = _copies(target, other_masses, transform, delta)
+        b, second = _copies(target, other_masses, transform, params)
         modeler = _com_value(app, "GetModeler")
         modeler._FlagAsMethod("CheckInterferenceBetweenTwoBodies")
         for group in (a, b):

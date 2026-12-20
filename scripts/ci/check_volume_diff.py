@@ -73,7 +73,27 @@ def verify(folder):
             require(math.dist(small["centroid_mm"], [0, 0, (3+z)/2]) < 1e-7
                     and abs(small["volume_mm3"]-60*(3-z)) < 1e-7, "box partition mismatch")
     require(len(set(ids.values())) == 3, "duplicate document")
-    print("Verified 4 box controls and 6 part comparisons including volume-neutral hole moves.")
+    rotated = read(folder, "volrot01", "d496d62b060b6ab728cb798c3b7a89531e56ad38a5bbd59335d62808d9e34115")
+    for name in names[:2]:
+        require(dict(title=name, stamp=299, final=299, dirty=False) in rotated
+                and dict(title=name, closed=PLATE, source=PLATE) in rotated, "rotated source changed")
+    cases = [
+        ([0, 0, 1], 90, [0, 0, 0], [0, 0, 0], 108, [0, 0, 1.5]),
+        ([0, 0, 1], 90, [1, 2, 0], [1, 0, 0], 72, [3, 0, 1.5]),
+        ([1, 0, 0], 90, [0, 0, 0], [0, 0, 0], 90, [0, -1.5, 1.5]),
+        ([0, 1, 0], -90, [0, 0, 0], [0, 0, 0], 54, [-1.5, 0, 1.5]),
+        ([1, 0, 0], -90, [0, 0, 0], [0, 0, 0], 90, [0, 1.5, 1.5]),
+    ]
+    results = [e["response"] for e in rotated if "response" in e]
+    require(len(results) == len(cases), "missing rotations")
+    for r, (axis, angle, pivot, delta, volume, center) in zip(results, cases):
+        validate_operation_result("entity.volume-diff", r)
+        piece, = r["intersections"]
+        require(r["ok"] and r["rotation_axis"] == axis and r["angle_deg"] == angle
+                and r["pivot_mm"] == pivot and r["translation_mm"] == delta
+                and abs(r["intersection_mm3"] - volume) < 1e-6
+                and math.dist(piece["centroid_mm"], center) < 1e-6, "incorrect rotated intersection")
+    print("Verified 4 box controls, 6 volume comparisons and 5 rotations.")
 
 
 if __name__ == "__main__":
