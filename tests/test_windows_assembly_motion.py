@@ -184,12 +184,14 @@ class MotionHostTests(TestCase):
                 motion.scan_solids(None, object(), object(), [0], **dict(args, **override))
 
     def test_solid_scan_counts_every_face_once_per_observation(self):
-        for count in (64, 65, 128, 129):
+        for count in (64, 65, 128, 129, 435, 463, 745, 762, 1001):
             with self.subTest(count=count):
                 error, bodies, identity, sample = self.solid_scan_at_limit(count)
                 if count > 128:
                     self.assertIsInstance(error, AssemblyTargetObservationError)
-                    self.assertIn("exceeds limit", str(error))
+                    self.assertIn(f"source face count exceeds limit (actual={count}, limit=128)", str(error))
+                    for body in bodies:
+                        body.GetFaces.assert_not_called()
                     sample.assert_not_called()
                 else:
                     self.assertIsNone(error)

@@ -76,6 +76,13 @@ class EntityObservationTests(unittest.TestCase):
         self.assertNotIn("face_count", result)
         return result
 
+    def test_count_limit_is_not_a_page_size(self):
+        self.body.GetFaceCount = lambda: 435
+        self.body.GetFaces = mock.Mock(spec=[], side_effect=AssertionError("unexpected enumeration"))
+        result = self.refused(max_faces=10)
+        self.assertIn("actual=435, limit=10", result["error"]["message"])
+        self.body.GetFaces.assert_not_called()
+
     def test_complete_read_is_bounded_hidden_body_inclusive_and_private(self):
         result, handles = self.read()
         self.assertTrue(result["ok"])

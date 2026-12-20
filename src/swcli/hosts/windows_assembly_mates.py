@@ -285,9 +285,15 @@ def _require_idle_edit(app, document):
     require(edit is None or read(edit, "IsRoot") is True, "component editing is in progress")
     selection, extension = read(document, "SelectionManager"), read(document, "Extension")
     require(selection is not None and extension is not None, "assembly edit state is unavailable")
-    require(integer(read(selection, "GetSelectedObjectCount2", -1), "selection count") == 0
-            and integer(read(extension, "NeedsRebuild2"), "needs rebuild") == 0,
-            "empty selection and fully rebuilt assembly required")
+    selected = integer(read(selection, "GetSelectedObjectCount2", -1), "selection count")
+    rebuild = integer(read(extension, "NeedsRebuild2"), "needs rebuild")
+    if selected or rebuild:
+        problems = []
+        if selected:
+            problems.append("empty selection required")
+        if rebuild:
+            problems.append("fully rebuilt assembly required")
+        require(False, ", ".join(problems) + f" (selection_count={selected}, needs_rebuild={rebuild})")
 
 
 @dataclass(frozen=True)

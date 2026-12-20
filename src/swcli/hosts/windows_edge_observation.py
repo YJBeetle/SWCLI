@@ -50,7 +50,7 @@ def observe_part_edges_with_handles(
         body = _single_body(document)
         count = _integer(_com_value(body, "GetEdgeCount"), "GetEdgeCount")
         if not 0 < count <= max_edges:
-            raise EntityObservationUnavailable("native edge count is empty or exceeds the observation limit")
+            raise EntityObservationUnavailable(f"complete edge census required (actual={count}, limit={max_edges}, minimum=1)")
         edges = _sequence(_com_value(body, "GetEdges"), "GetEdges")
         if len(edges) != count:
             raise EntityObservationUnavailable("native edge array does not match the complete edge count")

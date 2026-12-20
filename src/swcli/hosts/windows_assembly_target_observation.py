@@ -105,7 +105,8 @@ def document_state(document, *, configuration_reader=configuration):
 def require_clean_readonly(document, *, configuration_reader=configuration):
     state = document_state(document, configuration_reader=configuration_reader)
     require(state['modified'] is False and state['readonly'] is True and state['view_only'] is False,
-            'this proof requires clean readonly non-view-only documents', 'UnsupportedAssemblyTargetScope')
+            f"this proof requires clean readonly non-view-only documents (modified={state['modified']}, "
+            f"readonly={state['readonly']}, view_only={state['view_only']})", 'UnsupportedAssemblyTargetScope')
     require(value(value(document, 'SketchManager'), 'ActiveSketch') is None, 'finish sketch editing first')
     return state
 
@@ -228,6 +229,15 @@ class AssemblyTargetCensus:
     bindings: tuple
 
 
+def _bounded_faces(body, scope, limit):
+    count = integer(value(body, 'GetFaceCount'), scope + ' face count')
+    require(count > 0, scope + ' face census is empty')
+    require(count <= limit, f'{scope} face count exceeds limit (actual={count}, limit={limit})')
+    faces = sequence(value(body, 'GetFaces'), scope + ' faces', limit)
+    require(len(faces) == count, scope + ' face census incomplete')
+    return faces
+
+
 def _component_inputs(app, component, name, max_faces):
     require(value(component, 'Name2') == name, 'component name changed')
     require(value(component, 'IsVirtual') is False, 'virtual components unsupported')
@@ -243,8 +253,7 @@ def _component_inputs(app, component, name, max_faces):
     require(_saved_part(path) and path.casefold() == state['path'].casefold(), 'saved external component/source path differs')
     bodies = sequence(source.GetBodies2(0, False), 'source solid bodies', 1)
     require(len(bodies) == 1 and not sequence(source.GetBodies2(1, False), 'source surface bodies', 1), 'one solid and no surface bodies required')
-    faces = sequence(value(bodies[0], 'GetFaces'), 'source faces', max_faces)
-    require(0 < len(faces) == integer(value(bodies[0], 'GetFaceCount'), 'source face count'), 'source face census incomplete')
+    faces = _bounded_faces(bodies[0], 'source', max_faces)
     require(all(_same(app, value(face, 'GetBody'), bodies[0]) for face in faces), 'source face/body membership differs')
     import pythoncom
     from win32com.client import VARIANT
@@ -255,8 +264,8 @@ def _component_inputs(app, component, name, max_faces):
     require(len(component_bodies) == len(body_info) == 1 and type(body_info[0]) is int and body_info[0] == 1,
             'complete normal component solid required')
     body = component_bodies[0]
-    body_faces = sequence(value(body, 'GetFaces'), 'component faces', max_faces)
-    require(len(faces) == len(body_faces) == integer(value(body, 'GetFaceCount'), 'component face count'), 'component face census incomplete')
+    body_faces = _bounded_faces(body, 'component', max_faces)
+    require(len(faces) == len(body_faces), 'component face census incomplete')
     require(all(_same(app, value(face, 'GetBody'), body) for face in body_faces), 'component face/body membership differs')
     pose = transform(component)
     return dict(native=component, source=source, state=state, name=name, path=path, transform=pose, fixed=fixed, suppression=suppression,

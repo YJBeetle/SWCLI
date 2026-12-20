@@ -901,8 +901,9 @@ Take `ENTITY_ID` from `.entities[].entity_id`, not a face index/name or a geomet
 signature. List requires a complete single-solid part (including hidden solids),
 no surface bodies and 1–64 objects of the selected kind. Face results have
 `face_count`, edge results `edge_count`; one list never mixes kinds. `--max-faces`
-and `--max-edges` can lower their respective bounds; supplying the other kind's
-limit is invalid. Both commands default to faces, even when given an edge ID.
+and `--max-edges` lower the complete count limit. For example, `--max-faces 10`
+rejects a 12-face part without returning any faces. It does not request a page.
+Supplying the other kind's limit is invalid. Both commands default to faces, even when given an edge ID.
 The opaque `e-` ID does not encode its kind. Unsupported
 document/body/count cases fail without a partial list. Inspect returns `.entity`
 and verifies the complete bounded set, so it is not a constant-time lookup.

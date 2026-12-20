@@ -49,6 +49,13 @@ class EdgeObservationTests(unittest.TestCase):
         self.assertNotIn("edge_count", result)
         return result
 
+    def test_count_limit_is_not_a_page_size(self):
+        self.body.GetEdgeCount = lambda: 435
+        self.body.GetEdges = mock.Mock(spec=[], side_effect=AssertionError("unexpected enumeration"))
+        result = self.refused(max_edges=10)
+        self.assertIn("actual=435, limit=10", result["error"]["message"])
+        self.body.GetEdges.assert_not_called()
+
     def test_complete_bounded_read_preserves_private_bindings_and_hidden_body_scope(self):
         result, bindings = self.read()
         self.assertTrue(result["ok"])

@@ -49,10 +49,27 @@ def _unique_index(app, obj, candidates, label, *, bidirectional=False):
     return matches[0]
 
 
+def _counts(solids, kind, limit=MAX_MEMBERS):
+    name = f"Get{kind}Count"
+    counts = [_integer(_com_value(body, name), name) for body in solids]
+    for index, count in enumerate(counts):
+        if count < 1:
+            raise PersistentReferenceUnsupportedScope(f"{kind} census requires at least one member "
+                                                      f"(body_index={index}, actual={count})")
+    total = sum(counts)
+    if total > limit:
+        raise PersistentReferenceUnsupportedScope(
+            f"{kind} census exceeds total limit (actual={total}, limit={limit})")
+    return counts
+
+
 def _members(app, body, kind, remaining):
-    count = _integer(_com_value(body, f"Get{kind}Count"), f"Get{kind}Count")
-    if not 1 <= count <= remaining:
-        raise PersistentReferenceUnsupportedScope(f"{kind} census is empty or exceeds its bound")
+    """Assembly callers supply a limit, not a previously observed count."""
+    count, = _counts((body,), kind, remaining)
+    return _read_members(app, body, kind, count)
+
+
+def _read_members(app, body, kind, count):
     members = _sequence(_com_value(body, f"Get{kind}s"), f"Get{kind}s")
     if len(members) != count:
         raise PersistentReferenceTopologyChanged(f"incomplete native {kind} census")
@@ -83,14 +100,15 @@ def observe_census(app, document, *, faces_only=False):
     if not minimum <= len(solids) <= MAX_BODIES or sheets:
         raise PersistentReferenceUnsupportedScope(f"{minimum} to {MAX_BODIES} solids and no sheet bodies are required")
     census = []
-    faces_left = edges_left = MAX_MEMBERS
     for index, body in enumerate(solids):
         if any(_identical(app, body, previous) for previous in solids[:index]):
             raise PersistentReferenceTopologyChanged("repeated native solid body in the census")
-        faces = _members(app, body, "Face", faces_left)
-        edges = () if faces_only else _members(app, body, "Edge", edges_left)
-        faces_left -= len(faces)
-        edges_left -= len(edges)
+    # Reject oversized parts before fetching any arrays or comparing member identities.
+    face_counts = _counts(solids, "Face")
+    edge_counts = [] if faces_only else _counts(solids, "Edge")
+    for index, body in enumerate(solids):
+        faces = _read_members(app, body, "Face", face_counts[index])
+        edges = () if faces_only else _read_members(app, body, "Edge", edge_counts[index])
         census.append(BodyCensus(body, faces, edges))
     return census
 

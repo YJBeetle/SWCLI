@@ -159,6 +159,22 @@ class MultibodyReferenceTests(MultibodyFixture):
                 self.assert_rejected(self.call(SNAPSHOT), "PersistentReferenceTopologyChanged")
         self.resolution.assert_not_called()
 
+    def test_aggregate_overflow_precedes_any_member_enumeration(self):
+        a, b = self.bodies
+        a.GetFaces = mock.Mock(spec=[])
+        b.GetFaces = mock.Mock(spec=[])
+        for kind in ("Face", "Edge"):
+            with self.subTest(kind=kind):
+                setattr(a, "Get" + kind + "Count", lambda: 60)
+                setattr(b, "Get" + kind + "Count", lambda: 5)
+                result = self.call(SNAPSHOT)
+                self.assert_rejected(result, "PersistentReferenceUnsupportedScope")
+                self.assertIn(kind + " census exceeds total limit (actual=65, limit=64)", result["error"]["message"])
+                a.GetFaces.assert_not_called()
+                b.GetFaces.assert_not_called()
+                setattr(a, "Get" + kind + "Count", lambda: 2)
+                setattr(b, "Get" + kind + "Count", lambda: 2)
+
     def test_sheet_and_incomplete_scope_never_publish_a_snapshot(self):
         self.doc.GetBodies2.side_effect = lambda kind, visible: self.bodies if kind == 0 else (object(),)
         self.assert_rejected(self.call(SNAPSHOT), "PersistentReferenceUnsupportedScope")

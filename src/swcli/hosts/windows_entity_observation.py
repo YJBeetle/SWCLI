@@ -155,7 +155,7 @@ def observe_part_faces_with_handles(
         count = _integer(_com_value(body, "GetFaceCount"), "GetFaceCount")
         if not 0 < count <= max_faces:
             raise EntityObservationUnavailable(
-                "native face count is empty or exceeds the observation limit"
+                f"complete face census required (actual={count}, limit={max_faces}, minimum=1)"
             )
         faces = _sequence(_com_value(body, "GetFaces"), "GetFaces")
         if len(faces) != count:

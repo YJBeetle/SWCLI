@@ -326,6 +326,20 @@ class MateListTests(unittest.TestCase):
         self.f.components[0].GetMates.return_value = (self.returned[0][0],)
         self.expect_native_failure("count differs")
 
+    def test_selection_and_rebuild_refusals_report_both_native_values(self):
+        for selected, rebuild in ((1, 0), (0, 1), (2, 1)):
+            with self.subTest(selected=selected, rebuild=rebuild):
+                self.asm.SelectionManager.GetSelectedObjectCount2 = lambda _: selected
+                self.f.extension.NeedsRebuild2 = rebuild
+                with self.assertRaises(AssemblyTargetObservationError) as error:
+                    self.call()
+                message = str(error.exception)
+                self.assertIn(f"selection_count={selected}, needs_rebuild={rebuild}", message)
+                self.assertEqual("empty selection required" in message, bool(selected))
+                self.assertEqual("fully rebuilt assembly required" in message, bool(rebuild))
+                self.asm.Save3.assert_not_called()
+                self.asm.CreateMateData.assert_not_called()
+
     def test_false_readonly_and_unknown_tree_reject_before_component_reads(self):
         self.asm.IsOpenedReadOnly = False
         self.expect_native_failure("requires clean readonly")

@@ -1176,8 +1176,10 @@ def build_parser() -> argparse.ArgumentParser:
         "list", help="discover a complete entity kind without activation or model changes"
     )
     entity_limits = entity_list_parser.add_mutually_exclusive_group()
-    entity_limits.add_argument("--max-faces", type=int)
-    entity_limits.add_argument("--max-edges", type=int)
+    entity_limits.add_argument("--max-faces", type=int,
+                               help="complete face count limit (1-64), not a page size. Larger parts are rejected")
+    entity_limits.add_argument("--max-edges", type=int,
+                               help="complete edge count limit (1-64), not a page size. Larger parts are rejected")
     entity_inspect_parser = entity_commands.add_parser(
         "inspect", help="read an exact live entity; changed scope requires rediscovery"
     )
