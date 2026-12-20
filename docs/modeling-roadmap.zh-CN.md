@@ -6,7 +6,7 @@
 
 **当前重点是第三批，让一份计划串起建模、改参和重开核验。** 前两批已交付限定场景，仍有通用化工作。已安装版本以运行中的 daemon 公布的能力为准。
 
-v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[开发版清单](operations.zh-CN.md)新增 `entity.counts`、`sketch.loops` 和 `feature.extrude-profile`，共 212 项操作、200 个直接 CLI 命令。25 项通用、100 项限定、86 项只读，另有 1 项关闭写入。菜单支持度和实机通过数另计。
+v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[开发版清单](operations.zh-CN.md)新增 `assembly.scan-preflight`、`entity.counts`、`sketch.loops` 和 `feature.extrude-profile`，共 213 项操作、201 个直接 CLI 命令。25 项通用、100 项限定、87 项只读，另有 1 项关闭写入。菜单支持度和实机通过数另计。
 
 ## 第三批 · 让模型按计划生成并可核验
 
@@ -40,7 +40,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 ## 装配与几何核验
 
-零件可先用 [`entity.counts`](verification/entity-counts.md) 查看每个实体的面数和边数。[多实体引用](../src/swcli/multibody_reference_contracts.py)当前限制 64 个成员，[实体扫描](../src/swcli/hosts/windows_assembly_motion.py)输入面数上限为 128。现有[装配诊断](verification/assembly-motion.md#128-面边界)只报告已到达阶段的状态。下一步提供独立的装配只读预检，汇总选区数、重建状态、只读状态及各组件面数，并将全量上限与分页大小分开。评估从已有装配只取指定两件的临时实体，保持选区、姿态与文档不变。分别测量求交、局部查面和完整拓扑核对的耗时、内存与 COM 调用次数。用 64/65、128/129、463、762 和千面以上合成件对照。优化后仍需拒绝重复、缺面、错归属及更新戳变化。
+零件可先用 [`entity.counts`](verification/entity-counts.md) 查看每个实体的面数和边数。[多实体引用](../src/swcli/multibody_reference_contracts.py)当前限制 64 个成员，[实体扫描](../src/swcli/hosts/windows_assembly_motion.py)输入面数上限为 128。[装配预检](verification/assembly-motion.md#装配预检)可独立读取选区数、重建状态、只读状态及顶层实例的源件面数。下一步核对装配上下文中的实际面数，将全量上限与分页大小分开。评估从已有装配只取指定两件的临时实体，保持选区、姿态与文档不变。分别测量求交、局部查面和完整拓扑核对的耗时、内存与 COM 调用次数。用 64/65、128/129、463、762 和千面以上合成件对照。优化后仍需拒绝重复、缺面、错归属及更新戳变化。
 
 - [同心配合](verification/concentric-alignment.md)可读取同源两实例的对齐方向，反向写入仍未开放。下一步验证更多配合驱动的机构运动，区分真实求解和临时实体扫描。
 - 将[干涉面](verification/assembly-motion.md)追溯到源模型，区分同源实例、配置与两侧初相位。正反向采样时报告接触区间及不确定性，参数搜索由调用方决定。离散姿态无交叠不能证明区间内连续无碰撞。
