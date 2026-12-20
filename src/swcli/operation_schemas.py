@@ -1589,7 +1589,9 @@ OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
     document_id="required", expected_update_stamp="required",
     description="Sample overlap volumes of temporary copies of two unmated named solids (1 solid, up to 128 faces "
                 "per part). Open both distinct sources and assembly clean, resolved and read-only. part_document_id "
-                "binds fixed. Rotate moving copy about assembly axis and pivot in mm, optionally couple fixed by "
+                "binds fixed. For three components, name the unmeasured second floating instance of the moving "
+                "source in peer_component. Only the selected pair is scanned. "
+                "Rotate moving copy about assembly axis and pivot in mm, optionally couple fixed by "
                 "signed ratio or follower_schedule_deg (one absolute rotation per input angle, requires follower_axis "
                 "and follower_pivot_mm, excludes ratio, follower phase and refinement). moving_translation_mm shifts the moving copy after rotation by a constant XYZ "
                 "vector in assembly mm. Instead use moving_translation_schedule_mm for one XYZ shift per input angle "

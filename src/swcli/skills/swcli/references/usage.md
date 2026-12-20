@@ -363,6 +363,25 @@ Native ASM/DRW saving does not package references; keep them accessible on
 reopen. Check the running daemon's schemas instead of assuming a client version
 also upgrades a managed DockerSW/MacSW host.
 
+For a virtual motion check, open the saved fixed and moving parts and then
+their assembly resolved, read-only and clean in one session. Keep the assembly
+active. `assembly scan-solids` uses two distinct one-solid source documents,
+each with up to 128 faces. Bind all three document IDs and current stamps,
+and specify the exact fixed and moving instance names. The default accepts
+only two unmated components. If a third unmated component is another floating
+instance of the moving source and configuration, name it with
+`--peer-component`. The scan checks its placement and identity but excludes
+it from the calculation. Swap the two floating names in a second scan to
+measure the other pair.
+
+Use an assembly axis and pivot for rotation, or both local gear descriptions
+for a coupled scan. `--observe-distance` requests native point pairs. A positive
+witness records a sampled distance. An unknown distance must remain unknown.
+`--interference-details` adds intersection volumes and centroids.
+`--interference-faces` adds temporary face areas and sample points. No scan
+proves clearance between samples or solves mates. For real mate changes use
+the lease-bound `assembly mates` operations and verify the resulting pose.
+
 If `sketch.inspect` is advertised, use `swcli sketch inspect SKETCH_ID --json`
 to re-observe current native geometry, constraint code and absorption/owner
 state, even after the sketch becomes a feature's profile. This is read-only and

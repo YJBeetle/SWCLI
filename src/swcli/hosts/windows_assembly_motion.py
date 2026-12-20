@@ -125,14 +125,14 @@ def scan_solids(app, document, part, angles_deg, **options):
 def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving_part, moving_stamp,
                    fixed_component, moving_component, driver, follower, transition_divisions=1,
                    observe_gap=False, follower_offset_mm=0., adaptive_depth=0, observe_distance=False,
-                   interference_details=False, interference_faces=False):
+                   interference_details=False, interference_faces=False, peer_component=None):
     """Internal host entry. Driver is the moving component, follower the fixed one."""
     return _scan(app, document, part, angles_deg, cylinders=False, stamp=stamp, part_stamp=part_stamp,
                  moving_part=moving_part, moving_stamp=moving_stamp, fixed_component=fixed_component,
                  moving_component=moving_component, transition_divisions=transition_divisions,
                  gears=(driver, follower), observe_gap=observe_gap, observe_distance=observe_distance, follower_offset_mm=follower_offset_mm,
                  adaptive_depth=adaptive_depth, interference_details=interference_details,
-                 interference_faces=interference_faces)
+                 interference_faces=interference_faces, peer_component=peer_component)
 
 
 def scan_cylinders(app, document, part, angles_deg, **options):
@@ -145,7 +145,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
           gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None,
           observe_distance=False, moving_translation_schedule_mm=None, interference_details=False,
           interference_faces=False, peer_component=None):
-    """Sample a two-instance assembly without driving the mate solver."""
+    """Sample a named pair of copies without driving the mate solver."""
     require(type(interference_faces) is bool and (not interference_faces or interference_details),
             "face observations require interference details")
     require(type(interference_details) is bool and not (interference_details and cylinders),
@@ -296,10 +296,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
         if observe_gap:
             report["gap_observations"] = [observations[row["angle_deg"]] for row in report["samples"]]
         if named:
-            report["placements"] = [
-                dict(name=item.facts["name"], configuration=item.facts["state"]["configuration"],
-                     transform=list(item.facts["pose"]), reference_sha256=item.facts["reference_sha256"])
-                for item in pair]
+            report["placements"] = [windows_motion_peer.placement(item) for item in pair]
         if peer_component is not None:
             report["peer_placement"] = windows_motion_peer.placement(all_items[2])
         if gaps is not None:
@@ -307,7 +304,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
             report.update(gaps=ordered, min_gap_index=min(range(len(ordered)), key=lambda i: ordered[i]["gap_mm"]))
         return report
     finally:
-        late, late_censuses, late_all = instances()
+        _, late_censuses, late_all = instances()
         pose._check_refs(app, document, late_all, previous=refs)
         for old, current in zip(all_items, late_all):
             require(old.facts == current.facts and pose.mates.same(app, old.native, current.native),

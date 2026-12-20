@@ -68,7 +68,7 @@ DISTANCE_ROW["properties"].update(
 DISTANCE_RESULT = {"distance_observations": _array(DISTANCE_ROW, 1, 489)}
 SCHEDULE = "follower_schedule_deg"
 TRANSLATIONS = "moving_translation_schedule_mm"
-SOLID_OPTIONS = {"interference_faces": {"type": "boolean"},
+SOLID_OPTIONS = {"peer_component": NAME, "interference_faces": {"type": "boolean"},
                  "interference_details": {"type": "boolean"},
                  TRANSLATIONS: _array(MOTION["pivot_mm"], 1, 361),
                  SCHEDULE: PARAMETERS["angles_deg"], "observe_distance": {"type": "boolean"}, "moving_translation_mm": MOTION["pivot_mm"],
@@ -142,11 +142,12 @@ def motion_params(params):
 def selected_roles(params):
     if not ROLES.keys() & params.keys():
         return {}
-    names = [params.get(k) for k in ROLES]
-    if (any(not isinstance(n, str) or not n.strip() or n.strip() != n or not n.isprintable()
-            or "/" in n or "\\" in n for n in names) or names[0].casefold() == names[1].casefold()):
-        raise ValueError("specify two distinct top-level component names, fixed and moving")
-    return dict(zip(ROLES, names))
+    keys = (*ROLES, "peer_component") if "peer_component" in params else tuple(ROLES)
+    names = [params.get(k) for k in keys]
+    if (any(not isinstance(n, str) or len(n) > NAME["maxLength"] or not n.strip() or n.strip() != n or not n.isprintable()
+            or "/" in n or "\\" in n for n in names) or len({name.casefold() for name in names}) != len(names)):
+        raise ValueError("specify distinct top-level component names for every role")
+    return {key: params[key] for key in ROLES}
 
 
 def validate_schedule(schedule, angles):
@@ -295,7 +296,7 @@ def _validate_interference(row, requested, observe_faces):
 def validate_result(result):
     solids = result["action"] == SOLIDS
     if not result["ok"]:
-        if any(result.keys() & group.keys() for group in (
+        if "peer_placement" in result or any(result.keys() & group.keys() for group in (
                 SOLID_OPTIONS, DRIVER_ANGLES, SOLID_VOLUMES, FIELDS, OPTIONS, GAP_FIELDS,
                 PLACEMENTS, COUPLED, ADAPTIVE_RESULT)):
             raise ValueError("failed scan must not report samples or conclusions")
@@ -308,6 +309,15 @@ def validate_result(result):
     motion = motion_params(result)
     roles = selected_roles(result)
     poses = None
+    if ("peer_component" in result) != ("peer_placement" in result):
+        raise ValueError("incomplete third component observation")
+    if "peer_placement" in result:
+        peer = result["peer_placement"]
+        if (not solids or peer["name"] != result["peer_component"]
+                or peer["configuration"] != result["placements"][1]["configuration"]
+                or any(peer["reference_sha256"] == item["reference_sha256"] for item in result["placements"])):
+            raise ValueError("wrong third component, configuration or identity")
+        rigid(peer["transform"])
     if roles:
         placements = result["placements"]
         if ([item["name"] for item in placements] != list(roles.values())

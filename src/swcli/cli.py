@@ -1539,6 +1539,9 @@ def build_parser() -> argparse.ArgumentParser:
         scan.add_argument("--angles-deg", type=_scan_json, required=True, help="JSON angles, repeats and reversals require a schedule" if solids else "monotonic JSON list of scan angles")
         scan.add_argument("--fixed-component", required=solids, help="exact fixed instance name, requires --moving-component")
         scan.add_argument("--moving-component", required=solids, help="exact floating instance name, requires --fixed-component")
+        if solids:
+            scan.add_argument("--peer-component",
+                              help="third instance of the moving source to verify but exclude from this pair scan")
         scan.add_argument("--follower-axis", type=_scan_json, help="unit axis for the fixed copy in assembly coordinates")
         scan.add_argument("--follower-pivot-mm", type=_scan_json, help="point on follower axis in assembly mm")
         scan.add_argument("--follower-ratio", type=float, help="signed multiplier of input angle, e.g. -0.6666666666666666")
@@ -3236,6 +3239,8 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
     if payload["ok"] and payload["action"] in ("assembly.scan-cylinders", "assembly.scan-solids"):
         if "placements" in payload:
             print("Fixed:", payload["fixed_component"], "moving:", payload["moving_component"])
+        if "peer_placement" in payload:
+            print("Unmeasured peer:", payload["peer_placement"]["name"])
         if "driver_gear" in payload:
             print("Driver/follower teeth:", payload["driver_gear"]["teeth"], payload["follower_gear"]["teeth"])
             print("Follower assembly axis:", payload["follower_axis"], "pivot (mm):", payload["follower_pivot_mm"])

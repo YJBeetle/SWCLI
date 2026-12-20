@@ -7,7 +7,7 @@ from .windows_assembly_target_observation import integer, require, sequence
 
 def observe(app, document, fixed_source, moving_source, names, states, max_faces):
     require(len(names) == 3 and all(type(n) is str and n.strip() for n in names)
-            and len(set(names)) == 3, "three distinct component names required")
+            and len({n.casefold() for n in names}) == 3, "three distinct component names required")
     mates = pose.mates
     native = sequence(mates.read(document, "GetComponents", True), "top-level components", 3)
     require(len(native) == integer(mates.read(document, "GetComponentCount", True), "component count") == 3,
@@ -31,9 +31,12 @@ def observe(app, document, fixed_source, moving_source, names, states, max_faces
         require(not sequence(mates.read(item.native, "GetMates"), "component mates", 32),
                 "component has mates")
         pose.pose.profiles.rigid(facts["pose"])
-        inputs = pose._component_inputs(app, item.native, facts["name"], max_faces)
-        require(inputs["state"] == expected_state and mates.same(app, inputs["source"], expected),
-                "component body source differs")
+    # The caller enumerates both measured bodies for its census. Only the
+    # excluded instance needs an additional assembly-body check here.
+    third = ordered[2]
+    inputs = pose._component_inputs(app, third.native, third.facts["name"], max_faces)
+    require(inputs["state"] == states[2] and mates.same(app, inputs["source"], moving_source),
+            "peer body source differs")
     return ordered
 
 

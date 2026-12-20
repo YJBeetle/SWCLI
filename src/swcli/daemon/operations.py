@@ -1711,6 +1711,8 @@ def _motion_scan(context, values, operation, scanner):
         divisions = values.get("transition_divisions", 1)
         if operation == OP:
             separate["measure_gap"] = values.get("measure_gap", False)
+        if "peer_component" in values:
+            separate["peer_component"] = values["peer_component"]
         if values.get("interference_faces"):
             separate["interference_faces"] = True
         if values.get("interference_details"):
