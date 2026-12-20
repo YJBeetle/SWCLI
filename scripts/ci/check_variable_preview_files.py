@@ -19,7 +19,8 @@ def run(path, record):
 
     def observe(stage, state):
         identity = [item.hex() if isinstance(item, bytes) else item for item in state.identity]
-        record(stage=stage, identity=identity, changed=state.changed, written=state.written, size=state.size)
+        record(stage=stage, identity=identity, changed=state.changed, written=state.written, size=state.size,
+               attributes=state.attributes, links=state.links)
 
     with path.open("x+b") as stream:
         stream.write(payload)

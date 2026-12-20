@@ -14,7 +14,9 @@ from .windows_measurements import measure_part_windows
 from .windows_multibody_references import scoped_path
 from .windows_parametric import equations
 from .windows_parametric_edits import edit, require
-from .windows_variable_preview_files import Snapshot, capture, differences, discard_copy, version
+from .windows_variable_preview_files import (
+    Snapshot, capture, capture_after_copy_transition, differences, discard_copy, version,
+)
 from .windows_volume_diff import compare
 
 
@@ -50,6 +52,7 @@ def preview(context, data):
     root = copy = entry = original_file = copy_file = title = None
     writer_transition = "writer close unconfirmed"
     opening = False
+    can_discard = True
 
     def guard(count):
         require(read(app, "Visible") is False and read(app, "GetDocumentCount") == count,
@@ -88,11 +91,13 @@ def preview(context, data):
         # before accepting a stable post-close version for later deletion.
         candidate = capture(target, stage="copy after writer close")
         writer_transition = "writer flush->close " + differences(created, candidate.version)
-        require(candidate.version.identity == created.identity and candidate.digest == original_file.digest,
+        require(candidate.version.identity == created.identity and candidate.version.attributes == created.attributes
+                and candidate.version.links == created.links == 1 and candidate.digest == original_file.digest,
                 f"copy mismatch ({writer_transition})")
         copy_file = candidate
         capture(path, expected=original_file, stage="source after copy")
         guard(1)
+        capture(target, expected=copy_file, stage="copy before open")
         opening = True
         opened, copy = open_windows_document_with_handle(str(target), app=app, mode="resolved", read_only=False)
         require(copy is not None, "preview open failed")
@@ -101,6 +106,8 @@ def preview(context, data):
         mode = opened["open_mode"]
         require(opened["ok"] and mode["actual"] == "resolved" and mode["actual_read_only"] is False
                 and mode["view_only"] is False and read(copy, "GetSaveFlag") is False, "invalid copy mode")
+        copy_file = capture_after_copy_transition(target, expected=copy_file,
+                                                  stage=f"copy after open, {writer_transition}")
         scoped_path(copy, _state(app, copy)[0])
         require(_standalone(app, copy, target) == original, "equations differ on disk")
         entry = docs.register(copy)
@@ -132,8 +139,17 @@ def preview(context, data):
         result["error"] = dict(type=type(exc).__name__, message=str(exc))
     finally:
         if opening:
+            can_discard = False
             try:
                 require(copy is not None, "cannot confirm open outcome")
+                _owned(app, source, copy, target, title)
+                # A disk conflict prevents deletion even if closing SOLIDWORKS
+                # later restores the old metadata. Close only our own document.
+                before_close = None
+                try:
+                    before_close = capture(target, expected=copy_file, stage="copy before close")
+                except Exception as exc:
+                    errors.append(str(exc))
                 _owned(app, source, copy, target, title)
                 app.CloseDoc(title)
                 require(read(app, "GetDocumentCount") == 1 and _same(app, read(app, "ActiveDoc"), source),
@@ -141,9 +157,13 @@ def preview(context, data):
                 if entry is not None and entry.document_id != context.document_id:
                     docs.forget(entry.document_id)
                 opening = False
+                if before_close is not None:
+                    copy_file = capture_after_copy_transition(target, expected=before_close,
+                                                              stage=f"copy after close, {writer_transition}")
+                    can_discard = True
             except Exception as exc:
                 errors.append(str(exc))
-        if root is not None and not opening:
+        if root is not None and not opening and can_discard:
             try:
                 discard_copy(target, copy_file, stage=f"copy cleanup, {writer_transition}")
                 root.rmdir()

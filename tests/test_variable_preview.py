@@ -28,7 +28,7 @@ def replace_identical(path):
     replacement.replace(path)
 
 
-def windows_version(*, high=1, volume=9, created=1, changed=2, attributes=0):
+def windows_version(*, high=1, volume=9, created=1, changed=2, attributes=0x20):
     def query(stream, kind, info):
         if kind == 18:
             info.volume = volume
@@ -40,18 +40,19 @@ def windows_version(*, high=1, volume=9, created=1, changed=2, attributes=0):
             raise AssertionError("unexpected file information class")
 
     with mock.patch.object(files, "_file_info", side_effect=query):
-        return files._windows_version(None, 6)
+        return files._windows_version(None, 6, 1)
 
 
 class PreviewFileTests(unittest.TestCase):
     def test_windows_version_preserves_high_bits_and_file_generation(self):
         before = windows_version()
-        for change in (dict(high=2), dict(volume=8), dict(created=2), dict(changed=3)):
+        for change in (dict(high=2), dict(volume=8), dict(created=2), dict(changed=3), dict(attributes=0x22)):
             with self.subTest(change=change):
                 self.assertNotEqual(windows_version(**change), before)
 
     def test_unknown_or_reparse_windows_identity_is_rejected(self):
-        for change in (dict(high=0), dict(volume=0), dict(created=0), dict(changed=0), dict(attributes=0x0400)):
+        for change in (dict(high=0), dict(volume=0), dict(created=0), dict(changed=0),
+                       dict(attributes=0), dict(attributes=0x0400)):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "identity unavailable"):
                 windows_version(**change)
 
@@ -63,6 +64,40 @@ class PreviewFileTests(unittest.TestCase):
             with mock.patch.object(files, "version", side_effect=[original, replace(original, size=3)]):
                 with self.assertRaisesRegex(ValueError, "changed while reading"):
                     files.capture(path)
+
+    def test_copy_transition_never_accepts_other_changes_or_a_clock_reversal(self):
+        with TemporaryDirectory() as td:
+            path = Path(td) / "part.SLDPRT"
+            path.write_bytes(b"source")
+            before = replace(files.capture(path), version=windows_version())
+            advanced = windows_version(changed=4)
+            for other in (windows_version(changed=1), windows_version(changed=4, high=2),
+                          windows_version(changed=4, volume=8), windows_version(changed=4, created=5),
+                          replace(advanced, size=8), replace(advanced, attributes=0x22),
+                          replace(advanced, links=2), replace(advanced, written=9)):
+                with self.subTest(version=other), mock.patch.object(files, "version", return_value=other):
+                    with self.assertRaises(ValueError):
+                        files.capture_after_copy_transition(path, expected=before, stage="copy after open")
+
+    def test_copy_transition_rejects_an_unstable_read(self):
+        with TemporaryDirectory() as td:
+            path = Path(td) / "part.SLDPRT"
+            path.write_bytes(b"source")
+            before = replace(files.capture(path), version=windows_version())
+            with mock.patch.object(files, "version", side_effect=[windows_version(changed=3),
+                                                                   windows_version(changed=4)]):
+                with self.assertRaisesRegex(ValueError, "changed while reading"):
+                    files.capture_after_copy_transition(path, expected=before, stage="copy after close")
+
+    def test_even_metadata_only_change_blocks_final_deletion(self):
+        with TemporaryDirectory() as td:
+            path = Path(td) / "part.SLDPRT"
+            path.write_bytes(b"source")
+            before = replace(files.capture(path), version=windows_version())
+            with mock.patch.object(files, "version", return_value=windows_version(changed=3)):
+                with self.assertRaisesRegex(ValueError, "ChangeTime"):
+                    files.discard_copy(path, before)
+            self.assertEqual(path.read_bytes(), b"source")
 
 
 class PreviewTests(unittest.TestCase):
@@ -177,12 +212,8 @@ class PreviewTests(unittest.TestCase):
         self.assertTrue(result["source_unchanged"] and result["cleanup_errors"])
         self.assertEqual(next(self.root.glob("swcli-preview-*/*.SLDPRT")).read_bytes(), b"source")
 
-    def test_copy_metadata_change_records_exact_stages_but_still_refuses(self):
+    def with_copy_versions(self, initial, opened, closed, *, during_analysis=None):
         source = Path(self.part.GetPathName).stat()
-        initial = windows_version()
-        flushed = replace(initial, changed=1, written=1)
-        opened = windows_version(changed=4)
-        closed = windows_version(changed=5)
         real_version = files.version
 
         def observing(stream):
@@ -190,39 +221,66 @@ class PreviewTests(unittest.TestCase):
                 return real_version(stream)
             if self.app.CloseDoc.called:
                 return closed
+            if during_analysis is not None and self.diff.called:
+                return during_analysis
             return opened if self.opened.called else initial
-
-        with mock.patch.object(host, "version", return_value=flushed), \
-             mock.patch.object(files, "version", side_effect=observing):
-            result = host.preview(self.ctx, self.plan)
-        self.assertFalse(result["ok"] or result["discarded"] or result["copy_attempted"], result)
-        self.assertTrue(result["source_unchanged"])
-        self.assertIn("copy before edit", result["error"]["message"])
-        self.assertIn("ChangeTime=2->4", result["error"]["message"])
-        self.assertIn("writer flush->close", result["error"]["message"])
-        self.assertIn("LastWriteTime=1->3", result["error"]["message"])
-        self.assertIn("copy cleanup", result["cleanup_errors"][0])
-        self.assertIn("ChangeTime=2->5", result["cleanup_errors"][0])
-        self.edit.assert_not_called()
-
-    def test_copy_rewritten_with_same_bytes_while_open_is_preserved(self):
-        source = Path(self.part.GetPathName).stat()
-        initial = windows_version()
-        rewritten = replace(initial, changed=9, written=9)
-        real_version = files.version
-
-        def observing(stream):
-            if os.path.samestat(os.fstat(stream.fileno()), source):
-                return real_version(stream)
-            return rewritten if self.opened.called else initial
 
         with mock.patch.object(host, "version", return_value=initial), \
              mock.patch.object(files, "version", side_effect=observing):
-            result = host.preview(self.ctx, self.plan)
+            return host.preview(self.ctx, self.plan)
+
+    def test_copy_metadata_only_advance_at_open_and_close(self):
+        result = self.with_copy_versions(windows_version(changed=134422632152291960),
+                                         windows_version(changed=134422632153385692),
+                                         windows_version(changed=134422632153385693))
+        self.assertTrue(result["ok"] and result["discarded"] and result["source_unchanged"], result)
+        self.edit.assert_called_once()
+        self.assertEqual(list(self.root.iterdir()), [Path(self.part.GetPathName)])
+
+    def test_copy_change_after_open_is_strict_even_when_close_restores_it(self):
+        result = self.with_copy_versions(windows_version(), windows_version(changed=4), windows_version(changed=4),
+                                         during_analysis=windows_version(changed=5))
+        self.assertFalse(result["ok"] or result["discarded"] or result["copy_attempted"], result)
+        self.assertTrue(result["source_unchanged"])
+        self.assertIn("copy before edit", result["error"]["message"])
+        self.assertIn("ChangeTime=4->5", result["error"]["message"])
+        self.assertIn("copy before close", result["cleanup_errors"][0])
+        self.edit.assert_not_called()
+
+    def test_changed_copy_attributes_on_open_are_not_discarded(self):
+        changed = windows_version(changed=4, attributes=0x22)
+        result = self.with_copy_versions(windows_version(), changed, changed)
+        self.assertFalse(result["ok"] or result["discarded"] or result["copy_attempted"], result)
+        self.assertIn("FileAttributes", result["error"]["message"])
+        self.edit.assert_not_called()
+
+    def test_changed_copy_attributes_on_close_are_not_discarded(self):
+        result = self.with_copy_versions(windows_version(), windows_version(),
+                                         windows_version(changed=4, attributes=0x22))
+        self.assertFalse(result["ok"] or result["discarded"], result)
+        self.assertTrue(result["copy_attempted"])
+        self.assertIn("FileAttributes", result["cleanup_errors"][0])
+
+    def test_copy_rewritten_with_same_bytes_while_open_is_preserved(self):
+        rewritten = replace(windows_version(), changed=9, written=9)
+        result = self.with_copy_versions(windows_version(), rewritten, rewritten)
         self.assertFalse(result["ok"] or result["discarded"] or result["copy_attempted"])
         self.assertIn("LastWriteTime=3->9", result["error"]["message"])
         self.assertEqual(next(self.root.glob("swcli-preview-*/*.SLDPRT")).read_bytes(), b"source")
         self.edit.assert_not_called()
+
+    def test_copy_changed_during_close_with_unchanged_metadata_is_preserved(self):
+        close_doc = self.app.CloseDoc.side_effect
+
+        def change(title):
+            Path(self.app.ActiveDoc.GetPathName).write_bytes(b"alter!")
+            close_doc(title)
+
+        self.app.CloseDoc.side_effect = change
+        result = self.with_copy_versions(windows_version(), windows_version(), windows_version(changed=6))
+        self.assertFalse(result["ok"] or result["discarded"], result)
+        self.assertIn("file contents changed", result["cleanup_errors"][0])
+        self.assertEqual(next(self.root.glob("swcli-preview-*/*.SLDPRT")).read_bytes(), b"alter!")
 
     def test_unknown_temporary_file_identity_is_never_unlinked(self):
         original = files.version
