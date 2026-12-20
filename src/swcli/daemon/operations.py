@@ -1677,17 +1677,19 @@ def assembly_mates_suppress(context: OperationContext, values: Dict[str, Any]) -
 
 @_register_handler
 def assembly_scan_cylinders(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
-    from ..assembly_motion_contract import OP, PROFILE
+    from ..assembly_motion_contract import CUSTOM, OP, PROFILE, motion_params
     from ..hosts.windows_assembly_motion import scan_cylinders
     from ..hosts.windows import _error
 
     try:
         part = context.documents.resolve(values["part_document_id"], session_id=context.session_id)
+        motion = motion_params(values)
         divisions = values.get("transition_divisions", 1)
         report = scan_cylinders(context.app, context.entry.document, part.document, values["angles_deg"],
                                 stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
-                                transition_divisions=divisions)
-        result = dict(values, action=OP, ok=True, profile=PROFILE, transition_divisions=divisions,
+                                transition_divisions=divisions, **motion)
+        result = dict(values, action=OP, ok=True, profile=CUSTOM if motion else PROFILE,
+                      transition_divisions=divisions, **motion,
                       assembly_update_stamp=context.expected_update_stamp, **report)
         descriptor = context.documents.describe(context.entry, session_id=context.session_id)
         if (descriptor["update_stamp"] != context.expected_update_stamp or descriptor["modified"]

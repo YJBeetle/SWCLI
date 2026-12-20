@@ -1541,11 +1541,12 @@ OPERATION_CATALOG.update({
 
 from . import assembly_motion_contract as motion_contract
 OPERATION_CATALOG[motion_contract.OP] = _operation(
-    motion_contract.OP, motion_contract.PARAMETERS,
+    motion_contract.OP, {**motion_contract.PARAMETERS, **motion_contract.MOTION},
     required=("part_document_id", "part_update_stamp", "angles_deg"),
     document_id="required", expected_update_stamp="required",
     description="Virtual X24 cylinder pair only. Both documents clean and read-only. Rotate a copy of cylinder-2 "
-                "about assembly +X through [0,2,17] mm. Sample overlap volumes, not clearance or mate motion.",
+                "about an assembly unit axis and pivot in mm (default +X through [0,2,17]). Add phase_deg "
+                "to each angle. Sample overlap volumes, not clearance or mate motion.",
 )
 
 from . import volume_diff

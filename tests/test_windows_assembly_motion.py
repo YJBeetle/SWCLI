@@ -71,3 +71,12 @@ class MotionHostTests(TestCase):
         with mock.patch.object(motion.volume, '_intersections', side_effect=disturb):
             with self.assertRaisesRegex(ValueError, 'center of mass'):
                 self.sample(0)
+
+    def test_phase_is_applied_once_in_the_assembly_frame(self):
+        with mock.patch.object(motion.volume, '_transform', side_effect=lambda app, params: params), \
+             mock.patch.object(motion.volume, '_intersections', return_value=[]):
+            for angle, expected in ((-15, [0, 0, 30]), (165, [-4, 0, 4])):
+                motion._sample(None, None, self.census, motion.volume._mass(self.source, False),
+                               self.pair, angle, rotation_axis=[0, 1, 0], pivot_mm=[-2, 0, 17], phase_deg=15)
+                self.assertLess(math.dist(self.copies[-1].point, expected), 1e-10)
+        self.source.ApplyTransform.assert_not_called()

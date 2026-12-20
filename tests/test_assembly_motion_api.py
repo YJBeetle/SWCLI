@@ -74,9 +74,11 @@ class ScanApiTests(MultibodyFixture):
                 validate_operation_result(OP, bad)
 
     def test_clients(self):
+        self.params.update(rotation_axis=[0, 1, 0], pivot_mm=[-2, 0, 17], phase_deg=15)
         args = ["assembly", "scan-cylinders", "--document", self.assembly.document_id,
                 "--if-update-stamp", "12", "--part-document", self.entry.document_id,
-                "--part-update-stamp", "12", "--angles-deg", "[0,1,2]", "--transition-divisions", "2", "--json"]
+                "--part-update-stamp", "12", "--angles-deg", "[0,1,2]", "--transition-divisions", "2", "--json",
+                "--rotation-axis", "[0,1,0]", "--pivot-mm", "[-2,0,17]", "--phase-deg", "15"]
         self.assertEqual(_typed_operation(build_parser().parse_args(args)),
                          (OP, self.params, True, *self.ctx.values(), None))
         response = dict(api_version="swcli/v1", request_id="scan", duration_ms=1, success=True,
@@ -89,3 +91,28 @@ class ScanApiTests(MultibodyFixture):
         for transport in (sdk, mcp):
             self.assertEqual(transport.call_args.args, (OP, self.params))
             self.assertEqual(transport.call_args.kwargs["expected_update_stamp"], 12)
+
+    def test_axis_phase_and_defaults(self):
+        from swcli.assembly_motion_contract import CUSTOM
+        self.params.update(phase_deg=15)
+        result = self.run_scan()
+        self.assertEqual(result["profile"], CUSTOM)
+        self.assertEqual(result["rotation_axis"], [1, 0, 0])
+        self.assertEqual(result["pivot_mm"], [0, 2, 17])
+        self.assertEqual(self.host.call_args.kwargs["phase_deg"], 15)
+        for field in ("phase_deg", "rotation_axis", "pivot_mm"):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, {k: v for k, v in result.items() if k != field})
+        self.params.update(rotation_axis=[0, 1, 0], pivot_mm=[-2, 0, 17])
+        result = self.run_scan()
+        self.assertEqual(result["pivot_mm"], [-2, 0, 17])
+        self.assertEqual(self.host.call_args.kwargs["rotation_axis"], [0, 1, 0])
+
+    def test_reject_partial_axis_and_bad_values(self):
+        axis = dict(rotation_axis=[0, 1, 0], pivot_mm=[-2, 0, 17])
+        for invalid in (dict(rotation_axis=[0, 1, 0]), dict(pivot_mm=[-2, 0, 17]),
+                        dict(axis, rotation_axis=[0, 0, 0]), dict(axis, rotation_axis=[1, 1, 0]),
+                        dict(axis, pivot_mm=[1, 2, 1001]), dict(phase_deg=361),
+                        dict(phase_deg=True), dict(phase_deg=float("nan"))):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.params, **invalid), **self.ctx)

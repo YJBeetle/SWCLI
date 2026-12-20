@@ -21,11 +21,12 @@ def _placed(census, mass, component):
     return bodies[0], observations[0]
 
 
-def _sample(app, modeler, census, mass, pair, angle):
+def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0.),
+            pivot_mm=(0., 2., 17.), phase_deg=0.):
     fixed, anchor = _placed(census, mass, pair[0])
     moving, initial = _placed(census, mass, pair[1])
-    params = dict(rotation_axis=[1., 0., 0.], angle_deg=angle,
-                  pivot_mm=[0., 2., 17.], translation_mm=[0., 0., 0.])
+    params = dict(rotation_axis=rotation_axis, angle_deg=angle + phase_deg,
+                  pivot_mm=pivot_mm, translation_mm=[0., 0., 0.])
     rotation = volume._transform(app, params)
     moving._FlagAsMethod("ApplyTransform")
     require(native_call("assembly-motion", "ApplyTransform",
@@ -37,7 +38,8 @@ def _sample(app, modeler, census, mass, pair, angle):
     return [piece["volume_mm3"] for piece in pieces]
 
 
-def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transition_divisions=1):
+def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transition_divisions=1,
+                   rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0.):
     """Sample the unmoved two-instance fixture without driving the mate solver."""
     def state():
         pose.require_active_assembly(app, document)
@@ -67,7 +69,8 @@ def scan_cylinders(app, document, part, angles_deg, *, stamp, part_stamp, transi
 
     def measure(angle):
         require(state() == before, "motion input drift")
-        return _sample(app, modeler, census, mass, pair, angle)
+        return _sample(app, modeler, census, mass, pair, angle, rotation_axis=rotation_axis,
+                       pivot_mm=pivot_mm, phase_deg=phase_deg)
 
     try:
         return scan(angles_deg, measure, volume_limit_mm3=mass["volume_mm3"],

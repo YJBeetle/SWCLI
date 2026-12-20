@@ -8073,6 +8073,9 @@ class _AssemblyScanCylindersParametersRequired(TypedDict):
 
 class AssemblyScanCylindersParameters(_AssemblyScanCylindersParametersRequired, total=False):
     transition_divisions: int
+    rotation_axis: List[float]
+    pivot_mm: List[float]
+    phase_deg: float
 
 
 class AssemblyScanCylindersResultSamplesItem(TypedDict):
@@ -8103,13 +8106,16 @@ class AssemblyScanCylindersResult(_AssemblyScanCylindersResultRequired, total=Fa
     part_update_stamp: int
     angles_deg: List[float]
     transition_divisions: int
-    profile: Literal['x24-virtual-x-pivot-0-2-17-mm']
+    profile: Literal['x24-virtual-x-pivot-0-2-17-mm', 'x24-virtual-assembly-axis']
     assembly_update_stamp: int
     samples: List[AssemblyScanCylindersResultSamplesItem]
     hit_runs: List[AssemblyScanCylindersResultHitRunsItem]
     first_hit_index: Union[int, None]
     peak_index: Union[int, None]
     added_sample_count: int
+    rotation_axis: List[float]
+    pivot_mm: List[float]
+    phase_deg: float
 
 
 class _EntityVolumeDiffParametersRequired(TypedDict):

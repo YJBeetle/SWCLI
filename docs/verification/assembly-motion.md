@@ -20,11 +20,17 @@ if report["peak_index"] is not None:
     print(report["samples"][report["peak_index"]])
 ```
 
-MCP 使用 `execute`，操作名为 `assembly.scan-cylinders`。`document_id` 和 `expected_update_stamp` 放在请求上下文，另四个 SDK 参数放在 `parameters`。结果中的 `profile` 为 `x24-virtual-x-pivot-0-2-17-mm`。失败时不返回部分采样或交叠结论。
+MCP 使用 `execute`，操作名为 `assembly.scan-cylinders`。`document_id` 和 `expected_update_stamp` 放在请求上下文，其余 SDK 参数放在 `parameters`。未指定轴或相位时，结果中的 `profile` 为 `x24-virtual-x-pivot-0-2-17-mm`。失败时不返回部分采样或交叠结论。
+
+## 自定义轴和初相位
+
+`--rotation-axis` 和 `--pivot-mm` 必须成对提供，分别是装配坐标系中的单位方向向量和轴上一点（每个分量 ±1000 mm 以内）。默认绕经过 (0,2,17) mm 的正 X 轴旋转。可单独设置 `--phase-deg`（±360°，默认 0）。SDK 与 MCP 对应 `rotation_axis`、`pivot_mm`、`phase_deg`。只要提供其中任一选项，返回 `x24-virtual-assembly-axis` 和三项实际参数。每个副本相对原姿态按右手规则旋转“采样角度 + 初相位”。采样表、进入和退出区间始终使用未加相位的输入角度。
+
+例如在上例中改用 `--angles-deg '[111,112,150,165,183,184]' --rotation-axis '[0,1,0]' --pivot-mm '[-2,0,17]' --phase-deg 15`。这相当于将基准轴和轴心绕装配 Z 轴转 90°，再把扫描角度整体提前 15°。
 
 ## 宿主计算
 
-在拥有文档的工作线程调用 `windows_assembly_motion.scan_cylinders(app, document, part, angles_deg, stamp=..., part_stamp=...)`，传入打开时的两个更新戳。按请求顺序给出 1 至 361 个严格递增或递减的角度，范围 ±3600°。每个角度重新复制两个实体，用各自的组件矩阵放置，再绕经过 (0,2,17) mm 的装配正 X 向轴旋转浮动件副本。只向临时实体应用变换。用原生 CheckInterferenceBetweenTwoBodies 返回的交集实体体积求和。
+在拥有文档的工作线程调用 `windows_assembly_motion.scan_cylinders(app, document, part, angles_deg, stamp=..., part_stamp=...)`，传入打开时的两个更新戳。按请求顺序给出 1 至 361 个严格递增或递减的角度，范围 ±3600°。每个角度重新复制两个实体，用各自的组件矩阵放置，再绕指定轴旋转浮动件副本。只向临时实体应用变换。用原生 CheckInterferenceBetweenTwoBodies 返回的交集实体体积求和。
 
 输出每个角度的交叠体积（mm³）及交集块数。首次检出和最大交叠的索引从 0 开始，按输入顺序取首次，无交叠时均为空。任一点异常立即停止，最终复核活动文档、配置、更新戳、组件矩阵和原始持久引用、源实体和面身份、体积与质心。验证驱动另核关闭前无修改、关闭后文件摘要不变。
 
@@ -60,3 +66,7 @@ MCP 使用 `execute`，操作名为 `assembly.scan-cylinders`。`document_id` �
 ## 公开操作验证范围
 
 SOLIDWORKS 2025 SP5 新进程通过 CLI 参数解析器和驻留工作线程的操作分派入口验证。故意传入比实际值大 1 的零件更新戳，操作拒绝且没有采样。使用当前戳后，5 个基础点及 18 个补点通过，装配戳保持 144，文件摘要未变，关闭后文档数为 0，CAD 和任务均退出 0。此轮在进程内调用，未经过独立 CLI 子进程或网络传输。另用本地回环 TCP 服务回放原生成功回执。CLI 子进程、SDK 和 MCP stdio 分别发送一次相同的扫描参数与双文档上下文，读回完整结果逐项一致。回放不代表三入口分别连接真实 CAD 做过端到端验证。
+
+## 轴与相位对照
+
+Windows 的 CLI 解析和宿主操作分派实测上述 Y 轴示例。6 个基础点加 18 个补点，对应原始 X 轴读数的最大体积差为 9.47 × 10⁻⁸ mm³。进入区间 [111.9, 112]°，退出区间 [183.9, 184]°。150° 输入对应 165° 实际旋转，交叠体积为 287.135797 mm³。文件摘要不变，CAD 与任务退出 0。该对照只验证同一对圆柱的虚拟旋转。
