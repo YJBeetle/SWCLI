@@ -167,6 +167,7 @@ class ParametricEdits(unittest.TestCase):
                     ctx = SimpleNamespace(app=object(), documents=Mock(), operation=op,
                                           entry=entry, session_id="p0", **CTX)
                     ctx.documents.resolve.return_value = entry
+                    ctx.documents.active_lease.return_value = dict(lease_id=ctx.lease_id, session_id=ctx.session_id)
                     feature = dict(name="草图", kind="3DProfileFeature", index=0, rolled_back=True, suppressed=False)
                     row = dict(expression=CHANGE["expected"], value=16, global_variable=True, configuration_option=2)
                     start = dict(configuration="A", update_stamp=8, first_rolled_back_index=0,
@@ -325,6 +326,7 @@ class ParametricEdits(unittest.TestCase):
             ctx = SimpleNamespace(app=object(), documents=Mock(), operation=ROLLBACK,
                                   entry=entry, session_id="session", **CTX)
             ctx.documents.resolve.return_value = entry
+            ctx.documents.active_lease.return_value = dict(lease_id=ctx.lease_id, session_id=ctx.session_id)
             frame = dict(configuration="A", update_stamp=8, first_rolled_back_index=0,
                          features=[dict(name="草图", rolled_back=True)])
             issues = [{"name": "阵列", "code": 71, "severity": "error"}]
