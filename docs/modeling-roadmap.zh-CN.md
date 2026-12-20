@@ -112,6 +112,8 @@
 
 ### v0.5.0 · 完整装配运动分析
 
+[20/30 齿整周期](verification/gear-cycle.md) 已在公开 SDK 分段完成。后续优先在间隔内加密短暂干涉，并区分虚拟运动和配合求解。[圆盘双向比较](verification/stl-region-samples.md) 已覆盖真实导出 STL。基础建模并行推进，下一步将[十二次引导线](verification/guide-twelfth.md)的表达式与引用检查、[法兰倒角](verification/flange-chamfer-probe.md)的选边及几何检查移入受限公开操作。
+
 以完整装配运动分析为主要目标，复用 v0.4.0 的姿态、临时实体和几何复核能力。分开报告虚拟运动与真实配合求解，不能从单个静态位置推断整段运动无干涉。
 
 [偏心双实体](verification/assembly-motion.md#偏心双实体)已开放开发版 `assembly.scan-solids`。两份不同尺寸的单实体零件已在 Windows 实测正反扫描和初相位变化。只测 0° 和 360° 会漏掉 180° 的 108 mm³ 交叠。每件最多 128 面，128 面台阶件与 6 面长方体的三点扫描实测约 11.32 秒，仅报告离散交叠，不推断连续间隙。
