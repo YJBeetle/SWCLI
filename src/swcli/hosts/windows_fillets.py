@@ -212,7 +212,7 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
         if kind == "Chamfer":
             index = next(i for i, item in enumerate(live) if item is matches[0])
             hub = observed["edges"][index]["curve_kind"] == "circle"
-            if hub and len(live) in (2, 4):
+            if hub and len(live) in (2, 3, 4, 5):
                 from .windows_cylinder_chamfer import verify_cylinder
                 _check(size_mm == 2, "cylinder rim requires equal 2 mm distances")
                 stock = verify_cylinder(app, document, observed["edges"], live, selected=index)
@@ -299,7 +299,8 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
             verify_cylinder(app, document, post["edges"], post_handles, stock=stock)
             _check(math.isclose(after_volume, after_expected, rel_tol=0, abs_tol=1e-5),
                    "cylinder chamfer volume differs")
-            verification.update(target=cylinder_chamfer.TARGET, outer_radius_mm=stock[2],
+            verification.update(target=cylinder_chamfer.SECOND_TARGET if stock[5] else cylinder_chamfer.TARGET,
+                                outer_radius_mm=stock[2],
                                 bore_radius_mm=stock[3], length_mm=stock[4])
         elif hub:
             post, post_handles = observe_part_edges_with_handles(app, document)

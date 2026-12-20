@@ -2314,7 +2314,7 @@ def _edge_feature_fields(size_field, shape_fields):
 
 _RESULT_FIELDS["feature.fillet"] = _edge_feature_fields("radius_mm", {"profile": {"const": "circular"}})
 _RESULT_FIELDS["feature.chamfer"] = _edge_feature_fields("distance_mm", {
-    "target": {"enum": [hub_chamfer.TARGET, cylinder_chamfer.TARGET]},
+    "target": {"enum": [hub_chamfer.TARGET, cylinder_chamfer.TARGET, cylinder_chamfer.SECOND_TARGET]},
     "outer_radius_mm": {"type": "number", "exclusiveMinimum": 2},
     "bore_radius_mm": {"type": "number", "minimum": 0},
     "length_mm": {"type": "number", "exclusiveMinimum": 2},
@@ -4885,7 +4885,8 @@ def validate_operation_result(name: str, result: Any) -> None:
         symmetric = distance == 2
         other_measure = proof["second_distance_mm"] if symmetric else proof["angle_deg"]
         hub = proof.get("target") == hub_chamfer.TARGET
-        cylinder = proof.get("target") == cylinder_chamfer.TARGET
+        second = proof.get("target") == cylinder_chamfer.SECOND_TARGET
+        cylinder = second or proof.get("target") == cylinder_chamfer.TARGET
         dimensions = ("outer_radius_mm", "bore_radius_mm", "length_mm")
         if any((key in proof) != cylinder for key in dimensions):
             raise OperationResultInvalid("feature.chamfer: inconsistent cylinder evidence")
@@ -4895,7 +4896,7 @@ def validate_operation_result(name: str, result: Any) -> None:
         after = result["before_volume_mm3"] - hub_chamfer.REMOVAL_MM3 if hub else before - 5*distance**2
         if cylinder:
             try:
-                before, after = cylinder_chamfer.volumes(*(proof[key] for key in dimensions))
+                before, after = cylinder_chamfer.volumes(*(proof[key] for key in dimensions), opposite=second)
             except (ValueError, OverflowError) as exc:
                 raise OperationResultInvalid("feature.chamfer: invalid cylinder dimensions") from exc
         if (not isclose(proof["distance_mm"], distance, rel_tol=0, abs_tol=1e-9)

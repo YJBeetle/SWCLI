@@ -33,6 +33,19 @@ def stage(folder, name, sha):
     return pid, results, events
 
 
+def check_cone(faces, hits, x, y, r, z, sign):
+    cone, = [f for f in faces["entities"] if f["surface_kind"] == "cone"
+              and math.dist(f["surface_geometry"]["cone"]["axis_direction"], [0, 0, sign]) < 1e-9]
+    g = cone["surface_geometry"]["cone"]
+    require(math.dist(g["axis_direction"], [0, 0, sign]) < 1e-9
+            and abs(g["half_angle_rad"]-math.pi/4) < 1e-9, "cone")
+    points = [[x+(r-t)*a, y+(r-t)*d, z-sign*(2-t)] for t in (.25, 1, 1.75)
+              for a, d in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+    require([c["face_id"] for c in hits["candidates"]] == [cone["entity_id"]]
+            and [s["input_mm"] for s in hits["samples"]] == points
+            and all(math.dist(s["point_mm"], s["input_mm"]) < 1e-6 for s in hits["samples"]), "samples")
+
+
 def verify(folder):
     pid, calls, writer = stage(folder, "cylsdk0501",
         "811fd2b3ff69aaefbb24d03045753326c74cf18dcb66ca050a3c16b8ba02d856")
@@ -58,19 +71,47 @@ def verify(folder):
                 and save["output"] == opened["path"] and mode["actual"] == "resolved"
                 and mode["actual_read_only"] and not mode["view_only"] and close["closed"], "reopen")
         require(all(not row["document"]["modified"] for row in (opened, faces, hits, measured)), "dirty")
-        cone, = [f for f in faces["entities"] if f["surface_kind"] == "cone"]
-        g = cone["surface_geometry"]["cone"]
-        require(math.dist(g["axis_direction"], [0, 0, sign]) < 1e-9
-                and abs(g["half_angle_rad"]-math.pi/4) < 1e-9, "cone")
-        points = [[x+(r-t)*a, y+(r-t)*d, z-sign*(2-t)] for t in (.25, 1, 1.75)
-                  for a, d in ((1, 0), (-1, 0), (0, 1), (0, -1))]
-        require([c["face_id"] for c in hits["candidates"]] == [cone["entity_id"]]
-                and [s["input_mm"] for s in hits["samples"]] == points
-                and all(math.dist(s["point_mm"], s["input_mm"]) < 1e-6 for s in hits["samples"]), "samples")
+        check_cone(faces, hits, x, y, r, z, sign)
         volume = math.pi*((r*r-b*b)*length-4*(r-2/3))
         require(measured["metrics"]["solid_body_count"] == 1
                 and abs(measured["metrics"]["volume_mm3"]-volume) < 1e-5, "volume")
 
+    return {e["name"]: e["closed"] for e in writer if "closed" in e}
+
+
+def verify_pair(folder, sources):
+    pid, calls, writer = stage(folder, "cylpair0501",
+        "3231e93950f3c9f126e1ff9a598498c21932f2ce6584920ca80b7d353b3e7896")
+    other, reads, reader = stage(folder, "cylpairread0501",
+        "3ac26bde38aeda62889694b53e933bc11911e2ecfb0143106a63c2119dc23202")
+    require(pid != other and len(calls) == 18 and len(reads) == 16, "independent sessions")
+    require([e["unchanged"] for e in reader if "unchanged" in e] == ["disk", "tube"], "file changed")
+    bad, = [e["refusal"]["result"] for e in writer if "refusal" in e]
+    require(not bad["ok"] and not any(bad["mutation"].values())
+            and "outer rim" in bad["error"]["message"], "inner rim refusal")
+    for i, (name, r, b, length, x, y) in enumerate((("disk", 10, 0, 12, -4, 3), ("tube", 12.5, 4, 7, 5, -2))):
+        file, = [e for e in writer if e.get("name") == name and "closed" in e]
+        require(file["source"] == sources[name] != file["closed"], "single-end source changed")
+        _, original, _, _, edit, first, save, _, _ = calls[i*9:i*9+9]
+        _, opened, faces, lower, upper, last, _, _ = reads[i*8:i*8+8]
+        require(edit["verification"]["target"] == "cylinder-second-outer-rim"
+                and not original["open_mode"]["actual_read_only"] and not original["document"]["modified"]
+                and save["api_saved"] and save["save_errors"] == save["save_warnings"] == 0
+                and not save["document_after"]["modified"] and original["path"] == opened["path"], "edit")
+        mode = opened["open_mode"]
+        require(mode["actual"] == "resolved" and mode["actual_read_only"] and not mode["view_only"]
+                and all(not a["document"]["modified"] for a in (opened, faces, lower, upper, last)), "read")
+        require(len(faces["entities"]) == 5 + int(bool(b)), "face count")
+        check_cone(faces, lower, x, y, r, 0, -1)
+        check_cone(faces, upper, x, y, r, length, 1)
+        volume = math.pi*((r*r-b*b)*length-8*(r-2/3))
+        for state in (first, last):
+            require(state["metrics"]["solid_body_count"] == 1
+                    and abs(state["metrics"]["volume_mm3"]-volume) < 1e-5, "two-end volume")
+
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]))
+    directory = Path(sys.argv[1])
+    sources = verify(directory)
+    if "--pair" in sys.argv[2:]:
+        verify_pair(directory, sources)

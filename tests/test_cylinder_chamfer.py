@@ -3,7 +3,7 @@ import math
 from types import SimpleNamespace
 import unittest
 
-from swcli.cylinder_chamfer import TARGET, volumes
+from swcli.cylinder_chamfer import SECOND_TARGET, TARGET, volumes
 from swcli.hosts.windows_cylinder_chamfer import _bind, _match
 from swcli.result_schemas import OperationResultInvalid, validate_operation_result
 from test_fillet_contract import success
@@ -38,6 +38,19 @@ class CylinderChamferTests(unittest.TestCase):
         edges[0]["parameter_data"]["u_max_native"] = math.pi
         with self.assertRaises(ValueError):
             _match(edges, *stock, True)
+
+    def test_second_end_requires_original_setback_and_remaining_wall(self):
+        with self.assertRaises(ValueError):
+            volumes(10, 0, 4, opposite=True)
+        stock = ([5, -2, 0], [0, 0, -1], 10, 0, 12)
+        edges = [rim(10, 10), rim(0, 10), rim(12, 8)]
+        self.assertEqual(_match(edges, *stock, False, True)["end"], 1)
+        both = [edges[0], rim(0, 8), edges[2], rim(2, 10)]
+        self.assertEqual(_match(both, *stock, True, True)["far_wall"], 0)
+        for wrong in ([rim(10.1, 10)] + both[1:], both[:2] + [rim(12, 8.1), both[3]],
+                      both[:-1], both + [rim(2, 10)]):
+            with self.assertRaises(ValueError):
+                _match(wrong, *stock, True, True)
 
     def test_disk_rejects_eccentric_or_tilted_opposite_rim(self):
         stock = ([5, -2, 7], [0, 0, 1], 8, 0, 7)
@@ -77,3 +90,11 @@ class CylinderChamferTests(unittest.TestCase):
         for change in (dict(length_mm=7.1), dict(bore_radius_mm=10.5), dict(outer_radius_mm=13)):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result("feature.chamfer", dict(result, verification=dict(proof, **change)))
+
+        second = dict(result, verification=dict(proof, target=SECOND_TARGET))
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("feature.chamfer", second)
+        second.update(before_volume_mm3=after, after_volume_mm3=2*after-before)
+        validate_operation_result("feature.chamfer", second)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("feature.chamfer", dict(second, verification=proof))

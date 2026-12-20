@@ -27,9 +27,11 @@ def _shift(center, normal, depth):
     return [p - depth*n for p, n in zip(center, normal)]
 
 
-def _match(edges, center, normal, radius, bore, length, finished):
+def _match(edges, center, normal, radius, bore, length, finished, opposite=False):
     far = _shift(center, normal, length)
-    expected = {"end": (center, radius-2 if finished else radius), "base": (far, radius)}
+    expected = {"end": (center, radius-2 if finished else radius), "base": (far, radius-2 if opposite else radius)}
+    if opposite:
+        expected["far_wall"] = (_shift(center, normal, length-2), radius)
     if bore:
         expected.update(inner=(center, bore), bottom=(far, bore))
     if finished:
@@ -69,16 +71,18 @@ def verify_cylinder(app, document, edges, handles, *, selected=None, stock=None)
         c = _circle(edges[selected])
         center, radius = c["center_mm"], c["radius_mm"]
         radii = [circle["radius_mm"] for circle in map(_circle, edges)]
-        bore = min(radii) if len(edges) == 4 else 0
-        _check(len(edges) in (2, 4) and abs(radius-max(radii)) < 1e-6, "select an outer rim")
+        bore = min(radii) if len(edges) in (4, 5) else 0
+        _check(len(edges) in (2, 3, 4, 5) and abs(radius-max(radii)) < 1e-6, "select an outer rim")
         other = [p for p in map(_circle, edges) if math.dist(p["center_mm"], center) > 1e-6]
         _check(bool(other), "missing opposite rim")
-        length = math.dist(center, other[0]["center_mm"])
-        normal = [(a-b)/length for a, b in zip(center, other[0]["center_mm"])]
-        volumes(radius, bore, length)
-        stock = center, normal, radius, bore, length
-    center, normal, radius, bore, length = stock
-    indices = _match(edges, *stock, finished)
+        far = max(other, key=lambda p: math.dist(center, p["center_mm"]))
+        length = math.dist(center, far["center_mm"])
+        normal = [(a-b)/length for a, b in zip(center, far["center_mm"])]
+        opposite = len(edges) in (3, 5)
+        volumes(radius, bore, length, opposite)
+        stock = center, normal, radius, bore, length, opposite
+    center, normal, radius, bore, length, opposite = stock
+    indices = _match(edges, center, normal, radius, bore, length, finished, opposite)
     _check(finished or indices["end"] == selected, "wrong rim")
     for end, inner, sign in (("end", "inner", 1), ("base", "bottom", -1)):
         matches = [i for i in planes if math.dist(rows[i]["surface_geometry"]["plane"]["outward_normal"],
@@ -90,29 +94,36 @@ def verify_cylinder(app, document, edges, handles, *, selected=None, stock=None)
         outer, = [loop for loop in support["loops"] if loop["outer"] is True]
         _check(abs(_circle(outer["edge"])["radius_mm"]-_circle(edges[indices[end]])["radius_mm"]) < 1e-6,
                "wrong outer boundary")
-    walls = {radius: [indices.get("wall", indices["end"]), indices["base"]]}
+    walls = {radius: [indices.get("wall", indices["end"]), indices.get("far_wall", indices["base"])]}
     if bore:
         walls[bore] = [indices["inner"], indices["bottom"]]
-    cones = 0
+    cones = {}
+    if finished:
+        cones["end"] = ("wall", normal)
+    if opposite:
+        cones["base"] = ("far_wall", [-n for n in normal])
     for i, row in enumerate(rows):
         if i in planes:
             continue
         g = row["surface_geometry"]
         kind = row["surface_kind"]
-        _check(kind == "cylinder" or (finished and kind == "cone"), "unexpected surface")
+        _check(kind == "cylinder" or kind == "cone", "unexpected surface")
         c = g[kind]
         offset = sum((x-p)*n for x, p, n in zip(center, c["axis_point_mm"], normal))
         _check(math.dist(_shift(center, normal, offset), c["axis_point_mm"]) < 1e-6
                and _parallel(c["axis_direction"], normal), "surface axis")
         if kind == "cone":
+            matches = [end for end, (_, axis) in cones.items() if math.dist(c["axis_direction"], axis) < 1e-8]
+            _check(len(matches) == 1, "unexpected cone direction")
+            end = matches[0]
+            wall, _ = cones.pop(end)
+            depth = offset if end == "end" else length-offset
             _check(abs(c["half_angle_rad"]-math.pi/4) < 1e-9 and not g["face_normal_opposes_surface"]
-                   and math.dist(c["axis_direction"], normal) < 1e-8
-                   and abs(c["radius_mm"]-(radius-2+offset)) < 1e-6, "cone parameters")
-            _bind(app, bindings[i].face, handles, [indices["end"], indices["wall"]])
-            cones += 1
+                   and abs(c["radius_mm"]-(radius-2+depth)) < 1e-6, "cone parameters")
+            _bind(app, bindings[i].face, handles, [indices[end], indices[wall]])
         else:
             r, = [r for r in walls if abs(r-c["radius_mm"]) < 1e-6]
             _check(g["face_normal_opposes_surface"] == (r == bore), "wall sense")
             _bind(app, bindings[i].face, handles, walls.pop(r))
-    _check(not walls and cones == int(finished), "missing wall or cone")
+    _check(not walls and not cones, "missing wall or cone")
     return stock
