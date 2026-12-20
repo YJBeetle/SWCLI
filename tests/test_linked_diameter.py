@@ -100,12 +100,12 @@ class LinkedDiameterTests(unittest.TestCase):
             raise RuntimeError("first")
         cleanup = []
         with self.assertRaisesRegex(RuntimeError, "first"):
-            host._diameter(app, NS(AddDiameterDimension2=fail), (0, 0, 0), cleanup)
+            host._diameter(app, NS(AddDiameterDimension2=fail), (0, 0, 0), cleanup, lambda: None)
         self.assertEqual(state, [True, False, True])
         self.assertEqual(cleanup, [])
         app.SetUserPreferenceToggle = lambda k, value: state.append(False)
         with self.assertRaisesRegex(RuntimeError, "first"):
-            host._diameter(app, NS(AddDiameterDimension2=fail), (0, 0, 0), cleanup)
+            host._diameter(app, NS(AddDiameterDimension2=fail), (0, 0, 0), cleanup, lambda: None)
         self.assertIn("prompt not restored", cleanup[0])
 
     def test_worker_finalization_keeps_partial_write(self):

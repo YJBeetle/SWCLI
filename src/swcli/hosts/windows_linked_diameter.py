@@ -11,6 +11,7 @@ from .windows_dimensions import (
 from .windows_document_detailing import _native_windows
 from .windows_documents import _diagnose_features
 from .windows_feature_depth import _running_command
+from .windows_feature_inspection import _integer
 from .windows_sketch_inspection import _segment, inspect_sketch_windows
 from .windows_sketch_references import _key
 
@@ -58,13 +59,37 @@ def _live(app, sketch, indexed, *, scoped=False):
     return live
 
 
-def _diameter(app, document, location, cleanup):
+def _empty(selection):
+    require(_integer(selection.GetSelectedObjectCount2(-1), "selection count") == 0,
+            "expected empty selection")
+
+
+def _selected(app, selection, expected, kind, *, sketch=None, key=None):
+    # A change of the selected item need not change the document stamp.
+    require(_integer(selection.GetSelectedObjectCount2(-1), "selection count") == 1
+            and _integer(selection.GetSelectedObjectCount2(0), "unmarked count") == 1
+            and _integer(selection.GetSelectedObjectMark(1), "selection mark") == 0,
+            "selection count or mark changed")
+    for mark in (-1, 0):
+        require(_integer(selection.GetSelectedObjectType3(1, mark), "selection type") == kind,
+                "selection type changed")
+        raw = selection.GetSelectedObject6(1, mark)
+        require(raw is not None, "missing selected object")
+        actual = _dispatch(raw)
+        if sketch is not None:
+            require(_key(app, sketch, actual) == key, "driver selection changed")
+        require(_same(app, actual, expected) and _same(app, expected, actual),
+                "selected object identity changed")
+
+
+def _diameter(app, document, location, cleanup, before_add):
     original = app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE)
     require(type(original) is bool, "unreadable dimension input preference")
     try:
         if original:
             app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, False)
         require(app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE) is False, "dimension prompt still enabled")
+        before_add()
         return _call("AddDiameterDimension2", lambda: document.AddDiameterDimension2(*location))
     finally:
         if original:
@@ -93,17 +118,18 @@ def _edit(app, doc, feature, sketch, manager, indexed, keys, values, result, che
     ids = values["segment_ids"]
     cleanup = result["cleanup_errors"]
     selection = read(doc, "SelectionManager")
-    require(selection.GetSelectedObjectCount2(-1) == 0, "clear existing selection first")
     check()
+    _empty(selection)
     result.update(attempted=True, may_have_changed=True)
     entered = False
     try:
-        require(feature.Select2(False, 0) is True, "sketch selection failed")
+        require(feature.Select2(True, 0) is True, "sketch selection failed")
         check()
+        _selected(app, selection, feature, 9)  # swSelSKETCHES
         entered = True
         read(doc, "EditSketch")
         check(editing=True)
-        doc.ClearSelection2(True)
+        _empty(selection)
         live = _live(app, sketch, indexed, scoped="profile_id" in values)
         driver = live[keys[0]]
         if create:
@@ -120,16 +146,18 @@ def _edit(app, doc, feature, sketch, manager, indexed, keys, values, result, che
                         and {frozenset((r["first"], r["second"])) for r in relations}
                         == {frozenset((ids[0], token)) for token in ids[1:i+1]}, "wrong circle pair")
             check(editing=True)
-            doc.ClearSelection2(True)
-            require(driver.Select4(False, _variant("dispatch", None)) is True
-                    and selection.GetSelectedObjectCount2(-1) == 1
-                    and _key(app, sketch, selection.GetSelectedObject6(1, -1)) == keys[0],
-                    "driver selection changed")
+            _empty(selection)
+            require(driver.Select4(True, _variant("dispatch", None)) is True, "driver selection failed")
+
+            def selected_driver():
+                check(editing=True)
+                _selected(app, selection, driver, 10, sketch=sketch, key=keys[0])  # swSelSKETCHSEGS
+
+            selected_driver()
             x, y = center(indexed[keys[0]]["geometry"])
             offset = values["from_mm"]
             location = _annotation_location(app, sketch, (x-offset)/1000, (y-offset)/1000)
-            check(editing=True)
-            display = _diameter(app, doc, location, cleanup)
+            display = _diameter(app, doc, location, cleanup, selected_driver)
             require(not cleanup, "cannot confirm dimension prompt restoration")
         else:
             display = read(feature, "GetFirstDisplayDimension")
@@ -152,8 +180,9 @@ def _edit(app, doc, feature, sketch, manager, indexed, keys, values, result, che
                 require(entered and _same(app, active, sketch), "foreign sketch edit")
                 _call("ExitSketch", lambda: manager.InsertSketch(True))
             require(read(manager, "ActiveSketch") is None, "sketch edit remained open")
-            doc.ClearSelection2(True)
-            require(selection.GetSelectedObjectCount2(-1) == 0, "selection not cleared")
+            # Leaving our edit normally consumes the selection. Never clear
+            # a replacement selection, including on a failed EditSketch.
+            _empty(selection)
         except Exception as exc:
             cleanup.append("exit sketch: " + str(exc))
 
