@@ -19,7 +19,7 @@ The operation is `feature.linear-pattern` through the schema and MCP
 `execute`, and `client.feature.linear_pattern(...)` through the SDK.
 For any supported pitch, add `--include-references` (SDK `include_references=True`,
 MCP `include_references: true`) to capture the original pattern, seed and
-direction edge. Keep the entire `references` object. After explicit save
+direction edge. In text output, copy the JSON after `References:`. With `--json`, keep the entire `references` object. After explicit save
 and read-only reopen, pass its JSON to `feature linear-pattern-verify-axis
 --references JSON` with the new document, current stamp and lease. Selection
 access can advance the stamp. Refresh handles afterward. Capture failure

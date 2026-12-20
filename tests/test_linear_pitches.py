@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+from io import StringIO
 from itertools import product
 import json
 import math
@@ -8,7 +10,7 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch
 
-from swcli.cli import _typed_operation, build_parser
+from swcli.cli import _typed_operation, build_parser, main
 from swcli.daemon import operations
 from swcli.hosts import windows_linear_patterns as native
 from swcli.mcp import DaemonBridge
@@ -43,6 +45,35 @@ class PitchTests(unittest.TestCase):
             self.assertEqual(call.call_args.args, (gate.OP, params))
             for key, value in CONTEXT.items():
                 self.assertEqual(call.call_args.kwargs[key], value)
+
+    def test_creation_text_references_round_trip_and_json(self):
+        context = ["--document", "d-ab12cd", "--if-update-stamp", "12", "--lease", "l-ab12cd34ef56"]
+        command = ["feature", "linear-pattern", "f-ab12cd", "e-ab12cd", "--pitch-mm", "12",
+                   "--total-instances", "3", *context]
+        refs = dict(pattern="YWJj", seed="ZGVm", direction="Z2hp")
+        result = dict(action=gate.OP, ok=True, feature=dict(feature_id="f-123456"), feature_id="f-ab12cd")
+
+        def run(payload, *flags):
+            output = StringIO()
+            response = dict(success=payload["ok"], result=payload)
+            with patch("swcli.cli.call_daemon", return_value=response), redirect_stdout(output):
+                self.assertEqual(main([*command, *flags]), 0 if payload["ok"] else 1)
+            return output.getvalue()
+
+        status = "SWCLI feature.linear-pattern: ok"
+        self.assertEqual(run(result), status + "\n")
+        captured = dict(result, references=refs)
+        lines = run(captured, "--include-references").splitlines()
+        self.assertEqual(lines[:2], [status, "Pattern ID: f-123456"])
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[2].startswith("References: "))
+        args = build_parser().parse_args(["feature", "linear-pattern-verify-axis", "--references",
+                                          lines[2].split(" ", 1)[1], *context])
+        self.assertEqual(_typed_operation(args)[1], dict(references=refs))
+        self.assertEqual(json.loads(run(captured, "--include-references", "--json")), captured)
+        failed = dict(captured, ok=False, error=dict(type="PatternBindingFailed", message="changed"))
+        self.assertEqual(run(failed, "--include-references"),
+                         "SWCLI feature.linear-pattern: failed\nPatternBindingFailed: changed\n")
 
     def test_bad_parameters_no_host(self):
         for bad in (dict(pitch_mm=5.99999), dict(pitch_mm=12.00001), dict(pitch_mm=8.00001),

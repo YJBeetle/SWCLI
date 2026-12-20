@@ -3066,6 +3066,9 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         return
     state = "ok" if payload["ok"] else "failed"
     print(f"SWCLI {payload['action']}: {state}")
+    if payload["ok"] and payload["action"] == "feature.linear-pattern" and payload.get("references"):
+        print("Pattern ID:", payload["feature"]["feature_id"])
+        print("References:", json.dumps(payload["references"], separators=(",", ":"), sort_keys=True))
     if payload["action"] == "document.verify-loft-scope" and "loft_scope" in payload:
         print("Loft scope", json.dumps(payload["loft_scope"], ensure_ascii=False))
     if payload["action"] in ("document.diagnose", "document.verify-loft-scope") and payload.get("diagnostics"):
