@@ -83,6 +83,9 @@ class LoftTargetTests(MultibodyFixture):
         features = [dict(name="G", index=0, kind="3DProfileFeature", suppressed=False,
                          rolled_back=False, equation_curves=[curve]),
                     dict(name="Cut", index=1, kind="BlendCut", suppressed=False, rolled_back=False)]
+        if len(self.profiles) > 2:
+            features += [dict(name=p.Name, index=i, kind="ProfileFeature", suppressed=False, rolled_back=False)
+                         for i, p in enumerate(self.profiles, 2)]
         frame = dict(configuration="Default", scope="tree_end", first_rolled_back_index=None,
                      features=features, equations=[], update_stamp=self.stamp)
         issue = dict(name="Cut", type="BlendCut", index=1, code=71, severity="error")
@@ -123,6 +126,81 @@ class LoftTargetTests(MultibodyFixture):
             del bad["loft_scope"][key]
             with self.subTest(key=key), self.assertRaises(OperationResultInvalid):
                 validate_operation_result(LOFT_SCOPE, bad)
+
+    def three_sections(self, *, order=(1, 2, 0), hit=(.001, .011, 0.), parameter=.4):
+        # The middle plane is deliberately away from the midpoint. The guide
+        # and the native loft run in opposite directions.
+        middle = Obj(_oleobj_=object(), Name="Mid", GetTypeName2="ProfileFeature", GetID=5)
+        self.cut.GetParents.insert(0, middle)
+        self.profiles.append(middle)
+        self.data.Profiles = [self.profiles[i] for i in order]
+        self.data.GetProfileCount = 3
+        self.start_patch("windows_loft_scope._circle", side_effect=[
+            (0., 11., 0., 1.), (0., 0., 0., 1.), (0., 30., 0., 1.)])
+        native = Obj(Evaluate2=lambda u, n: [.001, {.1: 0., .4: .011, .9: .03}[u], 0.])
+        self.start_patch("windows_loft_sections._native_guide", return_value=(None, native, .1, .9))
+        return self.start_patch("windows_loft_sections._intersect", return_value=(hit, parameter))
+
+    def test_binds_each_intersection_in_profile_order_and_detects_altered_evidence(self):
+        probe = self.three_sections()
+        result = self.verify()
+        self.assertTrue(result["ok"], result.get("error"))
+        probe.assert_called_once()
+        self.assertAlmostEqual(probe.call_args.args[-1], .011)
+        scope = result["loft_scope"]
+        self.assertEqual(scope["profiles"], ["P4", "Mid", "P3"])
+        self.assertEqual([row["parameter"] for row in scope["guide_intersections"]], [.9, .4, .1])
+        self.assertEqual(scope["guide_intersections"][1]["point_mm"], [1., 11., 0.])
+        for key, value in (("point_mm", [1., 12., 0.]), ("radius_mm", 2.),
+                           ("center_mm", [0., 30., 0.]), ("parameter", .9), ("profile", "P3")):
+            bad = deepcopy(result)
+            bad["loft_scope"]["guide_intersections"][1][key] = value
+            with self.subTest(key=key), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(LOFT_SCOPE, bad)
+        for field in ("guide", "profiles", "guide_intersections"):
+            bad = deepcopy(result)
+            del bad["loft_scope"][field]
+            with self.subTest(field=field), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(LOFT_SCOPE, bad)
+        bad = deepcopy(result)
+        bad["parametric"]["features"][0]["equation_curves"][0]["endpoints_m"].reverse()
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(LOFT_SCOPE, bad)
+        bad = deepcopy(result)
+        bad["parametric"]["features"][-1]["rolled_back"] = True
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(LOFT_SCOPE, bad)
+
+    def test_profile_permutation_must_follow_the_bounded_guide(self):
+        self.three_sections(order=(2, 1, 0))
+        result = self.verify()
+        self.assertFalse(result["ok"])
+        self.assertIn("profile order", result["error"]["message"])
+        self.data.ReleaseSelectionAccess.assert_called_once()
+        self.assertTrue(result["loft_scope"]["released"])
+        self.assertFalse(result["loft_scope"]["identity_verified"])
+
+    def test_missing_intersection_never_starts_access(self):
+        probe = self.three_sections()
+        probe.side_effect = ValueError("ambiguous intersection")
+        result = self.verify()
+        self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
+        self.assertIn("ambiguous intersection", result["error"]["message"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_rejects_parameters_outside_curve_even_if_point_is_on_section(self):
+        self.three_sections(parameter=.9)
+        result = self.verify()
+        self.assertFalse(result["ok"] or result["attempted"])
+        self.assertIn("outside guide", result["error"]["message"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_checks_curve_evaluation_independently_of_plane_intersection(self):
+        self.three_sections(hit=(-.001, .011, 0.))
+        result = self.verify()
+        self.assertFalse(result["ok"] or result["attempted"])
+        self.assertIn("parameter disagree", result["error"]["message"])
+        self.data.AccessSelections.assert_not_called()
 
     def test_wrong_body_is_not_inferred_from_scope_or_live_order(self):
         result = self.verify(target_body_index=1)

@@ -119,7 +119,7 @@
 | `document.property-delete` | 通用 | 可可可 | 删除已存在的指定属性 | CLI | — |
 | `document.property-set` | 通用 | 可可可 | 修改已有属性，可要求原类型为文本 | CLI | — |
 | `document.property-summary` | 只读 | 可可禁 | 读取属性摘要 | CLI | — |
-| `document.verify-loft-scope` | 限定 | 必必必 | 核对放样切除的唯一目标，多实体时指定原快照和目标索引，释放选择访问后返回新戳 | — | [双实体件选错目标与正确目标](verification/parametric-diagnostics.md) |
+| `document.verify-loft-scope` | 限定 | 必必必 | 核对 2 至 8 个平行单圆截面、一条引导线和唯一作用实体，多实体时指定原快照和目标索引，释放选择访问后返回新戳 | — | [放样截面与双实体目标](verification/parametric-diagnostics.md) |
 | `document.check-rollback` | 限定 | 必必必 | 临时移至末尾并重建，检查后恢复原回退位置 | — | 受控双配置件 |
 | `document.apply-variables` | 限定 | 必必必 | 凭一次性预览 ID 重放同一变量计划并核对体积，不保存 | — | [四孔板、重复凭据与冲突](verification/variable-preview.md#用一次性凭据应用预览) |
 | `document.preview-variables` | 限定 | 必必必 | 在临时副本上预览变量变更并比较体积，随后丢弃 | — | 隐藏实例中的单配置只读零件 |

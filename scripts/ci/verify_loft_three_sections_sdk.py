@@ -103,6 +103,13 @@ def verify_proof(result, *, wrong, index, before, frame, diagnostics, needs_rebu
                 and by_name[proof["guide"]]["kind"] == "3DProfileFeature"
                 and len(by_name[proof["guide"]].get("equation_curves", [])) == 1,
                 "unexpected profile or guide feature")
+        hits = proof["guide_intersections"]
+        require([row["profile"] for row in hits] == profiles, "unexpected section order")
+        for hit, x, y in zip(hits, (2., 2.2, 2.), (0., 15., 30.)):
+            require(math.dist(hit["center_mm"], (x, y, 0.)) <= 1e-6
+                    and abs(hit["radius_mm"] - .7) <= 1e-6
+                    and math.dist(hit["point_mm"], (x + .7, y, 0.)) <= 1e-6,
+                    "section or guide intersection differs from fixture")
     final = proof["stamp_after"]
     require(proof["stamp_before"] == before < final and before <= proof["stamp_during"] <= final,
             "unverified access stamps")

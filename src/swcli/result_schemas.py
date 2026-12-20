@@ -59,6 +59,7 @@ from .document_tables import (
 from .document_unit_profile import FIELDS as UNIT_PROFILE_FIELDS, validate_snapshot as validate_unit_profile, typed_key as unit_profile_key, verify_scalar_after, verify_calibrated_system_after
 from .document_unit_profile_schemas import UNIT_PROFILE_SCHEMA
 from .hosts.windows_document_summary import SUMMARY_FIELDS, EDITABLE_SUMMARY_FIELDS
+from . import loft_sections
 from .entity_contracts import (
     entity_result_fields, entity_success_conditions, without_entity_ids, validate_entity_semantics,
 )
@@ -1070,6 +1071,12 @@ _RESULT_FIELDS = {
              "passive_explicit": BOOL, "passive_auto_select": BOOL, "passive_body_count": INTEGER,
              "explicit": BOOL, "auto_select": BOOL, "body_count": INTEGER, "identity_verified": BOOL,
              "released": BOOL, "profiles": STRING_LIST, "guide": STRING,
+             "guide_intersections": {"type": "array", "minItems": 3, "maxItems": loft_sections.MAX_SECTIONS,
+                                     "items": _object({
+                                         "profile": parametric_edits.TEXT, "parameter": NUMBER,
+                                         "point_mm": _vector(NUMBER, 3), "center_mm": _vector(NUMBER, 3),
+                                         "radius_mm": {"type": "number", "exclusiveMinimum": 0},
+                                     }, ("profile", "parameter", "point_mm", "center_mm", "radius_mm"))},
              "matches_rollback_body": BOOL, "matches_tree_end_body": BOOL,
              "scope_reference_status": {"type": "string", "enum": [
                  "capture_failed", "resolution_failed", "matches_tree_end", "different_tree_end"]},
@@ -2733,7 +2740,11 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                                    "matches_rollback_body": {"const": True},
                                    "matches_tree_end_body": {"const": True},
                                    "released": {"const": True},
-                                   "profiles": {"minItems": 2, "maxItems": 2, "uniqueItems": True}},
+                                   "profiles": {"minItems": 2, "maxItems": loft_sections.MAX_SECTIONS,
+                                                "uniqueItems": True}},
+                    "if": {"properties": {"profiles": {"minItems": 3}}},
+                    "then": {"required": ["guide_intersections"]},
+                    "else": {"properties": {"guide_intersections": {"not": {}}}},
                 },
                 "completed": {"const": ["AccessSelections", "ReleaseSelectionAccess"]},
             })
@@ -4359,6 +4370,10 @@ def validate_operation_result(name: str, result: Any) -> None:
     if name == parametric_edits.LOFT_SCOPE and result["ok"]:
         scope = result["loft_scope"]
         frame = result["parametric"]
+        try:
+            loft_sections.validate_scope_frame(scope, frame)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(f"invalid loft section proof: {exc}") from exc
         if (scope["stamp_before"] >= scope["stamp_after"] or
                 not scope["stamp_before"] <= scope.get("stamp_during", scope["stamp_before"]) <= scope["stamp_after"] or
                 scope["stamp_after"] != frame["update_stamp"] or

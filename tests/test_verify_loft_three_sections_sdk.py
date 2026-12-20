@@ -35,6 +35,9 @@ def proof(wrong, index, before, frame, diag, needs):
                  stamp_after=after, diagnostics_before=diag, needs_rebuild_before=needs)
     if not wrong:
         scope.update(profiles=["P1", "P2", "P3"], guide="G")
+        scope["guide_intersections"] = [
+            dict(profile=name, center_mm=[x, y, 0.], radius_mm=.7, point_mm=[x+.7, y, 0.], parameter=y/30)
+            for name, x, y in (("P1", 2., 0.), ("P2", 2.2, 15.), ("P3", 2., 30.))]
     result = dict(ok=not wrong, attempted=True, may_have_changed=True,
                   completed=["AccessSelections", "ReleaseSelectionAccess"], cleanup_errors=[],
                   loft_scope=scope, parametric=dict(frame, update_stamp=after),
@@ -152,7 +155,10 @@ class ThreeSectionVerifierTests(unittest.TestCase):
         good = proof(False, 1, 12, frame, diag, 0)
         self.assertEqual(gate.verify_proof(good, wrong=False, index=1, before=12, frame=frame,
                                            diagnostics=diag, needs_rebuild=0), 14)
+        wrong_point = copy.deepcopy(good["loft_scope"]["guide_intersections"])
+        wrong_point[1]["point_mm"][0] = 1.5
         for key, value in (("profiles", ["P1", "P3"]), ("released", False),
+                           ("guide_intersections", wrong_point),
                            ("matches_tree_end_body", False), ("auto_select", True)):
             bad = copy.deepcopy(good)
             bad["loft_scope"][key] = value

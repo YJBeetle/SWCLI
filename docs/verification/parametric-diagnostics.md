@@ -51,7 +51,11 @@ swcli document verify-loft-scope --document "$doc" --lease "$lease" --if-update-
 
 SDK 使用 `client.document.verify_loft_scope`。MCP 通过 `execute` 请求 `document.verify-loft-scope`。两者均须传入上述三个计划字段，以及 document_id、lease_id 和 expected_update_stamp。
 
-上述三个计划字段仅适用于单实体零件。多实体零件还需指定[拓扑快照中的单一目标体](#多实体零件中的单一目标体)。两种用法均要求处于特征树末尾，没有活动编辑或选择。目标为未压缩的 BlendCut，具有两个平行圆截面和一条连接两截面的三维方程引导线。允许只读打开。成功时，loft_scope 中 explicit 为 true、auto_select 为 false、body_count 为 1。原生作用实体与访问前和回退时的指定实体均须双向匹配。profiles 按原生定义顺序返回，guide 标识引导线。释放选择访问后再次核对特征、实体、配置、修改标志与参数快照。
+上述三个计划字段仅适用于单实体零件。多实体零件还需指定[拓扑快照中的单一目标体](#多实体零件中的单一目标体)。两种用法均要求处于特征树末尾，没有活动编辑或选择。目标为未压缩的 BlendCut，具有 2 至 8 个与上视基准面平行的单圆截面和一条三维方程引导线。允许只读打开。成功时，`loft_scope` 中 `explicit` 为 true、`auto_select` 为 false、`body_count` 为 1。原生作用实体与访问前和回退时的指定实体均须双向匹配。`profiles` 按原生定义顺序返回，`guide` 标识引导线。释放选择访问后再次核对特征、实体、配置、修改标志与参数快照。
+
+两截面保持原有返回格式，核对引导线的两端分别落在两个截面圆上。三个及以上截面还要求单段、非闭合、非周期的引导线，截面沿模型 Y 轴依次排列。对每个中间截面，用 [CreatePlanarSurface2](https://help.solidworks.com/2026/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IModeler~CreatePlanarSurface2.html) 构造临时平面，调用 [IntersectCurve2](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISurface~IntersectCurve2.html) 求有界曲线的交点。缺失、多解、曲线回算不符或交点偏离截面圆周时，在选择访问前拒绝。进入选择访问后再核对截面身份和顺序，允许整个顺序与引导线方向相反。
+
+三截面及以上的成功回执另含 `loft_scope.guide_intersections`。每行用 `profile` 对应一个原生截面，给出模型坐标系下的 `point_mm`、`center_mm`、`radius_mm` 和曲线原生参数 `parameter`。调用方不能将该参数直接当作方程变量 t 或弧长比例。此核验不会修改放样定义、修复作用范围或保存文档。
 
 普通诊断不进入选择访问。此命令会临时回退，attempted 和 may_have_changed 均为 true。检查 released、identity_verified 及 stamp_before / stamp_after，后续使用 document.update_stamp 并重新获取实体引用。发生清理错误时先重新读取文档状态。命令不改定义、不重建、不保存，也不自动扩大作用范围。单独检查 diagnostics 判断模型健康，不能仅看操作是否成功或 needs_rebuild 是否为零。
 

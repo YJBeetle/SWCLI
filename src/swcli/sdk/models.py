@@ -2680,6 +2680,14 @@ class DocumentVerifyLoftScopeParameters(_DocumentVerifyLoftScopeParametersRequir
     target_body_index: int
 
 
+class DocumentVerifyLoftScopeResultLoftScopeGuideIntersectionsItem(TypedDict):
+    profile: str
+    parameter: float
+    point_mm: List[float]
+    center_mm: List[float]
+    radius_mm: float
+
+
 class _DocumentVerifyLoftScopeResultLoftScopeRequired(TypedDict):
     feature_name: str
     feature_index: int
@@ -2704,6 +2712,7 @@ class DocumentVerifyLoftScopeResultLoftScope(_DocumentVerifyLoftScopeResultLoftS
     body_count: int
     profiles: List[str]
     guide: str
+    guide_intersections: List[DocumentVerifyLoftScopeResultLoftScopeGuideIntersectionsItem]
     matches_rollback_body: bool
     matches_tree_end_body: bool
     scope_reference_status: Literal['capture_failed', 'resolution_failed', 'matches_tree_end', 'different_tree_end']

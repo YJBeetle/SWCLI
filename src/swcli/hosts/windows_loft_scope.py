@@ -1,4 +1,5 @@
 """Leased selection access for a guided loft cut scoped to exactly one solid."""
+from ..loft_sections import MAX_SECTIONS, validate_scope_frame
 from ..parametric_edits import loft_reference_digest, loft_target
 from .native_trace import native_call
 from .windows import _com_value as read, _dispatch
@@ -7,6 +8,7 @@ from .windows_entity_references import _reference_bytes, resolve_verified_refere
 from .windows_equation_guides import _bind_ends, _circle
 from .windows_feature_inspection import _same, _state
 from .windows_feature_selections import _null_dispatch
+from .windows_loft_sections import crossings
 from .windows_multibody_references import compare_census, observe_census, scoped_path
 from .windows_parametric import state
 from .windows_sketch_inspection import _feature_id, inspect_sketch_windows
@@ -99,15 +101,15 @@ def _definition(app, doc, data, originals, profiles, guide, proof, references):
         except Exception:
             proof["scope_reference_status"] = "capture_failed"
     require(proof["matches_rollback_body"] and proof["matches_tree_end_body"], "loft scope body differs")
-    for member, expected in (("GetProfileCount", 2), ("GetGuideCurvesCount", 1)):
+    for member, expected in (("GetProfileCount", len(profiles)), ("GetGuideCurvesCount", 1)):
         actual = read(data, member)
         require(type(actual) is int and actual == expected, "unexpected loft definition counts")
-    actual = objects(read(data, "Profiles"), "profile array", 2)
+    actual = objects(read(data, "Profiles"), "profile array", len(profiles))
     anchor, = objects(read(data, "GuideCurves"), "guide array", 1)
     require(same(app, anchor, guide), "loft guide identity differs")
     # Parent enumeration has no guaranteed ordering. Return native profile order.
     order = [[i for i, p in enumerate(profiles) if same(app, item, p)] for item in actual]
-    require(sorted(order) == [[0], [1]], "ambiguous loft profile identity")
+    require(sorted(order) == [[i] for i in range(len(profiles))], "ambiguous loft profile identity")
     proof["profiles"] = [read(profiles[row[0]], "Name") for row in order]
     proof["guide"] = read(guide, "Name")
 
@@ -143,16 +145,26 @@ def verify(app, doc, reply_before, plan, guard, inspect, result):
     parents = objects(raw, "parents", len(raw))
     profiles = [p for p in parents if read(p, "GetTypeName2") == "ProfileFeature"]
     guides = [p for p in parents if read(p, "GetTypeName2") == "3DProfileFeature"]
-    require(len(profiles) == 2 and len(guides) == 1, "expected two sections and one guide")
+    require(2 <= len(profiles) <= MAX_SECTIONS and len(guides) == 1,
+            "expected two to eight sections and one guide")
     guide, = guides
     guide_name = read(guide, "Name")
     items = [f for f in before["features"] if f["name"] == guide_name]
     require(len(items) == 1 and len(items[0].get("equation_curves", [])) == 1
             and same(app, guide, doc.FeatureByName(items[0]["name"])), "unverified equation guide")
-    circles = {_feature_id(p): _circle(inspect_sketch_windows(
+    ids = [_feature_id(p) for p in profiles]
+    names = {key: read(p, "Name") for key, p in zip(ids, profiles)}
+    require(len(names) == len(set(names.values())) == len(profiles) and guide_name not in names.values(),
+            "ambiguous loft section names or IDs")
+    circles = {key: _circle(inspect_sketch_windows(
         app=app, document=doc, sketch_feature=p, max_segments=1), {"name": name, "type": "BlendCut"})
-        for p in profiles}
-    _bind_ends(items[0]["equation_curves"][0]["endpoints_m"], circles)
+        for key, p in zip(ids, profiles)}
+    observed = items[0]["equation_curves"][0]
+    if len(profiles) == 2:
+        _bind_ends(observed["endpoints_m"], circles)
+        rows = None
+    else:
+        rows = crossings(app, guide, observed, names, circles)
     data = read(cut, "GetDefinition")
     require(data is not None and state(doc) == baseline, "loft preflight unavailable or changed")
     guard(stamp)
@@ -169,6 +181,13 @@ def verify(app, doc, reply_before, plan, guard, inspect, result):
             proof["stamp_during"] = during
             guard(during, idle=False)
             _definition(app, doc, data, originals, profiles, guide, proof, references)
+            if rows is not None:
+                if proof["profiles"][0] == rows[-1]["profile"]:
+                    rows.reverse()
+                require([r["profile"] for r in rows] == proof["profiles"],
+                        "native loft profile order differs from guide intersections")
+                proof["guide_intersections"] = rows
+                validate_scope_frame(proof, before)
             guard(during, idle=False)
         finally:
             try:
