@@ -18,7 +18,7 @@ def _nearest(faces, point):
     return min(candidates)
 
 
-def ring_samples(doc, baseline=None):
+def ring_samples(doc, baseline=None, *, variable=False):
     """Check 60 distinct angle/station pairs. Face ordinals are local to this census."""
     body, = doc.GetBodies2(0, False)
     body = _dispatch(body)
@@ -28,16 +28,17 @@ def ring_samples(doc, baseline=None):
     points = {}
     assignment = {}
     for t in (.25, .5, .75):
-        original = .0027 + .002*t*(1-t)
-        quartic = .0027 + .002*(t - 2*t**2 + 2*t**3 - t**4)
+        shape = t - 2*t**2 + 2*t**3 - t**4
+        original = .0027 + .002*(shape if variable else t*(1-t))
+        target_radius = .0027 + (.0015 if variable else .002)*shape
         for i in range(20):
             angle = i*math.pi/10
 
             def radial(radius):
                 return (radius*math.cos(angle), .03*t, radius*math.sin(angle))
 
-            target = radial(original if baseline is None else quartic)
-            control = radial(quartic) if baseline is None else baseline[t, i]
+            target = radial(original if baseline is None else target_radius)
+            control = radial(target_radius) if baseline is None else baseline[t, i]
             error, index, closest = _nearest(faces, target)
             if error >= 1e-5 or _nearest(faces, control)[0] <= 5e-5:
                 raise ValueError(f"guide surface or control differs at t={t}, instance={i}")

@@ -90,7 +90,26 @@ def _affected_names(frame, changes):
     return affected
 
 
-def _variable_curve_preflight(doc, frame, changes):
+def _quartic_variable_plan(frame, data):
+    """Admit only the single-variable quartic ring after full-tree inspection."""
+    xyz = ['2.7+"bulge"*t*(1-t)' + contract.QUARTIC_FACTOR, '30*t', '0*t']
+    curves = [(feature, curve) for feature in frame["features"]
+              for curve in feature.get("equation_curves", [])]
+    if (not any(curve["xyz"] == xyz for _, curve in curves)
+            or "bulge" not in _affected_names(frame, data["changes"])):
+        return None
+    require(frame["scope"] == "tree_end" and "restore_before_feature" not in data
+            and data["scope"] == "all-configurations" and len(data["changes"]) == 1
+            and len(frame["equations"]) == len(curves) == 1, "expected only the ring bulge variable")
+    change, = data["changes"]
+    require(set(change) == {"name", "expected", "value"} and change["name"] == "bulge"
+            and change["value"] == 1.5 and _checked(frame["equations"], change)["value"] == 2,
+            "expected quartic bulge 2 to 1.5")
+    feature, curve = curves[0]
+    return dict(sketch=feature["name"], segment_id=curve["segment_id"], xyz=xyz)
+
+
+def _variable_curve_preflight(doc, frame, changes, approved_curve=None):
     """Follow quoted equation dependencies in the observed active configuration."""
     features = [f for f in frame["features"] if f.get("equation_curves") or
                 (f.get("kind") == "3DProfileFeature" and f.get("suppressed"))]
@@ -112,7 +131,7 @@ def _variable_curve_preflight(doc, frame, changes):
         for curve in curves:
             if any(name.casefold() in affected for expr in curve["xyz"]
                    for name in re.findall(r'"([^"]+)"', expr)):
-                require(not any(expr.endswith(contract.QUARTIC_FACTOR)
+                require(curve is approved_curve or not any(expr.endswith(contract.QUARTIC_FACTOR)
                                 and contract.BEND.fullmatch(expr[:-len(contract.QUARTIC_FACTOR)])
                                 for expr in curve["xyz"]),
                         "quartic guide variable changes are unverified")
@@ -241,15 +260,17 @@ def _verify_derived(rows, derived):
     return changed
 
 
-def _set_variables(doc, changes, before, guard, result):
+def _set_variables(doc, changes, before, guard, result, *, approved_curve=None):
     manager = read(doc, "GetEquationMgr")
     _enabled(manager)
     derived = _derived_values(before["equations"], changes)
-    _variable_curve_preflight(doc, before, changes)
+    _variable_curve_preflight(doc, before, changes, approved_curve)
     stamp = before["update_stamp"]
     for change in changes:
         _enabled(manager)
         current = equations(manager)
+        if approved_curve is not None:
+            require(current == before["equations"], "ring equation changed before write")
         row = _checked(current, change)
         if "expected_coefficient" in change:
             require(current == before["equations"], "equation dependencies changed")
@@ -495,7 +516,7 @@ def _guide_proof(app, doc, frame, data, scale, *, edited=False):
     return links
 
 
-def _quartic_proof(app, doc, frame, data, name, *, edited=False):
+def _quartic_proof(app, doc, frame, data, name, *, edited=False, value=2):
     tail = frame["features"][-4:]
     require([f["kind"] for f in tail] == ["3DProfileFeature", "BlendCut", "3DProfileFeature", "CirPattern"]
             and all(not f["suppressed"] and not f["rolled_back"] for f in tail)
@@ -509,13 +530,13 @@ def _quartic_proof(app, doc, frame, data, name, *, edited=False):
                 for r in frame["equations"]) == 1, "ambiguous guide variable")
     literal = contract.LITERAL.fullmatch(row["expression"])
     require(literal and literal[1] == name and row["configuration_option"] == 2
-            and row["value"] == float(literal[2]) == 2, "expected all-configuration literal guide value 2")
+            and row["value"] == float(literal[2]) == value, f"expected all-configuration literal guide value {value}")
     ends = [[.0027, 0., 0.], [.0027, .03, 0.]]
     require(len(curve["endpoints_m"]) == 2 and all(math.dist(a, b) <= 1e-9
             for a, b in zip(ends, curve["endpoints_m"])), "ring guide endpoints differ")
     samples = curve["domain_quartiles_m"]
     require(len(samples) == 3 and all(abs(p[2]) <= 1e-9 for p in samples), "invalid ring samples")
-    _check_guide_samples(curve, 0, 2, ends, quartic=edited)
+    _check_guide_samples(curve, 0, value, ends, quartic=edited)
     links = bindings(app, doc, frame, set(), data["sketch"], scale_variable=name, quartic=edited)
     ids = tuple(_feature_id(doc.FeatureByName(f["name"])) for f in tail)
     require(len(set(ids)) == 4 and set(links) == {(ids[1], ids[0])}, "expected one matching guided ring cut")
@@ -523,6 +544,22 @@ def _quartic_proof(app, doc, frame, data, name, *, edited=False):
     require(all(math.dist(circles[key], (2.5, y, 0., .2)) <= 1e-6 for key, y in zip(sections, (0., 30.))),
             "unexpected ring profile geometry")
     return ids, links
+
+
+def _verify_quartic_variable(app, doc, before, after, plan, connections, baseline):
+    require(_tree_layout(before) == _tree_layout(after) and before["update_stamp"] != after["update_stamp"]
+            and len(after["equations"]) == 1 and after["equations"][0]["index"] == before["equations"][0]["index"]
+            and sum(len(f.get("equation_curves", [])) for f in after["features"]) == 1,
+            "unexpected quartic variable tree or equation change")
+    require(_quartic_proof(app, doc, after, plan, "bulge", edited=True, value=1.5) == connections,
+            "quartic variable guide binding changed")
+    old, new = _curve(before, plan), _curve(after, plan)
+    require(new["length_m"] < old["length_m"] and all(math.dist(a, b) <= 1e-9 for a, b in
+            zip(old["endpoints_m"], new["endpoints_m"])), "quartic variable length or endpoints differ")
+    sketch = read(doc.FeatureByName(plan["sketch"]), "GetSpecificFeature2")
+    _free_endpoints(sketch, new)
+    ring_samples(doc, baseline, variable=True)
+    require(state(doc)[2] is True, "expected modified quartic ring")
 
 
 def _verify_curve(before, after, data):
@@ -612,6 +649,7 @@ def edit(context, data, *, before_first_write=None):
                 if not targets[0]["rolled_back"]:
                     require(_curve(original, data)["xyz"] == data["expected_xyz"], "curve expression changed")
             if temporary_edit and op == contract.VARIABLES:
+                _quartic_variable_plan(before, data)
                 _enabled(read(doc, "GetEquationMgr"))
                 _derived_values(before["equations"], data["changes"])
             manager = read(doc, "FeatureManager")
@@ -632,13 +670,25 @@ def edit(context, data, *, before_first_write=None):
                             "unexpected tree after roll to end")
             if op == contract.VARIABLES:
                 affected = _affected_names(before, data["changes"])
-                connections = bindings(context.app, doc, before, affected)
+                variable_plan = _quartic_variable_plan(before, data)
+                approved_curve = None
+                if variable_plan:
+                    require(reply_before["diagnostics"]["healthy"] and reply_before["needs_rebuild"] == 0,
+                            "unhealthy quartic ring before edit")
+                    connections = _quartic_proof(context.app, doc, before, variable_plan, "bulge", edited=True)
+                    baseline = ring_samples(doc, variable=True)
+                    guard(before["update_stamp"])
+                    approved_curve = _curve(before, variable_plan)
+                else:
+                    connections = bindings(context.app, doc, before, affected)
+
                 def write_guard(stamp):
                     if before_first_write is not None and not result["attempted"]:
                         before_first_write()
                     guard(stamp)
 
-                derived = _set_variables(doc, data["changes"], before, write_guard, result)
+                derived = _set_variables(doc, data["changes"], before, write_guard, result,
+                                         approved_curve=approved_curve)
             elif op == contract.CURVE:
                 quartic = contract.guide_quartic(data)
                 scale = None if quartic else contract.guide_scale(data)
@@ -686,8 +736,11 @@ def edit(context, data, *, before_first_write=None):
                 _enabled(read(doc, "GetEquationMgr"))
                 changed = _verify_derived(frame["equations"], derived)
                 _verify_direct_links(before, frame, data["changes"], changed)
-                require(bindings(context.app, doc, frame, affected) == connections,
-                        "loft section or guide binding changed")
+                if variable_plan:
+                    _verify_quartic_variable(context.app, doc, before, frame, variable_plan, connections, baseline)
+                else:
+                    require(bindings(context.app, doc, frame, affected) == connections,
+                            "loft section or guide binding changed")
                 guard(frame["update_stamp"])
             if op == contract.CURVE:
                 _verify_curve(before, frame, data)

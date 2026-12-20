@@ -265,3 +265,109 @@ class Polynomial(unittest.TestCase):
                        dict(restore_before_feature="cut"), dict(expected_range=[0., 1.], parameter_range=[0., .9])):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 validate_operation_request("document.set-curve", dict(plan, **change), **ctx)
+
+
+class QuarticVariable(unittest.TestCase):
+    """Use the same simulated ring, starting after the previous set-curve save."""
+
+    def setUp(self):
+        ring = self.ring = Polynomial()
+        ring.setUp()
+        self.addCleanup(ring.doCleanups)
+        ring.context.operation = "document.set-variables"
+        ring.frame["equations"][0].update(index=0, expression='"bulge"= 2')
+        ring.curve.update(xyz=probe.POLYNOMIAL_XYZ, length_m=.030014594719165337,
+                          domain_quartiles_m=self.samples(2))
+        self.plan = dict(configuration="A", scope="all-configurations",
+                         changes=[dict(name="bulge", expected='"bulge"= 2', value=1.5)])
+        self.manager = NS(GetDisabledEquationCount=0, LinkToFile=False,
+                          _oleobj_=NS(InvokeTypes=Mock(side_effect=self.write)))
+        ring.doc.GetEquationMgr = self.manager
+        sketch = ring.doc.FeatureByName("guide").GetSpecificFeature2
+        sketch.GetSketchPoints2 = [
+            NS(_oleobj_=object(), GetRelationsCount=0, X=.0027, Y=y, Z=0.) for y in (0., .03)]
+        self.stale_guide = self.stale_faces = False
+        for i, face in enumerate(ring.faces[:20]):
+            face.GetClosestPointOn = self.face(i)
+
+    @staticmethod
+    def samples(value):
+        return [[.0027+.001*value*t*(1-t)*(1-t*(1-t)), .03*t, 0.] for t in (.25, .5, .75)]
+
+    def face(self, index):
+        def closest(x, y, z):
+            bend = (y/.03)*(1-y/.03)
+            value = 1.5 if self.ring.edited and not self.stale_faces else 2.
+            radius = .0027 + .001*value*bend*(1-bend)
+            angle = index*math.pi/10
+            return radius*math.cos(angle), y, radius*math.sin(angle), 0., 0.
+        return closest
+
+    def write(self, *args):
+        self.assertEqual(args[-2:], (0, '"bulge" = 1.5'))
+        self.ring.edited = True
+        self.ring.frame["update_stamp"] = 2
+        self.ring.frame["equations"][0].update(value=1.5, expression='"bulge"= 1.5')
+        if not self.stale_guide:
+            self.ring.curve.update(length_m=.030008, domain_quartiles_m=self.samples(1.5))
+
+    def edit(self):
+        with patch.object(edits, "state", probe.state), patch.object(
+                edits, "diagnose_active_windows_document",
+                lambda **kw: deepcopy(probe.diagnose_active_windows_document(**kw))), patch.object(
+                guides, "inspect_sketch_windows", self.ring.section), patch.object(
+                edits, "equations", lambda _: deepcopy(self.ring.frame["equations"])):
+            return edits.edit(self.ring.context, self.plan)
+
+    def test_single_equation_write_preserves_quartic(self):
+        result = self.edit()
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual(result["completed"], ["bulge", "ForceRebuild3"])
+        self.manager._oleobj_.InvokeTypes.assert_called_once()
+        self.ring.doc.ForceRebuild3.assert_called_once_with(False)
+        self.assertEqual(self.ring.curve["xyz"], probe.POLYNOMIAL_XYZ)
+        self.assertEqual(self.ring.curve["segment_id"], [1, 2])
+
+    def test_wrong_prior_target_scope_batch_rejected(self):
+        plan = deepcopy(self.plan)
+        single, = plan["changes"]
+        for modifications in (dict(scope="active"), dict(changes=[single, single]),
+                              dict(changes=[dict(single, expected='"bulge" = 2')]),
+                              dict(changes=[dict(single, value=1)]),
+                              dict(changes=[dict(single, expected_coefficient=2)])):
+            self.plan = dict(plan, **modifications)
+            result = self.edit()
+            self.assertFalse(result["ok"] or result["attempted"] or result["may_have_changed"])
+        self.manager._oleobj_.InvokeTypes.assert_not_called()
+
+    def test_unrelated_equation_and_constrained_endpoint_block_write(self):
+        self.ring.frame["equations"].append(dict(index=1, expression='"other" = 0', value=0, global_variable=True))
+        self.assertFalse(self.edit()["attempted"])
+        self.ring.frame["equations"].pop()
+        self.ring.doc.FeatureByName("guide").GetSpecificFeature2.GetSketchPoints2[0].GetRelationsCount = 1
+        result = self.edit()
+        self.assertIn("constrained", result["error"]["message"])
+        self.manager._oleobj_.InvokeTypes.assert_not_called()
+
+    def test_stale_curve_despite_equation_readback(self):
+        self.stale_guide = True
+        result = self.edit()
+        self.assertIn("guide profile differs", result["error"]["message"])
+        self.assertTrue(result["attempted"] and result["may_have_changed"])
+
+    def test_stale_surfaces_despite_curve_readback(self):
+        self.stale_faces = True
+        result = self.edit()
+        self.assertIn("surface", result["error"]["message"])
+        self.assertTrue(result["attempted"] and result["may_have_changed"])
+        self.assertEqual(result["completed"], ["bulge", "ForceRebuild3"])
+
+    def test_segment_replacement_after_rebuild(self):
+        def rebuild(_):
+            self.ring.curve["segment_id"] = [1, 4]
+            return True
+
+        self.ring.doc.ForceRebuild3.side_effect = rebuild
+        result = self.edit()
+        self.assertIn("unsupported curve state", result["error"]["message"])
+        self.assertTrue(result["may_have_changed"])

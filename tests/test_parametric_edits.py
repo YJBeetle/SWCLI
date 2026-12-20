@@ -13,6 +13,7 @@ from swcli.sdk._generated import DocumentOperations
 CTX = dict(document_id="d-123456", expected_update_stamp=8, lease_id="l-123456789012")
 CHANGE = dict(name="宽", expected='"宽"=16', value=20)
 VARS = dict(configuration="A", scope="all-configurations", changes=[CHANGE])
+RING_VARIABLES = dict(VARS, changes=[dict(name="bulge", expected='"bulge"= 2', value=1.5)])
 FACTOR = dict(name="齿高", expected='"齿高" = 1.2 * "模数"', expected_coefficient=1.2, value=1.25)
 FACTOR_PLAN = dict(VARS, changes=[FACTOR])
 PLAN = dict(configuration="A", sketch="草图", segment_id=[1, 2],
@@ -98,7 +99,7 @@ class ParametricEdits(unittest.TestCase):
 
     def test_context_and_routes(self):
         parser = build_parser()
-        for op, plan in [(VARIABLES, VARS), (VARIABLES, FACTOR_PLAN), (VARIABLES, dict(VARS, restore_before_feature="草图")),
+        for op, plan in [(VARIABLES, VARS), (VARIABLES, RING_VARIABLES), (VARIABLES, FACTOR_PLAN), (VARIABLES, dict(VARS, restore_before_feature="草图")),
                          (CURVE, PLAN), (CURVE, BEND), (CURVE, QUARTIC), (CURVE, INTERVAL), (CURVE, dict(PLAN, restore_before_feature="草图")),
                          (LOFT_SCOPE, SCOPE), (ROLLBACK, ROLL)]:
             with self.subTest(op=op):
@@ -113,6 +114,11 @@ class ParametricEdits(unittest.TestCase):
                 client = Mock()
                 getattr(DocumentOperations(client), cmd.replace("-", "_"))(**CTX, **plan)
                 client._execute.assert_called_once_with(op, plan, request_id=None, **CTX)
+
+    def test_quartic_variable_mcp_route(self):
+        with patch("swcli.mcp.call_daemon", return_value={"success": True, "result": {}}) as send:
+            DaemonBridge(session_id="p0").call("execute", dict(operation=VARIABLES, parameters=RING_VARIABLES, **CTX))
+            self.assertEqual(send.call_args.args, (VARIABLES, RING_VARIABLES))
 
     def test_quartic_mcp_route(self):
         with patch("swcli.mcp.call_daemon", return_value={"success": True, "result": {}}) as send:
