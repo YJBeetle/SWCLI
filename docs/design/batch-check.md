@@ -77,7 +77,8 @@ blind extrusion. The rectangle plan allows an additional inspection.
 The [simple polygon](batch-references.md#front-polygon-to-blind-boss)
 [horizontal capsule](batch-contour.md) and [mixed contour](batch-mixed.md) plans require the extrusion
 immediately after the sketch and allow only a final save after that.
-All plans may omit the save. A property set needs a literal previous
+An [existing-sketch plan](batch-references.md#select-one-material-profile-by-a-point)
+uses exactly two steps and does not accept a save. All other plans may omit the save. A property set needs a literal previous
 value. References are one-based and point backwards. General batches with
 other operations are outside this checker's scope.
 

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+from typing import Any
 
 from .polygon_geometry import TOLERANCE_MM
 
@@ -125,3 +126,25 @@ def validate_reply(name, response, request):
             or (target not in (None, "active") and doc["document_id"] != target)
             or (stamp is not None and doc["update_stamp"] != stamp)):
         raise ValueError("profile document or update stamp mismatch")
+
+
+def profile_at_point(result: dict[str, Any], point: tuple[float, float]) -> dict[str, Any]:
+    """Select a whole region from a validated material_profiles receipt."""
+    from .contour_geometry import _inside
+
+    doc = result["document"]
+    sketch = result["sketch"]["sketch_id"]
+    scope = (result["session_id"], doc["document_id"], sketch, doc["update_stamp"])
+    index = profile_index(result["segments"], result["model_to_sketch_transform"], scope)
+    matches = []
+    for row in result["material_profiles"]:
+        geometry = index[row["profile_id"]].geometry
+        gap = 2 * TOLERANCE_MM
+        if any(edge.distance(point) <= gap for edge in geometry.segments):
+            raise ValueError("point too close to a profile boundary")
+        if _inside(geometry.segments, point) and all(
+                math.dist(point, center) > radius + gap for center, radius in geometry.holes):
+            matches.append(row)
+    if len(matches) != 1:
+        raise ValueError("point must lie strictly inside exactly one material profile")
+    return matches[0]

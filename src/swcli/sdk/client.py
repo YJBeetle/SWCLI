@@ -134,6 +134,8 @@ class Client(GeneratedAPI):
         using {"$ref": {"step": 1, "field": "property.evaluated_value"}}.
         A front rectangle, polygon, capsule or mixed contour can feed the next extrusion's sketch_id
         using {"$ref": {"step": 1, "field": "sketch.sketch_id"}}.
+        An existing sketch inspection can bind material_profiles by point_mm
+        to the profile_id of a single feature.extrude-profile.
         Only the rectangle plan may immediately read the returned feature_id
         using {"$ref": {"step": 2, "field": "feature.feature_id"}} without sending the lease.
         """
@@ -156,6 +158,8 @@ class Client(GeneratedAPI):
                for step in snapshot for value in step.parameters.values()):
             endpoint = self.endpoint
             parse_endpoint(endpoint)
+            if snapshot[0].operation == "sketch.inspect" and snapshot[0].expected_update_stamp is None:
+                snapshot[0] = replace(snapshot[0], expected_update_stamp=expected_update_stamp)
             references = prepare_references(snapshot, request_ids=[str(uuid.uuid4()) for _ in snapshot],
                                             document_id=document_id, session_id=self.session_id)
             if snapshot[0].expected_update_stamp not in (None, expected_update_stamp):
@@ -169,7 +173,7 @@ class Client(GeneratedAPI):
                 planned_id = item.request_id
             spec = OPERATION_CATALOG.get(step.operation)
             # Only the statically bound read may omit the writer lease.
-            inspection = references is not None and step.operation == "feature.inspect"
+            inspection = references is not None and step.operation in ("feature.inspect", "sketch.inspect")
             if spec is None or not spec.selected_document or not (spec.lease_guarded or inspection):
                 raise ValueError(f"batch requires a lease-guarded document operation: {step.operation}")
             stamp = step.expected_update_stamp

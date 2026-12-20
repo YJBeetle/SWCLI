@@ -33,7 +33,13 @@ class _Sketch:
     title: str
 
 
-_Value = Union[str, _Sketch, _Boss]
+@dataclass(frozen=True)
+class _Profile:
+    row: dict[str, Any]
+    document: dict[str, Any]
+
+
+_Value = Union[str, _Sketch, _Boss, _Profile]
 _MODEL_STARTS = ("sketch.rectangle", "sketch.polygon", "sketch.contour")
 
 
@@ -42,11 +48,14 @@ class _Prepared:
     step: BatchStep
     request_id: str
     source: Optional[int]
+    point: Optional[tuple[float, float]] = None
 
     def preflight(self) -> BatchStep:
         """Use a schema-valid placeholder only for static envelope validation."""
         if self.source is None:
             return self.step
+        if self.step.operation == "feature.extrude-profile":
+            return BatchStep(self.step.operation, {**self.step.parameters, "profile_id": "sp-" + "0" * 32})
         if self.step.operation == "feature.extrude":
             return BatchStep(self.step.operation, {**self.step.parameters, "sketch_id": "s-000000"})
         if self.step.operation == "feature.inspect":
@@ -57,7 +66,11 @@ class _Prepared:
         params = dict(self.step.parameters)
         if self.source is not None:
             value = values[self.source]
-            if self.step.operation == "feature.inspect":
+            if self.step.operation == "feature.extrude-profile":
+                if not isinstance(value, _Profile):
+                    raise ValueError("expected a verified material region")
+                params["profile_id"] = value.row["profile_id"]
+            elif self.step.operation == "feature.inspect":
                 if not isinstance(value, _Boss):
                     raise ValueError("expected a verified boss")
                 params["feature_id"] = value.feature_id
@@ -148,6 +161,20 @@ def _verified(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
 def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
           document_id: str, session_id: str, values: list[_Value]) -> _Value:
     result = _verified(item, receipt, sent, document_id, session_id)
+    if sent.operation == "sketch.inspect":
+        from ._batch_profile import select_profile
+        if item.point is None or result.get("session_id") != session_id:
+            raise ValueError("missing profile selector or session")
+        return select_profile(result, sent, item.point)
+    if sent.operation == "feature.extrude-profile":
+        profile = values[-1]
+        if (not isinstance(profile, _Profile) or result["profile"] != profile.row
+                or result["before_update_stamp"] != profile.document["update_stamp"]
+                or any(result["document"][k] != profile.document[k] for k in ("path", "title"))
+                or any(result[k] != sent.parameters[k] for k in ("profile_id", "sketch_id", "depth_mm"))
+                or result["reverse"] is not sent.parameters.get("reverse", False)):
+            raise ValueError("extrusion differs from the selected material profile")
+        return profile
     if sent.operation == "feature.inspect":
         from ._batch_model import read_boss
         boss = values[-1]
@@ -262,6 +289,9 @@ def prepare_references(steps: Sequence[BatchStep], *, request_ids: Sequence[str]
             or isinstance(request_ids, str) or not all(_text(r) and r.strip() for r in request_ids)
             or len(set(request_ids)) != len(steps)):
         raise ValueError("expected one unique request ID for each of 1–256 steps")
+    if steps[0].operation == "sketch.inspect":
+        from ._batch_profile import prepare_profile
+        return _Plan(document_id, session_id, prepare_profile(steps, request_ids))
     if steps[0].operation in _MODEL_STARTS:
         from ._batch_model import prepare_model
         return prepare_model(steps, request_ids, document_id, session_id)

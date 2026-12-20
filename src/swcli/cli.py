@@ -303,8 +303,8 @@ def build_parser() -> argparse.ArgumentParser:
         )
 
     batch_check = subcommands.add_parser(
-        "batch-check", help="check a front extrusion or text property plan offline, without sending requests",
-        description="Check a front rectangle, polygon, capsule or mixed contour extrusion plan or text property plan offline. "
+        "batch-check", help="check a front or selected-profile extrusion or text property plan offline, without sending requests",
+        description="Check a front rectangle, polygon, capsule or mixed contour extrusion, selected-profile or text property plan offline. "
                     "No execution, document lookup, lease or live state check.",
     )
     batch_check.add_argument("plan", help="local UTF-8 JSON file or - for standard input")
@@ -316,7 +316,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Run a JSON array of {operation, parameters?, expected_update_stamp?} "
                     "in order under one existing lease. Use $ref for an earlier property.evaluated_value "
                     "or a front rectangle, polygon, capsule or mixed contour's sketch.sketch_id in the next extrusion. Only a rectangle "
-                    "plan may bind feature.feature_id to feature.inspect. No retries or rollback.",
+                    "plan may bind feature.feature_id to feature.inspect. A sketch inspection may bind material_profiles by point_mm to feature.extrude-profile. No retries or rollback.",
     )
     batch.add_argument("plan", help="local UTF-8 JSON file or - for standard input")
     add_document_selector(batch, require_id=True, require_stamp=True)

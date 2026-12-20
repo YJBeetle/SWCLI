@@ -124,7 +124,7 @@ def saved_driver(previous, path, title):
     return f"D1@{sketch}@{path.stem}.Part"
 
 
-def run_stage(client, path, expected_sha=None, record=None, *, previous=None):
+def run_stage(client, path, expected_sha=None, record=None, *, previous=None, batch_profile=False):
     """Write a fresh linked-hole fixture or inspect its saved copy on an empty host."""
     path = Path(path)
     require(path.is_absolute() and path.suffix.lower() == ".sldprt", "absolute SLDPRT path required")
@@ -253,8 +253,33 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None):
                 "set changed the existing diameter driver")
         advance(changed, changed=True)
         profile, other, ids, neighbor_id = inspect(_FINAL)
-        extruded = call(client.feature.extrude_profile, sketch_id=sketch_id, profile_id=profile["profile_id"],
-                        depth_mm=_DEPTH, reverse=False, **ctx, **lease)
+        if batch_profile:
+            from swcli.sdk import parse_batch_plan
+
+            def batch_at(x, y):
+                ref = dict(step=1, field="material_profiles", point_mm=dict(x=x, y=y))
+                plan = [dict(operation="sketch.inspect", parameters=dict(
+                            sketch_id=sketch_id, material_profiles=True)),
+                        dict(operation="feature.extrude-profile", parameters=dict(
+                            sketch_id=sketch_id, depth_mm=_DEPTH, profile_id={"$ref": ref}))]
+                first, second = client.execute_batch(parse_batch_plan(plan), **ctx, **lease)
+                if record:
+                    record(profile_plan=plan, steps=[dict(status=r.status, error=str(r.error),
+                           response=r.response.raw if r.response is not None else None) for r in (first, second)])
+                require(first.status == "succeeded" and first.response.require_result()["document"] == desc,
+                        "inspection did not preserve the current document")
+                return second
+
+            blocked = batch_at(*_TARGET[0])
+            require(blocked.status == "not_executed" and blocked.response is None
+                    and "strictly inside" in str(blocked.error), "hole center did not block the extrusion")
+            require(inspect(_FINAL) == (profile, other, ids, neighbor_id), "blocked plan changed the sketch")
+            selected = batch_at(10, 6)
+            require(selected.status == "succeeded", f"material selection failed: {selected.error}")
+            extruded = selected.response.require_result()
+        else:
+            extruded = call(client.feature.extrude_profile, sketch_id=sketch_id, profile_id=profile["profile_id"],
+                            depth_mm=_DEPTH, reverse=False, **ctx, **lease)
         require(extruded["profile"] == profile and extruded["sketch_id"] == sketch_id
                 and extruded["plane"] == "front" and extruded["reverse"] is False
                 and extruded["depth_mm"] == _DEPTH and extruded["rebuilt"] is True

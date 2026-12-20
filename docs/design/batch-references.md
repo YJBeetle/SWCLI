@@ -202,3 +202,37 @@ against a loopback daemon. The optional Windows check is
 installed wheel and a new direct child of `RUNNER_TEMP` on the dedicated hosted
 x64 machine. It checks two adds, a final save and both values after read-only
 reopen. The default check still exercises the intentional stale-value refusal.
+
+## Select one material profile by a point
+
+Use an existing registered sketch on the active part. Replace both sketch IDs
+with the same current ID. Choose a point in solid material in **sketch-local
+millimetres**. For example, the plan below uses a point between two holes.
+
+```json
+[
+  {"operation":"sketch.inspect","parameters":{"sketch_id":"s-ab12cd","material_profiles":true}},
+  {"operation":"feature.extrude-profile","parameters":{
+    "sketch_id":"s-ab12cd","depth_mm":6,
+    "profile_id":{"$ref":{"step":1,"field":"material_profiles","point_mm":{"x":10,"y":6}}}
+  }}
+]
+```
+
+Use `swcli batch-check plan.json --include-types --json` to check the
+`profile-handle` binding offline. The SDK and MCP `batch_check` can also
+check the plan. Only execution resolves the point against the actual loops.
+
+```sh
+swcli --session modeler batch plan.json --document "$DOC" --if-update-stamp "$STAMP" --lease "$LEASE" --json
+```
+
+The CLI and SDK send a read at the initial stamp, then at most one
+[profile extrusion](../verification/profile-extrusion.md) with the same stamp
+and the writer lease. The point is a local selector. The host receives the
+verified profile ID and checks its complete membership again. Selection
+requires exactly one outer loop containing the point, outside all its holes
+and more than 0.000002 mm from the boundaries. Use a point well inside
+the intended material. A missing or ambiguous match leaves step 2
+`not_executed`. The plan ends at extrusion. Inspect the result before
+saving separately. Do not retry an uncertain write.
