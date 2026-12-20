@@ -2,14 +2,29 @@
 import math
 
 from .native_trace import native_call
-from .windows_entity_geometry import _millimeters, _numbers
+from .windows import _com_value
+from .windows_entity_geometry import _direction, _millimeters, _numbers
 from .windows_simple_hole_dispatch import bind_closest_point
 
 
-def sample_faces(census, points):
+def _normal(face, uv, hit):
+    surface = _com_value(face, "GetSurface")
+    values = _numbers(native_call("closest-points", "ISurface.Evaluate",
+                                  lambda: surface.Evaluate(*uv, 0, 0)), 6, "surface XYZ and normal")
+    if math.dist(_millimeters(values[:3], "surface XYZ"), hit) > 1e-5:
+        raise ValueError("native UV evaluation disagrees with closest point")
+    sense = _com_value(face, "FaceInSurfaceSense")
+    if type(sense) is not bool:
+        raise ValueError("unavailable face sense")
+    normal = _direction(values[3:], "surface normal")
+    return [-x for x in normal] if sense else normal
+
+
+def sample_faces(census, points, *, selected=None, normals=False):
     # Bind once per face. Never skip a failed candidate: it could be the nearest.
     faces = [(i, j, bind_closest_point(face, {}, "closest-points"))
-             for i, body in enumerate(census) for j, face in enumerate(body.faces)]
+             for i, body in enumerate(census) for j, face in enumerate(body.faces)
+             if selected is None or j in selected]
     samples = []
     for index, point in enumerate(points):
         xyz = tuple(v / 1000 for v in point)
@@ -30,4 +45,11 @@ def sample_faces(census, points):
         tied = sum(abs(c[0] - distance) <= 1e-7 for c in candidates)
         samples.append(dict(input_mm=point, point_mm=hit, uv_native=uv, distance_mm=distance,
                             body_index=i, face_index=j, tied_faces=tied))
+        if normals:
+            try:
+                normal = _normal(census[i].faces[j], uv, hit)
+                projection = math.fsum((x-y)*n for x, y, n in zip(point, hit, normal))
+                samples[-1].update(outward_normal=normal, normal_projection_mm=projection)
+            except Exception as exc:
+                raise RuntimeError(f"sample {index}, body {i}, face {j}: {exc}") from exc
     return samples

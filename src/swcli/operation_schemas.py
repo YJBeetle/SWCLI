@@ -1519,10 +1519,14 @@ OPERATION_CATALOG.update({
         "entity.closest-points",
         {"points_mm": {"type": "array", "minItems": 1, "maxItems": 32,
                        "items": {"type": "array", "minItems": 3, "maxItems": 3,
-                                 "items": _number(minimum=-1e6, maximum=1e6)}}},
+                                 "items": _number(minimum=-1e6, maximum=1e6)}},
+         "face_ids": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": True,
+                      "items": _string(pattern="^e-[a-z0-9]{6}$", maxLength=8)},
+         "normals": _boolean()},
         required=("points_mm",), **_DOCUMENT_READ_CONTEXT,
-        description="Query 1-32 part-model XYZ points in mm against all solid faces (1-4 solids, "
-                    "64 faces total). Unsigned distances, native UV and zero-based indices in this response only.",
+        description="Query 1-32 part-model XYZ points in mm (1-4 solids, 64 faces). Optional face_ids "
+                    "from entity.list require one solid, document ID and stamp. normals adds the selected "
+                    "face outward normal and signed projection. Indices are local to this response.",
     ),
 })
 
@@ -1959,6 +1963,12 @@ def validate_operation_request(
                 or type(expected_update_stamp) is not int or expected_update_stamp < 0
                 or type(lease_id) is not str or not fullmatch(r"l-[a-z0-9]{12}", lease_id)):
             raise ValueError("rectangle anchor requires explicit document, update stamp and lease")
+    if operation == "entity.closest-points" and "face_ids" in parameters:
+        ids = parameters["face_ids"]
+        if (len(set(ids)) != len(ids) or type(document_id) is not str
+                or not fullmatch(r"d-[a-z0-9]{6}", document_id)
+                or type(expected_update_stamp) is not int or expected_update_stamp < 0):
+            raise ValueError("face filtering requires distinct IDs, an explicit document and update stamp")
     if operation == "entity.reference-resolve":
         decode_reference(parameters["reference"])
     if operation == "entity.list":

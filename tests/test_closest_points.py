@@ -63,18 +63,99 @@ class ClosestPointsTests(MultibodyFixture):
             with self.subTest(key=key), self.assertRaises(OperationResultInvalid):
                 validate_operation_result(OP, bad)
 
+    def test_default_client_has_no_optional_arguments(self):
+        args = build_parser().parse_args(["entity", "closest-points", "--points-mm",
+                                          json.dumps(PARAMS["points_mm"]), "--json"])
+        self.assertEqual(_typed_operation(args), (OP, PARAMS, True, None, None, None))
+        result = self.call(OP, PARAMS)
+        self.assertNotIn("candidates", result)
+        self.assertNotIn("outward_normal", result["samples"][0])
+
     def test_clients(self):
         ctx = dict(document_id="d-abc123", expected_update_stamp=12)
+        ids = self.select_faces()
+        params = dict(PARAMS, face_ids=ids, normals=True)
         args = build_parser().parse_args(["entity", "closest-points", "--document", ctx["document_id"],
-               "--points-mm", json.dumps(PARAMS["points_mm"]), "--if-update-stamp", "12", "--json"])
-        self.assertEqual(_typed_operation(args), (OP, PARAMS, True, *ctx.values(), None))
+               "--face-id", ids[0], "--face-id", ids[1], "--normals",
+               "--points-mm", json.dumps(params["points_mm"]), "--if-update-stamp", "12", "--json"])
+        self.assertEqual(_typed_operation(args), (OP, params, True, *ctx.values(), None))
+        for face in self.bodies[0].faces:
+            face.FaceInSurfaceSense = True
+            face.GetSurface = mock.Mock(spec=[])
+            face.GetSurface.return_value.Evaluate.return_value = (*face.GetClosestPointOn.return_value[:3], 1., 0., 0.)
         response = dict(api_version="swcli/v1", request_id="read", duration_ms=5, success=True,
-                        result=self.call(OP, PARAMS))
+                        result=self.call(OP, params, expected_update_stamp=12))
+        self.assertTrue(response["result"]["ok"])
         with mock.patch("swcli.sdk.client.call_daemon", return_value=response) as sdk, \
              mock.patch("swcli.mcp.call_daemon", return_value=response) as mcp:
-            Client(session_id="reader").entity.closest_points(**PARAMS, **ctx, request_id="read")
-            DaemonBridge(session_id="reader").call("execute", dict(operation=OP, parameters=PARAMS,
+            Client(session_id="reader").entity.closest_points(**params, **ctx, request_id="read")
+            DaemonBridge(session_id="reader").call("execute", dict(operation=OP, parameters=params,
                                                                     request_id="read", **ctx))
         for transport in (sdk, mcp):
-            self.assertEqual(transport.call_args.args, (OP, PARAMS))
+            self.assertEqual(transport.call_args.args, (OP, params))
             self.assertEqual(transport.call_args.kwargs["expected_update_stamp"], 12)
+
+    def select_faces(self):
+        from swcli.hosts.windows_entity_observation import FaceBinding
+        self.bodies.pop()
+        body, = self.bodies
+        return self.entry.entities.register_faces(
+            [FaceBinding(f, body, f.reference) for f in body.faces],
+            configuration="Default", update_stamp=12)
+
+    def test_select_live_face_after_reordering(self):
+        ids = self.select_faces()
+        a, b = self.bodies[0].faces
+        self.bodies[0].faces.reverse()
+        result = self.call(OP, dict(PARAMS, face_ids=[ids[1]]), expected_update_stamp=12)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["candidates"], [{"face_index": 0, "face_id": ids[1]}])
+        self.assertEqual(result["samples"][0]["point_mm"], [0., 20., 0.])
+        a.GetClosestPointOn.assert_not_called()
+        self.assertEqual(b.GetClosestPointOn.call_count, 4)
+        result["samples"][0]["face_index"] = 1
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, result)
+
+    def test_wrong_or_stale_face_never_falls_back(self):
+        ids = self.select_faces()
+        for token in ("e-xxxxxx", ids[0]):
+            if token == ids[0]:
+                self.entry.entities.observe_scope(configuration="Default", update_stamp=13)
+            result = self.call(OP, dict(PARAMS, face_ids=[token]), expected_update_stamp=12)
+            self.assertFalse(result["ok"])
+            self.assertNotIn("samples", result)
+        self.bind.assert_not_called()
+
+    def test_filter_requires_distinct_ids_document_and_stamp(self):
+        ctx = dict(document_id="d-abc123", expected_update_stamp=12)
+        for ids, options in [([], ctx), (["e-abc123"]*2, ctx), (["e-abc123"], {}),
+                             (["e-abc123"], dict(document_id="d-abc123")),
+                             (["e-abc123"], dict(ctx, expected_update_stamp=True)),
+                             (["bad"], ctx)]:
+            with self.subTest(ids=ids, options=options), self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(PARAMS, face_ids=ids), **options)
+
+    def test_normal_projection_and_malformed_uv(self):
+        ids = self.select_faces()
+        face = self.bodies[0].faces[0]
+        face.FaceInSurfaceSense = True
+        face.GetSurface = mock.Mock(spec=[])
+        evaluate = face.GetSurface.return_value.Evaluate
+        evaluate.return_value = (0., 0., 0., 1., 0., 0.)
+        params = dict(points_mm=[[2., 3., 0.]], face_ids=ids[:1], normals=True)
+        result = self.call(OP, params, expected_update_stamp=12)
+        self.assertTrue(result["ok"], result)
+        evaluate.assert_called_once_with(-.25, 1.25, 0, 0)
+        row, = result["samples"]
+        self.assertEqual(row["outward_normal"], [-1., 0., 0.])
+        self.assertEqual(row["normal_projection_mm"], -2.)
+        for change in (dict(normal_projection_mm=2.), dict(outward_normal=[-2., 0., 0.]),
+                       dict(outward_normal=[1., 0., 0.], normal_projection_mm=2.)):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(result, samples=[dict(row, **change)]))
+        for raw in ((1., 0., 0., 1., 0., 0.), (0., 0., 0., 0., 0., 0.), (0.,)):
+            evaluate.return_value = raw
+            error = self.call(OP, params, expected_update_stamp=12)
+            self.assertFalse(error["ok"])
+            self.assertNotIn("samples", error)

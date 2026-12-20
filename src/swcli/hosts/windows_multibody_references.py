@@ -145,7 +145,23 @@ def describe_census(census):
              "edges": [observe_edge_geometry(edge) for edge in row.edges]} for row in census]
 
 
-def observe_surfaces(app, document, *, points=None):
+def _selected_faces(app, census, registry, ids, state):
+    if len(census) != 1 or registry is None:
+        raise ValueError("live face IDs require one registered solid")
+    row, = census
+    selected = {}
+    for token in ids:
+        binding = registry.resolve(token, kind="face", configuration=state["configuration"],
+                                   update_stamp=state["update_stamp"]).binding
+        index = _unique_index(app, binding.face, row.faces, "candidate face")
+        if (index in selected or not _identical(app, row.faces[index], binding.face)
+                or not _identical(app, row.body, binding.body) or not _identical(app, binding.body, row.body)):
+            raise ValueError("candidate face or body identity changed")
+        selected[index] = token
+    return selected
+
+
+def observe_surfaces(app, document, *, points=None, normals=False, face_ids=None, registry=None):
     """Read the current configuration only. No persistent IDs or edge traversal."""
     result = {"ok": False, "action": "entity.surfaces" if points is None else "entity.closest-points"}
     before = None
@@ -158,7 +174,8 @@ def observe_surfaces(app, document, *, points=None):
         bodies = [{"faces": [_geometry(face) for face in row.faces]} for row in census]
         if points is not None:
             from .windows_closest_points import sample_faces
-            samples = sample_faces(census, points)
+            selected = None if face_ids is None else _selected_faces(app, census, registry, face_ids, before)
+            samples = sample_faces(census, points, selected=selected, normals=normals)
         confirm_census(app, census, observe_census(app, document, faces_only=True))
     except Exception as exc:
         result["error"] = _error(exc)
@@ -181,4 +198,6 @@ def observe_surfaces(app, document, *, points=None):
                       face_count=sum(len(row.faces) for row in census))
         if points is not None:
             result.update(samples=samples, coordinate_system="part-model", distance_kind="unsigned")
+            if selected is not None:
+                result["candidates"] = [dict(face_index=i, face_id=token) for i, token in selected.items()]
     return result

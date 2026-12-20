@@ -7934,11 +7934,16 @@ class EntitySurfacesResult(_EntitySurfacesResultRequired, total=False):
     observation: FeatureListResultObservation
 
 
-class EntityClosestPointsParameters(TypedDict):
+class _EntityClosestPointsParametersRequired(TypedDict):
     points_mm: List[List[float]]
 
 
-class EntityClosestPointsResultSamplesItem(TypedDict):
+class EntityClosestPointsParameters(_EntityClosestPointsParametersRequired, total=False):
+    face_ids: List[str]
+    normals: bool
+
+
+class _EntityClosestPointsResultSamplesItemRequired(TypedDict):
     input_mm: List[float]
     point_mm: List[float]
     distance_mm: float
@@ -7946,6 +7951,16 @@ class EntityClosestPointsResultSamplesItem(TypedDict):
     body_index: int
     face_index: int
     tied_faces: int
+
+
+class EntityClosestPointsResultSamplesItem(_EntityClosestPointsResultSamplesItemRequired, total=False):
+    outward_normal: List[float]
+    normal_projection_mm: float
+
+
+class EntityClosestPointsResultCandidatesItem(TypedDict):
+    face_index: int
+    face_id: str
 
 
 class _EntityClosestPointsResultRequired(TypedDict):
@@ -7965,6 +7980,7 @@ class EntityClosestPointsResult(_EntityClosestPointsResultRequired, total=False)
     samples: List[EntityClosestPointsResultSamplesItem]
     coordinate_system: Literal['part-model']
     distance_kind: Literal['unsigned']
+    candidates: List[EntityClosestPointsResultCandidatesItem]
 
 
 class FeatureRevolveCutParameters(TypedDict):

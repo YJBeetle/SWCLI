@@ -1292,10 +1292,14 @@ class EntityOperations:
         return cast("Response[models.EntitySurfacesResult]", self._client._execute('entity.surfaces', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
-    def closest_points(self, *, points_mm: List[List[float]], document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.EntityClosestPointsResult]:
+    def closest_points(self, *, points_mm: List[List[float]], face_ids: Union[List[str], Unset] = UNSET, normals: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.EntityClosestPointsResult]:
         """entity.closest-points; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['points_mm'] = points_mm
+        if face_ids is not UNSET:
+            parameters['face_ids'] = face_ids
+        if normals is not UNSET:
+            parameters['normals'] = normals
         return cast("Response[models.EntityClosestPointsResult]", self._client._execute('entity.closest-points', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 

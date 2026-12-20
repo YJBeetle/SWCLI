@@ -192,19 +192,32 @@ def closest_fields():
         "face_index": {"type": "integer", "minimum": 0, "maximum": MAX_MEMBERS - 1},
         "tied_faces": {"type": "integer", "minimum": 1, "maximum": MAX_MEMBERS},
     })
+    sample["properties"].update(outward_normal=xyz, normal_projection_mm={"type": "number"})
     fields, _ = surface_fields()
     fields.update(samples=_array(sample, 1, 32), coordinate_system={"const": "part-model"},
                   distance_kind={"const": "unsigned"})
-    return fields, ("document", *fields)
+    required = ("document", *fields)
+    fields["candidates"] = _array(_object({
+        "face_index": {"type": "integer", "minimum": 0, "maximum": MAX_MEMBERS - 1},
+        "face_id": {"type": "string", "pattern": "^e-[a-z0-9]{6}$", "maxLength": 8},
+    }), 1, MAX_MEMBERS)
+    return fields, required
 
 
 def validate_closest(result):
     import math
 
     if not result["ok"]:
-        if "samples" in result:
+        if "samples" in result or "candidates" in result:
             raise ValueError("failed query exposed partial samples")
         return
+    candidates = result.get("candidates", [])
+    indices = {c["face_index"] for c in candidates}
+    if candidates and (len(result["bodies"]) != 1 or len(indices) != len(candidates)
+                       or len({c["face_id"] for c in candidates}) != len(candidates)
+                       or any(type(i) is not int or i >= result["face_count"] for i in indices)):
+        raise ValueError("invalid face candidates")
+    normals = "outward_normal" in result["samples"][0]
     for row in result["samples"]:
         i, j = row["body_index"], row["face_index"]
         if (type(i) is not int or type(j) is not int or i >= len(result["bodies"])
@@ -213,3 +226,16 @@ def validate_closest(result):
         if not math.isclose(math.dist(row["input_mm"], row["point_mm"]), row["distance_mm"],
                             rel_tol=1e-12, abs_tol=1e-10):
             raise ValueError("inconsistent point distance")
+        if candidates and (j not in indices or row["tied_faces"] > len(indices)):
+            raise ValueError("closest face outside selection")
+        if ("outward_normal" in row) != normals or ("normal_projection_mm" in row) != normals:
+            raise ValueError("incomplete normal results")
+        if normals:
+            normal = row["outward_normal"]
+            projection = math.fsum((x-y)*n for x, y, n in zip(row["input_mm"], row["point_mm"], normal))
+            if (abs(math.hypot(*normal)-1) > 1e-9 or
+                    not math.isclose(projection, row["normal_projection_mm"], rel_tol=1e-12, abs_tol=1e-10)):
+                raise ValueError("invalid face normal or projection")
+            geometry = result["bodies"][i]["faces"][j]["surface_geometry"]
+            if "plane" in geometry and math.dist(normal, geometry["plane"]["outward_normal"]) > 1e-8:
+                raise ValueError("plane normal mismatch")

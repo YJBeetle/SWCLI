@@ -21,6 +21,8 @@ def workflows(client: Client) -> FileReceipt:
     client.document.lease.renew(lease_id="l-ab12cd34ef56", ttl_seconds=60)
     client.sketch.polygon(plane="front", vertices_mm=[{"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0}, {"x": 0.0, "y": 1.0}])
     client.entity.closest_points(points_mm=[[1., 2., 3.]], document_id="d-ab12cd").require_result()["samples"]
+    client.entity.closest_points(points_mm=[[1., 2., 3.]], document_id="d-ab12cd", expected_update_stamp=12,
+                                 face_ids=["e-abc123"], normals=True).require_result()["samples"][0]["outward_normal"]
     client.entity.surfaces(document_id="d-ab12cd", expected_update_stamp=0).require_result()["bodies"]
     captured = client.entity.reference_create(entity_id="e-ab12cd", kind="face", document_id="d-ab12cd").require_result()
     client.entity.reference_resolve(reference=captured["reference"], document_id="d-ab12cd", expected_update_stamp=0)
