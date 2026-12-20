@@ -11,7 +11,7 @@ from .windows_dimensions import (
 from .windows_document_detailing import _native_windows
 from .windows_documents import _diagnose_features
 from .windows_feature_depth import _running_command
-from .windows_feature_inspection import _integer
+from .windows_link_selection import CircleBindings, empty, selected_sketch
 from .windows_sketch_inspection import _segment, inspect_sketch_windows
 from .windows_sketch_references import _key
 
@@ -59,29 +59,6 @@ def _live(app, sketch, indexed, *, scoped=False):
     return live
 
 
-def _empty(selection):
-    require(_integer(selection.GetSelectedObjectCount2(-1), "selection count") == 0,
-            "expected empty selection")
-
-
-def _selected(app, selection, expected, kind, *, sketch=None, key=None):
-    # A change of the selected item need not change the document stamp.
-    require(_integer(selection.GetSelectedObjectCount2(-1), "selection count") == 1
-            and _integer(selection.GetSelectedObjectCount2(0), "unmarked count") == 1
-            and _integer(selection.GetSelectedObjectMark(1), "selection mark") == 0,
-            "selection count or mark changed")
-    for mark in (-1, 0):
-        require(_integer(selection.GetSelectedObjectType3(1, mark), "selection type") == kind,
-                "selection type changed")
-        raw = selection.GetSelectedObject6(1, mark)
-        require(raw is not None, "missing selected object")
-        actual = _dispatch(raw)
-        if sketch is not None:
-            require(_key(app, sketch, actual) == key, "driver selection changed")
-        require(_same(app, actual, expected) and _same(app, expected, actual),
-                "selected object identity changed")
-
-
 def _diameter(app, document, location, cleanup, before_add):
     original = app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE)
     require(type(original) is bool, "unreadable dimension input preference")
@@ -119,39 +96,43 @@ def _edit(app, doc, feature, sketch, manager, indexed, keys, values, result, che
     cleanup = result["cleanup_errors"]
     selection = read(doc, "SelectionManager")
     check()
-    _empty(selection)
+    empty(selection)
     result.update(attempted=True, may_have_changed=True)
     entered = False
     try:
         require(feature.Select2(True, 0) is True, "sketch selection failed")
         check()
-        _selected(app, selection, feature, 9)  # swSelSKETCHES
+        selected_sketch(app, selection, feature)
         entered = True
         read(doc, "EditSketch")
         check(editing=True)
-        _empty(selection)
+        empty(selection)
         live = _live(app, sketch, indexed, scoped="profile_id" in values)
-        driver = live[keys[0]]
         if create:
             rm = read(sketch, "RelationManager")
             require(rm.GetRelationsCount(0) == 0, "unexpected existing relations")
+            circles = CircleBindings(app, doc, sketch, selection, live, keys)
             for i, key in enumerate(keys[1:], 1):
+                pair = _variant("dispatch-array", (circles.resolve(keys[0]), circles.resolve(key)))
                 check(editing=True)
-                pair = _variant("dispatch-array", (driver, live[key]))
+                empty(selection)
                 rel = _call("AddRelation.SAMELENGTH", lambda: rm.AddRelation(pair, 14))
                 require(rel is not None, "equal-radius relation was not returned")
                 result["added_pairs"] = i
+                check(editing=True)
+                circles.clear_pair(keys[0], key)
                 relations = observe_relations(app, doc, feature, sketch, indexed)
                 require(len(relations) == i and all(r["kind"] == "equal_radius" for r in relations)
                         and {frozenset((r["first"], r["second"])) for r in relations}
                         == {frozenset((ids[0], token)) for token in ids[1:i+1]}, "wrong circle pair")
+            driver = circles.resolve(keys[0])
             check(editing=True)
-            _empty(selection)
+            empty(selection)
             require(driver.Select4(True, _variant("dispatch", None)) is True, "driver selection failed")
 
             def selected_driver():
                 check(editing=True)
-                _selected(app, selection, driver, 10, sketch=sketch, key=keys[0])  # swSelSKETCHSEGS
+                circles.selected(keys[0])
 
             selected_driver()
             x, y = center(indexed[keys[0]]["geometry"])
@@ -182,7 +163,7 @@ def _edit(app, doc, feature, sketch, manager, indexed, keys, values, result, che
             require(read(manager, "ActiveSketch") is None, "sketch edit remained open")
             # Leaving our edit normally consumes the selection. Never clear
             # a replacement selection, including on a failed EditSketch.
-            _empty(selection)
+            empty(selection)
         except Exception as exc:
             cleanup.append("exit sketch: " + str(exc))
 
