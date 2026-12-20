@@ -5,10 +5,12 @@ from __future__ import annotations
 import math
 import struct
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 Point = tuple[float, float, float]
 Triangle = tuple[Point, Point, Point]
+Bounds = tuple[Point, Point]
 _UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4}
 _FACET = struct.Struct("<12fH")
 _COORDINATE_LIMIT_MM = 1e9
@@ -76,18 +78,18 @@ def _binary_facets(data):
         yield fields[3:6], fields[6:9], fields[9:12]
 
 
-def _closest(point, triangle):
+def _closest(point, triangle, bounds):
     a, b, c = triangle
     normal = _normal(_sub(b, a), _sub(c, a))
     projection = _advance(point, normal, -_dot(_sub(point, a), normal) / _dot(normal, normal))
     edges = ((a, b), (b, c), (c, a))
     if all(_dot(_normal(_sub(end, start), _sub(projection, start)), normal) >= 0 for start, end in edges):
-        return projection
+        return _clamp(projection, bounds)
     candidates = []
     for start, end in edges:
         vector = _sub(end, start)
         parameter = _dot(_sub(point, start), vector) / _dot(vector, vector)
-        candidates.append(_advance(start, vector, min(1.0, max(0.0, parameter))))
+        candidates.append(_clamp(_advance(start, vector, min(1.0, max(0.0, parameter))), bounds))
     return min(candidates, key=lambda candidate: math.dist(point, candidate))
 
 
@@ -99,34 +101,87 @@ class TriangleHit:
     ties: int
 
 
+def _clamp(point, bounds):
+    lower, upper = bounds
+    return tuple(min(max(value, low), high) for value, low, high in zip(point, lower, upper))
+
+
+def _query_point(values):
+    if (not isinstance(values, (tuple, list)) or len(values) != 3
+            or any(type(value) not in (int, float) for value in values)):
+        raise ValueError("expected three numeric query coordinates in millimetres")
+    return _point(values)
+
+
+@dataclass(frozen=True)
+class _Node:
+    bounds: Bounds
+    indices: tuple[int, ...] = ()
+    children: tuple[_Node, ...] = ()
+
+
+def _build_index(boxes, indices):
+    lower = tuple(min(boxes[index][0][axis] for index in indices) for axis in range(3))
+    upper = tuple(max(boxes[index][1][axis] for index in indices) for axis in range(3))
+    bounds = lower, upper
+    if len(indices) <= 8:
+        return _Node(bounds, indices=tuple(indices))
+    axis = max(range(3), key=lambda axis: upper[axis] - lower[axis])
+    ordered = sorted(indices, key=lambda index: boxes[index][0][axis] + boxes[index][1][axis])
+    middle = len(ordered) // 2
+    return _Node(bounds, children=(_build_index(boxes, ordered[:middle]), _build_index(boxes, ordered[middle:])))
+
+
+def _lower_distance(point, bounds):
+    # Leave room for float rounding when pruning at an apparent equality.
+    return math.nextafter(math.dist(point, _clamp(point, bounds)), -math.inf)
+
+
 @dataclass(frozen=True)
 class StlMesh:
     triangles_mm: tuple[Triangle, ...]
     input_unit: str
 
+    @cached_property
+    def _index(self):
+        boxes = tuple((tuple(map(min, zip(*triangle))), tuple(map(max, zip(*triangle))))
+                      for triangle in self.triangles_mm)
+        return boxes, _build_index(boxes, range(len(boxes)))
+
     def closest_triangle(self, point_mm: Point) -> TriangleHit:
-        """Search every facet, using stored order to break equal-distance ties."""
-        point = _point(point_mm)
-        best = None
-        ties = 0
-        for index, triangle in enumerate(self.triangles_mm):
-            candidate = _closest(point, triangle)
-            distance = math.dist(point, candidate)
-            if best is None or distance < best.distance_mm:
-                best = TriangleHit(index, candidate, distance, 1)
-                ties = 1
-            elif distance == best.distance_mm:
-                ties += 1
-        if best is None:
+        """Search a bounding-volume tree and break equal-distance ties by original ID."""
+        point = _query_point(point_mm)
+        if not self.triangles_mm:
             raise ValueError("STL contains no triangles")
-        return TriangleHit(best.triangle_id, best.point_mm, best.distance_mm, ties)
+        boxes, root = self._index
+        best_id, best_point, best_distance, ties = -1, point, math.inf, 0
+        pending = [(_lower_distance(point, root.bounds), root)]
+        while pending:
+            lower_distance, node = pending.pop()
+            if lower_distance > best_distance:
+                continue
+            if node.children:
+                children = [(_lower_distance(point, child.bounds), child) for child in node.children]
+                pending.extend(sorted(children, key=lambda pair: pair[0], reverse=True))
+                continue
+            for index in node.indices:
+                candidate = _closest(point, self.triangles_mm[index], boxes[index])
+                distance = math.dist(point, candidate)
+                if distance < best_distance:
+                    best_id, best_point, best_distance, ties = index, candidate, distance, 1
+                elif distance == best_distance:
+                    ties += 1
+                    if index < best_id:
+                        best_id, best_point = index, candidate
+        return TriangleHit(best_id, best_point, best_distance, ties)
 
     def brep_sample(self, face_id: str, point_mm: Point, *, tolerance_mm: float, match_limit_mm: float) -> dict:
         """Build a B-rep → mesh row for summarize_mesh_sample_errors."""
-        if (not math.isfinite(tolerance_mm) or not math.isfinite(match_limit_mm)
+        if (type(tolerance_mm) not in (int, float) or type(match_limit_mm) not in (int, float)
+                or not math.isfinite(tolerance_mm) or not math.isfinite(match_limit_mm)
                 or not 0 <= tolerance_mm <= match_limit_mm):
             raise ValueError("expected 0 <= tolerance_mm <= match_limit_mm")
-        point = _point(point_mm)
+        point = _query_point(point_mm)
         hit = self.closest_triangle(point)
         status = "outside-limit"
         if hit.ties > 1:

@@ -1,11 +1,12 @@
 import math
+import random
 import struct
 import tempfile
 import unittest
 from pathlib import Path
 
 from swcli.mesh_sample_errors import summarize_mesh_sample_errors
-from swcli.stl_samples import read_stl
+from swcli.stl_samples import StlMesh, TriangleHit, _closest, read_stl
 
 
 TRIANGLE = ((0, 0, 0), (2, 0, 0), (0, 2, 0))
@@ -25,6 +26,17 @@ def ascii_stl(*triangles):
         rows += ["vertex " + " ".join(map(str, point)) for point in triangle]
         rows += ["endloop", "endfacet"]
     return ("\n".join(rows + ["endsolid sample"]) + "\n").encode("ascii")
+
+
+def exhaustive_hit(mesh, point, boxes=None):
+    if boxes is None:
+        boxes = tuple((tuple(map(min, zip(*triangle))), tuple(map(max, zip(*triangle))))
+                      for triangle in mesh.triangles_mm)
+    candidates = [_closest(point, triangle, box) for triangle, box in zip(mesh.triangles_mm, boxes)]
+    distances = [math.dist(point, candidate) for candidate in candidates]
+    best = min(distances)
+    index = distances.index(best)
+    return TriangleHit(index, candidates[index], best, distances.count(best))
 
 
 class StlSamplesTests(unittest.TestCase):
@@ -83,3 +95,43 @@ class StlSamplesTests(unittest.TestCase):
         for data in invalid:
             with self.subTest(data=data), self.assertRaises(ValueError):
                 self.read(data)
+
+
+    def test_index_matches_exhaustive_for_seeded_queries(self):
+        rng = random.Random(552)
+        triangles = [tuple(tuple(rng.uniform(-100, 100) for _ in range(3)) for _ in range(3))
+                     for _ in range(71)]
+        mesh = StlMesh(tuple(triangles), "mm")
+        for point in [triangles[15][0]] + [tuple(rng.uniform(-200, 200) for _ in range(3)) for _ in range(80)]:
+            with self.subTest(point=point):
+                self.assertEqual(mesh.closest_triangle(point), exhaustive_hit(mesh, point))
+
+    def test_index_keeps_ties_across_branches_and_extreme_boundaries(self):
+        def translated(x, width, z):
+            return ((x, 0, z), (x + width, 0, z), (x, width, z))
+
+        left = translated(-1e9, math.ulp(1e9), -1e9)
+        right = translated(1e9 - 2, 2, 1e9)
+        fillers = [translated(index * 100, 5, 0) for index in range(-12, 13)]
+        # Place the earliest equal hit in the higher-x subtree.
+        first = translated(0, 2, 1)
+        second = ((0, 0, -1), (0, 2, -1), (-2, 0, -1))
+        mesh = StlMesh(tuple([first, left, right, *fillers[:12], second, *fillers[13:], first]), "mm")
+        for point in [(-1e9, 0, -1e9), (1e9, 0, 1e9), (0, 0, 0), (0, 0, 1e9),
+                      (-1e9, 1e9, 1e9), (0, 2, -1)]:
+            with self.subTest(point=point):
+                self.assertEqual(mesh.closest_triangle(point), exhaustive_hit(mesh, point))
+        hit = mesh.closest_triangle((0, 0, 0))
+        self.assertEqual((hit.triangle_id, hit.ties, hit.point_mm), (0, 3, (0, 0, 1)))
+
+    def test_query_rejects_bool_numeric_strings_and_string_sequences(self):
+        mesh = StlMesh((TRIANGLE,), "mm")
+        for point in [(True, 0, 0), ("1", 0, 0), "123", (math.inf, 0, 0), (1e9 + 1, 0, 0)]:
+            with self.subTest(point=point):
+                with self.assertRaises(ValueError):
+                    mesh.closest_triangle(point)
+                with self.assertRaises(ValueError):
+                    mesh.brep_sample("face", point, tolerance_mm=1, match_limit_mm=2)
+        for tolerance in (True, "1"):
+            with self.assertRaises(ValueError):
+                mesh.brep_sample("face", (0, 0, 0), tolerance_mm=tolerance, match_limit_mm=2)
