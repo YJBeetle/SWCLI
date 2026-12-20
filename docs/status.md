@@ -2,21 +2,18 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
-## 后续开发 · 批量建模与核验
+## v0.5.0 之后 · 批量建模与核验
 
-在 `1bc9dca4` 以 SDK 及跨客户端流程验证[只联动一个外环内的圆孔](verification/mixed-contours.md#只联动一个外环内的圆孔)，均已独立重开。修复选区清理及验收脚本识别另存后尺寸名称的问题，保留两次早期失败。另以 SDK 实测[源件改深度与工程图联动](verification/projected-follow.md#修改源件深度)，通过模拟验证回退恢复时拒绝换绑文档或新租约持有者。
+以下内容属于开发版。安装包和开发版分别见[发布记录](verification/scope-050.md)与[操作清单](operations.zh-CN.md)。本批从 209 项增加到 211 项，新增 `sketch.loops` 和 `feature.extrude-profile`。后续工作见[建模路线图](modeling-roadmap.zh-CN.md#当前进度)。
 
-`458117e7` 在双实体件上通过[三截面放样作用范围核验](verification/parametric-diagnostics.md#三截面与双实体实测)。SDK、CLI、MCP 均验证正确目标与拒绝错误目标。仅核验，未修复作用范围。
-
-`codex/profile-host-080` 从 `60c8cd26` 实现[按材料区拉伸](verification/profile-extrusion.md)。`74df51a1` 通过三入口只读查询与普通 CI #1247。直接选择区域时边身份不匹配，改用闭合轮廓分别选取并核实归属。`b0460418` 已在 SDK、CLI、MCP 标准流按区域创建凸台。前视同一草图分别选双孔外环和相邻矩形，两件均经 SDK 保存、独立只读重开。上视和右视只测创建。旧读取失败和宿主边参数对照见专项记录。
-
-从 `a1fa5642` 继续开发。操作目录现有 211 项。以下均为 v0.5.0 候选之后的独立开发验证。
-
-- [多外环草图](verification/disjoint-loops.md)在三个基准面分别实测。SDK 创建、保存和跨进程只读重开，CLI 与 MCP 标准流在同一新件创建不同草图，轮廓引用互不重用。
-- [多实体放样核验](verification/parametric-diagnostics.md)在双实体上拒绝错选目标，释放选择访问、更新快照后认回唯一作用实体。[同心配合](verification/concentric-alignment.md)已在同源两实例上完成原始引用解析和公开 SDK 复核。
-- [工程图投影视图](verification/projected-follow.md)经私有原生移动母视图、保存和公开 SDK 只读重开后确认联动。[变量试改](verification/variable-preview.md)两次误报均保留，调整临时副本检查后，两个换件拒绝场景与正确应用均正常退出。
-
-从 v0.5.0 候选分出开发。[前视混合轮廓计划](design/batch-mixed.md)已支持离线检查、估算、预览和引用拉伸。开发提交 `6f8c7fe5` 在 Windows x64 上分别完成公开 CLI 的 D 形板与 SDK 的带孔圆盘，保存后用独立宿主只读重开，四次均正常退出。MCP 标准流已验证离线预检。尺寸、孔位和布局只出现在验收脚本中。公开计划仍限一个前视外环，孔距、孔径编辑在计划外运行。
+| 能力 | 公开入口和实测结果 | 边界 |
+| --- | --- | --- |
+| [前视混合轮廓计划](design/batch-mixed.md) | CLI 和 SDK 分别完成 D 形板、带孔圆盘的建模与独立重开，MCP 标准流验证离线预检 | 孔径、孔距和重开核验仍由调用方在计划外串联 |
+| [多外环草图](verification/disjoint-loops.md)和[按材料区拉伸](verification/profile-extrusion.md) | SDK 在前视上创建、保存并独立重开，CLI 在上视创建，MCP 标准流在右视创建 | 每次选择一个外环和全部内孔，仅创建首个盲凸台 |
+| [区内孔径联动](verification/mixed-contours.md#自动选中与改选保护) | `bdbcc94b` 通过 CLI 创建、MCP 改径、SDK 拉伸保存及独立重开。原整组四孔联动复测通过 | 重建后须重新查询材料区。早期选择检查与重开脚本失败保留在专项记录 |
+| [放样作用实体](verification/parametric-diagnostics.md#三截面与双实体实测) | `458117e7` 三入口分别核验双实体模型上的三截面、单引导线，`b4d04712` 补测首尾平面 | 仅核验一个目标，不修复失效范围 |
+| [同心配合](verification/concentric-alignment.md)和[投影视图](verification/projected-follow.md) | SDK 读取同源两实例的同向或反向配合，修改源件深度后更新图纸并重开 | 母视图移动由原生脚本完成，反向同心写入未开放 |
+| [隔离试改](verification/variable-preview.md)与回退恢复 | 同路径换件、异路径及正常应用均实测。文档换绑和新租约持有者由离线测试验证 | 试改限已保存、未修改的单配置零件 |
 
 ## v0.5.0 · 已发布
 
@@ -85,7 +82,7 @@
 
 [偏心双实体](verification/assembly-motion.md#偏心双实体)已开放开发版 `assembly.scan-solids`。两份不同尺寸的单实体零件已在 Windows 实测正反扫描和初相位变化。只测 0° 和 360° 会漏掉 180° 的 108 mm³ 交叠。每件最多 128 面，128 面台阶件与 6 面长方体的三点扫描实测约 11.32 秒，仅报告离散交叠，不推断连续间隙。
 
-[双圆柱临时实体扫描](verification/assembly-motion.md)已接入开发版 `assembly.scan-cylinders`，显式指定组件名时按实际姿态放置副本，已核对 X24 偏心移动前后两份装配。可为浮动组件单独指定源零件和更新戳。两份独立创建的同尺寸圆柱已通过只读扫描，交换来源、漏传第二来源和过期戳均被拒绝。支持装配坐标系下自定义旋转轴、轴心和初相位，Y 轴加 15° 相位的 24 点对照已通过。Windows 宿主验证了过期戳拒绝和公开操作分派，CLI、SDK、MCP stdio 已用原生回执完成本地传输回放。正反向扫描共有的 25 个采样点结果一致，组件姿态和文件保持不变。用原生记录离线回放了交叠区间和局部加密，361 个基础点只追加 18 点。另用 5 个基础点实测宿主自动补点，23 项读数与原记录一致。已补两端均零而中间有交叠的漏检对照。可选测量逐点实体间隙和最近点，已测分离、交叠和补点。双轴 −2/3 联动已在相交轴圆柱上完成 1080° 与 −720° 对照，后续推进真实齿面，基础建模继续按[轮毂与曲线验收计划](modeling-roadmap.zh-CN.md#下一里程碑--只用公开操作建成可编辑轮毂)推进。
+[双圆柱临时实体扫描](verification/assembly-motion.md)已接入开发版 `assembly.scan-cylinders`，显式指定组件名时按实际姿态放置副本，已核对 X24 偏心移动前后两份装配。可为浮动组件单独指定源零件和更新戳。两份独立创建的同尺寸圆柱已通过只读扫描，交换来源、漏传第二来源和过期戳均被拒绝。支持装配坐标系下自定义旋转轴、轴心和初相位，Y 轴加 15° 相位的 24 点对照已通过。Windows 宿主验证了过期戳拒绝和公开操作分派，CLI、SDK、MCP stdio 已用原生回执完成本地传输回放。正反向扫描共有的 25 个采样点结果一致，组件姿态和文件保持不变。用原生记录离线回放了交叠区间和局部加密，361 个基础点只追加 18 点。另用 5 个基础点实测宿主自动补点，23 项读数与原记录一致。已补两端均零而中间有交叠的漏检对照。可选测量逐点实体间隙和最近点，已测分离、交叠和补点。双轴 −2/3 联动已在相交轴圆柱上完成 1080° 与 −720° 对照，后续推进真实齿面，基础建模继续按[轮毂与曲线验收计划](modeling-roadmap.zh-CN.md#editable-part-example)推进。
 
 ## Windows CI · 安装镜像挂载
 
@@ -242,7 +239,7 @@ winWorkspace 上的 SOLIDWORKS 2025 SP5 实测了两个独立进程的发现、�
 
 ## 2026-12-16 · 后续路线备忘
 
-基于 `bff9bccc` 的本地文档分支 `codex/swcli-roadmap-1216` 已记录[发布收尾、命令行升级和通用建模计划](modeling-roadmap.zh-CN.md#v030-之后的计划)。原生专项默认使用 NAS Windows 环境，全量回归由 GitHub Actions 承担。尚未实施升级命令或更新下游依赖。
+`bff9bccc` 之后记录了发布收尾、命令行升级和通用建模计划。CLI 更新现已随 [v0.3.1](releases/v0.3.1.md) 发布，建模进展见[当前路线图](modeling-roadmap.zh-CN.md#当前进度)。原生专项默认使用 NAS Windows 环境，全量回归由 GitHub Actions 承担。
 
 ## 2026-12-16 · 标签复用主线完整验证（本地候选）
 

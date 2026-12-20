@@ -4,6 +4,8 @@
 
 ## 先看结论
 
+安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 211 项。新增的两项是[多外环草图](verification/disjoint-loops.md)和[按区拉伸](verification/profile-extrusion.md)。按区改径和多截面放样核验扩展已有操作，未重复计数。切换版本前请向当前 daemon 查询操作及参数。
+
 | 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | assembly | 1 | 5 | 11 | 0 | 17 |

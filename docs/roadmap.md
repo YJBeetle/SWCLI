@@ -16,11 +16,12 @@ See the [modeling priorities](modeling-roadmap.zh-CN.md#产品定位与取舍).
 
 ## Progress through v0.5.0
 
-The [operation inventory](operations.zh-CN.md) covers 209 SDK operations.
-It distinguishes 25 general, 98 bounded and 85 read-only operations.
-Sheet reordering accepts only an unchanged order. There are 197 direct
-CLI command paths. These counts describe the public interfaces.
-See the [implementation roadmap](modeling-roadmap.zh-CN.md) for limits by client.
+The [v0.5.0 inventory](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)
+lists 209 SDK operations and 197 direct CLI commands. The
+[development inventory](operations.zh-CN.md) adds `sketch.loops` and
+`feature.extrude-profile`, bringing the totals to 211 and 199. Sheet reordering
+still accepts only an unchanged order. See the [implementation roadmap](modeling-roadmap.zh-CN.md)
+for the clients and native cases verified for each operation.
 
 - [v0.3.2](releases/v0.3.2.md) strengthened parameter checks and document
   lookup. A [project regression](verification/assembly-batch.md) covers a
@@ -32,8 +33,10 @@ See the [implementation roadmap](modeling-roadmap.zh-CN.md) for limits by client
   A two-sided cycle check found 120 sampled poses with overlap on one side
   only. A clear sample does not certify the interval around it. See the
   [verification record](verification/scope-050.md) for native cases by client.
-- Stage 3 remains open. Expand composable public steps and compare requested
-  dimensions with measured geometry after saving and independently reopening.
+- In development, a [mixed-contour plan](design/batch-mixed.md) connects
+  sketch creation to extrusion. The CLI and SDK parts were saved and measured
+  in fresh sessions. Selecting a material profile and refreshing its references
+  after an edit still require separate calls.
 
 ## SOLIDWORKS version baseline
 
@@ -106,10 +109,10 @@ daemon for operations available in an installed release.
 
 | Stage | Delivered scope | Remaining work |
 | --- | --- | --- |
-| 1 · Initial operations and native trials | [Through-hole center X/Y, horizontal line-and-arc capsule, sheet list, active sheet and switching](verification/public-modeling-sheets-2026-12-12.md) are public. The anti-aligned concentric case passed its private read-only trial. | Public anti-aligned concentric edits require separate evidence. |
-| 2 · Editable parts | [Two-hole plate](design/rectangle-with-holes.md), [line constraints and driving length](design/line-constraints.md), [bounded depth edits](design/feature-depth-editing.md) and [6, 8, 10 or 12 mm linear patterns](design/fixed-linear-pattern.md). | Extend supported dimensions and profiles. Verify multibody booleans against an independent geometry check. |
-| 2 · Assemblies and drawings | [Generated component rotation and translation after reopening](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358), [standalone right-view movement or scale](design/drawing-view-public.md). | Expand target selection and mate editing. Extend [horizontal dimensions](design/drawing-dimension-candidate.md) beyond the verified 10 mm edge and check attachment after reopening. |
-| 3 · Plan execution | [Backward result references](design/batch-references.md), [offline validation](design/batch-check.md), [sketch previews](design/batch-sketch-preview.md) and [plate planning](design/plan-plate.md). | Support more parameterized feature sequences and compare predicted geometry with saved, reopened models. |
+| 1 · Initial operations and native trials | [Hole centers, a capsule and sheet operations](verification/public-modeling-sheets-2026-12-12.md). The development SDK also [reads concentric alignment](verification/concentric-alignment.md) for two instances of the same part. | Anti-aligned concentric writes remain closed. |
+| 2 · Editable parts | [Line constraints](design/line-constraints.md) and [bounded depth edits](design/feature-depth-editing.md). Development builds support [a first boss from one profile](verification/profile-extrusion.md) and [diameter edits within one outline](verification/mixed-contours.md#只联动一个外环内的圆孔). A [three-section loft](verification/parametric-diagnostics.md#三截面与双实体实测) was checked against one of two bodies. | Add or remove material on existing solids by profile. Verify multiple guides and explicit scope repair. |
+| 2 · Assemblies and drawings | [Component transforms after reopening](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358), [right-view movement or scale](design/drawing-view-public.md) and [projected views after a source depth change](verification/projected-follow.md#修改源件深度). | Extend mate editing and [dimension attachment](design/drawing-dimension-candidate.md) to more references. |
+| 3 · Plan execution | [Step references](design/batch-references.md), [offline validation](design/batch-check.md), [sketch previews](design/batch-sketch-preview.md), [plate planning](design/plan-plate.md) and [mixed-contour extrusion](design/batch-mixed.md). | Bind a profile by its geometry and include post-edit inspection and reopening in a single plan. |
 
 For each new operation, document the supported inputs and refusal cases.
 Verify the public clients on Windows, check the saved result where applicable

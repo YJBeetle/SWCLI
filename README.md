@@ -46,9 +46,13 @@ rebuild diagnostics, deterministic BMP rendering, verified STEP/GLB/PDF/DWG
 export, and a reusable native part-modeling loop. The public typed commands are
 daemon-only; there is no direct-COM fallback mode.
 
-The modeling vocabulary is intentionally still small. General sketch editing,
-feature editing, stable entity references and transactions remain future
-work. A stdio MCP adapter reuses the same daemon and operation schemas. The daemon now publishes the JSON Schema used to validate each supported
+[v0.5.0](docs/verification/scope-050.md) supports selected feature edits,
+reference checks after reopening and assembly interference measurements.
+The [development roadmap](docs/modeling-roadmap.zh-CN.md) separates these
+from newer work on disjoint sketch loops and profile selection. Arbitrary
+feature edits, universal reference persistence and transactions remain open.
+
+A stdio MCP adapter reuses the same daemon and operation schemas. The daemon now publishes the JSON Schema used to validate each supported
 operation through capability discovery. Since `v0.1.0a4`, it also advertises
 `operation_result_schemas` and validates worker results before returning them.
 The a4 release added unsaved part creation, verified rectangle/circle sketches,

@@ -28,6 +28,8 @@ SDK 用 `client.feature.extrude_profile(sketch_id=sketch, profile_id=profile, de
 
 ## Windows x64 原生专项
 
+在清理选区前，开发版会在检查活动文档与草图后，重新读取轮廓身份和顺序，或确认当前仍只选中了本次创建的凸台。同数量替换、选区重排、选择另一个凸台均有离线拒绝测试。正常写入及清理见[按区孔径联动复验](mixed-contours.md#自动选中与改选保护)。
+
 在 SOLIDWORKS 2025 SP5 上用自建草图的不同副本验证。保留首错，以下宿主对照均未保存。
 
 | 提交 | 实测范围 | 结果 |

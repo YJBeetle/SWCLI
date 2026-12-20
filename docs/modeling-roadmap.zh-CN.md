@@ -6,6 +6,8 @@
 
 ## 当前进度
 
+**当前重点是第三批的计划执行。** 前两批已交付限定场景，后续仍会扩展适用范围。下表区分[已发布的 v0.5.0](verification/scope-050.md)与后续开发结果。实测只覆盖链接中列出的客户端、样件和操作。
+
 | 里程碑 | 进展 | 尚待覆盖 |
 | --- | --- | --- |
 | 第一批，基础创建 | 三个标准平面均已[按材料区创建首个盲凸台](verification/profile-extrusion.md)。同一草图可[只联动一个外环的圆孔](verification/mixed-contours.md#只联动一个外环内的圆孔)，已验证相邻区不变 | 任意支撑面、在已有实体上按轮廓增减材料、任意已有约束编辑 |
@@ -13,7 +15,7 @@
 | 装配运动分析 | [v0.5.0 已发布](https://github.com/YJBeetle/SWCLI/releases/tag/v0.5.0)。已分别验证临时实体扫描和真实距离配合求解 | 复杂配合驱动的机构运动、相交面回溯到源模型、接触边界不确定性 |
 | 第三批，按计划执行和核验 | [混合轮廓计划](design/batch-mixed.md)已串联直线、圆弧、圆孔与拉伸，核对离线估算、运行结果及独立重开测量 | 将分区引用刷新、改径与重开检查直接编入同一计划 |
 
-[当前操作清单](operations.zh-CN.md)共 211 项，包括 25 项通用、100 项受限、85 项只读及 1 项写入关闭。199 项有直接 CLI 命令。菜单支持度和实机通过数另计。
+v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[开发版清单](operations.zh-CN.md)新增 `sketch.loops` 和 `feature.extrude-profile`，共 211 项操作、199 个直接 CLI 命令。25 项通用、100 项限定、85 项只读，另有 1 项关闭写入。菜单支持度和实机通过数另计。
 
 ## 产品定位与取舍
 
@@ -33,7 +35,7 @@
 
 | 工作 | 当前证据 | 下一步 |
 | --- | --- | --- |
-| [历史基线 190 项操作](operations.zh-CN.md) | 通用 25、限定 85、只读 79、写入关闭 1。SDK 和上下文逐行核对。#1077 结构化成功记录命中 53 项 | 优先补齐限定写入的反例、跨进程身份和三入口证据。正式开放图页重排前，需解决保存图纸重开即标脏的问题 |
+| [历史基线 190 项操作](https://github.com/YJBeetle/SWCLI/blob/v0.3.2/docs/operations.zh-CN.md) | 通用 25、限定 85、只读 79、写入关闭 1。SDK 和上下文逐行核对。#1077 结构化成功记录命中 53 项 | 优先补齐限定写入的反例、跨进程身份和三入口证据。正式开放图页重排前，需解决保存图纸重开即标脏的问题 |
 | [菜单对照](insert-menu.zh-CN.md) | 18/160，简单直孔有独立创建证据。组合相减另限指定源文件 | 先解除样件绑定，再扩展参数与拓扑 |
 | 文档扫描 | 已保存文档按路径匹配，按需读取详细字段。五文档解析的字段读取从 25 降到 5 | [460 个组件的实测](verification/assembly-batch.md)中，更新戳检查由 9 次读取减至 1 次。继续优化约 33 ms 的文档定位，保留重开与失效检查 |
 | 工程回归 | 真实项目四个零件严格 STEP 导出通过。另用独立样件验证装配重开和图纸更新后拒绝导出 | [同一真实工程](verification/assembly-batch.md)已串联改长、装配和图纸更新、STEP/PDF/DWG 导出。下一步检查导出物回读 |
@@ -46,7 +48,7 @@
 
 ### v0.4.0 · 通用参数化建模
 
-**发版范围已收敛到前两批核心能力**。见[逐项核对表](verification/scope-040.md)和[操作清单](operations.zh-CN.md)，区分公开可用、限定样件、仅原生试验和未开放。下面各方向的长期扩展可跨版本推进。
+**本版交付了前两批的核心能力**。见[逐项核对表](verification/scope-040.md)和[操作清单](https://github.com/YJBeetle/SWCLI/blob/v0.4.0/docs/operations.zh-CN.md)，区分公开可用、限定样件、仅原生试验和未开放。下面各方向的长期扩展可跨版本推进。
 
 | 范围 | v0.4.0 收尾核对 |
 | --- | --- |
@@ -89,6 +91,8 @@
 
 [三维方程引导线延伸](verification/guide-domain-probe.md)已在单次私有试验中验证起点从 0 延到 −0.01 后仍通过两个原截面。已在[保存前与独立重开后](verification/guide-domain-reopen.md)核对三个截面各 20 个阵列面。公开负域写入仍未开放。
 
+<a id="editable-part-example"></a>
+
 #### 公开 SDK 里程碑 · 可编辑轮毂
 
 [联动法兰轮毂](verification/flanged-hub-sdk.md)已通过公开 SDK 从空白件建模，在双端沉孔和正交横孔完成后，沿用原驱动将四孔从 12 × 12 mm、Ø4 mm 改至 10 × 10 mm、Ø3 mm，保存并独立重开。后续在[倒角法兰](verification/flange-repitch-sdk.md)上将四孔从 10 × 10 mm 改回 12 × 12 mm，保持 Ø3 mm，重开后核对倒角截面。永久对轴约束仍待覆盖。
@@ -104,7 +108,7 @@
 1. **可编辑草图**。开发分支已为闭环直线和圆弧提供[只读元素引用](verification/mixed-contours.md#只读元素引用)，验证了跨草图和重建后拒绝旧 ID。已支持[读取整圆等径关系和直径尺寸](verification/mixed-contours.md#整圆等径与直径尺寸)，开发版 [sketch.link-diameter](verification/mixed-contours.md#整组圆联动改径) 已在宿主验证四孔等径创建、原驱动改径和独立重开。已通过原点和圆心引用核实两轴驱动，宿主改距并独立重开通过。已串联等径、定位和单轴改距。开发版 [sketch.set-grid](verification/mixed-contours.md#四孔联动修改并恢复中心) 已验证中间净距预检、分步恢复中心、定位后改径及独立重开，部分写入有便携负控。下一步验证持续对称约束，再扩展已有草图增删几何、构造线、重合、穿透和其他驱动尺寸。[分离外环](verification/disjoint-loops.md)已验证纯直线与混合闭环。继续扩展到实体平面与偏置基准面。用双侧壁、四个开口槽和多级槽检查轮廓选择。对已有线、弧、圆补测相切、对称和过约束拒绝，重建后复核非目标轮廓。
 2. **几何读回**。开发版 [entity.surfaces](verification/mixed-contours.md#按实体读取面参数) 已在双实体件读回平面、圆柱和面积，独立核对四孔孔位与孔径。开发版 [entity.closest-points](verification/mixed-contours.md#批量查询裁剪面的最近点) 已验证双实体批量最近点、距离、原生 UV 和并列面数。已支持[单实体候选面、外法向和有符号投影](verification/mixed-contours.md#限定候选面和读取外法向)，复用 20 实例放样件验证截面。[指定面双向采样偏差](verification/mixed-contours.md#指定面双向采样偏差) 已验证同件对照、超差和未匹配报告。已验证[重建后找回指定面](verification/mixed-contours.md#重建后找回指定面)，拓扑无法一一对应时仍拒绝。网格、通用批处理和装配干涉后续扩展。
 3. **方程曲线**。开发版公开 SDK [四次式替换](verification/guide-quartic-public.md)已核对保存重开后 20 个阵列面上的 60 个点，[唯一变量联动](verification/guide-quartic-variable.md)已验证 bulge 从 2 改到 1.5，后续[十二次式变量联动](verification/guide-twelfth-variable-sdk.md)已在限定的单变量样件完成强制重建、20 个阵列面复核和保存重开。分别验证参数域从 [0, 1] 延伸到 [−0.01, 1] 和 XYZ 表达式结构替换。用四次、十次项改为含一次、四次和十二次项的样例，核对原段、端点、中段、穿透、放样和阵列，保存重开后再核对。延伸时按原截面交点核对穿透，允许端点越过截面。保留变量依赖和端点锁定，强制重建后检查两侧工作面和全部阵列实例。错误公式、脱离截面和过期引用需报告失败步骤与写入状态。
-4. **放样诊断与修复**。先记录原始错误和警告，再读取选择访问前后的作用范围、自动选择状态、实体数量及释放结果。区分空范围、多实体和未知值。显式核验与修改分开，修复须指定目标实体或明确选择自动模式，多实体不得静默扩围。创建和原位编辑均覆盖有序截面、多条引导线和放样切除。记录配置、回退位置与目标引用，提交后重新读取范围，并检查 30 个槽底、齿侧及未选实体。
+4. **放样诊断与修复**。开发版已[核对三截面放样的作用实体](verification/parametric-diagnostics.md#三截面与双实体实测)。对两个实体中的一个，检查单条引导线、截面顺序、作用实体与选择访问的释放结果。尚未开放多引导线放样的通用创建、原位换目标或失效范围修复。后续修复须明确指定实体或选择自动模式，多实体不得静默扩围。保存修改前后的错误、警告、配置、回退位置和作用范围，区分未知与空范围，复核未选实体和各实例几何。
 
 错误 71 的历史记录中，作用范围计数在选择访问前为 −1，访问后为 0。延长引导线后仍失败，在仅有一个原生实体时启用自动选择并提交后重建恢复。未测得修复后的计数，也未确定最初失效原因。无需等待复现该错误再推进轮毂。
 
@@ -190,16 +194,16 @@
 
 [专用创建与检查](design/simple-hole-candidate.md)已在 10 mm 厚样件上验证三路创建 6 mm 贯穿孔、SDK 保存及独立只读重开。重开后被动数量 -1 仍拒绝。另用显式租约访问选择可核对唯一作用域实体，返回新戳。仅计简单直孔一项，多体和任意尺寸仍未开放。
 
-## 第一批 · 计划内四项已完成
+## 第一批 · 四项基础场景的验证范围
 
 | 方向 | 已验证范围 |
 | --- | --- |
 | 圆心定位 | 创建和修改贯穿孔的 X、Y 驱动尺寸，保存重开后重新识别。 |
-| 混合轮廓 | 前视水平长圆支持凸台拉伸和盲切。开发版[混合轮廓](verification/mixed-contours.md)支持三标准面 2 至 64 段直线、圆心弧及三点弧组成的外环，可选 1 至 16 个圆形内环，已验证前视四孔一次拉伸、单环盲切及独立重开。 |
+| 混合轮廓 | 前视水平长圆支持凸台拉伸和盲切。[单外环](verification/mixed-contours.md)可包含直线、圆心弧、三点弧和内圆。后续开发已在三个标准面验证[多个分离外环](verification/disjoint-loops.md)和[按一个材料区创建首个盲凸台](verification/profile-extrusion.md)。 |
 | 工程图页 | 读取页序和当前页，校验当前页与更新戳后切换。[活动页改名](design/drawing-sheet-edits.md)仅限两份已核验空图的独立副本，重排仍关闭。 |
-| 反向同心 | 仅完成原生试验。重开后核实两个圆柱面的引用和轴向，未开放反向同心写入。 |
+| 反向同心 | 开发版已通过[同一来源两个实例的公开 SDK 只读检查](verification/concentric-alignment.md)，区分同向与反向。跨进程解析最初引用由原生验收脚本单独验证。反向同心写入仍未开放。 |
 
-前三项有公开操作。见[四项 Windows 原生记录](verification/public-modeling-sheets-2026-12-12.md)。
+早期[四项 Windows 原生记录](verification/public-modeling-sheets-2026-12-12.md)保留当时的试验边界。后续进展以表中各项的独立证据为准。
 
 ## 第二批 · 在已有几何上继续编辑
 
@@ -209,10 +213,10 @@
 
 | 方向 | 主线范围 | 后续工作 |
 | --- | --- | --- |
-| 草图与内孔 | [矩形双孔板](design/rectangle-with-holes.md)、[水平和垂直约束及 11 mm 水平驱动尺寸](design/line-constraints.md) | 支持更多驱动值和轮廓组合，验证约束冲突时的拒绝行为。 |
+| 草图与内孔 | [矩形双孔板](design/rectangle-with-holes.md)、[水平和垂直约束及水平驱动尺寸](design/line-constraints.md)。开发版已实测[单个外环内的孔径联动](verification/mixed-contours.md#只联动一个外环内的圆孔)及相邻区不变 | 在已有实体上按选定轮廓增减材料，扩展已有约束编辑和冲突拒绝。 |
 | 特征参数 | [指定双孔板从 1 mm 一次改至 5 或 10 mm](../scripts/ci/verify-public-plate-edit.md)、[三个实例的 6、8、10 或 12 mm 节距阵列](design/fixed-linear-pattern.md) | 扩展可编辑的既有特征，[B10 布尔差](design/boolean-subtract-candidate.md)仅限固定双盒文件及独占宿主，尚不覆盖通用组合切除。 |
 | 装配体 | [同一会话生成的双实例圆柱装配](https://github.com/YJBeetle/SWCLI/actions/runs/49087616358)关掉重开后，重新验证身份，允许一次指定旋转和平移。 | [X24 固定偏心 X 轴](design/assembly-pose-eccentric.md)已完成 SDK 移动与保存后独立重开；不接受任意或预旋转起点，保留旧快照拒绝。 |
-| 工程图 | [指定独立右视图](design/drawing-view-public.md)可沿 X 轴移动 1 mm，或从 2:1 改为 1:1。两项共用一次编辑机会。 | 支持更多视图和尺寸标注，验证标注关联对象及位置。 |
+| 工程图 | [独立右视图](design/drawing-view-public.md)支持限定的移动或比例调整。开发版已实测[修改源件并重建投影视图](verification/projected-follow.md#修改源件深度) | 扩大尺寸附着范围，核对遮挡和视图变化后的关联与位置。 |
 
 [E22 图页编辑](design/drawing-sheet-edits.md)仅允许在两份已核空图的独立副本上改一次活动页名。普通安装包已用 SDK 在 Alpha 副本完成改名、保存及独立只读重开。其他图纸和实际重排仍拒绝，不计入零件菜单覆盖。
 
@@ -230,7 +234,7 @@
 
 ## 第三批 · 让模型按计划生成并可核验
 
-[V21 增量投影视图](design/projected-view-v21.md)支持从已有 Named 前视创建对齐上视。SDK 创建和保存成功，脚本误查保存前状态，写入轮失败。独立只读重开确认两视图变换、父视图和模型身份。母视图移动、源变更传播及其他入口仍待验证。
+[V21 增量投影视图](design/projected-view-v21.md)支持从已有 Named 前视创建对齐上视。早期 SDK 创建与保存成功，脚本误查保存前状态，整轮失败。独立只读重开核实了两视图变换、父视图和模型身份。后续[联动验证](verification/projected-follow.md)分别覆盖了原生脚本移动母视图、公开 SDK 修改源件深度。此组合的公开母视图移动仍待开放。
 
 [D9 水平尺寸](design/drawing-dimension-candidate.md)可对指定 2:1 前视图中可见的 10 mm 模型边创建标注。公开 SDK 已验证唯一附着和无数值覆盖。私有样件通过改宽及移动视图检查。已有标注在[改宽保存重开](verification/linked-width.md)后仍关联原边，干扰边待验。
 
@@ -238,8 +242,8 @@
 - 可离线[检查计划](design/batch-check.md)、[预览草图](design/batch-sketch-preview.md)、[计算双孔板参数](design/plan-plate.md)。离线检查不能证明模型可在 CAD 中生成。
 - Y25 已加入[引用类型报告与宿主写前文本守卫](design/batch-write-guard.md)，不扩展引用字段或建模组合；Windows 原生专项未运行，不增加菜单覆盖。
 - v0.5.0 后续开发已接通[前视混合轮廓与引用拉伸](design/batch-mixed.md)。SDK 用两批互补圆弧合并成实体，再联动修改孔距和孔径。CLI 用三点弧和两个偏置异径孔核对另一种外形。两件均独立只读重开。MCP 已验证离线检查。
-- [多外环草图](verification/disjoint-loops.md)已通过三个入口创建与 SDK 独立重开。[按材料区拉伸](verification/profile-extrusion.md)从一张草图选择一个外环和它的内圆。继续核对约束修改后各环的身份，验证孔归属与非目标区域不变。
-- [放样](verification/parametric-diagnostics.md)已在双实体上验证唯一作用目标。多目标、原位换目标和失效范围修复仍待验证。装配已支持[同源反向同心只读](verification/concentric-alignment.md)。[工程图](verification/projected-follow.md)已验证母视图原生移动后投影视图跟随及 SDK 重开，尚无该组合的公开移动入口。
+- [多外环草图](verification/disjoint-loops.md)已通过三个入口创建与 SDK 独立重开。[按材料区拉伸](verification/profile-extrusion.md)从一张草图选择一个外环和它的内圆。已验证改径后重新查询区域、孔归属和邻区不变。这些操作仍需调用方分步执行，计划内引用刷新待实现。
+- [双实体放样](verification/parametric-diagnostics.md)已实测三个平行单圆截面、一条引导线和唯一作用目标。接口最多接受八个截面，四至八截面尚未原生实测。多目标、原位换目标和失效范围修复仍待验证。
 - [隔离试改](verification/variable-preview.md)已验证同路径换件与异路径拒绝、未换件时单次应用。当前仅处理已保存且干净的单配置零件。
 
 ## S14 扫描切除
