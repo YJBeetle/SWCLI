@@ -1,0 +1,94 @@
+"""Segment a full external-gear cycle into existing read-only SDK calls."""
+from __future__ import annotations
+
+from copy import deepcopy
+import math
+from typing import Any, Callable, Dict, List, Mapping, Optional, cast
+
+from ..assembly_motion import _summarize
+from .client import Client
+from .models import AssemblyScanSolidsParametersDriverGear as Gear
+from .runtime import JSONValue
+
+
+def _check_repeat(left: Dict[str, Any], right: Dict[str, Any]) -> None:
+    if (left["piece_count"] != right["piece_count"] or
+            not math.isclose(left["overlap_mm3"], right["overlap_mm3"], rel_tol=1e-9, abs_tol=1e-8)):
+        raise ValueError("repeated pose has inconsistent intersection pieces or volume")
+
+
+def scan_gear_cycle(
+    client: Client, *, document_id: str, expected_update_stamp: int,
+    part_document_id: str, part_update_stamp: int,
+    moving_part_document_id: str, moving_part_update_stamp: int,
+    fixed_component: str, moving_component: str, driver_gear: Gear, follower_gear: Gear,
+    follower_offset_mm: float = 0., samples_per_pitch: int = 2,
+    on_reply: Optional[Callable[[Mapping[str, JSONValue]], None]] = None,
+) -> Dict[str, Any]:
+    """Sample both gears until both return to their initial orientations.
+
+    Use up to 60 intervals per request, repeating one endpoint at each
+    boundary. Fail without retry on a refusal, replay or inconsistent state.
+    Results cover discrete poses only. The caller owns file integrity checks.
+    """
+    driver, follower = deepcopy(driver_gear), deepcopy(follower_gear)
+    a, b = driver["teeth"], follower["teeth"]
+    if any(type(n) is not int or not 1 <= n <= 1000 for n in (a, b)):
+        raise ValueError("invalid tooth counts")
+    if type(samples_per_pitch) is not int or not 2 <= samples_per_pitch <= 36:
+        raise ValueError("expected 2 to 36 samples per pitch")
+    turns = b // math.gcd(a, b)
+    intervals = turns * a * samples_per_pitch
+    if turns > 10 or intervals > 7200:
+        raise ValueError("cycle exceeds 3600 degrees or 7200 intervals")
+
+    samples: List[Dict[str, Any]] = []
+    driver_angles: List[float] = []
+    follower_angles: List[float] = []
+    segments = []
+    seen = set()
+    baseline = None
+    for start in range(0, intervals, 60):
+        stop = min(start + 60, intervals)
+        angles = [i * 360 * turns / intervals for i in range(start, stop + 1)]
+        reply = client.assembly.scan_solids(
+            document_id=document_id, expected_update_stamp=expected_update_stamp,
+            part_document_id=part_document_id, part_update_stamp=part_update_stamp,
+            moving_part_document_id=moving_part_document_id, moving_part_update_stamp=moving_part_update_stamp,
+            fixed_component=fixed_component, moving_component=moving_component,
+            driver_gear=driver, follower_gear=follower, follower_offset_mm=follower_offset_mm,
+            angles_deg=angles,
+        )
+        if on_reply is not None:
+            on_reply(deepcopy(reply.raw))
+        result = reply.require_result()
+        if reply.replayed or reply.request_id in seen:
+            raise ValueError("cycle requires fresh segment receipts")
+        seen.add(reply.request_id)
+        state = (result["session_id"], result["document"], result["placements"])
+        volumes = result["source_volumes_mm3"]
+        if baseline is None:
+            baseline = (state, volumes)
+        elif (state != baseline[0] or any(not math.isclose(x, y, rel_tol=1e-9)
+                                           for x, y in zip(volumes, baseline[1]))):
+            raise ValueError("source or assembly state changed between segments")
+
+        rows = cast(List[Dict[str, Any]], result["samples"])
+        if start:
+            if (samples[-1]["angle_deg"] != rows[0]["angle_deg"]
+                    or driver_angles[-1] != result["driver_angles_deg"][0]
+                    or follower_angles[-1] != result["follower_angles_deg"][0]):
+                raise ValueError("inconsistent segment endpoint angles")
+            _check_repeat(samples[-1], rows[0])
+        skip = int(start != 0)
+        samples.extend(rows[skip:])
+        driver_angles.extend(result["driver_angles_deg"][skip:])
+        follower_angles.extend(result["follower_angles_deg"][skip:])
+        segments.append(dict(request_id=reply.request_id, first_index=start, last_index=stop,
+                             duration_ms=reply.duration_ms))
+
+    _check_repeat(samples[0], samples[-1])
+    summarize = cast(Callable[[List[Dict[str, Any]], int], Dict[str, Any]], _summarize)
+    return dict(summarize(samples, 0), segments=segments, driver_angles_deg=driver_angles,
+                follower_angles_deg=follower_angles, samples_per_pitch=samples_per_pitch,
+                step_deg=360 * turns / intervals, continuous_clearance_verified=False)

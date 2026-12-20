@@ -1,0 +1,38 @@
+# 公开 SDK 分段扫描一整个传动周期
+
+`swcli.sdk.gear_cycle.scan_gear_cycle` 只调用已有的 `client.assembly.scan_solids`。不创建或关闭文档，不改组件姿态，不新增 daemon 操作。调用方保持装配为活动文档，两个源零件和装配均须已解析、只读且未修改。
+
+## 20/30 齿验证
+
+沿用[轴向偏置 1.79 mm 的合成件](adaptive-gear-public.md)。下例的标识和更新戳取自三份文档的打开回执。回调收到每段完整 SDK 响应，用于独立复核。
+
+```python
+from swcli.sdk.gear_cycle import scan_gear_cycle
+
+report = scan_gear_cycle(
+    client, document_id=assembly_id, expected_update_stamp=assembly_stamp,
+    part_document_id=fixed_id, part_update_stamp=fixed_stamp, fixed_component="anchor-1",
+    moving_part_document_id=moving_id, moving_part_update_stamp=moving_stamp, moving_component="driver-1",
+    driver_gear={"teeth": 20, "axis": [0., 0., 1.], "pivot_mm": [0., 0., 0.], "phase_deg": 0.},
+    follower_gear={"teeth": 30, "axis": [1., 0., 0.], "pivot_mm": [0., 0., 0.], "phase_deg": 0.},
+    follower_offset_mm=1.79, samples_per_pitch=2, on_reply=lambda raw: record(sdk=raw),
+)
+record(cycle=report)
+```
+
+主动轮整圈数等于从动齿数除以两者最大公约数。20/30 齿对应主动 1080°、从动 −720°。每齿距默认分两段，步长分别为 9° 和 −6°。先测 0° 至 540°，再测 540° 至 1080°。共 122 次测量，合并后 121 行。540° 的两份记录须匹配，首尾姿态重复也要核对，保留 0° 和 1080° 两行以体现完整行程。
+
+- 每个请求最多 60 个间隔。可选每齿距 2 至 36 个间隔，整周期上限为主动 10 圈且不超过 7200 个间隔。遇错不重试。
+- SDK 对每段核对请求、会话、文档、戳、局部参数及角度。辅助函数另拒绝回放、重复请求 ID、装配状态、组件姿态、配置、引用摘要或源体积漂移。重测要求交集数量相同，体积采用相对容差 1e−9、绝对容差 1e−8 mm³。
+- 去重后按输入顺序重新计算交叠区间与峰值。每段的首末索引指向合并后的样本。此为线性行程，首尾不环接。样件预期检出 61 个独立交叠采样点，包含重复的首末姿态。跨段 540° 处进入区间 [531°, 540°]，退出区间 [540°, 549°]。
+- `continuous_clearance_verified=false`。粗采样会漏掉采样角度之间的交叠，尤其当相位改变时。报告的峰值仅为已测点中的最大值。未测全局最小间隙，不解真实配合。需要局部细分时另用自适应扫描。
+
+## 离线复核
+
+```sh
+PYTHONPATH=src:tests python -m unittest test_gear_cycle test_adaptive_motion test_toothed_pair test_gear_gap test_scan_solids_api test_gear_motion test_windows_assembly_motion test_assembly_motion test_assembly_motion_api
+python scripts/ci/verify-sdk-types.py
+PYTHONPATH=src python scripts/ci/check_gear_cycle.py "$EVIDENCE" "$STAGE" "$SHA256"
+```
+
+验收脚本读取同目录的原始 `teeth0511.zip.evidence` 和新归档，检查任务及 CAD 退出、三份文件摘要、打开状态、扫描后的文档清单和关闭状态，按两份原始回执逐点重算截面积分，独立核对跨段区间和峰值。85 项离线测试及 SDK 生成、严格类型和 66 项类型拒绝检查通过。此阶段以模拟传输测试分段流程，尚未执行整周期原生扫描。
