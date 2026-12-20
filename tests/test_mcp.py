@@ -145,7 +145,20 @@ class MCPBridgeTests(unittest.TestCase):
                 arguments = {"operation": operation, "parameters": parameters,
                              "session_id": "options", "document_id": "d-ab12cd",
                              "expected_update_stamp": 0, "lease_id": "l-ab12cd34ef56"}
-                self.assertTrue(self.bridge.call("execute", arguments)["success"])
+                if operation == "feature.chamfer":
+                    from test_parametric_flange_api import success_receipts
+                    chamfer = success_receipts()[1][2]
+                    chamfer.update(parameters, session_id="options", before_volume_mm3=12000,
+                                   after_volume_mm3=11967.742,
+                                   verification=dict(passed=True, distance_mm=2.54, angle_deg=45,
+                                                     edge_count=1, tangent_propagation=True))
+                    chamfer["document"]["document_id"] = arguments["document_id"]
+                    arguments["request_id"] = "request-1"
+                    self.call.return_value = response(result=chamfer)
+                else:
+                    self.call.return_value = response()
+                answer = self.bridge.call("execute", arguments)
+                self.assertTrue(answer["success"], answer)
                 self.assertEqual(self.call.call_args.args, (operation, parameters))
                 self.assertEqual(self.call.call_args.kwargs["session_id"], "options")
                 self.assertEqual(self.call.call_args.kwargs["document_id"], "d-ab12cd")
