@@ -118,6 +118,24 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.assertEqual(self.result["after"]["geometry"], geometry(3))
         validate_operation_result(OPERATION, self.receipt())
 
+    def test_saved_successor_rechecks_previous_radius(self):
+        self.binding.source_radius_mm = 1.5
+        self.data.radius = .0015
+        self.run_edit()
+        self.assertEqual(self.result["before"]["geometry"], geometry(1.5))
+        result = dict(self.receipt(), expected_radius_mm=1.5)
+        validate_operation_result(OPERATION, result)
+        for bad in (self.receipt(), dict(result, expected_radius_mm=2.5)):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OPERATION, bad)
+
+    def test_saved_successor_rejects_native_radius_drift(self):
+        self.binding.source_radius_mm = 1.5
+        with self.assertRaisesRegex(Exception, "fillet radius differs"):
+            self.run_edit()
+        self.assertEqual(self.data.setter_calls, 0)
+        self.feature.ModifyDefinition.assert_not_called()
+
     def test_fractional_targets_are_bound_to_the_committed_geometry(self):
         for radius in (1.5, 2.5):
             with self.subTest(radius=radius):
@@ -375,8 +393,12 @@ class FilletRadiusPublicTests(unittest.TestCase):
             with self.subTest(radius=radius):
                 self.check_routes(dict(PARAMS, radius_mm=radius))
 
+    def test_followup_routes(self):
+        self.check_routes(dict(PARAMS, expected_radius_mm=1.5))
+
     def check_routes(self, params):
         args = build_parser().parse_args(["feature", "set-fillet-radius", params["feature_id"], "--radius-mm", str(params["radius_mm"]),
+                                        *(["--expected-radius-mm", str(params["expected_radius_mm"])] if "expected_radius_mm" in params else []),
                                         "--document", CONTEXT["document_id"], "--if-update-stamp", "12",
                                         "--lease", CONTEXT["lease_id"], "--json"])
         self.assertEqual(_typed_operation(args), (OPERATION, params, True, *CONTEXT.values()))

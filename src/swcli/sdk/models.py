@@ -3580,9 +3580,13 @@ class FeatureSetChamferWidthResult(_FeatureSetChamferWidthResultRequired, total=
     cleanup_error: str
 
 
-class FeatureSetFilletRadiusParameters(TypedDict):
+class _FeatureSetFilletRadiusParametersRequired(TypedDict):
     feature_id: str
     radius_mm: float
+
+
+class FeatureSetFilletRadiusParameters(_FeatureSetFilletRadiusParametersRequired, total=False):
+    expected_radius_mm: float
 
 
 class FeatureSetFilletRadiusResultMutation(TypedDict):
@@ -3641,6 +3645,7 @@ class FeatureSetFilletRadiusResult(_FeatureSetFilletRadiusResultRequired, total=
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
+    expected_radius_mm: float
     before: FeatureSetFilletRadiusResultBefore
     after: FeatureSetFilletRadiusResultBefore
 

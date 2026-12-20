@@ -1,4 +1,4 @@
-"""Candidate one-shot 2 mm source fillet edit; no repair/retry/save/activation.
+"""One verified change per generated fillet binding; no repair/retry/save/activation.
 
 Native BOOLs, modes, references and geometry are strict. An uncertain selection
 access or commit is not cleaned up speculatively and permanently burns authority.
@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 import sys
 
-from ..fillet_radius_contract import MUTATION_KEYS, TARGET_RADII_MM, close, vector
+from ..fillet_radius_contract import MUTATION_KEYS, SOURCE_RADIUS_MM, TARGET_RADII_MM, close, vector
 from ..windows_tray import is_wine
 from .native_trace import native_call
 from .windows import _com_value
@@ -33,6 +33,7 @@ class FilletEditBinding:
     support_references: tuple = field(repr=False)
     feature_tree: tuple = field(repr=False)
     consumed: bool = False
+    source_radius_mm: float = SOURCE_RADIUS_MM
 
 
 def require(condition, message, code="FilletEditStateConflict"):
@@ -209,6 +210,9 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
         require(supported_host(app), "candidate requires native Windows SOLIDWORKS 33.5.0", "UnsupportedFilletEditHost")
         require(isinstance(binding, FilletEditBinding) and not binding.consumed,
                 "unconsumed generated fillet authority required", "FilletEditSourceMismatch")
+        source = binding.source_radius_mm
+        require(source in (SOURCE_RADIUS_MM, *TARGET_RADII_MM) and radius_mm != source,
+                "expected a different radius", "FilletEditSourceMismatch")
         require(_same(app, document, binding.document) and _same(app, feature, binding.feature),
                 "generated document/feature identity differs", "FilletEditSourceMismatch")
         before, edit, foreground = _state(app, document)
@@ -231,7 +235,7 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
         check_target(expected_update_stamp)
         check_tree(app, document, binding)
         diagnose(app, document)
-        geometry = observe_fillet_geometry(app, document, 2)
+        geometry = observe_fillet_geometry(app, document, source)
         def guard(expected):
             current, current_edit, current_foreground = _state(app, document)
             require(current == expected and _same(app, edit, current_edit)
@@ -246,10 +250,10 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
         live = dict(before, update_stamp=expected_update_stamp + 1)
         with access(feature, document, result, committing=True, guard=lambda: guard(before)) as data:
             guard(live)
-            original = definition(app, document, data, 2, binding)
+            original = definition(app, document, data, source, binding)
             result["before"] = dict(definition=original, geometry=geometry)
             get_radius, put_radius = call("DefaultRadius.QI", lambda: _radius_accessors(data))
-            _verify_radius(call("DefaultRadius.before-set", get_radius), 2, "typed preflight")
+            _verify_radius(call("DefaultRadius.before-set", get_radius), source, "typed preflight")
             guard(live)
             consume()
             result["ticket_consumed"] = True
@@ -260,9 +264,9 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
             staged = call("DefaultRadius.after-set", get_radius)
             # SW 33.5 can expose the pre-commit value until ModifyDefinition.
             # Neither allowed observation establishes the committed radius.
-            require(type(staged) is float and staged in (.002, target_m),
+            require(type(staged) is float and staged in (source / 1000, target_m),
                     "unknown radius immediately after setter", "FilletEditDefinitionMismatch")
-            definition(app, document, data, 2 if staged == .002 else radius_mm, binding)
+            definition(app, document, data, source if staged == source / 1000 else radius_mm, binding)
             guard(live)
             result["mutation"]["commit_attempted"] = True
             returned = call("ModifyDefinition", lambda: feature.ModifyDefinition(data, document, _null_dispatch()))

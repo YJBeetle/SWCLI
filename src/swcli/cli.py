@@ -1188,10 +1188,12 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(chamfer_width_parser)
     chamfer_width_parser.add_argument("--json", action="store_true", dest="as_json")
     fillet_radius_parser = feature_commands.add_parser(
-        "set-fillet-radius", help="candidate: edit one generated 2 mm fillet to 1.5, 2.5 or 3 mm (native acceptance pending)"
+        "set-fillet-radius", help="edit a generated single-edge fillet to 1.5, 2.5 or 3 mm"
     )
     fillet_radius_parser.add_argument("feature_id")
     fillet_radius_parser.add_argument("--radius-mm", type=float, required=True)
+    fillet_radius_parser.add_argument("--expected-radius-mm", type=float,
+                                      help="required after explicit save of a previous radius edit")
     add_document_selector(fillet_radius_parser)
     add_lease_token(fillet_radius_parser)
     fillet_radius_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -2359,7 +2361,10 @@ def _typed_operation(
             None,
         )
     if args.command == "feature" and args.feature_command == "set-fillet-radius":
-        return ("feature.set-fillet-radius", {"feature_id": args.feature_id, "radius_mm": args.radius_mm},
+        parameters = {"feature_id": args.feature_id, "radius_mm": args.radius_mm}
+        if args.expected_radius_mm is not None:
+            parameters["expected_radius_mm"] = args.expected_radius_mm
+        return ("feature.set-fillet-radius", parameters,
                 args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "set-chamfer-width":
         return ("feature.set-chamfer-width", {"feature_id": args.feature_id, "distance_mm": args.distance_mm},

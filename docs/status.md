@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## v0.5.0 · 已有特征编辑
+
+[单边圆角连续改径](design/fillet-radius-edit.md#同一创建会话连续改径) 已用公开 SDK 完成三次改径、错误旧值拒绝及独立只读重开。仅限原创建会话和租约，每次之间须显式保存。
+
 ## v0.5.0 · 装配运动分析
 
 [并列最近面](verification/mixed-contours.md#并列最近面) 已在公共边、顶点和多个等距点上验证，可逐面读取距离与坐标。

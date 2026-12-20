@@ -46,6 +46,51 @@ class FilletRadiusDaemonTests(unittest.TestCase):
                 native.assert_not_called()
                 self.entry.entities.retire_scope.assert_not_called()
 
+    def test_followup_refuses_missing_stale_and_unchanged_radius_before_access(self):
+        self.binding.source_radius_mm = 1.5
+        with patch.object(wiring, "edit_fillet_radius") as native:
+            for args in (PARAMS, dict(PARAMS, expected_radius_mm=2.5),
+                         dict(PARAMS, expected_radius_mm=1.5, radius_mm=1.5)):
+                result = wiring.set_fillet_radius(self.context, args, self.finish)
+                self.assertFalse(result["ok"])
+                self.assertFalse(any(result["mutation"].values()))
+                self.assertFalse(self.binding.consumed)
+            native.assert_not_called()
+
+    def test_only_verified_success_replaces_spent_binding(self):
+        from test_fillet_radius_edit import geometry
+
+        def native(*a, **k):
+            k["consume"]()
+            k["result"].update(ticket_consumed=True, mutation=dict.fromkeys(MUTATION_KEYS, True),
+                               document={"update_stamp": 12},
+                               before=dict(definition=dict(radius_mm=2), geometry=geometry(2)),
+                               after=dict(definition=dict(radius_mm=3), geometry=geometry(3)))
+
+        with patch.object(wiring, "edit_fillet_radius", side_effect=native):
+            result = wiring.set_fillet_radius(self.context, PARAMS, self.finish)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(self.binding.consumed)
+        successor = self.entry.fillet_radius_bindings[PARAMS["feature_id"]]
+        self.assertIsNot(successor, self.binding)
+        self.assertFalse(successor.consumed)
+        self.assertEqual(successor.source_radius_mm, 3)
+        self.assertIs(successor.feature, self.feature)
+        self.assertEqual(successor.support_references, self.binding.support_references)
+        self.assertEqual(successor.edge_reference, self.binding.edge_reference)
+
+    def test_retirement_failure_does_not_issue_successor(self):
+        def native(*a, **k):
+            k["consume"]()
+            k["result"].update(ticket_consumed=True, mutation=dict.fromkeys(MUTATION_KEYS, True))
+
+        self.entry.entities.retire_scope.side_effect = RuntimeError("retire failed")
+        with patch.object(wiring, "edit_fillet_radius", side_effect=native):
+            result = wiring.set_fillet_radius(self.context, PARAMS, self.finish)
+        self.assertFalse(result["ok"])
+        self.assertTrue(self.binding.consumed)
+        self.assertIs(self.entry.fillet_radius_bindings[PARAMS["feature_id"]], self.binding)
+
     def test_real_dispatch_has_stamp_lease_guards_and_no_activation(self):
         with patch.object(wiring, "edit_fillet_radius", side_effect=RuntimeError("native first")) as native:
             self.registry.describe.return_value = dict(active=True, update_stamp=11)

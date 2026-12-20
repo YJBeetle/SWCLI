@@ -212,7 +212,7 @@
 | `feature.revolve-cut` | 限定 | 必必必 | 已保存单圆柱、固定矩形和构造轴，切除 90° | — | SDK 创建保存 |
 | `feature.set-chamfer-width` | 限定 | 必必必 | 指定单边倒角 2→3 mm | — | — |
 | `feature.set-depth` | 限定 | 可可可 | 指定双孔板 1→5 或 10 mm | CLI | — |
-| `feature.set-fillet-radius` | 限定 | 必必必 | 单边圆角从 2 mm 单次改为 1.5、2.5 或 3 mm，提交重建后重新读取 | — | 三档宿主保存、独立重开核几何 |
+| `feature.set-fillet-radius` | 限定 | 必必必 | 2 mm 单边圆角可改为 1.5、2.5 或 3 mm，同一会话显式保存后可[继续改径](design/fillet-radius-edit.md#同一创建会话连续改径) | — | 三档宿主保存、独立重开核几何 |
 | `feature.set-mirror-seed-depth` | 限定 | 必必必 | 镜向种子深度 4 与 6 mm 间切换，逆向仍待补证 | — | SDK 4→6 重开几何 |
 | `feature.set-revolve-angle` | 限定 | 必必必 | 指定旋转特征改至 90° | — | — |
 | `feature.set-shell-thickness` | 限定 | 必必必 | 本会话受支持抽壳 2→3 mm | — | SDK 编辑保存 |

@@ -1,5 +1,7 @@
 """F17 daemon wiring: generation-only authority and context/lease rechecks."""
-from ..fillet_radius_contract import MUTATION_KEYS, OPERATION
+from dataclasses import replace
+
+from ..fillet_radius_contract import MUTATION_KEYS, OPERATION, SOURCE_RADIUS_MM, validate_result
 from ..hosts.windows_feature_inspection import _FeatureError, _same, _state
 from ..hosts.windows_fillet_radius_edit import (
     FilletEditBinding, capture_source, edit_fillet_radius, supported_host,
@@ -54,6 +56,8 @@ def set_fillet_radius(context, values, with_document):
     result = dict(ok=False, action=OPERATION, feature_id=values["feature_id"], radius_mm=values["radius_mm"],
                   mutation={key: False for key in MUTATION_KEYS}, cleanup_errors=[], ticket_consumed=False,
                   rollback_restored=True, native_acceptance=False)
+    if "expected_radius_mm" in values:
+        result["expected_radius_mm"] = values["expected_radius_mm"]
     registry, entry = context.documents, context.entry
     binding = None
     try:
@@ -64,6 +68,10 @@ def set_fillet_radius(context, values, with_document):
         if (binding is None or binding.consumed or binding.session_id != context.session_id
                 or binding.lease_id != context.lease_id):
             raise _FeatureError("FilletEditSourceMismatch", "original creation session/lease and unused authority required")
+
+        if (values.get("expected_radius_mm", SOURCE_RADIUS_MM) != binding.source_radius_mm
+                or values["radius_mm"] == binding.source_radius_mm):
+            raise _FeatureError("FilletEditSourceMismatch", "expected radius differs or target is unchanged")
 
         def check_target(stamp):
             if (context.document_id != entry.document_id
@@ -112,4 +120,14 @@ def set_fillet_radius(context, values, with_document):
                 result["ok"] = False
                 result.setdefault("error", dict(type="FeatureFinalizationFailed", message=str(exc)))
                 result["cleanup_errors"].append(dict(stage="retire-entity-scope", error=str(exc)))
+        # The spent binding stays spent. Only a verified result can issue its successor.
+        if result["ok"] and binding.consumed and all(result["mutation"].values()):
+            try:
+                validate_result(result)
+                check_target(result["document"]["update_stamp"])
+                entry.fillet_radius_bindings[values["feature_id"]] = replace(
+                    binding, consumed=False, source_radius_mm=values["radius_mm"])
+            except Exception as exc:
+                result["ok"] = False
+                result["error"] = dict(type="FeatureFinalizationFailed", message=str(exc))
     return result
