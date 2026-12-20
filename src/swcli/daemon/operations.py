@@ -2174,6 +2174,37 @@ def sketch_line_constraints(context: OperationContext, values: Dict[str, Any]) -
 
 
 @_register_handler
+def sketch_link_diameter(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_linked_diameter import link_diameter
+
+    registry, entry = context.documents, context.entry
+    if registry is None or entry is None:
+        raise RuntimeError("document registry is unavailable")
+    feature = registry.resolve_sketch(entry, values["sketch_id"])
+
+    def guard():
+        if (registry.resolve(context.document_id, session_id=context.session_id) is not entry
+                or registry.resolve_sketch(entry, values["sketch_id"]) is not feature
+                or registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None):
+            raise DocumentUpdateConflict("linked diameter target or lease changed")
+
+    scope = (context.session_id, entry.document_id, values["sketch_id"], context.expected_update_stamp)
+    result = link_diameter(context.app, entry.document, feature, scope, values, guard)
+    try:
+        response = _with_document(result, registry, entry, session_id=context.session_id)
+        if response["ok"]:
+            guard()
+            if not response["document"]["active"]:
+                raise DocumentUpdateConflict("active document changed")
+        return response
+    except Exception as exc:
+        result["ok"] = False
+        result.setdefault("error", dict(type=type(exc).__name__, message=str(exc)))
+        result["cleanup_errors"].append("finalize: " + str(exc))
+        return result
+
+
+@_register_handler
 def sketch_line_length(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_line_length import drive_line_length
 

@@ -842,6 +842,19 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         description="Create two fixed-input lines (2,3)-(12,4) and (22,13)-(23,24) mm in a blank part, "
                     "then apply horizontal and vertical relations respectively. Native Windows 33.5.0 only.",
     ),
+    "sketch.link-diameter": _operation(
+        "sketch.link-diameter",
+        {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$"),
+         "mode": _string(enum=["create", "set"]),
+         "segment_ids": dict(type="array", minItems=2, maxItems=16, uniqueItems=True,
+                             items=_string(pattern="^se-[0-9a-f]{32}$", maxLength=35)),
+         "from_mm": _number(minimum=0.01, maximum=10000),
+         "diameter_mm": _number(minimum=0.01, maximum=10000)},
+        required=("sketch_id", "mode", "segment_ids", "from_mm", "diameter_mm"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="Link all 2-16 full circles of a closed 2D sketch, driver first, or set their existing "
+                    "driving diameter. Create temporarily suppresses and restores the input prompt. No save.",
+    ),
     "sketch.line-length": _operation(
         "sketch.line-length", {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$")},
         required=("sketch_id",), document_id="required", expected_update_stamp="required", lease_id="required",
@@ -1593,7 +1606,7 @@ def validate_operation_request(
         *parametric_edits.OPERATIONS, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
-        "sketch.line-constraints", "sketch.line-length", "sketch.perpendicular-lines",
+        "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.perpendicular-lines",
         WELDMENT_OPERATION, "sketch.contour", two_hole_plate.OPERATION, three_hole_plate.OPERATION, *drawing_view.OPERATIONS, *projected_view.OPERATIONS,
         *boolean_subtract.OPERATIONS,
         *drawing_dimension.OPERATIONS,
@@ -1765,6 +1778,9 @@ def validate_operation_request(
             raise ValueError("K20 inspection requires a nonnegative integer update stamp")
     if operation == two_hole_plate.OPERATION:
         two_hole_plate.validate(**parameters)
+    if operation == "sketch.link-diameter":
+        from .linked_diameter import validate_input
+        validate_input(parameters)
     if operation == "sketch.contour":
         validate_public_contour(**parameters)
     if operation == "sketch.polygon":

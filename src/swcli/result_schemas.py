@@ -1995,6 +1995,19 @@ _RESULT_FIELDS["sketch.dimension-rectangle"] = (
         "editing",
     ),
 )
+_LINK_FIELDS = {
+    "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
+    "segment_ids": dict(type="array", minItems=2, maxItems=16, uniqueItems=True, items=_SKETCH_ELEMENT_ID),
+    "mode": {"type": "string", "enum": ["create", "set"]},
+    "from_mm": NUMBER, "diameter_mm": NUMBER, "attempted": BOOL, "may_have_changed": BOOL,
+    "added_pairs": {"type": "integer", "minimum": 0, "maximum": 15},
+    "setter_attempted": BOOL, "cleanup_errors": STRING_LIST,
+    "native_name": STRING, "configuration": STRING, "rebuilt": BOOL,
+    "centers_mm": dict(type="array", minItems=2, maxItems=16,
+                       items=dict(type="array", minItems=2, maxItems=2, items=NUMBER)),
+    "diameters_mm": dict(type="array", minItems=2, maxItems=16, items=NUMBER),
+}
+_RESULT_FIELDS["sketch.link-diameter"] = (_LINK_FIELDS, ("document", "session_id", *_LINK_FIELDS))
 _RESULT_FIELDS["sketch.dimension-diameter"] = (
     {
         "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
@@ -2546,6 +2559,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         "then": {"required": list(success_required), "not": {"required": ["error"]}},
         "else": {"required": ["error"]},
     }
+    if name == "sketch.link-diameter":
+        schema["required"].extend(("attempted", "may_have_changed", "added_pairs", "setter_attempted", "cleanup_errors"))
     if name in parametric_edits.OPERATIONS:
         schema["required"].extend(("attempted", "may_have_changed", "completed", "cleanup_errors"))
         schema["then"]["properties"] = {"attempted": {"const": True}, "may_have_changed": {"const": True},
@@ -4515,6 +4530,12 @@ def validate_operation_result(name: str, result: Any) -> None:
                     or any(before[key] != after[key] for key in ANNOTATION_FIELDS if key != field)
                     or (changed and result["document"]["modified"] is not True)):
                 raise OperationResultInvalid(name + ": inconsistent annotation edit lifecycle")
+    if name == "sketch.link-diameter":
+        from .linked_diameter import validate_receipt
+        try:
+            validate_receipt(result)
+        except (ValueError, TypeError, OverflowError, KeyError) as exc:
+            raise OperationResultInvalid("inconsistent linked diameter result") from exc
     if name == "sketch.inspect" and result["ok"] is True:
         rows = result["segments"]
         if "matched_element_id" in result or "circle_relations" in result or any("references" in row for row in rows):

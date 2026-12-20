@@ -3650,6 +3650,41 @@ class SketchLineConstraintsResult(_SketchLineConstraintsResultRequired, total=Fa
     modification_may_have_happened: bool
 
 
+class SketchLinkDiameterParameters(TypedDict):
+    sketch_id: str
+    mode: Literal['create', 'set']
+    segment_ids: List[str]
+    from_mm: float
+    diameter_mm: float
+
+
+class _SketchLinkDiameterResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.link-diameter']
+    attempted: bool
+    may_have_changed: bool
+    added_pairs: int
+    setter_attempted: bool
+    cleanup_errors: List[str]
+
+
+class SketchLinkDiameterResult(_SketchLinkDiameterResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    sketch_id: str
+    segment_ids: List[str]
+    mode: Literal['create', 'set']
+    from_mm: float
+    diameter_mm: float
+    native_name: str
+    configuration: str
+    rebuilt: bool
+    centers_mm: List[List[float]]
+    diameters_mm: List[float]
+
+
 class SketchLineLengthParameters(TypedDict):
     sketch_id: str
 

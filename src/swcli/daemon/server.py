@@ -218,6 +218,25 @@ def _preserve_table_or_detail_receipt(response, operation, result, error):
     return response
 
 
+def _preserve_link_receipt(response, result, error):
+    if not isinstance(result, dict) or result.get("action") != "sketch.link-diameter":
+        return
+    detail = dict(type=type(error).__name__, message=_safe_error_text(error))
+    partial = dict(result, ok=False, error=result.get("error") or detail)
+    cleanup = result.get("cleanup_errors")
+    warnings = [s for s in cleanup if isinstance(s, str)] if isinstance(cleanup, list) else []
+    partial["cleanup_errors"] = warnings + ["worker: " + detail["message"]]
+    try:
+        validate_operation_result("sketch.link-diameter", partial)
+    except Exception:
+        pairs = result.get("added_pairs")
+        partial = dict(ok=False, action="sketch.link-diameter", error=detail, attempted=True,
+                       may_have_changed=True, setter_attempted=result.get("setter_attempted") is not False,
+                       added_pairs=pairs if type(pairs) is int and 0 <= pairs <= 15 else 0,
+                       cleanup_errors=warnings + ["worker: incomplete mutation evidence"])
+    response["result"] = partial
+
+
 def _preserve_circle_worker_receipt(response, request, result, error, documents):
     """Postflight cannot undo an attempted dimension write or grant edit authority."""
     operation = request["operation"]
@@ -703,6 +722,9 @@ def _worker_main(
                     )
                     break
                 with trace_native_request(request_id, str(request["operation"])):
+                    if (request["operation"] == "sketch.link-diameter" and request["parameters"].get("mode") == "create"
+                            and (not owned_by_daemon or visible)):
+                        raise ValueError("creating linked dimensions requires a daemon-owned hidden worker")
                     if request["operation"] == "feature.sweep-cut" and (not owned_by_daemon or visible):
                         raise ValueError("sweep cut requires a daemon-owned hidden worker")
                     if request["operation"] in circle_position.OPERATIONS:
@@ -752,6 +774,8 @@ def _worker_main(
                             expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"),
                         )
+                        if request["operation"] == "sketch.link-diameter":
+                            command_state_failed = bool(result["cleanup_errors"])
                         if request["operation"] == drawing_dimension.CREATE:
                             command_state_failed = any(e.startswith("restore-prompt:") for e in result["cleanup_errors"])
                         if request["operation"] == circle_position.CREATE:
@@ -839,6 +863,8 @@ def _worker_main(
                     response["result"] = preserve_image_quality_finalization_failure(
                         str(request["operation"]), result, exc,
                         session_id=str(request.get("session_id") or DEFAULT_SESSION_ID))
+                if request["operation"] == "sketch.link-diameter":
+                    _preserve_link_receipt(response, result, exc)
                 _preserve_circle_worker_receipt(response, request, result, exc, documents)
                 _preserve_profile_feature_worker_receipt(response, request, result, exc)
                 from ..reference_planes import OPERATIONS as plane_operations

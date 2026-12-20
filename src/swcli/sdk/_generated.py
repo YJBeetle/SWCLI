@@ -1673,6 +1673,17 @@ class SketchOperations:
         return cast("Response[models.SketchLineConstraintsResult]", self._client._execute('sketch.line-constraints', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def link_diameter(self, *, sketch_id: str, mode: Literal['create', 'set'], segment_ids: List[str], from_mm: float, diameter_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchLinkDiameterResult]:
+        """sketch.link-diameter; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        parameters['mode'] = mode
+        parameters['segment_ids'] = segment_ids
+        parameters['from_mm'] = from_mm
+        parameters['diameter_mm'] = diameter_mm
+        return cast("Response[models.SketchLinkDiameterResult]", self._client._execute('sketch.link-diameter', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def line_length(self, *, sketch_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchLineLengthResult]:
         """sketch.line-length; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

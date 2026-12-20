@@ -945,6 +945,16 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(center_fix_parser)
     center_fix_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    link = sketch_commands.add_parser("link-diameter", help="link equal circles or update their driving diameter")
+    link.add_argument("sketch_id")
+    link.add_argument("--mode", choices=("create", "set"), required=True,
+                      help="create temporarily suppresses and restores dimension input")
+    link.add_argument("--segment-ids", type=_strict_json, required=True, help="JSON array of all circle segment IDs, driver first")
+    link.add_argument("--from-mm", type=float, required=True)
+    link.add_argument("--diameter-mm", type=float, required=True)
+    add_document_selector(link, require_stamp=True, require_id=True)
+    add_lease_token(link, required=True)
+    link.add_argument("--json", action="store_true", dest="as_json")
     diameter_parser = sketch_commands.add_parser(
         "dimension-diameter",
         help="add a driving diameter to a registered circle sketch",
@@ -2054,6 +2064,14 @@ def _typed_operation(
             {"sketch_id": args.sketch_id, "diameter_id": args.diameter_id},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "sketch" and args.sketch_command == "link-diameter":
+        from .operation_schemas import validate_operation_request
+        params = dict(sketch_id=args.sketch_id, mode=args.mode, segment_ids=args.segment_ids,
+                      from_mm=args.from_mm, diameter_mm=args.diameter_mm)
+        validate_operation_request("sketch.link-diameter", params, document_id=args.document_id,
+                                   expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
+        return ("sketch.link-diameter", params, args.as_json, args.document_id,
+                args.expected_update_stamp, args.lease_id)
     if args.command == "sketch" and args.sketch_command == "dimension-diameter":
         return (
             "sketch.dimension-diameter",

@@ -204,7 +204,7 @@ def _segment(segment: Any, index: int) -> Dict[str, Any]:
 
 def inspect_sketch_windows(
     *, app: Any, document: Any, sketch_feature: Any, max_segments: int = 1000,
-    reference_scope=None, element_id=None, circle_relations=False,
+    reference_scope=None, element_id=None, circle_relations=False, native_index=None,
 ) -> Dict[str, Any]:
     """Observe without selection, activation, rebuild or entering sketch edit."""
     result: Dict[str, Any] = {"ok": False, "action": "sketch.inspect"}
@@ -287,6 +287,8 @@ def inspect_sketch_windows(
             stamp = _com_value(document, "GetUpdateStamp")
             if type(stamp) is not int or stamp != reference_scope[-1]:
                 raise SketchElementStale("document changed during sketch inspection")
+            if native_index is not None:
+                native_index.update(indexed)
         if unreported:
             result["warnings"] = [
                 {

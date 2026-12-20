@@ -95,4 +95,24 @@ SDK 使用 `client.sketch.inspect(sketch_id=sketch_id, document_id=doc, circle_r
 
 在 SOLIDWORKS 2025 SP5 的合成四孔副本中，私有原生试验 equalholes01 添加三条等径关系及一项直径驱动，临时关闭尺寸输入提示并立即恢复核对。只将该驱动从 3 改为 4 mm，重建后四孔半径均为 2 mm，孔心不动，板体积为 3104.646094 mm³，原有另一实体仍为 180 mm³。原圆心引用失效。保存错误和警告均为 0。独立进程 equalread01 只读重开，确认关系、驱动尺寸、孔位、柱面面积和体积，更新戳保持 271。
 
-eqinspect01 通过开发版 sketch.inspect 宿主入口分别只读检查两份副本。原四孔件返回空数组，联动件返回三对等径关系和一个 4 mm 驱动尺寸。两份文件摘要和更新戳保持不变。三个进程与任务均退出 0。回放入口为 scripts/ci/check_circle_relations.py。CLI、SDK、MCP 已做便携接线检查。创建关系和改径仍为私有原生试验，未开放多孔写入，也未验证孔距联动。
+eqinspect01 通过开发版 sketch.inspect 宿主入口分别只读检查两份副本。原四孔件返回空数组，联动件返回三对等径关系和一个 4 mm 驱动尺寸。两份文件摘要和更新戳保持不变。三个进程与任务均退出 0。回放入口为 scripts/ci/check_circle_relations.py。CLI、SDK、MCP 已做便携接线检查。上述早期试验只验证了公开读取，后续写入范围见下节。
+
+## 整组圆联动改径
+
+开发版 `sketch.link-diameter` 操作当前可写零件中已注册的二维闭环草图，限原生 Windows SOLIDWORKS 2025 SP5。先用 `sketch inspect --circle-relations` 读取整张草图，把全部 2 至 16 个整圆的 `references.segment` 组成 JSON 数组，驱动圆放首位。需要同一会话的文档、草图、租约和当前更新戳，进入前退出草图编辑并清空选择。元素 ID 用于定位，写入前还会核实原生对象及几何。
+
+```sh
+swcli sketch link-diameter "$sketch" --mode create --segment-ids "$ids" \
+  --from-mm 3 --diameter-mm 4 --document "$doc" --lease "$lease" --if-update-stamp "$stamp" --json
+# 重新 inspect，取最新戳和全部新 ID，原直径关系的 segment 放在首位
+swcli sketch link-diameter "$sketch" --mode set --segment-ids "$new_ids" \
+  --from-mm 4 --diameter-mm 3.5 --document "$doc" --lease "$lease" --if-update-stamp "$new_stamp" --json
+```
+
+SDK 使用 `client.sketch.link_diameter`，MCP 通过 `execute` 调用同名操作 `sketch.link-diameter`。两种模式均检查全部旧直径和改径净距。外轮廓圆弧按完整支撑圆保守检查，可能拒绝实际不碰到有限弧段的情况。
+
+- `create` 要求无关系、无尺寸的草图。在 daemon 自建的隐藏实例中，依次为首圆和其他圆建立等径关系，再添加一项直径驱动。只在添加尺寸时临时关闭尺寸输入提示，随后恢复并读回。恢复失败会停止该工作进程接收新请求。
+- `set` 要求保留唯一可写驱动，每个其他圆与首圆有直接等径关系，无其他关系。只改原驱动。重建后核对当前配置的尺寸、各孔直径、孔心及其余轮廓，不保证其他配置隔离。
+- 成功后需显式保存。失败时检查 `attempted`、`may_have_changed`、`added_pairs`、`setter_attempted` 和 `cleanup_errors`。部分关系可能已写入，不能按计数为零推断未写入。没有自动回滚或重试。
+
+实机记录 linkdrive01 在宿主操作入口拒绝 9 mm 相交请求，随后建立三对等径并从 3 改到 4 mm。使用新戳配旧 ID 的请求在写前被拒，换新 ID 后同一驱动改至 3.5 mm。孔心不动，提示恢复，显式保存无错误或警告。linkread01 独立进程只读重开，验证三个等径关系、一个驱动、四个半径 1.75 mm 的贯穿柱面及板体积 3222.455818 mm³，另一实体仍为 180 mm³。文件摘要不变，更新戳保持 275，两次 CAD 和任务均自然退出 0。回放脚本为 `scripts/ci/check_linked_diameter.py`。CLI、SDK、MCP 仅做便携接线测试，尚未逐路实机验证。
