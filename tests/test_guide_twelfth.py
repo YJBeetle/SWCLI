@@ -76,6 +76,17 @@ class TwelfthGuide(unittest.TestCase):
             with self.assertRaises(ValueError):
                 probe._twelfth(t)
 
+    def test_native_endpoint_noise_and_interior_tolerance(self):
+        def evaluate(t, order):
+            x, y, z = point(t)
+            return [x + (offset if t == .5 else 0), y - (noise if t == 0 else 0), z]
+
+        noise, offset = 7.37e-14, 3.6e-8
+        self.assertEqual(len(probe._samples(evaluate, 0., 1., 0., probe._twelfth)), 9)
+        for noise, offset in ((2e-9, 0.), (0., 5.1e-7)):
+            with self.assertRaises(ValueError):
+                probe._samples(evaluate, 0., 1., 0., probe._twelfth)
+
     def test_writer_and_reader(self):
         report = self.run_once()
         self.assertTrue(report["ok"], report.get("error"))

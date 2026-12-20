@@ -42,10 +42,20 @@ def _samples(evaluate, lo, hi, start, expected=_point):
     _numbers([lo, hi], 2)
     require(lo < hi, "invalid native domain")
 
+    interior_limit = 5e-7 if expected is _twelfth else 1e-9  # 1/20 of the face budget for degree 12
+
     def at(u):
         p = _numbers(evaluate(u, 0)[:3], 3)
         t = p[1] / .03
-        require(math.dist(p, expected(t)) <= 1e-9,
+        limit = 1e-9
+        if expected is _twelfth:
+            # Y is evaluated on a fitted spline. Check the two endpoints
+            # against the exact section locations below, independently of t.
+            if u == lo or u == hi:
+                t = start if u == lo else 1.
+            else:
+                limit = interior_limit
+        require(math.dist(p, expected(t)) <= limit,
                 f"guide profile changed at u={u}, t={t}: observed={p}, expected={expected(t)}")
         return t, p
 
@@ -69,7 +79,8 @@ def _samples(evaluate, lo, hi, start, expected=_point):
             else:
                 b, right = u, mid
         u, (t, point) = min(((a, left), (b, right)), key=lambda item: abs(item[1][0]-target))
-        require(math.dist(point, expected(target)) <= 1e-9, "missing guide station")
+        require(abs(t-target) <= 1e-10 and math.dist(point, expected(target)) <= interior_limit,
+                "missing guide station")
         rows.append(dict(target=target, u=u, t=t, point_m=point))
     require(start == 0 or lo < rows[0]["u"] < hi, "missing interior intersection")
     return rows
