@@ -4,7 +4,7 @@
 
 ## v0.4.0 · 已有零件编辑需求
 
-[三孔阵列直接创建](design/fixed-linear-pattern.md#references-on-creation)支持可选返回原始引用。8 和 10 mm 两种节距已在 Windows 宿主直接创建并独立只读重开，无需先改距。
+[三孔阵列直接创建](design/fixed-linear-pattern.md#references-on-creation)支持可选返回原始引用。6、8、10、12 mm 四种节距均已在 Windows 宿主直接创建并独立只读重开，无需先改距。只有 8 mm 起点可在创建会话内改距一次。
 
 完整原生 CI 恢复 GitHub 默认单个等待位，保留运行中的作业。按进入并发组的顺序替换等待项，发版前按目标提交核对结果。普通测试与打包继续并行，专项分组不变。
 

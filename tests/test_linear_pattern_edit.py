@@ -322,7 +322,7 @@ class HandlerTests(unittest.TestCase):
         return c, values, result, created
 
     def test_creation_references(self):
-        for pitch in (8, 10):
+        for pitch in (6, 8, 10, 12):
             c, values, result, created = self.creation()
             c.app = NS(IsSame=lambda a,b: int(a is b))
             values.update(pitch_mm=pitch, include_references=True)

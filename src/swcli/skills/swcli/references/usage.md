@@ -1025,7 +1025,7 @@ the change, and rediscover face and edge handles after a write attempt.
 ### Three-instance linear pattern pitch
 
 For later verification without editing, add `--include-references` to
-`feature linear-pattern` at 8 or 10 mm. Retain the complete `references`
+`feature linear-pattern` at 6, 8, 10 or 12 mm. Retain the complete `references`
 object for `feature linear-pattern-verify-axis --references JSON`. If capture
 fails after creation, check mutation and inspect the document before writing again.
 

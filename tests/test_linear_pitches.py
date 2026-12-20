@@ -1,3 +1,4 @@
+from itertools import product
 import json
 import math
 from pathlib import Path
@@ -23,7 +24,7 @@ PARAMS = dict(feature_id="f-ab12cd", entity_id="e-ab12cd", pitch_mm=8, total_ins
 
 class PitchTests(unittest.TestCase):
     def test_public_transports(self):
-        for p, capture in ((8, False), (10, False), (8, True), (10, True)):
+        for p, capture in product((6, 8, 10, 12), (False, True)):
             params = dict(PARAMS, pitch_mm=p)
             if capture:
                 params["include_references"] = True
@@ -44,7 +45,8 @@ class PitchTests(unittest.TestCase):
                 self.assertEqual(call.call_args.kwargs[key], value)
 
     def test_bad_parameters_no_host(self):
-        for bad in (dict(pitch_mm=8.00001), dict(pitch_mm=-8), dict(pitch_mm=9),
+        for bad in (dict(pitch_mm=5.99999), dict(pitch_mm=12.00001), dict(pitch_mm=8.00001),
+                    dict(pitch_mm=-8), dict(pitch_mm=7), dict(pitch_mm=9), dict(pitch_mm=11),
                     dict(pitch_mm=True), dict(total_instances=4), dict(total_instances=2)):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_operation_request(gate.OP, dict(PARAMS, **bad), **CONTEXT)
@@ -62,7 +64,7 @@ class PitchTests(unittest.TestCase):
 
         context = Mock()
         context.documents.resolve_feature.return_value = "cut"
-        for pitch in (8, 10):
+        for pitch in (6, 8, 10, 12):
             with patch.object(operations, "_create_entity_feature", execute), \
                     patch.object(native, "create_linear_pattern", return_value=({"ok": False}, None)) as create:
                 operations.feature_linear_pattern(context, dict(PARAMS, pitch_mm=pitch))

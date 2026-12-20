@@ -7,8 +7,8 @@ Its fixture is a centered 60 × 30 mm front-plane profile extruded from Z=0
 to Z=10 mm. The exact seed is the sole native Cut with a blind hole at
 X=Y=0, diameter 4 mm and depth 4 mm. The direction is the exact straight
 edge at Y=15, Z=0. The operation produces exactly three instances
-including the seed along +X. An 8 mm pitch places the holes at X=0, 8 and
-16 mm. A 10 mm pitch places them at X=0, 10 and 20 mm. Other pitches,
+including the seed along +X. Choose a pitch P of 6, 8, 10 or 12 mm.
+The three hole centers are at X=0, P and 2P mm. Other pitches,
 counts, directions and skipped instances are rejected.
 
 ```text
@@ -17,7 +17,7 @@ swcli --session model feature linear-pattern CUT_ID EDGE_ID --pitch-mm 8 --total
 
 The operation is `feature.linear-pattern` through the schema and MCP
 `execute`, and `client.feature.linear_pattern(...)` through the SDK.
-For either pitch, add `--include-references` (SDK `include_references=True`,
+For any supported pitch, add `--include-references` (SDK `include_references=True`,
 MCP `include_references: true`) to capture the original pattern, seed and
 direction edge. Keep the entire `references` object. After explicit save
 and read-only reopen, pass its JSON to `feature linear-pattern-verify-axis
@@ -107,3 +107,12 @@ in portable tests.
 Private evidence SHA-256
 - Writer `8d3bbdfcb5eaee5fc7e346750b1d7c76fe7e6c537c10fbc9ff7eaffac43035b7`
 - Reader `a091c6b575932f0effa47663047a1f5c604f495b1b6a80fcb47783cfddea6e6c`
+
+The same host procedure covered direct creation at 6 and 12 mm in a separate
+run. The new reader verified all three original references in both directions,
+floor centers at X=0/6/12 and 0/12/24 mm respectively, Y=0 and Z=4 mm, and
+unchanged source and copy hashes. Both CAD processes and scheduled tasks
+exited with code zero. These cases do not enable editing from 6 or 12 mm.
+
+- Writer `71f1e4af5801fb162214fe50d9a195db5df0d78b6c8cb840ae4da7edc3cc9314`
+- Reader `0aafc52cf3622f40d610144477ae4334bccc2638601369fa0a9460a0b4d6c931`

@@ -98,7 +98,7 @@ def create_linear_pattern(*, app, document, binding, seed, pitch_mm=10, total_in
     try:
         _check(type(pitch_mm) in (int, float) and pitch_mm in PITCHES_MM
                and type(total_instances) is int and total_instances == 3,
-               "expected 8 or 10 mm pitch and three total instances")
+               "expected 6, 8, 10 or 12 mm pitch and three total instances")
         centers = [0, pitch_mm, 2 * pitch_mm]
         _check(_supported_chamfer_host(app), "linear pattern requires native Windows SOLIDWORKS 33.5.0")
         _check(get(document, "GetType") == 1 and get(document, "IsOpenedReadOnly") is False

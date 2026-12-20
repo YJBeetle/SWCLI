@@ -37,15 +37,17 @@ class LinearPatternTests(unittest.TestCase):
             rebuilt=True, diagnostics=dict(healthy=True, truncated=False, issue_count=0, issues=[],
                                           scanned_feature_count=5, limit=200),
             before_volume_mm3=18000 - 16*math.pi, after_volume_mm3=18000 - 48*math.pi, cleanup_errors=[])
-        validate_operation_result("feature.linear-pattern", result)
-        eight = dict(result, pitch_mm=8, verification=dict(
-            result["verification"], pitch_mm=8, hole_centers_x_mm=[0, 8, 16]))
-        validate_operation_result("feature.linear-pattern", eight)
-        for delta in (dict(pitch_mm=10), dict(hole_centers_x_mm=[0, 10, 20]),
-                      dict(hole_centers_x_mm=[0, -8, -16]), dict(hole_centers_x_mm=[0, 8, 8])):
-            with self.subTest(delta=delta), self.assertRaises(OperationResultInvalid):
-                validate_operation_result("feature.linear-pattern",
-                    dict(eight, verification=dict(eight["verification"], **delta)))
+        for pitch in (6, 8, 10, 12):
+            expected = dict(result, pitch_mm=pitch, verification=dict(
+                result["verification"], pitch_mm=pitch, hole_centers_x_mm=[0, pitch, 2*pitch]))
+            validate_operation_result("feature.linear-pattern", expected)
+            other = 18 - pitch
+            for delta in (dict(pitch_mm=other), dict(hole_centers_x_mm=[0, other, 2*other]),
+                          dict(hole_centers_x_mm=[0, -pitch, -2*pitch]),
+                          dict(hole_centers_x_mm=[0, pitch, pitch])):
+                with self.subTest(pitch=pitch,delta=delta), self.assertRaises(OperationResultInvalid):
+                    validate_operation_result("feature.linear-pattern",
+                        dict(expected, verification=dict(expected["verification"], **delta)))
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result("feature.linear-pattern", dict(result, after_volume_mm3=18000))
         for key, value in (("hole_centers_x_mm", [0, 10, 10]), ("seed_matches", False), ("direction_matches", False)):

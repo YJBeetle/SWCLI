@@ -1227,7 +1227,7 @@ def build_parser() -> argparse.ArgumentParser:
             add_document_selector(candidate)
         candidate.add_argument("--json", action="store_true", dest="as_json")
     pattern_parser = feature_commands.add_parser(
-        "linear-pattern", help="pattern the verified blind cut at 8 or 10 mm pitch along +X (3 total)")
+        "linear-pattern", help="pattern the verified blind cut at 6, 8, 10 or 12 mm pitch along +X (3 total)")
     pattern_parser.add_argument("feature_id")
     pattern_parser.add_argument("entity_id")
     pattern_parser.add_argument("--pitch-mm", type=float, required=True)
