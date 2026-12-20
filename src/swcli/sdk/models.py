@@ -2591,10 +2591,14 @@ class DocumentDiagnoseResult(_DocumentDiagnoseResultRequired, total=False):
     parametric: DocumentDiagnoseResultParametric
 
 
-class DocumentSetVariablesParametersChangesItem(TypedDict):
+class _DocumentSetVariablesParametersChangesItemRequired(TypedDict):
     name: str
     expected: str
     value: float
+
+
+class DocumentSetVariablesParametersChangesItem(_DocumentSetVariablesParametersChangesItemRequired, total=False):
+    expected_coefficient: float
 
 
 class _DocumentSetVariablesParametersRequired(TypedDict):

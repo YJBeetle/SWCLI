@@ -8,7 +8,8 @@ ROLLBACK = "document.check-rollback"
 OPERATIONS = (VARIABLES, CURVE, ROLLBACK)
 TEXT = {"type": "string", "minLength": 1}
 XYZ = {"type": "array", "items": TEXT, "minItems": 3, "maxItems": 3}
-CHANGE = {"type": "object", "properties": {"name": TEXT, "expected": TEXT, "value": {"type": "number"}},
+CHANGE = {"type": "object", "properties": {"name": TEXT, "expected": TEXT, "value": {"type": "number"},
+                                    "expected_coefficient": {"type": "number"}},
           "required": ["name", "expected", "value"], "additionalProperties": False}
 FIELDS = {
     VARIABLES: {"configuration": TEXT, "restore_before_feature": TEXT, "scope": {"type": "string", "enum": ["all-configurations"]},
@@ -22,17 +23,87 @@ FIELDS = {
 LITERAL = re.compile(r'"([^"\r\n]+)"[ \t]*=[ \t]*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)')
 
 
+# Only numeric constants, quoted globals and basic arithmetic have a known
+# interpretation here. Leave functions and unit conversions to the host.
+_OPERAND = re.compile(r'"([^"\r\n]+)"|[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?')
+_PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2}
+
+
+def _formula(expression):
+    """Convert a supported global assignment to postfix without evaluating code."""
+    lhs, _, rhs = expression.partition("=")
+    match = re.fullmatch(r'"([^"\r\n]+)"', lhs.strip())
+    if not match or '"' not in rhs:
+        return None
+    rhs = rhs.strip()
+    output, operators, parents = [], [], []
+    pos, operand = 0, True
+    while pos < len(rhs):
+        token = rhs[pos]
+        if token.isspace():
+            pos += 1
+            continue
+        if operand and token == "(":
+            operators.append(token)
+        elif operand:
+            item = _OPERAND.match(rhs, pos)
+            if not item:
+                return None
+            if item[1]:
+                parents.append(item[1].casefold())
+                output.append(("ref", parents[-1]))
+            else:
+                output.append(("number", float(item[0])))
+            pos, operand = item.end(), False
+            continue
+        elif token == ")":
+            while operators and operators[-1] != "(":
+                output.append(("op", operators.pop()))
+            if not operators:
+                return None
+            operators.pop()
+        elif token in _PRECEDENCE:
+            while operators and _PRECEDENCE.get(operators[-1], 0) >= _PRECEDENCE[token]:
+                output.append(("op", operators.pop()))
+            operators.append(token)
+            operand = True
+        else:
+            return None
+        pos += 1
+    if operand or "(" in operators:
+        return None
+    output.extend(("op", op) for op in reversed(operators))
+    return match[1], parents, output
+
+
+def coefficient_expression(change):
+    """Replace exactly the leading factor, keeping the original dependency text."""
+    expression = change["expected"]
+    match = LITERAL.match(expression)
+    if (not match or match[1] != change["name"] or not expression[match.end():].lstrip().startswith("*")
+            or not _formula(expression) or not math.isfinite(float(match[2]))
+            or float(match[2]) != change["expected_coefficient"]):
+        raise ValueError("expected an exact leading multiplier of an arithmetic global equation")
+    return expression[:match.start(2)] + str(change["value"]) + expression[match.end(2):]
+
+
 def validate(operation, values):
     if operation == VARIABLES:
         seen = set()
         for change in values["changes"]:
             name = change["name"]
-            match = LITERAL.fullmatch(change["expected"])
+            if "expected_coefficient" in change:
+                if len(values["changes"]) != 1:
+                    raise ValueError("change one equation coefficient at a time")
+                coefficient_expression(change)
+                match = LITERAL.match(change["expected"])
+            else:
+                match = LITERAL.fullmatch(change["expected"])
             if (not match or name.strip() != name or "=" in name or match[1] != name
                     or name.casefold() in seen or not math.isfinite(float(match[2]))):
                 raise ValueError("require unique literal global variables and exact previous equations")
             seen.add(name.casefold())
-            if change["value"] == float(match[2]) or abs(change["value"]) > 1e9:
+            if change["value"] == float(match[2]) or not abs(change["value"]) <= 1e9:
                 raise ValueError("expected a changed finite variable within +/-1e9")
     elif operation == CURVE:
         if values["xyz"] == values["expected_xyz"]:

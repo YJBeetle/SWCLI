@@ -181,3 +181,10 @@ def edit_rolled_curve(client: Client, document: str, lease: str, stamp: int) -> 
         configuration="P0B", sketch="3D草图2", restore_before_feature="3D草图2",
         segment_id=[1, 2], expected_xyz=['"span"*t', '2+t^2', '8*t'], xyz=['"span"*t', '2+t^2', '9*t'],
         document_id=document, expected_update_stamp=stamp, lease_id=lease)
+
+
+def edit_multiplier(client: Client, document: str, lease: str, stamp: int) -> None:
+    client.document.set_variables(
+        configuration="P0B", scope="all-configurations",
+        changes=[{"name": "齿高", "expected": '"齿高" = 1.2 * "模数"', "expected_coefficient": 1.2, "value": 1.25}],
+        document_id=document, expected_update_stamp=stamp, lease_id=lease)

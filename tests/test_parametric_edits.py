@@ -13,15 +13,46 @@ from swcli.sdk._generated import DocumentOperations
 CTX = dict(document_id="d-123456", expected_update_stamp=8, lease_id="l-123456789012")
 CHANGE = dict(name="宽", expected='"宽"=16', value=20)
 VARS = dict(configuration="A", scope="all-configurations", changes=[CHANGE])
+FACTOR = dict(name="齿高", expected='"齿高" = 1.2 * "模数"', expected_coefficient=1.2, value=1.25)
+FACTOR_PLAN = dict(VARS, changes=[FACTOR])
 PLAN = dict(configuration="A", sketch="草图", segment_id=[1, 2],
             expected_xyz=['"宽"*t', 't^2', '3*t'], xyz=['"宽"*t', 't^2', '7*t'])
 ROLL = dict(configuration="A", before_feature="草图")
 
 
 class ParametricEdits(unittest.TestCase):
+    def test_coefficient_input_limits(self):
+        for changes in ([FACTOR, CHANGE], [dict(FACTOR, name="模数")], [dict(FACTOR, value=1.2)],
+                        [dict(FACTOR, expected_coefficient=1.25)], [dict(FACTOR, expected_coefficient=True)],
+                        [dict(FACTOR, expected='"齿高" = 1.2 + "模数"')],
+                        [dict(FACTOR, expected='"齿高" = 1.2 * sin("模数")')],
+                        [dict(FACTOR, expected='"齿高" = 1.2 * "模数" + 2mm')],
+                        [dict(FACTOR, expected='"齿高" = 1.2 * "模数" = 3')]):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                validate_operation_request(VARIABLES, dict(VARS, changes=changes), **CTX)
+
+    def test_coefficient_dependency_and_readback(self):
+        def row(expr, value):
+            return dict(global_variable=True, configuration_option=2, expression=expr, value=value)
+        rows = [row('"模数" = 2', 2), row(FACTOR["expected"], 2.4), row('"高" = "齿高" + 1', 3.4)]
+        derived = edits._derived_values(rows, [FACTOR])
+        after = [rows[0], row('"齿高" = 1.25 * "模数"', 2.5), dict(rows[2], value=3.5)]
+        edits._verify(after, FACTOR)
+        self.assertEqual(edits._verify_derived(after, derived), {"齿高": (2.4, 2.5), "高": (3.4, 3.5)})
+        with self.assertRaises(ValueError):
+            edits._verify(rows, FACTOR)
+        for bad in (rows, after[:2]+rows[2:], [rows[0], row('"齿高" = 2.5', 2.5), after[2]]):
+            with self.assertRaises(ValueError):
+                edits._verify_derived(bad, derived)
+        for bad in (rows[1:], [rows[0], dict(rows[1], value=2)],
+                    [rows[0], rows[1], row('"逆" = 1 / ("齿高" - 2.5)', -10)],
+                    [row('"模数" = 0', 0), dict(rows[1], value=0)]):
+            with self.assertRaises(ValueError):
+                edits._derived_values(bad, [FACTOR])
+
     def test_context_and_routes(self):
         parser = build_parser()
-        for op, plan in [(VARIABLES, VARS), (VARIABLES, dict(VARS, restore_before_feature="草图")),
+        for op, plan in [(VARIABLES, VARS), (VARIABLES, FACTOR_PLAN), (VARIABLES, dict(VARS, restore_before_feature="草图")),
                          (CURVE, PLAN), (CURVE, dict(PLAN, restore_before_feature="草图")),
                          (ROLLBACK, ROLL)]:
             with self.subTest(op=op):
@@ -38,7 +69,7 @@ class ParametricEdits(unittest.TestCase):
                 client._execute.assert_called_once_with(op, plan, request_id=None, **CTX)
 
     def test_optional_rollback_boundary(self):
-        for op, plan in ((VARIABLES, VARS), (CURVE, PLAN)):
+        for op, plan in ((VARIABLES, VARS), (VARIABLES, FACTOR_PLAN), (CURVE, PLAN)):
             args = dict(plan, restore_before_feature="草图")
             with patch("swcli.mcp.call_daemon", return_value={"success": True, "result": {}}) as send:
                 DaemonBridge(session_id="p0").call("execute", dict(operation=op, parameters=args, **CTX))

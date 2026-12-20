@@ -27,13 +27,20 @@ def _row(rows, name):
 def _checked(rows, change):
     row = _row(rows, change["name"])
     require(row["configuration_option"] == 2 and row["expression"] == change["expected"]
-            and row["value"] == float(contract.LITERAL.fullmatch(change["expected"])[2]),
+            and ("expected_coefficient" in change or
+                 row["value"] == float(contract.LITERAL.fullmatch(change["expected"])[2])),
             "variable scope, expression or value changed")
     return row
 
 
 def _verify(rows, change):
     row = _row(rows, change["name"])
+    if "expected_coefficient" in change:
+        expected = contract.coefficient_expression(change)
+        require(row["configuration_option"] == 2 and
+                row["expression"].partition("=")[2].strip() == expected.partition("=")[2].strip(),
+                "equation coefficient readback mismatch")
+        return
     match = contract.LITERAL.fullmatch(row["expression"])
     require(match and match[1] == change["name"] and row["configuration_option"] == 2
             and float(match[2]) == row["value"] == change["value"], "variable readback mismatch")
@@ -102,58 +109,8 @@ def _variable_curve_preflight(doc, frame, changes):
                 _free_endpoints(sketch, curve)
 
 
-# Only numeric constants, quoted globals and basic arithmetic have a known
-# interpretation here. Leave functions and unit conversions to the host.
-_OPERAND = re.compile(r'"([^"\r\n]+)"|[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?')
 _ARITHMETIC = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv}
-_PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2}
-
-
-def _formula(expression):
-    """Convert a supported global assignment to postfix without evaluating code."""
-    lhs, _, rhs = expression.partition("=")
-    match = re.fullmatch(r'"([^"\r\n]+)"', lhs.strip())
-    if not match or '"' not in rhs:
-        return None
-    rhs = rhs.strip()
-    output, operators, parents = [], [], []
-    pos, operand = 0, True
-    while pos < len(rhs):
-        token = rhs[pos]
-        if token.isspace():
-            pos += 1
-            continue
-        if operand and token == "(":
-            operators.append(token)
-        elif operand:
-            item = _OPERAND.match(rhs, pos)
-            if not item:
-                return None
-            if item[1]:
-                parents.append(item[1].casefold())
-                output.append(("ref", parents[-1]))
-            else:
-                output.append(("number", float(item[0])))
-            pos, operand = item.end(), False
-            continue
-        elif token == ")":
-            while operators and operators[-1] != "(":
-                output.append(("op", operators.pop()))
-            if not operators:
-                return None
-            operators.pop()
-        elif token in _ARITHMETIC:
-            while operators and _PRECEDENCE.get(operators[-1], 0) >= _PRECEDENCE[token]:
-                output.append(("op", operators.pop()))
-            operators.append(token)
-            operand = True
-        else:
-            return None
-        pos += 1
-    if operand or "(" in operators:
-        return None
-    output.extend(("op", op) for op in reversed(operators))
-    return match[1], parents, output
+_formula = contract._formula
 
 
 def _evaluate_formula(program, values, count):
@@ -178,9 +135,14 @@ def _derived_values(rows, changes):
     # Each vector holds the baseline followed by every prefix of the batch.
     # A valid final denominator does not make an intermediate zero safe.
     values = {}
+    rewritten = {}
     count = len(changes) + 1
     for i, change in enumerate(changes, 1):
         old = _checked(rows, change)["value"]
+        if "expected_coefficient" in change:
+            require(count == 2, "expected one coefficient change")
+            rewritten[change["name"].casefold()] = contract.coefficient_expression(change)
+            continue
         values[change["name"].casefold()] = [old] * i + [change["value"]] * (count - i)
     definitions, children, formulas = {}, {}, {}
     for row in rows:
@@ -194,8 +156,8 @@ def _derived_values(rows, changes):
             for parent in formula[1]:
                 children.setdefault(parent, set()).add(key)
 
-    pending = list(values)
-    affected = set()
+    pending = list(values) + list(rewritten)
+    affected = set(rewritten)
     while pending:
         for child in children.get(pending.pop(), ()):
             if child not in affected:
@@ -232,6 +194,13 @@ def _derived_values(rows, changes):
         require(all(math.isfinite(v) for v in vector) and
                 math.isclose(vector[0], row["value"], rel_tol=1e-12, abs_tol=1e-12),
                 "derived variable baseline mismatch")
+        if key in rewritten:
+            replacement = _formula(rewritten[key])
+            require(replacement and replacement[1] == formulas[key][1], "changed equation references")
+            vector[-1] = _evaluate_formula(replacement[2], values, count)[-1]
+            require(not math.isclose(vector[-1], row["value"], rel_tol=1e-12, abs_tol=1e-12),
+                    "coefficient does not change the evaluated variable")
+            row = dict(row, expression=rewritten[key])
         values[key] = vector
         derived[name] = (row, vector[-1])
     return derived
@@ -267,8 +236,13 @@ def _set_variables(doc, changes, before, guard, result):
     stamp = before["update_stamp"]
     for change in changes:
         _enabled(manager)
-        row = _checked(equations(manager), change)
-        line = '"{}" = {}'.format(change["name"], change["value"])
+        current = equations(manager)
+        row = _checked(current, change)
+        if "expected_coefficient" in change:
+            require(current == before["equations"], "equation dependencies changed")
+            line = contract.coefficient_expression(change)
+        else:
+            line = '"{}" = {}'.format(change["name"], change["value"])
         guard(stamp)
         _mark(result)
         native_call("write", "Equation", lambda: manager._oleobj_.InvokeTypes(
@@ -307,7 +281,8 @@ def _check_guide_samples(curve, axis, value, baseline):
 
 def _verify_direct_links(before, after, changes, derived=None):
     """Check direct linear motion and fixed-end quadratic guide motion."""
-    values = {c["name"]: (_checked(before["equations"], c)["value"], c["value"]) for c in changes}
+    values = {c["name"]: (_checked(before["equations"], c)["value"], c["value"]) for c in changes
+              if "expected_coefficient" not in c}
     if derived:
         references = {name for f in before["features"] for curve in f.get("equation_curves", [])
                       for expr in curve["xyz"] for name in re.findall(r'"([^"]+)"', expr)}

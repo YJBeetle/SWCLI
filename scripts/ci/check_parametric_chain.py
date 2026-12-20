@@ -15,13 +15,28 @@ ARCHIVES = {
 }
 
 
-def verify_saved_chain(folder, *, write, read, key, expected, changes):
+def verify_saved_chain(folder, *, write, read, key, expected, changes,
+                       source="c562da6734bdf7c1d61224a31a406dd1af888d09fe1edc9bab46308e128cc1c1",
+                       coefficient=False):
     writer, events = records(folder, *write, 0)
     require(events[-1] == {"complete": True} and {"business": True} in events and
-            {"closed": key, "source": "c562da6734bdf7c1d61224a31a406dd1af888d09fe1edc9bab46308e128cc1c1"}
+            {"closed": key, "source": source}
             in events, "writer lifecycle")
     edits = [e["raw"] for e in events if "raw" in e]
-    if len(changes) == 2:
+    if coefficient:
+        refused, factor, edit = edits
+        for outcome in (refused, factor):
+            validate_operation_result("document.set-variables", outcome)
+        require(not refused["ok"] and not refused["attempted"] and not refused["may_have_changed"]
+                and not refused["completed"] and not refused["cleanup_errors"] and {"unchanged": True} in events
+                and refused["error"]["message"] == "variable scope, expression or value changed", "stale formula")
+        require(factor["ok"] and not factor["cleanup_errors"] and
+                factor["completed"] == ["span", "ForceRebuild3"] and
+                [r["expression"] for r in factor["parametric"]["equations"] if r["value"] == 12]
+                == ['"span"= 1.5 * "总量" / ("上限" - "基数")'], "coefficient edit")
+        require([e["ends"] for e in events if "ends" in e] ==
+                [[[x, .002, .007], [x, .003, .008]] for x in (.010, .012, .015)], "dependency preserved")
+    elif len(changes) == 2:
         refused, edit = edits
         validate_operation_result("document.set-variables", refused)
         require(not refused["ok"] and not refused["attempted"] and not refused["may_have_changed"]
@@ -56,6 +71,13 @@ def verify_saved_chain(folder, *, write, read, key, expected, changes):
 
 
 def verify(folder):
+    verify_saved_chain(folder, changes=["总量"], coefficient=True,
+        source="4ea1fdb798b422397249245b048ab1caa83b797421e693701e64ea2b4251f129",
+        write=("coeff01", "32da760bf24f5e24c74c4590123b3dfa652d73c6a3676d26710409b74dd6cf06"),
+        read=("coeffread01", "aecb79b644b93298d2b0b55565dd3db858d26acf9c64fffd327979be5b7533c1"),
+        key="1c08582458d99548c9267bb89cab320b5c31dedc8b5bc863be26db430ac136bf",
+        expected={('"基数"', '11'): 11, ('"上限"', '15'): 15, ('"总量"', '40'): 40,
+                  ('"span"', '1.5 * "总量" / ("上限" - "基数")'): 15})
     verify_saved_chain(folder, changes=["上限", "基数"],
         write=("compound01", "76599367f0217d2e9bf866adf2dace8805b1d3631d0126517235816bb98226d6"),
         read=("compoundread01", "8ff37f8d44e3e4b9820c9096c87da7798b10e93b1048b5abeaeae117ebda39d5"),
