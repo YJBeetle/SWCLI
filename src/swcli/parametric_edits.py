@@ -2,6 +2,7 @@
 import math
 import re
 
+PREVIEW = "document.preview-variables"
 VARIABLES = "document.set-variables"
 CURVE = "document.set-curve"
 ROLLBACK = "document.check-rollback"
@@ -25,6 +26,7 @@ FIELDS = {
     LOFT_SCOPE: {"configuration": TEXT, "feature_name": TEXT, "feature_index": {"type": "integer", "minimum": 0}},
     ROLLBACK: {"configuration": TEXT, "before_feature": TEXT},
 }
+PREVIEW_FIELDS = {k: v for k, v in FIELDS[VARIABLES].items() if k != "restore_before_feature"}
 LITERAL = re.compile(r'"([^"\r\n]+)"[ \t]*=[ \t]*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)')
 
 

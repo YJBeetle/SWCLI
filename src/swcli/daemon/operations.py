@@ -1325,6 +1325,17 @@ def document_diagnose(
     )
 
 
+@_register_handler
+def document_preview_variables(context, values):
+    from ..hosts.windows_variable_preview import preview
+    result = preview(context, values)
+    metrics = {key: result.pop(key) for key in tuple(result) if key.endswith("_mm3")}
+    reply = _with_document_or_observation_error(result, context)
+    if reply["ok"]:
+        reply.update(metrics)
+    return reply
+
+
 def _parametric_edit(context, values):
     from ..hosts.windows_parametric_edits import edit
     return _with_document_or_observation_error(edit(context, values), context)

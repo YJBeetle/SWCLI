@@ -2244,6 +2244,14 @@ _RESULT_FIELDS["entity.surfaces"] = multibody_reference_contracts.surface_fields
 _RESULT_FIELDS["entity.closest-points"] = multibody_reference_contracts.closest_fields()
 _RESULT_FIELDS.update(assembly_reference_contracts.result_fields())
 from . import volume_diff
+_PREVIEW_METRICS = ("added_mm3", "removed_mm3", "net_mm3", "intersection_mm3")
+_PREVIEW_FIELDS = {
+    "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "completed": STRING_LIST, "cleanup_errors": STRING_LIST, "copy_attempted": BOOL,
+    "discarded": BOOL, "source_unchanged": BOOL,
+    **{k: volume_diff.FIELDS[k] for k in _PREVIEW_METRICS},
+}
+_RESULT_FIELDS[parametric_edits.PREVIEW] = (_PREVIEW_FIELDS, ("document", *_PREVIEW_FIELDS))
 _RESULT_FIELDS[volume_diff.OP] = ({**volume_diff.FIELDS, **volume_diff.ROTATION}, ("document", *volume_diff.FIELDS))
 from . import sample_comparison
 _RESULT_FIELDS[sample_comparison.OP] = (sample_comparison.FIELDS, ("document", *sample_comparison.FIELDS))
@@ -4891,6 +4899,17 @@ def validate_operation_result(name: str, result: Any) -> None:
         _validate_entity_semantics(name, result)
     if name == volume_diff.OP and not result["ok"] and set(result).intersection(volume_diff.FIELDS):
         raise OperationResultInvalid("failed volume analysis must not publish partial measurements")
+    if name == parametric_edits.PREVIEW:
+        if not result["ok"]:
+            if set(_PREVIEW_METRICS).intersection(result):
+                raise OperationResultInvalid("failed preview cannot publish measurements")
+        elif (not all(result[k] is True for k in ("discarded", "source_unchanged", "copy_attempted"))
+              or result["cleanup_errors"] or len(result["completed"]) < 2
+              or result["completed"][-1] != "ForceRebuild3"
+              or not all(math.isfinite(result[k]) for k in _PREVIEW_METRICS)
+              or not isclose(result["added_mm3"] - result["removed_mm3"],
+                             result["net_mm3"], abs_tol=1e-6)):
+            raise OperationResultInvalid("incomplete variable preview")
     if name == volume_diff.OP and result["ok"]:
         try:
             volume_diff.validate_result(result)

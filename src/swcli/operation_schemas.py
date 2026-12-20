@@ -693,6 +693,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
                           parametric_edits.LOFT_SCOPE: "Verify explicit single-body scope of a loft cut by index and name. Temporarily accesses selections and changes update stamp. No repair, rebuild or save.",
                           parametric_edits.ROLLBACK: "Temporarily roll to end, force rebuild, diagnose and restore the rollback bar. No save.",
                       }[op]) for op, fields in parametric_edits.FIELDS.items()},
+    parametric_edits.PREVIEW: _operation(
+        parametric_edits.PREVIEW, parametric_edits.PREVIEW_FIELDS,
+        required=tuple(parametric_edits.PREVIEW_FIELDS), document_id="required",
+        expected_update_stamp="required", lease_id="required",
+        description="Preview globals on a disposable copy and measure solid volume changes in mm³. "
+                    "Requires one clean read-only standalone part in a hidden instance. No save or apply.",
+    ),
     "document.rebuild": _operation(
         "document.rebuild",
         {
@@ -1675,7 +1682,7 @@ def validate_operation_request(
             if "references" in parameters:
                 linear_pattern_edit.decode_references(parameters["references"])
     if operation in (
-        *parametric_edits.OPERATIONS, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
+        *parametric_edits.OPERATIONS, parametric_edits.PREVIEW, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern",
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.set-pitch",
@@ -1725,6 +1732,8 @@ def validate_operation_request(
     if operation not in _DOCUMENT_PREFERENCE_OPERATIONS:
         for name, value in parameters.items():
             _validate_parameter(name, value, properties[name])
+    if operation == parametric_edits.PREVIEW:
+        parametric_edits.validate(parametric_edits.VARIABLES, parameters)
     if operation in parametric_edits.OPERATIONS:
         parametric_edits.validate(operation, parameters)
     if (operation == "feature.circular-pattern"

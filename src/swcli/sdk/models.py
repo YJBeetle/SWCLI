@@ -2741,6 +2741,34 @@ class DocumentCheckRollbackResult(_DocumentCheckRollbackResultRequired, total=Fa
     needs_rebuild: int
 
 
+class DocumentPreviewVariablesParameters(TypedDict):
+    configuration: str
+    scope: Literal['all-configurations']
+    changes: List[DocumentSetVariablesParametersChangesItem]
+
+
+class _DocumentPreviewVariablesResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.preview-variables']
+
+
+class DocumentPreviewVariablesResult(_DocumentPreviewVariablesResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    source_sha256: str
+    completed: List[str]
+    cleanup_errors: List[str]
+    copy_attempted: bool
+    discarded: bool
+    source_unchanged: bool
+    added_mm3: float
+    removed_mm3: float
+    net_mm3: float
+    intersection_mm3: float
+
+
 class DocumentRebuildParameters(TypedDict, total=False):
     force: bool
     top_only: bool
