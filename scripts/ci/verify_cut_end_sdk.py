@@ -65,7 +65,7 @@ def _close(client, context, path):
     return before
 
 
-def _target_ids(client, context, path, offset):
+def _discover(client, context, path, offset, thickness):
     query = {key: value for key, value in context.items() if key != "lease_id"}
     features = _result(client.feature.list(**query))
     faces = _result(client.entity.list(kind="face", **query))
@@ -75,7 +75,8 @@ def _target_ids(client, context, path, offset):
         require(document["update_stamp"] == context["expected_update_stamp"], "discovery changed the stamp")
     require(features["count"] == len(features["features"]) == 2, "expected a boss and a cut")
     cuts = [row["feature_id"] for row in features["features"] if row["native_type"] == "Cut"]
-    require(len(cuts) == 1, "expected one native Cut feature")
+    bosses = [row["feature_id"] for row in features["features"] if row["native_type"] == "Extrusion"]
+    require(len(cuts) == len(bosses) == 1, "expected one native boss and one native Cut feature")
     count = 8 if offset else 7
     require(faces["body_count"] == 1 and faces["face_count"] == len(faces["entities"]) == count,
             "unexpected complete face count")
@@ -83,19 +84,28 @@ def _target_ids(client, context, path, offset):
     for row in faces["entities"]:
         plane = row["surface_geometry"].get("plane")
         if (row["surface_kind"] == "plane" and plane
-                and math.isclose(plane["point_mm"][2], 10.0, rel_tol=0, abs_tol=1e-6)
+                and math.isclose(plane["point_mm"][2], thickness, rel_tol=0, abs_tol=1e-6)
                 and math.dist(plane["outward_normal"], (0, 0, 1)) < 1e-8):
             backs.append(row["entity_id"])
     require(len(backs) == 1, "expected one +Z back face")
-    return dict(feature_id=cuts[0], face_id=backs[0])
+    return dict(feature_id=cuts[0], face_id=backs[0]), bosses[0]
 
 
-def _geometry(result, offset):
-    depth = 10 - offset
+def _target_ids(client, context, path, offset, *, thickness=10):
+    ids, _ = _discover(client, context, path, offset, thickness)
+    return ids
+
+
+def _volume(thickness, offset):
+    return 40 * 30 * thickness - 9 * math.pi * (thickness - offset)
+
+
+def _geometry(result, offset, *, thickness=10):
+    depth = thickness - offset
     geometry = result["geometry"]
     require(result["offset_mm"] == offset
             and math.isclose(geometry["depth_mm"], depth, rel_tol=0, abs_tol=1e-5)
-            and math.isclose(geometry["volume_mm3"], 12000 - 9 * math.pi * depth,
+            and math.isclose(geometry["volume_mm3"], _volume(thickness, offset),
                              rel_tol=0, abs_tol=1e-5), "cut offset, depth or volume differs")
 
 
@@ -154,6 +164,10 @@ def writer(client: Client, path, offset_mm) -> dict:
 
 def reader(client: Client, path, receipt) -> dict:
     """Check the writer's digest and references in a fresh read-only open."""
+    return _read(client, path, receipt, thickness=10)
+
+
+def _read(client, path, receipt, *, thickness):
     path, offset = _path(path), _offset(receipt["offset_mm"])
     references = _references(receipt["references"])
     expected_digest = receipt["sha256"]
@@ -161,10 +175,44 @@ def reader(client: Client, path, receipt) -> dict:
     require(_result(client.document.list())["count"] == 0, "reader host must be empty")
     document = _open(client, path, read_only=True)
     context = _lease(client, document)
-    ids = _target_ids(client, context, path, offset)
+    ids = _target_ids(client, context, path, offset, thickness=thickness)
     verified = _result(client.feature.verify_cut_end(**ids, expected_offset_mm=offset,
                                                     references=references, **context))
-    _geometry(verified, offset)
+    _geometry(verified, offset, thickness=thickness)
     _advance(context, verified["document"], path=path, clean=True)
     require(_close(client, context, path) == expected_digest, "reader changed the saved bytes")
     return dict(sha256=expected_digest, offset_mm=offset, references=references)
+
+
+def grow(client: Client, path, receipt) -> dict:
+    """Thicken only the boss in the caller's same-byte writable copy."""
+    path, offset = _path(path), _offset(receipt["offset_mm"])
+    references = _references(receipt["references"])
+    source_digest = receipt["sha256"]
+    require(digest(path) == source_digest, "grow copy differs from writer output")
+    require(_result(client.document.list())["count"] == 0, "grow host must be empty")
+    context = _lease(client, _open(client, path, read_only=False))
+    _, boss = _discover(client, context, path, offset, 10)
+    grown = _result(client.feature.set_depth(feature_id=boss, depth_mm=25, **context))
+    require(grown["depth_changed"] is True and grown["rebuilt"] is True
+            and grown["mutation"]["committed"] is True and grown["verification"]["passed"] is True,
+            "boss depth change failed")
+    require(math.isclose(grown["measurement_after"]["volume_mm3"], _volume(25, offset),
+                         rel_tol=0, abs_tol=1e-5), "grown volume differs")
+    stamp = grown["final_state"]["update_stamp"]
+    require(type(stamp) is int and stamp != context["expected_update_stamp"], "boss depth stamp did not change")
+    context["expected_update_stamp"] = stamp
+    saved = _result(client.document.save(**context))
+    _saved(saved)
+    after = saved["document_after"]
+    require(after["modified"] is False and Path(after["path"]) == path
+            and type(after["update_stamp"]) is int, "unexpected state after saving grown part")
+    context["expected_update_stamp"] = after["update_stamp"]
+    sha256 = _close(client, context, path)
+    require(sha256 != source_digest, "thicker part has the original file digest")
+    return dict(sha256=sha256, offset_mm=offset, references=references)
+
+
+def check_grown(client: Client, path, receipt) -> dict:
+    """Verify the grown copy and the writer's original references in a new host."""
+    return _read(client, path, receipt, thickness=25)

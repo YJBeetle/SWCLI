@@ -28,12 +28,12 @@ class VerifyCutEndSDKTests(unittest.TestCase):
         return dict(document_id=identity, update_stamp=stamp, active=True, type=1,
                     path=str(self.path) if saved else "", modified=modified)
 
-    def discovery(self, client, document, *, offset=0, suffix="writer"):
+    def discovery(self, client, document, *, offset=0, suffix="writer", thickness=10):
         client.feature.list.return_value = response(
             count=2, document=document,
             features=[dict(native_type="Extrusion", feature_id="other"),
                       dict(native_type="Cut", feature_id="cut-" + suffix)])
-        plane = {"point_mm": [20, -15, 10], "outward_normal": [0, 0, 1]}
+        plane = {"point_mm": [20, -15, thickness], "outward_normal": [0, 0, 1]}
         other = dict(surface_kind="cylinder", surface_geometry={})
         count = 8 if offset else 7
         client.entity.list.return_value = response(
@@ -41,10 +41,10 @@ class VerifyCutEndSDKTests(unittest.TestCase):
             entities=[other] * (count - 1) + [
                 dict(surface_kind="plane", surface_geometry={"plane": plane}, entity_id="face-" + suffix)])
 
-    def edited(self, document, offset):
-        depth = 10 - offset
+    def edited(self, document, offset, *, thickness=10):
+        depth = thickness - offset
         return response(offset_mm=offset, references=self.references, document=document,
-                        geometry=dict(depth_mm=depth, volume_mm3=12000 - 9 * math.pi * depth))
+                        geometry=dict(depth_mm=depth, volume_mm3=1200 * thickness - 9 * math.pi * depth))
 
     def writer_host(self, offset, *, saved_modified=False):
         client = Mock()
@@ -135,3 +135,71 @@ class VerifyCutEndSDKTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs"):
             gate.reader(client, self.path, receipt)
         client.document.open.assert_not_called()
+
+    def test_grow_changes_only_boss_and_preserves_original_references(self):
+        client = Mock()
+        self.path.write_bytes(b"writer")
+        receipt = dict(sha256=gate.digest(self.path), offset_mm=2, references=self.references)
+        opened = self.document(50)
+        client.document.list.return_value = response(count=0)
+        client.document.open.return_value = response(
+            document=opened, open_mode=dict(actual="resolved", actual_read_only=False, view_only=False))
+        client.document.lease.acquire.return_value = response(lease={"lease_id": "grow-lease"})
+        self.discovery(client, opened, offset=2)
+        client.feature.set_depth.return_value = response(
+            depth_changed=True, rebuilt=True, mutation=dict(committed=True), verification=dict(passed=True),
+            final_state=dict(update_stamp=56), measurement_after=dict(volume_mm3=30000 - 9 * math.pi * 23))
+
+        def save(**kwargs):
+            self.path.write_bytes(b"grown")
+            return response(api_saved=True, save_errors=0, save_warnings=0,
+                            document_after=dict(path=str(self.path), modified=False, update_stamp=57))
+
+        client.document.save.side_effect = save
+        client.document.close.return_value = response(closed=True, document=self.document(57))
+        grown = gate.grow(client, self.path, receipt)
+        self.assertEqual(grown, dict(receipt, sha256=gate.digest(self.path)))
+        self.assertNotEqual(grown["sha256"], receipt["sha256"])
+        client.feature.set_depth.assert_called_once_with(document_id="d-writer", lease_id="grow-lease",
+                                                        expected_update_stamp=50, feature_id="other", depth_mm=25)
+        client.feature.set_cut_end.assert_not_called()
+        client.feature.verify_cut_end.assert_not_called()
+        client.document.save.assert_called_once_with(document_id="d-writer", lease_id="grow-lease",
+                                                     expected_update_stamp=56)
+        client.document.close.assert_called_once_with(document_id="d-writer", lease_id="grow-lease",
+                                                      expected_update_stamp=57)
+
+    def test_grow_rejects_nonmatching_copy_before_open(self):
+        client = Mock()
+        self.path.write_bytes(b"wrong")
+        receipt = dict(sha256="not-the-copy", offset_mm=0, references=self.references)
+        with self.assertRaisesRegex(ValueError, "grow copy differs"):
+            gate.grow(client, self.path, receipt)
+        client.document.open.assert_not_called()
+
+    def test_check_grown_reuses_references_at_new_depth_without_saving(self):
+        for offset in (0, 2):
+            with self.subTest(offset=offset):
+                client = Mock()
+                self.path.write_bytes(b"grown")
+                receipt = dict(sha256=gate.digest(self.path), offset_mm=offset, references=self.references)
+                opened = self.document(40, identity="d-grown-reader")
+                client.document.list.return_value = response(count=0)
+                client.document.open.return_value = response(
+                    document=opened, open_mode=dict(actual="resolved", actual_read_only=True, view_only=False))
+                client.document.lease.acquire.return_value = response(lease={"lease_id": "read-grown"})
+                self.discovery(client, opened, suffix="grown", thickness=25, offset=offset)
+                final = self.document(42, identity="d-grown-reader")
+                client.feature.verify_cut_end.return_value = self.edited(final, offset, thickness=25)
+                client.document.close.return_value = response(closed=True, document=final)
+                self.assertEqual(gate.check_grown(client, self.path, receipt), receipt)
+                client.feature.verify_cut_end.assert_called_once_with(
+                    feature_id="cut-grown", face_id="face-grown", expected_offset_mm=offset,
+                    references=self.references, document_id="d-grown-reader", lease_id="read-grown",
+                    expected_update_stamp=40)
+                client.document.close.assert_called_once_with(
+                    document_id="d-grown-reader", lease_id="read-grown", expected_update_stamp=42)
+                client.document.save.assert_not_called()
+                client.feature.verify_cut_end.return_value = self.edited(final, offset, thickness=10)
+                with self.assertRaisesRegex(ValueError, "depth or volume"):
+                    gate.check_grown(client, self.path, receipt)
