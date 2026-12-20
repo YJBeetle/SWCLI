@@ -4,6 +4,8 @@
 
 ## v0.5.0 · 装配运动分析
 
+[沿从动轴偏移](verification/assembly-motion.md#沿从动轴偏移) 已在普通双轴长方体装配验证，覆盖正负偏移及其与主动件平移的组合。
+
 [普通旋转件中点补测](verification/assembly-motion.md#普通旋转件中点补测) 已用公开 SDK 在偏心长方体复现两端分离、中途交叠。仅需装配轴和轴心。
 
 [原生点对距离](verification/assembly-motion.md#原生点对距离) 已通过公开 SDK 在长方体和非凸齿形件实测。结果区分交叠、零距离点对、正距离点对和未知。

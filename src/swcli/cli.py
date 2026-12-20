@@ -1498,7 +1498,7 @@ def build_parser() -> argparse.ArgumentParser:
                               help="XYZ assembly mm applied to the moving copy after rotation, without local gears")
             scan.add_argument("--adaptive-depth", type=int, help="probe empty pairs then bisect "
                               "transitions for 1..12 rounds (requires --transition-divisions 1)")
-            scan.add_argument("--follower-offset-mm", type=float, help="gears only: signed axial shift "
+            scan.add_argument("--follower-offset-mm", type=float, help="coupled motion: signed axial shift "
                               "of the follower copy in mm")
             for role, part in (("driver", "moving"), ("follower", "fixed")):
                 scan.add_argument(f"--{role}-gear", type=_scan_json,

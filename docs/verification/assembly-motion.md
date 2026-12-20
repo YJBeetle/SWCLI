@@ -268,3 +268,29 @@ CLI 和 MCP 本轮覆盖离线请求转发、回执校验与失败对照。
 | 180° | 108 | 未测 |
 
 两份零件和装配只读打开，关闭后文件摘要不变，CAD、工作进程和任务均自然退出 0。CLI 和 MCP 本轮使用模拟传输核对参数及结果。
+
+## 沿从动轴偏移
+
+在 `assembly.scan-solids` 的装配轴模式下，指定 `follower_axis`、`follower_pivot_mm` 和有符号速比 `follower_ratio` 后，可以用 `follower_offset_mm` 调整从动件的轴向安装位置。范围为 −1000 至 1000 mm。正值沿装配坐标系的从动轴单位向量，负值反向。每个姿态从原始位置计算，偏移不累积，也不改变源组件的真实位置。单轴模式下即使传入零偏移也会被拒绝。
+
+沿用偏心双实体的文档、更新戳和组件绑定，主动轴沿 Z，轴心为 (6.5, 0, 0) mm。SDK 示例中的 `binding` 仅包含这些绑定及主动轴参数。
+
+```python
+result = client.assembly.scan_solids(
+    **binding, angles_deg=[0, 180], observe_distance=True,
+    follower_axis=[0, 0, 1], follower_pivot_mm=[0, 0, 0],
+    follower_ratio=-1, follower_offset_mm=-4, moving_translation_mm=[0, 0, 2],
+).require_result()
+```
+
+CLI 在双轴参数后加 `--follower-offset-mm -4 --moving-translation-mm '[0,0,2]'`。MCP 的 `execute` 使用与 SDK 同名的参数。偏移作用于 `fixed_component` 的临时副本，XYZ 平移作用于 `moving_component` 的临时副本。
+
+公开 SDK 在 Windows 实测的从动角依次为 0° 和 −180°。两件原始体积为 480 和 144 mm³。
+
+| 从动轴偏移 mm | 主动件 Z 平移 mm | 输入 0° 点对距离 mm | 输入 180° 实测 |
+| ---: | ---: | ---: | --- |
+| +4 | 0 | 1.5 | 交叠 54 mm³ |
+| −4 | +2 | 1.5 | 交叠 18 mm³ |
+| +8 | 0 | 1.802776 | 分离，点对距离 1 mm |
+
+180° 时两件在 XY 平面交叠 4.5 × 4 mm。前两组 Z 方向交叠分别为 3 和 1 mm，第三组相隔 1 mm。三组均与解析值一致。装配和两份零件只读打开，关闭后文件摘要未变，CAD、工作进程和任务均自然退出 0。CLI、MCP 已验证模拟传输，未单独启动原生实例。

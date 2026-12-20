@@ -69,7 +69,9 @@ SOLID_OPTIONS = {"observe_distance": {"type": "boolean"}, "moving_translation_mm
                  **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **SCAN_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
 SOLID_MODES = [{"oneOf": [
-    {"required": ["rotation_axis", "pivot_mm"], "not": {"anyOf": [{"required": [k]} for k in (*GEARS, "follower_offset_mm")]}},
+    {"required": ["rotation_axis", "pivot_mm"], "not": {"anyOf": [{"required": [k]} for k in GEARS]},
+     "if": {"required": ["follower_offset_mm"]},
+     "then": {"required": ["follower_axis", "follower_pivot_mm", "follower_ratio"]}},
     {"required": list(GEARS), "not": {"anyOf": [{"required": [k]} for k in (*MOTION, *FOLLOWER, "moving_translation_mm")]}},
 ]}, {"if": {"required": ["adaptive_depth"]},
      "then": {"properties": {"transition_divisions": {"const": 1}}}}]
@@ -165,15 +167,15 @@ def validate_request(params, document_id, stamp):
                 or params["moving_part_document_id"] in (document_id, params["part_document_id"])
                 or type(params["moving_part_update_stamp"]) is not int):
             raise ValueError("separate moving source requires named roles, distinct document and current stamp")
-    if "follower_offset_mm" in params and not GEARS.keys() <= params.keys():
-        raise ValueError("axial offset requires both local gears")
     if "adaptive_depth" in params and (type(params["adaptive_depth"]) is not int
                                        or params.get("transition_divisions", 1) != 1):
         raise ValueError("integer adaptive depth requires transition_divisions=1")
     if "follower_offset_mm" in params and not math.isfinite(params["follower_offset_mm"]):
         raise ValueError("expected finite axial offset")
-    gear_params(params)
-    follower_params(params)
+    gears = gear_params(params)
+    follower = follower_params(params)
+    if "follower_offset_mm" in params and not (gears or follower):
+        raise ValueError("axial offset requires a coupled follower")
     motion_params(params)
     validate_grid(params["angles_deg"], params.get("transition_divisions", 1))
 

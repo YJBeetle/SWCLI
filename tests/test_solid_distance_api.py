@@ -101,6 +101,26 @@ class SolidDistanceApiTests(unittest.TestCase):
         self.report.pop("adaptive_depth")
         self.assertFalse(self.fixture.run_scan()["ok"])
 
+    def test_signed_offset_with_assembly_follower_and_moving_translation(self):
+        self.params.update(follower_axis=[0, 0, -1], follower_pivot_mm=[0, 0, 0],
+                           follower_ratio=-.5, follower_phase_deg=30, follower_offset_mm=-4,
+                           observe_distance=True, moving_translation_mm=[0, 0, 2])
+        rows = self.report["samples"]
+        self.report.update(follower_offset_mm=-4, moving_translation_mm=[0, 0, 2],
+                           follower_angles_deg=[30 - r["angle_deg"] / 2 for r in rows],
+                           distance_observations=observations(rows))
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.fixture.host.call_args.kwargs["follower_offset_mm"], -4)
+        self.assert_public_success(result)
+        for key in ("follower_axis", "follower_pivot_mm", "follower_ratio"):
+            bad = self.params.copy()
+            del bad[key]
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, bad, **self.context)
+        self.report["follower_offset_mm"] = 4
+        self.assertFalse(self.fixture.run_scan()["ok"])
+
     def test_observation_with_standard_translation(self):
         translation = [2, -3, .25]
         self.params.update(observe_distance=True, moving_translation_mm=translation)
