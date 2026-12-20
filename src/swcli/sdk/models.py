@@ -7983,6 +7983,65 @@ class EntityClosestPointsResult(_EntityClosestPointsResultRequired, total=False)
     candidates: List[EntityClosestPointsResultCandidatesItem]
 
 
+class EntityCompareSamplesParameters(TypedDict):
+    other_document_id: str
+    other_update_stamp: int
+    face_ids: List[str]
+    other_face_ids: List[str]
+    points_mm: List[List[float]]
+    other_points_mm: List[List[float]]
+    tolerance_mm: float
+    match_limit_mm: float
+
+
+class EntityCompareSamplesResultForwardSamplesItem(TypedDict):
+    input_mm: List[float]
+    source_mm: List[float]
+    target_mm: List[float]
+    source_face_id: str
+    target_face_id: str
+    source_ties: int
+    target_ties: int
+    distance_mm: float
+    status: Literal['off-source', 'ambiguous', 'outside-limit', 'exceeded', 'within']
+
+
+class _EntityCompareSamplesResultForwardRequired(TypedDict):
+    samples: List[EntityCompareSamplesResultForwardSamplesItem]
+    uncovered_face_ids: List[str]
+    status: Literal['unknown', 'exceeded', 'within']
+
+
+class EntityCompareSamplesResultForward(_EntityCompareSamplesResultForwardRequired, total=False):
+    max_mm: float
+    rms_mm: float
+    peak_index: int
+
+
+class _EntityCompareSamplesResultRequired(TypedDict):
+    ok: bool
+    action: Literal['entity.compare-samples']
+
+
+class EntityCompareSamplesResult(_EntityCompareSamplesResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    other_document_id: str
+    other_update_stamp: int
+    configuration: str
+    other_configuration: str
+    face_ids: List[str]
+    other_face_ids: List[str]
+    tolerance_mm: float
+    match_limit_mm: float
+    coordinate_system: Literal['part-model']
+    forward: EntityCompareSamplesResultForward
+    reverse: EntityCompareSamplesResultForward
+    status: Literal['unknown', 'exceeded', 'within']
+
+
 class FeatureRevolveCutParameters(TypedDict):
     sketch_id: str
     expected_profile_mm: List[float]

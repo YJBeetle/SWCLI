@@ -1303,6 +1303,20 @@ class EntityOperations:
         return cast("Response[models.EntityClosestPointsResult]", self._client._execute('entity.closest-points', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
+    def compare_samples(self, *, other_document_id: str, other_update_stamp: int, face_ids: List[str], other_face_ids: List[str], points_mm: List[List[float]], other_points_mm: List[List[float]], tolerance_mm: float, match_limit_mm: float, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntityCompareSamplesResult]:
+        """entity.compare-samples; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['other_document_id'] = other_document_id
+        parameters['other_update_stamp'] = other_update_stamp
+        parameters['face_ids'] = face_ids
+        parameters['other_face_ids'] = other_face_ids
+        parameters['points_mm'] = points_mm
+        parameters['other_points_mm'] = other_points_mm
+        parameters['tolerance_mm'] = tolerance_mm
+        parameters['match_limit_mm'] = match_limit_mm
+        return cast("Response[models.EntityCompareSamplesResult]", self._client._execute('entity.compare-samples', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
 class FeatureOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client

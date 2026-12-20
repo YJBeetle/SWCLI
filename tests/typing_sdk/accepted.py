@@ -23,6 +23,10 @@ def workflows(client: Client) -> FileReceipt:
     client.entity.closest_points(points_mm=[[1., 2., 3.]], document_id="d-ab12cd").require_result()["samples"]
     client.entity.closest_points(points_mm=[[1., 2., 3.]], document_id="d-ab12cd", expected_update_stamp=12,
                                  face_ids=["e-abc123"], normals=True).require_result()["samples"][0]["outward_normal"]
+    client.entity.compare_samples(document_id="d-ab12cd", expected_update_stamp=12,
+        other_document_id="d-654321", other_update_stamp=13, face_ids=["e-abc123"], other_face_ids=["e-bbbbbb"],
+        points_mm=[[1., 2., 3.]], other_points_mm=[[1., 2., 3.]], tolerance_mm=.01, match_limit_mm=.5
+    ).require_result()["forward"]["samples"][0]["distance_mm"]
     client.entity.surfaces(document_id="d-ab12cd", expected_update_stamp=0).require_result()["bodies"]
     captured = client.entity.reference_create(entity_id="e-ab12cd", kind="face", document_id="d-ab12cd").require_result()
     client.entity.reference_resolve(reference=captured["reference"], document_id="d-ab12cd", expected_update_stamp=0)

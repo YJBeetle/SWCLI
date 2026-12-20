@@ -1,0 +1,122 @@
+from copy import deepcopy
+from unittest import mock
+
+from swcli.cli import build_parser, _typed_operation
+from swcli.hosts.windows_entity_observation import FaceBinding
+from swcli.mcp import DaemonBridge
+from swcli.operation_schemas import validate_operation_request
+from swcli.result_schemas import OperationResultInvalid, validate_operation_result
+from swcli.sample_comparison import OP
+from swcli.sdk import Client
+
+from test_multibody_references import MultibodyFixture
+
+
+class SampleComparisonTests(MultibodyFixture):
+    def setUp(self):
+        super().setUp()
+        self.bind = self.start_patch("windows_closest_points.bind_closest_point",
+                                     side_effect=lambda face, *args: face)
+        self.other = self.registry.register(self.foreground)
+        self.ctx = dict(document_id=self.entry.document_id, expected_update_stamp=12)
+        ids = []
+        for entry, body, x in zip((self.entry, self.other), self.bodies, (0., .001)):
+            entry.document.GetBodies2 = lambda kind, visible, b=body: [b] if kind == 0 else None
+            for face, y in zip(body.faces, (0., .003)):
+                face.GetClosestPointOn = mock.Mock(return_value=(x, y, 0., 0., 0.))
+            ids.append(entry.entities.register_faces([FaceBinding(f, body, f.reference) for f in body.faces],
+                                                      configuration="Default", update_stamp=12))
+        self.params = dict(other_document_id=self.other.document_id, other_update_stamp=12,
+                           face_ids=ids[0], other_face_ids=ids[1], points_mm=[[0, 0, 0], [0, 3, 0]],
+                           other_points_mm=[[1, 0, 0], [1, 3, 0]], tolerance_mm=.5, match_limit_mm=2.)
+
+    def run_case(self, **changes):
+        return self.call(OP, dict(self.params, **changes), expected_update_stamp=12)
+
+    def test_exceeded_and_equal_threshold(self):
+        result = self.run_case()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["status"], "exceeded")
+        for key in ("forward", "reverse"):
+            self.assertEqual(result[key]["max_mm"], 1.)
+            self.assertEqual(result[key]["rms_mm"], 1.)
+            self.assertEqual(result[key]["peak_index"], 0)
+        self.assertEqual(self.run_case(tolerance_mm=1.)["status"], "within")
+        self.app.ActivateDoc3.assert_not_called()
+
+    def test_incomplete_or_ambiguous_never_passes(self):
+        for params in [dict(match_limit_mm=.9), dict(points_mm=[[0, 0, 0]]),
+                       dict(points_mm=[[0, 0, 0], [0, 3.1, 0]])]:
+            result = self.run_case(**params)
+            self.assertEqual(result["status"], "unknown")
+            self.assertNotIn("rms_mm", result["forward"])
+        self.bodies[1].faces[1].GetClosestPointOn.return_value = (.001, 0., 0., 0., 0.)
+        self.assertEqual(self.run_case()["forward"]["samples"][0]["status"], "ambiguous")
+
+    def test_invalid_input(self):
+        for override in (dict(other_document_id=self.entry.document_id), dict(match_limit_mm=.1),
+                         dict(face_ids=self.params["other_face_ids"]), dict(other_update_stamp=True),
+                         dict(points_mm=[[1., 2.]]), dict(tolerance_mm=0)):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.params, **override), **self.ctx)
+        for key in self.ctx:
+            with self.assertRaises(ValueError):
+                validate_operation_request(OP, self.params, **dict(self.ctx, **{key: None}))
+
+    def test_stale_other_and_wrong_handles(self):
+        for change in (dict(other_update_stamp=13), dict(other_face_ids=["e-xxxxxx"])):
+            result = self.run_case(**change)
+            self.assertFalse(result["ok"])
+            self.assertNotIn("forward", result)
+        self.bind.assert_not_called()
+
+    def test_detect_state_change(self):
+        def switch(*point):
+            self.app.ActiveDoc = self.doc
+            return (0., 0., 0., 0., 0.)
+        self.bodies[0].faces[0].GetClosestPointOn.side_effect = switch
+        result = self.run_case()
+        self.assertFalse(result["ok"])
+        self.assertNotIn("reverse", result)
+
+    def test_invalid_metrics(self):
+        result = self.run_case()
+        for override in (dict(max_mm=0.), dict(peak_index=1), dict(status="within"),
+                         dict(uncovered_face_ids=self.params["face_ids"])):
+            bad = deepcopy(result)
+            bad["forward"].update(override)
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+
+    def test_asymmetric_coverage_and_rms(self):
+        result = self.run_case(face_ids=self.params["face_ids"][:1], points_mm=[[0, 0, 0]],
+                               tolerance_mm=1., match_limit_mm=4.)
+        self.assertEqual(result["forward"]["status"], "within")
+        self.assertEqual(result["reverse"]["status"], "exceeded")
+        self.assertAlmostEqual(result["reverse"]["max_mm"], 10**.5)
+        self.assertAlmostEqual(result["reverse"]["rms_mm"], 5.5**.5)
+        self.assertEqual(result["reverse"]["peak_index"], 1)
+        self.assertEqual(result["status"], "exceeded")
+
+    def test_clients(self):
+        import json
+        p = self.params
+        args = ["entity", "compare-samples", "--document", self.entry.document_id,
+                "--if-update-stamp", "12", "--other-document", self.other.document_id,
+                "--other-update-stamp", "12", "--tolerance-mm", ".5", "--match-limit-mm", "2",
+                "--points-mm", json.dumps(p["points_mm"]), "--other-points-mm", json.dumps(p["other_points_mm"])]
+        for key in ("", "other_"):
+            for face in p[key + "face_ids"]:
+                args.extend(["--" + key.replace("_", "-") + "face-id", face])
+        self.assertEqual(_typed_operation(build_parser().parse_args(args + ["--json"])),
+                         (OP, p, True, *self.ctx.values(), None))
+        response = dict(api_version="swcli/v1", request_id="diff", duration_ms=5, success=True,
+                        result=self.run_case())
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=response) as sdk, \
+             mock.patch("swcli.mcp.call_daemon", return_value=response) as mcp:
+            Client(session_id="reader").entity.compare_samples(**p, **self.ctx, request_id="diff")
+            DaemonBridge(session_id="reader").call("execute", dict(operation=OP, parameters=p,
+                                                                    request_id="diff", **self.ctx))
+        for transport in (sdk, mcp):
+            self.assertEqual(transport.call_args.args, (OP, p))
+            self.assertEqual(transport.call_args.kwargs["expected_update_stamp"], 12)

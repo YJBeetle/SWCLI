@@ -1073,6 +1073,18 @@ def build_parser() -> argparse.ArgumentParser:
         "entity", help="observe bounded part geometry and topology references"
     )
     entity_commands = entity_parser.add_subparsers(dest="entity_command", required=True)
+    compare_samples = entity_commands.add_parser(
+        "compare-samples", help="compare sampled face regions of two aligned parts in both directions")
+    add_document_selector(compare_samples, require_id=True, require_stamp=True)
+    compare_samples.add_argument("--other-document", dest="other_document_id", required=True)
+    compare_samples.add_argument("--other-update-stamp", type=int, required=True)
+    for prefix in ("", "other-"):
+        compare_samples.add_argument("--" + prefix + "face-id", action="append",
+                                     dest=prefix.replace("-", "_") + "face_ids", required=True)
+        compare_samples.add_argument("--" + prefix + "points-mm", type=_strict_json, required=True)
+    compare_samples.add_argument("--tolerance-mm", type=float, required=True)
+    compare_samples.add_argument("--match-limit-mm", type=float, required=True)
+    compare_samples.add_argument("--json", action="store_true", dest="as_json")
     closest = entity_commands.add_parser(
         "closest-points", help="nearest solid face points for part-model coordinates")
     closest.add_argument("--points-mm", type=_strict_json, required=True, help="JSON array of XYZ triples in mm")
@@ -2195,6 +2207,10 @@ def _typed_operation(
             None,
         )
     if args.command == "entity":
+        if args.entity_command == "compare-samples":
+            from .sample_comparison import OP, PARAMETERS
+            return (OP, {key: getattr(args, key) for key in PARAMETERS}, args.as_json,
+                    args.document_id, args.expected_update_stamp, None)
         if args.entity_command == "closest-points":
             parameters = {"points_mm": args.points_mm}
             if args.face_ids:

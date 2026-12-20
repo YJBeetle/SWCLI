@@ -4,7 +4,7 @@
 
 ## v0.4.0 · 已有零件编辑需求
 
-开发版 [entity.surfaces](verification/mixed-contours.md#按实体读取面参数) 已在 Windows 宿主只读复核定位四孔保存件。当前配置 2 个实体共 18 个面，确认 4 个 Ø4 mm 孔壁及 9 × 6 mm 孔距。仅返回本次测量，不生成编辑句柄。开发版 [entity.closest-points](verification/mixed-contours.md#批量查询裁剪面的最近点) 已在同一保存件验证 6 点查询、孔口和外角等距面及另一实体。已支持[限定单实体候选面并读取法向投影](verification/mixed-contours.md#限定候选面和读取外法向)，20 实例放样切除和四孔板已独立只读验证。下一步分开验证指定区域的双向偏差和未匹配区域。
+开发版 [entity.surfaces](verification/mixed-contours.md#按实体读取面参数) 已在 Windows 宿主只读复核定位四孔保存件。当前配置 2 个实体共 18 个面，确认 4 个 Ø4 mm 孔壁及 9 × 6 mm 孔距。仅返回本次测量，不生成编辑句柄。开发版 [entity.closest-points](verification/mixed-contours.md#批量查询裁剪面的最近点) 已在同一保存件验证 6 点查询、孔口和外角等距面及另一实体。已支持[限定单实体候选面并读取法向投影](verification/mixed-contours.md#限定候选面和读取外法向)，20 实例放样切除和四孔板已独立只读验证。开发版 [entity.compare-samples](verification/mixed-contours.md#指定面双向采样偏差) 已在 Windows 宿主验证同件副本、引导线变化及匹配距离过小三种情况。下一步验证重建后如何重新定位指定面。
 
 开发版 [sketch.contour 混合轮廓](verification/mixed-contours.md)已在同一合成件创建内凹轮廓与 D 形轮廓并独立只读重开。后续已在三个标准平面验证三点圆弧、前视内凹轮廓拉伸与 D 形盲切，独立重开核对五张草图及双实体。同图可加 1 至 16 个圆孔，前视四孔一次拉伸已保存并独立重开核对。默认长圆及批量估算范围保持不变。开发版 sketch.inspect 支持[只读元素引用](verification/mixed-contours.md#只读元素引用)，实测重建后拒绝旧圆心引用。[等径与直径读回](verification/mixed-contours.md#整圆等径与直径尺寸)已区分未约束同径孔和实际联动孔。开发版 [sketch.link-diameter](verification/mixed-contours.md#整组圆联动改径) 已在 Windows 宿主验证四孔从 3 改到 4 mm，复用原驱动改为 3.5 mm，保存后独立只读重开。[四孔孔距试验](verification/mixed-contours.md#四孔孔距试验)已验证左下孔定位及行列约束。开发版 [sketch.set-pitch](verification/mixed-contours.md#修改已有四孔孔距) 在 Windows 宿主把已有孔距从 10 × 7 改为 11 × 8 mm，显式保存并独立重开。开发版 [sketch.dimension-pitch](verification/mixed-contours.md#建立四孔定位和孔距尺寸) 已在同一副本串联等径创建、四孔定位、单轴改距和独立重开。开发版 [sketch.set-grid](verification/mixed-contours.md#四孔联动修改并恢复中心) 已在宿主联动改距、改径并独立重开，逐轴恢复中心，尚无持续对称约束。
 

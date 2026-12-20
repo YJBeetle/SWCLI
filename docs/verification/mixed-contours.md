@@ -287,3 +287,32 @@ SDK 在 `client.entity.closest_points` 传入 `face_ids=[face_id], normals=True`
 独立只读打开合成 20 实例放样切除件。在 Y = 15 mm、半径 3.2 mm 的圆周每隔 18° 取一点，全 23 面和只选 20 张放样面分别命中 20 张不同的面。仅选一张时，20 点中只有一个距离小于 0.01 mm，最远距离 6 mm。沿命中点法向偏移 ±0.01 mm，读回投影分别为 +0.01 和 −0.01 mm。这里根据合成件已知结构核对放样面，不能把任意模型的 `unclassified` 直接解释为放样。
 
 另用四孔板上的已知几何独立检查方向。孔壁两侧测得 +1 和 −0.25 mm，顶面两侧为 +1 和 −1 mm，底面下方为 +1 mm。外角三面等距时最近距离 √12 mm，所选面投影 2 mm。两份文件的源与副本摘要均不变，更新戳分别保持 225 和 299，两个 CAD 和任务均自然退出 0。回放入口为 `scripts/ci/check_closest_normals.py`。原生验证经 Windows 宿主操作分派，三入口做便携测试。采样点结果只覆盖已测截面，尚未证明整张曲面的最大偏差。
+
+## 指定面双向采样偏差
+
+开发版 `entity.compare-samples` 比较两个同会话打开的单实体零件。先将两件对齐，在各自的零件模型坐标系中取点。分别用 `entity.list` 取得面 ID 和当前更新戳。示例只选每侧一个面，实际比较多个面时重复传入对应的面选项。
+
+```sh
+swcli --session modeler entity compare-samples \
+  --document "$A" --if-update-stamp "$SA" --other-document "$B" --other-update-stamp "$SB" \
+  --face-id "$FA" --other-face-id "$FB" \
+  --points-mm '[[3.2,15,0]]' --other-points-mm '[[2.95,15,0]]' \
+  --tolerance-mm 0.005 --match-limit-mm 1 --json
+```
+
+SDK 调用 `client.entity.compare_samples`，MCP 用 `execute` 指定同名操作 `entity.compare-samples`。每侧传入 1–32 个有效面 ID 和 1–32 个 XYZ 点，单位 mm。两侧分别采样。每个点先投影到本侧所选裁剪面，再从投影点查询另一侧所选面中的最近点。不会自动配准或建立拓扑一一对应关系。
+
+`ok=true` 表示完成查询。判读时检查总计和两个方向各自的 `status`。
+
+- `within` 表示所有有效距离都在公差以内，含边界。任一点超出公差但仍在匹配范围内时，完整方向报告 `exceeded`。峰值位置用从零开始的 `peak_index` 查找，另报最大值及均方根。
+- 输入点离本侧面超过 0.000001 mm、任一侧有并列最近面（距离差不超过 0.0000001 mm）、距离超过匹配上限或有本侧面缺少有效采样时，该方向及总评均为 `unknown`。该方向省略统计值，保留逐点原因及 `uncovered_face_ids`。匹配上限不得小于公差。
+
+Windows 宿主只读打开 20 实例放样件、相同副本和改变引导线后的零件。每侧在 Y = 15 mm 截面上等角取 20 点，原件采样半径 3.20 mm，改件 2.95 mm。公差 0.005 mm 仅用于本例。
+
+| 对照 | 匹配上限 mm | 正向峰值 mm | 反向峰值 mm | 总评 |
+|---|---:|---:|---:|---|
+| 原件与相同副本 | 1 | 0 | 0 | within |
+| 原件与改件 | 1 | 0.25 | 0.15 | exceeded |
+| 原件与改件 | 0.05 | 未匹配 20 面 | 未匹配 20 面 | unknown |
+
+反向最近点可以落在原件截面的另一侧，因此双向距离可以不同。采样结果不能证明整张面的最大偏差或体积变化。三个文件关闭后哈希不变，文档更新戳和修改状态未变。用 `python scripts/ci/check_sample_comparison.py <证据目录>` 重放宿主记录。CLI、SDK 和 MCP 另做便携契约测试。

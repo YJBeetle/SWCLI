@@ -1530,6 +1530,14 @@ OPERATION_CATALOG.update({
     ),
 })
 
+from . import sample_comparison
+OPERATION_CATALOG[sample_comparison.OP] = _operation(
+    sample_comparison.OP, sample_comparison.PARAMETERS, required=tuple(sample_comparison.PARAMETERS),
+    document_id="required", expected_update_stamp="required",
+    description="Compare two aligned live single-solid parts in model mm, with separate on-face points and "
+                "face IDs per side. Check status, not just ok. Sampled deviations only, no alignment or volume.",
+)
+
 from . import revcut
 OPERATION_CATALOG[revcut.OPERATION] = _operation(
     revcut.OPERATION, revcut.parameters(), required=tuple(revcut.parameters()),
@@ -1963,6 +1971,8 @@ def validate_operation_request(
                 or type(expected_update_stamp) is not int or expected_update_stamp < 0
                 or type(lease_id) is not str or not fullmatch(r"l-[a-z0-9]{12}", lease_id)):
             raise ValueError("rectangle anchor requires explicit document, update stamp and lease")
+    if operation == sample_comparison.OP:
+        sample_comparison.validate_request(parameters, document_id, expected_update_stamp)
     if operation == "entity.closest-points" and "face_ids" in parameters:
         ids = parameters["face_ids"]
         if (len(set(ids)) != len(ids) or type(document_id) is not str
