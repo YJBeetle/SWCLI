@@ -115,15 +115,17 @@ a9 预发行版还支持 `document create --type assembly` 新建未保存装配
 - 已安装原生 SOLIDWORKS，且 COM 注册工作正常；
 - pywin32；软件包元数据会在 Windows 上自动安装它。
 
-请从 GitHub Releases 安装固定的 `v0.3.0` 正式版 wheel。安装完成后，命令不依赖源码工作区，也不会在后续协议变化时被静默升级：
+请从 GitHub Releases 安装固定的 `v0.3.2` 正式版 wheel。安装完成后，命令不依赖源码工作区，也不会在后续协议变化时被静默升级：
 
 ```powershell
-python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.3.0/swcli-0.3.0-py3-none-any.whl"
+python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.3.2/swcli-0.3.2-py3-none-any.whl"
 ```
+
+上例固定安装 v0.3.2。使用 v0.4.0 的新增命令前，请先确认 [v0.4.0](https://github.com/YJBeetle/SWCLI/releases) 已发布，再将命令中的两处 `0.3.2` 改为 `0.4.0`。用 `swcli version --json` 核对安装版本。
 
 软件包会在 Windows 上自动安装 pywin32；`v0.1.0a1` 说明中的 `[windows]` 后缀已不再需要。
 
-**命令行更新（开发分支）**。已发布的 0.3.0 尚无此命令，首次使用需用 pip 安装包含它的新版。
+**命令行更新（开发分支）**。已发布的 0.3.2 尚无此命令，首次使用需用 pip 安装包含它的新版。
 `swcli update --check` 查看最新稳定版与当前 Python 路径，`swcli update --yes` 才会安装新版。
 可加 `--version X.Y.Z` 指定稳定版，或加 `--json` 输出结构化结果。详见[更新与恢复](docs/cli-update.md)。
 

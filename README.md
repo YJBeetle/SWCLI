@@ -155,18 +155,20 @@ Requirements:
 - a native SOLIDWORKS installation with working COM registration;
 - pywin32, installed automatically on Windows by the package metadata.
 
-Install the pinned `v0.3.0` wheel from GitHub Releases. This keeps the
+Install the pinned `v0.3.2` wheel from GitHub Releases. This keeps the
 installed command independent from a checkout and avoids silently following
 later protocol changes:
 
 ```powershell
-python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.3.0/swcli-0.3.0-py3-none-any.whl"
+python -m pip install --upgrade "swcli @ https://github.com/YJBeetle/SWCLI/releases/download/v0.3.2/swcli-0.3.2-py3-none-any.whl"
 ```
+
+The example pins v0.3.2. To use the new v0.4.0 commands, first check that v0.4.0 is available in [Releases](https://github.com/YJBeetle/SWCLI/releases), then replace both occurrences of `0.3.2` with `0.4.0`. Check the installed version with `swcli version --json`.
 
 The package installs pywin32 automatically when running on Windows. The
 `[windows]` suffix shown in the `v0.1.0a1` notes is no longer needed.
 
-**Updating the CLI (development branch).** The published 0.3.0 wheel does
+**Updating the CLI (development branch).** The published 0.3.2 wheel does
 not include this command. Install the first release containing it with pip.
 Use `swcli update --check` to see the latest stable version and current interpreter.
 Only `swcli update --yes` installs a newer version. Add `--version X.Y.Z` to
