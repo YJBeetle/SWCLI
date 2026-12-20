@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 import shutil
 
+from swcli.guide_twelfth import AFTER as TWELFTH
 from verify_hub_sdk import digest, require
 
 SOURCE = "2cf089d092cbcfb68aa6362f49ade83df4dc5ebe11a158d8496656d0a72766b6"
@@ -10,17 +11,20 @@ BEFORE = ['2.7+"bulge"*t*(1-t)', '30*t', '0*t']
 AFTER = [BEFORE[0]+'*(1-t*(1-t))', *BEFORE[1:]]
 
 
-def samples(t, quartic, bulge=2):
+def samples(t, quartic, bulge=2, *, twelfth=False):
     bend = t*(1-t)
     radius = 2.7 + bulge*bend*(1-bend if quartic else 1)
+    if twelfth:
+        radius = 2.7 + 2*bend - 61.44*bend**6
     return [[radius*math.cos(i*math.pi/10), 30*t, radius*math.sin(i*math.pi/10)] for i in range(20)]
 
 
-def verify_faces(closest, *, variable=False):
+def verify_faces(closest, *, variable=False, twelfth=False):
     assignment = None
     for t in (.25, .5, .75):
         for target in (True, False):
-            points = samples(t, target or variable, 1.5 if variable and target else 2)
+            points = samples(t, target or variable or twelfth, 1.5 if variable and target else 2,
+                             twelfth=twelfth and target)
             rows = closest(points)
             require(len(rows) == 20 and all(p["input_mm"] == q for p, q in zip(rows, points)), "missing sample")
             if target:
@@ -43,14 +47,16 @@ def variable_row(frame, value):
     return row
 
 
-def run_stage(client, source, path, record, *, expected_digest=None, variable=False):
+def run_stage(client, source, path, record, *, expected_digest=None, variable=False, twelfth=False):
     def ok(reply):
         record(sdk=reply.raw)
         return reply.require_result()
 
     doc = client.document
     reading = expected_digest is not None
-    key = expected_digest if reading else (QUARTIC if variable else SOURCE)
+    require(not (variable and twelfth), "incompatible guide cases")
+    initial, target = (AFTER, list(TWELFTH)) if twelfth else (BEFORE, AFTER)
+    key = expected_digest if reading else (QUARTIC if variable or twelfth else SOURCE)
     require(ok(doc.list())["count"] == 0 and digest(source) == key, "wrong session or input")
     with source.open("rb") as src, path.open("xb") as dst:
         shutil.copyfileobj(src, dst)
@@ -64,7 +70,7 @@ def run_stage(client, source, path, record, *, expected_digest=None, variable=Fa
     frame = result["parametric"]
     guide = frame["features"][-4]
     curve, = guide["equation_curves"]
-    require(curve["xyz"] == (AFTER if reading or variable else BEFORE) and frame["scope"] == "tree_end",
+    require(curve["xyz"] == (target if reading or variable else initial) and frame["scope"] == "tree_end",
             "unexpected initial guide")
     write = {}
     if not reading:
@@ -77,21 +83,23 @@ def run_stage(client, source, path, record, *, expected_digest=None, variable=Fa
             require(result["completed"] == ["bulge", "ForceRebuild3"], "unexpected variable write")
         else:
             result = ok(doc.set_curve(configuration=frame["configuration"], sketch=guide["name"],
-                                      segment_id=curve["segment_id"], expected_xyz=BEFORE, xyz=AFTER, **ctx, **write))
+                                      segment_id=curve["segment_id"], expected_xyz=initial, xyz=target, **ctx, **write))
+            if twelfth:
+                require(result["completed"] == ["SetEquationParameters2", "ForceRebuild3"], "unexpected steps")
         ctx["expected_update_stamp"] = result["parametric"]["update_stamp"]
         require(ctx["expected_update_stamp"] != desc["update_stamp"], "missing rebuild stamp")
     observed, = result["parametric"]["features"][-4]["equation_curves"]
-    require(observed["xyz"] == AFTER and observed["locked"] == [False, False]
+    require(observed["xyz"] == target and observed["locked"] == [False, False]
             and observed["parameter_range"] == [0., 1.] and result["diagnostics"]["healthy"]
             and result["needs_rebuild"] == 0, "unhealthy result")
-    if variable:
-        variable_row(result["parametric"], 1.5)
+    if variable or twelfth:
+        variable_row(result["parametric"], 1.5 if variable else 2)
         require(observed["segment_id"] == curve["segment_id"] and len(observed["endpoints_m"]) == 2
                 and all(math.dist(a, b) < 1e-9 for a, b in zip(observed["endpoints_m"],
                                                               [[.0027, 0, 0], [.0027, .03, 0]])),
                 "guide changed identity or endpoints")
     verify_faces(lambda points: ok(client.entity.closest_points(points_mm=points, **ctx))["samples"],
-                 variable=variable)
+                 variable=variable, twelfth=twelfth)
     if not reading:
         saved = ok(doc.save(**ctx, **write))
         after = saved["document_after"]

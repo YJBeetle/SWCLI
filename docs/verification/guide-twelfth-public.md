@@ -1,6 +1,6 @@
 # 057 公开 set-curve 的四次到十二次替换
 
-基线 4e568878。本次将[056 校验](guide-twelfth-contract.md)接入 `document.set-curve`。本轮只完成离线测试，[055 私有探针](guide-twelfth.md)的原生记录仅给出合成件和容差依据。公开入口的实机编辑、保存和独立重开仍需单独验证。
+基线 4e568878。本次将[056 校验](guide-twelfth-contract.md)接入 `document.set-curve`。沿用[私有探针](guide-twelfth.md)的样件与容差，已通过公开 SDK 写入、保存与独立只读重开。
 
 ## 输入
 
@@ -24,3 +24,7 @@ client.document.set_curve(
 - 成功时依次完成 SetEquationParameters2、ForceRebuild3 并读回，保留修改状态。失败检查 attempted、may_have_changed、completed 和 cleanup_errors，保留首错，禁止自动重试或假定回滚。操作不保存。实机验收须另行保存，在新宿主只读重开后重新核对公式、变量、截面、曲线采样和 20 面，核对文件摘要与清场。
 
 离线运行 `PYTHONPATH=src:tests python -m unittest test_guide_twelfth test_twelfth_contract test_parametric_edits test_equation_guides`。
+
+## 公开 SDK 实测
+
+[独立阶段脚本](../../scripts/ci/verify_quartic_sdk.py) 使用 `twelfth=True`。写后回执依次完成 SetEquationParameters2 和 ForceRebuild3，另行保存错误和警告均为 0。新宿主按 SHA256 `03394437c5dd659e28ab3a8f7f5006802cd811ce8e8098ef231949331e540464` 复制保存件，解析后只读打开，复核表达式、锁定状态、变量和端点。写后和重开时，三个截面各 20 个目标点的最大最近面距离依次为 0.000343、0.008313、0.000139 mm，四次对照点距离均大于 0.05 mm。关闭后文件摘要不变，两阶段自然退出。九站求值属于写入宿主的验证，公开 reader 未独立复测全部九站，未实跑 CLI/MCP。
