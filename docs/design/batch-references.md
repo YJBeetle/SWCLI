@@ -271,8 +271,8 @@ the current part before deciding what to do next. This plan has no save step.
 
 ## Save a profile plan
 
-To save in place, append `{"operation":"document.save"}` as the last array
-element of either profile example. The initial inspection must show a part
+To save in place, append `{"operation":"document.save"}` as the last write
+in either profile example. The initial inspection must show a part
 with an existing path. An unnamed part stops before the first write. Save
 uses the extrusion's update stamp and the original lease. It saves the
 **whole document**, including earlier unsaved changes. Use a working copy
@@ -282,3 +282,29 @@ Omit this step to leave the part in memory. A failed edit or an inconsistent
 extrusion receipt stops the plan before saving. If the save outcome is
 unknown, check the document and the file before doing anything else.
 The batch does not close the document or open a second SOLIDWORKS instance.
+
+## Verify a saved profile
+
+Append `{"operation":"batch.verify-reopen"}` immediately after the explicit
+save in either inspected material profile example. This SDK/CLI step uses
+two local daemons. Start them separately and reserve the empty reader for
+this plan. For an attached reader, explicitly pin its **SOLIDWORKS** PID
+with `--reader-pid` or `reader_pid`. For a daemon-owned reader the PID
+can be omitted. Never choose a reader that someone else is using.
+
+```python
+receipts = writer.execute_batch(
+    parse_batch_plan(plan), document_id=document_id, lease_id=lease_id,
+    expected_update_stamp=stamp, reader=reader, reader_pid=pid,
+)
+print(receipts[-1].status, receipts[-1].verification)
+```
+
+Pass `--reader-endpoint 127.0.0.1:PORT --reader-pid PID` to `swcli batch`.
+The client checks distinct Windows processes, an empty reader and an existing
+local SLDPRT before any write. It opens the saved part read-only and resolved,
+checks feature health, volume, surface area, caps and circular bores, then
+closes only the unchanged reader document. The writer stays open. A failed
+verification retains the previous save receipt, failing stage and any cleanup
+error. Inspect both hosts before recovery. Never repeat a save on this basis.
+This checks the measured profile invariants, not exact B-rep equivalence.

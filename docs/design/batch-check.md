@@ -96,3 +96,8 @@ the expected value. Document suitability, lease ownership, update stamps,
 runtime reference values and SOLIDWORKS results all require separate
 verification at execution. Use the existing guarded `batch` command or
 `Client.execute_batch` only when ready to modify the selected document.
+
+For inspected material profile plans only, a parameterless
+[`batch.verify-reopen`](batch-references.md#verify-a-saved-profile) may follow
+the save. The checker reports `stamp_source="reopened"`. No daemon, process
+or model is checked offline. MCP `batch_check` does not execute the plan.

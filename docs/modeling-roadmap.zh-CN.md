@@ -10,9 +10,9 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 ## 第三批 · 让模型按计划生成并可核验
 
-[混合轮廓计划](design/batch-mixed.md)可以从草图执行到拉伸。对已有草图，可以[按点选区并拉伸](design/batch-references.md#select-one-material-profile-by-a-point)，也可以[先改联动孔径，再按新引用拉伸](design/batch-references.md#edit-linked-holes-before-extrusion)。两种计划都可以在最后[显式保存](design/batch-references.md#save-a-profile-plan)已有路径的零件。调用方仍需单独安排[独立重开核验](verification/profile-extrusion.md#计划内显式保存)。
+[混合轮廓计划](design/batch-mixed.md)可以从草图执行到拉伸。对已有草图，可以[按点选区并拉伸](design/batch-references.md#select-one-material-profile-by-a-point)，也可以[先改联动孔径，再按新引用拉伸](design/batch-references.md#edit-linked-holes-before-extrusion)。两种计划都可以在最后[显式保存](design/batch-references.md#save-a-profile-plan)已有路径的零件。保存后还可以在计划中[独立重开核验](verification/profile-extrusion.md#计划内独立只读重开)。
 
-**下一步**将独立只读重开纳入计划，核对孔位、孔径、体积与实体数。分别报告[离线检查](design/batch-check.md)、原生执行和重开结果。中途失败时列出已完成步骤，停止后续写入。
+[重开步骤](design/batch-references.md#verify-a-saved-profile)核对孔位、孔径、体积与实体数。分别报告[离线检查](design/batch-check.md)、原生执行和重开结果。重开失败时保留已保存的回执，禁止盲目重跑。
 
 <a id="editable-part-example"></a>
 
