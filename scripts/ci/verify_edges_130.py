@@ -156,10 +156,30 @@ def run(mode, endpoint, base, record):
     edges()
     offset, small, tokens = 0, [], set()
     options = dict(page_size=page_size)
+    mesh_mode = {} if large else {"tessellation": True}
+    triangles = 0
     while offset < counts["face_count"]:
-        page = read("entity.surface-page", entity.surface_page, small_face_mm2=2., **options)
+        page = read("entity.surface-page", entity.surface_page, small_face_mm2=2., **mesh_mode, **options)
         require(page["offset"] == offset and page["body_face_counts"] == [b["face_count"] for b in counts["bodies"]],
                 "face walk changed")
+        if not large:
+            mesh = page["tessellation"]
+            require(mesh["page_complete"] and mesh["omitted_face_count"] == 0
+                    and len(mesh["faces"]) == len(page["faces"]), "incomplete synthetic plate mesh")
+            for i, (descriptor, report) in enumerate(zip(page["faces"], mesh["faces"])):
+                require(report["status"] == "complete" and report["triangles_mm"]
+                        and (descriptor["body_index"], descriptor["face_index"])
+                        == (report["body_index"], report["face_index"]) == (0, offset+i),
+                        "mesh does not identify its source")
+                face = descriptor["face"]
+                require((i in page["small_face_offsets"]) == (face["surface_kind"] == "cylinder"),
+                        "unexpected small face in plate mesh")
+                if face["surface_kind"] == "cylinder":
+                    for triangle in report["triangles_mm"]:
+                        for x, y, z in triangle:
+                            require(near(math.hypot(x-3, y+1), .6) and -1e-5 <= z <= .50001,
+                                    "triangle vertex misses through-hole wall")
+            triangles += mesh["triangle_count"]
         small.extend(page["faces"][i]["face"] for i in page["small_face_offsets"])
         offset += page["visited_count"]
         if not page["has_more"]:
@@ -169,7 +189,7 @@ def run(mode, endpoint, base, record):
         tokens.add(token)
         options = dict(cursor=token)
     require(offset == counts["face_count"], "missing faces")
-    record(faces=offset, small_faces=len(small))
+    record(faces=offset, small_faces=len(small), triangles=None if large else triangles)
     if not large:
         require(len(small) == 1 and small[0]["surface_kind"] == "cylinder"
                 and near(small[0]["area_mm2"], math.tau * .6 * .5), "missing small cylindrical face")

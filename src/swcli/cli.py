@@ -1197,6 +1197,9 @@ def build_parser() -> argparse.ArgumentParser:
     page.add_argument("--points-mm", type=_strict_json, default=argparse.SUPPRESS,
                       help="repeat the same 1-32 part-model XYZ triples as JSON on each page for "
                            "nearest points on matching faces of this page only")
+    page.add_argument("--tessellation", action="store_true",
+                      help="repeat on every page for display triangles in part-model mm, max 8192 per page; "
+                           "check omitted_face_count; cannot combine with --points-mm")
     page.add_argument("--samples-only", action="store_true",
                       help="repeat with --points-mm to return page-relative match offsets instead of faces")
     page.add_argument("--cursor", help="next_cursor from the previous page in this session and document")
@@ -2491,6 +2494,8 @@ def _typed_operation(
                           if getattr(args, k) is not None}
             if hasattr(args, "points_mm"):
                 parameters["points_mm"] = args.points_mm
+            if args.tessellation:
+                parameters["tessellation"] = True
             if args.samples_only:
                 parameters["samples_only"] = True
             return "entity.surface-page", parameters, args.as_json, args.document_id, args.expected_update_stamp, None

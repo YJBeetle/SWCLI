@@ -2,6 +2,7 @@
 
 import math
 
+from . import surface_tessellation
 from .entity_contracts import _FACE, _OBSERVATION, _object, validate_entity_semantics
 from .multibody_reference_contracts import MAX_BODIES, _array, _descriptor, closest_sample_schema
 
@@ -15,7 +16,8 @@ _SIZE = {"type": "integer", "minimum": 1, "maximum": PAGE_LIMIT}
 _KIND = {"type": "string", "enum": list(KINDS)}
 POINTS = _array(_array({"type": "number", "minimum": -1e6, "maximum": 1e6}, 3, 3), 1, 32)
 AREA_LIMIT = {"type": "number", "exclusiveMinimum": 0}
-PARAMETERS = {"small_face_mm2": AREA_LIMIT, "page_size": _SIZE, "surface_kind": _KIND, "cursor": CURSOR, "points_mm": POINTS,
+PARAMETERS = {"small_face_mm2": AREA_LIMIT, "page_size": _SIZE, "surface_kind": _KIND,
+              "cursor": CURSOR, "points_mm": POINTS, "tessellation": {"type": "boolean", "const": True},
               "samples_only": {"type": "boolean", "const": True}}
 MATCHED_OFFSETS = _array({"type": "integer", "minimum": 0, "maximum": PAGE_LIMIT - 1}, 0, PAGE_LIMIT)
 PAGE_SAMPLES = _array(closest_sample_schema(TOTAL_LIMIT), 0, 32)
@@ -25,6 +27,7 @@ _ROW = _object({
     "body_index": {**_INDEX, "maximum": MAX_BODIES - 1},
     "face_index": _INDEX, "face": _descriptor(_FACE),
 })
+TESSELLATION = surface_tessellation.schema(_ROW["properties"]["body_index"], _INDEX, PAGE_LIMIT)
 FIELDS = {
     "body_face_counts": _array(_COUNT, 1, MAX_BODIES),
     "total_face_count": _COUNT,
@@ -56,7 +59,7 @@ def small_offsets(result):
 
 def validate(result):
     if not result["ok"]:
-        if (set(FIELDS) - {"observation"} | {"next_cursor", "page_samples", "matched_offsets",
+        if (set(FIELDS) - {"observation"} | {"next_cursor", "page_samples", "matched_offsets", "tessellation",
                                               "small_face_mm2", "small_face_offsets"}) & result.keys():
             raise ValueError("a failed surface page cannot publish rows or cursors")
         return
@@ -87,6 +90,10 @@ def validate(result):
         raise ValueError("unexpected surface kind in filtered page")
     if kind == "all" and len(offsets) != end - offset:
         raise ValueError("missing face on unfiltered page")
+    if "tessellation" in result:
+        if compact or "page_samples" in result:
+            raise ValueError("tessellation cannot include point samples")
+        surface_tessellation.validate(result["tessellation"], rows)
     if "page_samples" in result:
         samples = result["page_samples"]
         positions = {offset + i for i in offsets}
@@ -131,6 +138,8 @@ def validate_reply(name, response, request):
     params = request["parameters"]
     if result.get("small_face_mm2") != params.get("small_face_mm2"):
         raise ValueError("surface page small_face_mm2 mismatch")
+    if (params.get("tessellation") is True) != ("tessellation" in result):
+        raise ValueError("surface page tessellation mode mismatch")
     if ("points_mm" in params) != ("page_samples" in result):
         raise ValueError("surface page query mode mismatch")
     if ("matched_offsets" in result) != (params.get("samples_only") is True):

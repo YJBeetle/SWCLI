@@ -23,6 +23,7 @@ class EdgeStageTests(unittest.TestCase):
         self.requests = []
         self.events = []
         self.pages = {}
+        self.invalid_mesh = False
         self.desc = dict(document_id="d-ab1234", update_stamp=15, type=1, active=True, path="", modified=False)
 
     def _page(self, params, surface=False):
@@ -33,8 +34,18 @@ class EdgeStageTests(unittest.TestCase):
             total = len(areas)
             page = areas[offset:offset+3]
             rows = [dict(face=dict(surface_kind="cylinder" if a == wall else "plane", area_mm2=a)) for a in page]
-            result = dict(faces=rows, body_face_counts=[total], small_face_offsets=[i for i, a in enumerate(page)
-                                                                                 if a < 2])
+            self.assertTrue(params["tessellation"])
+            self.assertEqual(params["small_face_mm2"], 2.)
+            source = []
+            for i, row in enumerate(rows, offset):
+                row.update(body_index=0, face_index=i)
+                triangle = [[3.6, -1., 0.], [3., -.4, 0.], [3.6, -1., .5]]
+                if self.invalid_mesh:
+                    triangle[1][1] = .4
+                source.append(dict(body_index=0, face_index=i, status="complete", triangles_mm=[triangle]))
+            mesh = dict(page_complete=True, omitted_face_count=0, triangle_count=len(rows), faces=source)
+            result = dict(faces=rows, body_face_counts=[total], tessellation=mesh,
+                          small_face_offsets=[i for i, a in enumerate(page) if a < 2])
         else:
             lengths = [24, 24, 12, 12, 2 * wall]
             if not local:
@@ -109,6 +120,14 @@ class EdgeStageTests(unittest.TestCase):
         self.path.write_bytes(b"different")
         with self.assertRaisesRegex(ValueError, "saved copy"):
             self.stage("read")
+
+    def test_misplaced_cylinder_mesh_stops_without_any_new_mutation(self):
+        self.invalid_mesh = True
+        with self.assertRaisesRegex(ValueError, "vertex misses"):
+            self.stage("write")
+        self.assertEqual(self.requests[-1]["operation"], "entity.surface-page")
+        self.assertEqual(sum(r["operation"] == "document.save-as" for r in self.requests), 1)
+        self.assertFalse((self.base / "edges.sha256").exists())
 
     def test_never_overwrite(self):
         self.path.write_bytes(b"original")

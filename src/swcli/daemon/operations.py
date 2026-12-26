@@ -1844,7 +1844,8 @@ def entity_surface_page(context: OperationContext, values: Dict[str, Any]) -> Di
     result, continuation = observe(
         context.app, context.entry.document, context.expected_update_stamp, walk,
         page_size=values.get("page_size"), surface_kind=values.get("surface_kind"),
-        points_mm=values.get("points_mm"), samples_only=compact, small_face_mm2=values.get("small_face_mm2"))
+        points_mm=values.get("points_mm"), samples_only=compact,
+        small_face_mm2=values.get("small_face_mm2"), tessellation=values.get("tessellation", False))
     _with_document(result, context.documents, context.entry, session_id=context.session_id)
     if continuation is not None:
         token = "sfpg-" + token_hex(16)

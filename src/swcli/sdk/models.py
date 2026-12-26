@@ -8526,6 +8526,7 @@ class EntitySurfacePageParameters(TypedDict, total=False):
     surface_kind: Literal['all', 'plane', 'cylinder', 'cone', 'unclassified']
     cursor: str
     points_mm: List[List[float]]
+    tessellation: Literal[True]
     samples_only: Literal[True]
 
 
@@ -8543,6 +8544,33 @@ class EntitySurfacePageResultPageSamplesItem(TypedDict):
     body_index: int
     face_index: int
     tied_faces: int
+
+
+class _EntitySurfacePageResultTessellationFacesItemRequired(TypedDict):
+    body_index: int
+    face_index: int
+    status: Literal['complete', 'empty', 'page-limit', 'count-unavailable', 'triangles-unavailable', 'count-mismatch', 'invalid-coordinate', 'degenerate']
+    triangles_mm: List[List[List[float]]]
+
+
+class EntitySurfacePageResultTessellationFacesItem(_EntitySurfacePageResultTessellationFacesItemRequired, total=False):
+    native_triangle_count: int
+    native_value_count: int
+    detail: str
+    mesh_area_mm2: float
+    area_delta_mm2: float
+
+
+class EntitySurfacePageResultTessellation(TypedDict):
+    source: Literal['IFace2.GetTessTriangles']
+    coordinate_system: Literal['part-model']
+    unit: Literal['mm']
+    accuracy: Literal['display-no-error-bound']
+    triangle_limit: Literal[8192]
+    triangle_count: int
+    page_complete: bool
+    omitted_face_count: int
+    faces: List[EntitySurfacePageResultTessellationFacesItem]
 
 
 class _EntitySurfacePageResultRequired(TypedDict):
@@ -8569,6 +8597,7 @@ class EntitySurfacePageResult(_EntitySurfacePageResultRequired, total=False):
     matched_offsets: List[int]
     small_face_mm2: float
     small_face_offsets: List[int]
+    tessellation: EntitySurfacePageResultTessellation
 
 
 EntityCountsParameters = DocumentLineFontParameters
