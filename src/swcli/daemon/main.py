@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence
 
@@ -183,10 +184,10 @@ def _read_startup_failure(
             payload = json.loads(line)
         except (TypeError, ValueError):
             continue
-        if payload.get("action") != "daemon.serve" or payload.get("ok") is not False:
+        if not isinstance(payload, dict) or payload.get("action") != "daemon.serve" or payload.get("ok") is not False:
             continue
         error = payload.get("error") or {}
-        if isinstance(error.get("code"), str) and isinstance(
+        if isinstance(error, dict) and isinstance(error.get("code"), str) and isinstance(
             error.get("message"), str
         ):
             return {"code": error["code"], "message": error["message"]}
@@ -210,15 +211,18 @@ def _read_startup_host(
         except (TypeError, ValueError):
             continue
         if (
-            payload.get("action") != "daemon.startup"
+            not isinstance(payload, dict)
+            or payload.get("action") != "daemon.startup"
             or payload.get("phase") != "host-acquired"
         ):
             continue
-        host = payload.get("host") or {}
+        host = payload.get("host")
+        if not isinstance(host, dict):
+            continue
         process_id = host.get("process_id")
         owned_by_daemon = host.get("owned_by_daemon")
         if (
-            isinstance(process_id, int)
+            type(process_id) is int
             and process_id > 0
             and isinstance(owned_by_daemon, bool)
         ):
@@ -229,62 +233,50 @@ def _read_startup_host(
     return None
 
 
-def _terminate_spawned_daemon(
-    process: subprocess.Popen[Any], *, owned_host_pid: Optional[int] = None
-) -> Optional[str]:
-    """Terminate the detached daemon process tree after a failed startup."""
+# Allow the supervisor to finish joining its worker and waiting on its retained
+# CAD handle. The outer launcher has no such handle and must not reopen by PID.
+_STARTUP_EXIT_GRACE = 8
 
-    if process.poll() is not None:
+
+def _terminate_spawned_daemon(process: subprocess.Popen[Any]) -> Optional[str]:
+    """Wait for inner cleanup, then stop only this Popen's Windows process."""
+    try:
+        process.wait(timeout=_STARTUP_EXIT_GRACE)
         return None
-
-    errors = []
-    if owned_host_pid is not None:
-        try:
-            completed = subprocess.run(
-                ["taskkill", "/PID", str(owned_host_pid), "/T", "/F"],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-                timeout=10.0,
-            )
-            if completed.returncode != 0:
-                errors.append(
-                    "owned SOLIDWORKS taskkill exited with code "
-                    f"{completed.returncode}"
-                )
-        except (OSError, subprocess.SubprocessError) as exc:
-            errors.append(f"owned SOLIDWORKS taskkill failed: {exc}")
-
-    if process.poll() is not None:
-        return "; ".join(errors) or None
-
-    try:
-        completed = subprocess.run(
-            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-            timeout=10.0,
-        )
-        if completed.returncode != 0:
-            errors.append(f"taskkill exited with code {completed.returncode}")
-    except (OSError, subprocess.SubprocessError) as exc:
-        errors.append(f"taskkill failed: {exc}")
-
-    try:
-        process.wait(timeout=5.0)
     except subprocess.TimeoutExpired:
-        try:
-            process.kill()
-            process.wait(timeout=5.0)
-        except (OSError, subprocess.SubprocessError) as exc:
-            errors.append(f"process termination failed: {exc}")
-    except OSError as exc:
-        errors.append(f"process wait failed: {exc}")
+        pass
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"Daemon exit unconfirmed: {exc}. Inspect the daemon before retrying."
 
-    return "; ".join(errors) or None
+    try:
+        # Popen.terminate uses the original process handle on Windows.
+        process.terminate()
+        process.wait(timeout=5.0)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"Daemon exit unconfirmed: {exc}. Inspect the daemon before retrying."
+    return "Stopped only the launched daemon. Worker exit unconfirmed. Inspect before retrying."
+
+
+def _startup_host_warning(log: Path, *, attach_existing: bool, code: str) -> Optional[str]:
+    """Logs are diagnostic only. Even a precise PID does not prove ownership or exit."""
+    if attach_existing:
+        return None  # Shared hosts are expected to survive detachment.
+    host = _read_startup_host(log)
+    if host is None and code in {
+        "ExistingHostRequiresAttach", "ExistingHostNotFound", "TrayUnavailable", "InvalidRuntimeConfiguration",
+    }:
+        return None  # These failures precede creation of an owned instance.
+    label = f" (reported PID {host['process_id']})" if host else ""
+    return f"SOLIDWORKS exit unconfirmed{label}. Inspect the host before retrying."
+
+
+def _startup_failure(log: Path, code: str, message: str, *, attach_existing: bool,
+                     cleanup_error: Optional[str] = None) -> Dict[str, Any]:
+    details: Dict[str, Any] = {"log": str(log)}
+    warning = _startup_host_warning(log, attach_existing=attach_existing, code=code)
+    if warning or cleanup_error:
+        details["cleanup_error"] = " ".join(item for item in (cleanup_error, warning) if item)
+    return _failure(code, message, **details)
 
 
 def _startup_preflight(
@@ -382,7 +374,7 @@ def start_daemon(
         or os.environ.get("TEMP")
         or tempfile.gettempdir()
     )
-    log_path = log_root / "SWCLI" / "logs" / "daemon.log"
+    log_path = log_root / "SWCLI" / "logs" / f"daemon-{uuid.uuid4().hex}.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     command = [
         sys.executable,
@@ -409,8 +401,7 @@ def start_daemon(
     )
     try:
         command[0] = background_python()
-        with log_path.open("ab") as log:
-            log_offset = log.tell()
+        with log_path.open("xb") as log:
             process = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
@@ -423,8 +414,7 @@ def start_daemon(
         return _failure(type(exc).__name__, str(exc), log=str(log_path))
 
     # The worker owns the operation timeout plus five seconds for startup IPC.
-    # Leave it another ten seconds to perform exact-PID host cleanup before the
-    # outer launcher force-terminates the detached supervisor.
+    # Leave another ten seconds for supervisor cleanup before the final wait.
     deadline = time.monotonic() + startup_timeout_seconds + 15.0
     last_error: Optional[BaseException] = None
     while time.monotonic() < deadline:
@@ -452,38 +442,19 @@ def start_daemon(
         except Exception as exc:
             last_error = exc
         if process.poll() is not None:
-            startup_error = _read_startup_failure(
-                log_path, start_offset=log_offset
-            )
-            if startup_error is not None:
-                return _failure(
-                    startup_error["code"],
-                    startup_error["message"],
-                    log=str(log_path),
-                )
-            return _failure(
-                "DaemonExited",
-                f"daemon exited during startup with code {process.returncode}",
-                log=str(log_path),
-            )
+            startup_error = _read_startup_failure(log_path) or {
+                "code": "DaemonExited",
+                "message": f"daemon exited during startup with code {process.returncode}",
+            }
+            return _startup_failure(log_path, **startup_error, attach_existing=attach_existing)
         time.sleep(0.25)
 
     message = f"daemon did not become ready within {startup_timeout_seconds:g}s"
     if last_error is not None:
         message = f"{message}: {last_error}"
-    startup_host = _read_startup_host(log_path, start_offset=log_offset)
-    owned_host_pid = (
-        int(startup_host["process_id"])
-        if startup_host is not None and startup_host["owned_by_daemon"]
-        else None
-    )
-    cleanup_error = _terminate_spawned_daemon(
-        process, owned_host_pid=owned_host_pid
-    )
-    details: Dict[str, Any] = {"log": str(log_path)}
-    if cleanup_error is not None:
-        details["cleanup_error"] = cleanup_error
-    return _failure("StartupTimeout", message, **details)
+    cleanup_error = _terminate_spawned_daemon(process)
+    return _startup_failure(log_path, "StartupTimeout", message, attach_existing=attach_existing,
+                            cleanup_error=cleanup_error)
 
 
 def restart_daemon(
