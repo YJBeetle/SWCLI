@@ -2,6 +2,7 @@
 
 from . import cylinder_chamfer, flange_chamfer, hub_chamfer
 from . import line_constraints, line_length, perpendicular_lines
+from . import guided_loft
 from . import circle_position, simple_hole, fillet_radius_contract, cut_end
 from . import sweep_cut, parametric_edits
 from .feature_errors import FEATURE_ERROR_NAMES
@@ -1657,6 +1658,7 @@ _RESULT_FIELDS["feature.set-chamfer-width"] = (
     },
     ("document", "feature_id", "mutation", "before", "after"),
 )
+_RESULT_FIELDS[guided_loft.OP] = guided_loft.result_fields()
 for _cut_end_action in cut_end.OPERATIONS:
     _RESULT_FIELDS[_cut_end_action] = cut_end.result_fields(_cut_end_action)
 _RESULT_FIELDS[fillet_radius_contract.OPERATION] = (
@@ -2817,6 +2819,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         schema["then"]["properties"] = {"cleanup_errors": {"maxItems": 0}}
     if name in linear_pattern_edit.OPERATIONS:
         linear_pattern_edit.refine_schema(name, schema)
+    if name == guided_loft.OP:
+        schema["required"].extend(guided_loft.BASE)
     if name in cut_end.OPERATIONS:
         schema["required"].extend(("mutation", "cleanup_errors"))
         schema["else"]["not"] = {"required": ["references"]}
@@ -4940,6 +4944,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         if ((mutation["committed"] and not mutation["commit_attempted"])
                 or (mutation["commit_attempted"] and not mutation["setter_attempted"])):
             raise OperationResultInvalid(f"{name}: inconsistent mutation order")
+    if name == guided_loft.OP:
+        try:
+            guided_loft.check_result(result)
+        except (KeyError, ValueError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name in cut_end.OPERATIONS:
         try:
             cut_end.validate_result(name, result)

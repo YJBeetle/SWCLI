@@ -10,6 +10,7 @@ from math import isfinite
 from re import fullmatch, search
 from typing import Any, Dict, Optional
 
+from . import guided_loft
 from . import circle_position, simple_hole, fillet_radius_contract, cut_end
 from . import sweep_cut
 from . import drawing_table_instances as instance
@@ -851,6 +852,11 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         required=("feature_id", "radius_mm"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description=fillet_radius_contract.DESCRIPTION,
+    ),
+    guided_loft.OP: _operation(
+        guided_loft.OP, guided_loft.FIELDS, required=guided_loft.REQUIRED,
+        parameter_conditions=guided_loft.CONDITIONS, description=guided_loft.DESCRIPTION,
+        document_id="required", expected_update_stamp="required", lease_id="required",
     ),
     cut_end.EDIT: _operation(
         cut_end.EDIT, dict(feature_id=cut_end.FEATURE, face_id=cut_end.FACE, offset_mm=cut_end.OFFSET),
@@ -1880,6 +1886,8 @@ def validate_operation_request(
             raise ValueError("paired fillet requires two distinct edge IDs and reference capture")
     if operation == "feature.fillet" and parameters.get("include_references") and parameters["radius_mm"] != 2:
         raise ValueError("fillet reference capture requires a 2 mm source")
+    if operation == guided_loft.OP:
+        guided_loft.validate(parameters, expected_update_stamp)
     if operation in cut_end.OPERATIONS:
         cut_end.validate_parameters(operation, parameters)
     if operation == fillet_radius_contract.OPERATION and ("references" in parameters or "reopen_sha256" in parameters):
@@ -1895,7 +1903,7 @@ def validate_operation_request(
             if "references" in parameters:
                 linear_pattern_edit.decode_references(parameters["references"])
     if (operation == "feature.fillet" and parameters.get("include_references")) or operation in (
-        *cut_end.OPERATIONS, *parametric_edits.OPERATIONS, parametric_edits.PREVIEW, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
+        guided_loft.OP, *cut_end.OPERATIONS, *parametric_edits.OPERATIONS, parametric_edits.PREVIEW, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern", full_circle.OP, circle_count.OP,
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.set-pitch",

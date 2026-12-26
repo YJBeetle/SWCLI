@@ -1446,6 +1446,12 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(weldment_parser, required=True)
     weldment_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    from .guided_loft import DESCRIPTION as guided_help
+    guided = feature_commands.add_parser("guided-loft", help=guided_help, description=guided_help)
+    guided.add_argument("--plan", required=True, type=_strict_json, help="ordered guided loft plan as JSON")
+    add_document_selector(guided, require_id=True, require_stamp=True)
+    add_lease_token(guided, required=True)
+    guided.add_argument("--json", action="store_true", dest="as_json")
     loft_parser = feature_commands.add_parser(
         "loft", help="loft two ordered coaxial 10 mm circles at model Y = 0 and +30 mm"
     )
@@ -2629,6 +2635,11 @@ def _typed_operation(
             WELDMENT_OPERATION, {"configuration": args.configuration, "length_mm": args.length_mm},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "feature" and args.feature_command == "guided-loft":
+        if not isinstance(args.plan, dict):
+            raise ValueError("--plan requires a JSON object")
+        return ("feature.guided-loft", args.plan, args.as_json, args.document_id,
+                args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "loft":
         return (
             "feature.loft", {"sketch_id": args.sketch_id, "end_sketch_id": args.end_sketch_id},
