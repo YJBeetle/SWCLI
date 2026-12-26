@@ -52,6 +52,7 @@ def tool_definitions(*, file_transfer=False) -> list[Dict[str, Any]]:
         ("batch_check", "Check an inline text property plan, selected-profile extrusion or a front rectangle, polygon, capsule or mixed contour followed by an extrusion offline. "
          "Validates bounded, nondegenerate analytic plan geometry and one-based $ref bindings with the installed SDK. "
          "Decoded numbers cannot recover original JSON token rounding; dimensions are millimetres, never inferred units. "
+         "A saved profile may end in batch.verify-reopen, which needs a second local daemon at execution. "
          "Never connects to swclid, executes steps, or verifies live capabilities, leases, stamps or geometry.", {
             "include_types": {"type": "boolean", "default": False,
                               "description": "Describe finite text/sketch-handle/feature-handle/profile-handle/circle-handles binding types."},

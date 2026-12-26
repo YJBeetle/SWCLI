@@ -29,7 +29,7 @@ class Binding(_Binding, total=False):
 class CheckedStep(TypedDict):
     step: int
     operation: str
-    stamp_source: Literal["initial", "previous", "explicit"]
+    stamp_source: Literal["initial", "previous", "explicit", "reopened"]
     bindings: list[Binding]
 
 
@@ -110,6 +110,13 @@ def check_batch(steps: Sequence[BatchStep], *, include_types: bool = False) -> B
     if len(encoded) > MAX_BATCH_BYTES:
         raise ValueError("batch plan exceeds 1 MiB")
     snapshot = parse_batch_plan(raw)
+    reopen = snapshot[-1].operation == "batch.verify-reopen"
+    if reopen:
+        marker = snapshot.pop()
+        if (marker.parameters or marker.expected_update_stamp is not None or len(snapshot) not in (3, 5)
+                or snapshot[0].operation != "sketch.inspect"
+                or snapshot[-1].operation != "document.save"):
+            raise ValueError("batch.verify-reopen requires a saved profile plan and no arguments")
     checked: list[CheckedStep] = []
     for number, (original, item) in enumerate(zip(snapshot, _prepare_steps(snapshot)), 1):
         # Same schema-only substitution used by execution. No value or handle
@@ -131,5 +138,8 @@ def check_batch(steps: Sequence[BatchStep], *, include_types: bool = False) -> B
         checked.append(dict(step=number, operation=original.operation, bindings=bindings,
                             stamp_source="explicit" if original.expected_update_stamp is not None else
                             "initial" if number == 1 else "previous"))
+    if reopen:
+        checked.append(dict(step=len(checked)+1, operation="batch.verify-reopen", bindings=[],
+                            stamp_source="reopened"))
     return dict(action="batch.check", ok=True, offline=True, executed=False,
                 live_state_checked=False, step_count=len(checked), steps=checked)

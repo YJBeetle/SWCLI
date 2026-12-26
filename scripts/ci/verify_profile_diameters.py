@@ -144,9 +144,10 @@ def saved_driver(previous, path, title):
 
 
 def run_stage(client, path, expected_sha=None, record=None, *, previous=None, batch_profile=False, batch_edit=False,
-              batch_save=False, layout=PAIR):
+              batch_save=False, layout=PAIR, batch_reader=None):
     """Write a fresh linked-hole fixture or inspect its saved copy on an empty host."""
     require(not batch_save or (batch_edit and previous is None), "save requires the edit writer")
+    require(batch_reader is None or batch_save, "verification requires a terminal save")
     require(not (batch_edit and batch_profile), "select only one batch route")
     path = Path(path)
     require(path.is_absolute() and path.suffix.lower() == ".sldprt", "absolute SLDPRT path required")
@@ -294,10 +295,15 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None, ba
                             sketch_id=sketch_id, profile_id=ref(3), depth_mm=_DEPTH))]
                 if batch_save:
                     plan.append(dict(operation="document.save", parameters={}))
-                results = client.execute_batch(parse_batch_plan(plan), **ctx, **lease)
+                readers = {}
+                if batch_reader is not None:
+                    plan.append(dict(operation="batch.verify-reopen"))
+                    readers["reader"] = batch_reader
+                results = client.execute_batch(parse_batch_plan(plan), **ctx, **lease, **readers)
                 if record:
                     record(profile_plan=plan, steps=[dict(status=r.status, error=str(r.error),
-                           response=r.response.raw if r.response is not None else None) for r in results])
+                           response=r.response.raw if r.response is not None else None,
+                           verification=getattr(r, "verification", None)) for r in results])
                 require(results[0].status == "succeeded" and results[0].response.require_result()["document"] == desc,
                         "first inspection changed document")
                 return results
@@ -367,6 +373,14 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None, ba
             require(saved["document"] == desc and saved["api_saved"] is True
                     and saved["save_errors"] == saved["save_warnings"] == 0 and after["modified"] is False
                     and Path(after["path"]) == path and digest(path) != initial_sha, "batch save differs")
+            if batch_reader is not None:
+                verified = results[5].verification
+                require(verified["stage"] == "complete" and verified["reader_closed"]
+                        and verified["reader_pid"] != verified["writer_pid"]
+                        and verified["sha256"] == digest(path)
+                        and len(verified["geometry"]["holes"]) == len(layout.holes)
+                        and all(_near(h["diameter_mm"], _FINAL) for h in verified["geometry"]["holes"]),
+                        "independent verification differs")
             ctx["expected_update_stamp"] = after["update_stamp"]
             desc = dict(desc, modified=False, update_stamp=after["update_stamp"])
 

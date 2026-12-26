@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 通用建模与核验 · 开发中
+
+从 `f4c1577c` 继续推进[建模路线](modeling-roadmap.zh-CN.md)的近期项、现有特征扩展和装配几何核验。首批将已有草图的选区拉伸、显式保存与独立重开核验串入同一份计划。保留调用者现有会话，单列内存修改、磁盘保存和重开结果。
+
 ## 多截面放样 · 开发版 SDK
 
 `b93b7ef6` [五至八截面双引导线](verification/parametric-diagnostics.md#五至八截面双引导线的独立重开)四件均在独立重开后拒绝错误实体、核验正确实体，52 个交点与制样一致。制样测得的切除面偏差超过默认严格几何阈值。未开放放样修复。
