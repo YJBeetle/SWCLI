@@ -4,7 +4,7 @@
 
 ## 先看结论
 
-安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 220 项。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
+安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 223 项。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
 
 | 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -14,16 +14,16 @@
 | document | 15 | 25 | 29 | 0 | 69 |
 | drawing | 1 | 16 | 11 | 1 | 29 |
 | entity | 0 | 0 | 13 | 0 | 13 |
-| feature | 0 | 34 | 7 | 0 | 41 |
+| feature | 0 | 37 | 7 | 0 | 44 |
 | part | 0 | 1 | 0 | 0 | 1 |
 | plane | 0 | 3 | 4 | 0 | 7 |
 | sketch | 0 | 18 | 6 | 0 | 24 |
 | workspace | 7 | 0 | 1 | 0 | 8 |
-| 合计 | 25 | 104 | 90 | 1 | 220 |
+| 合计 | 25 | 107 | 90 | 1 | 223 |
 
 - 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
 - 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
-- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 220 项。208 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 223 项。211 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
 - [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
 - 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
 
@@ -33,9 +33,9 @@
 | --- | --- | --- | --- | --- | --- |
 | `assembly.add-component` | 通用 | 可可可 | 按文件与配置插入零件，要求目标装配及引用可解析 | CLI | — |
 | `assembly.mates.configurations` | 只读 | 必必可 | 读取双配置装配的平行配合压缩状态 | — | — |
-| `assembly.mates.create` | 限定 | 必必必 | 按已核目标创建指定种类配合，依赖当前快照 | — | — |
+| `assembly.mates.create` | 限定 | 必必必 | 按目标快照创建配合，支持空配合组反向同心及距离配合同心导向 | — | [反向同心](verification/concentric-alignment.md) |
 | `assembly.mates.delete` | 限定 | 必必必 | 仅删除快照内可识别的配合 | — | — |
-| `assembly.mates.edit` | 限定 | 必必必 | 面索引替换或同源双实例对齐距离 7.5→10 mm，禁止翻侧 | — | SDK 保存、重开补证 |
+| `assembly.mates.edit` | 限定 | 必必必 | 复核面索引替换、同源双实例对齐距离或同心导向下的距离驱动，保护方向 | — | [距离驱动](verification/mechanism-130.md) |
 | `assembly.mates.list` | 只读 | 必必可 | 枚举配合与状态，编辑前刷新快照 | — | [同源双实例的同向和反向圆柱同心](verification/concentric-alignment.md) |
 | `assembly.mates.suppress` | 限定 | 必必必 | 限定平面平行配合，仅指定非活动配置 | — | — |
 | `assembly.mates.suppression-targets` | 只读 | 必必必 | 双配置装配中的平行配合压缩快照 | — | — |
@@ -46,7 +46,7 @@
 | `assembly.reference-snapshot` | 只读 | 可可禁 | 捕获装配引用快照，不保证跨重建唯一 | — | — |
 | `assembly.scan-cylinders` | 只读 | 必必禁 | 同源或双源 X24 双圆柱副本扫描交叠体积，支持指定实例、双轴比例联动、采样间隙及最近点 | — | [宿主验证](verification/assembly-motion.md) |
 | `assembly.scan-preflight` | 只读 | 必必禁 | 活动装配的选区数、重建及读写状态，最多 64 个顶层实例的源件与组件面数、单体原始标志。配置不符时仍查实例，不判定能否扫描 | — | [装配预检](verification/assembly-motion.md#装配预检) |
-| `assembly.scan-solids` | 只读 | 必必禁 | 两个单实体副本按装配轴旋转，[源体和组件体各最多 2048 面](verification/assembly-motion.md#大件输入核验)，支持[当前姿态快照](verification/assembly-pairs.md#当前姿态快照)、[显式指定加工体标志](verification/assembly-pairs.md#按实例实体标志扫描)、[按实例引用配置扫描](verification/assembly-pairs.md#按实例引用配置扫描)及[保留普通选区](verification/assembly-pairs.md#保留普通选区)、[指定两件扫描](verification/assembly-pairs.md#指定两件扫描)或[显式排除同源的第三实例](verification/assembly-pairs.md)，可[逐点指定从动角](verification/assembly-motion.md#逐点指定从动角)、[固定平移](verification/assembly-motion.md#旋转后平移移动件)、[逐点平移](verification/assembly-motion.md#逐点指定主动件平移)、[往返与停留](verification/assembly-motion.md#直线往返与主动件停留)或[沿从动轴偏移](verification/assembly-motion.md#沿从动轴偏移)，或按[成对局部轴与齿数](verification/gear-motion.md)联动，逐姿态测量交叠体积，可选[干涉面的面积与坐标](verification/assembly-motion.md#干涉面的面积与坐标)、[分块与质心](verification/assembly-motion.md#干涉分块与质心)和[原生点对距离](verification/assembly-motion.md#原生点对距离) | — | [偏心双实体](verification/assembly-motion.md#偏心双实体) |
+| `assembly.scan-solids` | 只读 | 必必禁 | 两个单实体副本按装配轴旋转，[源体和组件体各最多 2048 面](verification/assembly-motion.md#大件输入核验)，支持[当前姿态快照](verification/assembly-pairs.md#当前姿态快照)、[显式指定加工体标志](verification/assembly-pairs.md#按实例实体标志扫描)、[按实例引用配置扫描](verification/assembly-pairs.md#按实例引用配置扫描)及[保留普通选区](verification/assembly-pairs.md#保留普通选区)、[指定两件扫描](verification/assembly-pairs.md#指定两件扫描)或[显式排除同源的第三实例](verification/assembly-pairs.md)，可[逐点指定从动角](verification/assembly-motion.md#逐点指定从动角)、[固定平移](verification/assembly-motion.md#旋转后平移移动件)、[逐点平移](verification/assembly-motion.md#逐点指定主动件平移)、[往返与停留](verification/assembly-motion.md#直线往返与主动件停留)或[沿从动轴偏移](verification/assembly-motion.md#沿从动轴偏移)，或按[成对局部轴与齿数](verification/gear-motion.md)联动，逐姿态测量交叠体积，可选[干涉面的面积与坐标](verification/assembly-motion.md#干涉面的面积与坐标)、[干涉采样点的源特征](verification/tracefaces.md)、[分块与质心](verification/assembly-motion.md#干涉分块与质心)和[原生点对距离](verification/assembly-motion.md#原生点对距离) | — | [偏心双实体](verification/assembly-motion.md#偏心双实体) |
 | `assembly.targets.list` | 只读 | 必必可 | 按组件清单枚举装配目标 | — | — |
 | `assembly.targets.validate` | 只读 | 必必必 | 校验目标身份与上下文，歧义拒绝 | — | — |
 
@@ -127,7 +127,7 @@
 | `document.apply-variables` | 限定 | 必必必 | 凭一次性预览 ID 重放同一变量计划并核对体积，不保存 | — | [四孔板、重复凭据与冲突](verification/variable-preview.md#用一次性凭据应用预览) |
 | `document.preview-variables` | 限定 | 必必必 | 在临时副本上预览变量变更并比较体积，随后丢弃 | — | 隐藏实例中的单配置只读零件 |
 | `document.set-variables` | 限定 | 必必必 | 全配置数值常量，逐项核对原文，强制重建当前配置 | — | 受控双配置件 |
-| `document.set-curve` | 限定 | 必必必 | 单段三维方程曲线，无端点约束，限定线性系数、末尾区间、单条放样引导线倍率及指定多项式替换，不接受任意 XYZ 表达式 | — | 双配置件及 20 实例放样件，[四次到十二次替换](verification/guide-twelfth-public.md) |
+| `document.set-curve` | 限定 | 必必必 | 原位改 XYZ、多项式和三角函数，单次改参数域或端点锁定，核对变量与下游引用 | — | [双引导线](verification/equation-curve-130.md) |
 | `document.rebuild` | 通用 | 可可可 | 触发重建，可能改变更新戳及几何 | — | — |
 | `document.render` | 通用 | 可可可 | 输出渲染图像，受宿主图形环境影响 | — | — |
 | `document.save` | 通用 | 可可可 | 原位保存，检查 document_after 及错误警告 | CLI | — |
@@ -214,7 +214,7 @@
 | `feature.linear-pattern-inspect` | 只读 | 必禁禁 | 被动读取，方向轴不可见时拒绝 | — | — |
 | `feature.linear-pattern-set-pitch` | 限定 | 必必必 | 创建会话或重开后显式准备的三孔阵列可改至 6、10 或 12 mm，显式保存后可[连续改距](design/linear-pattern-edit-a12.md#同一会话连续改距) | — | 三档宿主保存、独立重开核原阵列、种子和方向 |
 | `feature.linear-pattern-verify-axis` | 限定 | 必必必 | 选择访问核轴并释放，更新戳推进。可写件可凭文件摘要和三条引用[准备一次改距](design/linear-pattern-edit-a12.md#重开后显式准备改距) | — | SDK 核验 |
-| `feature.list` | 只读 | 可可禁 | 按族枚举特征，支持 `--fillets` 或 `--circular-patterns` | CLI | — |
+| `feature.list` | 只读 | 可可禁 | 按族枚举特征，可选圆角、圆周阵列和基准轴 | CLI | [多种子](verification/radial-pattern.md) |
 | `feature.loft` | 限定 | 必必必 | 两个受支持截面，无通用引导线 | — | — |
 | `feature.mirror` | 限定 | 必必必 | 受支持种子绕 Right 面镜向 | — | — |
 | `feature.revolve` | 限定 | 必必可 | 限定轮廓、构造轴与旋转角 | — | — |
@@ -241,6 +241,9 @@
 | `feature.verify-shell-opening` | 限定 | 必必必 | 访问选择核验原开口并释放，更新戳可变化 | — | SDK 核验 |
 | `feature.weldment` | 限定 | 必必必 | 200 mm 路径及指定 AL CHANNEL 型材 | — | — |
 | `feature.verify-cut-end` | 限定 | 必必必 | 显式核对原切除及背面引用、偏移和真实孔深，临时选择访问会改变更新戳 | — | 见[终止面](design/cut-end.md) |
+| `feature.radial-pattern` | 限定 | 必必必 | 按已登记的基准轴或外圆柱面，用贯穿切除种子创建整周等距阵列，可选几何体阵列 | — | [多种子](verification/radial-pattern.md) |
+| `feature.verify-radial-pattern` | 限定 | 必必必 | 核验现有末端整周阵列的原生轴、种子和选项，临时选择访问可能推进戳 | — | [保存重开](verification/radial-pattern.md) |
+| `feature.lifecycle` | 限定 | 必必必 | 检查依赖后压缩或解除压缩，显式确认后删除不含吸收子项的特征 | — | [特征变更](verification/feature-lifecycle.md) |
 
 ## part
 

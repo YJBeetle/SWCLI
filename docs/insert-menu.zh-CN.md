@@ -45,5 +45,5 @@
 
 - [R13 `feature.revolve-cut`](design/revcut-candidate.md)已在原生 x64 上用公开 SDK 创建并保存。仅计固定单圆柱和 90° 旋转切除，未覆盖其他轴、方向、角度和多实体。
 - `feature.fillet`、`feature.chamfer`、`feature.shell` 的边、尺寸和开口限制见[特征明细](modeling-roadmap.zh-CN.md)。圆草图拉伸切除没有创建简单直孔特征。
-- `feature.linear-pattern`、`feature.circular-pattern`、`feature.mirror` 只覆盖指定种子与定位方式。见[线性阵列](design/fixed-linear-pattern.md)。[C16 圆周 25°／3](design/circular-pattern-c16.md) 已用 SDK 验证保存和重开几何，仍计同一个圆周阵列入口。
+- `feature.linear-pattern`、`feature.circular-pattern`、`feature.mirror` 只覆盖指定种子与定位方式。见[线性阵列](design/fixed-linear-pattern.md)。[C16 圆周 25°／3](design/circular-pattern-c16.md)和[多种子整周阵列](verification/radial-pattern.md)已用 SDK 验证保存和重开几何，仍计同一个圆周阵列入口。
 - `feature.sheet-metal-base-flange` 创建基体法兰。[`feature.weldment`](../src/swcli/hosts/windows_weldments.py) 插入焊件并沿 200 mm 路径创建一根[指定型材](../src/swcli/weldment_contract.py)的结构构件。没有两个独立命令，也没有创建结构系统。

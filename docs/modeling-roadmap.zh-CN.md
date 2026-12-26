@@ -6,7 +6,7 @@
 
 **当前重点是第三批，让一份计划串起建模、改参和重开核验。** 前两批已交付限定场景，仍有通用化工作。已安装版本以运行中的 daemon 公布的能力为准。
 
-v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[开发版清单](operations.zh-CN.md)共 220 项操作、208 个直接 CLI 命令。25 项通用、104 项限定、90 项只读。1 项关闭写入。菜单支持度和实机通过数另计。
+v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[开发版清单](operations.zh-CN.md)共 223 项操作、211 个直接 CLI 命令。25 项通用、107 项限定、90 项只读。1 项关闭写入。菜单支持度和实机通过数另计。
 
 ## 第三批 · 让模型按计划生成并可核验
 
@@ -31,9 +31,9 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 | 方向 | 下一步与验证边界 |
 | --- | --- |
-| 方程和曲线 | 在[限定多项式替换](verification/guide-twelfth-public.md)之外验证不同变量名、幂次和三角函数。单独测试参数域延伸、[多配置编辑](verification/parametric-edits.md)和端点锁定。核对原引用、截面交点、工作面变化和下游阵列，保留首次重建错误 |
+| 方程和曲线 | [XYZ 替换、区间延伸、端点锁定和双引导线](verification/equation-curve-130.md)已通过 SDK 独立重开。保留[限定多项式](verification/guide-twelfth-public.md)和[多配置编辑](verification/parametric-edits.md)记录。工作曲面整体偏差仍需针对具体输入核验 |
 | 放样与作用范围 | [三截面实测](verification/parametric-diagnostics.md#三截面与双实体实测)仅核验一个目标。[双引导线](verification/parametric-diagnostics.md#三截面双引导线原生试验)已完成原生重开和公开 SDK 核验，[四截面](verification/parametric-diagnostics.md#四截面双引导线的范围与几何偏差)和[五至八截面](verification/parametric-diagnostics.md#五至八截面双引导线的独立重开)均已通过 SDK 双实体目标核验。切除面仍有微米级偏移，待验证非圆截面、多引导线原位编辑和显式范围修复。[零计数时的回退实体映射](verification/parametric-diagnostics.md#显式零计数的诊断)已通过模拟测试，待原生空范围样件验证。未知计数保持未知，多实体不得自动扩大目标 |
-| 其他特征 | [整周等距 20/30 实例](verification/full-circle.md)已通过 SDK 圆柱面定轴写入和独立原生重开验证，[原位增减实例](verification/full-circle.md)已通过同会话 SDK 20→24 和独立原生重开，[重开后 SDK 改数](verification/full-circle.md#重开后改数开发版)已验证 24→17，[斜向种子](verification/full-circle.md#斜向种子与选区保护开发版)已扩展到 [X、Y、Z 主轴](verification/full-circle.md#主轴选择开发版)，待支持任意轴和多种子，[单边圆角](design/fillet-radius-edit.md)已支持 0.1–0.3 mm，[长方体双边圆角](design/fillet-radius-edit.md#双边选边顺序开发版)可按任意顺序选两条不同竖边，相邻和对角布局已完成公开 SDK 创建、保存、重开改径和独立原生重开，待支持任意边集合、移动面。[基准面翻转和中面](verification/datum-planes.md)已接入，待独立重开。[切除终止条件](design/cut-end.md)已覆盖到指定面和重开后修改偏移。压缩、解除和删除分别检查依赖 |
+| 其他特征 | [整周等距 20/30 实例](verification/full-circle.md)已通过 SDK 圆柱面定轴写入和独立原生重开验证，[原位增减实例](verification/full-circle.md)已通过同会话 SDK 20→24 和独立原生重开，[重开后 SDK 改数](verification/full-circle.md#重开后改数开发版)已验证 24→17，[斜向种子](verification/full-circle.md#斜向种子与选区保护开发版)已扩展到 [X、Y、Z 主轴](verification/full-circle.md#主轴选择开发版)，[基准轴与多种子](verification/radial-pattern.md)已通过两种几何体阵列选项的保存重开，[单边圆角](design/fillet-radius-edit.md)已支持 0.1–0.3 mm，[长方体双边圆角](design/fillet-radius-edit.md#双边选边顺序开发版)可按任意顺序选两条不同竖边，相邻和对角布局已完成公开 SDK 创建、保存、重开改径和独立原生重开，待支持任意边集合、移动面。[基准面翻转和中面](verification/datum-planes.md)已接入，待独立重开。[切除终止条件](design/cut-end.md)已覆盖到指定面和重开后修改偏移。[压缩、解除和删除](verification/feature-lifecycle.md)已核验圆角和父特征依赖拒绝 |
 | 工程图 | 扩大[关联尺寸](design/drawing-dimension-candidate.md)的附着范围，核对源件变化、遮挡及视图移动后的引用、位置与导出物 |
 | 隔离试改 | [当前范围](verification/variable-preview.md)限已保存且干净的单配置零件。扩展到多配置和未保存内存副本前，验证换件、用户切换文档、占用和中途修改的冲突处理 |
 
@@ -41,8 +41,8 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 零件可先用 [`entity.counts`](verification/entity-counts.md) 查看每个实体的面数和边数。[多实体引用](../src/swcli/multibody_reference_contracts.py)当前限制 64 个成员，开发版[实体扫描](verification/assembly-motion.md#大件输入核验)允许源体和组件体各 2048 面，大件采用线性身份核验。[装配预检](verification/assembly-motion.md#装配预检)可独立读取选区数、重建状态、只读状态及顶层实例的源件与组件面数。[面分页](verification/entity-counts.md#面分页)已将单页访问量与完整枚举上限分开。开发版支持在只读、无配合的装配中[指定两个顶层实例](verification/assembly-pairs.md#指定两件扫描)。[当前姿态快照](verification/assembly-pairs.md#当前姿态快照)允许已有配合和干净可写文档，复制正常组件体进行虚拟扫描。快照已支持[保留普通组件和面选区](verification/assembly-pairs.md#保留普通选区)。已验证[多配置零件的活动配置引用](verification/assembly-pairs.md#多配置零件)。已通过公开 SDK 验证[非活动配置的实例几何](verification/assembly-pairs.md#按实例引用配置扫描)。已验证[同心与距离配合的快照](verification/assembly-pairs.md#同心与距离配合同时存在)和[装配级切除的诊断与拒绝](verification/assembly-motion.md#装配级切除对照)。已验证[加工后实例的坐标、复制、面身份和实际交叠](verification/assembly-motion.md#加工后实例的快照扫描)。[移动件加工、双件加工和非同轴局部交叠](verification/assembly-motion.md#移动件加工与双件加工)已通过公开 SDK 实测。[扫描分段计时与面分页对照](verification/assembly-motion.md#扫描核验开销)已覆盖 62/42 面和 1055/435 面装配，记录了工作集与部分原生身份调用数。[直接读取原生面对象](verification/assembly-motion.md#大面扫描的原生对象读取)已在两组装配验证。已完成[64/65、128/129、463/762 面装配实测](verification/assembly-motion.md#面数边界实测)。公开 SDK 已验证[放样阵列件](verification/assembly-motion.md#放样阵列与台阶件)、[三组件大件快照](verification/assembly-pairs.md#三组件大件快照)和[2048 面通过、2049 面拒绝](verification/assembly-motion.md#2048-面上限与超限拒绝)。已核对[双件同时达到上限](verification/assembly-motion.md#两个-2048-面实例)和[仅装配实例超限](verification/assembly-motion.md#仅装配实例超限)。[批量最近点](verification/mixed-contours.md#限定候选面和读取外法向)已按面复用曲面与朝向。已用 2048 面件验证[分页最近点](verification/entity-counts.md#分页最近点实测)，调用方可汇总所有页面的逐点最小值。[SDK 自动汇总](verification/entity-counts.md#sdk-汇总实测)已覆盖跨实体、六孔支架和 129 面平面与圆柱面混合件。开发版支持[精简分页回执](verification/entity-counts.md#仅返回采样与匹配位置)，只需最近点时可省去面描述。
 
-- [同心配合](verification/concentric-alignment.md)可读取同源两实例的对齐方向，反向写入仍未开放。下一步验证更多配合驱动的机构运动，区分真实求解和临时实体扫描。
-- 将[干涉面](verification/assembly-motion.md)追溯到源模型，区分同源实例、配置与两侧初相位。SDK [接触区间](verification/contact-intervals.md)可标出已采样点和未检查的角宽，参数搜索由调用方决定。离散姿态无交叠不能证明区间内连续无碰撞。
+- [反向同心写入](verification/concentric-alignment.md)已通过同源两实例重开验证。[距离配合与同心导向](verification/mechanism-130.md)已按四个位置核对原生求解结果，独立重开核对最终姿态。
+- [干涉面追溯](verification/tracefaces.md)按实例、配置和原生几何点核对源面及特征。保留多解和未匹配。SDK [接触区间](verification/contact-intervals.md)可标出已采样点和未检查的角宽，参数搜索由调用方决定。离散姿态无交叠不能证明区间内连续无碰撞。
 - 开发版已支持[边分页、局部测量和碎面诊断](verification/edge-pages.md)、[逐面显示网格与遗漏报告](verification/surface-tessellation.md)、[分区 STL 双向偏差示例](verification/stl-deviation.md)。用已知偏移和漏配作对照，保留[双向采样](verification/mesh-sample-errors.md)的离散误差边界。
 
 ## 使用体验

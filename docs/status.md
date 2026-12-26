@@ -2,6 +2,12 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 多特征编辑与配合求解 · 开发中
+
+[多种子阵列](verification/radial-pattern.md)、[特征压缩、解除及删除](verification/feature-lifecycle.md)、[三维曲线与双引导线](verification/equation-curve-130.md)已取得 Windows 公开 SDK 保存和独立重开证据。单段曲线的首次写入脚本误读保存后字段，只对原保存件补证，保留原退出码。
+
+[反向同心](verification/concentric-alignment.md)、[同心导向的距离驱动](verification/mechanism-130.md)和[干涉面追溯](verification/tracefaces.md)均已通过双实例 SDK 专项。距离驱动验证了四个位置与末态重开。干涉追溯在各零件上复核逐面采样点，保留未知及歧义。实测由 SDK 调用，不代表 CLI、MCP 或任意配合机构已在原生环境中运行。
+
 ## 基准面 · 开发中
 
 [基准面列表、偏置、中面和翻转](verification/datum-planes.md)已接入操作清单和三种调用入口。私有宿主验证过定义、方向和引用，公开 SDK 待按同一零件独立重开。写入仅允许更新戳与租约匹配的活动零件。
