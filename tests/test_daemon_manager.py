@@ -270,6 +270,41 @@ class DaemonManagerTests(unittest.TestCase):
             self.assertTrue(self.manager.start(visible=True)["success"])
         broker.assert_called_once_with(endpoint="127.0.0.1:18495", startup_timeout_seconds=120.0, visible=True, attach_existing=False)
 
+    def test_restart_in_client_job_uses_resident_task_after_shutdown(self):
+        from swcli.daemon.main import restart_daemon
+        launched = {"success": True, "result": {"health": ready(shared=True)["result"]}}
+        with mock.patch("sys.platform", "win32"), \
+                mock.patch("swcli.windows_client_startup.in_client_job", return_value=True), \
+                mock.patch("swcli.windows_client_startup.start_resident_daemon", return_value=launched) as broker, \
+                mock.patch("swcli.daemon.main.start_daemon") as native, \
+                mock.patch("swcli.daemon.main.call_daemon", side_effect=[response({"stopping": True}), offline()]) as rpc:
+            result = restart_daemon(endpoint="localhost:19495", visible=True, attach_existing=True,
+                                    tray="off", startup_timeout_seconds=30)
+        self.assertTrue(result["success"])
+        self.assertEqual([c.args[0] for c in rpc.call_args_list], ["daemon.shutdown", "daemon.health"])
+        broker.assert_called_once_with(endpoint="localhost:19495", visible=True, attach_existing=True,
+                                       tray="off", startup_timeout_seconds=30)
+        native.assert_not_called()
+
+    def test_restart_job_probe_failure_does_not_stop_existing_service(self):
+        from swcli.daemon.main import restart_daemon
+        with mock.patch("sys.platform", "win32"), \
+                mock.patch("swcli.windows_client_startup.in_client_job", side_effect=OSError("job unavailable")), \
+                mock.patch("swcli.daemon.main.call_daemon") as rpc:
+            result = restart_daemon()
+        self.assertEqual(result["error"]["message"], "job unavailable")
+        rpc.assert_not_called()
+
+    def test_delegated_restart_does_not_invoke_client_scheduler(self):
+        from swcli.daemon.main import restart_daemon
+        with mock.patch("sys.platform", "win32"), mock.patch.dict(os.environ, {"SWCLI_DAEMON_UTILS_ACTIVE": "1"}), \
+                mock.patch("swcli.windows_client_startup.in_client_job") as job, \
+                mock.patch("swcli.daemon.main.start_daemon", return_value={"success": True}) as native, \
+                mock.patch("swcli.daemon.main.call_daemon", side_effect=offline()):
+            self.assertTrue(restart_daemon()["success"])
+        native.assert_called_once()
+        job.assert_not_called()
+
     def test_external_timeout_is_unknown_and_not_retried(self):
         with tempfile.TemporaryDirectory() as directory:
             launcher=Path(directory)/"launcher"; launcher.touch(); launcher.chmod(0o700)

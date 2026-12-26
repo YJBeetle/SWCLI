@@ -502,6 +502,12 @@ def restart_daemon(
     if failure is not None:
         return failure
 
+    from ..daemon_manager import _windows_starter
+    try:
+        start = _windows_starter()
+    except Exception as exc:
+        return _failure(type(exc).__name__, str(exc))
+
     try:
         stopped = call_daemon(
             "daemon.shutdown",
@@ -543,7 +549,7 @@ def restart_daemon(
                 "daemon endpoint remained reachable after shutdown",
             )
 
-    return start_daemon(
+    return start(
         endpoint=endpoint,
         visible=visible,
         startup_timeout_seconds=startup_timeout_seconds,

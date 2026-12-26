@@ -28,6 +28,26 @@ def failure(code, message, **extra):
     return {"success": False, "error": {"code": code, "message": message}, **extra}
 
 
+def _windows_starter():
+    """Select the resident launch path before restart stops the existing host."""
+    from .daemon.main import _attach_conflict, start_daemon
+    from .windows_client_startup import in_client_job, start_resident_daemon
+
+    if os.environ.get(DELEGATED_ENV) == "1" or not in_client_job():
+        return start_daemon
+
+    def start_in_job(*, attach_existing, **options):
+        result = start_resident_daemon(attach_existing=attach_existing, **options)
+        if result.get("success"):
+            conflict = _attach_conflict(result.get("result", {}).get("health") or {}, attach_existing)
+            if conflict:
+                result.pop("result", None)
+                result.update(conflict)
+        return result
+
+    return start_in_job
+
+
 class DaemonManager:
     def __init__(self, *, endpoint=None, host_launcher=None, connect_timeout_seconds=3):
         self.endpoint = endpoint or os.environ.get("SWCLI_ENDPOINT", DEFAULT_ENDPOINT)
@@ -73,7 +93,7 @@ class DaemonManager:
             )}
 
     def start(self, *, visible=False, attach_existing=False, startup_timeout_seconds=120, tray="auto"):
-        from .daemon.main import _attach_conflict, is_local_daemon_unreachable_error, is_local_endpoint, start_daemon
+        from .daemon.main import _attach_conflict, is_local_daemon_unreachable_error, is_local_endpoint
         from .windows_tray import validate_mode
         validate_mode(tray)
         tray_options = {"tray": tray} if tray != "auto" else {}
@@ -111,21 +131,9 @@ class DaemonManager:
             return result
         if sys.platform != "win32":
             return failure("HostLauncherRequired", "Configure SWCLI_DAEMON_UTILS with the host's absolute daemon utilities script; the client Python is not the daemon runtime")
-        if delegated:
-            return start_daemon(endpoint=self.endpoint, startup_timeout_seconds=startup_timeout_seconds,
-                                visible=visible, attach_existing=attach_existing, **tray_options)
-        from .windows_client_startup import in_client_job, start_resident_daemon
-        if in_client_job():
-            result = start_resident_daemon(endpoint=self.endpoint, startup_timeout_seconds=startup_timeout_seconds,
-                                           visible=visible, attach_existing=attach_existing, **tray_options)
-            if result.get("success"):
-                conflict = _attach_conflict(result.get("result", {}).get("health") or {}, attach_existing)
-                if conflict:
-                    result.pop("result", None)
-                    result.update(conflict)
-            return result
-        return start_daemon(endpoint=self.endpoint, startup_timeout_seconds=startup_timeout_seconds,
-                            visible=visible, attach_existing=attach_existing, **tray_options)
+        start = _windows_starter()
+        return start(endpoint=self.endpoint, startup_timeout_seconds=startup_timeout_seconds,
+                     visible=visible, attach_existing=attach_existing, **tray_options)
 
     def forward_host_command(self, args):
         """Delegate host-only CLI commands after Python has parsed all options.

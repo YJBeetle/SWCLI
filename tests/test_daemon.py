@@ -1138,6 +1138,7 @@ class DaemonProtocolTests(unittest.TestCase):
         error._swcli_transport_phase = "connect"
         return error
 
+    @mock.patch("swcli.windows_client_startup.in_client_job", lambda: False)
     @mock.patch("swcli.daemon.main.sys.platform", "win32")
     @mock.patch("swcli.daemon.main.start_daemon")
     @mock.patch("swcli.daemon.main.call_daemon")
@@ -1166,6 +1167,7 @@ class DaemonProtocolTests(unittest.TestCase):
             attach_existing=True,
         )
 
+    @mock.patch("swcli.windows_client_startup.in_client_job", lambda: False)
     @mock.patch("swcli.daemon.main.sys.platform", "win32")
     @mock.patch("swcli.daemon.main.start_daemon")
     @mock.patch("swcli.daemon.main.call_daemon")
