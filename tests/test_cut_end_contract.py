@@ -155,7 +155,8 @@ class CutEndContractTests(unittest.TestCase):
         for name, method in ((EDIT, client.feature.set_cut_end), (VERIFY, client.feature.verify_cut_end)):
             params = parameters(name)
             signature = inspect.signature(method)
-            self.assertEqual(set(signature.parameters), {*params, *CONTEXT, "request_id"})
+            self.assertEqual(set(signature.parameters), {*params, *CONTEXT, "request_id", "end_condition",
+                                                         "references", "expected_offset_mm"})
             for key in (*params, *CONTEXT):
                 self.assertIs(signature.parameters[key].kind, inspect.Parameter.KEYWORD_ONLY)
                 self.assertIs(signature.parameters[key].default, inspect.Parameter.empty)
@@ -184,3 +185,55 @@ class CutEndContractTests(unittest.TestCase):
             with self.subTest(key=key), patch("swcli.sdk.client.call_daemon", return_value=wire(row)):
                 with self.assertRaises(ProtocolError):
                     client.feature.verify_cut_end(**parameters(VERIFY), **CONTEXT, request_id="cut-request")
+
+
+class CutEndModesTests(unittest.TestCase):
+    def test_modes_forwarded_and_bound_to_reply(self):
+        for action in (EDIT, VERIFY):
+            params = dict(parameters(action, 0), end_condition="up-to-face")
+            row = dict(success(action, 0), end_condition="up-to-face", native_end_condition=4)
+            self.check_transport(action, params, row)
+            self.reject_reply(action, params, success(action, 0))
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(action, dict(row, native_end_condition=5))
+        params = dict(parameters(EDIT), expected_offset_mm=1.25, references=REFS)
+        row = dict(success(EDIT), previous_offset_mm=1.25,
+                   previous_end_condition="offset-from-face", before_geometry=geometry(1.25))
+        self.check_transport(EDIT, params, row)
+        self.reject_reply(EDIT, params, success(EDIT))
+        self.reject_reply(EDIT, params, dict(row, previous_offset_mm=1, before_geometry=geometry(1)))
+        self.reject_reply(EDIT, params, dict(row, references=dict(REFS, face="bmV3")))
+        self.reject_reply(EDIT, parameters(EDIT), row)
+        for bad in (dict(previous_end_condition="through-all"), dict(before_geometry=geometry(0)),
+                    dict(previous_offset_mm=2, before_geometry=geometry(2))):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(EDIT, dict(row, **bad))
+
+    def check_transport(self, action, params, row):
+        client = Client(session_id="cut-test")
+        method = client.feature.set_cut_end if action == EDIT else client.feature.verify_cut_end
+        with patch("swcli.sdk.client.call_daemon", return_value=wire(row)) as sdk:
+            self.assertEqual(method(**params, **CONTEXT, request_id="cut-request").require_result(), row)
+        with patch("swcli.mcp.call_daemon", return_value=wire(row)) as mcp:
+            args = dict(operation=action, parameters=params, request_id="cut-request", **CONTEXT)
+            self.assertEqual(DaemonBridge(session_id="cut-test").call("execute", args), wire(row))
+        for transport in (sdk, mcp):
+            self.assertEqual(transport.call_args.args, (action, params))
+
+    def reject_reply(self, action, params, row):
+        client = Client(session_id="cut-test")
+        method = client.feature.set_cut_end if action == EDIT else client.feature.verify_cut_end
+        with patch("swcli.sdk.client.call_daemon", return_value=wire(row)), self.assertRaises(ProtocolError):
+            method(**params, **CONTEXT, request_id="cut-request")
+
+    def test_invalid_pairs(self):
+        for action in (EDIT, VERIFY):
+            bad = dict(parameters(action), end_condition="up-to-face")
+            self.assertFalse(Draft202012Validator(OPERATION_CATALOG[action].parameters).is_valid(bad))
+            with self.assertRaises(ValueError):
+                validate_operation_request(action, bad, **CONTEXT)
+        for change in (dict(references=REFS), dict(expected_offset_mm=1),
+                       dict(references=REFS, expected_offset_mm=2.000001),
+                       dict(references=REFS, expected_offset_mm=1, offset_mm=0, end_condition="up-to-face")):
+            with self.assertRaises(ValueError):
+                validate_operation_request(EDIT, dict(parameters(EDIT), **change), **CONTEXT)

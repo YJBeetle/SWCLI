@@ -22,7 +22,7 @@ def _path(path):
 
 
 def _offset(offset_mm):
-    require(type(offset_mm) in (int, float) and offset_mm in (0, 2), "fixture offset must be 0 or 2 mm")
+    require(type(offset_mm) in (int, float) and offset_mm in (0, 1.25, 2), "fixture offset must be 0, 1.25 or 2 mm")
     return offset_mm
 
 
@@ -121,7 +121,7 @@ def _saved(result):
             "SOLIDWORKS save failed")
 
 
-def writer(client: Client, path, offset_mm) -> dict:
+def writer(client: Client, path, offset_mm, *, end_condition=None) -> dict:
     """Build a fresh part, reopen it writable and save the requested end condition."""
     path, offset = _path(path), _offset(offset_mm)
     require(path.parent.is_dir() and not path.exists() and not path.is_symlink(), "fresh output required")
@@ -152,7 +152,10 @@ def writer(client: Client, path, offset_mm) -> dict:
     document = _open(client, path, read_only=False)
     context = _lease(client, document)
     ids = _target_ids(client, context, path, 0)
-    edited = _result(client.feature.set_cut_end(**ids, offset_mm=offset, **context))
+    options = {} if end_condition is None else dict(end_condition=end_condition)
+    edited = _result(client.feature.set_cut_end(**ids, offset_mm=offset, **options, **context))
+    if end_condition is not None:
+        require(edited["end_condition"] == end_condition, "unexpected native cut end")
     _geometry(edited, offset)
     references = _references(edited["references"])
     _advance(context, edited["document"], path=path)
@@ -164,7 +167,7 @@ def writer(client: Client, path, offset_mm) -> dict:
     require(after["type"] == 1 and Path(after["path"]) == path and after["modified"] is False
             and type(after["update_stamp"]) is int, "unexpected part state after save")
     context["expected_update_stamp"] = after["update_stamp"]
-    return dict(sha256=_close(client, context, path), offset_mm=offset, references=references)
+    return dict(sha256=_close(client, context, path), offset_mm=offset, references=references, **options)
 
 
 def reader(client: Client, path, receipt) -> dict:
@@ -181,12 +184,13 @@ def _read(client, path, receipt, *, thickness):
     document = _open(client, path, read_only=True)
     context = _lease(client, document)
     ids = _target_ids(client, context, path, offset, thickness=thickness)
+    options = {k: receipt[k] for k in ("end_condition",) if k in receipt}
     verified = _result(client.feature.verify_cut_end(**ids, expected_offset_mm=offset,
-                                                    references=references, **context))
+                                                    references=references, **context, **options))
     _geometry(verified, offset, thickness=thickness)
     _advance(context, verified["document"], path=path, clean=True)
     require(_close(client, context, path) == expected_digest, "reader changed the saved bytes")
-    return dict(sha256=expected_digest, offset_mm=offset, references=references)
+    return dict(sha256=expected_digest, offset_mm=offset, references=references, **options)
 
 
 def grow(client: Client, path, receipt) -> dict:

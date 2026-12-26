@@ -1,4 +1,4 @@
-"""Public contract for changing a through cut to a native offset from a face."""
+"""Public contract for changing circular cuts to a native face or face offset."""
 import base64
 import math
 import re
@@ -7,7 +7,11 @@ EDIT = "feature.set-cut-end"
 VERIFY = "feature.verify-cut-end"
 OPERATIONS = (EDIT, VERIFY)
 THROUGH_ALL = 1
+UP_TO_SURFACE = 4
 OFFSET_FROM_SURFACE = 5
+DEFAULT_END = "offset-from-face"
+ENDS = {DEFAULT_END: OFFSET_FROM_SURFACE, "up-to-face": UP_TO_SURFACE}
+END_SCHEMA = dict(type="string", enum=list(ENDS))
 FACE_REFERENCE = 3
 LENGTH_EPS_MM = 1e-5
 MUTATION_KEYS = ("selection_access_attempted", "setter_attempted", "commit_attempted",
@@ -59,16 +63,37 @@ def validate_parameters(name, params):
     if (not re.fullmatch("f-[a-z0-9]{6}", params["feature_id"])
             or not re.fullmatch("e-[a-z0-9]{6}", params["face_id"])):
         raise ValueError("current cut feature and face IDs required")
+    mode = params.get("end_condition", DEFAULT_END)
+    offset = check_offset(params["expected_offset_mm" if name == VERIFY else "offset_mm"])
+    if mode not in ENDS or (mode == "up-to-face" and offset):
+        raise ValueError("up-to-face requires zero offset")
     if name == VERIFY:
         decode_references(params["references"])
-        return check_offset(params["expected_offset_mm"])
-    return check_offset(params["offset_mm"])
+    elif "references" in params or "expected_offset_mm" in params:
+        if not {"references", "expected_offset_mm"} <= params.keys():
+            raise ValueError("editing a saved offset requires original references and expected offset")
+        decode_references(params["references"])
+        old = check_offset(params["expected_offset_mm"])
+        if mode != DEFAULT_END or abs(old - offset) <= LENGTH_EPS_MM:
+            raise ValueError("re-edit requires a different offset-from-face distance")
+    return offset
+
+
+def conditions(name):
+    key = "expected_offset_mm" if name == VERIFY else "offset_mm"
+    checks = [{"if": {"required": ["end_condition"], "properties": {"end_condition": {"const": "up-to-face"}}},
+               "then": {"properties": {key: {"const": 0}}}}]
+    if name == EDIT:
+        checks.append({"dependentRequired": {"references": ["expected_offset_mm"], "expected_offset_mm": ["references"]},
+                       "if": {"required": ["references"]},
+                       "then": {"properties": {"end_condition": {"const": DEFAULT_END}}}})
+    return checks
 
 
 def result_fields(name):
     fields = dict(
         feature_id=FEATURE, face_id=FACE, offset_mm=OFFSET, references=REFERENCES,
-        end_condition=dict(const="offset-from-face"), native_end_condition=dict(const=OFFSET_FROM_SURFACE),
+        end_condition=END_SCHEMA, native_end_condition=dict(type="integer", enum=list(ENDS.values())),
         reference_type=dict(const=FACE_REFERENCE), geometry=GEOMETRY,
         initial_update_stamp=dict(type="integer", minimum=0), final_update_stamp=dict(type="integer", minimum=0),
         identity_verified=dict(type="boolean"), selection_released=dict(type="boolean"),
@@ -77,8 +102,11 @@ def result_fields(name):
     )
     if name == EDIT:
         fields.update(before_geometry=GEOMETRY, rebuilt=dict(type="boolean"),
-                      previous_end_condition=dict(const="through-all"))
-    return fields, (*fields, "document", "session_id")
+                      previous_end_condition=dict(type="string", enum=["through-all", DEFAULT_END]))
+    required = (*fields, "document", "session_id")
+    if name == EDIT:
+        fields["previous_offset_mm"] = OFFSET
+    return fields, required
 
 
 def _check_geometry(geometry, offset):
@@ -123,10 +151,19 @@ def validate_result(name, result):
         raise ValueError("incomplete cut end verification")
     decode_references(result["references"])
     offset = check_offset(result["offset_mm"])
+    if (type(result["native_end_condition"]) is not int
+            or result["native_end_condition"] != ENDS[result["end_condition"]]
+            or (result["end_condition"] == "up-to-face" and offset)):
+        raise ValueError("inconsistent native cut end condition")
     _check_geometry(result["geometry"], offset)
     if writing:
         before, after = result["before_geometry"], result["geometry"]
-        _check_geometry(before, 0)
+        old = check_offset(result.get("previous_offset_mm", 0))
+        if ((result["previous_end_condition"] == DEFAULT_END) != ("previous_offset_mm" in result)
+                or ("previous_offset_mm" in result and
+                    (result["end_condition"] != DEFAULT_END or abs(old - offset) <= LENGTH_EPS_MM))):
+            raise ValueError("inconsistent previous cut end")
+        _check_geometry(before, old)
         if (math.dist(before["center_mm"], after["center_mm"]) > LENGTH_EPS_MM
                 or any(abs(before[k] - after[k]) > LENGTH_EPS_MM
                        for k in ("width_mm", "height_mm", "thickness_mm", "radius_mm"))):
@@ -160,9 +197,13 @@ def validate_reply(name, response, request):
     expected = dict(feature_id=params["feature_id"], face_id=params["face_id"],
                     initial_update_stamp=request["expected_update_stamp"], session_id=request["session_id"],
                     offset_mm=params["offset_mm" if name == EDIT else "expected_offset_mm"])
+    expected["end_condition"] = params.get("end_condition", DEFAULT_END)
+    if name == EDIT and result["ok"]:
+        if result.get("previous_offset_mm") != params.get("expected_offset_mm"):
+            raise ValueError("previous cut offset mismatch")
     if any(result.get(k, v) != v for k, v in expected.items()):
         raise ValueError("cut end operation arguments or session mismatch")
     if "document" in result and result["document"].get("document_id") != request["document_id"]:
         raise ValueError("cut end document mismatch")
-    if result["ok"] and name == VERIFY and result["references"] != params["references"]:
+    if result["ok"] and "references" in params and result["references"] != params["references"]:
         raise ValueError("cut or face reference mismatch")

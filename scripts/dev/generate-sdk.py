@@ -169,6 +169,9 @@ def render():
         }
         contracts[name] = (models.exported(spec.parameters, stem + "Parameters"),
                            models.exported(spec.result, stem + "Result"))
+    # The re-edit request now shares the original cut receipt references.
+    models.exported(OPERATION_CATALOG["feature.set-cut-end"].result["properties"]["references"],
+                    "FeatureSetCutEndResultReferences")
     # Both fillet operations now share the seven-field reference type.
     models.exported(OPERATION_CATALOG["feature.fillet"].result["properties"]["references"],
                     "FeatureFilletResultReferences")

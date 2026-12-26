@@ -1548,22 +1548,30 @@ class FeatureOperations:
         return cast("Response[models.FeatureSetFilletRadiusResult]", self._client._execute('feature.set-fillet-radius', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def set_cut_end(self, *, feature_id: str, face_id: str, offset_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetCutEndResult]:
+    def set_cut_end(self, *, feature_id: str, face_id: str, offset_mm: float, end_condition: Union[Literal['offset-from-face', 'up-to-face'], Unset] = UNSET, expected_offset_mm: Union[float, Unset] = UNSET, references: Union[models.FeatureSetCutEndParametersReferences, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetCutEndResult]:
         """feature.set-cut-end; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['feature_id'] = feature_id
         parameters['face_id'] = face_id
         parameters['offset_mm'] = offset_mm
+        if end_condition is not UNSET:
+            parameters['end_condition'] = end_condition
+        if expected_offset_mm is not UNSET:
+            parameters['expected_offset_mm'] = expected_offset_mm
+        if references is not UNSET:
+            parameters['references'] = references
         return cast("Response[models.FeatureSetCutEndResult]", self._client._execute('feature.set-cut-end', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def verify_cut_end(self, *, feature_id: str, face_id: str, expected_offset_mm: float, references: models.FeatureSetCutEndResultReferences, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureVerifyCutEndResult]:
+    def verify_cut_end(self, *, feature_id: str, face_id: str, expected_offset_mm: float, references: models.FeatureSetCutEndParametersReferences, end_condition: Union[Literal['offset-from-face', 'up-to-face'], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureVerifyCutEndResult]:
         """feature.verify-cut-end; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['feature_id'] = feature_id
         parameters['face_id'] = face_id
         parameters['expected_offset_mm'] = expected_offset_mm
         parameters['references'] = references
+        if end_condition is not UNSET:
+            parameters['end_condition'] = end_condition
         return cast("Response[models.FeatureVerifyCutEndResult]", self._client._execute('feature.verify-cut-end', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

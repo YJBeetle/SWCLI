@@ -43,7 +43,9 @@ def execute(context, values, with_document):
                 raise DocumentUpdateConflict("active part or update stamp changed")
 
         apply(context.app, entry.document, feature, binding, offset=offset,
-              references=values.get("references"), result=result, check_target=check_target)
+              references=values.get("references"), result=result, check_target=check_target,
+              mode=values.get("end_condition", contract.DEFAULT_END),
+              previous=values.get("expected_offset_mm") if context.operation == contract.EDIT else None)
     except Exception as exc:
         fail(exc)
 

@@ -1264,7 +1264,12 @@ def build_parser() -> argparse.ArgumentParser:
         cut_end = feature_commands.add_parser(name, help=description, description=description)
         cut_end.add_argument("feature_id")
         cut_end.add_argument("--face-id", required=True, help="current +Z back face ID")
+        cut_end.add_argument("--end-condition", choices=("offset-from-face", "up-to-face"),
+                             help="default offset-from-face; up-to-face requires a zero offset")
         if name == "set-cut-end":
+            cut_end.add_argument("--expected-offset-mm", type=_cut_end_offset,
+                                 help="old distance when editing a saved offset with --references")
+            cut_end.add_argument("--references", type=_cut_end_references, help="original cut and face for re-edit")
             cut_end.add_argument("--offset-mm", type=_cut_end_offset, required=True,
                                  help="0 ends on the face; positive values offset inward from the +Z back face")
         else:
@@ -2540,8 +2545,13 @@ def _typed_operation(
         )
     if args.command == "feature" and args.feature_command in ("set-cut-end", "verify-cut-end"):
         parameters = {"feature_id": args.feature_id, "face_id": args.face_id}
+        if args.end_condition is not None:
+            parameters["end_condition"] = args.end_condition
         if args.feature_command == "set-cut-end":
             parameters["offset_mm"] = args.offset_mm
+            for key in ("expected_offset_mm", "references"):
+                if getattr(args, key) is not None:
+                    parameters[key] = getattr(args, key)
         else:
             parameters.update(expected_offset_mm=args.expected_offset_mm, references=args.references)
         return ("feature." + args.feature_command, parameters, args.as_json,
@@ -3453,6 +3463,8 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             print("Moved in memory. Verify the result before saving.")
     if payload["ok"] and payload["action"] in ("feature.set-cut-end", "feature.verify-cut-end"):
         print("Update stamp:", payload["document"]["update_stamp"])
+        if "end_condition" in payload:
+            print("End condition:", payload["end_condition"])
         print("Offset (mm):", payload["offset_mm"])
         print("Depth (mm):", payload["geometry"]["depth_mm"])
         print("References:", json.dumps(payload["references"], separators=(",", ":"), sort_keys=True))

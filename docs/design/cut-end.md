@@ -7,7 +7,7 @@
 - Windows SOLIDWORKS 2025 SP5。活动零件已保存、未修改，单配置、单实体、无方程或设计表、无活动编辑或选择。写入需要可写，核验允许只读。两者都要求同一会话的文档、更新戳和租约。
 - 支持前视面上的居中矩形向 +Z 单向盲拉伸，随后是同一基准面上独立单圆草图的贯穿切除。该切除须为最后的实体特征。依靠完整特征树、定义、轮廓、原生身份和实体边界共同核对。不能套用于任意外来模型、斜孔或多实体。
 - 通过 `feature.list` 和面枚举取得当前切除及背面标识。选择 +Z 端的平面，不能用名称、上次的面 ID 或单独的法向代替身份核对。偏移量用毫米，取 0 或大于 0.00001，剩余孔深须大于 0.00001。
-- 修改前必须是贯穿全部。已改成偏移终止的切除再次提交会被拒绝。`feature.set-depth` 的盲切规则不变。
+- 首次修改前必须是贯穿全部。修改已有偏移需要原始引用和预期旧值。`feature.set-depth` 的盲切规则不变。
 
 ## 调用顺序
 
@@ -24,9 +24,15 @@ swcli --session "$NEW_SESSION" feature verify-cut-end "$NEW_CUT" --face-id "$NEW
 
 Python SDK 对应 `client.feature.set_cut_end` 和 `client.feature.verify_cut_end`。MCP 可通过 `execute` 使用同名点号操作。参见[两阶段 SDK 例程](../../scripts/ci/verify_cut_end_sdk.py)。
 
-`offset_mm` 为相对背面的距离，`geometry.depth_mm` 才是核对实体后得到的孔深。原生[终止条件](https://help.solidworks.com/2025/English/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swEndConditions_e.html)取 5，偏移用 [SetDepth](https://help.solidworks.com/2025/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IExtrudeFeatureData2~SetDepth.html) 写入。必须从新定义读回类型 3 的同一张面。试验中条件 10 在提交后未返回可验证的面引用，未开放。
+`offset_mm` 为相对背面的距离，`geometry.depth_mm` 才是核对实体后得到的孔深。默认原生[终止条件](https://help.solidworks.com/2025/English/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swEndConditions_e.html)取 5，偏移用 [SetDepth](https://help.solidworks.com/2025/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IExtrudeFeatureData2~SetDepth.html) 写入。必须从新定义读回类型 3 的同一张面。试验中条件 10 在提交后未返回可验证的面引用，未开放。
 
 写入只提交一次，核对定义、重建、选择、实体和文档状态，不自动保存。显式核验使用临时选择访问，可能改变更新戳，即便只读打开也要采用最终更新戳并重新取得面 ID。出错先读 `mutation`、`cleanup_errors` 和最新文档状态，可能已有变化时不要重放写入。
+
+## 新增终止条件和二次编辑（待现场验证）
+
+- 直接终止于面时，写入传 `--end-condition up-to-face --offset-mm 0`，核验传 `--end-condition up-to-face --expected-offset-mm 0` 和原始引用。请求原生条件 4，省略深度写入。暂存定义和重建后重新取得的定义均须返回条件 4、零距离及同一目标面。若宿主改写条件或丢失引用则拒绝。原有零偏移依然使用条件 5。
+- 要把已保存的偏移从 2 mm 改到 1.25 mm，重新取得当前标识、租约和更新戳，调用 `feature set-cut-end` 时加 `--offset-mm 1.25 --expected-offset-mm 2 --references "$REFS"`。这两个保护参数必须同时提供。新旧偏移量之差必须大于 0.00001 mm。对已有偏移仅修改深度，保留目标面。写前核对原切除、原背面、旧定义及旧孔深，写后从新定义复核面引用，再核验孔深、体积和面积。成功回执含 `previous_offset_mm`，需要持久化时再单独保存。
+- [SDK 脚本](../../scripts/ci/verify_cutend_130.py) 每阶段在独立空宿主运行。按 `write`、`read` 传递 `offset.SLDPRT` 和 `offset.json`。直接终止于面用 `write-face`、`read-face` 传递 `face.SLDPRT` 和 `face.json`。只读重开时比对摘要和原始持久引用。下表仅覆盖原默认模式。
 
 ## 公开 SDK 原生验证
 

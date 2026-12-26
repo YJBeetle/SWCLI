@@ -103,6 +103,29 @@ class CutEndAccessTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     host._definition(app, self.doc, self.data, self.face, through=False, offset=2)
 
+    def test_saved_offset_only_sets_depth(self):
+        self.cut.ModifyDefinition.return_value = True
+        with patch.object(host, "_definition") as check:
+            host._commit(None, self.doc, self.cut, self.data, self.face, 1.25, self.result, Mock(), reedit=True)
+        self.data.SetEndCondition.assert_not_called()
+        self.data.SetEndConditionReference.assert_not_called()
+        self.data.SetDepth.assert_called_once_with(True, .00125)
+        check.assert_called_once_with(None, self.doc, self.data, self.face, through=False,
+                                      offset=1.25, mode="offset-from-face")
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_face_mode_does_not_set_depth_or_accept_zero_offset_definition(self):
+        self.data.GetEndCondition.return_value = 5
+        self.data.GetDepth.return_value = 0.0
+        with patch.object(host, "_selection_scope", return_value=dict(
+                affected_scope="all-rollback-solids", auto_select=False)):
+            with self.assertRaisesRegex(RuntimeError, "native end condition"):
+                host._commit(None, self.doc, self.cut, self.data, self.face, 0, self.result, Mock(), mode="up-to-face")
+        self.data.SetEndCondition.assert_called_once_with(True, 4)
+        self.data.SetEndConditionReference.assert_called_once_with(True, self.face)
+        self.data.SetDepth.assert_not_called()
+        self.cut.ModifyDefinition.assert_not_called()
+
     def test_foreign_selection_never_cleared(self):
         app = SimpleNamespace(IsSame=lambda a, b: int(a is b))
         selection = Mock()

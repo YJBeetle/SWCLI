@@ -55,7 +55,7 @@ def _ready(app, document, cut, *, writing):
     return state
 
 
-def _stock(app, document, cut, *, through, offset):
+def _stock(app, document, cut, *, through, offset, mode=contract.DEFAULT_END):
     entries = [(f, _types(f)[1]) for f in _list_features(app, document)]
     _require(tuple(kind for _, kind in entries) == _TEMPLATE + ("ProfileFeature", "Extrusion", "ProfileFeature", "Cut"),
              "expected a single rectangular extrusion and a final circular cut", "UnsupportedCutEndScope")
@@ -75,7 +75,7 @@ def _stock(app, document, cut, *, through, offset):
                  "unsupported extrusion options")
     _require(base["merge"] and not base["reverse_direction"] and base["end_condition"] == 0
              and end["reverse_direction"] and not end["feature_scope"], "unsupported stock or cut direction")
-    _require(end["end_condition"] == (contract.THROUGH_ALL if through else contract.OFFSET_FROM_SURFACE)
+    _require(end["end_condition"] == (contract.THROUGH_ALL if through else contract.ENDS[mode])
              and abs(end["depth_mm"] - (0 if through else offset)) < 1e-8, "unexpected cut termination or offset")
     _require(base["depth_mm"] - offset > contract.LENGTH_EPS_MM,
              "offset must leave a positive resolved cut depth", "InvalidCutEndOffset")
@@ -103,14 +103,14 @@ def _get_reference(data):
     return _integer(kind.value, "end condition reference type"), face
 
 
-def _definition(app, document, data, face, *, through, offset):
+def _definition(app, document, data, face, *, through, offset, mode=contract.DEFAULT_END):
     scope = _selection_scope(app, document, data, "cut-extrude")
     _require(scope["affected_scope"] == "all-rollback-solids" and scope["auto_select"] is False,
              "cut body scope changed")
     end = _integer(_call("GetEndCondition", lambda: data.GetEndCondition(True)), "end condition")
     distance = _call("GetDepth", lambda: data.GetDepth(True))
     _require(type(distance) in (float, int) and math.isfinite(distance)
-             and end == (contract.THROUGH_ALL if through else contract.OFFSET_FROM_SURFACE)
+             and end == (contract.THROUGH_ALL if through else contract.ENDS[mode])
              and abs(distance * 1000 - (0 if through else offset)) < 1e-8
              and _call("GetReverseOffset", lambda: data.GetReverseOffset(True)) is False
              and _call("GetTranslateSurface", lambda: data.GetTranslateSurface(True)) is False,
@@ -161,19 +161,21 @@ def _clear_returned_cut(app, document, cut):
     _require(_selection_count(document) == 0, "could not clear the returned cut")
 
 
-def _commit(app, document, cut, data, face, offset, result, guard):
+def _commit(app, document, cut, data, face, offset, result, guard, *, mode=contract.DEFAULT_END, reedit=False):
     mutation = result["mutation"]
     guard()
     mutation["setter_attempted"] = True
-    _require(_call("SetEndCondition", lambda: data.SetEndCondition(True, contract.OFFSET_FROM_SURFACE)) is None,
-             "unexpected SetEndCondition result")
-    _require(_call("SetEndConditionReference", lambda: data.SetEndConditionReference(True, face)) is None,
-             "unexpected SetEndConditionReference result")
-    _require(_call("SetDepth", lambda: data.SetDepth(True, offset / 1000)) is None,
-             "unexpected SetDepth result")
+    if not reedit:
+        _require(_call("SetEndCondition", lambda: data.SetEndCondition(True, contract.ENDS[mode])) is None,
+                 "unexpected SetEndCondition result")
+        _require(_call("SetEndConditionReference", lambda: data.SetEndConditionReference(True, face)) is None,
+                 "unexpected SetEndConditionReference result")
+    if mode == contract.DEFAULT_END:
+        _require(_call("SetDepth", lambda: data.SetDepth(True, offset / 1000)) is None,
+                 "unexpected SetDepth result")
     _require(_call("SetChangeToConfigurations", lambda: data.SetChangeToConfigurations(1, _empty_variant())) is True,
              "current configuration could not be selected")
-    _definition(app, document, data, face, through=False, offset=offset)
+    _definition(app, document, data, face, through=False, offset=offset, mode=mode)
     guard()
     mutation["commit_attempted"] = True
     returned = _call("ModifyDefinition", lambda: cut.ModifyDefinition(data, document, _null_dispatch()))
@@ -181,7 +183,8 @@ def _commit(app, document, cut, data, face, offset, result, guard):
     _require(returned is True, "commit uncertain, do not retry", "CutEndCommitUncertain")
 
 
-def apply(app, document, cut, binding, *, offset, references, result, check_target):
+def apply(app, document, cut, binding, *, offset, references, result, check_target,
+          mode=contract.DEFAULT_END, previous=None):
     """One edit or one leased verification. The daemon owns the registry and lease."""
     writing = result["action"] == contract.EDIT
     initial = _ready(app, document, cut, writing=writing)
@@ -192,7 +195,10 @@ def apply(app, document, cut, binding, *, offset, references, result, check_targ
              "expected clean saved part at the supplied update stamp", "DocumentUpdateConflict")
     check_target(initial["update_stamp"])
     extension = read(document, "Extension")
-    if writing:
+    through = writing and previous is None
+    before_offset = (0 if through else previous) if writing else offset
+    before_mode = contract.DEFAULT_END if writing else mode
+    if through:
         raw = dict(cut=capture_verified_reference(app, extension, cut), face=binding.reference)
         references = {k: base64.b64encode(v).decode("ascii") for k, v in raw.items()}
     else:
@@ -219,20 +225,25 @@ def apply(app, document, cut, binding, *, offset, references, result, check_targ
         _same(app, read(face, "GetBody"), _single_body(document), "rollback solid")
         return face
 
-    stock, data = _stock(app, document, cut, through=writing, offset=offset)
+    stock, data = _stock(app, document, cut, through=through, offset=before_offset, mode=before_mode)
+    _require(stock[1]["depth_mm"] - offset > contract.LENGTH_EPS_MM,
+             "offset must leave a positive resolved cut depth", "InvalidCutEndOffset")
     _same(app, binding.body, _single_body(document), "bound solid")
-    geometry = observe_cut_geometry(app, document, targets(), offset_mm=0 if writing else offset)
+    geometry = observe_cut_geometry(app, document, targets(), offset_mm=before_offset)
     _check_profile(stock, geometry)
     guard(initial)
     rebuilt = initial
     if writing:
-        result.update(before_geometry=geometry, previous_end_condition="through-all")
+        result.update(before_geometry=geometry, previous_end_condition="through-all" if through else before_mode)
+        if not through:
+            result["previous_offset_mm"] = previous
         live = dict(initial, update_stamp=initial["update_stamp"] + 1)
         with _access(data, document, result, writing=True):
             guard(live)
             face = rollback_face()
-            _definition(app, document, data, face, through=True, offset=0)
-            _commit(app, document, cut, data, face, offset, result, lambda: guard(live))
+            _definition(app, document, data, face, through=through, offset=before_offset, mode=before_mode)
+            _commit(app, document, cut, data, face, offset, result, lambda: guard(live),
+                    mode=mode, reedit=not through)
 
         committed = _state(app, document)[0]
         _require(committed["update_stamp"] > live["update_stamp"] and committed["modified"],
@@ -246,7 +257,7 @@ def apply(app, document, cut, binding, *, offset, references, result, check_targ
         _require(rebuilt["update_stamp"] >= committed["update_stamp"]
                  and rebuilt == dict(committed, update_stamp=rebuilt["update_stamp"]),
                  "unexpected document state after rebuild", "DocumentUpdateConflict")
-        current, data = _stock(app, document, cut, through=False, offset=offset)
+        current, data = _stock(app, document, cut, through=False, offset=offset, mode=mode)
         _require(current == stock, "stock, parent references or absorbed profiles changed")
         guard(rebuilt)
 
@@ -254,7 +265,7 @@ def apply(app, document, cut, binding, *, offset, references, result, check_targ
     restored = dict(rebuilt, update_stamp=rebuilt["update_stamp"] + 2)
     with _access(data, document, result, writing=False):
         guard(inspecting)
-        _definition(app, document, data, rollback_face(), through=False, offset=offset)
+        _definition(app, document, data, rollback_face(), through=False, offset=offset, mode=mode)
         guard(inspecting)
     guard(restored)
     _healthy(document)
@@ -263,6 +274,6 @@ def apply(app, document, cut, binding, *, offset, references, result, check_targ
     if not writing:
         _require(final == geometry, "selection access changed the verified geometry")
     guard(restored)
-    result.update(ok=True, identity_verified=True, end_condition="offset-from-face",
-                  reference_type=contract.FACE_REFERENCE, native_end_condition=contract.OFFSET_FROM_SURFACE,
+    result.update(ok=True, identity_verified=True, end_condition=mode,
+                  reference_type=contract.FACE_REFERENCE, native_end_condition=contract.ENDS[mode],
                   references=references, geometry=final, final_update_stamp=restored["update_stamp"])
