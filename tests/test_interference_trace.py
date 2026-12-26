@@ -19,7 +19,7 @@ from swcli.sdk import Client, ProtocolError
 
 
 def observation():
-    return dict(area_mm2=12., assembly_point_mm=[1., 2., 3.], part_point_mm=[0., 2., 3.])
+    return dict(area_mm2=12., assembly_point_mm=[0., 2., -2.], part_point_mm=[0., 2., 3.])
 
 
 class WitnessTests(unittest.TestCase):
@@ -131,6 +131,81 @@ class PublicTraceTests(unittest.TestCase):
             self.assertEqual(transport.call_args.args,(SOLIDS,self.params))
         with patch("swcli.sdk.client.call_daemon", return_value=wire), self.assertRaises(ProtocolError):
             client.assembly.scan_solids(**dict(self.params,trace_interference_faces=False),**self.context,request_id="scan")
+
+    def test_assembly_point_alone_cannot_be_replaced_on_any_transport(self):
+        from scripts.ci.verify_scan_transports import cli_arguments
+        result = self.fixture.run_scan()
+        face = next(s["interference"]["fixed_faces"][0] for s in result["samples"] if s["piece_count"])
+        face["assembly_point_mm"] = [12345., 67890., 54321.]
+        with self.assertRaisesRegex(OperationResultInvalid, "fixed face coordinates"):
+            validate_operation_result(SOLIDS, result)
+        wire = dict(api_version=PROTOCOL_VERSION, request_id="scan", duration_ms=1, success=True, result=result)
+        client = Client(session_id="reader")
+        with patch("swcli.sdk.client.call_daemon", return_value=wire), self.assertRaises(ProtocolError):
+            client.assembly.scan_solids(**self.params, **self.context, request_id="scan").require_result()
+        args = ["--session", "reader", "--request-id", "scan", *cli_arguments(self.params, self.context)]
+        with patch("swcli.cli.call_daemon", return_value=wire), redirect_stdout(StringIO()) as output:
+            self.assertEqual(cli.main(args), 1)
+            self.assertTrue(json.loads(output.getvalue())["outcome_unknown"])
+        with patch("swcli.mcp.call_daemon", return_value=wire):
+            response = DaemonBridge(session_id="reader").call("execute", dict(
+                operation=SOLIDS, parameters=self.params, request_id="scan", **self.context))
+            self.assertTrue(response["outcome_unknown"])
+
+    def coupled_faces(self):
+        # Part point (0,2,3). Fixed placement gives (0,2,-2); rotating +90
+        # about Z through (1,1,0) then shifting +4 on Z gives (0,0,2).
+        self.params.update(follower_axis=[0, 0, 1], follower_pivot_mm=[1, 1, 0], follower_offset_mm=4)
+        report = self.fixture.report
+        report["follower_offset_mm"] = 4
+        detail = next(s["interference"] for s in report["samples"] if s["piece_count"])
+        fixed, = detail["fixed_faces"]
+        fixed["assembly_point_mm"] = [0, 0, 2]
+        # Moving placement gives (-2,0,28); +90 about Y through (-2,0,17)
+        # gives (9,0,17), before the final translation in assembly coordinates.
+        report["placements"][1]["transform"][:9] = [0, 1, 0, -1, 0, 0, 0, 0, 1]
+        moving = copy.deepcopy(fixed)
+        moving["assembly_point_mm"] = [10, 2, 20]
+        moving["source_trace"].update(component="转子-2", configuration="Other",
+                                      source_configuration="Other", component_reference_sha256="b"*64)
+        detail.update(moving_face_count=1, moving_faces=[moving])
+        return detail
+
+    def test_ratio_phase_offset_and_constant_translation(self):
+        self.coupled_faces()
+        self.params.update(phase_deg=89, follower_ratio=-2, follower_phase_deg=92, moving_translation_mm=[1, 2, 3])
+        report = self.fixture.report
+        report.update(moving_translation_mm=[1, 2, 3],
+                      follower_angles_deg=[92-2*s["angle_deg"] for s in report["samples"]])
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        for name, value, side in (("follower_offset_mm", -4, "fixed"), ("phase_deg", 88, "moving"),
+                                  ("moving_translation_mm", [1, 2, -3], "moving")):
+            with self.subTest(name=name), self.assertRaisesRegex(OperationResultInvalid, side+" face coordinates"):
+                validate_operation_result(SOLIDS, dict(result, **{name: value}))
+
+    def test_same_angle_distinct_shifts_and_follower_schedule(self):
+        from swcli.assembly_motion import scan
+        detail = self.coupled_faces()
+        shifts = [[1, 2, 3], [-1, 0, 5]]
+        self.params.update(phase_deg=90, angles_deg=[0, 0], transition_divisions=1,
+                           follower_schedule_deg=[90, -90], moving_translation_schedule_mm=shifts)
+        report = self.fixture.report
+        report.update(scan([0, 0], lambda angle, i: [2.], volume_limit_mm3=3, indexed=True))
+        report.update(follower_angles_deg=[90, -90], moving_translation_schedule_mm=shifts)
+        first, second = report["samples"]
+        first["interference"] = detail
+        second["interference"] = copy.deepcopy(detail)
+        second["interference"]["fixed_faces"][0]["assembly_point_mm"] = [2, 2, 2]
+        second["interference"]["moving_faces"][0]["assembly_point_mm"] = [8, 0, 22]
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        for side in ("fixed", "moving"):
+            bad = copy.deepcopy(result)
+            a, b = [s["interference"][side+"_faces"][0] for s in bad["samples"]]
+            b["assembly_point_mm"] = a["assembly_point_mm"]
+            with self.subTest(side=side), self.assertRaisesRegex(OperationResultInvalid, side+" face coordinates"):
+                validate_operation_result(SOLIDS, bad)
 
     def test_reject_mismatched_witness_or_unknown_with_verified_fields(self):
         original = self.fixture.run_scan()

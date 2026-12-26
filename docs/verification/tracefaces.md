@@ -18,6 +18,12 @@ CLI 用 `assembly scan-solids`，SDK 用 `client.assembly.scan_solids`，MCP 用
 
 [IFace2.GetFeature](https://help.solidworks.com/2025/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFace2~GetFeature.html) 返回设计树中最早的所属特征，同一面可能还有其他所属特征。临时副本与源面之间只核对几何采样点和面积，不能据此认定两者为同一 COM 对象，也不能将该点当作接触点。摘要和本轮面索引不能用作编辑句柄或跨重建身份证明。
 
+## 回执中的坐标一致性
+
+只要返回干涉面，客户端就会按每个样本的运动和对应组件的 `Transform2` 复算零件坐标。先撤销装配坐标系中的平移和绕轴旋转，再撤销组件放置。移动件计入初相位和固定或逐样本平移，从动件计入传动比与相位或显式角度表，以及沿轴偏移。同一角度出现多次时按样本索引取值。复算点与 `part_point_mm` 相差超过 1e-7 mm 时拒绝整份回执，即使未请求特征追溯或追溯状态为未知。
+
+离线重放四份已归档的 SDK 扫描回执，共 41 个面，包含下述双凸台实测的 6 个面和局部齿轮轴扫描的 15 个面。原回执均通过。逐次只改一个面的装配 X 坐标 1 mm，结果校验器和 SDK 均拒绝了全部 41 个反例。此检查验证坐标间的一致性，不能独立证明宿主测量正确。
+
 ## 独立原生验证入口
 
 使用 `scripts/ci/verify_tracefaces_130.py` 的 `run(mode, endpoint, base, record)`，由外部监督提供独占空宿主。先用 `write` 在空目录内经公开 SDK 创建两个尺寸不同的矩形凸台和一个装配，关闭并核对摘要。将 `TraceFixed.SLDPRT`、`TraceMoving.SLDPRT`、`TracePair.SLDASM` 和 `tracefaces.json` 原样复制到新目录，再用独立宿主执行 `read`。读回时先加载两份只读零件，再打开装配，分别验证实际姿态交叠和临时平移 60 mm 后的分离，核对每侧源面位置、面积、所属凸台、组件配置、未修改状态及文件摘要。任何失败均停止，不重做写入。

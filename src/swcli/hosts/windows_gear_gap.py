@@ -1,18 +1,8 @@
 """Internal nonconvex witness observations, never a global clearance bound."""
 import math
 
-from ..cylinder_gap import TOL_MM, in_part
-from ..volume_diff import transform_point
+from ..cylinder_gap import TOL_MM, unplace as _unplace
 from .windows_closest_points import sample_faces, sample_witness
-
-
-def _unplace(point, pose, motion):
-    if motion is None:
-        return in_part(pose, point)
-    # The forward operation rotates then translates in assembly coordinates.
-    shifted = [v-d for v, d in zip(point, motion["translation_mm"])]
-    undo = dict(motion, angle_deg=-motion["angle_deg"], translation_mm=[0., 0., 0.])
-    return in_part(pose, transform_point(undo, shifted))
 
 
 def observe(angle, overlap, closest, sources, *, bindings=None):

@@ -9,7 +9,7 @@ from ..assembly_motion_contract import (
     valid_translation, valid_translations, validate_schedule,
 )
 from ..gear_motion import gear_motion
-from ..cylinder_gap import check_gap, follower_transform
+from ..cylinder_gap import check_gap, follower_transform, sample_transforms, unplace
 from . import windows_assembly_pose as pose
 from . import windows_volume_diff as volume
 from . import windows_motion_peer
@@ -98,7 +98,7 @@ def _face_observation(face, matrix, motion):
     raw = native_call("assembly-motion", "IFace2.GetClosestPointOn", lambda: native.GetClosestPointOn(*seed))
     point = [1000*x for x in _numbers(raw, 5, "interfering face XYZ/UV")[:3]]
     return dict(area_mm2=area*1e6, assembly_point_mm=point,
-                part_point_mm=windows_gear_gap._unplace(point, matrix, motion))
+                part_point_mm=unplace(point, matrix, motion))
 
 
 def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0.),
@@ -107,12 +107,11 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
             interference_faces=False, witness_bindings=None):
     fixed, anchor = _placed(census, mass, pair[0])
     moving, initial = _placed(*(moving_source or (census, mass)), pair[1])
-    params = dict(rotation_axis=rotation_axis, angle_deg=angle + phase_deg,
-                  pivot_mm=pivot_mm, translation_mm=list(moving_translation_mm or (0., 0., 0.)))
-    secondary = follower_transform(follower, angle, sample_index) if follower else None
+    secondary, params = sample_transforms(
+        angle, rotation_axis=rotation_axis, pivot_mm=pivot_mm, phase_deg=phase_deg,
+        follower=follower, sample_index=sample_index, follower_offset_mm=follower_offset_mm,
+        moving_translation_mm=moving_translation_mm)
     if secondary:
-        if follower_offset_mm:
-            secondary["translation_mm"] = [follower_offset_mm*u for u in secondary["rotation_axis"]]
         _rotate(app, fixed, anchor, secondary)
     _rotate(app, moving, initial, params)
     try:

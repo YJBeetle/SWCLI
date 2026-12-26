@@ -1,4 +1,4 @@
-"""Cross-check X24 nearest points in the two unrotated cylinder frames."""
+"""Detached scan poses, part-frame observations and X24 cylinder gap checks."""
 import math
 
 from .volume_diff import transform_point
@@ -36,6 +36,26 @@ def follower_transform(follower, angle, index=None):
     return dict(rotation_axis=follower["follower_axis"], pivot_mm=follower["follower_pivot_mm"],
                 angle_deg=rotation,
                 translation_mm=[0., 0., 0.])
+
+
+def sample_transforms(angle, *, rotation_axis, pivot_mm, phase_deg, follower, sample_index,
+                      follower_offset_mm, moving_translation_mm):
+    """Virtual motion in assembly coordinates, in fixed/moving component order."""
+    primary = dict(rotation_axis=rotation_axis, angle_deg=angle + phase_deg, pivot_mm=pivot_mm,
+                   translation_mm=list(moving_translation_mm or (0., 0., 0.)))
+    secondary = follower_transform(follower, angle, sample_index) if follower else None
+    if secondary and follower_offset_mm:
+        secondary["translation_mm"] = [follower_offset_mm*u for u in secondary["rotation_axis"]]
+    return secondary, primary
+
+
+def unplace(point, pose, motion):
+    if motion is None:
+        return in_part(pose, point)
+    # The forward operation rotates then translates in assembly coordinates.
+    shifted = [v-d for v, d in zip(point, motion["translation_mm"])]
+    undo = dict(motion, angle_deg=-motion["angle_deg"], translation_mm=[0., 0., 0.])
+    return in_part(pose, transform_point(undo, shifted))
 
 
 def check_gap(row, overlap, *, poses=None, follower=None, rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0.):
