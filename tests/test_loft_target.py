@@ -281,6 +281,32 @@ class LoftTargetTests(MultibodyFixture):
         self.assertFalse(result["attempted"])
         self.data.AccessSelections.assert_not_called()
 
+    def test_profile_name_swap_during_access_cannot_hide_a_permutation(self):
+        self.dual_guides()
+        self.data.Profiles = [self.profiles[i] for i in (2, 1, 0)]
+
+        def swap_names():
+            last, middle = self.profiles[1:]
+            last.Name, middle.Name = middle.Name, last.Name
+
+        def access(doc, component):
+            swap_names()
+            return self.access(doc, component)
+
+        def release():
+            swap_names()
+            self.release()
+
+        self.data.AccessSelections.side_effect = access
+        self.data.ReleaseSelectionAccess.side_effect = release
+        result = self.verify()
+        self.assertFalse(result["ok"])
+        self.assertIn("loft profiles changed", result["error"]["message"])
+        self.assertFalse(result["loft_scope"]["identity_verified"])
+        self.assertTrue(result["loft_scope"]["released"])
+        self.assertEqual(result["cleanup_errors"], [])
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
     def test_profile_permutation_must_follow_the_bounded_guide(self):
         self.three_sections(order=(2, 1, 0))
         result = self.verify()

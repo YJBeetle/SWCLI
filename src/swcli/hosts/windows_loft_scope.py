@@ -116,8 +116,7 @@ def _definition(app, doc, data, originals, profiles, guides, proof, references):
     anchors = objects(read(data, "GuideCurves"), "guide array", len(guides))
     guide_order = _source_order(app, anchors, guides, "guide")
     order = _source_order(app, actual, profiles, "profile")
-    proof["profiles"] = [read(profiles[i], "Name") for i in order]
-    return guide_order
+    return order, guide_order
 
 
 def _ordered_hits(rows, profiles):
@@ -203,7 +202,11 @@ def verify(app, doc, reply_before, plan, guard, inspect, result):
             require(type(during) is int and during >= stamp, "invalid loft access stamp")
             proof["stamp_during"] = during
             guard(during, idle=False)
-            order = _definition(app, doc, data, originals, profiles, guides, proof, references)
+            profile_order, order = _definition(app, doc, data, originals, profiles, guides, proof, references)
+            # Bind native order to the pre-access intersections. A temporary name swap
+            # during rollback must not make a permuted profile array appear valid.
+            require(all(read(p, "Name") == names[key] for p, key in zip(profiles, ids)), "loft profiles changed")
+            proof["profiles"] = [names[ids[i]] for i in profile_order]
             require([read(g, "Name") for g in guides] == guide_names, "loft guides changed")
             if dual:
                 proof["guides"] = [dict(name=guide_names[i], intersections=_ordered_hits(hits[i], proof["profiles"]))
