@@ -180,10 +180,16 @@ def create_fixture_pattern(app, document, seed, feature_id, record, *, binding=N
 
     def verify_selection():
         _check([selection.GetSelectedObjectCount2(mark) for mark in (-1, 1, 4)] == [2, 1, 1]
-               and [selection.GetSelectedObjectMark(index) for index in (1, 2)] == [1, 4]
-               and _same(app, selection.GetSelectedObject6(1, 1), binding.edge)
-               and _same(app, selection.GetSelectedObject6(1, 4), seed)
-               and _state(app, document)[0] == before, "selected axis, seed or state differs")
+               and [selection.GetSelectedObjectMark(index) for index in (1, 2)] == [1, 4],
+               "selected axis or seed marks differ")
+        axis = selection.GetSelectedObject6(1, 1)
+        cut_feature = selection.GetSelectedObject6(1, 4)
+        _check(_same(app, axis, binding.edge) and _same(app, binding.edge, axis)
+               and _same(app, cut_feature, seed) and _same(app, seed, cut_feature),
+               "selected axis or seed differs")
+        state, _, active = _state(app, document)
+        _check(state == before and _same(app, active, document) and _same(app, document, active),
+               "active document or state changed")
 
     record["selection_owned"] = True
     try:

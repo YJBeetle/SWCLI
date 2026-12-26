@@ -1,7 +1,7 @@
 import math
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from swcli.hosts import windows_circular_patterns as native
 
@@ -174,3 +174,36 @@ class CircularPatternContractTests(unittest.TestCase):
         self.assertEqual(result["error"]["message"], "first native error")
         self.assertEqual(result["mutation"], dict(attempted=True, creation_returned=True, may_have_changed=True))
         self.assertEqual(result["cleanup_errors"], [dict(stage="ReleaseSelectionAccess", error="cleanup")])
+
+
+class CircularPatternSelectionTests(unittest.TestCase):
+    def test_switch_during_definition_blocks_create(self):
+        NS = SimpleNamespace
+        selected = []
+        edge = NS(Select4=lambda append, data: selected.append(edge) is None)
+        seed = NS(GetTypeName2="Cut", GetNextFeature=None,
+                  GetDefinition=NS(GetEndCondition=lambda _: 0, BothDirections=False, GetDepth=lambda _: .004),
+                  Select2=lambda append, mark: selected.append(seed) is None)
+        manager = NS(CreateSelectData=NS(), GetSelectedObjectMark=lambda i: [1, 4][i - 1],
+                     GetSelectedObjectCount2=lambda m: len(selected) if m == -1 else int(bool(selected)),
+                     GetSelectedObject6=lambda i, m: edge if m == 1 else seed)
+        doc = NS(GetType=1, GetConfigurationCount=1, GetUpdateStamp=12, GetSaveFlag=False,
+                 IsOpenedReadOnly=False, IsOpenedViewOnly=False, SketchManager=NS(ActiveSketch=None),
+                 ConfigurationManager=NS(ActiveConfiguration=NS(Name="Default")), SelectionManager=manager,
+                 FirstFeature=seed, ClearSelection2=lambda _: selected.clear())
+        app = NS(ActiveDoc=doc, IsSame=lambda a, b: int(a is b))
+        other = object()
+
+        def switch(_):
+            app.ActiveDoc = other
+            return NS()
+
+        doc.FeatureManager = NS(CreateDefinition=switch, CreateFeature=Mock())
+        with patch("swcli.hosts.windows_fillets._supported_chamfer_host", return_value=True), \
+             patch("swcli.hosts.windows_feature_depth._running_command", return_value={"ui_active": False}), \
+             patch.object(native, "observe_fixture_holes", return_value={"volume_mm3": 5}), \
+             patch.object(native, "_fixture_axis_binding", return_value=(NS(edge=edge), True)):
+            r, _ = native.create_circular_pattern(app=app, document=doc, binding=NS(edge=edge), seed=seed)
+        doc.FeatureManager.CreateFeature.assert_not_called()
+        self.assertFalse(r["mutation"]["attempted"])
+        self.assertIn("active document", r["error"]["message"])
