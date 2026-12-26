@@ -2811,10 +2811,20 @@ class DocumentEditLoftResultLoftEditBefore(TypedDict, total=False):
     accessed: DocumentEditLoftResultLoftEditBeforePassive
     stamp_before: int
     stamp_during: int
+    rollback_order: List[int]
     profiles: List[str]
     guides: List[str]
     scope: Literal['explicit', 'empty', 'disabled', 'automatic']
     target_verified: bool
+
+
+class DocumentEditLoftResultLoftEditTargetIdentityItem(TypedDict):
+    phase: Literal['rebuilt', 'released']
+    direct: List[int]
+    order: List[int]
+    cut_faces: int
+    control_faces: List[int]
+    control_edges: List[int]
 
 
 class _DocumentEditLoftResultLoftEditRequired(TypedDict):
@@ -2834,6 +2844,7 @@ class DocumentEditLoftResultLoftEdit(_DocumentEditLoftResultLoftEditRequired, to
     released: bool
     stamp_after: int
     cut_face_count: int
+    target_identity: List[DocumentEditLoftResultLoftEditTargetIdentityItem]
     intersections_before_mm: List[List[List[float]]]
     intersections_after_mm: List[List[List[float]]]
     target_volume_before_mm3: float
@@ -3802,15 +3813,6 @@ class FeatureGuidedLoftParameters(_FeatureGuidedLoftParametersRequired, total=Fa
     target_body_index: int
 
 
-class FeatureGuidedLoftResultTargetIdentityItem(TypedDict):
-    phase: Literal['rebuilt', 'released']
-    direct: List[int]
-    order: List[int]
-    cut_faces: int
-    control_faces: List[int]
-    control_edges: List[int]
-
-
 class _FeatureGuidedLoftResultRequired(TypedDict):
     ok: bool
     action: Literal['feature.guided-loft']
@@ -3835,7 +3837,7 @@ class FeatureGuidedLoftResult(_FeatureGuidedLoftResultRequired, total=False):
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
     target_body_index: int
-    target_identity: List[FeatureGuidedLoftResultTargetIdentityItem]
+    target_identity: List[DocumentEditLoftResultLoftEditTargetIdentityItem]
     target_reference_sha256: str
     stamp_after: int
     feature_name: str

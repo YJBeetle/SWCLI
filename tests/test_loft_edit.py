@@ -219,7 +219,7 @@ class LoftEditTests(MultibodyFixture):
         self.cut.GetFaces[0].GetBody = lambda: self.other
         result = self.run_edit()
         self.assertFalse(result["ok"])
-        self.assertIn("cut face outside", result["error"]["message"])
+        self.assertIn("rebuilt cut face[0] belongs to [1]", result["error"]["message"])
 
     def test_postflight_guide_reordering_refused(self):
         def rebuild(top):
@@ -361,3 +361,81 @@ class LoftEditTests(MultibodyFixture):
         self.assertFalse(result["attempted"])
         self.data.AccessSelections.assert_not_called()
         self.cut.ModifyDefinition.assert_not_called()
+
+    def _renew_target(self, *, resolve=True):
+        rebuilt = self.body("rebuilt")
+        rebuilt._oleobj_ = object()
+        rebuilt.GetMassProperties = lambda density: [0, 0, 0, 1.9e-6, 1e-3]
+        self.bodies[:] = [self.other, rebuilt]
+        self.data.FeatureScopeBodies = [rebuilt]
+        self.cut.GetFaces[0].GetBody = lambda: rebuilt
+        if resolve:
+            self.objects[b"left"] = rebuilt
+        return True
+
+    def test_rebuilt_target_follows_verified_reference_across_reordered_rollback(self):
+        self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])
+        self.doc.ForceRebuild3.side_effect = lambda top: self._renew_target()
+        result = self.run_edit()
+        self.assertTrue(result["ok"], result)
+        proof = result["loft_edit"]
+        self.assertEqual([s["phase"] for s in proof["target_identity"]], ["rebuilt", "released"])
+        self.assertEqual([s["direct"] for s in proof["target_identity"]], [[-1, 0], [-1, 1]])
+        self.assertEqual([s["order"] for s in proof["target_identity"]], [[1, 0], [0, 1]])
+        self.assertEqual(proof["after"]["rollback_order"], [0, 1])
+        self.assertEqual(proof["target_volume_after_mm3"], 1900.)
+        self.cut.ModifyDefinition.assert_called_once()
+        for key, value in (("direct", [0, 1]), ("order", [0, 0]), ("control_edges", [1]),
+                           ("cut_faces", 2), ("phase", "released")):
+            bad = deepcopy(result)
+            bad["loft_edit"]["target_identity"][0][key] = value
+            with self.subTest(key=key), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+        bad = deepcopy(result)
+        bad["loft_edit"]["after"]["rollback_order"] = [-1, 0]
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, bad)
+
+    def test_stale_target_reference_never_guessed_from_non_target(self):
+        self.doc.ForceRebuild3.side_effect = lambda top: self._renew_target(resolve=False)
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.assertIn("rebuilt incomplete solid binding", result["error"]["message"])
+        self.data.AccessSelections.assert_called_once()
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_unselected_edge_identity_is_protected_even_when_mass_matches(self):
+        def rebuild(top):
+            self.objects[b"right-Edge-0"] = self.other.edges[1]
+            return self._renew_target()
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.run_edit()
+        self.assertIn("rebuilt control[1]", result["error"]["message"])
+        self.data.AccessSelections.assert_called_once()
+        self.assertTrue(result["loft_edit"]["committed"])
+
+    def test_rollback_never_falls_back_to_tree_end_reference(self):
+        def access(doc, component):
+            self.access(doc, component)
+            if self.stamp > 13:
+                self.bodies[0] = self.scope_body
+            return True
+        self.doc.ForceRebuild3.side_effect = lambda top: self._renew_target()
+        self.data.AccessSelections.side_effect = access
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("rollback body mismatch", result["error"]["message"])
+        self.assertEqual(result["loft_edit"]["after"]["rollback_order"], [-1, 1])
+        self.data.ReleaseSelectionAccess.assert_called_once()
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_no_rebinding_with_contradictory_direct_identity(self):
+        def rebuild(top):
+            self.objects[b"left"], self.objects[b"right"] = self.other, self.scope_body
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("contradictory solid binding", result["error"]["message"])
+        self.cut.ModifyDefinition.assert_called_once()

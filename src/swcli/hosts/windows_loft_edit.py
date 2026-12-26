@@ -8,6 +8,7 @@ from .native_trace import native_call
 from .windows import _com_value as read
 from .windows_entity_observation import _sequence
 from .windows_feature_selections import _null_dispatch
+from .windows_guided_bodies import _matrix, bind_after_cut
 from .windows_loft_scope import (
     _body_order, _matches, _read_scope, _sources, _tree_bodies, objects, require, same,
 )
@@ -148,13 +149,20 @@ def _observe(app, doc, data, originals, target, expected, registry, row):
     require(scope == wanted, "unexpected accessed loft scope")
     live = objects(doc.GetBodies2(0, False), "rollback solids", len(originals))
     require(not _sequence(doc.GetBodies2(1, False), "rollback sheets"), "unexpected rollback sheets")
-    order = _body_order(app, originals, live)
+    # AccessSelections rolls back the cut. Compare only with handles bound
+    # immediately before this access, never pre-edit bodies after a rebuild.
+    order = row["rollback_order"] = _matrix(app, originals, live, "loft edit rollback")
+    require(sorted(order) == list(range(len(live))),
+            f"loft edit rollback body mismatch: order={order}, target={target}")
     if scope == "automatic":
         require(len(live) == 1, "automatic selection requires a sole solid")
     if raw["body_count"]:
         body, = objects(read(data, "FeatureScopeBodies"), "scope array", 1)
-        require(_matches(app, body, live) == [order[target]] and _matches(app, body, originals) == [target],
-                "unexpected scoped body")
+        rollback_matches = _matches(app, body, live)
+        tree_matches = _matches(app, body, originals)
+        require(rollback_matches == [order[target]] and tree_matches == [target],
+                f"unexpected scoped body: rollback={rollback_matches}, tree={tree_matches}, "
+                f"target={target}, order={order}")
     row["target_verified"] = scope in ("explicit", "automatic")
     for name in profiles + guides:
         require(read(registry[name], "Name") == name and same(app, registry[name], doc.FeatureByName(name)),
@@ -297,7 +305,12 @@ def execute(app, doc, prior, plan, guard, inspect, result):
         require(rebuilt[2] and rebuilt[1] > proof["before"]["stamp_during"], "no verified dirty rebuild")
         sample(doc, proof, "after-rebuild")
         bound(rebuilt[1])
-        _access(app, doc, cut, plan, desired, originals, registry, rebuilt[1], bound, result,
+        require(same(app, cut, doc.FeatureByName(plan["feature_name"])), "cut changed after rebuild")
+        # Re-resolve the request snapshot at the tree end. The target may
+        # legitimately have new faces, while every control reference must survive.
+        rebuilt_bodies = bind_after_cut(app, doc, cut, originals, target, snapshot, "rebuilt", proof)
+        bound(rebuilt[1])
+        _access(app, doc, cut, plan, desired, rebuilt_bodies, registry, rebuilt[1], bound, result,
                 commit=False, phase="after")
     else:
         proof["after"] = proof["before"]
@@ -314,6 +327,11 @@ def execute(app, doc, prior, plan, guard, inspect, result):
             "unhealthy or changed parametric state")
     live, item = _resolve(app, doc, end, plan["feature_name"], "BlendCut")
     require(item["index"] == entry["index"] and same(app, cut, live), "loft changed at tree end")
+    final_bodies = originals
+    if write:
+        final_bodies = bind_after_cut(app, doc, live, originals, target, snapshot, "released", proof)
+        require(_matrix(app, rebuilt_bodies, final_bodies, "loft edit release") == list(range(len(originals))),
+                "rebuilt body identity changed across selection release")
     actual = proof["intersections_after_mm"] = _bind(app, doc, end, *desired[:2], registry)
     wanted = hits if hits is not None else proof["intersections_before_mm"]
     require(all(math.dist(a, b) <= TOL for row, row2 in zip(actual, wanted)
@@ -321,10 +339,12 @@ def execute(app, doc, prior, plan, guard, inspect, result):
     count = read(live, "GetFaceCount")
     require(type(count) is int and 1 <= count <= 10000, "missing or excessive cut faces")
     faces = objects(read(live, "GetFaces"), "loft faces", count)
-    require(all(_matches(app, read(face, "GetBody"), originals) == [target] for face in faces),
+    require(all(_matches(app, read(face, "GetBody"), final_bodies) == [target] for face in faces),
             "cut face outside requested body")
     proof["cut_face_count"] = count
-    after = _inventory(app, doc, originals, target, snapshot)
+    if write:
+        require(count == proof["target_identity"][-1]["cut_faces"], "cut face count changed after release")
+    after = _inventory(app, doc, final_bodies, target, snapshot)
     proof["target_volume_after_mm3"] = after[target][3]*1e9
     for i, (a, b) in enumerate(zip(masses, after)):
         if i != target or not write:

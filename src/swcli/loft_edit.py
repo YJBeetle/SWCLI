@@ -60,13 +60,17 @@ def validate(plan, snapshot):
 
 
 def evidence_schema(obj, boolean, integer, number):
+    from .guided_loft import _identity_schema
+
     def fields(**properties):
         return obj(properties, tuple(properties))
 
     raw = fields(explicit=boolean, auto_select=boolean, body_count=integer)
     # Keep observations already made on a failed access, even if native identity
     # or an unreadable count subsequently prevents a complete definition proof.
+    order = dict(type="array", minItems=1, maxItems=4, items=dict(type="integer", minimum=-1, maximum=3))
     observation = obj(dict(passive=raw, accessed=raw, stamp_before=integer, stamp_during=integer,
+                           rollback_order=order,
                            profiles=PROFILES, guides=GUIDES, scope=SCOPE, target_verified=boolean))
     point = {"type": "array", "minItems": 3, "maxItems": 3, "items": number}
     hits = {"type": "array", "minItems": 1, "maxItems": 8, "items": {
@@ -79,6 +83,7 @@ def evidence_schema(obj, boolean, integer, number):
                     intent=MODE, setter_attempted=boolean, commit_attempted=boolean, committed=boolean)
     return obj(dict(required, selection_history=history, before=observation, after=observation, target_body_index=integer,
                     solid_count=integer, released=boolean, stamp_after=integer, cut_face_count=integer,
+                    target_identity=_identity_schema(),
                     intersections_before_mm=hits, intersections_after_mm=hits,
                     target_volume_before_mm3=number, target_volume_after_mm3=number,
                     needs_rebuild_before=integer, controls_verified=boolean), tuple(required))
@@ -94,6 +99,19 @@ def check_result(result):
     if not result["ok"]:
         return
     write = evidence["intent"] != "check"
+    n = evidence["solid_count"]
+    identity = evidence.get("target_identity", [])
+    if len(identity) != (2 if write else 0):
+        raise ValueError("incomplete rebuilt or released loft identity")
+    for phase, step in zip(("rebuilt", "released"), identity):
+        order, direct = step["order"], step["direct"]
+        if (step["phase"] != phase or sorted(order) != list(range(n)) or len(direct) != n
+                or any(type(i) is not int for i in direct + order)
+                or any(i != j and not (i == -1 and n > 1) for i, j in zip(direct, order))
+                or step["cut_faces"] != evidence["cut_face_count"]
+                or any(len(step[k]) != n-1 or step[k] != identity[0][k]
+                       for k in ("control_faces", "control_edges"))):
+            raise ValueError("contradictory rebuilt or released loft identity")
     if write:
         history = evidence["selection_history"]
         phases = ["before-access", "after-access", "after-setter", "after-commit", "after-rebuild"]
@@ -134,6 +152,8 @@ def check_result(result):
         raise ValueError("incomplete loft commit or restoration evidence")
     for row, hits in ((first, evidence["intersections_before_mm"]), (last, evidence["intersections_after_mm"])):
         if (not {"passive", "accessed", "profiles", "guides", "scope", "target_verified"} <= row.keys()
+                or sorted(row["rollback_order"]) != list(range(n))
+                or any(type(i) is not int for i in row["rollback_order"])
                 or len(hits) != len(row["guides"])
                 or any(len(group) != len(row["profiles"]) for group in hits)
                 or any(not math.isfinite(v) for group in hits for point in group for v in point)
@@ -183,6 +203,11 @@ def validate_reply(name, response, request):
         return
     frame, doc = result["parametric"], result["document"]
     snapshot = loft_target(plan, request["expected_update_stamp"])
+    if snapshot:
+        controls = [b for i, b in enumerate(snapshot["bodies"]) if i != plan["target_body_index"]]
+        for row in evidence.get("target_identity", []):
+            if any(row["control_" + k] != [len(b[k]) for b in controls] for k in ("faces", "edges")):
+                raise ValueError("wrong loft edit control topology")
     cuts = [f for f in frame["features"] if f["name"] == plan["feature_name"]]
     if (doc["type"] != 1 or not doc["active"] or frame["configuration"] != plan["configuration"]
             or frame["scope"] != "tree_end" or len(cuts) != 1 or cuts[0]["kind"] != "BlendCut"
