@@ -1263,6 +1263,13 @@ alone grants no authority. Supply the original `--references JSON`, current
 `--expected-radius-mm` and `--reopen-sha256 SHA256` to `feature set-fillet-radius`.
 Save separately. A reopened edit does not grant a second edit.
 
+For an existing uniform fillet on both opposite vertical edges of the same
+block, keep the original four fields for the feature and +X/+Y corner.
+Include `second_edge`, `second_support_x` and `second_support_y` for the
+−X/−Y corner in the same references object. All seven persistent references
+must have been captured during construction. Public creation provides only
+the single-edge set. Both radii change together.
+
 For both features, use the 64 lowercase hexadecimal SHA-256 characters of
 the saved SLDPRT. Use `--json` for structured receipts. SDK and MCP parameters
 use underscores, e.g. `include_references=True` in Python. After a failed

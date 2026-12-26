@@ -34,7 +34,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 | --- | --- |
 | 方程和曲线 | 在[限定多项式替换](verification/guide-twelfth-public.md)之外验证不同变量名、幂次和三角函数。单独测试参数域延伸、[多配置编辑](verification/parametric-edits.md)和端点锁定。核对原引用、截面交点、工作面变化和下游阵列，保留首次重建错误 |
 | 放样与作用范围 | [三截面实测](verification/parametric-diagnostics.md#三截面与双实体实测)仅核验一个目标。[双引导线](verification/parametric-diagnostics.md#三截面双引导线原生试验)已完成原生重开和公开 SDK 核验，待补测四至八截面和显式修复。区分未知范围和空范围，多实体时不得自动扩大目标 |
-| 其他特征 | [整周等距 20/30 实例](verification/full-circle.md)已通过 SDK 圆柱面定轴写入和独立原生重开验证，[原位增减实例](verification/full-circle.md)已通过同会话 SDK 20→24 和独立原生重开，待支持重开后编辑、任意轴和多种子，[单边圆角](design/fillet-radius-edit.md)已支持 0.1–0.3 mm，双边同半径已完成原生改径和独立重开，待开放多边集合、移动面、基准面翻转及[切除终止条件](design/cut-end.md)。压缩、解除和删除分别检查依赖 |
+| 其他特征 | [整周等距 20/30 实例](verification/full-circle.md)已通过 SDK 圆柱面定轴写入和独立原生重开验证，[原位增减实例](verification/full-circle.md)已通过同会话 SDK 20→24 和独立原生重开，待支持重开后编辑、任意轴和多种子，[单边圆角](design/fillet-radius-edit.md)已支持 0.1–0.3 mm，[对角双边](design/fillet-radius-edit.md#重开后对角双边改径开发版)已完成公开 SDK 改径和独立原生重开，待支持双边创建和任意边集合、移动面、基准面翻转及[切除终止条件](design/cut-end.md)。压缩、解除和删除分别检查依赖 |
 | 工程图 | 扩大[关联尺寸](design/drawing-dimension-candidate.md)的附着范围，核对源件变化、遮挡及视图移动后的引用、位置与导出物 |
 | 隔离试改 | [当前范围](verification/variable-preview.md)限已保存且干净的单配置零件。扩展到多配置和未保存内存副本前，验证换件、用户切换文档、占用和中途修改的冲突处理 |
 

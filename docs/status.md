@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 对角双边圆角与放样核验 · 开发版
+
+`cb92cfc2` 在已保存的双边样件上通过公开 SDK 实测[重开后改径](design/fillet-radius-edit.md#重开后对角双边改径开发版)，再用独立原生进程复核全部七条引用。创建仍限单边。CLI、MCP 已核对参数转发。`1004f44f` 拒绝选择访问期间截面名称变化，临时交换名称由模拟测试复现。
+
 ## 三截面双引导线 · 开发版 SDK
 
 [双引导放样切除](verification/parametric-diagnostics.md#三截面双引导线原生试验)已在双实体样件中完成创建、保存及独立只读重开。两组截面交点、切除面采样、作用范围和未选实体均已复核。公开 SDK 已核验双引导线，按原生顺序返回名称和各截面交点。单线回执保持兼容。

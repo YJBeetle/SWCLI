@@ -221,7 +221,7 @@
 | `feature.set-chamfer-width` | 限定 | 必必必 | 指定单边倒角 2→3 mm | — | — |
 | `feature.set-cut-end` | 限定 | 必必必 | 已保存的矩形板上，将单圆贯穿切除改为相对指定背面向内偏移，0 表示贴面 | — | 见[终止面](design/cut-end.md) |
 | `feature.set-depth` | 限定 | 可可可 | 指定双孔板 1→5 或 10 mm | CLI | — |
-| `feature.set-fillet-radius` | 限定 | 必必必 | 2 mm 单边圆角可改为 0.1–0.3、1.5、2.5 或 3 mm，可[重开后单次改径](design/fillet-radius-edit.md#重开后单次改径)，创建会话显式保存后可[继续改径](design/fillet-radius-edit.md#同一创建会话连续改径) | — | 三档宿主保存及 SDK 0.2 mm 独立重开核几何 |
+| `feature.set-fillet-radius` | 限定 | 必必必 | 单边或[重开后的对角双边](design/fillet-radius-edit.md#重开后对角双边改径开发版)圆角可改为 0.1–0.3、1.5、2.5 或 3 mm，可[重开后单次改径](design/fillet-radius-edit.md#重开后单次改径)，创建会话显式保存后可[继续改径](design/fillet-radius-edit.md#同一创建会话连续改径) | — | 三档宿主保存及 SDK 0.2 mm 独立重开核几何 |
 | `feature.set-mirror-seed-depth` | 限定 | 必必必 | 镜向种子深度 4 与 6 mm 间切换，逆向仍待补证 | — | SDK 4→6 重开几何 |
 | `feature.set-revolve-angle` | 限定 | 必必必 | 指定旋转特征改至 90° | — | — |
 | `feature.set-shell-thickness` | 限定 | 必必必 | 本会话受支持抽壳 2→3 mm | — | SDK 编辑保存 |
