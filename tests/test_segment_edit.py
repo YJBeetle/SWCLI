@@ -270,6 +270,104 @@ class SegmentHost(unittest.TestCase):
         self.assertTrue(result["write_attempted"] and result["may_have_changed"])
         self.assertFalse(result["write_returned"] or self.manager.AddToDB)
 
+    def auto_select(self, replacement=None):
+        def create(*args):
+            obj = self.add(LINE)
+            self.sel = replacement or obj
+            return obj
+        self.manager.CreateLine = create
+
+        def deselect(manager):
+            self.assertIs(manager, self.doc.SelectionManager)
+            self.assertIs(self.sel, self.objects[-1])
+            self.sel = None
+            return 1
+        self.deselect = self.stack.enter_context(patch.object(native, "_deselect_segment", side_effect=deselect))
+
+    def test_release_created_or_converted_segment(self):
+        self.auto_select()
+        def set_property(obj, name, value):
+            setattr(obj, name, value)
+            self.sel = obj
+        with patch.object(native, "setattr", set_property, create=True):
+            result = self.perform(LINE)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.deselect.call_count, 2)
+        self.assertIsNone(self.sel)
+
+    def test_reject_foreign_auto_selection_without_converting(self):
+        self.auto_select(self.objects[1])
+        result = self.perform(LINE)
+        self.assertFalse(result["ok"])
+        self.assertIn("after-create selection", result["error"]["message"])
+        self.assertTrue(result["write_returned"] and result["may_have_changed"])
+        self.assertFalse(self.objects[-1].ConstructionGeometry)
+        self.deselect.assert_not_called()
+
+    def test_reject_auto_selection_wrong_mark(self):
+        self.auto_select()
+        manager = self.doc.SelectionManager
+        manager.GetSelectedObjectMark = lambda _: 7 if self.sel is self.objects[-1] else 0
+        result = self.perform(LINE)
+        self.assertIn("'mark': 7", result["error"]["message"])
+        self.deselect.assert_not_called()
+
+    def test_reject_auto_selection_wrong_type(self):
+        self.auto_select()
+        manager = self.doc.SelectionManager
+        previous = manager.GetSelectedObjectType3
+        manager.GetSelectedObjectType3 = lambda i, m: 11 if self.sel is self.objects[-1] else previous(i, m)
+        result = self.perform(LINE)
+        self.assertIn("'type': 11", result["error"]["message"])
+        self.deselect.assert_not_called()
+
+    def test_reject_auto_selection_extra_items(self):
+        self.auto_select()
+        manager = self.doc.SelectionManager
+        previous = manager.GetSelectedObjectCount2
+        manager.GetSelectedObjectCount2 = lambda m: 2 if self.sel is self.objects[-1] else previous(m)
+        result = self.perform(LINE)
+        self.assertIn("'count[-1]': 2", result["error"]["message"])
+        self.deselect.assert_not_called()
+
+    def test_reject_auto_selection_replacement_before_deselect(self):
+        self.auto_select()
+        manager = self.doc.SelectionManager
+        original = manager.GetSelectedObject6
+        count = 0
+        def selected(i, m):
+            nonlocal count
+            if self.sel is self.objects[-1]:
+                count += 1
+                if count == 3:
+                    return self.objects[1]
+            return original(i, m)
+        manager.GetSelectedObject6 = selected
+        result = self.perform(LINE)
+        self.assertFalse(result["ok"])
+        self.assertIn("after-create selection", result["error"]["message"])
+        self.deselect.assert_not_called()
+
+    def test_deselect_must_return_status_and_leave_no_selection(self):
+        self.auto_select()
+        self.deselect.side_effect = lambda _: 1
+        result = self.perform(LINE)
+        self.assertIn("'deselected': 1", result["error"]["message"])
+        self.assertFalse(self.objects[-1].ConstructionGeometry)
+        self.deselect.assert_called_once()
+
+    def test_conversion_does_not_clear_foreign_selection(self):
+        self.auto_select()
+        def set_property(obj, name, value):
+            setattr(obj, name, value)
+            self.sel = self.objects[1]
+        with patch.object(native, "setattr", set_property, create=True):
+            result = self.perform(LINE)
+        self.assertFalse(result["ok"])
+        self.assertIn("after-conversion selection", result["error"]["message"])
+        self.assertTrue(self.objects[-1].ConstructionGeometry)
+        self.deselect.assert_called_once()
+
     def test_existing_dependency_and_rollover(self):
         self.feature.GetChildren = [object()]
         self.assertFalse(self.perform(CIRCLE)["attempted"])
