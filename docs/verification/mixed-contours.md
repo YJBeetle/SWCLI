@@ -327,6 +327,8 @@ swcli --session modeler entity closest-points --document "$DOC" --if-update-stam
 
 SDK 在 `client.entity.closest_points` 传入 `face_ids=[face_id], normals=True`，MCP 在 `execute` 的 parameters 加入 `face_ids` 字符串数组和 `normals` 布尔值。两项可分别使用。不指定面时仍查询所有实体面，支持多实体。指定面时仍核对完整面集，只针对候选面调用最近点方法，`candidates` 给出面 ID 与本次单实体面序号的对应关系。
 
+从 `afa906e4` 起，一次查询内重复命中同一实体的同一面时，复用该面的曲面对象和朝向。每点仍独立求值，不跨请求复用。Windows x64 SOLIDWORKS 2025 SP5 公开 SDK 只读验证使用半径 4 mm、高 10 mm 的圆柱。在中截面半径 5 mm 处均布 32 点，全部命中同一侧面，最近点与径向外法向均符合解析值，距离及法向投影均为 1 mm，误差小于 0.000001 mm。文档状态和文件摘要不变，任务退出 0。归档 SHA-256 为 `e0eb24005804f73132314058850a1a349ad7489862036e569daeb4aae9d56fd4`。未改变完整面集的 64 面上限。
+
 开启法向后，宿主用原生 UV 求值并核对 XYZ 与最近点，按面朝向确定单位外法向。任一点求值失败、法向无效或两次坐标不符，整批失败。每个样本新增两个字段。
 
 - `outward_normal` 为所选面在最近点处的单位外法向。

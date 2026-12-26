@@ -319,7 +319,23 @@ SDK 调用 `client.assembly.scan_solids`。MCP 用 `execute` 指定 `assembly.sc
 | 2048 | `within_limit` | 0°、180°、360° 交叠为 0、502.654825、0 mm³，单次请求 15.703 s |
 | 2049 | `over_limit` | `AssemblyTargetObservationError`，`source face count exceeds limit (actual=2049, limit=2048)`，无姿态和采样结果 |
 
-2048 面组中间姿态单块交叠与圆柱体积 160π mm³ 一致。两组扫描前后的预检、文档清单、更新戳和文件摘要一致。制样与独立重开均正常退出 0，归档 SHA-256 分别为 `6ffade25163e0099fa713ebceed826152593167aae1f0c9ccf6ac5977c358537`、`1eaab6e4c47b99532b0c84926ffa530e4c18e6ef480757bc5ee7702d58f87b0d`。本次只有固定件达到上限，未测两件同时达到上限或仅装配实例超限。
+2048 面组中间姿态单块交叠与圆柱体积 160π mm³ 一致。两组扫描前后的预检、文档清单、更新戳和文件摘要一致。制样与独立重开均正常退出 0，归档 SHA-256 分别为 `6ffade25163e0099fa713ebceed826152593167aae1f0c9ccf6ac5977c358537`、`1eaab6e4c47b99532b0c84926ffa530e4c18e6ef480757bc5ee7702d58f87b0d`。本组只有固定件达到上限，下两组分别检查双件上限和实例单独超限。
+
+### 两个 2048 面实例
+
+用上轮 2048 面台阶件的两个独立文件副本制样。两份零件内容相同，文档 ID 不同，插入中心沿 X 相距 240 mm，沿 Z 错开 93.5 mm。另启进程通过公开 SDK 只读重开，两份源体和两个装配实例均为 2048 面。绕经过 (120,0,0) mm 的 Z 向轴旋转移动件临时副本，0°、180°、360° 交叠为 0、9063.669967、0 mm³。180° 时仅末层与首层相交，重叠厚度 2.5 mm。以外接半径 34 mm 的正 62 边形面积乘厚度，独立计算与实测相差小于 0.00001 mm³。
+
+`470db4fc` 构建单次三姿态请求耗时 34.402 s，前后预检、文档清单及文件摘要不变。制样和扫描均退出 0，归档 SHA-256 分别为 `cd9ad2d31647c4d3a4b10c1e9a3408855acb94053d1a91837c6b9cbc697ed5c7`、`6ebc427ce0f7dace36e33f3500bae7cfb5698fafe61030660fe8558d8a1e15e0`。
+
+### 仅装配实例超限
+
+在原 2048 面与 3 面圆柱装配的独立副本中，通过私有原生 COM 创建半径 1 mm 的双向贯穿切除，不传播到零件。以公开 SDK 另存装配。保存后原生枚举和计数一致，固定源件保持 2048 面，装配实例从 2048 增至 2049 面，体积减少 96π mm³，圆柱仍为 3 面。制样未验证公开创建装配切除。
+
+从 `187f3d4f` 起，预检对原始标志 0 的单个用户体也读取面数。用 `afa906e4` 的公开 SDK 在另一进程只读重开。固定件同一行返回 `source_face_count=2048`、`status=within_limit`、`component_body_info=0`、`component_face_count=2049` 和 `component_status=over_limit`。显式绑定 `instance_body_info=[0,1]` 进行指定两件快照扫描，返回 `AssemblyTargetObservationError` 和 `component face count exceeds limit (actual=2049, limit=2048)`，无采样结果。前后预检、文档清单与文件摘要一致。
+
+制样与独立重开均正常退出 0，归档 SHA-256 为 `96f071be0a6cd3b23dfb3793f081c19af6599cea50232367cde17a8432dd0c21`、`67b38cc8351fb549a0797f9533b7a0e104896bc490810fc1952af1aafa83605d`。
+
+作为限额内对照，同一 SDK 复用前述 3 面源件与 4 面加工实例。新版预检返回实例 4 面、标志 0 和 `within_limit`。快照未绑定标志或标志顺序颠倒均拒绝。正确绑定后交叠依次为 0、471.238898、0 mm³。任务正常退出 0，归档 SHA-256 为 `920d8d0849dd27dfc14a8020ee554bc321f6330388023cb50dedcd3ad7cf5de0`。
 
 ### 放样阵列与台阶件
 
