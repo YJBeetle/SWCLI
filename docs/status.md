@@ -4,6 +4,8 @@
 
 ## 大模型读取与装配预检 · 开发版
 
+`470db4fc` 完成[三组装配面数边界](verification/assembly-motion.md#面数边界实测)、[连续姿态距离见证](verification/assembly-motion.md#连续姿态的距离见证)与[分页读取](verification/entity-counts.md#分页读取开销)实测。
+
 `43202690` 减少[大面扫描的原生对象包装](verification/assembly-motion.md#大面扫描的原生对象读取)。1055/435 面装配在三姿态公开 SDK 测试中耗时 10.753 秒。
 
 `0c359eba` 将扫描输入的线性面链核验提前到 17 面。17 至 128 面也要求两种枚举顺序一致。[性能对照](verification/assembly-motion.md#扫描核验开销)分开记录了实机求交与组件核验耗时。
