@@ -81,23 +81,35 @@ def run(ctx, p):
         live()  # Read-only, but do not publish after lease expiry during COM reads.
         if not writing:
             return candidate
-        contract.validate_fixture(observation)
+        length = contract.validate_placement(observation)
         edge = source_entry.entities.resolve(p["entity_id"], kind="edge", configuration=p["configuration"],
                                              update_stamp=p["source_update_stamp"]).binding.edge
 
         def recheck():
             live()
+            check = {}
+            current, = host._observe(drawing, check)
+            require(check == before["frame"] and _same(ctx.app, current, last_view)
+                    and _same(ctx.app, last_view, current), "view changed before creation")
+            require(host.projection_context(ctx.app, current, points)[0] == projected,
+                    "projected edge moved before creation")
+            host._visible_model_edge(ctx.app, part, current, edge)
             host._integer(host._get(drawing, "GetUpdateStamp"), ctx.expected_update_stamp, "drawing stamp")
             host._integer(host._get(part, "GetUpdateStamp"), p["source_update_stamp"], "source stamp")
             require(host._get(drawing, "GetSaveFlag") is False and host._get(part, "GetSaveFlag") is False,
                     "documents changed during selection")
 
-        host.write_dimension(ctx.app, drawing, part, last_view, edge, prompt, recheck, result)
+            live()
+
+        value, origin, restored = host.write_dimension(
+            ctx.app, drawing, part, last_view, edge, prompt, recheck, result,
+            insertion=observation["insertion_point_sheet_m"], length=length)
         live()
         require(host._get(part, "GetSaveFlag") is False and host._get(part, "GetUpdateStamp") == p["source_update_stamp"],
                 "source changed during write")
         require(files == [fingerprint(item[0]) for item in files], "files changed during write")
-        written = _with_document(dict(result, ok=True, observation=observation, attached=True, value_m=.010,
+        written = _with_document(dict(result, ok=True, observation=observation, attached=True, value_m=value,
+                                      annotation_origin_m=origin, dimension_input_prompt_after=restored,
                                       override=False, prompt_restored=True), docs, entry, session_id=ctx.session_id)
         validate_operation_result(ctx.operation, written)
         return written

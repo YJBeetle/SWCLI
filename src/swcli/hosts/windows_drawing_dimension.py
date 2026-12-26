@@ -108,12 +108,20 @@ def target(app, part, registry, p, view):
     # Existing source-local short handle + old persist reference + full fresh
     # membership. Never find an equal-length or similarly positioned replacement.
     resolved = resolve_verified_reference(_get(part, "Extension"), bound.binding.reference)
-    require(_same(app, resolved, bound.binding.edge), "old target persistent identity changed")
-    matches = [i for i, b in enumerate(bindings) if _same(app, bound.binding.edge, b.edge)
-               and _same(app, bound.binding.body, b.body)]
+
+    def pair(left, right):
+        require(left is not None and right is not None, "missing edge or body")
+        same = _same(app, left, right)
+        require(same == _same(app, right, left), "asymmetric model identity")
+        return same
+
+    require(pair(resolved, bound.binding.edge), "old target persistent identity changed")
+    matches = [i for i, b in enumerate(bindings) if pair(bound.binding.edge, b.edge)
+               and pair(bound.binding.body, b.body)]
     require(len(matches) == 1, "target is absent or ambiguous in complete source topology")
     edge = observed["edges"][matches[0]]
     require(edge["kind"] == "edge" and edge["curve_kind"] == "line", "D9 target must be a model line edge")
+    _visible_model_edge(app, part, view, bound.binding.edge)
     data = edge["parameter_data"]
     require(data["coordinate_system"] == "part-model" and data["interpretation"] == "native-edge-parameter-data"
             and data["curve_and_edge_same_direction"] is True, "unverified edge parameter direction")
@@ -122,7 +130,6 @@ def target(app, part, registry, p, view):
     a, b = points
     require(abs(b[0]-a[0]) > 1e-8 and all(abs(a[i]-b[i]) <= 1e-8 for i in (1, 2)),
             "D9 requires a nonzero model-X line; drawing projection is not yet verified")
-    _visible_model_edge(app, part, view, bound.binding.edge)
     return points
 
 
@@ -145,8 +152,10 @@ def _visible_model_edge(app, part, view, edge):
     visible = native_call("drawing-dimension-preflight", "GetVisibleEntities2",
                           lambda: view.GetVisibleEntities2(component, 1))
     require(isinstance(visible, (list, tuple)) and len(visible) > 0, "no visible edges")
-    mapped = wrapped(native_call("drawing-dimension-preflight", "GetCorrespondingEntity",
-                                 lambda: view.GetCorrespondingEntity(edge)))
+    mapped = native_call("drawing-dimension-preflight", "GetCorrespondingEntity",
+                         lambda: view.GetCorrespondingEntity(edge))
+    require(mapped is not None, "target has no corresponding view edge")
+    mapped = wrapped(mapped)
     require(sum(paired(wrapped(item), mapped) for item in visible) == 1,
             "target has no unique visible edge")
     extension = _get(part, "Extension")
@@ -180,8 +189,8 @@ def projection_context(app, view, points):
     return projected, enabled
 
 
-def _trial_horizontal_dimension(app, drawing, part, view, edge, receipt, *, recheck=None):
-    """One unsaved D9 trial on the verified 10 mm fixture. Caller owns prompt restoration."""
+def _trial_horizontal_dimension(app, drawing, part, view, edge, receipt, *, insertion, length, recheck=None):
+    """One unsaved dimension on the verified visible model edge. Caller owns prompt restoration."""
     from .windows_rectangle_dimensions import _prompt
 
     require(type(receipt) is dict and not receipt, "fresh trial receipt required")
@@ -215,22 +224,28 @@ def _trial_horizontal_dimension(app, drawing, part, view, edge, receipt, *, rech
         ready()
         if recheck is not None:
             recheck()
+        ready()
+        _integer(manager.GetSelectedObjectCount2(-1), 1, "final selection count")
+        match(_dispatch(manager.GetSelectedObjectsDrawingView2(1, -1)), view)
+        match(_dispatch(manager.GetSelectedObject6(1, -1)), mapped)
         receipt.update(attempted=True, may_have_changed=True)
         raw = native_call("drawing-dimension-create", "AddHorizontalDimension2",
-                          lambda: drawing.AddHorizontalDimension2(.137, .091, 0.))
+                          lambda: drawing.AddHorizontalDimension2(*insertion))
         receipt["creation_returned"] = raw is not None
         require(raw is not None, "missing display dimension")
         display = _dispatch(raw)
         value = _get(_dispatch(display.GetDimension2(0)), "SystemValue")
-        require(type(value) is float and abs(value - .010) < 1e-9
+        require(type(value) is float and abs(value - length) < 1e-9
                 and _get(display, "GetOverride") is False, "dimension value or override differs")
         annotation = _dispatch(_get(display, "GetAnnotation"))
         attached = _get(annotation, "GetAttachedEntities3")
         require(isinstance(attached, (list, tuple)) and len(attached) == 1, "ambiguous attachment")
         entity = _dispatch(attached[0])
         match(entity, mapped)
+        match(entity, _visible_model_edge(app, part, view, edge))
         match(_dispatch(extension.GetCorrespondingEntity2(entity)), edge)
-        receipt.update(value_m=value, attached=True)
+        origin = _numbers(_get(annotation, "GetPosition"), 3)
+        receipt.update(value_m=value, attached=True, annotation_origin_m=origin)
         return display
     finally:
         import sys
@@ -246,7 +261,7 @@ def _trial_horizontal_dimension(app, drawing, part, view, edge, receipt, *, rech
                 raise
 
 
-def write_dimension(app, drawing, part, view, edge, prompt, recheck, result):
+def write_dimension(app, drawing, part, view, edge, prompt, recheck, result, *, insertion, length):
     """Caller owns a hidden worker. Never leave the global input prompt suppressed."""
     import sys
     from ..host_processes import solidworks_process_ids
@@ -260,7 +275,8 @@ def write_dimension(app, drawing, part, view, edge, prompt, recheck, result):
     try:
         if prompt:
             app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, False)
-        _trial_horizontal_dimension(app, drawing, part, view, edge, receipt, recheck=recheck)
+        _trial_horizontal_dimension(app, drawing, part, view, edge, receipt,
+                                    insertion=insertion, length=length, recheck=recheck)
     finally:
         primary = sys.exc_info()[1]
         result["mutation"].update(attempted=receipt.get("attempted", False),
@@ -271,9 +287,11 @@ def write_dimension(app, drawing, part, view, edge, prompt, recheck, result):
         try:
             if prompt:
                 app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, True)
-            require(_prompt(app) is prompt, "dimension prompt not restored")
+            restored = _prompt(app)
+            require(restored is prompt, "dimension prompt not restored")
         except Exception as exc:
             result["cleanup_errors"].append("restore-prompt: " + str(exc))
             result["mutation"]["may_have_changed"] = True
             if primary is None:
                 raise
+    return receipt["value_m"], receipt["annotation_origin_m"], restored

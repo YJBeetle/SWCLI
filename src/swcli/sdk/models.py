@@ -969,8 +969,10 @@ class DrawingDimensionCreateResult(_DrawingDimensionCreateResultRequired, total=
     error: DocumentCreateResultError
     observation: DrawingDimensionPreflightResultObservation
     value_m: float
+    annotation_origin_m: List[float]
     attached: Literal[True]
     override: Literal[False]
+    dimension_input_prompt_after: bool
     prompt_restored: Literal[True]
 
 

@@ -356,7 +356,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     drawing_dimension.CREATE: _operation(
         drawing_dimension.CREATE, drawing_dimension.parameters(), required=tuple(drawing_dimension.parameters()),
         document_id="required", expected_update_stamp="required", lease_id="required", selected_document=False,
-        description="Create one horizontal 10 mm dimension in a clean A4 Front drawing (2:1, insertion 137,91 mm). Requires an exclusive hidden worker. Temporarily suppresses and restores the input prompt. Does not save.",
+        description="Create one horizontal dimension on a uniquely visible model X edge in a clean A4 Front drawing (sheet insertion in mm, native annotation origin in m). Requires an exclusive hidden worker. Temporarily suppresses and restores the input prompt. Does not save.",
     ),
     drawing_view.INSERT: _operation(
         drawing_view.INSERT, {"source_document_id": drawing_view.SOURCE}, required=("source_document_id",),

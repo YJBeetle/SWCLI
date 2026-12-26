@@ -24,7 +24,7 @@ class Trial(TestCase):
                           GetSelectedObjectsDrawingView2=lambda i, mark: self.view,
                           GetSelectedObject6=lambda i, mark: self.mapped)
         self.display = NS(GetDimension2=lambda i: NS(SystemValue=.01), GetOverride=False,
-                          GetAnnotation=NS(GetAttachedEntities3=[self.mapped]))
+                          GetAnnotation=NS(GetPosition=[.134, .091, 0.], GetAttachedEntities3=[self.mapped]))
         self.create = mock.Mock(return_value=self.display)
         self.drawing = NS(SelectionManager=self.manager, IsOpenedReadOnly=False,
                           ClearSelection2=lambda all_: setattr(self, "count", 0),
@@ -39,7 +39,8 @@ class Trial(TestCase):
 
     def write(self):
         return host._trial_horizontal_dimension(self.app, self.drawing, self.part,
-                                                self.view, self.edge, self.receipt)
+                                                self.view, self.edge, self.receipt,
+                                                insertion=(.137, .091, 0.), length=.01)
 
     def test_one_call_only(self):
         self.assertIs(self.write(), self.display)
