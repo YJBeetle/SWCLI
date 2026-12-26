@@ -4,7 +4,7 @@
 
 ## 先看结论
 
-安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 224 项。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
+安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 227 项。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
 
 | 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -12,18 +12,18 @@
 | daemon | 1 | 0 | 3 | 0 | 4 |
 | dimension | 0 | 2 | 4 | 0 | 6 |
 | document | 15 | 25 | 29 | 0 | 69 |
-| drawing | 1 | 16 | 11 | 1 | 29 |
+| drawing | 1 | 17 | 11 | 0 | 29 |
 | entity | 0 | 0 | 13 | 0 | 13 |
-| feature | 0 | 38 | 7 | 0 | 45 |
+| feature | 0 | 41 | 7 | 0 | 48 |
 | part | 0 | 1 | 0 | 0 | 1 |
 | plane | 0 | 3 | 4 | 0 | 7 |
 | sketch | 0 | 18 | 6 | 0 | 24 |
 | workspace | 7 | 0 | 1 | 0 | 8 |
-| 合计 | 25 | 108 | 90 | 1 | 224 |
+| 合计 | 25 | 112 | 90 | 0 | 227 |
 
 - 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
 - 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
-- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 224 项。212 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 227 项。215 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
 - [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
 - 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
 
@@ -168,10 +168,10 @@
 | `drawing.section-create` | 限定 | 必必必 | 在受支持父视图上创建指定剖视 | — | — |
 | `drawing.sheet.activate` | 通用 | 必必必 | 按页序和当前状态切换图页 | — | — |
 | `drawing.sheet.current` | 只读 | 必必禁 | 读取活动图页 | — | — |
-| `drawing.sheet.edit-inspect` | 只读 | 必必禁 | 返回改名前的图页身份与顺序 | — | — |
+| `drawing.sheet.edit-inspect` | 只读 | 必必禁 | 读取页序、名称和活动页 ID，可显式允许有修改标志的只读副本 | — | [图页核验](design/drawing-sheet-edits.md) |
 | `drawing.sheet.list` | 只读 | 必必禁 | 读取图页清单 | — | — |
 | `drawing.sheet.rename` | 限定 | 必必必 | 仅两份已核空白图的独立副本，活动页一次改名 | — | SDK 保存重开 |
-| `drawing.sheet.reorder` | 写入关闭 | 必必必 | 仅同序无操作，真实重排被拒绝 | — | SDK 拒绝及同序 |
+| `drawing.sheet.reorder` | 限定 | 必必必 | 同序无操作，2–16 页无格式空白 A4 图的独立副本可按 ID 重排并可选逐页重建 | — | [重排与重开](design/drawing-sheet-edits.md#空白图页重排开发版) |
 | `drawing.standard-views` | 限定 | 可可可 | 指定源与配置生成标准三视图 | CLI | — |
 | `drawing.view.insert` | 限定 | 必必必 | 插入受支持的独立右视图 | — | — |
 | `drawing.view.move` | 限定 | 必必必 | 指定右视图沿 X 移 1 mm，与比例修改共用一次机会 | — | — |
@@ -245,6 +245,9 @@
 | `feature.verify-radial-pattern` | 限定 | 必必必 | 核验现有末端整周阵列的原生轴、种子和选项，临时选择访问可能推进戳 | — | [保存重开](verification/radial-pattern.md) |
 | `feature.lifecycle` | 限定 | 必必必 | 检查依赖后压缩或解除压缩，显式确认后删除不含吸收子项的特征 | — | [特征变更](verification/feature-lifecycle.md) |
 | `feature.fillet-edges` | 限定 | 必必必 | 按当前边 ID 创建等半径圆角，按持久引用增删边、改径和切换切线传播，inspect 需要租约 | — | [多边圆角](design/fillet-edges.md) |
+| `feature.move-face` | 限定 | 必必必 | 对已选平面执行一次偏移、盲平移或绕直边旋转 | — | [移动面](verification/move-face-130.md) |
+| `feature.set-move-face` | 限定 | 必必必 | 解析原始引用并核对旧值，只修改末端移动面的驱动量 | — | [原位编辑](verification/move-face-130.md) |
+| `feature.verify-move-face` | 限定 | 必必必 | 访问定义核验原平面、方向、驱动量和几何，使用返回的新戳 | — | [重开核验](verification/move-face-130.md) |
 
 ## part
 

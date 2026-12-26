@@ -3767,6 +3767,155 @@ class FeatureSetFilletRadiusResult(_FeatureSetFilletRadiusResultRequired, total=
     after: FeatureSetFilletRadiusResultBefore
 
 
+class _FeatureMoveFaceParametersRequired(TypedDict):
+    move_type: Literal['offset', 'translate', 'rotate']
+    amount: float
+    reverse: bool
+    face_id: str
+
+
+class FeatureMoveFaceParameters(_FeatureMoveFaceParametersRequired, total=False):
+    direction_id: str
+
+
+class _FeatureMoveFaceResultInputsRequired(TypedDict):
+    move_type: Literal['offset', 'translate', 'rotate']
+    amount: float
+    reverse: bool
+    face_id: str
+
+
+class FeatureMoveFaceResultInputs(_FeatureMoveFaceResultInputsRequired, total=False):
+    direction_id: str
+
+
+class _FeatureMoveFaceResultReferencesRequired(TypedDict):
+    feature: str
+    face: str
+
+
+class FeatureMoveFaceResultReferences(_FeatureMoveFaceResultReferencesRequired, total=False):
+    direction: str
+
+
+class FeatureMoveFaceResultMutation(TypedDict):
+    selection_attempted: bool
+    creation_attempted: bool
+    creation_returned: bool
+    access_attempted: bool
+    setter_attempted: bool
+    commit_attempted: bool
+    committed: bool
+    may_have_changed: bool
+
+
+class _FeatureMoveFaceResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.move-face']
+    session_id: str
+    inputs: FeatureMoveFaceResultInputs
+    initial_update_stamp: int
+    mutation: FeatureMoveFaceResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureMoveFaceResult(_FeatureMoveFaceResultRequired, total=False):
+    document: DocumentState
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    references: FeatureMoveFaceResultReferences
+    feature_name: str
+    final_update_stamp: int
+    measured_amount: float
+    unit: Literal['mm', 'deg']
+    volume_mm3: float
+    face_count: int
+    identity_verified: bool
+    selection_released: bool
+    rebuilt: bool
+
+
+class FeatureSetMoveFaceParameters(TypedDict):
+    move_type: Literal['offset', 'translate', 'rotate']
+    amount: float
+    reverse: bool
+    references: FeatureMoveFaceResultReferences
+    expected_amount: float
+
+
+class FeatureSetMoveFaceResultInputs(TypedDict):
+    move_type: Literal['offset', 'translate', 'rotate']
+    amount: float
+    reverse: bool
+    references: FeatureMoveFaceResultReferences
+    expected_amount: float
+
+
+class _FeatureSetMoveFaceResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.set-move-face']
+    session_id: str
+    inputs: FeatureSetMoveFaceResultInputs
+    initial_update_stamp: int
+    mutation: FeatureMoveFaceResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureSetMoveFaceResult(_FeatureSetMoveFaceResultRequired, total=False):
+    document: DocumentState
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    references: FeatureMoveFaceResultReferences
+    feature_name: str
+    final_update_stamp: int
+    measured_amount: float
+    unit: Literal['mm', 'deg']
+    volume_mm3: float
+    face_count: int
+    identity_verified: bool
+    selection_released: bool
+    rebuilt: bool
+
+
+class FeatureVerifyMoveFaceParameters(TypedDict):
+    move_type: Literal['offset', 'translate', 'rotate']
+    amount: float
+    reverse: bool
+    references: FeatureMoveFaceResultReferences
+
+
+class FeatureVerifyMoveFaceResultInputs(TypedDict):
+    move_type: Literal['offset', 'translate', 'rotate']
+    amount: float
+    reverse: bool
+    references: FeatureMoveFaceResultReferences
+
+
+class _FeatureVerifyMoveFaceResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.verify-move-face']
+    session_id: str
+    inputs: FeatureVerifyMoveFaceResultInputs
+    initial_update_stamp: int
+    mutation: FeatureMoveFaceResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureVerifyMoveFaceResult(_FeatureVerifyMoveFaceResultRequired, total=False):
+    document: DocumentState
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    references: FeatureMoveFaceResultReferences
+    feature_name: str
+    final_update_stamp: int
+    measured_amount: float
+    unit: Literal['mm', 'deg']
+    volume_mm3: float
+    face_count: int
+    identity_verified: bool
+    selection_released: bool
+
+
 class FeatureSetCutEndParametersReferences(TypedDict):
     cut: str
     face: str

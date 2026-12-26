@@ -34,6 +34,8 @@
 
 ## 操作与限制
 
+开发中的[单平面移动](verification/move-face-130.md)已经过原生验证。表内仅统计已发布项。
+
 - [B10 布尔差](design/boolean-subtract-candidate.md)仅允许已验证源件在独占原生 x64 宿主中创建，普通安装已用 SDK 在固定样件上实测，**组合仍不计入覆盖**。
 
 [V21 增量投影视图](design/projected-view-v21.md)属于工程图操作，SDK 创建与重开已观察，动态关联待验证；不在本零件菜单统计范围，且不得以便携测试通过增加以上计数。
