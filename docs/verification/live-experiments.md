@@ -57,7 +57,11 @@ plan = dict(configuration="默认", configurations=["默认", "对照"],
 
 ## Windows 专项入口
 
-当前只有便携测试与脚本，尚未在原生宿主执行。每阶段由外层监督启动独立空宿主，提供空工作目录，任何输入仅由上阶段成功的合成件复制得到，连同同名 `.sha256` 一起传入。SDK 驱动入口是 `scripts/ci/verify_experiment_130.py` 的 `run(mode, endpoint, base, record)`。每阶段出现首错即停，未知写入留给监督处理。
+首次 Windows 单配置圆角试改在副本打开后以 `preview ownership changed` 拒绝。临时保存成功，试改写入未开始，关闭与原件状态复核未通过，监督强制收尾。原始跟踪过滤了属性读取，离线回放中应用可见性检查提前拒绝可以重现调用序号和清理错误，仍缺实际返回值。不能据此认定可见性变化原因或允许继续写入。
+
+诊断版本仅在原生跟踪开启时记录 `experiment-ownership` 事件。按 `source`、`beforeOpen`、`afterOpen`、`beforeTrial`、`beforeClose`、`close` 和 `afterClose` 比较应用 `Visible`、`UserControl`、`UserControlBackground`、`GetDocumentVisible(1)` 与各自的 `IModelDoc2.Visible`。只读类型可见性设置与文档状态，禁止调用 `DocumentVisible` 或重新隐藏窗口。后台宿主也可能同时返回两个控制标志为真，因此核对后台控制开启、应用实际隐藏和控制状态稳定。要求原件、副本与 `GetDocuments` 的两项双向身份一一对应，活动文档必须是副本。首次打开后未能证明归属时，不操作或关闭任一文档，保留临时文件和首错。新增诊断尚待原生取证。
+
+每阶段由外层监督启动独立空宿主，提供空工作目录，任何输入仅由上阶段成功的合成件复制得到，连同同名 `.sha256` 一起传入。SDK 驱动入口是 `scripts/ci/verify_experiment_130.py` 的 `run(mode, endpoint, base, record)`。每阶段出现首错即停，未知写入留给监督处理。
 
 1. `write` 从未保存新件创建 40 × 30 × 10 mm 凸台和 R2 竖边圆角，预览压缩、检查原件，再显式应用并另存 `experiment.SLDPRT`。预期增加 40(1−π/4) mm³。下一独立宿主 `read` 对另存件只读重开，核对特征、体积和文件摘要。
 2. `seed` 生成带未压缩圆角的 `seed.SLDPRT`。公开 SDK 没有新增配置操作，制样使用 `scripts/ci/direct_experiment_130.py` 的 `run("dual", app, base, record)` 在独立副本中新增第二个非派生配置并保存为 `dual.SLDPRT`。随后 SDK `multi` 只在传入的合成副本上试改和显式应用，另存为 `experiment.SLDPRT`。最后 SDK `readmulti` 只读重开，核对当前配置和两配置清单。非活动配置的目标状态由试改、应用阶段检查。

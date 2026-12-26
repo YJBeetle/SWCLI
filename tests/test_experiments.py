@@ -1,5 +1,7 @@
 """Exercise live snapshot and explicit replay with separate native-shaped documents."""
 from dataclasses import replace
+import io
+import os
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
@@ -30,7 +32,7 @@ VARIABLES = dict(configuration="默认", configurations=["默认", "Control"], s
 def part(path="", dirty=True):
     configs = {name: Obj(Name=name, GetID=i, GetParent=None, IsDerived=False)
                for i, name in enumerate(PLAN["configurations"])}
-    obj = Obj(GetType=1, GetPathName=path, GetTitle=Path(path).name or "零件1", GetUpdateStamp=7,
+    obj = Obj(Visible=True, GetType=1, GetPathName=path, GetTitle=Path(path).name or "零件1", GetUpdateStamp=7,
               GetSaveFlag=dirty, IsOpenedReadOnly=False, IsOpenedViewOnly=False,
               SelectionManager=Obj(GetSelectedObjectCount2=lambda _: 0), SketchManager=Obj(ActiveSketch=None),
               GetConfigurationCount=2, GetConfigurationNames=list(configs), GetConfigurationByName=configs.get,
@@ -63,7 +65,9 @@ class ExperimentTests(unittest.TestCase):
         self.addCleanup(td.cleanup)
         self.root = Path(td.name)
         self.doc = part()
-        self.app = Obj(GetDocumentCount=1, ActiveDoc=self.doc, Visible=False, IsSame=lambda a,b: int(a is b))
+        self.app = Obj(GetDocumentCount=1, ActiveDoc=self.doc, Visible=False,
+                       UserControl=False, UserControlBackground=True, GetDocumentVisible=lambda kind: True,
+                       GetDocuments=lambda: [self.doc, self.copy], IsSame=lambda a,b: int(a is b))
         self.entry = Obj(document_id=IDS["document_id"], document=self.doc)
         self.docs = Mock(experiment=None)
         self.docs._clock.return_value = 10
@@ -96,6 +100,9 @@ class ExperimentTests(unittest.TestCase):
         self.docs.register.side_effect = lambda doc: self.trial
         self.patch("tempfile", mkdtemp=lambda **kw: mkdtemp(dir=self.root, **kw))
         self.owned = self.patch("owned_open_host", return_value=True)
+        owned = patch("swcli.hosts.windows_experiment_ownership.owned_open_host", self.owned)
+        self.addCleanup(owned.stop)
+        owned.start()
         self.patch("_running_command", return_value={"ui_active":False})
         self.patch("_name_array", side_effect=lambda name:name)
         self.patch("_list_features", side_effect=lambda app, doc:[doc.Extension.feature])
@@ -137,6 +144,125 @@ class ExperimentTests(unittest.TestCase):
         self.assertFalse(host.apply(self.apply_ctx, plan)["attempted"])
         self.doc.Extension.feature.SetSuppression2.assert_called_once()
         self.doc.Extension.SaveAs3.assert_called_once()
+
+    def drift_on_open(self, change):
+        original = self.open.side_effect
+
+        def opened(*args, **kwargs):
+            result, copy = original(*args, **kwargs)
+            change(copy)
+            return result, copy
+        self.open.side_effect = opened
+
+    def assert_refused_pair(self, result):
+        self.assertFalse(result["ok"] or result["copy_attempted"] or result["discarded"])
+        self.assertTrue(result["cleanup_errors"])
+        self.assertNotIn("preview_id", result)
+        self.assertTrue(Path(self.copy.GetPathName).is_file())
+        self.app.CloseDoc.assert_not_called()
+        self.copy.Extension.feature.SetSuppression2.assert_not_called()
+        self.doc.Extension.feature.SetSuppression2.assert_not_called()
+
+    def test_visible_after_open_is_observed_without_hiding_or_closing(self):
+        from swcli.hosts.native_trace import trace_native_request
+        stream = io.StringIO()
+        self.drift_on_open(lambda copy: setattr(self.app, "Visible", True))
+        with patch.dict(os.environ, SWCLI_TRACE_NATIVE_CALLS="1"), patch("sys.stderr", stream), \
+                trace_native_request("trial", contract.PREVIEW):
+            result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertIn("Visible is true", result["error"]["message"])
+        self.assertTrue(self.app.Visible)
+        events = [json.loads(line) for line in stream.getvalue().splitlines()]
+        rows = {r["call"]: r["value"] for r in events
+                if r["stage"] == "experiment-ownership" and r["phase"] == "end"}
+        self.assertIs(rows["beforeOpen.Visible"], False)
+        self.assertIs(rows["afterOpen.Visible"], True)
+        self.assertIs(rows["afterOpen.GetDocumentVisible"], True)
+        self.assertIs(rows["afterOpen.UserControl"], False)
+        self.assertIs(rows["afterOpen.UserControlBackground"], True)
+        self.assertIs(rows["afterOpen.sourceVisible"], True)
+        self.assertIs(rows["afterOpen.copyVisible"], True)
+        self.assertEqual(rows["afterOpen.sourceCopy.reverse"], 0)
+        self.assertEqual(rows["afterOpen.activeCopy.forward"], 1)
+        self.assertNotIn(str(self.root), stream.getvalue())
+
+    def test_registry_keeps_the_original_binding_through_preview(self):
+        from swcli.daemon.documents import DocumentRegistry
+        from swcli.daemon.operations import document_preview_experiment
+        docs = DocumentRegistry(self.app)
+        self.app.GetDocuments = lambda: [self.doc] if self.app.GetDocumentCount == 1 else [self.copy, self.doc]
+        self.app.UserControl = True  # Background instances can retain both flags.
+        entry = docs.register(self.doc)
+        lease = docs.acquire_lease(entry, session_id="test", ttl_seconds=60)
+        ctx = replace(self.ctx, documents=docs, entry=entry, document_id=entry.document_id,
+                      lease_id=lease["lease_id"])
+        with com_arguments():
+            result = document_preview_experiment(ctx, PLAN)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["document"]["document_id"], ctx.document_id)
+        self.assertIs(docs.resolve(ctx.document_id, session_id="test").document, self.doc)
+        self.assertIs(self.app.ActiveDoc, self.doc)
+
+    def test_non_boolean_visible_after_open(self):
+        self.drift_on_open(lambda copy: setattr(self.app, "Visible", 0))
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertIn("unreadable Visible", result["error"]["message"])
+
+    def test_document_visibility_policy_changed_after_open(self):
+        self.drift_on_open(lambda copy: setattr(self.app, "GetDocumentVisible", lambda kind: False))
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertIn("GetDocumentVisible", result["error"]["message"])
+
+    def test_control_changed_after_open(self):
+        self.drift_on_open(lambda copy: setattr(self.app, "UserControl", True))
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertIn("UserControl", result["error"]["message"])
+        self.assertTrue(self.app.UserControl)
+
+    def test_native_visibility_getter_failure_retains_error(self):
+        def fail(kind):
+            raise RuntimeError("getter unavailable")
+        self.drift_on_open(lambda copy: setattr(self.app, "GetDocumentVisible", fail))
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertEqual(result["error"]["message"], "getter unavailable")
+
+    def test_snapshot_alias_and_replacement_are_not_owned(self):
+        self.drift_on_open(lambda copy: setattr(self.app, "GetDocuments", [self.doc, part(copy.GetPathName)]))
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertIn("pair changed", result["error"]["message"])
+
+    def test_asymmetric_identity_rejects_open_pair(self):
+        def change(copy):
+            self.app.IsSame = lambda a, b: int(a is b or (a is copy and b is self.doc))
+        self.drift_on_open(change)
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertIn("asymmetric", result["error"]["message"])
+
+    def test_replaced_active_proxy_at_close_prevents_cleanup(self):
+        def rebuild(_):
+            self.app.ActiveDoc = part(self.copy.GetPathName)
+            return True
+        self.drift_on_open(lambda copy: setattr(copy.ForceRebuild3, "side_effect", rebuild))
+        result = self.preview()
+        self.assertTrue(result["copy_attempted"])
+        self.assertFalse(result["ok"] or result["discarded"])
+        self.app.CloseDoc.assert_not_called()
+        self.doc.Extension.feature.SetSuppression2.assert_not_called()
+
+    def test_application_rejects_control_drift(self):
+        plan = self.prepare()
+        self.app.UserControl = True
+        result = host.apply(self.apply_ctx, plan)
+        self.assertFalse(result["attempted"])
+        self.assertTrue(result["ticket_consumed"])
+        self.doc.Extension.feature.SetSuppression2.assert_not_called()
 
     def test_no_ticket_by_default(self):
         with com_arguments():

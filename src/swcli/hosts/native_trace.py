@@ -51,6 +51,9 @@ def _emit(state: _TraceState, sequence: int, stage: str, call: str,
                 call in {"GetSelectedObjectCount2", "GetSelectedObjectType3", "IsSame", "DeSelect2"}):
             record["return_type"] = type(result).__name__
             record["value"] = result if type(result) in (int, bool) else None
+        if stage == "experiment-ownership" and phase == "end":
+            record["return_type"] = type(result).__name__
+            record["value"] = result if type(result) in (int, bool) else None
         if stage == "projected-view" and phase == "end" and call in {
                 "IsSame", "Type", "GetAlignment", "GetDependentViewCount", "UseSheetScale", "UseParentScale",
                 "SelectByID2", "GetSelectedObjectCount2", "GetSelectedObjectType3", "GetSelectedObjectMark",

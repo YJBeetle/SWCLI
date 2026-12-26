@@ -10,6 +10,7 @@ from ..experiments import METRICS, check_plan, fingerprint
 from ..parametric_edits import VARIABLES
 from . import windows_experiment_dimensions as lengths
 from .native_trace import native_call
+from .windows_experiment_ownership import confirm_hidden, pair, visibility
 from .windows import _com_value as read
 from .windows_documents import diagnose_active_windows_document, open_windows_document_with_handle
 from .windows_entity_references import capture_verified_reference, resolve_verified_reference
@@ -155,7 +156,9 @@ def _source(ctx, plan, reference, *, after=False):
     frame = _frame(ctx.app, doc, plan, path, reference, after=after)
     require(_bound(ctx, plan, 1, after=after) == state and read(doc, "GetPathName") == raw
             and read(doc, "GetTitle") == title, "live source changed during inspection")
-    return dict(path=raw, title=title, disk=disk, state=state, frame=frame)
+    control = visibility(ctx.app, doc, "source")
+    confirm_hidden(control)
+    return dict(path=raw, title=title, disk=disk, state=state, frame=frame, control=control)
 
 
 def _transition(before, after, plan):
@@ -251,6 +254,7 @@ def preview(ctx, data):
     reference = b""
     dimension = original_solid = trial_solid = None
     baseline = root = snapshot = entry = copy = title = None
+    pair_flags = None
     opening = False
     errors = result["cleanup_errors"]
     try:
@@ -281,11 +285,14 @@ def preview(ctx, data):
                 and (not baseline["disk"] or baseline["disk"].version.identity != snapshot.version.identity),
                 "invalid snapshot identity")
         result["snapshot_sha256"] = snapshot.digest
+        control = visibility(app, source, "beforeOpen")
+        confirm_hidden(control, baseline["control"])
         opening = True
         opened, copy = open_windows_document_with_handle(
             str(path), app=app, mode="resolved", read_only=False, configuration=plan["configuration"])
         require(copy is not None, "snapshot open failed")
         title = read(copy, "GetTitle")
+        pair_flags = pair(ctx, source, copy, path, title, baseline, "afterOpen", control)
         _owned(app, source, copy, path, title)
         flags = opened["open_mode"]
         require(opened["ok"] and opened["api_errors"] == opened["api_warnings"] == 0
@@ -301,6 +308,7 @@ def preview(ctx, data):
         copy_plan = dict(plan, source_modified=False)
 
         def guard():
+            pair(ctx, source, copy, path, title, baseline, "beforeTrial", pair_flags)
             _owned(app, source, copy, path, title)
             require(_bound(ctx, plan, 2, active=False) == baseline["state"]
                     and read(source, "GetPathName") == baseline["path"]
@@ -334,13 +342,18 @@ def preview(ctx, data):
         if opening:
             try:
                 require(copy is not None and title, "snapshot open outcome unknown")
+                require(pair_flags is not None, "snapshot ownership unconfirmed, leaving both documents open")
+                pair(ctx, source, copy, path, title, baseline, "beforeClose", pair_flags)
                 _owned(app, source, copy, path, title)
                 prior = capture(path, expected=snapshot, stage="before snapshot close")
+                require(_bound(ctx, plan, 2, active=False) == baseline["state"], "source changed before close")
+                pair(ctx, source, copy, path, title, baseline, "close", pair_flags)
                 _owned(app, source, copy, path, title)
                 app.CloseDoc(title)
                 require(_integer(read(app, "GetDocumentCount"), "document count") == 1
                         and _same_object(app, read(app, "ActiveDoc"), source),
                         "snapshot close unconfirmed")
+                confirm_hidden(visibility(app, source, "afterClose"), control)
                 if entry is not None and entry.document_id != ctx.document_id:
                     docs.forget(entry.document_id)
                 snapshot = capture_after_copy_transition(path, expected=prior, stage="closed snapshot")
@@ -415,7 +428,7 @@ def apply(ctx, data):
         guard()
         _change(ctx, plan, ticket.reference, guard, result, trial=False, bound=ticket.dimension)
         actual = _source(ctx, plan, ticket.reference if "dimension" in plan else b"", after=True)
-        require(all(actual[k] == ticket.baseline[k] for k in ("path", "title", "disk"))
+        require(all(actual[k] == ticket.baseline[k] for k in ("path", "title", "disk", "control"))
                 and actual["frame"] == ticket.expected, "result differs from trial or source file changed")
         actual_volume = _check_volume(doc, ticket.after_mm3)
         if "dimension" in plan:
