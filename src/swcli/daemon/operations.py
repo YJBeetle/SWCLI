@@ -1517,7 +1517,7 @@ def feature_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str,
         app=context.app,
         document=context.entry.document,
         max_features=values.get("max_features", 1000),
-        **{family: True for family in ("revolves", "chamfers", "fillets") if values.get(family)},
+        **{family: True for family in ("revolves", "chamfers", "fillets", "circular_patterns") if values.get(family)},
     )
     result = _with_document(
         result, context.documents, context.entry, session_id=context.session_id

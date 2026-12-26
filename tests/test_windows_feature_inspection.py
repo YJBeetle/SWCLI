@@ -189,6 +189,18 @@ class FeatureInspectionTests(unittest.TestCase):
         cut.GetDefinition.assert_not_called()
         self.assert_nonmutating()
 
+    def test_circular_pattern_discovery_requires_explicit_family(self):
+        pattern = Feature(2, "CirPattern")
+        self.feature.next = pattern
+        self.assertEqual(self.list()[1], [self.feature])
+        result, handles = self.list(circular_patterns=True)
+        self.assertEqual(handles, [pattern])
+        self.assertEqual(result["scope"], "part-circular-patterns")
+        self.assertEqual(result["features"][0]["kind"], "circular-pattern")
+        self.assertFalse(self.list(fillets=True, circular_patterns=True)[0]["ok"])
+        pattern.GetDefinition.assert_not_called()
+        self.assert_nonmutating()
+
     def test_duplicate_observation_is_deduplicated_by_native_identity(self):
         wrapper = Feature(1, identity=self.feature.identity)
         owner = Feature(2, "Imported")

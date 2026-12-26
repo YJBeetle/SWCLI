@@ -137,6 +137,35 @@ class CircleCountEditTests(unittest.TestCase):
         self.assertIn("seed", result["error"]["message"])
         self.assert_spent(result, released=True)
 
+    def test_saved_part_authority_is_one_shot_across_feature_ids(self):
+        self.bindings.clear()
+        digest = "a"*64
+        with patch.object(circle_counts, "saved_file", return_value=("part", digest)) as disk_file, \
+                patch("swcli.hosts.windows_circle_reopen.recover", return_value=self.binding) as recover:
+            result = self.submit(reopen_sha256=digest)
+            self.assertTrue(result["ok"], result)
+            self.assert_spent(result, setter=True, attempted=True, committed=True)
+            self.assertEqual(result["reopen_sha256"], digest)
+            self.assertGreaterEqual(disk_file.call_count, 4)
+            rejected = self.submit(reopen_sha256=digest, feature_id="f-other1")
+            self.assertIn("consumed", rejected["error"]["message"])
+            self.assertFalse(any(rejected["mutation"].values()))
+            recover.assert_called_once_with(self.app, self.doc, self.pattern, 20, 12)
+
+    def test_saved_file_change_before_commit_releases_and_consumes(self):
+        self.bindings.clear()
+        saved = ("original", "a"*64)
+        with patch.object(circle_counts, "saved_file", side_effect=[saved]*3+[("other", saved[1])]), \
+                patch("swcli.hosts.windows_circle_reopen.recover", return_value=self.binding):
+            result = self.submit(reopen_sha256=saved[1])
+            self.assertIn("SHA-256", result["error"]["message"])
+            self.assert_spent(result, setter=True, released=True)
+            self.assertTrue(self.entry.circle_count_consumed)
+
+    def test_digest_cannot_replace_creation_binding(self):
+        self.refused(reopen_sha256="a"*64)
+        self.assertFalse(self.entry.circle_count_consumed)
+
     def test_lease_lost_before_setter(self):
         self.registry.require_lease.side_effect = [object(), None]
         result = self.submit()

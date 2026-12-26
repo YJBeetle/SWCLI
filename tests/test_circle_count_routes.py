@@ -55,6 +55,22 @@ class CircleCountRoutesTests(unittest.TestCase):
                 self.assertEqual(reply["error"]["code"], "DocumentUpdateConflict")
                 self.assert_submission(wire, params)
 
+    def test_saved_part_hash_on_all_routes(self):
+        digest = "a"*64
+        params = dict(feature_id=FEATURE, expected_instances=20, total_instances=24, reopen_sha256=digest)
+        with patch("swcli.cli.call_daemon", side_effect=stale_reply) as wire, redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(argv()+["--reopen-sha256", digest]), 1)
+            self.assert_submission(wire, params)
+        with patch("swcli.sdk.client.call_daemon", side_effect=stale_reply) as wire:
+            Client().feature.set_circle_count(**params, **CONTEXT, request_id=REQUEST)
+            self.assert_submission(wire, params)
+        with patch("swcli.mcp.call_daemon", side_effect=stale_reply) as wire:
+            DaemonBridge().call("execute", dict(operation=OP, parameters=params, request_id=REQUEST, **CONTEXT))
+            self.assert_submission(wire, params)
+        for bad in ("a"*63, "A"*64, digest+"\n", None):
+            with self.assertRaises(ValueError):
+                Client().feature.set_circle_count(**dict(params, reopen_sha256=bad), **CONTEXT)
+
     def test_sdk_and_mcp_refuse_bad_counts_wrong_feature_and_incomplete_context(self):
         params = dict(feature_id=FEATURE, expected_instances=20, total_instances=24)
         invalid = [(dict(params, **{key: value}), CONTEXT)

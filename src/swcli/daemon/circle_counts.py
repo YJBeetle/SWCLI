@@ -1,7 +1,8 @@
-"""Creation-scoped authority for a single saved full-circle pattern edit."""
+"""Creation or explicit saved-file authority for a single saved full-circle pattern edit."""
 
 from types import SimpleNamespace
 
+from .saved_part import saved_file
 from ..circle_count import OP, MUTATION, counts
 from ..full_circle import OP as CREATE, _plan
 from ..hosts.windows import _com_value as get, _error
@@ -20,6 +21,8 @@ def create_bound_pattern(context, values, create_entity_feature, create_native):
 
     result = create_entity_feature(context, values, CREATE, ("feature_id", "total_instances"), create, kind="face")
     if not result["ok"]:
+        if result.get("mutation", {}).get("may_have_changed"):
+            context.entry.circle_count_consumed = True
         return result
     # Failure to issue edit authority must not turn a successful creation into a retry.
     try:
@@ -36,6 +39,7 @@ def create_bound_pattern(context, values, create_entity_feature, create_native):
             **capture, seed=seed, pattern=pattern, refs=refs, count=values["total_instances"],
             session=context.session_id, lease=context.lease_id, state=state)
     except Exception as exc:
+        context.entry.circle_count_consumed = True
         result.setdefault("warnings", []).append(dict(code="circle-edit-unavailable", message=str(exc)))
     return result
 
@@ -48,7 +52,18 @@ def set_count(context, values, with_document):
     result = dict(ok=False, action=OP, mutation=mutation, cleanup_errors=[], **values)
     try:
         old, new = counts(values)
-        binding = entry.circle_count_bindings.get(key)
+        _check(not entry.circle_count_consumed, "circle edit consumed for this document")
+        saved = None
+        if "reopen_sha256" in values:
+            from ..hosts.windows_circle_reopen import recover
+
+            _check(not entry.circle_count_bindings, "reopen requires a fresh document")
+            saved = saved_file(entry.document, values["reopen_sha256"])
+            pattern = registry.resolve_feature(entry, key)
+            binding = recover(context.app, entry.document, pattern, old, context.expected_update_stamp)
+            binding.session, binding.lease = context.session_id, context.lease_id
+        else:
+            binding = entry.circle_count_bindings.get(key)
         _check(binding is not None and binding.count == old and binding.session == context.session_id
                and binding.lease == context.lease_id, "expected original count, creation session and lease")
         _plan(binding.geometry, new)
@@ -56,7 +71,12 @@ def set_count(context, values, with_document):
         def guard(stamp):
             _check(entry.document_id == context.document_id and
                    registry.resolve(context.document_id, session_id=context.session_id) is entry
-                   and entry.circle_count_bindings.get(key) is binding, "pattern binding changed")
+                   and not entry.circle_count_consumed, "pattern binding changed")
+            if saved is None:
+                _check(entry.circle_count_bindings.get(key) is binding, "pattern binding changed")
+            else:
+                _check(not entry.circle_count_bindings and saved_file(entry.document, saved[1]) == saved,
+                       "saved pattern path or SHA-256 changed")
             _check(registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id)
                    is not None, "pattern lease expired")
             _match(context.app, registry.resolve_feature(entry, key), binding.pattern, "registered pattern")
@@ -70,6 +90,7 @@ def set_count(context, values, with_document):
         result["error"] = _error(exc)
     finally:
         if mutation["may_have_changed"]:
+            entry.circle_count_consumed = True
             entry.circle_count_bindings.pop(key, None)
             try:
                 entry.entities.retire_scope()

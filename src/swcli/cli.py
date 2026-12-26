@@ -1240,6 +1240,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     feature_family = feature_list_parser.add_mutually_exclusive_group()
     feature_family.add_argument("--revolves", action="store_true", help="list native revolve handles")
+    feature_family.add_argument("--circular-patterns", action="store_true", help="list circular pattern handles")
     feature_family.add_argument("--fillets", action="store_true", help="list native fillet handles")
     feature_family.add_argument("--chamfers", action="store_true", help="list native chamfer handles")
     feature_list_parser.add_argument("--max-features", type=int, default=1000)
@@ -1358,6 +1359,7 @@ def build_parser() -> argparse.ArgumentParser:
     from .circle_count import DESCRIPTION as count_description
     change = feature_commands.add_parser("set-circle-count", help=count_description, description=count_description)
     change.add_argument("feature_id", help="registered full-circle pattern")
+    change.add_argument("--reopen-sha256", help="SHA-256 of the saved part for one edit after reopening")
     change.add_argument("--expected-instances", required=True, type=int)
     change.add_argument("--total-instances", required=True, type=int)
     add_document_selector(change, require_stamp=True, require_id=True)
@@ -2556,7 +2558,7 @@ def _typed_operation(
             f"feature.{args.feature_command}",
             (
                 {"max_features": args.max_features,
-                 **{family: True for family in ("revolves", "chamfers", "fillets") if getattr(args, family)}}
+                 **{family: True for family in ("revolves", "chamfers", "fillets", "circular_patterns") if getattr(args, family)}}
                 if args.feature_command == "list"
                 else {"feature_id": args.feature_id}
             ),
@@ -2644,7 +2646,8 @@ def _typed_operation(
         )
     if args.command == "feature" and args.feature_command == "set-circle-count":
         return ("feature.set-circle-count", dict(feature_id=args.feature_id,
-                expected_instances=args.expected_instances, total_instances=args.total_instances),
+                expected_instances=args.expected_instances, total_instances=args.total_instances,
+                **({"reopen_sha256": args.reopen_sha256} if args.reopen_sha256 is not None else {})),
                 args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "full-circle-pattern":
         return (
@@ -3434,8 +3437,8 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         label = "Pattern ID:" if payload["action"] == "feature.linear-pattern" else "Fillet ID:"
         print(label, payload["feature"]["feature_id"])
         print("References:", json.dumps(payload["references"], separators=(",", ":"), sort_keys=True))
-    if payload["ok"] and payload["action"] == "feature.list" and payload.get("scope") == "part-fillets":
-        print("Fillets:", len(payload["features"]))
+    if payload["ok"] and payload["action"] == "feature.list" and payload.get("scope") in ("part-fillets", "part-circular-patterns"):
+        print("Fillets:" if payload["scope"] == "part-fillets" else "Circular patterns:", len(payload["features"]))
         for feature in payload["features"]:
             print(feature["feature_id"], json.dumps(feature["name"], ensure_ascii=False))
     if payload["ok"] and payload["action"] == "feature.linear-pattern-verify-axis" and payload.get("prepared_edit_sha256"):

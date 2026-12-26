@@ -1,16 +1,21 @@
-"""One-shot edit of an existing full-turn pattern created in the same lease."""
+"""One-shot edit of an existing full-turn pattern in the creation lease or a verified reopened part."""
 
 from .full_circle import _check, _plan, _verify
 
+DIGEST = {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64}
 OP = "feature.set-circle-count"
 OPERATIONS = (OP,)
 DESCRIPTION = ("Change the total instance count of a saved full-circle-pattern once in its creation "
-               "session and lease. Use the pattern feature ID, not the seed. Both counts include the "
+               "session and lease or supply reopen_sha256 after reopening. Use the pattern feature ID, not the seed. Both counts include the "
                "seed (2-60). Requires an unchanged, clean active part. Save separately.")
 MUTATION = ("selection_access_attempted", "setter_attempted", "commit_attempted", "committed", "may_have_changed")
 
 
 def counts(params):
+    if "reopen_sha256" in params:
+        digest = params["reopen_sha256"]
+        _check(type(digest) is str and len(digest) == 64
+               and all(c in "0123456789abcdef" for c in digest), "invalid saved part SHA-256")
     old, new = params["expected_instances"], params["total_instances"]
     _check(all(type(n) is int and 2 <= n <= 60 for n in (old, new)) and old != new,
            "expected two different integer counts in 2-60")
@@ -48,6 +53,8 @@ def validate_reply(name, response, request):
     _check(result["ok"] is response["success"], "circle edit status mismatch")
     for key in ("feature_id", "expected_instances", "total_instances"):
         _check(request["parameters"][key] == result[key], f"circle edit {key} mismatch")
+    _check(request["parameters"].get("reopen_sha256") == result.get("reopen_sha256"),
+           "circle edit file digest mismatch")
     if result["ok"] or "document" in result or "session_id" in result:
         _check(result.get("session_id") == request["session_id"] and
                result.get("document", {}).get("document_id") == request["document_id"],

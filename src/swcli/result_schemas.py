@@ -1416,11 +1416,11 @@ _FEATURE_DEFINITION_FIELDS = {
     "reverse_draft": BOOL,
 }
 _FEATURE_LIST_DESCRIPTOR = deepcopy(_FEATURE_DESCRIPTOR)
-_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].extend(("Revolution", "Chamfer", "Fillet"))
-_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].extend(("revolve", "chamfer", "fillet"))
+_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].extend(("Revolution", "Chamfer", "Fillet", "CirPattern"))
+_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].extend(("revolve", "chamfer", "fillet", "circular-pattern"))
 _RESULT_FIELDS["feature.list"] = (
     {
-        "scope": {"enum": ["part-extrusions", "part-revolves", "part-chamfers", "part-fillets"]},
+        "scope": {"enum": ["part-extrusions", "part-revolves", "part-chamfers", "part-fillets", "part-circular-patterns"]},
         "features": {"type": "array", "items": _FEATURE_LIST_DESCRIPTOR},
         "count": {"type": "integer", "minimum": 0},
         "observation": _FEATURE_OBSERVATION,
@@ -2503,7 +2503,7 @@ _COUNT_FIELDS = {
     "expected_instances": full_circle.COUNT,
     "mutation": _object({k: BOOL for k in circle_count.MUTATION}, circle_count.MUTATION),
 }
-_RESULT_FIELDS[circle_count.OP] = (_COUNT_FIELDS, tuple(_COUNT_FIELDS))
+_RESULT_FIELDS[circle_count.OP] = (dict(_COUNT_FIELDS, reopen_sha256=circle_count.DIGEST), tuple(_COUNT_FIELDS))
 
 _MIRROR_VERIFICATION = {
     **{key: {"const": True} for key in ("passed", "seed_matches", "plane_matches", "neighbors_preserved")},
@@ -4071,7 +4071,8 @@ def _validate_feature_state(name: str, result: Dict[str, Any]) -> None:
     for feature in features:
         is_cut = feature["native_type"] == "Cut"
         native = feature["native_type"]
-        family = {"Revolution": ("part-revolves", "revolve"), "Chamfer": ("part-chamfers", "chamfer"), "Fillet": ("part-fillets", "fillet")}.get(native)
+        family = {"Revolution": ("part-revolves", "revolve"), "Chamfer": ("part-chamfers", "chamfer"), "Fillet": ("part-fillets", "fillet"),
+                  "CirPattern": ("part-circular-patterns", "circular-pattern")}.get(native)
         scope, kind = family or ("part-extrusions", "cut-extrude" if is_cut else "boss-extrude")
         if name == "feature.list" and result["scope"] != scope:
             raise OperationResultInvalid(f"{name}: feature does not match the requested family")

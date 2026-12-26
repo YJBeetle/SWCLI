@@ -3130,14 +3130,15 @@ class FeatureListParameters(TypedDict, total=False):
     revolves: bool
     chamfers: bool
     fillets: bool
+    circular_patterns: bool
 
 
 class FeatureListResultFeaturesItem(TypedDict):
     feature_id: str
     name: str
     type: str
-    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet']
-    kind: Literal['boss-extrude', 'cut-extrude', 'revolve', 'chamfer', 'fillet']
+    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet', 'CirPattern']
+    kind: Literal['boss-extrude', 'cut-extrude', 'revolve', 'chamfer', 'fillet', 'circular-pattern']
 
 
 class FeatureListResultObservationBefore(TypedDict):
@@ -3167,7 +3168,7 @@ class FeatureListResult(_FeatureListResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['part-extrusions', 'part-revolves', 'part-chamfers', 'part-fillets']
+    scope: Literal['part-extrusions', 'part-revolves', 'part-chamfers', 'part-fillets', 'part-circular-patterns']
     features: List[FeatureListResultFeaturesItem]
     count: int
     observation: FeatureListResultObservation
@@ -5756,10 +5757,14 @@ class FeatureFullCirclePatternResult(_FeatureFullCirclePatternResultRequired, to
     verification: FeatureFullCirclePatternResultVerification
 
 
-class FeatureSetCircleCountParameters(TypedDict):
+class _FeatureSetCircleCountParametersRequired(TypedDict):
     feature_id: str
     expected_instances: int
     total_instances: int
+
+
+class FeatureSetCircleCountParameters(_FeatureSetCircleCountParametersRequired, total=False):
+    reopen_sha256: str
 
 
 class _FeatureSetCircleCountResultRequired(TypedDict):
@@ -5782,6 +5787,7 @@ class FeatureSetCircleCountResult(_FeatureSetCircleCountResultRequired, total=Fa
     before_volume_mm3: float
     after_volume_mm3: float
     verification: FeatureFullCirclePatternResultVerification
+    reopen_sha256: str
 
 
 class FeatureCircularPatternParameters(TypedDict):

@@ -141,6 +141,7 @@ class DocumentEntry:
     linear_pattern_edit_binding: Optional[Any] = None
     linear_pattern_preparation_used: bool = False
     shell_edit_binding: Optional[Any] = None
+    circle_count_consumed: bool = False
     circle_count_bindings: Dict[str, Any] = field(default_factory=dict)
     fillet_radius_bindings: Dict[str, Any] = field(default_factory=dict)
     surface_cursors: Dict[str, Any] = field(default_factory=dict, repr=False)

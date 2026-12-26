@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from itertools import combinations
 from . import parametric_edits
 from dataclasses import dataclass, replace
 from math import isfinite
@@ -777,10 +778,11 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "feature.list": _operation(
         "feature.list",
-        {"max_features": _integer(minimum=1), "revolves": _boolean(), "chamfers": _boolean(), "fillets": _boolean()},
+        {"max_features": _integer(minimum=1), "revolves": _boolean(), "chamfers": _boolean(), "fillets": _boolean(),
+         "circular_patterns": _boolean()},
         parameter_conditions=[{"not": {"required": [a, b],
                                       "properties": {a: {"const": True}, b: {"const": True}}}}
-                              for a, b in (("revolves", "chamfers"), ("revolves", "fillets"), ("chamfers", "fillets"))],
+                              for a, b in combinations(("revolves", "chamfers", "fillets", "circular_patterns"), 2)],
         **_DOCUMENT_READ_CONTEXT,
     ),
     "entity.list": _operation(
@@ -1257,7 +1259,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     circle_count.OP: _operation(
         circle_count.OP,
         {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "expected_instances": full_circle.COUNT,
-         "total_instances": full_circle.COUNT},
+         "total_instances": full_circle.COUNT, "reopen_sha256": circle_count.DIGEST},
         required=("feature_id", "expected_instances", "total_instances"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description=circle_count.DESCRIPTION,
@@ -2050,7 +2052,7 @@ def validate_operation_request(
             raise ValueError("sweep cut requires an exact lease_id")
         if parameters["sketch_id"] == parameters["path_sketch_id"]:
             raise ValueError("sweep cut requires distinct profile and path sketches")
-    if operation == "feature.list" and sum(bool(parameters.get(k)) for k in ("revolves", "chamfers", "fillets")) > 1:
+    if operation == "feature.list" and sum(bool(parameters.get(k)) for k in ("revolves", "chamfers", "fillets", "circular_patterns")) > 1:
         raise ValueError("feature.list requires one feature family")
     if operation == "feature.set-revolve-angle":
         from .revolve_geometry import OFFSET_REVOLVE_EDIT_ANGLE

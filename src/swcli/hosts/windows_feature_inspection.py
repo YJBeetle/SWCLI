@@ -171,7 +171,8 @@ def _descriptor(feature: Any, displayed: str, underlying: str) -> Dict[str, Any]
         "name": _string(_com_value(feature, "Name"), "feature name"),
         "type": displayed,
         "native_type": underlying,
-        "kind": {"Revolution": "revolve", "Chamfer": "chamfer", "Fillet": "fillet", **_KINDS}[underlying],
+        "kind": {"Revolution": "revolve", "Chamfer": "chamfer", "Fillet": "fillet",
+                 "CirPattern": "circular-pattern", **_KINDS}[underlying],
     }
 
 
@@ -183,6 +184,7 @@ def list_extrusion_features_windows_with_handles(
     revolves: bool = False,
     chamfers: bool = False,
     fillets: bool = False,
+    circular_patterns: bool = False,
 ) -> Tuple[Dict[str, Any], List[Any]]:
     """Observe a complete bounded list of the selected feature family."""
     if (
@@ -200,11 +202,14 @@ def list_extrusion_features_windows_with_handles(
         }, []
 
     def read():
-        if sum((revolves, chamfers, fillets)) > 1:
+        if sum((revolves, chamfers, fillets, circular_patterns)) > 1:
             raise _FeatureError("InvalidArgument", "choose one feature family")
-        native_type = "Revolution" if revolves else ("Chamfer" if chamfers else "Fillet" if fillets else None)
+        native_type = next((name for selected, name in (
+            (revolves, "Revolution"), (chamfers, "Chamfer"), (fillets, "Fillet"),
+            (circular_patterns, "CirPattern")) if selected), None)
         kinds = (native_type,) if native_type is not None else _KINDS
-        scope = {"Revolution": "part-revolves", "Chamfer": "part-chamfers", "Fillet": "part-fillets"}.get(native_type, "part-extrusions")
+        scope = {"Revolution": "part-revolves", "Chamfer": "part-chamfers", "Fillet": "part-fillets",
+                 "CirPattern": "part-circular-patterns"}.get(native_type, "part-extrusions")
         descriptors, handles = [], []
         for feature in _list_features(app, document):
             displayed, underlying = _types(feature)

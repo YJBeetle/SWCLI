@@ -26,6 +26,17 @@ class CircleCountReplies(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
                 validate_reply(OP, reply, dict(request, parameters={**request["parameters"], key: wrong}))
 
+    def test_reopened_digest_echo_is_required_only_when_submitted(self):
+        request, reply = edit()
+        request["parameters"]["reopen_sha256"] = "a"*64
+        with self.assertRaisesRegex(ValueError, "digest"):
+            validate_reply(OP, reply, request)
+        reply["result"]["reopen_sha256"] = "a"*64
+        validate_reply(OP, reply, request)
+        reply["result"]["reopen_sha256"] = "b"*64
+        with self.assertRaisesRegex(ValueError, "digest"):
+            validate_reply(OP, reply, request)
+
     def test_reject_wrong_volume_and_impossible_partial_write(self):
         request, reply = edit()
         result = reply["result"]
