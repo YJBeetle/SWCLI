@@ -221,7 +221,18 @@ class FakeCLI:
                     (self.drawing_directory / "drawing-save-as.SLDDRW").write_bytes(b"changed" * 100)
             self.documents[document_id] = document
             self.active = self.current[session] = document_id
+            observation = {}
+            if subcommand == "open" and args.mode == "resolved":
+                mode = dict(requested=args.mode, actual="resolved", matches_request=True, options={},
+                            actual_read_only=args.read_only)
+                observation["open_mode"] = mode
+                if args.path.endswith(("generated.SLDASM", "drawing.SLDDRW")):
+                    if self.defect == "reopen-writable":
+                        mode["actual_read_only"] = False
+                    if self.defect == "reopen-unknown":
+                        del mode["actual_read_only"]
             return {
+                **observation,
                 "ok": True,
                 "created": True,
                 "read_only": document["read_only"],
@@ -1176,6 +1187,8 @@ class ModelingSmokeTests(unittest.TestCase):
             ("drawing-save-failed", "SaveFailed"),
             ("drawing-save-truncated", "drawing in-place save produced an empty or truncated"),
             ("drawing-reopen-failed", "OpenFailed"),
+            ("reopen-writable", "native read-only"),
+            ("reopen-unknown", "native read-only"),
             ("drawing-structure-changed", "changed the feature tree"),
             ("drawing-structure-truncated", "empty or truncated"),
             ("drawing-structure-empty", "empty or truncated"),
@@ -1563,6 +1576,8 @@ class ModelingSmokeTests(unittest.TestCase):
             ("generated-save-failed", "SaveFailed"),
             ("generated-save-truncated", "empty or truncated"),
             ("generated-reopen-failed", "OpenFailed"),
+            ("reopen-writable", "native read-only"),
+            ("reopen-unknown", "native read-only"),
             ("generated-reopen-modified", "reopen clean"),
             ("generated-open-warning", "reopen clean"),
             ("generated-structure-changed", "changed configurations or feature tree"),

@@ -21,9 +21,20 @@ class ProjectReceiptTests(unittest.TestCase):
                       dict(action="document.save", document=dict(doc, modified=True), document_after=doc,
                            api_saved=True, save_errors=0, save_warnings=0),
                       dict(action="document.close", closed=True, document=doc),
-                      dict(action="document.open", document=reopened, read_only=True),
+                      dict(action="document.open", document=reopened, read_only=True,
+                           open_mode=dict(actual_read_only=True)),
                       dict(action="document.inspect", document=reopened, needs_rebuild=0))
         self.assertTrue(audit.check_reopen(data, 3))
+        opened = data["events"][2]["result"]
+        mode = opened.pop("open_mode")
+        with self.assertRaisesRegex(ValueError, "native read-only"):
+            audit.check_reopen(data, 3)
+        for missing in ({}, None, {"actual_read_only": False}, {"actual_read_only": None},
+                        {"actual_read_only": 1}):
+            with self.subTest(mode=missing), self.assertRaisesRegex(ValueError, "native read-only"):
+                opened["open_mode"] = missing
+                audit.check_reopen(data, 3)
+        opened["open_mode"] = mode
         for key, value in (("document_id", "first"), ("path", "B.SLDDRW"), ("modified", True)):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 data["events"][2]["result"]["document"] = dict(reopened, **{key: value})
