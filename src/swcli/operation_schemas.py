@@ -1623,17 +1623,24 @@ OPERATION_CATALOG[face_circle.OP] = _operation(
                 "part (native Windows SOLIDWORKS 2025 SP5). Model center XYZ and radius in mm. No cut or save.",
 )
 
-from . import reference_planes, surface_page
+from . import edge_page, reference_planes, surface_page
+OPERATION_CATALOG[edge_page.OP] = _operation(
+    edge_page.OP, edge_page.PARAMETERS, document_id="required", expected_update_stamp="required",
+    description=edge_page.DESCRIPTION,
+)
 OPERATION_CATALOG.update(reference_planes.catalog(_operation))
 OPERATION_CATALOG[surface_page.OP] = _operation(
     surface_page.OP, surface_page.PARAMETERS, document_id="required", expected_update_stamp="required",
-    parameter_conditions=[{"if": {"required": ["samples_only"]}, "then": {"required": ["points_mm"]}}],
+    parameter_conditions=[{"if": {"required": ["samples_only"]}, "then": {"required": ["points_mm"],
+                                                                         "not": {"required": ["small_face_mm2"]}}}],
     description="Visit 1-64 faces per page (default 32) on 1-4 solids, no sheet bodies, at most 16384 faces. "
                 "Optionally return only a given surface kind. An empty page can have a next_cursor. "
                 "Repeat optional points_mm (1-32 part-model XYZ triples) on every page for unsigned nearest "
                 "points on matching faces of this page only. Empty matches give page_samples=[]. "
                 "Repeat samples_only=true with points_mm to return zero-based matched_offsets within "
-                "each page instead of face descriptors. Resume in the same session, document and stamp. No selection or edit handles.",
+                "each page instead of face descriptors. With descriptors, repeat small_face_mm2 on each page "
+                "to flag matched faces at or below that approximate area using page-relative small_face_offsets. "
+                "Resume in the same session, document and stamp. No selection or edit handles.",
 )
 OPERATION_CATALOG.update({
     "entity.counts": _operation(
@@ -2156,11 +2163,15 @@ def validate_operation_request(
                 valid_profile = -300 <= x <= 300 and -300 <= y <= 300 and 0.1 <= radius <= 25
             if not (valid_profile and 0 < px <= 300 and 0 < py <= 300):
                 raise ValueError("derived view profile or sheet placement exceeds supported bounds")
+    if operation == edge_page.OP:
+        edge_page.validate_request(parameters, document_id, expected_update_stamp)
     if operation == surface_page.OP:
         if type(document_id) is not str or fullmatch(r"d-[a-z0-9]{6}", document_id) is None:
             raise ValueError("surface page requires an explicit document ID")
         if type(expected_update_stamp) is not int or expected_update_stamp < 0:
             raise ValueError("surface page requires an update stamp")
+        if "samples_only" in parameters and "small_face_mm2" in parameters:
+            raise ValueError("small_face_mm2 requires full face descriptors")
         if "samples_only" in parameters and (parameters["samples_only"] is not True or "points_mm" not in parameters):
             raise ValueError("samples_only requires true and points_mm")
         if "cursor" in parameters and not fullmatch(surface_page.CURSOR["pattern"], parameters["cursor"]):

@@ -8294,6 +8294,52 @@ class SketchCircleOnFaceResult(_SketchCircleOnFaceResultRequired, total=False):
     update_stamp: int
 
 
+class EntityEdgePageParameters(TypedDict, total=False):
+    page_size: int
+    cursor: str
+    face_id: str
+    short_edge_mm: float
+    small_face_mm2: float
+
+
+class EntityEdgePageResultEdgesItem(TypedDict):
+    body_index: int
+    edge_index: int
+    edge: Union[EntityReferenceSnapshotResultBodiesItemEdgesItemVariant1, EntityReferenceSnapshotResultBodiesItemEdgesItemVariant2, EntityReferenceSnapshotResultBodiesItemEdgesItemVariant3]
+    length_mm: float
+    adjacent_areas_mm2: List[float]
+
+
+class _EntityEdgePageResultRequired(TypedDict):
+    ok: bool
+    action: Literal['entity.edge-page']
+
+
+class EntityEdgePageResult(_EntityEdgePageResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    scope: Literal['solids', 'face-boundary']
+    edge_counts: List[int]
+    total_edge_count: int
+    offset: int
+    page_size: int
+    visited_count: int
+    has_more: bool
+    area_accuracy: Literal['approximate']
+    edges: List[EntityEdgePageResultEdgesItem]
+    observation: FeatureListResultObservation
+    face_id: str
+    short_edge_mm: float
+    small_face_mm2: float
+    cursor: str
+    next_cursor: str
+    face_area_mm2: float
+    short_edge_offsets: List[int]
+    small_face_offsets: List[int]
+
+
 class PlaneOffsetParameters(TypedDict):
     base_plane: Literal['top']
     distance_mm: Literal[30]
@@ -8475,6 +8521,7 @@ class SketchPlaneInspectResult(_SketchPlaneInspectResultRequired, total=False):
 
 
 class EntitySurfacePageParameters(TypedDict, total=False):
+    small_face_mm2: float
     page_size: int
     surface_kind: Literal['all', 'plane', 'cylinder', 'cone', 'unclassified']
     cursor: str
@@ -8520,6 +8567,8 @@ class EntitySurfacePageResult(_EntitySurfacePageResultRequired, total=False):
     next_cursor: str
     page_samples: List[EntitySurfacePageResultPageSamplesItem]
     matched_offsets: List[int]
+    small_face_mm2: float
+    small_face_offsets: List[int]
 
 
 EntityCountsParameters = DocumentLineFontParameters

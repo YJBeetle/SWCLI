@@ -2,9 +2,9 @@
 
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import Any, Set, Tuple
+from typing import Any, Optional, Set, Tuple
 
-from ..surface_page import DEFAULT_SIZE, OP, TOTAL_LIMIT
+from ..surface_page import DEFAULT_SIZE, OP, TOTAL_LIMIT, small_offsets
 from .windows import _com_value, _error
 from .windows_entity_observation import _identical, _integer, classify_surface, face_dispatch, _surface_record
 from .windows_entity_references import _reference_bytes, capture_and_resolve
@@ -31,6 +31,7 @@ class Continuation:
     seen: Set[bytes]
     points_mm: Tuple[Tuple[float, ...], ...]
     samples_only: bool
+    small_face_mm2: Optional[float]
 
 
 class _Surface:
@@ -94,7 +95,7 @@ def _check_bodies(app, document, bodies, counts):
     return ordered
 
 
-def _read(app, document, before, cursor, page_size, surface_kind, points_mm, samples_only):
+def _read(app, document, before, cursor, page_size, surface_kind, points_mm, samples_only, small_face_mm2):
     if points_mm is not None and not 1 <= len(points_mm) <= 32:
         raise ValueError("surface page requires 1 to 32 sample points when supplied")
     points = tuple(tuple(point) for point in points_mm) if points_mm is not None else ()
@@ -109,6 +110,8 @@ def _read(app, document, before, cursor, page_size, surface_kind, points_mm, sam
         size, kind = cursor.page_size, cursor.surface_kind
         if page_size not in (None, size) or surface_kind not in (None, kind):
             raise ValueError("cannot change page size or surface filter during traversal")
+        if small_face_mm2 != cursor.small_face_mm2:
+            raise ValueError("small_face_mm2 must be repeated unchanged on every surface page")
         if samples_only != cursor.samples_only:
             raise ValueError("samples_only must be repeated unchanged on every surface page")
         if points != cursor.points_mm:
@@ -160,16 +163,21 @@ def _read(app, document, before, cursor, page_size, surface_kind, points_mm, sam
     payload = dict(body_face_counts=list(counts), total_face_count=total, offset=offset,
                    visited_count=end - offset, page_size=size, surface_kind=kind,
                    faces=rows, has_more=end < total)
+    if small_face_mm2 is not None:
+        payload["small_face_mm2"] = small_face_mm2
+        payload["small_face_offsets"] = small_offsets(payload)
     if points:
         from .windows_closest_points import sample_page
         payload["page_samples"] = sample_page(candidates, [list(point) for point in points])
     _check_bodies(app, document, bodies, counts)
-    continuation = (Continuation(before.copy(), bodies, counts, kind, size, end, previous, face, seen, points, samples_only)
+    continuation = (Continuation(before.copy(), bodies, counts, kind, size, end, previous, face, seen, points,
+                                 samples_only, small_face_mm2)
                     if end < total else None)
     return payload, continuation
 
 
-def observe(app, document, stamp, cursor, *, page_size=None, surface_kind=None, points_mm=None, samples_only=False):
+def observe(app, document, stamp, cursor, *, page_size=None, surface_kind=None, points_mm=None,
+            samples_only=False, small_face_mm2=None):
     result = {"ok": False, "action": OP}
     before = None
     try:
@@ -179,7 +187,8 @@ def observe(app, document, stamp, cursor, *, page_size=None, surface_kind=None, 
             raise PersistentReferenceUnsupportedScope("a part outside sketch edit is required")
         if before["update_stamp"] != stamp:
             raise PersistentReferenceTopologyChanged("part changed before surface traversal")
-        payload, continuation = _read(app, document, before, cursor, page_size, surface_kind, points_mm, samples_only)
+        payload, continuation = _read(app, document, before, cursor, page_size, surface_kind, points_mm,
+                                      samples_only, small_face_mm2)
     except Exception as exc:
         result["error"] = _error(exc)
     finally:

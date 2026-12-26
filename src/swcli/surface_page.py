@@ -14,7 +14,8 @@ CURSOR = {"type": "string", "pattern": "^sfpg-[0-9a-f]{32}$", "minLength": 37, "
 _SIZE = {"type": "integer", "minimum": 1, "maximum": PAGE_LIMIT}
 _KIND = {"type": "string", "enum": list(KINDS)}
 POINTS = _array(_array({"type": "number", "minimum": -1e6, "maximum": 1e6}, 3, 3), 1, 32)
-PARAMETERS = {"page_size": _SIZE, "surface_kind": _KIND, "cursor": CURSOR, "points_mm": POINTS,
+AREA_LIMIT = {"type": "number", "exclusiveMinimum": 0}
+PARAMETERS = {"small_face_mm2": AREA_LIMIT, "page_size": _SIZE, "surface_kind": _KIND, "cursor": CURSOR, "points_mm": POINTS,
               "samples_only": {"type": "boolean", "const": True}}
 MATCHED_OFFSETS = _array({"type": "integer", "minimum": 0, "maximum": PAGE_LIMIT - 1}, 0, PAGE_LIMIT)
 PAGE_SAMPLES = _array(closest_sample_schema(TOTAL_LIMIT), 0, 32)
@@ -48,9 +49,15 @@ def match_offsets(result):
     return [_position(result["body_face_counts"], row) - result["offset"] for row in result["faces"]]
 
 
+def small_offsets(result):
+    return [offset for offset, row in zip(match_offsets(result), result["faces"])
+            if row["face"]["area_mm2"] <= result["small_face_mm2"]]
+
+
 def validate(result):
     if not result["ok"]:
-        if (set(FIELDS) - {"observation"} | {"next_cursor", "page_samples", "matched_offsets"}) & result.keys():
+        if (set(FIELDS) - {"observation"} | {"next_cursor", "page_samples", "matched_offsets",
+                                              "small_face_mm2", "small_face_offsets"}) & result.keys():
             raise ValueError("a failed surface page cannot publish rows or cursors")
         return
     counts = result["body_face_counts"]
@@ -67,6 +74,10 @@ def validate(result):
         raise ValueError("invalid surface page representation")
     rows, kind = result.get("faces", []), result["surface_kind"]
     offsets = result["matched_offsets"] if compact else match_offsets(result)
+    if "small_face_mm2" in result or "small_face_offsets" in result:
+        if (compact or "small_face_mm2" not in result or result.get("small_face_offsets") != small_offsets(result)
+                or any(type(i) is not int for i in result["small_face_offsets"])):
+            raise ValueError("incorrect small face offsets")
     previous = -1
     for index in offsets:
         if type(index) is not int or not previous < index < end - offset:
@@ -118,6 +129,8 @@ def validate_reply(name, response, request):
     if not result["ok"]:
         return
     params = request["parameters"]
+    if result.get("small_face_mm2") != params.get("small_face_mm2"):
+        raise ValueError("surface page small_face_mm2 mismatch")
     if ("points_mm" in params) != ("page_samples" in result):
         raise ValueError("surface page query mode mismatch")
     if ("matched_offsets" in result) != (params.get("samples_only") is True):

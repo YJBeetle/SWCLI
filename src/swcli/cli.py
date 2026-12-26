@@ -1178,10 +1178,21 @@ def build_parser() -> argparse.ArgumentParser:
     closest.add_argument("--face-id", action="append", dest="face_ids", help="repeat for live single-solid face IDs")
     closest.add_argument("--tie-details", action="store_true", help="list all nearest faces within 1e-7 mm of the minimum")
     closest.add_argument("--normals", action="store_true", help="include outward normals and signed projections")
+    edge_page = entity_commands.add_parser(
+        "edge-page", help="measure trimmed lengths and adjacent face areas, with optional thresholds")
+    edge_page.add_argument("--page-size", type=int, help="edges per page (1-64, default 32)")
+    edge_page.add_argument("--cursor", help="next_cursor from the same part and session")
+    edge_page.add_argument("--face-id", help="limit to a registered face boundary")
+    edge_page.add_argument("--short-edge-mm", type=float, help="flag lengths at or below this value")
+    edge_page.add_argument("--small-face-mm2", type=float, help="flag adjacent face areas at or below this value")
+    add_document_selector(edge_page, require_id=True, require_stamp=True)
+    edge_page.add_argument("--json", action="store_true", dest="as_json")
     from .surface_page import KINDS
     page = entity_commands.add_parser(
         "surface-page", help="read one bounded page of native faces without edit handles")
     page.add_argument("--page-size", type=int, help="faces visited before filtering (1-64, default 32)")
+    page.add_argument("--small-face-mm2", type=float,
+                      help="repeat each page to flag matching faces at or below this area, requires descriptors")
     page.add_argument("--surface-kind", choices=KINDS, help="return only matching faces on this page")
     page.add_argument("--points-mm", type=_strict_json, default=argparse.SUPPRESS,
                       help="repeat the same 1-32 part-model XYZ triples as JSON on each page for "
@@ -2471,8 +2482,12 @@ def _typed_operation(
             None,
         )
     if args.command == "entity":
+        if args.entity_command == "edge-page":
+            from .edge_page import OP, PARAMETERS
+            parameters = {key: getattr(args, key) for key in PARAMETERS if getattr(args, key) is not None}
+            return OP, parameters, args.as_json, args.document_id, args.expected_update_stamp, None
         if args.entity_command == "surface-page":
-            parameters = {k: getattr(args, k) for k in ("cursor", "surface_kind", "page_size")
+            parameters = {k: getattr(args, k) for k in ("cursor", "surface_kind", "page_size", "small_face_mm2")
                           if getattr(args, k) is not None}
             if hasattr(args, "points_mm"):
                 parameters["points_mm"] = args.points_mm
