@@ -101,8 +101,11 @@ def check_result(result):
     auto = evidence["intent"] == "repair-auto"
     phases = evidence.get("sole_reference_phases", [])
     required = ["initial", "rebuilt", "released"]
-    if (phases and (not auto or phases != required[:len(phases)] or evidence.get("solid_count") != 1)
-            or auto and result["ok"] and phases != required):
+    # Earlier non-auto single-body writes supplied only direct identity.
+    # Missing phases can never justify accepting an unmatched old handle.
+    if (phases and (evidence["intent"] == "check" or phases != required[:len(phases)]
+                    or evidence.get("solid_count") != 1)
+            or (auto or phases) and result["ok"] and phases != required):
         raise ValueError("invalid sole body reference proof")
     if not result["ok"]:
         return
@@ -115,7 +118,7 @@ def check_result(result):
         order, direct = step["order"], step["direct"]
         if (step["phase"] != phase or sorted(order) != list(range(n)) or len(direct) != n
                 or any(type(i) is not int for i in direct + order)
-                or any(i != j and not (i == -1 and (n > 1 or auto)) for i, j in zip(direct, order))
+                or any(i != j and not (i == -1 and (n > 1 or phases == required)) for i, j in zip(direct, order))
                 or step["cut_faces"] != evidence["cut_face_count"]
                 or any(len(step[k]) != n-1 or step[k] != identity[0][k]
                        for k in ("control_faces", "control_edges"))):

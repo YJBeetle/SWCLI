@@ -286,25 +286,25 @@ def execute(app, doc, prior, plan, guard, inspect, result):
     proof.update(solid_count=len(originals), target_body_index=target)
     masses = _inventory(app, doc, originals, target, snapshot)
     proof["target_volume_before_mm3"] = masses[target][3]*1e9
-    # Single-body automatic scope forbids a caller-supplied topology snapshot.
+    # A write without a caller-supplied snapshot must have exactly one body.
     # Bind only the sole solid for this request, before any rollback or write.
     binding = snapshot
-    auto = plan["intent"] == "repair-auto"
-    if auto:
-        require(snapshot is None and len(originals) == 1 and target == 0, "require sole automatic target")
+    single_write = write and snapshot is None
+    if single_write:
+        require(len(originals) == 1 and target == 0, "require sole loft target")
         bound(stamp)
         token, resolved = capture_and_resolve(app, read(doc, "Extension"), originals[0])
         require(_matrix(app, [resolved], originals, "initial resolved") == [0],
-                "unverified original automatic target")
+                "unverified original loft target")
         binding = {"bodies": [{"body": _b64(token)}]}
         proof["sole_reference_phases"] = ["initial"]
         bound(stamp)
 
     def rebind(feature, phase):
-        if auto:
+        if single_write:
             require(not _sequence(doc.GetBodies2(1, False), "sheet bodies"), "unexpected sheet bodies")
         bodies = bind_after_cut(app, doc, feature, originals, target, binding, phase, proof)
-        if auto:
+        if single_write:
             proof["sole_reference_phases"].append(phase)
         return bodies
 
