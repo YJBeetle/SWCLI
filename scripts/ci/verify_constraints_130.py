@@ -1,0 +1,219 @@
+"""SDK-only stage. Never create the daemon here. See docs/verification/constraints-130.md."""
+import hashlib
+import math
+from pathlib import Path
+
+from swcli.sdk import Client
+
+
+def need(test, reason):
+    if not test:
+        raise RuntimeError(reason)
+
+
+def digest(path):
+    need(path.is_file() and not path.is_symlink() and path.stat().st_size, "invalid part")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def sheet(x, low, high, holes):
+    def xy(a, b):
+        return dict(x=a, y=b)
+
+    loop = dict(start_mm=xy(x, low),
+                segments=[dict(kind="line", end_mm=xy(a, b))
+                          for a, b in ((x+22, low), (x+22, high), (x, high), (x, low))],
+                holes=[dict(center_mm=xy(*p), radius_mm=1.) for p in holes])
+    if not holes:
+        del loop["holes"]
+    return loop
+
+
+def xy(data):
+    return data["x"], data["y"]
+
+
+def identify(rows, role, expected):
+    def matches(g):
+        if role == "center":
+            return g.get("complete_circle") and math.dist(xy(g["center_mm"]), expected) < 1e-6
+        return g["kind"] == "line" and all(abs(g[k]["x"]-expected) < 1e-6 for k in ("start_mm", "end_mm"))
+    token, = [r["references"][role] for r in rows if matches(r["geometry"])]
+    return token
+
+
+def geometry(rows, segmented):
+    """Verify all segments in either direction, including unrelated holes and trimmed lines."""
+    if segmented:
+        edges = [((x, -5), (x, 6)) for x in (-4, 0, 5)]
+        holes = [(-4, 1), (4, 1)]
+    else:
+        guide = len(rows) == 4
+        x, lo, hi = (3, -5, 5) if guide else (-1, -4, 10)
+        corners = [(x, lo), (x+22, lo), (x+22, hi), (x, hi)]
+        edges = list(zip(corners, corners[1:]+corners[:1]))
+        holes = [] if guide else [(3, 0), (10, 3), (17, 6)]
+    for row in rows:
+        g = row["geometry"]
+        if g["kind"] == "line":
+            a, b = xy(g["start_mm"]), xy(g["end_mm"])
+            pair, = [pair for pair in edges if any(math.dist(a, first) < 1e-6 and math.dist(b, last) < 1e-6
+                                                    for first, last in (pair, pair[::-1]))]
+            need(row["construction"] is segmented, "line role changed")
+            edges.remove(pair)
+        else:
+            center, = [pos for pos in holes if math.dist(xy(g["center_mm"]), pos) < 1e-6]
+            need(g["complete_circle"] and abs(g["radius_mm"]-1) < 1e-6 and not row["construction"],
+                 "circle changed")
+            holes.remove(center)
+    need(not edges and not holes, "missing sketch geometry")
+
+
+def run(mode, endpoint, base, record):
+    stage, _, label = mode.partition("-")
+    label = label or "horizontal-distance"
+    need(stage in ("write", "read") and label in ("horizontal-distance", "vertical-distance",
+         "pierce", "coincident", "symmetric", "tangent"), "unknown constraints stage")
+    reader = stage == "read"
+    segmented = label in ("coincident", "symmetric", "tangent")
+    path = base/("constraint-" + label + ".SLDPRT")
+    need(base.is_absolute() and not path.is_symlink() and reader == path.exists(), "unexpected target")
+    before = digest(path) if reader else None
+    c = Client(endpoint=endpoint, timeout_seconds=150)
+    doc, sketch = c.document, c.sketch
+
+    seq = 0
+
+    def call(method, reject=None, **kwargs):
+        nonlocal seq
+        seq += 1
+        kwargs["request_id"] = f"constraints-{mode}-{seq}"
+        record(begin=method.__qualname__, sdk_input=kwargs, negative=reject)
+        try:
+            reply = method(**kwargs)
+        except Exception as exc:
+            record(sdk_error=str(exc), raw=getattr(exc, "raw", None),
+                   outcome_unknown=getattr(exc, "outcome_unknown", None))
+            raise
+        record(sdk=reply.raw, negative=reject)
+        need(not reply.replayed and reply.raw["request_id"] == kwargs["request_id"], "unexpected replay or ID")
+        if reject:
+            r = reply.raw["result"]
+            need(not reply.ok and r["ok"] is False and reject in r["error"]["message"]
+                 and not r["attempted"] and not r["may_have_changed"] and not r["cleanup_errors"],
+                 "unsafe or unexpected rejection")
+            return r
+        return reply.require_result()
+
+    runtime = call(c.daemon.runtime_status)
+    need(runtime["daemon_sw_owned"] and not runtime["other_sw_running"]
+         and call(doc.list)["count"] == 0, "exclusive host required")
+    if reader:
+        target = path
+        opened = call(doc.open, path=str(target), mode="resolved", read_only=reader)
+        part, actual = opened["document"], opened["open_mode"]
+        need(actual["actual"] == "resolved" and actual["actual_read_only"] is reader
+             and not actual["view_only"] and not part["modified"] and Path(part["path"]) == target,
+             "wrong input state")
+    else:
+        part = call(doc.create, type="part")["document"]
+        need(not part["path"], "expected unnamed part")
+    need(part["active"] and part["type"] == 1, "wrong document")
+    did = part["document_id"]
+    ctx = dict(document_id=did, expected_update_stamp=part["update_stamp"])
+    lease = call(doc.lease.acquire, document_id=did, ttl_seconds=420)["lease"]
+    need(lease["document_id"] == did and lease["session_id"] == c.session_id, "wrong lease")
+    token = lease["lease_id"]
+
+    def edit(method, **kwargs):
+        r = call(method, **ctx, lease_id=token, **kwargs)
+        state = r["document"]
+        need(state["document_id"] == did and state["active"] and state["modified"]
+             and state["update_stamp"] != ctx["expected_update_stamp"], "wrong mutation state")
+        ctx["expected_update_stamp"] = state["update_stamp"]
+        return r
+
+    if segmented and not reader:
+        first = edit(sketch.circle, plane="front", center_x_mm=-4, center_y_mm=1, radius_mm=1.)
+        sid = first["sketch"]["sketch_id"]
+        edit(sketch.edit_segment, sketch_id=sid, mode="add-circle", center_mm=[4, 1], radius_mm=1.)
+        for x in (-4., 0., 5.):
+            added = edit(sketch.edit_segment, sketch_id=sid, mode="add-line",
+                         start_mm=[x, -5.], end_mm=[x, 6.], construction=True)
+            need(added["construction"] and not added["cleanup_errors"], "construction line not verified")
+    elif not reader:
+        if label == "pierce":
+            edit(sketch.loops, plane="top", loops=[sheet(3, -5, 5, [])])
+        edit(sketch.loops, plane="front", loops=[sheet(-1, -4, 10, [(3, 0), (10, 3), (17, 6)])])
+
+    def profiles():
+        table = call(sketch.list, **ctx)
+        need(len(table["sketches"]) == table["count"] == 1 + (label == "pierce"), "wrong sketches")
+        groups = {}
+        for row in table["sketches"]:
+            sid = row["sketch_id"]
+            refs = {"segment_references": True} if segmented else {"references": True}
+            data = call(sketch.inspect, sketch_id=sid, **refs, **ctx)
+            need(data["geometry_complete"] and not data["editing"] and data["sketch"]["sketch_id"] == sid
+                 and data["document"]["update_stamp"] == ctx["expected_update_stamp"], "incomplete inspection")
+            geometry(data["segments"], segmented)
+            groups[data["segment_count"]] = (sid, data["segments"])
+        return groups
+
+    def inputs():
+        groups = profiles()
+        sid, rows = groups[5 if segmented else 7]
+        params = dict(sketch_id=sid, relation=label)
+        if segmented:
+            params["segment_references"] = True
+            left, right = [identify(rows, "center", (x, 1)) for x in (-4, 4)]
+            if label == "coincident":
+                ids = [left, identify(rows, "segment", -4)]
+            elif label == "tangent":
+                ids = [identify(rows, "segment", 5), next(r["references"]["segment"] for r in rows
+                       if r["references"].get("center") == right)]
+            else:
+                ids = [left, right, identify(rows, "segment", 0)]
+        else:
+            left, right, other = [identify(rows, "center", p) for p in ((3, 0), (10, 3), (17, 6))]
+            need(len({left, right, other}) == 3, "ambiguous centers")
+            if label == "pierce":
+                params["guide_sketch_id"], guide = groups[4]
+                ids = [left, identify(guide, "segment", 3)]
+            else:
+                params["distance_mm"] = 7 if label == "horizontal-distance" else 3
+                ids = [left, right]
+        return dict(params, element_ids=ids)
+
+    def reject(values, reason):
+        live, = call(doc.list)["documents"]
+        call(sketch.constrain, reject=reason, **values, mode="add", lease_id=token, **ctx)
+        need(call(doc.list)["documents"] == [live] and not path.exists(), "rejection changed state")
+
+    if not reader:
+        initial = inputs()
+        if "distance_mm" in initial:
+            reject(dict(initial, distance_mm=initial["distance_mm"]+.2), "dimension differs")
+        edit(sketch.constrain, mode="add", **initial)
+        reject(initial, "stale or foreign")
+        reject(inputs(), "duplicate or over-defining")
+        if "distance_mm" not in initial:
+            edit(sketch.constrain, mode="remove", **inputs())
+            edit(sketch.constrain, mode="add", **inputs())
+    verification = call(sketch.constrain, mode="verify", **inputs(), **ctx, lease_id=token)
+    need(verification["geometry_unchanged"] and not verification["may_have_changed"]
+         and verification["document"]["modified"] is not reader, "verification drift")
+    if not reader:
+        need(not path.exists() and not path.is_symlink(), "file collision")
+        saved = call(doc.save_as, output=str(path), **ctx, lease_id=token)
+        part = saved["document"]
+        need(saved["api_saved"] and saved["save_errors"] == saved["save_warnings"] == 0
+             and not part["modified"] and Path(part["path"]) == path and part["document_id"] == did, "save")
+        ctx["expected_update_stamp"] = part["update_stamp"]
+    key = digest(path)
+    need(call(doc.close, discard=False, lease_id=token, **ctx)["closed"]
+         and call(doc.list)["count"] == 0 and digest(path) == key
+         and (not reader or key == before),
+         "close or disk drift")
+    record(proof=True, stage=mode, sha256=key, input_sha256=before,
+           relation=label, driver=verification.get("driver_name"))

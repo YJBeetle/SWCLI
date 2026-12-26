@@ -1956,6 +1956,22 @@ class SketchOperations:
         return cast("Response[models.SketchLineConstraintsResult]", self._client._execute('sketch.line-constraints', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def constrain(self, *, sketch_id: str, mode: Literal['add', 'remove', 'verify'], relation: Literal['coincident', 'tangent', 'symmetric', 'pierce', 'horizontal-distance', 'vertical-distance'], element_ids: List[str], segment_references: Union[bool, Unset] = UNSET, guide_sketch_id: Union[str, Unset] = UNSET, distance_mm: Union[float, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchConstrainResult]:
+        """sketch.constrain; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['sketch_id'] = sketch_id
+        parameters['mode'] = mode
+        parameters['relation'] = relation
+        parameters['element_ids'] = element_ids
+        if segment_references is not UNSET:
+            parameters['segment_references'] = segment_references
+        if guide_sketch_id is not UNSET:
+            parameters['guide_sketch_id'] = guide_sketch_id
+        if distance_mm is not UNSET:
+            parameters['distance_mm'] = distance_mm
+        return cast("Response[models.SketchConstrainResult]", self._client._execute('sketch.constrain', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def dimension_pitch(self, *, sketch_id: str, anchor_id: str, pitch_x_mm: float, pitch_y_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchDimensionPitchResult]:
         """sketch.dimension-pitch; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

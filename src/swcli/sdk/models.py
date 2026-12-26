@@ -3888,6 +3888,50 @@ class SketchLineConstraintsResult(_SketchLineConstraintsResultRequired, total=Fa
     modification_may_have_happened: bool
 
 
+class _SketchConstrainParametersRequired(TypedDict):
+    sketch_id: str
+    mode: Literal['add', 'remove', 'verify']
+    relation: Literal['coincident', 'tangent', 'symmetric', 'pierce', 'horizontal-distance', 'vertical-distance']
+    element_ids: List[str]
+
+
+class SketchConstrainParameters(_SketchConstrainParametersRequired, total=False):
+    segment_references: bool
+    guide_sketch_id: str
+    distance_mm: float
+
+
+class _SketchConstrainResultRequired(TypedDict):
+    ok: bool
+    action: Literal['sketch.constrain']
+    sketch_id: str
+    mode: Literal['add', 'remove', 'verify']
+    relation: Literal['coincident', 'tangent', 'symmetric', 'pierce', 'horizontal-distance', 'vertical-distance']
+    element_ids: List[str]
+    attempted: bool
+    may_have_changed: bool
+    cleanup_errors: List[str]
+    before_update_stamp: int
+
+
+class SketchConstrainResult(_SketchConstrainResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    segment_references: bool
+    guide_sketch_id: str
+    distance_mm: float
+    geometry_unchanged: bool
+    rebuilt: bool
+    native_type: int
+    constraint_status: int
+    relations_before: int
+    relations_after: int
+    driver_name: str
+    actual_mm: float
+
+
 class SketchDimensionPitchParameters(TypedDict):
     sketch_id: str
     anchor_id: str

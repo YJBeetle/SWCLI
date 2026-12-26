@@ -2399,6 +2399,26 @@ def sketch_link_diameter(context: OperationContext, values: Dict[str, Any]) -> D
 
 
 @_register_handler
+def sketch_constrain(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_sketch_constraints import constrain
+    guide_id = values.get("guide_sketch_id")
+    if not guide_id:
+        return _edit_circle_group(context, values, constrain)
+    registry, entry = context.documents, context.entry
+    if registry is None or entry is None:
+        raise RuntimeError("document registry is unavailable")
+    guide = registry.resolve_sketch(entry, guide_id)
+
+    def edit(app, doc, feature, scope, params, guard):
+        def checked():
+            guard()
+            if registry.resolve_sketch(entry, guide_id) is not guide:
+                raise DocumentUpdateConflict("guide sketch changed")
+        return constrain(app, doc, feature, scope, params, checked, guide=guide)
+    return _edit_circle_group(context, values, edit)
+
+
+@_register_handler
 def sketch_dimension_pitch(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_dimension_pitch import dimension_pitch
     return _edit_circle_group(context, values, dimension_pitch)

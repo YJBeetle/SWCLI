@@ -11,7 +11,7 @@ import json
 import math
 from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
-from . import circle_count, full_circle, circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
+from . import sketch_constraints, circle_count, full_circle, circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .contour_geometry import match_contour_segments, match_holes, validate_public_contour
@@ -2040,6 +2040,18 @@ _RESULT_FIELDS["sketch.dimension-rectangle"] = (
         "editing",
     ),
 )
+_CONSTRAINT_BASE = (*sketch_constraints.REQUIRED, "attempted", "may_have_changed", "cleanup_errors",
+                    "before_update_stamp")
+_RESULT_FIELDS[sketch_constraints.OP] = (
+    dict(sketch_constraints.PARAMS, attempted=BOOL, may_have_changed=BOOL, cleanup_errors=STRING_LIST,
+         before_update_stamp={"type": "integer", "minimum": 0}, geometry_unchanged=BOOL, rebuilt=BOOL,
+         native_type={"type": "integer"}, constraint_status={"type": "integer"},
+         relations_before={"type": "integer", "minimum": 0, "maximum": 256},
+         relations_after={"type": "integer", "minimum": 0, "maximum": 256},
+         driver_name=STRING, actual_mm=NUMBER),
+    ("document", "session_id", *_CONSTRAINT_BASE, "geometry_unchanged", "rebuilt",
+     "native_type", "constraint_status", "relations_before", "relations_after"),
+)
 _LINK_FIELDS = {
     "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$"},
     "segment_ids": dict(type="array", minItems=2, maxItems=16, uniqueItems=True, items=_SKETCH_ELEMENT_ID),
@@ -2755,6 +2767,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "feature": {"required": ["feature_id"]},
             "geometry_verification": {"properties": {"passed": {"const": True}}},
         }
+    if name == sketch_constraints.OP:
+        schema["required"].extend(_CONSTRAINT_BASE)
     if name == "sketch.dimension-pitch":
         schema["required"].extend(("added_alignments", "added_dimensions", "may_have_changed", "cleanup_errors"))
     if name == "sketch.set-grid":
@@ -4813,6 +4827,11 @@ def validate_operation_result(name: str, result: Any) -> None:
                     or any(before[key] != after[key] for key in ANNOTATION_FIELDS if key != field)
                     or (changed and result["document"]["modified"] is not True)):
                 raise OperationResultInvalid(name + ": inconsistent annotation edit lifecycle")
+    if name == sketch_constraints.OP:
+        try:
+            sketch_constraints.validate_result(result)
+        except (ValueError, TypeError, OverflowError, KeyError) as exc:
+            raise OperationResultInvalid("inconsistent sketch constraint") from exc
     if name in ("sketch.set-pitch", "sketch.dimension-pitch", "sketch.set-grid"):
         from .hole_pitch import validate_creation, validate_grid, validate_receipt
         try:

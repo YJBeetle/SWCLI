@@ -1013,6 +1013,19 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(center_fix_parser)
     center_fix_parser.add_argument("--json", action="store_true", dest="as_json")
 
+    from . import sketch_constraints
+    constraint = sketch_commands.add_parser("constrain", help="add, remove or verify a sketch constraint",
+                                            description=sketch_constraints.DESCRIPTION)
+    constraint.add_argument("sketch_id")
+    constraint.add_argument("--mode", choices=sketch_constraints.MODES, required=True)
+    constraint.add_argument("--relation", choices=tuple(sketch_constraints.CODES), required=True)
+    constraint.add_argument("--element-ids", type=_strict_json, required=True, help="ordered JSON array")
+    constraint.add_argument("--guide-sketch-id")
+    constraint.add_argument("--distance-mm", type=float)
+    constraint.add_argument("--segment-references", action="store_true", help="use open segment reference scope")
+    add_document_selector(constraint, require_stamp=True, require_id=True)
+    add_lease_token(constraint, required=True)
+    constraint.add_argument("--json", action="store_true", dest="as_json")
     for command, help_text in (
         ("set-grid", "edit pitch and diameter, restoring center after each axis; partial writes possible"),
         ("set-pitch", "edit anchored four-hole pitch X then Y without saving"),
@@ -2363,6 +2376,16 @@ def _typed_operation(
             {"sketch_id": args.sketch_id, "diameter_id": args.diameter_id},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "sketch" and args.sketch_command == "constrain":
+        from .operation_schemas import validate_operation_request
+        from . import sketch_constraints
+        params = {k: getattr(args, k) for k in sketch_constraints.PARAMS if getattr(args, k) is not None}
+        if not args.segment_references:
+            params.pop("segment_references")
+        validate_operation_request(sketch_constraints.OP, params, document_id=args.document_id,
+                                   expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
+        return (sketch_constraints.OP, params, args.as_json, args.document_id,
+                args.expected_update_stamp, args.lease_id)
     if args.command == "sketch" and args.sketch_command in ("set-pitch", "dimension-pitch", "set-grid"):
         from .operation_schemas import validate_operation_request
         operation = "sketch." + args.sketch_command

@@ -722,6 +722,8 @@ def _worker_main(
                     )
                     break
                 with trace_native_request(request_id, str(request["operation"])):
+                    if request["operation"] == "sketch.constrain" and (not owned_by_daemon or visible):
+                        raise ValueError("sketch constraints require a daemon-owned hidden worker")
                     creates_dimensions = (request["operation"] == "sketch.dimension-pitch" or (
                         request["operation"] == "sketch.link-diameter" and request["parameters"].get("mode") == "create"))
                     if creates_dimensions and (not owned_by_daemon or visible):
@@ -775,7 +777,7 @@ def _worker_main(
                             expected_update_stamp=request.get("expected_update_stamp"),
                             lease_id=request.get("lease_id"),
                         )
-                        if request["operation"] in ("sketch.link-diameter", "sketch.set-pitch", "sketch.dimension-pitch", "sketch.set-grid"):
+                        if request["operation"] in ("sketch.constrain", "sketch.link-diameter", "sketch.set-pitch", "sketch.dimension-pitch", "sketch.set-grid"):
                             command_state_failed = bool(result["cleanup_errors"])
                         if request["operation"] == drawing_dimension.CREATE:
                             command_state_failed = any(e.startswith("restore-prompt:") for e in result["cleanup_errors"])
@@ -866,7 +868,7 @@ def _worker_main(
                         session_id=str(request.get("session_id") or DEFAULT_SESSION_ID))
                 if request["operation"] == "sketch.link-diameter":
                     _preserve_link_receipt(response, result, exc)
-                if request["operation"] in ("sketch.set-pitch", "sketch.dimension-pitch", "sketch.set-grid") and isinstance(result, dict):
+                if request["operation"] in ("sketch.constrain", "sketch.set-pitch", "sketch.dimension-pitch", "sketch.set-grid") and isinstance(result, dict):
                     detail = dict(type=type(exc).__name__, message=_safe_error_text(exc))
                     response["result"] = dict(result, ok=False, error=result.get("error") or detail,
                                               cleanup_errors=[*result.get("cleanup_errors", []),

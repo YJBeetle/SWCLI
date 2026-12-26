@@ -15,7 +15,7 @@ from . import sweep_cut
 from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from . import linear_pattern, linear_pattern_edit, shell_edit
-from . import full_circle, circle_count
+from . import full_circle, circle_count, sketch_constraints
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .revolve_geometry import OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, STANDARD_PLANE_REVOLVE_ANGLE
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES, open_mode_conditions, validate_open_mode
@@ -881,6 +881,11 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         document_id="required", expected_update_stamp="required", lease_id="required",
         description="Create two fixed-input lines (2,3)-(12,4) and (22,13)-(23,24) mm in a blank part, "
                     "then apply horizontal and vertical relations respectively. Native Windows 33.5.0 only.",
+    ),
+    sketch_constraints.OP: _operation(
+        sketch_constraints.OP, sketch_constraints.PARAMS, required=sketch_constraints.REQUIRED,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description=sketch_constraints.DESCRIPTION, parameter_conditions=sketch_constraints.CONDITIONS,
     ),
     "sketch.dimension-pitch": _operation(
         "sketch.dimension-pitch",
@@ -1898,7 +1903,7 @@ def validate_operation_request(
         "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern", full_circle.OP, circle_count.OP,
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.set-pitch",
-        "sketch.dimension-pitch", "sketch.set-grid", "sketch.perpendicular-lines",
+        sketch_constraints.OP, "sketch.dimension-pitch", "sketch.set-grid", "sketch.perpendicular-lines",
         WELDMENT_OPERATION, "sketch.contour", "sketch.loops", "feature.extrude-profile",
         two_hole_plate.OPERATION, three_hole_plate.OPERATION,
         *drawing_view.OPERATIONS, *projected_view.OPERATIONS,
@@ -1954,6 +1959,8 @@ def validate_operation_request(
         parametric_edits.validate(parametric_edits.VARIABLES, parameters)
     if operation in parametric_edits.OPERATIONS:
         parametric_edits.validate(operation, parameters, expected_update_stamp=expected_update_stamp)
+    if operation == sketch_constraints.OP:
+        sketch_constraints.validate_input(parameters)
     if operation == circle_count.OP:
         circle_count.counts(parameters)
     if operation == full_circle.OP and type(parameters["total_instances"]) is not int:
