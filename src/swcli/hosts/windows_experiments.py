@@ -7,7 +7,7 @@ import secrets
 import tempfile
 
 from ..experiments import ACTIVATION_REVISION, ACTIVATION_UNWRITTEN, METRICS, check_plan, fingerprint
-from ..parametric_edits import VARIABLES
+from ..parametric_edits import LITERAL, VARIABLES
 from . import windows_experiment_dimensions as lengths
 from .native_trace import native_call
 from .windows_experiment_directory import TrialDirectory, safe_error
@@ -152,6 +152,38 @@ def _frame(app, doc, plan, path, reference=b"", *, after=False, activation_check
             require(not any(statuses.values()), "dimension owner suppressed in another configuration")
             _, proof["values_mm"] = lengths.observe(app, doc, feature, plan, after=after)
     return proof
+
+
+def _snapshot_changes(plan, live, observed):
+    """Bind only a changed literal's assignment spacing on the disposable copy.
+
+    SaveAs3 can serialize '"depth" = 9' as '"depth"= 9'. The caller must
+    still supply the exact expression from the live document. Keep all
+    non-target equations, numeric tokens and other observations exact.
+    """
+    source, saved = live["equations"], observed["equations"]
+    if (not plan.get("changes") or not plan["source_modified"] or len(source) != len(saved)
+            or dict(observed, equations=source) != live):
+        return None
+    changes = deepcopy(plan["changes"])
+    by_name = {c["name"]: c for c in changes}
+    for before, after in zip(source, saved):
+        if before == after:
+            continue
+        old, new = before.get("expression"), after.get("expression")
+        if (not isinstance(old, str) or not isinstance(new, str)
+                or before.get("global_variable") is not True or before.get("configuration_option") != 2
+                or dict(after, expression=old) != before or "\t" in old + new):
+            return None
+        a, b = LITERAL.fullmatch(old), LITERAL.fullmatch(new)
+        if not a or not b or a.groups() != b.groups():
+            return None
+        change = by_name.pop(a[1], None)
+        if (change is None or "expected_coefficient" in change or change["expected"] != old
+                or type(before.get("value")) not in (float, int) or before["value"] != float(a[2])):
+            return None
+        change["expected"] = new
+    return changes
 
 
 def _frame_difference(live, snapshot):
@@ -451,7 +483,10 @@ def preview(ctx, data):
                     and type(opened["api_errors"]) is type(opened["api_warnings"]) is int
                     and opened.get("warnings", []) == [], "unverified activation policy or open warning")
 
+        trial_frame = None
+
         def guard():
+            nonlocal trial_frame
             directory.observe("beforeTrial")
             pair(ctx, source, copy, path, title, baseline, "beforeTrial", pair_flags)
             _owned(app, source, copy, path, title)
@@ -462,8 +497,15 @@ def preview(ctx, data):
                 capture(Path(baseline["path"]), expected=baseline["disk"], stage="source before trial")
             capture(path, expected=snapshot, stage="snapshot before trial")
             observed = _frame(app, copy, plan, path, reference, activation_check=independent)
-            if observed != baseline["frame"]:
-                detail = _frame_difference(baseline["frame"], observed)
+            if trial_frame is None:
+                trial_frame = baseline["frame"]
+                if observed != trial_frame:
+                    changes = _snapshot_changes(plan, trial_frame, observed)
+                    if changes is not None:
+                        copy_plan["changes"] = changes
+                        trial_frame = observed
+            if observed != trial_frame:
+                detail = _frame_difference(trial_frame, observed)
                 raise ValueError(f"snapshot differs from live configuration, equations or tree ({detail})")
             if independent:
                 require(read(app, "RevisionNumber") == ACTIVATION_REVISION

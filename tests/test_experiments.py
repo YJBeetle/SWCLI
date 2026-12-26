@@ -1154,6 +1154,66 @@ class ExperimentTests(unittest.TestCase):
         result = host._frame_difference(dict(frame, equations=rows), dict(frame, equations=changed))
         self.assertEqual(result.split(", "), [f"equations[{i}].expression" for i in range(8)])
 
+    def test_dirty_literal_spacing_binds_only_trial_and_preserves_application_cas(self):
+        original, stored = '"depth" = 9', '"depth"= 9'
+        plan = dict(VARIABLES, changes=[dict(name="depth", expected=original, value=8)])
+        seen = []
+
+        def rows(doc):
+            text = original if doc is self.doc else stored
+            return [dict(index=0, global_variable=True, configuration_option=2,
+                         expression=getattr(doc, "formula", text), value=getattr(doc, "depth", 9))]
+
+        def inspect(**kwargs):
+            result = diagnostic(**kwargs)
+            result["parametric"]["equations"] = rows(kwargs["document"])
+            return result
+
+        def edit(ctx, data, *, before_first_write, before_variable_mutation):
+            target = ctx.entry.document
+            before_first_write()
+            before_variable_mutation()
+            expected = data["changes"][0]["expected"]
+            self.assertEqual(expected, rows(target)[0]["expression"])
+            seen.append((target is self.doc, expected))
+            target.formula, target.depth = '"depth" = 8', 8
+            target.GetSaveFlag = True
+            target.GetUpdateStamp += 1
+            return dict(ok=True, attempted=True, may_have_changed=True,
+                        completed=["depth", "ForceRebuild3"], cleanup_errors=[])
+
+        self.patch("_standalone", side_effect=lambda app, doc, path: rows(doc))
+        self.patch("diagnose_active_windows_document", side_effect=inspect)
+        self.patch("edit", side_effect=edit)
+        apply = self.prepare(plan)
+        self.assertEqual(seen, [(False, stored)])
+        self.assertEqual(plan["changes"][0]["expected"], original)
+        self.assertEqual(rows(self.doc)[0]["expression"], original)
+        result = host.apply(self.apply_ctx, apply)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(seen, [(False, stored), (True, original)])
+
+    def test_snapshot_literal_rebinding_rejects_other_differences(self):
+        old, new = '"depth" = 9', '"depth"= 9'
+        row = dict(expression=old, value=9, global_variable=True, configuration_option=2, index=0)
+        before = dict(equations=[row], features=[], configurations={"A": 1})
+        plan = dict(VARIABLES, changes=[dict(name="depth", expected=old, value=8)])
+        saved = dict(row, expression=new)
+        after = dict(before, equations=[saved])
+        self.assertEqual(host._snapshot_changes(plan, before, after)[0]["expected"], new)
+        for changes in ({"value": 8}, {"index": 1}, {"configuration_option": 1},
+                        {"global_variable": False}, {"expression": '"dep th"= 9'},
+                        {"expression": '"depth"= 9.0'}, {"expression": '"depth"=\t9'},
+                        {"expression": '"depth"= 9+0'}, {"expression": '"depth"= 9mm'}):
+            with self.subTest(changes=changes):
+                self.assertIsNone(host._snapshot_changes(plan, before,
+                    dict(after, equations=[dict(saved, **changes)])))
+        for invalid in (PLAN, dict(plan, source_modified=False), VARIABLES,
+                        dict(plan, changes=[dict(plan["changes"][0], expected=new)])):
+            self.assertIsNone(host._snapshot_changes(invalid, before, after))
+        for change in (dict(features=[{}]), dict(configurations={"A": 2}), dict(equations=[])):
+            self.assertIsNone(host._snapshot_changes(plan, before, dict(after, **change)))
+
     def test_variable_plan_uses_existing_edit_for_both_phases(self):
         def edit(ctx, data, *, before_first_write, before_variable_mutation):
             before_first_write()
