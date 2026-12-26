@@ -2363,7 +2363,32 @@ _RESULT_FIELDS[motion_contract.OP] = (
      **motion_contract.COUPLED},
     ("document", *motion_contract.FIELDS))
 
-from . import volume_diff
+from . import experiments, volume_diff
+_EXPERIMENT_FIELDS = {"request_sha256": experiments.SHA, "completed": STRING_LIST, "cleanup_errors": STRING_LIST}
+_ACTIVATION_POSTCONDITIONS = {
+    "revision": {"const": experiments.ACTIVATION_REVISION}, "configuration": experiments.TEXT,
+    "source_stamp": INTEGER, "copy_stamp": INTEGER, "source_modified": BOOL, "copy_modified": {"const": False},
+    **{k: {"const": True} for k in experiments.POSTCONDITIONS},
+}
+_ACTIVATION_RECEIPT = _object({
+    "attempted": BOOL, "status": {"type": ["integer", "null"]}, "status_returned": BOOL,
+    "verified_by": {"enum": ["already-active", "native-status", "hidden-pair-postconditions", "unverified"]},
+    "postconditions": _object(_ACTIVATION_POSTCONDITIONS, tuple(_ACTIVATION_POSTCONDITIONS)),
+}, ("attempted", "status", "status_returned", "verified_by"))
+_TRIAL_FIELDS = {
+    "activation": _ACTIVATION_RECEIPT,
+    **_EXPERIMENT_FIELDS, "snapshot_sha256": experiments.SHA,
+    "save_attempted": BOOL, "api_saved": BOOL, "save_errors": {"type": "integer"},
+    "save_warnings": {"type": "integer"}, "copy_attempted": BOOL, "discarded": BOOL, "source_unchanged": BOOL,
+    **{k: volume_diff.FIELDS[k] for k in experiments.METRICS},
+}
+_REPLAY_FIELDS = {**_EXPERIMENT_FIELDS, "ticket_consumed": BOOL, "attempted": BOOL,
+                  "may_have_changed": BOOL, "volume_mm3": volume_diff.NONNEGATIVE}
+_RESULT_FIELDS[experiments.PREVIEW] = (
+    {**_TRIAL_FIELDS, **experiments.DIMENSION_RECEIPT, "preview_id": experiments.TOKEN}, ("document", "session_id", *_TRIAL_FIELDS))
+_RESULT_FIELDS[experiments.APPLY] = (
+    {**_REPLAY_FIELDS, **experiments.DIMENSION_RECEIPT, "trial_difference_mm3": volume_diff.NONNEGATIVE},
+    ("document", "session_id", *_REPLAY_FIELDS))
 _PREVIEW_METRICS = ("added_mm3", "removed_mm3", "net_mm3", "intersection_mm3")
 _PREVIEW_FIELDS = {
     "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
@@ -5333,6 +5358,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         _validate_entity_semantics(name, result)
     if name == volume_diff.OP and not result["ok"] and set(result).intersection(volume_diff.FIELDS):
         raise OperationResultInvalid("failed volume analysis must not publish partial measurements")
+    if name in experiments.OPERATIONS:
+        try:
+            experiments.check_result(name, result)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid(str(exc)) from exc
     if name == parametric_edits.APPLY and result["ok"]:
         if (result["completed"][-1] != "ForceRebuild3" or not result["diagnostics"]["healthy"]
                 or result["document"]["update_stamp"] != result["parametric"]["update_stamp"]

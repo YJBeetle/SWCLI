@@ -1326,6 +1326,24 @@ def document_diagnose(
 
 
 @_register_handler
+def document_preview_experiment(context, values):
+    from ..experiments import METRICS
+    from ..hosts.windows_experiments import preview
+    result = preview(context, values)
+    reply = _with_document_or_observation_error(result, context)
+    if not reply["ok"]:
+        for key in (*METRICS, "preview_id"):
+            reply.pop(key, None)
+    return reply
+
+
+@_register_handler
+def document_apply_experiment(context, values):
+    from ..hosts.windows_experiments import apply
+    return _with_document_or_observation_error(apply(context, values), context)
+
+
+@_register_handler
 def document_preview_variables(context, values):
     from ..hosts.windows_variable_preview import preview
     result = preview(context, values)

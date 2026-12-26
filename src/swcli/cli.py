@@ -810,12 +810,17 @@ def build_parser() -> argparse.ArgumentParser:
     diagnose_parser.add_argument("--parametric", action="store_true",
                                  help="include part equations, rollback state and 3D equation curves")
     diagnose_parser.add_argument("--json", action="store_true", dest="as_json")
-    for action in ("preview-variables", "apply-variables", "set-variables", "set-curve", "check-rollback", "verify-loft-scope", "edit-loft"):
+    for action in ("preview-experiment", "apply-experiment", "preview-variables", "apply-variables", "set-variables", "set-curve", "check-rollback", "verify-loft-scope", "edit-loft"):
         help_text = ("check loft cut scope with a lease, changes stamp without rebuilding or saving"
                      if action == "verify-loft-scope" else "leased part operation with forced rebuild, no save")
         if action == "edit-loft":
             help_text = "check, replace ordered profiles or guides, or repair loft cut scope. Lease required. No save."
-        if action == "preview-variables":
+        elif action == "preview-experiment":
+            help_text = ("snapshot the live writable part to a disposable file, trial a driving length, feature suppression "
+                         "or variables and compare active solids. Keep the optional preview_id private.")
+        elif action == "apply-experiment":
+            help_text = "consume preview_id on the same live part and lease with the exact plan. No save."
+        elif action == "preview-variables":
             help_text = "rebuild a disposable copy of the only read-only part in a hidden instance. "
             help_text += "Set prepare_apply to true for a private, single-use preview ID. Keep output private."
         elif action == "apply-variables":
@@ -3461,7 +3466,7 @@ def _typed_operation(
                 args.expected_update_stamp,
                 None,
             )
-        if command in ("preview-variables", "apply-variables", "set-variables", "set-curve", "check-rollback", "verify-loft-scope", "edit-loft"):
+        if command in ("preview-experiment", "apply-experiment", "preview-variables", "apply-variables", "set-variables", "set-curve", "check-rollback", "verify-loft-scope", "edit-loft"):
             if not isinstance(args.plan, dict):
                 raise ValueError("--plan requires a JSON object")
             return ("document." + command, args.plan, args.as_json, args.document_id,
@@ -3579,12 +3584,16 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
     if payload["ok"] and payload["action"] == "sketch.circle-on-face":
         print("Sketch:", payload["sketch_id"], "radius (mm):", payload["radius_mm"],
               "update stamp:", payload["update_stamp"])
-    if payload["ok"] and payload["action"] == "document.preview-variables":
+    if payload["action"] == "document.preview-experiment" and "activation" in payload:
+        activation = payload["activation"]
+        print("Snapshot activation", activation["verified_by"], "raw status", activation["status"],
+              "status returned", activation["status_returned"])
+    if payload["ok"] and payload["action"] in ("document.preview-variables", "document.preview-experiment"):
         print("Volume (mm^3):", "added", payload["added_mm3"], "removed", payload["removed_mm3"],
               "net", payload["net_mm3"], "intersection", payload["intersection_mm3"])
         if "preview_id" in payload:
             print("Preview ID (private, single use):", payload["preview_id"])
-    if payload["ok"] and payload["action"] == "document.apply-variables":
+    if payload["ok"] and payload["action"] in ("document.apply-variables", "document.apply-experiment"):
         print("Applied in memory. Verify the result before saving.")
     if payload["ok"] and payload["action"] in ("assembly.scan-cylinders", "assembly.scan-solids"):
         if "placements" in payload:

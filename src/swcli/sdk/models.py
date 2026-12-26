@@ -9851,6 +9851,133 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     distance_observations: List[AssemblyScanSolidsResultDistanceObservationsItem]
 
 
+class DocumentPreviewExperimentParametersDimension(TypedDict):
+    name: str
+    kind: Literal['Fillet', 'Chamfer', 'Cut', 'Boss', 'Extrusion', 'BlendCut', 'CirPattern', 'LPattern', 'MoveFace', 'ProfileFeature']
+    parameter: str
+    expected_mm: float
+    value_mm: float
+
+
+class DocumentPreviewExperimentParametersFeature(TypedDict):
+    name: str
+    kind: Literal['Fillet', 'Chamfer', 'Cut', 'Boss', 'Extrusion', 'BlendCut', 'CirPattern', 'LPattern', 'MoveFace']
+    expected_suppressed: bool
+    suppress: bool
+
+
+class _DocumentPreviewExperimentParametersRequired(TypedDict):
+    configuration: str
+    configurations: List[str]
+    source_modified: bool
+    scope: Literal['active-configuration', 'all-configurations']
+
+
+class DocumentPreviewExperimentParameters(_DocumentPreviewExperimentParametersRequired, total=False):
+    dimension: DocumentPreviewExperimentParametersDimension
+    changes: List[DocumentSetVariablesParametersChangesItem]
+    feature: DocumentPreviewExperimentParametersFeature
+    prepare_apply: bool
+
+
+class DocumentPreviewExperimentResultActivationPostconditions(TypedDict):
+    revision: Literal['33.5.0']
+    configuration: str
+    source_stamp: int
+    copy_stamp: int
+    source_modified: bool
+    copy_modified: Literal[False]
+    identities_verified: Literal[True]
+    files_unchanged: Literal[True]
+    configurations_unchanged: Literal[True]
+    stamps_unchanged: Literal[True]
+    both_hidden: Literal[True]
+    both_healthy: Literal[True]
+    selection_empty: Literal[True]
+    neither_requires_rebuild: Literal[True]
+    policy_restored: Literal[True]
+
+
+class _DocumentPreviewExperimentResultActivationRequired(TypedDict):
+    attempted: bool
+    status: Union[int, None]
+    status_returned: bool
+    verified_by: Literal['already-active', 'native-status', 'hidden-pair-postconditions', 'unverified']
+
+
+class DocumentPreviewExperimentResultActivation(_DocumentPreviewExperimentResultActivationRequired, total=False):
+    postconditions: DocumentPreviewExperimentResultActivationPostconditions
+
+
+class _DocumentPreviewExperimentResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.preview-experiment']
+
+
+class DocumentPreviewExperimentResult(_DocumentPreviewExperimentResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    activation: DocumentPreviewExperimentResultActivation
+    request_sha256: str
+    completed: List[str]
+    cleanup_errors: List[str]
+    snapshot_sha256: str
+    save_attempted: bool
+    api_saved: bool
+    save_errors: int
+    save_warnings: int
+    copy_attempted: bool
+    discarded: bool
+    source_unchanged: bool
+    added_mm3: float
+    removed_mm3: float
+    net_mm3: float
+    intersection_mm3: float
+    native_status: int
+    before_mm: List[float]
+    after_mm: List[float]
+    preview_id: str
+
+
+class _DocumentApplyExperimentParametersRequired(TypedDict):
+    configuration: str
+    configurations: List[str]
+    source_modified: bool
+    scope: Literal['active-configuration', 'all-configurations']
+    preview_id: str
+
+
+class DocumentApplyExperimentParameters(_DocumentApplyExperimentParametersRequired, total=False):
+    dimension: DocumentPreviewExperimentParametersDimension
+    changes: List[DocumentSetVariablesParametersChangesItem]
+    feature: DocumentPreviewExperimentParametersFeature
+
+
+class _DocumentApplyExperimentResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.apply-experiment']
+
+
+class DocumentApplyExperimentResult(_DocumentApplyExperimentResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    request_sha256: str
+    completed: List[str]
+    cleanup_errors: List[str]
+    ticket_consumed: bool
+    attempted: bool
+    may_have_changed: bool
+    volume_mm3: float
+    native_status: int
+    before_mm: List[float]
+    after_mm: List[float]
+    trial_difference_mm3: float
+
+
 class _EntityVolumeDiffParametersRequired(TypedDict):
     other_document_id: str
     other_update_stamp: int

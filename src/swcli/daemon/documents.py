@@ -198,6 +198,9 @@ class DocumentRegistry:
         self.app = app
         self._clock = clock
         self.variable_preview: Optional[Any] = None
+        self.experiment: Optional[Any] = None
+        self.experiment_owner = None
+        self.experiment_restore_failed = False
         self.subtract_owner: Optional[Any] = None
         self.view_generation: Optional[Dict[str, Any]] = None
         self.pose_generation: Optional[Dict[str, Any]] = None
@@ -239,6 +242,8 @@ class DocumentRegistry:
                 self._forget_lease(lease_id)
 
     def _forget_lease(self, lease_id: str) -> None:
+        if self.experiment is not None and self.experiment.lease_id == lease_id:
+            self.experiment = None
         lease = self._leases_by_id.pop(lease_id, None)
         if lease is None:
             return
@@ -647,6 +652,8 @@ class DocumentRegistry:
             entry.circle_positions.pop(sketch_id, None)
 
     def forget(self, document_id: str) -> None:
+        if self.experiment is not None and self.experiment.document_id == document_id:
+            self.experiment = None
         entry = self._entries.pop(document_id, None)
         if entry is None:
             return

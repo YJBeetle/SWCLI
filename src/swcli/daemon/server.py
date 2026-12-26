@@ -646,12 +646,13 @@ def _worker_main(
             visible=visible,
             attach_existing=attach_existing, target_pid=target_pid,
         )
+        acquired_pid = int(_com_value(app, "GetProcessID"))
         lifecycle_queue.put(
             {
                 "ok": True,
                 "phase": "host-acquired",
                 "host": {
-                    "process_id": int(_com_value(app, "GetProcessID")),
+                    "process_id": acquired_pid,
                     "owned_by_daemon": owned_by_daemon,
                 },
             }
@@ -664,6 +665,7 @@ def _worker_main(
         documents = DocumentRegistry(app)
         if owned_by_daemon is True and visible is False and not attach_existing:
             documents.subtract_owner = app
+            documents.experiment_owner = (app, acquired_pid)
         lifecycle_queue.put(
             {
                 "ok": True,
@@ -898,7 +900,7 @@ def _worker_main(
                         str(request["operation"]), result, exc,
                         session_id=str(request.get("session_id") or DEFAULT_SESSION_ID))
             response_queue.put(response)
-            if command_state_failed:
+            if command_state_failed or documents.experiment_restore_failed is True:
                 lifecycle_queue.put(
                     {"event": "host-disconnected", "error": response["error"]}
                 )

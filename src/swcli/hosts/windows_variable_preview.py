@@ -29,8 +29,9 @@ def _standalone(app, doc, path):
     for obj, key in ((ext, "ListExternalFileReferencesCount"),
                      (doc, "ListAuxiliaryExternalFileReferencesCount"), (ext, "NeedsRebuild2")):
         require(_integer(read(obj, key), key) == 0, key + " must be zero")
-    require(app.GetDocumentDependencies2(str(path), False, False, False) in (None, (), []),
-            "external file dependencies")
+    if path is not None:  # An untitled live model has no file dependency graph.
+        require(app.GetDocumentDependencies2(str(path), False, False, False) in (None, (), []),
+                "external file dependencies")
     return equations(manager)
 
 
@@ -213,6 +214,7 @@ def _check_volume(doc, expected):
     measurement = measure_part_windows(document=doc)
     require(measurement["ok"] and math.isclose(measurement["metrics"]["volume_mm3"], expected,
                                                rel_tol=1e-9, abs_tol=1e-5), "volume differs from preview")
+    return measurement["metrics"]["volume_mm3"]
 
 
 def apply_preview(context, data):
