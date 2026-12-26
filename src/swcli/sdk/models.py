@@ -2773,6 +2773,110 @@ class DocumentCheckRollbackResult(_DocumentCheckRollbackResultRequired, total=Fa
     needs_rebuild: int
 
 
+class _DocumentEditLoftParametersRequired(TypedDict):
+    configuration: str
+    feature_name: str
+    feature_index: int
+    intent: Literal['check', 'replace-profiles', 'replace-guides', 'repair-explicit', 'repair-auto']
+    profiles: List[str]
+    guides: List[str]
+    expected_scope: Literal['explicit', 'empty', 'disabled', 'automatic']
+
+
+class DocumentEditLoftParameters(_DocumentEditLoftParametersRequired, total=False):
+    target_reference: str
+    target_body_index: int
+    replacement: List[str]
+
+
+class _DocumentEditLoftResultLoftEditSelectionHistoryItemRequired(TypedDict):
+    phase: str
+    active_sketch: bool
+    count: int
+
+
+class DocumentEditLoftResultLoftEditSelectionHistoryItem(_DocumentEditLoftResultLoftEditSelectionHistoryItemRequired, total=False):
+    kind: int
+    mark: int
+    matches_cut: bool
+    deselected: int
+
+
+class DocumentEditLoftResultLoftEditBeforePassive(TypedDict):
+    explicit: bool
+    auto_select: bool
+    body_count: int
+
+
+class DocumentEditLoftResultLoftEditBefore(TypedDict, total=False):
+    passive: DocumentEditLoftResultLoftEditBeforePassive
+    accessed: DocumentEditLoftResultLoftEditBeforePassive
+    stamp_before: int
+    stamp_during: int
+    rollback_order: List[int]
+    profiles: List[str]
+    guides: List[str]
+    scope: Literal['explicit', 'empty', 'disabled', 'automatic']
+    target_verified: bool
+
+
+class DocumentEditLoftResultLoftEditTargetIdentityItem(TypedDict):
+    phase: Literal['rebuilt', 'released']
+    direct: List[int]
+    order: List[int]
+    cut_faces: int
+    control_faces: List[int]
+    control_edges: List[int]
+
+
+class _DocumentEditLoftResultLoftEditRequired(TypedDict):
+    plan_sha256: str
+    intent: Literal['check', 'replace-profiles', 'replace-guides', 'repair-explicit', 'repair-auto']
+    setter_attempted: bool
+    commit_attempted: bool
+    committed: bool
+
+
+class DocumentEditLoftResultLoftEdit(_DocumentEditLoftResultLoftEditRequired, total=False):
+    selection_history: List[DocumentEditLoftResultLoftEditSelectionHistoryItem]
+    before: DocumentEditLoftResultLoftEditBefore
+    after: DocumentEditLoftResultLoftEditBefore
+    target_body_index: int
+    solid_count: int
+    released: bool
+    stamp_after: int
+    cut_face_count: int
+    target_identity: List[DocumentEditLoftResultLoftEditTargetIdentityItem]
+    intersections_before_mm: List[List[List[float]]]
+    intersections_after_mm: List[List[List[float]]]
+    target_volume_before_mm3: float
+    target_volume_after_mm3: float
+    needs_rebuild_before: int
+    controls_verified: bool
+
+
+class _DocumentEditLoftResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.edit-loft']
+    attempted: bool
+    may_have_changed: bool
+    completed: List[str]
+    cleanup_errors: List[str]
+    loft_edit: DocumentEditLoftResultLoftEdit
+
+
+class DocumentEditLoftResult(_DocumentEditLoftResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    parametric: DocumentDiagnoseResultParametric
+    diagnostics: DocumentCreateResultDiagnostics
+    restored: bool
+    needs_rebuild: int
+    diagnostics_before: DocumentCreateResultDiagnostics
+
+
 class DocumentApplyVariablesParameters(TypedDict):
     configuration: str
     scope: Literal['all-configurations']
@@ -3914,6 +4018,52 @@ class FeatureVerifyMoveFaceResult(_FeatureVerifyMoveFaceResultRequired, total=Fa
     face_count: int
     identity_verified: bool
     selection_released: bool
+
+
+class _FeatureGuidedLoftParametersRequired(TypedDict):
+    configuration: str
+    kind: Literal['boss', 'cut']
+    profiles: List[str]
+    guides: List[str]
+
+
+class FeatureGuidedLoftParameters(_FeatureGuidedLoftParametersRequired, total=False):
+    target_reference: str
+    target_body_index: int
+
+
+class _FeatureGuidedLoftResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.guided-loft']
+    configuration: str
+    kind: Literal['boss', 'cut']
+    profiles: List[str]
+    guides: List[str]
+    stamp_before: int
+    stage: str
+    attempted: bool
+    creation_returned: bool
+    may_have_changed: bool
+    released: bool
+    definition_verified: bool
+    rebuilt: bool
+    cleanup_errors: List[str]
+
+
+class FeatureGuidedLoftResult(_FeatureGuidedLoftResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    target_body_index: int
+    target_identity: List[DocumentEditLoftResultLoftEditTargetIdentityItem]
+    target_reference_sha256: str
+    stamp_after: int
+    feature_name: str
+    feature_type: Literal['Blend', 'BlendCut']
+    volume_before_mm3: float
+    volume_after_mm3: float
+    controls_verified: int
 
 
 class FeatureSetCutEndParametersReferences(TypedDict):

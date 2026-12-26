@@ -34,7 +34,7 @@
 
 ## 操作与限制
 
-开发中的[单平面移动](verification/move-face-130.md)已经过原生验证。表内仅统计已发布项。
+开发中的[单平面移动](verification/move-face-130.md)和[带引导线的放样切除](verification/guided-loft.md)已经过原生验证。表内仅统计已发布项。
 
 - [B10 布尔差](design/boolean-subtract-candidate.md)仅允许已验证源件在独占原生 x64 宿主中创建，普通安装已用 SDK 在固定样件上实测，**组合仍不计入覆盖**。
 
