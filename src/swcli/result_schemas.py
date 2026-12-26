@@ -2300,11 +2300,16 @@ _RESULT_FIELDS.update(assembly_mate_edit_delete_result_fields())
 from .topology_references import reference_result_fields
 from .entity_contracts import _ENTITY, _OBSERVATION
 _RESULT_FIELDS.update(reference_result_fields(_ENTITY, _OBSERVATION))
-from . import assembly_reference_contracts, multibody_reference_contracts, surface_page
+from . import assembly_reference_contracts, edge_page, multibody_reference_contracts, surface_page
+
+_RESULT_FIELDS[edge_page.OP] = (
+    {**edge_page.FIELDS, **edge_page.EXTRA}, ("document", *edge_page.FIELDS),
+)
 
 _RESULT_FIELDS[surface_page.OP] = (
     {**surface_page.FIELDS, "next_cursor": surface_page.CURSOR, "page_samples": surface_page.PAGE_SAMPLES,
-     "matched_offsets": surface_page.MATCHED_OFFSETS},
+     "matched_offsets": surface_page.MATCHED_OFFSETS, "small_face_mm2": surface_page.AREA_LIMIT,
+     "small_face_offsets": surface_page.MATCHED_OFFSETS, "tessellation": surface_page.TESSELLATION},
     ("document", *(k for k in surface_page.FIELDS if k != "faces")),
 )
 
@@ -3133,7 +3138,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             }
             for kind, file_format in ((1, "SLDPRT"), (2, "SLDASM"), (3, "SLDDRW"))
         ]
-    if name in ("feature.list", "feature.inspect", "entity.list", "entity.inspect", "entity.counts", surface_page.OP, "entity.surfaces", "entity.closest-points"):
+    if name in ("feature.list", "feature.inspect", "entity.list", "entity.inspect", "entity.counts", edge_page.OP, surface_page.OP, "entity.surfaces", "entity.closest-points"):
         schema["then"]["properties"] = {
             "observation": {
                 "required": ["after"],
@@ -5240,6 +5245,11 @@ def validate_operation_result(name: str, result: Any) -> None:
             sample_comparison.validate_result(result)
         except (KeyError, ValueError, TypeError, OverflowError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name == edge_page.OP:
+        try:
+            edge_page.validate(result)
+        except (KeyError, ValueError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid(str(exc)) from exc
     if name == surface_page.OP:
         try:
             surface_page.validate(result)
