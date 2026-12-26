@@ -9,6 +9,8 @@ import tempfile
 from ..parametric_edits import VARIABLES
 from .windows import _com_value as read
 from .windows_documents import open_windows_document_with_handle
+from .windows_experiment_directory import TrialDirectory
+from .windows_experiment_ownership import require_owner
 from .windows_feature_inspection import _integer, _same, _state
 from .windows_measurements import measure_part_windows
 from .windows_multibody_references import scoped_path
@@ -43,6 +45,39 @@ def _owned(app, source, copy, path, title):
             and read(source, "GetTitle").casefold() != title.casefold(), "preview ownership changed")
 
 
+def _host(context):
+    docs = context.documents
+    require(not docs.experiment_restore_failed, "preview worker recovery required")
+    if docs.experiment_owner is not None:
+        require_owner(context)
+        return docs.experiment_owner[1], True
+    # Existing hidden sessions never grant authority to set a CAD directory.
+    pid = _integer(read(context.app, "GetProcessID"), "process ID")
+    require(pid > 0, "invalid preview host")
+    return pid, False
+
+
+def _inventory(context, host, source, copy=None):
+    """Bind the complete document set, independently of document order."""
+    app = context.app
+    require(_host(context) == host, "preview host changed")
+    expected = (source,) if copy is None else (source, copy)
+    handles = read(app, "GetDocuments")
+    require(isinstance(handles, (tuple, list)) and len(handles) == len(expected),
+            "preview document inventory incomplete")
+
+    def same(a, b):
+        forward = _same(app, a, b)
+        require(a is not None and b is not None and forward == _same(app, b, a),
+                "asymmetric preview identity")
+        return forward
+
+    rows = [tuple(same(handle, item) for item in expected) for handle in handles]
+    require(set(rows) == ({(True,)} if copy is None else {(True, False), (False, True)})
+            and same(context.entry.document, source) and same(read(app, "ActiveDoc"), expected[-1]),
+            "preview document binding changed")
+
+
 def preview(context, data):
     app, docs, source = context.app, context.documents, context.entry.document
     result = dict(ok=False, action=context.operation, copy_attempted=False, discarded=False,
@@ -50,13 +85,14 @@ def preview(context, data):
     data = dict(data)
     prepare = data.pop("prepare_apply", False)
     errors = result["cleanup_errors"]
-    root = copy = entry = original_file = copy_file = title = None
+    directory = root = copy = entry = original_file = copy_file = title = None
     writer_transition = "writer close unconfirmed"
     opening = False
     can_discard = True
 
     def guard(count):
-        require(read(app, "Visible") is False and read(app, "GetDocumentCount") == count,
+        _inventory(context, host, source, copy if count == 2 else None)
+        require(read(app, "Visible") is False and _integer(read(app, "GetDocumentCount"), "count") == count,
                 "requires an isolated hidden instance")
         require(docs.resolve(context.document_id, session_id=context.session_id) is context.entry
                 and docs.require_lease(context.entry, session_id=context.session_id,
@@ -75,6 +111,7 @@ def preview(context, data):
         return {key: metrics[key] for key in ("added_mm3", "removed_mm3", "net_mm3", "intersection_mm3")}
 
     try:
+        host = _host(context)
         initial = _state(app, source)[0]
         scoped_path(source, initial)
         path = Path(read(source, "GetPathName"))
@@ -82,7 +119,9 @@ def preview(context, data):
                 and initial["update_stamp"] == context.expected_update_stamp, "clean current part required")
         guard(1)
         original = _standalone(app, source, path)
+        directory = TrialDirectory(app)
         root = Path(tempfile.mkdtemp(prefix="swcli-preview-"))
+        directory.bind_root(root)
         target = root / (root.name + ".SLDPRT")
         with target.open("x+b") as out:
             original_file = capture(path, output=out, stage="source while copying")
@@ -99,8 +138,10 @@ def preview(context, data):
         capture(path, expected=original_file, stage="source after copy")
         guard(1)
         capture(target, expected=copy_file, stage="copy before open")
+        directory.observe("beforeOpen")
         opening = True
         opened, copy = open_windows_document_with_handle(str(target), app=app, mode="resolved", read_only=False)
+        directory.observe("afterOpen", transition=True)
         require(copy is not None, "preview open failed")
         title = read(copy, "GetTitle")
         _owned(app, source, copy, target, title)
@@ -123,7 +164,9 @@ def preview(context, data):
         capture(target, expected=copy_file, stage=f"copy before edit, {writer_transition}")
         trial = replace(context, operation=VARIABLES, entry=entry, document_id=entry.document_id,
                         expected_update_stamp=stamp, lease_id=lease["lease_id"])
+
         def variable_guard():
+            directory.observe("variable")
             guard(2)
             _owned(app, source, copy, target, title)
 
@@ -147,6 +190,8 @@ def preview(context, data):
             can_discard = False
             try:
                 require(copy is not None, "cannot confirm open outcome")
+                guard(2)
+                directory.observe("beforeClose")
                 _owned(app, source, copy, target, title)
                 # A disk conflict prevents deletion even if closing SOLIDWORKS
                 # later restores the old metadata. Close only our own document.
@@ -155,10 +200,12 @@ def preview(context, data):
                     before_close = capture(target, expected=copy_file, stage="copy before close")
                 except Exception as exc:
                     errors.append(str(exc))
+                guard(2)
                 _owned(app, source, copy, target, title)
+                directory.observe("dispatchClose")
                 app.CloseDoc(title)
-                require(read(app, "GetDocumentCount") == 1 and _same(app, read(app, "ActiveDoc"), source),
-                        "preview close not confirmed")
+                directory.observe("afterClose", transition=True)
+                guard(1)
                 if entry is not None and entry.document_id != context.document_id:
                     docs.forget(entry.document_id)
                 opening = False
@@ -168,11 +215,20 @@ def preview(context, data):
                     can_discard = True
             except Exception as exc:
                 errors.append(str(exc))
-        if root is not None and not opening and can_discard:
+        if opening:
+            # Open/Close can change CAD cwd even when the COM call raises.
+            # Do not redirect CAD or delete anything with a live or unknown copy.
+            errors.append("preview release unconfirmed; worker retirement required")
+        elif root is not None:
             try:
-                discard_copy(target, copy_file, stage=f"copy cleanup, {writer_transition}")
-                root.rmdir()
-                result["discarded"] = True
+                require(host[1] or not directory.in_snapshot, "cannot restore a shared CAD working directory")
+                directory.restore(lambda: guard(1))
+                if can_discard:
+                    guard(1)
+                    directory.observe("beforeDiscard")
+                    discard_copy(target, copy_file, stage=f"copy cleanup, {writer_transition}")
+                    directory.remove_empty()
+                    result["discarded"] = True
             except Exception as exc:
                 errors.append(str(exc))
         if original_file is not None:
@@ -185,12 +241,13 @@ def preview(context, data):
             except Exception as exc:
                 errors.append(str(exc))
     if errors:
+        docs.experiment_restore_failed = True
         result.setdefault("error", dict(type="PreviewCleanupFailed", message=errors[0]))
     if "error" not in result:
         if prepare:
             token = "pv-" + secrets.token_hex(16)
             docs.variable_preview = _Preview(
-                token, context.session_id, context.document_id, docs._clock() + 300,
+                token, context.session_id, context.document_id, host, docs._clock() + 300,
                 path, original_file, deepcopy(data), original, expected_rows,
                 metrics["intersection_mm3"] + metrics["removed_mm3"],
                 metrics["intersection_mm3"] + metrics["added_mm3"])
@@ -204,6 +261,7 @@ class _Preview:
     token: str
     session: str
     source_id: str
+    host: tuple
     expires: float
     path: Path
     source: Snapshot
@@ -238,6 +296,7 @@ def apply_preview(context, data):
                 "reopen the source and use the exact preview plan")
 
         def target_state(after):
+            _inventory(context, ticket.host, doc)
             require(read(app, "Visible") is False and read(app, "GetDocumentCount") == 1
                     and docs.resolve(context.document_id, session_id=context.session_id) is context.entry
                     and docs.require_lease(context.entry, session_id=context.session_id,

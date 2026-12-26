@@ -123,7 +123,24 @@ class PreviewTests(unittest.TestCase):
         app = self.app = Obj(ActiveDoc=self.part, GetDocumentCount=1, Visible=False,
                              GetDocumentDependencies2=lambda *a: None, IsSame=lambda a, b: int(a is b))
         entry = Obj(document=self.part, document_id=self.ids["document_id"])
-        docs = mock.Mock()
+        app.GetProcessID = 1234
+        app.GetDocuments = lambda: [self.part] if app.GetDocumentCount == 1 else [app.ActiveDoc, self.part]
+        docs = mock.Mock(experiment_owner=(app, 1234), experiment_restore_failed=False, variable_preview=None)
+        from swcli.hosts.windows_open_modes import open_modes_host_scope
+        owned = open_modes_host_scope(True)
+        owned.__enter__()
+        self.addCleanup(owned.__exit__, None, None, None)
+        self.cwd = str(self.root)
+
+        def dispatch(app, value=None):
+            if value is None:
+                return self.cwd
+            self.cwd = value
+            return True
+
+        cwd_patch = mock.patch("swcli.hosts.windows_experiment_directory._dispatch", side_effect=dispatch)
+        self.addCleanup(cwd_patch.stop)
+        self.dispatch = cwd_patch.start()
         docs._clock.return_value = 10
         docs.resolve.return_value = entry
         docs.acquire_lease.return_value = {"lease_id": "copy"}
@@ -167,6 +184,105 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(trial.lease_id, "copy")
         self.ctx.documents.forget.assert_called_once_with("d-111111")
         self.assertEqual(list(self.root.iterdir()), [Path(self.part.GetPathName)])
+
+    def test_close_failure_retires_worker_and_blocks_ticket(self):
+        self.app.CloseDoc.side_effect = RuntimeError("close failed")
+        result = host.preview(self.ctx, dict(self.plan, prepare_apply=True))
+        self.assertEqual(result["cleanup_errors"][0], "close failed")
+        self.assertTrue(self.ctx.documents.experiment_restore_failed)
+        self.assertIsNone(self.ctx.documents.variable_preview)
+        self.assertNotIn("preview_id", result)
+        self.assertFalse(result["discarded"] or result["ok"])
+        self.assertTrue(Path(self.app.ActiveDoc.GetPathName).is_file())
+
+    def redirect_on_open(self, *, fail=False):
+        open_copy = self.opened.side_effect
+
+        def redirected(file, **kwargs):
+            self.cwd = str(Path(file).parent)
+            response = open_copy(file, **kwargs)
+            if fail:
+                raise RuntimeError("open uncertain")
+            return response
+
+        self.opened.side_effect = redirected
+
+    def test_failed_open_after_directory_change_never_restores_or_deletes(self):
+        self.redirect_on_open(fail=True)
+        result = host.preview(self.ctx, self.plan)
+        self.assertEqual(result["error"]["message"], "open uncertain")
+        self.assertTrue(self.ctx.documents.experiment_restore_failed)
+        self.assertTrue(Path(self.app.ActiveDoc.GetPathName).is_file())
+        self.assertTrue(all(len(call.args) == 1 for call in self.dispatch.call_args_list))
+        self.app.CloseDoc.assert_not_called()
+
+    def test_confirmed_close_restores_cad_directory_before_removal(self):
+        self.redirect_on_open()
+        result = host.preview(self.ctx, self.plan)
+        self.assertTrue(result["ok"] and result["discarded"], result)
+        self.assertEqual(self.cwd, str(self.root))
+        self.assertFalse(self.ctx.documents.experiment_restore_failed)
+        self.assertEqual([call.args[1] for call in self.dispatch.call_args_list if len(call.args) == 2],
+                         [str(self.root)])
+
+    def test_occupied_root_retires_worker_and_leaves_foreign_file(self):
+        def occupy(ctx, data, *, before_variable_mutation):
+            before_variable_mutation()
+            self.foreign = Path(ctx.entry.document.GetPathName).parent / "keep"
+            self.foreign.write_bytes(b"existing")
+            return self.edit.return_value
+
+        self.edit.side_effect = occupy
+        result = host.preview(self.ctx, dict(self.plan, prepare_apply=True))
+        self.assertTrue(self.ctx.documents.experiment_restore_failed)
+        self.assertFalse(result["ok"] or result["discarded"])
+        self.assertTrue(result["cleanup_errors"])
+        self.assertNotIn("preview_id", result)
+        self.assertEqual(self.foreign.read_bytes(), b"existing")
+
+    def test_unconfirmed_cwd_restore_retains_file(self):
+        self.redirect_on_open()
+        self.dispatch.side_effect = lambda app, value=None: self.cwd if value is None else True
+        result = host.preview(self.ctx, dict(self.plan, prepare_apply=True))
+        self.assertIn("restoration unverified", result["cleanup_errors"][0])
+        self.assertTrue(self.ctx.documents.experiment_restore_failed)
+        self.assertFalse(result["discarded"] or result["ok"])
+        self.assertNotIn("preview_id", result)
+        self.assertTrue(next(Path(self.cwd).glob("*.SLDPRT")).is_file())
+
+    def test_hidden_attached_host_preserves_legacy_preview(self):
+        self.ctx.documents.experiment_owner = None
+        result = host.preview(self.ctx, self.plan)
+        self.assertTrue(result["ok"] and result["discarded"], result)
+        self.assertFalse(self.ctx.documents.experiment_restore_failed)
+
+    def test_attached_host_never_redirects_cwd(self):
+        self.ctx.documents.experiment_owner = None
+        self.redirect_on_open()
+        result = host.preview(self.ctx, self.plan)
+        self.assertFalse(result["ok"] or result["discarded"])
+        self.assertTrue(self.ctx.documents.experiment_restore_failed)
+        self.assertTrue(all(len(call.args) == 1 for call in self.dispatch.call_args_list))
+        self.assertTrue(next(Path(self.cwd).glob("*.SLDPRT")).is_file())
+
+    def test_pid_changed_before_apply_blocks_ticket(self):
+        self.prepare()
+        self.app.GetProcessID += 1
+        result = host.apply_preview(self.apply_ctx, self.params)
+        self.assertFalse(result["ok"] or result["attempted"])
+        self.assertIsNone(self.ctx.documents.variable_preview)
+        self.edit.assert_not_called()
+
+    def test_foreign_document_in_inventory_prevents_close(self):
+        def switched(*args, **kwargs):
+            self.app.GetDocuments = lambda: [Obj(), self.app.ActiveDoc]
+            return self.edit.return_value
+
+        self.edit.side_effect = switched
+        result = host.preview(self.ctx, self.plan)
+        self.assertFalse(result["ok"] or result["discarded"])
+        self.app.CloseDoc.assert_not_called()
+        self.assertTrue(self.ctx.documents.experiment_restore_failed)
 
     def test_refuse_before_copy(self):
         for obj, key, value in [(self.app, "Visible", True), (self.app, "GetDocumentCount", 2),
