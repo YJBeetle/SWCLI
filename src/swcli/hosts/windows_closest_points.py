@@ -1,5 +1,6 @@
 """Unsigned nearest points on actual faces, with no persistent or edit handles."""
 import math
+from struct import pack
 
 from ..multibody_reference_contracts import TIE_MM
 from .native_trace import native_call
@@ -52,14 +53,24 @@ def sample_page(indexed_faces, points):
     if not indexed_faces:
         return []
     faces = [(i, j, bind_closest_point(face, {}, "closest-points")) for i, j, face in indexed_faces]
-    return _sample_faces(None, points, faces, normals=False, tie_details=False)
+    return _sample_faces(None, points, faces, normals=False, tie_details=False, reuse_page_hits=True)
 
 
-def _sample_faces(census, points, faces, *, normals, tie_details):
+def _sample_faces(census, points, faces, *, normals, tie_details, reuse_page_hits=False):
     samples = []
     # Positions identify faces only within this census. Evaluate every hit at its own UV.
     normal_inputs = {}
+    # Only reuse within a single page. Never carry a hit across pages,
+    # changing motion poses or normal evaluations. Preserve signed zeros.
+    page_hits = {}
     for index, point in enumerate(points):
+        if reuse_page_hits:
+            key = pack(">ddd", *point)
+            previous = page_hits.get(key)
+            if previous is not None:
+                samples.append(dict(previous, input_mm=point, point_mm=previous["point_mm"].copy(),
+                                    uv_native=previous["uv_native"].copy()))
+                continue
         xyz = tuple(v / 1000 for v in point)
         candidates = []
         for i, j, face in faces:
@@ -78,6 +89,8 @@ def _sample_faces(census, points, faces, *, normals, tie_details):
         tied = [c for c in candidates if c[0] - distance <= TIE_MM]
         samples.append(dict(input_mm=point, point_mm=hit, uv_native=uv, distance_mm=distance,
                             body_index=i, face_index=j, tied_faces=len(tied)))
+        if reuse_page_hits:
+            page_hits[key] = samples[-1]
         if tie_details:
             samples[-1]["ties"] = [
                 dict(distance_mm=d, body_index=b, face_index=f, point_mm=p, uv_native=u)

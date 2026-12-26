@@ -53,7 +53,8 @@ class SurfacePagePointsTests(unittest.TestCase):
                                         "body_index", "face_index", "tied_faces"})
         self.assertEqual(self.bind.call_count, 5)
         self.f.bodies[0].faces[2].GetClosestPointOn.assert_not_called()
-        self.f.bodies[1].faces[0].GetClosestPointOn.assert_called_with(.005, 0., 0.)
+        self.f.bodies[1].faces[0].GetClosestPointOn.assert_has_calls(
+            [mock.call(x, 0., 0.) for x in (.005, .006, .003)])
         last = self.page(cursor=second["next_cursor"], points_mm=self.points)
         self.assertFalse(last["has_more"])
         self.assertEqual([(s["body_index"], s["face_index"]) for s in last["page_samples"]], [(1, 1)]*4)
@@ -61,7 +62,7 @@ class SurfacePagePointsTests(unittest.TestCase):
         for body in self.f.bodies:
             body.GetFaces.assert_not_called()
             for i, face in enumerate(body.faces):
-                self.assertEqual(face.GetClosestPointOn.call_count, 0 if i == 2 else 4)
+                self.assertEqual(face.GetClosestPointOn.call_count, 0 if i == 2 else 3)
         self.f.app.ActivateDoc3.assert_not_called()
 
     def test_filtered_empty_page_and_no_points_are_distinct(self):
@@ -103,6 +104,30 @@ class SurfacePagePointsTests(unittest.TestCase):
         last = self.page(cursor=first["next_cursor"], points_mm=points)
         self.assertEqual([s["face_index"] for s in last["page_samples"]], [64]*32)
         self.assertEqual(self.bind.call_count, 65)
+        for face in self.f.bodies[0].faces:
+            self.assertEqual(face.GetClosestPointOn.call_count, 1)
+
+    def test_exact_point_reuse_is_local_and_keeps_independent_results(self):
+        points = [[5, 0, 0], [5.0, 0, 0], [5.0000000001, 0, 0], [5, -0.0, 0]]
+        for compact in (False, True):
+            params = {"samples_only": True} if compact else {}
+            page = self.page(page_size=1, points_mm=points, **params)
+            a, b, c, d = page["page_samples"]
+            self.assertIs(type(a["input_mm"][0]), int)
+            self.assertIs(type(b["input_mm"][0]), float)
+            self.assertEqual(a, b)
+            self.assertNotEqual(a["distance_mm"], c["distance_mm"])
+            for key in ("point_mm", "uv_native"):
+                self.assertIsNot(a[key], b[key])
+        self.assertEqual(self.f.bodies[0].faces[0].GetClosestPointOn.call_count, 6)
+
+    def test_failure_after_duplicates_uses_original_input_index(self):
+        face = self.f.bodies[0].faces[0]
+        face.GetClosestPointOn.side_effect = [(0., 0., 0., 0., 0.), None]
+        result = self.f.read(page_size=1, points_mm=[[1, 0, 0]]*3 + [[2, 0, 0]], samples_only=True)
+        self.assertFalse(result["ok"])
+        self.assertIn("sample 3, body 0, face 0", result["error"]["message"])
+        self.assertTrue({"page_samples", "matched_offsets", "next_cursor"}.isdisjoint(result))
 
     def test_single_point_and_cursor_freeze_the_original_coordinates(self):
         points = [[0, 0, 0]]
