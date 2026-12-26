@@ -70,6 +70,7 @@ class PairedFilletTests(unittest.TestCase):
             raw = f"edge{i}".encode()
             self.refs[raw] = edge
             bindings.append(pair.EdgeBinding(edge, self.body, raw))
+        self.bindings = bindings
         self.first, self.second = bindings[-1], bindings[0]
         for binding, sign in ((self.first, "+"), (self.second, "-")):
             binding.edge.faces = [object(), object()]
@@ -111,7 +112,39 @@ class PairedFilletTests(unittest.TestCase):
         self.assertEqual(self.selected, [])
         self.assertEqual(self.guard.call_count, 2)
         self.release.assert_called_once()
-        self.geometry.assert_called_once_with(self.app, self.doc, 2, paired=True)
+        self.geometry.assert_called_once_with(self.app, self.doc, 2, paired=True, second_corner=(-1, -1))
+
+    def adjacent(self, x, y):
+        self.second, = [b for b in self.bindings if pair._endpoints(
+            b.edge.row, [(x, y, 0), (x, y, 10)])]
+        self.second.edge.faces = [self.refs[b"x+" if x > 0 else b"x-"],
+                                  self.refs[b"y+" if y > 0 else b"y-"]]
+        self.definition.Edges = [self.first.edge, self.second.edge]
+
+    def test_adjacent_y(self):
+        self.adjacent(-20, 15)
+        result, _ = self.invoke()
+        self.assertTrue(result["ok"], result)
+        refs = decode_references(result["references"])
+        self.assertEqual(refs["second_support_y"], refs["support_y"])
+        self.assertEqual(len(set(refs.values())), 6)
+        self.geometry.assert_called_once_with(self.app, self.doc, 2, paired=True, second_corner=(-1, 1))
+
+    def test_adjacent_x(self):
+        self.adjacent(20, -15)
+        result, _ = self.invoke()
+        self.assertTrue(result["ok"], result)
+        refs = decode_references(result["references"])
+        self.assertEqual(refs["second_support_x"], refs["support_x"])
+        self.assertEqual(len(set(refs.values())), 6)
+
+    def test_wrong_shared_plane_before_selection(self):
+        self.adjacent(-20, 15)
+        self.second.edge.faces[1] = self.refs[b"y-"]
+        result, _ = self.invoke()
+        self.assertFalse(result["ok"])
+        self.first.edge.Select4.assert_not_called()
+        self.create.assert_not_called()
 
     def test_reject_wrong_stock_and_context_without_selecting(self):
         for params in [dict(second_binding=self.first), dict(binding=self.second, second_binding=self.first),

@@ -1207,7 +1207,7 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "include_references": _boolean(),
             "second_entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
         },
-        description="Fillet one edge, or pass the opposite vertical edge of the supported box as second_entity_id with radius 2 mm and include_references=true.",
+        description="Fillet one edge, or pass another vertical edge after the +X/+Y corner of the supported box as second_entity_id with radius 2 mm and include_references=true.",
         parameter_conditions=[{"if": {"required": ["second_entity_id"]},
                                "then": {"required": ["include_references"],
                                         "properties": {"include_references": {"const": True}}}},

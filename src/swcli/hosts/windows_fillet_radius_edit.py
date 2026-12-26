@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import sys
 from typing import Optional
 
-from ..fillet_radius_contract import MUTATION_KEYS, SOURCE_RADIUS_MM, close, distinct_radii, supported_radius, vector
+from ..fillet_radius_contract import MUTATION_KEYS, SOURCE_RADIUS_MM, close, distinct_radii, second_corner, supported_radius, vector
 from ..windows_tray import is_wine
 from .native_trace import native_call
 from .windows import _com_value
@@ -117,12 +117,16 @@ def _matches(app, first, second):
 
 
 def _edge_groups(binding):
-    groups = [(1, binding.edge_reference, binding.support_references)]
+    groups = [((1, 1), binding.edge_reference, binding.support_references)]
     if binding.second_edge_reference is not None or binding.second_support_references:
         require(binding.reopened is True and type(binding.second_edge_reference) is bytes
                 and binding.second_edge_reference and len(binding.second_support_references) == 2,
                 "second edge requires a complete reopened binding", "FilletEditSourceMismatch")
-        groups.append((-1, binding.second_edge_reference, binding.second_support_references))
+        try:
+            corner = second_corner(binding.support_references, binding.second_support_references)
+        except ValueError as exc:
+            require(False, str(exc), "FilletEditSourceMismatch")
+        groups.append((corner, binding.second_edge_reference, binding.second_support_references))
     return groups
 
 
@@ -131,7 +135,7 @@ def _verify_edges(app, document, edges, groups, reopened):
     body = _single_body(document)
     used_edges = set()
     supports = []
-    for sign, edge_reference, support_references in groups:
+    for corner, edge_reference, support_references in groups:
         edge = resolve_verified_reference(extension, edge_reference)
         indices = [i for i, candidate in enumerate(edges) if _matches(app, edge, candidate)]
         require(len(indices) == 1 and indices[0] not in used_edges,
@@ -145,21 +149,22 @@ def _verify_edges(app, document, edges, groups, reopened):
             require(row["curve_kind"] == "line", "reopened source edge differs", "FilletEditSourceMismatch")
             params = row["parameter_data"]
             points = sorted((params["start_point_mm"], params["end_point_mm"]), key=lambda p: p[2])
-            require(all(vector(point, [sign * 20, sign * 15, z]) for point, z in zip(points, (0, 10))),
+            require(all(vector(point, [corner[0] * 20, corner[1] * 15, z]) for point, z in zip(points, (0, 10))),
                     "reopened source edge differs", "FilletEditSourceMismatch")
         matched = set()
-        for axis, reference in zip(("x", "y"), support_references):
+        for axis, sign, reference in zip("xy", corner, support_references):
             resolved = resolve_verified_reference(extension, reference)
             indices = [i for i, face in enumerate(faces) if _matches(app, resolved, face)]
             require(len(indices) == 1 and indices[0] not in matched,
                     "original support identity missing or repeated", "FilletEditSourceMismatch")
             matched.add(indices[0])
             if reopened:
-                require(not any(_matches(app, resolved, previous) for previous in supports),
-                        "original support repeated", "FilletEditSourceMismatch")
-                supports.append(resolved)
-                plane = _geometry(resolved)
                 role = axis + ("+" if sign == 1 else "-")
+                for prior, previous in supports:
+                    require(_matches(app, resolved, previous) == (role == prior),
+                            "original support identity differs", "FilletEditSourceMismatch")
+                supports.append((role, resolved))
+                plane = _geometry(resolved)
                 require(plane["surface_kind"] == "plane" and _plane_role(plane["surface_geometry"]) == role,
                         "reopened support role differs", "FilletEditSourceMismatch")
 
@@ -275,7 +280,8 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
         check_target(expected_update_stamp)
         check_tree(app, document, binding)
         diagnose(app, document)
-        geometry_options = {"paired": True} if len(_edge_groups(binding)) == 2 else {}
+        groups = _edge_groups(binding)
+        geometry_options = dict(paired=True, second_corner=groups[1][0]) if len(groups) == 2 else {}
         geometry = observe_fillet_geometry(app, document, source, **geometry_options)
 
         def guard(expected):

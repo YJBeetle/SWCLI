@@ -1,8 +1,8 @@
-"""One uniform fillet on the two opposite vertical edges of the supported stock."""
+"""One uniform fillet on two vertical edges of the supported stock."""
 
 import base64
 
-from ..fillet_radius_contract import ROLES, SECOND_ROLES, SOURCE_RADIUS_MM, close
+from ..fillet_radius_contract import ROLES, SECOND_ROLES, SOURCE_RADIUS_MM, close, reference_corner
 from .native_trace import native_call
 from .windows import _com_value, _error
 from .windows_documents import _diagnose_features
@@ -48,26 +48,36 @@ def _stock(app, document, bindings):
     body = _single_body(document)
     ext = _com_value(document, "Extension")
     refs = {}
-    for binding, sign, keys in zip(bindings, ("+", "-"), (ROLES[1:], SECOND_ROLES)):
+    supports = {}
+    for binding, keys in zip(bindings, (ROLES[1:], SECOND_ROLES)):
         indices = [i for i, item in enumerate(live) if _matches(app, item.edge, binding.edge)]
         _check(len(indices) == 1, "edge does not uniquely identify a live stock edge")
         i = indices[0]
         _check(_matches(app, body, binding.body) and _matches(app, body, live[i].body)
                and live[i].reference == binding.reference, "changed stock edge or body")
-        if sign == "+":
+        if keys == ROLES[1:]:
             _check(_chamfer_fixture(rows["edges"], i), "expected positive corner on complete box")
+            corner = (1, 1)
         else:
-            _check(_endpoints(rows["edges"][i], [(-20, -15, 0), (-20, -15, 10)]),
-                   "expected opposite vertical edge")
+            corners = [(x, y) for x, y in ((-1, -1), (-1, 1), (1, -1))
+                       if _endpoints(rows["edges"][i], [(20*x, 15*y, z) for z in (0, 10)])]
+            _check(len(corners) == 1, "expected another vertical edge")
+            corner = corners[0]
+        roles = {axis + ("+" if sign == 1 else "-"): key
+                 for axis, sign, key in zip("xy", corner, keys[1:])}
         refs[keys[0]] = binding.reference
         for face in adjacent_faces(app, binding.edge, body):
             plane = _geometry(face)
             _check(plane["surface_kind"] == "plane", "expected planar supports")
             role = _plane_role(plane["surface_geometry"])
-            key = {"x"+sign: keys[1], "y"+sign: keys[2]}.get(role)
+            key = roles.get(role)
             _check(key is not None and key not in refs, "incorrect or repeated support")
-            refs[key] = capture_verified_reference(app, ext, face)
-    _check(len(set(refs.values())) == 6, "ambiguous original references")
+            for prior, (item, _) in supports.items():
+                _check(_matches(app, face, item) == (prior == role), "support identity differs")
+            if role not in supports:
+                supports[role] = (face, capture_verified_reference(app, ext, face))
+            refs[key] = supports[role][1]
+    _check(reference_corner(refs) == corner, "ambiguous original references")
     return refs
 
 
@@ -172,8 +182,8 @@ def create_paired_fillet(*, app, document, binding, second_binding, radius_mm, e
         fillets = [f for f in _list_features(app, document) if _com_value(f, "GetTypeName2") == "Fillet"]
         _check(len(fillets) == 1 and _matches(app, fillets[0], feature), "created fillet identity differs")
         refs["fillet"] = capture_verified_reference(app, _com_value(document, "Extension"), feature)
-        _check(len(set(refs.values())) == 7, "ambiguous fillet reference")
-        geometry = observe_fillet_geometry(app, document, radius_mm, paired=True)
+        corner = reference_corner(refs)
+        geometry = observe_fillet_geometry(app, document, radius_mm, paired=True, second_corner=corner)
         _check(_context(app, document) == final, "part changed during verification")
         _selected(app, selection, ())
         result.update(bodies=1, verification=verification, after_volume_mm3=geometry["volume_mm3"],

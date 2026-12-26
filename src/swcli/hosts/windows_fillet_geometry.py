@@ -67,13 +67,16 @@ def _endpoints(row, ends):
             or all(vector(a, b) for a, b in zip(actual, reversed(ends))))
 
 
-def _curve(row, ends, kind, radius, sign=1):
+def _curve(row, ends, kind, radius, sign=1, sy=None):
+    sx = sign
+    if sy is None:
+        sy = sign
     require(row["curve_kind"] == kind and _endpoints(row, ends), "edge endpoints/type differ")
     geometry = row["curve_geometry"]
     require(geometry["available"] is True, "analytic curve is unavailable")
     if kind == "circle":
         circle = geometry["circle"]
-        center = [sign*(20-radius), sign*(15-radius), ends[0][2]]
+        center = [sx*(20-radius), sy*(15-radius), ends[0][2]]
         require(close(circle["radius_mm"], radius) and vector(circle["center_mm"], center)
                 and (vector(circle["axis_direction"], [0, 0, 1], 1e-7)
                      or vector(circle["axis_direction"], [0, 0, -1], 1e-7)), "arc center/radius/axis differs")
@@ -89,10 +92,16 @@ def _curve(row, ends, kind, radius, sign=1):
         require(vector(relative, [along*v for v in direction]), "untrimmed line is displaced")
 
 
-def observe_fillet_geometry(app, document, radius, *, paired=False):
+def observe_fillet_geometry(app, document, radius, *, paired=False, second_corner=(-1, -1)):
     require(type(paired) is bool, "explicit fillet layout required")
-    corners = {"round": 1, "round-": -1} if paired else {"round": 1}
-    expected = expected_edges(radius, paired=paired)
+    require(type(second_corner) is tuple and len(second_corner) == 2
+            and all(type(sign) is int and sign in (-1, 1) for sign in second_corner)
+            and second_corner != (1, 1) and (paired or second_corner == (-1, -1)),
+            "invalid second fillet corner")
+    corners = {"round": (1, 1)}
+    if paired:
+        corners["round-"] = second_corner
+    expected = expected_edges(radius, paired=paired, second_corner=second_corner)
     face_count = len(PLANES) + len(corners)
     vertex_count = 2 * face_count - 4
     before, edit, foreground = _state(app, document)
@@ -113,8 +122,8 @@ def observe_fillet_geometry(app, document, radius, *, paired=False):
         else:
             require(row["surface_kind"] == "cylinder", "non-analytic fillet face")
             cylinder = geometry["cylinder"]
-            matches = [name for name, sign in corners.items()
-                       if vector(cylinder["axis_point_mm"][:2], [sign*(20-radius), sign*(15-radius)])]
+            matches = [name for name, (sx, sy) in corners.items()
+                       if vector(cylinder["axis_point_mm"][:2], [sx*(20-radius), sy*(15-radius)])]
             require(len(matches) == 1 and close(cylinder["radius_mm"], radius)
                     and (vector(cylinder["axis_direction"], [0, 0, 1], 1e-7)
                          or vector(cylinder["axis_direction"], [0, 0, -1], 1e-7)), "cylinder parameters differ")
@@ -129,8 +138,8 @@ def observe_fillet_geometry(app, document, radius, *, paired=False):
         require(len(matches) == 1 and matches[0][0] not in seen, "missing/ambiguous/repeated boundary edge")
         role, ends, adjacency, kind = matches[0]
         seen.add(role)
-        sign = -1 if "round-" in adjacency else 1
-        _curve(row, ends, kind, radius, sign)
+        sx, sy = corners["round-" if "round-" in adjacency else "round"]
+        _curve(row, ends, kind, radius, sx, sy)
         native_adjacent = adjacent_faces(app, binding.edge, body)
         actual = []
         for face in native_adjacent:
@@ -143,7 +152,7 @@ def observe_fillet_geometry(app, document, radius, *, paired=False):
             # midpoint must belong; the complementary arc must not. No native
             # U interval/Sense interpretation or guessed length API is used.
             inset = radius - radius/math.sqrt(2)
-            midpoint = [sign*(20-inset), sign*(15-inset), ends[0][2]]
+            midpoint = [sx*(20-inset), sy*(15-inset), ends[0][2]]
             closest = call("IEdge.GetClosestPointOn", lambda: binding.edge.GetClosestPointOn(
                 *(p/1000 for p in midpoint)))
             require(isinstance(closest, (tuple, list)) and len(closest) == 5, "edge closest-point shape differs")
@@ -166,10 +175,10 @@ def observe_fillet_geometry(app, document, radius, *, paired=False):
                 vertices[position] = vertex
     require(len(seen) == len(expected) and len(vertices) == vertex_count, "complete boundary vertex/edge count differs")
     samples = 0
-    for corner, sign in corners.items():
-        suffix = "+" if sign == 1 else "-"
-        for axis, xy, normal in (("x", [20*sign, (15-radius)*sign], [sign, 0, 0]),
-                                 ("y", [(20-radius)*sign, 15*sign], [0, sign, 0])):
+    for corner, (sx, sy) in corners.items():
+        for axis, sign, xy, normal in (("x", sx, [20*sx, (15-radius)*sy], [sx, 0, 0]),
+                                       ("y", sy, [(20-radius)*sx, 15*sy], [0, sy, 0])):
+            suffix = "+" if sign == 1 else "-"
             for z in (1, 5, 9):
                 point = [*xy, z]
                 _point_normal(roles[axis+suffix], point, normal)

@@ -131,7 +131,7 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         stack.enter_context(patch.object(edit, "_geometry", side_effect=lambda face:
             dict(surface_kind="plane", surface_geometry=face.role)))
         stack.enter_context(patch.object(edit, "_plane_role", side_effect=lambda role: role))
-        self.geometry.side_effect = lambda a, d, r, *, paired: dict(radius_mm=r, paired=paired)
+        self.geometry.side_effect = lambda a, d, r, *, paired, second_corner: dict(radius_mm=r, paired=paired, corner=second_corner)
 
     def test_reopened_pair_matches_by_identity_and_role_in_any_order(self):
         self.bind_pair()
@@ -162,7 +162,7 @@ class FilletRadiusTransactionTests(unittest.TestCase):
             with self.subTest(change=change), patch.dict(vars(target), change), self.assertRaises(edit._FeatureError):
                 self.run_edit()
         self.assertEqual(self.data.setter_calls, 0)
-        self.assertEqual(self.data.ReleaseSelectionAccess.call_count, len(changes))
+        self.assertEqual(self.data.ReleaseSelectionAccess.call_count, len(changes) - 1)
         self.feature.ModifyDefinition.assert_not_called()
 
     def test_pair_losing_second_edge_after_commit_is_partial(self):

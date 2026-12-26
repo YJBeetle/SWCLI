@@ -1,6 +1,7 @@
 """Analytic F17 geometry fakes exercise actual boundary/normal/identity checks."""
 from contextlib import ExitStack
 from copy import deepcopy
+from itertools import product
 import math
 from types import SimpleNamespace as NS
 import unittest
@@ -15,7 +16,8 @@ class FilletGeometryTests(unittest.TestCase):
     def setUp(self):
         self.make_geometry(2)
 
-    def make_geometry(self, radius, *, paired=False):
+    def make_geometry(self, radius, *, paired=False, second_corner=(-1, -1)):
+        self.second_corner = second_corner
         self.paired = paired
         self.radius = radius
         center = [20 - radius, 15 - radius]
@@ -37,15 +39,15 @@ class FilletGeometryTests(unittest.TestCase):
             self.roles[role] = face
             self.face_rows.append(row)
             self.fb.append(NS(face=face, body=self.body))
-        for role, sign in (("round", 1), ("round-", -1)):
-            if sign == -1 and not paired:
+        for role, (sx, sy) in (("round", (1, 1)), ("round-", second_corner)):
+            if role == "round-" and not paired:
                 continue
             surface = NS()
             face = NS(GetBody=self.body, GetSurface=surface, FaceInSurfaceSense=False)
-            surface.Evaluate = lambda u, v, a, b, k=sign: [u, v, self.sample_z,
-                *([k, 0, 0] if abs(u-k*.020) < 1e-10 else [0, k, 0])]
+            axis_point = [sx*center[0], sy*center[1], 0]
+            surface.Evaluate = lambda u, v, a, b, axis=axis_point: [
+                u, v, self.sample_z, (u*1000-axis[0])/radius, (v*1000-axis[1])/radius, 0]
             self.roles[role] = face
-            axis_point = [sign*center[0], sign*center[1], 0]
             self.face_rows.append(dict(surface_kind="cylinder", surface_geometry=dict(available=True,
                 cylinder=dict(radius_mm=radius, axis_point_mm=axis_point, axis_direction=[0, 0, 1]))))
             self.fb.append(NS(face=face, body=self.body))
@@ -56,7 +58,7 @@ class FilletGeometryTests(unittest.TestCase):
             face.GetClosestPointOn = closest
         self.vertices = {}
         self.edge_rows, self.eb = [], []
-        for role, ends, adjacent, kind in expected_edges(radius, paired=paired):
+        for role, ends, adjacent, kind in expected_edges(radius, paired=paired, second_corner=second_corner):
             for end in ends:
                 self.vertices.setdefault(tuple(end), NS(GetPoint=[v/1000 for v in end]))
             curve = dict(available=True)
@@ -65,8 +67,8 @@ class FilletGeometryTests(unittest.TestCase):
                 length = math.hypot(*delta)
                 curve["line"] = dict(root_point_mm=list(ends[0]), direction=[v/length for v in delta])
             else:
-                sign = -1 if "round-" in adjacent else 1
-                curve["circle"] = dict(center_mm=[sign*center[0], sign*center[1], ends[0][2]],
+                sx, sy = second_corner if "round-" in adjacent else (1, 1)
+                curve["circle"] = dict(center_mm=[sx*center[0], sy*center[1], ends[0][2]],
                                        radius_mm=radius, axis_direction=[0, 0, 1])
             row = dict(curve_kind=kind, parameter_data=dict(start_point_mm=list(ends[0]), end_point_mm=list(ends[1])),
                        curve_geometry=curve)
@@ -85,12 +87,13 @@ class FilletGeometryTests(unittest.TestCase):
         self.state = stack.enter_context(patch.object(geometry, "_state", return_value=({"stamp": 1}, None, self.document)))
 
     def observe(self):
-        return geometry.observe_fillet_geometry(self.app, self.document, self.radius, paired=self.paired)
+        return geometry.observe_fillet_geometry(self.app, self.document, self.radius, paired=self.paired,
+                                                second_corner=self.second_corner)
 
     def test_paired_corners_at_source_and_target_radii(self):
-        for radius in (2, 0.2, 0.17321, 3):
-            with self.subTest(radius=radius):
-                self.make_geometry(radius, paired=True)
+        for radius, corner in product((2, 0.2, 0.17321, 3), ((-1, -1), (1, -1), (-1, 1))):
+            with self.subTest(radius=radius, corner=corner):
+                self.make_geometry(radius, paired=True, second_corner=corner)
                 self.edge_rows.reverse()
                 self.eb.reverse()
                 self.face_rows.reverse()
@@ -103,6 +106,37 @@ class FilletGeometryTests(unittest.TestCase):
                 self.assertAlmostEqual(observed["area_mm2"], 3800 - 2*loss - 10*(4-math.pi)*radius)
                 with self.assertRaises(_FeatureError):
                     geometry.observe_fillet_geometry(self.app, self.document, radius)
+
+    def test_adjacent_rounds_share_exactly_one_support_and_trim_both_ends(self):
+        for corner, support, ends in (((-1, 1), "y+", {(-18, 15, 0), (18, 15, 0)}),
+                                      ((1, -1), "x+", {(20, -13, 0), (20, 13, 0)})):
+            with self.subTest(corner=corner):
+                self.make_geometry(2, paired=True, second_corner=corner)
+                self.fb.reverse()
+                self.face_rows.reverse()
+                self.assertEqual(self.observe()["tangent_sample_count"], 12)
+                shared = self.roles[support]
+                edges = [b.edge for b in self.eb if any(f is shared for f in b.edge.GetTwoAdjacentFaces2)]
+                self.assertEqual(len(edges), 4)
+                for role in ("round", "round-"):
+                    self.assertEqual(sum(any(f is self.roles[role] for f in edge.GetTwoAdjacentFaces2)
+                                         for edge in edges), 1)
+                bottom, = (edge for edge in edges if any(f is self.roles["z-"] for f in edge.GetTwoAdjacentFaces2))
+                self.assertEqual({tuple(v*1000 for v in vertex.GetPoint)
+                                  for vertex in (bottom.GetStartVertex, bottom.GetEndVertex)}, ends)
+                with self.assertRaisesRegex(_FeatureError, "cylinder"):
+                    geometry.observe_fillet_geometry(self.app, self.document, 2, paired=True)
+                bottom.GetTwoAdjacentFaces2 = [self.roles[support[0]+"-"], self.roles["z-"]]
+                with self.assertRaisesRegex(_FeatureError, "adjacency"):
+                    self.observe()
+
+    def test_invalid_second_corner_rejects_before_native_reads(self):
+        for corner in ((1, 1), (-1, True), (0, 1), (1,), [1, -1], None):
+            with self.subTest(corner=corner), self.assertRaisesRegex(_FeatureError, "corner"):
+                geometry.observe_fillet_geometry(self.app, self.document, 2, paired=True, second_corner=corner)
+        with self.assertRaisesRegex(_FeatureError, "corner"):
+            geometry.observe_fillet_geometry(self.app, self.document, 2, second_corner=(-1, 1))
+        self.state.assert_not_called()
 
     def test_paired_rejects_wrong_opposite_round_even_at_correct_volume(self):
         self.make_geometry(0.2, paired=True)

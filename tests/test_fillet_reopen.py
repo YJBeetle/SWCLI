@@ -120,6 +120,17 @@ class ReopenTests(unittest.TestCase):
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(op, result)
 
+    def test_single_shared_plane_only_on_matching_axis(self):
+        for axis in "xy":
+            refs = dict(PAIR)
+            refs["second_support_"+axis] = REFS["support_"+axis]
+            validate_operation_request(OPERATION, dict(REOPEN, references=refs), **CONTEXT)
+        for bad in (dict(PAIR, second_support_x=REFS["support_y"]),
+                    dict(PAIR, second_support_x=REFS["support_x"], second_support_y=REFS["support_y"]),
+                    dict(PAIR, second_support_y=REFS["support_y"], second_edge=REFS["edge"])):
+            with self.assertRaises(ValueError):
+                validate_operation_request(OPERATION, dict(REOPEN, references=bad), **CONTEXT)
+
     def test_families_exclusive_and_capture_only_on_supported_source(self):
         for key in ("revolves", "chamfers"):
             with self.assertRaises(ValueError):

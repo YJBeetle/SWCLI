@@ -1311,7 +1311,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fillet_parser.add_argument("entity_id")
     fillet_parser.add_argument("--radius-mm", type=float, required=True)
-    fillet_parser.add_argument("--second-entity-id", help="opposite -X/-Y vertical edge after +X/+Y (2 mm, --include-references)")
+    fillet_parser.add_argument("--second-entity-id", help="another vertical edge after +X/+Y (2 mm, --include-references)")
     fillet_parser.add_argument("--include-references", action="store_true", help="capture 2 mm fillet references with explicit document, stamp and lease")
     add_document_selector(fillet_parser)
     add_lease_token(fillet_parser)
