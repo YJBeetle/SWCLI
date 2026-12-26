@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from .native_trace import native_call
 from .windows import _com_value, _describe_document, _error
@@ -57,6 +57,7 @@ def create_assembly_windows_with_handle(
 def add_part_component_windows(
     *, app: Any, document: Any, path: str, configuration: str = "",
     x_mm: float = 0.0, y_mm: float = 0.0, z_mm: float = 0.0,
+    verify_target: Optional[Callable[[Any], None]] = None,
 ) -> Dict[str, Any]:
     """Add a previously opened, saved PRT; never save or modify its source."""
     result: Dict[str, Any] = {"ok": False, "action": "assembly.add-component"}
@@ -66,6 +67,8 @@ def add_part_component_windows(
         return result
 
     try:
+        if verify_target is not None:
+            verify_target(document)
         if not all(math.isfinite(v) for v in (x_mm, y_mm, z_mm)):
             return fail("InvalidArgument", "component coordinates must be finite millimeters")
         source_path = Path(path).expanduser().resolve()
@@ -156,6 +159,8 @@ def add_part_component_windows(
         if before is not None and not isinstance(before, (tuple, list)):
             return fail("AssemblyObservationUnavailable", "native component list is unreadable")
         before = tuple(before or ())
+        if verify_target is not None:
+            verify_target(document)
         component = native_call(
             "component-insert", "AssemblyDoc.AddComponent5",
             lambda: document.AddComponent5(

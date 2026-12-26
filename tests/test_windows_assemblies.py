@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace as NS
 from unittest import mock
 
 from jsonschema import Draft202012Validator
@@ -21,8 +22,9 @@ def document(path="", kind=2):
         "_oleobj_", "GetTitle", "GetPathName", "GetType", "GetSaveFlag", "GetUpdateStamp",
         "IsOpenedReadOnly", "IsOpenedViewOnly", "GetEditTarget", "GetEditTargetComponent",
         "GetComponents", "AddComponent5", "GetConfigurationByName",
-        "ShowConfiguration2", "Save3", "SaveAs3",
+        "ShowConfiguration2", "Save3", "SaveAs3", "ConfigurationManager",
     ])
+    result.ConfigurationManager = NS(ActiveConfiguration=NS(Name="Original", GetID=0))
     result.GetTitle = lambda: Path(path).name or "Assembly1"
     result.GetPathName = lambda: path
     result.GetType = lambda: kind
@@ -126,6 +128,65 @@ class ComponentInsertionTests(unittest.TestCase):
         return windows_assemblies.add_part_component_windows(
             app=self.app, document=self.target, path=str(self.path), **keywords
         )
+
+    def registered_insert(self, change=None):
+        self.app.ActiveDoc = self.source
+        self.app.GetDocuments = lambda: (self.source, self.target)
+        registry = DocumentRegistry(self.app)
+        entry = registry.register(self.target)
+        lease = registry.acquire_lease(entry, session_id="builder", ttl_seconds=60)["lease_id"]
+
+        @contextmanager
+        def activate(selected):
+            self.assertIs(selected, entry)
+            self.app.ActiveDoc = self.target
+            try:
+                if change:
+                    change(registry, lease)
+                yield []
+            finally:
+                self.app.ActiveDoc = self.source
+
+        with mock.patch.object(registry, "temporarily_activate", activate):
+            result = operations.execute_operation(
+                self.app, "assembly.add-component", {"path": str(self.path)}, documents=registry,
+                document_id=entry.document_id, session_id="builder", lease_id=lease, expected_update_stamp=3,
+            )
+        self.assertIs(self.app.ActiveDoc, self.source)
+        validate_operation_result("assembly.add-component", result)
+        return result
+
+    def test_registered_insert_observes_target_before_and_after_activation(self):
+        result = self.registered_insert()
+        self.assertTrue(result["ok"], result)
+        self.target.AddComponent5.assert_called_once()
+
+    def test_activation_stamp_drift_stops_before_insertion(self):
+        result = self.registered_insert(lambda *_: setattr(self.target, "GetUpdateStamp", lambda: 4))
+        self.assertEqual(result["error"]["type"], "DocumentUpdateConflict")
+        self.target.AddComponent5.assert_not_called()
+
+    def test_activation_configuration_replacement_without_stamp_change(self):
+        change = lambda *_: setattr(self.target.ConfigurationManager.ActiveConfiguration, "GetID", 1)
+        result = self.registered_insert(change)
+        self.assertEqual(result["error"]["type"], "DocumentUpdateConflict")
+        self.target.AddComponent5.assert_not_called()
+
+    def test_same_title_foreign_active_document_stops_before_insertion(self):
+        result = self.registered_insert(lambda *_: setattr(self.app, "ActiveDoc", document()))
+        self.assertEqual(result["error"]["type"], "DocumentUpdateConflict")
+        self.target.AddComponent5.assert_not_called()
+
+    def test_precommit_lease_loss_during_enumeration(self):
+        def change(registry, lease):
+            def census(top):
+                registry.release_lease(lease, session_id="builder")
+                return ()
+            self.target.GetComponents.side_effect = census
+
+        result = self.registered_insert(change)
+        self.assertEqual(result["error"]["type"], "DocumentLeaseNotFound")
+        self.target.AddComponent5.assert_not_called()
 
     def test_inserts_once_with_explicit_mm_and_verifies_identity(self):
         result = self.insert(configuration="Default", x_mm=12, y_mm=-3, z_mm=0)
@@ -382,6 +443,7 @@ class AssemblyContractTests(unittest.TestCase):
         app = mock.Mock()
         app.GetDocuments = lambda: (target, foreground)
         app.ActiveDoc = foreground
+        app.IsSame.side_effect = lambda a, b: int(a is b)
         registry = DocumentRegistry(app)
         entry = registry.register(target)
         registry.set_current(registry.register(foreground), session_id="builder")
@@ -400,7 +462,7 @@ class AssemblyContractTests(unittest.TestCase):
         with mock.patch.object(registry, "temporarily_activate", activate):
             result = operations.execute_operation(app, "assembly.add-component", {"path": "part.SLDPRT"}, documents=registry, document_id=entry.document_id, session_id="builder", lease_id=lease["lease_id"], expected_update_stamp=3)
         self.assertEqual(activated, [entry])
-        insert.assert_called_once_with(app=app, document=target, path="part.SLDPRT")
+        insert.assert_called_once_with(app=app, document=target, path="part.SLDPRT", verify_target=mock.ANY)
         self.assertFalse(result["document"]["current"])
         self.assertIs(registry.resolve(None, session_id="builder").document, foreground)
 

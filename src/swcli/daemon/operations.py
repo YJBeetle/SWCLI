@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from .. import drawing_table_instances as instance
 from ..weldment_contract import WELDMENT_OPERATION
@@ -205,6 +205,7 @@ class OperationContext:
     expected_update_stamp: Optional[int] = None
     revolve_preflight_plane: Optional[str] = None
     revolve_preflight_axis: Any = None
+    component_preflight: Optional[Callable[[Any], None]] = None
 
 
 _HANDLERS = {}
@@ -510,12 +511,48 @@ for _table_operation in instance.OPERATIONS:
     _HANDLERS[_table_operation.replace(".", "_").replace("-", "_")] = _drawing_table_instance
 
 
+def _component_insertion_guard(context):
+    """Capture the selected assembly before temporary activation can change it."""
+    from ..hosts.windows_assembly_mates import integer, read, same, text
+
+    entry, app = context.entry, context.app
+    target = entry.document
+
+    def state():
+        active = read(read(target, "ConfigurationManager"), "ActiveConfiguration")
+        return (read(target, "GetPathName"), text(read(active, "Name"), "assembly configuration"),
+                integer(read(active, "GetID"), "assembly configuration ID"),
+                integer(read(target, "GetUpdateStamp"), "assembly update stamp"))
+
+    def verify_registry():
+        entry.assembly_targets.live()
+        if not same(app, target, entry.assembly_targets.document):
+            raise DocumentUpdateConflict("registered assembly identity changed")
+        context.documents.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id)
+
+    verify_registry()
+    if read(target, "GetType") != 2:
+        return None
+    original = state()
+    if context.expected_update_stamp is not None and original[-1] != context.expected_update_stamp:
+        raise DocumentUpdateConflict("assembly update stamp changed before activation")
+
+    def confirm(document):
+        if not same(app, target, document) or state() != original:
+            raise DocumentUpdateConflict("assembly document, configuration or stamp changed before insertion")
+        verify_registry()
+        if not same(app, target, read(app, "ActiveDoc")):
+            raise DocumentUpdateConflict("requested assembly is no longer active")
+
+    return confirm
+
+
 @_register_handler
 def assembly_add_component(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
     return add_part_component_windows(
-        app=context.app, document=context.entry.document, **values
+        app=context.app, document=context.entry.document, verify_target=context.component_preflight, **values
     )
 
 
@@ -3701,6 +3738,14 @@ def execute_operation(
             if documents is not None and context.entry is not None:
                 return _with_document(refusal, documents, context.entry, session_id=session_id)
             return refusal
+    if operation == "assembly.add-component" and context.entry is not None:
+        context.component_preflight = _component_insertion_guard(context)
+        if context.component_preflight is None:
+            return _with_document(
+                {"ok": False, "action": operation, "error": {"type": "UnsupportedDocumentType",
+                 "message": "component insertion requires an assembly document"}},
+                documents, context.entry, session_id=session_id,
+            )
     activation = (
         documents.temporarily_activate(context.entry)
         if spec.temporary_activation
