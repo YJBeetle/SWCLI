@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 from types import SimpleNamespace as Obj
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from swcli import experiments as contract
 from swcli.cli import build_parser, _typed_operation
@@ -32,7 +32,7 @@ VARIABLES = dict(configuration="默认", configurations=["默认", "Control"], s
 def part(path="", dirty=True):
     configs = {name: Obj(Name=name, GetID=i, GetParent=None, IsDerived=False)
                for i, name in enumerate(PLAN["configurations"])}
-    obj = Obj(Visible=True, GetType=1, GetPathName=path, GetTitle=Path(path).name or "零件1", GetUpdateStamp=7,
+    obj = Obj(Visible=False, GetType=1, GetPathName=path, GetTitle=Path(path).name or "零件1", GetUpdateStamp=7,
               GetSaveFlag=dirty, IsOpenedReadOnly=False, IsOpenedViewOnly=False,
               SelectionManager=Obj(GetSelectedObjectCount2=lambda _: 0), SketchManager=Obj(ActiveSketch=None),
               GetConfigurationCount=2, GetConfigurationNames=list(configs), GetConfigurationByName=configs.get,
@@ -65,11 +65,18 @@ class ExperimentTests(unittest.TestCase):
         self.addCleanup(td.cleanup)
         self.root = Path(td.name)
         self.doc = part()
-        self.app = Obj(GetDocumentCount=1, ActiveDoc=self.doc, Visible=False,
-                       UserControl=False, UserControlBackground=True, GetDocumentVisible=lambda kind: True,
-                       GetDocuments=lambda: [self.doc, self.copy], IsSame=lambda a,b: int(a is b))
+        self.policy = True
+
+        def set_policy(value, kind):
+            self.assertEqual(kind, 1)
+            self.policy = value
+
+        self.app = Obj(GetDocumentCount=1, ActiveDoc=self.doc, Visible=False, GetProcessID=1234,
+                       UserControl=True, UserControlBackground=True, GetDocumentVisible=lambda kind: self.policy,
+                       DocumentVisible=Mock(side_effect=set_policy), IsSame=lambda a,b: int(a is b))
+        self.app.GetDocuments = lambda: [self.doc] if self.app.GetDocumentCount == 1 else [self.doc, self.copy]
         self.entry = Obj(document_id=IDS["document_id"], document=self.doc)
-        self.docs = Mock(experiment=None)
+        self.docs = Mock(experiment=None, experiment_owner=(self.app, 1234), experiment_restore_failed=False)
         self.docs._clock.return_value = 10
         self.docs.resolve.side_effect = lambda key, **kw: self.entry if key == IDS["document_id"] else self.trial
         self.docs.acquire_lease.return_value = {"lease_id":"copy"}
@@ -99,10 +106,9 @@ class ExperimentTests(unittest.TestCase):
         self.app.CloseDoc = Mock(side_effect=close)
         self.docs.register.side_effect = lambda doc: self.trial
         self.patch("tempfile", mkdtemp=lambda **kw: mkdtemp(dir=self.root, **kw))
-        self.owned = self.patch("owned_open_host", return_value=True)
-        owned = patch("swcli.hosts.windows_experiment_ownership.owned_open_host", self.owned)
+        owned = patch("swcli.hosts.windows_experiment_ownership.owned_open_host", return_value=True)
         self.addCleanup(owned.stop)
-        owned.start()
+        self.owned = owned.start()
         self.patch("_running_command", return_value={"ui_active":False})
         self.patch("_name_array", side_effect=lambda name:name)
         self.patch("_list_features", side_effect=lambda app, doc:[doc.Extension.feature])
@@ -166,7 +172,9 @@ class ExperimentTests(unittest.TestCase):
     def test_visible_after_open_is_observed_without_hiding_or_closing(self):
         from swcli.hosts.native_trace import trace_native_request
         stream = io.StringIO()
-        self.drift_on_open(lambda copy: setattr(self.app, "Visible", True))
+        def expose(copy):
+            self.app.Visible = self.doc.Visible = copy.Visible = True
+        self.drift_on_open(expose)
         with patch.dict(os.environ, SWCLI_TRACE_NATIVE_CALLS="1"), patch("sys.stderr", stream), \
                 trace_native_request("trial", contract.PREVIEW):
             result = self.preview()
@@ -178,8 +186,9 @@ class ExperimentTests(unittest.TestCase):
                 if r["stage"] == "experiment-ownership" and r["phase"] == "end"}
         self.assertIs(rows["beforeOpen.Visible"], False)
         self.assertIs(rows["afterOpen.Visible"], True)
-        self.assertIs(rows["afterOpen.GetDocumentVisible"], True)
-        self.assertIs(rows["afterOpen.UserControl"], False)
+        self.assertIs(rows["afterOpen.GetDocumentVisible"], False)
+        self.assertIs(rows["restore.GetDocumentVisible"], True)
+        self.assertIs(rows["afterOpen.UserControl"], True)
         self.assertIs(rows["afterOpen.UserControlBackground"], True)
         self.assertIs(rows["afterOpen.sourceVisible"], True)
         self.assertIs(rows["afterOpen.copyVisible"], True)
@@ -191,6 +200,7 @@ class ExperimentTests(unittest.TestCase):
         from swcli.daemon.documents import DocumentRegistry
         from swcli.daemon.operations import document_preview_experiment
         docs = DocumentRegistry(self.app)
+        docs.experiment_owner = (self.app, 1234)
         self.app.GetDocuments = lambda: [self.doc] if self.app.GetDocumentCount == 1 else [self.copy, self.doc]
         self.app.UserControl = True  # Background instances can retain both flags.
         entry = docs.register(self.doc)
@@ -211,17 +221,131 @@ class ExperimentTests(unittest.TestCase):
         self.assertIn("unreadable Visible", result["error"]["message"])
 
     def test_document_visibility_policy_changed_after_open(self):
-        self.drift_on_open(lambda copy: setattr(self.app, "GetDocumentVisible", lambda kind: False))
+        self.drift_on_open(lambda copy: setattr(self.app, "GetDocumentVisible", lambda kind: True))
         result = self.preview()
         self.assert_refused_pair(result)
         self.assertIn("GetDocumentVisible", result["error"]["message"])
 
+    def test_policy_is_scoped_to_single_open_then_restored_before_trial(self):
+        states = []
+
+        def during_open(copy):
+            states.append(self.policy)
+            setter = copy.Extension.feature.SetSuppression2.side_effect
+
+            def observe(*args):
+                states.append(self.policy)
+                return setter(*args)
+            copy.Extension.feature.SetSuppression2.side_effect = observe
+
+        self.drift_on_open(during_open)
+        plan = self.prepare()
+        self.assertEqual(states, [False, True])
+        self.assertTrue(host.apply(self.apply_ctx, plan)["ok"])
+        self.assertEqual(self.app.DocumentVisible.call_args_list, [call(False, 1), call(True, 1)])
+        self.open.assert_called_once()
+
+    def test_already_hidden_policy_has_no_setter(self):
+        self.policy = False
+        self.prepare()
+        self.assertFalse(self.policy)
+        self.app.DocumentVisible.assert_not_called()
+
+    def test_refuse_visible_document_or_unbound_worker(self):
+        for obj, field, value in ((self.doc, "Visible", True), (self.app, "GetProcessID", 4000),
+                                  (self.docs, "experiment_owner", None), (self.docs, "experiment_restore_failed", True)):
+            with self.subTest(field=field), patch.object(obj, field, value):
+                result = self.preview()
+                self.assertFalse(result["save_attempted"] or result["ok"])
+        self.app.DocumentVisible.assert_not_called()
+        self.open.assert_not_called()
+
+    def test_unknown_document_before_mask(self):
+        self.app.GetDocuments = [part()]
+        result = self.preview()
+        self.assertIn("unexpected document", result["error"]["message"])
+        self.app.DocumentVisible.assert_not_called()
+        self.open.assert_not_called()
+
+    def test_refuse_if_the_policy_setter_does_not_take_effect(self):
+        self.app.DocumentVisible.side_effect = None
+        self.app.DocumentVisible.return_value = None
+        result = self.preview()
+        self.assertFalse(result["ok"] or result["copy_attempted"])
+        self.assertIn("GetDocumentVisible", result["error"]["message"])
+        self.assertTrue(self.policy)
+        self.open.assert_not_called()
+
+    def test_setter_throws_after_changing_policy(self):
+        def change(value, kind):
+            self.policy = value
+            if not value:
+                raise RuntimeError("unknown mask outcome")
+        self.app.DocumentVisible.side_effect = change
+        result = self.preview()
+        self.assertEqual(result["error"]["message"], "unknown mask outcome")
+        self.assertTrue(self.policy)
+        self.assertFalse(self.docs.experiment_restore_failed)
+        self.assertEqual(self.app.DocumentVisible.call_args_list, [call(False, 1), call(True, 1)])
+        self.open.assert_not_called()
+
+    def test_hidden_open_must_make_the_exact_copy_active(self):
+        self.drift_on_open(lambda copy: setattr(self.app, "ActiveDoc", self.doc))
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertIn("snapshot not active", result["error"]["message"])
+        self.assertTrue(self.policy)
+        self.assertIs(self.app.ActiveDoc, self.doc)
+        self.open.assert_called_once()
+
+    def test_open_exception_keeps_first_error_even_if_restore_also_fails(self):
+        self.open.side_effect = RuntimeError("native open failed")
+
+        def change(value, kind):
+            self.policy = value
+            if value:
+                raise RuntimeError("unknown restore outcome")
+        self.app.DocumentVisible.side_effect = change
+        result = self.preview()
+        self.assertFalse(result["ok"] or result["copy_attempted"])
+        self.assertEqual(result["error"]["message"], "native open failed")
+        self.assertIn("DocumentVisible restore: unknown restore outcome", result["cleanup_errors"])
+        self.assertTrue(self.docs.experiment_restore_failed)
+        self.app.CloseDoc.assert_not_called()
+
+    def test_restore_readback_mismatch_stops_before_write(self):
+        self.app.DocumentVisible.side_effect = lambda value, kind: setattr(self, "policy", False)
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertTrue(self.docs.experiment_restore_failed)
+        self.assertIn("restoration unverified", result["error"]["message"])
+        self.assertEqual(self.app.DocumentVisible.call_args_list, [call(False, 1), call(True, 1)])
+
+    def test_restore_cannot_cross_process_identity(self):
+        self.drift_on_open(lambda copy: setattr(self.app, "GetProcessID", 4321))
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertTrue(self.docs.experiment_restore_failed)
+        self.assertIn("process changed", result["error"]["message"])
+        self.app.DocumentVisible.assert_called_once_with(False, 1)
+
+    def test_restore_exposes_document_no_attempt_to_hide(self):
+        def change(value, kind):
+            self.policy = value
+            if value:
+                self.copy.Visible = True
+        self.app.DocumentVisible.side_effect = change
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertTrue(self.copy.Visible)
+        self.assertIn("document became visible", result["error"]["message"])
+
     def test_control_changed_after_open(self):
-        self.drift_on_open(lambda copy: setattr(self.app, "UserControl", True))
+        self.drift_on_open(lambda copy: setattr(self.app, "UserControl", False))
         result = self.preview()
         self.assert_refused_pair(result)
         self.assertIn("UserControl", result["error"]["message"])
-        self.assertTrue(self.app.UserControl)
+        self.assertFalse(self.app.UserControl)
 
     def test_native_visibility_getter_failure_retains_error(self):
         def fail(kind):
@@ -258,7 +382,7 @@ class ExperimentTests(unittest.TestCase):
 
     def test_application_rejects_control_drift(self):
         plan = self.prepare()
-        self.app.UserControl = True
+        self.app.UserControl = False
         result = host.apply(self.apply_ctx, plan)
         self.assertFalse(result["attempted"])
         self.assertTrue(result["ticket_consumed"])
@@ -606,6 +730,40 @@ class ExperimentTests(unittest.TestCase):
                      dict(PLAN,feature=dict(PLAN["feature"],suppress=False)),dict(PLAN,preview_id="x")):
             with self.assertRaises(ValueError):
                 validate_operation_request(contract.PREVIEW,plan,**IDS)
+
+
+class ExperimentWorkerTests(unittest.TestCase):
+    def test_visibility_restore_failure_preserves_response_and_retires_worker(self):
+        from swcli.daemon import server
+        app = Obj(RevisionNumber="33.5.0", GetProcessID=1234, CommandInProgress=False,
+                  ActiveDoc=part(), ExitApp=Mock())
+        request = dict(request_id="trial", operation=contract.PREVIEW, parameters=PLAN)
+        responses, lifecycle, pythoncom, client = Mock(), Mock(), Mock(), Mock()
+        owners = []
+
+        def execute(*args, documents, **kw):
+            owners.append(documents.experiment_owner)
+            documents.experiment_restore_failed = True
+            return dict(ok=False, error=dict(type="ValueError", message="first"),
+                        cleanup_errors=["restore failed"])
+
+        with patch.dict("sys.modules", {"pythoncom": pythoncom, "win32com": Mock(client=client),
+                                        "win32com.client": client}), \
+                patch.object(server, "acquire_resident_app", return_value=(app, True)), \
+                patch.object(server, "wait_windows_host_ready", return_value=0), \
+                patch.object(server, "_describe_app", return_value={"process_id": 1234}), \
+                patch.object(server, "_wait_for_worker_request", side_effect=[request, None]) as wait, \
+                patch.object(server, "execute_operation", side_effect=execute), \
+                patch.object(server, "validate_operation_result"):
+            server._worker_main(Mock(), responses, lifecycle, False, 120, False)
+
+        self.assertEqual(owners, [(app, 1234)])
+        wait.assert_called_once()
+        response = responses.put.call_args.args[0]
+        self.assertEqual(response["error"]["message"], "first")
+        self.assertEqual(response["result"]["cleanup_errors"], ["restore failed"])
+        self.assertEqual(lifecycle.put.call_args.args[0]["event"], "host-disconnected")
+        app.ExitApp.assert_not_called()
 
 
 class ExperimentDriverTests(unittest.TestCase):

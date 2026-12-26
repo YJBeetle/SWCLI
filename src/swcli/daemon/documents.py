@@ -198,6 +198,8 @@ class DocumentRegistry:
         self._clock = clock
         self.variable_preview: Optional[Any] = None
         self.experiment: Optional[Any] = None
+        self.experiment_owner = None
+        self.experiment_restore_failed = False
         self.subtract_owner: Optional[Any] = None
         self.view_generation: Optional[Dict[str, Any]] = None
         self.pose_generation: Optional[Dict[str, Any]] = None

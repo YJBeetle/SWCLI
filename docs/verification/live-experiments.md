@@ -59,7 +59,11 @@ plan = dict(configuration="默认", configurations=["默认", "对照"],
 
 首次 Windows 单配置圆角试改在副本打开后以 `preview ownership changed` 拒绝。临时保存成功，试改写入未开始，关闭与原件状态复核未通过，监督强制收尾。原始跟踪过滤了属性读取，离线回放中应用可见性检查提前拒绝可以重现调用序号和清理错误，仍缺实际返回值。不能据此认定可见性变化原因或允许继续写入。
 
-诊断版本仅在原生跟踪开启时记录 `experiment-ownership` 事件。按 `source`、`beforeOpen`、`afterOpen`、`beforeTrial`、`beforeClose`、`close` 和 `afterClose` 比较应用 `Visible`、`UserControl`、`UserControlBackground`、`GetDocumentVisible(1)` 与各自的 `IModelDoc2.Visible`。只读类型可见性设置与文档状态，禁止调用 `DocumentVisible` 或重新隐藏窗口。后台宿主也可能同时返回两个控制标志为真，因此核对后台控制开启、应用实际隐藏和控制状态稳定。要求原件、副本与 `GetDocuments` 的两项双向身份一一对应，活动文档必须是副本。首次打开后未能证明归属时，不操作或关闭任一文档，保留临时文件和首错。新增诊断尚待原生取证。
+第二轮独立新件的 `experiment-ownership` 记录确认，打开副本前应用和原文档都隐藏，`GetDocumentVisible(1)`、`UserControl`、`UserControlBackground` 均为真。打开后应用和两文档都变为可见，后三项仍为真，双向身份和活动副本匹配。该轮在试改前按可见性条件拒绝，监督强制收尾。上述读数不能排除外部接管。
+
+新候选仅在启动时绑定的自有隐藏宿主上，核对进程、原件、租约、空选区和单文档清单。若新零件默认可见，仅围绕一次副本打开调用 `DocumentVisible(False, 1)`，读取 `GetDocumentVisible(1)` 确认真正生效。无论成功、失败或设置调用异常，均在 `finally` 中核对同一宿主、恢复原策略并回读。策略原本为假时不调用设置方法。恢复有异常则保留首错和清理错误，拒绝写入并停止工作进程继续接单。此操作不设置应用或现有文档的 `Visible`，不修改用户控制标志。
+
+跟踪中的 `beforeOpen`、`masked`、`afterOpen`、`restore`、`restored` 区分打开前、临时策略、打开后、策略还原及还原后的实际状态。打开后与策略还原后均检查原件、副本和活动对象的双向身份，以及两文档和应用均隐藏。若副本未激活，检查 `activePresent`、`activeSource` 和 `activeCopy`。不调用强制激活、不自动隐藏窗口、不重开。未证明文档归属时保留临时文件和打开文档，交给独占监督处理。此策略尚待新件原生验收。
 
 每阶段由外层监督启动独立空宿主，提供空工作目录，任何输入仅由上阶段成功的合成件复制得到，连同同名 `.sha256` 一起传入。SDK 驱动入口是 `scripts/ci/verify_experiment_130.py` 的 `run(mode, endpoint, base, record)`。每阶段出现首错即停，未知写入留给监督处理。
 

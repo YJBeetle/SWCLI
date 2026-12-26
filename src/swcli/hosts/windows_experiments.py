@@ -10,13 +10,12 @@ from ..experiments import METRICS, check_plan, fingerprint
 from ..parametric_edits import VARIABLES
 from . import windows_experiment_dimensions as lengths
 from .native_trace import native_call
-from .windows_experiment_ownership import confirm_hidden, pair, visibility
+from .windows_experiment_ownership import confirm_hidden, hidden_part_open, pair, require_owner, visibility
 from .windows import _com_value as read
 from .windows_documents import diagnose_active_windows_document, open_windows_document_with_handle
 from .windows_entity_references import capture_verified_reference, resolve_verified_reference
 from .windows_feature_depth import _running_command
 from .windows_feature_inspection import _integer, _same, _state
-from .windows_open_modes import owned_open_host
 from .windows_parametric_edits import edit, require
 from .windows_save_as import save_as3
 from .windows_sketch_inspection import _feature_id, _list_features
@@ -52,7 +51,7 @@ def _same_object(app, left, right):
 
 def _bound(ctx, plan, count, *, active=True, after=False):
     docs, app, doc = ctx.documents, ctx.app, ctx.entry.document
-    require(owned_open_host(), "experiment requires a daemon-owned instance")
+    require_owner(ctx)
     require(docs.resolve(ctx.document_id, session_id=ctx.session_id) is ctx.entry
             and _same_object(app, doc, ctx.entry.document)
             and docs.require_lease(ctx.entry, session_id=ctx.session_id, lease_id=ctx.lease_id) is not None,
@@ -287,18 +286,32 @@ def preview(ctx, data):
         result["snapshot_sha256"] = snapshot.digest
         control = visibility(app, source, "beforeOpen")
         confirm_hidden(control, baseline["control"])
-        opening = True
-        opened, copy = open_windows_document_with_handle(
-            str(path), app=app, mode="resolved", read_only=False, configuration=plan["configuration"])
-        require(copy is not None, "snapshot open failed")
-        title = read(copy, "GetTitle")
-        pair_flags = pair(ctx, source, copy, path, title, baseline, "afterOpen", control)
+
+        def original_only():
+            require(_bound(ctx, plan, 1) == baseline["state"] and _same_object(app, source, ctx.entry.document),
+                    "original changed before snapshot open")
+            handles = read(app, "GetDocuments")
+            require(isinstance(handles, (list, tuple)) and len(handles) == 1
+                    and _same_object(app, source, handles[0]), "unexpected document before snapshot open")
+
+        original_only()
+        with hidden_part_open(ctx, source, control, errors) as masked:
+            original_only()
+            opening = True
+            opened, copy = open_windows_document_with_handle(
+                str(path), app=app, mode="resolved", read_only=False, configuration=plan["configuration"])
+            require(copy is not None, "snapshot open failed: " + str(opened.get("error", {}).get("type")))
+            title = read(copy, "GetTitle")
+            pair(ctx, source, copy, path, title, baseline, "afterOpen", masked)
+            flags = opened["open_mode"]
+            require(opened["ok"] and opened["api_errors"] == opened["api_warnings"] == 0
+                    and flags["actual"] == "resolved" and flags["actual_read_only"] is False
+                    and flags["view_only"] is False and flags["matches_request"] is True,
+                    "snapshot not opened resolved and writable")
+        if errors:
+            raise ValueError(errors[0])
+        pair_flags = pair(ctx, source, copy, path, title, baseline, "restored", control)
         _owned(app, source, copy, path, title)
-        flags = opened["open_mode"]
-        require(opened["ok"] and opened["api_errors"] == opened["api_warnings"] == 0
-                and flags["actual"] == "resolved" and flags["actual_read_only"] is False
-                and flags["view_only"] is False and flags["matches_request"] is True,
-                "snapshot not opened resolved and writable")
         snapshot = capture_after_copy_transition(path, expected=snapshot, stage="opened snapshot")
         entry = docs.register(copy)
         require(entry.document_id != ctx.document_id, "snapshot collided with source")

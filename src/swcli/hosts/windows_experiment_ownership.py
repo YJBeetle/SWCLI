@@ -1,8 +1,9 @@
-"""Read-only host and exact-pair guards for the in-memory trial.
+"""Host and exact-pair guards for the in-memory trial.
 
 Never toggle DocumentVisible, Visible, or user control in response to a drift.
 Log only scalar observations, not titles, paths or native pointers.
 """
+from contextlib import contextmanager
 from pathlib import Path
 
 from .native_trace import native_call
@@ -33,8 +34,19 @@ def visibility(app, source, phase, copy=None):
     return flags
 
 
+def require_owner(ctx):
+    owner = ctx.documents.experiment_owner
+    require(owned_open_host() and owner and owner[0] is ctx.app and type(owner[1]) is int
+            and owner[1] > 0 and not ctx.documents.experiment_restore_failed,
+            "hidden experiment worker required")
+    pid = read(ctx.app, "GetProcessID")
+    require(type(pid) is int and pid == owner[1], "experiment process changed")
+
+
 def confirm_hidden(flags, prior=None):
     require(flags["Visible"] is False, "experiment host Visible is true")
+    require(flags["sourceVisible"] is False and flags.get("copyVisible", False) is False,
+            "experiment document became visible")
     require(flags["UserControlBackground"] is True, "experiment background control unavailable")
     if prior is not None:
         for name, value in prior.items():
@@ -57,7 +69,10 @@ def pair(ctx, source, copy, path, title, baseline, phase, prior):
 
     require(not same(source, copy, "sourceCopy"), f"{phase}: source aliases snapshot")
     require(same(source, ctx.entry.document, "sourceBinding"), f"{phase}: rebound source")
-    require(same(read(app, "ActiveDoc"), copy, "activeCopy"), f"{phase}: snapshot not active")
+    active = read(app, "ActiveDoc")
+    _observe(phase, "activePresent", lambda: active is not None)
+    is_copy = active is not None and same(active, copy, "activeCopy")
+    is_source = active is not None and same(active, source, "activeSource")
     handles = read(app, "GetDocuments")
     require(isinstance(handles, (list, tuple)) and len(handles) == 2, f"{phase}: incomplete document list")
     rows = [(same(handle, source, f"item{i}Source"), same(handle, copy, f"item{i}Copy"))
@@ -69,4 +84,40 @@ def pair(ctx, source, copy, path, title, baseline, phase, prior):
     require(read(copy, "GetTitle") == title and title.casefold() in (path.name.casefold(), path.stem.casefold())
             and baseline["title"].casefold() != title.casefold(), f"{phase}: ambiguous snapshot title")
     confirm_hidden(flags, prior)
+    require(is_copy and not is_source, f"{phase}: snapshot not active")
     return flags
+
+
+@contextmanager
+def hidden_part_open(ctx, source, control, errors):
+    """Set only the policy for newly opened parts. Never force an existing window hidden."""
+    app = ctx.app
+    require_owner(ctx)
+    confirm_hidden(visibility(app, source, "beforeMask"), control)
+    original = control["GetDocumentVisible"]
+    if original is False:
+        yield control
+        return
+    masked = dict(control, GetDocumentVisible=False)
+    try:
+        # The method is void. A failure can follow the server-side change.
+        status = _observe("beforeOpen", "DocumentVisible", lambda: app.DocumentVisible(False, 1))
+        require(status is None, "unexpected DocumentVisible return")
+        confirm_hidden(visibility(app, source, "masked"), masked)
+        yield masked
+    finally:
+        failures = []
+        try:
+            require_owner(ctx)
+            status = _observe("restore", "DocumentVisible", lambda: app.DocumentVisible(original, 1))
+            require(status is None, "unexpected DocumentVisible restore return")
+        except Exception as exc:
+            failures.append(f"DocumentVisible restore: {exc}")
+        try:
+            restored = _observe("restore", "GetDocumentVisible", lambda: app.GetDocumentVisible(1))
+            require(restored is original, "part visibility restoration unverified")
+        except Exception as exc:
+            failures.append(f"DocumentVisible readback: {exc}")
+        if failures:
+            errors.extend(failures)
+            ctx.documents.experiment_restore_failed = True
