@@ -77,6 +77,21 @@ class RegionalCorrespondenceTests(unittest.TestCase):
             coordinate_system="part-model", **options,
         )
 
+    def test_reclassified_rows_keep_region_evidence_and_never_become_matches(self):
+        rows = [dict(forward(.2), target_face_id="e-bevel", status="cross-region"),
+                dict(forward(.4), target_face_id="e-missing", status="target-region-unmapped")]
+        for strict in (False, True):
+            stats = self.summarize(rows, [], require_same_region=strict)["mesh_to_brep"]["cylinder"]
+            self.assertEqual(stats["unmatched_by_status"], {"cross-region": 1, "target-region-unmapped": 1})
+            self.assertEqual([r["target_region"] for r in stats["region_mismatches"]], ["chamfer", None])
+            self.assertEqual(stats["matched_count"], 0)
+            self.assertNotIn("rms_mm", stats)
+            for row in (dict(rows[0], target_face_id="e-main"), dict(rows[0], target_ties=2),
+                        dict(rows[1], target_face_id="e-bevel"), dict(rows[0], distance_mm=0),
+                        dict(rows[0], target_face_id=None)):
+                with self.subTest(strict=strict, row=row), self.assertRaises(ValueError):
+                    self.summarize([row], [], require_same_region=strict)
+
     def test_cross_region_in_both_directions_and_default_compatibility(self):
         rows = [dict(forward(0.5), target_face_id="e-main"),
                 dict(forward(1), target_face_id="e-bevel"),

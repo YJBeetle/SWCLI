@@ -13,6 +13,7 @@ import test_surface_page as fixtures
 from examples import compare_stl as example
 from scripts.ci import verify_stl_130 as gate
 from swcli import PROTOCOL_VERSION
+from swcli.mesh_sample_errors import summarize_mesh_sample_errors
 from swcli.sdk import Client
 from swcli.sdk.stl_deviation import compare_stl, display_probes
 
@@ -111,8 +112,18 @@ class StlDeviationTests(unittest.TestCase):
         def swap(row):
             name, samples = gate.face_plan(row)
             return {"+z": "-z", "-z": "+z"}.get(name, name), samples
-        report = self.compare(face_plan=swap)
+        report = json.loads(json.dumps(self.compare(face_plan=swap)))
+        replay = summarize_mesh_sample_errors(
+            mesh_to_brep=report["mesh_to_brep"], brep_to_mesh=report["brep_to_mesh"],
+            triangle_regions={i: gate.SIDES[i // 2] for i in range(2 * len(gate.SIDES))},
+            face_regions={key: face["region"] for key, face in report["model_coverage"].items()},
+            coordinate_system="part-model", require_same_region=True,
+        )
         for direction in ("mesh_to_brep", "brep_to_mesh"):
+            for region, stats in report["summary"][direction].items():
+                expected = dict(stats)
+                del expected["all_samples_within"]  # only the SDK applies the user's tolerance
+                self.assertEqual(replay[direction][region], expected)
             row = report["summary"][direction]["-z"]
             self.assertEqual(row["unmatched_by_status"], {"cross-region": row["sample_count"]})
             self.assertNotIn("rms_mm", row)

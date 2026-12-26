@@ -41,6 +41,8 @@ python examples/compare_stl.py patches.stl plan.json --endpoint "$SWCLI_ENDPOINT
 
 `summary.mesh_to_brep` 和 `summary.brep_to_mesh` 分别按来源区统计。距离均无符号。仅同区唯一且不超过匹配限值的点计入 RMS、最近秩 P95 和最大值。超公差但仍能匹配的点保留在统计中。`peak` 给出最差样本序号、两端坐标、三角片编号和面位置。并列、异区、反向未投到来源面和超出匹配范围均计入 `unmatched_by_status`。没有有效匹配时不报告误差数值。顶层同名数组保留逐点证据。
 
+将两个明细数组交回 [分区统计函数](mesh-sample-errors.md)复算时，使用原三角片与面区域映射，并设置 `require_same_region=True`。对于 `cross-region` 和 `target-region-unmapped`，函数重新核对点对、距离、目标 ID 和区域关系，保留漏配原因与样本位置。若声明的原因与映射或并列证据矛盾，则拒绝复算。公差结论 `all_samples_within` 由 SDK 另行计算。
+
 `mesh_coverage` 给出每平方毫米采样数及未采到的三角片数。`model_coverage` 给出每面预算及按近似面积估算的探针密度。统计按有效样本等权，不做面积补权。所有区域两个方向均无漏配且最大值在公差内，示例才退出 0。检查失败时先确认有完整 JSON 输出，再解释偏差。即使退出 0 也不能推断全局最大误差、实体封闭性或整个零件相同。对比不同网格精度和独立种子，并在保护区和薄小面单独加密。
 
 ## 独立验收
