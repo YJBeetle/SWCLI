@@ -9,6 +9,8 @@ from .windows_documents import _diagnose_features
 from .windows_feature_depth import _running_command
 from .windows_feature_inspection import _FeatureError, _same, _state
 from .windows_feature_selections import _null_dispatch
+from .windows_guided_loft import _check_selection, _post_selection
+from .windows_loft_scope import same
 from .windows_measurements import measure_part_windows
 from .windows_sketch_inspection import inspect_sketch_windows
 from .windows_sketches import _unabsorbed_profile
@@ -70,12 +72,40 @@ def read_definition(app, document, feature, sections, cleanup):
         cleanup("ReleaseSelectionAccess", lambda: _com_value(data, "ReleaseSelectionAccess"))
 
 
+def _clear_sections(app, document, before, selected, attempted, feature):
+    """Never clear a changed list, or retry a failed post-creation cleanup."""
+    def observe():
+        current, edit, active = _state(app, document)
+        require(same(app, document, active) and edit is None and
+                current["configuration"] == before["configuration"] and not _running_command(app)["ui_active"],
+                "loft cleanup context changed")
+        manager = _com_value(document, "SelectionManager")
+        if feature is not None:
+            return _post_selection(app, manager, selected, feature)
+        count = manager.GetSelectedObjectCount2(-1)
+        require(type(count) is int and 0 <= count <= len(selected), "unexpected loft selection count")
+        if count == 0:
+            return "empty"
+        # A failed selection may have left only the acquired prefix. Once
+        # creation was called a partial list no longer has a known owner.
+        require(not attempted or count == len(selected), "partial selection after loft creation")
+        _check_selection(app, manager, selected[:count])
+        return count
+
+    observed = observe()
+    if observed != "empty":
+        require(observe() == observed, "loft selection changed before cleanup")
+        document.ClearSelection2(True)
+        _check_selection(app, _com_value(document, "SelectionManager"), [])
+
+
 def create_loft_windows_with_handle(*, app, document, sections, expected_update_stamp, recheck_context=None):
     """Create one bounded native loft, retaining the first failure."""
     receipt = {"ok": False, "action": "feature.loft", "cleanup_errors": [],
                "mutation": dict(attempted=False, creation_returned=False, may_have_changed=False)}
     feature = before = None
-    owns_selection = False
+    selected = []
+    checked_cleanup = False
     stage = "preflight"
 
     def cleanup(stage, call):
@@ -117,16 +147,19 @@ def create_loft_windows_with_handle(*, app, document, sections, expected_update_
 
         require(callable(recheck_context), "loft requires a live registry and lease check")
         stage = "select-sections"
-        owns_selection = True
-        for index, section in enumerate(sections):
-            require(section.Select2(index == 1, 1) is True, "loft section selection failed")
+        for section in sections:
+            _check_selection(app, selection, selected)
+            selected.append((1, section))
+            require(section.Select2(True, 1) is True, "loft section selection failed")
         stage = "commit-guard"
         recheck_context()
         require(_com_value(document, "IsOpenedReadOnly") is False and
                 _com_value(document, "IsOpenedViewOnly") is False and
                 _com_value(document, "GetConfigurationCount") == 1 and not _running_command(app)["ui_active"],
                 "loft part no longer writable or idle")
-        require(selection.GetSelectedObjectCount2(-1) == selection.GetSelectedObjectCount2(1) == 2
+        selection = _com_value(document, "SelectionManager")
+        _check_selection(app, selection, selected)
+        require(selection.GetSelectedObjectCount2(1) == 2
                 and all(_is_source(app, selection.GetSelectedObject6(index, 1), section)
                         for index, section in enumerate(sections, start=1)),
                 "marked sections do not match the requested order")
@@ -149,7 +182,14 @@ def create_loft_windows_with_handle(*, app, document, sections, expected_update_
             receipt["feature"] = {"name": name, "type": kind}
         require(kind == "Blend" and isinstance(name, str) and name.strip(),
                 "creation did not return a named native loft")
-        document.ClearSelection2(True)
+        stage = "post-selection"
+        checked_cleanup = True
+        try:
+            _clear_sections(app, document, before, selected, True, feature)
+        except Exception as exc:
+            receipt["cleanup_errors"].append(dict(stage=stage, error=str(exc)))
+            raise
+        stage = "read-definition"
         receipt["definition"] = read_definition(app, document, feature, sections, cleanup)
         require(not receipt["cleanup_errors"], "loft definition cleanup failed")
         stage = "measure"
@@ -167,8 +207,9 @@ def create_loft_windows_with_handle(*, app, document, sections, expected_update_
         receipt["error"] = (dict(type=exc.code, message=str(exc)) if isinstance(exc, _FeatureError) else _error(exc))
         receipt["error"]["stage"] = stage
     finally:
-        if owns_selection:
-            cleanup("ClearSelection2", lambda: document.ClearSelection2(True))
+        if selected and not checked_cleanup:
+            cleanup("ClearSelection2", lambda: _clear_sections(
+                app, document, before, selected, receipt["mutation"]["attempted"], feature))
         if before is not None:
             def verify_restore():
                 after, after_edit, after_foreground = _state(app, document)
@@ -177,8 +218,8 @@ def create_loft_windows_with_handle(*, app, document, sections, expected_update_
                 require(after["configuration"] == before["configuration"] and
                         _same(app, edit, after_edit) and _same(app, foreground, after_foreground),
                         "native configuration, edit state, or foreground changed")
-                if owns_selection:
-                    require(selection.GetSelectedObjectCount2(-1) == 0, "owned selections remain")
+                if selected:
+                    _check_selection(app, _com_value(document, "SelectionManager"), [])
             cleanup("verify-restoration", verify_restore)
     if receipt["cleanup_errors"]:
         receipt.setdefault("error", dict(type="LoftCleanupFailed", message="native cleanup failed"))

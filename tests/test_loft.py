@@ -49,18 +49,21 @@ class LoftTests(unittest.TestCase):
 
     def host(self):
         first, end = Mock(), Mock()
-        first.Select2.return_value = end.Select2.return_value = True
-        count = iter((0, 2, 0))
+        selected = []
+        for section in (first, end):
+            section.Select2.side_effect = lambda append, mark, item=section: selected.append((mark, item)) or True
         selection = SimpleNamespace(
-            GetSelectedObjectCount2=lambda mark: next(count) if mark == -1 else 2,
-            GetSelectedObject6=lambda index, mark: (first, end)[index - 1],
+            GetSelectedObjectCount2=lambda mark: sum(mark in (-1, m) for m, obj in selected),
+            GetSelectedObject6=lambda index, mark: selected[index-1][1],
+            GetSelectedObjectMark=lambda index: selected[index-1][0],
+            GetSelectedObjectType3=lambda index, mark: 22,
         )
-        feature = SimpleNamespace(Name="Loft1", GetTypeName2="Blend")
+        feature = SimpleNamespace(Name="Loft1", GetTypeName2="Blend", _oleobj_=object())
         manager = SimpleNamespace(InsertProtrusionBlend2=Mock(return_value=feature))
         document = SimpleNamespace(
             GetType=1, GetConfigurationCount=1, IsOpenedReadOnly=False, IsOpenedViewOnly=False,
             GetBodies2=Mock(return_value=None), SelectionManager=selection, FeatureManager=manager,
-            ClearSelection2=Mock(),
+            ClearSelection2=Mock(side_effect=lambda *_: selected.clear()),
         )
 
         def replace(name, value):
@@ -78,7 +81,7 @@ class LoftTests(unittest.TestCase):
         replace("inspect_sketch_windows", Mock())
         replace("verify_section", Mock())
         return SimpleNamespace(app=SimpleNamespace(RevisionNumber="33.5.0", IsSame=lambda a, b: int(a is b)), document=document,
-                               sections=(first, end), manager=manager, feature=feature)
+                               sections=(first, end), manager=manager, feature=feature, selected=selected)
 
     def test_second_stamp_check_prevents_mutation_after_activation(self):
         host = self.host()
@@ -91,18 +94,110 @@ class LoftTests(unittest.TestCase):
 
     def test_ordered_marks_and_first_native_error_retain_exact_feature(self):
         host = self.host()
-        host.document.ClearSelection2.side_effect = (None, RuntimeError("cleanup failed"))
-        with patch.object(native, "read_definition", side_effect=RuntimeError("first native readback")):
+        def fail(*args):
+            host.selected.append((1, object()))
+            raise RuntimeError("first native readback")
+        with patch.object(native, "read_definition", side_effect=fail):
             result, feature = native.create_loft_windows_with_handle(
                 app=host.app, document=host.document, sections=host.sections, expected_update_stamp=12, recheck_context=Mock())
-        host.sections[0].Select2.assert_called_once_with(False, 1)
+        host.sections[0].Select2.assert_called_once_with(True, 1)
         host.sections[1].Select2.assert_called_once_with(True, 1)
         host.manager.InsertProtrusionBlend2.assert_called_once()
         self.assertIs(feature, host.feature)
         self.assertEqual(result["error"]["message"], "first native readback")
         self.assertTrue(all(result["mutation"].values()))
-        self.assertEqual(result["cleanup_errors"][0]["error"], "cleanup failed")
+        self.assertEqual(result["cleanup_errors"][0]["stage"], "verify-restoration")
+        host.document.ClearSelection2.assert_called_once_with(True)
+        self.assertEqual(len(host.selected), 1)
         validate_operation_result("feature.loft", dict(result, **PARAMETERS))
+
+    def invoke(self, host, recheck=None):
+        result, _ = native.create_loft_windows_with_handle(
+            app=host.app, document=host.document, sections=host.sections, expected_update_stamp=12,
+            recheck_context=recheck or Mock())
+        validate_operation_result("feature.loft", dict(result, **PARAMETERS))
+        return result
+
+    def test_unowned_selection_after_select_remains_untouched(self):
+        for change in ("replace", "append", "remark", "reverse"):
+            with self.subTest(change=change):
+                host = self.host()
+                def changed():
+                    if change == "replace":
+                        host.selected[0] = (1, object())
+                    elif change == "append":
+                        host.selected.append((0, object()))
+                    elif change == "remark":
+                        host.selected[1] = (0, host.sections[1])
+                    else:
+                        host.selected.reverse()
+                    remaining.extend(host.selected)
+                remaining = []
+                result = self.invoke(host, changed)
+                self.assertFalse(result["mutation"]["attempted"])
+                self.assertEqual(result["error"]["stage"], "commit-guard")
+                self.assertTrue(result["cleanup_errors"])
+                self.assertEqual(host.selected, remaining)
+                host.document.ClearSelection2.assert_not_called()
+                host.manager.InsertProtrusionBlend2.assert_not_called()
+
+    def test_failed_second_selection_clears_only_owned_prefix(self):
+        host = self.host()
+        host.sections[1].Select2.side_effect = RuntimeError("selection failed")
+        result = self.invoke(host)
+        self.assertFalse(result["mutation"]["attempted"])
+        self.assertEqual(result["error"]["message"], "selection failed")
+        self.assertEqual(result["cleanup_errors"], [])
+        self.assertEqual(host.selected, [])
+        host.document.ClearSelection2.assert_called_once_with(True)
+
+    def test_failed_selection_and_failed_cleanup_preserve_first_error(self):
+        host = self.host()
+        host.sections[1].Select2.side_effect = RuntimeError("selection failed")
+        host.document.ClearSelection2.side_effect = RuntimeError("cleanup failed")
+        result = self.invoke(host)
+        self.assertEqual(result["error"]["message"], "selection failed")
+        self.assertEqual(result["cleanup_errors"][0]["error"], "cleanup failed")
+        host.document.ClearSelection2.assert_called_once_with(True)
+
+    def test_post_creation_only_exact_created_feature_can_replace_inputs(self):
+        for change in ("own", "foreign", "failed-clear", "empty"):
+            with self.subTest(change=change):
+                host = self.host()
+                def create(*args):
+                    item = object() if change == "foreign" else host.feature
+                    host.selected[:] = [] if change == "empty" else [(0, item)]
+                    return host.feature
+                host.manager.InsertProtrusionBlend2.side_effect = create
+                if change == "failed-clear":
+                    host.document.ClearSelection2.side_effect = RuntimeError("post cleanup failed")
+                with patch.object(native, "read_definition", side_effect=RuntimeError("stop at read")) as observe:
+                    result = self.invoke(host)
+                self.assertTrue(result["mutation"]["creation_returned"])
+                if change in ("own", "empty"):
+                    observe.assert_called_once()
+                    self.assertEqual(host.selected, [])
+                    self.assertEqual(result["cleanup_errors"], [])
+                else:
+                    observe.assert_not_called()
+                    self.assertEqual(result["error"]["stage"], "post-selection")
+                    self.assertTrue(result["cleanup_errors"])
+                    self.assertEqual(len(host.selected), 1)
+                self.assertEqual(host.document.ClearSelection2.call_count, int(change in ("own", "failed-clear")))
+
+    def test_cleanup_rechecks_before_clearing(self):
+        host = self.host()
+        host.sections[1].Select2.side_effect = RuntimeError("selection failed")
+        original = native._check_selection
+        def check(app, manager, items):
+            original(app, manager, items)
+            if host.sections[1].Select2.called:
+                host.selected[:] = [(1, object())]
+        with patch.object(native, "_check_selection", side_effect=check):
+            result = self.invoke(host)
+        self.assertEqual(result["error"]["message"], "selection failed")
+        self.assertTrue(result["cleanup_errors"])
+        host.document.ClearSelection2.assert_not_called()
 
     def test_changed_context_after_second_select_blocks_creation(self):
         for change in ("stamp", "configuration", "active"):
@@ -111,6 +206,7 @@ class LoftTests(unittest.TestCase):
                 state = dict(update_stamp=12, editing=False, configuration="Default")
                 active = [host.document]
                 def select(*args):
+                    host.selected.append((1, host.sections[1]))
                     if change == "active":
                         active[0] = object()
                     else:
@@ -135,6 +231,7 @@ class LoftTests(unittest.TestCase):
                 sections = dict(zip(PARAMETERS.values(), host.sections))
                 registry.resolve_sketch.side_effect = lambda _, key: sections[key]
                 def select(*args):
+                    host.selected.append((1, host.sections[1]))
                     if change == "lease":
                         registry.require_lease.side_effect = DocumentLeaseNotFound("expired")
                     elif change == "section":
@@ -176,6 +273,29 @@ class LoftTests(unittest.TestCase):
         self.assertNotIn("metrics", failed)
         validate_operation_result("feature.loft", failed)
 
+
+    def test_owned_sections_allow_native_creation_and_clean_readback(self):
+        proof = json.loads((Path(__file__).resolve().parents[1] /
+                            "docs/evidence/loft-equal-sections-windows-20261201.json").read_text())
+        host = self.host()
+        host.document.EditRebuild3 = True
+        host.document.GetBodies2.side_effect = [None, [object()]]
+        guard = Mock()
+        metrics = proof["first_native_gate_failure"]["metrics"]
+        with patch.object(native, "read_definition", return_value=proof["definition"]), \
+                patch.object(native, "_diagnose_features", return_value=dict(healthy=True, truncated=False)), \
+                patch.object(native, "measure_part_windows", return_value=dict(ok=True, metrics=metrics)), \
+                patch.object(native, "observe_loft_box", return_value=proof["bounding_box"]):
+            result, feature = native.create_loft_windows_with_handle(
+                app=host.app, document=host.document, sections=host.sections,
+                expected_update_stamp=12, recheck_context=guard)
+        self.assertTrue(result["ok"], result)
+        self.assertIs(feature, host.feature)
+        self.assertEqual(result["cleanup_errors"], [])
+        self.assertEqual(host.selected, [])
+        host.manager.InsertProtrusionBlend2.assert_called_once()
+        host.document.ClearSelection2.assert_called_once_with(True)
+        guard.assert_called_once()
 
     def test_success_schema_matches_private_native_measurements(self):
         proof = json.loads((Path(__file__).resolve().parents[1] /
