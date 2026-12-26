@@ -982,6 +982,11 @@ points_mm=points, surface_kind="all")` visits all pages. Read `report.samples`
 in input order. A missing match is `None`. Equal distances keep the first
 face in traversal order. Failures raise without returning partial minima.
 Use the SDK helper only when both it and the daemon's page sampling are available.
+If supported, pass `samples_only=True` to the helper to reduce response size.
+For individual pages, repeat `--samples-only` with `--points-mm` (or
+`samples_only: true` with `points_mm`) on every request. This replaces `faces`
+with zero-based `matched_offsets` within this page. Sample face indices are
+still relative to their body. Omit the flag for full descriptors.
 
 
 ### Observe exact faces and edges (since a8)
