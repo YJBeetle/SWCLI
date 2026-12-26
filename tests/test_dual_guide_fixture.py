@@ -5,7 +5,7 @@ import inspect
 import operator
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 PATH = Path(__file__).resolve().parents[1] / "scripts/ci/make_loft_three_sections.py"
 SPEC = importlib.util.spec_from_file_location("dual_guide_fixture", PATH)
@@ -88,6 +88,30 @@ class DualGuideTests(unittest.TestCase):
         for invalid in (raw[:-1], None):
             with self.assertRaises(ValueError):
                 fixture.wall_offsets(points, 8, invalid)
+
+    @patch("swcli.hosts.windows_dimensions._variant", side_effect=lambda kind, value: value)
+    def test_scope_only_needs_both_projections_and_the_independent_ray(self, _variant):
+        guides = [(object(), [[x, .015, 0.]]) for x in (.0029, .0015)]
+        for positive, negative, wall in ((2., 2., 2.), (5., 2., 2.), (2., 5., 2.), (2., 2., 5.)):
+            face, doc, target = Mock(), Mock(), object()
+            face.GetClosestPointOn.side_effect = [
+                [.0029+positive*1e-6, .015, 0.], [.0015+negative*1e-6, .015, 0.]]
+            doc.Extension.RayIntersections.return_value = 4
+            xs = (-.005, .0015+wall*1e-6, .0029+wall*1e-6, .005)
+            doc.GetRayIntersectionsPoints = Mock(spec=[])
+            doc.GetRayIntersectionsPoints.return_value = [
+                v for code, x in zip((17, 33, 17, 33), xs)
+                for v in (0, 0, code, x, .015, 0., 1., 0., 0.)]
+            if max(positive, negative, wall) < 4.:
+                values = fixture.scope_distances(doc, target, [face], guides, Mock())
+                for (distance,) in values:
+                    self.assertAlmostEqual(distance, .002)
+            else:
+                with self.assertRaisesRegex(ValueError, "scope fixture envelope"):
+                    fixture.scope_distances(doc, target, [face], guides, Mock())
+            doc.Extension.RayIntersections.assert_called_once_with(
+                (target,), (-.010, .015, 0.), (1., 0., 0.), 5, 1e-8, 1e-7, True)
+            doc.GetRayIntersectionsPoints.assert_called_once_with()
 
     def test_both_sides_and_reversed_native_domain(self):
         for side in (1, -1):
