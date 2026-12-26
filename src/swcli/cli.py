@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
+from . import move_face
 from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_dimension, drawing_view, drawing_sheet_edits
 from .reply_contracts import CONTRACTS
 from .scan_preflight import MAX_FACES as SCAN_INPUT_FACE_LIMIT
@@ -1274,6 +1275,22 @@ def build_parser() -> argparse.ArgumentParser:
         add_document_selector(cut_end, require_id=True, require_stamp=True)
         add_lease_token(cut_end, required=True)
         cut_end.add_argument("--json", action="store_true", dest="as_json")
+    for op in move_face.OPERATIONS:
+        desc = move_face.DESCRIPTIONS[op]
+        mover = feature_commands.add_parser(op.split(".")[1], help=desc, description=desc)
+        mover.add_argument("--move-type", choices=move_face.MODES, required=True)
+        mover.add_argument("--amount", type=float, required=True, help="mm or degrees for rotation")
+        mover.add_argument("--reverse", action="store_true", help="reverse native direction")
+        if op == move_face.CREATE:
+            mover.add_argument("--face-id", required=True)
+            mover.add_argument("--direction-id", help="linear edge for translate or rotate")
+        else:
+            mover.add_argument("--references", type=_feature_references, required=True)
+        if op == move_face.EDIT:
+            mover.add_argument("--expected-amount", type=float, required=True)
+        add_document_selector(mover, require_id=True, require_stamp=True)
+        add_lease_token(mover, required=True)
+        mover.add_argument("--json", action="store_true", dest="as_json")
     fillet_radius_parser = feature_commands.add_parser(
         "set-fillet-radius", help="edit a generated single-edge fillet to 0.1–0.3, 1.5, 2.5 or 3 mm"
     )
@@ -2538,6 +2555,11 @@ def _typed_operation(
             args.expected_update_stamp,
             None,
         )
+    if args.command == "feature" and "feature." + str(args.feature_command) in move_face.OPERATIONS:
+        op = "feature." + args.feature_command
+        params = {k: getattr(args, k) for k in move_face.spec(op)["properties"] if getattr(args, k, None) is not None}
+        move_face.validate_parameters(op, params)
+        return (op, params, args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command in ("set-cut-end", "verify-cut-end"):
         parameters = {"feature_id": args.feature_id, "face_id": args.face_id}
         if args.feature_command == "set-cut-end":
@@ -3451,6 +3473,10 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             print("Snapshot ID (private, single use):", payload["snapshot_id"])
         else:
             print("Moved in memory. Verify the result before saving.")
+    if payload["ok"] and payload["action"] in move_face.OPERATIONS:
+        print("Move Face:", payload["feature_name"], payload["measured_amount"], payload["unit"])
+        print("Update stamp:", payload["final_update_stamp"])
+        print("References:", json.dumps(payload["references"], separators=(",", ":"), sort_keys=True))
     if payload["ok"] and payload["action"] in ("feature.set-cut-end", "feature.verify-cut-end"):
         print("Update stamp:", payload["document"]["update_stamp"])
         print("Offset (mm):", payload["offset_mm"])

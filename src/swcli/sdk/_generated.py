@@ -1548,6 +1548,39 @@ class FeatureOperations:
         return cast("Response[models.FeatureSetFilletRadiusResult]", self._client._execute('feature.set-fillet-radius', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def move_face(self, *, move_type: Literal['offset', 'translate', 'rotate'], amount: float, reverse: bool, face_id: str, direction_id: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureMoveFaceResult]:
+        """feature.move-face; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['move_type'] = move_type
+        parameters['amount'] = amount
+        parameters['reverse'] = reverse
+        parameters['face_id'] = face_id
+        if direction_id is not UNSET:
+            parameters['direction_id'] = direction_id
+        return cast("Response[models.FeatureMoveFaceResult]", self._client._execute('feature.move-face', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def set_move_face(self, *, move_type: Literal['offset', 'translate', 'rotate'], amount: float, reverse: bool, references: models.FeatureMoveFaceResultReferences, expected_amount: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetMoveFaceResult]:
+        """feature.set-move-face; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['move_type'] = move_type
+        parameters['amount'] = amount
+        parameters['reverse'] = reverse
+        parameters['references'] = references
+        parameters['expected_amount'] = expected_amount
+        return cast("Response[models.FeatureSetMoveFaceResult]", self._client._execute('feature.set-move-face', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def verify_move_face(self, *, move_type: Literal['offset', 'translate', 'rotate'], amount: float, reverse: bool, references: models.FeatureMoveFaceResultReferences, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureVerifyMoveFaceResult]:
+        """feature.verify-move-face; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['move_type'] = move_type
+        parameters['amount'] = amount
+        parameters['reverse'] = reverse
+        parameters['references'] = references
+        return cast("Response[models.FeatureVerifyMoveFaceResult]", self._client._execute('feature.verify-move-face', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def set_cut_end(self, *, feature_id: str, face_id: str, offset_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetCutEndResult]:
         """feature.set-cut-end; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
