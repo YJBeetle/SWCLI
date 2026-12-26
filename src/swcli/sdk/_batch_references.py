@@ -259,6 +259,24 @@ def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
     return value
 
 
+def check_save(receipt: BatchReceipt, document_id: str, session_id: str, stamp: Optional[int]) -> None:
+    """Verify a schema-checked Save3 response before reporting success or chaining writes."""
+    response = receipt.response
+    if response is None or not isinstance(response.result, dict):
+        raise ValueError("missing save receipt")
+    result: dict[str, Any] = response.result
+    doc, after = result["document"], result["document_after"]
+    # Native document_after lacks the registry ID, so bind it to the saved file.
+    if (result.get("session_id", session_id) != session_id or doc.get("document_id") != document_id
+            or (stamp is not None and doc["update_stamp"] is not None and doc["update_stamp"] != stamp)
+            or result["api_saved"] is not True or result["save_errors"] != 0 or result["save_error_names"]
+            or after.get("document_id", document_id) != document_id
+            or ("document_id" not in after and not doc["path"].strip())
+            or any(after[k] != doc[k] for k in ("path", "title", "type"))
+            or after["modified"] is not False):
+        raise ValueError("inconsistent save receipt")
+
+
 @dataclass(frozen=True)
 class _Plan:
     document_id: str
@@ -278,7 +296,7 @@ class _Plan:
         values.append(value)
         return self.steps[index + 1].materialize(values)
 
-    def finish(self, values: list[_Value], receipt: BatchReceipt) -> None:
+    def finish(self, values: list[_Value], receipt: BatchReceipt, *, stamp: Optional[int] = None) -> None:
         """The final response has no following advance to check it."""
         if len(values) != len(self.steps) - 1:
             raise ValueError("missing batch prefix")
@@ -288,7 +306,7 @@ class _Plan:
             _read(item, receipt, sent, self.document_id, self.session_id, values)
             return
         result = _verified(item, receipt, sent, self.document_id, self.session_id)
-        doc, after = result["document"], result["document_after"]
+        doc = result["document"]
         if self.steps[0].step.operation in (*_MODEL_STARTS, "sketch.inspect"):
             # Save3 captures document before saving. The stamp may change in document_after.
             boss = values[-1]
@@ -296,12 +314,7 @@ class _Plan:
                     or doc["type"] != 1 or not doc["path"] or doc["path"] != boss.path
                     or doc["title"] != boss.title or doc["update_stamp"] != boss.stamp):
                 raise ValueError("pre-save document differs from the verified boss or update stamp")
-        # The native post-save snapshot can lack the daemon's catalog ID.
-        if (result["api_saved"] is not True or result["save_errors"] != 0 or result["save_error_names"]
-                or after.get("document_id", self.document_id) != self.document_id
-                or any(after[k] != doc[k] for k in ("path", "title", "type"))
-                or after["modified"] is not False):
-            raise ValueError("inconsistent final save receipt")
+        check_save(receipt, self.document_id, self.session_id, stamp)
 
     def resolve_next(self, receipts: Sequence[BatchReceipt]) -> BatchStep:
         """Validate the contiguous prefix, including steps not directly referenced."""

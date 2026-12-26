@@ -237,7 +237,7 @@ class Client(GeneratedAPI):
             raise ValueError("batch requires an explicit document ID, lease ID and nonnegative update stamp")
 
         # Snapshot and validate all requests before the first potentially mutating call.
-        from ._batch_references import _Value, prepare_references
+        from ._batch_references import _Value, check_save, prepare_references
 
         snapshot = []
         for step in steps:
@@ -347,15 +347,17 @@ class Client(GeneratedAPI):
                 continue
 
             success = BatchReceipt(operation, request_id, "succeeded", response=response)
-            if references is not None and len(receipts) + 1 == len(prepared):
-                try:
-                    references.finish(values, success)
-                except ValueError as exc:
-                    # There is no next step to block. Keep the response: the write
-                    # may already have happened even though its proof is invalid.
-                    invalid = ProtocolError(operation, request_id, response.raw, exc)
-                    receipts.append(BatchReceipt(operation, request_id, "outcome_unknown", response, invalid))
-                    break
+            try:
+                if references is not None and len(receipts) + 1 == len(prepared):
+                    references.finish(values, success, stamp=stamp)
+                elif operation == "document.save":
+                    check_save(success, document_id, cast(str, envelope["session_id"]), stamp)
+            except ValueError as exc:
+                # A write may already have happened even though its proof is invalid.
+                invalid = ProtocolError(operation, request_id, response.raw, exc)
+                receipts.append(BatchReceipt(operation, request_id, "outcome_unknown", response, invalid))
+                stopped = True
+                continue
             receipts.append(success)
             result = response.result
             document = result.get("document") if isinstance(result, dict) else None

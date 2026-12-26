@@ -27,7 +27,7 @@ class ReferenceGuardTests(unittest.TestCase):
         self.sent.append((operation, params, context))
         uid = context["request_id"]
         if operation == "document.save":
-            result = saved(uid, 12)
+            result = saved(uid, context["expected_update_stamp"])
         else:
             name = params["name"]
             before = row(name, "old", "old") if operation == SET else None
@@ -85,6 +85,8 @@ class ReferenceGuardTests(unittest.TestCase):
             if index == 4:
                 result["session_id"] = "test"
                 result["save_warnings"] = 1
+                for field in ("document", "document_after"):
+                    result[field]["path"] = r"C:\fixture\part.SLDPRT"
                 for key in ("document_id", "current", "active"):
                     del result["document_after"][key]
         self.change = change

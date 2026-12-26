@@ -100,7 +100,7 @@ class BatchCliTests(unittest.TestCase):
 
     @patch("swcli.sdk.client.call_daemon")
     def test_file_default_session_and_explicit_later_stamp(self, wire):
-        wire.side_effect = lambda *args, **kw: saved(kw["request_id"])
+        wire.side_effect = lambda *args, **kw: saved(kw["request_id"], kw["expected_update_stamp"])
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "计划.json"
             path.write_text(json.dumps([SAVE, {**SAVE, "expected_update_stamp": 8}]), encoding="utf-8-sig")
@@ -171,7 +171,7 @@ class BatchCliTests(unittest.TestCase):
         def send(operation, parameters, **context):
             request_id = context["request_id"]
             if wire.call_count == 1:
-                first.append(saved(request_id))
+                first.append(saved(request_id, context["expected_update_stamp"]))
                 return first[-1]
             if failure == "timeout":
                 raise TimeoutError("lost response")

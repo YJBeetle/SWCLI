@@ -35,9 +35,9 @@ class BatchTests(unittest.TestCase):
     def test_chains_exact_document_stamp_and_stops_at_first_conflict(self, call):
         def send(operation, parameters, **kwargs):
             request_id = kwargs["request_id"]
-            if kwargs["expected_update_stamp"] == 10:
-                return envelope({"ok": True, "action": operation, "document": document(11),
-                                 "document_after": document(11), "api_saved": True,
+            if call.call_count == 1:
+                return envelope({"ok": True, "action": operation, "document": document(10),
+                                 "document_after": document(10), "api_saved": True,
                                  "save_errors": 0, "save_warnings": 0,
                                  "save_error_names": [], "save_warning_names": []},
                                 request_id=request_id)
@@ -47,7 +47,7 @@ class BatchTests(unittest.TestCase):
         call.side_effect = send
         result = self.client.execute_batch([self.save] * 3, **CONTEXT)
         self.assertEqual([item.status for item in result], ["succeeded", "failed", "not_executed"])
-        self.assertEqual([entry.kwargs["expected_update_stamp"] for entry in call.call_args_list], [10, 11])
+        self.assertEqual([entry.kwargs["expected_update_stamp"] for entry in call.call_args_list], [10, 10])
         for entry, receipt in zip(call.call_args_list, result):
             self.assertEqual(entry.kwargs["session_id"], "batch-test")
             self.assertEqual(entry.kwargs["document_id"], DOC)
@@ -136,15 +136,40 @@ class BatchTests(unittest.TestCase):
                             request_id=kwargs["request_id"])
 
         call.side_effect = send
-        result = self.client.execute_batch([self.save] * 2, **CONTEXT)
-        self.assertEqual([item.status for item in result], ["succeeded", "not_executed"])
-        self.assertIsInstance(result[1].error, ValueError)
-        call.assert_called_once()
+        for stamp in (None, 12):
+            call.reset_mock()
+            result = self.client.execute_batch([self.save, BatchStep("document.save", expected_update_stamp=stamp)],
+                                               **CONTEXT)
+            self.assertEqual([item.status for item in result], ["outcome_unknown", "not_executed"])
+            self.assertIsInstance(result[0].error, ProtocolError)
+            call.assert_called_once()
 
-        result = self.client.execute_batch([self.save, BatchStep("document.save", expected_update_stamp=12)],
-                                           **CONTEXT)
-        self.assertEqual([item.status for item in result], ["succeeded", "succeeded"])
-        self.assertEqual(call.call_args.kwargs["expected_update_stamp"], 12)
+    @patch("swcli.sdk.client.call_daemon")
+    def test_contradictory_save_stops_even_with_explicit_next_stamp(self, call):
+        from test_cli_batch import saved
+
+        def send(operation, parameters, **kwargs):
+            reply = saved(kwargs["request_id"], 10)
+            mutate(reply["result"])
+            return reply
+
+        call.side_effect = send
+        for mutate in (lambda r: r.update(api_saved=False), lambda r: r.update(save_errors=1),
+                       lambda r: r.update(save_error_names=["disk"]), lambda r: r.update(session_id="other"),
+                       lambda r: r["document"].update(update_stamp=9),
+                       lambda r: r["document_after"].update(modified=True),
+                       lambda r: r["document_after"].update(document_id="d-other0"),
+                       lambda r: r["document_after"].update(path="other.SLDPRT"),
+                       lambda r: r["document_after"].update(title="other"),
+                       lambda r: r["document_after"].update(type=2)):
+            for tail in ([], [BatchStep("document.save", expected_update_stamp=12)]):
+                with self.subTest(mutate=mutate, tail=tail):
+                    call.reset_mock()
+                    result = self.client.execute_batch([self.save, *tail], **CONTEXT)
+                    self.assertEqual([r.status for r in result], ["outcome_unknown"] + ["not_executed"] * len(tail))
+                    self.assertIsInstance(result[0].error, ProtocolError)
+                    self.assertIs(result[0].response.raw, result[0].error.raw)
+                    call.assert_called_once()
 
 
 @unittest.skipUnless(os.environ.get("SWCLI_BATCH_NATIVE_PART"), "requires a disposable native part copy")
