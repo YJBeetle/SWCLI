@@ -2,9 +2,38 @@
 
 同一固定件与两侧的两个浮动实例可以给出不同的干涉结论。在下方试件转过 4° 时，负 Z 一侧测到 0.174343 mm 的正距离点对，正 Z 一侧却有 0.005464 mm³ 的交叠。只量一侧会漏掉另一侧的干涉。
 
+## 指定两件扫描
+
+开发版 `assembly.scan-solids` 新增 `selected_pair_only=true`。在 2 至 64 个无配合的顶层实例中，按完整名称指定一个固定实例和一个浮动实例。二者须来自不同的外部零件。先用 `assembly.scan-preflight` 查看名称及计数，再绑定装配与两份源件的文档 ID 和更新戳。三份文档均须已保存、已解析、干净且只读，装配处于活动状态，选区为空且无需重建。
+
+```python
+result = client.assembly.scan_solids(
+    document_id=assembly["document_id"], expected_update_stamp=assembly["update_stamp"],
+    part_document_id=anchor["document_id"], part_update_stamp=anchor["update_stamp"],
+    moving_part_document_id=driver["document_id"], moving_part_update_stamp=driver["update_stamp"],
+    fixed_component="anchor-1", moving_component="driver-2", selected_pair_only=True,
+    rotation_axis=[0., 0., 1.], pivot_mm=[40., 0., 0.], angles_deg=[0., 180., 360.],
+).require_result()
+```
+
+CLI 添加 `--selected-pair-only`，MCP 的 `execute` 使用同名 JSON 字段。省略时保留默认双件检查。该选项与 `peer_component` 互斥。成功时回显 `selected_pair_only=true`，`placements` 只列两件。需要额外核对第三件的引用及姿态时使用下方三件模式。
+
+扫描读取完整顶层名称表并检查所选实例身份唯一，只对两件核验来源、姿态、实体和面清单。以两份源零件实体的临时副本施加实例变换，额外对照组件体的体积和质心。面数、体积及质心一致不能证明装配加工后的几何完全相同。结果仅描述这两个源件在指定离散姿态的交叠，不包括其他实例、配合求解或连续碰撞检测。
+
+### 同源不同实例实测
+
+`4bcf27a5` 在 Windows x64 SOLIDWORKS 2025 SP5 上使用公开 SDK。新建一个 1055 面固定件和三个同源方块实例，中心 X 分别为 0、80、160、240 mm。独立进程只读打开两份源件及四组件装配。默认请求拒绝且无采样结果。使用上方参数绕穿过 (40,0,0) mm 的 Z 向轴旋转，仅更换浮动实例名称。
+
+| 目标 | 0°、180°、360° 的交叠体积（mm³） | 单次调用耗时 |
+| --- | --- | --- |
+| driver-1 | 0、144、0 | 19.15 秒 |
+| driver-2 | 0、0、0 | 15.50 秒 |
+
+逐轮复核预检、文档清单与更新戳，结束后复核源件和装配摘要。两阶段均自然退出 0。读取归档 SHA-256 为 `05974c8a6b6fd8082e5fa2034e690e41035c00af03f6e78442e901616c697424`。64 件上限、CLI 与 MCP 为模拟测试，未作相应实机验证。
+
 ## 公开调用
 
-`assembly.scan-solids` 默认要求无配合的两件装配。要检查同一装配中的第三件，两个浮动实例须使用同一个已解析零件和配置。三个实例名必须不同。两份源零件及装配在同一会话只读打开，装配保持活动。三个文档均须已保存、已解析、无修改，不能有选择或活动编辑。其他限制见[实体扫描](assembly-motion.md)。
+`assembly.scan-solids` 默认要求无配合的两件装配。要额外核验同一装配中的第三件，两个浮动实例须使用同一个已解析零件和配置。三个实例名必须不同。两份源零件及装配在同一会话只读打开，装配保持活动。三个文档均须已保存、已解析、无修改，不能有选择或活动编辑。其他限制见[实体扫描](assembly-motion.md)。
 
 - `fixed_component` 与 `moving_component` 参加这一次计算。`peer_component` 指定不参与计算的另一浮动实例。仅核查三件的身份、来源、状态、引用与原始姿态，临时实体计算只针对所选两件。不会检查两个浮动实例之间的干涉。
 - 回执的 `placements` 仍为固定件和受测浮动件两行。另附 `peer_placement`，记录第三件的配置、组件引用摘要和原始姿态。交换两次请求的浮动角色后，应将两份回执按实例名比较，核对装配、来源和组件状态一致。
