@@ -2039,14 +2039,14 @@ def feature_linear_pattern_inspect(context: OperationContext, values: Dict[str, 
 def feature_full_circle_pattern(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_full_circle import create_full_circle
 
-    seed = context.documents.resolve_feature(context.entry, values["feature_id"])
+    from .circle_counts import create_bound_pattern
+    return create_bound_pattern(context, values, _create_entity_feature, create_full_circle)
 
-    def create(*, app, document, binding, total_instances, **unused):
-        return create_full_circle(app=app, document=document, binding=binding,
-                                  seed=seed, total_instances=total_instances)
 
-    return _create_entity_feature(context, values, "feature.full-circle-pattern",
-                                  ("feature_id", "total_instances"), create, kind="face")
+@_register_handler
+def feature_set_circle_count(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .circle_counts import set_count
+    return set_count(context, values, _with_document)
 
 
 @_register_handler

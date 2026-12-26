@@ -11,7 +11,7 @@ import json
 import math
 from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
-from . import full_circle, circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
+from . import circle_count, full_circle, circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .contour_geometry import match_contour_segments, match_holes, validate_public_contour
@@ -2497,6 +2497,12 @@ _FULL_FIELDS = {
     "verification": _object(full_circle.PROOF, tuple(full_circle.PROOF)),
 }
 _RESULT_FIELDS[full_circle.OP] = (_FULL_FIELDS, tuple(_FULL_FIELDS))
+_COUNT_FIELDS = {
+    **{k: v for k, v in _FULL_FIELDS.items() if k not in ("entity_id", "feature")},
+    "expected_instances": full_circle.COUNT,
+    "mutation": _object({k: BOOL for k in circle_count.MUTATION}, circle_count.MUTATION),
+}
+_RESULT_FIELDS[circle_count.OP] = (_COUNT_FIELDS, tuple(_COUNT_FIELDS))
 
 _MIRROR_VERIFICATION = {
     **{key: {"const": True} for key in ("passed", "seed_matches", "plane_matches", "neighbors_preserved")},
@@ -3006,6 +3012,14 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
              "then": {"properties": {"verification": {"properties": {"pitch_mm": {"const": pitch}}}}}}
             for pitch in linear_pattern.PITCHES_MM
         ]
+    if name == circle_count.OP:
+        schema["required"].extend(("feature_id", "expected_instances", "total_instances", "mutation", "cleanup_errors"))
+        schema["then"]["properties"] = {
+            "mutation": {"properties": {key: {"const": True} for key in circle_count.MUTATION}},
+            "cleanup_errors": {"maxItems": 0}, "rebuilt": {"const": True},
+            "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False},
+                                             "issue_count": {"const": 0}, "issues": {"maxItems": 0}}},
+        }
     if name == full_circle.OP:
         schema["required"].extend(("feature_id", "entity_id", "total_instances", "mutation", "cleanup_errors"))
     if name == "feature.circular-pattern":
@@ -5026,6 +5040,11 @@ def validate_operation_result(name: str, result: Any) -> None:
                 or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
                 or not isclose(result["after_volume_mm3"], 18000 - 48 * pi, rel_tol=0, abs_tol=1e-5)):
             raise OperationResultInvalid("feature.linear-pattern: inconsistent seed, centers or volume")
+    if name == circle_count.OP:
+        try:
+            circle_count.validate_result(result)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name == full_circle.OP and result["ok"] is True:
         try:
             full_circle.validate_success(result)

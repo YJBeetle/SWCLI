@@ -1354,6 +1354,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(pattern_parser)
     add_lease_token(pattern_parser)
     pattern_parser.add_argument("--json", action="store_true", dest="as_json")
+    from .circle_count import DESCRIPTION as count_description
+    change = feature_commands.add_parser("set-circle-count", help=count_description, description=count_description)
+    change.add_argument("feature_id", help="registered full-circle pattern")
+    change.add_argument("--expected-instances", required=True, type=int)
+    change.add_argument("--total-instances", required=True, type=int)
+    add_document_selector(change, require_stamp=True, require_id=True)
+    add_lease_token(change, required=True)
+    change.add_argument("--json", action="store_true", dest="as_json")
     from .full_circle import DESCRIPTION as full_description
     ring = feature_commands.add_parser("full-circle-pattern", help=full_description, description=full_description)
     ring.add_argument("feature_id", help="seed through-all cut")
@@ -2632,6 +2640,10 @@ def _typed_operation(
              **({"include_references": True} if args.include_references else {})},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "feature" and args.feature_command == "set-circle-count":
+        return ("feature.set-circle-count", dict(feature_id=args.feature_id,
+                expected_instances=args.expected_instances, total_instances=args.total_instances),
+                args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "full-circle-pattern":
         return (
             "feature.full-circle-pattern",

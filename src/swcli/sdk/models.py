@@ -5748,6 +5748,34 @@ class FeatureFullCirclePatternResult(_FeatureFullCirclePatternResultRequired, to
     verification: FeatureFullCirclePatternResultVerification
 
 
+class FeatureSetCircleCountParameters(TypedDict):
+    feature_id: str
+    expected_instances: int
+    total_instances: int
+
+
+class _FeatureSetCircleCountResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.set-circle-count']
+    feature_id: str
+    total_instances: int
+    mutation: FeatureSetFilletRadiusResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    expected_instances: int
+
+
+class FeatureSetCircleCountResult(_FeatureSetCircleCountResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
+    before_volume_mm3: float
+    after_volume_mm3: float
+    verification: FeatureFullCirclePatternResultVerification
+
+
 class FeatureCircularPatternParameters(TypedDict):
     feature_id: str
     entity_id: str

@@ -74,14 +74,18 @@ def _verify_definition(app, document, feature, seed, reference, settings, result
         OP, "AccessSelections", lambda: data.AccessSelections(document, _null_dispatch())
     ) is True, "pattern definition access failed")
     with _cleanup(result, "ReleaseSelectionAccess", lambda: data.ReleaseSelectionAccess()):
-        _check_settings(data, settings)
-        counts = [_integer(get(data, key), key) for key in (
-            "GetPatternFeatureCount", "GetPatternFaceCount", "GetPatternBodyCount", "GetSkippedItemCount")]
-        _check(counts == [1, 0, 0, 0], "pattern scope differs")
-        source, = _sequence(get(data, "PatternFeatureArray"), "pattern seeds")
-        _match(app, source, seed, "pattern seed")
-        axis = resolve_verified_reference(get(document, "Extension"), reference)
-        _match(app, get(data, "Axis"), axis, "pattern axis")
+        _check_definition(app, document, data, seed, reference, settings)
+
+
+def _check_definition(app, document, data, seed, reference, settings):
+    _check_settings(data, settings)
+    counts = [_integer(get(data, key), key) for key in (
+        "GetPatternFeatureCount", "GetPatternFaceCount", "GetPatternBodyCount", "GetSkippedItemCount")]
+    _check(counts == [1, 0, 0, 0], "pattern scope differs")
+    source, = _sequence(get(data, "PatternFeatureArray"), "pattern seeds")
+    _match(app, source, seed, "pattern seed")
+    axis = resolve_verified_reference(get(document, "Extension"), reference)
+    _match(app, get(data, "Axis"), axis, "pattern axis")
 
 
 def _guard(app, document, initial):
@@ -108,7 +112,7 @@ def _selected(app, document, initial, selection, face, seed):
     _check(_guard(app, document, initial) == initial, "part changed during selection")
 
 
-def create_full_circle(*, app, document, binding, seed, total_instances):
+def create_full_circle(*, app, document, binding, seed, total_instances, capture=None):
     mutation = dict(attempted=False, creation_returned=False, may_have_changed=False)
     result = dict(ok=False, action=OP, cleanup_errors=[], mutation=mutation)
     feature = initial = None
@@ -126,6 +130,8 @@ def create_full_circle(*, app, document, binding, seed, total_instances):
         _check(_integer(cut.GetEndCondition(True), "cut end condition") == THROUGH_ALL
                and get(cut, "BothDirections") is False, "single-direction through-all Cut required")
         before = _disk(app, document, binding, seed, total_instances, result)
+        if capture is not None:
+            capture.update(geometry=dict(before), reference=binding.reference)
         settings = dict(_settings(False, 360, total_instances), EqualSpacing=True)
         manager = get(document, "FeatureManager")
         mark = get(selection, "CreateSelectData")

@@ -14,7 +14,7 @@ from . import sweep_cut
 from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from . import linear_pattern, linear_pattern_edit, shell_edit
-from . import full_circle
+from . import full_circle, circle_count
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .revolve_geometry import OFFSET_RECTANGLE_AXIS_MM, OFFSET_RECTANGLE_BOUNDS_MM, STANDARD_PLANE_REVOLVE_ANGLE
 from .document_open_modes import ASSEMBLY_OPEN_OPTIONS, OPEN_MODES, open_mode_conditions, validate_open_mode
@@ -1249,6 +1249,14 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         document_id="required", expected_update_stamp="required", lease_id="required",
         description=full_circle.DESCRIPTION,
     ),
+    circle_count.OP: _operation(
+        circle_count.OP,
+        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "expected_instances": full_circle.COUNT,
+         "total_instances": full_circle.COUNT},
+        required=("feature_id", "expected_instances", "total_instances"),
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description=circle_count.DESCRIPTION,
+    ),
     "feature.circular-pattern": _operation(
         "feature.circular-pattern",
         {
@@ -1864,7 +1872,7 @@ def validate_operation_request(
                 linear_pattern_edit.decode_references(parameters["references"])
     if (operation == "feature.fillet" and parameters.get("include_references")) or operation in (
         *cut_end.OPERATIONS, *parametric_edits.OPERATIONS, parametric_edits.PREVIEW, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
-        "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern", full_circle.OP,
+        "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern", full_circle.OP, circle_count.OP,
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.set-pitch",
         "sketch.dimension-pitch", "sketch.set-grid", "sketch.perpendicular-lines",
@@ -1923,6 +1931,8 @@ def validate_operation_request(
         parametric_edits.validate(parametric_edits.VARIABLES, parameters)
     if operation in parametric_edits.OPERATIONS:
         parametric_edits.validate(operation, parameters, expected_update_stamp=expected_update_stamp)
+    if operation == circle_count.OP:
+        circle_count.counts(parameters)
     if operation == full_circle.OP and type(parameters["total_instances"]) is not int:
         raise ValueError("total_instances must be an integer")
     if (operation == "feature.circular-pattern"
