@@ -6,6 +6,7 @@ import math
 import re
 from typing import Any, Mapping
 
+from . import datum_planes
 from .topology_references import _b64, _unb64, document_path
 
 OFFSET = "plane.offset"
@@ -14,8 +15,9 @@ CAPTURE = "plane.reference-create"
 RESOLVE = "plane.reference-resolve"
 CIRCLE = "sketch.circle-on-plane"
 SUPPORT = "sketch.plane-inspect"
-WRITES = (OFFSET, CIRCLE)
-OPERATIONS = (OFFSET, INSPECT, CAPTURE, RESOLVE, CIRCLE, SUPPORT)
+WRITES = (OFFSET, CIRCLE) + datum_planes.WRITES
+LEGACY = (OFFSET, INSPECT, CAPTURE, RESOLVE, CIRCLE, SUPPORT)
+OPERATIONS = LEGACY + datum_planes.OPERATIONS
 SCOPE = "top-positive-y-30mm-v1"
 PLANE_FRAME = [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0.03, 0, 1, 0, 0, 0]
 SKETCH_FRAME = [1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, -0.03, 1, 0, 0, 0]
@@ -94,7 +96,7 @@ def parameters():
 
 
 def catalog(operation):
-    return {name: operation(
+    entries = {name: operation(
         name, fields, required=tuple(fields), document_id="required",
         expected_update_stamp="required", lease_id="required" if name in WRITES else "optional",
         description=("P7 product candidate, native acceptance pending. Only SOLIDWORKS 2025 SP5, "
@@ -102,6 +104,8 @@ def catalog(operation):
                      "saved-snapshot references require unchanged file bytes and configuration. "
                      "Unknown native behavior is refused; no automatic save, retry or rollback."),
     ) for name, fields in parameters().items()}
+    entries.update(datum_planes.catalog(operation))
+    return entries
 
 
 def validate_request(name, values, document_id, stamp, lease_id):
@@ -113,6 +117,8 @@ def validate_request(name, values, document_id, stamp, lease_id):
                 "plane writes require an exact lease_id")
     if name == RESOLVE:
         decode_reference(values["reference"])
+    if name in datum_planes.OPERATIONS:
+        datum_planes.validate_request(name, values)
 
 
 def obj(fields):
@@ -141,8 +147,8 @@ def result_fields():
                   "stage": {"type": "string"}, "error": {"type": "string"}})}}
     common = ("document", "session_id", "scope", "plane", "configuration", "update_stamp", "read_only",
               "mutation", "cleanup_errors")
-    result = {}
-    for name in OPERATIONS:
+    result = datum_planes.result_fields()
+    for name in LEGACY:
         extra, required = {}, common
         if name in (CAPTURE, RESOLVE):
             extra = {"reference": TOKEN, "file_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
@@ -158,6 +164,8 @@ def result_fields():
 
 
 def validate_result(name, result):
+    if name in datum_planes.OPERATIONS:
+        return datum_planes.validate_result(name, result)
     mutation = result["mutation"]
     require(not mutation["creation_returned"] or mutation["attempted"], "creation without attempt")
     require(not mutation["attempted"] or mutation["may_have_changed"], "write must retain mutation uncertainty")
@@ -212,6 +220,8 @@ def validate_reply(name: str, response: Mapping[str, Any], request: Mapping[str,
     if name not in WRITES:
         require(result["update_stamp"] == request["expected_update_stamp"], "plane read changed update stamp")
     params = request["parameters"]
+    if name in datum_planes.OPERATIONS:
+        return datum_planes.correlate(name, result, params, request["expected_update_stamp"])
     if "feature_id" in params:
         require(result["plane"]["feature_id"] == params["feature_id"], "plane feature binding mismatch")
     if "sketch_id" in params:
@@ -221,8 +231,9 @@ def validate_reply(name: str, response: Mapping[str, Any], request: Mapping[str,
 
 
 def configure_parser(subcommands, sketch_commands, add_document, add_lease):
-    plane = subcommands.add_parser("plane", help="P7 bounded +Y 30 mm plane candidate")
+    plane = subcommands.add_parser("plane", help="List, create and edit reference planes")
     actions = plane.add_subparsers(dest="plane_command", required=True)
+    datum_planes.configure(actions, add_document, add_lease)
     for name, fields in parameters().items():
         group = actions if name.startswith("plane.") else sketch_commands
         parser = group.add_parser(name.split(".")[1], help="P7 candidate; native acceptance pending")
@@ -240,5 +251,6 @@ def configure_parser(subcommands, sketch_commands, add_document, add_lease):
 
 def typed_operation(args):
     name = args.p7_operation
-    return (name, {key: getattr(args, key) for key in parameters()[name]}, args.as_json,
+    fields = datum_planes.FIELDS[name] if name in datum_planes.OPERATIONS else parameters()[name]
+    return (name, {key: getattr(args, key) for key in fields if getattr(args, key) is not None}, args.as_json,
             args.document_id, args.expected_update_stamp, args.lease_id)

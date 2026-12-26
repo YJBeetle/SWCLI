@@ -1965,6 +1965,33 @@ class PlaneOperations:
         return cast("Response[models.PlaneReferenceResolveResult]", self._client._execute('plane.reference-resolve', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def list(self, *, document_id: str, expected_update_stamp: int, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.PlaneListResult]:
+        """plane.list; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        return cast("Response[models.PlaneListResult]", self._client._execute('plane.list', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def create(self, *, base_id: str, second_id: Union[str, Unset] = UNSET, signed_offset_mm: Union[float, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.PlaneCreateResult]:
+        """plane.create; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['base_id'] = base_id
+        if second_id is not UNSET:
+            parameters['second_id'] = second_id
+        if signed_offset_mm is not UNSET:
+            parameters['signed_offset_mm'] = signed_offset_mm
+        return cast("Response[models.PlaneCreateResult]", self._client._execute('plane.create', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def set_offset(self, *, feature_id: str, base_id: str, expected_offset_mm: float, signed_offset_mm: float, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.PlaneSetOffsetResult]:
+        """plane.set-offset; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['feature_id'] = feature_id
+        parameters['base_id'] = base_id
+        parameters['expected_offset_mm'] = expected_offset_mm
+        parameters['signed_offset_mm'] = signed_offset_mm
+        return cast("Response[models.PlaneSetOffsetResult]", self._client._execute('plane.set-offset', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class SketchOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client

@@ -470,7 +470,10 @@ class NativeTests(unittest.TestCase):
 
 class ContractTests(unittest.TestCase):
     def test_all_routes_and_context(self):
-        values = {c.OFFSET: dict(base_plane="top", distance_mm=30), c.CIRCLE: dict(feature_id="f-abcdef", radius_mm=5),
+        values = {"plane.list": {}, "plane.create": dict(base_id="f-abcdef", second_id="f-ghjkmn"),
+                  "plane.set-offset": dict(feature_id="f-ghjkmn", base_id="f-abcdef",
+                                           expected_offset_mm=-3, signed_offset_mm=4),
+                  c.OFFSET: dict(base_plane="top", distance_mm=30), c.CIRCLE: dict(feature_id="f-abcdef", radius_mm=5),
                   c.INSPECT: dict(feature_id="f-abcdef"), c.CAPTURE: dict(feature_id="f-abcdef"),
                   c.RESOLVE: dict(reference=token()), c.SUPPORT: dict(feature_id="f-abcdef", sketch_id="s-abcdef")}
         parser, client = build_parser(), Client()

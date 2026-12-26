@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 基准面 · 开发中
+
+[基准面列表、偏置、中面和翻转](verification/datum-planes.md)已接入操作清单和三种调用入口。私有宿主验证过定义、方向和引用，公开 SDK 待按同一零件独立重开。写入仅允许更新戳与租约匹配的活动零件。
+
 ## 通用建模与核验 · 开发中
 
 从 `f4c1577c` 继续推进[建模路线](modeling-roadmap.zh-CN.md)的近期项、现有特征扩展和装配几何核验。首批将已有草图的选区拉伸、显式保存与独立重开核验串入同一份计划。保留调用者现有会话，单列内存修改、磁盘保存和重开结果。

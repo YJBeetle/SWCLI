@@ -21,14 +21,38 @@ def run(context, values):
     plane = docs.resolve_feature(entry, values["feature_id"]) if "feature_id" in values else None
     sketch = docs.resolve_sketch(entry, values["sketch_id"]) if "sketch_id" in values else None
 
-    def live():
+    def live(stamp=context.expected_update_stamp):
         if docs.resolve(context.document_id, session_id=context.session_id) is not entry:
             raise RuntimeError("plane document identity changed")
         state = docs.describe(entry, session_id=context.session_id)
-        if not state["active"] or state["update_stamp"] != context.expected_update_stamp:
+        if not state["active"] or state["update_stamp"] != stamp:
             raise RuntimeError("plane document update stamp changed")
         if context.operation in contract.WRITES:
             docs.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id)
+
+    if context.operation in contract.datum_planes.OPERATIONS:
+        from ..hosts import windows_datum_planes
+
+        document = entry.document
+
+        def owned(stamp):
+            live(stamp)
+            if not host.same(context.app, document, entry.document):
+                raise RuntimeError("datum document changed during native access")
+
+        result = windows_datum_planes.run(
+            context.app, document, context.operation, values, context.expected_update_stamp, owned,
+            lambda handle: docs.resolve_feature(entry, handle),
+            lambda feature: docs.register_feature(entry, feature))
+        try:
+            _with_document(result, docs, entry, session_id=context.session_id)
+            validate_operation_result(context.operation, result)
+            if result["ok"]:
+                contract.datum_planes.correlate(
+                    context.operation, result, values, context.expected_update_stamp)
+        except Exception as exc:
+            result = preserve_failure(context.operation, result, exc)
+        return result
 
     result, new_plane, new_sketch = host.run(
         app=context.app, document=entry.document, operation=context.operation, values=values,

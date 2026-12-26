@@ -8537,6 +8537,104 @@ class SketchPlaneInspectResult(_SketchPlaneInspectResultRequired, total=False):
     radius_mm: Literal[5]
 
 
+PlaneListParameters = DrawingBomListParameters
+
+
+class PlaneListResultCleanupErrorsItem(TypedDict):
+    stage: str
+    error: str
+
+
+class PlaneListResultPlanesItem(TypedDict):
+    feature_id: str
+    name: str
+    plane_to_model: List[float]
+    primary: Literal['front', 'top', 'right', 'custom']
+
+
+class _PlaneListResultRequired(TypedDict):
+    ok: bool
+    action: Literal['plane.list']
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[PlaneListResultCleanupErrorsItem]
+
+
+class PlaneListResult(_PlaneListResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    read_only: bool
+    configuration: str
+    update_stamp: int
+    planes: List[PlaneListResultPlanesItem]
+
+
+class _PlaneCreateParametersRequired(TypedDict):
+    base_id: str
+
+
+class PlaneCreateParameters(_PlaneCreateParametersRequired, total=False):
+    second_id: str
+    signed_offset_mm: float
+
+
+class _PlaneCreateResultRequired(TypedDict):
+    ok: bool
+    action: Literal['plane.create']
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[PlaneListResultCleanupErrorsItem]
+
+
+class PlaneCreateResult(_PlaneCreateResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    read_only: bool
+    configuration: str
+    update_stamp: int
+    base: PlaneListResultPlanesItem
+    plane: PlaneListResultPlanesItem
+    signed_offset_mm: float
+    constraints: List[int]
+    references_verified: Literal[True]
+    rebuilt: Literal[True]
+    second: PlaneListResultPlanesItem
+    partial_feature_id: str
+
+
+class PlaneSetOffsetParameters(TypedDict):
+    feature_id: str
+    base_id: str
+    expected_offset_mm: float
+    signed_offset_mm: float
+
+
+class _PlaneSetOffsetResultRequired(TypedDict):
+    ok: bool
+    action: Literal['plane.set-offset']
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[PlaneListResultCleanupErrorsItem]
+
+
+class PlaneSetOffsetResult(_PlaneSetOffsetResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    read_only: bool
+    configuration: str
+    update_stamp: int
+    base: PlaneListResultPlanesItem
+    plane: PlaneListResultPlanesItem
+    signed_offset_mm: float
+    constraints: List[int]
+    references_verified: Literal[True]
+    rebuilt: Literal[True]
+    previous_offset_mm: float
+
+
 class EntitySurfacePageParameters(TypedDict, total=False):
     small_face_mm2: float
     page_size: int

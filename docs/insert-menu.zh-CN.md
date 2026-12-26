@@ -38,7 +38,7 @@
 
 [V21 增量投影视图](design/projected-view-v21.md)属于工程图操作，SDK 创建与重开已观察，动态关联待验证；不在本零件菜单统计范围，且不得以便携测试通过增加以上计数。
 
-- [`plane.offset`](design/reference-planes-p7.md) 仅创建 Top 沿 +Y 偏置 30 mm 的基准面。
+- [`plane.offset`](design/reference-planes-p7.md) 仅创建 Top 沿 +Y 偏置 30 mm 的基准面。开发版另有[有符号偏置与中面](verification/datum-planes.md)，仍计同一菜单入口。
 
 - 实体凸台按表中顺序对应 `feature.extrude`、`feature.revolve`、`feature.sweep`、`feature.loft`。参见[扫描与放样输入](design/native-sweep-loft.md)。切除对应 `feature.cut-extrude`、`feature.revolve-cut`、`feature.sweep-cut`。同名曲面操作另计。
 - [S14 扫描切除](design/tangent-sweep-cut.md)仅计固定母体、R3 圆和直线接相切四分之一圆弧。SDK 创建保存、独立只读重开已验证。
