@@ -155,15 +155,22 @@ class FileTransferClient:
         except Exception as exc:
             failure = TransferError(str(exc), transfer_id=transfer_id, session_id=self.session_id)
             failure._swcli_transport_phase = getattr(exc, "_swcli_transport_phase", None)
-        try:
-            self.rpc("download-end", {"transfer_id": transfer_id})
-        except Exception as exc:
-            if failure is None:
-                result["cleanup_error"] = str(exc)
-            else:
-                failure.add_note(str(exc)) if hasattr(failure, "add_note") else None
-        if failure:
-            raise failure
+            raise failure from exc
+        except BaseException as exc:
+            failure = exc
+            raise
+        finally:
+            try:
+                self.rpc("download-end", {"transfer_id": transfer_id})
+            except BaseException as exc:
+                if failure is not None:
+                    failure.cleanup_error = str(exc)
+                    if hasattr(failure, "add_note"):
+                        failure.add_note(f"download-end: {exc}")
+                elif isinstance(exc, Exception):
+                    result["cleanup_error"] = str(exc)
+                else:
+                    raise
         return result
 
     @staticmethod

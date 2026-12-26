@@ -122,6 +122,43 @@ class StoreTests(unittest.TestCase):
         return self.call("upload-chunk", {"transfer_id": transfer["transfer_id"], "offset": offset,
             "data": base64.b64encode(data).decode()}, **kwargs)
 
+    def test_download_interruption_releases_each_handle_and_preserves_cancellation(self):
+        (self.path / "source").write_bytes(b"abc")
+        client = FileTransferClient(self.path, session_id="file-tests")
+        client.rpc = Mock(side_effect=self.call)
+        for _ in range(8):
+            stopped = KeyboardInterrupt("cancel")
+            with self.assertRaises(KeyboardInterrupt) as caught:
+                client.download("source", "dest", progress=Mock(side_effect=stopped))
+            self.assertIs(caught.exception, stopped)
+            self.assertEqual(list(self.path.iterdir()), [self.path / "source"])
+            self.assertFalse(any("resource" in r for r in self.store.transfers.values()))
+        self.assertTrue(client.download("source", "dest")["success"])
+        self.assertEqual((self.path / "dest").read_bytes(), b"abc")
+        self.assertEqual(sum(c.args[0] == "download-end" for c in client.rpc.call_args_list), 9)
+
+    def test_download_end_failure_does_not_replace_callback_failure_or_delivery(self):
+        (self.path / "source").write_bytes(b"abc")
+        client = FileTransferClient(self.path, session_id="file-tests")
+
+        def rpc(name, params, **kwargs):
+            value = self.call(name, params, **kwargs)
+            if name == "download-end":
+                raise OSError("end ack lost")
+            return value
+
+        client.rpc = rpc
+        for stopped in (KeyboardInterrupt(), ValueError("callback")):
+            expected = KeyboardInterrupt if isinstance(stopped, KeyboardInterrupt) else TransferError
+            with self.assertRaises(expected) as caught:
+                client.download("source", "dest", progress=Mock(side_effect=stopped))
+            error = caught.exception
+            self.assertIs(error if expected is KeyboardInterrupt else error.__cause__, stopped)
+            self.assertEqual(error.cleanup_error, "end ack lost")
+        delivered = client.download("source", "dest")
+        self.assertTrue(delivered["success"])
+        self.assertEqual(delivered["cleanup_error"], "end ack lost")
+
     def test_chunk_replay_commit_and_lost_commit_ack_are_idempotent(self):
         handle = self.begin(request_id="once")
         self.assertEqual(self.begin(request_id="once"), handle)
