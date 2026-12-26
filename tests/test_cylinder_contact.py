@@ -75,6 +75,77 @@ class CylinderContactTests(unittest.TestCase):
         self.assertFalse({"samples", "gaps", "first_hit_index", "peak_index", "hit_runs",
                           "min_gap_index"} & refusal.keys())
 
+    def test_diagnostic_never_promotes_a_contradiction_to_a_sample(self):
+        f, client = host.MotionHostTests(), api.ScanApiTests()
+        for fixture in (f, client):
+            self.addCleanup(fixture.doCleanups)
+            fixture.setUp()
+        client.params.update(angles_deg=[180], rotation_axis=[1, 0, 0], pivot_mm=[0, 4, 15],
+                             transition_divisions=1, measure_gap=True)
+        gaps = {}
+        kernel, doc = Mock(), Mock()
+
+        def measure(app, document, part, angles, **options):
+            return motion._sample(app, kernel, f.census, motion.volume._mass(f.source, False),
+                                  f.pair, angles[0], pivot_mm=options["pivot_mm"], gaps=gaps,
+                                  document=doc)
+
+        client.host.side_effect = measure
+
+        def closest(first, second, a, b):
+            self.assertIs(first, f.copies[-2])
+            self.assertIs(second, f.copies[-1])
+            a.value = b.value = (0., .004, 0.)
+            if mode == "separated":
+                a.value, b.value = (0., .004, 0.), (0., .006, 0.)
+                return .002
+            if mode == "missing":
+                b.value = None
+            if mode == "drift":
+                first.point[0] += 1.
+            if mode == "error":
+                raise RuntimeError("native failure")
+            if mode == "crossing":
+                a.value = b.value = (math.sqrt(12.)/1000, .002, .002)
+            return 0.
+
+        doc.ClosestDistance.side_effect = closest
+        for mode, expected in (
+                ("tangent", "verified, distance_mm=0.0, points_mm=[[0.0, 4.0, 0.0], [0.0, 4.0, 0.0]]"),
+                ("separated", "unknown, stage=nonzero_distance, distance_mm=2.0"),
+                ("missing", "unknown, stage=ClosestDistance"),
+                ("error", "unknown, stage=ClosestDistance"),
+                ("drift", "unknown, stage=operands_after"),
+                ("crossing", "unknown, stage=witness_geometry")):
+            pivots = {"crossing": [0, 2, 17], "separated": [0, 5, 15]}
+            client.params["pivot_mm"] = pivots.get(mode, [0, 4, 15])
+            kernel.CheckInterferenceBetweenTwoBodies.return_value = True
+            doc.reset_mock()
+            kernel.reset_mock()
+            with self.subTest(mode=mode), \
+                 patch.object(motion.volume, "_transform", side_effect=lambda app, params: params), \
+                 patch.object(motion.volume, "_outputs", side_effect=lambda: [Mock(value=()) for _ in range(3)]):
+                refusal = client.run_scan()
+                self.assertIs(refusal["ok"], False)
+                self.assertEqual(refusal["error"]["type"], "ValueError")
+                self.assertIn("hit=True, faces=(0, 0), bodies=0; overlap=unknown, contact_witness=" + expected,
+                              refusal["error"]["message"])
+                self.assertTrue(refusal["error"]["message"].endswith("(travel_deg=180, driver_deg=180.0)"))
+                self.assertFalse({"samples", "gaps", "min_gap_index", "first_hit_index"} & refusal.keys())
+                kernel.CheckInterferenceBetweenTwoBodies.assert_called_once()
+                doc.ClosestDistance.assert_called_once()
+                self.assertEqual(gaps, {})
+
+    def test_other_inconsistent_outputs_do_not_trigger_diagnostic(self):
+        kernel, diagnostic = Mock(), Mock()
+        for flag, faces, bodies in ((True, (object(),), ()), (False, (), (object(),)), (1, (), ())):
+            kernel.CheckInterferenceBetweenTwoBodies.return_value = flag
+            outputs = [Mock(value=v) for v in (faces, (), bodies)]
+            with patch.object(motion.volume, "_outputs", return_value=outputs), \
+                 self.assertRaisesRegex(ValueError, "inconsistent interference response"):
+                motion.volume._intersections(kernel, None, None, diagnose_empty_hit=diagnostic)
+            diagnostic.assert_not_called()
+
     def test_coincident_bodies_and_missing_witnesses_rejected(self):
         for point in ([4., 0., 0.], [0., 0., 5.], [4., 0., 5.]):
             with self.assertRaisesRegex(ValueError, "common supporting plane"):

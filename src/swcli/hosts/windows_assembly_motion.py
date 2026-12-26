@@ -9,7 +9,7 @@ from ..assembly_motion_contract import (
     valid_translation, valid_translations, validate_schedule,
 )
 from ..gear_motion import gear_motion
-from ..cylinder_gap import check_gap, follower_transform, sample_transforms, unplace
+from ..cylinder_gap import TOL_MM, check_gap, follower_transform, sample_transforms, unplace
 from . import windows_assembly_pose as pose
 from . import windows_volume_diff as volume
 from . import windows_motion_peer
@@ -80,6 +80,30 @@ def _gap(document, fixed, moving, angle, overlap):
     return dict(angle_deg=angle, gap_mm=distance*1000, points_mm=points)
 
 
+def _contact_diagnostic(verify, measure, validate):
+    """An independent witness can explain a kernel contradiction, never resolve it."""
+    stage, evidence = "operands_before", ""
+    try:
+        verify()
+        stage = "ClosestDistance"
+        row = measure()
+        distance, points = row["gap_mm"], row["points_mm"]
+        evidence = f", distance_mm={distance}, points_mm={points}"
+        stage = "operands_after"
+        verify()
+        stage = "witness_geometry"
+        validate(row)
+        # check_gap also accepts separated cylinders. A contact witness must
+        # specifically pass its common-support branch and report zero distance.
+        if distance <= TOL_MM and math.dist(*points) <= TOL_MM:
+            return "; overlap=unknown, contact_witness=verified" + evidence
+        stage = "nonzero_distance"
+    except Exception as exc:
+        # Preserve the original interference failure even for COM exceptions.
+        stage += f", error={type(exc).__name__}"
+    return f"; overlap=unknown, contact_witness=unknown, stage={stage}" + evidence
+
+
 def _rotate(app, body, initial, params):
     rotation = volume._transform(app, params)
     body._FlagAsMethod("ApplyTransform")
@@ -114,8 +138,21 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
     if secondary:
         _rotate(app, fixed, anchor, secondary)
     _rotate(app, moving, initial, params)
+
+    def verify_operands():
+        volume._verify(volume._mass(fixed, True), anchor, secondary)
+        volume._verify(volume._mass(moving, True), initial, params)
+
+    def validate_gap(row, overlap=False):
+        check_gap(row, overlap, follower=follower, poses=[c.facts["pose"] for c in pair],
+                  rotation_axis=rotation_axis, pivot_mm=pivot_mm, phase_deg=phase_deg)
+
     try:
-        if interference is None:
+        if gaps is not None and document is not None and interference is None:
+            pieces = volume._intersections(
+                modeler, fixed, moving, diagnose_empty_hit=lambda: _contact_diagnostic(
+                    verify_operands, lambda: _gap(document, fixed, moving, angle, False), validate_gap))
+        elif interference is None:
             pieces = volume._intersections(modeler, fixed, moving)
         else:
             details = {}
@@ -138,11 +175,9 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
             bindings=witness_bindings)
     if gaps is not None:
         row = _gap(document, fixed, moving, angle, bool(pieces))
-        check_gap(row, bool(pieces), follower=follower, poses=[c.facts["pose"] for c in pair],
-                  rotation_axis=rotation_axis, pivot_mm=pivot_mm, phase_deg=phase_deg)
+        validate_gap(row, bool(pieces))
         gaps[angle] = row
-    volume._verify(volume._mass(fixed, True), anchor, secondary)
-    volume._verify(volume._mass(moving, True), initial, params)
+    verify_operands()
     return [piece["volume_mm3"] for piece in pieces]
 
 

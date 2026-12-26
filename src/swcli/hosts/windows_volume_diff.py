@@ -71,7 +71,8 @@ def _outputs():
     return [VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None) for _ in range(3)]
 
 
-def _intersections(modeler, a, b, *, details=None, observe_face=None, check_piece=None):
+def _intersections(modeler, a, b, *, details=None, observe_face=None, check_piece=None,
+                   diagnose_empty_hit=None):
     out = _outputs()
     hit = native_call("volume-diff", "CheckInterferenceBetweenTwoBodies",
                       lambda: modeler.CheckInterferenceBetweenTwoBodies(a, b, False, *out))
@@ -79,7 +80,10 @@ def _intersections(modeler, a, b, *, details=None, observe_face=None, check_piec
     if hit is not bool(pieces) or (not hit and any(_sequence(v.value, "interfering faces") for v in out[:2])):
         counts = tuple(len(_sequence(v.value, "interfering faces")) for v in out[:2])
         flag = str(hit) if type(hit) is bool else type(hit).__name__
-        raise ValueError(f"inconsistent interference response: hit={flag}, faces={counts}, bodies={len(pieces)}")
+        message = f"inconsistent interference response: hit={flag}, faces={counts}, bodies={len(pieces)}"
+        if hit is True and not pieces and counts == (0, 0) and diagnose_empty_hit is not None:
+            message += diagnose_empty_hit()
+        raise ValueError(message)
     if len(pieces) > 256:
         raise ValueError("too many intersections")
     masses = []
