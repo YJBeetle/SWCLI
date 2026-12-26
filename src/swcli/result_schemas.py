@@ -2,7 +2,7 @@
 
 from . import cylinder_chamfer, flange_chamfer, hub_chamfer
 from . import line_constraints, line_length, perpendicular_lines
-from . import circle_position, simple_hole, fillet_radius_contract, cut_end
+from . import circle_position, simple_hole, fillet_edges, fillet_radius_contract, cut_end
 from . import sweep_cut, parametric_edits
 from .feature_errors import FEATURE_ERROR_NAMES
 from copy import deepcopy
@@ -1657,6 +1657,7 @@ _RESULT_FIELDS["feature.set-chamfer-width"] = (
 )
 for _cut_end_action in cut_end.OPERATIONS:
     _RESULT_FIELDS[_cut_end_action] = cut_end.result_fields(_cut_end_action)
+_RESULT_FIELDS[fillet_edges.OP] = (fillet_edges.RESULT, fillet_edges.REQUIRED)
 _RESULT_FIELDS[fillet_radius_contract.OPERATION] = (
     fillet_radius_contract.RESULT_FIELDS, fillet_radius_contract.SUCCESS_REQUIRED,
 )
@@ -2815,6 +2816,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
     if name in cut_end.OPERATIONS:
         schema["required"].extend(("mutation", "cleanup_errors"))
         schema["else"]["not"] = {"required": ["references"]}
+    if name == fillet_edges.OP:
+        schema["required"].extend(["requested", "mutation", "cleanup_errors", "rollback_restored", "native_acceptance"])
     if name == fillet_radius_contract.OPERATION:
         fillet_radius_contract.refine_result_schema(schema)
 
@@ -4933,6 +4936,11 @@ def validate_operation_result(name: str, result: Any) -> None:
     if name in cut_end.OPERATIONS:
         try:
             cut_end.validate_result(name, result)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
+    if name == fillet_edges.OP:
+        try:
+            fillet_edges.validate_result(result)
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
             raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name == fillet_radius_contract.OPERATION:

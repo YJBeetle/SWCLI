@@ -10,7 +10,7 @@ from math import isfinite
 from re import fullmatch, search
 from typing import Any, Dict, Optional
 
-from . import circle_position, simple_hole, fillet_radius_contract, cut_end
+from . import circle_position, simple_hole, fillet_edges, fillet_radius_contract, cut_end
 from . import sweep_cut
 from . import drawing_table_instances as instance
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
@@ -838,6 +838,11 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         document_id="required", expected_update_stamp="required", lease_id="required",
         temporary_activation=True,
         description="Resize the supported single-edge 2 mm chamfer to 3 mm on native Windows SOLIDWORKS 33.5.0.",
+    ),
+    fillet_edges.OP: _operation(
+        fillet_edges.OP, fillet_edges.FIELDS, required=("mode",), parameter_conditions=fillet_edges.CONDITIONS,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description=fillet_edges.DESCRIPTION,
     ),
     fillet_radius_contract.OPERATION: _operation(
         fillet_radius_contract.OPERATION,
@@ -1873,6 +1878,8 @@ def validate_operation_request(
         for field in ("sketch_id", "profile_id"):
             if not isinstance(parameters[field], str) or not fullmatch(properties[field]["pattern"], parameters[field]):
                 raise ValueError(f"invalid profile extrusion {field}")
+    if operation == fillet_edges.OP:
+        fillet_edges.validate(parameters)
     if operation == "feature.fillet" and "second_entity_id" in parameters:
         if (parameters.get("include_references") is not True
                 or parameters["second_entity_id"] == parameters["entity_id"]):
@@ -1895,7 +1902,7 @@ def validate_operation_request(
                 linear_pattern_edit.decode_references(parameters["references"])
     if (operation == "feature.fillet" and parameters.get("include_references")) or operation in (
         *cut_end.OPERATIONS, *parametric_edits.OPERATIONS, parametric_edits.PREVIEW, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
-        "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern", full_circle.OP, circle_count.OP,
+        "feature.chamfer", "feature.set-chamfer-width", fillet_edges.OP, fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern", full_circle.OP, circle_count.OP,
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.set-pitch",
         "sketch.dimension-pitch", "sketch.set-grid", "sketch.perpendicular-lines",

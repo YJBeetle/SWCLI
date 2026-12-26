@@ -1274,6 +1274,17 @@ def build_parser() -> argparse.ArgumentParser:
         add_document_selector(cut_end, require_id=True, require_stamp=True)
         add_lease_token(cut_end, required=True)
         cut_end.add_argument("--json", action="store_true", dest="as_json")
+    fillet_edges = feature_commands.add_parser("fillet-edges", help="create, inspect or edit uniform fillet edges")
+    fillet_edges.add_argument("mode", choices=("create", "inspect", "edit"))
+    fillet_edges.add_argument("--feature-id")
+    fillet_edges.add_argument("--expected", type=_feature_references, help="previous after object as JSON")
+    fillet_edges.add_argument("--add-edge", action="append", dest="add_entity_ids", help="live edge ID, repeatable")
+    fillet_edges.add_argument("--remove-reference", action="append", dest="remove_references", help="original edge token")
+    fillet_edges.add_argument("--radius-mm", type=float)
+    fillet_edges.add_argument("--tangent-propagation", action=argparse.BooleanOptionalAction)
+    add_document_selector(fillet_edges, require_id=True, require_stamp=True)
+    add_lease_token(fillet_edges, required=True)
+    fillet_edges.add_argument("--json", action="store_true", dest="as_json")
     fillet_radius_parser = feature_commands.add_parser(
         "set-fillet-radius", help="edit a generated single-edge fillet to 0.1–0.3, 1.5, 2.5 or 3 mm"
     )
@@ -2546,6 +2557,10 @@ def _typed_operation(
             parameters.update(expected_offset_mm=args.expected_offset_mm, references=args.references)
         return ("feature." + args.feature_command, parameters, args.as_json,
                 args.document_id, args.expected_update_stamp, args.lease_id)
+    if args.command == "feature" and args.feature_command == "fillet-edges":
+        from .fillet_edges import FIELDS, OP
+        parameters = {key: getattr(args, key) for key in FIELDS if getattr(args, key) is not None}
+        return OP, parameters, args.as_json, args.document_id, args.expected_update_stamp, args.lease_id
     if args.command == "feature" and args.feature_command == "set-fillet-radius":
         parameters = {"feature_id": args.feature_id, "radius_mm": args.radius_mm}
         if args.expected_radius_mm is not None:
@@ -3451,6 +3466,10 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
             print("Snapshot ID (private, single use):", payload["snapshot_id"])
         else:
             print("Moved in memory. Verify the result before saving.")
+    if payload["ok"] and payload["action"] == "feature.fillet-edges":
+        print("Fillet ID:", payload["feature_id"], "update stamp:", payload["document"]["update_stamp"])
+        print("Definition for --expected:", json.dumps(payload["after"], separators=(",", ":"), sort_keys=True))
+        print("Refresh edge IDs before further changes.")
     if payload["ok"] and payload["action"] in ("feature.set-cut-end", "feature.verify-cut-end"):
         print("Update stamp:", payload["document"]["update_stamp"])
         print("Offset (mm):", payload["offset_mm"])
