@@ -44,7 +44,10 @@ from .document_display_options import DISPLAY_FIELDS
 from .document_drafting_standard import NAMED_DRAFTING_STANDARDS
 from .document_preferences_schemas import validate_document_preference_request
 from .document_tables import HOLE_TABLE_FIELDS, TABLE_FIELDS
-from .daemon.client import DEFAULT_ENDPOINT, call_daemon, validate_selectors
+from .daemon.client import (
+    DEFAULT_ENDPOINT, InvalidActionReply, call_checked_daemon as call_daemon,
+    check_action_status, validate_selectors,
+)
 from .daemon.main import (
     configure_parser as configure_daemon_parser,
     is_local_daemon_unreachable_error,
@@ -1995,6 +1998,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 expected_update_stamp=expected_update_stamp,
                 lease_id=lease_id,
             )
+        except InvalidActionReply as exc:
+            payload = _invalid_reply(operation, request_id, exc)
         except Exception as exc:
             error_type = type(exc).__name__
             error_message = str(exc)
@@ -2437,21 +2442,26 @@ def _capabilities_mismatch(payload: Any, *, include_schemas: bool = True) -> Opt
     return None
 
 
+def _invalid_reply(operation, request_id, exc):
+    return dict(ok=False, action=operation, request_id=request_id, outcome_unknown=True,
+                error=dict(type="ProtocolError", message=str(exc)), **exc.details)
+
+
 def _typed_payload(operation: str, response: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        check_action_status(operation, response)
+    except InvalidActionReply as exc:
+        return _invalid_reply(operation, response.get("request_id"), exc)
     result = response.get("result")
-    if isinstance(result, dict):
+    if isinstance(result, dict) and type(result.get("ok")) is bool:
         payload = dict(result)
+        payload.setdefault("action", operation)
     else:
-        payload = {
-            "ok": False,
-            "action": operation,
-            "error": {
-                "type": (response.get("error") or {}).get("code", "DaemonError"),
-                "message": (response.get("error") or {}).get(
-                    "message", "daemon request failed"
-                ),
-            },
-        }
+        payload = {"ok": False, "action": operation}
+    if not payload["ok"] and not payload.get("error"):
+        error = response.get("error") or {}
+        payload["error"] = dict(type=error.get("code", "DaemonError"),
+                                message=error.get("message", "daemon request failed"))
     if response.get("request_id"):
         payload["request_id"] = response["request_id"]
     if response.get("replayed") is True:

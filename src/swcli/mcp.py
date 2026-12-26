@@ -15,7 +15,10 @@ from jsonschema import Draft202012Validator
 
 from . import __version__, reference_planes
 from .reply_contracts import CONTRACTS
-from .daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint, validate_selectors
+from .daemon.client import (
+    DEFAULT_ENDPOINT, InvalidActionReply, call_checked_daemon as call_daemon,
+    check_action_status, parse_endpoint, validate_selectors,
+)
 from .daemon.timeouts import validate_timeout
 from .daemon_manager import DaemonManager
 from .protocol import load_schema
@@ -187,8 +190,20 @@ class DaemonBridge:
                         session_id=arguments.get("session_id", self.session_id)))
                 else:
                     self.response_validator.validate(result)
+                if name == "execute" and not operation.startswith(("daemon.", "workspace.")):
+                    check_action_status(operation, result)
+                    # Legacy protocol success may carry a native refusal.
+                    native = result.get("result")
+                    if result["success"] and isinstance(native, dict) and native.get("ok") is False:
+                        refusal = native.get("error") or {}
+                        result = dict(result, success=False, error=dict(
+                            code=refusal.get("type", "OperationFailed"),
+                            message=refusal.get("message", "operation failed")))
             result.setdefault("request_id", request_id)
             return result
+        except InvalidActionReply as exc:
+            return dict(success=False, request_id=request_id, outcome_unknown=True,
+                        error=dict(code="ProtocolError", message=str(exc)), **exc.details)
         except Exception as exc:
             from .file_transfer import TransferError
             details = ({"transfer_id": exc.transfer_id, "session_id": exc.session_id} if isinstance(exc, TransferError) else {})
