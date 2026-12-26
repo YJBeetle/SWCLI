@@ -294,8 +294,13 @@ def _scan_member(native, name):
 
     iid, member, result_type = _SCAN_METHODS[name]
     raw = getattr(native, "_oleobj_", native)
-    queried = native_call("assembly-targets", "QueryInterface." + name,
-                          lambda: raw.QueryInterface(IID(iid), pythoncom.IID_IDispatch))
+    if iid == IFACE2_IID:
+        actual = native_call("assembly-targets", "GetIDsOfNames." + name, lambda: raw.GetIDsOfNames(name))
+        require(type(actual) is int and actual == member, "unexpected face method")
+        queried = raw
+    else:
+        queried = native_call("assembly-targets", "QueryInterface." + name,
+                              lambda: raw.QueryInterface(IID(iid), pythoncom.IID_IDispatch))
     return native_call("read", name, lambda: queried.InvokeTypes(member, 0, 1, (result_type, 0), ()))
 
 

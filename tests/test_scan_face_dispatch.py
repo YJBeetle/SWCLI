@@ -32,7 +32,9 @@ class ScanFaceDispatchTests(TestCase):
 
     def receiver(self, wrapped):
         queried = SimpleNamespace(InvokeTypes=mock.Mock(spec=[]))
-        raw = SimpleNamespace(QueryInterface=mock.Mock(spec=[], return_value=queried))
+        raw = SimpleNamespace(QueryInterface=mock.Mock(spec=[], return_value=queried),
+                              GetIDsOfNames=mock.Mock(spec=[], side_effect=lambda name: METHODS[name][1]),
+                              InvokeTypes=mock.Mock(spec=[]))
         native = SimpleNamespace(_oleobj_=raw) if wrapped else raw
         # A retry through dynamic dispatch could hide the first COM failure.
         for obj in ((native, raw, queried) if wrapped else (raw, queried)):
@@ -48,34 +50,51 @@ class ScanFaceDispatchTests(TestCase):
                 with self.subTest(wrapped=wrapped, method=name):
                     native, raw, queried = self.receiver(wrapped)
                     result = (object(), object()) if name == "GetFaces" else object()
-                    queried.InvokeTypes.return_value = result
+                    receiver = raw if iid == FACE else queried
+                    receiver.InvokeTypes.return_value = result
                     self.iid.reset_mock()
                     self.assertIs(targets._scan_member(native, name), result)
-                    self.iid.assert_called_once_with(iid)
-                    raw.QueryInterface.assert_called_once_with(("IID", iid), self.dispatch)
-                    queried.InvokeTypes.assert_called_once_with(dispid, 0, 1, (vt, 0), ())
+                    if iid == FACE:
+                        raw.GetIDsOfNames.assert_called_once_with(name)
+                        raw.QueryInterface.assert_not_called()
+                        queried.InvokeTypes.assert_not_called()
+                    else:
+                        raw.GetIDsOfNames.assert_not_called()
+                        self.iid.assert_called_once_with(iid)
+                        raw.QueryInterface.assert_called_once_with(("IID", iid), self.dispatch)
+                    receiver.InvokeTypes.assert_called_once_with(dispid, 0, 1, (vt, 0), ())
 
     def test_null_chain_end_is_returned_unchanged(self):
-        native, _, queried = self.receiver(False)
+        native, queried, _ = self.receiver(False)
         queried.InvokeTypes.return_value = None
         self.assertIsNone(targets._scan_member(native, "GetNextFace"))
         queried.InvokeTypes.assert_called_once_with(2, 0, 1, (9, 0), ())
 
+    def test_reject_wrong_face_member_before_invoking(self):
+        for value in (True, 32., 2, None):
+            native, raw, _ = self.receiver(False)
+            raw.GetIDsOfNames.side_effect = None
+            raw.GetIDsOfNames.return_value = value
+            with self.assertRaises(targets.AssemblyTargetObservationError):
+                targets._scan_member(native, "GetBody")
+            raw.InvokeTypes.assert_not_called()
+            raw.QueryInterface.assert_not_called()
+
     def test_first_dispatch_failure_propagates_without_retry(self):
         for wrapped in (False, True):
-            for stage in ("QueryInterface", "InvokeTypes"):
+            for stage in ("QueryInterface", "GetIDsOfNames", "InvokeTypes"):
                 with self.subTest(wrapped=wrapped, stage=stage):
                     native, raw, queried = self.receiver(wrapped)
                     failure = RuntimeError(stage)
-                    if stage == "QueryInterface":
-                        raw.QueryInterface.side_effect = failure
-                    else:
-                        queried.InvokeTypes.side_effect = failure
+                    method = "GetFaces" if stage == "QueryInterface" else "GetBody"
+                    getattr(raw, stage).side_effect = failure
                     with self.assertRaises(RuntimeError) as caught:
-                        targets._scan_member(native, "GetBody")
+                        targets._scan_member(native, method)
                     self.assertIs(caught.exception, failure)
-                    raw.QueryInterface.assert_called_once_with(("IID", FACE), self.dispatch)
-                    self.assertEqual(queried.InvokeTypes.call_count, int(stage == "InvokeTypes"))
+                    self.assertEqual(raw.QueryInterface.call_count, int(method == "GetFaces"))
+                    self.assertEqual(raw.GetIDsOfNames.call_count, int(method == "GetBody"))
+                    self.assertEqual(raw.InvokeTypes.call_count, int(stage == "InvokeTypes"))
+                    queried.InvokeTypes.assert_not_called()
 
     def test_unknown_member_rejected_before_query_or_dynamic_lookup(self):
         native, raw, queried = self.receiver(True)
