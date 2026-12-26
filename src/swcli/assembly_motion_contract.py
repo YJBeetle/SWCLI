@@ -347,7 +347,7 @@ def validate_result(result):
     if not result["ok"]:
         if "peer_placement" in result or any(result.keys() & group.keys() for group in (
                 SOLID_OPTIONS, DRIVER_ANGLES, SOLID_VOLUMES, FIELDS, OPTIONS, GAP_FIELDS,
-                PLACEMENTS, COUPLED, ADAPTIVE_RESULT)):
+                PLACEMENTS, COUPLED, ADAPTIVE_RESULT, DISTANCE_RESULT)):
             raise ValueError("failed scan must not report samples or conclusions")
         return
     doc = result["document"]

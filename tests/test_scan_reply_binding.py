@@ -77,3 +77,29 @@ class CylinderReplyTests(unittest.TestCase):
         shifted = self.f.run_scan()
         del self.f.params["phase_deg"]
         self.check_entries(shifted, False)
+
+
+class FailedSolidReplyTests(unittest.TestCase):
+    def test_failure_must_not_supply_distances(self):
+        from swcli.result_schemas import OperationResultInvalid, validate_operation_result
+        from test_solid_translation_api import SolidTranslationApiTests, OP as solids
+
+        f = SolidTranslationApiTests()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        f.host.side_effect = ValueError("native translation measure failed")
+        failure = f.fixture.run_scan()
+        self.assertFalse(failure["ok"])
+        self.assertEqual(failure["error"]["message"], "native translation measure failed")
+        row = dict(angle_deg=0., state="positive_witness", distance_mm=1., points_mm=[[0., 0., 0.], [1., 0., 0.]])
+        forged = dict(failure, distance_observations=[row])
+        with self.assertRaisesRegex(OperationResultInvalid, "failed scan"):
+            validate_operation_result(solids, forged)
+        response = f.envelope(forged)
+        with patch("swcli.cli.call_daemon", return_value=response), redirect_stdout(StringIO()) as output:
+            self.assertEqual(cli.main(f.cli_args(f.params)), 1)
+            self.assertTrue(json.loads(output.getvalue())["outcome_unknown"])
+        with patch("swcli.sdk.client.call_daemon", return_value=response), self.assertRaises(ProtocolError):
+            f.client.assembly.scan_solids(**f.params, **f.context, request_id="scan")
+        with patch("swcli.mcp.call_daemon", return_value=response):
+            self.assertTrue(f.bridge.call("execute", f.args(f.params))["outcome_unknown"])
