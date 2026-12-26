@@ -591,6 +591,71 @@ class LoftEditTests(MultibodyFixture):
         remove.assert_called_once()
         self.doc.ForceRebuild3.assert_not_called()
 
+    def test_active_sketch_after_access_releases_without_setting(self):
+        def access(doc, component):
+            acquired = self.access(doc, component)
+            doc.SketchManager.ActiveSketch = self.other
+            return acquired
+        self.data.AccessSelections.side_effect = access
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("active sketch", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["selection_history"][-1]["active_sketch"])
+        self.assertFalse(result["loft_edit"]["setter_attempted"])
+        self.assertIs(self.doc.SketchManager.ActiveSketch, self.other)
+        self.cut.ModifyDefinition.assert_not_called()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_active_sketch_after_setter_prevents_commit(self):
+        stage = native._stage
+        def changed(*args):
+            stage(*args)
+            self.doc.SketchManager.ActiveSketch = self.other
+        with patch.object(native, "_stage", side_effect=changed):
+            result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["loft_edit"]["setter_attempted"])
+        self.assertFalse(result["loft_edit"]["commit_attempted"])
+        self.assertEqual(result["loft_edit"]["selection_history"][-1]["phase"], "after-setter")
+        self.cut.ModifyDefinition.assert_not_called()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_active_sketch_between_scope_setters_stops_next_put(self):
+        self.disabled_single()
+        call = native.call
+        puts = []
+        def changed(name, fn):
+            value = call(name, fn)
+            if name.startswith("put."):
+                puts.append(name)
+                self.doc.SketchManager.ActiveSketch = self.other
+            return value
+        with patch.object(native, "call", side_effect=changed):
+            result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertEqual(puts, ["put.FeatureScope"])
+        self.cut.ModifyDefinition.assert_not_called()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_internal_rollback_selection_allowed_but_active_sketch_receipt_rejected(self):
+        def access(doc, component):
+            if self.data.AccessSelections.call_count == 1:
+                self.doc.SelectionManager.GetSelectedObjectCount2 = lambda mark: 2
+            return self.access(doc, component)
+        def commit(data, doc, part):
+            self.doc.SelectionManager.GetSelectedObjectCount2 = lambda mark: 0
+            return self.commit(data, doc, part)
+        self.data.AccessSelections.side_effect = access
+        self.cut.ModifyDefinition.side_effect = commit
+        result = self.run_edit()
+        self.assertTrue(result["ok"], result)
+        for i in (1, 2):
+            bad = deepcopy(result)
+            self.assertEqual(bad["loft_edit"]["selection_history"][i]["count"], 2)
+            bad["loft_edit"]["selection_history"][i]["active_sketch"] = True
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+
     def test_preexisting_selection_still_prevents_access(self):
         self.doc.SelectionManager.GetSelectedObjectCount2 = lambda mark: 1
         result = self.run_edit()
