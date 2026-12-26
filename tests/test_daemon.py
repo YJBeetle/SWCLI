@@ -1693,6 +1693,8 @@ class DaemonProtocolTests(unittest.TestCase):
                         RevisionNumber="33.5.0",
                         GetProcessID=lambda: 1234,
                         ActiveDoc=active,
+                        GetDocumentCount=lambda: int(active is not None),
+                        GetDocuments=lambda: (active,) if active is not None else None,
                         ExitApp=lambda: exit_app(),
                         CloseDoc=mock.Mock(),
                     )

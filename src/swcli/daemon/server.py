@@ -700,6 +700,17 @@ def _preserve_step_receipt(response, request, result, exc):
     return True
 
 
+def _host_documents_empty(app: Any) -> bool:
+    """A hidden document can remain open without an active window."""
+    if _com_value(app, "ActiveDoc") is not None:
+        return False
+    count = _com_value(app, "GetDocumentCount")
+    if type(count) is not int or count != 0:
+        return False
+    documents = _com_value(app, "GetDocuments")
+    return documents is None or (type(documents) in (tuple, list) and not documents)
+
+
 def _worker_main(
     request_queue: Any,
     response_queue: Any,
@@ -786,12 +797,12 @@ def _worker_main(
                 if request["operation"] == "__daemon.shutdown__":
                     # Only an owned host will exit with the worker. Shared
                     # user documents must neither block detaching nor be closed.
-                    if owned_by_daemon and _com_value(app, "ActiveDoc") is not None:
+                    if owned_by_daemon and not _host_documents_empty(app):
                         response_queue.put(
                             _error_response(
                                 request_id,
                                 "ActiveDocument",
-                                "refusing to stop swclid while a document is open",
+                                "refusing to stop swclid while documents may still be open",
                             )
                         )
                         continue
@@ -991,7 +1002,7 @@ def _worker_main(
         if app is not None:
             try:
                 if (owned_by_daemon and getattr(documents, "experiment_restore_failed", False) is not True
-                        and _com_value(app, "ActiveDoc") is None):
+                        and _host_documents_empty(app)):
                     _com_value(app, "ExitApp")
             except Exception:
                 pass
