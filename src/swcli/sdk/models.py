@@ -5778,6 +5778,48 @@ class FeatureFullCirclePatternResult(_FeatureFullCirclePatternResultRequired, to
     principal_axis: Literal['x', 'y']
 
 
+class _FeatureLifecycleParametersRequired(TypedDict):
+    feature_id: str
+    change: Literal['suppress', 'unsuppress', 'delete']
+    expected_name: str
+    expected_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet', 'CirPattern']
+
+
+class FeatureLifecycleParameters(_FeatureLifecycleParametersRequired, total=False):
+    confirm_delete: bool
+
+
+class FeatureLifecycleResultMutation(TypedDict):
+    attempted: bool
+    native_succeeded: bool
+    rebuilt: bool
+    may_have_changed: bool
+    ids_retired: bool
+
+
+class _FeatureLifecycleResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.lifecycle']
+    feature_id: str
+    change: Literal['suppress', 'unsuppress', 'delete']
+    expected_name: str
+    expected_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet', 'CirPattern']
+    mutation: FeatureLifecycleResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureLifecycleResult(_FeatureLifecycleResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    before_state: Literal['active', 'suppressed']
+    after_state: Literal['active', 'suppressed', 'deleted']
+    dependent_names: List[str]
+    parent_names: List[str]
+    confirm_delete: bool
+
+
 class _FeatureSetCircleCountParametersRequired(TypedDict):
     feature_id: str
     expected_instances: int

@@ -1359,6 +1359,16 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(pattern_parser)
     add_lease_token(pattern_parser)
     pattern_parser.add_argument("--json", action="store_true", dest="as_json")
+    from . import feature_lifecycle as lifecycle
+    leaf = feature_commands.add_parser("lifecycle", help=lifecycle.DESCRIPTION, description=lifecycle.DESCRIPTION)
+    leaf.add_argument("feature_id")
+    leaf.add_argument("--change", choices=lifecycle.ACTIONS, required=True)
+    leaf.add_argument("--expected-name", required=True)
+    leaf.add_argument("--expected-type", choices=lifecycle.TYPES, required=True)
+    leaf.add_argument("--confirm-delete", action="store_true")
+    add_document_selector(leaf, require_stamp=True, require_id=True)
+    add_lease_token(leaf, required=True)
+    leaf.add_argument("--json", action="store_true", dest="as_json")
     from .circle_count import DESCRIPTION as count_description
     change = feature_commands.add_parser("set-circle-count", help=count_description, description=count_description)
     change.add_argument("feature_id", help="registered full-circle pattern")
@@ -2662,6 +2672,11 @@ def _typed_operation(
              **({"include_references": True} if args.include_references else {})},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
+    if args.command == "feature" and args.feature_command == "lifecycle":
+        return ("feature.lifecycle", dict(feature_id=args.feature_id, change=args.change,
+                expected_name=args.expected_name, expected_type=args.expected_type,
+                **({"confirm_delete": True} if args.confirm_delete else {})),
+                args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "set-circle-count":
         return ("feature.set-circle-count", dict(feature_id=args.feature_id,
                 expected_instances=args.expected_instances, total_instances=args.total_instances,

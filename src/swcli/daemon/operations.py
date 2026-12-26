@@ -2044,6 +2044,12 @@ def feature_full_circle_pattern(context: OperationContext, values: Dict[str, Any
 
 
 @_register_handler
+def feature_lifecycle(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .feature_lifecycle import change
+    return change(context, values, _with_document)
+
+
+@_register_handler
 def feature_set_circle_count(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .circle_counts import set_count
     return set_count(context, values, _with_document)
