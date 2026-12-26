@@ -401,6 +401,10 @@ To scan from the current poses in a mated assembly or with clean writable
 documents, combine `--selected-pair-only` with `--snapshot-pose`. In SDK or MCP
 requests, set both `selected_pair_only` and `snapshot_pose` to true. Both flags
 are echoed on success. Keep the assembly active and all three documents clean and resolved.
+Keep one assembly configuration. A snapshot accepts up to 256 configurations
+per source part when its active name exactly matches the instance reference.
+Check each source with `assembly scan-preflight` before scanning. A
+`configuration_mismatch` blocks the scan without switching configurations.
 Snapshots allow up to 32 unmarked component or face selections. The scanner
 checks order, type, mark, object and owning instance without clearing or
 restoring selections. Other scan modes still require an empty selection. The scan moves temporary copies without

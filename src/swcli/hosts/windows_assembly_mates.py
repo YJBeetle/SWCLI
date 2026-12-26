@@ -267,7 +267,9 @@ def _component(component, *, snapshot_pose=False):
     fixed, virtual = read(component, "IsFixed"), read(component, "IsVirtual")
     require(suppression in (2, 3) and type(fixed) is bool and virtual is False,
             "resolved nonvirtual component required")
-    require(read(component, "ReferencedConfiguration") == state["configuration"], "component configuration differs")
+    referenced = text(read(component, "ReferencedConfiguration"), "referenced configuration")
+    require(referenced == state["configuration"],
+            f"component configuration differs (component={name}, referenced={referenced}, active={state['configuration']})")
     return Component(component, source, dict(name=name, state=state, pose=transform(component),
                                              suppression=suppression, fixed=fixed, path=path))
 

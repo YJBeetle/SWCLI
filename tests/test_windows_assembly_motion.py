@@ -246,6 +246,13 @@ class MotionHostTests(TestCase):
                 self.assertIsNotNone(error)
                 self.assertEqual(sample.call_count, 2)
 
+    def test_snapshot_rejects_configuration_drift_even_at_same_stamp(self):
+        for fault in ("configuration_id", "configuration_names"):
+            with self.subTest(fault=fault):
+                error, _, _, sample = self.solid_scan_at_limit(6, fault, snapshot=True)
+                self.assertIn("component source changed during census", str(error))
+                sample.assert_called_once()
+
     def solid_scan_at_limit(self, count, fault=None, *, snapshot=False):
         with TemporaryDirectory() as folder:
             assembly = SimpleNamespace(state={"update_stamp": 7})
@@ -281,6 +288,8 @@ class MotionHostTests(TestCase):
                 path = Path(folder) / f"source-{index}.SLDPRT"
                 path.write_bytes(b"part fixture")
                 state = dict(path=str(path), configuration="Default", update_stamp=12 + index)
+                if fault in ("configuration_id", "configuration_names"):
+                    state.update(configuration_id=1, configuration_names=("Default", "Short"))
                 body, mapped = self.body(False), self.body(False)
                 for solid in (body, mapped):
                     faces = [SimpleNamespace(GetBody=solid, token=object(), chain=False) for _ in range(count)]
@@ -348,6 +357,12 @@ class MotionHostTests(TestCase):
                  mock.patch.object(motion.pose, "_named_pair", return_value=self.pair), \
                  mock.patch.object(motion.pose, "_check_refs"), \
                  mock.patch.object(motion, "_sample", return_value=[]) as sample:
+                if fault in ("configuration_id", "configuration_names"):
+                    def drift(*args, **kwargs):
+                        replacement = 2 if fault == "configuration_id" else ("Default", "Long")
+                        documents[1].state = {**documents[1].state, fault: replacement}
+                        return []
+                    sample.side_effect = drift
                 error = None
                 try:
                     motion.scan_solids(app, assembly, documents[0], [0, 1], stamp=7, part_stamp=12,

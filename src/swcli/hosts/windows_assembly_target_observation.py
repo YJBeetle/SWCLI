@@ -111,9 +111,45 @@ def require_clean_readonly(document, *, configuration_reader=configuration):
     return state
 
 
+SNAPSHOT_CONFIG_LIMIT = 256
+
+
+def _snapshot_configuration(document, evidence):
+    count = integer(value(document, 'GetConfigurationCount'), 'configuration count')
+    if count == 1:
+        return configuration(document)
+    require(1 < count <= SNAPSHOT_CONFIG_LIMIT and integer(value(document, 'GetType'), 'document type') == 1,
+            f'pose snapshots support a single assembly configuration and 1 to {SNAPSHOT_CONFIG_LIMIT} part configurations')
+    names = sequence(value(document, 'GetConfigurationNames'), 'configuration names', count)
+    require(len(names) == count and len({text(n, 'configuration name').casefold() for n in names}) == count,
+            'part configuration inventory is incomplete or ambiguous')
+    manager = value(document, 'ConfigurationManager')
+    require(manager is not None, 'configuration manager unavailable')
+    active = value(manager, 'ActiveConfiguration')
+    require(active is not None, 'active configuration unavailable')
+    name = text(value(active, 'Name'), 'active configuration')
+    require(name in names, 'active configuration missing from part inventory')
+    identifier = integer(value(active, 'GetID'), 'active configuration ID')
+    # Resolve only the active name. Never switch configurations to satisfy an instance.
+    resolved = native_call('assembly-targets', 'GetConfigurationByName',
+                           lambda: document.GetConfigurationByName(name))
+    require(resolved is not None and value(resolved, 'Name') == name
+            and integer(value(resolved, 'GetID'), 'configuration ID') == identifier,
+            'active part configuration identity differs')
+    current = value(manager, 'ActiveConfiguration')
+    require(current is not None and value(current, 'Name') == name
+            and integer(value(current, 'GetID'), 'active configuration ID') == identifier
+            and integer(value(document, 'GetConfigurationCount'), 'configuration count') == count,
+            'part configuration changed during observation')
+    evidence.update(configuration_id=identifier, configuration_names=names)
+    return name
+
+
 def require_snapshot_document(document):
     """Snapshot only. No save, activation or rebuild to make the input eligible."""
-    state = document_state(document)
+    evidence = {}
+    state = document_state(document, configuration_reader=lambda doc: _snapshot_configuration(doc, evidence))
+    state.update(evidence)
     require(state['modified'] is False and state['view_only'] is False,
             'pose snapshot requires a clean non-view-only document')
     require(value(value(document, 'SketchManager'), 'ActiveSketch') is None, 'finish sketch editing first')
@@ -300,6 +336,10 @@ def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False):
     require(all(_same(app, value(face, 'GetBody'), body) for face in body_faces), 'component face/body membership differs')
     _confirm_face_chain(app, body, body_faces, 'component')
     pose = transform(component)
+    if snapshot_pose and 'configuration_id' in state:
+        require(value(component, 'ReferencedConfiguration') == state['configuration']
+                and require_snapshot_document(source) == state,
+                'part configuration changed during face enumeration')
     return dict(native=component, source=source, state=state, name=name, path=path, transform=pose, fixed=fixed, suppression=suppression,
                 source_body=bodies[0], source_faces=faces, body=body, body_faces=body_faces)
 
