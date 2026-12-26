@@ -400,8 +400,10 @@ as true or omit it. A successful response echoes the flag when requested.
 To scan from the current poses in a mated assembly or with clean writable
 documents, combine `--selected-pair-only` with `--snapshot-pose`. In SDK or MCP
 requests, set both `selected_pair_only` and `snapshot_pose` to true. Both flags
-are echoed on success. Keep the assembly active, selection empty and all three
-documents clean and resolved. The scan moves temporary copies without
+are echoed on success. Keep the assembly active and all three documents clean and resolved.
+Snapshots allow up to 32 unmarked component or face selections. The scanner
+checks order, type, mark, object and owning instance without clearing or
+restoring selections. Other scan modes still require an empty selection. The scan moves temporary copies without
 activating documents, rebuilding or solving mates. Sampled poses may violate
 the actual mate constraints.
 

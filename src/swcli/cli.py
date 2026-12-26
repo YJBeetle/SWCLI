@@ -1601,7 +1601,7 @@ def build_parser() -> argparse.ArgumentParser:
             scan.add_argument("--snapshot-pose", action="store_true", default=None,
                               help="with --selected-pair-only, scan temporary copies from current poses, "
                                    "allowing mates and clean writable documents without activating, "
-                                   "rebuilding or solving mates")
+                                   "rebuilding or solving mates. Preserves up to 32 unmarked component or face selections")
         scan.add_argument("--follower-axis", type=_scan_json, help="unit axis for the fixed copy in assembly coordinates")
         scan.add_argument("--follower-pivot-mm", type=_scan_json, help="point on follower axis in assembly mm")
         scan.add_argument("--follower-ratio", type=float, help="signed multiplier of input angle, e.g. -0.6666666666666666")

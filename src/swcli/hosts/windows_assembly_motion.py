@@ -10,6 +10,7 @@ from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
 from . import windows_volume_diff as volume
 from . import windows_motion_peer
+from .windows_motion_selection import SelectionGuard
 from . import windows_gear_gap
 from .native_trace import native_call
 from .windows import _com_value
@@ -159,7 +160,22 @@ def scan_cylinders(app, document, part, angles_deg, **options):
     return _scan(app, document, part, angles_deg, cylinders=True, **options)
 
 
-def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, transition_divisions=1,
+def _scan(app, document, part, angles_deg, **options):
+    guard = SelectionGuard(app) if options.get("snapshot_pose") is True else None
+    try:
+        return _scan_checked(app, document, part, angles_deg, selection_guard=guard, **options)
+    except Exception as first:
+        # Setup or the final topology check can fail before the last state().
+        if guard is not None and guard.original is not None:
+            try:
+                pose.require_active_assembly(app, document)
+                pose.mates._require_idle_edit(app, document, selection_guard=guard)
+            except Exception as check:
+                raise RuntimeError(f"{type(first).__name__}: {first} (selection recheck failed: {check})") from first
+        raise
+
+
+def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders, stamp, part_stamp, transition_divisions=1,
           rotation_axis=(1., 0., 0.), pivot_mm=(0., 2., 17.), phase_deg=0., measure_gap=False,
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
           gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None,
@@ -212,7 +228,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
 
     def state():
         pose.require_active_assembly(app, document)
-        pose.mates._require_idle_edit(app, document)
+        pose.mates._require_idle_edit(app, document, selection_guard=selection_guard)
         assembly, source = guard(document), guard(part)
         require(assembly["update_stamp"] == stamp and source["update_stamp"] == part_stamp,
                 "motion input changed")

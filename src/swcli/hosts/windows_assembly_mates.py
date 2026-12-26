@@ -279,7 +279,7 @@ def _catalog(document):
     return components
 
 
-def _require_idle_edit(app, document):
+def _require_idle_edit(app, document, *, selection_guard=None):
     require(same(app, read(document, "GetEditTarget"), document), "assembly is not its edit target")
     edit = read(document, "GetEditTargetComponent")
     require(edit is None or read(edit, "IsRoot") is True, "component editing is in progress")
@@ -287,13 +287,15 @@ def _require_idle_edit(app, document):
     require(selection is not None and extension is not None, "assembly edit state is unavailable")
     selected = integer(read(selection, "GetSelectedObjectCount2", -1), "selection count")
     rebuild = integer(read(extension, "NeedsRebuild2"), "needs rebuild")
-    if selected or rebuild:
+    if rebuild or (selected and selection_guard is None):
         problems = []
-        if selected:
+        if selected and selection_guard is None:
             problems.append("empty selection required")
         if rebuild:
             problems.append("fully rebuilt assembly required")
         require(False, ", ".join(problems) + f" (selection_count={selected}, needs_rebuild={rebuild})")
+    if selection_guard is not None:
+        selection_guard(selection, selected)
 
 
 @dataclass(frozen=True)

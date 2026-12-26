@@ -1663,6 +1663,7 @@ OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
                 "instances. Other instances are not analyzed. Only with selected_pair_only=true, "
                 "snapshot_pose=true permits mates and clean writable documents. It starts temporary "
                 "copies at the current poses without activating documents, rebuilding or solving mates. "
+                "Only snapshots accept up to 32 unmarked component or face selections, checked in order. "
                 "Rotate moving copy about assembly axis and pivot in mm, optionally couple fixed by "
                 "signed ratio or follower_schedule_deg (one absolute rotation per input angle, requires follower_axis "
                 "and follower_pivot_mm, excludes ratio, follower phase and refinement). moving_translation_mm shifts the moving copy after rotation by a constant XYZ "
