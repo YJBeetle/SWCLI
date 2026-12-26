@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 三截面双引导线 · 原生试验
+
+[双引导放样切除](verification/parametric-diagnostics.md#三截面双引导线原生试验)已在双实体样件中完成创建、保存及独立只读重开。两组截面交点、切除面采样、作用范围和未选实体均已复核。公开核验仍仅支持单线，下一步保留旧回执并为多线逐条返回名称、顺序和交点。
+
 ## 已有整周阵列改数 · 原生试验
 
 在两份已保存的圆盘副本上完成 [20→24、30→17](verification/full-circle.md) 原位编辑。独立重开后，编辑前的轴、种子和阵列引用均唯一对应当前对象，孔位和体积符合目标。公开接口尚未开放改数。
