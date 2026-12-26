@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from swcli.cli import main
-from swcli.sdk import BatchStep, Client
+from swcli.sdk import BatchStep, Client, ProtocolError
 from test_cli_batch import saved
 from test_cli_batch_native_gate import gate
 from test_sdk import envelope
@@ -42,7 +42,7 @@ def daemon(change=None):
                 value = params["value"]
                 reply = receipt(uid, params["name"], value, value, req["operation"], before=before,
                                 session_id=req["session_id"]).response.raw
-                reply["result"]["document"]["update_stamp"] = 10 + len(requests)
+                reply["result"]["document"].update(update_stamp=10 + len(requests), modified=True)
             if change:
                 change(len(requests), reply)
             responses.append(reply)
@@ -129,22 +129,33 @@ class ReferenceWireTests(unittest.TestCase):
     def test_unusable_source_never_sends_placeholder_even_with_literal_stamp(self):
         def change(index, reply):
             alter(reply)
-        for alter in (lambda r: r["result"].update(session_id="other"),
-                      lambda r: r["result"]["property"].update(resolution="cached"),
-                      lambda r: r["result"]["document"].update(document_id="d-others"),
-                      lambda r: r.update(replayed=True)):
-            with self.subTest(alter=alter), daemon(change) as (address, requests, _):
+        for reason, alter in (
+            ("session", lambda r: r["result"].update(session_id="other")),
+            ("cached", lambda r: r["result"]["property"].update(resolution="cached")),
+            ("document ID", lambda r: r["result"]["document"].update(document_id="d-others")),
+            ("replayed", lambda r: r.update(replayed=True)),
+        ):
+            with self.subTest(reason=reason), daemon(change) as (address, requests, responses):
                 client = Client(endpoint="%s:%s" % address, session_id="test")
                 result = client.execute_batch([add(), BatchStep(ADD, COPY.parameters, 12), SAVE], **CONTEXT)
-                self.assertEqual([r.status for r in result], ["succeeded", "not_executed", "not_executed"])
-                self.assertIn("batch reference blocked", str(result[1].error))
                 self.assertEqual(len(requests), 1)
+                self.assertEqual(result[0].response.raw, responses[0])
+                if reason in ("session", "document ID"):
+                    # A wrong target invalidates the write itself, even before a dependent step.
+                    self.assertEqual([r.status for r in result], ["outcome_unknown", "not_executed", "not_executed"])
+                    self.assertIsInstance(result[0].error, ProtocolError)
+                    self.assertIn(reason, str(result[0].error))
+                else:
+                    self.assertEqual([r.status for r in result], ["succeeded", "not_executed", "not_executed"])
+                    self.assertIn("batch reference blocked", str(result[1].error))
 
     def test_cli_preserves_prior_receipts_after_local_or_remote_failure(self):
-        for stage in ("missing-value", "conflict", "unknown", "bad-id"):
+        for stage in ("missing-value", "cached", "conflict", "unknown", "bad-id"):
             def change(index, reply):
                 if stage == "missing-value" and index == 1:
                     reply["result"]["property"] = None
+                if stage == "cached" and index == 1:
+                    reply["result"]["property"].update(resolution="cached", was_resolved=False)
                 if index == 2:
                     if stage == "bad-id":
                         reply["request_id"] = "other"
@@ -157,11 +168,20 @@ class ReferenceWireTests(unittest.TestCase):
             with self.subTest(stage=stage), daemon(change) as (address, requests, responses):
                 code, payload = cli_plan(address, [add(), COPY, SAVE])
                 items = payload["receipts"]
-                self.assertEqual((code, payload["error"]["step"]), (1, 2))
                 self.assertEqual(items[0]["response"], responses[0])
-                status = {"missing-value": "not_executed", "conflict": "failed"}.get(stage, "outcome_unknown")
-                self.assertEqual([r["status"] for r in items], ["succeeded", status, "not_executed"])
-                self.assertEqual(len(requests), 1 if stage == "missing-value" else 2)
+                if stage == "missing-value":
+                    self.assertEqual((code, payload["error"]["step"]), (1, 1))
+                    self.assertEqual(items[0]["error"]["type"], "ProtocolError")
+                    expected = ["outcome_unknown", "not_executed", "not_executed"]
+                else:
+                    self.assertEqual((code, payload["error"]["step"]), (1, 2))
+                    status = {"cached": "not_executed", "conflict": "failed"}.get(stage, "outcome_unknown")
+                    if stage == "cached":
+                        self.assertIn("batch reference blocked", items[1]["error"]["message"])
+                        self.assertNotIn("response", items[1])
+                    expected = ["succeeded", status, "not_executed"]
+                self.assertEqual([r["status"] for r in items], expected)
+                self.assertEqual(len(requests), 1 if stage in ("missing-value", "cached") else 2)
                 self.assertNotIn("response", items[-1])
 
     def test_cli_reference_gate_with_proxy_and_readonly_reopen(self):

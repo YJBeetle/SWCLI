@@ -97,9 +97,20 @@ class GeneratedSDKTests(unittest.TestCase):
     def test_omission_false_zero_and_empty_strings_are_distinct_on_wire(self):
         client = Client(session_id="chosen")
         def call(operation, parameters, **kw):
-            return envelope({"stopping": True}, request_id=kw["request_id"])
-        with patch("swcli.sdk.client.call_daemon", side_effect=call) as wire, \
-                patch("swcli.sdk.client.validate_operation_result"):
+            if operation == "document.property-set":
+                from test_sdk_batch_references import row
+                empty = row("empty", "", "")
+                return envelope(dict(ok=True, action=operation, session_id="chosen", document=document(0),
+                                     name="empty", scope="document", before=empty, property=empty, changed=False,
+                                     mutation=dict(attempted=False, may_have_changed=False)),
+                                request_id=kw["request_id"])
+            self.assertEqual(operation, "document.open")
+            path = parameters["path"]
+            return envelope(dict(ok=True, action=operation, session_id="chosen", document=dict(document(), path=path),
+                                 path=path, configuration=parameters.get("configuration"),
+                                 read_only=parameters.get("read_only", False), api_errors=0, api_warnings=0),
+                            request_id=kw["request_id"])
+        with patch("swcli.sdk.client.call_daemon", side_effect=call) as wire:
             client.document.open(path="C:\\Workspace\\part.SLDPRT", read_only=False, configuration="", request_id="one")
             self.assertEqual(wire.call_args.args[1], {"path": "C:\\Workspace\\part.SLDPRT", "read_only": False, "configuration": ""})
             client.document.open(path="part.SLDPRT", read_only=UNSET)
@@ -109,6 +120,7 @@ class GeneratedSDKTests(unittest.TestCase):
             self.assertEqual(wire.call_args.kwargs["expected_update_stamp"], 0)
             self.assertEqual(wire.call_args.kwargs["session_id"], "chosen")
             self.assertEqual(wire.call_args.kwargs["lease_id"], "l-ab12cd34ef56")
+            self.assertEqual(wire.call_args.args[1], dict(name="empty", value="", expected_value=""))
             self.assertEqual(wire.call_args.kwargs["request_id"], "write-once")
 
     def test_font_scopes_only_sends_linear_when_selected(self):

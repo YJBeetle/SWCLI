@@ -32,6 +32,7 @@ class ReferenceGuardTests(unittest.TestCase):
             name = params["name"]
             before = row(name, "old", "old") if operation == SET else None
             result = receipt(uid, name, params["value"], params["value"], operation, before=before).response.raw
+            result["result"]["document"].update(modified=True, update_stamp=context["expected_update_stamp"])
         self.change(len(self.sent), result)
         self.replies.append(deepcopy(result))
         return result
@@ -73,8 +74,10 @@ class ReferenceGuardTests(unittest.TestCase):
                 self.sent.clear()
                 self.change = lambda i, reply: reply["result"].update(patch_result)
                 result = self.client.execute_batch([add(), COPY, SAVE], **CONTEXT)
-                self.assertEqual([r.status for r in result], ["succeeded", "not_executed", "not_executed"])
-                self.assertIn("mutation", str(result[1].error))
+                self.assertEqual([r.status for r in result], ["outcome_unknown", "not_executed", "not_executed"])
+                self.assertIsInstance(result[0].error, ProtocolError)
+                self.assertIn("mutation", str(result[0].error))
+                self.assertEqual(result[0].response.raw, self.replies[-1])
                 self.assertEqual(len(self.sent), 1)
 
     def test_exact_no_op_set_can_feed_another_ref_and_save(self):
