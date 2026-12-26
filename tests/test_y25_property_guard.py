@@ -296,7 +296,9 @@ class BatchHostGuardTests(unittest.TestCase):
         def send(operation, parameters, **context):
             requests.append(deepcopy(parameters))
             if len(requests) == 1:
-                return receipt(context["request_id"], "A", "new", "new").response.raw
+                raw = receipt(context["request_id"], "A", "new", "new").response.raw
+                raw["result"]["document"]["modified"] = True
+                return raw
             self.assertEqual(parameters["expected_type"], "text")
             return envelope(success=False, request_id=context["request_id"],
                             error=dict(code="InvalidParameters", message="unsupported expected_type"))

@@ -155,6 +155,16 @@ class MCPBridgeTests(unittest.TestCase):
                     chamfer["document"]["document_id"] = arguments["document_id"]
                     arguments["request_id"] = "request-1"
                     self.call.return_value = response(result=chamfer)
+                elif operation == "document.units-set":
+                    from test_document_units import DocumentUnitsTests
+                    fixture = DocumentUnitsTests()
+                    fixture.setUp()
+                    self.addCleanup(fixture.doCleanups)
+                    result = fixture.operation(operation, parameters)
+                    result["session_id"] = arguments["session_id"]
+                    result["document"]["document_id"] = arguments["document_id"]
+                    arguments["request_id"] = "request-1"
+                    self.call.return_value = response(result=result)
                 else:
                     self.call.return_value = response()
                 answer = self.bridge.call("execute", arguments)

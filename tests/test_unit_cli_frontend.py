@@ -38,8 +38,11 @@ class CLIFrontendTests(unittest.TestCase):
                     if outer.mode=='delay':time.sleep(0.2)
                     if request['operation']=='document.unit-profile-set':
                         if outer.mode in ('DocumentLeaseConflict','DocumentUpdateConflict','DocumentUnitProfileConflict','ValueError','UnitProfileCalibrationRequired','partial'):
-                            result=dict(ok=False,error=dict(type='NativeFailure' if outer.mode=='partial' else outer.mode,message='native partial' if outer.mode=='partial' else 'expected refusal'),mutation=dict(attempted=outer.mode=='partial',may_have_changed=outer.mode=='partial'))
-                            if outer.mode=='partial':result.update(before=before,native_return_value=False,raw_double=float.fromhex('0x1.0000000000001p-40'),raw_hex='0x1.0000000000001p-40')
+                            result=dict(ok=False,action=request['operation'],error=dict(type='NativeFailure' if outer.mode=='partial' else outer.mode,message='native partial' if outer.mode=='partial' else 'expected refusal'),mutation=dict(attempted=outer.mode=='partial',may_have_changed=outer.mode=='partial'))
+                            reply['error']=dict(code=result['error']['type'],message=result['error']['message'])
+                            if outer.mode=='partial':
+                                result.update(before=before,native_return_value=False)
+                                result['error'].update(raw_double=float.fromhex('0x1.0000000000001p-40'),raw_hex='0x1.0000000000001p-40')
                         else:
                             after=deepcopy(before);after['values']['linear.unit']=dict(value='inch',native_value=3);after['native_units']['length_unit']=3
                             result.update(field='linear.unit',before=before,unit_profile=after,changed=True,native_return_value=True,mutation=dict(attempted=True,may_have_changed=True));document.update(update_stamp=104,modified=True)
@@ -71,7 +74,7 @@ class CLIFrontendTests(unittest.TestCase):
         self.assertTrue(self.compare(self.argv())['native_return_value'])
         for mode in ('DocumentLeaseConflict','DocumentUpdateConflict','DocumentUnitProfileConflict','ValueError','UnitProfileCalibrationRequired','partial'):
             self.mode=mode;value=self.compare(self.argv());self.assertFalse(value['ok'])
-            if mode=='partial':self.assertEqual(value['mutation'],dict(attempted=True,may_have_changed=True));self.assertEqual(value['raw_hex'],'0x1.0000000000001p-40')
+            if mode=='partial':self.assertEqual(value['mutation'],dict(attempted=True,may_have_changed=True));self.assertEqual(value['error']['raw_hex'],'0x1.0000000000001p-40')
         self.assertEqual(self.client.process.pid,pid);self.assertEqual(self.client.metadata['starts'],1)
         self.client.close();self.client.close();self.assertTrue(self.client.metadata['exit_confirmed']);self.assertTrue(self.client.metadata['normal_eof']);self.assertEqual(self.client.metadata['exit_code'],0);self.assertEqual(self.client.metadata['exit_waits'],1)
 
