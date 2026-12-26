@@ -73,7 +73,7 @@ class GearMotionTests(TestCase):
              mock.patch.object(motion.pose, "_named_pair", return_value=pair), \
              mock.patch.object(motion.pose, "_component_inputs", side_effect=inputs), \
              mock.patch.object(motion.pose, "_check_refs"), \
-             mock.patch.object(motion, "confirm_enumerated_solid_faces", return_value=[SimpleNamespace(body=1)]), \
+             mock.patch.object(motion, "confirm_enumerated_solid_faces", return_value=[motion.BodyCensus(1, (object(),), ())]), \
              mock.patch.object(motion, "confirm_census"), \
              mock.patch.object(motion.volume, "_mass", side_effect=read_mass), \
              mock.patch.object(motion, "_placed", side_effect=lambda c, m, item: (item.facts["name"], m)), \
