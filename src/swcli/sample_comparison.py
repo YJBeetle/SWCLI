@@ -5,6 +5,7 @@ import re
 from .entity_contracts import _object
 
 OP = "entity.compare-samples"
+OPERATIONS = (OP,)
 FACE = {"type": "string", "pattern": "^e-[a-z0-9]{6}$", "maxLength": 8}
 DOC = {"type": "string", "pattern": "^d-[a-z0-9]{6}$", "maxLength": 8}
 MM = {"type": "number", "minimum": 0}
@@ -226,3 +227,32 @@ def validate_result(result):
         raise ValueError("unexpected coverage")
     if result["status"] != verdict(result["forward"], result["reverse"]):
         raise ValueError("inconsistent comparison verdict")
+
+
+def validate_reply(name, response, request):
+    """Bind both ordered sample populations, regions and thresholds to this request."""
+    from jsonschema import Draft202012Validator
+    from .protocol import load_schema
+    from .result_schemas import validate_operation_result
+
+    Draft202012Validator(load_schema("response")).validate(response)
+    if response["request_id"] != request["request_id"]:
+        raise ValueError("sample comparison request ID mismatch")
+    if "result" not in response:
+        return
+    result = response["result"]
+    validate_operation_result(name, result)
+    if result["ok"] is not response["success"] or result.get("session_id") != request["session_id"]:
+        raise ValueError("sample comparison status or session mismatch")
+    if not result["ok"]:
+        return
+    params = request["parameters"]
+    doc = result["document"]
+    if (doc["document_id"] != request["document_id"]
+            or doc["update_stamp"] != request["expected_update_stamp"]
+            or any(result[k] != params[k] for k in PARAMETERS if k not in ("points_mm", "other_points_mm"))
+            or any(result.get(k, False) != params.get(k, False) for k in (*PAIRING, *COVERAGE_OPTION))):
+        raise ValueError("sample comparison context or options differ from request")
+    for direction, key in (("forward", "points_mm"), ("reverse", "other_points_mm")):
+        if [row["input_mm"] for row in result[direction]["samples"]] != params[key]:
+            raise ValueError(f"{direction} sample inputs differ from request")
