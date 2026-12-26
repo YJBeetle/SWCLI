@@ -138,6 +138,29 @@ class CutEndAccessTests(unittest.TestCase):
         self.doc.ClearSelection2.assert_not_called()
 
 
+class RepeatedGeometryTests(unittest.TestCase):
+    def setUp(self):
+        self.before = dict(width_mm=40.0, height_mm=30.0, thickness_mm=10.0, center_mm=[0.0, 0.0],
+                           radius_mm=3.0, depth_mm=8.75, volume_mm3=11752.599578529802,
+                           surface_area_mm2=3964.933614313464, face_count=8)
+
+    def test_native_roundoff_does_not_change_result(self):
+        after = dict(self.before, width_mm=40.000000000001, center_mm=[1e-15, -1e-15],
+                     volume_mm3=11752.5995785298, surface_area_mm2=3964.933614313465)
+        host._check_repeated_geometry(self.before, after)
+        self.assertNotEqual(self.before, after)
+
+    def test_report_changed_field_and_reject_incomplete_or_nonfinite_metrics(self):
+        for key, value in (("center_mm", [1e-7, 0]), ("radius_mm", 3.0000001), ("depth_mm", 8.749999),
+                           ("face_count", 7), ("face_count", 8.0), ("volume_mm3", 11752.599579),
+                           ("surface_area_mm2", 3964.933615), ("width_mm", float("nan")),
+                           ("volume_mm3", float("inf"))):
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, key):
+                host._check_repeated_geometry(self.before, dict(self.before, **{key: value}))
+        with self.assertRaisesRegex(RuntimeError, "fields"):
+            host._check_repeated_geometry(self.before, dict(self.before, unexpected=1))
+
+
 class CutEndRegistryTests(unittest.TestCase):
     def test_lease_loss_during_access_retires_handles_and_preserves_failure(self):
         registry, entry = Mock(), Mock(document_id="d-abcdef")

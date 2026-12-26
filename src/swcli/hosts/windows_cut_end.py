@@ -95,6 +95,27 @@ def _check_profile(stock, geometry):
              "profile or stock differs from the solid", "CutEndGeometryMismatch")
 
 
+def _check_repeated_geometry(before, after):
+    """Both snapshots have independently passed the full native topology checks."""
+    message = "selection access changed the verified geometry"
+    lengths = ("width_mm", "height_mm", "thickness_mm", "radius_mm", "depth_mm")
+    metrics = ("volume_mm3", "surface_area_mm2")
+    _require(before.keys() == after.keys() == {*lengths, *metrics, "center_mm", "face_count"},
+             message + " (fields)")
+    for field in before:
+        left, right = before[field], after[field]
+        if field == "face_count":
+            same = type(left) is type(right) is int and left == right
+        elif field == "center_mm":
+            same = len(left) == len(right) == 2 and math.dist(left, right) <= 1e-9
+        else:
+            # Allow only rounding noise from repeated native reads. Relative
+            # tolerance applies to the integrated area and volume alone.
+            same = (math.isfinite(left) and math.isfinite(right)
+                    and math.isclose(left, right, abs_tol=1e-9, rel_tol=1e-12 if field in metrics else 0))
+        _require(same, f"{message} ({field}: {left!r} -> {right!r})")
+
+
 def _get_reference(data):
     import pythoncom
     from win32com.client import VARIANT
@@ -272,7 +293,7 @@ def apply(app, document, cut, binding, *, offset, references, result, check_targ
     final = observe_cut_geometry(app, document, targets(), offset_mm=offset)
     _check_profile(stock, final)
     if not writing:
-        _require(final == geometry, "selection access changed the verified geometry")
+        _check_repeated_geometry(geometry, final)
     guard(restored)
     result.update(ok=True, identity_verified=True, end_condition=mode,
                   reference_type=contract.FACE_REFERENCE, native_end_condition=contract.ENDS[mode],
