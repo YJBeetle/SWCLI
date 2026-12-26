@@ -4,6 +4,15 @@ This guide is for AI systems **using** SWCLI, rather than maintaining its source
 It is distributed with the skill and Python package. Use the running daemon's
 capabilities to resolve version differences; pre-release interfaces can change.
 
+## Full-circle hole patterns
+
+Check capabilities for `feature.full-circle-pattern`. Use the registered through-all Cut ID
+and the disk **outer cylinder face** ID in that order. Supply `--total-instances` (2–60,
+including the seed), `--document`, `--lease` and `--if-update-stamp`. This operation
+requires a single disk with one offset axial hole and sets equal spacing over a full turn.
+Use `feature.circular-pattern` for the supported straight-edge pitch combinations.
+If the write outcome is uncertain, inspect the part before any further edits.
+
 ## Choose a workflow
 
 Read the relevant section rather than the entire guide:

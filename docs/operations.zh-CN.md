@@ -200,7 +200,7 @@
 | 操作 | 范围 | 上下文 | 条件与边界 | #1077 | 专项 |
 | --- | --- | --- | --- | --- | --- |
 | `feature.chamfer` | 限定 | 必必必 | 指定竖边等距 2 mm 或 2.54 mm / 45°，[轮毂上端](verification/mixed-contours.md#轮毂外圆倒角)或[简单圆柱及圆管两端逐次加工](verification/mixed-contours.md#简单圆柱和圆管外圆倒角)外圆等距 2 mm | — | — |
-| `feature.full-circle-pattern` | 限定 | 必必必 | 圆盘外圆柱面定轴，单个轴向贯穿孔，整周等距 2 至 60 个实例（含种子） | — | [整周核验](verification/full-circle.md) |
+| `feature.full-circle-pattern` | 限定 | 必必必 | 圆盘外圆柱面定轴，单个轴向贯穿孔，整周等距 2 至 60 个实例（含种子） | — | [SDK 20/30 实例，原生重开](verification/full-circle.md) |
 | `feature.circular-pattern` | 限定 | 必必必 | 指定种子与轴，仅 25°×3、30°×3、45°×2 | — | SDK 25°×3 重开几何 |
 | `feature.cut-extrude` | 限定 | 可可可 | 受支持草图盲切或贯穿，核对母体 | CLI | — |
 | `feature.extrude` | 限定 | 可可可 | 受支持闭合草图的凸台拉伸 | CLI、协议 | — |

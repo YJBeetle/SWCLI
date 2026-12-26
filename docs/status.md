@@ -2,9 +2,9 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
-## 整周等距阵列 · 原生试验
+## 整周等距阵列 · 开发版
 
-[20 与 30 实例](verification/full-circle.md)均已完成原生创建、保存和独立只读重开。外壁持久引用经重新解析后能核对阵列轴。公开写入仍限原有直边角距组合。
+新增 `feature.full-circle-pattern`，以圆盘外壁定轴，按总实例数等距复制一个轴向贯穿孔。[20 与 30 实例](verification/full-circle.md)均经公开 SDK 创建和保存，独立原生进程只读重开核对定义和几何。CLI 与 MCP 已测参数转发，未在实机写入。原直边定轴命令保留原来的三种角距组合。
 
 ## 大模型读取与装配预检 · 开发版
 
@@ -32,7 +32,7 @@
 
 开发版 `entity.surface-page` 可传 1 至 32 个模型坐标点，在每页匹配面中[查询最近点](verification/entity-counts.md#分页最近点)。已完成 2048 面只读实测。Python SDK 可用 [closest_points_paged](verification/entity-counts.md#sdk-自动汇总最近点) 自动遍历并按点汇总，传 `samples_only=True` 可省去每页的面描述。开发版还支持[同页重复点复用](verification/entity-counts.md#同页重复点实测)，保留全部输入位置。分页曲面读取已用[32 个不同坐标及独立圆锥样件](verification/entity-counts.md#不同采样点与曲面读取)验证。原 `entity.closest-points` 仍要求完整面集不超过 64 面。
 
-`fede5c17` 新增 [按曲面类型分页](verification/entity-counts.md#跨客户端续读实测)。CLI、MCP 标准流、SDK 在同一会话接续读取 128 面实体、六孔支架和双实体放样件。原完整枚举和装配扫描限制不变。开发版共 214 项操作，202 个直接 CLI 命令。
+`fede5c17` 新增 [按曲面类型分页](verification/entity-counts.md#跨客户端续读实测)。CLI、MCP 标准流、SDK 在同一会话接续读取 128 面实体、六孔支架和双实体放样件。原完整枚举和装配扫描限制不变。开发版共 215 项操作，203 个直接 CLI 命令。
 
 `c4de75b0` 补充跨页引用别名、路径变化和请求上下文检查。`cf9857bf` 上的 [435 和 1055 面合成件](verification/entity-counts.md#大零件独立重开)经公开 SDK 建模保存、独立只读重开，CLI、MCP、SDK 分别接续读取。整合后 191 项定向测试通过，未提升实体扫描的 128 面上限。
 
