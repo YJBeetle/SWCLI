@@ -35,12 +35,21 @@ def _geometry_check(inventory, mate):
                    "mate geometry did not solve", "MateSolveFailed")
 
 
-def verify_rebuild_target(app, document, previous, verify_lease):
+def verify_rebuild_target(app, document, previous, verify_lease, *, configuration_ids=None):
     """Recheck the live assembly after a native write, before issuing another one."""
     native.require_active_assembly(app, document, stage=native.STAGE)
     # The mate operation may itself change the stamp, dirty flag and rebuild
     # requirement. The full pre-write inventory no longer describes this state.
-    current = native.require_writable_assembly(document, allow_modified=True)
+    if configuration_ids is None:
+        current = native.require_writable_assembly(document, allow_modified=True)
+    else:
+        # Named suppression is the only supported two-configuration write.
+        def read_active(doc):
+            active, ids = native.read_configurations(doc)
+            native.require(ids == configuration_ids, "assembly configurations changed before rebuild",
+                           "AssemblyMateStale")
+            return active
+        current = native.require_writable_assembly(document, allow_modified=True, configuration_reader=read_active)
     native.require(all(current[key] == previous[key] for key in ("path", "configuration")),
                    "assembly path or configuration changed before rebuild", "AssemblyMateStale")
     component = native.read(document, "GetEditTargetComponent")

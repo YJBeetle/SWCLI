@@ -47,7 +47,8 @@ def _all_features(app, before, after, removed, *, code="MateVerificationFailed")
         seen.add(matches[0])
 
 
-def _verify(app, document, before, index, indices, inspect_again, *, removed=None):
+def _verify(app, document, before, index, indices, inspect_again, verify_lease, *, removed=None):
+    common.verify_rebuild_target(app, document, before.assembly, verify_lease)
     native.require(native.read(document, "EditRebuild3") is True, "native mate rebuild failed", "MateSolveFailed")
     stamp = native.integer(native.read(document, "GetUpdateStamp"), "post-mutation stamp")
     after = inspect_again(stamp)
@@ -75,7 +76,7 @@ def _verify(app, document, before, index, indices, inspect_again, *, removed=Non
     return after, edited
 
 
-def edit(app, document, before, *, mate_id, indices, inspect_again, commit, mutation):
+def edit(app, document, before, *, mate_id, indices, inspect_again, commit, verify_lease, mutation):
     native.require(all(row["kind"] in ("coincident", "concentric") for row in before.mates),
                    "dimensional mate editing and deletion require a separate native gate", "UnsupportedAssemblyMateScope")
     index, feature = _target(before, mate_id)
@@ -106,7 +107,7 @@ def edit(app, document, before, *, mate_id, indices, inspect_again, commit, muta
                            lambda: target.ModifyDefinition(data, document, no_component))
     native.require(returned is True, "ModifyDefinition did not return true", "MateEditFailed")
     mutation["native_succeeded"] = True
-    return _verify(app, document, current, current_index, indices, inspect_again)
+    return _verify(app, document, current, current_index, indices, inspect_again, verify_lease)
 
 
 def _selection(manager):
@@ -123,7 +124,7 @@ def _require_leaf(target):
                    "mate has dependent or absorbed features", "MateDeleteHasDependents")
 
 
-def delete(app, document, before, *, mate_id, inspect_again, commit, mutation, cleanup_errors):
+def delete(app, document, before, *, mate_id, inspect_again, commit, verify_lease, mutation, cleanup_errors):
     native.require(all(row["kind"] in ("coincident", "concentric") for row in before.mates),
                    "dimensional mate editing and deletion require a separate native gate", "UnsupportedAssemblyMateScope")
     _, feature = _target(before, mate_id)
@@ -159,11 +160,11 @@ def delete(app, document, before, *, mate_id, inspect_again, commit, mutation, c
         except Exception as error:
             cleanup_errors.append(dict(type=getattr(error, "code", type(error).__name__), message=str(error)))
     native.require(not cleanup_errors, "mate selection cleanup failed", "MateCleanupFailed")
-    return _verify(app, document, current, index, None, inspect_again, removed=removed)
+    return _verify(app, document, current, index, None, inspect_again, verify_lease, removed=removed)
 
 
 
-def suppress(app, document, feature, configuration, mutation, commit):
+def suppress(app, document, feature, configuration, mutation, commit, *, previous, configuration_ids, verify_lease):
     import pythoncom
     from win32com.client import VARIANT
 
@@ -174,5 +175,6 @@ def suppress(app, document, feature, configuration, mutation, commit):
     returned = native.read(feature, "SetSuppression2", 0, 3, names)
     native.require(returned is True, "named mate suppression failed", "MateSuppressionFailed")
     mutation["native_succeeded"] = True
+    common.verify_rebuild_target(app, document, previous, verify_lease, configuration_ids=configuration_ids)
     native.require(native.read(document, "EditRebuild3") is True,
                    "assembly rebuild after suppression failed", "MateSolveFailed")

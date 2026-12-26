@@ -102,10 +102,10 @@ def run_write(context, values):
                 require_lease()
                 registry.consume_mate_mutation_snapshot()
 
-            args = dict(inspect_again=inspect_again, commit=commit, mutation=receipt["mutation"])
+            args = dict(inspect_again=inspect_again, commit=commit, mutation=receipt["mutation"],
+                        verify_lease=require_lease)
             if operation == CREATE:
                 inventory, mate = creation.create(app, document, inventory, kind=values["kind"],
-                    verify_lease=require_lease,
                     indices=(values["fixed_face_index"], values["floating_face_index"]),
                     alignment=values.get("alignment", "aligned"),
                     distance_mm=values.get("distance_mm"), angle_deg=values.get("angle_deg"),
@@ -122,7 +122,7 @@ def run_write(context, values):
                 previous, = rows
                 if operation == EDIT and "distance_mm" in values:
                     inventory, mate, proof, drive = distance_changes.edit(app, document, inventory, mate_id=mate_id,
-                        distance_mm=values["distance_mm"], verify_lease=require_lease,
+                        distance_mm=values["distance_mm"],
                         expected_distance_mm=values.get("expected_distance_mm"), snapshot_id=snapshot,
                         guide_mate_id=values.get("guide_mate_id"), **args)
                     change = {"mate": mate, "distance_edit": proof}
@@ -236,7 +236,9 @@ def run_suppression(context, values):
                     require_lease()
                     registry.consume_mate_mutation_snapshot()
 
-                changes.suppress(app, document, current.tree[0], target["name"], receipt["mutation"], commit)
+                changes.suppress(app, document, current.tree[0], target["name"], receipt["mutation"], commit,
+                                 previous=current.assembly, verify_lease=require_lease,
+                                 configuration_ids={row["name"]: row["configuration_id"] for row in current_rows})
                 stamp = native.read(document, "GetUpdateStamp")
                 updated, observed = inspect(stamp, modified=True)
                 expected = [dict(row, suppressed=True) if row["name"] == target["name"] else row for row in rows]

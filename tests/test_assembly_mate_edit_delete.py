@@ -125,6 +125,37 @@ class AssemblyMateEditDeleteTests(unittest.TestCase):
         self.assertFalse(result["mutation"]["native_succeeded"])
         self.target.Select2.assert_not_called()
 
+    def test_delete_focus_lost_stops_before_rebuild(self):
+        def lose_focus(flags):
+            applied = self.delete_native(flags)
+            self.app.ActiveDoc = self.fx.mates.part
+            return applied
+
+        self.doc.EditRebuild3.reset_mock()
+        self.doc.Extension.DeleteSelection2.side_effect = lose_focus
+        result = self.fx.call(DELETE, self.values)
+        self.assertEqual(result["error"]["type"], "AssemblyNotActive")
+        self.assertTrue(all(result["mutation"].values()))
+        self.doc.EditRebuild3.assert_not_called()
+        self.app.ActivateDoc3.assert_not_called()
+
+    def test_edit_lease_lost_stops_before_rebuild(self):
+        draft = fixture.Draft()
+        draft.MateAlignment = 0
+        self.target.GetDefinition = draft
+
+        def expire(*args):
+            self.fx.documents.release_lease(self.fx.context["lease_id"], session_id="mates")
+            return True
+
+        self.doc.EditRebuild3.reset_mock()
+        self.target.ModifyDefinition = mock.Mock(side_effect=expire)
+        with mock.patch.object(native.common, "_bindings", return_value=(object(), object())):
+            result = self.fx.call(EDIT, dict(self.values, fixed_face_index=1, floating_face_index=1))
+        self.assertEqual(result["error"]["type"], "DocumentLeaseNotFound")
+        self.assertTrue(all(result["mutation"].values()))
+        self.doc.EditRebuild3.assert_not_called()
+
     def test_edit_native_true_without_new_geometry_is_partial_failure(self):
         draft = fixture.Draft()
         draft.MateAlignment = 0
