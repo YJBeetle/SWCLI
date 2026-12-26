@@ -109,6 +109,19 @@ class ExperimentTests(unittest.TestCase):
         self.app.CloseDoc = Mock(side_effect=close)
         self.docs.register.side_effect = lambda doc: self.trial
         self.patch("tempfile", mkdtemp=lambda **kw: mkdtemp(dir=self.root, **kw))
+        self.cwd = str(self.root)
+
+        def dispatch(app, value=None):
+            if value is None:
+                return self.cwd
+            self.cwd = value
+            return True
+
+        from swcli.hosts.windows_experiment_directory import _dispatch
+        self.actual_dispatch = _dispatch
+        cad_directory = patch("swcli.hosts.windows_experiment_directory._dispatch", side_effect=dispatch)
+        self.addCleanup(cad_directory.stop)
+        self.cwd_call = cad_directory.start()
         owned = patch("swcli.hosts.windows_experiment_ownership.owned_open_host", return_value=True)
         self.addCleanup(owned.stop)
         self.owned = owned.start()
@@ -145,6 +158,154 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(result["net_mm3"], 2)
         self.doc.Extension.feature.SetSuppression2.assert_not_called()
         return dict(plan, preview_id=result["preview_id"])
+
+    def test_cad_cwd_restored_only_after_verified_close(self):
+        from swcli.hosts.native_trace import trace_native_request
+        stream = io.StringIO()
+        self.drift_on_open(lambda copy: setattr(self, "cwd", str(Path(copy.GetPathName).parent)))
+        original = self.cwd_call.side_effect
+
+        def verify(app, value=None):
+            if value is not None:
+                self.app.CloseDoc.assert_called_once()
+                self.assertIs(self.app.ActiveDoc, self.doc)
+                self.assertTrue(Path(self.copy.GetPathName).is_file())
+            return original(app, value)
+
+        self.cwd_call.side_effect = verify
+        with patch.dict(os.environ, SWCLI_TRACE_NATIVE_CALLS="1"), patch("sys.stderr", stream), \
+                trace_native_request("trial", contract.PREVIEW):
+            self.prepare()
+        self.assertEqual(self.cwd, str(self.root))
+        self.assertEqual([c.args[1] for c in self.cwd_call.call_args_list if len(c.args) > 1], [str(self.root)])
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertNotIn(str(self.root), stream.getvalue())
+        values = {r["call"]: r["value"] for r in map(json.loads, stream.getvalue().splitlines())
+                  if r["phase"] == "end" and r["stage"] == "experiment-ownership"}
+        self.assertIs(values["cwd.afterOpen.cadSnapshot"], True)
+        self.assertIs(values["cwd.afterClose.workerUnchanged"], True)
+        self.assertIs(values["cwd.readback.cadOriginal"], True)
+
+    def test_cad_cwd_stable_no_setter(self):
+        self.prepare()
+        self.assertTrue(all(len(c.args) == 1 for c in self.cwd_call.call_args_list))
+
+    def test_foreign_cwd_no_restore_and_no_edit(self):
+        self.drift_on_open(lambda copy: setattr(self, "cwd", str(self.root.parent)))
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assertTrue(self.docs.experiment_restore_failed)
+        self.assertTrue(all(len(c.args) == 1 for c in self.cwd_call.call_args_list))
+
+    def test_failed_cwd_readback_refuses_ticket(self):
+        self.drift_on_open(lambda copy: setattr(self, "cwd", str(Path(copy.GetPathName).parent)))
+        self.cwd_call.side_effect = lambda app, value=None: self.cwd if value is None else True
+        result = self.preview()
+        self.assertFalse(result["ok"] or result["discarded"])
+        self.assertTrue(self.docs.experiment_restore_failed)
+        self.assertTrue(Path(self.copy.GetPathName).exists())
+        self.assertNotIn("preview_id", result)
+
+    def test_cwd_restore_false_even_if_readback_matches(self):
+        self.drift_on_open(lambda copy: setattr(self, "cwd", str(Path(copy.GetPathName).parent)))
+        original = self.cwd_call.side_effect
+
+        def decline(app, value=None):
+            raw = original(app, value)
+            return raw if value is None else False
+
+        self.cwd_call.side_effect = decline
+        result = self.preview()
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.cwd, str(self.root))
+        self.assertTrue(self.docs.experiment_restore_failed)
+        self.assertNotIn("preview_id", result)
+
+    def test_no_restore_on_source_takeover(self):
+        self.drift_on_open(lambda copy: setattr(self, "cwd", str(Path(copy.GetPathName).parent)))
+        close = self.app.CloseDoc.side_effect
+
+        def takeover(title):
+            close(title)
+            self.doc.Visible = True
+
+        self.app.CloseDoc.side_effect = takeover
+        result = self.preview()
+        self.assertFalse(result["ok"] or result["discarded"])
+        self.assertTrue(all(len(c.args) == 1 for c in self.cwd_call.call_args_list))
+
+    def test_unknown_child_kept_without_token(self):
+        def extra(copy):
+            Path(copy.GetPathName).with_name("extra").write_bytes(b"foreign")
+
+        self.drift_on_open(extra)
+        result = self.preview()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["discarded"])
+        self.assertEqual(Path(self.copy.GetPathName).with_name("extra").read_bytes(), b"foreign")
+        self.assertNotIn("preview_id", result)
+
+    def test_locked_directory_keeps_first_error_private(self):
+        fault = PermissionError(13, "locked", str(self.root))
+        fault.winerror = 32
+        with patch.object(Path, "rmdir", side_effect=fault) as remove:
+            result = self.preview()
+        remove.assert_called_once()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["discarded"])
+        self.assertIn("WinError 32", result["cleanup_errors"][0])
+        self.assertNotIn(str(self.root), str(result))
+        self.assertNotIn("preview_id", result)
+
+    def test_directory_dispatch_uses_installed_tlb(self):
+        with com_arguments():
+            import pythoncom
+            pythoncom.MakeIID = str
+            pythoncom.IID_IDispatch = "IDispatch"
+            pythoncom.DISPATCH_METHOD = 1
+            self.actual_dispatch(self.app)
+            self.actual_dispatch(self.app, self.cwd)
+            self.assertEqual(self.activation.call_args_list, [
+                call(86, 0, 1, (8, 0), ()), call(87, 0, 1, (11, 0), ((8, 1),), self.cwd)])
+
+    def test_worker_cwd_change_never_calls_chdir(self):
+        from swcli.hosts.windows_experiment_directory import TrialDirectory
+        area = TrialDirectory(self.app)
+        area.bind_root(Path(mkdtemp(dir=self.root)))
+        with patch.object(Path, "cwd", return_value=area.root), patch("os.chdir") as change:
+            with self.assertRaisesRegex(ValueError, "worker working directory changed"):
+                area.observe("afterSaveCopy", transition=True)
+            change.assert_not_called()
+        self.assertTrue(area.uncertain)
+
+    def test_directory_link_not_followed(self):
+        from swcli.hosts.windows_experiment_directory import TrialDirectory
+        area = TrialDirectory(self.app)
+        root = self.root / "sandbox"
+        root.mkdir()
+        area.bind_root(root)
+        original = self.root / "original"
+        root.rename(original)
+        try:
+            root.symlink_to(original, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"directory symlinks unavailable ({exc.errno})")
+        with self.assertRaisesRegex(ValueError, "directory identity unavailable"):
+            area.remove_empty()
+        self.assertTrue(root.is_symlink())
+        self.assertTrue(original.is_dir())
+
+    def test_directory_swap_blocks_cleanup(self):
+        from swcli.hosts.windows_experiment_directory import TrialDirectory
+        area = TrialDirectory(self.app)
+        root = self.root / "sandbox"
+        root.mkdir()
+        area.bind_root(root)
+        root.rename(self.root / "old")
+        root.mkdir()
+        with self.assertRaisesRegex(ValueError, "replaced"):
+            area.remove_empty()
+        self.assertTrue(root.exists())
 
     def test_unsaved_two_configurations_and_explicit_application(self):
         plan = self.prepare()
