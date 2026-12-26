@@ -88,6 +88,64 @@ class LifecycleTests(unittest.TestCase):
         validate_operation_result(OP, result)
         return result
 
+    def test_real_registry_refreshes_wrappers_without_changing_native_document(self):
+        class Wrapper:
+            def __getattr__(_, member):
+                return getattr(self.doc, member)
+
+        self.doc.GetTitle = "零件1"
+        self.doc.GetPathName = ""
+        wrappers = []
+
+        def enumerate_docs():
+            wrappers.append(Wrapper())
+            return [wrappers[-1]]
+
+        def unwrap(value):
+            return self.doc if isinstance(value, Wrapper) else value
+
+        self.app.IsSame = lambda a, b: int(unwrap(a) is unwrap(b))
+        self.app.GetDocuments = enumerate_docs
+        registry = self.ctx.documents = DocumentRegistry(self.app)
+        entry = self.ctx.entry = registry.register(self.doc)
+        self.ctx.document_id = entry.document_id
+        self.ctx.lease_id = registry.acquire_lease(entry, session_id=self.ctx.session_id, ttl_seconds=60)["lease_id"]
+        key = registry.register_feature(entry, self.target)
+        result = self.run_change(change="suppress", feature_id=key)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(wrappers), 2)
+        self.assertIsNot(wrappers[0], wrappers[1])
+        self.assertIs(entry.document, wrappers[-1])
+        self.target.SetSuppression2.assert_called_once()
+
+    def test_refresh_only_accepts_strict_bidirectional_native_identity(self):
+        new = object()
+
+        def refresh(*args, **kwargs):
+            self.entry.document = new
+            return self.entry
+
+        self.ctx.documents.resolve.side_effect = refresh
+        for forward, reverse in ((0, 1), (1, 0), (1, 2), (True, 1), (1, True)):
+            with self.subTest(forward=forward, reverse=reverse):
+                self.entry.document = self.doc
+                self.app.IsSame = lambda a, b: forward if a is self.doc else reverse
+                result = self.run_change(change="suppress")
+                self.assertFalse(result["mutation"]["attempted"])
+                self.assertIn("document identity", result["error"]["message"])
+        self.target.SetSuppression2.assert_not_called()
+
+    def test_entry_and_feature_swaps_are_distinguished_even_with_same_name_and_id(self):
+        registry = self.ctx.documents
+        registry.resolve.return_value = DocumentEntry(self.entry.document_id, self.doc)
+        self.assertIn("registry entry", self.run_change()["error"]["message"])
+        registry.resolve.return_value = self.entry
+        registry.resolve_feature.side_effect = [self.target, self.target, feature(2, "Fillet", "圆角1")]
+        result = self.run_change(change="suppress")
+        self.assertIn("registered feature binding", result["error"]["message"])
+        self.assertFalse(result["mutation"]["attempted"])
+        self.target.SetSuppression2.assert_not_called()
+
     def test_delete_retires_and_correlates(self):
         result = self.run_change()
         self.assertTrue(result["ok"], result)

@@ -3,6 +3,7 @@
 from ..feature_lifecycle import FLAGS, OP, require, validate
 from ..hosts.windows import _error
 from ..hosts.windows_feature_lifecycle import change as native_change
+from ..hosts.windows_full_circle import _match
 
 
 def _retire(entry):
@@ -27,14 +28,22 @@ def change(context, values, with_document):
         document = entry.document
 
         def guard(stamp):
-            require(entry.document_id == context.document_id and entry.document is document and
-                    registry.resolve(context.document_id, session_id=context.session_id) is entry
-                    and registry.resolve_feature(entry, key) is target, "feature binding changed")
+            # resolve() refreshes entry.document with a new COM wrapper. Check
+            # the refreshed native document against the original, in both directions.
+            live = registry.resolve(context.document_id, session_id=context.session_id)
+            require(live is entry and entry.document_id == context.document_id,
+                    "feature document registry entry changed")
+            try:
+                _match(context.app, document, live.document, "registered document")
+            except Exception as exc:
+                raise ValueError(f"feature document identity check failed: {exc}") from exc
+            require(registry.resolve_feature(entry, key) is target, "registered feature binding changed")
             require(registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id)
                     is not None, "feature lease expired")
             desc = registry.describe(entry, session_id=context.session_id)
-            require(desc["active"] and desc["update_stamp"] == stamp == context.expected_update_stamp,
-                    "active document or update stamp changed")
+            require(desc["active"], "feature document is no longer active")
+            require(desc["update_stamp"] == stamp == context.expected_update_stamp,
+                    "feature document update stamp changed")
 
         guard(context.expected_update_stamp)
         final = native_change(context.app, document, target, result, guard)
