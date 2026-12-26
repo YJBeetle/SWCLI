@@ -270,6 +270,52 @@ class SimulatedSketch(unittest.TestCase):
 
 
 class StageTests(unittest.TestCase):
+    def test_seed_unchanged_stamp_requires_bound_readback(self):
+        from scripts.ci.verify_constraints_130 import check_seed, seed_state, sheet
+
+        ctx = dict(document_id="d-abc123", expected_update_stamp=140)
+        state = dict(document_id=ctx["document_id"], path="", type=1, active=True, modified=True, update_stamp=140)
+        sid = "s-123abc"
+        for plane, args in (("front", (-1, -4, 10, [(3, 0), (10, 3), (17, 6)])), ("top", (3, -5, 5, [])),
+                            ("front", None)):
+            circle = args is None
+            action = "sketch.circle" if circle else "sketch.loops"
+            created = dict(action=action, document=state, editing=False, plane=plane, sketch={"sketch_id": sid})
+            if circle:
+                rows = [dict(construction=False, geometry=dict(complete_circle=True, radius_mm=1.,
+                                                               center_mm=pt(-4, 1)))]
+            else:
+                created["geometry_verification"] = dict(passed=True, native_closed=True)
+                loop = sheet(*args)
+                points = [loop["start_mm"]] + [item["end_mm"] for item in loop["segments"]]
+                rows = [dict(construction=False, geometry=dict(kind="line", start_mm=a, end_mm=b))
+                        for a, b in zip(points, points[1:])]
+                rows.extend(dict(construction=False, geometry=dict(kind="arc", complete_circle=True, **hole))
+                            for hole in loop.get("holes", []))
+                with self.assertRaises(RuntimeError):
+                    seed_state(dict(created, geometry_verification=dict(passed=False)), ctx, action, plane)
+            self.assertEqual(seed_state(created, ctx, action, plane), (sid, 140))
+            self.assertEqual(seed_state(dict(created, document=dict(state, update_stamp=143)), ctx,
+                                        action, plane), (sid, 143))
+            data = dict(document=state, segments=rows, segment_count=len(rows), geometry_complete=True,
+                        editing=False, sketch={"sketch_id": sid})
+            check_seed(data, ctx, sid, plane, circle)
+            for diff in (dict(update_stamp=139), dict(document_id="d-123abc"), dict(active=False),
+                         dict(modified=False), dict(path="wrong.SLDPRT")):
+                with self.assertRaises(RuntimeError):
+                    seed_state(dict(created, document=dict(state, **diff)), ctx, action, plane)
+                with self.assertRaises(RuntimeError):
+                    check_seed(dict(data, document=dict(state, **diff)), ctx, sid, plane, circle)
+            for diff in (dict(geometry_complete=False), dict(sketch={"sketch_id": "s-aaa111"}),
+                         dict(segment_count=0), dict(document=dict(state, update_stamp=141)), dict(editing=True)):
+                with self.assertRaises(RuntimeError):
+                    check_seed(dict(data, **diff), ctx, sid, plane, circle)
+            rows[-1]["construction"] = True
+            with self.assertRaises(RuntimeError):
+                check_seed(data, ctx, sid, plane, circle)
+            with self.assertRaises(RuntimeError):
+                seed_state(dict(created, action="sketch.constrain"), ctx, "sketch.constrain", plane)
+
     def test_native_stage_geometry(self):
         from scripts.ci.verify_constraints_130 import geometry, sheet
         from swcli.sketch_loops import validate_sketch_loops

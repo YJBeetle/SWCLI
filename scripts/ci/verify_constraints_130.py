@@ -79,6 +79,37 @@ def geometry(rows, segmented, moved=None):
     need(not edges and not holes, "missing sketch geometry")
 
 
+def seed_state(created, ctx, action, plane):
+    # Sketch creation can leave GetUpdateStamp unchanged. Preserve the returned
+    # stamp and require an independent, bound geometry read before any further write.
+    state = created["document"]
+    need(created["action"] == action and action in ("sketch.loops", "sketch.circle")
+         and created["plane"] == plane and not created["editing"] and not created.get("warnings")
+         and state["document_id"] == ctx["document_id"] and state["active"] and state["modified"]
+         and state["type"] == 1 and not state["path"] and type(state["update_stamp"]) is int
+         and state["update_stamp"] >= ctx["expected_update_stamp"], "wrong seed state")
+    if action == "sketch.loops":
+        check = created["geometry_verification"]
+        need(check["passed"] and check["native_closed"], "unverified seed loops")
+    return created["sketch"]["sketch_id"], state["update_stamp"]
+
+
+def check_seed(data, ctx, sid, plane, circle):
+    state = data["document"]
+    rows = data["segments"]
+    count = 1 if circle else (4 if plane == "top" else 7)
+    need(state["document_id"] == ctx["document_id"] and state["active"] and state["modified"]
+         and state["type"] == 1 and not state["path"] and state["update_stamp"] == ctx["expected_update_stamp"]
+         and data["geometry_complete"] and not data["editing"] and data["sketch"]["sketch_id"] == sid
+         and len(rows) == data["segment_count"] == count, "wrong seed readback")
+    if circle:
+        g = rows[0]["geometry"]
+        need(not rows[0]["construction"] and g["complete_circle"] and abs(g["radius_mm"]-1.) < 1e-6
+             and math.dist(xy(g["center_mm"]), (-4., 1.)) < 1e-6, "wrong seed circle")
+    else:
+        geometry(rows, False)
+
+
 def run(mode, endpoint, base, record):
     stage, _, label = mode.partition("-")
     setting = label in ("set-x", "set-y")
@@ -140,6 +171,16 @@ def run(mode, endpoint, base, record):
     need(lease["document_id"] == did and lease["session_id"] == c.session_id, "wrong lease")
     token = lease["lease_id"]
 
+    def seed(plane, **params):
+        method = sketch.circle if segmented else sketch.loops
+        created = call(method, plane=plane, **params, **ctx, lease_id=token)
+        sid, stamp = seed_state(created, ctx, "sketch.circle" if segmented else "sketch.loops", plane)
+        ctx["expected_update_stamp"] = stamp
+        refs = {"segment_references": True} if segmented else {"references": True}
+        observed = call(sketch.inspect, sketch_id=sid, **refs, **ctx)
+        check_seed(observed, ctx, sid, plane, segmented)
+        return sid
+
     def edit(method, **kwargs):
         r = call(method, **ctx, lease_id=token, **kwargs)
         state = r["document"]
@@ -149,8 +190,7 @@ def run(mode, endpoint, base, record):
         return r
 
     if segmented and not reader:
-        first = edit(sketch.circle, plane="front", center_x_mm=-4, center_y_mm=1, radius_mm=1.)
-        sid = first["sketch"]["sketch_id"]
+        sid = seed("front", center_x_mm=-4, center_y_mm=1, radius_mm=1.)
         edit(sketch.edit_segment, sketch_id=sid, mode="add-circle", center_mm=[4, 1], radius_mm=1.)
         for x in (-4., 0., 5.):
             added = edit(sketch.edit_segment, sketch_id=sid, mode="add-line",
@@ -158,8 +198,8 @@ def run(mode, endpoint, base, record):
             need(added["construction"] and not added["cleanup_errors"], "construction line not verified")
     elif not reader:
         if label == "pierce":
-            edit(sketch.loops, plane="top", loops=[sheet(3, -5, 5, [])])
-        edit(sketch.loops, plane="front", loops=[sheet(-1, -4, 10, [(3, 0), (10, 3), (17, 6)])])
+            seed("top", loops=[sheet(3, -5, 5, [])])
+        seed("front", loops=[sheet(-1, -4, 10, [(3, 0), (10, 3), (17, 6)])])
 
     def profiles():
         table = call(sketch.list, **ctx)
