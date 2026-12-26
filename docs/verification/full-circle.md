@@ -2,7 +2,7 @@
 
 ## 公开整周阵列（开发版）
 
-`feature.full-circle-pattern` 用圆盘外圆柱面定轴，种子为唯一偏心轴向贯穿切除特征。限定单实体、单配置、端面垂直于 Z 轴。总实例数含种子，范围为 2 至 60，角距为 360° 除以总实例数。相邻孔相切、重叠或碰到盘边均拒绝。原 `feature.circular-pattern` 继续使用已登记的直边与原有三种角距组合。
+`feature.full-circle-pattern` 用圆盘外圆柱面定轴，种子为唯一偏心轴向贯穿切除特征。限定单实体、单配置、端面垂直于指定的坐标轴，默认 Z。总实例数含种子，范围为 2 至 60，角距为 360° 除以总实例数。相邻孔相切、重叠或碰到盘边均拒绝。原 `feature.circular-pattern` 继续使用已登记的直边与原有三种角距组合。
 
 先登记当前零件的种子特征和外壁面，取得文档租约与当前更新戳。孔壁不能作为外壁。以下为同一操作的两种调用方式，任选一种执行。
 
@@ -117,3 +117,35 @@ SDK 用 `client.feature.list(circular_patterns=True, document_id=doc, expected_u
 首轮 `58ef5990` 收到阵列特征后发现选区数量改变，停止且未保存。监督器强制结束自有实例。该轮未记录剩余对象的身份。`f3066f6b` 在新件上通过公开 SDK 测试，盘轴 XY 为 (2, 1) mm，种子中心为 (−12.4, 20.2) mm，轨道半径 24 mm。20 孔显式保存后，错误旧值和孔重叠均拒绝，随后改为 24 孔并另行保存。中途换轴、外来对象和原生已消费选择均为离线负控。
 
 独立原生进程只读重开后，定义、种子、外壁轴、24 个孔位及 27 面均通过，体积为 26577.87384937 mm³。保存件及副本的 SHA-256 均保持 `54f17eaa6b577a731916dd0122ddea1d531baa2b69c05f400cd1f8054e0a6d8c`。写入与重开进程均正常退出。此例改变了种子的方位，轴仍平行于 Z。
+
+## 主轴选择（开发版）
+
+创建与改数时选择相同主轴。该参数用于核对圆盘外壁和贯穿孔的方向，不能用它旋转模型。仅支持平行于坐标轴的圆柱，轴心允许偏离原点。
+
+| 轴向 | CLI | SDK 和 MCP | 核验坐标（mm） |
+| --- | --- | --- | --- |
+| Z | 省略 | 省略 | XY，沿用原字段 |
+| X | `--principal-axis x` | `principal_axis` 为 `x` | UV 对应 YZ |
+| Y | `--principal-axis y` | `principal_axis` 为 `y` | UV 对应 ZX |
+
+X 和 Y 的成功回执在顶层及 `verification` 中返回 `principal_axis`。从 `verification` 读取 `axis_uv_mm`、`seed_uv_mm`、`hole_centers_uv_mm`。Z 不传 `z` 或空值。
+
+以下命令分别用于创建和独立重开后改数。两者之间须显式保存并按上文重新登记，后者使用重开后的文档、特征、租约和更新戳。
+
+```sh
+swcli feature full-circle-pattern "$seed" "$outer_face" --principal-axis x --total-instances 24 \
+  --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
+
+swcli --session reopened feature set-circle-count "$pattern" --principal-axis x \
+  --expected-instances 24 --total-instances 17 --reopen-sha256 "$sha" \
+  --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
+```
+
+`3ee6a643` 在 SOLIDWORKS 2025 SP5 x64 上通过公开 SDK 分别创建 X、Y 向 20 孔阵列。轴心 UV 为 (2, 1) mm，种子为 (−12.4, 20.2) mm。两件均在同一租约中改为 24 孔并保存，再用新进程打开副本改为 17 孔并保存。错轴创建、错轴编辑、错误原数量、孔重叠、错误文件摘要和重复编辑均被拒绝。
+
+每次改数保存后均由独立原生进程只读重开，核对定义、外壁、种子、全部孔位和体积。两轴的 24 孔件均为 27 面、26577.87384937 mm³，17 孔件均为 20 面、27072.67469231 mm³。文件摘要在只读核验前后保持一致。CLI、MCP 仅做离线传输和拒绝测试。
+
+| 主轴 | 24 孔 SHA-256 | 17 孔 SHA-256 |
+| --- | --- | --- |
+| X | `e9f9e38fb2606ef654c533f154b7e3598f75fd5094fae4312f647192a0063886` | `4504ba2298281d7bec1c2ca41e42298dccfa80c926c2e1ad0749d0846c1826a4` |
+| Y | `eb2df34126af1ae485e8933fae80ecd1a0b01d49c776082567c027e5d2486041` | `47eeb73c17231a64ec3f7d52d64a63a72939416a7446bc592c47d95faa35e930` |

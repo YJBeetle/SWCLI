@@ -10,6 +10,10 @@ Check capabilities for `feature.full-circle-pattern`. Use the registered through
 and the disk **outer cylinder face** ID in that order. Supply `--total-instances` (2–60,
 including the seed), `--document`, `--lease` and `--if-update-stamp`. This operation
 requires a single disk with one offset axial hole and sets equal spacing over a full turn.
+On versions advertising `principal_axis`, pass `--principal-axis x` (YZ) or
+`--principal-axis y` (ZX) consistently for creation and count edits, including
+edits after reopening. Read the UV coordinates in that order. For Z, omit the
+option and use the original XY fields. Tilted axes are unsupported.
 Use `feature.circular-pattern` for the supported straight-edge pitch combinations.
 If the write outcome is uncertain, inspect the part before any further edits.
 
