@@ -970,7 +970,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_document_selector(loops_parser, require_stamp=True, require_id=True)
     add_lease_token(loops_parser, required=True)
-    loops_parser.add_argument("--plane", choices=tuple(STANDARD_PLANES), required=True)
+    loops_parser.add_argument("--plane", choices=(*STANDARD_PLANES, "face", "reference"), required=True)
+    loops_parser.add_argument("--support-id", help="planar face entity ID or reference plane feature ID")
     loops_parser.add_argument("--loops", type=_strict_json, required=True,
                               help="JSON array of 1-16 outer loops with start_mm, segments and optional holes")
     loops_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -2782,6 +2783,8 @@ def _typed_operation(
         from .operation_schemas import validate_operation_request
 
         parameters = dict(plane=args.plane, loops=args.loops)
+        if args.support_id is not None:
+            parameters["support_id"] = args.support_id
         validate_operation_request("sketch.loops", parameters, document_id=args.document_id,
                                    expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
         return ("sketch.loops", parameters, args.as_json, args.document_id,

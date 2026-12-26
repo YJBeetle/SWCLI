@@ -1018,11 +1018,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     "sketch.loops": _operation(
         "sketch.loops",
-        {"plane": _string(enum=list(STANDARD_PLANES)), "loops": contour_schemas.LOOPS},
+        {"plane": _string(enum=[*STANDARD_PLANES, "face", "reference"]), "loops": contour_schemas.LOOPS,
+         "support_id": _string(pattern="^[ef]-[a-z0-9]{6}$", maxLength=8)},
         required=("plane", "loops"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         temporary_activation=True,
         description="Create one sketch with 1-16 disjoint, non-nested outer loops in sketch-local mm. "
+                    "Use a standard plane, face with a planar e- support_id, or reference with a datum f- support_id. "
                     "Each loop has start_mm, 3-64 lines or 2-64 mixed line/arc/arc3 segments ending "
                     "at start_mm, and optionally 1-16 interior circular holes. At most 256 segments "
                     "including holes. Use sketch.inspect with references for element IDs.",
@@ -2102,6 +2104,10 @@ def validate_operation_request(
     if operation == "sketch.loops":
         from .sketch_loops import validate_sketch_loops
         validate_sketch_loops(parameters["loops"])
+        prefix = {"face": "e-", "reference": "f-"}.get(parameters["plane"])
+        if ((prefix is None and "support_id" in parameters)
+                or (prefix is not None and not str(parameters.get("support_id", "")).startswith(prefix))):
+            raise ValueError("face requires an entity ID, reference requires a plane feature ID")
     if operation == "sketch.polygon":
         validate_polygon(parameters["vertices_mm"])
     if operation == "document.create":

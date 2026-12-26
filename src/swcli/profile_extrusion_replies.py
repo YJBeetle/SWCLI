@@ -67,7 +67,7 @@ def validate_result(result):
              and result["reverse"] is proof["actual_reverse"]
              and definition["reverse_direction"] is (not result["reverse"] if cut else result["reverse"])
              and ("merge" in definition) is (not cut) and ("feature_scope" in definition) is cut
-             and (not changed or cut or definition["merge"] is True)
+             and (not changed or definition["feature_scope" if cut else "merge"] is True)
              and not any(definition[key] for key in
                          ("both_directions", "thin", "forward_draft", "reverse_draft", "end_condition", "from_type")),
              "native extrusion definition differs")

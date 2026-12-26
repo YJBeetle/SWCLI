@@ -1827,7 +1827,9 @@ _CONTOUR_FIELDS.update(dimensions=contour_schemas.DIMENSIONS,
                        geometry_verification=contour_schemas.PROOF)
 _RESULT_FIELDS["sketch.contour"] = (_CONTOUR_FIELDS, _POLYGON_REQUIRED)
 _LOOP_FIELDS = deepcopy(_POLYGON_FIELDS)
-_LOOP_FIELDS.update(dimensions=contour_schemas.LOOP_DIMENSIONS,
+_LOOP_FIELDS["plane"]["enum"].extend(["face", "reference"])
+_LOOP_FIELDS.update(support_id={"type": "string", "pattern": "^[ef]-[a-z0-9]{6}$", "maxLength": 8},
+                    support_verified=BOOL, dimensions=contour_schemas.LOOP_DIMENSIONS,
                     geometry_verification=contour_schemas.LOOP_PROOF)
 _RESULT_FIELDS["sketch.loops"] = (_LOOP_FIELDS, _POLYGON_REQUIRED)
 

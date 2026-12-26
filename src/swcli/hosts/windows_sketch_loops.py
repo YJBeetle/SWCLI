@@ -95,10 +95,12 @@ def _current(document, expected_stamp):
     return type(stamp) is int and type(expected_stamp) is int and stamp >= 0 and stamp == expected_stamp
 
 
-def create_loops_sketch_windows_with_handle(*, app, document, plane, loops, expected_stamp, check_target):
+def create_loops_sketch_windows_with_handle(*, app, document, plane, loops, expected_stamp, check_target,
+                                             support=None):
     """Use the normal profile lifecycle, retaining the exact feature even on partial failure."""
     try:
-        _require(isinstance(plane, str) and plane in STANDARD_PLANES, "expected front, top or right plane")
+        _require((support is None and isinstance(plane, str) and plane in STANDARD_PLANES)
+                 or (support is not None and support.kind == plane), "expected a bound or standard plane")
         _require(callable(check_target), "missing document and lease guard")
         expected = validate_sketch_loops(loops)
     except (ValueError, OverflowError, TypeError) as exc:
@@ -138,7 +140,7 @@ def create_loops_sketch_windows_with_handle(*, app, document, plane, loops, expe
         create_segments=lambda manager: _create_without_inference(
             manager, lambda: _create_all(manager, expected), warnings,
             native_method="CreateLine/CreateArc/CreateCircleByRadius", shape="sketch loops"),
-        verify_sketch=verify, check_target=guard,
+        verify_sketch=verify, check_target=guard, **({"support": support} if support is not None else {}),
     )
     if result["ok"] and result["sketch"]["constraint_status"] not in (2, 3):
         result.update(ok=False, error=dict(type="SketchVerificationFailed",

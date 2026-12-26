@@ -158,7 +158,8 @@ def create_profile_boss(*, app, document, sketch_feature, scope, profile_id, dep
         _require(_both(app, read(sketch_feature, "GetOwnerFeature"), feature),
                  "the new feature does not own the source sketch")
         if stock is not None:
-            _require(cut or result["definition"]["merge"] is True, "boss was not merged")
+            _require(result["definition"]["feature_scope" if cut else "merge"] is True,
+                     "unexpected feature scope or merge mode")
             measured = verify_change(app, document, feature, stock, chosen.geometry, depth_mm, reverse, cut)
         else:
             measured = verify_profile_solid(app, document, chosen.geometry, depth_mm, reverse=reverse, plane=plane)

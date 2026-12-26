@@ -2091,11 +2091,13 @@ class SketchOperations:
         return cast("Response[models.SketchContourResult]", self._client._execute('sketch.contour', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def loops(self, *, plane: Literal['front', 'top', 'right'], loops: List[models.SketchLoopsParametersLoopsItem], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchLoopsResult]:
+    def loops(self, *, plane: Literal['front', 'top', 'right', 'face', 'reference'], loops: List[models.SketchLoopsParametersLoopsItem], support_id: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.SketchLoopsResult]:
         """sketch.loops; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['plane'] = plane
         parameters['loops'] = loops
+        if support_id is not UNSET:
+            parameters['support_id'] = support_id
         return cast("Response[models.SketchLoopsResult]", self._client._execute('sketch.loops', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

@@ -4518,9 +4518,13 @@ class SketchLoopsParametersLoopsItem(_SketchLoopsParametersLoopsItemRequired, to
     holes: List[SketchContourParametersHolesItem]
 
 
-class SketchLoopsParameters(TypedDict):
-    plane: Literal['front', 'top', 'right']
+class _SketchLoopsParametersRequired(TypedDict):
+    plane: Literal['front', 'top', 'right', 'face', 'reference']
     loops: List[SketchLoopsParametersLoopsItem]
+
+
+class SketchLoopsParameters(_SketchLoopsParametersRequired, total=False):
+    support_id: str
 
 
 class SketchLoopsResultDimensions(TypedDict):
@@ -4554,13 +4558,15 @@ class SketchLoopsResult(_SketchLoopsResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    plane: Literal['front', 'top', 'right']
+    plane: Literal['front', 'top', 'right', 'face', 'reference']
     coordinate_system: Literal['sketch-local']
     model_to_sketch_transform: List[float]
     dimensions: SketchLoopsResultDimensions
     sketch: SketchPolygonResultSketch
     geometry_verification: SketchLoopsResultGeometryVerification
     editing: bool
+    support_id: str
+    support_verified: bool
 
 
 class _SketchCircleParametersRequired(TypedDict):

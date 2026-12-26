@@ -26,11 +26,20 @@ def validate_success(result):
                 raise ValueError("loop members differ from the solved geometry")
     sketch = result["sketch"]
     doc = result["document"]
+    plane = result["plane"]
+    if plane in ("face", "reference"):
+        from .sketch_frame import axes_for
+        axes_for(result["model_to_sketch_transform"])
+        if (not result.get("support_verified") or
+                not result.get("support_id", "").startswith("e-" if plane == "face" else "f-")):
+            raise ValueError("missing exact sketch support")
+    elif ("support_id" in result or "support_verified" in result
+          or calibrated_revolve_plane(result["model_to_sketch_transform"]) != plane):
+        raise ValueError("wrong standard plane or unexpected support")
     if (not sketch["name"].strip() or not re.fullmatch(r"s-[a-z0-9]{6}", sketch["sketch_id"])
             or type(sketch["constraint_status"]) is not int or sketch["constraint_status"] not in (2, 3)
             or result.get("warnings") or type(doc["type"]) is not int or doc["type"] != 1
-            or type(doc["update_stamp"]) is not int or doc["update_stamp"] < 0
-            or calibrated_revolve_plane(result["model_to_sketch_transform"]) != result["plane"]):
+            or type(doc["update_stamp"]) is not int or doc["update_stamp"] < 0):
         raise ValueError("expected a solvable part sketch on the requested standard plane")
 
 
@@ -54,6 +63,7 @@ def validate_reply(name, response, request):
         raise ValueError("sketch creation document mismatch")
     params = request["parameters"]
     if ("plane" in result and result["plane"] != params["plane"]
+            or result.get("support_id") != params.get("support_id")
             or "dimensions" in result and result["dimensions"]["loops"] != params["loops"]):
         raise ValueError("echoed plane or sketch loops differ from the request")
     if result["ok"] and (not doc["active"] or not doc["modified"]

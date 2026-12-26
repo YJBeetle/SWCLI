@@ -110,9 +110,32 @@ class SketchLoopsApiTests(unittest.TestCase):
     def mcp(self, params, context=CTX):
         return self.bridge.call("execute", dict(operation=OP, parameters=params, request_id=REQUEST, **context))
 
+    def test_named_support_is_matched_not_guessed_from_transform(self):
+        for kind, token in (("face", "e-123abc"), ("reference", "f-123abc")):
+            params = dict(parameters(), plane=kind, support_id=token)
+            result = dict(receipt(), plane=kind, support_id=token, support_verified=True)
+            result["model_to_sketch_transform"][11] = -.03
+            raw = envelope(result, request_id=REQUEST)
+            with patch("swcli.cli.call_daemon", return_value=deepcopy(raw)) as command, redirect_stdout(StringIO()):
+                self.assertEqual(cli.main(argv(params)+["--support-id", token]), 0)
+            with patch("swcli.sdk.client.call_daemon", return_value=deepcopy(raw)) as sdk:
+                self.assertEqual(self.sdk(params).require_result(), result)
+            with patch("swcli.mcp.call_daemon", return_value=deepcopy(raw)) as mcp:
+                self.assertEqual(self.mcp(params), raw)
+            for sent in (command, sdk, mcp):
+                self.assertEqual(sent.call_args.args, (OP, params))
+            with patch("swcli.sdk.client.call_daemon", return_value=deepcopy(raw)), self.assertRaises(ProtocolError):
+                self.sdk(dict(params, support_id=token[:2]+"000000"))
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(result, support_verified=False))
+            for bad in (dict(parameters(), plane=kind), dict(params, plane="front"),
+                        dict(params, support_id="s-123456")):
+                with self.assertRaises(ValueError):
+                    validate_operation_request(OP, bad, **CTX)
+
     def test_three_entries_forward_exact_loops_and_context_and_keep_measured_rows(self):
         signature = inspect.signature(self.client.sketch.loops)
-        self.assertEqual(set(signature.parameters), {"plane", "loops", *CTX, "request_id"})
+        self.assertEqual(set(signature.parameters), {"plane", "loops", "support_id", *CTX, "request_id"})
         for key in ("plane", "loops", *CTX):
             self.assertIs(signature.parameters[key].kind, inspect.Parameter.KEYWORD_ONLY)
             self.assertIs(signature.parameters[key].default, inspect.Parameter.empty)

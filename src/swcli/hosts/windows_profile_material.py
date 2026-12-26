@@ -1,6 +1,7 @@
 """Blind material change on a single identified planar support, in sketch coordinates."""
 import math
 
+from ..sketch_frame import axes_for
 from ..contour_geometry import TOLERANCE_MM
 from .windows_entity_geometry import _numbers
 from .windows_entity_observation import _geometry, _identical
@@ -9,18 +10,6 @@ from .windows_profile_solid import (
 )
 from .windows_simple_hole_geometry import metrics, single_body
 from .windows_three_hole_topology import array, read
-
-
-def axes_for(frame):
-    """Columns of the rigid model-to-sketch transform, translations in mm."""
-    _require(len(frame) == 16 and all(type(x) in (int, float) and math.isfinite(x) for x in frame)
-             and abs(frame[12]-1.) < 1e-10, "invalid or scaled sketch frame")
-    u, v, w = tuple(zip(frame[:3], frame[3:6], frame[6:9]))
-    cross = (u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0])
-    _require(all(abs(math.hypot(*a)-1.) < 1e-10 for a in (u, v, w))
-             and abs(math.fsum(x*y for x, y in zip(u, v))) < 1e-10
-             and math.dist(cross, w) < 1e-10, "sketch transform is not a proper rotation")
-    return tuple((*a, 1000*t) for a, t in zip((u, v, w), frame[9:12]))
 
 
 def _model_m(point, axes):

@@ -490,6 +490,7 @@ def _create_profile_sketch_windows_with_handle(
     verify_sketch: Callable[[Any], Dict[str, Any]],
     check_target: Optional[Callable[[], None]] = None,
     failure_context: Optional[Dict[str, str]] = None,
+    support: Any = None,
 ) -> Tuple[Dict[str, Any], Optional[Any]]:
     """Own the fresh sketch edit lifecycle and return its exact feature handle."""
     result: Dict[str, Any] = {"ok": False, "action": action}
@@ -513,7 +514,7 @@ def _create_profile_sketch_windows_with_handle(
             }
             return result, None
         _mark(failure_context, "plane-resolve", "_standard_plane")
-        reference = _standard_plane(document, plane, failure_context)
+        reference = _standard_plane(document, plane, failure_context) if support is None else support.target
         if reference is None:
             result["error"] = {
                 "type": "StandardPlaneUnavailable",
@@ -522,12 +523,14 @@ def _create_profile_sketch_windows_with_handle(
             return result, None
         if check_target is not None:
             check_target()
-        _mark(failure_context, "plane-select", "ClearSelection2")
-        native_call(
-            "plane-select", "ClearSelection2", lambda: document.ClearSelection2(True)
-        )
-        _mark(failure_context, "plane-select", "Select2")
-        if not native_call("plane-select", "Select2", lambda: reference.Select2(False, 0)):
+        if support is None:
+            _mark(failure_context, "plane-select", "ClearSelection2")
+            native_call("plane-select", "ClearSelection2", lambda: document.ClearSelection2(True))
+            _mark(failure_context, "plane-select", "Select2")
+            selected = native_call("plane-select", "Select2", lambda: reference.Select2(False, 0))
+        else:
+            selected = native_call("plane-select", "support.select", support.select)
+        if not selected:
             result["error"] = {
                 "type": "PlaneSelectionFailed",
                 "message": "SOLIDWORKS could not select the requested plane",
@@ -537,8 +540,12 @@ def _create_profile_sketch_windows_with_handle(
             # Selection can block. Never close a sketch we did not enter.
             try:
                 check_target()
+                if support is not None:
+                    support.check_selected()
             except Exception:
                 try:
+                    if support is not None:
+                        support.check_selected()
                     native_call("cleanup", "ClearSelection2", lambda: document.ClearSelection2(True))
                 except Exception as cleanup:
                     result.setdefault("warnings", []).append(
@@ -568,6 +575,8 @@ def _create_profile_sketch_windows_with_handle(
             raise RuntimeError(
                 "SOLIDWORKS returned an invalid sketch coordinate transform"
             )
+        if support is not None:
+            support.verify(sketch)
         _mark(failure_context, "create", "create_segments")
         segments = native_call("create", "create_segments", lambda: create_segments(manager))
         if not segments:
@@ -605,6 +614,11 @@ def _create_profile_sketch_windows_with_handle(
         result["sketch"]["constraint_status"] = int(
             _observe(sketch, "GetConstrainedStatus", failure_context)
         )
+        if support is not None:
+            support.verify(sketch)
+            if list(_com_value(_com_value(sketch, "ModelToSketchTransform"), "ArrayData")) != transform_values:
+                raise RuntimeError("support transform changed after solving")
+            result["support_verified"] = True
         result["geometry_verification"] = native_call(
             "verify", "profile-geometry", lambda: verify_sketch(sketch)
         )

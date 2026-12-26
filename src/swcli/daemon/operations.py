@@ -2549,7 +2549,20 @@ def sketch_contour(context: OperationContext, values: Dict[str, Any]) -> Dict[st
 def sketch_loops(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_sketch_loops import create_loops_sketch_windows_with_handle
 
-    return _create_contours(context, values, create_loops_sketch_windows_with_handle)
+    if "support_id" not in values:
+        return _create_contours(context, values, create_loops_sketch_windows_with_handle)
+    from ..hosts.windows_profile_support import resolve
+
+    parameters = dict(values)
+    support_id = parameters.pop("support_id")
+    parameters["support"] = resolve(context, parameters["plane"], support_id)
+    try:
+        result = _create_contours(context, parameters, create_loops_sketch_windows_with_handle)
+        result["support_id"] = support_id
+        return result
+    finally:
+        if context.entry is not None and context.entry.entities is not None:
+            context.entry.entities.retire_scope()
 
 
 def _create_contours(context, values, create):
