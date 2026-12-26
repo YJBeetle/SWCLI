@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 多截面放样 · 验证中
+
+在双实体样件上补验五至八个平行圆截面和两条引导线。分别记录切除面偏差和独立重开后的作用范围，保持公开写入边界不变。
+
 ## 放样空范围诊断 · 开发版
 
 [显式作用范围计数为零](verification/parametric-diagnostics.md#显式零计数的诊断)时仍拒绝核验。可在完成恢复后返回回退实体映射和来源顺序，未开放修复。零计数路径已通过宿主模拟和三入口离线测试。

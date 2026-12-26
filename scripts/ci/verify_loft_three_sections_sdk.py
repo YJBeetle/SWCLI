@@ -1,4 +1,4 @@
-"""Read-only SDK verification of the isolated three- or four-section fixture.
+"""Read-only SDK verification of the isolated three- to eight-section fixture.
 
 The caller supplies one existing, independently copied SLDPRT and an exclusive
 empty daemon. No files are created, edited or saved. Selection access can
@@ -82,9 +82,9 @@ def roles(structure, bodies):
 
 
 def section_layout(section_count, dual_guides):
-    require(type(dual_guides) is bool and type(section_count) is int and section_count in (3, 4),
-            "expected boolean dual_guides and section_count 3 or 4")
-    ys = (0., 15., 30.) if section_count == 3 else (0., 9., 15., 30.)
+    require(type(dual_guides) is bool and type(section_count) is int and 3 <= section_count <= 8,
+            "expected boolean dual_guides and section_count 3 through 8")
+    ys = sorted((0., 15., 30., 9., 21., 3., 27., 12.)[:section_count])
     return [(2. + .8*(y/30.)*(1.-y/30.), y) for y in ys]
 
 

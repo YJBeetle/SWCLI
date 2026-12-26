@@ -1,9 +1,10 @@
-"""Create one isolated three- or four-section, two-solid SOLIDWORKS fixture.
+"""Create one isolated three- to eight-section, two-solid SOLIDWORKS fixture.
 
 Call run(app, output, record) from an exclusive, supervised native host with
 no open documents. Pass dual_guides=True for two independent equation guides.
-Pass section_count=4 to add a section at Y=9 mm. Defaults are three sections
-and one guide. The caller owns the host. Only a newly created part is
+Defaults are three sections and one guide. For dual guides with extra planes,
+scope_only=True checks wall position and width for a scope experiment without
+claiming strict geometric accuracy. Only a newly created part is
 modified. No source files are opened and no product acceptance is implied.
 """
 import hashlib
@@ -17,11 +18,20 @@ SECTIONS = ((2., 0., 0., .7), (2.2, 15., 0., .7), (2., 30., 0., .7))
 # At t=.3 both guides are on the added circle. This plane is independent
 # of the pre-existing endpoints, midpoint and native quartile samples.
 FOUR_SECTIONS = (SECTIONS[0], (2.168, 9., 0., .7), *SECTIONS[1:])
+EXTRA_SECTIONS = ((2.168, 21., 0., .7), (2.072, 3., 0., .7),
+                  (2.072, 27., 0., .7), (2.192, 12., 0., .7))
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def section_layout(count):
+    require(type(count) is int and 3 <= count <= 8, "section_count must be 3 through 8")
+    if count == 3:
+        return SECTIONS
+    return tuple(sorted(FOUR_SECTIONS + EXTRA_SECTIONS[:count-4], key=lambda section: section[1]))
 
 
 def on_circle(point_m, section, tolerance_mm=1e-6):
@@ -57,7 +67,7 @@ def verify_section_observation(observed, section, top_frame):
 
 def verify_crossings(sections, points):
     """Require one distinct native guide sample on each ordered section."""
-    require(len(sections) == len(points) in (3, 4), "section count differs")
+    require(3 <= len(sections) == len(points) <= 8, "section count differs")
     hits = [[i for i, section in enumerate(sections) if on_circle(point, section)] for point in points]
     require(hits == [[i] for i in range(len(sections))], "guide does not uniquely cross all ordered sections")
 
@@ -95,7 +105,8 @@ def dual_samples(curve, side, rows, *, sections=SECTIONS):
                 "guide intersects wrong side of section")
     samples = sorted(curve["domain_quartiles_m"], key=lambda point: point[1])
     require(len(samples) == 3, "missing guide domain samples")
-    require(math.dist(samples[1], [v / 1000 for v in ordered[-2]["point_mm"]]) <= 1e-9,
+    midpoint = sections.index(SECTIONS[1])
+    require(math.dist(samples[1], [v / 1000 for v in ordered[midpoint]["point_mm"]]) <= 1e-9,
             "middle sample differs from section intersection")
     for point, lo, hi in ((samples[0], 0., 15.), (samples[2], 15., 30.)):
         x, y, z = (v * 1000 for v in point)
@@ -122,7 +133,7 @@ def verify_target(scoped, rollback, final, same):
             "scope does not uniquely bind the target")
 
 
-def boundary_distances(faces, samples):
+def closest_distances(faces, samples):
     require(faces, "missing cut faces")
     distances = []
     for sample in samples:
@@ -134,17 +145,63 @@ def boundary_distances(faces, samples):
             require(math.isfinite(distance), "invalid face projection")
             candidates.append(distance)
         distances.append(min(candidates))
+    return distances
+
+
+def boundary_distances(faces, samples):
+    distances = closest_distances(faces, samples)
     require(distances and all(d <= 1e-5 for d in distances),
             f"guide point absent from cut boundary: distances_mm={distances}")
     return distances
 
 
-def run(app, output, record, *, dual_guides=False, section_count=3):
+def wall_offsets(samples, count, raw):
+    """Check the two walls and the outer stock along each interior +X ray."""
+    require(samples and type(count) is int and count == 4 * len(samples)
+            and isinstance(raw, (tuple, list)) and len(raw) == 9 * count
+            and all(math.isfinite(v) for v in raw), "incomplete ray intersections")
+    offsets = []
+    for i, (x, y, z) in enumerate(samples):
+        hits = sorted((raw[j:j+9] for j in range(0, len(raw), 9) if raw[j+1] == i),
+                      key=lambda hit: hit[3])
+        require([hit[2] for hit in hits] == [17, 33, 17, 33]
+                and all(hit[0] == 0 and abs(hit[4]-y) < 1e-9 and abs(hit[5]-z) < 1e-9
+                        for hit in hits), "unexpected ray body, direction or crossing order")
+        a, b, c, d = [hit[3] for hit in hits]
+        require(abs(a+.005) < 1e-9 and abs(d-.005) < 1e-9 and abs(c-b-.0014) < 1e-9,
+                "wrong stock or cut width")
+        offsets.append([(b - (x-.0014))*1000, (c-x)*1000])
+    return offsets
+
+
+def scope_distances(doc, target, faces, guides, record):
+    from swcli.hosts.windows import _com_value as read
+    from swcli.hosts.windows_dimensions import _variant
+    distances = [closest_distances(faces, points) for _, points in guides]
+    # Both guides follow the same analytic centreline. Shoot once per Y from
+    # outside the stock and check both sides independently of face projection.
+    samples = guides[0][1]
+    bases = tuple(c for _, y, z in samples for c in (-.010, y, z))
+    count = read(doc, "Extension").RayIntersections(
+        _variant("dispatch-array", (target,)), _variant("double-array", bases),
+        _variant("double-array", (1., 0., 0.)*len(samples)), 5, 1e-8, 1e-7, True)
+    raw = read(doc, "GetRayIntersectionsPoints")
+    record(scope_only=True, samples_m=samples, distances_mm=distances, ray_count=count, raw=raw)
+    offsets = wall_offsets(samples, count, raw)
+    record(wall_offsets_mm=offsets)
+    require(all(len(row) == len(samples) for row in distances)
+            and all(abs(v) < .004 for row in distances + offsets for v in row),
+            "outside scope fixture envelope")
+    return distances
+
+
+def run(app, output, record, *, dual_guides=False, section_count=3, scope_only=False):
     """Create and save once. record accepts keyword events. No retry on failure."""
     require(type(dual_guides) is bool, "dual_guides must be boolean")
-    require(type(section_count) is int and section_count in (3, 4), "section_count must be 3 or 4")
-    sections = SECTIONS if section_count == 3 else FOUR_SECTIONS
-    extended = dual_guides or section_count == 4
+    sections = section_layout(section_count)
+    require(type(scope_only) is bool and (not scope_only or (dual_guides and section_count > 3)),
+            "scope_only requires dual guides and extra sections")
+    extended = dual_guides or section_count > 3
     from swcli.hosts.windows import _com_value as read, _dispatch
     from swcli.hosts.windows_parts import create_part_windows_with_handle
     from swcli.hosts.windows_sketches import create_circle_sketch_windows_with_handle, _standard_plane
@@ -281,7 +338,7 @@ def run(app, output, record, *, dual_guides=False, section_count=3):
             if not on_circle(points[0], SECTIONS[0]):
                 points.reverse()
             # Endpoints and midpoint stay on the three original planes.
-            # The extra plane is checked by native curve intersection below.
+            # Extra planes are checked by native curve intersection below.
             verify_crossings(SECTIONS, points)
             record(guide=curve, crossings=points)
             handle = doc.FeatureByName(guide["name"])
@@ -292,9 +349,10 @@ def run(app, output, record, *, dual_guides=False, section_count=3):
                 rows = crossings(app, handle, curve, names, dict(enumerate(sections)))
                 record(guide_name=guide["name"], side=side, intersections=rows)
                 samples = dual_samples(curve, side, rows, sections=sections)
-                if section_count == 4:
-                    # Also check the new intersection against the generated cut.
-                    hit, = [r for r in rows if r["profile"] == names[1]]
+                for i, section in enumerate(sections):
+                    if section in SECTIONS:
+                        continue
+                    hit, = [r for r in rows if r["profile"] == names[i]]
                     samples.append([v / 1000 for v in hit["point_mm"]])
             guides.append((handle, samples))
 
@@ -329,7 +387,10 @@ def run(app, output, record, *, dual_guides=False, section_count=3):
             require(len(faces) == read(cut, "GetFaceCount")
                     and all(exact(read(face, "GetBody"), target) for face in faces),
                     "loft cut faces do not belong to target")
-            distances = [boundary_distances(faces, samples) for _, samples in guides]
+            if scope_only:
+                distances = scope_distances(doc, target, faces, guides, record)
+            else:
+                distances = [boundary_distances(faces, samples) for _, samples in guides]
             record(final={k: v[1] for k, v in final.items()}, guide_face_distances_mm=distances)
         else:
             faces = [_dispatch(face) for face in read(target, "GetFaces")]

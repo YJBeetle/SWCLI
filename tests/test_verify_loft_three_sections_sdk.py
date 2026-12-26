@@ -229,6 +229,36 @@ class ThreeSectionVerifierTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate.verify_proof(bad, **ctx)
 
+    def test_extended_dual_guide_proof_checks_every_profile_including_last_added_plane(self):
+        for count in (2, 9, True, 8., "8"):
+            with self.assertRaises(ValueError):
+                gate.section_layout(count, True)
+        for count in range(5, 9):
+            frame = copy.deepcopy(FakeClient(None).frame)
+            names = ["P" + str(i+1) for i in range(count)]
+            frame["features"].extend(dict(name=n, kind="ProfileFeature") for n in names[3:])
+            frame["features"].append(dict(name="G2", kind="3DProfileFeature", equation_curves=[{}]))
+            diag = dict(healthy=True)
+            ctx = dict(wrong=False, index=1, before=12, frame=frame, diagnostics=diag, needs_rebuild=0,
+                       section_count=count, dual_guides=True)
+            result = proof(False, 1, 12, frame, diag, 0)
+            scope = result["loft_scope"]
+            scope.pop("guide")
+            scope.pop("guide_intersections")
+            scope.update(profiles=names, guides=[])
+            stations = sorted([(0., 2.), (15., 2.2), (30., 2.), (9., 2.168), (21., 2.168),
+                               (3., 2.072), (27., 2.072), (12., 2.192)][:count])
+            for guide, offset in (("G", .7), ("G2", -.7)):
+                hits = [dict(profile=n, center_mm=[x, y, 0.], point_mm=[x+offset, y, 0.],
+                             radius_mm=.7, parameter=y/30.) for n, (y, x) in zip(names, stations)]
+                scope["guides"].append(dict(name=guide, intersections=hits))
+            self.assertEqual(gate.verify_proof(result, **ctx), 14)
+            for i in range(count):
+                bad = copy.deepcopy(result)
+                bad["loft_scope"]["guides"][1]["intersections"][i]["point_mm"][1] += .001
+                with self.assertRaisesRegex(ValueError, "intersection differs"):
+                    gate.verify_proof(bad, **ctx)
+
     def test_wrong_digest_never_contacts_client(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "three.SLDPRT"

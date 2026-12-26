@@ -34,7 +34,7 @@ class DualGuideTests(unittest.TestCase):
 
     def test_fourth_section_is_independent_of_midpoint_and_quartiles(self):
         self.assertEqual(inspect.signature(fixture.run).parameters["section_count"].default, 3)
-        for invalid in (None, True, 4., "4", 2, 5):
+        for invalid in (None, True, 4., "4", 2, 9):
             with self.assertRaisesRegex(ValueError, "section_count"):
                 fixture.run(None, None, None, section_count=invalid)
         for side in (1, -1):
@@ -50,6 +50,44 @@ class DualGuideTests(unittest.TestCase):
             curve["domain_quartiles_m"][0] = [x/1000 for x in rows[1]["point_mm"]]
             with self.assertRaises(ValueError):
                 fixture.dual_samples(curve, side, rows, sections=sections)
+
+    def test_extra_planes_on_both_sides_keep_the_original_midpoint(self):
+        for count in range(5, 9):
+            sections = fixture.section_layout(count)
+            self.assertEqual(len(sections), count)
+            for side in (1, -1):
+                curve, _ = samples(side)
+                rows = [dict(center_mm=[x, y, z], point_mm=[x+side*r, y, z])
+                        for x, y, z, r in sections]
+                self.assertEqual(fixture.dual_samples(curve, side, rows[::-1], sections=sections),
+                                 curve["domain_quartiles_m"])
+                rows[-2]["point_mm"][0] += .001
+                with self.assertRaises(ValueError):
+                    fixture.dual_samples(curve, side, rows, sections=sections)
+
+    def test_scope_experiment_requires_explicit_dual_guides_and_extra_sections(self):
+        self.assertIs(inspect.signature(fixture.run).parameters["scope_only"].default, False)
+        for count, dual, flag in ((3, True, True), (4, False, True), (8, True, 1)):
+            with self.assertRaisesRegex(ValueError, "scope_only"):
+                fixture.run(None, None, None, section_count=count, dual_guides=dual, scope_only=flag)
+
+    def test_scope_ray_checks_the_stock_and_both_walls_at_each_station(self):
+        points = [(.0029, .015, 0.), (.00286, .009, 0.)]
+        raw = [v for i, (x, y, _) in enumerate(points)
+               for code, xpos in ((17, -.005), (33, x-.001398), (17, x+.000002), (33, .005))
+               for v in (0, i, code, xpos, y, 0., 1., 0., 0.)]
+        for pair in fixture.wall_offsets(points, 8, raw):
+            for offset in pair:
+                self.assertAlmostEqual(offset, .002)
+        for index, value in ((0, 1), (37, 0), (38, 33), (39, -.006), (40, .008),
+                             (48, .001), (57, .003), (70, float("nan"))):
+            bad = raw.copy()
+            bad[index] = value
+            with self.assertRaises(ValueError):
+                fixture.wall_offsets(points, 8, bad)
+        for invalid in (raw[:-1], None):
+            with self.assertRaises(ValueError):
+                fixture.wall_offsets(points, 8, invalid)
 
     def test_both_sides_and_reversed_native_domain(self):
         for side in (1, -1):
