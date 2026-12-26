@@ -11,7 +11,7 @@ import json
 import math
 from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
-from . import circle_count, full_circle, circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
+from . import radial_pattern, circle_count, full_circle, circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
 from .contour_geometry import match_contour_segments, match_holes, validate_public_contour
@@ -1420,11 +1420,11 @@ _FEATURE_DEFINITION_FIELDS = {
     "reverse_draft": BOOL,
 }
 _FEATURE_LIST_DESCRIPTOR = deepcopy(_FEATURE_DESCRIPTOR)
-_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].extend(("Revolution", "Chamfer", "Fillet", "CirPattern"))
-_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].extend(("revolve", "chamfer", "fillet", "circular-pattern"))
+_FEATURE_LIST_DESCRIPTOR["properties"]["native_type"]["enum"].extend(("Revolution", "Chamfer", "Fillet", "CirPattern", "RefAxis"))
+_FEATURE_LIST_DESCRIPTOR["properties"]["kind"]["enum"].extend(("revolve", "chamfer", "fillet", "circular-pattern", "reference-axis"))
 _RESULT_FIELDS["feature.list"] = (
     {
-        "scope": {"enum": ["part-extrusions", "part-revolves", "part-chamfers", "part-fillets", "part-circular-patterns"]},
+        "scope": {"enum": ["part-extrusions", "part-revolves", "part-chamfers", "part-fillets", "part-circular-patterns", "part-reference-axes"]},
         "features": {"type": "array", "items": _FEATURE_LIST_DESCRIPTOR},
         "count": {"type": "integer", "minimum": 0},
         "observation": _FEATURE_OBSERVATION,
@@ -2510,6 +2510,16 @@ _CIRCULAR_FIELDS = {
 }
 _RESULT_FIELDS["feature.circular-pattern"] = (_CIRCULAR_FIELDS, tuple(_CIRCULAR_FIELDS))
 
+_RADIAL_FIELDS = {
+    **radial_pattern.PARAMETERS, "feature_id": radial_pattern.FEATURE,
+    "mutation": _object(dict.fromkeys(radial_pattern.FLAGS, BOOL), radial_pattern.FLAGS),
+    "verification": _object(radial_pattern.PROOF, tuple(radial_pattern.PROOF)),
+    **{key: _PATTERN_FIELDS[key] for key in (
+        "cleanup_errors", "before_volume_mm3", "after_volume_mm3", "rebuilt", "diagnostics")},
+}
+for _radial in radial_pattern.OPERATIONS:
+    _RESULT_FIELDS[_radial] = (_RADIAL_FIELDS, ("document", *_RADIAL_FIELDS))
+
 _FULL_FIELDS = {
     **{k: v for k, v in _PATTERN_FIELDS.items() if k not in ("pitch_mm", "verification")},
     "total_instances": full_circle.COUNT,
@@ -3041,6 +3051,10 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False},
                                              "issue_count": {"const": 0}, "issues": {"maxItems": 0}}},
         }
+    if name in radial_pattern.OPERATIONS:
+        schema["required"].extend(("session_id", "cleanup_errors", "mutation", *radial_pattern.PARAMETERS))
+        if name == radial_pattern.VERIFY:
+            schema["required"].append("feature_id")
     if name == full_circle.OP:
         schema["required"].extend(("feature_id", "entity_id", "total_instances", "mutation", "cleanup_errors"))
     if name == "feature.circular-pattern":
@@ -4092,6 +4106,7 @@ def _validate_feature_state(name: str, result: Dict[str, Any]) -> None:
         is_cut = feature["native_type"] == "Cut"
         native = feature["native_type"]
         family = {"Revolution": ("part-revolves", "revolve"), "Chamfer": ("part-chamfers", "chamfer"), "Fillet": ("part-fillets", "fillet"),
+                  "RefAxis": ("part-reference-axes", "reference-axis"),
                   "CirPattern": ("part-circular-patterns", "circular-pattern")}.get(native)
         scope, kind = family or ("part-extrusions", "cut-extrude" if is_cut else "boss-extrude")
         if name == "feature.list" and result["scope"] != scope:
@@ -5086,6 +5101,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         try:
             circle_count.validate_result(result)
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
+    if name in radial_pattern.OPERATIONS:
+        try:
+            radial_pattern.validate_result(name, result)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name == full_circle.OP and result["ok"] is True:
         try:

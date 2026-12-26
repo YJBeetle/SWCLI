@@ -1525,7 +1525,7 @@ class FeatureOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client
 
-    def list(self, *, max_features: Union[int, Unset] = UNSET, revolves: Union[bool, Unset] = UNSET, chamfers: Union[bool, Unset] = UNSET, fillets: Union[bool, Unset] = UNSET, circular_patterns: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.FeatureListResult]:
+    def list(self, *, max_features: Union[int, Unset] = UNSET, revolves: Union[bool, Unset] = UNSET, chamfers: Union[bool, Unset] = UNSET, fillets: Union[bool, Unset] = UNSET, circular_patterns: Union[bool, Unset] = UNSET, reference_axes: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.FeatureListResult]:
         """feature.list; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         if max_features is not UNSET:
@@ -1538,6 +1538,8 @@ class FeatureOperations:
             parameters['fillets'] = fillets
         if circular_patterns is not UNSET:
             parameters['circular_patterns'] = circular_patterns
+        if reference_axes is not UNSET:
+            parameters['reference_axes'] = reference_axes
         return cast("Response[models.FeatureListResult]", self._client._execute('feature.list', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
@@ -1713,6 +1715,27 @@ class FeatureOperations:
         if include_references is not UNSET:
             parameters['include_references'] = include_references
         return cast("Response[models.FeatureLinearPatternResult]", self._client._execute('feature.linear-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def radial_pattern(self, *, axis_id: str, seed_ids: List[str], geometry_pattern: bool, total_instances: int, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureRadialPatternResult]:
+        """feature.radial-pattern; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['axis_id'] = axis_id
+        parameters['seed_ids'] = seed_ids
+        parameters['geometry_pattern'] = geometry_pattern
+        parameters['total_instances'] = total_instances
+        return cast("Response[models.FeatureRadialPatternResult]", self._client._execute('feature.radial-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def verify_radial_pattern(self, *, axis_id: str, seed_ids: List[str], geometry_pattern: bool, total_instances: int, feature_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureVerifyRadialPatternResult]:
+        """feature.verify-radial-pattern; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['axis_id'] = axis_id
+        parameters['seed_ids'] = seed_ids
+        parameters['geometry_pattern'] = geometry_pattern
+        parameters['total_instances'] = total_instances
+        parameters['feature_id'] = feature_id
+        return cast("Response[models.FeatureVerifyRadialPatternResult]", self._client._execute('feature.verify-radial-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
     def full_circle_pattern(self, *, feature_id: str, entity_id: str, total_instances: int, principal_axis: Union[Literal['x', 'y'], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureFullCirclePatternResult]:

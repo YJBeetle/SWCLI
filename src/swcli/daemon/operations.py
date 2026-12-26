@@ -1517,7 +1517,7 @@ def feature_list(context: OperationContext, values: Dict[str, Any]) -> Dict[str,
         app=context.app,
         document=context.entry.document,
         max_features=values.get("max_features", 1000),
-        **{family: True for family in ("revolves", "chamfers", "fillets", "circular_patterns") if values.get(family)},
+        **{family: True for family in ("revolves", "chamfers", "fillets", "circular_patterns", "reference_axes") if values.get(family)},
     )
     result = _with_document(
         result, context.documents, context.entry, session_id=context.session_id
@@ -2063,6 +2063,17 @@ def feature_linear_pattern_verify_axis(context: OperationContext, values: Dict[s
 def feature_linear_pattern_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .linear_pattern_edits import execute
     return execute(context, values, _with_document)
+
+
+@_register_handler
+def feature_radial_pattern(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_radial_pattern import execute
+    return execute(context, values, _with_document_or_observation_error)
+
+
+@_register_handler
+def feature_verify_radial_pattern(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    return feature_radial_pattern(context, values)
 
 
 @_register_handler

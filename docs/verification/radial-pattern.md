@@ -1,0 +1,74 @@
+# 任意朝向圆盘的多种子整周阵列
+
+开发版已通过两组 Windows 公开 SDK 创建、保存与独立只读重开核验。现有 [full-circle-pattern 与 set-circle-count](full-circle.md) 的请求、回执和编辑权限保持原样。新增操作不会授予改数权限。
+
+## 创建与核验
+
+先从同一活动零件的 `feature list` 取得所有贯穿切除特征 ID。从 `feature list --reference-axes` 取得基准轴 ID，也可以用 `entity list --kind face` 返回的外圆柱面 ID。轴由原生对象身份确定，不能用名称、坐标或其他同轴面替代。每次操作都必须显式提供文档 ID、当前更新戳和本会话租约。
+
+```sh
+swcli feature radial-pattern --axis-id "$axis" --seed-id "$cut1" --seed-id "$cut2" \
+  --total-instances 7 --geometry-pattern on \
+  --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
+```
+
+创建返回顶层 `feature_id`，不自动保存。已有阵列由 `feature list --circular-patterns` 重新登记，重开后轴和种子也要重新发现。用同样的参数和预期设置执行 `feature verify-radial-pattern "$pattern"`。该操作可在只读零件上进行，调用原生选择访问但不提交定义、不重建、不保存。访问可能推进更新戳，调用后重新获取面 ID。核验要求唯一末尾圆周阵列，核对定义的轴、全部种子、实例数、整周等距、几何体阵列开关和无跳过，任何不一致都拒绝。
+
+SDK 为 `client.feature.radial_pattern` 和 `client.feature.verify_radial_pattern`。MCP 的 `execute` 分别使用 `feature.radial-pattern` 和 `feature.verify-radial-pattern`。两者都传 `axis_id`、`seed_ids`、`total_instances`、布尔值 `geometry_pattern`。核验另传 `feature_id`。
+
+- 限 Windows SOLIDWORKS 33.5.0、单配置、单实体圆盘、无活动编辑和选区。拒绝方程、设计表、目标已压缩、冻结或回退等情况。
+- 基准轴可偏心，方向可相对全局坐标倾斜，但必须平行于盘轴。1 至 8 个不同的单向贯穿 Cut，每个特征独占一个圆柱孔壁。各孔可不同径。2 至 60 个位置，含原种子所在位置，总孔数不超过 60。不支持任意形状特征、局部角度、跳过实例、跨实体阵列或阵列编辑。
+- 写前基于当前完整面集合按空间旋转预测所有孔位，拒绝与外壁相切或越界、孔间相切或重叠。写后强制重建，读回完整孔位、两端面积、各圆柱壁面积及体积。回执为模型坐标，中心均取轴与同一端面的交点，长度 mm，体积 mm³。法向最大绝对分量取正，选择沿该法向投影较低的端面。
+- `mutation.attempted` 专指创建调用，`selection_access_attempted` 单列定义访问。若 `may_have_changed` 为真或通道中断，停止写入并重新观察。保留首错和 `cleanup_errors`，不自动重试。
+
+## 隔离验收
+
+每阶段在独立空宿主执行，传入绝对路径和空输出目录，仅放入指定输入副本，先比对上一阶段 SHA-256。SDK 入口为 `scripts/ci/verify_pattern_130.py` 的 `run(mode, endpoint, base, record)`。不得在用户文档上执行。
+
+| 路线 | 阶段与输入 | 输出或断言 |
+| --- | --- | --- |
+| 外圆柱面 | SDK `write`，空目录 | 自建圆心偏离模型原点的圆盘、两个不同半径的贯穿切除，几何体阵列开启，7 位置、14 孔，保存 pattern.SLDPRT |
+| 外圆柱面 | SDK `read`，上行 pattern.SLDPRT 副本 | 已解析只读，重查定义、孔位和体积，关闭后摘要不变 |
+| 基准轴 | SDK `stock`，空目录 | 保存双种子 stock.SLDPRT |
+| 基准轴 | 独立 `scripts/ci/direct_pattern_130.py` 的 `run("axis", app, base, record)`，stock.SLDPRT 副本 | 仅制样，选外壁建独立 RefAxis，另存 axis.SLDPRT |
+| 基准轴 | SDK `axis-write`，axis.SLDPRT 副本 | 注册 RefAxis，几何体阵列关闭，7 位置、14 孔，另存 pattern.SLDPRT |
+| 基准轴 | SDK `axis-read`，上行 pattern.SLDPRT 副本 | 已解析只读，按重新注册的轴和两种子核验 |
+
+SDK 记录请求与原始回执。上述样件仅覆盖全局 Z 向，斜向和偏心基准轴另需原生样件。离线测试覆盖偏心旋转、双种子、身份冲突、释放异常、外来选择、旧戳和错误回执。CLI 与 MCP 的模拟传输不计原生验收。
+
+## Windows SDK 实测记录
+
+在 Windows 简体中文 SOLIDWORKS 33.5.0 上，批次 151 的六个阶段分别使用独立 CAD 进程。六份部署包中各 376 个 `src/swcli` 文件及对应验收脚本均与 `c35d16541b001315c9374013a1720f1d5f11b905` 逐字节一致。复核了六份原始 ZIP 的 CRC、文件摘要、五轮 SDK 的 65 对请求与响应，以及四次阵列操作的回执契约。
+
+| 定轴与开关 | SDK 创建更新戳 | 独立 SDK 核验更新戳 | 单实体体积变化（mm³） |
+| --- | --- | --- | --- |
+| 外圆柱面，几何体阵列开启 | 146 → 170 | 170 → 172 | 16903.33927263988 → 16535.77293216988 |
+| 已有 RefAxis，几何体阵列关闭 | 167 → 192 | 192 → 194 | 16903.33927263988 → 16535.77293216988 |
+
+两组圆盘半径 30 mm、厚度 6 mm，盘心与阵列轴在低端面的交点均为 (2, 1, 0) mm。两个贯穿切除的中心分别为 (13, 4, 0) 和 (−2, 21, 0) mm，半径分别为 1 和 1.5 mm。每组各提交一次 `feature.radial-pattern`，强制重建成功，诊断无问题且未截断。两组均从 5 面变为 17 面。创建和重开的回执都核对了 7 个位置、14 个孔、定义选项、轴与种子身份及选择释放，另用 `entity.list` 和 `document.measure` 复核孔位、孔径、单实体和体积。
+
+第一组从空白零件起全程使用公开 SDK。第二组由 SDK 建立双种子盘，私有制样脚本在其副本上调用一次 `InsertAxis2`，返回成功，轴上点为 (2, 1, 6) mm，方向 (0, 0, −1)。随后由新宿主通过公开 SDK 枚举该基准轴、创建阵列并另存。**基准轴创建仅有私有制样证据**。原盘和带轴零件 SHA-256 分别为 `36256457c40a8c031258b757e92f3f51a548fbaa35085092b22dff1f4ebb0e9d` 和 `504ffcf84745d45bd1b3d7e1f3d7df34158a26418509dd9e908f2586019b5165`。
+
+两组另存结果均为成功，错误和警告均为零。各用新宿主以已解析、实际只读模式打开同字节副本。在新会话重新发现轴、种子和阵列后各调用一次 `feature.verify-radial-pattern`。两次均返回 `attempted=false`、`creation_returned=false`、`selection_access_attempted=true`、`may_have_changed=true`。文档保持 `modified=false`，体积和文件摘要不变。六轮业务完成、文档清空，任务与所持 CAD 进程退出码均为 0。五轮 SDK 的停止请求均成功，记录的 worker 均退出 0。
+
+| 保存件 | 写后与独立重开后 SHA-256 |
+| --- | --- |
+| 外圆柱面 | `72ff3d8a443aa10451c38d735a882c1ec30f127d2fb5d953b1ca53ea14346311` |
+| RefAxis | `ff8e9b88b8b97429535a9dbbec5237a8edab6a405d33cd272a15badea7b4bf3c` |
+
+### 限制与后续风险
+
+- 两条轴均与盘同轴且平行于全局 Z。模型原点偏移不证明盘心与阵列轴相互偏离。还需独立验证偏心轴、斜向盘和近相切布局。两组同时改变了定轴对象和开关，未覆盖另两种交叉组合。
+- 读回核对的是当前文件内重新注册的对象及其定义关系。未传递创建进程的持久引用，无法据此判断跨进程原引用是否仍可解析。访问选择后应采用返回的新更新戳和新实体句柄。
+- 两轮均为正向样件。更多种子、上限规模、失败后的选择恢复，以及 CLI/MCP 真实进程仍待原生专项。
+
+### 原始归档索引
+
+| 阶段 | ZIP SHA-256 |
+| --- | --- |
+| patternw1511 | `0a838adbee51acef99529f5bc9daee862c0f593fb7e6c7181aaa6bf605bcd9cb` |
+| patternr1512 | `f891c37ee0134c118421905fbe5e766a8a52f2b1d8b272fe836206fd44d8f5c8` |
+| stock1513 | `720a82b96b808e2db527e4588971cb5e55b496035d9f3f07084db74d456dff2e` |
+| directaxis1514 | `f0e58a445b8299a253695632b5d04565692483648a047a82d15bf1d458de5717` |
+| axisw1515 | `311638a2343f3684c4ff1ef09658add1f6a26dc534aa7f21266ca4a9af156f19` |
+| axisr1516 | `e16bac151f57003980b8aa484653469dfc739f12e704b5c3f5595eb206b5692e` |

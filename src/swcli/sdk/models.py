@@ -3132,14 +3132,15 @@ class FeatureListParameters(TypedDict, total=False):
     chamfers: bool
     fillets: bool
     circular_patterns: bool
+    reference_axes: bool
 
 
 class FeatureListResultFeaturesItem(TypedDict):
     feature_id: str
     name: str
     type: str
-    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet', 'CirPattern']
-    kind: Literal['boss-extrude', 'cut-extrude', 'revolve', 'chamfer', 'fillet', 'circular-pattern']
+    native_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet', 'CirPattern', 'RefAxis']
+    kind: Literal['boss-extrude', 'cut-extrude', 'revolve', 'chamfer', 'fillet', 'circular-pattern', 'reference-axis']
 
 
 class FeatureListResultObservationBefore(TypedDict):
@@ -3169,7 +3170,7 @@ class FeatureListResult(_FeatureListResultRequired, total=False):
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['part-extrusions', 'part-revolves', 'part-chamfers', 'part-fillets', 'part-circular-patterns']
+    scope: Literal['part-extrusions', 'part-revolves', 'part-chamfers', 'part-fillets', 'part-circular-patterns', 'part-reference-axes']
     features: List[FeatureListResultFeaturesItem]
     count: int
     observation: FeatureListResultObservation
@@ -5730,6 +5731,97 @@ class FeatureLinearPatternResult(_FeatureLinearPatternResultRequired, total=Fals
     after_volume_mm3: float
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
     references: FeatureLinearPatternSetPitchResultBeforeReferences
+
+
+class FeatureRadialPatternParameters(TypedDict):
+    axis_id: str
+    seed_ids: List[str]
+    geometry_pattern: bool
+    total_instances: int
+
+
+class FeatureRadialPatternResultMutation(TypedDict):
+    attempted: bool
+    creation_returned: bool
+    selection_access_attempted: bool
+    may_have_changed: bool
+
+
+class FeatureRadialPatternResultVerificationSeedsItem(TypedDict):
+    center_mm: List[float]
+    radius_mm: float
+
+
+class FeatureRadialPatternResultVerification(TypedDict):
+    axis_mm: List[float]
+    normal: List[float]
+    disk_mm: List[float]
+    depth_mm: float
+    radius_mm: float
+    seeds: List[FeatureRadialPatternResultVerificationSeedsItem]
+    holes: List[FeatureRadialPatternResultVerificationSeedsItem]
+    geometry_pattern: bool
+    total_instances: int
+    seed_ids: List[str]
+    axis_id: str
+    released: Literal[True]
+    equal_spacing: Literal[True]
+
+
+class _FeatureRadialPatternResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.radial-pattern']
+    session_id: str
+    axis_id: str
+    seed_ids: List[str]
+    geometry_pattern: bool
+    total_instances: int
+    mutation: FeatureRadialPatternResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureRadialPatternResult(_FeatureRadialPatternResultRequired, total=False):
+    document: DocumentState
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature_id: str
+    verification: FeatureRadialPatternResultVerification
+    before_volume_mm3: float
+    after_volume_mm3: float
+    rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
+
+
+class FeatureVerifyRadialPatternParameters(TypedDict):
+    axis_id: str
+    seed_ids: List[str]
+    geometry_pattern: bool
+    total_instances: int
+    feature_id: str
+
+
+class _FeatureVerifyRadialPatternResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.verify-radial-pattern']
+    session_id: str
+    axis_id: str
+    seed_ids: List[str]
+    geometry_pattern: bool
+    total_instances: int
+    feature_id: str
+    mutation: FeatureRadialPatternResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureVerifyRadialPatternResult(_FeatureVerifyRadialPatternResultRequired, total=False):
+    document: DocumentState
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    verification: FeatureRadialPatternResultVerification
+    before_volume_mm3: float
+    after_volume_mm3: float
+    rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
 
 
 class _FeatureFullCirclePatternParametersRequired(TypedDict):
