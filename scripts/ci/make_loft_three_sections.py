@@ -134,7 +134,8 @@ def boundary_distances(faces, samples):
             require(math.isfinite(distance), "invalid face projection")
             candidates.append(distance)
         distances.append(min(candidates))
-    require(all(d <= 1e-5 for d in distances), "guide point absent from cut boundary")
+    require(distances and all(d <= 1e-5 for d in distances),
+            f"guide point absent from cut boundary: distances_mm={distances}")
     return distances
 
 

@@ -91,7 +91,7 @@ class DualGuideTests(unittest.TestCase):
                 bad = deepcopy(points)
                 bad[i][0] += 1e-6
                 face.GetClosestPointOn.side_effect = bad
-                with self.assertRaisesRegex(ValueError, "absent"):
+                with self.assertRaisesRegex(ValueError, "absent.*distances_mm="):
                     fixture.boundary_distances([face], points)
 
     def test_native_sources_must_match_one_to_one_in_order(self):
