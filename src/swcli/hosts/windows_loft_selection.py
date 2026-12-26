@@ -24,6 +24,8 @@ def sample(doc, proof, phase):
     active = read(read(doc, "SketchManager"), "ActiveSketch") is not None
     row = dict(phase=phase, active_sketch=active, count=_count(manager))
     proof.setdefault("selection_history", []).append(row)
+    if phase in ("after-access", "after-setter"):
+        require(not active, "active sketch during loft " + phase)
     return manager, row
 
 

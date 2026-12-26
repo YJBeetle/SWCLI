@@ -130,7 +130,8 @@ def check_result(result):
             phases.insert(-1, "after-deselect")
         if ([row["phase"] for row in history] != phases or any(
                 type(row["count"]) is not int or row["count"] < 0 for row in history)
-                or any(row["count"] or row["active_sketch"] for row in [history[0], *history[4:]])):
+                or any(row["active_sketch"] for row in history)
+                or any(row["count"] for row in [history[0], *history[4:]])):
             raise ValueError("invalid loft selection history")
         post = history[3]
         if (post["active_sketch"] or post["count"] != int(len(history) == 6)

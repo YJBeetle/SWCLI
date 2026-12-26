@@ -218,15 +218,23 @@ def _access(app, doc, cut, plan, expected, originals, registry, stamp, guard, re
             guard(during, idle=False)
             require(same(app, cut, doc.FeatureByName(plan["feature_name"])), "loft identity changed")
 
-        locked()
+        def write_guard():
+            locked()
+            # Selection access owns a rollback, never a sketch edit. Internal
+            # rollback selections need not be empty and must not be cleared.
+            require(read(read(doc, "SketchManager"), "ActiveSketch") is None,
+                    "active sketch during loft selection access")
+
         row["stamp_during"] = during
-        body = _observe(app, doc, data, originals, proof["target_body_index"], expected, registry, row)
         locked()
         if commit:
             sample(doc, proof, "after-access")
-            _stage(app, doc, data, plan, registry, body, locked, proof)
+        body = _observe(app, doc, data, originals, proof["target_body_index"], expected, registry, row)
+        locked()
+        if commit:
+            _stage(app, doc, data, plan, registry, body, write_guard, proof)
             sample(doc, proof, "after-setter")
-            locked()
+            write_guard()
             issued = proof["commit_attempted"] = True
             proof["committed"] = call("ModifyDefinition",
                                       lambda: cut.ModifyDefinition(data, doc, _null_dispatch())) is True
