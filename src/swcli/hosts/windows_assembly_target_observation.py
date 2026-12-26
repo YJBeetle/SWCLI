@@ -285,13 +285,12 @@ def _bounded_faces(body, scope, limit):
     return faces
 
 
-# Only scan-solids admits this many faces. Smaller censuses retain their
-# order-independent pairwise checks.
+# Preserve the order-independent path for callers outside solid scans.
 PAIRWISE_FACE_LIMIT = 128
 
 
-def _confirm_face_chain(app, body, faces, scope, *, include_small=False):
-    if not include_small and len(faces) <= PAIRWISE_FACE_LIMIT:
+def _confirm_face_chain(app, body, faces, scope, *, include_small=False, pairwise_limit=PAIRWISE_FACE_LIMIT):
+    if not include_small and len(faces) <= pairwise_limit:
         return
     # A deterministic native successor chain that terminates exactly at
     # GetFaceCount cannot revisit a face. Cross-check the independent SAFEARRAY
@@ -332,7 +331,7 @@ def instance_identity(source, state, component, expected):
 
 
 def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False, instance_configuration=None,
-                      instance_body_info=None):
+                      instance_body_info=None, pairwise_limit=PAIRWISE_FACE_LIMIT):
     require(instance_configuration is None or snapshot_pose is True, 'instance configuration requires a snapshot')
     if instance_body_info is not None:
         require(snapshot_pose is True, 'instance body info requires a snapshot')
@@ -362,7 +361,7 @@ def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False, i
         source_body = bodies[0]
         faces = _bounded_faces(source_body, 'source', max_faces)
         require(all(_same(app, value(face, 'GetBody'), source_body) for face in faces), 'source face/body membership differs')
-        _confirm_face_chain(app, source_body, faces, 'source')
+        _confirm_face_chain(app, source_body, faces, 'source', pairwise_limit=pairwise_limit)
     import pythoncom
     from win32com.client import VARIANT
     info = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
@@ -393,7 +392,7 @@ def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False, i
     body_faces = _bounded_faces(body, 'component', max_faces)
     require(inactive or user_body or len(faces) == len(body_faces), 'component face census incomplete')
     require(all(_same(app, value(face, 'GetBody'), body) for face in body_faces), 'component face/body membership differs')
-    _confirm_face_chain(app, body, body_faces, 'component', include_small=user_body)
+    _confirm_face_chain(app, body, body_faces, 'component', include_small=user_body, pairwise_limit=pairwise_limit)
     pose = transform(component)
     if instance_configuration is not None:
         require(instance_identity(source, state, component, instance_configuration) == evidence['instance_configuration_id']

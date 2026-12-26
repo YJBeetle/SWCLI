@@ -52,7 +52,7 @@ class GearMotionTests(TestCase):
         def observe(app, body, initial, params):
             self.rotations.append((body, params))
 
-        def inputs(app, native, name, limit):
+        def inputs(app, native, name, limit, *, pairwise_limit):
             doc = fixed if name == "large" else moving
             return dict(source=doc, state=states[doc], source_body=doc, source_faces=[])
 

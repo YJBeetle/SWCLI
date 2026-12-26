@@ -19,8 +19,12 @@ from .native_trace import native_call
 from .windows import _com_value
 from .windows_entity_geometry import _numbers
 from .windows_simple_hole_dispatch import bind_closest_point
-from .windows_assembly_target_observation import PAIRWISE_FACE_LIMIT, instance_identity, require, require_clean_readonly, require_snapshot_document
+from .windows_assembly_target_observation import instance_identity, require, require_clean_readonly, require_snapshot_document
 from .windows_multibody_references import BodyCensus, confirm_census, confirm_enumerated_solid_faces, observe_census
+
+
+# Keep the same cutoff for proving the chains and reusing that proof.
+PAIRWISE_FACE_LIMIT = 16
 
 
 def _solid_faces(app, body, faces):
@@ -274,6 +278,7 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
                 pose._cylinder(app, item.native, item.facts["name"])
             else:
                 options = {"snapshot_pose": True} if snapshot_pose else {}
+                options["pairwise_limit"] = PAIRWISE_FACE_LIMIT
                 if pins:
                     options["instance_configuration"] = pins[index]
                 if body_flags:

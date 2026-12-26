@@ -184,7 +184,7 @@ class MotionHostTests(TestCase):
                 motion.scan_solids(None, object(), object(), [0], **dict(args, **override))
 
     def test_solid_scan_counts_every_face_once_per_observation(self):
-        for count in (64, 65, 128, 129, 435, 463, 745, 762, 1001, 1055, 2048, 2049):
+        for count in (15, 16, 17, 64, 65, 128, 129, 435, 463, 745, 762, 1001, 1055, 2048, 2049):
             with self.subTest(count=count):
                 error, bodies, face_comparisons, sample = self.solid_scan_at_limit(count)
                 if count > 2048:
@@ -198,22 +198,61 @@ class MotionHostTests(TestCase):
                     for body in bodies:
                         self.assertEqual(body.GetFaces.call_count, 2)
                     self.assertEqual(sample.call_count, 2)
-                    if count <= 128:
+                    if count <= 16:
                         # Original exhaustive comparisons for two sources.
                         self.assertEqual(face_comparisons, 4 * count**2 - 2 * count)
                     else:
                         # Both observations of four bodies, then two source rechecks.
                         # Count comparisons directly so mocks never retain a quadratic log.
-                        self.assertGreaterEqual(face_comparisons, 20 * count)
-                        self.assertLessEqual(face_comparisons, 32 * count)
+                        self.assertEqual(face_comparisons, 20 * count)
+
+    def test_default_target_chain_threshold_is_unchanged_outside_scans(self):
+        body = SimpleNamespace(GetFirstFace=None)
+        targets._confirm_face_chain(None, body, (object(),) * 128, "source")
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "face chain"):
+            targets._confirm_face_chain(None, body, (object(),) * 129, "source")
+
+    def test_snapshot_uses_linear_identity_checks_for_each_body_above_16_faces(self):
+        for count in (16, 17, 64, 128, 129):
+            for flags in ([1, 1], [0, 1], [1, 0], [0, 0]):
+                with self.subTest(count=count, flags=flags):
+                    error, bodies, comparisons, sample = self.solid_scan_at_limit(count, snapshot=True, flags=flags)
+                    self.assertIsNone(error)
+                    self.assertEqual(sample.call_count, 2)
+                    self.assertEqual([body.GetFaces.call_count for body in bodies], [2] * 4)
+                    # Small user bodies also need two independent chain checks.
+                    expected = (8 * count**2 - 4 * count + flags.count(0) * 4 * count
+                                if count <= 16 else 24 * count)
+                    self.assertEqual(comparisons, expected)
+
+    def test_user_body_crosses_scan_threshold_independently_of_source(self):
+        for source, instance in ((16, 17), (17, 16)):
+            with self.subTest(source=source, instance=instance):
+                error, _, comparisons, sample = self.solid_scan_at_limit(
+                    source, snapshot=True, flags=[0, 1], user_faces=instance)
+                self.assertIsNone(error)
+                self.assertEqual(sample.call_count, 2)
+                self.assertEqual(len(sample.call_args.args[2][0].faces), instance)
+                # Both source parts and the unmodified moving instance share one count.
+                standard = 2 * source**2 - source if source <= 16 else 6 * source
+                modified = 2 * instance**2 + 3 * instance if instance <= 16 else 6 * instance
+                self.assertEqual(comparisons, 3 * standard + modified)
 
     def test_large_solid_scan_rejects_invalid_chain_before_sampling(self):
-        for fault in ("duplicate", "missing", "foreign", "short", "cycle", "wrong_order",
-                      "component_duplicate", "component_short", "asymmetric", "reverse_asymmetric"):
+        for count in (17, 128, 129):
+            for fault in ("duplicate", "missing", "foreign", "short", "cycle", "wrong_order",
+                          "component_duplicate", "component_short", "asymmetric", "reverse_asymmetric"):
+                with self.subTest(count=count, fault=fault):
+                    error, _, _, sample = self.solid_scan_at_limit(count, fault)
+                    self.assertIsInstance(error, (AssemblyTargetObservationError,
+                                                  references.PersistentReferenceTopologyChanged))
+                    sample.assert_not_called()
+
+    def test_snapshot_rejects_broken_component_chain_at_17_faces(self):
+        for fault in ("component_duplicate", "component_short", "component_wrong_order", "component_foreign"):
             with self.subTest(fault=fault):
-                error, _, _, sample = self.solid_scan_at_limit(129, fault)
-                self.assertIsInstance(error, (AssemblyTargetObservationError,
-                                              references.PersistentReferenceTopologyChanged))
+                error, _, _, sample = self.solid_scan_at_limit(17, fault, snapshot=True)
+                self.assertIsInstance(error, AssemblyTargetObservationError)
                 sample.assert_not_called()
 
     def test_large_solid_scan_rechecks_identity_after_last_sample(self):
@@ -226,7 +265,7 @@ class MotionHostTests(TestCase):
     def test_solid_scan_rejects_invalid_native_census(self):
         for fault in ("duplicate", "missing", "foreign", "replaced"):
             with self.subTest(fault=fault):
-                error, _, _, sample = self.solid_scan_at_limit(65, fault)
+                error, _, _, sample = self.solid_scan_at_limit(16, fault)
                 self.assertIsInstance(error, (AssemblyTargetObservationError,
                                               references.PersistentReferenceTopologyChanged))
                 if fault == "replaced":
@@ -235,7 +274,7 @@ class MotionHostTests(TestCase):
                     sample.assert_not_called()
 
     def test_snapshot_samples_component_bodies_and_rechecks_both_contexts(self):
-        for count in (6, 129):
+        for count in (6, 16, 17, 65, 128, 129):
             error, bodies, _, sample = self.solid_scan_at_limit(count, snapshot=True)
             self.assertIsNone(error)
             for call in sample.call_args_list:
@@ -275,7 +314,7 @@ class MotionHostTests(TestCase):
                 self.assertIn("same instance body", str(error))
                 self.assertEqual(sample.call_count, calls)
 
-    def solid_scan_at_limit(self, count, fault=None, *, snapshot=False, flags=None):
+    def solid_scan_at_limit(self, count, fault=None, *, snapshot=False, flags=None, user_faces=None):
         with TemporaryDirectory() as folder:
             assembly = SimpleNamespace(state={"update_stamp": 7})
             face_comparisons = 0
@@ -313,10 +352,12 @@ class MotionHostTests(TestCase):
                 if fault in ("configuration_id", "configuration_names"):
                     state.update(configuration_id=1, configuration_names=("Default", "Short"))
                 body, mapped = self.body(False), self.body(False)
+                flag = flags[index] if flags else 1
                 for solid in (body, mapped):
-                    faces = [SimpleNamespace(GetBody=solid, token=object(), chain=False) for _ in range(count)]
+                    size = user_faces if solid is mapped and flag == 0 and user_faces is not None else count
+                    faces = [SimpleNamespace(GetBody=solid, token=object(), chain=False) for _ in range(size)]
                     link_faces(solid, faces)
-                    solid.GetFaceCount = count
+                    solid.GetFaceCount = size
                     solid.GetFaces = mock.Mock(spec=[], return_value=tuple(faces))
                 if index == 0:
                     faces = body.GetFaces.return_value
@@ -346,6 +387,10 @@ class MotionHostTests(TestCase):
                         mapped.GetFaces.return_value = (*mapped_faces[:-1], mapped_faces[0])
                     elif fault == "component_short":
                         mapped.GetFirstFace.GetNextFace = None
+                    elif fault == "component_wrong_order":
+                        link_faces(mapped, mapped.GetFaces.return_value[::-1])
+                    elif fault == "component_foreign":
+                        mapped.GetFaces.return_value[0].GetBody = body
                 source = SimpleNamespace(state=state, GetType=1,
                                          GetBodies2=lambda kind, _, body=body: (body,) if kind == 0 else None)
                 documents.append(source)
@@ -360,7 +405,6 @@ class MotionHostTests(TestCase):
                 item.facts["pose"] = list(item.facts["pose"])
                 item.facts.update(name=item.native.Name2, state=state, reference_sha256="fixture")
 
-                flag = flags[index] if flags else 1
                 if flag == 0:
                     mapped.GetMassProperties = lambda _: (0., 0., .005, math.pi*150e-9, *([0.]*8))
 

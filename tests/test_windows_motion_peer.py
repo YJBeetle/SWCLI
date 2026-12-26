@@ -80,7 +80,7 @@ class PeerObservationTests(unittest.TestCase):
                   fixed: dict(self.states[1], update_stamp=2),
                   moving: dict(self.states[2], update_stamp=3)}
         items = self.items
-        def source_inputs(app, native, name, limit):
+        def source_inputs(app, native, name, limit, *, pairwise_limit):
             item = next(i for i in items if i.native is native)
             return {'source': item.source, 'state': states[item.source], 'source_body': object(), 'source_faces': []}
         census = [SimpleNamespace(body=object())]
