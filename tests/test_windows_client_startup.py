@@ -50,6 +50,15 @@ class StartupBrokerTests(unittest.TestCase):
             register_start_task(service, name="SWCLI-demand-owned", user_sid="sid", arguments=[], session_id=1)
         folder.DeleteTask.assert_called_once_with("SWCLI-demand-owned", 0)
 
+    def test_failed_run_and_delete_preserve_launch_exception(self):
+        service = mock.Mock()
+        folder = service.GetFolder.return_value
+        folder.RegisterTaskDefinition.return_value.RunEx.side_effect = RuntimeError("first failure")
+        folder.DeleteTask.side_effect = PermissionError("cannot delete")
+        with self.assertRaisesRegex(RuntimeError, "first failure") as error:
+            register_start_task(service, name="SWCLI-demand-owned", user_sid="sid", arguments=[], session_id=1)
+        self.assertEqual(error.exception._swcli_task_cleanup["message"], "cannot delete")
+
 
 class BootstrapLoggingTests(unittest.TestCase):
     def test_task_without_console_streams_uses_its_utf8_log_and_restores_them(self):
@@ -95,6 +104,7 @@ class ResidentStartupResultsTests(unittest.TestCase):
                 mock.patch("swcli.daemon.main._read_startup_failure", return_value={
                     "code": "ExistingHostNotFound", "message": "attach requires an existing instance"}), \
                 mock.patch("swcli.daemon.main._read_startup_host", return_value=None), \
+                mock.patch.object(broker.time, "sleep"), \
                 mock.patch.object(broker.subprocess, "run") as kill:
             yield broker, folder, running, register, kill
         modules["pythoncom"].CoUninitialize.assert_called_once()
@@ -170,4 +180,63 @@ class ResidentStartupResultsTests(unittest.TestCase):
                                                       attach_existing=True)
             self.assertEqual(value["error"]["code"], "ExistingHostNotFound")
             running.Stop.assert_called_once()
+            kill.assert_not_called()
+
+    def test_owned_log_cannot_authorize_cleanup_even_after_task_exit(self):
+        with tempfile.TemporaryDirectory() as directory, self.broker(directory) as (broker, folder, running, register, kill):
+            with mock.patch("swcli.daemon.main._read_startup_host",
+                            return_value={"process_id": 4321, "owned_by_daemon": True}):
+                value = broker.start_resident_daemon(endpoint="127.0.0.1:19495", startup_timeout_seconds=120)
+            self.assertEqual(value["error"]["code"], "ExistingHostNotFound")
+            self.assertEqual(value["cleanup_errors"][0]["code"], "HostExitUnconfirmed")
+            running.Stop.assert_not_called()
+            kill.assert_not_called()
+
+    def test_unconfirmed_stop_and_owned_log_keep_first_error(self):
+        with tempfile.TemporaryDirectory() as directory, self.broker(directory, state=4) as (broker, folder, running, register, kill):
+            with mock.patch("swcli.daemon.main._read_startup_host",
+                            return_value={"process_id": 4321, "owned_by_daemon": True}), \
+                    mock.patch("swcli.daemon.main._read_startup_failure",
+                               return_value={"code": "WorkerStartupTimeout", "message": "first timeout"}):
+                value = broker.start_resident_daemon(endpoint="127.0.0.1:19495", startup_timeout_seconds=120)
+            self.assertEqual(value["error"]["code"], "WorkerStartupTimeout")
+            self.assertEqual(value["error"]["message"], "first timeout")
+            self.assertEqual([e["stage"] for e in value["cleanup_errors"]], ["task.exit", "host.cleanup"])
+            running.Stop.assert_called_once()
+            self.assertGreater(running.Refresh.call_count, 1)
+            kill.assert_not_called()
+
+    def test_only_bound_task_is_stopped_and_exit_is_verified(self):
+        with tempfile.TemporaryDirectory() as directory, self.broker(directory, state=4) as (broker, folder, running, register, kill):
+            running.Stop.side_effect = lambda: setattr(running, "State", 3)
+            with mock.patch("swcli.daemon.main._read_startup_host",
+                            return_value={"process_id": 4321, "owned_by_daemon": True}):
+                value = broker.start_resident_daemon(endpoint="127.0.0.1:19495", startup_timeout_seconds=120,
+                                                     attach_existing=True)
+            self.assertEqual(value["error"]["code"], "ExistingHostNotFound")
+            self.assertNotIn("cleanup_errors", value)
+            running.Stop.assert_called_once()
+            self.assertEqual(running.method_calls[-1], mock.call.Refresh())
+            kill.assert_not_called()
+
+    def test_startup_task_has_time_to_finish_inner_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory, self.broker(directory, state=4) as (broker, folder, running, register, kill):
+            def finish():
+                if running.Refresh.call_count > 1:
+                    running.State = 3
+            running.Refresh.side_effect = finish
+            value = broker.start_resident_daemon(endpoint="127.0.0.1:19495", startup_timeout_seconds=120,
+                                                 attach_existing=True)
+            self.assertEqual(value["error"]["code"], "ExistingHostNotFound")
+            self.assertNotIn("cleanup_errors", value)
+            running.Stop.assert_not_called()
+            kill.assert_not_called()
+
+    def test_unreadable_task_state_never_authorizes_stop(self):
+        with tempfile.TemporaryDirectory() as directory, self.broker(directory, state=0) as (broker, folder, running, register, kill):
+            value = broker.start_resident_daemon(endpoint="127.0.0.1:19495", startup_timeout_seconds=120,
+                                                 attach_existing=True)
+            self.assertEqual(value["error"]["code"], "ExistingHostNotFound")
+            self.assertEqual(value["cleanup_errors"][0]["stage"], "task.wait")
+            running.Stop.assert_not_called()
             kill.assert_not_called()
