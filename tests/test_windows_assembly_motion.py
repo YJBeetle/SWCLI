@@ -421,7 +421,8 @@ class MotionHostTests(TestCase):
 
             modules = {"pythoncom": SimpleNamespace(VT_BYREF=16384, VT_VARIANT=12),
                        "win32com.client": SimpleNamespace(VARIANT=lambda _, value: SimpleNamespace(value=value))}
-            with mock.patch.object(motion, "require_snapshot_document", side_effect=lambda doc: doc.state), \
+            with mock.patch.object(targets, "_scan_member", targets.value), \
+                 mock.patch.object(motion, "require_snapshot_document", side_effect=lambda doc: doc.state), \
                  mock.patch.object(targets, "require_snapshot_document", side_effect=lambda doc: doc.state), \
                  mock.patch.object(motion.windows_motion_peer, "selected", return_value=self.pair), \
                  mock.patch.dict(sys.modules, modules), \

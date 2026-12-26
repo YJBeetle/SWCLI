@@ -18,6 +18,7 @@ from .windows_entity_geometry import _numbers, _direction
 from .windows_entity_observation import _geometry
 from .windows_entity_references import _reference_bytes
 from .windows_feature_inspection import _same
+from .windows_simple_hole_dispatch import IFACE2_IID
 
 MAX_FACES = 64
 RESOLVE_DESCRIPTOR = [101, [], [[12, 1, None], [[26, 3], 2, None]], 4, 1, 4, 0, 880, [9, 0, None], 0]
@@ -276,30 +277,53 @@ class AssemblyTargetCensus:
     bindings: tuple
 
 
-def _bounded_faces(body, scope, limit):
+# SOLIDWORKS 2025 dual interfaces. Keep the raw dispatch results for IsSame
+# and closest-point binding instead of asking for type info on every object.
+_IBODY2 = "{3A075BFD-9962-4431-8321-7AF4903C55AD}"
+_SCAN_METHODS = {
+    "GetFaces": (_IBODY2, 185, 12),  # VT_VARIANT containing the face array
+    "GetFirstFace": (_IBODY2, 1, 9),  # VT_DISPATCH
+    "GetBody": (IFACE2_IID, 32, 9),
+    "GetNextFace": (IFACE2_IID, 2, 9),
+}
+
+
+def _scan_member(native, name):
+    import pythoncom
+    from pywintypes import IID
+
+    iid, member, result_type = _SCAN_METHODS[name]
+    raw = getattr(native, "_oleobj_", native)
+    queried = native_call("assembly-targets", "QueryInterface." + name,
+                          lambda: raw.QueryInterface(IID(iid), pythoncom.IID_IDispatch))
+    return native_call("read", name, lambda: queried.InvokeTypes(member, 0, 1, (result_type, 0), ()))
+
+
+def _bounded_faces(body, scope, limit, *, scan_limit=None):
     count = integer(value(body, 'GetFaceCount'), scope + ' face count')
     require(count > 0, scope + ' face census is empty')
     require(count <= limit, f'{scope} face count exceeds limit (actual={count}, limit={limit})')
-    faces = sequence(value(body, 'GetFaces'), scope + ' faces', limit)
+    read = _scan_member if scan_limit is not None and count > scan_limit else value
+    faces = sequence(read(body, 'GetFaces'), scope + ' faces', limit)
     require(len(faces) == count, scope + ' face census incomplete')
-    return faces
+    return faces, read
 
 
 # Preserve the order-independent path for callers outside solid scans.
 PAIRWISE_FACE_LIMIT = 128
 
 
-def _confirm_face_chain(app, body, faces, scope, *, include_small=False, pairwise_limit=PAIRWISE_FACE_LIMIT):
+def _confirm_face_chain(app, body, faces, scope, *, include_small=False, pairwise_limit=PAIRWISE_FACE_LIMIT, read=value):
     if not include_small and len(faces) <= pairwise_limit:
         return
     # A deterministic native successor chain that terminates exactly at
     # GetFaceCount cannot revisit a face. Cross-check the independent SAFEARRAY
     # in both directions. Never use Python wrapper identity as native proof.
-    current = value(body, 'GetFirstFace')
+    current = read(body, 'GetFirstFace')
     for index, face in enumerate(faces):
         require(current is not None and _same(app, current, face) and _same(app, face, current),
                 f'{scope} face chain disagrees with enumeration at index {index}')
-        current = value(current, 'GetNextFace')
+        current = read(current, 'GetNextFace')
     require(current is None, scope + ' face chain exceeds reported count')
 
 
@@ -331,7 +355,8 @@ def instance_identity(source, state, component, expected):
 
 
 def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False, instance_configuration=None,
-                      instance_body_info=None, pairwise_limit=PAIRWISE_FACE_LIMIT):
+                      instance_body_info=None, pairwise_limit=None):
+    chain_limit = PAIRWISE_FACE_LIMIT if pairwise_limit is None else pairwise_limit
     require(instance_configuration is None or snapshot_pose is True, 'instance configuration requires a snapshot')
     if instance_body_info is not None:
         require(snapshot_pose is True, 'instance body info requires a snapshot')
@@ -359,9 +384,9 @@ def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False, i
         bodies = sequence(source.GetBodies2(0, False), 'source solid bodies', 1)
         require(len(bodies) == 1 and not sequence(source.GetBodies2(1, False), 'source surface bodies', 1), 'one solid and no surface bodies required')
         source_body = bodies[0]
-        faces = _bounded_faces(source_body, 'source', max_faces)
-        require(all(_same(app, value(face, 'GetBody'), source_body) for face in faces), 'source face/body membership differs')
-        _confirm_face_chain(app, source_body, faces, 'source', pairwise_limit=pairwise_limit)
+        faces, read = _bounded_faces(source_body, 'source', max_faces, scan_limit=pairwise_limit)
+        require(all(_same(app, read(face, 'GetBody'), source_body) for face in faces), 'source face/body membership differs')
+        _confirm_face_chain(app, source_body, faces, 'source', pairwise_limit=chain_limit, read=read)
     import pythoncom
     from win32com.client import VARIANT
     info = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
@@ -389,10 +414,11 @@ def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False, i
         require(not sequence(sheets, 'component surface bodies', 1)
                 and not sequence(sheet_info.value, 'component surface body info', 1),
                 'component must have no surface bodies')
-    body_faces = _bounded_faces(body, 'component', max_faces)
+    body_faces, read = _bounded_faces(body, 'component', max_faces, scan_limit=pairwise_limit)
     require(inactive or user_body or len(faces) == len(body_faces), 'component face census incomplete')
-    require(all(_same(app, value(face, 'GetBody'), body) for face in body_faces), 'component face/body membership differs')
-    _confirm_face_chain(app, body, body_faces, 'component', include_small=user_body, pairwise_limit=pairwise_limit)
+    require(all(_same(app, read(face, 'GetBody'), body) for face in body_faces), 'component face/body membership differs')
+    _confirm_face_chain(app, body, body_faces, 'component', include_small=user_body,
+                        pairwise_limit=chain_limit, read=read)
     pose = transform(component)
     if instance_configuration is not None:
         require(instance_identity(source, state, component, instance_configuration) == evidence['instance_configuration_id']
