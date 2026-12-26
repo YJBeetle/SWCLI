@@ -708,7 +708,7 @@ def _edit_document_property(context: OperationContext, values: Dict[str, Any]) -
     result = edit_document_property_windows(
         app=context.app, document=context.entry.document, action=context.operation, values=values,
     )
-    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+    return _with_document_or_observation_error(result, context)
 
 
 @_register_handler
@@ -1211,7 +1211,7 @@ def document_units_set(context: OperationContext, values: Dict[str, Any]) -> Dic
         expected_length_unit=values.get("expected_length_unit"),
         expected_decimal_places=values.get("expected_decimal_places"),
     )
-    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+    return _with_document_or_observation_error(result, context)
 
 
 @_register_handler
@@ -1230,7 +1230,7 @@ def document_summary_set(context: OperationContext, values: Dict[str, Any]) -> D
         app=context.app, document=context.entry.document, field=values["field"],
         value=values["value"], expected_value=values.get("expected_value"),
     )
-    return _with_document(result, context.documents, context.entry, session_id=context.session_id)
+    return _with_document_or_observation_error(result, context)
 
 
 @_register_handler
@@ -1297,13 +1297,12 @@ def document_save(context: OperationContext, values: Dict[str, Any]) -> Dict[str
         app=context.app,
         document=context.entry.document if context.entry is not None else None,
     )
-    return (
-        _with_document(
-            result, context.documents, context.entry, session_id=context.session_id
-        )
-        if context.documents is not None and context.entry is not None
-        else result
-    )
+    if context.documents is None or context.entry is None:
+        return result
+    result = _with_document_or_observation_error(result, context)
+    if not result["ok"] and "api_saved" in result:
+        result["error"].update(save_attempted=True, may_have_changed=True)
+    return result
 
 
 @_register_handler

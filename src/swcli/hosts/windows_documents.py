@@ -1190,24 +1190,35 @@ def save_active_windows_document(
         warnings = win32com.client.VARIANT(
             pythoncom.VT_BYREF | pythoncom.VT_I4, 0
         )
-        saved = bool(native_call("document-save", "ModelDoc2.Save3", lambda: document.Save3(1, errors, warnings)))
-        result["api_saved"] = saved
-        error_code = int(errors.value)
-        warning_code = int(warnings.value)
-        result["save_errors"] = error_code
-        result["save_error_names"] = _bitmask_names(error_code, _SAVE_ERRORS)
-        result["save_warnings"] = warning_code
-        result["save_warning_names"] = _bitmask_names(
-            warning_code, _SAVE_WARNINGS
-        )
-        after = _describe_document(document)
-        result["document_after"] = after
-
-        if not saved or error_code != 0:
-            result["error"] = {
-                "type": "SaveFailed",
-                "message": "SOLIDWORKS failed to save the active document",
-            }
+        # Once Save3 starts, even an exception cannot prove that nothing was
+        # persisted. Keep the first native failure if post-save reads also fail.
+        try:
+            returned = native_call("document-save", "ModelDoc2.Save3", lambda: document.Save3(1, errors, warnings))
+            if type(returned) is not bool:
+                raise RuntimeError("ModelDoc2.Save3 returned a non-boolean result")
+            result["api_saved"] = returned
+            error_code = int(errors.value)
+            result["save_errors"] = error_code
+            result["save_error_names"] = _bitmask_names(error_code, _SAVE_ERRORS)
+            if not returned or error_code != 0:
+                result["error"] = {
+                    "type": "SaveFailed",
+                    "message": "SOLIDWORKS failed to save the active document",
+                }
+            warning_code = int(warnings.value)
+            result["save_warnings"] = warning_code
+            result["save_warning_names"] = _bitmask_names(warning_code, _SAVE_WARNINGS)
+            after = _describe_document(document)
+            result["document_after"] = after
+        except Exception as exc:
+            if "error" in result:
+                result["warnings"] = [{"code": "save-postcheck-failed",
+                                       "message": f"{type(exc).__name__}: {exc}"}]
+            else:
+                result["error"] = _error(exc)
+            result["error"].update(save_attempted=True, may_have_changed=True)
+            return result
+        if "error" in result:
             return result
         if after.get("modified"):
             result["error"] = {
