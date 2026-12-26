@@ -15,6 +15,20 @@ This preserves earlier planning language and evidence boundaries. For current pr
 
 如需核对早期失败、补证、实测数值和当时的计划，可查阅整理前的[建模路线全文](https://github.com/YJBeetle/SWCLI/blob/01592e5321eebc1594b730948e241bfc63e37b08/docs/modeling-roadmap.zh-CN.md)和[产品路线全文](https://github.com/YJBeetle/SWCLI/blob/01592e5321eebc1594b730948e241bfc63e37b08/docs/roadmap.md)。两份快照固定在 `01592e53`，其中的待办以当前路线为准。
 
+## 开发版专项索引
+
+新一轮工作见[21 项建模验收清单](verification/modeling-progress.md)，下表保留早期样件与分阶段记录。适用范围以各次实测说明为准。
+
+| 方向 | 既有专项 |
+| --- | --- |
+| 方程和曲线 | [限定多项式替换](verification/guide-twelfth-public.md)、[多配置编辑](verification/parametric-edits.md)、[参数域延伸](verification/guide-domain-reopen.md) |
+| 放样范围 | [三截面与双实体](verification/parametric-diagnostics.md#三截面与双实体实测)、[双引导线](verification/parametric-diagnostics.md#三截面双引导线原生试验)、[四截面](verification/parametric-diagnostics.md#四截面双引导线的范围与几何偏差)、[五至八截面](verification/parametric-diagnostics.md#五至八截面双引导线的独立重开)、[显式零计数诊断](verification/parametric-diagnostics.md#显式零计数的诊断) |
+| 阵列和圆角 | [20 与 30 实例](verification/full-circle.md)、[重开改数](verification/full-circle.md#重开后改数开发版)、[斜向种子](verification/full-circle.md#斜向种子与选区保护开发版)、[主轴选择](verification/full-circle.md#主轴选择开发版)、[单边改径](design/fillet-radius-edit.md)、[双边选边顺序](design/fillet-radius-edit.md#双边选边顺序开发版) |
+| 零件读取 | [多实体引用上限](../src/swcli/multibody_reference_contracts.py)、[面数与边数](verification/entity-counts.md)、[候选面与外法向](verification/mixed-contours.md#限定候选面和读取外法向)、[分页最近点](verification/entity-counts.md#分页最近点实测)、[SDK 汇总](verification/entity-counts.md#sdk-汇总实测)、[精简回执](verification/entity-counts.md#仅返回采样与匹配位置)、[双向采样](verification/mesh-sample-errors.md) |
+| 装配输入 | [指定顶层实例](verification/assembly-pairs.md#指定两件扫描)、[姿态快照](verification/assembly-pairs.md#当前姿态快照)、[已有选区](verification/assembly-pairs.md#保留普通选区)、[多配置](verification/assembly-pairs.md#多配置零件)、[按实例引用配置](verification/assembly-pairs.md#按实例引用配置扫描)、[同心与距离配合](verification/assembly-pairs.md#同心与距离配合同时存在) |
+| 装配加工 | [诊断与拒绝](verification/assembly-motion.md#装配级切除对照)、[加工后实例](verification/assembly-motion.md#加工后实例的快照扫描)、[移动件和双件加工](verification/assembly-motion.md#移动件加工与双件加工)、[放样阵列与台阶件](verification/assembly-motion.md#放样阵列与台阶件) |
+| 输入规模 | [大件核验](verification/assembly-motion.md#大件输入核验)、[扫描开销](verification/assembly-motion.md#扫描核验开销)、[原生对象读取](verification/assembly-motion.md#大面扫描的原生对象读取)、[面数边界](verification/assembly-motion.md#面数边界实测)、[三组件](verification/assembly-pairs.md#三组件大件快照)、[2048 与 2049 面](verification/assembly-motion.md#2048-面上限与超限拒绝)、[两件各 2048 面](verification/assembly-motion.md#两个-2048-面实例)、[仅实例超限](verification/assembly-motion.md#仅装配实例超限) |
+
 ## Tooling available by v0.5.0
 
 - CLI and MCP share explicit daemon lifecycle management without implicit startup.

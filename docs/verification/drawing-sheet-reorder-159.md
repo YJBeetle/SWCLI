@@ -33,7 +33,7 @@
 
 原图只读对照也出现同一退出码，说明不需要重排、保存或重开即修改就能出现该结果。[另一环境的开图对照](document-font-scopes-native-2026-11-07.md#独立-opendoc7-对照)曾观察到空宿主退出 0、只读打开普通图后退出 1，不能直接推断本机原因。
 
-[worker 停止逻辑](../../src/swcli/daemon/server.py)先确认没有活动文档并答复停止，随后在 finally 中调用 ExitApp，异常未向调用方传递。worker 退出 0 无法证明 ExitApp 正常返回。下一步宜在同一环境分开跑空宿主、仅开关自建原图和开图加页表读取，沿用[原生退出诊断](../../scripts/ci/diagnose-drawing-exit-x64.py)记录同一 COM 线程上的 ExitApp 调用前后、异常、释放对象与消息处理时序，以及进程句柄信号和退出码。若仍为 1，再按 PID 和时间窗核查应用程序事件与 Windows 错误报告。目前没有证据把退出码归因于特定插件、崩溃或 COM 释放顺序。
+[worker 停止逻辑](../../src/swcli/daemon/server.py)先确认没有活动文档并答复停止，随后在 finally 中调用 ExitApp，异常未向调用方传递。worker 退出 0 无法证明 ExitApp 正常返回。下列独立试验在同一 COM 线程记录实际退出行为，另见[原生退出诊断](../../scripts/ci/diagnose-drawing-exit-x64.py)。目前没有证据把退出码归因于特定插件、崩溃或 COM 释放顺序。
 
 ### 独立退出对照
 
@@ -43,3 +43,18 @@
 | --- | --- |
 | `directempty1761` | `d444b379676d8350d10c63ee74bc2832a02c800ccb5a16a52009d5b072941de9` |
 | `directdraw1762` | `10b69882155113b0e39bc6978019096baf0e60c4f6130fa0fb6f80e6d0126d55` |
+| `directrelease1851` | `15c5500e30d6ccbb2681968f9e48a97e8f71dd716fe441b3ce707c7fdb2b7147` |
+| `directpump1861` | `be6410f998f68a84d1a9a2900762f42214bdefe0f9a8fb01288522677cb349fa` |
+| `directbare1951` | `78518868291bbfc63ef3ae13cf00f04c3777dc7698799040f825920d88c33cc6` |
+| `directhidden1961` | `fb358254212a61d8a64cfabbbd939a943f811dc32eba9507916fcf965bc786e4` |
+
+后四次独立试验逐次只改变打开或等待方式，均使用同一份自建原图的只读副本，未执行重排或保存。每次关闭后文档数为 0，`ExitApp` 正常返回。等待退出前释放应用引用，Python COM 接口计数均为 0，进程和任务退出码仍均为 1。
+
+| 试验 | 追加条件 | 观察 |
+| --- | --- | --- |
+| `directrelease1851` | 在等待进程之前释放最后的应用包装 | 释放时进程仍在 |
+| `directpump1861` | 等待时处理 STA 消息 | 7 次消息处理，约 0.77 秒后退出 |
+| `directbare1951` | 直接 `OpenDoc7`，省去视图枚举和打开模式探测 | 8 次消息处理，约 0.83 秒后退出 |
+| `directhidden1961` | 仅在新实例打开期间调用 `DocumentVisible(False, 3)`，返回后立即恢复 | 读回原值 true，9 次消息处理，约 0.95 秒后退出 |
+
+这些条件下无需创建尺寸、获取视图或更改图页就能复现退出码 1。未将该退出码视为成功，产品未据此修改图纸显示策略。

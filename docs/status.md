@@ -2,49 +2,17 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
-## 隔离试改 · 开发中
+## 开发版建模验收
 
-[预览与显式应用](verification/live-experiments.md)使用同一租约和一次性凭据。已在未保存的单实体零件上验证隐藏副本激活、试压缩、强制重建和来源保持，关闭后临时目录清理失败，未应用或保存原件。多配置对照件已另行制备，试改与应用待验。
+从 `f4c1577c` 继续推进的[21 项场景](verification/modeling-progress.md)分为近期建模 6 项、现有能力扩展 8 项、装配与几何分析 7 项。表中逐项区分 Windows 33.5.0 公开 SDK 实测、直接 COM 制样、离线回放和失败后的补充证据。可安装版本的能力以实际运行的守护进程为准。
 
-## 多特征编辑与配合求解 · 开发中
+- [六步计划](verification/profile-extrusion.md#计划内独立只读重开)可以串起改参、重选、拉伸、保存和独立读回。另用同一料块验证[选区增料与切除](verification/profile-extrusion.md#已有实体增料与切除)。[已有草图](verification/constraints-130.md)验证了重合、对称、穿透、相切的增删和重加，水平与垂直改距分两件验证。
+- [活动零件的隔离试改](verification/live-experiments.md)通过未保存件、直径 16 → 20 mm 和双配置的应用、显式保存与独立读回。双配置只验证 `ExperimentControl`。已保留旧的临时目录占用和测量逐位比较失败。
+- [三维曲线](verification/equation-curve-130.md)验证了双引导线中只改一条。[引导放样创建](verification/guided-loft.md)和[原位编辑](verification/loft-edit-130.md)覆盖三矩形截面、双引导和显式单目标。单实体请求自动选择后实际读回为显式单目标，按提交后不一致拒绝，未保存。尚未用自建件复现失效的显式空范围或历史错误 71。
+- [配合驱动](verification/mechanism-130.md)通过四个位置和末态重开。[干涉面追溯](verification/tracefaces.md)与[接触区间](verification/contact-intervals.md)分别核对原生采样和离线回放。有限样本不能证明全程无干涉。
+- [水平关联尺寸](verification/drawing-dimension-130.md)和[空白图页重排](verification/drawing-sheet-reorder-159.md)取得业务回执，但关闭文档后 CAD 退出 1。只读原图对照也复现，原因未明。两组整轮保留失败。原标注跟随视图由私有观察验证，未开放既有标注移动。
 
-[多种子阵列](verification/radial-pattern.md)、[特征压缩、解除及删除](verification/feature-lifecycle.md)、[三维曲线与双引导线](verification/equation-curve-130.md)已取得 Windows 公开 SDK 保存和独立重开证据。单段曲线的首次写入脚本误读保存后字段，只对原保存件补证，保留原退出码。
-
-[反向同心](verification/concentric-alignment.md)、[同心导向的距离驱动](verification/mechanism-130.md)和[干涉面追溯](verification/tracefaces.md)均已通过双实例 SDK 专项。距离驱动验证了四个位置与末态重开。干涉追溯在各零件上复核逐面采样点，保留未知及歧义。实测由 SDK 调用，不代表 CLI、MCP 或任意配合机构已在原生环境中运行。
-
-## 已有草图编辑 · 开发中
-
-[单段编辑](verification/sketch-segment-edit.md)的公开 SDK 已完成 6 次修改、旧引用拒绝、保存与独立重开。两次普通重建同戳，在已核实局部变化及隔离条件后各补一次强制重建，未重复原操作。[关系和驱动尺寸](verification/constraints-130.md)已验证相切、水平与垂直距离新增，以及水平 7 → 8 mm 和垂直 3 → 4 mm 的改距和独立只读重开。重合、对称和穿透的点身份仍在核验。
-
-## 水平关联尺寸 · 开发中
-
-[工程图验证](verification/drawing-dimension-130.md)在两份单前视图工作副本上各通过一次 SDK 关联尺寸创建。前边为 18 mm，背面遮挡边单独拒绝。两次标注原点相差 (+7, −4) mm。另在私有原生试验中移动已标注视图，复核尺寸附着和位移。三轮均已恢复输入提示且未保存标注，图纸关闭后 CAD 进程退出 1。未开放移动既有标注。
-
-## 放样创建与编辑 · 开发中
-
-[引导放样创建](verification/guided-loft.md)和[切除原位编辑](verification/loft-edit-130.md)通过 Windows 公开 SDK 保存及独立只读重开。覆盖三矩形双引导凸台、双实体中指定目标切除、已有放样的截面替换、引导线替换和显式范围设置。正常样件的范围从关闭改为显式，访问时从 0 个目标变为 1 个。历史错误 71 和失效的显式空范围尚未在自建件复现。
-
-## 移动面与图页重排 · 开发中
-
-[移动面](verification/move-face-130.md)的偏移、盲平移均验证 1 → 2 mm，绕直边旋转验证 3° → 5°。三组均通过公开 SDK 创建、原位修改、显式保存和独立只读重开。
-
-[空白图页重排](verification/drawing-sheet-reorder-159.md)已验证三页副本重排、逐页重建和显式保存。独立只读打开时修改标志为假，图页 ID 依次为 14、10、5，活动页仍为 10。三轮业务与关闭文档成功，未改动的对照、写入与重开均出现 CAD 进程退出码 1。保留失败记录，未计作完整原生回归通过。
-
-## 多边圆角与基准面 · 开发中
-
-[多边圆角](design/fillet-edges.md)已在 Windows 通过两组 SDK 保存与独立重开。第一组增删三边集合并改径，第二组从单个种子沿相切边传播，实测四个圆柱面。
-
-[基准面列表、偏置、中面和翻转](verification/datum-planes.md)已接入操作清单和三种调用入口。公开 SDK 已验证 −17 mm 翻转为 +23 mm、11.5 mm 中面及独立重开，三次写前拒绝无修改。写入仅允许更新戳与租约匹配的活动零件。
-
-## 通用建模与核验 · 开发中
-
-从 `f4c1577c` 继续推进[建模路线](modeling-roadmap.zh-CN.md)的近期项、现有特征扩展和装配几何核验。首批将已有草图的选区拉伸、显式保存与独立重开核验串入同一份计划。保留调用者现有会话，单列内存修改、磁盘保存和重开结果。
-
-`f86ea70f` [六孔支架六步计划](verification/profile-extrusion.md#计划内独立只读重开)已通过 Windows SDK 双实例实测。`8a088e8d` 已在两实例上完成[局部切除、增料和逐段重开](verification/profile-extrusion.md#已有实体增料与切除)。实体面、偏置面另在独立进程重开后核对。新增组合为 SDK 实测，CLI 执行仍待实测。
-
-## 分页、偏差和终止条件 · 开发中
-
-[薄板短边与碎面](verification/edge-pages.md)、[逐面显示网格](verification/surface-tessellation.md)、[STL 四组对照](verification/stl-deviation.md)及[两个终止条件](design/cut-end.md#再次修改偏移和直接终止到面)已取得公开 SDK 的 Windows 33.5.0 实测证据。[接触区间](verification/contact-intervals.md)在 SDK 离线回放已有扫描回执，未重复启动 CAD。普通 CI #1371 的 SDK 类型错误已在 `fa488895` 修正。
+普通 CI #1371 的 SDK 类型错误已在 `fa488895` 修正。#1378–1380 的 MCP 测试仍使用缺少尺寸读值的模拟回执，`7eacd1ea` 已更正模拟回执并补充拒绝测试，[普通 CI #1381](https://github.com/YJBeetle/SWCLI/actions/runs/51988211957) 已通过。`9a3cdb17` 的本地隔离安装共运行 7,266 项便携测试，39 项跳过，其余通过。合并后的完整回归另记。
 
 ## 多截面放样 · 开发版 SDK
 

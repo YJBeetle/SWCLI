@@ -20,16 +20,22 @@ A [mixed-contour plan](design/batch-mixed.md) can create a sketch and extrude it
 For an existing sketch, a plan can [select material by a local point](design/batch-references.md#select-one-material-profile-by-a-point)
 or [edit linked holes and refresh the profile](design/batch-references.md#edit-linked-holes-before-extrusion)
 before extrusion. Both plans can [save in place](design/batch-references.md#save-a-profile-plan)
-when the part already has a path. The [next milestone](modeling-roadmap.zh-CN.md#当前进度)
-brings independent read-only verification into the plan. Today the caller
-arranges that check in a fresh session.
+when the part already has a path. The development SDK can also
+[open and verify the saved part in a second host](design/batch-references.md#verify-a-saved-profile)
+as the last step of that plan. The caller supplies an independent empty host.
+A failed readback preserves the save receipt.
 
-| Area | Open work |
+[Verification by scenario](verification/modeling-progress.md) covers the 21 recent
+modeling and analysis tasks. Each entry links to the tested inputs and lists
+important limits. The [operation inventory](operations.zh-CN.md) describes the
+development interfaces. Check the running daemon before using them.
+
+| Area | Current scope and limits |
 | --- | --- |
-| Sketches and solids | Support more sketch planes, editable constraints and profile-based additions or cuts on existing solids. |
-| Existing parts | Extend [parameter editing](modeling-roadmap.zh-CN.md#已有零件编辑优先项), handle multiple loft guides and verify explicit scope repair without silently adding bodies. |
-| Assemblies | Test anti-aligned concentric writes and more complex mate-driven motion. Trace interference back to source faces and report sampling limits. |
-| Drawings | Verify sheet reordering, dimension attachment and reference stability after view or model changes. |
+| Sketches and solids | Edit planar elements, apply a verified relation and add or cut selected material on one solid. See [constraint checks](verification/constraints-130.md). |
+| Existing parts | [Edit parameters, loft inputs and feature scope](modeling-roadmap.zh-CN.md#已有零件编辑优先项). Validate the active configuration and the selected body before applying an edit. |
+| Assemblies | [Drive a distance mate with a concentric guide](verification/mechanism-130.md) or scan temporary solids. Sampled clearances cannot rule out contact between samples. |
+| Drawings | [Sheet order](verification/drawing-sheet-reorder-159.md) survived readback. [Horizontal dimension checks](verification/drawing-dimension-130.md) included an obscured edge. Both groups recorded CAD process exit code 1. |
 
 ## Tooling priorities
 
