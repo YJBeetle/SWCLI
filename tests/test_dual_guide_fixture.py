@@ -32,6 +32,25 @@ class DualGuideTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "boolean"):
                 fixture.run(None, None, None, dual_guides=flag)
 
+    def test_fourth_section_is_independent_of_midpoint_and_quartiles(self):
+        self.assertEqual(inspect.signature(fixture.run).parameters["section_count"].default, 3)
+        for invalid in (None, True, 4., "4", 2, 5):
+            with self.assertRaisesRegex(ValueError, "section_count"):
+                fixture.run(None, None, None, section_count=invalid)
+        for side in (1, -1):
+            curve, rows = samples(side)
+            rows.insert(1, dict(center_mm=[2.168, 9., 0.], point_mm=[2.168+side*.7, 9., 0.]))
+            sections = fixture.FOUR_SECTIONS
+            self.assertEqual(fixture.dual_samples(curve, side, rows[::-1], sections=sections),
+                             curve["domain_quartiles_m"])
+            for bad in (rows[:1] + rows[2:], [rows[0], rows[2], *rows[2:]],
+                        [rows[0], dict(rows[1], point_mm=[2.168-side*.7, 9., 0.]), *rows[2:]]):
+                with self.assertRaises(ValueError):
+                    fixture.dual_samples(curve, side, bad, sections=sections)
+            curve["domain_quartiles_m"][0] = [x/1000 for x in rows[1]["point_mm"]]
+            with self.assertRaises(ValueError):
+                fixture.dual_samples(curve, side, rows, sections=sections)
+
     def test_both_sides_and_reversed_native_domain(self):
         for side in (1, -1):
             curve, rows = samples(side)

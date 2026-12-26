@@ -1,8 +1,9 @@
-"""Create one isolated three-section, two-solid SOLIDWORKS fixture.
+"""Create one isolated three- or four-section, two-solid SOLIDWORKS fixture.
 
 Call run(app, output, record) from an exclusive, supervised native host with
 no open documents. Pass dual_guides=True for two independent equation guides.
-The default remains one guide. The caller owns the host. Only a newly created part is
+Pass section_count=4 to add a section at Y=9 mm. Defaults are three sections
+and one guide. The caller owns the host. Only a newly created part is
 modified. No source files are opened and no product acceptance is implied.
 """
 import hashlib
@@ -12,6 +13,10 @@ import sys
 
 # Section coordinates in model mm: center X, plane Y, center Z, radius.
 SECTIONS = ((2., 0., 0., .7), (2.2, 15., 0., .7), (2., 30., 0., .7))
+
+# At t=.3 both guides are on the added circle. This plane is independent
+# of the pre-existing endpoints, midpoint and native quartile samples.
+FOUR_SECTIONS = (SECTIONS[0], (2.168, 9., 0., .7), *SECTIONS[1:])
 
 
 def require(condition, message):
@@ -52,9 +57,9 @@ def verify_section_observation(observed, section, top_frame):
 
 def verify_crossings(sections, points):
     """Require one distinct native guide sample on each ordered section."""
-    require(len(sections) == len(points) == 3, "three sections and crossings required")
+    require(len(sections) == len(points) in (3, 4), "section count differs")
     hits = [[i for i, section in enumerate(sections) if on_circle(point, section)] for point in points]
-    require(hits == [[0], [1], [2]], "guide does not uniquely cross all ordered sections")
+    require(hits == [[i] for i in range(len(sections))], "guide does not uniquely cross all ordered sections")
 
 
 def verify_control(before, after):
@@ -76,25 +81,27 @@ def cylinder_role(cylinders):
     return matches[0]
 
 
-def dual_samples(curve, side, rows):
+def dual_samples(curve, side, rows, *, sections=SECTIONS):
     """Check actual profile-plane hits, plus two distinct off-section samples.
 
     Evaluate the analytic X from the measured Y, not from an assumed
     correspondence between the native spline parameter and equation t.
     """
-    require(side in (-1, 1) and len(rows) == 3, "expected one side and three intersections")
+    require(side in (-1, 1) and len(rows) == len(sections), "expected one intersection per section")
     ordered = sorted(rows, key=lambda row: row["center_mm"][1])
-    for row, (x, y, z, radius) in zip(ordered, SECTIONS):
+    verify_crossings(sections, [[v / 1000 for v in r["point_mm"]] for r in ordered])
+    for row, (x, y, z, radius) in zip(ordered, sections):
         require(math.dist(row["point_mm"], [x + side * radius, y, z]) <= 1e-6,
                 "guide intersects wrong side of section")
     samples = sorted(curve["domain_quartiles_m"], key=lambda point: point[1])
     require(len(samples) == 3, "missing guide domain samples")
-    require(math.dist(samples[1], [v / 1000 for v in ordered[1]["point_mm"]]) <= 1e-9,
+    require(math.dist(samples[1], [v / 1000 for v in ordered[-2]["point_mm"]]) <= 1e-9,
             "middle sample differs from section intersection")
     for point, lo, hi in ((samples[0], 0., 15.), (samples[2], 15., 30.)):
         x, y, z = (v * 1000 for v in point)
         t = y / 30.
         require(lo + 1e-6 < y < hi - 1e-6 and abs(z) <= 1e-6
+                and all(abs(y-section[1]) > 1e-6 for section in sections)
                 and abs(x - (2. + side * .7 + .8*t*(1-t))) <= 1e-6,
                 "off-section guide sample differs")
     return samples
@@ -131,9 +138,12 @@ def boundary_distances(faces, samples):
     return distances
 
 
-def run(app, output, record, *, dual_guides=False):
+def run(app, output, record, *, dual_guides=False, section_count=3):
     """Create and save once. record accepts keyword events. No retry on failure."""
     require(type(dual_guides) is bool, "dual_guides must be boolean")
+    require(type(section_count) is int and section_count in (3, 4), "section_count must be 3 or 4")
+    sections = SECTIONS if section_count == 3 else FOUR_SECTIONS
+    extended = dual_guides or section_count == 4
     from swcli.hosts.windows import _com_value as read, _dispatch
     from swcli.hosts.windows_parts import create_part_windows_with_handle
     from swcli.hosts.windows_sketches import create_circle_sketch_windows_with_handle, _standard_plane
@@ -222,9 +232,9 @@ def run(app, output, record, *, dual_guides=False):
             require(len(added) == 1, "offset plane identity ambiguous")
             return added[0]
 
-        planes = (base, offset(15.), offset(30.))
+        planes = [base] + [offset(section[1]) for section in sections[1:]]
         profiles = []
-        for plane, section in zip(planes, SECTIONS):
+        for plane, section in zip(planes, sections):
             doc.ClearSelection2(True)
             require(plane.Select2(False, 0) is True, "section plane selection failed")
             sketches.InsertSketch(True)
@@ -269,16 +279,22 @@ def run(app, output, record, *, dual_guides=False):
             points = [ends[0], middle, ends[1]]
             if not on_circle(points[0], SECTIONS[0]):
                 points.reverse()
+            # Endpoints and midpoint stay on the three original planes.
+            # The extra plane is checked by native curve intersection below.
             verify_crossings(SECTIONS, points)
             record(guide=curve, crossings=points)
             handle = doc.FeatureByName(guide["name"])
             samples = [middle]
-            if dual_guides:
+            if extended:
                 from swcli.hosts.windows_loft_sections import crossings
                 names = {i: name for i, (name, _) in enumerate(profiles)}
-                rows = crossings(app, handle, curve, names, dict(enumerate(SECTIONS)))
+                rows = crossings(app, handle, curve, names, dict(enumerate(sections)))
                 record(guide_name=guide["name"], side=side, intersections=rows)
-                samples = dual_samples(curve, side, rows)
+                samples = dual_samples(curve, side, rows, sections=sections)
+                if section_count == 4:
+                    # Also check the new intersection against the generated cut.
+                    hit, = [r for r in rows if r["profile"] == names[1]]
+                    samples.append([v / 1000 for v in hit["point_mm"]])
             guides.append((handle, samples))
 
         for index, (_, profile) in enumerate(profiles):
@@ -286,8 +302,8 @@ def run(app, output, record, *, dual_guides=False):
         for handle, _ in guides:
             require(handle.Select2(True, 2) is True, "guide selection failed")
         selection = read(doc, "SelectionManager")
-        require(selection.GetSelectedObjectCount2(-1) == 3 + len(guides)
-                and selection.GetSelectedObjectCount2(1) == 3
+        require(selection.GetSelectedObjectCount2(-1) == section_count + len(guides)
+                and selection.GetSelectedObjectCount2(1) == section_count
                 and selection.GetSelectedObjectCount2(2) == len(guides)
                 and all(_is_source(app, selection.GetSelectedObject6(i, 1), profile)
                         for i, (_, profile) in enumerate(profiles, 1))
@@ -306,7 +322,7 @@ def run(app, output, record, *, dual_guides=False):
         require(final["target"][1]["mass"][3] < initial["target"][1]["mass"][3],
                 "target volume did not decrease")
         target = final["target"][0]
-        if dual_guides:
+        if extended:
             require(read(cut, "GetTypeName2") == "BlendCut", "unexpected loft feature type")
             faces = [_dispatch(face) for face in read(cut, "GetFaces")]
             require(len(faces) == read(cut, "GetFaceCount")
@@ -322,18 +338,18 @@ def run(app, output, record, *, dual_guides=False):
         data = read(cut, "GetDefinition")
         require(data is not None and data.AccessSelections(doc, _null_dispatch()) is True, "scope access failed")
         try:
-            require(read(data, "GetProfileCount") == 3 and read(data, "GetGuideCurvesCount") == len(guides)
+            require(read(data, "GetProfileCount") == section_count and read(data, "GetGuideCurvesCount") == len(guides)
                     and read(data, "FeatureScope") is True and read(data, "AutoSelect") is False
                     and read(data, "GetFeatureScopeBodiesCount") == 1, "unexpected loft definition")
             actual_profiles = read(data, "Profiles")
             actual_guides = read(data, "GuideCurves")
-            require(isinstance(actual_profiles, (tuple, list)) and len(actual_profiles) == 3
+            require(isinstance(actual_profiles, (tuple, list)) and len(actual_profiles) == section_count
                     and all(_is_source(app, actual, expected) for actual, (_, expected) in
                             zip(actual_profiles, profiles))
                     and isinstance(actual_guides, (tuple, list)) and len(actual_guides) == len(guides)
                     and all(_is_source(app, actual, handle) for actual, (handle, _) in
                             zip(actual_guides, guides)), "loft definition sources differ")
-            if dual_guides:
+            if extended:
                 verify_ordered_sources(list(map(_dispatch, actual_guides)), [h for h, _ in guides], exact)
                 verify_ordered_sources(list(map(_dispatch, actual_profiles)), [p for _, p in profiles], exact)
             scoped, = read(data, "FeatureScopeBodies")
@@ -344,9 +360,9 @@ def run(app, output, record, *, dual_guides=False):
                           - initial["target"][1]["mass"][3]*1e9) < 1e-5]
             require(len(candidates) == 1 and same(_dispatch(scoped), candidates[0]),
                     "scope does not uniquely bind the rollback target")
-            if dual_guides:
+            if extended:
                 verify_target(_dispatch(scoped), rollback, final, exact)
-            record(scope_verified=True, profile_count=3, guide_count=len(guides))
+            record(scope_verified=True, profile_count=section_count, guide_count=len(guides))
         finally:
             failed = sys.exc_info()[0] is not None
             try:
@@ -359,7 +375,7 @@ def run(app, output, record, *, dual_guides=False):
         verify_control(final["control"][1], restored["control"][1])
         require(abs(final["target"][1]["mass"][3] - restored["target"][1]["mass"][3]) < 1e-15,
                 "target changed after scope release")
-        if dual_guides:
+        if extended:
             require(exact(restored["target"][0], target)
                     and exact(restored["control"][0], final["control"][0]),
                     "solid identity changed after release")

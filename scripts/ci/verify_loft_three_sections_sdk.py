@@ -1,4 +1,4 @@
-"""Read-only SDK verification of the isolated three-section fixture.
+"""Read-only SDK verification of the isolated three- or four-section fixture.
 
 The caller supplies one existing, independently copied SLDPRT and an exclusive
 empty daemon. No files are created, edited or saved. Selection access can
@@ -81,7 +81,16 @@ def roles(structure, bodies):
     return found[0], found[1]
 
 
-def verify_proof(result, *, wrong, index, before, frame, diagnostics, needs_rebuild):
+def section_layout(section_count, dual_guides):
+    require(type(dual_guides) is bool and type(section_count) is int and section_count in (3, 4),
+            "expected boolean dual_guides and section_count 3 or 4")
+    ys = (0., 15., 30.) if section_count == 3 else (0., 9., 15., 30.)
+    return [(2. + .8*(y/30.)*(1.-y/30.), y) for y in ys]
+
+
+def verify_proof(result, *, wrong, index, before, frame, diagnostics, needs_rebuild,
+                 section_count=3, dual_guides=False):
+    layout = section_layout(section_count, dual_guides)
     proof = result["loft_scope"]
     cut, = [f for f in frame["features"] if f["kind"] == "BlendCut"]
     require(result["ok"] is not wrong and result["attempted"] and result["may_have_changed"]
@@ -96,20 +105,31 @@ def verify_proof(result, *, wrong, index, before, frame, diagnostics, needs_rebu
         require(result["error"]["message"] == "loft scope body differs", "wrong target not refused")
     else:
         profiles = proof["profiles"]
-        require(len(profiles) == len(set(profiles)) == 3 and isinstance(proof["guide"], str)
-                and proof["guide"] not in profiles and proof["guide"], "expected three profiles and one guide")
+        if dual_guides:
+            require("guide" not in proof and "guide_intersections" not in proof
+                    and len(proof.get("guides", [])) == 2, "expected two guides")
+            guides = proof["guides"]
+        else:
+            require("guides" not in proof and "guide" in proof and "guide_intersections" in proof,
+                    "expected one guide")
+            guides = [dict(name=proof["guide"], intersections=proof["guide_intersections"])]
+        sources = [*profiles, *(g["name"] for g in guides)]
+        require(len(profiles) == section_count and all(isinstance(n, str) and n for n in sources)
+                and len(set(sources)) == len(sources), "ambiguous fixture sources")
         by_name = {f["name"]: f for f in frame["features"]}
-        require(all(by_name[name]["kind"] == "ProfileFeature" for name in profiles)
-                and by_name[proof["guide"]]["kind"] == "3DProfileFeature"
-                and len(by_name[proof["guide"]].get("equation_curves", [])) == 1,
-                "unexpected profile or guide feature")
-        hits = proof["guide_intersections"]
-        require([row["profile"] for row in hits] == profiles, "unexpected section order")
-        for hit, x, y in zip(hits, (2., 2.2, 2.), (0., 15., 30.)):
-            require(math.dist(hit["center_mm"], (x, y, 0.)) <= 1e-6
-                    and abs(hit["radius_mm"] - .7) <= 1e-6
-                    and math.dist(hit["point_mm"], (x + .7, y, 0.)) <= 1e-6,
-                    "section or guide intersection differs from fixture")
+        require(all(by_name[name]["kind"] == "ProfileFeature" for name in profiles),
+                "unexpected profile feature")
+        for guide, side in zip(guides, (1, -1)):
+            feature = by_name[guide["name"]]
+            require(feature["kind"] == "3DProfileFeature" and len(feature.get("equation_curves", [])) == 1,
+                    "unexpected guide feature")
+            hits = guide["intersections"]
+            require([row["profile"] for row in hits] == profiles, "unexpected section order")
+            for hit, (x, y) in zip(hits, layout):
+                require(math.dist(hit["center_mm"], (x, y, 0.)) <= 1e-6
+                        and abs(hit["radius_mm"] - .7) <= 1e-6
+                        and math.dist(hit["point_mm"], (x + side*.7, y, 0.)) <= 1e-6,
+                        "section or guide intersection differs from fixture")
     final = proof["stamp_after"]
     require(proof["stamp_before"] == before < final and before <= proof["stamp_during"] <= final,
             "unverified access stamps")
@@ -120,8 +140,9 @@ def verify_proof(result, *, wrong, index, before, frame, diagnostics, needs_rebu
     return final
 
 
-def run_stage(client, path, expected_sha, record):
+def run_stage(client, path, expected_sha, record, *, section_count=3, dual_guides=False):
     """Open the supplied isolated copy read-only and verify both target roles."""
+    section_layout(section_count, dual_guides)
     path = Path(path)
     require(path.is_absolute() and path.is_file() and not path.is_symlink()
             and path.suffix.lower() == ".sldprt" and digest(path) == expected_sha, "wrong isolated copy")
@@ -181,7 +202,8 @@ def run_stage(client, path, expected_sha, record):
         result = receive(doc.verify_loft_scope(**ctx, **plan, target_reference=snapshot["reference"],
                                                target_body_index=index), refusal=wrong)
         final = verify_proof(result, wrong=wrong, index=index, before=before, frame=frame,
-                             diagnostics=diagnostics, needs_rebuild=needs)
+                             diagnostics=diagnostics, needs_rebuild=needs,
+                             section_count=section_count, dual_guides=dual_guides)
         ctx["expected_update_stamp"] = final
         binding(result)
         if wrong:
