@@ -381,6 +381,55 @@ def _restore_text(text):
     return text
 
 
+def _preserve_document_restore_receipt(response, request, result):
+    """Keep only verified native write evidence when the owned host must retire."""
+    op = request["operation"]
+    if op not in ("document.property-add", "document.property-set", "document.property-delete",
+                  "document.units-set", "document.summary-set", "document.save"):
+        return
+    late = response["error"]
+    late["message"] = "could not restore SOLIDWORKS CommandInProgress; explicit daemon restart is required"
+    if not isinstance(result, dict) or result.get("session_id") != (request.get("session_id") or DEFAULT_SESSION_ID):
+        return
+    try:
+        validate_operation_result(op, result)
+        target = request.get("document_id")
+        observed = result.get("document", {}).get("document_id")
+        if target not in (None, "active") and observed is not None and observed != target:
+            return
+        error = dict(type=late["code"], message=late["message"])
+        if "error" in result:
+            first = result["error"]
+            error = dict(type=_restore_text(first["type"]), message=_restore_text(first["message"]),
+                         worker_error=error)
+        partial = dict(action=op, ok=False, session_id=result["session_id"], error=error)
+        if op == "document.save":
+            if result["ok"] and (not result["api_saved"] or result["save_errors"]):
+                return
+            for key in ("api_saved", "save_errors", "save_error_names", "save_warnings", "save_warning_names"):
+                if key in result:
+                    partial[key] = result[key]
+            if "api_saved" in result or result.get("error", {}).get("save_attempted") is True:
+                error.update(save_attempted=True, may_have_changed=True)
+        else:
+            mutation = result["mutation"]
+            if (mutation["attempted"] != mutation["may_have_changed"]
+                    or ("changed" in result and result["changed"] != mutation["attempted"])):
+                return
+            for key in ("mutation", "changed", "name", "scope", "configuration", "field"):
+                if key in result:
+                    partial[key] = result[key]
+        if result.get("warnings"):
+            partial["warnings"] = [dict(code=row["code"], message=_restore_text(row["message"]))
+                                   for row in result["warnings"]]
+        validate_operation_result(op, partial)
+        json.dumps(partial, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except Exception:
+        # Never interrupt retirement or manufacture a zero-write result.
+        return
+    response["result"] = partial
+
+
 def _preserve_restore_receipt(response, request, result):
     """Preserve the native boundary without publishing new handles or a trial ticket."""
     from ..reply_contracts import CONTRACTS
@@ -1065,6 +1114,7 @@ def _worker_main(
                     from .feature_lifecycle import preserve_worker_error
                     preserve_worker_error(response, request, result, exc)
                 if isinstance(exc, NativeCommandRestoreFailed):
+                    _preserve_document_restore_receipt(response, request, result)
                     _preserve_restore_receipt(response, request, result)
                 _preserve_circle_worker_receipt(response, request, result, exc, documents)
                 _preserve_profile_feature_worker_receipt(response, request, result, exc)
