@@ -1,0 +1,321 @@
+"""Edit one existing cut, preserving native feature and ordered sketch identities."""
+import math
+import sys
+
+from .. import loft_edit
+from ..parametric_edits import loft_target
+from .native_trace import native_call
+from .windows import _com_value as read
+from .windows_entity_observation import _sequence
+from .windows_feature_selections import _null_dispatch
+from .windows_loft_scope import (
+    _body_order, _matches, _read_scope, _sources, _tree_bodies, objects, require, same,
+)
+from .windows_loft_sections import _native_guide, _intersect
+from .windows_multibody_references import compare_census, observe_census
+from .windows_parametric import _numbers, state
+from .windows_sketch_inspection import inspect_sketch_windows
+
+TOL = 1e-6  # millimetres
+
+
+def call(label, invoke):
+    return native_call("loft-edit", label, invoke)
+
+
+def _array(values):
+    import pythoncom
+    from win32com.client import VARIANT
+    return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, tuple(values))
+
+
+def _dot(a, b):
+    return sum(x*y for x, y in zip(a, b))
+
+
+def _section(app, doc, feature, stamp):
+    row = inspect_sketch_windows(app=app, document=doc, sketch_feature=feature, max_segments=256,
+                                 reference_scope=["loft-edit", stamp])
+    require(row["ok"] and row["geometry_complete"] and not row["editing"]
+            and len({s["references"]["contour"] for s in row["segments"]}) == 1,
+            "require one closed section contour")
+    geometry = [s["geometry"] for s in row["segments"]]
+    require((len(geometry) == 1 and geometry[0].get("complete_circle"))
+            or (len(geometry) >= 3 and all(g["kind"] == "line" for g in geometry)),
+            "require one circle or closed polygon")
+    matrix = row["model_to_sketch_transform"]
+    axes = [matrix[i:9:3] for i in range(3)]
+    require(abs(matrix[12] - 1.) < 1e-10 and all(
+        abs(_dot(u, v) - int(i == j)) < 1e-10
+        for i, u in enumerate(axes) for j, v in enumerate(axes)), "nonrigid section frame")
+    origin = [-matrix[11]*v for v in axes[2]]
+    return (origin, axes[2], axes[0]), axes, matrix[9:12], geometry
+
+
+def _on_member(p, g):
+    def xy(key):
+        q = g[key]
+        require(abs(q["z"]) < TOL, "nonplanar section")
+        return q["x"], q["y"]
+    if g["kind"] == "arc":
+        return abs(math.dist(p, xy("center_mm")) - g["radius_mm"]) <= TOL
+    a, b = xy("start_mm"), xy("end_mm")
+    direction = [y-x for x, y in zip(a, b)]
+    length2 = _dot(direction, direction)
+    require(length2 > TOL*TOL, "degenerate section edge")
+    t = min(1., max(0., _dot([x-y for x, y in zip(p, a)], direction) / length2))
+    return math.dist(p, [x + t*d for x, d in zip(a, direction)]) <= TOL
+
+
+def _pierce(app, feature, equation, sections):
+    modeler, curve, lo, hi = _native_guide(app, feature, equation)
+    start, end = equation["endpoints_m"]
+    hits, parameters = [], []
+    for frame, axes, trans, members in sections:
+        point, u = _intersect(modeler, curve, [*start, *end], None, plane_frame=frame)
+        require(lo <= u <= hi and math.dist(point, _numbers(curve.Evaluate2(u, 0)[:3], 3))*1000 <= TOL,
+                "unverified native guide intersection")
+        local = [1000*(_dot(point, axis) + shift) for axis, shift in zip(axes, trans)]
+        require(abs(local[2]) <= TOL and any(_on_member(local[:2], g) for g in members),
+                "guide does not pierce the section")
+        hits.append([1000*v for v in point])
+        parameters.append(u)
+    steps = [b-a for a, b in zip(parameters, parameters[1:])]
+    require(all(t > 0 for t in steps) or all(t < 0 for t in steps), "unordered loft intersections")
+    return hits
+
+
+def _resolve(app, doc, frame, name, kind):
+    row, = [f for f in frame["features"] if f["name"] == name]
+    require(row["kind"] == kind and not row["rolled_back"] and not row["suppressed"],
+            "inactive or wrong loft input: " + name)
+    handle = doc.FeatureByName(name)
+    require(handle is not None and read(handle, "Name") == name and read(handle, "GetTypeName2") == kind,
+            "wrong feature lookup: " + name)
+    return handle, row
+
+
+def _bind(app, doc, frame, profiles, guides, registry):
+    sections, hits = [], []
+    for name in profiles + guides:
+        profile = name in profiles
+        feat, row = _resolve(app, doc, frame, name, "ProfileFeature" if profile else "3DProfileFeature")
+        if name in registry:
+            require(same(app, registry[name], feat), "loft sketch identity changed")
+        else:
+            require(not any(same(app, old, feat) for old in registry.values()), "duplicate loft sketch")
+            registry[name] = feat
+        if profile:
+            sections.append(_section(app, doc, feat, frame["update_stamp"]))
+        else:
+            equation, = row["equation_curves"]
+            points = _pierce(app, feat, equation, sections)
+            require(all(math.dist(a, b) > 2*TOL for prior in hits for a, b in zip(prior, points)),
+                    "coincident loft guides on a section")
+            hits.append(points)
+    return hits
+
+
+def _inventory(app, doc, originals, target, snapshot):
+    require(not _sequence(doc.GetBodies2(1, False), "sheet bodies"), "unexpected sheet bodies")
+    current = objects(doc.GetBodies2(0, False), "tree end solids", len(originals))
+    order = _body_order(app, originals, current)
+    if snapshot:
+        census = observe_census(app, doc)
+        controls = [i for i in range(len(originals)) if i != target]
+        items = [row for row in census if not same(app, originals[target], row.body)]
+        require(len(items) == len(controls), "missing or duplicate control body")
+        mapping = compare_census(app, read(doc, "Extension"), [snapshot["bodies"][i] for i in controls],
+                                 items, bidirectional=True)
+        require(all(same(app, originals[i], items[m["body"]].body) for i, m in zip(controls, mapping)),
+                "control body reference changed")
+    masses = []
+    for index in order:
+        raw = current[index].GetMassProperties(1.)
+        require(isinstance(raw, (tuple, list)) and len(raw) >= 5 and all(
+            type(v) in (float, int) and math.isfinite(v) for v in raw) and raw[3] > 0, "invalid solid mass")
+        masses.append(raw)
+    return masses
+
+
+def _observe(app, doc, data, originals, target, expected, registry, row):
+    raw = {}
+    _read_scope(data, raw)
+    row["accessed"] = raw
+    scope = row["scope"] = loft_edit.classify(raw)
+    profiles, guides, wanted = expected
+    require(scope == wanted, "unexpected accessed loft scope")
+    live = objects(doc.GetBodies2(0, False), "rollback solids", len(originals))
+    require(not _sequence(doc.GetBodies2(1, False), "rollback sheets"), "unexpected rollback sheets")
+    order = _body_order(app, originals, live)
+    if scope == "automatic":
+        require(len(live) == 1, "automatic selection requires a sole solid")
+    if raw["body_count"]:
+        body, = objects(read(data, "FeatureScopeBodies"), "scope array", 1)
+        require(_matches(app, body, live) == [order[target]] and _matches(app, body, originals) == [target],
+                "unexpected scoped body")
+    row["target_verified"] = scope in ("explicit", "automatic")
+    for name in profiles + guides:
+        require(read(registry[name], "Name") == name and same(app, registry[name], doc.FeatureByName(name)),
+                "source changed during rollback")
+    p, g = _sources(app, data, [registry[n] for n in profiles], [registry[n] for n in guides])
+    row.update(profiles=[profiles[i] for i in p], guides=[guides[i] for i in g])
+    require(row["profiles"] == profiles and row["guides"] == guides, "native loft source order differs")
+    return live[order[target]]
+
+
+def _stage(app, doc, data, plan, registry, body, guard, proof):
+    intent = plan["intent"]
+    if intent.startswith("replace-"):
+        names = plan["replacement"]
+        for name in names:
+            require(read(registry[name], "Name") == name and same(app, registry[name], doc.FeatureByName(name)),
+                    "replacement unavailable at rollback")
+        changes = [("Profiles" if intent == "replace-profiles" else "GuideCurves",
+                    _array([registry[n] for n in names]))]
+    else:
+        auto = intent == "repair-auto"
+        changes = [("FeatureScope", True), ("AutoSelect", auto)]
+        if not auto:
+            changes.append(("FeatureScopeBodies", _array([body])))
+    for key, value in changes:
+        guard()
+        proof["setter_attempted"] = True
+        call("put." + key, lambda: setattr(data, key, value))
+
+
+def _access(app, doc, cut, plan, expected, originals, registry, stamp, guard, result, *, commit, phase):
+    proof = result["loft_edit"]
+    passive = {}
+    _read_scope(read(cut, "GetDefinition"), passive)
+    row = proof[phase] = dict(passive=passive, stamp_before=stamp)
+    data = read(cut, "GetDefinition")
+    require(data is not None, "loft definition unavailable")
+    guard(stamp)
+    result.update(attempted=True, may_have_changed=True)
+    proof["released"] = False
+    acquired = issued = False
+    try:
+        acquired = call("AccessSelections", lambda: data.AccessSelections(doc, _null_dispatch())) is True
+        require(acquired, "selection access uncertain")
+        result["completed"].append("AccessSelections")
+        during = state(doc)[1]
+        require(type(during) is int and during >= stamp, "invalid rollback stamp")
+
+        def locked():
+            guard(during, idle=False)
+            require(same(app, cut, doc.FeatureByName(plan["feature_name"])), "loft identity changed")
+
+        locked()
+        row["stamp_during"] = during
+        body = _observe(app, doc, data, originals, proof["target_body_index"], expected, registry, row)
+        locked()
+        if commit:
+            _stage(app, doc, data, plan, registry, body, locked, proof)
+            locked()
+            issued = proof["commit_attempted"] = True
+            proof["committed"] = call("ModifyDefinition",
+                                      lambda: cut.ModifyDefinition(data, doc, _null_dispatch())) is True
+            require(proof["committed"], "uncertain ModifyDefinition result; do not retry")
+            result["completed"].append("ModifyDefinition")
+    finally:
+        # ModifyDefinition consumes access. Once issued, even a failed COM call
+        # does not prove we still own a rollback that could safely be released.
+        if acquired and not issued:
+            primary = sys.exc_info()[1]
+            try:
+                call("ReleaseSelectionAccess", lambda: read(data, "ReleaseSelectionAccess"))
+                proof["released"] = True
+                result["completed"].append("ReleaseSelectionAccess")
+            except Exception as error:
+                result["cleanup_errors"].append("release: " + str(error))
+                if primary is None:
+                    raise
+
+
+def execute(app, doc, prior, plan, guard, inspect, result):
+    proof = result["loft_edit"]
+    frame = prior["parametric"]
+    result["diagnostics_before"] = prior["diagnostics"]
+    proof["needs_rebuild_before"] = prior["needs_rebuild"]
+    config, stamp, dirty = state(doc)
+    snapshot = loft_target(plan, stamp)
+    loft_edit.validate(plan, snapshot)
+    write = plan["intent"] != "check"
+    count = read(doc, "GetConfigurationCount")
+    require(type(count) is int and count == 1 and frame["scope"] == "tree_end"
+            and frame["update_stamp"] == stamp and config == plan["configuration"],
+            "require one configuration at tree end")
+    path = read(doc, "GetPathName")
+    require(isinstance(path, str), "unknown part path")
+
+    def bound(current, idle=True):
+        guard(current, idle=idle)
+        require(read(doc, "GetPathName") == path, "loft document path changed")
+
+    if not plan["intent"].startswith("repair-"):
+        require(prior["diagnostics"]["healthy"] and prior["needs_rebuild"] == 0, "unhealthy input")
+    cut, entry = _resolve(app, doc, frame, plan["feature_name"], "BlendCut")
+    require(entry["index"] == plan["feature_index"], "stale cut index")
+    originals = _tree_bodies(app, doc, snapshot, "initial")
+    target = plan.get("target_body_index", 0)
+    proof.update(solid_count=len(originals), target_body_index=target)
+    masses = _inventory(app, doc, originals, target, snapshot)
+    proof["target_volume_before_mm3"] = masses[target][3]*1e9
+    registry = {}
+    expected = plan["profiles"], plan["guides"], plan["expected_scope"]
+    desired = loft_edit.desired(plan)
+    proof["intersections_before_mm"] = _bind(app, doc, frame, *expected[:2], registry)
+    hits = _bind(app, doc, frame, *desired[:2], registry) if desired[:2] != expected[:2] else None
+    for name in plan.get("replacement", ()):
+        if name not in plan["profiles"] + plan["guides"]:
+            require(read(registry[name], "GetOwnerFeature") is None, "replacement already consumed")
+            source, = [f for f in frame["features"] if f["name"] == name]
+            require(source["index"] < entry["index"], "replacement must precede the loft")
+    require(state(doc) == (config, stamp, dirty), "state changed during preflight")
+    _access(app, doc, cut, plan, expected, originals, registry, stamp, bound, result, commit=write, phase="before")
+    if write:
+        current = state(doc)[1]
+        bound(current)
+        require(call("ForceRebuild3", lambda: doc.ForceRebuild3(False)) is True, "loft rebuild failed")
+        result["completed"].append("ForceRebuild3")
+        rebuilt = state(doc)
+        require(rebuilt[2] and rebuilt[1] > proof["before"]["stamp_during"], "no verified dirty rebuild")
+        bound(rebuilt[1])
+        _access(app, doc, cut, plan, desired, originals, registry, rebuilt[1], bound, result,
+                commit=False, phase="after")
+    else:
+        proof["after"] = proof["before"]
+    final = state(doc)
+    proof["stamp_after"] = final[1]
+    bound(final[1])
+    require(final[1] > stamp and final[1] >= proof["after"]["stamp_during"] and final[2] == (write or dirty),
+            "loft access did not restore document state")
+    observed = inspect()
+    result.update({k: observed[k] for k in ("diagnostics", "needs_rebuild", "parametric")})
+    end = observed["parametric"]
+    require(observed["diagnostics"]["healthy"] and observed["needs_rebuild"] == 0 and end["scope"] == "tree_end"
+            and end["equations"] == frame["equations"] and end["update_stamp"] == final[1],
+            "unhealthy or changed parametric state")
+    live, item = _resolve(app, doc, end, plan["feature_name"], "BlendCut")
+    require(item["index"] == entry["index"] and same(app, cut, live), "loft changed at tree end")
+    actual = proof["intersections_after_mm"] = _bind(app, doc, end, *desired[:2], registry)
+    wanted = hits if hits is not None else proof["intersections_before_mm"]
+    require(all(math.dist(a, b) <= TOL for row, row2 in zip(actual, wanted)
+                for a, b in zip(row, row2)), "loft intersections changed")
+    count = read(live, "GetFaceCount")
+    require(type(count) is int and 1 <= count <= 10000, "missing or excessive cut faces")
+    faces = objects(read(live, "GetFaces"), "loft faces", count)
+    require(all(_matches(app, read(face, "GetBody"), originals) == [target] for face in faces),
+            "cut face outside requested body")
+    proof["cut_face_count"] = count
+    after = _inventory(app, doc, originals, target, snapshot)
+    proof["target_volume_after_mm3"] = after[target][3]*1e9
+    for i, (a, b) in enumerate(zip(masses, after)):
+        if i != target or not write:
+            require(len(a) == len(b) and all(math.isclose(x, y, abs_tol=1e-12, rel_tol=1e-9)
+                                              for x, y in zip(a, b)), "protected solid changed")
+    bound(final[1])
+    require(state(doc) == final, "state changed during postflight")
+    proof["controls_verified"] = True
+    result["ok"] = True

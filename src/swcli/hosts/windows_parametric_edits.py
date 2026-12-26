@@ -641,6 +641,9 @@ def edit(context, data, *, before_first_write=None):
     op = context.operation
     result = dict(ok=False, action=op, attempted=False, may_have_changed=False,
                   completed=[], cleanup_errors=[])
+    if op == contract.loft_edit.OP:
+        result["loft_edit"] = dict(plan_sha256=contract.loft_edit.digest(data), intent=data["intent"],
+                                   setter_attempted=False, commit_attempted=False, committed=False)
     try:
         registry, entry = context.documents, context.entry
         doc = entry.document
@@ -657,7 +660,7 @@ def edit(context, data, *, before_first_write=None):
             require(registry.require_lease(entry, session_id=context.session_id,
                                            lease_id=context.lease_id) is not None, "lease expired")
             require(read(doc, "GetType") == 1 and read(doc, "IsOpenedViewOnly") is False, "expected part")
-            if op != contract.LOFT_SCOPE:
+            if op != contract.LOFT_SCOPE and not (op == contract.loft_edit.OP and data["intent"] == "check"):
                 require(read(doc, "IsOpenedReadOnly") is False, "expected writable part")
             if idle:
                 require(read(read(doc, "SketchManager"), "ActiveSketch") is None and
@@ -675,6 +678,10 @@ def edit(context, data, *, before_first_write=None):
         reply_before = inspect()
         before = reply_before["parametric"]
         require(before["update_stamp"] == context.expected_update_stamp, "stale plan")
+        if op == contract.loft_edit.OP:
+            from .windows_loft_edit import execute
+            execute(context.app, doc, reply_before, data, guard, inspect, result)
+            return result
         if op == contract.LOFT_SCOPE:
             from .windows_loft_scope import verify
             verify(context.app, doc, reply_before, data, guard, inspect, result)

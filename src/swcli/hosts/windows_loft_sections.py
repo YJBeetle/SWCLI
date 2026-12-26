@@ -12,7 +12,7 @@ def _require(test, error):
         raise ValueError(error)
 
 
-def _intersect(modeler, curve, bounds, y_m):
+def _intersect(modeler, curve, bounds, y_m, *, plane_frame=None):
     import pythoncom
     from win32com.client import VARIANT
     from win32com.client.dynamic import DumbDispatch
@@ -21,9 +21,10 @@ def _intersect(modeler, curve, bounds, y_m):
         return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, tuple(values))
 
     # A transient plane in model coordinates. Do not insert a reference feature.
+    origin, normal, axis = plane_frame or ((0., y_m, 0.), (0., 1., 0.), (1., 0., 0.))
     plane = native_call("loft-scope", "IModeler.CreatePlanarSurface2",
                         lambda: modeler.CreatePlanarSurface2(
-                            doubles((0., y_m, 0.)), doubles((0., 1., 0.)), doubles((1., 0., 0.))))
+                            doubles(origin), doubles(normal), doubles(axis)))
     _require(plane is not None, "section plane unavailable")
     surface = DumbDispatch(plane._oleobj_)
     surface._FlagAsMethod("IntersectCurve2")

@@ -2771,6 +2771,85 @@ class DocumentCheckRollbackResult(_DocumentCheckRollbackResultRequired, total=Fa
     needs_rebuild: int
 
 
+class _DocumentEditLoftParametersRequired(TypedDict):
+    configuration: str
+    feature_name: str
+    feature_index: int
+    intent: Literal['check', 'replace-profiles', 'replace-guides', 'repair-explicit', 'repair-auto']
+    profiles: List[str]
+    guides: List[str]
+    expected_scope: Literal['explicit', 'empty', 'disabled', 'automatic']
+
+
+class DocumentEditLoftParameters(_DocumentEditLoftParametersRequired, total=False):
+    target_reference: str
+    target_body_index: int
+    replacement: List[str]
+
+
+class DocumentEditLoftResultLoftEditBeforePassive(TypedDict):
+    explicit: bool
+    auto_select: bool
+    body_count: int
+
+
+class DocumentEditLoftResultLoftEditBefore(TypedDict, total=False):
+    passive: DocumentEditLoftResultLoftEditBeforePassive
+    accessed: DocumentEditLoftResultLoftEditBeforePassive
+    stamp_before: int
+    stamp_during: int
+    profiles: List[str]
+    guides: List[str]
+    scope: Literal['explicit', 'empty', 'disabled', 'automatic']
+    target_verified: bool
+
+
+class _DocumentEditLoftResultLoftEditRequired(TypedDict):
+    plan_sha256: str
+    intent: Literal['check', 'replace-profiles', 'replace-guides', 'repair-explicit', 'repair-auto']
+    setter_attempted: bool
+    commit_attempted: bool
+    committed: bool
+
+
+class DocumentEditLoftResultLoftEdit(_DocumentEditLoftResultLoftEditRequired, total=False):
+    before: DocumentEditLoftResultLoftEditBefore
+    after: DocumentEditLoftResultLoftEditBefore
+    target_body_index: int
+    solid_count: int
+    released: bool
+    stamp_after: int
+    cut_face_count: int
+    intersections_before_mm: List[List[List[float]]]
+    intersections_after_mm: List[List[List[float]]]
+    target_volume_before_mm3: float
+    target_volume_after_mm3: float
+    needs_rebuild_before: int
+    controls_verified: bool
+
+
+class _DocumentEditLoftResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.edit-loft']
+    attempted: bool
+    may_have_changed: bool
+    completed: List[str]
+    cleanup_errors: List[str]
+    loft_edit: DocumentEditLoftResultLoftEdit
+
+
+class DocumentEditLoftResult(_DocumentEditLoftResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    parametric: DocumentDiagnoseResultParametric
+    diagnostics: DocumentCreateResultDiagnostics
+    restored: bool
+    needs_rebuild: int
+    diagnostics_before: DocumentCreateResultDiagnostics
+
+
 class DocumentApplyVariablesParameters(TypedDict):
     configuration: str
     scope: Literal['all-configurations']

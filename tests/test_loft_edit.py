@@ -1,0 +1,273 @@
+"""Native object doubles exercise the real leased daemon, SDK, CLI and MCP."""
+import json
+from copy import deepcopy
+from types import SimpleNamespace as Obj
+from unittest.mock import Mock, patch
+
+from swcli.cli import build_parser, _typed_operation
+from swcli.daemon.operations import execute_operation
+from swcli.hosts import windows_loft_edit as native
+from swcli.hosts.windows_loft_edit import _pierce as original_pierce
+from swcli.loft_edit import OP
+from swcli.mcp import DaemonBridge
+from swcli.operation_schemas import validate_operation_request
+from swcli.result_schemas import OperationResultInvalid, validate_operation_result
+from swcli.sdk import Client
+from swcli.sdk.runtime import ProtocolError
+from test_multibody_references import MultibodyFixture
+import test_loft_target
+
+
+class LoftEditTests(MultibodyFixture):
+    access = test_loft_target.LoftTargetTests.access
+    release = test_loft_target.LoftTargetTests.release
+
+    def setUp(self):
+        super().setUp()
+        self.app.ActiveDoc = self.doc
+        self.scope_body, self.other = self.bodies
+        for body in self.bodies:
+            body._oleobj_ = object()
+            body.GetMassProperties = lambda density: [0, 0, 0, 2e-6, 1e-3]
+        self.stamp = 12
+        self.doc.GetUpdateStamp = lambda: self.stamp
+        self.doc.IsOpenedViewOnly = self.doc.IsOpenedReadOnly = False
+        self.doc.GetSaveFlag = lambda: self.stamp >= 14
+        self.doc.SelectionManager = Obj(GetSelectedObjectCount2=lambda mark: 0)
+        self.plan = dict(configuration="Default", feature_name="Cut", feature_index=6,
+                         target_reference=self.call("entity.reference-snapshot")["reference"], target_body_index=0,
+                         intent="replace-guides", profiles=["P3", "P4"], guides=["G", "H"],
+                         expected_scope="explicit", replacement=["G", "K"])
+        self.ctx = dict(document_id=self.entry.document_id, expected_update_stamp=12,
+                        lease_id=self.registry.active_lease(self.entry)["lease_id"])
+        self.bodies.reverse()
+        self.profiles = [Obj(_oleobj_=object(), Name=n, GetTypeName2="ProfileFeature") for n in ("P3","P4","P5")]
+        self.guides = [Obj(_oleobj_=object(), Name=n, GetTypeName2="3DProfileFeature") for n in "GHK"]
+        for f in self.guides + self.profiles:
+            f.GetOwnerFeature = None
+        self.passive = Obj(FeatureScope=True, AutoSelect=False, GetFeatureScopeBodiesCount=-1)
+        self.data = Obj(FeatureScope=True, AutoSelect=False, GetFeatureScopeBodiesCount=1,
+                        FeatureScopeBodies=[self.scope_body], GetProfileCount=2, GetGuideCurvesCount=2,
+                        Profiles=self.profiles[:2], GuideCurves=self.guides[:2],
+                        AccessSelections=Mock(side_effect=self.access),
+                        ReleaseSelectionAccess=Mock(spec=lambda: None, side_effect=self.release))
+        self.cut = Obj(Name="Cut", GetTypeName2="BlendCut", ModifyDefinition=Mock(side_effect=self.commit),
+                       GetDefinition=Mock(spec=lambda: None, side_effect=[self.passive, self.data]*2))
+        self.cut.GetFaceCount = 1
+        self.cut.GetFaces = [Obj(_oleobj_=object(), GetBody=lambda: self.scope_body)]
+        self.doc.FeatureByName = {f.Name:f for f in [*self.guides, *self.profiles, self.cut]}.get
+        self.doc.ForceRebuild3 = Mock(return_value=True)
+        self.start_patch("windows_parametric_edits.diagnose_active_windows_document", side_effect=self.report)
+        self.start_patch("windows_loft_edit._null_dispatch", return_value=None)
+        self.start_patch("windows_loft_edit._array", side_effect=list)
+        self.start_patch("windows_loft_edit._section", return_value=None)
+        self.pierce = self.start_patch("windows_loft_edit._pierce", side_effect=lambda app, feature, eq, sections:
+                                      [[ord(feature.Name), k, 0] for k in range(len(sections))])
+
+    def report(self, **kwargs):
+        result = test_loft_target.LoftTargetTests.report(self)
+        result["diagnostics"].update(healthy=True, issue_count=0, issues=[])
+        features = result["parametric"]["features"]
+        for g in ("H", "K"):
+            features.append(dict(features[0], name=g, index=len(features)))
+        features.append(features.pop(1))
+        for index, feature in enumerate(features):
+            feature["index"] = index
+        return result
+
+    def commit(self, data, doc, part):
+        self.assertIs(data, self.data)
+        self.stamp += 1
+        self.data.GetFeatureScopeBodiesCount = 1
+        return True
+
+    def run_edit(self):
+        result = execute_operation(self.app, OP, self.plan, documents=self.registry, session_id="writer", **self.ctx)
+        validate_operation_result(OP, result)
+        return result
+
+    def test_replacements_and_clients(self):
+        result = self.run_edit()
+        self.assertTrue(result["ok"], result)
+        self.cut.ModifyDefinition.assert_called_once()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+        self.assertEqual(result["loft_edit"]["after"]["guides"], ["G", "K"])
+        command = ["document", "edit-loft", "--document", self.ctx["document_id"], "--if-update-stamp", "12",
+                   "--lease", self.ctx["lease_id"], "--plan", json.dumps(self.plan)]
+        self.assertEqual(_typed_operation(build_parser().parse_args(command)),
+                         (OP, self.plan, False, *self.ctx.values()))
+        reply = dict(api_version="swcli/v1", success=True, request_id="id", duration_ms=1, result=result)
+        with patch("swcli.sdk.client.call_daemon", return_value=reply):
+            client = Client(session_id="writer")
+            client.document.edit_loft(**self.plan, **self.ctx, request_id="id").require_result()
+            bad = dict(self.plan, replacement=["K", "H"])
+            with self.assertRaises(ProtocolError):
+                client.document.edit_loft(**bad, **self.ctx, request_id="id")
+        with patch("swcli.mcp.call_daemon", return_value=reply):
+            request = dict(operation=OP, parameters=self.plan, request_id="id", **self.ctx)
+            bridge = DaemonBridge(session_id="writer")
+            self.assertTrue(bridge.call("execute", request)["success"])
+            self.assertFalse(bridge.call("execute", dict(request, parameters=bad))["success"])
+        for key, value in (("committed", False), ("released", False), ("controls_verified", False)):
+            bad = deepcopy(result)
+            bad["loft_edit"][key] = value
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+
+    def test_profile_replacement(self):
+        self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])
+        result = self.run_edit()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.data.Profiles[-1].Name, "P5")
+
+    def test_repair_only_explicit_body(self):
+        self.data.GetFeatureScopeBodiesCount = 0
+        self.data.FeatureScopeBodies = []
+        self.plan.pop("replacement")
+        self.plan.update(expected_scope="empty", intent="repair-explicit")
+        result = self.run_edit()
+        self.assertTrue(result["ok"], result)
+        self.assertIs(self.data.FeatureScopeBodies[0], self.scope_body)
+        self.assertEqual(result["loft_edit"]["before"]["accessed"]["body_count"], 0)
+        self.assertEqual(result["loft_edit"]["after"]["accessed"]["body_count"], 1)
+
+    def test_preflight_rejections(self):
+        for change in (dict(replacement=["K","K"]), dict(replacement=["K"]), dict(replacement=["P3","H"]),
+                       dict(replacement=["G","H"]), dict(guides=["H","h"]), dict(expected_scope="automatic"),
+                       dict(intent="check")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate_operation_request(OP, dict(self.plan, **change), **self.ctx)
+        plan = dict(self.plan, intent="repair-auto")
+        del plan["replacement"]
+        with self.assertRaisesRegex(ValueError, "sole|one solid"):
+            validate_operation_request(OP, plan, **self.ctx)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            validate_operation_request(OP, self.plan, **dict(self.ctx, expected_update_stamp=11))
+
+    def test_wrong_target_stops_and_releases(self):
+        self.plan.update(target_body_index=1)
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("scoped body", result["error"]["message"])
+        self.data.ReleaseSelectionAccess.assert_called_once()
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_coincident_stops_before_access(self):
+        self.pierce.side_effect = None
+        self.pierce.return_value = [[0, 0, 0]]*2
+        self.assertFalse(self.run_edit()["attempted"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_unknown_commit_never_retries(self):
+        self.cut.ModifyDefinition.side_effect = RuntimeError("uncertain")
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["loft_edit"]["commit_attempted"])
+        self.assertFalse(result["loft_edit"]["committed"])
+        self.cut.ModifyDefinition.assert_called_once()
+        self.data.ReleaseSelectionAccess.assert_not_called()
+        self.doc.ForceRebuild3.assert_not_called()
+
+    def test_postflight_wrong_scope_does_not_retry(self):
+        def rebuild(top):
+            self.data.FeatureScopeBodies = [self.other]
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.cut.ModifyDefinition.assert_called_once()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_native_members_not_infinite_lines(self):
+        row = dict(kind="line", start_mm=dict(x=0,y=0,z=0), end_mm=dict(x=1,y=1,z=0))
+        self.assertTrue(native._on_member([.5,.5], row))
+        self.assertFalse(native._on_member([2,2], row))
+
+    def test_read_only_check_never_modifies(self):
+        self.doc.GetSaveFlag = lambda: False
+        self.doc.IsOpenedReadOnly = True
+        self.plan.pop("replacement")
+        self.plan.update(intent="check")
+        result = self.run_edit()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["loft_edit"]["stamp_after"], 14)
+        self.cut.ModifyDefinition.assert_not_called()
+        self.doc.ForceRebuild3.assert_not_called()
+
+    def test_first_error_and_release_error_both_retained(self):
+        self.plan["target_body_index"] = 1
+        self.data.ReleaseSelectionAccess.side_effect = ValueError("release failed")
+        result = self.run_edit()
+        self.assertIn("scoped body", result["error"]["message"])
+        self.assertIn("release failed", result["cleanup_errors"][0])
+        self.assertFalse(result["loft_edit"]["released"])
+        self.assertTrue(result["may_have_changed"])
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_control_mass_drift_rejected_after_commit(self):
+        def rebuild(top):
+            self.other.GetMassProperties = lambda density: [0, 0, 0, 1e-6, 1e-3]
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("protected solid", result["error"]["message"])
+        self.assertTrue(result["loft_edit"]["committed"])
+
+    def test_cut_faces_must_stay_on_target(self):
+        self.cut.GetFaces[0].GetBody = lambda: self.other
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("cut face outside", result["error"]["message"])
+
+    def test_postflight_guide_reordering_refused(self):
+        def rebuild(top):
+            self.data.GuideCurves.reverse()
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("order differs", result["error"]["message"])
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_auto_scope_only_on_single_body(self):
+        self.bodies.remove(self.other)
+        for k in ("target_reference", "target_body_index", "replacement"):
+            self.plan.pop(k)
+        self.plan.update(intent="repair-auto")
+        result = self.run_edit()
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["loft_edit"]["after"]["accessed"]["auto_select"])
+
+    def test_guide_must_cross_polygon_on_bounded_segment(self):
+        section = (None, [(1.,0.,0.), (0.,1.,0.), (0.,0.,1.)], [0.,0.,0.],
+                   [dict(kind="line", start_mm=dict(x=0,y=0,z=0), end_mm=dict(x=2,y=0,z=0))])
+        equation = dict(endpoints_m=[[.001,0.,0.],[.003,0.,0.]])
+        curve = Obj(Evaluate2=lambda u, n: equation["endpoints_m"][int(u)])
+        # Test patching operates at the function's original native boundary.
+        with patch.object(native, "_native_guide", return_value=(None, curve, 0., 1.)), patch.object(
+                native, "_intersect", side_effect=[(p,i) for i,p in enumerate(equation["endpoints_m"])]):
+            with self.assertRaisesRegex(ValueError, "does not pierce"):
+                original_pierce(None, None, equation, [section]*2)
+
+    def test_sdk_fixture_plans(self):
+        from scripts.ci.verify_loftedit_130 import make_plan, target_index
+        for kind in ("profiles", "guides", "repair"):
+            seed = dict(mode=kind, profiles=["甲","乙","丙"], guides=["一","二"])
+            if kind != "repair":
+                seed[kind].append("备用")
+            write, read = make_plan(seed, False), make_plan(seed, True)
+            for fields in (write, read):
+                plan = {k:self.plan[k] for k in ("feature_name", "feature_index", "configuration",
+                                                "target_reference", "target_body_index")}
+                validate_operation_request(OP, dict(plan, **fields), **self.ctx)
+            self.assertEqual(read["intent"], "check")
+            if kind != "repair":
+                self.assertEqual(read[kind], write["replacement"])
+        def body(x, r):
+            c = dict(radius_mm=r, axis_point_mm=[x,0.,0.], axis_direction=[0.,1.,0.])
+            return dict(faces=[dict(surface_kind="cylinder", surface_geometry=dict(cylinder=c))])
+        self.assertEqual(target_index([body(30,2),body(0,5)]), 1)
+        with self.assertRaises(ValueError):
+            target_index([body(30,2),body(30,2)])

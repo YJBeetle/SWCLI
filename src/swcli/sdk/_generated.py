@@ -1084,6 +1084,25 @@ class DocumentOperations:
         return cast("Response[models.DocumentCheckRollbackResult]", self._client._execute('document.check-rollback', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def edit_loft(self, *, configuration: str, feature_name: str, feature_index: int, intent: Literal['check', 'replace-profiles', 'replace-guides', 'repair-explicit', 'repair-auto'], profiles: List[str], guides: List[str], expected_scope: Literal['explicit', 'empty', 'disabled', 'automatic'], target_reference: Union[str, Unset] = UNSET, target_body_index: Union[int, Unset] = UNSET, replacement: Union[List[str], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentEditLoftResult]:
+        """document.edit-loft; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['configuration'] = configuration
+        parameters['feature_name'] = feature_name
+        parameters['feature_index'] = feature_index
+        parameters['intent'] = intent
+        parameters['profiles'] = profiles
+        parameters['guides'] = guides
+        parameters['expected_scope'] = expected_scope
+        if target_reference is not UNSET:
+            parameters['target_reference'] = target_reference
+        if target_body_index is not UNSET:
+            parameters['target_body_index'] = target_body_index
+        if replacement is not UNSET:
+            parameters['replacement'] = replacement
+        return cast("Response[models.DocumentEditLoftResult]", self._client._execute('document.edit-loft', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def apply_variables(self, *, configuration: str, scope: Literal['all-configurations'], changes: List[models.DocumentSetVariablesParametersChangesItem], preview_id: str, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentApplyVariablesResult]:
         """document.apply-variables; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

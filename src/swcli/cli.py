@@ -803,9 +803,11 @@ def build_parser() -> argparse.ArgumentParser:
     diagnose_parser.add_argument("--parametric", action="store_true",
                                  help="include part equations, rollback state and 3D equation curves")
     diagnose_parser.add_argument("--json", action="store_true", dest="as_json")
-    for action in ("preview-variables", "apply-variables", "set-variables", "set-curve", "check-rollback", "verify-loft-scope"):
+    for action in ("preview-variables", "apply-variables", "set-variables", "set-curve", "check-rollback", "verify-loft-scope", "edit-loft"):
         help_text = ("check loft cut scope with a lease, changes stamp without rebuilding or saving"
                      if action == "verify-loft-scope" else "leased part operation with forced rebuild, no save")
+        if action == "edit-loft":
+            help_text = "check, replace ordered profiles or guides, or repair loft cut scope. Lease required. No save."
         if action == "preview-variables":
             help_text = "rebuild a disposable copy of the only read-only part in a hidden instance. "
             help_text += "Set prepare_apply to true for a private, single-use preview ID. Keep output private."
@@ -3270,7 +3272,7 @@ def _typed_operation(
                 args.expected_update_stamp,
                 None,
             )
-        if command in ("preview-variables", "apply-variables", "set-variables", "set-curve", "check-rollback", "verify-loft-scope"):
+        if command in ("preview-variables", "apply-variables", "set-variables", "set-curve", "check-rollback", "verify-loft-scope", "edit-loft"):
             if not isinstance(args.plan, dict):
                 raise ValueError("--plan requires a JSON object")
             return ("document." + command, args.plan, args.as_json, args.document_id,
