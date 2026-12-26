@@ -28,12 +28,14 @@ class PagedPointsTests(unittest.TestCase):
         self.sent = []
         self.wire.reset_mock()
         params = dict(page_size=self.params["page_size"], surface_kind=self.params["surface_kind"])
+        if self.params.get("samples_only"):
+            params["samples_only"] = True
         while True:
             page = self.fixture.page(points_mm=deepcopy(self.points), **params)
             self.pages.append(page)
             if not page["has_more"]:
                 return
-            params = dict(cursor=page["next_cursor"])
+            params["cursor"] = page["next_cursor"]
 
     def reply(self, operation, params, **context):
         page = self.pages[len(self.sent)]
@@ -47,6 +49,25 @@ class PagedPointsTests(unittest.TestCase):
 
     def query(self):
         return self.client.closest_points_paged(**self.params)
+
+    def test_slim_matches_default_across_bodies_and_filters(self):
+        for kind in ("all", "cylinder", "cone"):
+            self.prepare(surface_kind=kind, samples_only=False)
+            expected = self.query()
+            self.prepare(samples_only=True)
+            self.assertEqual(self.query(), expected)
+            for _, params, _ in self.sent:
+                self.assertIs(params["samples_only"], True)
+
+    def test_slim_checks_mode(self):
+        self.prepare()
+        self.params["samples_only"] = 1
+        with self.assertRaises(ValueError):
+            self.query()
+        self.wire.assert_not_called()
+        self.params["samples_only"] = True
+        with self.assertRaises(ProtocolError):
+            self.query()
 
     def test_strict_minima_and_stable_indices_across_page_and_body_boundaries(self):
         self.prepare()

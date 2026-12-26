@@ -1804,6 +1804,9 @@ def entity_surface_page(context: OperationContext, values: Dict[str, Any]) -> Di
     from ..hosts.windows_surface_page import observe
     from ..result_schemas import validate_operation_result
 
+    from ..surface_page import match_offsets
+
+    compact = values.get("samples_only", False)
     cursors = context.entry.surface_cursors
     token = values.get("cursor")
     walk = None
@@ -1814,11 +1817,17 @@ def entity_surface_page(context: OperationContext, values: Dict[str, Any]) -> Di
     result, continuation = observe(
         context.app, context.entry.document, context.expected_update_stamp, walk,
         page_size=values.get("page_size"), surface_kind=values.get("surface_kind"),
-        points_mm=values.get("points_mm"))
+        points_mm=values.get("points_mm"), samples_only=compact)
     _with_document(result, context.documents, context.entry, session_id=context.session_id)
     if continuation is not None:
         token = "sfpg-" + token_hex(16)
         result["next_cursor"] = token
+    if compact and result["ok"]:
+        # Check native descriptors and filtering before dropping any evidence.
+        validate_operation_result(context.operation, result)
+        result["matched_offsets"] = match_offsets(result)
+        del result["faces"]
+    if continuation is not None:
         validate_operation_result(context.operation, result)
         if len(cursors) >= 4:
             del cursors[next(iter(cursors))]

@@ -157,19 +157,24 @@ class Client(GeneratedAPI):
 
     def closest_points_paged(self, *, document_id: str, expected_update_stamp: int,
                              points_mm: List[List[float]], page_size: int = 32,
-                             surface_kind: SurfaceKind = "all") -> PagedClosestPoints:
+                             surface_kind: SurfaceKind = "all", samples_only: bool = False) -> PagedClosestPoints:
         """Reduce validated surface pages in one session, without retries or partial results.
 
         Distances are unsigned, in part-model mm. Exact ties prefer the earlier
         traversal position. No matched faces gives None per point. Per-page tie
         counts cannot establish a global count and are deliberately omitted.
+        samples_only=True skips transmitting face descriptors on each page.
         """
+        if type(samples_only) is not bool:
+            raise ValueError("samples_only must be boolean")
         operation = "entity.surface-page"
         session = self.session_id
         transport = self._reference_transport(self.endpoint)
         points = deepcopy(points_mm)
         params: Dict[str, object] = dict(points_mm=points, page_size=page_size,
                                          surface_kind=surface_kind)
+        if samples_only:
+            params["samples_only"] = True
         best: List[Optional[PagedHit]] = []
         cursors: set[str] = set()
         visited = matched = pages = 0
@@ -191,7 +196,7 @@ class Client(GeneratedAPI):
                                     ValueError("surface traversal state or continuation changed"))
             pages += 1
             visited += page["visited_count"]
-            matched += len(page["faces"])
+            matched += len(page["matched_offsets"]) if samples_only else len(page["faces"])
             for i, hit in enumerate(page["page_samples"]):
                 previous = best[i]
                 if previous is None or hit["distance_mm"] < previous["distance_mm"]:

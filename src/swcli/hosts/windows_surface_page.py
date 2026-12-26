@@ -30,6 +30,7 @@ class Continuation:
     # copying every earlier digest on each page.
     seen: Set[bytes]
     points_mm: Tuple[Tuple[float, ...], ...]
+    samples_only: bool
 
 
 def _member(face, name):
@@ -59,7 +60,7 @@ def _check_bodies(app, document, bodies, counts):
     return ordered
 
 
-def _read(app, document, before, cursor, page_size, surface_kind, points_mm):
+def _read(app, document, before, cursor, page_size, surface_kind, points_mm, samples_only):
     if points_mm is not None and not 1 <= len(points_mm) <= 32:
         raise ValueError("surface page requires 1 to 32 sample points when supplied")
     points = tuple(tuple(point) for point in points_mm) if points_mm is not None else ()
@@ -74,6 +75,8 @@ def _read(app, document, before, cursor, page_size, surface_kind, points_mm):
         size, kind = cursor.page_size, cursor.surface_kind
         if page_size not in (None, size) or surface_kind not in (None, kind):
             raise ValueError("cannot change page size or surface filter during traversal")
+        if samples_only != cursor.samples_only:
+            raise ValueError("samples_only must be repeated unchanged on every surface page")
         if points != cursor.points_mm:
             raise ValueError("points_mm must be repeated unchanged on every surface page")
         counts, offset, seen = cursor.counts, cursor.offset, cursor.seen
@@ -127,12 +130,12 @@ def _read(app, document, before, cursor, page_size, surface_kind, points_mm):
         from .windows_closest_points import sample_page
         payload["page_samples"] = sample_page(candidates, [list(point) for point in points])
     _check_bodies(app, document, bodies, counts)
-    continuation = (Continuation(before.copy(), bodies, counts, kind, size, end, previous, face, seen, points)
+    continuation = (Continuation(before.copy(), bodies, counts, kind, size, end, previous, face, seen, points, samples_only)
                     if end < total else None)
     return payload, continuation
 
 
-def observe(app, document, stamp, cursor, *, page_size=None, surface_kind=None, points_mm=None):
+def observe(app, document, stamp, cursor, *, page_size=None, surface_kind=None, points_mm=None, samples_only=False):
     result = {"ok": False, "action": OP}
     before = None
     try:
@@ -142,7 +145,7 @@ def observe(app, document, stamp, cursor, *, page_size=None, surface_kind=None, 
             raise PersistentReferenceUnsupportedScope("a part outside sketch edit is required")
         if before["update_stamp"] != stamp:
             raise PersistentReferenceTopologyChanged("part changed before surface traversal")
-        payload, continuation = _read(app, document, before, cursor, page_size, surface_kind, points_mm)
+        payload, continuation = _read(app, document, before, cursor, page_size, surface_kind, points_mm, samples_only)
     except Exception as exc:
         result["error"] = _error(exc)
     finally:

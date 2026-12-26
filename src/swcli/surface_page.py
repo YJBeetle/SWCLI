@@ -14,7 +14,9 @@ CURSOR = {"type": "string", "pattern": "^sfpg-[0-9a-f]{32}$", "minLength": 37, "
 _SIZE = {"type": "integer", "minimum": 1, "maximum": PAGE_LIMIT}
 _KIND = {"type": "string", "enum": list(KINDS)}
 POINTS = _array(_array({"type": "number", "minimum": -1e6, "maximum": 1e6}, 3, 3), 1, 32)
-PARAMETERS = {"page_size": _SIZE, "surface_kind": _KIND, "cursor": CURSOR, "points_mm": POINTS}
+PARAMETERS = {"page_size": _SIZE, "surface_kind": _KIND, "cursor": CURSOR, "points_mm": POINTS,
+              "samples_only": {"type": "boolean", "const": True}}
+MATCHED_OFFSETS = _array({"type": "integer", "minimum": 0, "maximum": PAGE_LIMIT - 1}, 0, PAGE_LIMIT)
 PAGE_SAMPLES = _array(closest_sample_schema(TOTAL_LIMIT), 0, 32)
 _COUNT = {"type": "integer", "minimum": 1, "maximum": TOTAL_LIMIT}
 _INDEX = {"type": "integer", "minimum": 0, "maximum": TOTAL_LIMIT - 1}
@@ -35,9 +37,20 @@ FIELDS = {
 }
 
 
+def _position(counts, row):
+    b, i = row["body_index"], row["face_index"]
+    if type(b) is not int or type(i) is not int or not 0 <= b < len(counts) or not 0 <= i < counts[b]:
+        raise ValueError("invalid face position")
+    return sum(counts[:b]) + i
+
+
+def match_offsets(result):
+    return [_position(result["body_face_counts"], row) - result["offset"] for row in result["faces"]]
+
+
 def validate(result):
     if not result["ok"]:
-        if (set(FIELDS) - {"observation"} | {"next_cursor", "page_samples"}) & result.keys():
+        if (set(FIELDS) - {"observation"} | {"next_cursor", "page_samples", "matched_offsets"}) & result.keys():
             raise ValueError("a failed surface page cannot publish rows or cursors")
         return
     counts = result["body_face_counts"]
@@ -49,29 +62,28 @@ def validate(result):
     if (total != result["total_face_count"] or end - offset != result["visited_count"]
             or (end < total) != result["has_more"] or (end < total) != ("next_cursor" in result)):
         raise ValueError("inconsistent traversal extent or continuation")
-    rows, kind = result["faces"], result["surface_kind"]
-    previous = offset - 1
-    for row in rows:
-        b, i = row["body_index"], row["face_index"]
-        if type(b) is not int or type(i) is not int:
-            raise ValueError("invalid face position")
-        pos = sum(counts[:b]) + i
-        if b >= len(counts) or i >= counts[b] or not previous < pos < end:
+    compact = "matched_offsets" in result
+    if compact == ("faces" in result) or (compact and "page_samples" not in result):
+        raise ValueError("invalid surface page representation")
+    rows, kind = result.get("faces", []), result["surface_kind"]
+    offsets = result["matched_offsets"] if compact else match_offsets(result)
+    previous = -1
+    for index in offsets:
+        if type(index) is not int or not previous < index < end - offset:
             raise ValueError("invalid or repeated traversal position")
-        if kind != "all" and row["face"]["surface_kind"] != kind:
-            raise ValueError("unexpected surface kind in filtered page")
-        previous = pos
-    if kind == "all" and len(rows) != end - offset:
+        previous = index
+    if kind != "all" and any(row["face"]["surface_kind"] != kind for row in rows):
+        raise ValueError("unexpected surface kind in filtered page")
+    if kind == "all" and len(offsets) != end - offset:
         raise ValueError("missing face on unfiltered page")
     if "page_samples" in result:
         samples = result["page_samples"]
-        positions = {(row["body_index"], row["face_index"]) for row in rows}
+        positions = {offset + i for i in offsets}
         if bool(positions) != bool(samples):
             raise ValueError("surface page candidates and samples disagree")
         for sample in samples:
-            b, i, ties = (sample[k] for k in ("body_index", "face_index", "tied_faces"))
-            if (any(type(x) is not int for x in (b, i, ties)) or (b, i) not in positions
-                    or ties > len(positions)):
+            ties = sample["tied_faces"]
+            if type(ties) is not int or _position(counts, sample) not in positions or ties > len(positions):
                 raise ValueError("closest point outside filtered surface page")
             if not math.isclose(math.dist(sample["input_mm"], sample["point_mm"]), sample["distance_mm"],
                                 rel_tol=1e-12, abs_tol=1e-10):
@@ -108,7 +120,9 @@ def validate_reply(name, response, request):
     params = request["parameters"]
     if ("points_mm" in params) != ("page_samples" in result):
         raise ValueError("surface page query mode mismatch")
-    if "points_mm" in params and result["faces"]:
+    if ("matched_offsets" in result) != (params.get("samples_only") is True):
+        raise ValueError("surface page samples_only mismatch")
+    if result.get("page_samples"):
         if [row["input_mm"] for row in result["page_samples"]] != params["points_mm"]:
             raise ValueError("surface page sample inputs differ from request")
     doc = result["document"]

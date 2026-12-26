@@ -8339,6 +8339,7 @@ class EntitySurfacePageParameters(TypedDict, total=False):
     surface_kind: Literal['all', 'plane', 'cylinder', 'cone', 'unclassified']
     cursor: str
     points_mm: List[List[float]]
+    samples_only: Literal[True]
 
 
 class EntitySurfacePageResultFacesItem(TypedDict):
@@ -8378,6 +8379,7 @@ class EntitySurfacePageResult(_EntitySurfacePageResultRequired, total=False):
     observation: FeatureListResultObservation
     next_cursor: str
     page_samples: List[EntitySurfacePageResultPageSamplesItem]
+    matched_offsets: List[int]
 
 
 EntityCountsParameters = DocumentLineFontParameters

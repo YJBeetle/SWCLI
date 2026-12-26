@@ -2288,8 +2288,9 @@ _RESULT_FIELDS.update(reference_result_fields(_ENTITY, _OBSERVATION))
 from . import assembly_reference_contracts, multibody_reference_contracts, surface_page
 
 _RESULT_FIELDS[surface_page.OP] = (
-    {**surface_page.FIELDS, "next_cursor": surface_page.CURSOR, "page_samples": surface_page.PAGE_SAMPLES},
-    ("document", *surface_page.FIELDS),
+    {**surface_page.FIELDS, "next_cursor": surface_page.CURSOR, "page_samples": surface_page.PAGE_SAMPLES,
+     "matched_offsets": surface_page.MATCHED_OFFSETS},
+    ("document", *(k for k in surface_page.FIELDS if k != "faces")),
 )
 
 _RESULT_FIELDS.update(multibody_reference_contracts.result_fields())
