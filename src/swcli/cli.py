@@ -44,7 +44,7 @@ from .document_display_options import DISPLAY_FIELDS
 from .document_drafting_standard import NAMED_DRAFTING_STANDARDS
 from .document_preferences_schemas import validate_document_preference_request
 from .document_tables import HOLE_TABLE_FIELDS, TABLE_FIELDS
-from .daemon.client import DEFAULT_ENDPOINT, call_daemon
+from .daemon.client import DEFAULT_ENDPOINT, call_daemon, validate_selectors
 from .daemon.main import (
     configure_parser as configure_daemon_parser,
     is_local_daemon_unreachable_error,
@@ -178,7 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--session",
-        default=os.environ.get("SWCLI_SESSION_ID"),
+        default=os.environ.get("SWCLI_SESSION_ID") or None,
         help="daemon-side current-document session (default: shared default session)",
     )
     parser.add_argument(
@@ -1898,6 +1898,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     _configure_output()
     parser = build_parser()
     args = parser.parse_args(argv)
+    try:
+        validate_selectors(args.session, getattr(args, "document_id", None))
+    except ValueError as exc:
+        parser.error(str(exc))
 
     if args.command == "update":
         from .updater import run

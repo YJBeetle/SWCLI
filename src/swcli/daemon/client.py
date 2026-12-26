@@ -27,6 +27,13 @@ def parse_endpoint(endpoint: str) -> Tuple[str, int]:
     return host, port
 
 
+def validate_selectors(session_id: Optional[str], document_id: Optional[str]) -> None:
+    """Only omission may select the default session or its current document."""
+    for name, value in (("session_id", session_id), ("document_id", document_id)):
+        if value is not None and (not isinstance(value, str) or not value):
+            raise ValueError(f"{name} must be a nonempty string when specified")
+
+
 def call_daemon(
     operation: str,
     parameters: Optional[Dict[str, Any]] = None,
@@ -43,6 +50,7 @@ def call_daemon(
 ) -> Dict[str, Any]:
     """Submit one typed operation to swclid and return its protocol response."""
 
+    validate_selectors(session_id, document_id)
     timeout_seconds = validate_timeout(
         timeout_seconds, name="request timeout", margin=10
     )
@@ -69,9 +77,9 @@ def call_daemon(
         "parameters": parameters or {},
         "timeout_ms": max(1, int(timeout_seconds * 1000)),
     }
-    if session_id:
+    if session_id is not None:
         request["session_id"] = session_id
-    if document_id:
+    if document_id is not None:
         request["document_id"] = document_id
     if expected_update_stamp is not None:
         request["expected_update_stamp"] = expected_update_stamp

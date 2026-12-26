@@ -15,7 +15,7 @@ from jsonschema import Draft202012Validator
 
 from . import __version__, reference_planes
 from .reply_contracts import CONTRACTS
-from .daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint
+from .daemon.client import DEFAULT_ENDPOINT, call_daemon, parse_endpoint, validate_selectors
 from .daemon.timeouts import validate_timeout
 from .daemon_manager import DaemonManager
 from .protocol import load_schema
@@ -103,6 +103,7 @@ class DaemonBridge:
         parse_endpoint(self.endpoint)
         self.timeout_seconds = validate_timeout(timeout_seconds, name="request timeout", margin=10)
         self.connect_timeout_seconds = validate_timeout(connect_timeout_seconds, name="connection timeout")
+        validate_selectors(session_id, None)
         self.session_id = session_id or os.environ.get("SWCLI_SESSION_ID") or f"mcp-{uuid.uuid4()}"
         self.client_workspace = client_workspace or os.environ.get("SWCLI_CLIENT_WORKSPACE")
         if self.client_workspace:
