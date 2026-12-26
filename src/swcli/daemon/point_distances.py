@@ -1,5 +1,7 @@
 """Route only distance CAS requests to the registered single-sketch driver."""
-from ..hosts.windows import _error
+from ..hosts.windows import _com_value, _error
+from ..hosts.windows_link_selection import _both
+from ..hosts.windows_sketch_inspection import _feature_id
 from ..hosts.windows_point_distance import edit
 from ..hosts.windows_sketch_constraints import constrain
 from ..point_distance import OP, require
@@ -17,6 +19,8 @@ def register(context, values, dispatch):
                 guard()
                 require(registry.describe(entry, session_id=context.session_id)["update_stamp"] == item.stamp,
                         "document changed before driver registration")
+                item.feature_id = _feature_id(item.feature)
+                item.sketch_id = params["sketch_id"]
                 item.session, item.lease = context.session_id, context.lease_id
                 token = registry.register_dimension(entry, params["sketch_id"], item.dimension,
                                                     kind=item.relation, profile_kind="center-pair")
@@ -44,11 +48,23 @@ def set_distance(context, registered, values, attach):
                 "expected fresh bound driver, original distance, stamp, session and lease")
 
         def guard():
-            require(registry.resolve(context.document_id, session_id=context.session_id) is entry
-                    and registry.resolve_sketch(entry, registered.sketch_id) is binding.feature
-                    and registry.resolve_dimension(entry, token) is registered and registered.distance_binding is binding
-                    and registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id)
-                    is not None, "driver registration or lease changed")
+            require(registry.resolve(context.document_id, session_id=context.session_id) is entry,
+                    "driver document registration changed")
+            require(registry.resolve_dimension(entry, token) is registered and registered.distance_binding is binding
+                    and registered.dimension is binding.dimension and registered.sketch_id == binding.sketch_id,
+                    "distance or owner registration changed")
+            # sketch.list can refresh the COM wrapper after matching the feature.
+            # Prove both the native owner and its sketch again without rebinding.
+            current = registry.resolve_sketch(entry, registered.sketch_id)
+            require(entry.sketch_ids_by_native_id.get(binding.feature_id) == binding.sketch_id
+                    and _feature_id(current) == binding.feature_id == _feature_id(binding.feature),
+                    "driver sketch native ID changed")
+            require(_both(context.app, current, binding.feature), "driver sketch feature identity changed")
+            require(_both(context.app, _com_value(current, "GetSpecificFeature2"), binding.sketch)
+                    and _both(context.app, _com_value(binding.feature, "GetSpecificFeature2"), binding.sketch),
+                    "driver sketch identity changed")
+            require(registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id)
+                    is not None, "driver lease changed")
 
         result["sketch_id"] = registered.sketch_id
         scope = (context.session_id, entry.document_id, registered.sketch_id, context.expected_update_stamp)
