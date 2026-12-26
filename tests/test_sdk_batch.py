@@ -35,9 +35,9 @@ class BatchTests(unittest.TestCase):
     def test_chains_exact_document_stamp_and_stops_at_first_conflict(self, call):
         def send(operation, parameters, **kwargs):
             request_id = kwargs["request_id"]
-            if call.call_count == 1:
+            if kwargs["expected_update_stamp"] == 10:
                 return envelope({"ok": True, "action": operation, "document": document(10),
-                                 "document_after": document(10), "api_saved": True,
+                                 "document_after": document(11), "api_saved": True,
                                  "save_errors": 0, "save_warnings": 0,
                                  "save_error_names": [], "save_warning_names": []},
                                 request_id=request_id)
@@ -47,7 +47,7 @@ class BatchTests(unittest.TestCase):
         call.side_effect = send
         result = self.client.execute_batch([self.save] * 3, **CONTEXT)
         self.assertEqual([item.status for item in result], ["succeeded", "failed", "not_executed"])
-        self.assertEqual([entry.kwargs["expected_update_stamp"] for entry in call.call_args_list], [10, 10])
+        self.assertEqual([entry.kwargs["expected_update_stamp"] for entry in call.call_args_list], [10, 11])
         for entry, receipt in zip(call.call_args_list, result):
             self.assertEqual(entry.kwargs["session_id"], "batch-test")
             self.assertEqual(entry.kwargs["document_id"], DOC)
@@ -145,6 +145,41 @@ class BatchTests(unittest.TestCase):
             call.assert_called_once()
 
     @patch("swcli.sdk.client.call_daemon")
+    def test_save_chains_only_post_save_stamp_without_registry_id(self, call):
+        from test_cli_batch import saved
+
+        def send(operation, parameters, **kwargs):
+            if operation != "document.save":
+                return envelope(success=False, request_id=kwargs["request_id"],
+                                error=dict(code="DocumentUpdateConflict", message="changed concurrently"))
+            reply = saved(kwargs["request_id"], 10)
+            result = reply["result"]
+            result["document"].update(path=r"C:\fixture\part.SLDPRT", modified=True)
+            after = result["document_after"]
+            after.update(path=result["document"]["path"], update_stamp=post_stamp)
+            for key in ("document_id", "current", "active"):
+                del after[key]
+            return reply
+
+        call.side_effect = send
+        for post_stamp, explicit, expected in ((11, None, 11), (10, None, 10), (None, None, None),
+                                               (11, 12, 12), (None, 12, 12)):
+            with self.subTest(post_stamp=post_stamp, explicit=explicit):
+                call.reset_mock()
+                edit = BatchStep("document.property-add", dict(name="A", value="one"), explicit)
+                receipts = self.client.execute_batch([self.save, edit], **CONTEXT)
+                self.assertEqual(receipts[0].status, "succeeded")
+                self.assertNotIn("document_id", receipts[0].response.result["document_after"])
+                if expected is None:
+                    self.assertEqual(receipts[1].status, "not_executed")
+                    self.assertIn("stamp", str(receipts[1].error))
+                    call.assert_called_once()
+                else:
+                    self.assertEqual(receipts[1].status, "failed")
+                    self.assertEqual(call.call_count, 2)
+                    self.assertEqual(call.call_args.kwargs["expected_update_stamp"], expected)
+
+    @patch("swcli.sdk.client.call_daemon")
     def test_contradictory_save_stops_even_with_explicit_next_stamp(self, call):
         from test_cli_batch import saved
 
@@ -159,6 +194,7 @@ class BatchTests(unittest.TestCase):
                        lambda r: r["document"].update(update_stamp=9),
                        lambda r: r["document_after"].update(modified=True),
                        lambda r: r["document_after"].update(document_id="d-other0"),
+                       lambda r: r["document_after"].pop("document_id"),  # Missing ID and empty path.
                        lambda r: r["document_after"].update(path="other.SLDPRT"),
                        lambda r: r["document_after"].update(title="other"),
                        lambda r: r["document_after"].update(type=2)):

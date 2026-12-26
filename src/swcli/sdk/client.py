@@ -216,7 +216,8 @@ class Client(GeneratedAPI):
         """Run selected-document operations under one writer lease in order, stopping at the first failure.
 
         A step without its own stamp uses the initial stamp (first step) or the
-        prior successful receipt's document stamp. Each step has a fresh request ID.
+        prior successful receipt's document stamp, using document_after for
+        document.save. Each step has a fresh request ID.
         Text property plans may bind value to an earlier property.evaluated_value
         using {"$ref": {"step": 1, "field": "property.evaluated_value"}}.
         A front rectangle, polygon, capsule or mixed contour can feed the next extrusion's sketch_id
@@ -361,9 +362,14 @@ class Client(GeneratedAPI):
             receipts.append(success)
             result = response.result
             document = result.get("document") if isinstance(result, dict) else None
+            # check_save already bound document_after to this document. Never
+            # fall back to the pre-save stamp if Save3 lost the current stamp.
+            if operation == "document.save" and isinstance(result, dict):
+                document = result["document_after"]
+            elif not isinstance(document, dict) or document.get("document_id") != document_id:
+                document = None
             observed_stamp = document.get("update_stamp") if isinstance(document, dict) else None
-            stamp = (observed_stamp if type(observed_stamp) is int and observed_stamp >= 0
-                     and isinstance(document, dict) and document.get("document_id") == document_id else None)
+            stamp = observed_stamp if type(observed_stamp) is int and observed_stamp >= 0 else None
 
         return tuple(receipts)
 
