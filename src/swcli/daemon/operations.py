@@ -2393,6 +2393,12 @@ def sketch_line_constraints(context: OperationContext, values: Dict[str, Any]) -
 
 
 @_register_handler
+def sketch_edit_segment(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_segment_edit import edit_segment
+    return _edit_circle_group(context, values, edit_segment)
+
+
+@_register_handler
 def sketch_link_diameter(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_linked_diameter import link_diameter
     return _edit_circle_group(context, values, link_diameter)
@@ -2426,7 +2432,7 @@ def _edit_circle_group(context, values, edit):
         if (registry.resolve(context.document_id, session_id=context.session_id) is not entry
                 or registry.resolve_sketch(entry, values["sketch_id"]) is not feature
                 or registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None):
-            raise DocumentUpdateConflict("circle group target or lease changed")
+            raise DocumentUpdateConflict("sketch edit target or lease changed")
 
     scope = (context.session_id, entry.document_id, values["sketch_id"], context.expected_update_stamp)
     result = edit(context.app, entry.document, feature, scope, values, guard)
@@ -2434,6 +2440,10 @@ def _edit_circle_group(context, values, edit):
         response = _with_document(result, registry, entry, session_id=context.session_id)
         if response["ok"]:
             guard()
+            if response.get("action") == "sketch.edit-segment" and (
+                    response["document"]["update_stamp"] != result["final_update_stamp"]
+                    or not response["document"]["modified"]):
+                raise DocumentUpdateConflict("sketch changed while finalizing")
             if not response["document"]["active"]:
                 raise DocumentUpdateConflict("active document changed")
         return response
@@ -2441,6 +2451,7 @@ def _edit_circle_group(context, values, edit):
         result["ok"] = False
         result.setdefault("error", dict(type=type(exc).__name__, message=str(exc)))
         result["cleanup_errors"].append("finalize: " + str(exc))
+        result.pop("new_segment_id", None)
         return result
 
 
@@ -2510,7 +2521,7 @@ def sketch_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[st
     feature = context.documents.resolve_sketch(context.entry, sketch_id)
     options: Dict[str, Any] = {}
     if (values.get("references") or values.get("circle_relations")
-            or values.get("material_profiles") or "element_id" in values):
+            or values.get("material_profiles") or values.get("segment_references") or "element_id" in values):
         from ..hosts.windows import _com_value
 
         stamp = _com_value(context.entry.document, "GetUpdateStamp")
@@ -2519,6 +2530,8 @@ def sketch_inspect(context: OperationContext, values: Dict[str, Any]) -> Dict[st
         options["reference_scope"] = (context.session_id, context.entry.document_id, sketch_id, stamp)
         options["element_id"] = values.get("element_id")
         options["circle_relations"] = values.get("circle_relations", False)
+        if values.get("segment_references"):
+            options["segment_references"] = True
         if values.get("material_profiles"):
             options["material_profiles"] = True
     result = inspect_sketch_windows(

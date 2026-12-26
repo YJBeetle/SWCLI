@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from itertools import combinations
-from . import parametric_edits
+from . import parametric_edits, segment_edit
 from dataclasses import dataclass, replace
 from math import isfinite
 from re import fullmatch, search
@@ -917,6 +917,14 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         description="Set existing four-hole pitch X then Y in the active configuration. Requires the "
                     "lower-left center ID and an origin-anchored grid. Partial changes possible. No save.",
     ),
+    segment_edit.OP: _operation(
+        segment_edit.OP, segment_edit.PARAMETERS, required=segment_edit.REQUIRED,
+        parameter_conditions=segment_edit.CONDITIONS,
+        document_id="required", expected_update_stamp="required", lease_id="required",
+        description="One add-line, add-arc, add-circle, set-construction or delete in a free standalone "
+                    "2D sketch. Sketch-local XY in mm, arc rotation +1 CCW or -1 CW. Get segment_id from "
+                    "sketch.inspect(segment_references=true). Existing dimensions/relations refused. No save.",
+    ),
     "sketch.link-diameter": _operation(
         "sketch.link-diameter",
         {"sketch_id": _string(pattern="^s-[a-z0-9]{6}$"),
@@ -970,10 +978,16 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "references": _boolean(),
             "circle_relations": _boolean(),
             "material_profiles": _boolean(),
+            "segment_references": _boolean(),
             "element_id": _string(pattern="^se-[0-9a-f]{32}$", maxLength=35),
         },
         required=("sketch_id",),
-        description="Read a registered 2D sketch. material_profiles includes element IDs, "
+        parameter_conditions=[{"if": {"required": ["segment_references"],
+                                      "properties": {"segment_references": {"const": True}}},
+                               "then": {"properties": {k: {"const": False} for k in
+                                                        ("references", "material_profiles", "circle_relations")}}}],
+        description="Read a registered 2D sketch. segment_references includes open and construction geometry "
+                    "without contours. material_profiles includes element IDs, "
                     "separate closed line/arc outlines, their round holes and local net areas.",
         **_DOCUMENT_READ_CONTEXT,
     ),
@@ -1897,7 +1911,7 @@ def validate_operation_request(
         *cut_end.OPERATIONS, *parametric_edits.OPERATIONS, parametric_edits.PREVIEW, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern", full_circle.OP, circle_count.OP,
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
-        "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.set-pitch",
+        "sketch.line-constraints", "sketch.line-length", segment_edit.OP, "sketch.link-diameter", "sketch.set-pitch",
         "sketch.dimension-pitch", "sketch.set-grid", "sketch.perpendicular-lines",
         WELDMENT_OPERATION, "sketch.contour", "sketch.loops", "feature.extrude-profile",
         two_hole_plate.OPERATION, three_hole_plate.OPERATION,
@@ -2094,6 +2108,11 @@ def validate_operation_request(
             grid_steps(parameters)
         else:
             validate_initial_pitch(parameters)
+    if operation == segment_edit.OP:
+        segment_edit.validate(parameters)
+    if operation == "sketch.inspect" and parameters.get("segment_references") and any(
+            parameters.get(k) for k in ("references", "material_profiles", "circle_relations")):
+        raise ValueError("segment_references cannot be combined with contour-based options")
     if operation == "sketch.link-diameter":
         from .linked_diameter import validate_input
         validate_input(parameters)

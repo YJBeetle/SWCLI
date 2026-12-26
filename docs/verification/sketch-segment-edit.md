@@ -1,0 +1,43 @@
+# 已有二维草图的单段编辑
+
+本页描述开发分支的公开契约和待执行的 Windows 验收。便携测试覆盖 CLI、SDK 和 MCP 请求转发、回执关联、模拟宿主及保存件几何判定。尚无本候选的 SOLIDWORKS 实机通过记录。
+
+## 取得当前引用
+
+用 `sketch list` 选定独立草图，再用 `sketch inspect <sketch_id> --segment-references`。
+SDK 为 `client.sketch.inspect(sketch_id=sid, segment_references=True, **ctx)`，
+`ctx` 包含 `document_id` 和 `expected_update_stamp`。支持 1 至 256 段直线、圆弧和整圆的完整快照，包括开口和构造几何。每段的 `references.segment` 用于删除或转换，端点和圆心引用仅对应其角色。此模式不生成轮廓 ID，不和闭合轮廓、材料区或圆关系选项混用。
+段引用绑定会话、文档、草图、更新戳、坐标系及完整几何。枚举排序不影响引用。编辑后请使用新戳和新引用，重开后重新读取。原有闭合轮廓检查签发的段引用仅在同一份完整草图重新验证通过时可用。
+
+## 显式执行一次修改
+
+CLI 用 `sketch edit-segment <sketch_id>`，MCP 用 `execute` 的 `sketch.edit-segment`，SDK 示例假定调用方已经持有目标文档的租约并取得当前戳。
+
+```python
+created = client.sketch.edit_segment(
+    sketch_id=sid, mode="add-line", start_mm=[-3, 2], end_mm=[5, 7],
+    construction=True, lease_id=lease_id, **ctx,
+).require_result()
+ctx["expected_update_stamp"] = created["final_update_stamp"]
+converted = client.sketch.edit_segment(
+    sketch_id=sid, mode="set-construction", segment_id=created["new_segment_id"],
+    construction=False, lease_id=lease_id, **ctx,
+).require_result()
+```
+
+所有点均为草图局部 XY 毫米坐标。新增段可指定 `construction`，默认普通几何。
+
+| mode | 必填参数 |
+| --- | --- |
+| add-line | start_mm、end_mm |
+| add-circle | center_mm、radius_mm |
+| add-arc | center_mm、start_mm、end_mm、rotation（+1 逆时针，−1 顺时针） |
+| set-construction | segment_id、construction |
+| delete | segment_id |
+
+仅限活动可写单配置零件，宿主为原生 Windows SOLIDWORKS 2025 SP5。要求空选择、未编辑、特征树健康、未回退，草图未被吸收、无子特征、未冻结或压缩、无现存关系或尺寸。拒绝无法解析的引用、重复段、删除最后一段以及无法确定或过定义的草图。一次只编辑一段，退出编辑并重建，重新核对段的持久引用、非目标几何、构造状态及坐标变换。无自动保存和回滚。失败时查看 `attempted`、`write_attempted`、`write_returned`、`may_have_changed`、`rebuilt` 和 `cleanup_errors`。结果未知或可能已修改时停止并重新读取现场，避免重复写入。
+
+## SDK 原生验收
+
+由监督程序在两个独立空宿主中分别执行 `scripts/ci/verify_sketchedit_130.py` 的
+`run(mode, endpoint, base, record)`。先用 `write` 创建偏心圆，添加构造线、核对旧引用拒绝、来回转换构造属性、增加四分之一圆弧并增删另一个整圆。显式保存 `base/sketchedit.SLDPRT`，关闭并记录 SHA-256。再把同字节副本交给 `read`，只读重开核对原圆、构造线、弧向、弧长及各位置，关闭后检查文件未变。监督程序比对两轮返回的 SHA-256 并保留每次 SDK 请求和响应。任何失败保留首错，禁止重做写入。

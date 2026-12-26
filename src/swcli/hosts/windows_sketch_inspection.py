@@ -173,7 +173,7 @@ def _point_mm(point: Any, *, profile=False) -> Dict[str, float]:
     return values
 
 
-def _segment(segment: Any, index: int, *, profile=False) -> Dict[str, Any]:
+def _segment(segment: Any, index: int, *, profile=False, free=False) -> Dict[str, Any]:
     def point(member):
         return _point_mm(_com_value(segment, member), profile=profile)
 
@@ -181,6 +181,9 @@ def _segment(segment: Any, index: int, *, profile=False) -> Dict[str, Any]:
     construction = _com_value(segment, "ConstructionGeometry")
     if profile and (type(raw_type) is not int or raw_type not in (0, 1) or construction is not False):
         raise ValueError("expected nonconstruction lines and arcs")
+    if free and (type(raw_type) is not int or raw_type not in (0, 1) or type(construction) is not bool):
+        raise ValueError("expected readable lines or arcs")
+    profile = profile or free
     kind = int(raw_type)
     item: Dict[str, Any] = {
         "index": index,
@@ -227,7 +230,7 @@ def _segment(segment: Any, index: int, *, profile=False) -> Dict[str, Any]:
 def inspect_sketch_windows(
     *, app: Any, document: Any, sketch_feature: Any, max_segments: int = 1000,
     reference_scope=None, element_id=None, circle_relations=False, native_index=None,
-    material_profiles=False, profile_bindings=None,
+    material_profiles=False, profile_bindings=None, segment_references=False,
 ) -> Dict[str, Any]:
     """Observe without selection, activation, rebuild or entering sketch edit."""
     result: Dict[str, Any] = {"ok": False, "action": "sketch.inspect"}
@@ -274,9 +277,12 @@ def inspect_sketch_windows(
         if material_profiles and (reference_scope is None or not 1 <= len(segments) <= 256
                                   or _com_value(sketch, "Is3D") is not False):
             raise ValueError("material profiles require 1-256 segments of a registered 2D sketch")
-        items = [_segment(segment, index, profile=material_profiles) for index, segment in enumerate(segments)]
+        if segment_references and (material_profiles or circle_relations or reference_scope is None):
+            raise ValueError("invalid segment reference context")
+        items = [_segment(segment, index, profile=material_profiles, free=segment_references)
+                 for index, segment in enumerate(segments)]
         matrix = _com_value(_com_value(sketch, "ModelToSketchTransform"), "ArrayData")
-        if material_profiles and (not isinstance(matrix, (tuple, list))
+        if (material_profiles or segment_references) and (not isinstance(matrix, (tuple, list))
                                   or any(type(v) not in (int, float) for v in matrix)):
             raise ValueError("unreadable native sketch transform")
         transform = [float(v) for v in matrix]
@@ -285,7 +291,7 @@ def inspect_sketch_windows(
                 "SOLIDWORKS returned an invalid sketch coordinate transform"
             )
         active = _com_value(_com_value(document, "SketchManager"), "ActiveSketch")
-        if material_profiles and active is not None:
+        if (material_profiles or segment_references) and active is not None:
             raise ValueError("finish the sketch edit before reading material profiles")
         unreported = [item["index"] for item in items if item["geometry"] is None]
         result.update(
@@ -307,8 +313,12 @@ def inspect_sketch_windows(
             from .windows_sketch_references import attach_references, SketchElementStale
 
             contours = {} if material_profiles else None
-            indexed = attach_references(app, sketch, segments, result, reference_scope, element_id,
-                                        contour_index=contours)
+            if segment_references:
+                from .windows_segment_references import attach_segment_references
+                indexed = attach_segment_references(app, sketch, segments, result, reference_scope, element_id)
+            else:
+                indexed = attach_references(app, sketch, segments, result, reference_scope, element_id,
+                                            contour_index=contours)
             if material_profiles:
                 from ..material_profile_replies import describe_profiles, profile_index
 

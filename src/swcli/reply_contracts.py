@@ -20,6 +20,7 @@ from . import (
     projected_view,
     reference_planes,
     scan_preflight,
+    segment_edit,
     sketch_loop_replies,
     surface_page,
 )
@@ -30,7 +31,7 @@ for _contract in (assembly_motion_contract, assembly_pose, boolean_subtract, cir
                   drawing_dimension, drawing_sheet_edits, drawing_view, fillet_radius_replies, full_circle,
                   linked_diameter, loft_scope_replies, material_profile_replies,
                   parametric_chamfer_replies, profile_extrusion_replies, projected_view,
-                  reference_planes, scan_preflight, sketch_loop_replies, surface_page):
+                  reference_planes, scan_preflight, segment_edit, sketch_loop_replies, surface_page):
     for _operation in _contract.OPERATIONS:
         if _operation in CONTRACTS:
             raise ValueError(f"Duplicate reply contract for {_operation}")
