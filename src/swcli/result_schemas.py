@@ -566,6 +566,7 @@ _RESULT_FIELDS = {
     "assembly.add-component": (
         {
             "inserted": {"const": True},
+            "mutation": METADATA_MUTATION,
             "component": _object(
                 {"name": STRING, "path": STRING, "configuration": STRING},
                 ("name", "path", "configuration"),

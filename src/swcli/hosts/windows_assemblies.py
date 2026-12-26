@@ -54,6 +54,36 @@ def create_assembly_windows_with_handle(
     return result, document
 
 
+def _component_index(document, components):
+    """Use top-level names only as a linear lookup, never as proof of identity."""
+    count = native_call("component-census", "AssemblyDoc.GetComponentCount",
+                        lambda: document.GetComponentCount(True))
+    if type(count) is not int or count != len(components):
+        return None
+    result = {}
+    for component in components:
+        if component is None:
+            return None
+        name = _com_value(component, "Name2")
+        if not isinstance(name, str) or not name.strip() or name in result:
+            return None
+        result[name] = component
+    return result
+
+
+def _inserted_instance(app, before, after, component, name):
+    from .windows_assembly_mates import same
+
+    if after is None or after.keys() - before.keys() != {name} or not before.keys() <= after.keys():
+        return False
+    if not same(app, component, after[name]):
+        return False
+    for key, old in before.items():
+        if not same(app, old, after[key]) or same(app, old, component):
+            return False
+    return True
+
+
 def add_part_component_windows(
     *, app: Any, document: Any, path: str, configuration: str = "",
     x_mm: float = 0.0, y_mm: float = 0.0, z_mm: float = 0.0,
@@ -158,9 +188,12 @@ def add_part_component_windows(
         )
         if before is not None and not isinstance(before, (tuple, list)):
             return fail("AssemblyObservationUnavailable", "native component list is unreadable")
-        before = tuple(before or ())
+        before = _component_index(document, before or ())
+        if before is None:
+            return fail("AssemblyObservationUnavailable", "component inventory is incomplete or ambiguous")
         if verify_target is not None:
             verify_target(document)
+        result["mutation"] = {"attempted": True, "may_have_changed": True}
         component = native_call(
             "component-insert", "AssemblyDoc.AddComponent5",
             lambda: document.AddComponent5(
@@ -185,6 +218,7 @@ def add_part_component_windows(
         if after is not None and not isinstance(after, (tuple, list)):
             return fail("AssemblyObservationUnavailable", "inserted component list is unreadable")
         after = tuple(after or ())
+        observed = _component_index(document, after)
         result["component_count_before"] = len(before)
         result["component_count_after"] = len(after)
         result["placement"] = {
@@ -194,12 +228,14 @@ def add_part_component_windows(
         result["document"] = _describe_document(document)
         if (
             len(after) != len(before) + 1
-            or not any(int(app.IsSame(item, component)) == 1 for item in after)
+            or not _inserted_instance(app, before, observed, component, result["component"]["name"])
             or not result["component"]["name"]
             or Path(result["component"]["path"]).resolve() != source_path
             or (configuration and result["component"]["configuration"] != configuration)
         ):
             return fail("ComponentVerificationFailed", "inserted component identity, path, configuration or count did not match")
+        # Successful insertion is already explicit. Keep the success shape stable.
+        result.pop("mutation")
         result["ok"] = True
     except Exception as exc:
         result["error"] = _error(exc)

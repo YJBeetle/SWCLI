@@ -21,7 +21,7 @@ def document(path="", kind=2):
     result = mock.Mock(spec_set=[
         "_oleobj_", "GetTitle", "GetPathName", "GetType", "GetSaveFlag", "GetUpdateStamp",
         "IsOpenedReadOnly", "IsOpenedViewOnly", "GetEditTarget", "GetEditTargetComponent",
-        "GetComponents", "AddComponent5", "GetConfigurationByName",
+        "GetComponents", "GetComponentCount", "AddComponent5", "GetConfigurationByName",
         "ShowConfiguration2", "Save3", "SaveAs3", "ConfigurationManager",
     ])
     result.ConfigurationManager = NS(ActiveConfiguration=NS(Name="Original", GetID=0))
@@ -119,6 +119,7 @@ class ComponentInsertionTests(unittest.TestCase):
         self.component.GetPathName = lambda: str(self.path)
         self.component.ReferencedConfiguration = "Default"
         self.target.AddComponent5.return_value = self.component
+        self.target.GetComponentCount.side_effect = lambda _: int(self.target.AddComponent5.called)
         self.target.GetComponents.side_effect = [(), (self.component,)]
         self.app = mock.Mock()
         self.app.GetOpenDocumentByName.return_value = self.source
@@ -176,6 +177,27 @@ class ComponentInsertionTests(unittest.TestCase):
         result = self.registered_insert(lambda *_: setattr(self.app, "ActiveDoc", document()))
         self.assertEqual(result["error"]["type"], "DocumentUpdateConflict")
         self.target.AddComponent5.assert_not_called()
+
+    def test_post_insert_metadata_failure_preserves_write_and_initial_error(self):
+        def fail_metadata(registry, lease):
+            registry.describe = mock.Mock(side_effect=RuntimeError("metadata unavailable"))
+
+        result = self.registered_insert(fail_metadata)
+        self.assertTrue(result["inserted"])
+        self.assertEqual(result["error"]["type"], "DocumentRegistrationFailed")
+        self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True))
+        self.target.AddComponent5.assert_called_once()
+
+    def test_ambiguous_insert_then_metadata_failure_keeps_first_error(self):
+        def fail_metadata(registry, lease):
+            registry.describe = mock.Mock(side_effect=RuntimeError("metadata unavailable"))
+
+        self.target.AddComponent5.side_effect = RuntimeError("late COM exception")
+        result = self.registered_insert(fail_metadata)
+        self.assertEqual(result["error"]["message"], "late COM exception")
+        self.assertEqual(result["warnings"][-1]["message"], "metadata unavailable")
+        self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True))
+        self.target.AddComponent5.assert_called_once()
 
     def test_precommit_lease_loss_during_enumeration(self):
         def change(registry, lease):
@@ -362,6 +384,66 @@ class ComponentInsertionTests(unittest.TestCase):
             self.assertEqual(result["error"]["cause"]["type"], "AttributeError")
             self.target.AddComponent5.assert_not_called()
 
+    def with_existing(self, before, after, returned=None):
+        self.target.GetComponents.side_effect = [before, after]
+        self.target.GetComponentCount.side_effect = [len(before), len(after)]
+        if returned is not None:
+            self.target.AddComponent5.return_value = returned
+        return self.insert()
+
+    def test_survivors_must_match_both_ways_despite_reordering(self):
+        first, second = NS(Name2="old-1"), NS(Name2="old-2")
+        result = self.with_existing((first, second), (second, self.component, first))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["component"]["name"], self.component.Name2)
+        self.assertNotIn("mutation", result)
+
+    def test_old_instance_returned_and_survivor_substitution_are_unverified(self):
+        old = NS(Name2="old-1", GetPathName=lambda: str(self.path), ReferencedConfiguration="Default")
+        for after, returned in (
+            ((old, self.component), old),
+            ((NS(Name2=old.Name2), self.component), self.component),
+            ((NS(Name2="other-1"), self.component), self.component),
+            ((self.component, self.component), self.component),
+        ):
+            with self.subTest(returned=returned):
+                self.target.AddComponent5.reset_mock()
+                result = self.with_existing((old,), after, returned)
+                self.assertEqual(result["error"]["type"], "ComponentVerificationFailed")
+                self.assertTrue(result["inserted"])
+                self.assertTrue(result["mutation"]["may_have_changed"])
+                self.target.AddComponent5.assert_called_once()
+                validate_operation_result("assembly.add-component", result)
+
+    def test_native_identity_must_be_supported_symmetric_and_distinct(self):
+        old, alias = NS(Name2="old-1"), NS(Name2=self.component.Name2)
+        for value in (0, 2, True, "1"):
+            with self.subTest(value=value):
+                def compare(a, b):
+                    if a is self.component and b is alias:
+                        return value
+                    if a is alias and b is self.component:
+                        return 1
+                    return int(a is b)
+                self.app.IsSame.side_effect = compare
+                result = self.with_existing((old,), (alias, old))
+                self.assertFalse(result["ok"])
+                self.assertTrue(result["mutation"]["may_have_changed"])
+        self.app.IsSame.side_effect = lambda a, b: 1
+        result = self.with_existing((old,), (old, self.component))
+        self.assertEqual(result["error"]["type"], "ComponentVerificationFailed")
+
+    def test_bad_initial_census_does_not_insert(self):
+        old = NS(Name2="old-1")
+        for items, count in (((old, old), 2), ((old,), 2), ((), True), ((None,), 1)):
+            with self.subTest(count=count):
+                self.target.GetComponents.side_effect = [items]
+                self.target.GetComponentCount.side_effect = [count]
+                result = self.insert()
+                self.assertEqual(result["error"]["type"], "AssemblyObservationUnavailable")
+                self.assertNotIn("mutation", result)
+                self.target.AddComponent5.assert_not_called()
+
     def test_native_component_array_unknown_type_is_not_an_empty_assembly(self):
         for value in (0, "", "components", mock.Mock()):
             with self.subTest(value=value):
@@ -380,16 +462,21 @@ class ComponentInsertionTests(unittest.TestCase):
         self.target.AddComponent5.return_value = None
         result = self.insert()
         self.assertEqual(result["error"]["type"], "ComponentInsertionFailed")
+        self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True))
         self.target.AddComponent5.assert_called_once()
         self.target.AddComponent5.reset_mock(side_effect=True)
         self.target.GetComponents.side_effect = [()]
         self.target.AddComponent5.side_effect = RuntimeError("COM failed")
-        self.assertEqual(self.insert()["error"]["type"], "RuntimeError")
+        result = self.insert()
+        self.assertEqual(result["error"]["type"], "RuntimeError")
+        self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True))
+        validate_operation_result("assembly.add-component", result)
         self.target.AddComponent5.assert_called_once()
 
     def test_post_mutation_verification_failures_preserve_evidence(self):
         for case in ("count", "identity", "configuration", "path", "name"):
             with self.subTest(case=case):
+                self.target.AddComponent5.reset_mock()
                 self.target.GetComponents.side_effect = [(), () if case == "count" else (self.component,)]
                 self.app.IsSame.side_effect = lambda a, b: 0 if case == "identity" and b is self.component else int(a is b)
                 self.component.Name2 = "" if case == "name" else "saved part-1"

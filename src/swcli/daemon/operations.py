@@ -3761,6 +3761,8 @@ def execute_operation(
         result.setdefault("warnings", []).extend(activation_warnings)
         if result.get("ok"):
             result["ok"] = False
+            if operation == "assembly.add-component" and result.get("inserted"):
+                result["mutation"] = {"attempted": True, "may_have_changed": True}
             if operation == "feature.fillet":
                 result.pop("references", None)
             if operation in ("drawing.detail-create", "drawing.section-create", "drawing.detail-label-set"):
@@ -3777,6 +3779,15 @@ def execute_operation(
         try:
             return _with_document(result, documents, context.entry, session_id=session_id)
         except Exception as exc:
+            if operation == "assembly.add-component":
+                result["ok"] = False
+                if result.get("inserted"):
+                    result["mutation"] = {"attempted": True, "may_have_changed": True}
+                result.setdefault("error", {"type": "DocumentRegistrationFailed", "message": str(exc)})
+                result.setdefault("warnings", []).append(
+                    {"code": "component-document-descriptor-unavailable", "message": str(exc)}
+                )
+                return result
             if operation == "feature.fillet":
                 result["ok"] = False
                 result.pop("references", None)
