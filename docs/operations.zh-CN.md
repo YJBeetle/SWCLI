@@ -155,8 +155,8 @@
 | `drawing.detail` | 只读 | 必必禁 | 按页、父视图及标签核对局部视图 | — | — |
 | `drawing.detail-create` | 限定 | 必必必 | 使用限定父视图、圆及落点创建局部视图 | — | — |
 | `drawing.detail-label-set` | 限定 | 必必必 | 校验原标签后修改指定局部视图标签 | — | — |
-| `drawing.dimension.create` | 限定 | 必必必 | 干净 A4 前视 2:1，10 mm 可见直边，标注落点 (137,91) mm | — | SDK 创建，联动另测 |
-| `drawing.dimension.preflight` | 只读 | 必必必 | 检查源边与可见投影，不能保证关联写入 | — | SDK 可见边 |
+| `drawing.dimension.create` | 限定 | 必必必 | 独占单页横向 A4 前视图，对模型 X 向可见直边创建关联水平尺寸，自定图纸内落点 | — | [实测与限制](verification/drawing-dimension-130.md) |
+| `drawing.dimension.preflight` | 只读 | 必必必 | 复核模型边和视图投影、可见性及落点，创建时重新检查 | — | [可见边](verification/drawing-dimension-130.md) |
 | `drawing.hole-table.insert` | 限定 | 必必必 | 已核钻孔板前视图的简体中文 IPS 孔表 | — | — |
 | `drawing.hole-table.inspect` | 只读 | 必必可 | 核查受支持孔表 | — | — |
 | `drawing.projected-view.create` | 限定 | 必必必 | A4 单 Named 前视图生成对齐上视，限定比例和偏距 | — | SDK 保存、重开补证 |
