@@ -1,6 +1,6 @@
 # 已有草图上的单项关系和驱动尺寸
 
-开发接口 `sketch.constrain` 使用已经注册的平面草图。水平和垂直驱动尺寸、两轴孔距改值及相切关系已有分组的 Windows SDK 实测，范围见下文。CLI、SDK 和 MCP 共用操作及回执校验。调用前用 `sketch.inspect` 的 `references=true` 重新取得同一会话、文档、草图、更新戳的短期元素引用。开放线和辅助线使用 `sketch.inspect` 的 `segment_references=true`，并在本操作传入相同选项。两套引用不能混用。
+开发接口 `sketch.constrain` 使用已经注册的平面草图。水平和垂直驱动尺寸、两轴孔距改值以及相切、重合、对称和穿透关系已有分组的 Windows SDK 实测，范围见下文。CLI、SDK 和 MCP 共用操作及回执校验。调用前用 `sketch.inspect` 的 `references=true` 重新取得同一会话、文档、草图、更新戳的短期元素引用。开放线和辅助线使用 `sketch.inspect` 的 `segment_references=true`，并在本操作传入相同选项。两套引用不能混用。
 
 | relation | element_ids 顺序 | 限制 |
 |---|---|---|
@@ -27,6 +27,16 @@ result = client.sketch.constrain(
 ctx["expected_update_stamp"] = result["document"]["update_stamp"]
 ```
 
+穿透时先在同一更新戳下分别检查两张草图。以下示例的 `center_id` 取自目标草图整圆的 `references.center`，`line_id` 取自另一草图直线的 `references.segment`。每次写后两张草图的引用都要重新取得。独立重开后也要重新注册草图并取得租约，再以 `mode="verify"` 核验。
+
+```python
+result = client.sketch.constrain(
+    sketch_id=target_id, guide_sketch_id=guide_id, mode="add", relation="pierce",
+    element_ids=[center_id, line_id], lease_id=lease, **ctx,
+).require_result()
+ctx["expected_update_stamp"] = result["document"]["update_stamp"]
+```
+
 CLI 使用 `sketch constrain SKETCH_ID --mode add --relation horizontal-distance --element-ids '["se-…","se-…"]' --distance-mm 7 --document DOCUMENT_ID --if-update-stamp STAMP --lease LEASE_ID --json`，实际调用替换为真实 ID。MCP 用 `execute` 的 `operation="sketch.constrain"`，将同名字段放入 parameters，文档、更新戳和租约置于请求上下文。
 
 每次写后重新 inspect。拒绝重复关系、已完全定义草图上的新增关系、悬空或过定义草图、不支持的关系成员及不明外部引用。无法提前证明所有组合的约束独立性，重建后发现冲突会报告失败。进入编辑后即按可能发生变化处理。`attempted` 标记已准备调用关系或尺寸写入 API，`may_have_changed` 包括已经进入编辑但尚未调用写入的情况。失败后保留首错和 cleanup_errors，不自动重试、保存或承诺回滚。
@@ -34,6 +44,8 @@ CLI 使用 `sketch constrain SKETCH_ID --mode add --relation horizontal-distance
 ## 选区与更新戳
 
 添加尺寸后，宿主检查全部选择和标记 0 的选择。对于 SOLIDWORKS 自动选中的[显示尺寸](https://help.solidworks.com/2025/English/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swSelectType_e.html)，只接受单个未标记的类型 14 对象，按所属草图、方向、驱动状态、原生名称及底层尺寸双向身份与本次返回对象核对。若留下的是输入点或关系元素，只允许本次操作的实体。确认全组选区后，逐个复核并用 DeSelect2 定向取消。无法核验的选区保留，报告首错及清理错误。可用 selection_counts（全部、标记 0）、selection_types、selection_marks 和 deselect_status 排查，不从早期未记录这些值的失败回执反推原对象。
+
+对于同一草图中的点，宿主按所属段和角色（起点、终点或圆心）核对原始输入、当前段上的点及选中对象。直接双向比较均为 0 时，分别解析持久引用并核对解析后的原生身份，要求目标角色唯一且排除其他点。仅凭局部编号、坐标或引用字节相同不能放行。身份不明或比较不对称时仍拒绝。
 
 关系写入与孔距改值均先普通重建并核对几何、实体身份和约束。若普通重建成功、上述核对通过而戳未推进，限独占、无设计表、未链接外部方程且无外部依赖的已修改零件，调用一次 ForceRebuild3(False)。随后重新完整核对，仍要求戳推进。不会再次执行初始修改。ordinary_update_stamp、force_rebuild_attempted 和 force_rebuilt 位于关系结果或改距的 point_distance 对象。只读核验不会触发重建。
 
@@ -77,7 +89,7 @@ CLI 给上面的 constrain 命令加 `--bind-driver`，使用返回的尺寸 ID 
 
 ## 已核验的 SDK 样件
 
-以下五组来自中文 Windows SOLIDWORKS 2025 SP5（33.5.0）的独占隐藏宿主，分别使用不同批次的开发代码。每组均由公开 SDK 在新件上完成，显式保存返回成功、错误和警告均为 0。另一 SOLIDWORKS 进程以 resolved、只读、未修改状态打开副本并执行 verify。两阶段归档中的零件 SHA-256 一致，关闭后摘要保持，宿主、worker 和任务均正常退出 0。下表末列为零件摘要前 12 位。证据仅覆盖这些平面草图和 SDK 调用，未据此验收 CLI、MCP 或实体切孔。
+以下各组来自中文 Windows SOLIDWORKS 2025 SP5（33.5.0）的独占隐藏宿主，分别使用不同批次的开发代码。每组均由公开 SDK 在新件上完成，显式保存返回成功、错误和警告均为 0。另一 SOLIDWORKS 进程以 resolved、只读、未修改状态打开副本并执行 verify。两阶段归档中的零件 SHA-256 一致，关闭后摘要保持，宿主、worker 和任务均正常退出 0。下表末列为零件摘要前 12 位。证据仅覆盖这些平面草图和 SDK 调用，未据此验收 CLI、MCP 或实体切孔。
 
 | 验收组 | 写入与独立重开实测 | 写入阶段更新戳 | 零件 SHA-256 前缀 |
 |---|---|---|---|
@@ -86,8 +98,15 @@ CLI 给上面的 constrain 命令加 `--bind-driver`，使用返回的尺寸 ID 
 | set-x | 水平 7 → 8 mm，重开为 8 mm | 140 → 154 → 156 | `834df8def0e7` |
 | set-y | 垂直 3 → 4 mm，重开为 4 mm | 140 → 154 → 156 | `d372198513d2` |
 | tangent | 构造直线与整圆的相切关系添加、删除、再添加，重开为唯一的类型 6 关系 | 160 → 162 → 176 → 178 | `90d908b9f72d` |
+| coincident | 左圆心与构造直线重合，删除后再次添加，重开为唯一的类型 9 关系 | 160 → 162 → 176 → 178 | `fc87116cc6a8` |
+| symmetric | 两个圆心关于构造直线对称，删除后再次添加，重开为唯一的类型 11 关系 | 160 → 162 → 176 → 178 | `2575cdbbc140` |
+| pierce | 前视草图圆心穿透上视草图直线，删除后再次添加，重开为唯一的类型 40 关系 | 140 → 142 → 157 → 159 | `03c09bd58c7d` |
 
 四个尺寸组添加时各调用一次对应的原生尺寸 API，实际选中单个类型 14 对象，定向取消返回 1。普通重建后戳仍为 140，核验通过后各追加一次强制重建到 154。相切组两次添加均选中两个类型 10 对象，逐个取消成功。移除关系时普通重建后戳仍为 162，强制重建到 176，关系数按 0 → 1 → 0 → 1 变化。各组均拒绝过期元素与重复关系。尺寸组还拒绝了与几何不符的初始距离。
+
+重合组取圆心 (−4, 1) 与直线 x = −4，对称组取圆心 (−4, 1)、(4, 1) 与轴线 x = 0，单位均为 mm。两次添加时，重合组选中类型均为 [11, 10]，对称组均为 [11, 11, 10]，逐项取消均返回 1。每组实测两次 AddRelation 和一次 DeleteRelation，关系数按 0 → 1 → 0 → 1 变化。删除时普通重建后戳仍为 162，追加一次强制重建到 176。三次写入的几何复核均未发现变化。独立重开后 verify 未尝试写入或重建，戳保持 178。成功记录未逐项列出身份比较原值，不能据此判断每个点采用的核验路径。
+
+穿透组的圆心为 (3, 0)，引导线从 (3, 5) 到 (3, −5)，分别使用各自草图的局部毫米坐标。两次 AddRelation 均选中类型 [11, 24]，标记均为 0，逐个取消均返回 1。一次 DeleteRelation 后普通重建的戳仍为 142，追加一次强制重建到 157。三次写入均核对几何不变。保存前和独立只读重开后 verify 均未尝试写入或重建，戳保持 159。成功回执没有逐项记录原生实体数组或比较原值。[内部交点与定义成员的校验](pierce-pair-130.md)区分了早期诊断和当前实现。
 
 改距两组均先拒绝错误旧值及越界目标，回执 attempted 和 may_have_changed 均为 false。随后各调用一次 SetSystemValue3，原生状态 0、普通重建成功、NeedsRebuild2 为 0，核对了第三圆和外框四边。两组写前目标圆心依次为 (3, 0)、(10, 3)，半径依次为 1.0、0.9999999999999991，单位均为 mm。写后和独立重开得到相同读数。
 
@@ -102,6 +121,9 @@ CLI 给上面的 constrain 命令加 `--bind-driver`，使用返回的尺寸 ID 
 
 - 水平组早期制样已在内存生成四线三圆，修改标记为真但戳保持 140，夹具因要求戳必变而停止。另一次已返回驱动尺寸，退出草图时选区数量或标记检查失败。该次未留选中类型，不能由后续成功记录倒推。
 - 相切旧轮次选区类型为 [10, 10]，因无法确认所选元素身份而停止。后续样件的成功不证明旧对象的身份。
+- 重合、对称两组各有三次早期添加在退出草图时因选区身份核验失败而停止。首次仅报所选元素身份变化，随后记录到类型 11 的点双向 IsSame 均为 0。加上点引用核对后，两组又在原始点与同一段圆心角色的身份比较处拒绝。
+- 两组下一轮均已添加并删除关系，戳为 176。再次添加前，原始点的持久引用解析结果与原对象直比不符。已进入编辑，回执为 attempted=false、may_have_changed=true，未第二次调用 AddRelation。后续版本按上文的段与角色交叉核验点身份。上述八次失败均未保存，任务退出 1，不能用新件结果追认旧点身份。
+- 穿透组早期一次在上视草图制样后停止，尚未添加关系。随后三次分别在读取 X、核对两个点类型和采集两组实体数组时拒绝。另一次添加已返回，选择已取消且普通重建成功，但重新枚举关系时点引用往返核对失败。这五次均未保存，监督记录有强制清理，任务退出 1。
 - 横距旧轮次在越界负控中报告登记或租约变化，未调用尺寸写入。离线可复现重新枚举同一草图时 COM 包装变化引发的误拒绝，旧回执没有分项记录，无法确定当时失配项。
 - 另一横距旧轮次已尝试 7 → 8 mm，原生状态 0、重建成功，随后目标半径严格相等检查失败。旧回执没有写后半径，无法区分数值舍入与实际形变。上表记录的是新件测值。上述失败均未保存，不计入通过组。
 
