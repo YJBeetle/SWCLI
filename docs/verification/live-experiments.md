@@ -76,6 +76,10 @@ plan = dict(configuration="默认", configurations=["默认", "对照"],
 
 预览回执中 `activation.verified_by` 为 `already-active` 时未调激活，`native-status` 表示明确返回整数 0，`unverified` 表示未完成核验。仅当精确整数哨兵原样返回时，允许独立核验。此时 `status=-2147483648`、`status_returned=false` 保留原始观察，成功依据为 `hidden-pair-postconditions`。这一判定限独占隐藏的 33.5.0 宿主，`UserControl` 与 `UserControlBackground` 均持续为真，新零件可见策略必须从真变为假并恢复为真。原件和副本是仅有的两份文档，返回对象及活动文档均双向指向副本并排除原件。两件均须无选择、无待重建、无诊断问题或截断，诊断扫描数与完整树一致。试改前重新核对身份、路径、配置、修改标志、文件版本、更新戳和初始几何。回执 `postconditions` 列出版本、配置、两件更新戳和修改标志以及各项证明。SDK 样例在显式应用前再次核对回执。此独立判定尚待新件原生验证。
 
+第六轮独立新件的类型化状态仍为上述哨兵，隐藏双文档独立核验、临时压缩和重建通过，原件未变且副本文件已删除。随后删除临时目录出现 `WinError 32`。该轮没有记录工作目录，无法确定占用者。预览整体失败，未签发应用凭证。
+
+当前候选在保存副本、打开、激活及关闭前后读取 CAD 与 Python 的工作目录。查看原生跟踪 `experiment-ownership` 下的 `cwd.*.workerUnchanged`、`cadOriginal`、`cadSnapshot`，仅记录比较结果。仅在自有调用使 CAD 工作目录切到本轮新建目录、独占隐藏的原件重新成为唯一活动文档且身份和内容未变时，才按类型库方法 87 调用一次 `SetCurrentWorkingDirectory` 恢复原目录。要求返回真、方法 86 读回原目录并再次验证原件。不修改 Python 工作目录。路径身份不明、出现外来目录、用户接管或回读不符均拒绝。只删除核验过的副本和本轮空目录，禁止递归、跟随重解析点或忽略删除失败。`discarded=true` 仅证明副本文件已删除，仍须核对整体成功和空的 `cleanup_errors`。此修复尚待新件原生验证。
+
 每阶段由外层监督启动独立空宿主，提供空工作目录，任何输入仅由上阶段成功的合成件复制得到，连同同名 `.sha256` 一起传入。SDK 驱动入口是 `scripts/ci/verify_experiment_130.py` 的 `run(mode, endpoint, base, record)`。每阶段出现首错即停，未知写入留给监督处理。
 
 1. `write` 从未保存新件创建 40 × 30 × 10 mm 凸台和 R2 竖边圆角，预览压缩、检查原件，再显式应用并另存 `experiment.SLDPRT`。预期增加 40(1−π/4) mm³。下一独立宿主 `read` 对另存件只读重开，核对特征、体积和文件摘要。

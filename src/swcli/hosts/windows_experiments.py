@@ -10,6 +10,7 @@ from ..experiments import ACTIVATION_REVISION, ACTIVATION_UNWRITTEN, METRICS, ch
 from ..parametric_edits import VARIABLES
 from . import windows_experiment_dimensions as lengths
 from .native_trace import native_call
+from .windows_experiment_directory import TrialDirectory, safe_error
 from .windows_experiment_ownership import (
     activate_snapshot, confirm_hidden, hidden_part_open, pair, require_owner, visibility,
 )
@@ -255,7 +256,7 @@ def _receipt(ctx, data):
     return dict(ok=False, action=ctx.operation, request_sha256=fingerprint(data), completed=[], cleanup_errors=[])
 
 
-def _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, title, flags, errors, activation):
+def _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, title, flags, errors, activation, directory):
     """Only the original may be foreground here. Other paths never dispatch activation."""
     app = ctx.app
 
@@ -290,7 +291,9 @@ def _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, ti
     revision = read(app, "RevisionNumber")
     before = verify("beforeActivate", False)
     try:
+        directory.observe("beforeActivate")
         activate_snapshot(app, path, copy, source, activation)
+        directory.observe("afterActivate", transition=True)
         if activation["status"] == ACTIVATION_UNWRITTEN:
             require(revision == ACTIVATION_REVISION == read(app, "RevisionNumber")
                     and flags["GetDocumentVisible"] is False and flags["UserControl"] is True,
@@ -319,7 +322,7 @@ def preview(ctx, data):
     reference = b""
     dimension = original_solid = trial_solid = None
     baseline = root = snapshot = entry = copy = title = None
-    pair_flags = None
+    directory = pair_flags = None
     opening = False
     errors = result["cleanup_errors"]
     try:
@@ -332,15 +335,20 @@ def preview(ctx, data):
             if "dimension" in plan:
                 dimension, _ = lengths.observe(app, source, feature, plan)
                 original_solid = lengths.solid(app, source, ctx.expected_update_stamp)
+        directory = TrialDirectory(app)
         root = Path(tempfile.mkdtemp(prefix="swcli-live-"))
+        directory.bind_root(root)
         path = root / (root.name + ".SLDPRT")
         require(not path.exists() and not path.is_symlink() and not root.is_symlink()
                 and baseline["title"].casefold() not in (path.name.casefold(), path.stem.casefold())
                 and _source(ctx, plan, reference) == baseline, "unsafe snapshot target or source drift")
         # swSaveAsOptions_Silent | swSaveAsOptions_Copy. No fallback to normal save.
+        directory.check_root()
         with path.open("xb"):
             pass
+        directory.observe("beforeSaveCopy")
         saved = save_as3(source, str(path), receipt=result, stage="experiment-copy", as_copy=True)
+        directory.observe("afterSaveCopy", transition=True)
         require(saved is True and result["save_errors"] == result["save_warnings"] == 0,
                 "temporary SaveAs3 copy failed")
         require(_source(ctx, plan, reference) == baseline, "saving a copy disturbed the source")
@@ -363,9 +371,11 @@ def preview(ctx, data):
         original_only()
         with hidden_part_open(ctx, source, control, errors) as masked:
             original_only()
+            directory.observe("beforeOpen")
             opening = True
             opened, copy = open_windows_document_with_handle(
                 str(path), app=app, mode="resolved", read_only=False, configuration=plan["configuration"])
+            directory.observe("afterOpen", transition=True)
             require(copy is not None, "snapshot open failed: " + str(opened.get("error", {}).get("type")))
             title = read(copy, "GetTitle")
             observed, active = pair(ctx, source, copy, path, title, baseline, "afterOpen", masked,
@@ -386,7 +396,7 @@ def preview(ctx, data):
                             expected_update_stamp=opened_stamp)
             if not active:
                 _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, title, observed, errors,
-                                activation)
+                                activation, directory)
         if errors:
             raise ValueError(errors[0])
         copy_plan = dict(plan, source_modified=False)
@@ -401,6 +411,7 @@ def preview(ctx, data):
                     and opened.get("warnings", []) == [], "unverified activation policy or open warning")
 
         def guard():
+            directory.observe("beforeTrial")
             pair(ctx, source, copy, path, title, baseline, "beforeTrial", pair_flags)
             _owned(app, source, copy, path, title)
             require(_bound(ctx, plan, 2, active=False) == baseline["state"]
@@ -452,7 +463,7 @@ def preview(ctx, data):
             trial_solid = lengths.solid(app, copy, state["update_stamp"])
         require(_bound(trial, copy_plan, 2, after=True) == state, "trial changed during comparison")
     except Exception as exc:
-        result.setdefault("error", dict(type=type(exc).__name__, message=str(exc)))
+        result.setdefault("error", dict(type=type(exc).__name__, message=safe_error(exc)))
     finally:
         if opening:
             try:
@@ -460,6 +471,7 @@ def preview(ctx, data):
                 require(pair_flags is not None, "snapshot ownership unconfirmed, leaving both documents open")
                 pair(ctx, source, copy, path, title, baseline, "beforeClose", pair_flags)
                 _owned(app, source, copy, path, title)
+                directory.observe("beforeClose")
                 prior = capture(path, expected=snapshot, stage="before snapshot close")
                 require(_bound(ctx, plan, 2, active=False) == baseline["state"], "source changed before close")
                 _bound(trial, copy_plan, 2, after=None)
@@ -467,6 +479,7 @@ def preview(ctx, data):
                 pair(ctx, source, copy, path, title, baseline, "close", pair_flags)
                 _owned(app, source, copy, path, title)
                 app.CloseDoc(title)
+                directory.observe("afterClose", transition=True)
                 require(_integer(read(app, "GetDocumentCount"), "document count") == 1
                         and _same_object(app, read(app, "ActiveDoc"), source),
                         "snapshot close unconfirmed")
@@ -476,7 +489,7 @@ def preview(ctx, data):
                 snapshot = capture_after_copy_transition(path, expected=prior, stage="closed snapshot")
                 opening = False
             except Exception as exc:
-                errors.append(str(exc))
+                errors.append(safe_error(exc))
         if baseline is not None:
             try:
                 require(_source(ctx, plan, reference) == baseline, "source drift after trial")
@@ -490,15 +503,32 @@ def preview(ctx, data):
                         _bound(ctx, plan, 1)
                 result["source_unchanged"] = True
             except Exception as exc:
-                errors.append(str(exc))
+                errors.append(safe_error(exc))
         if root is not None and not opening:
             try:
+                require(directory is not None, "snapshot directory ownership unavailable")
+
+                def original_bound():
+                    require(result["source_unchanged"] and _source(ctx, plan, reference) == baseline
+                            and _same_object(app, ctx.entry.document, source), "original changed before cleanup")
+                    handles = read(app, "GetDocuments")
+                    require(isinstance(handles, (list, tuple)) and len(handles) == 1
+                            and _same_object(app, source, handles[0]), "unexpected document during cleanup")
+                    confirm_hidden(visibility(app, source, "cleanup"), baseline["control"])
+
+                directory.restore(original_bound)
+                directory.check_root()
                 if snapshot is not None and result["source_unchanged"]:
                     discard_copy(path, snapshot)
                     result["discarded"] = True
-                root.rmdir()
+                directory.remove_empty()
             except Exception as exc:
-                errors.append(str(exc))
+                errors.append(safe_error(exc))
+                if directory is not None and (directory.in_snapshot or directory.uncertain):
+                    docs.experiment_restore_failed = True
+        elif directory is not None and (directory.in_snapshot or directory.uncertain):
+            errors.append("CAD working directory restoration unsafe")
+            docs.experiment_restore_failed = True
     if errors:
         result.setdefault("error", dict(type="ExperimentCleanupFailed", message=errors[0]))
     if "error" not in result:
