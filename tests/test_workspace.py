@@ -260,6 +260,36 @@ class StoreTests(unittest.TestCase):
         self.call("upload-abort", {"transfer_id": handle["transfer_id"]})
         self.assertFalse(list(self.path.glob(".swcli-*")))
 
+    def test_omitted_session_defaults_but_explicit_empty_cannot_abort_default_upload(self):
+        client = FileTransferClient(self.path)
+        self.assertEqual(client.session_id, "default")
+        self.assertEqual(FileTransferClient(self.path, session_id="a"*256).session_id, "a"*256)
+        handle = self.begin(session=client.session_id)
+        params = {"transfer_id": handle["transfer_id"]}
+        query = request("upload-abort", params, session=client.session_id)
+        for invalid in ("", "a"*257, False):
+            with self.subTest(session=invalid):
+                with self.assertRaisesRegex(ValueError, "session"):
+                    FileTransferClient(self.path, session_id=invalid)
+                with self.assertRaisesRegex(ValueError, "session"):
+                    self.store.execute(dict(query, session_id=invalid))
+        query.pop("session_id")
+        query["operation"] = "workspace.upload-status"
+        self.assertEqual(self.store.execute(query)["state"], "uploading")
+
+    def test_cli_explicit_empty_session_stops_before_transfer(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from swcli.cli import main
+
+        out = StringIO()
+        with patch("swcli.file_transfer.call_daemon") as rpc, redirect_stdout(out):
+            code = main(["--session", "", "--client-workspace", str(self.path),
+                         "transfer", "download", "source", "dest", "--json"])
+        rpc.assert_not_called()
+        self.assertEqual(code, 1)
+        self.assertIn("session", json.loads(out.getvalue())["error"]["message"])
+
     def test_size_active_count_and_session_boundaries(self):
         with self.assertRaisesRegex(ValueError, "maximum"):
             self.begin(b"x" * 17)

@@ -110,9 +110,9 @@ class WorkspaceStore:
     def execute(self, request):
         name = request["operation"].removeprefix("workspace.")
         p = request["parameters"]
-        session = request.get("session_id") or "default"
-        if len(session) > 256:
-            raise ValueError("Workspace session ID exceeds 256 characters")
+        session = request.get("session_id", "default")
+        if not isinstance(session, str) or not 1 <= len(session) <= 256:
+            raise ValueError("Workspace session ID must contain 1–256 characters")
         with self.lock:
             if self.closed:
                 raise RuntimeError("Workspace is closed")

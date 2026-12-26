@@ -25,7 +25,9 @@ class FileTransferClient:
             raise ValueError("Configure SWCLI_CLIENT_WORKSPACE or --client-workspace first")
         self.root = root
         self.endpoint = endpoint
-        self.session_id = session_id or "default"
+        self.session_id = "default" if session_id is None else session_id
+        if not isinstance(self.session_id, str) or not 1 <= len(self.session_id) <= 256:
+            raise ValueError("Workspace session ID must contain 1–256 characters")
         self.timeout_seconds = timeout_seconds
         self.connect_timeout_seconds = connect_timeout_seconds
         self.security = security
