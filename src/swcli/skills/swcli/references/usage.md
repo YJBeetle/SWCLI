@@ -374,6 +374,10 @@ flags and up to 64 top-level component instances. A writable assembly or a
 nonempty selection can be inspected without clearing it. Compare
 `source_face_count` and `status` for a loaded, configuration-matched part
 with `component_face_count` and `component_status` for each instance.
+A resolved part instance reports its own solid count even when the source
+reports `configuration_mismatch` or `unsupported_bodies`. For one solid,
+`component_body_info` is the raw GetBodies3 code. Only code 1 has a face count.
+Other codes alone do not identify which feature changed the instance.
 Missing counts are unknown. Even matching counts within the limit do not
 verify topology, mates or interference.
 

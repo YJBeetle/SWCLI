@@ -17,7 +17,7 @@ def _state(document):
                 update_stamp=integer(value(document, "GetUpdateStamp"), "stamp"), **flags)
 
 
-def _instance_counts(component):
+def _instance_counts(component, name, inventory):
     """Read the instance separately, even when several instances share one source."""
     import pythoncom
     from win32com.client import VARIANT
@@ -28,15 +28,18 @@ def _instance_counts(component):
     flags = _sequence(info.value, "component body info")
     require(len(solids) == len(flags) and all(type(flag) is int for flag in flags),
             "incomplete component body info")
-    if flags != (1,):
+    inventory[name] = flags
+    if len(flags) != 1:
         return dict(component_solid_count=len(solids), component_status="unsupported_bodies")
+    if flags != (1,):
+        return dict(component_solid_count=1, component_body_info=flags[0], component_status="unsupported_bodies")
     count = integer(value(solids[0], "GetFaceCount"), "component face count")
     require(count > 0, "empty component face census")
-    return dict(component_solid_count=1, component_face_count=count,
+    return dict(component_solid_count=1, component_body_info=1, component_face_count=count,
                 component_status="over_limit" if count > MAX_FACES else "within_limit")
 
 
-def _component(component, sources):
+def _component(component, sources, inventory):
     suppression = integer(value(component, "GetSuppression2"), "suppression")
     row = dict(name=text(value(component, "Name2"), "component name"), suppression=suppression)
     if suppression not in (2, 3):
@@ -49,6 +52,7 @@ def _component(component, sources):
         return dict(row, status="not_part")
     row.update(source=_state(source), referenced_configuration=text(
         value(component, "ReferencedConfiguration"), "referenced configuration"))
+    row.update(_instance_counts(component, row["name"], inventory))
     if row["source"]["configuration"] != row["referenced_configuration"]:
         return dict(row, status="configuration_mismatch")
 
@@ -61,7 +65,6 @@ def _component(component, sources):
         return dict(row, status="unsupported_bodies")
     count = integer(value(solids[0], "GetFaceCount"), "source face count")
     require(count > 0, "empty solid face census")
-    row.update(_instance_counts(component))
     return dict(row, source_face_count=count, status="over_limit" if count > MAX_FACES else "within_limit")
 
 
@@ -79,18 +82,18 @@ def _inventory(document):
     raw = native_call(OP, "GetComponents", lambda: document.GetComponents(True))
     components = sequence(raw, "top-level components", MAX_COMPONENTS)
     require(len(components) == count, "incomplete component array")
-    sources = {}
-    rows = sorted((_component(item, sources) for item in components), key=lambda row: row["name"].casefold())
+    sources, inventory = {}, {}
+    rows = sorted((_component(item, sources, inventory) for item in components), key=lambda row: row["name"].casefold())
     require(len({row["name"].casefold() for row in rows}) == count, "ambiguous component names")
-    return rows, sources
+    return rows, sources, inventory
 
 
 def observe(app, document, stamp):
     before = _snapshot(app, document)
     require(before["assembly"]["update_stamp"] == stamp, "assembly changed before preflight")
-    rows, sources = _inventory(document)
-    after, current = _inventory(document)
-    require(rows == after and sources.keys() == current.keys(), "component counts or source state changed during preflight")
+    rows, sources, flags = _inventory(document)
+    after, current, late_flags = _inventory(document)
+    require(rows == after and flags == late_flags and sources.keys() == current.keys(), "component counts or source state changed during preflight")
     for name, source in sources.items():
         require(_same(app, source, current[name]) and _same(app, current[name], source),
                 "component source identity changed during preflight")

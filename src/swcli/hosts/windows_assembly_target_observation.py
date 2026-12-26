@@ -362,10 +362,15 @@ def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False, i
     from win32com.client import VARIANT
     info = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
     raw_bodies = native_call('assembly-targets', 'Component2.GetBodies3', lambda: component.GetBodies3(0, info))
+    if raw_bodies is None or isinstance(raw_bodies, (tuple, list)):
+        require(len(raw_bodies or ()) == 1,
+                f'one component solid required (component={name}, actual={len(raw_bodies or ())})')
     component_bodies = sequence(raw_bodies, 'component bodies', 1)
     body_info = sequence(info.value, 'component body info', 1)
-    require(len(component_bodies) == len(body_info) == 1 and type(body_info[0]) is int and body_info[0] == 1,
-            'complete normal component solid required')
+    require(len(component_bodies) == len(body_info) == 1 and type(body_info[0]) is int,
+            f'incomplete component body info (component={name})')
+    require(body_info[0] == 1,
+            f'normal component solid required (component={name}, component_body_info={body_info[0]})')
     body = component_bodies[0]
     if inactive:
         sheet_info = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)

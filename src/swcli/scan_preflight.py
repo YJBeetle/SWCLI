@@ -15,7 +15,7 @@ _COMPONENT = {
                         "unsupported_bodies", "within_limit", "over_limit"], "type": "string"},
     "referenced_configuration": _NAME, "source": _STATE,
     "solid_count": _COUNT, "sheet_count": _COUNT,
-    "component_solid_count": _COUNT,
+    "component_solid_count": _COUNT, "component_body_info": {"type": "integer"},
     "component_status": {"type": "string", "enum": ["unsupported_bodies", "within_limit", "over_limit"]},
     "component_face_count": {"type": "integer", "minimum": 1},
     "source_face_count": {"type": "integer", "minimum": 1},
@@ -52,16 +52,23 @@ def validate(result):
             mismatch = row["source"]["configuration"] != row["referenced_configuration"]
             if mismatch != (status == "configuration_mismatch"):
                 raise ValueError("inconsistent referenced configuration")
+            expected.update(("component_solid_count", "component_status"))
+            if row["component_solid_count"] == 1:
+                expected.add("component_body_info")
+                if type(row.get("component_body_info")) is not int:
+                    raise ValueError("missing or invalid component body info")
+            if row["component_solid_count"] == 1 and row["component_body_info"] == 1:
+                expected.add("component_face_count")
+                limit_status = "over_limit" if row["component_face_count"] > MAX_FACES else "within_limit"
+                if row["component_status"] != limit_status:
+                    raise ValueError("inconsistent component face evidence")
+            elif row["component_status"] != "unsupported_bodies":
+                raise ValueError("inconsistent component body scope")
             if not mismatch:
                 expected.update(("solid_count", "sheet_count"))
                 supported = row["solid_count"] == 1 and not row["sheet_count"]
                 if supported:
-                    expected.update(("source_face_count", "component_solid_count", "component_status"))
-                    if row["component_status"] != "unsupported_bodies":
-                        expected.add("component_face_count")
-                        limit_status = "over_limit" if row["component_face_count"] > MAX_FACES else "within_limit"
-                        if row["component_solid_count"] != 1 or row["component_status"] != limit_status:
-                            raise ValueError("inconsistent component face evidence")
+                    expected.add("source_face_count")
                     if status != ("over_limit" if row["source_face_count"] > MAX_FACES else "within_limit"):
                         raise ValueError("inconsistent source face limit")
                 elif status != "unsupported_bodies":

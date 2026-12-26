@@ -47,18 +47,24 @@ class ScanPreflightTests(unittest.TestCase):
         for method in (a.ClearSelection2, a.EditRebuild3, a.Save3):
             method.assert_not_called()
 
-    def test_no_resolve_or_wrong_configuration_counts(self):
+    def test_wrong_configuration_reports_only_loaded_instance_counts(self):
         first, second = self.t.f.components
         first.GetSuppression2 = 1
         first.GetModelDoc2 = mock.Mock(side_effect=AssertionError("resolved component"))
         second.ReferencedConfiguration = "Other"
+        self.t.f.bodies[1].GetFaceCount = 2049
         self.t.part.GetBodies2.reset_mock()
         rows = self.read()["components"]
         self.assertEqual([r["status"] for r in rows], ["unresolved", "configuration_mismatch"])
         self.assertFalse(any("source_face_count" in r for r in rows))
         self.t.part.GetBodies2.assert_not_called()
         first.GetBodies3.assert_not_called()
-        second.GetBodies3.assert_not_called()
+        self.assertEqual(second.GetBodies3.call_count, 2)
+        self.assertEqual(rows[1]["component_solid_count"], 1)
+        self.assertEqual(rows[1]["component_body_info"], 1)
+        self.assertEqual(rows[1]["component_status"], "over_limit")
+        self.assertEqual(rows[1]["component_face_count"], 2049)
+        self.assertFalse({"solid_count", "sheet_count"} & rows[1].keys())
 
     def test_unloaded_or_non_part_skips_instance_counts(self):
         first, second = self.t.f.components
@@ -83,7 +89,7 @@ class ScanPreflightTests(unittest.TestCase):
 
     def test_unsupported_component_bodies_keep_source_counts(self):
         first = self.t.f.components[0]
-        for flags in ((), (0,), (1, 1)):
+        for flags in ((), (0,), (-1,), (2,), (1, 1)):
             def bodies(kind, info):
                 self.assertEqual(kind, 0)
                 info.value = flags
@@ -94,11 +100,15 @@ class ScanPreflightTests(unittest.TestCase):
             self.assertEqual(row["component_solid_count"], len(flags))
             self.assertEqual(row["component_status"], "unsupported_bodies")
             self.assertNotIn("component_face_count", row)
+            if len(flags) == 1:
+                self.assertEqual(row["component_body_info"], flags[0])
+            else:
+                self.assertNotIn("component_body_info", row)
 
     def test_invalid_component_info_or_count_and_drift(self):
         first = self.t.f.components[0]
         original = first.GetBodies3
-        for flags in (None, (True,), (1, 1)):
+        for flags in (None, (True,), (1.0,), (1, 1)):
             def bodies(kind, info):
                 info.value = flags
                 return (self.t.f.bodies[0],)
@@ -124,9 +134,70 @@ class ScanPreflightTests(unittest.TestCase):
         self.t.part.GetBodies2.side_effect = lambda kind, _: (self.body, self.body) if not kind else ()
         for component in self.t.f.components:
             component.GetBodies3.reset_mock()
-        self.assertEqual(self.read()["components"][0]["status"], "unsupported_bodies")
+        rows = self.read()["components"]
+        for component, row in zip(self.t.f.components, rows):
+            self.assertEqual(row["status"], "unsupported_bodies")
+            self.assertEqual(row["solid_count"], 2)
+            self.assertNotIn("source_face_count", row)
+            self.assertEqual(row["component_status"], "within_limit")
+            self.assertEqual(row["component_body_info"], 1)
+            self.assertEqual(component.GetBodies3.call_count, 2)
+
+    def test_mismatch_rechecks_raw_instance_flag_even_if_still_unsupported(self):
+        first, second = self.t.f.components
+        first.ReferencedConfiguration = second.ReferencedConfiguration = "Other"
+        self.t.part.GetBodies2.reset_mock()
+        values = iter((0, 2))
+
+        def bodies(kind, info):
+            info.value = (next(values),)
+            return (object(),)
+
+        first.GetBodies3 = bodies
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "component counts"):
+            self.read()
+        self.t.part.GetBodies2.assert_not_called()
+
+    def test_mismatch_detects_instance_face_count_drift_without_reading_source_bodies(self):
         for component in self.t.f.components:
-            component.GetBodies3.assert_not_called()
+            component.ReferencedConfiguration = "Other"
+        self.t.part.GetBodies2.reset_mock()
+        self.t.f.bodies[0].GetFaceCount = mock.Mock(spec=[], side_effect=[435, 436])
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "component counts"):
+            self.read()
+        self.t.part.GetBodies2.assert_not_called()
+
+    def test_validate_independent_instance_evidence_when_source_unavailable(self):
+        self.t.f.components[0].ReferencedConfiguration = "Other"
+        self.t.part.GetBodies2.side_effect = lambda kind, _: (self.body, self.body) if not kind else ()
+        result = self.read()
+        self.assertEqual([row["status"] for row in result["components"]],
+                         ["configuration_mismatch", "unsupported_bodies"])
+        for index in (0, 1):
+            for field in ("component_solid_count", "component_status", "component_face_count", "component_body_info"):
+                altered = deepcopy(result)
+                del altered["components"][index][field]
+                with self.subTest(index=index, missing=field), self.assertRaises(OperationResultInvalid):
+                    validate_operation_result(OP, altered)
+            for change in (dict(source_face_count=2), dict(component_body_info=0),
+                           dict(component_body_info=True), dict(component_body_info=1.0),
+                           dict(component_solid_count=2),
+                           dict(component_face_count=2049), dict(component_status="unsupported_bodies")):
+                altered = deepcopy(result)
+                altered["components"][index].update(change)
+                with self.subTest(index=index, change=change), self.assertRaises(OperationResultInvalid):
+                    validate_operation_result(OP, altered)
+            altered = deepcopy(result)
+            row = altered["components"][index]
+            del row["component_face_count"]
+            row["component_status"] = "unsupported_bodies"
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, altered)
+            row["component_body_info"] = 2
+            validate_operation_result(OP, altered)
+            row["component_solid_count"] = 2
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, altered)
 
     def test_reject_stale_or_background_before_enumerating(self):
         with self.assertRaises(DocumentUpdateConflict):
@@ -154,7 +225,7 @@ class ScanPreflightTests(unittest.TestCase):
 
     def test_validate_component_evidence(self):
         result = self.read()
-        for key in ("component_solid_count", "component_status", "component_face_count"):
+        for key in ("component_solid_count", "component_status", "component_face_count", "component_body_info"):
             altered = deepcopy(result)
             del altered["components"][0][key]
             with self.assertRaises(OperationResultInvalid):

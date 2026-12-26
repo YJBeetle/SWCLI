@@ -84,6 +84,18 @@ class InstanceIdentityTests(TestCase):
         with self.assertRaisesRegex(targets.AssemblyTargetObservationError, "changed during face enumeration"):
             self.inputs()
 
+    def test_reject_component_body_before_face_access_with_diagnostic(self):
+        for flags, error in (((), "component=sample-1, actual=0"), ((1, 1), "component=sample-1, actual=2"),
+                             ((False,), "incomplete component body info"), ((0,), "component_body_info=0"),
+                             ((2,), "component_body_info=2")):
+            def bodies(kind, info):
+                self.assertEqual(kind, 0)
+                info.value = flags
+                return tuple(object() for _ in flags)
+            self.component.GetBodies3.side_effect = bodies
+            with self.subTest(flags=flags), self.assertRaisesRegex(targets.AssemblyTargetObservationError, error):
+                self.inputs()
+
     def test_rejects_surface_body_or_orphaned_surface_info(self):
         for self.sheets, self.sheet_info in (((object(),), (1,)), ((), (1,))):
             with self.subTest(sheets=self.sheets), self.assertRaisesRegex(
