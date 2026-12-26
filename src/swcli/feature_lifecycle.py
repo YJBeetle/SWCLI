@@ -29,6 +29,14 @@ def validate(params):
             "confirm_delete must be true only for delete")
 
 
+def require_part_update(document, previous_stamp):
+    require(type(document.get("type")) is int and document["type"] == 1, "part update required")
+    stamp = document.get("update_stamp")
+    require(document.get("modified") is True and document.get("active") is True
+            and type(previous_stamp) is int and type(stamp) is int and stamp > previous_stamp >= 0,
+            "active modified part and strictly advancing update stamp required")
+
+
 def validate_result(result):
     validate(result)
     mutation = result["mutation"]
@@ -36,6 +44,7 @@ def validate_result(result):
             and mutation["rebuilt"] <= mutation["native_succeeded"] <= mutation["attempted"]
             and mutation["ids_retired"] <= mutation["attempted"], "inconsistent feature mutation")
     if result["ok"]:
+        require_part_update(result.get("document", {}), 0)
         require(all(mutation.values()) and not result["cleanup_errors"], "incomplete feature mutation")
         require(result["before_state"] == ("suppressed" if result["change"] == "unsuppress" else "active")
                 and result["after_state"] == dict(delete="deleted", suppress="suppressed",
@@ -63,6 +72,4 @@ def validate_reply(name, response, request):
                 result.get("document", {}).get("document_id") == request["document_id"],
                 "feature lifecycle context mismatch")
     if result["ok"]:
-        document = result["document"]
-        require(document["modified"] and document["active"] and
-                document["update_stamp"] != request["expected_update_stamp"], "missing feature update")
+        require_part_update(result["document"], request["expected_update_stamp"])

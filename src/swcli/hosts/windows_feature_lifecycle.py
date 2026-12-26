@@ -133,7 +133,9 @@ def change(app, document, target, result, guard):
     mutation["rebuilt"] = native_call(OP, "EditRebuild3", lambda: get(document, "EditRebuild3")) is True
     require(mutation["rebuilt"], "rebuild failed")
     final = _guard(app, document, initial)
-    require(final["modified"] and final["update_stamp"] != initial["update_stamp"], "missing feature update")
+    require(_integer(get(document, "GetType"), "document type") == 1, "part required after feature change")
+    require(final["modified"] and final["update_stamp"] > initial["update_stamp"] >= 0,
+            "feature update stamp did not advance")
     _healthy(document)
     after = _inventory(app, document)
     expected = [identity for identity in rows if change != "delete" or identity != key]

@@ -1,6 +1,6 @@
 """Retire all topology-dependent authority on any attempted feature state change."""
 
-from ..feature_lifecycle import FLAGS, OP, require, validate
+from ..feature_lifecycle import FLAGS, OP, require, require_part_update, validate
 from ..hosts.windows import _error
 from ..hosts.windows_feature_lifecycle import change as native_change
 from ..hosts.windows_full_circle import _match
@@ -63,8 +63,9 @@ def change(context, values, with_document):
         with_document(result, registry, entry, session_id=context.session_id)
         if result["ok"]:
             desc = result["document"]
-            require(desc["document_id"] == context.document_id and desc["active"] and desc["modified"]
-                    and desc["update_stamp"] == final, "document changed after verification")
+            require_part_update(desc, context.expected_update_stamp)
+            require(desc["document_id"] == context.document_id and desc["update_stamp"] == final,
+                    "document changed after verification")
     except Exception as exc:
         result["ok"] = False
         result.setdefault("error", _error(exc))
