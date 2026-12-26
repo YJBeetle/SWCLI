@@ -6,21 +6,48 @@ from .volume_diff import transform_point
 TOL_MM = 1e-6
 
 
-def _support(point, other, center_z):
-    x, y, z = point
-    z -= center_z
-    radial = math.hypot(x, y)
-    if abs(max(radial - 4., abs(z) - 5.)) > TOL_MM:
-        raise ValueError("closest point off the finite cylinder")
-    distance = math.dist(point, other)
-    if distance <= TOL_MM:
-        return
-    # A closest pair on disjoint convex bodies must attain both supporting
-    # planes perpendicular to the segment connecting the witnesses.
-    u, v, w = [(b-a)/distance for a, b in zip(point, other)]
-    support = 4.*math.hypot(u, v) + 5.*abs(w)
-    if abs(support - (x*u + y*v + z*w)) > TOL_MM:
-        raise ValueError("points do not bound the minimum gap")
+def _supports_pair(points, bases, normal):
+    length = math.hypot(*normal)
+    if not length:
+        return False
+    for point, basis, sense in zip(points, bases, (1, -1)):
+        x, y, z = point
+        u, v, w = [sense * sum(a*b for a, b in zip(normal, axis)) / length for axis in basis]
+        support = 4.*math.hypot(u, v) + 5.*abs(w)
+        if not abs(support - (x*u + y*v + z*w)) <= TOL_MM:
+            return False
+    return True
+
+
+def _cross(a, b):
+    x, y, z = a
+    u, v, w = b
+    return (y*w - z*v, z*u - x*w, x*v - y*u)
+
+
+def _basis(pose, motion):
+    # Images of the part axes in the sampled assembly, without translation.
+    rows = [pose[i:i+3] for i in (0, 3, 6)]
+    if motion is None:
+        return rows
+    rotation = dict(motion, pivot_mm=[0., 0., 0.], translation_mm=[0., 0., 0.])
+    return [transform_point(rotation, axis) for axis in rows]
+
+
+def _check_contact(points, bases):
+    # Coincident witnesses can also lie on crossing faces. Require opposite
+    # support at the witnesses. Smooth contact supplies a cap or side normal.
+    # At two rims a common normal must be perpendicular to both rim tangents.
+    candidates, tangents = [], []
+    for (x, y, _), (u, v, axis) in zip(points, bases):
+        radial = [x*a + y*b for a, b in zip(u, v)]
+        candidates.extend((axis, radial))
+        tangents.append(_cross(axis, radial))
+    candidates.append(_cross(*tangents))
+    for normal in candidates:
+        if _supports_pair(points, bases, normal) or _supports_pair(points, bases, [-v for v in normal]):
+            return
+    raise ValueError("zero gap lacks a common supporting plane")
 
 
 def in_part(matrix, point):
@@ -68,19 +95,27 @@ def check_gap(row, overlap, *, poses=None, follower=None, rotation_axis=(1., 0.,
         return
     if len(points) != 2 or any(len(p) != 3 or not all(math.isfinite(x) for x in p) for p in points):
         raise ValueError("expected two finite closest points")
-    a, b = points
-    if abs(math.dist(a, b) - distance) > TOL_MM:
+    separation = math.dist(*points)
+    if abs(separation - distance) > TOL_MM:
         raise ValueError("gap differs from witness distance")
-    inverse = dict(rotation_axis=rotation_axis, pivot_mm=pivot_mm, translation_mm=[0., 0., 0.],
-                   angle_deg=-(row["angle_deg"] + phase_deg))
-    start_b, start_a = transform_point(inverse, b), transform_point(inverse, a)
-    if follower:
-        undo = follower_transform(follower, row["angle_deg"])
-        undo["angle_deg"] *= -1
-        a, b = transform_point(undo, a), transform_point(undo, b)
+    motions = sample_transforms(row["angle_deg"], rotation_axis=rotation_axis, pivot_mm=pivot_mm,
+                                phase_deg=phase_deg, follower=follower, sample_index=None,
+                                follower_offset_mm=0., moving_translation_mm=None)
     if poses is None:
-        _support(a, b, 0.)
-        _support(start_b, start_a, 30.)
-    else:
-        _support(in_part(poses[0], a), in_part(poses[0], b), 5.)
-        _support(in_part(poses[1], start_b), in_part(poses[1], start_a), 5.)
+        # X24 default centers at assembly z=0 and 30 mm, local z=5 mm.
+        poses = [[1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., z, 1., 0., 0., 0.] for z in (-.005, .025)]
+    local = []
+    for point, pose, motion in zip(points, poses, motions):
+        x, y, z = unplace(point, pose, motion)
+        z -= 5.
+        if not abs(max(math.hypot(x, y) - 4., abs(z) - 5.)) <= TOL_MM:
+            raise ValueError("closest point off the finite cylinder")
+        local.append((x, y, z))
+    bases = [_basis(pose, motion) for pose, motion in zip(poses, motions)]
+    if separation <= TOL_MM:
+        _check_contact(local, bases)
+        return
+    # A closest pair on disjoint convex bodies must attain both supporting
+    # planes perpendicular to the segment connecting the witnesses.
+    if not _supports_pair(local, bases, [b-a for a, b in zip(*points)]):
+        raise ValueError("points do not bound the minimum gap")
