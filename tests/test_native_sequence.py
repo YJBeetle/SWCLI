@@ -209,6 +209,7 @@ class NativeSequenceTests(unittest.TestCase):
         exited = []
         app = SimpleNamespace(CommandInProgress=False, GetProcessID=lambda: 1234,
                               RevisionNumber="33.5.0", ActiveDoc=None,
+                              GetDocumentCount=0, GetDocuments=None,
                               ExitApp=lambda: exited.append(app.CommandInProgress))
         request = {"request_id": "one", "operation": "document.list", "parameters": {}}
         shutdown = {**request, "request_id": "shutdown", "operation": "__daemon.shutdown__"}
@@ -268,7 +269,7 @@ class NativeSequenceTests(unittest.TestCase):
         self.assertEqual("host-disconnected", event["event"])
         self.assertEqual(response["error"], event["error"])
 
-    @mock.patch("swcli.daemon.server.subprocess.run")
+    @mock.patch("swcli.daemon.server._end_owned_process")
     def test_restore_failure_cleans_owned_host_after_worker_exit_and_blocks_reuse(self, run):
         manager = object.__new__(server.WorkerManager)
         manager._lock = server.threading.Lock()
@@ -283,6 +284,8 @@ class NativeSequenceTests(unittest.TestCase):
         manager._request_cache_bytes = 0
         manager.host = {"process_id": 1234, "owned_by_daemon": True}
         manager._start_worker = mock.Mock()
+        handle = mock.Mock()
+        manager._owned_process = (1234, handle)
         manager._response_queue.get.return_value = server._error_response(
             "failed", "NativeCommandRestoreFailed", "restore failed"
         )
@@ -293,10 +296,10 @@ class NativeSequenceTests(unittest.TestCase):
         self.assertEqual({}, manager.host)
         self.assertIsNone(manager._process)
         manager._start_worker.assert_not_called()
-        run.assert_called_once()
-        self.assertEqual(["taskkill", "/PID", "1234", "/T", "/F"], run.call_args.args[0])
+        run.assert_called_once_with((1234, handle), 1234)
+        handle.Close.assert_called_once_with()
 
-    @mock.patch("swcli.daemon.server.subprocess.run")
+    @mock.patch("swcli.daemon.server._end_owned_process")
     def test_forced_host_cleanup_never_kills_shared_instance(self, run):
         manager = object.__new__(server.WorkerManager)
         manager._process = mock.Mock()
