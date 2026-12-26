@@ -120,7 +120,8 @@ class FakeCLI:
         if args.command not in ("daemon", "capabilities"):
             result = _typed_payload(
                 f"{args.command}.{getattr(args, args.command + '_command', '')}",
-                {"result": result, "request_id": f"smoke-{len(self.calls)}"},
+                {"result": result, "success": result.get("ok") is True,
+                 "request_id": f"smoke-{len(self.calls)}"},
             )
         return subprocess.CompletedProcess(
             command,

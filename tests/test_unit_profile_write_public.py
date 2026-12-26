@@ -253,7 +253,7 @@ class WritePublicGateTests(unittest.TestCase):
         self.assertEqual(catalog.target('mass_properties.length_unit','mm'),0)
         output=io.StringIO();requests=[]
         def protocol_boundary(operation,parameters,**options):
-            request=dict(api_version=PROTOCOL_VERSION,request_id='original-inch-noop',operation=operation,parameters=parameters,
+            request=dict(api_version=PROTOCOL_VERSION,request_id=options['request_id'],operation=operation,parameters=parameters,
                          document_id=options['document_id'],expected_update_stamp=options['expected_update_stamp'],lease_id=options['lease_id'])
             requests.append(request)
             handler=object.__new__(server.SwclidRequestHandler)

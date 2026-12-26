@@ -33,6 +33,16 @@ class EntryReplyTests(unittest.TestCase):
             self.assertEqual(result["ok"], mcp["success"])
             return result, mcp
 
+    def test_successful_control_results_do_not_require_a_modeling_status(self):
+        for op, data in (("daemon.health", {"worker_alive": True}),
+                         ("workspace.stat", {"size": 48})):
+            raw = reply(success=True, result=data, replayed=True)
+            self.assertEqual(cli._typed_payload(op, raw),
+                             dict(data, request_id="r", replayed=True))
+            for damaged in (dict(raw, success=False), dict(raw, result=dict(data, ok="yes"))):
+                self.assertFalse(cli._typed_payload(op, damaged)["ok"])
+            self.assertFalse(cli._typed_payload("document.save", raw)["ok"])
+
     def test_conflicting_receipts_do_not_signal_success(self):
         wrong = reply(success=True, result=dict(ok=True, action="document.save"))
         failed = reply(success=False, error=dict(code="RestoreFailed", message="failed"),

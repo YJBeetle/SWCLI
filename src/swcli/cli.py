@@ -2456,9 +2456,14 @@ def _typed_payload(operation: str, response: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(result, dict) and type(result.get("ok")) is bool:
         payload = dict(result)
         payload.setdefault("action", operation)
+    elif (operation.startswith(("daemon.", "workspace.")) and response.get("success") is True
+          and isinstance(result, dict) and "ok" not in result):
+        # Control replies have their own schemas. Keep the observations without
+        # inventing a modeling action or a successful write acknowledgment.
+        payload = dict(result)
     else:
         payload = {"ok": False, "action": operation}
-    if not payload["ok"] and not payload.get("error"):
+    if payload.get("ok") is False and not payload.get("error"):
         error = response.get("error") or {}
         payload["error"] = dict(type=error.get("code", "DaemonError"),
                                 message=error.get("message", "daemon request failed"))
