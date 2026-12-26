@@ -31,11 +31,11 @@ def _instance_counts(component, name, inventory):
     inventory[name] = flags
     if len(flags) != 1:
         return dict(component_solid_count=len(solids), component_status="unsupported_bodies")
-    if flags != (1,):
+    if flags[0] not in (0, 1):
         return dict(component_solid_count=1, component_body_info=flags[0], component_status="unsupported_bodies")
     count = integer(value(solids[0], "GetFaceCount"), "component face count")
     require(count > 0, "empty component face census")
-    return dict(component_solid_count=1, component_body_info=1, component_face_count=count,
+    return dict(component_solid_count=1, component_body_info=flags[0], component_face_count=count,
                 component_status="over_limit" if count > MAX_FACES else "within_limit")
 
 

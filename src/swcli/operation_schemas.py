@@ -1639,7 +1639,7 @@ OPERATION_CATALOG[scan_preflight.OP] = _operation(
                 f"input limit of {scan_preflight.MAX_FACES} faces each without loading unresolved parts, "
                 "clearing selection, solving or scanning. "
                 "Instance counts are independent of active source configuration. A single solid reports raw "
-                "component_body_info. Only code 1 provides a face count. Counts do not establish scan eligibility.",
+                "component_body_info. Codes 0 (user) and 1 (normal) provide face counts. Counts do not establish scan eligibility.",
 )
 OPERATION_CATALOG[motion_contract.OP] = _operation(
     motion_contract.OP, {**motion_contract.PARAMETERS, **motion_contract.OPTIONS},

@@ -58,7 +58,7 @@ def validate(result):
                 expected.add("component_body_info")
                 if type(row.get("component_body_info")) is not int:
                     raise ValueError("missing or invalid component body info")
-            if row["component_solid_count"] == 1 and row["component_body_info"] == 1:
+            if row["component_solid_count"] == 1 and row["component_body_info"] in (0, 1):
                 expected.add("component_face_count")
                 limit_status = "over_limit" if row["component_face_count"] > MAX_FACES else "within_limit"
                 if row["component_status"] != limit_status:

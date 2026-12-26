@@ -87,9 +87,56 @@ class ScanPreflightTests(unittest.TestCase):
         for body in self.t.f.bodies:
             body.GetFaces.assert_not_called()
 
+    def machined_instance(self, index, count):
+        body = self.t.f.bodies[index]
+        body.GetFaceCount = count
+        body.GetFaces = mock.Mock(side_effect=AssertionError("machined faces enumerated"))
+
+        def bodies(kind, info):
+            self.assertEqual(kind, 0)
+            info.value = (0,)
+            return (body,)
+
+        self.t.f.components[index].GetBodies3 = bodies
+
+    def test_machined_instance_limits_are_independent_of_source(self):
+        self.machined_instance(0, 2048)
+        self.machined_instance(1, 2049)
+        for count, status in ((2048, "within_limit"), (2049, "over_limit")):
+            with self.subTest(source=count):
+                self.body.GetFaceCount = count
+                rows = self.read()["components"]
+                self.assertEqual([(r["source_face_count"], r["status"]) for r in rows], [(count, status)] * 2)
+                self.assertEqual([(r["component_solid_count"], r["component_body_info"],
+                                   r["component_face_count"], r["component_status"]) for r in rows],
+                                 [(1, 0, 2048, "within_limit"), (1, 0, 2049, "over_limit")])
+        self.body.GetFaces.assert_not_called()
+        for body in self.t.f.bodies:
+            body.GetFaces.assert_not_called()
+
+    def test_machined_instance_rejects_invalid_or_changing_count(self):
+        for value in (0, -1, False, 1.0, None):
+            self.machined_instance(0, value)
+            with self.subTest(count=value), self.assertRaisesRegex(AssemblyTargetObservationError, "component face"):
+                self.read()
+        self.machined_instance(0, mock.Mock(spec=[], side_effect=[2048, 2049]))
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "component counts"):
+            self.read()
+
+    def test_same_count_cannot_hide_machined_to_normal_flag_change(self):
+        flags = iter((0, 1))
+
+        def bodies(kind, info):
+            info.value = (next(flags),)
+            return (self.t.f.bodies[0],)
+
+        self.t.f.components[0].GetBodies3 = bodies
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "component counts"):
+            self.read()
+
     def test_unsupported_component_bodies_keep_source_counts(self):
         first = self.t.f.components[0]
-        for flags in ((), (0,), (-1,), (2,), (1, 1)):
+        for flags in ((), (-1,), (2,), (0, 1), (1, 1)):
             def bodies(kind, info):
                 self.assertEqual(kind, 0)
                 info.value = flags
@@ -108,7 +155,7 @@ class ScanPreflightTests(unittest.TestCase):
     def test_invalid_component_info_or_count_and_drift(self):
         first = self.t.f.components[0]
         original = first.GetBodies3
-        for flags in (None, (True,), (1.0,), (1, 1)):
+        for flags in (None, (), (False,), (True,), (0.0,), (1.0,), (1, 1)):
             def bodies(kind, info):
                 info.value = flags
                 return (self.t.f.bodies[0],)
@@ -147,7 +194,7 @@ class ScanPreflightTests(unittest.TestCase):
         first, second = self.t.f.components
         first.ReferencedConfiguration = second.ReferencedConfiguration = "Other"
         self.t.part.GetBodies2.reset_mock()
-        values = iter((0, 2))
+        values = iter((-1, 2))
 
         def bodies(kind, info):
             info.value = (next(values),)
@@ -168,6 +215,7 @@ class ScanPreflightTests(unittest.TestCase):
         self.t.part.GetBodies2.assert_not_called()
 
     def test_validate_independent_instance_evidence_when_source_unavailable(self):
+        self.machined_instance(0, 2048)
         self.t.f.components[0].ReferencedConfiguration = "Other"
         self.t.part.GetBodies2.side_effect = lambda kind, _: (self.body, self.body) if not kind else ()
         result = self.read()
@@ -179,7 +227,7 @@ class ScanPreflightTests(unittest.TestCase):
                 del altered["components"][index][field]
                 with self.subTest(index=index, missing=field), self.assertRaises(OperationResultInvalid):
                     validate_operation_result(OP, altered)
-            for change in (dict(source_face_count=2), dict(component_body_info=0),
+            for change in (dict(source_face_count=2), dict(component_body_info=2),
                            dict(component_body_info=True), dict(component_body_info=1.0),
                            dict(component_solid_count=2),
                            dict(component_face_count=2049), dict(component_status="unsupported_bodies")):

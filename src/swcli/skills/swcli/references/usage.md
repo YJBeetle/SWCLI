@@ -376,7 +376,7 @@ nonempty selection can be inspected without clearing it. Compare
 with `component_face_count` and `component_status` for each instance.
 A resolved part instance reports its own solid count even when the source
 reports `configuration_mismatch` or `unsupported_bodies`. For one solid,
-`component_body_info` is the raw GetBodies3 code. Only code 1 has a face count.
+`component_body_info` is the raw GetBodies3 code. Codes 0 and 1 have face counts.
 Other codes alone do not identify which feature changed the instance.
 Missing counts are unknown. Even matching counts within the limit do not
 verify topology, mates or interference.
@@ -418,8 +418,8 @@ By default both bodies must be normal (code 1). For a snapshot with a user
 body (code 0), check the two single-solid instances in preflight and pass
 their exact codes in fixed, moving order, e.g. `--instance-body-info '[0,1]'`
 (`instance_body_info` in SDK/MCP). The user body is measured in the assembly
-even if its volume and face count differ from the source part. Its preflight
-status remains `unsupported_bodies` for the default mode. The snapshot checks
+even if its volume and face count differ from the source part. Preflight reports
+the instance limit separately from the source limit. The snapshot checks
 the instance face limit itself. Never substitute the source for a rejected body.
 
 Snapshots allow up to 32 unmarked component or face selections. The scanner

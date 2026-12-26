@@ -12,7 +12,7 @@ swcli assembly scan-preflight --document "$doc_id" --if-update-stamp "$stamp" --
 
 SDK 对应 `client.assembly.scan_preflight(document_id=doc_id, expected_update_stamp=stamp)`。可在可写装配中查看 `assembly` 下的配置、修改和只读状态，以及独立的 `selection_count`、`needs_rebuild`。预检不切换文档、不清选区、不重建。前后比较选区数量，未验证所选对象的身份。
 
-最多检查 64 个顶层实例。两次读取组件清单并核对源文档身份。对已解析且活动配置与引用配置一致的单实体无曲面体零件，用 `GetFaceCount` 读取 `source_face_count`。轻化或压缩、未加载、非零件、配置不符或实体范围不支持时返回对应状态，不补零。开发版对每个已解析、已加载的顶层零件实例独立调用 `GetBodies3`。即使配置不同或源件有多个实体，仍会报告实例实体数。单实体返回原始整数标志 `component_body_info`，只有标志为 1 时才提供 `component_face_count`。见[源件与实例的读取条件](assembly-pairs.md#分开读取源件和实例的面数)。源件的 `status` 和组件的 `component_status` 分别判断是否超过 2048 面，缺少读数时不可按零处理。装配环境中的加工可能改变实际几何，配合、姿态及扫描所需的其他条件仍由扫描操作检查。
+最多检查 64 个顶层实例。两次读取组件清单并核对源文档身份。对已解析且活动配置与引用配置一致的单实体无曲面体零件，用 `GetFaceCount` 读取 `source_face_count`。轻化或压缩、未加载、非零件、配置不符或实体范围不支持时返回对应状态，不补零。开发版对每个已解析、已加载的顶层零件实例独立调用 `GetBodies3`。即使配置不同或源件有多个实体，仍会报告实例实体数。单实体返回原始整数标志 `component_body_info`，标志为 0 或 1 时提供 `component_face_count`。见[源件与实例的读取条件](assembly-pairs.md#分开读取源件和实例的面数)。源件的 `status` 和组件的 `component_status` 分别判断是否超过 2048 面，缺少读数时不可按零处理。装配环境中的加工可能改变实际几何，配合、姿态及扫描所需的其他条件仍由扫描操作检查。
 
 ### 装配级切除对照
 

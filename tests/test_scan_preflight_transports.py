@@ -13,7 +13,7 @@ from swcli.sdk import Client, ProtocolError
 
 class PreflightTransportTests(TestCase):
     def setUp(self):
-        case = fixtures.ScanPreflightTests()
+        self.case = case = fixtures.ScanPreflightTests()
         self.addCleanup(case.doCleanups)
         case.setUp()
         first, second = case.t.f.components
@@ -59,6 +59,38 @@ class PreflightTransportTests(TestCase):
         self.assertEqual(payload["components"], rows)
         self.assertEqual(self.sdk_call(self.reply).require_result()["components"], rows)
         self.assertEqual(self.execute(self.reply), self.reply)
+
+    def test_machined_counts_across_clients_and_invalid_evidence(self):
+        self.case.body.GetFaceCount = 2048
+        self.case.machined_instance(0, 2049)
+        self.case.machined_instance(1, 2048)
+        reply = dict(self.reply, result=self.case.read())
+        rows = reply["result"]["components"]
+        self.assertEqual([row["component_body_info"] for row in rows], [0, 0])
+        self.assertEqual([row["component_face_count"] for row in rows], [2049, 2048])
+        self.assertEqual([row["component_status"] for row in rows], ["over_limit", "within_limit"])
+        self.assertEqual([row["status"] for row in rows], ["within_limit", "configuration_mismatch"])
+        self.assertNotIn("source_face_count", rows[1])
+        self.assertEqual(self.command(reply), (0, dict(reply["result"], request_id=reply["request_id"])))
+        self.assertEqual(self.sdk_call(reply).require_result(), reply["result"])
+        self.assertEqual(self.execute(reply), reply)
+
+        for key in ("component_body_info", "component_face_count", "component_status"):
+            with self.subTest(missing=key):
+                forged = deepcopy(reply)
+                del forged["result"]["components"][0][key]
+                self.assert_rejected(forged)
+        for change in (dict(component_body_info=False), dict(component_body_info=0.0),
+                       dict(component_status="within_limit"), dict(component_face_count=0)):
+            with self.subTest(change=change):
+                forged = deepcopy(reply)
+                forged["result"]["components"][0].update(change)
+                self.assert_rejected(forged)
+        forged = deepcopy(reply)
+        row = forged["result"]["components"][1]
+        del row["component_face_count"]
+        row["component_status"] = "unsupported_bodies"
+        self.assert_rejected(forged)
 
     def assert_rejected(self, reply):
         with self.subTest(client="CLI"):

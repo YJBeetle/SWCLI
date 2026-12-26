@@ -28,13 +28,13 @@
 | --- | --- | --- |
 | 源件活动配置 | 与实例引用配置相同 | 读取 `solid_count` 和 `sheet_count`。有且仅有一个实体且没有曲面体时，`source_face_count` 给出面数，`status` 表示是否超限。 |
 | 源件活动配置 | 与实例引用配置不同 | `status=configuration_mismatch`，省略上述三个源件计数。仍可查看实例一栏。 |
-| 装配实例 | 不要求配置名称相同 | `component_solid_count` 给出实体数。只有单实体时才返回 `GetBodies3` 的原始整数标志 `component_body_info`。标志为 1 时报告 `component_face_count`。标志不为 1 或实体数不为 1 时，返回 `component_status=unsupported_bodies` 并省略实例面数。 |
+| 装配实例 | 不要求配置名称相同 | `component_solid_count` 给出实体数。只有单实体时才返回 `GetBodies3` 的原始整数标志 `component_body_info`。标志为 0 或 1 时报告 `component_face_count`。标志未知 或实体数不为 1 时，返回 `component_status=unsupported_bodies` 并省略实例面数。 |
 
 源件和实例各自按 `face_limit`（当前为 2048）判定 `within_limit` 或 `over_limit`。同一行可以同时出现 `status=configuration_mismatch` 和 `component_status=within_limit`。这表示已读到装配实例的面数，扫描时仍须明确指定引用配置。预检不切换源件配置，也不保证两套面的拓扑相同。
 
 ### 按实例实体标志扫描
 
-开发提交 `26a8d264` 支持按装配中实际加载的单实体执行快照扫描。先按实例名查看 `assembly.scan-preflight` 的 `component_solid_count` 和 `component_body_info`。标志 1 表示正常体，0 表示 SOLIDWORKS 用户体，单凭标志无法判断具体特征。预检的 `unsupported_bodies` 针对默认扫描。仅当每件恰好一个实体、两个标志都已取得且均为 0 或 1 时，才可按固定件、移动件顺序指定。不要按预检的字母排序填值。
+开发提交 `26a8d264` 支持按装配中实际加载的单实体执行快照扫描。先按实例名查看 `assembly.scan-preflight` 的 `component_solid_count` 和 `component_body_info`。标志 1 表示正常体，0 表示 SOLIDWORKS 用户体，单凭标志无法判断具体特征。预检分别报告两种实体的面数和限额状态。即使面数未超限，默认扫描仍只接受正常体。仅当每件恰好一个实体、两个标志都已取得且均为 0 或 1 时，才可按固定件、移动件顺序指定。不要按预检的字母排序填值。
 
 例如固定件经过装配切除，移动件未加工，在下方指定两件的命令中保留 `--selected-pair-only`，追加 `--snapshot-pose --instance-body-info '[0,1]'`。SDK 或 MCP 在请求中加入以下字段。
 
