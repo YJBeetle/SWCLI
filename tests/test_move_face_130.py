@@ -151,17 +151,17 @@ class MoveFace(unittest.TestCase):
                 self.assertEqual(len(picked), 1)
                 self.assertEqual(result["cleanup_errors"][0]["stage"], "selection")
 
-    def test_release_once_or_consumed(self):
+    def test_release_after_both_read_only_definition_checks(self):
         for attempted in (False, True):
             data = Mock()
             data.AccessSelections.return_value = True
             result = dict(mutation=dict(commit_attempted=attempted, committed=False), cleanup_errors=[])
             with patch.object(host, "_null_dispatch", return_value=None), patch.object(host, "read", return_value=data) as read:
                 with self.assertRaisesRegex(RuntimeError, "first"):
-                    with host.access(object(), object(), result, writing=True):
+                    with host.access(object(), object(), result):
                         raise RuntimeError("first")
-                self.assertEqual(read.call_count, 1 if attempted else 2)
-                self.assertIs(result["selection_released"], not attempted)
+                self.assertEqual(read.call_count, 2)
+                self.assertIs(result["selection_released"], True)
 
     def test_wrong_lease_stops_before_access(self):
         ctx = Mock(operation=c.EDIT, session_id="move-test", **CTX)
@@ -201,7 +201,7 @@ class MoveFace(unittest.TestCase):
         feature = SimpleNamespace(GetDefinition=data)
         result = dict(mutation=dict(commit_attempted=False), cleanup_errors=[])
         with patch.object(host, "_null_dispatch", return_value=None), self.assertRaisesRegex(RuntimeError, "first"):
-            with host.access(feature, object(), result, writing=True):
+            with host.access(feature, object(), result):
                 raise RuntimeError("first")
         self.assertEqual(result["cleanup_errors"], [dict(stage="release", error="release refused")])
         self.assertTrue(result["mutation"]["may_have_changed"])
@@ -209,7 +209,7 @@ class MoveFace(unittest.TestCase):
 
     def test_edit_flow(self):
         from contextlib import ExitStack
-        for fail in ("none", "lease", "commit", "deferred", "ignored", "wrong-staged"):
+        for fail in ("none", "lease", "rpc", "status", "ignored", "dimension", "geometry"):
             with self.subTest(fail=fail), ExitStack() as stack:
                 state = dict(update_stamp=11, modified=False, configuration="默认", editing=False)
                 app = SimpleNamespace(IsSame=lambda a, b: int(a is b))
@@ -223,15 +223,25 @@ class MoveFace(unittest.TestCase):
                 data = SimpleNamespace(AccessSelections=Mock(side_effect=advance), Distance=.001, MoveType=0,
                                        ReverseDirection=False, GetFacesCount=1, Faces=(b"face",),
                                        ReleaseSelectionAccess=Mock(spec=lambda:None, side_effect=advance))
-                def commit(*args):
-                    if fail == "commit":
+                def commit(value, scope, empty):
+                    self.assertEqual(data.ReleaseSelectionAccess.call_count, 1)
+                    if fail == "rpc":
                         raise RuntimeError("RPC refused")
-                    if fail == "deferred":
-                        data.Distance = .002
+                    if fail == "status":
+                        return False
+                    if fail != "ignored":
+                        data.Distance = value
                     state["modified"] = True
-                    return advance()
-                feat = SimpleNamespace(GetDefinition=data, ModifyDefinition=Mock(side_effect=commit),
+                    advance()
+                    return 0
+                feat = SimpleNamespace(GetDefinition=data, ModifyDefinition=Mock(),
                                        Name="MoveFace1", GetTypeName2="MoveFace")
+                doc.GetEquationMgr = SimpleNamespace(GetCount=0)
+                dim = SimpleNamespace(GetFeatureOwner=feat, GetType=0, FullName="D1@MoveFace1", ReadOnly=0,
+                                      DrivenState=2, IsDesignTableDimension=False, SetSystemValue3=Mock(side_effect=commit),
+                                      GetSystemValue3=lambda scope, cfg: [.001 if fail == "dimension" else data.Distance])
+                feat.GetFirstDisplayDimension = SimpleNamespace(Type2=2,GetDimension2=lambda i: dim)
+                feat.GetNextDisplayDimension = lambda display: None
                 support = ((1.,0.,0.), 9.)
                 stock = ((0.,0.,1.),10.), None, [support]
                 for key, value in {"_supported_chamfer_host": True, "_null_dispatch": None,
@@ -243,39 +253,66 @@ class MoveFace(unittest.TestCase):
                 stack.enter_context(patch.object(host, "resolve_verified_reference",
                                     side_effect=lambda ext, ref: feat if ref == b"feat" else data.Faces[0]))
                 stack.enter_context(patch.object(host, "supports", side_effect=[
-                    [support, ((0.,0.,1.),11.)], [support, ((0.,0.,1.),12.)]]))
-                def put(value):
-                    if fail not in ("deferred", "ignored"):
-                        data.Distance = .004 if fail == "wrong-staged" else value
-                setter = Mock(side_effect=put)
-                stack.enter_context(patch.object(host, "_accessors", return_value=(lambda: data.Distance, setter)))
+                    [support, ((0.,0.,1.),11.)], [support, ((0.,0.,1.),11.)],
+                    [support, ((0.,0.,1.),11. if fail == "geometry" else 12.)]]))
+                stack.enter_context(patch.object(host, "_variant", return_value=None))
                 def guard(stamp):
                     self.assertEqual(stamp, state["update_stamp"])
-                    if fail == "lease" and data.Distance == .002:
+                    if fail == "lease" and data.ReleaseSelectionAccess.call_count:
                         raise RuntimeError("lease changed")
                 row = dict(ok=False, action=c.EDIT, inputs=params(c.EDIT), initial_update_stamp=11, cleanup_errors=[],
                            mutation=dict.fromkeys(c.MUTATION, False))
-                if fail in ("none", "deferred"):
+                if fail == "none":
                     host.apply(app, doc, row, {}, guard)
                     self.assertTrue(row["ok"])
                     self.assertAlmostEqual(data.Distance, .002)
                     self.assertEqual(row["measured_amount"], 2.)
-                    self.assertEqual(row["final_update_stamp"], 15)
-                    self.assertEqual(data.AccessSelections.call_count, 2)
-                elif fail == "ignored":
-                    with self.assertRaisesRegex(RuntimeError, "fresh after rebuild .*staged=0.001.*actual_m=0.001"):
-                        host.apply(app, doc, row, {}, guard)
-                    self.assertTrue(row["mutation"]["committed"] and row["rebuilt"])
-                    self.assertFalse(row["ok"])
+                    self.assertEqual(row["final_update_stamp"], 16)
                 else:
-                    with self.assertRaisesRegex(RuntimeError, "lease changed|RPC refused|unexpected staged"):
+                    errors = dict(lease="lease changed", rpc="RPC refused", status="driver status False",
+                                  ignored="fresh after driver rebuild.*actual_m=0.001", dimension="amount differs at driver",
+                                  geometry="moved plane differs")
+                    with self.assertRaisesRegex(RuntimeError, errors[fail]):
                         host.apply(app, doc, row, {}, guard)
                     self.assertFalse(row["ok"])
-                    self.assertEqual(data.AccessSelections.call_count, 1)
-                self.assertEqual(data.ReleaseSelectionAccess.call_count, int(fail != "commit"))
-                setter.assert_called_once_with(.002)
-                self.assertEqual(feat.ModifyDefinition.call_count, int(fail not in ("lease", "wrong-staged")))
-                self.assertEqual(doc.EditRebuild3.call_count, int(fail in ("none", "deferred", "ignored")))
+                completed = fail not in ("lease", "rpc", "status")
+                self.assertIs(row["mutation"]["committed"], completed)
+                self.assertEqual(data.AccessSelections.call_count, 1+int(completed))
+                self.assertEqual(data.ReleaseSelectionAccess.call_count, 1+int(completed))
+                if fail == "lease":
+                    dim.SetSystemValue3.assert_not_called()
+                else:
+                    dim.SetSystemValue3.assert_called_once_with(.002, 1, None)
+                feat.ModifyDefinition.assert_not_called()
+                self.assertEqual(doc.EditRebuild3.call_count, int(completed))
+
+    def test_driver_role_owner_controls_and_identity(self):
+        app = SimpleNamespace(IsSame=lambda a, b: int(a is b))
+        doc = SimpleNamespace(GetEquationMgr=SimpleNamespace(GetCount=0))
+        feature = SimpleNamespace(GetNextDisplayDimension=lambda display: None)
+        dim = SimpleNamespace(GetFeatureOwner=feature, GetType=0, FullName="D1@移动面1", ReadOnly=0,
+                              DrivenState=2, IsDesignTableDimension=False,
+                              GetSystemValue3=Mock(return_value=[.001]))
+        display = SimpleNamespace(Type2=2, GetDimension2=lambda i: dim)
+        feature.GetFirstDisplayDimension = display
+        def driver(previous=None):
+            return host._driver(app, doc, feature, "offset", 1., "默认", previous)
+        first = driver()
+        self.assertIs(first[0], dim)
+        dim.GetSystemValue3.assert_called_once_with(3, "默认")
+        with self.assertRaisesRegex(RuntimeError, "driver identity"):
+            driver((object(), first[1]))
+        for obj, key, bad in (
+                (dim, "GetFeatureOwner", object()), (dim, "GetType", 1),
+                (dim, "ReadOnly", True), (dim, "DrivenState", 1), (dim, "IsDesignTableDimension", True),
+                (dim, "GetSystemValue3", lambda *_: [.002]), (dim, "GetSystemValue3", lambda *_: [.001, .001]),
+                (feature, "GetNextDisplayDimension", lambda _: display), (feature, "GetFirstDisplayDimension", None),
+                (display, "Type2", 3)):
+            with self.subTest(key=key), patch.object(obj, key, bad), self.assertRaises(Exception):
+                driver()
+        with patch.object(dim, "GetType", 1), patch.object(display, "Type2", 3):
+            dim.GetSystemValue3.return_value = [math.radians(5)]
+            self.assertIs(host._driver(app, doc, feature, "rotate", 5., "默认")[0], dim)
 
     def test_runner_independent_read_and_hash(self):
         from pathlib import Path
@@ -316,31 +353,3 @@ class MoveFace(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "unverified input"):
                     gate.run("readoffset", "unused", base, lambda **r: None)
                 self.assertEqual([k for k, _ in actions], ["runtime","list"])
-
-    def test_official_dispatch_reads_and_puts_r8_once(self):
-        import sys
-        pythoncom = SimpleNamespace(IID_IDispatch="IDispatch", DISPATCH_PROPERTYGET=2,
-                                    DISPATCH_PROPERTYPUT=4, VT_R8=5, VT_VOID=24)
-        with patch.dict(sys.modules, pythoncom=pythoncom), \
-                patch("swcli.hosts.windows_assembly_target_observation.OfficialInterfaces") as official:
-            for key in ("Distance", "Angle"):
-                info = official.return_value.info.return_value
-                info.GetTypeAttr.return_value.iid = "move-interface"
-                info.GetDocumentation.return_value = (key,)
-                app, data = object(), Mock()
-                raw = data._oleobj_.QueryInterface.return_value
-                raw.GetIDsOfNames.return_value = 79
-                raw.InvokeTypes.side_effect = [.001, None]
-                get, put = host._accessors(app, data, key)
-                self.assertEqual(get(), .001)
-                self.assertIsNone(put(.002))
-                official.assert_called_with(app)
-                official.return_value.info.assert_called_with("IMoveFaceFeatureData")
-                data._oleobj_.QueryInterface.assert_called_once_with("move-interface", "IDispatch")
-                raw.GetIDsOfNames.assert_called_once_with(key)
-                self.assertEqual([c.args for c in raw.InvokeTypes.call_args_list],
-                                 [(79, 0, 2, (5, 0), ()), (79, 0, 4, (24, 0), ((5, 1),), .002)])
-                info.GetDocumentation.return_value = ("OffsetDistance",)
-                with self.assertRaisesRegex(RuntimeError, "unexpected Move Face property"):
-                    host._accessors(app, data, key)
-                self.assertEqual(raw.InvokeTypes.call_count, 2)
