@@ -596,7 +596,8 @@ class DiameterCreationTests(DiameterFixture, unittest.TestCase):
 
         self.app.SetUserPreferenceToggle.side_effect = restore_failure
         result, _ = self.call()
-        self.assertTrue(result["ok"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], "DimensionCleanupFailed")
         self.assertEqual(
             result["warnings"][0]["code"], "dimension-preference-restore-failed"
         )
@@ -619,7 +620,8 @@ class DiameterCreationTests(DiameterFixture, unittest.TestCase):
 
         self.app.SetUserPreferenceToggle.side_effect = restore_rejected
         result, _ = self.call()
-        self.assertTrue(result["ok"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], "DimensionCleanupFailed")
         self.assertEqual(
             result["warnings"][0]["code"], "dimension-preference-restore-failed"
         )

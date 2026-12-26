@@ -27,6 +27,7 @@ from .windows_dimensions import (
     _integer,
     _owned_dimension,
     _positive_length,
+    _prompt,
     _require_writable,
     _same,
     _same_dimension,
@@ -83,16 +84,6 @@ def _verify(
         "actual": _geometry(profile),
         "absolute_tolerance_mm": _TOLERANCE_MM,
     }
-
-
-def _prompt(app: Any) -> bool:
-    value = app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE)
-    if not isinstance(value, bool):
-        raise _DimensionError(
-            "DimensionObservationUnavailable",
-            "native dimension prompt is not a boolean",
-        )
-    return value
 
 
 def _linear_descriptor(
@@ -210,8 +201,11 @@ def create_rectangle_dimensions_windows_with_handles(
             raise _DimensionError(
                 "SketchUnavailable", "did not enter the exact profile edit"
             )
-        preference_changed = True
-        app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, False)
+        if _prompt(app) is not preference:
+            raise _DimensionError("DimensionObservationUnavailable", "dimension prompt changed before edit")
+        if preference:
+            preference_changed = True
+            app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, False)
         if _prompt(app):
             raise _DimensionError(
                 "DimensionCreationFailed", "could not suppress the value-entry dialog"
@@ -240,6 +234,8 @@ def create_rectangle_dimensions_windows_with_handles(
                 else current.center_mm[1]
             )
             location = _annotation_location(app, sketch, x / 1000, y / 1000)
+            if _prompt(app):
+                raise _DimensionError("DimensionCreationFailed", "dimension prompt was re-enabled")
             mutation_attempted = True
             display = native_call(
                 "rectangle-dimension",

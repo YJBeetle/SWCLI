@@ -34,6 +34,16 @@ class _DimensionError(Exception):
         self.code = code
 
 
+def _prompt(app: Any) -> bool:
+    value = app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE)
+    if not isinstance(value, bool):
+        raise _DimensionError(
+            "DimensionObservationUnavailable",
+            "native dimension prompt is not a boolean",
+        )
+    return value
+
+
 def _positive_length(value: Any) -> bool:
     try:
         return (
@@ -673,6 +683,7 @@ def create_circle_diameter_windows_with_handle(
         location = _annotation_location(
             app, sketch, (x_mm + radius_mm * 2) / 1000, (y_mm + radius_mm * 2) / 1000
         )
+        preference = _prompt(app)
         document.ClearSelection2(True)
         selected = True
         if not sketch_feature.Select2(False, 0):
@@ -693,12 +704,13 @@ def create_circle_diameter_windows_with_handle(
                 "message": "SOLIDWORKS could not select the circle",
             }
             return result, None
-        preference = bool(app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE))
-        preference_changed = True
-        # Native late binding can return None even after a successful setter.
-        # Verify the actual preference instead of inferring success from it.
-        app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, False)
-        if bool(app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE)):
+        if _prompt(app) is not preference:
+            raise _DimensionError("DimensionObservationUnavailable", "dimension prompt changed before edit")
+        if preference:
+            # A native setter can return None even when it applied the change.
+            preference_changed = True
+            app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, False)
+        if _prompt(app):
             raise RuntimeError(
                 "SOLIDWORKS could not suppress the dimension-value dialog"
             )
@@ -785,6 +797,11 @@ def create_circle_diameter_windows_with_handle(
                 result.setdefault("warnings", []).append(
                     {"code": code, "message": str(exc)}
                 )
+                if result["ok"]:
+                    result["ok"] = False
+                    _failure(result, _DimensionError(
+                        "DimensionCleanupFailed", f"{exc}; modification may have happened"
+                    ))
 
         if entered and sketch is not None:
 
@@ -809,10 +826,7 @@ def create_circle_diameter_windows_with_handle(
 
             def restore_preference():
                 app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, preference)
-                if (
-                    bool(app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE))
-                    != preference
-                ):
+                if _prompt(app) is not preference:
                     raise RuntimeError(
                         "SOLIDWORKS could not restore the dimension-value preference"
                     )
