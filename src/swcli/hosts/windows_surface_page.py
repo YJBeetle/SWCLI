@@ -33,6 +33,40 @@ class Continuation:
     samples_only: bool
 
 
+class _Surface:
+    """Resolve each zero-argument method on this surface, without a property probe."""
+
+    def __init__(self, raw):
+        self._raw = raw
+
+    def _read(self, name, member, kind):
+        actual = self._raw.GetIDsOfNames(name)
+        if type(actual) is not int or actual != member:
+            raise ValueError("unexpected surface member: " + name)
+        return self._raw.Invoke(member, 0, kind, True)
+
+    def IsPlane(self):
+        return self._read("IsPlane", 6, 1)
+
+    def IsCylinder(self):
+        return self._read("IsCylinder", 7, 1)
+
+    def IsCone(self):
+        return self._read("IsCone", 8, 1)
+
+    @property
+    def PlaneParams(self):
+        return self._read("PlaneParams", 1, 2)
+
+    @property
+    def CylinderParams(self):
+        return self._read("CylinderParams", 2, 2)
+
+    @property
+    def ConeParams(self):
+        return self._read("ConeParams", 3, 2)
+
+
 def _member(face, name):
     # Owner identity needs only the raw pointer. Surface and successor
     # properties are read lazily on the owning worker thread.
@@ -41,7 +75,7 @@ def _member(face, name):
     raw = face_dispatch(face, name, OP)
     if raw is None or name == "GetBody":
         return raw
-    return DumbDispatch(raw)
+    return _Surface(raw) if name == "GetSurface" else DumbDispatch(raw)
 
 
 def _require_same(app, left, right, label):

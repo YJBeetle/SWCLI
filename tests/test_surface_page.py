@@ -271,8 +271,25 @@ class SurfacePageTests(MultibodyFixture):
 
 
 class PageDispatchTests(unittest.TestCase):
+    def test_page_surface_resolves_names_and_rejects_wrong_dispatch_ids(self):
+        from swcli.hosts import windows_surface_page as pages
+        raw = mock.Mock(spec=["GetIDsOfNames", "Invoke"])
+        surface = pages._Surface(raw)
+        for name, member, kind in (
+                ("IsPlane", 6, 1), ("IsCylinder", 7, 1), ("IsCone", 8, 1),
+                ("PlaneParams", 1, 2), ("CylinderParams", 2, 2), ("ConeParams", 3, 2)):
+            raw.reset_mock()
+            raw.GetIDsOfNames.side_effect = [member, float(member), -1]
+            raw.Invoke.return_value = 1
+            self.assertIs(type(pages._com_value(surface, name)), int)
+            raw.GetIDsOfNames.assert_called_once_with(name)
+            for _ in range(2):
+                with self.assertRaisesRegex(ValueError, "unexpected surface member"):
+                    pages._com_value(surface, name)
+            raw.Invoke.assert_called_once_with(member, 0, kind, True)
+
     def test_page_uses_raw_owner_and_lazy_surface_and_successor(self):
-        from swcli.hosts.windows_surface_page import _member
+        from swcli.hosts.windows_surface_page import _member, _Surface
         wrap = mock.Mock(spec=[])
         with mock.patch.dict("sys.modules", {"win32com.client.dynamic": SimpleNamespace(DumbDispatch=wrap)}):
             for name, member in (("GetBody", 32), ("GetNextFace", 2), ("GetSurface", 3)):
@@ -285,6 +302,10 @@ class PageDispatchTests(unittest.TestCase):
                     raw.InvokeTypes.assert_called_once_with(member, 0, 1, (9, 0), ())
                     if name == "GetBody":
                         self.assertIs(result, raw.InvokeTypes.return_value)
+                        wrap.assert_not_called()
+                    elif name == "GetSurface":
+                        self.assertIsInstance(result, _Surface)
+                        self.assertIs(result._raw, raw.InvokeTypes.return_value)
                         wrap.assert_not_called()
                     else:
                         wrap.assert_called_once_with(raw.InvokeTypes.return_value)
