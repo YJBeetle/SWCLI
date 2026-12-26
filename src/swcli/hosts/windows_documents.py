@@ -15,6 +15,7 @@ from ..feature_errors import FEATURE_ERROR_NAMES
 from ..artifact_content import capture_content
 from ..document_open_modes import validate_open_mode
 from .windows_open_modes import OpenModeError, open_explicit_document
+from .windows_close_identity import before_close, after_close
 from .windows_save_as import save_as3
 from .windows_configurations import active_configuration_name
 from .native_trace import native_call
@@ -299,6 +300,21 @@ def _export_source_change_warnings(
     return warnings
 
 
+def _opened_path_matches(requested: Path, reported: str) -> bool:
+    if reported == str(requested):
+        return True
+    # Short names, mapped drives and hard links can identify the same file.
+    # Case folding alone is unsafe in a case-sensitive Windows directory.
+    actual = Path(reported)
+    if not actual.is_absolute():
+        return False
+    try:
+        expected = requested.stat()
+        return expected.st_ino != 0 and os.path.samestat(expected, actual.stat())
+    except (OSError, ValueError):
+        return False
+
+
 def open_windows_document_with_handle(
     path: str,
     *,
@@ -403,6 +419,15 @@ def open_windows_document_with_handle(
             result["error"] = {
                 "type": "OpenPreferenceRestoreFailed",
                 "message": "large assembly settings could not be restored",
+            }
+            return result, None
+        observed = result["document"]
+        if observed["type"] != document_type or not _opened_path_matches(document_path, observed["path"]):
+            # The object may be another user's already open document. Do not
+            # close it or return a handle for session registration.
+            result["error"] = {
+                "type": "OpenDocumentMismatch",
+                "message": "returned document path or type does not match the requested file",
             }
             return result, None
         result["ok"] = True
@@ -641,6 +666,20 @@ def inspect_active_windows_document(
             pythoncom.CoUninitialize()
 
 
+def _publish_artifact(staged: Path, target: Path, overwrite: bool) -> bool:
+    """Publish atomically. Return whether the staging name was consumed."""
+    if overwrite:
+        staged.replace(target)
+    elif os.name == "nt":
+        # Windows rename, unlike replace, never replaces a competing file.
+        staged.rename(target)
+    else:
+        # POSIX rename would clobber. Leave staging cleanup to the caller.
+        os.link(staged, target)
+        return False
+    return True
+
+
 def render_active_windows_document(
     output: str,
     *,
@@ -661,7 +700,8 @@ def render_active_windows_document(
     if sys.platform != "win32":
         return _unsupported("document.render")
 
-    output_path = Path(output).expanduser().resolve()
+    requested = Path(output).expanduser()
+    output_path = requested.resolve() if overwrite else requested.parent.resolve() / requested.name
     result: Dict[str, Any] = {
         "ok": False,
         "action": "document.render",
@@ -679,7 +719,7 @@ def render_active_windows_document(
             "message": f"output directory does not exist: {output_path.parent}",
         }
         return result
-    if output_path.exists() and not overwrite:
+    if not overwrite and os.path.lexists(output_path):
         result["error"] = {
             "type": "OutputExists",
             "message": "output already exists; use --overwrite to replace it",
@@ -747,8 +787,12 @@ def render_active_windows_document(
 
         size_bytes = render_path.stat().st_size
         content = capture_content(render_path, size_bytes) if include_content else None
-        render_path.replace(output_path)
-        temporary_output_path = None
+        try:
+            if _publish_artifact(render_path, output_path, overwrite):
+                temporary_output_path = None
+        except FileExistsError:
+            result["error"] = {"type": "OutputExists", "message": "output was created during render"}
+            return result
 
         result["artifact"] = {
             "kind": "image",
@@ -804,7 +848,7 @@ def export_active_windows_document(
     requested_path = Path(output).expanduser()
     normalize = step_normalize_ids is not None
     output_path = (requested_path.parent.resolve() / requested_path.name
-                   if normalize else requested_path.resolve())
+                   if normalize or not overwrite else requested_path.resolve())
     result: Dict[str, Any] = {
         "ok": False,
         "action": "document.export",
@@ -831,7 +875,7 @@ def export_active_windows_document(
             "message": f"output directory does not exist: {output_path.parent}",
         }
         return result
-    if (os.path.lexists(output_path) if normalize else output_path.exists()) and not overwrite:
+    if not overwrite and os.path.lexists(output_path):
         result["error"] = {
             "type": "OutputExists",
             "message": ("output already exists; choose a new output name" if normalize
@@ -1066,16 +1110,13 @@ def export_active_windows_document(
         content = capture_content(export_path, size_bytes) if include_content else None
         if normalization is not None:
             normalization.publish()
-        elif repack and not overwrite:
+        else:
             try:
-                # On Windows, rename fails if a concurrent writer created output.
-                export_path.rename(output_path)
+                if _publish_artifact(export_path, output_path, overwrite):
+                    temporary_output_path = None
             except FileExistsError:
                 result["error"] = {"type": "OutputExists", "message": "output was created during export"}
                 return result
-        else:
-            export_path.replace(output_path)
-        temporary_output_path = None
 
         result["artifact"] = {
             "kind": "cad-export",
@@ -1276,10 +1317,27 @@ def close_active_windows_document(
             }
             return result
 
+        try:
+            survivors = before_close(app, document, snapshot["title"])
+            if (_com_value(document, "GetTitle") != snapshot["title"]
+                    or _com_value(document, "GetSaveFlag") is not snapshot["modified"]):
+                raise ValueError("title or modification state changed before close")
+        except Exception as exc:
+            result["error"] = {"type": "CloseTargetAmbiguous", "message": str(exc)}
+            return result
         native_call(
             "document-close", "SldWorks.CloseDoc",
             lambda: app.CloseDoc(snapshot["title"]),
         )
+        try:
+            departed = after_close(app, snapshot["title"], survivors)
+        except Exception as exc:
+            result["error"] = {"type": "CloseUnverified", "message": str(exc)}
+            return result
+        if not departed:
+            result["error"] = {"type": "CloseTargetStillOpen",
+                               "message": "document title still present after CloseDoc"}
+            return result
         result.update({"ok": True, "closed": True})
         return result
     except Exception as exc:

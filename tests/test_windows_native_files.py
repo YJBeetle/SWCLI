@@ -156,7 +156,7 @@ class NativeSaveTests(unittest.TestCase):
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result("document.save-as", invalid)
 
-    def test_drawing_truncation_and_native_failure_remove_only_new_output(self):
+    def test_drawing_truncation_and_native_failure_retain_output(self):
         self.document.kind = 3
         self.output = self.output.with_suffix(".SLDDRW")
         for size, code, expected in ((0, 0, "NativeSaveVerificationFailed"),
@@ -166,7 +166,7 @@ class NativeSaveTests(unittest.TestCase):
                 self.document.content, self.document.save_error = bytes(size), code
                 result = self.save()
                 self.assertEqual(result["error"]["type"], expected)
-                self.assertFalse(self.output.exists())
+                self.assert_retained_output()
                 validate_operation_result("document.save-as", result)
 
     def test_drawing_sheet_sketch_does_not_trigger_model_sketch_edit_guard(self):
@@ -196,20 +196,20 @@ class NativeSaveTests(unittest.TestCase):
         self.assertEqual(self.document.saved_calls, [])
         self.document.ClearSelection2.assert_not_called()
 
-    def test_empty_or_truncated_assembly_is_rejected_and_removed(self):
+    def test_empty_or_truncated_assembly_is_rejected_and_retained(self):
         self.document.kind = 2
         self.output = self.output.with_suffix(".SLDASM")
         for size in (0, 8, 511):
             with self.subTest(size=size):
                 self.document.content = bytes(size)
                 self.assertEqual(self.save()["error"]["type"], "NativeSaveVerificationFailed")
-                self.assertFalse(self.output.exists())
+                self.assert_retained_output()
 
     def test_exclusive_reservation_preserves_a_competing_new_target(self):
         original_open = Path.open
 
         def raced_open(path, mode="r", *args, **kwargs):
-            if mode == "xb":
+            if mode == "x+b":
                 path.write_bytes(b"another writer")
             return original_open(path, mode, *args, **kwargs)
 
@@ -219,7 +219,7 @@ class NativeSaveTests(unittest.TestCase):
         self.assertEqual(self.output.read_bytes(), b"another writer")
         self.assertEqual(self.document.saved_calls, [])
 
-    def test_native_error_empty_or_truncated_file_remove_new_invalid_output(self):
+    def test_native_error_empty_or_truncated_file_preserves_written_output(self):
         for content, code, expected in (
             (b"broken", 1, "SaveFailed"),
             (b"", 0, "NativeSaveVerificationFailed"),
@@ -229,8 +229,54 @@ class NativeSaveTests(unittest.TestCase):
                 self.document.content, self.document.save_error = content, code
                 result = self.save()
                 self.assertEqual(result["error"]["type"], expected)
-                self.assertFalse(self.output.exists())
+                self.assert_retained_output()
                 validate_operation_result("document.save-as", result)
+
+    def assert_retained_output(self):
+        # Even a short payload may be another writer's. A zero-byte rewrite
+        # can change timestamps and render ownership uncertain.
+        if self.document.content or self.output.exists():
+            self.assertEqual(self.output.read_bytes(), self.document.content)
+            self.output.unlink()
+
+    def test_readback_failure_preserves_completed_save(self):
+        describe = native._describe_document
+        with mock.patch.object(native, "_describe_document",
+                               side_effect=[describe(self.document), RuntimeError("lost COM")]):
+            result = self.save()
+        self.assertEqual(result["error"]["message"], "lost COM")
+        self.assertTrue(result["api_saved"])
+        self.assertEqual(result["save_errors"], 0)
+        self.assertEqual(result["warnings"][0]["code"], "native-output-unverified")
+        self.assertEqual(self.output.read_bytes(), self.document.content)
+        validate_operation_result("document.save-as", result)
+
+    def test_stat_failure_preserves_native_bytes(self):
+        original = self.document.SaveAs3
+        def save(*args):
+            returned = original(*args)
+            patch = mock.patch.object(Path, "stat", side_effect=OSError("stat unavailable"))
+            patch.start()
+            self.addCleanup(patch.stop)
+            return returned
+        self.document.SaveAs3 = save
+        result = self.save()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["api_saved"])
+        self.assertEqual(result["error"]["message"], "stat unavailable")
+        self.assertEqual(self.output.read_bytes(), self.document.content)
+
+    def test_replaced_empty_output_is_not_the_reservation(self):
+        def replace(*args):
+            other = self.output.with_suffix(".pending")
+            other.touch()
+            other.replace(self.output)
+            raise RuntimeError("interrupted")
+        self.document.SaveAs3 = replace
+        result = self.save()
+        self.assertEqual(result["error"]["message"], "interrupted")
+        self.assertEqual(self.output.read_bytes(), b"")
+        self.assertEqual(result["warnings"][0]["code"], "native-output-cleanup-failed")
 
     def test_native_exception_removes_reserved_placeholder(self):
         self.document.SaveAs3 = mock.Mock(
@@ -263,10 +309,10 @@ class NativeSaveTests(unittest.TestCase):
         self.assertTrue(self.output.exists())
 
     def test_cleanup_failure_is_reported_without_hiding_native_failure(self):
-        self.document.content = b"broken"
-        with mock.patch.object(Path, "unlink", side_effect=OSError("cannot delete")):
+        self.document.SaveAs3 = mock.Mock(side_effect=RuntimeError("native error"))
+        with mock.patch("swcli.hosts.windows_variable_preview_files.discard_copy", side_effect=OSError("cannot delete")):
             result = self.save()
-        self.assertEqual(result["error"]["type"], "NativeSaveVerificationFailed")
+        self.assertEqual(result["error"]["message"], "native error")
         self.assertEqual(result["warnings"][0]["code"], "native-output-cleanup-failed")
 
     def test_success_schema_does_not_accept_false_save_or_invalid_artifact(self):

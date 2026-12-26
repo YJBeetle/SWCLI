@@ -67,6 +67,7 @@ class NativeTraceTests(unittest.TestCase):
         app.OpenDoc6.side_effect = opened
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "private assembly.sldasm"
+            description.update(path=str(path.resolve()), type=2)
             path.write_bytes(b"fixture")
             with mock.patch.object(windows_documents.sys, "platform", "win32"), \
                     mock.patch.dict("sys.modules", {"pythoncom": pythoncom, "win32com": win32com,
@@ -221,8 +222,10 @@ class NativeTraceTests(unittest.TestCase):
 
     def traced_close(self, side_effect):
         title = 'private-document-title'
-        app = SimpleNamespace(CloseDoc=mock.Mock(side_effect=side_effect))
-        document = object()
+        document = SimpleNamespace(GetTitle=title, GetSaveFlag=False)
+        app = SimpleNamespace(CloseDoc=mock.Mock(side_effect=side_effect), ActiveDoc=None,
+                              GetDocuments=mock.Mock(spec=[], side_effect=[(document,), ()]),
+                              GetDocumentCount=mock.Mock(spec=[], side_effect=[1, 0]))
         com_client = SimpleNamespace()
         with mock.patch.object(windows_documents.sys, 'platform', 'win32'), \
                 mock.patch.dict('sys.modules', {
