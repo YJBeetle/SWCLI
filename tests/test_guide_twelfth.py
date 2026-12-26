@@ -48,7 +48,8 @@ class TwelfthGuide(unittest.TestCase):
             return r*math.cos(angle), y, r*math.sin(angle), 0., 0.
         return closest
 
-    def replace(self, doc, data, before, old, guard, result):
+    def replace(self, doc, data, before, old, guard, result, *, app):
+        self.assertIs(app, self.ring.context.app)
         guard(1)
         self.assertEqual(data["expected_xyz"], old["xyz"])
         self.assertEqual(data["xyz"], ['2.7+"bulge"*t*(1-t)*(1-0.03*(4*t*(1-t))^5)', '30*t', '0*t'])
@@ -154,8 +155,8 @@ class TwelfthGuide(unittest.TestCase):
         plan = dict(configuration="A", sketch="guide", segment_id=[1, 2],
                     expected_xyz=probe.POLYNOMIAL_XYZ, xyz=probe.TWELFTH_XYZ)
 
-        def write(doc, data, before, old, guard, result):
-            self.replace(doc, dict(data, parameter_range=[0., 1.]), before, old, guard, result)
+        def write(doc, data, before, old, guard, result, *, app):
+            self.replace(doc, dict(data, parameter_range=[0., 1.]), before, old, guard, result, app=app)
             ring.curve["domain_quartiles_m"] = [point(t) for t in (.249825, .5, .750175)]
             ring.curve["endpoints_m"] = [[.0027, -7.37e-14, 0.], [.0027, .03, 0.]]
 

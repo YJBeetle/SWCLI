@@ -183,7 +183,9 @@ def _derived_values(rows, changes):
             require(count == 2, "expected one coefficient change")
             rewritten[change["name"].casefold()] = contract.coefficient_expression(change)
             continue
-        values[change["name"].casefold()] = [old] * i + [change["value"]] * (count - i)
+        # JSON integers must round at each arithmetic operation just like
+        # VT_R8 equation values, including prefixes before the final write.
+        values[change["name"].casefold()] = [float(old)] * i + [float(change["value"])] * (count - i)
     definitions, children, formulas = {}, {}, {}
     for row in rows:
         if not row["global_variable"]:
@@ -226,7 +228,7 @@ def _derived_values(rows, changes):
                 literal = contract.LITERAL.fullmatch(row["expression"])
                 require(literal and math.isfinite(row["value"]) and float(literal[2]) == row["value"],
                         "unsupported secondary variable")
-                values[key] = [row["value"]] * count
+                values[key] = [float(row["value"])] * count
                 derived[literal[1]] = (row, row["value"])
             continue
         name, _, program = formulas[key]
@@ -322,7 +324,39 @@ def _check_guide_samples(curve, axis, value, baseline, *, quartic=False):
         return
 
 
-def _verify_direct_links(before, after, changes, derived=None):
+def _verify_linear_endpoint(old, new, axis, prior, target, doc):
+    """Check a zero-offset linear axis over the full equation interval [0, 1]."""
+    start, end = (p[axis] for p in new["endpoints_m"])
+    previous = old["endpoints_m"][1][axis]
+    require(abs(start) <= 1e-9 and abs(end - previous) > 1e-12, "unexpected endpoint movement")
+    if prior:
+        expected = previous * target / prior
+    else:
+        require(all(abs(p[axis]) <= 1e-9 for p in old["endpoints_m"]), "nonzero baseline endpoint")
+        # A zero slope carries no unit information. Recover metres per
+        # equation unit from an independent linear axis before the edit.
+        for i, expr in enumerate(old["xyz"]):
+            if i == axis or not re.fullmatch(r"-?[0-9]+(?:[.][0-9]+)?\*t", expr):
+                continue
+            slope = float(expr[:-2])
+            a, b = (p[i] for p in old["endpoints_m"])
+            if slope and abs(a) <= 1e-9 and abs(b) > 1e-9:
+                scale = b / slope
+                require(math.isfinite(scale) and scale > 0, "invalid curve reference axis")
+                expected = target * scale
+                break
+        else:
+            # Nonlinear companion axes need no expression parsing.
+            require(doc is not None, "missing curve length unit")
+            units = read(_dispatch(doc.GetUserUnit(0)), "GetConversionFactor")
+            require(type(units) in (int, float) and math.isfinite(units) and units > 0,
+                    "invalid curve length unit")
+            expected = target / units
+        require((end > 0 and target > 0) or (end < 0 and target < 0), "wrong endpoint direction")
+    require(math.isfinite(expected) and math.isclose(end, expected, abs_tol=1e-9), "linear endpoint differs")
+
+
+def _verify_direct_links(before, after, changes, derived=None, *, doc=None):
     """Check direct linear motion and fixed-end quadratic guide motion."""
     values = {c["name"]: (_checked(before["equations"], c)["value"], c["value"]) for c in changes
               if "expected_coefficient" not in c}
@@ -373,12 +407,7 @@ def _verify_direct_links(before, after, changes, derived=None):
                 for axis, expr in enumerate(curve["xyz"]):
                     if expr != linear:
                         continue
-                    old = curve["endpoints_m"][1][axis]
-                    new = matches[0]["endpoints_m"][1][axis]
-                    require(abs(new - old) > 1e-12, "dependent endpoint did not move")
-                    if prior:
-                        require(math.isclose(new, old * target / prior, abs_tol=1e-9),
-                                "dependent endpoint differs")
+                    _verify_linear_endpoint(curve, updated, axis, prior, target, doc)
 
 
 def _free_endpoints(sketch, curve):
@@ -440,19 +469,19 @@ def _range_preflight(before, data, old):
             require(math.dist(old["endpoints_m"][i], target[i]) > 2e-9, "interval change too small")
 
 
-def _set_curve(doc, data, before, guard, result):
+def _set_curve(doc, data, before, guard, result, *, app):
     old = _curve(before, data)
     require(old["xyz"] == data["expected_xyz"], "curve expression changed")
     if "parameter_range" in data:
         _range_preflight(before, data, old)
-    _write_curve(doc, data, before, old, guard, result)
+    _write_curve(doc, data, before, old, guard, result, app=app)
 
 
-def _write_curve(doc, data, before, old, guard, result, *, app=None, expected_feature=None):
+def _write_curve(doc, data, before, old, guard, result, *, app, expected_feature=None):
     """Single native setter after caller-specific geometry preflight."""
     import pythoncom
     feature = doc.FeatureByName(data["sketch"])
-    if app is not None:
+    if "expected_locked" in data or expected_feature is not None:
         require(xyz_edit.same(app, feature, expected_feature), "curve feature changed")
     sketch = read(feature, "GetSpecificFeature2")
     manager = read(doc, "SketchManager")
@@ -465,8 +494,7 @@ def _write_curve(doc, data, before, old, guard, result, *, app=None, expected_fe
         require(selected, "sketch selection failed")
         guard(before["update_stamp"], idle=False)
         require(read(manager, "ActiveSketch") is None, "sketch opened during selection")
-        if app is not None:
-            xyz_edit.selection(app, doc, feature, 9)
+        xyz_edit.selection(app, doc, feature, 9)
         editing = True
         read(doc, "EditSketch")
         active = read(manager, "ActiveSketch")
@@ -476,8 +504,7 @@ def _write_curve(doc, data, before, old, guard, result, *, app=None, expected_fe
         segment = _dispatch(obj)
         require(read(segment, "GetType") == 3 and spline_parameters(segment) == old, "curve changed in edit")
         _free_endpoints(active, old)
-        if app is not None:
-            xyz_edit.selection(app, doc, feature, 9, empty_ok=True)
+        xyz_edit.selection(app, doc, feature, 9, empty_ok=True)
         doc.ClearSelection2(True)
         require(segment.Select4(False, _null_dispatch()) is True, "curve selection failed")
         spline = segment._oleobj_.QueryInterface(
@@ -487,9 +514,8 @@ def _write_curve(doc, data, before, old, guard, result, *, app=None, expected_fe
         require(read(manager, "ActiveSketch")._oleobj_ == sketch._oleobj_
                 and read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 1,
                 "active sketch or selection changed")
-        if app is not None:
-            xyz_edit.selection(app, doc, segment, 10)
         guard(edit_stamp, idle=False)
+        xyz_edit.selection(app, doc, segment, 10)
         require(native_call("write", "SetEquationParameters2", lambda: spline.InvokeTypes(
             25, 0, 1, (11, 0), signature, *args)) is True, "curve setter failed")
         result["completed"].append("SetEquationParameters2")
@@ -501,8 +527,7 @@ def _write_curve(doc, data, before, old, guard, result, *, app=None, expected_fe
                 manager.Insert3DSketch(True)
             require(read(manager, "ActiveSketch") is None, "sketch remained open")
             if selected:
-                if app is not None:
-                    xyz_edit.selection(app, doc, feature, 9, empty_ok=True)
+                xyz_edit.selection(app, doc, feature, 9, empty_ok=True)
                 doc.ClearSelection2(True)
             require(read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 0,
                     "selection remained after curve edit")
@@ -607,7 +632,7 @@ def _verify_ring_variable(app, doc, before, after, plan, connections, baseline):
     require(state(doc)[2] is True, "expected modified ring")
 
 
-def _verify_curve(before, after, data):
+def _verify_curve(before, after, data, *, doc=None):
     old, new = _curve(before, data), _curve(after, data, edited=True)
     require(new["xyz"] == data["xyz"] and new["length_m"] > 0, "curve readback mismatch")
     if "parameter_range" in data:
@@ -632,12 +657,7 @@ def _verify_curve(before, after, data):
         return
     for i, (a, b) in enumerate(zip(old["xyz"], new["xyz"])):
         if a != b:
-            start, end = (p[i] for p in new["endpoints_m"])
-            prior = old["endpoints_m"][1][i]
-            require(abs(start) <= 1e-9 and abs(end - prior) > 1e-12, "unexpected endpoint movement")
-            if float(a[:-2]):
-                require(math.isclose(end, prior * float(b[:-2]) / float(a[:-2]), abs_tol=1e-9),
-                        "edited endpoint differs")
+            _verify_linear_endpoint(old, new, i, float(a[:-2]), float(b[:-2]), doc)
         else:
             require(all(math.isclose(x[i], y[i], abs_tol=1e-9) for x, y in
                         zip(old["endpoints_m"], new["endpoints_m"])), "other coordinates changed")
@@ -786,7 +806,7 @@ def edit(context, data, *, before_first_write=None, before_variable_mutation=Non
                     connections = _guide_proof(context.app, doc, before, data, scale)
                 elif "parameter_range" not in data:
                     bindings(context.app, doc, before, set(), data["sketch"])
-                _set_curve(doc, data, before, guard, result)
+                _set_curve(doc, data, before, guard, result, app=context.app)
             elif not rollback:
                 raise ValueError("unsupported edit")
             if op == contract.VARIABLES and before_variable_mutation is not None:
@@ -823,7 +843,7 @@ def edit(context, data, *, before_first_write=None, before_variable_mutation=Non
                     _verify(frame["equations"], change)
                 _enabled(read(doc, "GetEquationMgr"))
                 changed = _verify_derived(frame["equations"], derived)
-                _verify_direct_links(before, frame, data["changes"], changed)
+                _verify_direct_links(before, frame, data["changes"], changed, doc=doc)
                 if variable_plan:
                     _verify_ring_variable(context.app, doc, before, frame, variable_plan, connections, baseline)
                 else:
@@ -838,7 +858,7 @@ def edit(context, data, *, before_first_write=None, before_variable_mutation=Non
                 guard(frame["update_stamp"])
                 require(state(doc)[2] is True, "expected modified part after equation edit")
             elif op == contract.CURVE:
-                _verify_curve(before, frame, data)
+                _verify_curve(before, frame, data, doc=doc)
                 if ring_variable:
                     require(_ring_proof(context.app, doc, frame, data, ring_variable, edited=True) == connections,
                             "ring guide binding changed")
@@ -874,12 +894,12 @@ def edit(context, data, *, before_first_write=None, before_variable_mutation=Non
         if rollback:
             guard(restored["update_stamp"])
             if temporary_edit and op == contract.CURVE and not targets[0]["rolled_back"]:
-                _verify_curve(original, restored, data)
+                _verify_curve(original, restored, data, doc=doc)
             if temporary_edit and op == contract.VARIABLES:
                 for change in data["changes"]:
                     _verify(restored["equations"], change)
                 _verify_derived(restored["equations"], derived)
-                _verify_direct_links(original, restored, data["changes"], changed)
+                _verify_direct_links(original, restored, data["changes"], changed, doc=doc)
         result["ok"] = True
     except Exception as exc:
         result["error"] = {"type": type(exc).__name__, "message": str(exc)}
