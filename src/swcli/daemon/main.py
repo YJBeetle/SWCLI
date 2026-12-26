@@ -147,6 +147,20 @@ def is_local_daemon_unreachable_error(exc: BaseException) -> bool:
     )
 
 
+def _listener_refused(exc: BaseException) -> bool:
+    # A timeout or reset can also occur after shutdown has been submitted.
+    return isinstance(exc, ConnectionRefusedError) and getattr(exc, "_swcli_transport_phase", None) == "connect"
+
+
+def _shutdown_error(exc: BaseException) -> Dict[str, Any]:
+    result = _failure(type(exc).__name__, str(exc))
+    phase = getattr(exc, "_swcli_transport_phase", None)
+    if phase:
+        result["error"]["transport_phase"] = phase
+    result["outcome_unknown"] = phase not in ("connect", "configuration", "tls", "authenticate")
+    return result
+
+
 def _failure(code: str, message: str, **details: Any) -> Dict[str, Any]:
     error: Dict[str, Any] = {"code": code, "message": message}
     error.update(details)
@@ -299,6 +313,24 @@ def _startup_preflight(
     return None
 
 
+def _attach_conflict(health, attach_existing):
+    if not attach_existing:
+        return None
+    host = health.get("host")
+    if not isinstance(host, dict):
+        host = {}
+    owned, shared = host.get("owned_by_daemon"), host.get("shared_interactive")
+    if owned is False and shared is True:
+        return None
+    pid = host.get("process_id")
+    return _failure(
+        "HostModeConflict",
+        f"--attach-existing requires a shared host. Current PID {pid}, "
+        f"owned_by_daemon={owned}, shared_interactive={shared}. Inspect daemon status before switching.",
+        process_id=pid, owned_by_daemon=owned, shared_interactive=shared,
+    )
+
+
 def start_daemon(
     *,
     endpoint: str = DEFAULT_ENDPOINT,
@@ -326,6 +358,9 @@ def start_daemon(
             health = response.get("result") or {}
             if not health.get("host_connected") or not health.get("worker_alive") or health.get("recovery_required"):
                 return _failure("HostNotReady", "Check the tray or explicitly restart the disconnected daemon", health=health)
+            conflict = _attach_conflict(health, attach_existing)
+            if conflict:
+                return conflict
             return {
                 "success": True,
                 "result": {
@@ -401,6 +436,9 @@ def start_daemon(
                 health = response.get("result") or {}
                 if not health.get("host_connected") or not health.get("worker_alive") or health.get("recovery_required"):
                     return _failure("HostNotReady", "Check the tray or explicitly restart the disconnected daemon", health=health)
+                conflict = _attach_conflict(health, attach_existing)
+                if conflict:
+                    return conflict
                 return {
                     "success": True,
                     "result": {
@@ -464,6 +502,12 @@ def restart_daemon(
     if failure is not None:
         return failure
 
+    from ..daemon_manager import _windows_starter
+    try:
+        start = _windows_starter()
+    except Exception as exc:
+        return _failure(type(exc).__name__, str(exc))
+
     try:
         stopped = call_daemon(
             "daemon.shutdown",
@@ -472,8 +516,8 @@ def restart_daemon(
             connect_timeout_seconds=1.0,
         )
     except Exception as exc:
-        if not (is_local_endpoint(endpoint) and is_local_daemon_unreachable_error(exc)):
-            return _failure(type(exc).__name__, str(exc))
+        if not _listener_refused(exc):
+            return _shutdown_error(exc)
     else:
         if not stopped.get("success"):
             error = stopped.get("error") or {}
@@ -492,9 +536,12 @@ def restart_daemon(
                     connect_timeout_seconds=0.25,
                 )
             except Exception as exc:
-                if is_local_daemon_unreachable_error(exc):
+                if _listener_refused(exc):
                     break
-                return _failure(type(exc).__name__, str(exc))
+                # A closing server may reset the read-only health probe.
+                # Keep polling for refusal without resubmitting shutdown.
+                if not isinstance(exc, (ConnectionResetError, TimeoutError)):
+                    return _failure(type(exc).__name__, str(exc))
             time.sleep(0.1)
         else:
             return _failure(
@@ -502,7 +549,7 @@ def restart_daemon(
                 "daemon endpoint remained reachable after shutdown",
             )
 
-    return start_daemon(
+    return start(
         endpoint=endpoint,
         visible=visible,
         startup_timeout_seconds=startup_timeout_seconds,
@@ -701,12 +748,14 @@ def run(args: argparse.Namespace, *, desktop=False) -> int:
             if (
                 command == "stop"
                 and is_local_endpoint(endpoint)
-                and is_local_daemon_unreachable_error(exc)
+                and _listener_refused(exc)
             ):
                 response = {
                     "success": True,
                     "result": {"stopping": False, "already_stopped": True},
                 }
+            elif command == "stop":
+                response = _shutdown_error(exc)
             else:
                 details = {}
                 if getattr(exc, "_swcli_transport_phase", None) == "connect":

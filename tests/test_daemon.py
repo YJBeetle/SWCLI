@@ -1090,7 +1090,8 @@ class DaemonProtocolTests(unittest.TestCase):
     def test_background_start_forwards_explicit_attach(self, call_daemon, popen):
         call_daemon.side_effect = [
             ConnectionRefusedError("offline"),
-            {"success": True, "result": {"worker_alive": True, "host_connected": True}},
+            {"success": True, "result": {"worker_alive": True, "host_connected": True,
+                                         "host": {"process_id": 42, "owned_by_daemon": False, "shared_interactive": True}}},
         ]
         process = popen.return_value
         process.poll.return_value = None
@@ -1128,12 +1129,19 @@ class DaemonProtocolTests(unittest.TestCase):
         self.assertTrue(result["result"]["started"])
         popen.assert_called_once()
 
-    def test_local_connection_reset_means_daemon_finished_stopping(self):
+    def test_local_connection_reset_is_a_startup_probe_error(self):
         error = ConnectionResetError("endpoint closed during shutdown")
         error.winerror = 10054
 
         self.assertTrue(is_local_daemon_unreachable_error(error))
 
+    @staticmethod
+    def _listener_refused():
+        error = ConnectionRefusedError("offline")
+        error._swcli_transport_phase = "connect"
+        return error
+
+    @mock.patch("swcli.windows_client_startup.in_client_job", lambda: False)
     @mock.patch("swcli.daemon.main.sys.platform", "win32")
     @mock.patch("swcli.daemon.main.start_daemon")
     @mock.patch("swcli.daemon.main.call_daemon")
@@ -1142,7 +1150,7 @@ class DaemonProtocolTests(unittest.TestCase):
     ):
         call_daemon.side_effect = [
             {"success": True, "result": {"stopping": True}},
-            ConnectionRefusedError("offline"),
+            self._listener_refused(),
         ]
         start.return_value = {"success": True, "result": {"started": True}}
 
@@ -1162,17 +1170,16 @@ class DaemonProtocolTests(unittest.TestCase):
             attach_existing=True,
         )
 
+    @mock.patch("swcli.windows_client_startup.in_client_job", lambda: False)
     @mock.patch("swcli.daemon.main.sys.platform", "win32")
     @mock.patch("swcli.daemon.main.start_daemon")
-    @mock.patch(
-        "swcli.daemon.main.call_daemon",
-        side_effect=ConnectionRefusedError("offline"),
-    )
+    @mock.patch("swcli.daemon.main.call_daemon")
     def test_restart_starts_when_local_daemon_is_already_stopped(
         self, call_daemon, start
     ):
         start.return_value = {"success": True, "result": {"started": True}}
 
+        call_daemon.side_effect = self._listener_refused()
         result = restart_daemon(endpoint="127.0.0.1:18495")
 
         self.assertTrue(result["success"])
