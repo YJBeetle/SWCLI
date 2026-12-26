@@ -23,7 +23,7 @@ CLI 使用 `swcli document edit-loft --document "$doc" --lease "$lease" --if-upd
 | `replace-profiles` | 对已有显式目标，按 `replacement` 原位替换截面列表，保持数量。 |
 | `replace-guides` | 同一条件下替换引导线列表。 |
 | `repair-explicit` | 从关闭范围 `disabled`、显式空范围 `empty` 或单实体自动范围 `automatic` 设为调用者指定的唯一目标。 |
-| `repair-auto` | 只允许原生实体恰好一个，且当前范围非自动。 |
+| `repair-auto` | 只允许原生实体恰好一个，且当前范围非自动。[单实体实测](#单实体自动选择对照)在提交后仍读到显式范围，操作返回失败，内存可能已改变。不要自动重试或直接保存。 |
 
 单配置、无活动草图或选区，树末端只接受一条由名称和索引指定的 `BlendCut`。支持 2–8 个单闭合直线多边形或完整圆截面、1–8 条独立单段三维方程引导线。替代草图须位于切除之前且未被消费。每条引导线须在各截面平面有唯一的原生交点，与曲线求值、截面边界和顺序一致，允许端点超出截面。多实体沿用完整引用快照的数量和拓扑限制。暂不支持重排同一组来源、开放轮廓、混合弧段、一次修改多种属性、多个目标、从另一非空显式目标改绑或自动扩大范围。
 
@@ -124,7 +124,7 @@ CLI 使用 `swcli document edit-loft --document "$doc" --lease "$lease" --if-upd
 | 提交并强制重建后重取定义 | true | false | −1 | 1 |
 | 新进程只读重开 | true | false | −1 | 1 |
 
-该次写入依次设置 FeatureScope、AutoSelect、FeatureScopeBodies，验证了从关闭范围到显式指定一个实体。原本健康的切除仍然健康，目标体积未变。**没有复现失效的显式空范围或错误 71**。[历史案例](parametric-diagnostics.md#特征错误采集顺序)在修改前已是 FeatureScope=true、AutoSelect=false，访问前后计数为 −1 和 0，在单原生实体上改为自动选择后重建恢复，未重读提交后的计数。此次结果无法推断历史案例的修复后计数、失效原因或复现条件。`empty` 起点和 `repair-auto` 仍待原生实测。前述两次失败的原始结论保持不变。
+该次写入依次设置 FeatureScope、AutoSelect、FeatureScopeBodies，验证了从关闭范围到显式指定一个实体。原本健康的切除仍然健康，目标体积未变。**没有复现失效的显式空范围或错误 71**。[历史案例](parametric-diagnostics.md#特征错误采集顺序)在修改前已是 FeatureScope=true、AutoSelect=false，访问前后计数为 −1 和 0，在单原生实体上改为自动选择后重建恢复，未重读提交后的计数。此次结果无法推断历史案例的修复后计数、失效原因或复现条件。`empty` 起点仍待原生实测。另见[单实体自动选择对照](#单实体自动选择对照)中提交后的拒绝结果。前述两次失败的原始结论保持不变。
 
 ### 原始证据索引
 

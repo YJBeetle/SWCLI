@@ -7,12 +7,12 @@
 从 `f4c1577c` 继续推进的[21 项场景](verification/modeling-progress.md)分为近期建模 6 项、现有能力扩展 8 项、装配与几何分析 7 项。表中逐项区分 Windows 33.5.0 公开 SDK 实测、直接 COM 制样、离线回放和失败后的补充证据。可安装版本的能力以实际运行的守护进程为准。
 
 - [六步计划](verification/profile-extrusion.md#计划内独立只读重开)可以串起改参、重选、拉伸、保存和独立读回。另用同一料块验证[选区增料与切除](verification/profile-extrusion.md#已有实体增料与切除)。[已有草图](verification/constraints-130.md)验证了重合、对称、穿透、相切的增删和重加，水平与垂直改距分两件验证。
-- [活动零件的隔离试改](verification/live-experiments.md)通过未保存件、直径 16 → 20 mm 和双配置的应用、显式保存与独立读回。双配置只验证 `ExperimentControl`。已保留旧的临时目录占用和测量逐位比较失败。
+- [活动零件的隔离试改](verification/live-experiments.md)通过未保存件、直径 16 → 20 mm 和双配置的应用、显式保存与独立读回。双配置只验证 `ExperimentControl`。[预览超时后找回原件](verification/live-experiments.md#超时后找回未保存原件)已在原进程核对未保存零件和更新戳。保留旧的临时目录占用和测量逐位比较失败。
 - [三维曲线](verification/equation-curve-130.md)验证了双引导线中只改一条。[引导放样创建](verification/guided-loft.md)和[原位编辑](verification/loft-edit-130.md)覆盖三矩形截面、双引导和显式单目标。单实体请求自动选择后实际读回为显式单目标，按提交后不一致拒绝，未保存。尚未用自建件复现失效的显式空范围或历史错误 71。
-- [配合驱动](verification/mechanism-130.md)通过四个位置和末态重开。[干涉面追溯](verification/tracefaces.md)与[接触区间](verification/contact-intervals.md)分别核对原生采样和离线回放。有限样本不能证明全程无干涉。
+- [配合驱动](verification/mechanism-130.md)通过四个位置和末态重开。[增加重建前的目标复核后](verification/mechanism-130.md#配合写入后重建前的目标复核)，反向同心创建和距离配合改距都已用新件验证。[干涉面追溯](verification/tracefaces.md)与[接触区间](verification/contact-intervals.md)分别核对原生采样和离线回放。有限样本不能证明全程无干涉。
 - [水平关联尺寸](verification/drawing-dimension-130.md)和[空白图页重排](verification/drawing-sheet-reorder-159.md)取得业务回执，但关闭文档后 CAD 退出 1。只读原图对照也复现，原因未明。两组整轮保留失败。原标注跟随视图由私有观察验证，未开放既有标注移动。
 
-普通 CI #1371 的 SDK 类型错误已在 `fa488895` 修正。#1378–1380 的 MCP 测试仍使用缺少尺寸读值的模拟回执，`7eacd1ea` 已更正模拟回执并补充拒绝测试，[普通 CI #1381](https://github.com/YJBeetle/SWCLI/actions/runs/51988211957) 已通过。`9a3cdb17` 的本地隔离安装共运行 7,266 项便携测试，39 项跳过，其余通过。合并后的完整回归另记。
+普通 CI #1371 的 SDK 类型错误已在 `fa488895` 修正。#1378–1380 的 MCP 测试仍使用缺少尺寸读值的模拟回执，`7eacd1ea` 已更正模拟回执并补充拒绝测试，[普通 CI #1381](https://github.com/YJBeetle/SWCLI/actions/runs/51988211957) 已通过。`9a3cdb17` 的本地隔离安装共运行 7,266 项便携测试，39 项跳过，其余通过。[普通 CI #1382](https://github.com/YJBeetle/SWCLI/actions/runs/51990352877) 已在 `d44d3199` 通过。`4a138345` 的 330 项定向测试通过，覆盖后续的配合、干涉坐标、隔离试改超时和 MCP 等改动。合并后的完整回归另记。
 
 ## 多截面放样 · 开发版 SDK
 

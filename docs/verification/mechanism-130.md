@@ -55,3 +55,26 @@ Windows 中文版 SOLIDWORKS 2025 SP5（33.5.0），开发提交 `5ed2550cded979
 | 源零件 | `77c6df9d01109d549e55809923dba3e708a953bfe7564cf7a1c591c38d2e6c74` |
 
 仅最终姿态做了跨进程复核。单次编辑回执中的 `native_acceptance_proven`、`dof_verified`、`persistence_verified` 仍为假。此专项未测剩余自由度、连续干涉、跨进程原引用身份、CLI 或 MCP 实机写入。
+
+## 配合写入后重建前的目标复核
+
+`CreateMate` 或距离配合的 `ModifyDefinition` 返回成功后，宿主在调用 `EditRebuild3` 前再次检查活动装配身份、路径、配置、可写及编辑状态和租约。原生写入本身可能改变更新戳、修改标志和重建需求。若目标发生切换或租约失效，立即停止并保留可能已修改的标志，不激活其他文档、不重建、不保存。切换和租约失效由 `tests/test_assembly_mechanism.py` 在写入后模拟。
+
+在 SOLIDWORKS 33.5.0 上用提交 `b5eda323f4c2f3c2b92ebe01ce948e21107253a9` 复核正常路径。wheel SHA-256 为 `a9dd92f77062796fb466e37be39bf0476fcf60332949feb39a84f799a8cb10a6`，428 个产品文件与源码一致。两组都从新样件开始，使用公开 SDK 显式保存，随后在独立进程中只读重开。
+
+| 实测项目 | 写端 PID → 读端 PID | 独立读回 |
+| --- | --- | --- |
+| [反向同心](concentric-alignment.md) | 1908 → 10824 | 核对原引用清单、两实例圆柱面、配合方向和姿态 |
+| 同心导向下改距 | 5688 → 10492 | 写端依次核对 13.25、21.625、16.75、13.25 mm。读端复核末态的配合和姿态 |
+
+四阶段的 CAD、工作进程和任务均自然退出 0，无强制退出。四份归档 CRC 均通过。下列摘要为 SHA-256。
+
+| 对象 | 摘要 |
+| --- | --- |
+| 反向同心写端 `concentricw1981` | `bcfe23e29585428fa14b472c2b4d838449b56ba91733165ddc59e1eccc7d4199` |
+| 反向同心读端 `concentricr1982` | `c1cdb1edabf4e3f404cdd1613ff4e858f22a759635eac6a8ef06cf697619a827` |
+| 反向同心原引用清单 | `60a2a9afd8a4cff651c576f5319331190d9f8e6dd55ce066d5712807604afa43` |
+| 距离配合写端 `mechanismw1981` | `fcbf40b272da6ae4ca7152090a3533064508b0c504c121ac20c1274edf2a4b7f` |
+| 距离配合读端 `mechanismr1982` | `11c3aa5ee68bc9d1fdcf4da5f63ed3f069145f6c6baa821d2331a2bea6566577` |
+| 距离配合最终装配 | `2c23b8abd4a48708befb90580152ac9ef02d181c1791ac0d8dacddd758a3f60d` |
+| 距离配合源零件 | `da546c24fb52065cf14664386974d121f370373e632cd7e8642b2708860dee3e` |
