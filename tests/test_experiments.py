@@ -1117,6 +1117,43 @@ class ExperimentTests(unittest.TestCase):
         self.assertIn("close failed", result["cleanup_errors"])
         self.assert_unconfirmed_snapshot(result, "close failed")
 
+    def test_rejected_snapshot_reports_only_fixed_labels_before_edit(self):
+        def rows(doc):
+            expression = '"private-variable" = 9' if doc is self.doc else '"private-variable"= 9'
+            return [dict(expression=expression, value=9)]
+
+        def inspect(**kwargs):
+            reply = diagnostic(**kwargs)
+            doc = kwargs["document"]
+            reply["parametric"]["equations"] = rows(doc)
+            curve = dict(xyz=["private-formula"], length_m=1.0 if doc is self.doc else 1.0000000000000002)
+            reply["parametric"]["features"][0].update(name=doc.GetPathName, equation_curves=[curve])
+            return reply
+
+        self.patch("_standalone", side_effect=lambda app, doc, path: rows(doc))
+        self.patch("diagnose_active_windows_document", side_effect=inspect)
+        self.drift_on_open(lambda copy: setattr(copy.GetConfigurationByName("Control"), "GetID", 7))
+        edit = self.patch("edit")
+        result = self.preview(VARIABLES)
+        self.assertEqual(result["error"], dict(type="ValueError", message=(
+            "snapshot differs from live configuration, equations or tree "
+            "(configurations.ids, equations[0].expression.spaces, features[0].name, "
+            "features[0].equation_curves[0].length_m)")))
+        self.assertTrue(result["save_attempted"] and result["discarded"] and result["source_unchanged"])
+        self.assertFalse(result["ok"] or result["copy_attempted"] or result["cleanup_errors"])
+        self.assertNotIn("preview_id", result)
+        edit.assert_not_called()
+        self.compare.assert_not_called()
+        validate_operation_result(contract.PREVIEW, result)
+
+    def test_snapshot_differences_are_bounded_and_exclude_unknown_keys(self):
+        frame = dict(configurations={}, equations=[], features=[])
+        self.assertEqual(host._frame_difference(frame, dict(frame, private="secret")), "other")
+        rows = [dict(expression="secret-A")] * 10
+        changed = [dict(expression="secret-B")] * 10
+        result = host._frame_difference(dict(frame, equations=rows), dict(frame, equations=changed))
+        self.assertEqual(result.split(", "), [f"equations[{i}].expression" for i in range(8)])
+
     def test_variable_plan_uses_existing_edit_for_both_phases(self):
         def edit(ctx, data, *, before_first_write, before_variable_mutation):
             before_first_write()

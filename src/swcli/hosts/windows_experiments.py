@@ -154,6 +154,46 @@ def _frame(app, doc, plan, path, reference=b"", *, after=False, activation_check
     return proof
 
 
+def _frame_difference(live, snapshot):
+    """Describe rejected observations using fixed labels only, never host data."""
+    labels = []
+    missing = object()
+
+    def rows(prefix, before, after, fields):
+        if len(before) != len(after):
+            labels.append(prefix + ".count")
+        for index, (left, right) in enumerate(zip(before, after)):
+            if len(labels) >= 8:
+                return
+            if left == right:
+                continue
+            for field in fields:
+                a, b = left.get(field, missing), right.get(field, missing)
+                if a == b:
+                    continue
+                label = f"{prefix}[{index}].{field}"
+                if field == "equation_curves" and isinstance(a, list) and isinstance(b, list):
+                    rows(label, a, b, ("segment_id", "xyz", "parameter_range", "angle_range",
+                                      "rotation_and_offsets", "locked", "endpoints_m",
+                                      "domain_quartiles_m", "length_m"))
+                else:
+                    if (field == "expression" and isinstance(a, str) and isinstance(b, str)
+                            and a.replace(" ", "") == b.replace(" ", "")):
+                        label += ".spaces"
+                    labels.append(label)
+
+    if live["configurations"] != snapshot["configurations"]:
+        labels.append("configurations.ids")
+    rows("equations", live["equations"], snapshot["equations"],
+         ("index", "expression", "value", "global_variable", "configuration_option"))
+    rows("features", live["features"], snapshot["features"],
+         ("index", "name", "kind", "rolled_back", "suppressed", "equation_curves"))
+    for key in ("target_id", "suppression", "values_mm"):
+        if live.get(key, missing) != snapshot.get(key, missing):
+            labels.append(key)
+    return ", ".join(labels[:8]) or "other"
+
+
 def _source(ctx, plan, reference, *, after=False):
     doc = ctx.entry.document
     state = _bound(ctx, plan, 1, after=after)
@@ -421,8 +461,10 @@ def preview(ctx, data):
             if baseline["disk"]:
                 capture(Path(baseline["path"]), expected=baseline["disk"], stage="source before trial")
             capture(path, expected=snapshot, stage="snapshot before trial")
-            require(_frame(app, copy, plan, path, reference, activation_check=independent) == baseline["frame"],
-                    "snapshot differs from live configuration, equations or tree")
+            observed = _frame(app, copy, plan, path, reference, activation_check=independent)
+            if observed != baseline["frame"]:
+                detail = _frame_difference(baseline["frame"], observed)
+                raise ValueError(f"snapshot differs from live configuration, equations or tree ({detail})")
             if independent:
                 require(read(app, "RevisionNumber") == ACTIVATION_REVISION
                         and _frame(app, source, plan, Path(baseline["path"]) if baseline["disk"] else None,
