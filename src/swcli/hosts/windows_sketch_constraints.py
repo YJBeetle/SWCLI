@@ -5,6 +5,7 @@ from ..sketch_constraints import CODES, OP, TOL, point, require, validate_input,
 from .native_trace import native_call
 from .windows import _com_value as read, _dispatch, _error
 from .windows_circle_positions import _length
+from .windows_constraint_selection import bind_inputs, verify_selected
 from .windows_dimension_pitch import _quiet_input
 from .windows_dimensions import _annotation_location, _configuration, _integer, _same_dimension, _variant
 from .windows_document_detailing import _native_windows
@@ -245,7 +246,7 @@ def _verify_change(before, after, key, mode):
     require(after == expected, "non-target relation or dimension changed")
 
 
-def _release_owned(app, doc, profiles, selected, driver, config, check, result):
+def _release_owned(app, doc, profiles, selected, driver, config, check, result, *, refs=None):
     """Inspect both views before any deselection. Never sweep the global selection."""
     manager = read(doc, "SelectionManager")
     count, unmarked = [strict_int(manager.GetSelectedObjectCount2(m), "selection count") for m in (-1, 0)]
@@ -282,7 +283,10 @@ def _release_owned(app, doc, profiles, selected, driver, config, check, result):
                     require(key in selected and typ == (11 if key[1] == 2 else 24 if key[0] else 10),
                             "foreign selected element")
                     original = selected[key]
-                    require(_both(app, obj, original), "selected element identity changed")
+                    try:
+                        verify_selected(app, doc, profiles[key[0]], key, obj, original, refs)
+                    except Exception as exc:
+                        raise ValueError(f"selected element {i} type={typ} mark-view={mark}: {exc}") from exc
                     views.append(key)
             require(views[0] == views[1] and views[0] not in identities, "ambiguous selection")
             identities.append(views[0])
@@ -306,6 +310,7 @@ def _edit(app, doc, profiles, roles, values, check, before, target, config, resu
     rm = read(owner.sketch, "RelationManager")
     entered = False
     selected = {}
+    verified_refs = None
     driver = None
 
     def verify_selection():
@@ -376,19 +381,23 @@ def _edit(app, doc, profiles, roles, values, check, before, target, config, resu
             array = _variant("dispatch-array", tuple(handles))
             selected.update((_entity(profiles, h, 2 if role[1] != "segment" else 3+role[0][0]), h)
                             for h, (_, role) in zip(handles, roles))
+            refs = None
+            if values["relation"] in ("coincident", "symmetric", "tangent") and owner.segment_refs:
+                refs = bind_inputs(app, doc, owner, selected)
             check_pending()
             empty(selection)
             result["attempted"] = True
             relation = native_call(OP, "AddRelation", lambda: rm.AddRelation(array, key[0]))
             require(relation is not None and _signature(profiles, relation, doc, config, False)[0] == key,
                     "wrong native relation returned")
+            verified_refs = refs
     finally:
         try:
             require(_both(app, read(app, "ActiveDoc"), doc), "active document changed")
             active = read(manager, "ActiveSketch")
             if active is not None:
                 require(entered and _both(app, active, owner.sketch), "foreign active edit")
-                _release_owned(app, doc, profiles, selected, driver, config, check, result)
+                _release_owned(app, doc, profiles, selected, driver, config, check, result, refs=verified_refs)
                 empty(selection)
                 native_call(OP, "ExitSketch", lambda: manager.InsertSketch(True))
             elif not entered and selection.GetSelectedObjectCount2(-1):
