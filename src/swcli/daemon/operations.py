@@ -1722,6 +1722,8 @@ def _motion_scan(context, values, operation, scanner):
         for key in ("peer_component", "selected_pair_only", "snapshot_pose", "instance_configurations", "instance_body_info"):
             if key in values:
                 separate[key] = values[key]
+        if values.get("trace_interference_faces"):
+            separate["trace_interference_faces"] = True
         if values.get("interference_faces"):
             separate["interference_faces"] = True
         if values.get("interference_details"):

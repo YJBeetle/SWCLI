@@ -9042,6 +9042,7 @@ class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=
     peer_component: str
     selected_pair_only: Literal[True]
     snapshot_pose: Literal[True]
+    trace_interference_faces: bool
     interference_faces: bool
     interference_details: bool
     moving_translation_schedule_mm: List[List[float]]
@@ -9066,10 +9067,42 @@ class AssemblyScanSolidsResultSamplesItemInterferencePiecesItem(TypedDict):
     centroid_mm: List[float]
 
 
-class AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItem(TypedDict):
+class AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItemSourceTraceError(TypedDict):
+    type: str
+    message: str
+
+
+class _AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItemSourceTraceRequired(TypedDict):
+    component: str
+    configuration: str
+    source_configuration: str
+    component_reference_sha256: str
+    source_update_stamp: int
+    status: Literal['source_witness', 'untraceable', 'unknown']
+    reason: Literal['unique_point_and_area', 'inactive_configuration', 'assembly_modified_body', 'off_surface', 'ambiguous', 'area_mismatch', 'no_owner', 'projection_limit', 'projection', 'source_face', 'source_feature']
+
+
+class AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItemSourceTrace(_AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItemSourceTraceRequired, total=False):
+    face_index: int
+    face_reference_sha256: str
+    feature_reference_sha256: str
+    feature_name: str
+    feature_type: str
+    underlying_type: str
+    source_point_mm: List[float]
+    distance_mm: float
+    source_area_mm2: float
+    error: AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItemSourceTraceError
+
+
+class _AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItemRequired(TypedDict):
     area_mm2: float
     assembly_point_mm: List[float]
     part_point_mm: List[float]
+
+
+class AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItem(_AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItemRequired, total=False):
+    source_trace: AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItemSourceTrace
 
 
 class _AssemblyScanSolidsResultSamplesItemInterferenceRequired(TypedDict):
@@ -9094,11 +9127,6 @@ class AssemblyScanSolidsResultSamplesItem(_AssemblyScanSolidsResultSamplesItemRe
     interference: AssemblyScanSolidsResultSamplesItemInterference
 
 
-class AssemblyScanSolidsResultDistanceObservationsItemError(TypedDict):
-    type: str
-    message: str
-
-
 class _AssemblyScanSolidsResultDistanceObservationsItemRequired(TypedDict):
     angle_deg: float
     state: Literal['overlap', 'unknown', 'zero_witness', 'positive_witness']
@@ -9109,7 +9137,7 @@ class _AssemblyScanSolidsResultDistanceObservationsItemRequired(TypedDict):
 class AssemblyScanSolidsResultDistanceObservationsItem(_AssemblyScanSolidsResultDistanceObservationsItemRequired, total=False):
     sample_index: int
     stage: Literal['ClosestDistance', 'fixed', 'moving']
-    error: AssemblyScanSolidsResultDistanceObservationsItemError
+    error: AssemblyScanSolidsResultSamplesItemInterferenceFixedFacesItemSourceTraceError
 
 
 class _AssemblyScanSolidsResultRequired(TypedDict):
@@ -9138,6 +9166,7 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     peer_component: str
     selected_pair_only: Literal[True]
     snapshot_pose: Literal[True]
+    trace_interference_faces: bool
     interference_faces: bool
     interference_details: bool
     moving_translation_schedule_mm: List[List[float]]

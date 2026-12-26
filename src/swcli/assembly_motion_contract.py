@@ -6,6 +6,7 @@ from .assembly_pose_profiles import rigid
 from .assembly_motion import _collect, validate_grid
 from .cylinder_gap import check_gap, TOL_MM
 from .entity_contracts import _object
+from .interference_trace import TRACE, validate_trace
 from .gear_motion import LocalGear, gear_motion, gear_ratio
 from .sample_comparison import DOC, _array
 
@@ -72,6 +73,7 @@ SOLID_OPTIONS = {"instance_body_info": _array({"type": "integer", "enum": [0, 1]
                  "instance_configurations": _array(NAME, 2, 2),
                  "peer_component": NAME, "selected_pair_only": {"type": "boolean", "const": True},
                  "snapshot_pose": {"type": "boolean", "const": True},
+                 "trace_interference_faces": {"type": "boolean"},
                  "interference_faces": {"type": "boolean"},
                  "interference_details": {"type": "boolean"},
                  TRANSLATIONS: _array(MOTION["pivot_mm"], 1, 361),
@@ -82,6 +84,8 @@ SOLID_MODES = [{"if": {"required": ["instance_body_info"]}, "then": {"required":
                {"if": {"required": ["instance_configurations"]}, "then": {"required": ["snapshot_pose"]}},
                {"not": {"required": ["selected_pair_only", "peer_component"]}},
                {"if": {"required": ["snapshot_pose"]}, "then": {"required": ["selected_pair_only"]}},
+               {"if": {"required": ["trace_interference_faces"], "properties": {"trace_interference_faces": {"const": True}}},
+                "then": {"required": ["interference_faces"], "properties": {"interference_faces": {"const": True}}}},
                {"if": {"required": ["interference_faces"], "properties": {"interference_faces": {"const": True}}},
                 "then": {"required": ["interference_details"], "properties": {"interference_details": {"const": True}}}},
                {"oneOf": [
@@ -119,6 +123,7 @@ FACE_OBSERVATION = _object({
     "assembly_point_mm": _array({"type": "number"}, 3, 3),
     "part_point_mm": _array({"type": "number"}, 3, 3),
 })
+FACE_OBSERVATION["properties"]["source_trace"] = TRACE
 for side in ("fixed", "moving"):
     INTERFERENCE["properties"][side + "_faces"] = _array(FACE_OBSERVATION, 0, 128)
 SOLID_SAMPLE = {**SAMPLE, "properties": {**SAMPLE["properties"], "sample_index": INDEX,
@@ -240,6 +245,8 @@ def validate_request(params, document_id, stamp):
     if "snapshot_pose" in params and (
             params["snapshot_pose"] is not True or params.get("selected_pair_only") is not True):
         raise ValueError("snapshot_pose requires both snapshot_pose and selected_pair_only to be true")
+    if params.get("trace_interference_faces") and not params.get("interference_faces"):
+        raise ValueError("source traces require interference faces")
     if params.get("interference_faces") and not params.get("interference_details"):
         raise ValueError("face observations require interference details")
     if TRANSLATIONS in params and ({"moving_translation_mm", "adaptive_depth", *GEARS} & params.keys()
@@ -296,7 +303,7 @@ def _validate_distances(result):
             raise ValueError("inconsistent distance witness")
 
 
-def _validate_interference(row, requested, observe_faces):
+def _validate_interference(row, requested, observe_faces, result):
     if ("interference" in row) != requested:
         raise ValueError("missing or unexpected interference details")
     if not requested:
@@ -310,6 +317,7 @@ def _validate_interference(row, requested, observe_faces):
             if len(detail[key]) != detail[side + "_face_count"]:
                 raise ValueError("inconsistent interfering face count")
             for face in detail[key]:
+                validate_trace(result, 0 if side == "fixed" else 1, face)
                 if not all(math.isfinite(x) for x in (face["area_mm2"], *face["assembly_point_mm"], *face["part_point_mm"])):
                     raise ValueError("invalid face observation")
     pieces = detail["pieces"]
@@ -392,7 +400,7 @@ def validate_result(result):
         if (not math.isfinite(volume) or (volume > limit and not (solids and math.isclose(volume, limit, rel_tol=1e-9)))
                 or bool(row["piece_count"]) != (volume > 0)):
             raise ValueError("inconsistent solid intersection")
-        _validate_interference(row, result.get("interference_details", False), result.get("interference_faces", False))
+        _validate_interference(row, result.get("interference_details", False), result.get("interference_faces", False), result)
         if result.get("interference_faces"):
             detail = row["interference"]
             face_count += detail["fixed_face_count"] + detail["moving_face_count"]

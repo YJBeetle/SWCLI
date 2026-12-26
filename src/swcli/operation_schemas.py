@@ -1744,7 +1744,9 @@ OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
                 "includes native face counts and each intersection volume (mm3) and assembly centroid (mm) per sample. "
                 "Add interference_faces for temporary face areas (mm2) and a point in assembly and part mm "
                 "per returned face (up to 128 per side per sample, "
-                f"{motion_contract.MAX_FACE_OBSERVATIONS} total). These are not source IDs or contact points.",
+                f"{motion_contract.MAX_FACE_OBSERVATIONS} total). These are not source IDs or contact points. "
+                "trace_interference_faces requires both options and adds a source witness with the first native "
+                "owning feature or an explicit unknown/untraceable outcome (65536 face projections per scan).",
 )
 from . import volume_diff
 OPERATION_CATALOG[volume_diff.OP] = _operation(

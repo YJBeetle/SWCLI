@@ -344,7 +344,24 @@ class MotionHostTests(TestCase):
             self.assertEqual([row["state"] for row in last.kwargs["observations"].values()],
                              ["zero_witness", "zero_witness"])
 
-    def solid_scan_at_limit(self, count, fault=None, *, snapshot=False, flags=None, user_faces=None, distance=False):
+    def test_trace_binds_original_source_faces_and_rechecks_topology(self):
+        def interfere(*args, interference, **kwargs):
+            interference[args[5]] = dict(fixed_face_count=1, moving_face_count=1,
+                                         fixed_faces=[{}], moving_faces=[{}])
+            return [1.]
+
+        for fault in (None, "replaced"):
+            with mock.patch.object(motion.SourceTrace, "observe", return_value={"status": "unknown"}) as trace:
+                error, bodies, _, sample = self.solid_scan_at_limit(17, fault, snapshot=True, trace=interfere)
+            self.assertEqual(error is None, fault is None)
+            self.assertEqual(trace.call_count, 4)
+            for call, role in zip(trace.call_args_list, (0, 1, 0, 1)):
+                self.assertEqual(call.args[0], role)
+                self.assertIs(call.args[2][0].body, bodies[2*role])
+            self.assertEqual(sample.call_count, 2)
+
+    def solid_scan_at_limit(self, count, fault=None, *, snapshot=False, flags=None, user_faces=None,
+                            distance=False, trace=None):
         with TemporaryDirectory() as folder:
             assembly = SimpleNamespace(state={"update_stamp": 7})
             face_comparisons = 0
@@ -462,7 +479,7 @@ class MotionHostTests(TestCase):
                  mock.patch.object(motion.pose.mates, "_require_idle_edit"), \
                  mock.patch.object(motion.pose, "_named_pair", return_value=self.pair), \
                  mock.patch.object(motion.pose, "_check_refs"), \
-                 mock.patch.object(motion, "_sample", side_effect=motion._sample if distance else None,
+                 mock.patch.object(motion, "_sample", side_effect=motion._sample if distance else trace,
                                    return_value=[]) as sample:
                 if fault in ("configuration_id", "configuration_names"):
                     def drift(*args, **kwargs):
@@ -475,7 +492,8 @@ class MotionHostTests(TestCase):
                     motion.scan_solids(app, assembly, documents[0], [0, 1], stamp=7, part_stamp=12,
                                        moving_part=documents[1], moving_stamp=13,
                                        selected_pair_only=snapshot, snapshot_pose=snapshot, instance_body_info=flags,
-                                       observe_distance=distance,
+                                       interference_details=bool(trace), interference_faces=bool(trace),
+                                       trace_interference_faces=bool(trace), observe_distance=distance,
                                        fixed_component="part-0", moving_component="part-1")
                 except (AssemblyTargetObservationError, references.PersistentReferenceTopologyChanged) as exc:
                     error = exc
