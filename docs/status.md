@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 隔离试改 · 开发中
+
+[预览与显式应用](verification/live-experiments.md)使用同一租约和一次性凭据。已在未保存的单实体零件上验证隐藏副本激活、试压缩、强制重建和来源保持，关闭后临时目录清理失败，未应用或保存原件。多配置对照件已另行制备，试改与应用待验。
+
 ## 多特征编辑与配合求解 · 开发中
 
 [多种子阵列](verification/radial-pattern.md)、[特征压缩、解除及删除](verification/feature-lifecycle.md)、[三维曲线与双引导线](verification/equation-curve-130.md)已取得 Windows 公开 SDK 保存和独立重开证据。单段曲线的首次写入脚本误读保存后字段，只对原保存件补证，保留原退出码。
@@ -10,7 +14,7 @@
 
 ## 已有草图编辑 · 开发中
 
-[单段编辑](verification/sketch-segment-edit.md)的公开 SDK 已完成 6 次修改、旧引用拒绝、保存与独立重开。两次普通重建同戳，在已核实局部变化及隔离条件后各补一次强制重建，未重复原操作。[关系和驱动尺寸](verification/constraints-130.md)的水平与垂直距离均已完成新增及独立只读重开，改距与几何关系另检。
+[单段编辑](verification/sketch-segment-edit.md)的公开 SDK 已完成 6 次修改、旧引用拒绝、保存与独立重开。两次普通重建同戳，在已核实局部变化及隔离条件后各补一次强制重建，未重复原操作。[关系和驱动尺寸](verification/constraints-130.md)已验证相切、水平与垂直距离新增，以及水平 7 → 8 mm 和垂直 3 → 4 mm 的改距和独立只读重开。重合、对称和穿透的点身份仍在核验。
 
 ## 水平关联尺寸 · 开发中
 
