@@ -67,6 +67,7 @@ class NativeTraceTests(unittest.TestCase):
         app.OpenDoc6.side_effect = opened
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "private assembly.sldasm"
+            description.update(path=str(path.resolve()), type=2)
             path.write_bytes(b"fixture")
             with mock.patch.object(windows_documents.sys, "platform", "win32"), \
                     mock.patch.dict("sys.modules", {"pythoncom": pythoncom, "win32com": win32com,

@@ -300,6 +300,21 @@ def _export_source_change_warnings(
     return warnings
 
 
+def _opened_path_matches(requested: Path, reported: str) -> bool:
+    if reported == str(requested):
+        return True
+    # Short names, mapped drives and hard links can identify the same file.
+    # Case folding alone is unsafe in a case-sensitive Windows directory.
+    actual = Path(reported)
+    if not actual.is_absolute():
+        return False
+    try:
+        expected = requested.stat()
+        return expected.st_ino != 0 and os.path.samestat(expected, actual.stat())
+    except (OSError, ValueError):
+        return False
+
+
 def open_windows_document_with_handle(
     path: str,
     *,
@@ -404,6 +419,15 @@ def open_windows_document_with_handle(
             result["error"] = {
                 "type": "OpenPreferenceRestoreFailed",
                 "message": "large assembly settings could not be restored",
+            }
+            return result, None
+        observed = result["document"]
+        if observed["type"] != document_type or not _opened_path_matches(document_path, observed["path"]):
+            # The object may be another user's already open document. Do not
+            # close it or return a handle for session registration.
+            result["error"] = {
+                "type": "OpenDocumentMismatch",
+                "message": "returned document path or type does not match the requested file",
             }
             return result, None
         result["ok"] = True
