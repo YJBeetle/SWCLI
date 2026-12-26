@@ -13,6 +13,7 @@ from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
 from . import windows_volume_diff as volume
 from . import windows_motion_peer
+from .windows_interference_trace import SourceTrace
 from .windows_motion_selection import SelectionGuard
 from . import windows_gear_gap
 from .native_trace import native_call
@@ -153,7 +154,7 @@ def scan_solids(app, document, part, angles_deg, **options):
 def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving_part, moving_stamp,
                    fixed_component, moving_component, driver, follower, transition_divisions=1,
                    observe_gap=False, follower_offset_mm=0., adaptive_depth=0, observe_distance=False,
-                   interference_details=False, interference_faces=False, peer_component=None, selected_pair_only=False,
+                   interference_details=False, interference_faces=False, trace_interference_faces=False, peer_component=None, selected_pair_only=False,
                    snapshot_pose=False, instance_configurations=None, instance_body_info=None):
     """Internal host entry. Driver is the moving component, follower the fixed one."""
     return _scan(app, document, part, angles_deg, cylinders=False, stamp=stamp, part_stamp=part_stamp,
@@ -161,7 +162,8 @@ def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving
                  moving_component=moving_component, transition_divisions=transition_divisions,
                  gears=(driver, follower), observe_gap=observe_gap, observe_distance=observe_distance, follower_offset_mm=follower_offset_mm,
                  adaptive_depth=adaptive_depth, interference_details=interference_details,
-                 interference_faces=interference_faces, peer_component=peer_component,
+                 interference_faces=interference_faces, trace_interference_faces=trace_interference_faces,
+                 peer_component=peer_component,
                  selected_pair_only=selected_pair_only, snapshot_pose=snapshot_pose, instance_configurations=instance_configurations,
                  instance_body_info=instance_body_info)
 
@@ -190,9 +192,11 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
           gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None,
           observe_distance=False, moving_translation_schedule_mm=None, interference_details=False,
-          interference_faces=False, peer_component=None, selected_pair_only=False,
+          interference_faces=False, trace_interference_faces=False, peer_component=None, selected_pair_only=False,
                    snapshot_pose=False, instance_configurations=None, instance_body_info=None):
     """Sample a named pair of copies without driving the mate solver."""
+    require(type(trace_interference_faces) is bool and (not trace_interference_faces or interference_faces),
+            "source traces require interference faces")
     require(type(interference_faces) is bool and (not interference_faces or interference_details),
             "face observations require interference details")
     require(type(interference_details) is bool and not (interference_details and cylinders),
@@ -317,6 +321,7 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
     pair, censuses, all_items, originals = instances()
     refs = pose._check_refs(app, document, all_items)
     sources = []
+    tracer = SourceTrace(app) if trace_interference_faces else None
     witness_bindings = {} if observe_gap or observe_distance else None
     try:
         if gears is not None:
@@ -363,6 +368,12 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
                 detail = interference[index if index is not None else angle]
                 face_count += detail["fixed_face_count"] + detail["moving_face_count"]
                 require(face_count <= MAX_FACE_OBSERVATIONS, "too many face observations, split the scan")
+                if tracer is not None:
+                    for role, side in enumerate(("fixed_faces", "moving_faces")):
+                        census = originals[role] if snapshot_pose else censuses[role]
+                        for face in detail[side]:
+                            face["source_trace"] = tracer.observe(
+                                role, pair[role], census, body_flags is not None and body_flags[role] == 0, face)
             return values
 
         report = scan(angles_deg, measure, volume_limit_mm3=min(item[2]["volume_mm3"] for item in sources),
@@ -414,6 +425,8 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
             report.update(gaps=ordered, min_gap_index=min(range(len(ordered)), key=lambda i: ordered[i]["gap_mm"]))
         return report
     finally:
+        if tracer is not None:
+            tracer.bindings.clear()
         if witness_bindings is not None:
             witness_bindings.clear()
         _, late_censuses, late_all, late_originals = instances()
