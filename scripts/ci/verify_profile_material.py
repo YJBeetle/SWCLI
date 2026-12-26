@@ -76,7 +76,12 @@ def run_material(client, path, record, previous=None, *, reader=None, reader_pid
                 report = receipts[-1].verification
                 require(report["sha256"] == digest(path) and report["reader_closed"]
                         and report["geometry"]["material"] == mode, "verification differs")
-                advance(dict(document=receipts[2].response.require_result()["document_after"]))
+                saved = receipts[2].response.require_result()
+                after = saved["document_after"]
+                require(saved["document"]["document_id"] == ctx["document_id"]
+                        and after["path"] == str(path) and after["modified"] is False,
+                        "wrong document or dirty save")
+                ctx["expected_update_stamp"] = after["update_stamp"]
     state = call(doc.diagnose, **ctx)
     require(state["diagnostics"]["healthy"] and not state["diagnostics"]["truncated"], "unhealthy part")
     actual = call(doc.measure, **ctx)["metrics"]
