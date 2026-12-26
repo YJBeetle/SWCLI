@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, Optional
 
 from ..weldment_contract import WELDMENT_OPERATION
 from ..document_tables import TABLE_WRITE_OPERATIONS
-from .. import assembly_pose
+from .. import assembly_pose, experiments
 from .assembly_pose_operations import pose_host
 from .drawing_dimension_operations import dimension_host
 from . import pose_generation, view_generation
@@ -990,7 +990,8 @@ def _worker_main(
     finally:
         if app is not None:
             try:
-                if owned_by_daemon and _com_value(app, "ActiveDoc") is None:
+                if (owned_by_daemon and getattr(documents, "experiment_restore_failed", False) is not True
+                        and _com_value(app, "ActiveDoc") is None):
                     _com_value(app, "ExitApp")
             except Exception:
                 pass
@@ -1028,6 +1029,7 @@ class WorkerManager:
         ] = OrderedDict()
         self._request_cache_bytes = 0
         self._recovery_required: Optional[Dict[str, str]] = None
+        self._overdue_experiment: Optional[tuple[Optional[str], str]] = None
         self.host: Dict[str, Any] = {}
         self._stopping = False
         self._generation = 0
@@ -1067,6 +1069,7 @@ class WorkerManager:
             self._lock.release()
 
     def _start_worker(self, *, target_pid=None) -> None:
+        self._overdue_experiment = None
         self._request_queue = self._context.Queue()
         self._response_queue = self._context.Queue()
         self._lifecycle_queue = self._context.Queue()
@@ -1141,6 +1144,12 @@ class WorkerManager:
             self._process.join(timeout=0.0)
             self._process = None
             self.host = {}
+            if (self._recovery_required or {}).get("code") == "ExperimentRecoveryRequired":
+                self._overdue_experiment = None
+                self._recovery_required = {
+                    "code": "ExperimentHostUncertain",
+                    "message": "Worker exited during experiment recovery. Inspect SOLIDWORKS. Do not retry.",
+                }
             if self._recovery_required is None:
                 self._recovery_required = {
                     "code": "WorkerExited",
@@ -1150,7 +1159,51 @@ class WorkerManager:
                     ),
                 }
 
-    def _terminate_worker(self, *, force_owned_host: bool = False) -> None:
+    def _valid_experiment_inventory(self, response: Dict[str, Any]) -> bool:
+        pending = self._overdue_experiment
+        inventory = response.get("result")
+        if pending is None or not isinstance(inventory, dict) or inventory.get("ok") is not True:
+            return False
+        try:
+            validate_operation_result("document.list", inventory)
+        except Exception:
+            return False
+        return inventory["session_id"] == pending[1] and inventory["count"] == len(inventory["documents"])
+
+    def _resume_experiment_inspection(self, request: Dict[str, Any]) -> bool:
+        """Called under the dispatch lock. Never give a late trial reply to the next RPC."""
+        pending = getattr(self, "_overdue_experiment", None)
+        if (pending is None or request.get("operation") != "document.list"
+                or self._process is None or not self._process.is_alive()
+                or (self._recovery_required or {}).get("code") != "ExperimentRecoveryRequired"):
+            return False
+        previous_id, session = pending
+        if (request.get("session_id") or DEFAULT_SESSION_ID) != session:
+            return False
+        if previous_id is None:  # Already drained. A previous inspection failed.
+            return True
+        try:
+            late = self._response_queue.get_nowait()
+        except queue.Empty:
+            return False
+        # Discard the body (including any preview credential). Never replace
+        # the original timeout in the replay cache with this private reply.
+        if (not isinstance(late, dict) or late.get("request_id") != previous_id
+                or type(late.get("success")) is not bool
+                or not isinstance(late.get("error", {}), dict)
+                or not isinstance(late.get("result", {}), dict)
+                or late.get("error", {}).get("code") in {"HostDisconnected", "NativeCommandRestoreFailed"}
+                or late.get("result", {}).get("cleanup_errors")):
+            self._recovery_required = {
+                "code": "ExperimentHostUncertain",
+                "message": "Cannot confirm experiment cleanup. Inspect the original SOLIDWORKS process. Do not retry.",
+            }
+            self._terminate_worker(preserve_owned_host=True)
+            return False
+        self._overdue_experiment = (None, session)
+        return True
+
+    def _terminate_worker(self, *, force_owned_host: bool = False, preserve_owned_host: bool = False) -> None:
         forced = force_owned_host
         if self._process is not None and self._process.is_alive():
             self._process.terminate()
@@ -1161,6 +1214,8 @@ class WorkerManager:
                 self._process.join(timeout=5.0)
         if (
             forced
+            and not preserve_owned_host
+            and getattr(self, "_overdue_experiment", None) is None
             and self.host.get("owned_by_daemon")
             and self.host.get("process_id")
         ):
@@ -1187,7 +1242,8 @@ class WorkerManager:
             replay = self._replay_response(request)
             if replay is not None:
                 return replay
-            if self._recovery_required is not None:
+            inspecting = self._resume_experiment_inspection(request)
+            if self._recovery_required is not None and not inspecting:
                 response = _error_response(
                     request["request_id"],
                     self._recovery_required["code"],
@@ -1212,11 +1268,30 @@ class WorkerManager:
                 self._start_worker()
             assert self._request_queue is not None
             assert self._response_queue is not None
+            protect_source = inspecting or (
+                request.get("operation") in experiments.OPERATIONS and self.host.get("owned_by_daemon") is True
+            )
             self._request_queue.put(request)
             timeout_seconds = request["timeout_ms"] / 1000.0
             try:
                 response = self._response_queue.get(timeout=timeout_seconds)
             except queue.Empty:
+                if protect_source:
+                    # A hidden, owned instance may hold the only copy of an
+                    # unsaved part. Let the STA finish its finally blocks.
+                    self._overdue_experiment = (
+                        request["request_id"], request.get("session_id") or DEFAULT_SESSION_ID,
+                    )
+                    message = (
+                        f"request exceeded {request['timeout_ms']}ms. The experiment may still be running "
+                        "and the source state is unknown. Do not retry. Inspect with document.list "
+                        "in the same session using a fresh request ID after the worker responds."
+                    )
+                    self._recovery_required = {"code": "ExperimentRecoveryRequired", "message": message}
+                    response = _error_response(request["request_id"], "WorkerTimeout", message,
+                                               duration_ms=float(request["timeout_ms"]))
+                    self._remember_response(request, response)
+                    return response
                 shared_interactive = bool(self.host.get("shared_interactive"))
                 self._terminate_worker()
                 if shared_interactive:
@@ -1242,6 +1317,16 @@ class WorkerManager:
                 )
                 self._remember_response(request, response)
                 return response
+            if inspecting:
+                if (response.get("request_id") != request["request_id"]
+                        or (response.get("success") is True and not self._valid_experiment_inventory(response))):
+                    self._terminate_worker(preserve_owned_host=True)
+                    response = _error_response(request["request_id"], "ExperimentHostUncertain",
+                                               "Uncorrelated document inventory. Inspect SOLIDWORKS. Do not retry.")
+                    self._recovery_required = dict(response["error"])
+                elif response.get("success") is True:
+                    self._overdue_experiment = None
+                    self._recovery_required = None
             recovery_code = (response.get("error") or {}).get("code")
             if recovery_code in {"HostDisconnected", "NativeCommandRestoreFailed"}:
                 error = response["error"]
@@ -1251,7 +1336,9 @@ class WorkerManager:
                 }
                 self._process.join(timeout=5.0)
                 if self._process.is_alive() or recovery_code == "NativeCommandRestoreFailed":
-                    if recovery_code == "NativeCommandRestoreFailed":
+                    if protect_source:
+                        self._terminate_worker(preserve_owned_host=True)
+                    elif recovery_code == "NativeCommandRestoreFailed":
                         self._terminate_worker(force_owned_host=True)
                     else:
                         self._terminate_worker()
@@ -1406,6 +1493,10 @@ class WorkerManager:
                 )
             assert self._request_queue is not None
             assert self._response_queue is not None
+            if getattr(self, "_overdue_experiment", None) is not None:
+                # Never consume an experiment's late response as shutdown acknowledgement.
+                return _error_response(request["request_id"], "ExperimentRecoveryRequired",
+                                       "Inspect the timed-out experiment with document.list before stopping.")
             control = dict(request)
             control["operation"] = "__daemon.shutdown__"
             self._request_queue.put(control)

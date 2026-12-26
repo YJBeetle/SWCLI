@@ -107,12 +107,23 @@ document session. `daemon stop` treats an already disconnected host as a
 successful idempotent shutdown, while `daemon restart` is the explicit recovery
 boundary.
 
-If an operation exceeds its request timeout, the supervisor terminates the
-worker and any daemon-owned SOLIDWORKS process tree rather than reusing unknown
-COM state. The following request starts a fresh owned worker automatically. An
-explicitly attached interactive host is left running, but its state is unknown;
-the daemon rejects further typed operations with `SharedHostRecoveryRequired`
-until the user inspects SOLIDWORKS and restarts swclid.
+By default, a request timeout terminates the worker and its owned SOLIDWORKS
+process tree. The next request starts a fresh owned worker. For an attached
+interactive instance the supervisor leaves SOLIDWORKS running and blocks
+further work with `SharedHostRecoveryRequired` until the user inspects the
+host and restarts swclid.
+
+An owned [live experiment](verification/live-experiments.md) can hold the
+only copy of an unsaved part. A timeout during preview, apply or the recovery
+inventory returns `WorkerTimeout` with an unknown outcome. It leaves the worker
+running to finish cleanup. The supervisor blocks new operations and shutdown.
+Use a fresh `document.list` in the original session. Until the worker replies,
+this returns `ExperimentRecoveryRequired` without dispatching a COM call.
+The supervisor consumes the matching late reply privately. Only a successful
+new inventory in that session clears recovery. Check the part, stamp, lease
+and modification state before planning further work. A mismatched reply,
+uncertain cleanup or lost worker requires independent inspection. Never
+repeat the write to resolve a timeout.
 
 The supervisor also owns a bounded request replay cache. Completed COM-bound
 requests are keyed by `request_id` plus a canonical fingerprint of their

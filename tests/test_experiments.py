@@ -1419,6 +1419,10 @@ class ExperimentDriverTests(unittest.TestCase):
                     response.update(daemon_sw_pid=500, daemon_sw_owned=True, other_sw_running=False)
                 elif op == "document.list":
                     response.update(count=0)
+                    if mode == "timeout" and contract.PREVIEW in calls and "document.close" not in calls:
+                        if calls.count("document.list") == 2:
+                            return Obj(raw=dict(error=dict(code="ExperimentRecoveryRequired")), replayed=False)
+                        response.update(session_id=request["session_id"], count=1, documents=[dict(state)])
                 elif op == "document.open":
                     state["path"] = params["path"]
                     response.update(api_errors=0,api_warnings=0,open_mode=dict(actual="resolved",
@@ -1459,6 +1463,9 @@ class ExperimentDriverTests(unittest.TestCase):
                                                    surface_area_mm2=2*driver.math.pi*r*(10+r),
                                                    centroid_mm=dict(x=3, y=4, z=5))
                 elif op == contract.PREVIEW:
+                    if mode == "timeout":
+                        self.assertNotIn("prepare_apply", params)
+                        return Obj(raw=dict(error=dict(code="WorkerTimeout")), replayed=False)
                     response.update(source_unchanged=True, discarded=True, added_mm3=delta, removed_mm3=0,
                                     activation=dict(attempted=False, status=None, status_returned=False,
                                                     verified_by="already-active"),
@@ -1488,9 +1495,14 @@ class ExperimentDriverTests(unittest.TestCase):
             with patch.object(Client, "_dispatch", side_effect=send):
                 driver.run(mode, "127.0.0.1:1234", root, Mock())
             self.assertEqual(calls.count(contract.APPLY), int(mode in ("write", "multi", "dimension")))
-            self.assertEqual(calls.count("document.save-as"), int(not reader))
+            self.assertEqual(calls.count("document.save-as"), int(not reader and mode != "timeout"))
+            if mode == "timeout":
+                self.assertEqual(calls.count(contract.PREVIEW), 1)
+                self.assertEqual(calls.count("document.list"), 4)
+                self.assertFalse(list(root.iterdir()))
 
         with TemporaryDirectory() as td, TemporaryDirectory() as other:
+            stage("timeout", Path(td))
             stage("write", Path(td))
             stage("read", Path(td))
             stage("dimension", Path(td))

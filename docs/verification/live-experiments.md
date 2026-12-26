@@ -2,6 +2,8 @@
 
 `document.preview-experiment` 和 `document.apply-experiment` 使用同一工作进程、同一已打开零件和同一租约。预览会把当前模型写到随机私有临时目录，完成试改和体积比较后关闭并删除副本。应用只在当前原件的内存中重放同一计划。需要持久化时，检查应用结果后单独保存。原来从只读磁盘件开始的[变量预览](variable-preview.md)仍使用原流程和独立凭据。
 
+> **超时处理**　`WorkerTimeout` 可能发生在原生操作尚未结束或已经写入时。不要重发预览或应用。守护进程保留本次工作进程，等它结束当前调用和清理。在同一会话用新请求 ID 调用 `document.list`，若收到 `ExperimentRecoveryRequired`，稍后再用新的 ID 读取清单。迟到的回执和预览凭据不会交给清单请求。清单成功后仍须检查文档身份、戳、修改状态和租约。若收到 `ExperimentHostUncertain` 或工作进程断开，应先独立检查原进程和文档，不能假定回滚、已保存或仍然可写。
+
 ## 请求
 
 仅限 daemon 自有、隐藏且只打开一个可写实体零件的实例。先通过 `document.inspect(detail="structure")` 取得配置名称与顺序，使用 `document.diagnose(parametric=True)` 取得目标名称、类型、压缩状态或变量原始表达式。所有调用都绑定明确的文档 ID、更新戳和租约。以下示例的 `client`、`doc_id`、`stamp` 和 `lease_id` 已由调用方取得。

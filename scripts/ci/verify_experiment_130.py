@@ -1,6 +1,7 @@
 """Single SDK stage on synthetic parts only. Caller owns the isolated daemon."""
 import hashlib
 import math
+import time
 from pathlib import Path
 
 from swcli.sdk import Client
@@ -53,9 +54,37 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _timeout_readback(client, plan, ctx, lease_id, record):
+    """Submit once. All later requests are fresh read-only inventories."""
+    short = Client(endpoint=client.endpoint, session_id=client.session_id, timeout_seconds=0.001)
+    response = short.document.preview_experiment(**plan, **ctx, lease_id=lease_id)
+    record(sdk=response.raw, deadline_ms=1)
+    require(not response.replayed and response.raw.get("error", {}).get("code") == "WorkerTimeout"
+            and "result" not in response.raw, "expected a single uncertain timeout")
+    deadline = time.monotonic() + 90
+    blocked = 0
+    while time.monotonic() < deadline:
+        fresh = client.document.list()
+        require(not fresh.replayed, "unexpected cached inventory")
+        if fresh.raw.get("error", {}).get("code") == "ExperimentRecoveryRequired":
+            blocked += 1
+            time.sleep(min(1., .1 * blocked))
+            continue
+        record(sdk=fresh.raw, deferred_reads=blocked)
+        inventory = fresh.require_result()
+        require(inventory["session_id"] == client.session_id and inventory["count"] == 1
+                and len(inventory["documents"]) == 1, "incomplete recovery inventory")
+        source, = inventory["documents"]
+        require(source["document_id"] == ctx["document_id"] and source["modified"] is True
+                and source["update_stamp"] == ctx["expected_update_stamp"] and source["active"] is True
+                and not source["path"], "source missing or changed after timeout")
+        return
+    raise RuntimeError("no fresh document readback after experiment timeout")
+
+
 def run(mode, endpoint, base, record):
     length_trial = mode in ("dimension", "dimension-read")
-    require(length_trial or mode in ("write", "read", "seed", "multi", "readmulti"), "unknown stage")
+    require(length_trial or mode in ("write", "read", "seed", "multi", "readmulti", "timeout"), "unknown stage")
     reader = mode in ("read", "readmulti", "dimension-read")
     dual = mode in ("multi", "readmulti")
     client = Client(endpoint=endpoint, timeout_seconds=180)
@@ -148,12 +177,23 @@ def run(mode, endpoint, base, record):
 
     if not length_trial:
         before = observe(reader)
-    if mode in ("write", "multi"):
+    if mode in ("write", "multi", "timeout"):
         configs, name, live, _ = before
-        require(live["modified"] is (mode == "write"), "wrong original dirty state")
+        require(live["modified"] is (mode != "multi"), "wrong original dirty state")
         plan = dict(configuration=configs["active"], configurations=configs["names"],
                     source_modified=live["modified"], scope="active-configuration",
                     feature=dict(name=name, kind="Fillet", expected_suppressed=False, suppress=True))
+        if mode == "timeout":
+            _timeout_readback(client, plan, ctx, lease["lease_id"], record)
+            again = observe(False)
+            current = call(client.daemon.runtime_status)
+            require(again[:3] == before[:3] and same_measurement(before[3], again[3])
+                    and current["daemon_sw_pid"] == runtime["daemon_sw_pid"] and current["daemon_sw_owned"]
+                    and current["other_sw_running"] is False, "in-memory source or host was replaced")
+            require(call(doc.close, discard=True, lease_id=lease["lease_id"], **ctx)["closed"]
+                    and call(doc.list)["count"] == 0 and not output.exists(), "unexpected save or close failure")
+            record(proof=True, mode=mode, pid=current["daemon_sw_pid"], source_unchanged=True)
+            return
         preview = write(doc.preview_experiment, prepare_apply=True, **plan)
         verify_activation(preview, live, plan)
         require(preview["document"] == live and preview["source_unchanged"] and preview["discarded"]

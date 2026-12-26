@@ -1344,6 +1344,8 @@ Distinguish failures by their execution boundary, not just their error text:
 | `DocumentUpdateConflict` / `DocumentLeaseConflict` | A concurrency guard rejected execution. Re-observe/re-plan or coordinate with the holder; do not silently bypass the stamp/token. |
 | `OperationResultInvalid` / `InvalidResponse` | Execution or state observation may already have occurred before response validation/encoding failed. Inspect native state and artifacts before deciding whether another mutation is safe. |
 | `HostDisconnected` | The document session was lost. Report the loss; an authorized explicit restart creates a new session with new handles. |
+| `ExperimentRecoveryRequired` | The owned host may still be finishing an in-memory trial. Do not replay it. Read `document.list` in the same session with a fresh request ID, then inspect the document, stamp and lease. |
+| `ExperimentHostUncertain` | Stop and inspect the original SOLIDWORKS process. No safe state or rollback is implied. |
 | `SharedHostRecoveryRequired` | A shared-host request timed out; the human's instance remains running but its state is unknown. Inspect it and obtain explicit recovery authority. |
 
 Other operation-specific failures may also leave partial geometry. Do not
