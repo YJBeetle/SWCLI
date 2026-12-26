@@ -8105,7 +8105,8 @@ class AssemblyReferenceCompareResult(_AssemblyReferenceCompareResultRequired, to
     correspondence: List[AssemblyReferenceCompareResultCorrespondenceItem]
 
 
-DrawingSheetEditInspectParameters = DrawingSheetListParameters
+class DrawingSheetEditInspectParameters(TypedDict, total=False):
+    allow_modified_read_only: bool
 
 
 class DrawingSheetEditInspectResultSheetsItem(TypedDict):
@@ -8164,10 +8165,14 @@ class DrawingSheetRenameResult(_DrawingSheetRenameResultRequired, total=False):
     source_template_sha256: str
 
 
-class DrawingSheetReorderParameters(TypedDict):
+class _DrawingSheetReorderParametersRequired(TypedDict):
     expected_sheets: List[DrawingSheetEditInspectResultSheetsItem]
     expected_current_sheet_id: int
     order: List[int]
+
+
+class DrawingSheetReorderParameters(_DrawingSheetReorderParametersRequired, total=False):
+    source_sha256: str
 
 
 class _DrawingSheetReorderResultRequired(TypedDict):
@@ -8182,15 +8187,17 @@ class DrawingSheetReorderResult(_DrawingSheetReorderResultRequired, total=False)
     session_id: str
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
-    scope: Literal['sheet-metadata-candidate-v1']
+    scope: Literal['sheet-metadata-candidate-v1', 'blank-sheet-reorder-copy-v1']
     sheets: List[DrawingSheetEditInspectResultSheetsItem]
     current_sheet_id: int
     update_stamp: int
     read_only: bool
-    native_write_available: Literal[False]
+    native_write_available: bool
     persistence_verified: Literal[False]
     previous_sheets: List[DrawingSheetEditInspectResultSheetsItem]
-    changed: Literal[False]
+    changed: bool
+    source_sha256: str
+    api_reordered: bool
 
 
 class FeatureSubtractPrepareParameters(TypedDict):

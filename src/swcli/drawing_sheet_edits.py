@@ -1,4 +1,4 @@
-"""Sheet metadata, exact no-ops and one file-bound active blank sheet rename."""
+"""Sheet metadata, exact no-ops and file-bound blank sheet edits."""
 from copy import deepcopy
 import re
 import unicodedata
@@ -19,7 +19,11 @@ SHEETS = dict(type="array", minItems=1, maxItems=256,
 ORDER = dict(type="array", minItems=1, maxItems=256, uniqueItems=True, items=ID)
 COPY_SCOPE = "active-blank-template-copy-v1"
 _BLANK_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,30}")
-BLOCKERS = ("outside the calibrated active blank sheet rename", "reorder dirties reopened drawings",
+REORDER_SCOPE = "blank-sheet-reorder-copy-v1"
+REORDER_SUFFIX = ".reorder.copy.slddrw"
+DIGEST = dict(type="string", minLength=64, maxLength=64, pattern="^[0-9a-f]{64}$")
+MAX_BLANK_SHEETS = 16
+BLOCKERS = ("outside the bound blank copy scope", "changes require a verified independent copy",
             "complete multi-sheet view identity and ownership", "save and independent-process reopen")
 
 
@@ -100,11 +104,11 @@ def parse_inventory(text):
 
 def parameters(operation):
     if operation == INSPECT:
-        return {}
+        return dict(allow_modified_read_only={"type": "boolean"})
     common = dict(expected_sheets=SHEETS, expected_current_sheet_id=ID)
     if operation == RENAME:
         return dict(common, sheet_id=ID, expected_name=NAME, new_name=NAME)
-    return dict(common, order=ORDER)
+    return dict(common, order=ORDER, source_sha256=DIGEST)
 
 
 def validate_request(operation, values):
@@ -114,6 +118,10 @@ def validate_request(operation, values):
     require(type(values["expected_current_sheet_id"]) is int
             and values["expected_current_sheet_id"] in ids, "invalid expected current sheet")
     if operation == REORDER:
+        if "source_sha256" in values:
+            digest = values["source_sha256"]
+            require(type(digest) is str and re.fullmatch("[0-9a-f]{64}", digest), "invalid source SHA-256")
+            require(2 <= len(ids) <= MAX_BLANK_SHEETS and min(ids) > 0, "unsupported blank sheet inventory")
         order = values["order"]
         require(type(order) is list and all(type(i) is int for i in order)
                 and len(order) == len(ids) and set(order) == set(ids), "order must be a complete unique permutation")
@@ -142,13 +150,20 @@ def result_fields():
                           source_template_sha256={"type": "string", "pattern": "^[0-9a-f]{64}$"},
                           changed={"type": "boolean"}, native_write_available={"type": "boolean"}),
                      ("document", "session_id", *writes)),
-            REORDER: (writes, ("document", "session_id", *writes))}
+            REORDER: (dict(writes, scope={"enum": [SCOPE, REORDER_SCOPE]},
+                           source_sha256=DIGEST, api_reordered={"type": "boolean"}, changed={"type": "boolean"},
+                           native_write_available={"type": "boolean"}),
+                      ("document", "session_id", *writes))}
 
 
 def validate_result(operation, result):
     if operation in WRITES:
         m = result["mutation"]
         require(m["attempted"] == m["may_have_changed"], "contradictory mutation boundary")
+        if operation == REORDER:
+            require("api_reordered" not in result or m["attempted"], "unexpected native reorder result")
+            if result["ok"] and result["changed"]:
+                require(result.get("api_reordered") is True, "missing native reorder confirmation")
         if result["ok"]:
             require(m["attempted"] is result["changed"] and not result["cleanup_errors"], "invalid edit outcome")
         else:
@@ -156,7 +171,7 @@ def validate_result(operation, result):
                     "failure published a verified snapshot")
     if not result["ok"]:
         require(not any(k in result for k in ("sheets", "previous_sheets", "current_sheet_id", "changed", "update_stamp",
-                                              "native_write_available", "persistence_verified", "source_template_sha256")),
+                                              "native_write_available", "persistence_verified", "source_template_sha256", "source_sha256")),
                 "failure published verified metadata")
         return
     ids = check_sheets(result["sheets"])
@@ -192,8 +207,19 @@ def validate_result(operation, result):
                         "invalid blank active sheet rename")
         else:
             require(old == new, "reorder renamed a sheet")
+            changed = result["changed"]
+            require(result["native_write_available"] is changed
+                    and result["scope"] == (REORDER_SCOPE if changed else SCOPE)
+                    and ("source_sha256" in result) is changed, "invalid reorder scope")
+            if changed:
+                require(doc.get("current") is True and doc["path"].lower().endswith(REORDER_SUFFIX),
+                        "reorder requires the active work copy")
+                validate_request(REORDER, dict(expected_sheets=previous, order=ids,
+                                               expected_current_sheet_id=result["current_sheet_id"],
+                                               source_sha256=result["source_sha256"]))
     else:
-        require(doc["modified"] is False, "inspection requires a clean drawing")
+        require(doc["modified"] is False or result["read_only"] is True,
+                "modified drawing inspection requires read-only access")
 
 
 def validate_reply(operation: str, response: Mapping[str, Any], request: Mapping[str, Any]) -> None:
@@ -217,8 +243,13 @@ def validate_reply(operation: str, response: Mapping[str, Any], request: Mapping
     require(result["session_id"] == request["session_id"]
             and result["document"]["document_id"] == request["document_id"], "sheet document/session mismatch")
     require(result["update_stamp"] == request["expected_update_stamp"], "unexpected sheet stamp")
+    if operation == INSPECT and result["document"]["modified"]:
+        require(request["parameters"].get("allow_modified_read_only") is True,
+                "modified drawing observation not requested")
     if operation in WRITES:
         p = request["parameters"]
+        if operation == REORDER and result["changed"]:
+            require(result["source_sha256"] == p.get("source_sha256"), "reorder source digest mismatch")
         require(result["previous_sheets"] == p["expected_sheets"]
                 and result["current_sheet_id"] == p["expected_current_sheet_id"], "sheet compare-and-set mismatch")
         require(result["sheets"] == desired(operation, p), "wrong requested sheet delta")
@@ -245,16 +276,19 @@ def failure(operation, error, mutation=None, cleanup_errors=None):
 def run_edit(backend, operation, values, check_lease):
     """Apply one CAS edit through an internal backend; never save, activate or retry.
 
-    Only the Windows blank sheet backend can authorize the pinned single rename.
+    Only the Windows blank sheet backend can authorize one bound change.
     """
     mutation = dict(attempted=False, may_have_changed=False)
+    native = {}
     try:
         validate_request(operation, values)
         before = deepcopy(backend.observe())
         ids = check_sheets(before["sheets"])
         require(type(before["current_sheet_id"]) is int and before["current_sheet_id"] in ids
                 and type(before["update_stamp"]) is int and before["update_stamp"] >= 0
-                and type(before["read_only"]) is bool and before["modified"] is False,
+                and type(before["read_only"]) is bool
+                and (before["modified"] is False or (before["modified"] is True and before["read_only"]
+                     and operation == INSPECT and values.get("allow_modified_read_only") is True)),
                 "invalid or dirty sheet preflight")
         if operation in WRITES:
             require(before["read_only"] is False, "read-only drawing cannot be edited")
@@ -277,19 +311,26 @@ def run_edit(backend, operation, values, check_lease):
             mutation = dict(attempted=True, may_have_changed=True)
             returned = backend.apply(operation, values)
             if operation == REORDER:
+                if type(returned) is bool:
+                    native["api_reordered"] = returned
                 require(returned is True, "ReorderSheets did not return bool true")
             after = deepcopy(backend.observe_after())
             expected = dict(before, sheets=target, update_stamp=after["update_stamp"], modified=True)
-            if operation == RENAME and blank_request(values):
-                require(after["update_stamp"] == before["update_stamp"], "unexpected blank rename stamp")
+            if ((operation == RENAME and blank_request(values))
+                    or (operation == REORDER and "source_sha256" in values)):
+                require(after["update_stamp"] == before["update_stamp"], "unexpected blank edit stamp")
             require(type(after["update_stamp"]) is int and after["update_stamp"] >= 0
                     and after == expected, "unexpected sheet/view/source change after edit")
             backend.recheck_identity()
             check_lease()
         blank_copy = operation == RENAME and changed and blank_request(values)
-        result = dict(ok=True, action=operation, scope=COPY_SCOPE if blank_copy else SCOPE,
-                      native_write_available=blank_copy, persistence_verified=False,
+        reorder = operation == REORDER and changed and "source_sha256" in values
+        scope = REORDER_SCOPE if reorder else COPY_SCOPE if blank_copy else SCOPE
+        result = dict(ok=True, action=operation, scope=scope,
+                      native_write_available=blank_copy or reorder, persistence_verified=False, **native,
                       **{k: after[k] for k in ("sheets", "current_sheet_id", "update_stamp", "read_only")})
+        if reorder:
+            result["source_sha256"] = backend.template_digest
         if blank_copy:
             result["source_template_sha256"] = backend.template_digest
         if operation in WRITES:
@@ -297,7 +338,7 @@ def run_edit(backend, operation, values, check_lease):
                           mutation=mutation, cleanup_errors=[])
         return result
     except Exception as exc:
-        return failure(operation, exc, mutation)
+        return dict(failure(operation, exc, mutation), **native)
 
 
 def preserve_failure(operation, result, error):
@@ -316,6 +357,8 @@ def preserve_failure(operation, result, error):
     else:
         cleanup = [{key: value.encode("utf-8", "replace").decode("utf-8") for key, value in row.items()} for row in cleanup]
     receipt = failure(operation, error, deepcopy(mutation), cleanup)
+    if operation == REORDER and mutation["attempted"] and type(result.get("api_reordered")) is bool:
+        receipt["api_reordered"] = result["api_reordered"]
     previous = result.get("error")
     if result.get("ok") is False and type(previous) is dict and all(type(previous.get(k)) is str for k in ("type", "message")):
         receipt["error"] = dict({k: previous[k].encode("utf-8", "replace").decode("utf-8") for k in ("type", "message")},

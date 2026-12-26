@@ -1597,11 +1597,13 @@ OPERATION_CATALOG.update({
 for _sheet_edit in drawing_sheet_edits.OPERATIONS:
     _sheet_parameters = drawing_sheet_edits.parameters(_sheet_edit)
     OPERATION_CATALOG[_sheet_edit] = _operation(
-        _sheet_edit, _sheet_parameters, required=tuple(_sheet_parameters),
+        _sheet_edit, _sheet_parameters, required=tuple(k for k in _sheet_parameters if k not in ("allow_modified_read_only", "source_sha256")),
         document_id="required", expected_update_stamp="required",
         lease_id="required" if _sheet_edit in drawing_sheet_edits.WRITES else "forbidden",
-        description=("Metadata, exact no-op or one active sheet rename on a verified blank template copy "
-                     "(<base>.copy.SLDDRW beside its source). All other changes including reorder are blocked. "
+        description=("Metadata (modified read-only requires allow_modified_read_only), exact no-op, "
+                     "one active rename on a verified blank template copy, or reorder 2-16 blank sheets "
+                     "with source_sha256 on <base>.reorder.copy.SLDDRW beside <base>.reorder.SLDDRW. "
+                     "Other changes blocked. "
                      "Never activates, saves, retries or claims persistence."))
 
 OPERATION_CATALOG.update({

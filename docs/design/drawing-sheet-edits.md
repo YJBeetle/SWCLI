@@ -1,13 +1,13 @@
-# E22 双页空图副本活动页改名
+# E22 空图副本的活动页改名与图页重排
 
-普通安装候选仅对两份已核验的空白工程图副本允许一次活动页改名。**不适用于任意空图、其他工程图或重排。** 模板须与下表逐字节一致，自行按同样外观重新绘制或另存的文件不具备同一来源。安装包不附带这两份文件。没有对应原件时仍可检查元数据和执行精确 no-op。
+活动页改名仅允许在下表两份已核验的空白工程图副本上执行一次。图页重排采用[独立的副本与结构检查](#空白图页重排开发版)，请按对应入口准备文件。 模板须与下表逐字节一致，自行按同样外观重新绘制或另存的文件不具备同一来源。安装包不附带这两份文件。没有对应原件时仍可检查元数据、执行精确 no-op 或按下文准备重排副本。
 
 | 原始有序页名 | 允许改名的活动页 | 字节 | 模板 SHA256 |
 | --- | --- | ---: | --- |
 | Sheet1、E22-Blank-2 | 第二页 | 26553 | `fdccf0b4daeca9ec8186e6984c7803ca073a4d4899fb96902c76d7a2207c0b8f` |
 | Alpha、Beta | 第一页 | 26896 | `b7b600cb0461edba2240bc0bb33fe1d2cb8ff389bfc0de2c92dbb9e7ccde9e44` |
 
-## 创建工作副本
+## 创建改名工作副本
 
 1. 选择本机固定磁盘上的任意目录。把已核模板放为 `Example.SLDDRW`，在同一目录复制到未占用的 `Example.copy.SLDDRW`。Example 可替换为其他文件基名。两者须为不同普通文件，不能是硬链接、符号链接、联网路径或重解析路径。不要打开原件。
 2. 使用独占、隐藏、由 daemon 自建的 Windows 原生 AMD64 SOLIDWORKS 33.5.0 宿主。显式用 `document.open` 的 `mode=resolved`、`read_only=false` 打开工作副本，仅允许这一个文档。此类无模型视图的空图实际模式为 unknown，要求所有模型计数为 0、未启用 detailing 或 view-only、初始干净且无加载错误和警告。
@@ -17,13 +17,40 @@
 
 失败时检查 mutation、cleanup_errors 和保留的原始响应。未获明确成功或结果未知时不得自动重试写入、保存、回滚或放弃修改。即使开图失败未取得改名绑定，普通元数据观察仍按自身条件处理。
 
+## 空白图页重排（开发版）
+
+在独占隐藏的 Windows 原生 AMD64 SOLIDWORKS 33.5.0 上，使用空宿主打开一份专用副本。支持 2 至 16 张无格式 A4 空页，检查所有图页的伪视图、草图、块、图片、注解、表格、标题栏、模板和图页属性。不得包含模型视图、OLE 对象、活动选择或未完成的编辑，必须已经重建。最多 16 页用来限制每轮原生对象间双向比较的次数。不能将这种空图检查用于有模型引用的普通工程图。
+
+1. 在固定本地磁盘上准备 `Job.reorder.SLDDRW`，将它原样复制到同目录新文件 `Job.reorder.copy.SLDDRW`，均须为普通独立文件且不超过 8 MiB。记录原件 SHA-256。图页名称无需匹配改名模板。保留后缀会让宿主在显式可写打开时读取同目录原件以核实身份和内容。
+2. 按改名入口相同的打开模式，仅打开副本。使用 `drawing.sheet.edit-inspect` 读出完整有序页表和活动页 ID。同一会话取得写租约，传入文档 ID、更新戳、完整旧页表、原活动页 ID、目标 ID 全排列和小写原件摘要。未传摘要时只能执行同序 no-op。
+3. 仅在全部检查通过后消费一次性绑定。宿主按目标顺序从已核对的旧页表构造名称数组，调用一次 `IDrawingDoc.ReorderSheets`。成功要求 `api_reordered=true`、`scope=blank-sheet-reorder-copy-v1`、`changed=true`、`document.modified=true`，名称与 ID 的对应、活动页、对象身份、图页属性、文件摘要和戳保持不变。调用返回 false 或后续检查失败时仍保留可取得的原生布尔值及 mutation。不得自动重试。
+4. 重排只改内存。`persistence_verified=false`。需要持久化时单独调用 `document.save`，检查 `api_saved`、错误与警告，并使用 `document_after.modified` 判断保存后状态。保存、关闭后对同摘要文件在新进程只读打开，分别核对名称顺序、ID 顺序、活动页及修改标记。跨进程 ID 一致仅作数值对照。此前私有改名后又重排的保存件曾在打开时已标记为修改，不能据此推断单独重排的结果。
+
+```sh
+swcli drawing sheet reorder --document d-abcdef --if-update-stamp 104 --lease l-0123456789ab \
+  --expected-sheets '[{"id":5,"name":"Alpha"},{"id":10,"name":"Beta"}]' \
+  --if-current-sheet-id 5 --order 10 5 --source-sha256 "$SOURCE_SHA256" --json
+```
+
+SDK 和 MCP 使用 `source_sha256`。只读重开时如需诊断已经标记修改的图纸，可显式传入 `drawing.sheet.edit-inspect` 的 `allow_modified_read_only=true`，CLI 对应 `--allow-modified-read-only`。该选项仅允许观察，保留 `document.modified` 实值。页序匹配但打开即已修改，仍判持久化验证失败。未传选项仍要求图纸干净。
+
+### 自建样件验收
+
+由监督器在三个独立空宿主中依次调用下列函数。每阶段使用新目录，保留原始请求、响应及退出状态，失败不重试。客户端仅经公开 SDK 访问宿主。
+
+1. `scripts/ci/direct_sheets_130.py` 的 `run("fixture", app, base, record)` 使用装机 GB 模板和原生 API 制作三页空图 `tabs.reorder.SLDDRW`，中页为活动页。
+2. `scripts/ci/verify_sheets_130.py` 的 `run("write", endpoint, base, record)` 在仅含上述源文件的目录内创建独立副本，验证同序 no-op，再交换首末页，保留活动中页，显式保存并关闭。成功才输出 `tabs.reorder.copy.SLDDRW` 对应的 `tabs.json`。
+3. 同脚本 `run("read", endpoint, base, record)` 输入上一步的工作副本及 `tabs.json`，独立只读重开，检查页表、活动页、修改标记和 SHA-256。
+
+本次仅有便携测试，包含原生接口模拟和三入口调用，Windows 原生重排与保存重开待实测。
+
 ## 公开入口
 
 | 操作 | 条件和结果 |
 | --- | --- |
-| `drawing.sheet.edit-inspect` | 文档和更新戳。读取有序页表、当前页 ID 和只读状态。要求图纸干净。 |
+| `drawing.sheet.edit-inspect` | 文档和更新戳。读取有序页表、当前页 ID 和只读状态。默认要求图纸干净。 |
 | `drawing.sheet.rename` | 文档、戳、租约、完整有序旧页表、当前页 ID、目标 ID、旧名、新名。除精确 no-op 外只支持上面的活动页。 |
-| `drawing.sheet.reorder` | 同样上下文。order 必须为完整唯一 ID 置换。只接受原顺序 no-op。 |
+| `drawing.sheet.reorder` | 同样上下文。order 必须为完整唯一 ID 置换。修改顺序须绑定空图重排副本及原件摘要。 |
 
 ### CLI
 
@@ -64,9 +91,9 @@ response = client.drawing.sheet.rename(
 
 2026-12-15，主线整合候选 `a83a5b17` 的普通 wheel 在原生 x64 工作站经 SDK 完成一轮验证。非活动页含线的样件在改名前拒绝，未尝试写入。空图副本的活动页由 Alpha 改为 Alpha_Reviewed，另行保存。独立进程只读重开后两页依次为 Alpha_Reviewed 和 Beta，编号为 5 和 10，活动页仍为 5。保存件与重开副本 SHA-256 均为 `67cc49d8eb880c64bd945c2e0e14b7261365fea2e5e68323b4277c0245834e70`。本次未重复验证另一份模板或 CLI、MCP 的原生调用。
 
-[结构检查与工作站复核](e22-private-rename.md)记录了早期两个候选的证据与正式驱动要求。页 ID 不作为跨进程原生对象身份。其他模板、含视图或引用的图纸、跨页归属、重排持久性和通用名称仍未开放。
+[结构检查与工作站复核](e22-private-rename.md)记录了早期两个候选的证据与正式驱动要求。页 ID 不作为跨进程原生对象身份。其他模板、含视图或引用的图纸、跨页归属、重排持久性和通用名称均不在该次验证范围内。
 
 ```sh
-PYTHONPATH=src:tests python -B -m unittest test_blank_sheet_rename test_drawing_sheet_edits test_drawing_sheets
+PYTHONPATH=src:tests python -B -m unittest test_blank_sheet_rename test_drawing_sheet_edits test_drawing_sheets test_sheet_reorder_130
 python -B scripts/ci/verify-sdk-types.py
 ```

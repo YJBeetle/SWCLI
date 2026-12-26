@@ -1,4 +1,4 @@
-"""Read-only metadata backend. Only the bound blank rename subclass can write."""
+"""Read-only metadata backend. Only the bound blank copy subclass can write."""
 from pathlib import Path
 
 from ..drawing_sheet_edits import BLOCKERS, DrawingSheetNativeUnverified, check_sheets, require

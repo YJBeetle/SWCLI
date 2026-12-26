@@ -1,4 +1,4 @@
-"""One active sheet rename on an independently verified blank-template copy."""
+"""One active rename or one tab reorder on an independently verified blank copy."""
 from copy import deepcopy
 import ctypes
 import math
@@ -31,18 +31,20 @@ def _fixed_disk(path):
 def _copy_source(path):
     """Bind <base>.copy.SLDDRW to a distinct sibling <base>.SLDDRW.
 
-    Never look up a sibling unless the work file itself matches an approved
-    template. Recheck both files at open, preflight and result verification.
+    Only the reserved .reorder.copy suffix opts into a structural blank check.
+    Other copies must match the rename template list before reading a sibling.
     """
     suffix = ".copy.slddrw"
     if not path.name.lower().endswith(suffix):
         return None
     base = path.name[:-len(suffix)]
+    reorder = path.name.lower().endswith(edits.REORDER_SUFFIX) and len(path.name) > len(edits.REORDER_SUFFIX)
     if (not base or base.rstrip(" .") != base or ":" in base or not path.is_absolute()
-            or not _fixed_disk(path) or path.stat().st_size not in {v[0] for v in edits.BLANK_TEMPLATES.values()}):
+            or not _fixed_disk(path)
+            or (not reorder and path.stat().st_size not in {v[0] for v in edits.BLANK_TEMPLATES.values()})):
         return None
     work = fingerprint(path)
-    if work[-1] not in edits.BLANK_TEMPLATES:
+    if not reorder and work[-1] not in edits.BLANK_TEMPLATES:
         return None
     source = fingerprint(path.with_name(base + path.suffix))
     if (source[-1] == work[-1] and source[1] == work[1]
@@ -51,7 +53,7 @@ def _copy_source(path):
     return None
 
 
-def opening_source(values):
+def opening_source(values, app=None):
     """Passive admission only. Never change or fail an unrelated document.open."""
     try:
         if (_OWNED_HOST.get() is not True or values.get("mode") != "resolved"
@@ -59,6 +61,14 @@ def opening_source(values):
             return None
         path = Path(values["path"])
         if path.is_absolute() and path.suffix.lower() == ".slddrw":
+            if path.name.lower().endswith(edits.REORDER_SUFFIX):
+                # Reopening an existing document must not rearm a spent binding.
+                try:
+                    count = read(app, "GetDocumentCount")
+                    if type(count) is not int or count != 0 or read(app, "Visible") is not False:
+                        return None
+                except Exception:
+                    return None
             return _copy_source(path)
     except (TypeError, KeyError, ValueError, RuntimeError, OSError):
         pass
@@ -115,12 +125,16 @@ def _empty_sketch(sketch):
 
 def _blank(app, doc, sheets):
     groups = read(doc, "GetViews")
-    require(type(groups) in (tuple, list) and len(groups) == 2, "expected two blank view groups")
-    # No association by group index. Both groups must be empty of model views.
+    require(type(groups) in (tuple, list) and len(groups) == len(sheets)
+            and 2 <= len(groups) <= edits.MAX_BLANK_SHEETS, "incomplete blank view groups")
+    # No association by group index. All groups must be empty of model views.
     views = []
     for group in groups:
         require(type(group) in (tuple, list) and len(group) == 1, "unexpected model view")
         pseudo = _dispatch(group[0])
+        for previous in views:
+            require(not _same(app, previous, pseudo) and not _same(app, pseudo, previous),
+                    "duplicate sheet view")
         views.append(pseudo)
         kind = read(pseudo, "Type")
         require(type(kind) is int and kind == 1 and read(pseudo, "GetReferencedModelName") in ("", None),
@@ -130,16 +144,13 @@ def _blank(app, doc, sheets):
         sketch = read(pseudo, "GetSketch")
         require(sketch is not None, "sheet view sketch unavailable")
         _empty_sketch(sketch)
-    require(not _same(app, views[0], views[1]) and not _same(app, views[1], views[0]),
-            "duplicate sheet view")
     current = read(doc, "GetFirstView")
     require(current is not None and read(current, "GetNextView") is None, "unexpected active view chain")
     matches = [(_same(app, current, v), _same(app, v, current)) for v in views]
-    require(sorted(matches) == [(False, False), (True, True)], "ambiguous active sheet view")
+    require(sorted(matches) == [(False, False)] * (len(views) - 1) + [(True, True)], "ambiguous active sheet view")
     # ISheet comparisons between different pages can be unsupported. Require
     # positive object identity for each independently named, uniquely numbered
     # sheet instead. Never turn an unsupported IsSame result into inequality.
-    require(len(sheets) == 2, "incomplete native sheet map")
     names = set()
     for sid, handle in sheets.items():
         name = read(handle, "GetName")
@@ -174,10 +185,23 @@ def _bind_set_name(sheet, name):
                                         ((pythoncom.VT_BSTR, 1),), name)
 
 
-class BlankActiveRename(WindowsSheetMetadata):
-    def __init__(self, app, entry, path, stamp, session, values):
+def _bind_reorder(document, ordered_names):
+    import pythoncom
+    from win32com.client import VARIANT
+
+    iid = pythoncom.MakeIID("{83A33D33-27C5-11CE-BFD4-00400513BB57}")
+    dispatch = document._oleobj_.QueryInterface(iid, pythoncom.IID_IDispatch)
+    require(dispatch.GetIDsOfNames("ReorderSheets") == 236, "unexpected IDrawingDoc.ReorderSheets dispatch")
+    order = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_BSTR, ordered_names)
+    return lambda: dispatch.InvokeTypes(236, 0, pythoncom.DISPATCH_METHOD, (pythoncom.VT_BOOL, 0),
+                                        ((pythoncom.VT_VARIANT, 1),), order)
+
+
+class BlankCopyEdit(WindowsSheetMetadata):
+    def __init__(self, app, entry, path, stamp, session, operation, values):
         super().__init__(app, entry.document, path, stamp)
-        require(edits.blank_request(values), "unexpected blank rename request")
+        self.operation = operation
+        edits.validate_request(operation, values)
         self.values = deepcopy(values)
         self.entry = entry
         self.binding = entry.blank_sheet_binding
@@ -186,12 +210,19 @@ class BlankActiveRename(WindowsSheetMetadata):
                 and self.binding.update_stamp == stamp and _runtime(),
                 "blank drawing origin or Windows runtime differs")
         self.template_digest = self.file[-1]
-        _, names, active_index = edits.BLANK_TEMPLATES[self.template_digest]
-        rows = self.values["expected_sheets"]
-        require(tuple(row["name"] for row in rows) == names
-                and self.values["sheet_id"] == rows[active_index]["id"],
-                "active page or sheet inventory differs from original template")
-        self.set_name = None
+        if operation == edits.REORDER:
+            require(path.lower().endswith(edits.REORDER_SUFFIX)
+                    and values.get("source_sha256") == self.template_digest,
+                    "dedicated reorder copy and matching source SHA-256 required")
+        else:
+            require(operation == edits.RENAME and edits.blank_request(values)
+                    and self.template_digest in edits.BLANK_TEMPLATES, "unexpected blank rename request")
+            _, names, active_index = edits.BLANK_TEMPLATES[self.template_digest]
+            rows = self.values["expected_sheets"]
+            require(tuple(row["name"] for row in rows) == names
+                    and self.values["sheet_id"] == rows[active_index]["id"],
+                    "active page or sheet inventory differs from original template")
+        self.invoke = None
 
     def context(self):
         ro = super().context()
@@ -203,20 +234,24 @@ class BlankActiveRename(WindowsSheetMetadata):
         require(_same(self.app, read(self.app, "ActiveDoc"), self.document)
                 and self.entry.blank_sheet_binding is (None if self.dirty else self.binding)
                 and _copy_source(Path(self.path)) == self.binding.source,
-                "rename binding changed")
+                "blank sheet binding changed")
         return ro
 
     def observe(self):
         frame = super().observe()
-        expected = edits.desired(edits.RENAME, self.values) if self.dirty else self.values["expected_sheets"]
-        require(frame["sheets"] == expected and frame["current_sheet_id"] == self.values["sheet_id"],
+        expected = edits.desired(self.operation, self.values) if self.dirty else self.values["expected_sheets"]
+        require(frame["sheets"] == expected and frame["current_sheet_id"] == self.values["expected_current_sheet_id"],
                 "unexpected sheet order, name or active page")
         frame["invariants"] = _blank(self.app, self.document, self.handles)
         self.context()
         return frame
 
     def authorize_change(self):
-        self.set_name = _bind_set_name(self.handles[self.values["sheet_id"]], self.values["new_name"])
+        if self.operation == edits.REORDER:
+            target = edits.desired(self.operation, self.values)
+            self.invoke = _bind_reorder(self.document, [row["name"] for row in target])
+        else:
+            self.invoke = _bind_set_name(self.handles[self.values["sheet_id"]], self.values["new_name"])
 
     def check_live_document(self):
         require(_same(self.app, self.document, self.entry.document)
@@ -224,15 +259,17 @@ class BlankActiveRename(WindowsSheetMetadata):
         self.context()
 
     def apply(self, operation, values):
-        require(self.set_name is not None and operation == edits.RENAME and edits.blank_request(values)
+        require(self.invoke is not None and operation == self.operation
                 and self.values == values and self.entry.blank_sheet_binding is self.binding,
-                "rename authorization changed")
+                "blank sheet authorization changed")
         self.entry.blank_sheet_binding = None
         self.dirty = True
-        returned = native_call("drawing-sheet-edit", "ISheet.SetName", self.set_name)
+        if operation == edits.REORDER:
+            return native_call("drawing-sheet-edit", "IDrawingDoc.ReorderSheets", self.invoke)
+        returned = native_call("drawing-sheet-edit", "ISheet.SetName", self.invoke)
         require(returned is None, "unexpected ISheet.SetName return")
 
     def observe_after(self):
         first = self.observe()
-        require(first == self.observe(), "unstable post-rename observation")
+        require(first == self.observe(), "unstable post-edit observation")
         return first
