@@ -221,8 +221,10 @@ class NativeTraceTests(unittest.TestCase):
 
     def traced_close(self, side_effect):
         title = 'private-document-title'
-        app = SimpleNamespace(CloseDoc=mock.Mock(side_effect=side_effect))
-        document = object()
+        document = SimpleNamespace(GetTitle=title, GetSaveFlag=False)
+        app = SimpleNamespace(CloseDoc=mock.Mock(side_effect=side_effect), ActiveDoc=None,
+                              GetDocuments=mock.Mock(spec=[], side_effect=[(document,), ()]),
+                              GetDocumentCount=mock.Mock(spec=[], side_effect=[1, 0]))
         com_client = SimpleNamespace()
         with mock.patch.object(windows_documents.sys, 'platform', 'win32'), \
                 mock.patch.dict('sys.modules', {

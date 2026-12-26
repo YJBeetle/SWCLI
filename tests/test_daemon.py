@@ -55,6 +55,9 @@ class DaemonProtocolTests(unittest.TestCase):
             self.documents = list(documents)
             self.ActiveDoc = active
 
+        def GetDocumentCount(self):
+            return len(self.documents)
+
         def GetDocuments(self):
             return tuple(self.documents)
 

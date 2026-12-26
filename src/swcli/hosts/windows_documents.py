@@ -15,6 +15,7 @@ from ..feature_errors import FEATURE_ERROR_NAMES
 from ..artifact_content import capture_content
 from ..document_open_modes import validate_open_mode
 from .windows_open_modes import OpenModeError, open_explicit_document
+from .windows_close_identity import before_close, after_close
 from .windows_save_as import save_as3
 from .windows_configurations import active_configuration_name
 from .native_trace import native_call
@@ -1292,10 +1293,27 @@ def close_active_windows_document(
             }
             return result
 
+        try:
+            survivors = before_close(app, document, snapshot["title"])
+            if (_com_value(document, "GetTitle") != snapshot["title"]
+                    or _com_value(document, "GetSaveFlag") is not snapshot["modified"]):
+                raise ValueError("title or modification state changed before close")
+        except Exception as exc:
+            result["error"] = {"type": "CloseTargetAmbiguous", "message": str(exc)}
+            return result
         native_call(
             "document-close", "SldWorks.CloseDoc",
             lambda: app.CloseDoc(snapshot["title"]),
         )
+        try:
+            departed = after_close(app, snapshot["title"], survivors)
+        except Exception as exc:
+            result["error"] = {"type": "CloseUnverified", "message": str(exc)}
+            return result
+        if not departed:
+            result["error"] = {"type": "CloseTargetStillOpen",
+                               "message": "document title still present after CloseDoc"}
+            return result
         result.update({"ok": True, "closed": True})
         return result
     except Exception as exc:
