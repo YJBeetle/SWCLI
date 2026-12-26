@@ -212,6 +212,41 @@ class ExtrusionTests(unittest.TestCase):
         self.assertEqual(self.extrude()["error"]["type"], "ModelInvalid")
         self.bodies.assert_not_called()
 
+    def test_error_on_feature_501_is_outside_diagnostics_and_blocks_success(self):
+        from swcli.hosts.windows_documents import _diagnose_features
+
+        self.created.GetErrorCode2 = mock.Mock(return_value=71)
+        self.created.GetNextFeature = lambda: None
+        tree = [SimpleNamespace(GetErrorCode2=lambda warning: 0) for _ in range(500)]
+        tree.append(self.created)
+        for current, following in zip(tree, tree[1:]):
+            current.GetNextFeature = lambda following=following: following
+
+        def create(*args):
+            self.document.FirstFeature = lambda: tree[0]
+            return self.created
+
+        self.manager.FeatureExtrusion3.side_effect = create
+        self.diagnose.side_effect = _diagnose_features
+        client = SimpleNamespace(VARIANT=lambda kind, value: SimpleNamespace(value=value))
+        with mock.patch.dict("sys.modules", {
+            "pythoncom": SimpleNamespace(VT_BYREF=16384, VT_BOOL=11),
+            "win32com": SimpleNamespace(client=client), "win32com.client": client,
+        }):
+            result, handle = self.with_handle()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], "ModelInvalid")
+        self.assertIs(handle, self.created)
+        self.assertEqual(result["feature"]["name"], self.created.Name)
+        self.assertEqual(result["diagnostics"], dict(DIAGNOSTICS, scanned_feature_count=500, truncated=True))
+        self.created.GetErrorCode2.assert_not_called()
+        self.manager.FeatureExtrusion3.assert_called_once()
+        result["sketch_id"] = "s-ab12cd"
+        result["feature"]["feature_id"] = "f-ab12cd"
+        result["document"] = dict(title="Part1", path="", type=1, modified=True, update_stamp=1)
+        validate_operation_result(result["action"], result)
+        self.bodies.assert_not_called()
+
     def test_definition_and_solid_body_checks_are_not_input_echoes(self):
         for name, value in (
             ("ReverseDirection", True),
@@ -257,6 +292,10 @@ class ExtrusionTests(unittest.TestCase):
             "update_stamp": 0,
         }
         validate_operation_result("feature.extrude", result)
+        truncated = copy.deepcopy(result)
+        truncated["diagnostics"].update(scanned_feature_count=500, truncated=True)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("feature.extrude", truncated)
         missing_handle = copy.deepcopy(result)
         del missing_handle["feature"]["feature_id"]
         with self.assertRaises(OperationResultInvalid):

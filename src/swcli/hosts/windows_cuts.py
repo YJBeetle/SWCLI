@@ -194,10 +194,10 @@ def cut_extrude_sketch_windows_with_handle(
             lambda: _diagnose_features(document, 500),
         )
         if (not result["rebuilt"] or not result["diagnostics"]["healthy"]
-                or (through_all and result["diagnostics"]["truncated"])):
+                or result["diagnostics"]["truncated"] is not False):
             result["error"] = {
                 "type": "ModelInvalid",
-                "message": "created cut did not pass rebuild diagnostics",
+                "message": "created cut rebuild diagnostics are incomplete or unhealthy",
             }
             return result, feature
         after = native_call(
