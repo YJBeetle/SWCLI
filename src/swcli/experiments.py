@@ -169,6 +169,11 @@ def validate_reply(name, response, request):
         raise ValueError("unexpected dimension evidence")
     if not result["ok"]:
         error = result["error"]
+        if response["error"]["code"] == "NativeCommandRestoreFailed" and "worker_error" in error:
+            # Keep the first trial error while the envelope retires the failed worker.
+            error = error["worker_error"]
+            if not isinstance(error, dict) or set(error) != {"type", "message"}:
+                raise ValueError("invalid experiment worker error")
         if error["type"] != response["error"]["code"] or error["message"] != response["error"]["message"]:
             raise ValueError("experiment failure differs from envelope")
         return

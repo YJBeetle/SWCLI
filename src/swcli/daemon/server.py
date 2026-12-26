@@ -350,6 +350,82 @@ def _preserve_mate_mutation_receipt(response, operation, result, error):
     response["result"] = partial
 
 
+# Operations without a dedicated worker failure receipt. Keep the
+# fields required on refusal plus explicit correlation and mutation evidence.
+_RESTORE_FIELDS = {
+    **dict.fromkeys(("feature.move-face", "feature.set-move-face", "feature.verify-move-face"),
+                    ("selection_released", "rebuilt", "final_update_stamp")),
+    **dict.fromkeys(("feature.set-cut-end", "feature.verify-cut-end"),
+                    ("feature_id", "face_id", "initial_update_stamp", "offset_mm", "session_id",
+                     "end_condition", "rebuilt", "final_update_stamp")),
+    "feature.fillet-edges": ("feature_id", "rebuilt"),
+    "feature.radial-pattern": ("rebuilt",),
+    "feature.verify-radial-pattern": ("feature_id",),
+    "feature.guided-loft": ("session_id", "target_body_index", "target_reference_sha256"),
+    "document.edit-loft": ("session_id",),
+    "document.set-curve": ("session_id", "restored"),
+    "dimension.set": ("value_mm", "point_distance", "rebuilt", "native_status"),
+    "document.preview-experiment": ("session_id", "request_sha256", "completed", "cleanup_errors",
+                                    "activation", "save_attempted", "api_saved", "save_errors", "save_warnings",
+                                    "copy_attempted", "discarded", "source_unchanged"),
+    "document.apply-experiment": ("session_id", "request_sha256", "completed", "cleanup_errors",
+                                  "ticket_consumed", "attempted", "may_have_changed"),
+}
+
+
+def _restore_text(text):
+    # COM exceptions can include a local snapshot path or a preview token.
+    text = _safe_error_text(text)
+    if re.search(r"[/\\]|xp-[0-9a-f]{32}|l-[a-z0-9]{12}", text):
+        return "private diagnostic omitted"
+    return text
+
+
+def _preserve_restore_receipt(response, request, result):
+    """Preserve the native boundary without publishing new handles or a trial ticket."""
+    from ..reply_contracts import CONTRACTS
+    from ..result_schemas import operation_result_schema
+
+    op = request["operation"]
+    if op not in _RESTORE_FIELDS or (op == "dimension.set" and "from_distance_mm" not in request["parameters"]):
+        return
+    late = response["error"]
+    late["message"] = "could not restore SOLIDWORKS CommandInProgress; explicit daemon restart is required"
+    if not isinstance(result, dict) or result.get("action") != op or type(result.get("ok")) is not bool:
+        return
+    try:
+        if ("document" in result and result["document"]["document_id"] != request["document_id"]
+                or "session_id" in result and result["session_id"] != request["session_id"]):
+            return
+        if result.get("ok") is True:
+            # A forged success with all write flags false must not turn into
+            # a credible no-write refusal when we change its status.
+            CONTRACTS[op].validate_reply(op, _success_response(request["request_id"], result), request)
+        keys = (*operation_result_schema(op)["required"], *_RESTORE_FIELDS[op])
+        partial = {key: result[key] for key in keys if key in result}
+        if op == "feature.fillet-edges" and "feature_id" not in request["parameters"]:
+            partial.pop("feature_id", None)
+        if "completed" in partial:
+            partial["completed"] = [_restore_text(step) for step in partial["completed"]]
+        error = dict(type=late["code"], message=late["message"])
+        if "error" in result:
+            first = result["error"]
+            error = dict(type=_restore_text(first["type"]), message=_restore_text(first["message"]),
+                         worker_error=error)
+        partial.update(ok=False, error=error)
+        if "cleanup_errors" in partial:
+            partial["cleanup_errors"] = [
+                {key: _restore_text(value) for key, value in row.items()}
+                if isinstance(row, dict) else _restore_text(row) for row in partial["cleanup_errors"]
+            ]
+        candidate = dict(response, result=partial)
+        json.dumps(candidate, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        CONTRACTS[op].validate_reply(op, candidate, request)
+    except Exception:
+        # Invalid evidence must not obstruct worker retirement or manufacture a no-write claim.
+        return
+    response["result"] = partial
+
 
 def _success_response(
     request_id: str, result: Any, *, duration_ms: float = 0.0
@@ -887,6 +963,8 @@ def _worker_main(
                 if request["operation"] == "feature.lifecycle" and isinstance(result, dict):
                     from .feature_lifecycle import preserve_worker_error
                     preserve_worker_error(response, request, result, exc)
+                if isinstance(exc, NativeCommandRestoreFailed):
+                    _preserve_restore_receipt(response, request, result)
                 _preserve_circle_worker_receipt(response, request, result, exc, documents)
                 _preserve_profile_feature_worker_receipt(response, request, result, exc)
                 from ..reference_planes import OPERATIONS as plane_operations
