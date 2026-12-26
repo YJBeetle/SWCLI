@@ -123,6 +123,41 @@ def _entity(profiles, handle, code):
     return index, code, key
 
 
+def _pierce_members(profiles, types, definitions):
+    """Bind the two definition objects by owner, independent of entity-array order."""
+    require(len(profiles) == 2 and len(definitions) == 2
+            and all(type(t) is int for t in types) and sorted(types) == [2, 3],
+            f"pierce requires one point and one line, GetEntitiesType={types!r}")
+    app = profiles[0].app
+    keys = {}
+    for slot, raw in enumerate(definitions):
+        obj = _dispatch(raw)
+        owner = read(obj, "GetSketch")
+        require(owner is not None, f"missing pierce definition owner at {slot}")
+        matches = []
+        for index, profile in enumerate(profiles):
+            forward = app.IsSame(owner, profile.sketch)
+            reverse = app.IsSame(profile.sketch, owner)
+            require(type(forward) is type(reverse) is int and forward == reverse and forward in (0, 1),
+                    f"unresolved pierce owner identity at {slot} against sketch {index}")
+            if forward:
+                matches.append(index)
+        require(len(matches) == 1 and matches[0] not in keys,
+                f"missing, duplicate or ambiguous pierce owner at {slot}")
+        index = matches[0]
+        # A pierce reference here is strictly a point in the edited sketch
+        # and a line in the distinct guide sketch. Recheck actual native IDs,
+        # point coordinates, line geometry and ownership via the normal path.
+        try:
+            member = _entity(profiles, obj, (2, 3)[index])
+            require(member[0] == index, "pierce definition owner changed")
+        except Exception as exc:
+            raise ValueError(f"pierce GetDefinitionEntities2[{slot}] owner={index}, "
+                             f"GetEntitiesType={types!r}: {exc}") from exc
+        keys[index] = member
+    return keys[0], keys[1]
+
+
 def _signature(profiles, relation, doc, config, readonly):
     kind = _integer(relation, "GetRelationType")
     count = _integer(relation, "GetEntitiesCount")
@@ -132,7 +167,10 @@ def _signature(profiles, relation, doc, config, readonly):
     entities = read(relation, "GetDefinitionEntities2")
     require(all(isinstance(a, (tuple, list)) and len(a) == count for a in (types, entities)),
             "incomplete relation entities")
-    keys = tuple(sorted(_entity(profiles, entity, code) for entity, code in zip(entities, types)))
+    if kind == CODES["pierce"]:
+        keys = _pierce_members(profiles, types, entities)
+    else:
+        keys = tuple(sorted(_entity(profiles, entity, code) for entity, code in zip(entities, types)))
     require(len(set(keys)) == count, "duplicate relation member")
     axis, driver = 0, None
     if kind in (1, 15):
