@@ -641,6 +641,20 @@ def inspect_active_windows_document(
             pythoncom.CoUninitialize()
 
 
+def _publish_artifact(staged: Path, target: Path, overwrite: bool) -> bool:
+    """Publish atomically. Return whether the staging name was consumed."""
+    if overwrite:
+        staged.replace(target)
+    elif os.name == "nt":
+        # Windows rename, unlike replace, never replaces a competing file.
+        staged.rename(target)
+    else:
+        # POSIX rename would clobber. Leave staging cleanup to the caller.
+        os.link(staged, target)
+        return False
+    return True
+
+
 def render_active_windows_document(
     output: str,
     *,
@@ -661,7 +675,8 @@ def render_active_windows_document(
     if sys.platform != "win32":
         return _unsupported("document.render")
 
-    output_path = Path(output).expanduser().resolve()
+    requested = Path(output).expanduser()
+    output_path = requested.resolve() if overwrite else requested.parent.resolve() / requested.name
     result: Dict[str, Any] = {
         "ok": False,
         "action": "document.render",
@@ -679,7 +694,7 @@ def render_active_windows_document(
             "message": f"output directory does not exist: {output_path.parent}",
         }
         return result
-    if output_path.exists() and not overwrite:
+    if not overwrite and os.path.lexists(output_path):
         result["error"] = {
             "type": "OutputExists",
             "message": "output already exists; use --overwrite to replace it",
@@ -747,8 +762,12 @@ def render_active_windows_document(
 
         size_bytes = render_path.stat().st_size
         content = capture_content(render_path, size_bytes) if include_content else None
-        render_path.replace(output_path)
-        temporary_output_path = None
+        try:
+            if _publish_artifact(render_path, output_path, overwrite):
+                temporary_output_path = None
+        except FileExistsError:
+            result["error"] = {"type": "OutputExists", "message": "output was created during render"}
+            return result
 
         result["artifact"] = {
             "kind": "image",
@@ -804,7 +823,7 @@ def export_active_windows_document(
     requested_path = Path(output).expanduser()
     normalize = step_normalize_ids is not None
     output_path = (requested_path.parent.resolve() / requested_path.name
-                   if normalize else requested_path.resolve())
+                   if normalize or not overwrite else requested_path.resolve())
     result: Dict[str, Any] = {
         "ok": False,
         "action": "document.export",
@@ -831,7 +850,7 @@ def export_active_windows_document(
             "message": f"output directory does not exist: {output_path.parent}",
         }
         return result
-    if (os.path.lexists(output_path) if normalize else output_path.exists()) and not overwrite:
+    if not overwrite and os.path.lexists(output_path):
         result["error"] = {
             "type": "OutputExists",
             "message": ("output already exists; choose a new output name" if normalize
@@ -1066,16 +1085,13 @@ def export_active_windows_document(
         content = capture_content(export_path, size_bytes) if include_content else None
         if normalization is not None:
             normalization.publish()
-        elif repack and not overwrite:
+        else:
             try:
-                # On Windows, rename fails if a concurrent writer created output.
-                export_path.rename(output_path)
+                if _publish_artifact(export_path, output_path, overwrite):
+                    temporary_output_path = None
             except FileExistsError:
                 result["error"] = {"type": "OutputExists", "message": "output was created during export"}
                 return result
-        else:
-            export_path.replace(output_path)
-        temporary_output_path = None
 
         result["artifact"] = {
             "kind": "cad-export",
