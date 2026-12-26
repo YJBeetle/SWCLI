@@ -147,6 +147,20 @@ def is_local_daemon_unreachable_error(exc: BaseException) -> bool:
     )
 
 
+def _listener_refused(exc: BaseException) -> bool:
+    # A timeout or reset can also occur after shutdown has been submitted.
+    return isinstance(exc, ConnectionRefusedError) and getattr(exc, "_swcli_transport_phase", None) == "connect"
+
+
+def _shutdown_error(exc: BaseException) -> Dict[str, Any]:
+    result = _failure(type(exc).__name__, str(exc))
+    phase = getattr(exc, "_swcli_transport_phase", None)
+    if phase:
+        result["error"]["transport_phase"] = phase
+    result["outcome_unknown"] = phase not in ("connect", "configuration", "tls", "authenticate")
+    return result
+
+
 def _failure(code: str, message: str, **details: Any) -> Dict[str, Any]:
     error: Dict[str, Any] = {"code": code, "message": message}
     error.update(details)
@@ -472,8 +486,8 @@ def restart_daemon(
             connect_timeout_seconds=1.0,
         )
     except Exception as exc:
-        if not (is_local_endpoint(endpoint) and is_local_daemon_unreachable_error(exc)):
-            return _failure(type(exc).__name__, str(exc))
+        if not _listener_refused(exc):
+            return _shutdown_error(exc)
     else:
         if not stopped.get("success"):
             error = stopped.get("error") or {}
@@ -492,9 +506,12 @@ def restart_daemon(
                     connect_timeout_seconds=0.25,
                 )
             except Exception as exc:
-                if is_local_daemon_unreachable_error(exc):
+                if _listener_refused(exc):
                     break
-                return _failure(type(exc).__name__, str(exc))
+                # A closing server may reset the read-only health probe.
+                # Keep polling for refusal without resubmitting shutdown.
+                if not isinstance(exc, (ConnectionResetError, TimeoutError)):
+                    return _failure(type(exc).__name__, str(exc))
             time.sleep(0.1)
         else:
             return _failure(
@@ -701,12 +718,14 @@ def run(args: argparse.Namespace, *, desktop=False) -> int:
             if (
                 command == "stop"
                 and is_local_endpoint(endpoint)
-                and is_local_daemon_unreachable_error(exc)
+                and _listener_refused(exc)
             ):
                 response = {
                     "success": True,
                     "result": {"stopping": False, "already_stopped": True},
                 }
+            elif command == "stop":
+                response = _shutdown_error(exc)
             else:
                 details = {}
                 if getattr(exc, "_swcli_transport_phase", None) == "connect":

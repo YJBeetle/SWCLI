@@ -69,6 +69,37 @@ class DaemonManagerTests(unittest.TestCase):
         self.assertFalse(value["visibility_current"])
         self.assertEqual(value["probe_errors"][0]["code"], "RuntimeObservationUnavailable")
 
+    def test_cli_stop_and_restart_require_connect_refusal_for_absence(self):
+        for action in ("stop", "restart"):
+            for exc in (TimeoutError("read"), ConnectionResetError("reset"), ConnectionRefusedError("after connect"),
+                        offline(TimeoutError), offline(ConnectionResetError)):
+                out = io.StringIO()
+                with self.subTest(action=action, error=exc), mock.patch("sys.platform", "win32"), \
+                        mock.patch("swcli.daemon.main.call_daemon", side_effect=exc) as rpc, \
+                        mock.patch("swcli.daemon.main.start_daemon") as start, contextlib.redirect_stdout(out):
+                    self.assertEqual(main(["daemon", action, "--json"]), 1)
+                    result = json.loads(out.getvalue())
+                    self.assertFalse(result["success"])
+                    self.assertEqual(result["error"]["code"], type(exc).__name__)
+                    self.assertEqual(result["outcome_unknown"], not hasattr(exc, "_swcli_transport_phase"))
+                    self.assertEqual(rpc.call_count, 1)
+                    start.assert_not_called()
+        out = io.StringIO()
+        with mock.patch("swcli.daemon.main.call_daemon", side_effect=offline()), contextlib.redirect_stdout(out):
+            self.assertEqual(main(["daemon", "stop", "--json"]), 0)
+            self.assertTrue(json.loads(out.getvalue())["result"]["already_stopped"])
+
+    def test_restart_needs_refusal_even_after_shutdown_ack(self):
+        from swcli.daemon.main import restart_daemon
+        replies = [response({"stopping": True}), ConnectionResetError("read"), offline(TimeoutError), ready()]
+        with mock.patch("sys.platform", "win32"), mock.patch("swcli.daemon.main.start_daemon") as start, \
+                mock.patch("swcli.daemon.main.call_daemon", side_effect=replies) as rpc, \
+                mock.patch("time.monotonic", side_effect=[0, 1, 2, 3, 11]), mock.patch("time.sleep"):
+            result = restart_daemon()
+        self.assertEqual(result["error"]["code"], "ShutdownTimeout")
+        self.assertEqual([c.args[0] for c in rpc.call_args_list], ["daemon.shutdown"] + ["daemon.health"] * 3)
+        start.assert_not_called()
+
     def test_ready_daemon_reuse_never_invokes_host_launcher_or_changes_visibility(self):
         self.manager.host_launcher = "/not/executed"
         with mock.patch.object(self.manager, "_call", return_value=ready()), mock.patch("swcli.daemon_manager.subprocess.run") as run:
