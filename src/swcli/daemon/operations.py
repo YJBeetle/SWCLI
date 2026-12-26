@@ -1961,6 +1961,24 @@ def feature_fillet(context: OperationContext, values: Dict[str, Any]) -> Dict[st
 
 
 @_register_handler
+def feature_move_face(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .move_face import execute
+    return execute(context, values, _with_document)
+
+
+@_register_handler
+def feature_set_move_face(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .move_face import execute
+    return execute(context, values, _with_document)
+
+
+@_register_handler
+def feature_verify_move_face(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .move_face import execute
+    return execute(context, values, _with_document)
+
+
+@_register_handler
 def feature_set_cut_end(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .cut_end import execute
     return execute(context, values, _with_document)
