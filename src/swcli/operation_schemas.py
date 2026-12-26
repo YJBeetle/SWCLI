@@ -1653,13 +1653,16 @@ OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
     motion_contract.SOLIDS, {**motion_contract.PARAMETERS, **motion_contract.SOLID_OPTIONS},
     required=motion_contract.SOLID_REQUIRED, parameter_conditions=motion_contract.SOLID_MODES,
     document_id="required", expected_update_stamp="required",
-    description="Sample overlap volumes of temporary copies of two unmated named solids "
+    description="Sample overlap volumes of temporary copies of two named solids "
                 f"(one solid, up to {scan_preflight.MAX_FACES} faces per source and per component instance). "
-                "Open both distinct sources and assembly clean, resolved and read-only. part_document_id "
+                "Open both distinct sources and the active assembly clean and resolved. Unless snapshot_pose "
+                "is set, all three must be read-only and the assembly unmated. part_document_id "
                 "binds fixed. Default requires two instances. For three components, peer_component also "
                 "verifies the unmeasured second floating instance of the moving source. Alternatively, "
-                "selected_pair_only=true checks and scans just the named pair among 2 to 64 unmated "
-                "top-level instances. Other instances are not analyzed. "
+                "selected_pair_only=true checks and scans just the named pair among 2 to 64 top-level "
+                "instances. Other instances are not analyzed. Only with selected_pair_only=true, "
+                "snapshot_pose=true permits mates and clean writable documents. It starts temporary "
+                "copies at the current poses without activating documents, rebuilding or solving mates. "
                 "Rotate moving copy about assembly axis and pivot in mm, optionally couple fixed by "
                 "signed ratio or follower_schedule_deg (one absolute rotation per input angle, requires follower_axis "
                 "and follower_pivot_mm, excludes ratio, follower phase and refinement). moving_translation_mm shifts the moving copy after rotation by a constant XYZ "

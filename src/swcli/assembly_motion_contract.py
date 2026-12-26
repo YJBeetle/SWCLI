@@ -69,6 +69,7 @@ DISTANCE_RESULT = {"distance_observations": _array(DISTANCE_ROW, 1, 489)}
 SCHEDULE = "follower_schedule_deg"
 TRANSLATIONS = "moving_translation_schedule_mm"
 SOLID_OPTIONS = {"peer_component": NAME, "selected_pair_only": {"type": "boolean", "const": True},
+                 "snapshot_pose": {"type": "boolean", "const": True},
                  "interference_faces": {"type": "boolean"},
                  "interference_details": {"type": "boolean"},
                  TRANSLATIONS: _array(MOTION["pivot_mm"], 1, 361),
@@ -76,6 +77,7 @@ SOLID_OPTIONS = {"peer_component": NAME, "selected_pair_only": {"type": "boolean
                  **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **SCAN_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
 SOLID_MODES = [{"not": {"required": ["selected_pair_only", "peer_component"]}},
+               {"if": {"required": ["snapshot_pose"]}, "then": {"required": ["selected_pair_only"]}},
                {"if": {"required": ["interference_faces"], "properties": {"interference_faces": {"const": True}}},
                 "then": {"required": ["interference_details"], "properties": {"interference_details": {"const": True}}}},
                {"oneOf": [
@@ -215,6 +217,9 @@ def validate_request(params, document_id, stamp):
     if "selected_pair_only" in params and (
             params["selected_pair_only"] is not True or "peer_component" in params):
         raise ValueError("selected_pair_only requires true and excludes peer_component")
+    if "snapshot_pose" in params and (
+            params["snapshot_pose"] is not True or params.get("selected_pair_only") is not True):
+        raise ValueError("snapshot_pose requires both snapshot_pose and selected_pair_only to be true")
     if params.get("interference_faces") and not params.get("interference_details"):
         raise ValueError("face observations require interference details")
     if TRANSLATIONS in params and ({"moving_translation_mm", "adaptive_depth", *GEARS} & params.keys()

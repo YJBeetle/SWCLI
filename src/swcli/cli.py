@@ -1596,8 +1596,12 @@ def build_parser() -> argparse.ArgumentParser:
             scope.add_argument("--peer-component",
                                help="third instance of the moving source to verify but exclude from this pair scan")
             scope.add_argument("--selected-pair-only", action="store_true", default=None,
-                               help="check and scan only the two named instances among 2 to 64 unmated "
-                                    "top-level instances, ignoring other instances' geometry and motion")
+                               help="check and scan only the named pair among 2 to 64 top-level instances "
+                                    "(unmated unless --snapshot-pose is set)")
+            scan.add_argument("--snapshot-pose", action="store_true", default=None,
+                              help="with --selected-pair-only, scan temporary copies from current poses, "
+                                   "allowing mates and clean writable documents without activating, "
+                                   "rebuilding or solving mates")
         scan.add_argument("--follower-axis", type=_scan_json, help="unit axis for the fixed copy in assembly coordinates")
         scan.add_argument("--follower-pivot-mm", type=_scan_json, help="point on follower axis in assembly mm")
         scan.add_argument("--follower-ratio", type=float, help="signed multiplier of input angle, e.g. -0.6666666666666666")

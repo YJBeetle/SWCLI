@@ -8638,6 +8638,7 @@ class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=
     transition_divisions: int
     peer_component: str
     selected_pair_only: Literal[True]
+    snapshot_pose: Literal[True]
     interference_faces: bool
     interference_details: bool
     moving_translation_schedule_mm: List[List[float]]
@@ -8731,6 +8732,7 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     added_sample_count: int
     peer_component: str
     selected_pair_only: Literal[True]
+    snapshot_pose: Literal[True]
     interference_faces: bool
     interference_details: bool
     moving_translation_schedule_mm: List[List[float]]

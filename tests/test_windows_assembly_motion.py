@@ -234,7 +234,19 @@ class MotionHostTests(TestCase):
                 else:
                     sample.assert_not_called()
 
-    def solid_scan_at_limit(self, count, fault=None):
+    def test_snapshot_samples_component_bodies_and_rechecks_both_contexts(self):
+        for count in (6, 129):
+            error, bodies, _, sample = self.solid_scan_at_limit(count, snapshot=True)
+            self.assertIsNone(error)
+            for call in sample.call_args_list:
+                self.assertIs(call.args[2][0].body, bodies[1])
+                self.assertIs(call.kwargs["moving_source"][0][0].body, bodies[3])
+            for fault in ("replaced", "instance_replaced"):
+                error, _, _, sample = self.solid_scan_at_limit(count, fault, snapshot=True)
+                self.assertIsNotNone(error)
+                self.assertEqual(sample.call_count, 2)
+
+    def solid_scan_at_limit(self, count, fault=None, *, snapshot=False):
         with TemporaryDirectory() as folder:
             assembly = SimpleNamespace(state={"update_stamp": 7})
             face_comparisons = 0
@@ -286,6 +298,9 @@ class MotionHostTests(TestCase):
                     elif fault == "replaced":
                         body.GetFaces.side_effect = lambda body=body, faces=faces: (
                             faces if body.GetFaces.call_count == 1 else replace_last(body, faces))
+                    elif fault == "instance_replaced":
+                        mapped.GetFaces.side_effect = lambda m=mapped, f=mapped.GetFaces.return_value: (
+                            f if m.GetFaces.call_count == 1 else replace_last(m, f))
                     elif fault == "short":
                         body.GetFirstFace.GetNextFace = None
                     elif fault == "cycle":
@@ -311,6 +326,7 @@ class MotionHostTests(TestCase):
                 item.native.GetModelDoc2 = source
                 item.native.GetPathName = str(path)
                 item.native.ReferencedConfiguration = state["configuration"]
+                item.facts["pose"] = list(item.facts["pose"])
                 item.facts.update(name=item.native.Name2, state=state, reference_sha256="fixture")
 
                 def get_bodies(kind, info, mapped=mapped):
@@ -321,7 +337,10 @@ class MotionHostTests(TestCase):
 
             modules = {"pythoncom": SimpleNamespace(VT_BYREF=16384, VT_VARIANT=12),
                        "win32com.client": SimpleNamespace(VARIANT=lambda _, value: SimpleNamespace(value=value))}
-            with mock.patch.dict(sys.modules, modules), \
+            with mock.patch.object(motion, "require_snapshot_document", side_effect=lambda doc: doc.state), \
+                 mock.patch.object(targets, "require_snapshot_document", side_effect=lambda doc: doc.state), \
+                 mock.patch.object(motion.windows_motion_peer, "selected", return_value=self.pair), \
+                 mock.patch.dict(sys.modules, modules), \
                  mock.patch.object(motion, "require_clean_readonly", side_effect=lambda doc: doc.state), \
                  mock.patch.object(targets, "require_clean_readonly", side_effect=lambda doc: doc.state), \
                  mock.patch.object(motion.pose, "require_active_assembly"), \
@@ -333,6 +352,7 @@ class MotionHostTests(TestCase):
                 try:
                     motion.scan_solids(app, assembly, documents[0], [0, 1], stamp=7, part_stamp=12,
                                        moving_part=documents[1], moving_stamp=13,
+                                       selected_pair_only=snapshot, snapshot_pose=snapshot,
                                        fixed_component="part-0", moving_component="part-1")
                 except (AssemblyTargetObservationError, references.PersistentReferenceTopologyChanged) as exc:
                     error = exc

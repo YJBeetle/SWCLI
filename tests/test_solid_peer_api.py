@@ -42,8 +42,8 @@ class SolidPeerApiTests(unittest.TestCase):
         args = ["--session", "reader", "--request-id", "scan", "assembly", "scan-solids",
                 "--document", self.context["document_id"], "--if-update-stamp", "12", "--json"]
         for key, value in params.items():
-            if key == "selected_pair_only" and value is True:
-                args.append("--selected-pair-only")
+            if key in ("selected_pair_only", "snapshot_pose") and value is True:
+                args.append("--" + key.replace("_", "-"))
                 continue
             args.extend(("--" + names.get(key, key.replace("_", "-")),
                          value if isinstance(value, str) else json.dumps(value)))
@@ -67,7 +67,7 @@ class SolidPeerApiTests(unittest.TestCase):
         with patch("swcli.cli.call_daemon", return_value=answer) as command, redirect_stdout(StringIO()) as output:
             self.assertEqual(cli.main(self.argv(self.params)), 0)
             payload = json.loads(output.getvalue())
-            for key in (PLACEMENT, "selected_pair_only"):
+            for key in (PLACEMENT, "selected_pair_only", "snapshot_pose"):
                 self.assertEqual(key in payload, key in result)
                 self.assertEqual(payload.get(key), result.get(key))
         with patch("swcli.sdk.client.call_daemon", return_value=answer) as sdk:
@@ -96,6 +96,60 @@ class SolidPeerApiTests(unittest.TestCase):
     def test_selected_pair_with_local_gears(self):
         self.selected_pair(self.fixture.gears())
         self.fixture.host.assert_not_called()
+
+    def snapshot(self, scanner):
+        self.params["snapshot_pose"] = self.report["snapshot_pose"] = True
+        self.selected_pair(scanner)
+        self.assertIs(scanner.call_args.kwargs["snapshot_pose"], True)
+
+    def test_snapshot_with_assembly_axes(self):
+        self.snapshot(self.fixture.host)
+
+    def test_snapshot_with_local_gears(self):
+        self.snapshot(self.fixture.gears())
+
+    def test_snapshot_requires_explicit_true_and_selected_pair(self):
+        from jsonschema import Draft202012Validator
+        from swcli.operation_schemas import OPERATION_SCHEMAS
+        schema = Draft202012Validator(OPERATION_SCHEMAS[OP])
+        scoped = dict(self.params, selected_pair_only=True)
+        schema.validate(dict(scoped, snapshot_pose=True))
+        invalid = [dict(scoped, snapshot_pose=value) for value in (False, None, 1, "true")]
+        invalid.extend([dict(self.params, snapshot_pose=True),
+                        dict(scoped, snapshot_pose=True, peer_component=PEER)])
+        for candidate in invalid:
+            with self.subTest(candidate=candidate):
+                self.assertFalse(schema.is_valid(candidate))
+                with self.assertRaises(ValueError):
+                    validate_operation_request(OP, candidate, **self.context)
+                with patch("swcli.sdk.client.call_daemon") as sdk, self.assertRaises(ValueError):
+                    self.sdk(candidate)
+                sdk.assert_not_called()
+        with patch("swcli.cli.call_daemon") as command, redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            cli.main(self.argv(dict(self.params, snapshot_pose=True)))
+        command.assert_not_called()
+
+    def test_snapshot_echo_is_strictly_bound_at_host_and_clients(self):
+        self.params["selected_pair_only"] = self.report["selected_pair_only"] = True
+        scoped = self.fixture.run_scan()
+        self.assertNotIn("snapshot_pose", self.fixture.host.call_args.kwargs)
+        self.assertNotIn("snapshot_pose", scoped)
+        snapshot = dict(scoped, snapshot_pose=True)
+        validate_operation_result(OP, snapshot)
+        self.assert_rejected_by_clients(self.params, snapshot)
+        self.assert_rejected_by_clients(dict(self.params, snapshot_pose=True), scoped)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, {k: v for k, v in snapshot.items() if k != "selected_pair_only"})
+        self.report["snapshot_pose"] = True
+        self.assertFalse(self.fixture.run_scan()["ok"])
+        self.params["snapshot_pose"] = True
+        del self.report["snapshot_pose"]
+        self.assertFalse(self.fixture.run_scan()["ok"])
+        for value in (False, 1, None):
+            self.report["snapshot_pose"] = value
+            self.assertFalse(self.fixture.run_scan()["ok"])
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(scoped, snapshot_pose=value))
 
     def test_selected_pair_requires_true_distinct_sources_and_no_peer(self):
         from jsonschema import Draft202012Validator

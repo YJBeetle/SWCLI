@@ -18,7 +18,7 @@ from .windows_assembly_mate_geometry import (
 from .windows_assembly_target_observation import (
     AssemblyTargetCensus, MAX_FACES, OfficialInterfaces, _observe_active_targets, _resolve, document_state, integer, observe_readonly_active_targets,
     observe_writable_active_targets, require as native_require, require_active_assembly, require_clean_readonly,
-    require_writable_assembly, sequence, text, transform,
+    require_writable_assembly, require_snapshot_document, sequence, text, transform,
 )
 from .windows_entity_references import _reference_bytes
 
@@ -255,10 +255,10 @@ class Component:
     facts: dict
 
 
-def _component(component):
+def _component(component, *, snapshot_pose=False):
     source = read(component, "GetModelDoc2")
     require(source is not None and read(source, "GetType") == 1, "resolved top-level part required")
-    state = require_clean_readonly(source)
+    state = require_snapshot_document(source) if snapshot_pose else require_clean_readonly(source)
     path = text(read(component, "GetPathName"), "component path")
     require(Path(path).suffix.casefold() == ".sldprt" and Path(path).is_file()
             and path.casefold() == state["path"].casefold(), "saved external part required")

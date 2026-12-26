@@ -1719,7 +1719,7 @@ def _motion_scan(context, values, operation, scanner):
         divisions = values.get("transition_divisions", 1)
         if operation == OP:
             separate["measure_gap"] = values.get("measure_gap", False)
-        for key in ("peer_component", "selected_pair_only"):
+        for key in ("peer_component", "selected_pair_only", "snapshot_pose"):
             if key in values:
                 separate[key] = values[key]
         if values.get("interference_faces"):
@@ -1736,9 +1736,9 @@ def _motion_scan(context, values, operation, scanner):
                          stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
                          transition_divisions=divisions, **roles, **motion, **separate, **gears,
                          **({"follower": follower} if follower else {}))
-        if (("selected_pair_only" in report) != ("selected_pair_only" in values)
-                or report.get("selected_pair_only") is not values.get("selected_pair_only")):
-            raise ValueError("host pair scope differs from request")
+        for key in ("selected_pair_only", "snapshot_pose"):
+            if (key in report) != (key in values) or report.get(key) is not values.get(key):
+                raise ValueError(f"host pair scope differs from request: {key}")
         for key in ("moving_translation_mm", TRANSLATIONS):
             if (key in report) != (key in values) or report.get(key) != values.get(key):
                 raise ValueError("host translation differs from request")

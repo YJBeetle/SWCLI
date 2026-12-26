@@ -6,7 +6,7 @@ from . import windows_assembly_pose as pose
 from .windows_assembly_target_observation import integer, require, sequence, text
 
 
-def selected(app, document, fixed_source, moving_source, names, states):
+def selected(app, document, fixed_source, moving_source, names, states, *, snapshot_pose=False):
     """Resolve two exact names without opening other components or enumerating their faces."""
     mates = pose.mates
     require(len(names) == 2 and all(type(n) is str and n.strip() for n in names)
@@ -18,22 +18,23 @@ def selected(app, document, fixed_source, moving_source, names, states):
     labels = [text(mates.read(c, "Name2"), "component name") for c in native]
     require(len(set(n.casefold() for n in labels)) == count and all(n in labels for n in names),
             "component names missing or ambiguous")
-    features, _ = mates._mate_features(app, document, lambda: pose.require_active_assembly(app, document))
-    require(not features, "assembly has mates")
+    if not snapshot_pose:
+        features, _ = mates._mate_features(app, document, lambda: pose.require_active_assembly(app, document))
+        require(not features, "assembly has mates")
     ordered = []
     for name in names:
         index = labels.index(name)
         instance = native[index]
         require(all(not mates.same(app, instance, other) for j, other in enumerate(native) if j != index),
                 "selected component identity is ambiguous")
-        item = mates._component(instance)
+        item = mates._component(instance, snapshot_pose=True) if snapshot_pose else mates._component(instance)
         require(item.facts["name"] == name, "selected component changed name")
         ordered.append(item)
-    _validate(app, ordered, fixed_source, moving_source, states)
+    _validate(app, ordered, fixed_source, moving_source, states, snapshot_pose=snapshot_pose)
     return ordered
 
 
-def _validate(app, ordered, fixed_source, moving_source, states):
+def _validate(app, ordered, fixed_source, moving_source, states, *, snapshot_pose=False):
     mates = pose.mates
     for i, item in enumerate(ordered):
         require(all(not mates.same(app, item.native, other.native) for other in ordered[:i]),
@@ -45,8 +46,9 @@ def _validate(app, ordered, fixed_source, moving_source, states):
                 and facts["state"] == expected_state
                 and Path(facts["path"]) == Path(expected_state["path"])
                 and mates.read(item.native, "IsSpeedPak") is False, "component binding differs")
-        require(not sequence(mates.read(item.native, "GetMates"), "component mates", 32),
-                "component has mates")
+        if not snapshot_pose:
+            require(not sequence(mates.read(item.native, "GetMates"), "component mates", 32),
+                    "component has mates")
         pose.pose.profiles.rigid(facts["pose"])
 
 

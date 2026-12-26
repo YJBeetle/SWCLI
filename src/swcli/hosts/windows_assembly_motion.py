@@ -15,8 +15,28 @@ from .native_trace import native_call
 from .windows import _com_value
 from .windows_entity_geometry import _numbers
 from .windows_simple_hole_dispatch import bind_closest_point
-from .windows_assembly_target_observation import PAIRWISE_FACE_LIMIT, require, require_clean_readonly
+from .windows_assembly_target_observation import PAIRWISE_FACE_LIMIT, require, require_clean_readonly, require_snapshot_document
 from .windows_multibody_references import BodyCensus, confirm_census, confirm_enumerated_solid_faces, observe_census
+
+
+def _solid_faces(app, body, faces):
+    if len(faces) > PAIRWISE_FACE_LIMIT:
+        # _component_inputs already verified both native chains.
+        return [BodyCensus(body, faces, ())]
+    return confirm_enumerated_solid_faces(app, body, faces)
+
+
+def _confirm_faces(app, census, after):
+    if len(census[0].faces) > PAIRWISE_FACE_LIMIT:
+        old, new = census[0], after[0]
+        same = pose.mates.same
+        require(len(old.faces) == len(new.faces) and same(app, old.body, new.body),
+                "source body or face count changed")
+        for position, (prior, current) in enumerate(zip(old.faces, new.faces)):
+            require(same(app, prior, current),
+                    f"source face identity changed at index {position}")
+    else:
+        confirm_census(app, census, after)
 
 
 def _placed(census, mass, component):
@@ -124,7 +144,7 @@ def scan_solids(app, document, part, angles_deg, **options):
 def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving_part, moving_stamp,
                    fixed_component, moving_component, driver, follower, transition_divisions=1,
                    observe_gap=False, follower_offset_mm=0., adaptive_depth=0, observe_distance=False,
-                   interference_details=False, interference_faces=False, peer_component=None, selected_pair_only=False):
+                   interference_details=False, interference_faces=False, peer_component=None, selected_pair_only=False, snapshot_pose=False):
     """Internal host entry. Driver is the moving component, follower the fixed one."""
     return _scan(app, document, part, angles_deg, cylinders=False, stamp=stamp, part_stamp=part_stamp,
                  moving_part=moving_part, moving_stamp=moving_stamp, fixed_component=fixed_component,
@@ -132,7 +152,7 @@ def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving
                  gears=(driver, follower), observe_gap=observe_gap, observe_distance=observe_distance, follower_offset_mm=follower_offset_mm,
                  adaptive_depth=adaptive_depth, interference_details=interference_details,
                  interference_faces=interference_faces, peer_component=peer_component,
-                 selected_pair_only=selected_pair_only)
+                 selected_pair_only=selected_pair_only, snapshot_pose=snapshot_pose)
 
 
 def scan_cylinders(app, document, part, angles_deg, **options):
@@ -144,7 +164,7 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
           gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None,
           observe_distance=False, moving_translation_schedule_mm=None, interference_details=False,
-          interference_faces=False, peer_component=None, selected_pair_only=False):
+          interference_faces=False, peer_component=None, selected_pair_only=False, snapshot_pose=False):
     """Sample a named pair of copies without driving the mate solver."""
     require(type(interference_faces) is bool and (not interference_faces or interference_details),
             "face observations require interference details")
@@ -174,6 +194,8 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
     require(type(observe_gap) is bool and (not observe_gap or gears is not None)
             and type(follower_offset_mm) in (float, int) and -1000 <= follower_offset_mm <= 1000
             and (not follower_offset_mm or (not cylinders and coupled)), "invalid gear gap mode or axial offset")
+    require(type(snapshot_pose) is bool and (not snapshot_pose or selected_pair_only is True),
+            "pose snapshot requires explicit pair scope")
     require(type(selected_pair_only) is bool and (not selected_pair_only or
             (not cylinders and peer_component is None)), "invalid selected pair mode")
     require(peer_component is None or (not cylinders and moving_part is not None
@@ -186,14 +208,16 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
     if moving_part is not None:
         require(named and not pose.mates.same(app, part, moving_part), "expected distinct named sources")
 
+    guard = require_snapshot_document if snapshot_pose else require_clean_readonly
+
     def state():
         pose.require_active_assembly(app, document)
         pose.mates._require_idle_edit(app, document)
-        assembly, source = require_clean_readonly(document), require_clean_readonly(part)
+        assembly, source = guard(document), guard(part)
         require(assembly["update_stamp"] == stamp and source["update_stamp"] == part_stamp,
                 "motion input changed")
         if moving_part is not None:
-            other = require_clean_readonly(moving_part)
+            other = guard(moving_part)
             require(other["update_stamp"] == moving_stamp and Path(other["path"]) != Path(source["path"]),
                     "moving source changed or aliases fixed source")
             return assembly, source, other
@@ -209,18 +233,19 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
             pair = all_items[:2]
         elif selected_pair_only:
             pair = windows_motion_peer.selected(app, document, part, moving_part,
-                [fixed_component, moving_component], before)
+                [fixed_component, moving_component], before, snapshot_pose=snapshot_pose)
         elif named:
             binding = (moving_part, Path(before[2]["path"]), moving_stamp) if moving_part is not None else None
             pair = pose._named_pair(*args, [fixed_component, moving_component], moving_source=binding)
         else:
             pair = pose._pair(*args, ["cylinder-1", "cylinder-2"], False)
-        censuses = []
+        censuses, originals = [], []
         for index, item in enumerate(pair):
             if cylinders:
                 pose._cylinder(app, item.native, item.facts["name"])
             else:
-                inputs = pose._component_inputs(app, item.native, item.facts["name"], _SOLID_SCAN_MAX_FACES)
+                inputs = pose._component_inputs(app, item.native, item.facts["name"], _SOLID_SCAN_MAX_FACES,
+                                                **({"snapshot_pose": True} if snapshot_pose else {}))
                 source = (part, moving_part)[index]
                 require(inputs["state"] == before[index + 1] and pose.mates.same(app, inputs["source"], source),
                         "component source changed during census")
@@ -230,15 +255,15 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
                     volume._verify(volume._mass(inputs["body"], False),
                                    volume._mass(inputs["source_body"], False))
                     require(inputs["transform"] == item.facts["pose"], "component pose changed")
-                body, faces = inputs["source_body"], inputs["source_faces"]
-                if len(faces) > PAIRWISE_FACE_LIMIT:
-                    # _component_inputs already verified both native chains.
-                    censuses.append([BodyCensus(body, faces, ())])
+                original = _solid_faces(app, inputs["source_body"], inputs["source_faces"])
+                if snapshot_pose:
+                    originals.append(original)
+                    censuses.append(_solid_faces(app, inputs["body"], inputs["body_faces"]))
                 else:
-                    censuses.append(confirm_enumerated_solid_faces(app, body, faces))
-        return pair, censuses, all_items if peer_component is not None else pair
+                    censuses.append(original)
+        return pair, censuses, all_items if peer_component is not None else pair, originals
 
-    pair, censuses, all_items = instances()
+    pair, censuses, all_items, originals = instances()
     refs = pose._check_refs(app, document, all_items)
     sources = []
     try:
@@ -267,6 +292,10 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
         def measure(angle, index=None):
             nonlocal face_count
             require(state() == before, "motion input drift")
+            if snapshot_pose:
+                for item in pair:
+                    require(pose.mates.read(item.native, "ReferencedConfiguration") ==
+                            item.facts["state"]["configuration"], "instance configuration changed")
             values = _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
                            sample_index=index, interference=interference, interference_faces=interference_faces,
                            moving_translation_mm=shifts[index] if shifts is not None else moving_translation_mm,
@@ -311,6 +340,8 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
             report["distance_observations"] = distances
         if observe_gap:
             report["gap_observations"] = [observations[row["angle_deg"]] for row in report["samples"]]
+        if snapshot_pose:
+            report["snapshot_pose"] = True
         if selected_pair_only:
             report["selected_pair_only"] = True
         if named:
@@ -322,22 +353,15 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
             report.update(gaps=ordered, min_gap_index=min(range(len(ordered)), key=lambda i: ordered[i]["gap_mm"]))
         return report
     finally:
-        _, late_censuses, late_all = instances()
+        _, late_censuses, late_all, late_originals = instances()
         pose._check_refs(app, document, late_all, previous=refs)
         for old, current in zip(all_items, late_all):
             require(old.facts == current.facts and pose.mates.same(app, old.native, current.native),
                     "component changed during motion scan")
         for index, (doc, census, mass) in enumerate(sources):
             after = observe_census(app, doc, faces_only=True) if cylinders else late_censuses[index]
-            if not cylinders and len(census[0].faces) > PAIRWISE_FACE_LIMIT:
-                old, new = census[0], after[0]
-                same = pose.mates.same
-                require(len(old.faces) == len(new.faces) and same(app, old.body, new.body),
-                        "source body or face count changed")
-                for position, (prior, current) in enumerate(zip(old.faces, new.faces)):
-                    require(same(app, prior, current),
-                            f"source face identity changed at index {position}")
-            else:
-                confirm_census(app, census, after)
+            _confirm_faces(app, census, after)
+            if snapshot_pose:
+                _confirm_faces(app, originals[index], late_originals[index])
             volume._verify(volume._mass(after[0].body, False), mass)
         require(state() == before, "motion input drift")

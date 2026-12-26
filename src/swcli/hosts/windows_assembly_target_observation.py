@@ -111,6 +111,17 @@ def require_clean_readonly(document, *, configuration_reader=configuration):
     return state
 
 
+def require_snapshot_document(document):
+    """Snapshot only. No save, activation or rebuild to make the input eligible."""
+    state = document_state(document)
+    require(state['modified'] is False and state['view_only'] is False,
+            'pose snapshot requires a clean non-view-only document')
+    require(value(value(document, 'SketchManager'), 'ActiveSketch') is None, 'finish sketch editing first')
+    require(integer(value(value(document, 'Extension'), 'NeedsRebuild2'), 'needs rebuild') == 0,
+            'pose snapshot requires a fully rebuilt document')
+    return state
+
+
 def require_writable_assembly(document, *, allow_modified=False, configuration_reader=configuration):
     state = document_state(document, configuration_reader=configuration_reader)
     require(state['readonly'] is False and state['view_only'] is False
@@ -257,7 +268,7 @@ def _confirm_face_chain(app, body, faces, scope):
     require(current is None, scope + ' face chain exceeds reported count')
 
 
-def _component_inputs(app, component, name, max_faces):
+def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False):
     require(value(component, 'Name2') == name, 'component name changed')
     require(value(component, 'IsVirtual') is False, 'virtual components unsupported')
     suppression = integer(value(component, 'GetSuppression2'), 'suppression')
@@ -266,7 +277,7 @@ def _component_inputs(app, component, name, max_faces):
     require(type(fixed) is bool, 'fixed flag is not a native boolean')
     source = value(component, 'GetModelDoc2')
     require(source is not None and integer(value(source, 'GetType'), 'source type') == 1, 'loaded part required')
-    state = require_clean_readonly(source)
+    state = require_snapshot_document(source) if snapshot_pose else require_clean_readonly(source)
     require(text(value(component, 'ReferencedConfiguration'), 'referenced configuration') == state['configuration'], 'component configuration differs')
     path = text(value(component, 'GetPathName'), 'component path')
     require(_saved_part(path) and path.casefold() == state['path'].casefold(), 'saved external component/source path differs')

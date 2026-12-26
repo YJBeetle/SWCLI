@@ -377,7 +377,7 @@ with `component_face_count` and `component_status` for each instance.
 Missing counts are unknown. Even matching counts within the limit do not
 verify topology, mates or interference.
 
-For a virtual motion check, open the saved fixed and moving parts and then
+For a default virtual motion check, open the saved fixed and moving parts and then
 their assembly resolved, read-only and clean in one session. Keep the assembly
 active. `assembly scan-solids` uses two distinct one-solid source documents,
 with at most 2048 input faces per source and per component instance. Check
@@ -396,6 +396,14 @@ instances. They still require two distinct source parts. Other instances are
 not analyzed, so the result says nothing about their interference. This option
 excludes `--peer-component`. In SDK or MCP requests, pass `selected_pair_only`
 as true or omit it. A successful response echoes the flag when requested.
+
+To scan from the current poses in a mated assembly or with clean writable
+documents, combine `--selected-pair-only` with `--snapshot-pose`. In SDK or MCP
+requests, set both `selected_pair_only` and `snapshot_pose` to true. Both flags
+are echoed on success. Keep the assembly active, selection empty and all three
+documents clean and resolved. The scan moves temporary copies without
+activating documents, rebuilding or solving mates. Sampled poses may violate
+the actual mate constraints.
 
 Use an assembly axis and pivot for rotation, or both local gear descriptions
 for a coupled scan. `--observe-distance` requests native point pairs. A positive
