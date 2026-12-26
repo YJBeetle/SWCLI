@@ -133,23 +133,61 @@ class StlDeviationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "absent"):
             example.run(self.client, self.path, plan)
 
-    def test_documented_example_and_rejected_probes(self):
+    def documented_example(self, delta=0):
         docs = Path(__file__).resolve().parents[1] / "docs/verification/stl-deviation.md"
         plan = json.loads(docs.read_text(encoding="utf-8").split("```json", 1)[1].split("```", 1)[0])
         plan.update(document_id=self.f.entry.document_id, expected_update_stamp=12)
         for face, index in zip(self.f.bodies[0].faces, (1, 3, 0, 2, 5, 4)):
             face.Normal, face.GetSurface, face.GetClosestPointOn = plane(index)
-        gate.make_mesh(self.path, 0)
+        gate.make_mesh(self.path, delta)
         config = self.path.with_name("plan.json")
         argv = ["compare_stl.py", str(self.path), str(config), "--endpoint", "127.0.0.1:32123",
                 "--session", "reader"]
 
-        def invoke(expected_exit):
-            config.write_text(json.dumps(plan), encoding="utf-8")
+        def invoke(expected_exit, text=None):
+            config.write_text(json.dumps(plan) if text is None else text, encoding="utf-8")
             with patch("sys.argv", argv), redirect_stdout(StringIO()) as output:
                 self.assertEqual(example.main(), expected_exit)
             return json.loads(output.getvalue())["summary"]
 
+        return plan, invoke
+
+    def test_duplicate_plan_keys_are_rejected_before_query(self):
+        plan, invoke = self.documented_example(.125)
+        self.assertEqual(invoke(1)["mesh_to_brep"]["+z"]["max_mm"], .125)
+        self.wire.reset_mock()
+        text = json.dumps(plan)
+        for key, invalid in (
+            ("tolerance_mm", text[:-1] + ', "tolerance_mm": 0.2}'),
+            ("0:4", text.replace('"faces": {', '"faces": {"0:4": {}, ')),
+            ("region", text.replace('"region":', '"region": "+x", "region":', 1)),
+            ("+z", text.replace('"samples_per_region": {', '"samples_per_region": {"+z": 1, ')),
+        ):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "duplicate JSON key") as exc:
+                invoke(0, invalid)
+            self.assertIn(repr(key), str(exc.exception))
+        for key in ("faces", "samples_per_region"):
+            pairs = list(plan[key].items())
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "JSON objects"):
+                invoke(0, json.dumps(dict(plan, **{key: pairs + pairs})))
+        self.wire.assert_not_called()
+
+    def test_example_rejects_bad_units_and_nonrigid_registration(self):
+        plan, invoke = self.documented_example()
+        for change, error in (
+            (dict(unit="inch"), "STL unit"),
+            (dict(rotation=[[1, 0, 0], [0, 1, 0], [0, 0, -1]]), "right-handed"),
+            (dict(rotation=[[2, 0, 0], [0, 1, 0], [0, 0, 1]]), "orthogonal"),
+            (dict(translation_mm=[1, 2]), "three numeric"),
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, error):
+                invoke(0, json.dumps(dict(plan, **change)))
+        self.wire.assert_not_called()
+        plan["unit"] = "mm"  # valid label, incorrect scale for this cm mesh
+        self.assertFalse(invoke(1)["mesh_to_brep"]["+z"]["all_samples_within"])
+
+    def test_documented_example_and_rejected_probes(self):
+        plan, invoke = self.documented_example()
         summary = invoke(0)
         for direction, n in (("mesh_to_brep", 9), ("brep_to_mesh", 1)):
             self.assertEqual(set(summary[direction]), set(gate.SIDES))

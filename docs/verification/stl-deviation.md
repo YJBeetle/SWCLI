@@ -6,7 +6,7 @@
 
 在源码仓库根目录安装对应版本的 SDK，设置 `SWCLI_ENDPOINT` 和 `SWCLI_SESSION_ID` 指向已有宿主及会话。确认样件已打开，用 `document list` 确认文档 ID 和更新戳。用 `entity surface-page` 遍历全部面，按本次返回的 `body_index:face_index` 填写计划。标签从零开始，只在当前观测中有意义。重开、重建或更换实例后重新识别，不能把遍历位置当作持久引用。
 
-示例计划对应中心位于 XY 原点、从 Z=0 到 Z=10 mm 的 40 × 30 mm 块体。六块参考面每块两个三角片，顺序与[验收脚本](../../scripts/ci/verify_stl_130.py)的 `make_mesh` 一致。将下面的 JSON 保存为 UTF-8 的 `plan.json`，替换文档 ID 和更新戳。面序来自本次样件的只读回执，须按当前遍历结果重新核对各面法向并调整键名。示例只额外核对面类型和独立探针命中。复杂零件可直接调用 `compare_stl`，用 `face_plan(row)` 按解析几何、位置和法向判定区域，返回区域名与该面的独立探针数组。
+示例计划对应中心位于 XY 原点、从 Z=0 到 Z=10 mm 的 40 × 30 mm 块体。六块参考面每块两个三角片，顺序与[验收脚本](../../scripts/ci/verify_stl_130.py)的 `make_mesh` 一致。将下面的 JSON 保存为 UTF-8 的 `plan.json`，替换文档 ID 和更新戳。计划、`faces` 和 `samples_per_region` 都须为 JSON 对象。任意层级重复写入同一个键都会在查询前被拒绝。面序来自本次样件的只读回执，须按当前遍历结果重新核对各面法向并调整键名。示例只额外核对面类型和独立探针命中。复杂零件可直接调用 `compare_stl`，用 `face_plan(row)` 按解析几何、位置和法向判定区域，返回区域名与该面的独立探针数组。
 
 ```json
 {

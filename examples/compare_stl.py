@@ -9,6 +9,15 @@ from swcli.sdk.stl_deviation import compare_stl
 from swcli.stl_registration import StlRegistration
 
 
+def _unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        result[key] = value
+    return result
+
+
 def run(client, mesh, plan):
     faces = dict(plan["faces"])
     if not isinstance(plan["triangle_regions"], list):
@@ -40,8 +49,12 @@ def main():
     parser.add_argument("--endpoint", required=True)
     parser.add_argument("--session", required=True)
     args = parser.parse_args()
+    plan = json.loads(args.plan.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+    if not isinstance(plan, dict) or any(not isinstance(plan.get(key), dict)
+                                         for key in ("faces", "samples_per_region")):
+        raise ValueError("plan, faces and samples_per_region must be JSON objects")
     client = Client(endpoint=args.endpoint, session_id=args.session)
-    report = run(client, args.mesh, json.loads(args.plan.read_text(encoding="utf-8")))
+    report = run(client, args.mesh, plan)
     print(json.dumps(report, allow_nan=False))
     return 0 if all(stats["all_samples_within"] for direction in ("mesh_to_brep", "brep_to_mesh")
                     for stats in report["summary"][direction].values()) else 1
