@@ -27,7 +27,12 @@ class ProbeTests(unittest.TestCase):
         op = simple_hole.CREATE
         for ok in (True, False):
             result = dict(action=op, ok=ok)
-            payload = cli._typed_payload(op, dict(request_id="r", result=result))
+            response = dict(api_version=cli.PROTOCOL_VERSION, request_id="r", duration_ms=0,
+                            success=ok, result=result)
+            if not ok:
+                result["error"] = dict(type="SimpleHoleVerificationFailed", message="probe refused")
+                response["error"] = dict(code=result["error"]["type"], message=result["error"]["message"])
+            payload = cli._typed_payload(op, response)
             code = 0 if ok else 1
             self.assertEqual(probe.cli_envelope(payload, op, "r", code)["result"], result)
             self.assertEqual(payload["request_id"], "r")

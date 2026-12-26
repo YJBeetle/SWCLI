@@ -386,16 +386,24 @@ class SurfaceTests(unittest.TestCase):
         self.assertTrue(spec.lease_guarded)
         self.assertFalse(spec.temporary_activation)
         receipt = blocked()
-        response = dict(api_version=PROTOCOL_VERSION, request_id="s14", success=True, duration_ms=0, result=receipt)
+        self.assertFalse(receipt["ok"])
+        self.assertFalse(any(receipt["mutation"].values()))
+        response = dict(api_version=PROTOCOL_VERSION, request_id="s14", success=False, duration_ms=0,
+                        result=receipt, error=dict(code=receipt["error"]["type"], message=receipt["error"]["message"]))
         with patch("swcli.sdk.client.call_daemon", return_value=response) as call:
             result = Client().feature.sweep_cut(**PARAMETERS, **CONTEXT, request_id="s14")
+            self.assertFalse(result.ok)
+            self.assertEqual(result.raw, response)
             self.assertEqual(result.result, receipt)
             self.assertEqual(call.call_args.args[:2], (contract.OPERATION, PARAMETERS))
             for key, value in CONTEXT.items():
                 self.assertEqual(call.call_args.kwargs[key], value)
         with patch("swcli.mcp.call_daemon", return_value=response) as call, patch("swcli.mcp.DaemonManager") as manager:
-            result = DaemonBridge().call("execute", dict(operation=contract.OPERATION, parameters=PARAMETERS, **CONTEXT))
+            result = DaemonBridge().call("execute", dict(operation=contract.OPERATION, parameters=PARAMETERS,
+                                                         request_id="s14", **CONTEXT))
             self.assertEqual(result, response)
+            for key, value in CONTEXT.items():
+                self.assertEqual(call.call_args.kwargs[key], value)
             self.assertEqual(call.call_args.args, (contract.OPERATION, PARAMETERS))
             manager.return_value.start.assert_not_called()
 
