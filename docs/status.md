@@ -4,7 +4,7 @@
 
 ## 大模型读取与装配预检 · 开发版
 
-`26a8d264` 支持[装配加工后实例的快照扫描](verification/assembly-motion.md#加工后实例的快照扫描)。显式绑定两件原生标志，默认拒绝不变。实机覆盖固定件装配贯穿切除，移动件为正常体。
+`26a8d264` 支持[装配加工后实例的快照扫描](verification/assembly-motion.md#加工后实例的快照扫描)。显式绑定两件原生标志，默认拒绝不变。`ca6cf412` 增加跨组件实体身份核对。固定件、移动件和双件加工均已验证，含[非同轴局部交叠](verification/assembly-motion.md#移动件加工与双件加工)。
 
 `ad352192` 已实测[组合配合快照](verification/assembly-pairs.md#同心与距离配合同时存在)和[装配级切除对照](verification/assembly-motion.md#装配级切除对照)。配置不一致时仍报告实例面数。切除后的实例标志为 0，默认拒绝扫描。`e0b7bc90` 统一三端预检回执校验。
 
