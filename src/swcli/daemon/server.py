@@ -1760,6 +1760,16 @@ class WorkerManager:
             }
         return payload
 
+    def _finish_shutdown_locked(self, response: Dict[str, Any]) -> Dict[str, Any]:
+        # The acknowledgement precedes the worker's last document check and
+        # ExitApp. Never treat it as an exit or force CAD down while waiting.
+        self._stopping = True
+        self._process.join(timeout=15.0)
+        if self._process.is_alive():
+            return _error_response(response["request_id"], "ShutdownTimeout",
+                                   "Worker acknowledged shutdown but has not finished cleanup.")
+        return response
+
     def shutdown(self, request: Dict[str, Any]) -> Dict[str, Any]:
         with self._lock:
             self._refresh_worker_state_locked()
@@ -1776,7 +1786,7 @@ class WorkerManager:
             assert self._request_queue is not None
             assert self._response_queue is not None
             if getattr(self, "_stopping", False):
-                return _success_response(request["request_id"], {"stopping": True})
+                return self._finish_shutdown_locked(_success_response(request["request_id"], {"stopping": True}))
             if getattr(self, "_pending_shutdown_id", None) is not None:
                 return _error_response(request["request_id"], "ShutdownPending",
                                        "Awaiting the previous worker shutdown response.")
@@ -1828,16 +1838,16 @@ class WorkerManager:
                     request["request_id"],
                     {"stopping": True, "host_already_disconnected": True},
                 )
-            if response.get("success"):
-                self._stopping = True
-                self._process.join(timeout=15.0)
+            if response["success"]:
+                return self._finish_shutdown_locked(response)
             return response
 
     def close(self) -> None:
         with self._lock:
+            was_stopping = getattr(self, "_stopping", False)
             self._stopping = True
             self._terminate_worker(preserve_owned_host=(
-                getattr(self, "_pending_shutdown_id", None) is not None
+                was_stopping or getattr(self, "_pending_shutdown_id", None) is not None
                 or (getattr(self, "_recovery_required", None) or {}).get("code") in {
                     "ExperimentHostUncertain", "WorkerRetired", "WorkerResponseMismatch", "OwnedHostRecoveryRequired",
                 }

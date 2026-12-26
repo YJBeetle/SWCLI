@@ -44,8 +44,32 @@ class SupervisorReplyTests(unittest.TestCase):
         self.assertEqual(response["request_id"], "next")
         self.assertNotIn("result", response)
         self.assertFalse(self.m.health()["host_connected"])
+        self.case.proc.join.side_effect = lambda **_: setattr(self.case.proc.is_alive, "return_value", False)
         self.assertTrue(self.m.shutdown({"request_id": "confirm"})["result"]["stopping"])
+        self.case.proc.join.assert_called_once_with(timeout=15.0)
         self.m._request_queue.put.assert_called_once()
+        self.m.close()
+        self.case.proc.terminate.assert_not_called()
+        self.case.kill.assert_not_called()
+
+    def test_late_shutdown_ack_while_worker_is_finalizing_preserves_host_on_close(self):
+        self.timeout_shutdown()
+        self.m._response_queue.put(server._success_response("stop", {"stopping": True}))
+        delayed = self.m.shutdown({"request_id": "confirm"})
+        self.assertEqual(delayed["error"]["code"], "ShutdownTimeout")
+        self.assertFalse(self.m.call(trial.request("next"))["success"])
+        self.m._request_queue.put.assert_called_once()
+        self.m.close()
+        self.case.kill.assert_not_called()
+
+    def test_immediate_ack_and_slow_exit_can_finish_without_second_dispatch(self):
+        self.m._response_queue.put(server._success_response("stop", {"stopping": True}))
+        delayed = self.m.shutdown({"request_id": "stop"})
+        self.assertEqual(delayed["error"]["code"], "ShutdownTimeout")
+        self.case.proc.is_alive.return_value = False
+        self.assertTrue(self.m.shutdown({"request_id": "confirm"})["success"])
+        self.m._request_queue.put.assert_called_once()
+        self.m.close()
         self.case.kill.assert_not_called()
 
     def test_late_mismatched_id_does_not_reopen_worker(self):
