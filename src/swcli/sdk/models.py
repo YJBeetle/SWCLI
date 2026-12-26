@@ -1182,6 +1182,7 @@ class AssemblyAddComponentResult(_AssemblyAddComponentResultRequired, total=Fals
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
     inserted: Literal[True]
+    mutation: DrawingBomEditResultMutation
     component: DrawingBomListResultTablesItemRowsItemComponentsItem
     component_count_before: int
     component_count_after: int
@@ -8054,7 +8055,7 @@ class WorkspaceUploadBeginParameters(_WorkspaceUploadBeginParametersRequired, to
     overwrite: bool
 
 
-class WorkspaceUploadBeginResult(TypedDict):
+class _WorkspaceUploadBeginResultRequired(TypedDict):
     transfer_id: str
     path: str
     size_bytes: int
@@ -8062,6 +8063,10 @@ class WorkspaceUploadBeginResult(TypedDict):
     offset: int
     chunk_bytes: int
     state: Literal['uploading', 'committed', 'aborted', 'failed', 'downloading', 'closed']
+
+
+class WorkspaceUploadBeginResult(_WorkspaceUploadBeginResultRequired, total=False):
+    cleanup_error: str
 
 
 class WorkspaceUploadChunkParameters(TypedDict):
@@ -8096,7 +8101,14 @@ class WorkspaceDownloadBeginParameters(TypedDict):
     path: str
 
 
-WorkspaceDownloadBeginResult = WorkspaceUploadBeginResult
+class WorkspaceDownloadBeginResult(TypedDict):
+    transfer_id: str
+    path: str
+    size_bytes: int
+    sha256: str
+    offset: int
+    chunk_bytes: int
+    state: Literal['uploading', 'committed', 'aborted', 'failed', 'downloading', 'closed']
 
 
 class WorkspaceDownloadChunkParameters(TypedDict):
@@ -8119,7 +8131,7 @@ class WorkspaceDownloadChunkResult(TypedDict):
 WorkspaceDownloadEndParameters = WorkspaceUploadStatusParameters
 
 
-WorkspaceDownloadEndResult = WorkspaceUploadBeginResult
+WorkspaceDownloadEndResult = WorkspaceDownloadBeginResult
 
 
 class AssemblyTargetsListParameters(TypedDict):
