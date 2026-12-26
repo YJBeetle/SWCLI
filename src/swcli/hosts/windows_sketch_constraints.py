@@ -159,7 +159,7 @@ def _pierce_members(profiles, types, definitions):
     return keys[0], keys[1]
 
 
-def _signature(profiles, relation, doc, config, readonly):
+def _signature(profiles, relation, doc, config, readonly, *, pierce_inputs=None):
     kind = _integer(relation, "GetRelationType")
     count = _integer(relation, "GetEntitiesCount")
     require(read(relation, "Suppressed") is False and kind in (1, 4, 5, 6, 8, 9, 11, 14, 15, 25, 26, 40)
@@ -169,6 +169,15 @@ def _signature(profiles, relation, doc, config, readonly):
     require(all(isinstance(a, (tuple, list)) and len(a) == count for a in (types, entities)),
             "incomplete relation entities")
     if kind == CODES["pierce"]:
+        if pierce_inputs is not None and tuple(types) == (2, 2) and all(type(t) is int for t in types):
+            # GetEntities may describe internal entities. This specific mismatch
+            # remains rejected even when the definition happens to contain a line.
+            try:
+                from .windows_pierce_diagnostic import observe
+                detail = observe(profiles, relation, entities, pierce_inputs)
+            except Exception as exc:
+                detail = "diagnostic unavailable: " + type(exc).__name__
+            raise ValueError("pierce requires one point and one line, GetEntitiesType=(2, 2); " + detail)
         keys = _pierce_members(profiles, types, entities)
     else:
         keys = tuple(sorted(_entity(profiles, entity, code) for entity, code in zip(entities, types)))
@@ -388,7 +397,8 @@ def _edit(app, doc, profiles, roles, values, check, before, target, config, resu
             empty(selection)
             result["attempted"] = True
             relation = native_call(OP, "AddRelation", lambda: rm.AddRelation(array, key[0]))
-            require(relation is not None and _signature(profiles, relation, doc, config, False)[0] == key,
+            options = {"pierce_inputs": handles} if key[0] == CODES["pierce"] else {}
+            require(relation is not None and _signature(profiles, relation, doc, config, False, **options)[0] == key,
                     "wrong native relation returned")
             verified_refs = refs
     finally:

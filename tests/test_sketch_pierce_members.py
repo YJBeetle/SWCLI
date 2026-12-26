@@ -1,5 +1,7 @@
 """Offline pierce relation checks with distinct native sketch owners."""
+import json
 from copy import copy
+from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS
 import unittest
 
@@ -85,3 +87,49 @@ class PierceMembers(unittest.TestCase):
         graph, _ = host._graph(self.profiles, None, "Default", True)
         with self.assertRaises(ValueError):
             host._verify_change({}, graph, self.expected, "add")
+
+    def test_internal_point_pair_may_not_authorize_definition_line(self):
+        intersection = point(self.center.GetSketch, 9)
+        self.relation.GetEntitiesType = (2, 2)
+        self.relation.GetEntities = [self.center, intersection]
+
+        def bind(obj, name):
+            if (obj is self.line and name in ("ISketchSegment", "ISketchLine")
+                    or obj is not self.line and name == "ISketchPoint"):
+                return obj
+            raise RuntimeError("unsupported interface")
+
+        with patch("swcli.hosts.windows_pierce_diagnostic.OfficialInterfaces",
+                   return_value=NS(bind_dispatch=bind)):
+            with self.assertRaisesRegex(ValueError, "GetEntitiesType=") as raised:
+                host._signature(self.profiles, self.relation, None, "Default", False,
+                                pierce_inputs=(self.center, self.line))
+        details = json.loads(str(raised.exception).split("; ", 1)[1])
+        guide, target = details["GetDefinitionEntities2"]
+        self.assertEqual(guide["owners"], [[0, 0], [1, 1]])
+        self.assertEqual(guide["ISketchSegment"]["kind"], 0)
+        self.assertEqual(guide["ISketchLine"]["ordered_endpoints"],
+                         [[[1, 1], [0, 0]], [[0, 0], [1, 1]]])
+        self.assertEqual(target["inputs"], [[1, 1], [0, 0]])
+        self.assertEqual(details["GetEntities"][1]["inputs"], [[0, 0], [0, 0]])
+        self.assertEqual(details["GetEntities"][1]["ISketchPoint"]["xyz_m"], [.003, 0., 0.])
+
+    def test_failed_diagnostic_preserves_rejection_and_no_probe_on_verify(self):
+        self.relation.GetEntitiesType = (2, 2)
+        with patch("swcli.hosts.windows_pierce_diagnostic.observe", side_effect=RuntimeError()) as observe:
+            with self.assertRaisesRegex(ValueError, "GetEntitiesType="):
+                self.signature()
+            observe.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "GetEntitiesType=.*diagnostic unavailable"):
+                host._signature(self.profiles, self.relation, None, "Default", False,
+                                pierce_inputs=(self.center, self.line))
+            observe.assert_called_once()
+
+    def test_null_definition_and_missing_type_library_recorded_separately(self):
+        from swcli.hosts.windows_pierce_diagnostic import observe
+        self.relation.GetEntities = Mock(spec=lambda: None, side_effect=AttributeError())
+        with patch("swcli.hosts.windows_pierce_diagnostic.OfficialInterfaces", side_effect=RuntimeError()):
+            details = json.loads(observe(self.profiles, self.relation, [None, self.center], [self.center, self.line]))
+        self.assertIsNone(details["GetDefinitionEntities2"][0])
+        self.assertIn("RuntimeError", details["interfaces"])
+        self.assertIn("AttributeError", details["GetEntities"])
