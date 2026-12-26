@@ -395,11 +395,14 @@ def build_parser() -> argparse.ArgumentParser:
         command = sheet_actions.add_parser(action, help={
             "edit-inspect": "inspect sheet metadata",
             "rename": "rename the active sheet on a verified blank template copy only",
-            "reorder": "validate the existing order only; changes are unsupported",
+            "reorder": "reorder blank sheets on a verified work copy with --source-sha256",
         }[action])
         add_document_selector(command, require_stamp=True, require_id=True)
         command.add_argument("--json", action="store_true", dest="as_json")
-        if action != "edit-inspect":
+        if action == "edit-inspect":
+            command.add_argument("--allow-modified-read-only", action="store_true", default=None,
+                                 help="also report tabs on an already modified read-only drawing")
+        else:
             add_lease_token(command, required=True)
             command.add_argument("--expected-sheets", required=True, type=drawing_sheet_edits.parse_inventory,
                                  help='exact ordered JSON inventory [{"id":11,"name":"Sheet1"}, ...]')
@@ -410,6 +413,9 @@ def build_parser() -> argparse.ArgumentParser:
                 command.add_argument("--new-name", required=True)
             else:
                 command.add_argument("--order", required=True, type=int, nargs="+", help="complete ordered sheet ID permutation")
+                command.add_argument("--source-sha256", help="required for changes to <base>.reorder.copy.SLDDRW")
+                command.add_argument("--rebuild-sheets", action="store_true", default=None,
+                                     help="after changing order, activate and force rebuild each blank sheet")
 
     bom_parser = drawing_commands.add_parser("bom", help="inspect, insert or edit a parts-only BOM")
     bom_commands = bom_parser.add_subparsers(dest="bom_command", required=True)
@@ -3038,9 +3044,10 @@ def _typed_operation(
         if args.drawing_command == "sheet":
             parameters = ({"sheet": args.sheet, "expected_current_sheet": args.expected_current_sheet}
                           if args.sheet_command == "activate" else {})
-            if args.sheet_command in ("rename", "reorder"):
+            if args.sheet_command in ("rename", "reorder", "edit-inspect"):
                 operation = f"drawing.sheet.{args.sheet_command}"
-                parameters = {key: getattr(args, key) for key in drawing_sheet_edits.parameters(operation)}
+                parameters = {key: getattr(args, key) for key in drawing_sheet_edits.parameters(operation)
+                              if getattr(args, key) is not None}
             return (f"drawing.sheet.{args.sheet_command}", parameters, args.as_json,
                     args.document_id, args.expected_update_stamp, getattr(args, "lease_id", None))
         if args.drawing_command in ("hole-table", "revision-table"):
@@ -3643,9 +3650,12 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         for row in payload["sheets"]:
             print(("* " if row["id"] == payload["current_sheet_id"] else "  ") + f"{row['id']}: {row['name']}")
         if payload.get("changed"):
-            print("Active sheet renamed in memory. Save separately to persist the change.")
+            message = "Sheets reordered" if payload["action"] == drawing_sheet_edits.REORDER else "Active sheet renamed"
+            print(message + " in memory. Save separately to persist the change.")
         elif payload["action"] in drawing_sheet_edits.WRITES:
             print("Sheet metadata unchanged.")
+        elif payload.get("document", {}).get("modified"):
+            print("Read-only drawing is modified in memory. Persistence is unverified.")
     if payload["ok"] and payload["action"] in ("drawing.sheet.list", "drawing.sheet.current", "drawing.sheet.activate"):
         if payload["action"] == "drawing.sheet.list":
             for name in payload["sheet_names"]:

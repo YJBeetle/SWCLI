@@ -338,9 +338,11 @@ class DrawingSheetOperations:
         return cast("Response[models.DrawingSheetActivateResult]", self._client._execute('drawing.sheet.activate', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def edit_inspect(self, *, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.DrawingSheetEditInspectResult]:
+    def edit_inspect(self, *, allow_modified_read_only: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.DrawingSheetEditInspectResult]:
         """drawing.sheet.edit-inspect; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
+        if allow_modified_read_only is not UNSET:
+            parameters['allow_modified_read_only'] = allow_modified_read_only
         return cast("Response[models.DrawingSheetEditInspectResult]", self._client._execute('drawing.sheet.edit-inspect', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
@@ -355,12 +357,16 @@ class DrawingSheetOperations:
         return cast("Response[models.DrawingSheetRenameResult]", self._client._execute('drawing.sheet.rename', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def reorder(self, *, expected_sheets: List[models.DrawingSheetEditInspectResultSheetsItem], expected_current_sheet_id: int, order: List[int], document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingSheetReorderResult]:
+    def reorder(self, *, expected_sheets: List[models.DrawingSheetEditInspectResultSheetsItem], expected_current_sheet_id: int, order: List[int], source_sha256: Union[str, Unset] = UNSET, rebuild_sheets: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingSheetReorderResult]:
         """drawing.sheet.reorder; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['expected_sheets'] = expected_sheets
         parameters['expected_current_sheet_id'] = expected_current_sheet_id
         parameters['order'] = order
+        if source_sha256 is not UNSET:
+            parameters['source_sha256'] = source_sha256
+        if rebuild_sheets is not UNSET:
+            parameters['rebuild_sheets'] = rebuild_sheets
         return cast("Response[models.DrawingSheetReorderResult]", self._client._execute('drawing.sheet.reorder', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

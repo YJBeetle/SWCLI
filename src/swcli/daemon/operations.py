@@ -522,7 +522,7 @@ def assembly_add_component(context: OperationContext, values: Dict[str, Any]) ->
 @_register_handler
 def document_open(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_blank_sheet_rename import bind_opened, opening_source
-    sheet_source = opening_source(values)
+    sheet_source = opening_source(values, context.app)
     from ..hosts import windows_subtract_scope
     subtract_source = windows_subtract_scope.begin_open(context.app, context.documents, context.session_id, values)
     result, opened_document = open_windows_document_with_handle(
