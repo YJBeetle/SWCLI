@@ -1072,6 +1072,8 @@ _RESULT_FIELDS = {
         {"attempted": BOOL, "may_have_changed": BOOL, "completed": STRING_LIST,
          "cleanup_errors": STRING_LIST, "parametric": _PARAMETRIC, "diagnostics": DIAGNOSTICS,
          "restored": BOOL, "needs_rebuild": INTEGER,
+         **({"loft_edit": parametric_edits.loft_edit.evidence_schema(_object, BOOL, INTEGER, NUMBER),
+             "diagnostics_before": DIAGNOSTICS} if op == parametric_edits.loft_edit.OP else {}),
          **({"loft_scope": _object({
              "feature_name": STRING, "feature_index": INTEGER, "stamp_before": INTEGER, "stamp_after": INTEGER,
              "stamp_during": INTEGER, "diagnostics_before": DIAGNOSTICS, "needs_rebuild_before": INTEGER,
@@ -2810,6 +2812,9 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                                                   "completed": {"minItems": 2}, "restored": {"not": {}}})
         if name in (parametric_edits.VARIABLES, parametric_edits.CURVE):
             schema["then"]["properties"]["restored"] = {"const": True}
+        if name == parametric_edits.loft_edit.OP:
+            schema["required"].append("loft_edit")
+            schema["then"]["required"].append("diagnostics_before")
         if name == parametric_edits.LOFT_SCOPE:
             schema["then"]["required"].append("loft_scope")
             schema["then"]["properties"].update({
@@ -4471,6 +4476,11 @@ def validate_operation_result(name: str, result: Any) -> None:
             validate_result(result)
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise OperationResultInvalid(f"{name}: {exc}") from exc
+    if name == parametric_edits.loft_edit.OP:
+        try:
+            parametric_edits.loft_edit.check_result(result)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise OperationResultInvalid(f"invalid loft edit proof: {exc}") from exc
     if name == parametric_edits.LOFT_SCOPE and "loft_scope" in result:
         scope = result["loft_scope"]
         solids = scope.get("solid_count", 1)

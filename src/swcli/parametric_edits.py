@@ -3,7 +3,7 @@ import hashlib
 import math
 import re
 
-from . import equation_curve, guide_twelfth
+from . import equation_curve, guide_twelfth, loft_edit
 from .multibody_reference_contracts import MAX_BODIES, TOKEN_SCHEMA, decode_snapshot
 
 APPLY = "document.apply-variables"
@@ -13,7 +13,7 @@ VARIABLES = "document.set-variables"
 CURVE = "document.set-curve"
 ROLLBACK = "document.check-rollback"
 LOFT_SCOPE = "document.verify-loft-scope"
-OPERATIONS = (VARIABLES, APPLY, CURVE, ROLLBACK, LOFT_SCOPE)
+OPERATIONS = (VARIABLES, APPLY, CURVE, ROLLBACK, LOFT_SCOPE, loft_edit.OP)
 TEXT = {"type": "string", "minLength": 1}
 XYZ = {"type": "array", "items": TEXT, "minItems": 3, "maxItems": 3}
 INTERVAL = {"type": "array", "items": {"type": "number", "minimum": -1000, "maximum": 1000},
@@ -35,6 +35,7 @@ FIELDS = {
                  "target_body_index": {"type": "integer", "minimum": 0, "maximum": MAX_BODIES - 1}},
     ROLLBACK: {"configuration": TEXT, "before_feature": TEXT},
 }
+FIELDS[loft_edit.OP] = {**FIELDS[LOFT_SCOPE], **loft_edit.FIELDS}
 PREVIEW_FIELDS = {k: v for k, v in FIELDS[VARIABLES].items() if k != "restore_before_feature"}
 FIELDS[APPLY] = {**PREVIEW_FIELDS, "preview_id": PREVIEW_ID}
 LITERAL = re.compile(r'"([^"\r\n]+)"[ \t]*=[ \t]*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)')
@@ -164,6 +165,9 @@ def loft_reference_digest(reference):
 
 
 def validate(operation, values, *, expected_update_stamp=None):
+    if operation == loft_edit.OP:
+        loft_edit.validate(values, loft_target(values, expected_update_stamp))
+        return
     if operation == LOFT_SCOPE:
         loft_target(values, expected_update_stamp)
         return

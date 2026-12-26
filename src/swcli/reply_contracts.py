@@ -19,8 +19,9 @@ from . import (
     fillet_radius_replies,
     full_circle,
     radial_pattern,
-    linked_diameter,
     guided_loft,
+    linked_diameter,
+    loft_edit,
     loft_scope_replies,
     material_profile_replies,
     parametric_chamfer_replies,
@@ -38,7 +39,7 @@ for _contract in (assembly_mechanism, assembly_motion_contract, assembly_pose, b
                   circle_count, closest_point_replies, concentric_reference, cut_end,
                   drawing_dimension, drawing_sheet_edits, drawing_view, edge_page,
                   feature_lifecycle, fillet_edges, fillet_radius_replies, full_circle, move_face, radial_pattern,
-                  guided_loft, linked_diameter, loft_scope_replies, material_profile_replies,
+                  guided_loft, linked_diameter, loft_edit, loft_scope_replies, material_profile_replies,
                   parametric_chamfer_replies, profile_extrusion_replies, projected_view,
                   reference_planes, scan_preflight, sketch_loop_replies, surface_page):
     for _operation in _contract.OPERATIONS:
