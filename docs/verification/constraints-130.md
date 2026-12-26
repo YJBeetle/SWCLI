@@ -1,6 +1,6 @@
 # 已有草图上的单项关系和驱动尺寸
 
-开发接口 `sketch.constrain` 使用已经注册的平面草图。Windows SOLIDWORKS 2025 SP5 原生验收尚未执行。CLI、SDK 和 MCP 共用操作及回执校验。调用前用 `sketch.inspect` 的 `references=true` 重新取得同一会话、文档、草图、更新戳的短期元素引用。开放线和辅助线使用 `sketch.inspect` 的 `segment_references=true`，并在本操作传入相同选项。两套引用不能混用。
+开发接口 `sketch.constrain` 使用已经注册的平面草图。水平和垂直驱动尺寸、两轴孔距改值及相切关系已有分组的 Windows SDK 实测，范围见下文。CLI、SDK 和 MCP 共用操作及回执校验。调用前用 `sketch.inspect` 的 `references=true` 重新取得同一会话、文档、草图、更新戳的短期元素引用。开放线和辅助线使用 `sketch.inspect` 的 `segment_references=true`，并在本操作传入相同选项。两套引用不能混用。
 
 | relation | element_ids 顺序 | 限制 |
 |---|---|---|
@@ -74,5 +74,35 @@ CLI 给上面的 constrain 命令加 `--bind-driver`，使用返回的尺寸 ID 
 - 重合、相切、对称依赖开放线引用。使用公开 SDK 的 `sketch.circle` 和 `sketch.edit-segment` 创建两圆与三条构造线。每组从新件开始，分别用 `write-coincident`、`write-tangent`、`write-symmetric` 和对应的 `read-*`。每组制样、编辑关系和核验均由 SDK 调用。
 
 保存件命名为 `constraint-<relation>.SLDPRT`，默认水平组使用 `constraint-horizontal-distance.SLDPRT`。便携测试 [test_sketch_constraints.py](../../tests/test_sketch_constraints.py) 覆盖转发、请求和回复关联、几何条件、过约束、原生接口替身及清理错误，不能代替 Windows 实测。
+
+## 已核验的 SDK 样件
+
+以下五组来自中文 Windows SOLIDWORKS 2025 SP5（33.5.0）的独占隐藏宿主，分别使用不同批次的开发代码。每组均由公开 SDK 在新件上完成，显式保存返回成功、错误和警告均为 0。另一 SOLIDWORKS 进程以 resolved、只读、未修改状态打开副本并执行 verify。两阶段归档中的零件 SHA-256 一致，关闭后摘要保持，宿主、worker 和任务均正常退出 0。下表末列为零件摘要前 12 位。证据仅覆盖这些平面草图和 SDK 调用，未据此验收 CLI、MCP 或实体切孔。
+
+| 验收组 | 写入与独立重开实测 | 写入阶段更新戳 | 零件 SHA-256 前缀 |
+|---|---|---|---|
+| horizontal-distance | 水平驱动 7 mm，重开仍为 7 mm | 140 → 154 | `b96cd83d475a` |
+| vertical-distance | 垂直驱动 3 mm，重开仍为 3 mm | 140 → 154 | `d261476bc85e` |
+| set-x | 水平 7 → 8 mm，重开为 8 mm | 140 → 154 → 156 | `834df8def0e7` |
+| set-y | 垂直 3 → 4 mm，重开为 4 mm | 140 → 154 → 156 | `d372198513d2` |
+| tangent | 构造直线与整圆的相切关系添加、删除、再添加，重开为唯一的类型 6 关系 | 160 → 162 → 176 → 178 | `90d908b9f72d` |
+
+四个尺寸组添加时各调用一次对应的原生尺寸 API，实际选中单个类型 14 对象，定向取消返回 1。普通重建后戳仍为 140，核验通过后各追加一次强制重建到 154。相切组两次添加均选中两个类型 10 对象，逐个取消成功。移除关系时普通重建后戳仍为 162，强制重建到 176，关系数按 0 → 1 → 0 → 1 变化。各组均拒绝过期元素与重复关系。尺寸组还拒绝了与几何不符的初始距离。
+
+改距两组均先拒绝错误旧值及越界目标，回执 attempted 和 may_have_changed 均为 false。随后各调用一次 SetSystemValue3，原生状态 0、普通重建成功、NeedsRebuild2 为 0，核对了第三圆和外框四边。两组写前目标圆心依次为 (3, 0)、(10, 3)，半径依次为 1.0、0.9999999999999991，单位均为 mm。写后和独立重开得到相同读数。
+
+| 组 | 第一圆心 | 第一半径 | 第二圆心 | 第二半径 |
+|---|---|---|---|---|
+| set-x | (2, 0) | 1.0000000000000002 | (10, 3) | 0.9999999999999991 |
+| set-y | (3, −1) | 0.9999999999999998 | (10, 3) | 0.9999999999999991 |
+
+本次均由第一圆移动，不保证其他输入的求解器分配相同。第三圆心保持 (17, 6) mm。
+
+### 前次失败的证据边界
+
+- 水平组早期制样已在内存生成四线三圆，修改标记为真但戳保持 140，夹具因要求戳必变而停止。另一次已返回驱动尺寸，退出草图时选区数量或标记检查失败。该次未留选中类型，不能由后续成功记录倒推。
+- 相切旧轮次选区类型为 [10, 10]，因无法确认所选元素身份而停止。后续样件的成功不证明旧对象的身份。
+- 横距旧轮次在越界负控中报告登记或租约变化，未调用尺寸写入。离线可复现重新枚举同一草图时 COM 包装变化引发的误拒绝，旧回执没有分项记录，无法确定当时失配项。
+- 另一横距旧轮次已尝试 7 → 8 mm，原生状态 0、重建成功，随后目标半径严格相等检查失败。旧回执没有写后半径，无法区分数值舍入与实际形变。上表记录的是新件测值。上述失败均未保存，不计入通过组。
 
 原生接口参考 [AddRelation](https://help.solidworks.com/2025/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ISketchRelationManager~AddRelation.html)、[约束类型](https://help.solidworks.com/2024/English/api/swconst/SOLIDWORKS.Interop.swconst~SOLIDWORKS.Interop.swconst.swConstraintType_e.html) 和 [DeleteRelation](https://help.solidworks.com/2026/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketchRelationManager~DeleteRelation.html)。
