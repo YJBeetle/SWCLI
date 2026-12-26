@@ -7,7 +7,7 @@ from ..volume_diff import OP, totals, transform_point
 from .native_trace import native_call
 from .windows import _com_value, _dispatch, _error
 from .windows_dimensions import _variant
-from .windows_entity_observation import _integer, _sequence
+from .windows_entity_observation import _identical, _integer, _sequence
 from .windows_feature_inspection import _same, _state
 from .windows_multibody_references import confirm_census, observe_census
 
@@ -71,7 +71,7 @@ def _outputs():
     return [VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None) for _ in range(3)]
 
 
-def _intersections(modeler, a, b, *, details=None, observe_face=None):
+def _intersections(modeler, a, b, *, details=None, observe_face=None, check_piece=None):
     out = _outputs()
     hit = native_call("volume-diff", "CheckInterferenceBetweenTwoBodies",
                       lambda: modeler.CheckInterferenceBetweenTwoBodies(a, b, False, *out))
@@ -82,7 +82,12 @@ def _intersections(modeler, a, b, *, details=None, observe_face=None):
         raise ValueError(f"inconsistent interference response: hit={flag}, faces={counts}, bodies={len(pieces)}")
     if len(pieces) > 256:
         raise ValueError("too many intersections")
-    masses = [_mass(_dispatch(x), True) for x in pieces]
+    masses = []
+    for raw in pieces:
+        piece = _dispatch(raw)
+        if check_piece is not None:
+            check_piece(piece)
+        masses.append(_mass(piece, True))
     if details is not None:
         details["pieces"] = masses
         for i, side in enumerate(("fixed", "moving")):
@@ -138,13 +143,23 @@ def compare(context, params):
             for x, y in combinations(group, 2):
                 if _intersections(modeler, x, y):
                     raise ValueError("overlapping bodies within a part would double count volume")
+        # Retain native objects across all body pairs in this comparison.
+        # Equal volumes and centroids alone cannot identify a duplicate.
+        seen = []
+
+        def check_piece(piece):
+            if len(seen) >= 256:
+                raise ValueError("too many intersections")
+            for previous in seen:
+                if piece is previous or _identical(app, piece, previous) or _identical(app, previous, piece):
+                    raise ValueError("duplicate or asymmetric intersection body identity")
+            seen.append(piece)
+
         pieces = []
         for i, x in enumerate(a):
             for j, y in enumerate(b):
-                for mass in _intersections(modeler, x, y):
+                for mass in _intersections(modeler, x, y, check_piece=check_piece):
                     pieces.append(dict(mass, body_index=i, other_body_index=j))
-                    if len(pieces) > 256:
-                        raise ValueError("too many intersections")
         metrics = totals(first, second, pieces)
     except Exception as exc:
         result["error"] = _error(exc)

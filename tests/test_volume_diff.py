@@ -116,6 +116,45 @@ class VolumeDiffTests(MultibodyFixture):
                 _intersections(self.app.GetModeler(), *self.copies[:2])
             self.assertIn(f"hit={flag}, faces=(1, 2), bodies=0", str(caught.exception))
 
+    def test_intersection_identity_before_summing(self):
+        self.params["translation_mm"] = [0., 0., 0.]
+        first = solid(.5, 4.)
+        self.pieces = [first, first]
+        duplicate = self.run_case()
+        self.assertFalse(duplicate["ok"])
+        self.assertNotIn("intersection_mm3", duplicate)
+        second = solid(.5, 4.)
+        self.pieces = [first, second]
+        result = self.run_case()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["intersection_mm3"], 8.)
+        for forward, reverse in [(1, 1), (1, 0), (0, 1), (2, 0), (0, 2), (False, 0)]:
+            def same(a, b):
+                if a is first and b is second:
+                    return forward
+                if a is second and b is first:
+                    return reverse
+                return int(a is b)
+
+            with self.subTest(forward=forward, reverse=reverse), mock.patch.object(self.app, "IsSame", same):
+                rejected = self.run_case()
+                self.assertFalse(rejected["ok"])
+                self.assertNotIn("intersection_mm3", rejected)
+
+    def test_duplicate_intersection_across_source_pairs(self):
+        extra = self.body("third")
+        extra.GetMassProperties = solid().GetMassProperties
+        extra.IsTemporaryBody = False
+        extra.Copy = mock.Mock(spec=[], return_value=solid())
+        self.doc.GetBodies2 = lambda kind, visible: [self.bodies[0], extra] if kind == 0 else None
+        self.pieces = self.pieces[:1]
+        check = self.kernel.side_effect
+        self.kernel.side_effect = lambda a, b, *args: check(a, b, *args) if b is self.copies[1] else False
+        result = self.run_case()
+        self.assertFalse(result["ok"])
+        self.assertIn("duplicate", result["error"]["message"])
+        self.assertNotIn("intersection_mm3", result)
+
     def test_empty_and_asymmetric(self):
         self.pieces = []
         self.bodies[1].GetMassProperties = solid(volume=12.).GetMassProperties

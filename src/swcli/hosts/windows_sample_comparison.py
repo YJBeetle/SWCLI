@@ -25,6 +25,8 @@ def _region(app, entry, ids, stamp):
     def sample(points, face_id=None):
         subset = selected if face_id is None else {by_id[face_id]}
         rows = sample_faces(census, points, selected=subset)
+        if [row["input_mm"] for row in rows] != points:
+            raise ValueError("comparison samples differ from requested points")
         return [(selected[r["face_index"]], r) for r in rows]
 
     return state["configuration"], sample, check

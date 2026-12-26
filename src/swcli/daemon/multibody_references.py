@@ -33,7 +33,8 @@ def multibody_reference_operation(context, values, *, with_document):
             ))
         else:
             stamp = payload["captured_update_stamp"]
-            staged["correspondence"] = compare_census(app, extension, payload["bodies"], current)
+            staged["correspondence"] = compare_census(
+                app, extension, payload["bodies"], current, bidirectional=True)
             staged["native_status"] = 0
         staged.update(reference_scope=scope, topology_policy=POLICY,
                       captured_update_stamp=stamp, bodies=describe_census(current))

@@ -253,3 +253,49 @@ class SampleComparisonTests(MultibodyFixture):
                 validate_operation_result(OP, bad)
         with self.assertRaises(ValueError):
             validate_operation_request(OP, dict(self.params, report_pairs=True), **self.ctx)
+
+    def test_reply_binds_ordered_samples_and_context(self):
+        from swcli.sdk import ProtocolError
+
+        p = dict(self.params, tolerance_mm=1.)
+        response = dict(api_version="swcli/v1", request_id="diff", duration_ms=5,
+                        success=True, result=self.run_case(**p))
+        sdk = Client(session_id="reader").entity
+        with mock.patch("swcli.sdk.client.call_daemon", return_value=response):
+            def submit(params, ctx=self.ctx):
+                return sdk.compare_samples(**params, **ctx, request_id="diff").require_result()
+
+            self.assertEqual(submit(p)["status"], "within")
+            extra = dict(p, points_mm=p["points_mm"] + [[0, 3.1, 0]])
+            self.assertEqual(self.run_case(**extra)["status"], "unknown")
+            changes = [extra, dict(other_update_stamp=13), dict(other_document_id="d-zzzzzz"),
+                       dict(pair_by_index=True), dict(analyze_coverage=True),
+                       dict(match_limit_mm=3.), dict(tolerance_mm=.5)]
+            for key in ("points_mm", "other_points_mm", "face_ids", "other_face_ids"):
+                changes.append({key: p[key][::-1]})
+            for key in ("points_mm", "other_points_mm"):
+                changes.extend([{key: p[key][:1] * 2}, {key: p[key] + p[key][:1]}])
+            for change in changes:
+                with self.subTest(change=change), self.assertRaises(ProtocolError):
+                    submit(dict(p, **change))
+            for ctx in (dict(self.ctx, expected_update_stamp=13), dict(self.ctx, document_id="d-yyyyyy")):
+                with self.assertRaises(ProtocolError):
+                    submit(p, ctx)
+            repeated = dict(p, points_mm=p["points_mm"] + p["points_mm"][:1])
+            response["result"] = self.run_case(**repeated)
+            self.assertEqual(submit(repeated)["status"], "within")
+
+    def test_host_rejects_truncated_target_before_pairing(self):
+        from swcli.hosts.windows_closest_points import sample_faces
+        calls = []
+
+        def truncated(*args, **options):
+            rows = sample_faces(*args, **options)
+            calls.append(len(rows))
+            return rows[:-1] if len(calls) == 2 else rows
+
+        self.start_patch("windows_sample_comparison.sample_faces", side_effect=truncated)
+        result = self.run_case()
+        self.assertFalse(result["ok"])
+        self.assertEqual(calls, [2, 2])
+        self.assertNotIn("forward", result)
