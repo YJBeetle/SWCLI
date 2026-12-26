@@ -8,15 +8,20 @@ from .windows_entity_geometry import _direction, _millimeters, _numbers
 from .windows_simple_hole_dispatch import bind_closest_point
 
 
-def _normal(face, uv, hit):
-    surface = _com_value(face, "GetSurface")
+def _normal(face, uv, hit, cache, key):
+    cached = cache.get(key)
+    surface = _com_value(face, "GetSurface") if cached is None else cached[0]
     values = _numbers(native_call("closest-points", "ISurface.Evaluate",
                                   lambda: surface.Evaluate(*uv, 0, 0)), 6, "surface XYZ and normal")
     if math.dist(_millimeters(values[:3], "surface XYZ"), hit) > 1e-5:
         raise ValueError("native UV evaluation disagrees with closest point")
-    sense = _com_value(face, "FaceInSurfaceSense")
-    if type(sense) is not bool:
-        raise ValueError("unavailable face sense")
+    if cached is None:
+        sense = _com_value(face, "FaceInSurfaceSense")
+        if type(sense) is not bool:
+            raise ValueError("unavailable face sense")
+        cache[key] = surface, sense
+    else:
+        sense = cached[1]
     normal = _direction(values[3:], "surface normal")
     return [-x for x in normal] if sense else normal
 
@@ -44,6 +49,8 @@ def sample_faces(census, points, *, selected=None, normals=False, tie_details=Fa
 
 def _sample_faces(census, points, faces, *, normals, tie_details):
     samples = []
+    # Positions identify faces only within this census. Evaluate every hit at its own UV.
+    normal_inputs = {}
     for index, point in enumerate(points):
         xyz = tuple(v / 1000 for v in point)
         candidates = []
@@ -70,7 +77,7 @@ def _sample_faces(census, points, faces, *, normals, tie_details):
             ]
         if normals:
             try:
-                normal = _normal(census[i].faces[j], uv, hit)
+                normal = _normal(census[i].faces[j], uv, hit, normal_inputs, (i, j))
                 projection = math.fsum((x-y)*n for x, y, n in zip(point, hit, normal))
                 samples[-1].update(outward_normal=normal, normal_projection_mm=projection)
             except Exception as exc:

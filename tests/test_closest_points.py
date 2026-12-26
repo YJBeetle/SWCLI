@@ -173,6 +173,41 @@ class ClosestPointsTests(MultibodyFixture):
             with self.subTest(ids=ids, options=options), self.assertRaises(ValueError):
                 validate_operation_request(OP, dict(PARAMS, face_ids=ids), **options)
 
+    def test_normal_inputs_are_local_to_one_request_and_one_face_per_body(self):
+        a, c = self.bodies[0].faces
+        b = self.bodies[1].faces[0]
+        for face, x, y in ((a, 0., 0.), (b, .01, 0.), (c, 0., .02)):
+            face.GetSurface = mock.Mock(spec=[])
+            face.FaceInSurfaceSense = mock.Mock(spec=[], return_value=True)
+            face.GetSurface.return_value.Evaluate.return_value = (x, y, 0., 1., 0., 0.)
+        points = PARAMS["points_mm"] + [[0., 21., 0.]]
+        result = self.call(OP, dict(points_mm=points, normals=True))
+        self.assertTrue(result["ok"], result)
+        for face, hits in ((a, 3), (b, 1), (c, 1)):
+            face.GetSurface.assert_called_once_with()
+            face.FaceInSurfaceSense.assert_called_once_with()
+            self.assertEqual(face.GetSurface.return_value.Evaluate.call_count, hits)
+        result = self.call(OP, dict(points_mm=[[2., 0., 0.]], normals=True))
+        self.assertEqual(result["samples"][0]["outward_normal"], [-1., 0., 0.])
+        self.assertEqual(a.GetSurface.call_count, 2)
+        self.assertEqual(a.FaceInSurfaceSense.call_count, 2)
+
+    def test_cached_surface_still_checks_each_uv_and_rejects_later_drift(self):
+        ids = self.select_faces()
+        face = self.bodies[0].faces[0]
+        face.GetClosestPointOn.side_effect = [(0., 0., 0., u, 0.) for u in (0., .5, 1.)]
+        face.GetSurface = mock.Mock(spec=[])
+        face.FaceInSurfaceSense = False
+        evaluate = face.GetSurface.return_value.Evaluate
+        evaluate.side_effect = [(0., 0., 0., 1., 0., 0.), (.01, 0., 0., 1., 0., 0.)]
+        params = dict(points_mm=[[x, 0., 0.] for x in (1., 2., 3.)], face_ids=ids[:1], normals=True)
+        result = self.call(OP, params, expected_update_stamp=12)
+        self.assertFalse(result["ok"])
+        self.assertIn("sample 1, body 0, face 0: native UV evaluation disagrees", result["error"]["message"])
+        self.assertNotIn("samples", result)
+        face.GetSurface.assert_called_once_with()
+        self.assertEqual(evaluate.call_args_list, [mock.call(u, 0., 0, 0) for u in (0., .5)])
+
     def test_normal_projection_and_malformed_uv(self):
         ids = self.select_faces()
         face = self.bodies[0].faces[0]
