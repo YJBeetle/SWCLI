@@ -53,6 +53,13 @@ from .daemon.main import (
 )
 
 
+def _lease_seconds(text: str) -> float:
+    seconds = float(text)
+    if not isfinite(seconds) or not 1 <= seconds <= 3600:
+        raise argparse.ArgumentTypeError("lease duration must be between 1 and 3600 seconds")
+    return int(seconds) if seconds.is_integer() else seconds
+
+
 def _polygon_vertices(text):
     from .polygon_geometry import validate_polygon
     try:
@@ -492,7 +499,7 @@ def build_parser() -> argparse.ArgumentParser:
         "acquire", help="acquire or renew this session's document lease"
     )
     add_document_target(lease_acquire_parser)
-    lease_acquire_parser.add_argument("--ttl-seconds", type=int, default=60)
+    lease_acquire_parser.add_argument("--ttl-seconds", type=_lease_seconds, default=60)
     lease_acquire_parser.add_argument("--json", action="store_true", dest="as_json")
     lease_status_parser = lease_commands.add_parser(
         "status", help="inspect the selected document lease"
@@ -503,7 +510,7 @@ def build_parser() -> argparse.ArgumentParser:
         "renew", help="renew a lease owned by this session"
     )
     lease_renew_parser.add_argument("lease_id")
-    lease_renew_parser.add_argument("--ttl-seconds", type=int, default=60)
+    lease_renew_parser.add_argument("--ttl-seconds", type=_lease_seconds, default=60)
     lease_renew_parser.add_argument("--json", action="store_true", dest="as_json")
     lease_release_parser = lease_commands.add_parser(
         "release", help="release a lease owned by this session"
