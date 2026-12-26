@@ -19,6 +19,15 @@ from gate_support.model_checks import (
 
 
 class NativeFileCases:
+    def _open_read_only(self, path):
+        # The default OpenDoc6 receipt echoes the request. An explicit mode
+        # also observes IsOpenedReadOnly, independently of resolution status.
+        opened = self.command("document", "open", path, "--read-only", "--mode", "resolved")
+        mode = opened.get("open_mode")
+        require(isinstance(mode, dict) and mode.get("actual_read_only") is True,
+                "native read-only access was not confirmed")
+        return opened
+
     def unicode_file_roundtrip(self, source):
         """Exercise real CLI argv/JSON/COM paths, not just Unicode log output."""
         folder = self.directory / "中文 路径"
@@ -40,7 +49,7 @@ class NativeFileCases:
         self.verify_in_place_save(document, native_file)
         self.close(document)
         digest = hashlib.sha256(native_file.read_bytes()).hexdigest()
-        opened = self.command("document", "open", native, "--read-only")
+        opened = self._open_read_only(native)
         reopened = opened["document"]["document_id"]
         require(reopened != document and opened["read_only"] is True
                 and opened["api_errors"] == 0 and opened["api_warnings"] in (0, 2)
@@ -206,7 +215,7 @@ class NativeFileCases:
                 "generated component save-as failed size/modified verification")
         source_digest = hashlib.sha256(source_file.read_bytes()).hexdigest()
         self.close(part)
-        loaded = self.command("document", "open", source_path, "--read-only")
+        loaded = self._open_read_only(source_path)
         source = loaded["document"]["document_id"]
         require(source != part and loaded["document"]["type"] == 1
                 and loaded["read_only"] is True and loaded["api_errors"] == 0
@@ -277,8 +286,7 @@ class NativeFileCases:
         ids = {assembly}
         opens = []
         for read_only in (False, True):
-            opened = self.command("document", "open", target,
-                                  *(("--read-only",) if read_only else ()))
+            opened = self._open_read_only(target) if read_only else self.command("document", "open", target)
             reopened = opened["document"]["document_id"]
             opens.append({"read_only": opened["read_only"], "api_errors": opened["api_errors"],
                           "api_warnings": opened["api_warnings"],
@@ -378,7 +386,7 @@ class NativeFileCases:
         self.verify_in_place_save(document, native_file)
         digest = hashlib.sha256(native_file.read_bytes()).hexdigest()
         self.close(document)
-        reopened = self.command("document", "open", target, "--read-only")
+        reopened = self._open_read_only(target)
         reopened_id = reopened["document"]["document_id"]
         require(reopened_id != document and reopened["document"]["type"] == 2
                 and reopened["read_only"] is True and reopened["api_errors"] == 0
@@ -522,8 +530,7 @@ class NativeFileCases:
         self.record[case.replace("-", "_")] = proof
 
         def open_checked(path, *, read_only):
-            result = self.command("document", "open", path,
-                                  *(("--read-only",) if read_only else ()))
+            result = self._open_read_only(path) if read_only else self.command("document", "open", path)
             proof["opens"].append({
                 "path": path, "read_only": result["read_only"],
                 "api_errors": result["api_errors"],

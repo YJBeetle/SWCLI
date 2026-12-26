@@ -172,6 +172,14 @@ class ModelingSequenceTests(unittest.TestCase):
         self.assertIn('wait_completed = $finished', check)
         self.assertIn('"$Name-exit.json"', check)
 
+    def test_disconnected_daemon_requires_clean_exit_before_empty_inventory(self):
+        source = (SCRIPT.parent / "windows/smoke-solidworks.ps1").read_text(encoding="utf-8")
+        block = source.split('$stopped = Invoke-SwCliJson -Name "swclid-stop"', 1)[1].split(
+            '$ownedStopFinal = Save-LifecycleInventory', 1)[0]
+        self.assertLess(block.index('$stopped.result.host_already_disconnected'),
+                        block.index('Assert-OwnedDaemonExit -Process $daemon -Name "windows-extra"'))
+        self.assertIn('if ($daemon.HasExited) { $started = $false }', block)
+
     @unittest.skipUnless(POWERSHELL, "PowerShell required for real process exit checks")
     def test_windows_delayed_exit_check_accepts_zero_rejects_nonzero_and_live(self):
         source = (SCRIPT.parent / "windows/smoke-solidworks.ps1").read_text(encoding="utf-8")
@@ -181,7 +189,7 @@ class ModelingSequenceTests(unittest.TestCase):
 $ErrorActionPreference = 'Stop'
 $Workspace = $args[0]
 $childPowerShell = Join-Path $PSHOME $args[1]
-foreach ($code in @(0, 7)) {
+foreach ($code in @(0, 1, 7)) {
     $process = Start-Process -FilePath $childPowerShell -ArgumentList @('-NoProfile', '-Command', "exit $code") `
         -RedirectStandardOutput (Join-Path $Workspace "exit-$code.stdout.log") `
         -RedirectStandardError (Join-Path $Workspace "exit-$code.stderr.log") -NoNewWindow -PassThru

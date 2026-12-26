@@ -144,7 +144,7 @@ function Invoke-AttachWithoutHostProbe {
     $before = Save-LifecycleInventory -Name "attach-without-host-before"
     $firstFailure = $null
     try {
-        $missingHost = Invoke-SwCliJson -Name "attach-without-host" -AllowFailure -Arguments @(
+        $missingHost = Invoke-SwCliJson -Name "attach-without-host" -ExpectRejection -Arguments @(
             "daemon", "start", "--attach-existing", "--json"
         )
         if ($missingHost.success -or $missingHost.error.code -ne "ExistingHostNotFound" -or
@@ -237,7 +237,8 @@ function Invoke-SwCliJson {
         [string]$Name,
         [Parameter(Mandatory = $true)]
         [string[]]$Arguments,
-        [switch]$AllowFailure
+        [switch]$AllowFailure,
+        [switch]$ExpectRejection
     )
     $outputPath = Join-Path $Workspace "$Name.json"
     $stderrPath = Join-Path $Workspace "$Name.stderr.log"
@@ -249,6 +250,7 @@ function Invoke-SwCliJson {
         -RedirectStandardError $stderrPath `
         -NoNewWindow `
         -PassThru
+    $null = $process.Handle
     $startedAt = Get-Date
     $captured = @{}
     while (-not $process.HasExited) {
@@ -282,6 +284,15 @@ function Invoke-SwCliJson {
     catch {
         $stderr = Get-Content $stderrPath -Raw -ErrorAction SilentlyContinue
         throw "swcli $Name returned invalid JSON (exit code $($process.ExitCode))`n$stderr"
+    }
+    if ($ExpectRejection) {
+        # Daemon control and typed commands both return 1 on rejection.
+        # The caller also checks the specific error and the resulting state.
+        $succeeded = if ($Arguments[0] -eq "daemon") { $payload.success } else { $payload.ok }
+        if ($succeeded -isnot [bool] -or $succeeded -or $process.ExitCode -ne 1) {
+            throw "swcli $Name expected explicit rejection and exit 1, got exit $($process.ExitCode)"
+        }
+        return $payload
     }
     if (-not $AllowFailure -and
         $payload.PSObject.Properties.Name -contains "ok" -and
@@ -495,7 +506,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "invalid wire requests changed the running host or documents" }
 
     $beforeInvalidRestart = Invoke-SwCliJson -Name "status-before-invalid-restart" -Arguments @("daemon", "status", "--json")
-    $invalidRestart = Invoke-SwCliJson -Name "invalid-restart-timeout" -AllowFailure -Arguments @(
+    $invalidRestart = Invoke-SwCliJson -Name "invalid-restart-timeout" -ExpectRejection -Arguments @(
         "daemon", "restart", "--startup-timeout", "nan", "--json"
     )
     if ($invalidRestart.success -or $invalidRestart.error.code -ne "InvalidTimeout") {
@@ -668,7 +679,7 @@ try {
     $blocked = Invoke-SwCliJson `
         -Name "document-list-after-host-exit" `
         -Arguments @("document", "list", "--json") `
-        -AllowFailure
+        -ExpectRejection
     if ($blocked.ok -or $blocked.error.type -ne "HostDisconnected") {
         throw "a business request was not blocked after SOLIDWORKS disconnected"
     }
@@ -682,10 +693,11 @@ try {
         -not $stopped.result.host_already_disconnected) {
         throw "swclid did not stop cleanly after its host disconnected"
     }
-    if (-not $daemon.WaitForExit(30000)) {
-        throw "swclid did not exit within 30 seconds after shutdown"
+    try { Assert-OwnedDaemonExit -Process $daemon -Name "windows-extra" }
+    finally {
+        # Do not send cleanup commands to an already exited daemon on failure.
+        if ($daemon.HasExited) { $started = $false }
     }
-    $started = $false
 
     $ownedStopFinal = Save-LifecycleInventory -Name "owned-stop-final"
     Assert-NoNewLifecycleResources -Before $lifecycleInitial -After $ownedStopFinal -Name "owned-stop"
@@ -723,7 +735,7 @@ try {
     $restartReady = Save-LifecycleInventory -Name "attached-restart-ready"
     Stop-Process -Id $externalPid -Force -ErrorAction Stop
     Wait-DisconnectedHost -Name "attached-host-disconnected" | Out-Null
-    $blockedShared = Invoke-SwCliJson -Name "list-after-attached-host-exit" -AllowFailure -Arguments @("document", "list", "--json")
+    $blockedShared = Invoke-SwCliJson -Name "list-after-attached-host-exit" -ExpectRejection -Arguments @("document", "list", "--json")
     if ($blockedShared.ok -or $blockedShared.error.type -ne "HostDisconnected" -or
         @(Get-Process -Name SLDWORKS -ErrorAction SilentlyContinue).Count -ne 0) {
         throw "shared host disconnect was not retained or a business request silently created a host"

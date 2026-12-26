@@ -59,6 +59,9 @@ def check_reopen(report, kind):
             if current == doc["document_id"]:
                 current = None
         elif closed and action == "document.open" and row["read_only"] is True:
+            mode = row.get("open_mode")
+            require(isinstance(mode, dict) and mode.get("actual_read_only") is True,
+                    "native read-only access was not confirmed")
             require(doc["document_id"] != old and doc["modified"] is False, "stale or dirty reopen")
             current = doc["document_id"]
         elif action == "document.inspect" and current and doc["document_id"] == current:
