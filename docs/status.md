@@ -8,9 +8,11 @@
 
 [反向同心](verification/concentric-alignment.md)、[同心导向的距离驱动](verification/mechanism-130.md)和[干涉面追溯](verification/tracefaces.md)均已通过双实例 SDK 专项。距离驱动验证了四个位置与末态重开。干涉追溯在各零件上复核逐面采样点，保留未知及歧义。实测由 SDK 调用，不代表 CLI、MCP 或任意配合机构已在原生环境中运行。
 
-## 基准面 · 开发中
+## 多边圆角与基准面 · 开发中
 
-[基准面列表、偏置、中面和翻转](verification/datum-planes.md)已接入操作清单和三种调用入口。私有宿主验证过定义、方向和引用，公开 SDK 待按同一零件独立重开。写入仅允许更新戳与租约匹配的活动零件。
+[多边圆角](design/fillet-edges.md)已在 Windows 通过两组 SDK 保存与独立重开。第一组增删三边集合并改径，第二组从单个种子沿相切边传播，实测四个圆柱面。
+
+[基准面列表、偏置、中面和翻转](verification/datum-planes.md)已接入操作清单和三种调用入口。公开 SDK 已验证 −17 mm 翻转为 +23 mm、11.5 mm 中面及独立重开，三次写前拒绝无修改。写入仅允许更新戳与租约匹配的活动零件。
 
 ## 通用建模与核验 · 开发中
 
