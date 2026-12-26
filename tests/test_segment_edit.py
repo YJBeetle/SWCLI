@@ -129,6 +129,13 @@ class SegmentHost(unittest.TestCase):
         self.doc.ConfigurationManager = NS(ActiveConfiguration=NS(Name="Default"))
         self.doc.IsOpenedReadOnly = self.doc.IsOpenedViewOnly = False
         self.doc.GetSaveFlag = True
+        self.doc.GetPathName = ""
+        self.app.GetDocumentCount = 1
+        self.doc.ListAuxiliaryExternalFileReferencesCount = 0
+        self.doc.GetEquationMgr = NS(LinkToFile=False)
+        self.doc.ForceRebuild3 = Mock(return_value=True)
+        self.stack.enter_context(patch("swcli.hosts.windows_sketch_rebuild._running_command",
+                                       return_value={"ui_active": False}))
         self.manager = self.doc.SketchManager
         self.manager.AddToDB = False
         self.sel = None
@@ -145,7 +152,8 @@ class SegmentHost(unittest.TestCase):
         self.manager.CreateCircleByRadius = lambda *a: self.add(CIRCLE)
         self.manager.CreateArc = lambda *a: self.add(ARC)
         self.doc.Extension = NS(GetPersistReference3=lambda obj: bytes([obj.GetID[0]+1]),
-                                DeleteSelection2=self.delete)
+                                DeleteSelection2=self.delete, HasDesignTable=False,
+                                ListExternalFileReferencesCount=0)
         self.doc.EditRebuild3 = Mock(spec=lambda: None, return_value=True)
         self.objects = self.sketch.GetSketchSegments
         for obj in self.objects:
@@ -201,6 +209,7 @@ class SegmentHost(unittest.TestCase):
         for params in (LINE, ARC, CIRCLE):
             result = self.perform(params)
             self.assertTrue(result["ok"], result)
+            self.doc.ForceRebuild3.assert_not_called()
             self.assertFalse(self.manager.AddToDB)
             self.assertIsNone(self.manager.ActiveSketch)
             self.objects.pop()
@@ -368,6 +377,86 @@ class SegmentHost(unittest.TestCase):
         self.assertTrue(self.objects[-1].ConstructionGeometry)
         self.deselect.assert_called_once()
 
+    def test_same_stamp_force_once_and_reobserve_without_repeating_write(self):
+        self.manager.InsertSketch = lambda _: setattr(self.manager, "ActiveSketch", None)
+        self.manager.CreateArc = Mock(wraps=self.manager.CreateArc)
+
+        def force(top):
+            self.doc.GetUpdateStamp += 2
+            return True
+
+        self.doc.ForceRebuild3.side_effect = force
+        result = self.perform(ARC)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["force_rebuild_attempted"] and result["force_rebuilt"])
+        self.assertEqual((result["ordinary_update_stamp"], result["final_update_stamp"]), (12, 14))
+        self.doc.ForceRebuild3.assert_called_once_with(False)
+        self.manager.CreateArc.assert_called_once()
+        self.doc.EditRebuild3.assert_called_once()
+        current = native._snapshot(self.app, self.doc, self.feature, self.scope)[1]
+        self.assertEqual(result["new_segment_id"], current["segments"][-1]["references"]["segment"])
+        for change in (dict(force_rebuilt=False), dict(ordinary_update_stamp=13)):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(result, **change))
+
+    def test_same_stamp_denied_if_other_document_is_open(self):
+        self.manager.InsertSketch = lambda _: setattr(self.manager, "ActiveSketch", None)
+        self.app.GetDocumentCount = 2
+        result = self.perform(ARC)
+        self.assertFalse(result["ok"])
+        self.assertIn("single idle active part", result["error"]["message"])
+        self.assertNotIn("force_rebuild_attempted", result)
+        self.doc.ForceRebuild3.assert_not_called()
+
+    def test_same_stamp_denied_if_external_references_exist(self):
+        self.manager.InsertSketch = lambda _: setattr(self.manager, "ActiveSketch", None)
+        self.doc.Extension.ListExternalFileReferencesCount = 1
+        result = self.perform(ARC)
+        self.assertFalse(result["ok"])
+        self.assertIn("external controls", result["error"]["message"])
+        self.doc.ForceRebuild3.assert_not_called()
+
+    def test_force_failure_retains_attempt_and_never_retries(self):
+        self.manager.InsertSketch = lambda _: setattr(self.manager, "ActiveSketch", None)
+        self.doc.ForceRebuild3.return_value = False
+        result = self.perform(ARC)
+        self.assertFalse(result["ok"] or result["force_rebuilt"])
+        self.assertTrue(result["force_rebuild_attempted"] and result["may_have_changed"])
+        self.assertNotIn("new_segment_id", result)
+        self.assertNotIn("final_update_stamp", result)
+        self.doc.ForceRebuild3.assert_called_once_with(False)
+
+    def test_force_rebuild_loses_active_document(self):
+        self.manager.InsertSketch = lambda _: setattr(self.manager, "ActiveSketch", None)
+
+        def switch(top):
+            self.app.ActiveDoc = object()
+            return True
+
+        self.doc.ForceRebuild3.side_effect = switch
+        result = self.perform(ARC)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["force_rebuilt"])
+        self.assertNotIn("new_segment_id", result)
+        self.assertNotIn("verified_others", result)
+        self.doc.ForceRebuild3.assert_called_once_with(False)
+
+    def test_force_rebuild_rejects_non_target_drift(self):
+        self.manager.InsertSketch = lambda _: setattr(self.manager, "ActiveSketch", None)
+
+        def drift(top):
+            self.doc.GetUpdateStamp += 1
+            self.objects[0].GetStartPoint2.Y -= .002
+            return True
+
+        self.doc.ForceRebuild3.side_effect = drift
+        result = self.perform(ARC)
+        self.assertFalse(result["ok"])
+        self.assertIn("unrelated sketch segment changed", result["error"]["message"])
+        self.assertTrue(result["force_rebuilt"])
+        self.assertNotIn("verified_others", result)
+        self.assertNotIn("new_segment_id", result)
+
     def test_unchanged_stamp_retains_observations_without_issuing_ids(self):
         self.doc.GetUpdateStamp = 146
         self.scope = (*self.scope[:-1], 146)
@@ -379,6 +468,8 @@ class SegmentHost(unittest.TestCase):
         self.assertTrue(result["rebuilt"] and result["write_returned"] and result["may_have_changed"])
         self.assertIn("GetUpdateStamp=146->146, GetSaveFlag=True", result["error"]["message"])
         self.assertIn("reference rotation verified", result["error"]["message"])
+        self.assertIn("after ForceRebuild3", result["error"]["message"])
+        self.doc.ForceRebuild3.assert_called_once_with(False)
         self.assertEqual(result["before_update_stamp"], result["final_update_stamp"])
         self.assertEqual(result["before_count"] + 1, result["after_count"])
         self.assertEqual(result["before_count"], result["verified_others"])
@@ -396,6 +487,7 @@ class SegmentHost(unittest.TestCase):
         self.doc.EditRebuild3.side_effect = drift
         result = self.perform(CIRCLE)
         self.assertFalse(result["ok"])
+        self.doc.ForceRebuild3.assert_not_called()
         self.assertIn("GetUpdateStamp=12->12", result["error"]["message"])
         self.assertIn("unrelated sketch segment changed", result["error"]["message"])
         self.assertNotIn("verified_others", result)
