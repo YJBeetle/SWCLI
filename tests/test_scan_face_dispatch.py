@@ -104,3 +104,19 @@ class ScanFaceDispatchTests(TestCase):
         native.GetFaceCount.assert_not_called()
         raw.QueryInterface.assert_not_called()
         queried.InvokeTypes.assert_not_called()
+
+    def test_only_large_scan_bodies_use_typed_array_before_chain(self):
+        for count, limit, typed in ((16, 16, False), (17, 16, True), (42, None, False)):
+            with self.subTest(count=count, limit=limit):
+                faces = tuple(object() for _ in range(count))
+                body = SimpleNamespace(GetFaceCount=count, GetFaces=mock.Mock(spec=[], return_value=faces))
+                with mock.patch.object(targets, "_scan_member", return_value=faces) as direct:
+                    rows, read = targets._bounded_faces(body, "source", 2048, scan_limit=limit)
+                    self.assertEqual(rows, faces)
+                    self.assertIs(read, direct if typed else targets.value)
+                    if typed:
+                        direct.assert_called_once_with(body, "GetFaces")
+                        body.GetFaces.assert_not_called()
+                    else:
+                        direct.assert_not_called()
+                        body.GetFaces.assert_called_once_with()
