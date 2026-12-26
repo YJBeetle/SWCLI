@@ -1,6 +1,6 @@
 # 在原草图段上修改三维方程曲线
 
-本批扩展 `document.set-curve` 的显式计划。旧调用维持原有的系数、限定引导线和 [0, 1] 内裁剪规则。新版已做本地契约和模拟宿主测试，尚待 Windows 原生 SDK 写入及独立重开验证。既往[延伸区间的私有重开](guide-domain-reopen.md)和[十二次曲线的公开检验](guide-twelfth-public.md)各自只覆盖其记录的输入。
+本批扩展 `document.set-curve` 的显式计划。旧调用维持原有的系数、限定引导线和 [0, 1] 内裁剪规则。独立曲线的 Windows 公开 SDK 已完成三次编辑和显式保存。首轮写入脚本在保存后检查失败，仍待独立重开验证。既往[延伸区间的私有重开](guide-domain-reopen.md)和[十二次曲线的公开检验](guide-twelfth-public.md)各自只覆盖其记录的输入。
 
 ## 使用方式
 
@@ -42,3 +42,11 @@ CLI 用 `document set-curve --plan <JSON> --document <ID> --if-update-stamp <戳
 3. 独立宿主的新目录接收保存件的同字节副本和原 `curve.json`，调用 `"read"` 或 `"dual-read"`。以 resolved 只读方式打开，检查原段 ID、特征名、配置、定义、采样、诊断及关闭后文件摘要。重开阶段不再次写入。首错由监督方保全原始记录和清理结果。
 
 本地定向测试使用 `PYTHONPATH=src:tests:. python -m unittest test_curve_130 test_parametric_edits test_parametric_flange_api test_equation_guides`。
+
+## 首轮保存后失败与只读补证
+
+独立曲线 writer 原始归档 SHA-256 为 `3db8df1eefd6503a8caed121dfc3cf2540dbd48ef42643e51cea8f0da1996548`。同一会话中段 ID [1, 2]、配置、草图名、全局变量 rise=3 一致。初始和三次编辑后更新戳依次为 156、172、188、204。XYZ 替换、参数域延伸至 [−0.01, 1]、起点锁定分别返回一次 setter 和强制重建完成。按 Y 反推 t 核对三处内部采样，四帧最大偏差约 0.00003137 mm。锁前后长度约 23.52662408 mm，原生端点和内点在 1e−9 m 内一致。
+
+保存返回成功，错误与警告为 0，保存前 `document` 含文档 ID，`modified=true`。保存后 `document_after` 记录相同路径、标题、类型和更新戳，`modified=false`，不含文档 ID。旧脚本误索引该字段导致 KeyError。停止请求因活动文档被拒，监督强制清理，CAD 退出 1，原轮失败。两种 writer 现在均从保存前记录核对注册身份，并核对保存后原生状态和路径。
+
+只读补证使用 [recover_curve_130.py](../../scripts/ci/recover_curve_130.py)。从仓库根运行 `python -m scripts.ci.recover_curve_130 <原归档> <已核定的原归档SHA256> <新目录/curve.json>`。脚本按原始请求、响应、文档、租约和几何复核完整序列，只创建元数据文件，保留 `writer_passed=false`。由监督方把原归档中 48,739 字节的 `specimen/curve.SLDPRT` 同字节副本放进新目录，SHA-256 为 `0277a39302132d0fd4feb3bb8976199e6331d0de872d166b4860021a0833d97b`。不要复制锁文件。仅执行 `read`，核对保存前末帧的长度、两端和三个内部采样。此步骤未授权重跑 writer。

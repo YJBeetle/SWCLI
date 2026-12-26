@@ -3,7 +3,7 @@ from types import SimpleNamespace as Obj
 import unittest
 from unittest.mock import Mock, patch
 
-from scripts.ci import verify_curve_130 as stage
+from scripts.ci import recover_curve_130 as recover, verify_curve_130 as stage
 from swcli import equation_curve as curve
 from swcli.hosts import windows_equation_curve as host, windows_parametric_edits as edits
 from swcli.operation_schemas import validate_operation_request
@@ -222,3 +222,48 @@ class CurveTests(unittest.TestCase):
             result["parametric"]["features"][0]["equation_curves"][0]["domain_quartiles_m"][1][0] += 1e-5
             with self.assertRaises(ValueError):
                 check()
+
+
+class SaveRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.path = r"C:\fixture\curve.SLDPRT"
+        self.ctx = dict(api.CTX)
+        self.doc = dict(document_id=self.ctx["document_id"], title="curve.SLDPRT",
+                        type=1, active=True, modified=True, path=self.path, update_stamp=8)
+        self.after = {k: self.doc[k] for k in ("title", "path", "type", "update_stamp")}
+        self.after["modified"] = False
+        self.saved = dict(document=self.doc, document_after=self.after, api_saved=True,
+                          save_errors=0, save_warnings=0)
+
+    def test_native_snapshot_without_id(self):
+        self.assertEqual(stage.saved_stamp(self.saved, self.ctx, self.path), 8)
+        self.after["update_stamp"] = 9
+        self.assertEqual(stage.saved_stamp(self.saved, self.ctx, self.path), 9)
+
+    def test_foreign_or_dirty_snapshot_rejected(self):
+        for field, edits in (
+                ("document", dict(document_id="d-wwwwww", active=False, update_stamp=7,
+                                  modified=False, path="other")),
+                ("document_after", dict(document_id="d-wwwwww", modified=True, update_stamp=7,
+                                        type=2, title="other", path="other"))):
+            for key, value in edits.items():
+                bad = dict(self.saved, **{field: dict(self.saved[field], **{key: value})})
+                with self.subTest(field=field, key=key), self.assertRaises(ValueError):
+                    stage.saved_stamp(bad, self.ctx, self.path)
+        for edit in (dict(api_saved=False), dict(save_warnings=1), dict(save_errors=1)):
+            with self.assertRaises(ValueError):
+                stage.saved_stamp(dict(self.saved, **edit), self.ctx, self.path)
+
+    def test_reopen_requires_matching_length_and_samples(self):
+        evidence = stage.geometry(sample()["parametric"], PLAN["sketch"])
+        stage.compare_geometry(evidence, evidence)
+        for edit in (dict(length_m=0), dict(domain_quartiles_m=[]),
+                     dict(endpoints_m=evidence["endpoints_m"][::-1])):
+            with self.assertRaises(ValueError):
+                stage.compare_geometry(evidence, dict(evidence, **edit))
+
+    def test_recovery_rejects_duplicate_save_or_missing_steps(self):
+        for methods in (("save",), ("list", "open", "diagnose", "acquire",
+                                     "set_curve", "set_curve", "set_curve", "save", "save")):
+            with self.assertRaisesRegex(ValueError, "sequence"):
+                recover.replay([dict(method=m) for m in methods])

@@ -2,7 +2,7 @@
 import hashlib
 import json
 import math
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import uuid
 
 from swcli.sdk import Client
@@ -58,6 +58,36 @@ def check(frame, dual, xyz, interval, locks):
     return guide["name"], curve["segment_id"]
 
 
+def saved_stamp(saved, ctx, path):
+    # The daemon attaches its document ID to the registered pre-save record.
+    # The post-save native snapshot can lack registry metadata.
+    before, after = saved["document"], saved["document_after"]
+    require(saved["api_saved"] is True and saved["save_errors"] == saved["save_warnings"] == 0
+            and before["document_id"] == ctx["document_id"] and before["active"] is True
+            and before["modified"] is True and before["update_stamp"] == ctx["expected_update_stamp"]
+            and before["type"] == after["type"] == 1 and before["title"] == after["title"]
+            and PureWindowsPath(before["path"]) == PureWindowsPath(path) == PureWindowsPath(after["path"])
+            and after.get("document_id", before["document_id"]) == before["document_id"]
+            and after["modified"] is False and type(after["update_stamp"]) is int
+            and after["update_stamp"] >= before["update_stamp"], "explicit save failed")
+    return after["update_stamp"]
+
+
+def geometry(frame, name):
+    feature, = [f for f in frame["features"] if f["name"] == name]
+    curve, = feature["equation_curves"]
+    return dict(length_m=curve["length_m"], endpoints_m=curve["endpoints_m"],
+                domain_quartiles_m=curve["domain_quartiles_m"])
+
+
+def compare_geometry(before, after):
+    require(before["length_m"] > 0 and abs(before["length_m"] - after["length_m"]) <= 1e-9,
+            "curve length changed")
+    for key, count in (("endpoints_m", 2), ("domain_quartiles_m", 3)):
+        require(len(before[key]) == len(after[key]) == count and all(
+            math.dist(a, b) <= 1e-9 for a, b in zip(before[key], after[key])), "saved samples differ")
+
+
 def run(mode, endpoint, base, record):
     dual = mode in ("dual-write", "dual-read")
     reading = mode in ("read", "dual-read")
@@ -103,6 +133,7 @@ def run(mode, endpoint, base, record):
     if reading:
         name, ids = check(frame, dual, target, domain, locks)
         require([name, ids, frame["configuration"]] == reference["identity"], "saved binding differs")
+        compare_geometry(reference["geometry"], geometry(frame, name))
     else:
         state = (source, [0., 1.], free)
         name, ids = check(frame, dual, *state)
@@ -121,16 +152,13 @@ def run(mode, endpoint, base, record):
             ctx["expected_update_stamp"] = result["parametric"]["update_stamp"]
         require(digest(path) == initial_hash, "unexpected implicit save")
         saved = call(doc.save, **ctx, **auth)
-        after = saved["document_after"]
-        require(saved["api_saved"] and saved["save_errors"] == saved["save_warnings"] == 0
-                and not after["modified"] and after["document_id"] == ctx["document_id"]
-                and Path(after["path"]) == path, "explicit save failed")
-        ctx["expected_update_stamp"] = after["update_stamp"]
+        ctx["expected_update_stamp"] = saved_stamp(saved, ctx, path)
     final = digest(path)
     require(call(doc.close, **ctx, **auth)["closed"] and call(doc.list)["count"] == 0, "close failed")
     require(final == digest(path) and (initial_hash == final) is reading, "unexpected on-disk state")
     if not reading:
         with receipt.open("x", encoding="utf-8") as out:
-            json.dump(dict(identity=[name, ids, frame["configuration"]], dual=dual, sha256=final), out)
+            json.dump(dict(identity=[name, ids, frame["configuration"]], dual=dual, sha256=final,
+                           geometry=geometry(result["parametric"], name)), out)
     record(complete=True, sha256=final)
     return final
