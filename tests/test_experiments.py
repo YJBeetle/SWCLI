@@ -814,6 +814,113 @@ class ExperimentTests(unittest.TestCase):
         self.assertFalse(host.apply(self.apply_ctx, plan)["attempted"])
         self.doc.Extension.feature.SetSuppression2.assert_not_called()
 
+    def test_latest_preparation_revokes_old_ticket_without_consuming_new_one(self):
+        first = self.prepare()
+        self.compare.side_effect = [
+            dict(ok=True, added_mm3=0, removed_mm3=0, net_mm3=0, intersection_mm3=10),
+            dict(ok=True, added_mm3=2, removed_mm3=0, net_mm3=2, intersection_mm3=10)]
+        second = self.prepare()
+        self.assertNotEqual(first["preview_id"], second["preview_id"])
+        stale = host.apply(self.apply_ctx, first)
+        self.assertFalse(stale["attempted"] or stale["ticket_consumed"])
+        self.assertTrue(host.apply(self.apply_ctx, second)["ok"])
+        replay = host.apply(self.apply_ctx, second)
+        self.assertFalse(replay["attempted"] or replay["ticket_consumed"])
+        self.doc.Extension.feature.SetSuppression2.assert_called_once()
+
+    def test_real_registry_lease_release_revokes_prepared_ticket(self):
+        from swcli.daemon.documents import DocumentRegistry
+        docs = DocumentRegistry(self.app)
+        docs.experiment_owner = (self.app, 1234)
+        entry = docs.register(self.doc)
+        lease = docs.acquire_lease(entry, session_id="test", ttl_seconds=60)
+        ctx = replace(self.ctx, documents=docs, entry=entry, document_id=entry.document_id,
+                      lease_id=lease["lease_id"])
+        with com_arguments():
+            trial = host.preview(ctx, dict(PLAN, prepare_apply=True))
+        self.assertTrue(trial["ok"], trial)
+        self.assertIsNotNone(docs.experiment)
+        docs.release_lease(ctx.lease_id, session_id="test")
+        self.assertIsNone(docs.experiment)
+        new = docs.acquire_lease(entry, session_id="test", ttl_seconds=60)
+        replay = host.apply(replace(ctx, operation=contract.APPLY, lease_id=new["lease_id"]),
+                            dict(PLAN, preview_id=trial["preview_id"]))
+        self.assertFalse(replay["ticket_consumed"] or replay["attempted"])
+        self.doc.Extension.feature.SetSuppression2.assert_not_called()
+
+    def test_same_name_configuration_id_replaced_consumes_ticket(self):
+        plan = self.prepare()
+        cfg = self.doc.GetConfigurationByName("Control")
+        with patch.object(cfg, "GetID", 91):
+            refused = host.apply(self.apply_ctx, plan)
+        self.assertTrue(refused["ticket_consumed"])
+        self.assertFalse(refused["attempted"])
+        replay = host.apply(self.apply_ctx, plan)
+        self.assertFalse(replay["attempted"] or replay["ticket_consumed"])
+        self.doc.Extension.feature.SetSuppression2.assert_not_called()
+
+    def test_switch_between_checks_with_same_title_configuration_and_stamp(self):
+        plan = self.prepare()
+        other = part()
+
+        def switch(_):
+            self.app.ActiveDoc = other
+
+        with patch.object(host, "_name_array", side_effect=switch):
+            refused = host.apply(self.apply_ctx, plan)
+        self.assertTrue(refused["ticket_consumed"])
+        self.assertFalse(refused["attempted"])
+        self.assertIs(self.app.ActiveDoc, other)
+        self.app.ActiveDoc = self.doc
+        self.assertFalse(host.apply(self.apply_ctx, plan)["attempted"])
+        for obj in (other, self.doc):
+            obj.Extension.feature.SetSuppression2.assert_not_called()
+            obj.ForceRebuild3.assert_not_called()
+
+    def test_switch_during_setter_stops_before_rebuild_and_blocks_replay(self):
+        plan = self.prepare()
+        other = part()
+        setter = self.doc.Extension.feature.SetSuppression2
+        native = setter.side_effect
+
+        def switch(*args):
+            success = native(*args)
+            self.app.ActiveDoc = other
+            return success
+
+        setter.side_effect = switch
+        result = host.apply(self.apply_ctx, plan)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["ticket_consumed"] and result["attempted"] and result["may_have_changed"])
+        self.assertEqual(result["completed"], ["SetSuppression2"])
+        self.assertIs(self.app.ActiveDoc, other)
+        self.assertFalse(host.apply(self.apply_ctx, plan)["attempted"])
+        setter.assert_called_once()
+        other.Extension.feature.SetSuppression2.assert_not_called()
+        for obj in (other, self.doc):
+            obj.ForceRebuild3.assert_not_called()
+
+    def test_cwd_exception_after_restoring_preserves_first_error_and_denies_ticket(self):
+        self.drift_on_open(lambda copy: setattr(self, "cwd", str(Path(copy.GetPathName).parent)))
+        self.compare.side_effect = RuntimeError("original comparison failed")
+        setters = []
+
+        def restore(app, value=None):
+            if value is None:
+                return self.cwd
+            setters.append(value)
+            self.cwd = value
+            raise RuntimeError("restore raised at " + self.cwd)
+
+        self.cwd_call.side_effect = restore
+        result = self.preview()
+        self.assertEqual(result["error"]["message"], "original comparison failed")
+        self.assertEqual(setters, [str(self.root)])
+        self.assertEqual(result["cleanup_errors"], ["CAD working directory restore failed"])
+        self.assertTrue(self.docs.experiment_restore_failed)
+        self.assertNotIn(str(self.root), str(result))
+        self.assertNotIn("preview_id", result)
+
     def test_registry_entry_replacement_rejected_even_when_strings_match(self):
         plan = self.prepare()
         self.entry = Obj(document=part(), document_id=IDS["document_id"])
@@ -1180,6 +1287,22 @@ class ExperimentWorkerTests(unittest.TestCase):
 
 class ExperimentDriverTests(unittest.TestCase):
     """Run SDK input validation with simulated replies; no connection or native calls."""
+    def test_roundoff_only_preserves_complete_single_body_measurement(self):
+        from scripts.ci.verify_experiment_130 import same_measurement
+        a = dict(solid_body_count=1, volume_mm3=11991.415926535898, surface_area_mm2=3789.699111843077,
+                 centroid_mm=dict(x=-0.01399723408106914, y=-0.010417976420132558, z=5.0))
+        b = dict(a, volume_mm3=11991.4159265359,
+                 centroid_mm=dict(x=-0.013997234081069093, y=-0.010417976420132483, z=5.0))
+        self.assertNotEqual(a, b)
+        self.assertTrue(same_measurement(a, b))
+        for values in (dict(volume_mm3=a["volume_mm3"]+2e-6), dict(solid_body_count=2),
+                       dict(solid_body_count=True), dict(volume_mm3=float("nan")),
+                       dict(surface_area_mm2=a["surface_area_mm2"]+2e-6),
+                       dict(centroid_mm=dict(x=0, y=0, z=5)), dict(centroid_mm=dict(x=0, y=0)),
+                       dict(centroid_mm=dict(a["centroid_mm"], z=5.000002))):
+            with self.subTest(values=values):
+                self.assertFalse(same_measurement(a, dict(b, **values)))
+
     def test_sdk_stages_and_two_configuration_seed(self):
         from scripts.ci import direct_experiment_130 as direct, verify_experiment_130 as driver
 
@@ -1237,11 +1360,14 @@ class ExperimentDriverTests(unittest.TestCase):
                     response.update(parametric=dict(configuration="A", features=[dict(name="F",kind="Fillet",
                                     suppressed=suppressed)]), diagnostics=dict(healthy=True,truncated=False), needs_rebuild=0)
                 elif op == "document.measure":
-                    response.update(metrics=dict(volume_mm3=12000 if suppressed else 12000-delta))
+                    response.update(metrics=dict(volume_mm3=12000 if suppressed else 12000-delta,
+                                                 solid_body_count=1, surface_area_mm2=3800,
+                                                 centroid_mm=dict(x=0, y=0, z=5)))
                     if length:
                         r = diameter["value"]/2
                         response["metrics"] = dict(solid_body_count=1, volume_mm3=driver.math.pi*r*r*10,
-                                                   surface_area_mm2=2*driver.math.pi*r*(10+r))
+                                                   surface_area_mm2=2*driver.math.pi*r*(10+r),
+                                                   centroid_mm=dict(x=3, y=4, z=5))
                 elif op == contract.PREVIEW:
                     response.update(source_unchanged=True, discarded=True, added_mm3=delta, removed_mm3=0,
                                     activation=dict(attempted=False, status=None, status_returned=False,
