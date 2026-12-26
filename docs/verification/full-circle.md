@@ -94,4 +94,18 @@ SOLIDWORKS 2025 SP5 x64、`8d836cd2` 公开 SDK 实测，旧值误填 19 与目�
 
 在上述 24 孔保存件的只读副本上，直接从唯一 Cut 读取其生成面，与单实体 27 张当前面逐一双向比较。孔壁唯一匹配，轴心 (2, 1) mm，种子孔心 (26, 1) mm。按此基准复核全部孔位和体积。外壁、Cut、CirPattern 的持久引用在本次打开时重新采集，立即解析及重新枚举后解析都与目标双向匹配。全程未进入选择访问，戳保持 193，修改标志为假，文件摘要不变。
 
-首轮驱动局部变量遮蔽状态读取函数，未完成核验，任务退出 1。修正后新副本通过，CAD 和任务正常退出。本次只证明该保存件能重新识别种子。尚未公开重开改数，也未验证对任意已有阵列的编辑权限。
+首轮驱动局部变量遮蔽状态读取函数，未完成核验，任务退出 1。修正后新副本通过，CAD 和任务正常退出。本次只证明该保存件能重新识别种子。当时未执行重开改数。
+
+## 重开后改数（开发版）
+
+重新打开已保存、干净、可写的单配置零件。仅支持标准模板下依次建立的圆盘、单向贯穿孔和整周阵列。取得当前租约和更新戳，独立核对输入文件的 SHA-256（64 位小写十六进制）。先列出阵列，将目标的 `feature_id` 赋给 `pattern`。列出成功只表示已登记对象，写入前还要核验原生特征树、种子孔壁、外圆柱轴、全部孔位及三条持久引用。
+
+```sh
+swcli --session reopened feature list --circular-patterns --document "$doc" --if-update-stamp "$stamp" --json
+swcli --session reopened feature set-circle-count "$pattern" --expected-instances 24 --total-instances 17 \
+  --reopen-sha256 "$sha" --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
+```
+
+SDK 用 `client.feature.list(circular_patterns=True, document_id=doc, expected_update_stamp=stamp)` 登记，再给上面的 `set_circle_count` 示例增加 `reopen_sha256=sha` 并填入实际数量。选择访问消耗当前文档的编辑机会。重新列出对象不会重置次数。成功后另行保存。
+
+`f64a25e2` 在 SOLIDWORKS 2025 SP5 x64 上用公开 SDK 打开上述 24 孔保存件副本，先拒绝错误摘要及错误旧数量，再改成 17 孔并保存，重新登记后拒绝再次编辑。独立原生进程只读重开，核对定义、轴、种子、孔位、20 面及体积 27072.67469231 mm³。保存件与只读副本的 SHA-256 均保持 `27183507562160372123e49769e3f8ac5fde325b6fd785209df57b9130cd21ff`。CLI、MCP 仅验证转发和参数拒绝。

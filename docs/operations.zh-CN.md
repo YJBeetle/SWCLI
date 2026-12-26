@@ -201,7 +201,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `feature.chamfer` | 限定 | 必必必 | 指定竖边等距 2 mm 或 2.54 mm / 45°，[轮毂上端](verification/mixed-contours.md#轮毂外圆倒角)或[简单圆柱及圆管两端逐次加工](verification/mixed-contours.md#简单圆柱和圆管外圆倒角)外圆等距 2 mm | — | — |
 | `feature.full-circle-pattern` | 限定 | 必必必 | 圆盘外圆柱面定轴，单个轴向贯穿孔，整周等距 2 至 60 个实例（含种子） | — | [SDK 20/30 实例，原生重开](verification/full-circle.md) |
-| `feature.set-circle-count` | 限定 | 必必必 | 同一创建会话和租约内，显式保存后按旧数量单次修改整周实例数，2 至 60 含种子 | — | [阵列改数](verification/full-circle.md) |
+| `feature.set-circle-count` | 限定 | 必必必 | 创建后显式保存或重开并提供文件 SHA-256，按旧数量单次修改整周实例数，2 至 60 含种子 | — | [阵列改数](verification/full-circle.md) |
 | `feature.circular-pattern` | 限定 | 必必必 | 指定种子与轴，仅 25°×3、30°×3、45°×2 | — | SDK 25°×3 重开几何 |
 | `feature.cut-extrude` | 限定 | 可可可 | 受支持草图盲切或贯穿，核对母体 | CLI | — |
 | `feature.extrude` | 限定 | 可可可 | 受支持闭合草图的凸台拉伸 | CLI、协议 | — |
@@ -213,7 +213,7 @@
 | `feature.linear-pattern-inspect` | 只读 | 必禁禁 | 被动读取，方向轴不可见时拒绝 | — | — |
 | `feature.linear-pattern-set-pitch` | 限定 | 必必必 | 创建会话或重开后显式准备的三孔阵列可改至 6、10 或 12 mm，显式保存后可[连续改距](design/linear-pattern-edit-a12.md#同一会话连续改距) | — | 三档宿主保存、独立重开核原阵列、种子和方向 |
 | `feature.linear-pattern-verify-axis` | 限定 | 必必必 | 选择访问核轴并释放，更新戳推进。可写件可凭文件摘要和三条引用[准备一次改距](design/linear-pattern-edit-a12.md#重开后显式准备改距) | — | SDK 核验 |
-| `feature.list` | 只读 | 可可禁 | 按族枚举特征，支持 `--fillets` | CLI | — |
+| `feature.list` | 只读 | 可可禁 | 按族枚举特征，支持 `--fillets` 或 `--circular-patterns` | CLI | — |
 | `feature.loft` | 限定 | 必必必 | 两个受支持截面，无通用引导线 | — | — |
 | `feature.mirror` | 限定 | 必必必 | 受支持种子绕 Right 面镜向 | — | — |
 | `feature.revolve` | 限定 | 必必可 | 限定轮廓、构造轴与旋转角 | — | — |

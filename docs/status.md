@@ -2,9 +2,13 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 四截面双引导线 · 开发版 SDK
+
+[独立重开核验](verification/parametric-diagnostics.md#四截面双引导线的范围与几何偏差)确认双实体中的唯一目标和八个交点，错误目标被拒绝。严格制样的切除面偏差检查未通过，四个位置实测最大偏移约 3.04 µm。
+
 ## 对角双边创建与重开编辑 · 开发版
 
-`cadc02ee` 已经通过公开 SDK [创建双边圆角](design/fillet-radius-edit.md#对角双边创建开发版)、显式保存、在新进程重开改径并另行保存。第三个进程通过原生接口只读核对 R0.17321 和全部七条引用。CLI、MCP 的双边路径仅核对参数转发。另对 [24 孔阵列](verification/full-circle.md#重开后定位种子只读原生试验)完成种子定位试验，公开改数仍限原创建会话。
+`cadc02ee` 已经通过公开 SDK [创建双边圆角](design/fillet-radius-edit.md#对角双边创建开发版)、显式保存、在新进程重开改径并另行保存。第三个进程通过原生接口只读核对 R0.17321 和全部七条引用。CLI、MCP 的双边路径仅核对参数转发。另对 [24 孔阵列](verification/full-circle.md#重开后定位种子只读原生试验)完成种子定位试验。
 
 ## 对角双边圆角与放样核验 · 开发版
 
@@ -16,7 +20,7 @@
 
 ## 整周阵列改数 · 开发版 SDK
 
-在两份已保存的圆盘副本上完成 [20→24、30→17](verification/full-circle.md) 原位编辑。独立重开后，编辑前的轴、种子和阵列引用均唯一对应当前对象，孔位和体积符合目标。另用公开 SDK 在创建会话内保存后调用 `feature.set-circle-count`，完成 20→24 并独立重开核对。尚不支持重开后改数。
+在两份已保存的圆盘副本上完成 [20→24、30→17](verification/full-circle.md) 原位编辑。独立重开后，编辑前的轴、种子和阵列引用均唯一对应当前对象，孔位和体积符合目标。另用公开 SDK 在创建会话内保存后调用 `feature.set-circle-count`，完成 20→24 并独立重开核对。后续 `f64a25e2` 以文件摘要绑定新副本，完成[重开后 SDK 改数](verification/full-circle.md#重开后改数开发版) 24→17、保存及独立原生只读验证。
 
 ## 单边圆角连续改径 · 开发版
 

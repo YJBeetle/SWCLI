@@ -19,6 +19,13 @@ new pattern in the original session and lease. Pass the registered pattern ID,
 same document, stamp and lease flags. Selection access consumes the edit.
 Refresh geometry IDs and explicitly save the result if required.
 
+For a clean saved disk reopened writable, register a fresh pattern ID using
+`feature list --circular-patterns` and pass `--reopen-sha256` with the verified
+lowercase SHA-256 of the saved input. Use a current lease and update stamp.
+Listing a pattern alone does not establish edit eligibility. Only a single
+through cut with a full circle pattern on a supported disk is accepted.
+Do not retry after selection access, even with a newly listed ID.
+
 For `document.verify-loft-scope`, read `loft_scope.guides` in native order for
 two guides. Check each guide's intersections with every section. Single-guide
 results retain `guide` and optional `guide_intersections`. Refresh the stamp after access.
