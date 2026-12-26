@@ -70,6 +70,14 @@ class PiercePair(unittest.TestCase):
                 self.assertEqual(handles, {self.expected: self.relation})
                 host._verify_change({}, graph, self.expected, "add")
 
+    def test_duplicate_or_missing_external_relation_count_is_rejected(self):
+        for count, external, reason in ((2, 1, "duplicate relation"), (1, 0, "external relation mismatch")):
+            self.target.sketch.RelationManager = NS(
+                GetRelationsCount=lambda index: (count, 0, 0, external)[index],
+                GetRelations=lambda _: [self.relation] * count)
+            with self.assertRaisesRegex(ValueError, reason):
+                host._graph(self.profiles, self.doc, "Default", True)
+
     def test_same_key_and_coordinates_do_not_authorize_a_different_point(self):
         for point in (self.definition, self.actual):
             self.refs[id(point)] = b"other"
@@ -77,6 +85,17 @@ class PiercePair(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "resolved point differs"):
                 self.check()
             self.refs[id(point)] = b"point"
+
+    def test_post_add_center_wrapper_is_checked_against_pre_write_point(self):
+        current = copy(self.center)
+        self.circle.GetCenterPoint2 = current
+        self.refs[id(current)] = b"point"
+        options = dict(pierce_inputs=(self.center, self.line), pierce_refs=self.bound)
+        self.assertEqual(self.check(**options), self.expected)
+        self.refs[id(current)] = b"other"
+        self.native[b"other"] = current
+        with self.assertRaisesRegex(ValueError, "differs from original"):
+            self.check(**options)
 
     def test_input_binding_is_required_and_must_still_match(self):
         for obj in (None, self.bound):

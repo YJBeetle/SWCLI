@@ -91,11 +91,17 @@ def verify_pair(profiles, doc, relation, definitions, inputs, refs):
     # role and bind its own native point before trusting either wrapper.
     roles = [role for role, value in target.membership.items() if value == key]
     require(len(roles) == 1, "pierce requires a unique point role")
-    original, xy = target.resolve(roles[0])
+    current, xy = target.resolve(roles[0])
     if inputs is None:
+        original = current
         refs = bind_inputs(app, doc, target, {(0, 2, key): original})
     else:
-        require(refs is not None and _identity(app, original, inputs[0]) == 1, "pierce input point changed")
+        # Keep the pre-write input as the anchor even when querying its
+        # segment after AddRelation now returns a different point wrapper.
+        original = inputs[0]
+        require(refs is not None, "missing pierce input binding")
+        if not _identity(app, current, original):
+            _verify_point(app, ext, target, key, original, current, refs)
     for wrapper in (point, pair[0]):
         _identity(app, wrapper, original)  # Reject unsupported or asymmetric comparisons.
         _verify_point(app, ext, target, key, original, wrapper, refs)
