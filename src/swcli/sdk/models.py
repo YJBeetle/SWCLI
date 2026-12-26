@@ -5305,6 +5305,7 @@ class DimensionSetResultPointDistance(_DimensionSetResultPointDistanceRequired, 
     actual_mm: float
     verified_others: int
     radii_mm: List[float]
+    after_radii_mm: List[float]
     force_rebuild_attempted: Literal[True]
     force_rebuilt: bool
     ordinary_update_stamp: int
