@@ -34,23 +34,25 @@ class PartMirrorTests(unittest.TestCase):
                                         BothDirections=False, GetDepth=lambda forward: .004))
         self.datum = NS(Select2=Mock(return_value=True))
         self.selected_datum = self.datum
-        self.selected = False
+        self.selected = 0
         self.manager = NS(InsertMirrorFeature2=Mock(side_effect=RuntimeError("native first error")))
         self.document = NS(
             GetType=1, IsOpenedReadOnly=False, IsOpenedViewOnly=False, GetConfigurationCount=1,
-            SelectionManager=NS(GetSelectedObjectCount2=lambda mark: ({-1: 2, 1: 1, 2: 1}[mark]
-                                                                   if self.selected else 0),
+            SelectionManager=NS(GetSelectedObjectCount2=lambda mark: self.selected if mark == -1
+                                                                   else int(mark <= self.selected),
                                 GetSelectedObjectMark=lambda i: i,
                                 GetSelectedObject6=lambda i, mark: self.seed if mark == 1 else self.selected_datum),
-            ClearSelection2=lambda all_: setattr(self, "selected", False),
+            ClearSelection2=Mock(side_effect=lambda all_: setattr(self, "selected", 0)),
             FeatureManager=self.manager,
         )
+        self.app = NS(ActiveDoc=self.document, IsSame=lambda a, b: int(a is b))
+        self.seed.Select2.side_effect = lambda *_: setattr(self, "selected", 1) is None
         self.datum.Select2.side_effect = self.select_datum
         self.state = dict(update_stamp=12, editing=False, configuration="Default")
         self.tree = [(self.seed, "Cut1", "Cut")]
 
     def select_datum(self, append, mark):
-        self.selected = True
+        self.selected = 2
         return True
 
     def run_native(self, *, seed=None, stamp=12):
@@ -61,7 +63,7 @@ class PartMirrorTests(unittest.TestCase):
                             _feature_tree=lambda doc: self.tree,
                             _standard_plane=lambda doc, plane, *, primary_only: self.datum,
                             _geometry=lambda *args: (17949.7, [10])):
-            result, feature = native.create_mirror(app=object(), document=self.document,
+            result, feature = native.create_mirror(app=self.app, document=self.document,
                 seed=seed or self.seed, plane="right", expected_update_stamp=stamp)
         self.assertIsNone(feature)
         self.assertFalse(result["ok"])
@@ -85,8 +87,30 @@ class PartMirrorTests(unittest.TestCase):
 
     def test_reject_coincident_impostor_plane_by_identity(self):
         self.selected_datum = NS()
-        self.assert_refused(self.run_native(), "datum or stamp")
-        self.assertFalse(self.selected)
+        result = self.run_native()
+        self.assert_refused(result, "ownership changed")
+        self.document.ClearSelection2.assert_not_called()
+        self.assertEqual(self.selected, 2)
+        self.assertEqual(result["cleanup_errors"][0]["stage"], "ClearSelection2")
+
+    def test_partial_selection_clears_only_confirmed_seed(self):
+        self.datum.Select2.side_effect = lambda *_: False
+        result = self.run_native()
+        self.assert_refused(result, "native selection failed")
+        self.document.ClearSelection2.assert_called_once_with(True)
+        self.assertFalse(result["cleanup_errors"])
+
+    def test_insert_error_does_not_clear_foreign_addition(self):
+        def fail(*args):
+            self.selected = 3
+            raise RuntimeError("insert failed")
+
+        self.manager.InsertMirrorFeature2.side_effect = fail
+        result = self.run_native()
+        self.assertEqual(result["error"]["message"], "insert failed")
+        self.assertTrue(result["mutation"]["may_have_changed"])
+        self.document.ClearSelection2.assert_not_called()
+        self.assertEqual(result["cleanup_errors"][0]["stage"], "ClearSelection2")
 
     def test_preserve_partial_native_failure_and_clear_selection(self):
         result = self.run_native()

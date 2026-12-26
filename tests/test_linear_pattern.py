@@ -106,3 +106,34 @@ class LinearPatternTests(unittest.TestCase):
         for bad in ([face(0),face(10),face(10)], [face(0),face(10),face(20,1)]):
             with self.assertRaises(RuntimeError):
                 native._geometry(bad, volume, [0,10,20])
+
+    def test_replaced_axis_stops_before_second_selection_without_clearing(self):
+        selected = []
+        foreign = object()
+        edge = NS(Select4=lambda *_: selected.append(foreign) is None)
+        binding = NS(edge=edge, body=object(), reference=b"axis")
+        row = dict(curve_geometry=dict(line=dict(direction=[1, 0, 0])),
+                   parameter_data=dict(curve_and_edge_same_direction=True))
+        seed = NS(GetTypeName2="Cut", GetNextFeature=None, Select2=Mock(),
+                  GetDefinition=NS(GetEndCondition=lambda _: 0, BothDirections=False, GetDepth=lambda _: .004))
+        manager = NS(CreateSelectData=NS(), GetSelectedObjectCount2=lambda _: len(selected),
+                     GetSelectedObjectMark=lambda _: 1, GetSelectedObject6=lambda *_: selected[0])
+        doc = NS(GetType=1, IsOpenedReadOnly=False, IsOpenedViewOnly=False, FirstFeature=seed,
+                 GetConfigurationCount=1, SelectionManager=manager, Extension=object(),
+                 FeatureManager=NS(CreateFeature=Mock()), ClearSelection2=Mock())
+        app = NS(ActiveDoc=doc, IsSame=lambda a, b: int(a is b))
+        state = dict(editing=False, configuration="Default", update_stamp=12)
+        with patch.multiple(native, _supported_chamfer_host=lambda _: True,
+                            _state=lambda *_: (state, None, doc), _running_command=lambda _: dict(ui_active=False),
+                            observe_part_edges_with_handles=lambda *_: (dict(ok=True, edges=[row]), [binding]),
+                            _BOX_LINES={native._DIRECTION}, _chamfer_line=lambda _: native._DIRECTION,
+                            capture_verified_reference=lambda *_: binding.reference,
+                            observe_part_faces_with_handles=lambda *_: (dict(ok=True, body_count=1, faces=[]), []),
+                            _geometry=lambda *_: [], _volume=lambda *_: 1):
+            result, _ = native.create_linear_pattern(app=app, document=doc, binding=binding, seed=seed)
+        self.assertIn("ownership changed", result["error"]["message"])
+        self.assertEqual(result["cleanup_errors"][0]["stage"], "ClearSelection2")
+        self.assertEqual(selected, [foreign])
+        seed.Select2.assert_not_called()
+        doc.ClearSelection2.assert_not_called()
+        doc.FeatureManager.CreateFeature.assert_not_called()

@@ -8,6 +8,7 @@ from .windows_entity_references import capture_verified_reference
 from .windows_feature_inspection import _same
 from .windows_fillets import _chamfer_line, _check
 from .windows_linear_patterns import _BOX_LINES, _near
+from .windows_owned_selection import OwnedSelection
 
 AXIS_EDGE_MM = ((-30, -15, 0), (-30, -15, 10))
 SEED_CENTER_MM = (-19, -12)
@@ -178,16 +179,18 @@ def create_fixture_pattern(app, document, seed, feature_id, record, *, binding=N
     select_data = get(selection, "CreateSelectData")
     select_data.Mark = 1
 
+    owned = OwnedSelection(app, document, selection)
+
     def verify_selection():
-        _check([selection.GetSelectedObjectCount2(mark) for mark in (-1, 1, 4)] == [2, 1, 1]
-               and [selection.GetSelectedObjectMark(index) for index in (1, 2)] == [1, 4]
-               and _same(app, selection.GetSelectedObject6(1, 1), binding.edge)
-               and _same(app, selection.GetSelectedObject6(1, 4), seed)
-               and _state(app, document)[0] == before, "selected axis, seed or state differs")
+        owned.verify()
+        state, _, active = _state(app, document)
+        _check(state == before and _same(app, active, document) and _same(app, document, active),
+               "active document or state changed")
 
     record["selection_owned"] = True
     try:
-        _check(binding.edge.Select4(False, select_data) is True and seed.Select2(True, 4) is True,
+        _check(owned.append(1, binding.edge, lambda: binding.edge.Select4(True, select_data))
+               and owned.append(4, seed, lambda: seed.Select2(True, 4)),
                "exact axis and seed selection failed")
         verify_selection()
         definition = manager.CreateDefinition(feature_id)
@@ -205,12 +208,12 @@ def create_fixture_pattern(app, document, seed, feature_id, record, *, binding=N
                "native pattern was not created")
     except Exception:
         try:
-            document.ClearSelection2(True)
+            owned.clear()
         except Exception as cleanup:
             record["selection_cleanup_error"] = str(cleanup)
         raise
     try:
-        document.ClearSelection2(True)
+        owned.clear(feature)
     except Exception as exc:
         record["selection_cleanup_error"] = str(exc)
         raise

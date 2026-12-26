@@ -10,6 +10,7 @@ from .windows_entity_references import capture_verified_reference
 from .windows_feature_depth import _running_command
 from .windows_feature_inspection import _same, _state
 from .windows_fillets import _check, _null_dispatch, _volume
+from .windows_owned_selection import OwnedSelection
 from .windows_shell_geometry import (
     BOX_FACES, INPUT_VOLUME_MM3, OPENING_FACE, SHELL_FACES, SHELL_VOLUME_MM3,
     THICKNESS_MM, matches_face, matches_faces,
@@ -91,7 +92,7 @@ def create_box_shell_windows_with_handle(*, app, document, binding, thickness_mm
     result = dict(ok=False, action="feature.shell", cleanup_errors=[],
                   mutation=dict(attempted=False, may_have_changed=False, feature_identified=False))
     feature = before = selection = None
-    owned_selection = False
+    owned = None
     try:
         _check(type(thickness_mm) in (int, float) and thickness_mm == THICKNESS_MM,
                "fixed shell requires 2 mm thickness")
@@ -124,8 +125,9 @@ def create_box_shell_windows_with_handle(*, app, document, binding, thickness_mm
         data = _com_value(selection, "CreateSelectData")
         # Installed IModelDoc2.InsertFeatureShell help specifies mark 1 for removed faces.
         data.Mark = 1
-        owned_selection = True
-        _check(native_call("feature-shell", "Face.Select4", lambda: opening.face.Select4(False, data)) is True,
+        owned = OwnedSelection(app, document, selection)
+        _check(owned.append(1, opening.face, lambda: native_call(
+            "feature-shell", "Face.Select4", lambda: opening.face.Select4(True, data))),
                "opening face selection failed")
         checks = (selection.GetSelectedObjectCount2(-1), selection.GetSelectedObjectCount2(1),
                   selection.GetSelectedObjectMark(1))
@@ -143,10 +145,14 @@ def create_box_shell_windows_with_handle(*, app, document, binding, thickness_mm
         feature = created[0]
         result["feature"] = dict(name=_com_value(feature, "Name"), type=_com_value(feature, "GetTypeName2"))
         result["mutation"]["feature_identified"] = True
-        document.ClearSelection2(True)
+        try:
+            owned.clear(feature)
+        except Exception as exc:
+            result["cleanup_errors"].append(dict(stage="clear-selection", error=_error(exc)))
+            raise
         observe_shell_definition(app, document, feature, result.setdefault("definition", {}),
                                  result["cleanup_errors"], binding=opening)
-        document.ClearSelection2(True)
+        _check(selection.GetSelectedObjectCount2(-1) == 0, "selection changed after shell observation")
         _check(native_call("feature-shell", "EditRebuild3", lambda: _com_value(document, "EditRebuild3")) is True,
                "shell rebuild failed")
         result["diagnostics"] = _diagnose_features(document, 200)
@@ -158,15 +164,15 @@ def create_box_shell_windows_with_handle(*, app, document, binding, thickness_mm
     finally:
         for stage in ("clear-selection", "check-state"):
             try:
-                if stage == "clear-selection" and owned_selection:
-                    document.ClearSelection2(True)
+                if stage == "clear-selection" and owned is not None:
+                    owned.clear()
                 if stage == "check-state" and before is not None:
                     state, edit, active = _state(app, document)
                     if state != before or not _same(app, edit_before, edit) or not _same(app, foreground, active):
                         result["mutation"]["may_have_changed"] = True
                     _check(state["configuration"] == before["configuration"] and
                            _same(app, edit_before, edit) and _same(app, foreground, active) and
-                           (not owned_selection or selection.GetSelectedObjectCount2(-1) == 0),
+                           (owned is None or selection.GetSelectedObjectCount2(-1) == 0),
                            "shell did not restore configuration, foreground, edit or selection state")
             except Exception as exc:
                 result["cleanup_errors"].append(dict(stage=stage, error=_error(exc)))
