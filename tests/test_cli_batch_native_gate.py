@@ -32,15 +32,19 @@ class GateTests(unittest.TestCase):
                 uid = req["request_id"]
                 if len(requests) == 1:
                     reply = added_property(uid)
-                    reply["result"]["property"].update(name=name, raw_value="persisted")
+                    reply["result"]["name"] = name
+                    reply["result"]["property"].update(name=name, raw_value="persisted", evaluated_value="persisted")
                 elif len(requests) == 2:
                     reply = saved(uid, 12)
+                    reply["result"]["document"]["modified"] = True
                 else:
                     reply = envelope(success=False, request_id=uid, error={
                         "code": "ValueError", "message": "no longer matches the expected value"})
-                    reply["result"] = dict(ok=False, document=responses[1]["result"]["document"],
+                    reply["result"] = dict(ok=False, action=req["operation"], session_id=req["session_id"],
+                                           document=responses[1]["result"]["document_after"], name=name, scope="document",
                                            mutation=dict(attempted=False, may_have_changed=False),
-                                           before=dict(raw_value="persisted"))
+                                           error=dict(type="ValueError", message=reply["error"]["message"]),
+                                           before=responses[0]["result"]["property"])
                 responses.append(reply)
                 self.wfile.write(json.dumps(reply).encode() + b"\n")
 
