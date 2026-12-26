@@ -290,8 +290,8 @@ def _bounded_faces(body, scope, limit):
 PAIRWISE_FACE_LIMIT = 128
 
 
-def _confirm_face_chain(app, body, faces, scope):
-    if len(faces) <= PAIRWISE_FACE_LIMIT:
+def _confirm_face_chain(app, body, faces, scope, *, include_small=False):
+    if not include_small and len(faces) <= PAIRWISE_FACE_LIMIT:
         return
     # A deterministic native successor chain that terminates exactly at
     # GetFaceCount cannot revisit a face. Cross-check the independent SAFEARRAY
@@ -331,8 +331,13 @@ def instance_identity(source, state, component, expected):
     return identifier
 
 
-def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False, instance_configuration=None):
+def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False, instance_configuration=None,
+                      instance_body_info=None):
     require(instance_configuration is None or snapshot_pose is True, 'instance configuration requires a snapshot')
+    if instance_body_info is not None:
+        require(snapshot_pose is True, 'instance body info requires a snapshot')
+        require(type(instance_body_info) is int and instance_body_info in (0, 1),
+                'expected instance body info must be integer 0 or 1')
     require(value(component, 'Name2') == name, 'component name changed')
     require(value(component, 'IsVirtual') is False, 'virtual components unsupported')
     suppression = integer(value(component, 'GetSuppression2'), 'suppression')
@@ -369,19 +374,26 @@ def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False, i
     body_info = sequence(info.value, 'component body info', 1)
     require(len(component_bodies) == len(body_info) == 1 and type(body_info[0]) is int,
             f'incomplete component body info (component={name})')
-    require(body_info[0] == 1,
-            f'normal component solid required (component={name}, component_body_info={body_info[0]})')
+    if instance_body_info is None:
+        require(body_info[0] == 1,
+                f'normal component solid required (component={name}, component_body_info={body_info[0]})')
+    else:
+        require(body_info[0] == instance_body_info,
+                f'component body info differs (component={name}, expected={instance_body_info}, component_body_info={body_info[0]})')
+        evidence['component_body_info'] = body_info[0]
     body = component_bodies[0]
-    if inactive:
+    # A user body can differ from its source even in the active configuration.
+    user_body = body_info[0] == 0
+    if inactive or user_body:
         sheet_info = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
         sheets = native_call('assembly-targets', 'Component2.GetBodies3', lambda: component.GetBodies3(1, sheet_info))
         require(not sequence(sheets, 'component surface bodies', 1)
                 and not sequence(sheet_info.value, 'component surface body info', 1),
                 'component must have no surface bodies')
     body_faces = _bounded_faces(body, 'component', max_faces)
-    require(inactive or len(faces) == len(body_faces), 'component face census incomplete')
+    require(inactive or user_body or len(faces) == len(body_faces), 'component face census incomplete')
     require(all(_same(app, value(face, 'GetBody'), body) for face in body_faces), 'component face/body membership differs')
-    _confirm_face_chain(app, body, body_faces, 'component')
+    _confirm_face_chain(app, body, body_faces, 'component', include_small=user_body)
     pose = transform(component)
     if instance_configuration is not None:
         require(instance_identity(source, state, component, instance_configuration) == evidence['instance_configuration_id']

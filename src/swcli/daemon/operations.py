@@ -1701,7 +1701,7 @@ def assembly_scan_solids(context: OperationContext, values: Dict[str, Any]) -> D
 def _motion_scan(context, values, operation, scanner):
     from ..assembly_motion_contract import (
         CUSTOM, SCAN_OPTIONS, NAMED, OP, PROFILE, SOLID_PROFILE, TRANSLATIONS,
-        follower_params, gear_params, motion_params, selected_roles,
+        follower_params, gear_params, motion_params, selected_roles, valid_instance_body_info,
     )
     from ..hosts.windows import _error
 
@@ -1719,7 +1719,7 @@ def _motion_scan(context, values, operation, scanner):
         divisions = values.get("transition_divisions", 1)
         if operation == OP:
             separate["measure_gap"] = values.get("measure_gap", False)
-        for key in ("peer_component", "selected_pair_only", "snapshot_pose", "instance_configurations"):
+        for key in ("peer_component", "selected_pair_only", "snapshot_pose", "instance_configurations", "instance_body_info"):
             if key in values:
                 separate[key] = values[key]
         if values.get("interference_faces"):
@@ -1736,6 +1736,10 @@ def _motion_scan(context, values, operation, scanner):
                          stamp=context.expected_update_stamp, part_stamp=values["part_update_stamp"],
                          transition_divisions=divisions, **roles, **motion, **separate, **gears,
                          **({"follower": follower} if follower else {}))
+        if ("instance_body_info" in report) != ("instance_body_info" in values) or (
+                "instance_body_info" in report and (not valid_instance_body_info(report["instance_body_info"])
+                or report["instance_body_info"] != values["instance_body_info"])):
+            raise ValueError("host instance body flags differ from request")
         if ("instance_configurations" in report) != ("instance_configurations" in values) or (
                 report.get("instance_configurations") != values.get("instance_configurations")):
             raise ValueError("host instance configurations differ from request")

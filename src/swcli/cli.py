@@ -1604,6 +1604,9 @@ def build_parser() -> argparse.ArgumentParser:
                                    "rebuilding or solving mates. Preserves up to 32 unmarked component or face selections. "
                                    "Each part may have up to 256 configurations. Its active configuration must "
                                    "match the instance reference unless --instance-configurations is set")
+            scan.add_argument("--instance-body-info", type=_scan_json,
+                              help="with --snapshot-pose, pin fixed and moving component_body_info as a JSON "
+                                   "array (0 for user body, 1 for normal). Default requires two normal bodies")
             scan.add_argument("--instance-configurations", type=_scan_json,
                               help="with --snapshot-pose, pin the fixed and moving configuration names as a JSON "
                                    "array and scan resolved instance bodies without switching source configurations")

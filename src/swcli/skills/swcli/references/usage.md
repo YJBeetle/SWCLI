@@ -414,6 +414,14 @@ e.g. `--instance-configurations '["Default","Short6"]'` (`instance_configuration
 in SDK/MCP). Check the references in `placements`. The volumes in
 `source_volumes_mm3` describe the scanned instance bodies. This does not
 switch configurations or certify the rebuild state of inactive configurations.
+By default both bodies must be normal (code 1). For a snapshot with a user
+body (code 0), check the two single-solid instances in preflight and pass
+their exact codes in fixed, moving order, e.g. `--instance-body-info '[0,1]'`
+(`instance_body_info` in SDK/MCP). The user body is measured in the assembly
+even if its volume and face count differ from the source part. Its preflight
+status remains `unsupported_bodies` for the default mode. The snapshot checks
+the instance face limit itself. Never substitute the source for a rejected body.
+
 Snapshots allow up to 32 unmarked component or face selections. The scanner
 checks order, type, mark, object and owning instance without clearing or
 restoring selections. Other scan modes still require an empty selection. The scan moves temporary copies without

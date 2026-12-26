@@ -253,7 +253,22 @@ class MotionHostTests(TestCase):
                 self.assertIn("component source changed during census", str(error))
                 sample.assert_called_once()
 
-    def solid_scan_at_limit(self, count, fault=None, *, snapshot=False):
+    def test_user_body_scan_uses_instance_mass_and_checks_both_topologies(self):
+        for flags in ([0, 1], [1, 0], [0, 0]):
+            with self.subTest(flags=flags):
+                error, bodies, _, sample = self.solid_scan_at_limit(4, snapshot=True, flags=flags)
+                self.assertIsNone(error)
+                sample_args = sample.call_args
+                for index, (rows, mass) in enumerate((sample_args.args[2:4], sample_args.kwargs["moving_source"])):
+                    self.assertIs(rows[0].body, bodies[index * 2 + 1])
+                    self.assertAlmostEqual(mass["volume_mm3"], math.pi * (160 if flags[index] else 150))
+        for fault in ("replaced", "instance_replaced", "flag_drift"):
+            with self.subTest(fault=fault):
+                error, _, _, sample = self.solid_scan_at_limit(4, fault, snapshot=True, flags=[0, 1])
+                self.assertIsNotNone(error)
+                self.assertEqual(sample.call_count, 2)
+
+    def solid_scan_at_limit(self, count, fault=None, *, snapshot=False, flags=None):
         with TemporaryDirectory() as folder:
             assembly = SimpleNamespace(state={"update_stamp": 7})
             face_comparisons = 0
@@ -338,8 +353,14 @@ class MotionHostTests(TestCase):
                 item.facts["pose"] = list(item.facts["pose"])
                 item.facts.update(name=item.native.Name2, state=state, reference_sha256="fixture")
 
-                def get_bodies(kind, info, mapped=mapped):
-                    info.value = (1,)
+                flag = flags[index] if flags else 1
+                if flag == 0:
+                    mapped.GetMassProperties = lambda _: (0., 0., .005, math.pi*150e-9, *([0.]*8))
+
+                def get_bodies(kind, info, mapped=mapped, flag=flag):
+                    if kind == 1:
+                        return None
+                    info.value = (1 if fault == "flag_drift" and mapped.GetFaces.call_count else flag,)
                     return (mapped,)
 
                 item.native.GetBodies3 = get_bodies
@@ -367,7 +388,7 @@ class MotionHostTests(TestCase):
                 try:
                     motion.scan_solids(app, assembly, documents[0], [0, 1], stamp=7, part_stamp=12,
                                        moving_part=documents[1], moving_stamp=13,
-                                       selected_pair_only=snapshot, snapshot_pose=snapshot,
+                                       selected_pair_only=snapshot, snapshot_pose=snapshot, instance_body_info=flags,
                                        fixed_component="part-0", moving_component="part-1")
                 except (AssemblyTargetObservationError, references.PersistentReferenceTopologyChanged) as exc:
                     error = exc

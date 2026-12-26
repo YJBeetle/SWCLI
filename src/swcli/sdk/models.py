@@ -8637,6 +8637,7 @@ class _AssemblyScanSolidsParametersRequired(TypedDict):
 
 class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=False):
     transition_divisions: int
+    instance_body_info: List[Literal[0, 1]]
     instance_configurations: List[str]
     peer_component: str
     selected_pair_only: Literal[True]
@@ -8732,6 +8733,7 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     first_hit_index: Union[int, None]
     peak_index: Union[int, None]
     added_sample_count: int
+    instance_body_info: List[Literal[0, 1]]
     instance_configurations: List[str]
     peer_component: str
     selected_pair_only: Literal[True]

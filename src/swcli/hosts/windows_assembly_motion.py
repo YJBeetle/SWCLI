@@ -4,7 +4,10 @@ from pathlib import Path
 
 from ..assembly_motion import scan
 from ..scan_preflight import MAX_FACES as _SOLID_SCAN_MAX_FACES
-from ..assembly_motion_contract import MAX_FACE_OBSERVATIONS, SCHEDULE, TRANSLATIONS, valid_instance_configurations, valid_translation, valid_translations, validate_schedule
+from ..assembly_motion_contract import (
+    MAX_FACE_OBSERVATIONS, SCHEDULE, TRANSLATIONS, valid_instance_body_info, valid_instance_configurations,
+    valid_translation, valid_translations, validate_schedule,
+)
 from ..gear_motion import gear_motion
 from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
@@ -145,7 +148,8 @@ def scan_solids(app, document, part, angles_deg, **options):
 def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving_part, moving_stamp,
                    fixed_component, moving_component, driver, follower, transition_divisions=1,
                    observe_gap=False, follower_offset_mm=0., adaptive_depth=0, observe_distance=False,
-                   interference_details=False, interference_faces=False, peer_component=None, selected_pair_only=False, snapshot_pose=False, instance_configurations=None):
+                   interference_details=False, interference_faces=False, peer_component=None, selected_pair_only=False,
+                   snapshot_pose=False, instance_configurations=None, instance_body_info=None):
     """Internal host entry. Driver is the moving component, follower the fixed one."""
     return _scan(app, document, part, angles_deg, cylinders=False, stamp=stamp, part_stamp=part_stamp,
                  moving_part=moving_part, moving_stamp=moving_stamp, fixed_component=fixed_component,
@@ -153,7 +157,8 @@ def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving
                  gears=(driver, follower), observe_gap=observe_gap, observe_distance=observe_distance, follower_offset_mm=follower_offset_mm,
                  adaptive_depth=adaptive_depth, interference_details=interference_details,
                  interference_faces=interference_faces, peer_component=peer_component,
-                 selected_pair_only=selected_pair_only, snapshot_pose=snapshot_pose, instance_configurations=instance_configurations)
+                 selected_pair_only=selected_pair_only, snapshot_pose=snapshot_pose, instance_configurations=instance_configurations,
+                 instance_body_info=instance_body_info)
 
 
 def scan_cylinders(app, document, part, angles_deg, **options):
@@ -180,7 +185,8 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
           gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None,
           observe_distance=False, moving_translation_schedule_mm=None, interference_details=False,
-          interference_faces=False, peer_component=None, selected_pair_only=False, snapshot_pose=False, instance_configurations=None):
+          interference_faces=False, peer_component=None, selected_pair_only=False,
+                   snapshot_pose=False, instance_configurations=None, instance_body_info=None):
     """Sample a named pair of copies without driving the mate solver."""
     require(type(interference_faces) is bool and (not interference_faces or interference_details),
             "face observations require interference details")
@@ -226,6 +232,9 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
 
     require(instance_configurations is None or (snapshot_pose and valid_instance_configurations(instance_configurations)),
             "two explicit instance configurations require a pose snapshot")
+    require(instance_body_info is None or (snapshot_pose and valid_instance_body_info(instance_body_info)),
+            "two explicit integer body flags require a pose snapshot")
+    body_flags = tuple(instance_body_info) if instance_body_info is not None else None
     pins = tuple(instance_configurations) if instance_configurations is not None else None
     guard = require_snapshot_document if snapshot_pose else require_clean_readonly
 
@@ -267,7 +276,12 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
                 options = {"snapshot_pose": True} if snapshot_pose else {}
                 if pins:
                     options["instance_configuration"] = pins[index]
+                if body_flags:
+                    options["instance_body_info"] = body_flags[index]
                 inputs = pose._component_inputs(app, item.native, item.facts["name"], _SOLID_SCAN_MAX_FACES, **options)
+                if body_flags:
+                    observed = inputs["component_body_info"]
+                    require(type(observed) is int and observed == body_flags[index], "component body flag changed")
                 if pins:
                     require(inputs["instance_configuration_id"] == item.facts["instance_configuration_id"],
                             "configuration ID changed during census")
@@ -279,7 +293,8 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
                 inactive = pins and pins[index] != before[index + 1]["configuration"]
                 if selected_pair_only:
                     require(inputs["transform"] == item.facts["pose"], "component pose changed")
-                    if not inactive:
+                    # An assembly feature can change the mass of a user body.
+                    if not inactive and not (body_flags and body_flags[index] == 0):
                         volume._verify(volume._mass(inputs["body"], False),
                                        volume._mass(inputs["source_body"], False))
                 original = None if inactive else _solid_faces(app, inputs["source_body"], inputs["source_faces"])
@@ -373,6 +388,8 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
             report["gap_observations"] = [observations[row["angle_deg"]] for row in report["samples"]]
         if snapshot_pose:
             report["snapshot_pose"] = True
+            if body_flags:
+                report["instance_body_info"] = list(body_flags)
             if pins:
                 report["instance_configurations"] = list(pins)
         if selected_pair_only:

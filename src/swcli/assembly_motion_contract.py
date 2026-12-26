@@ -68,7 +68,8 @@ DISTANCE_ROW["properties"].update(
 DISTANCE_RESULT = {"distance_observations": _array(DISTANCE_ROW, 1, 489)}
 SCHEDULE = "follower_schedule_deg"
 TRANSLATIONS = "moving_translation_schedule_mm"
-SOLID_OPTIONS = {"instance_configurations": _array(NAME, 2, 2),
+SOLID_OPTIONS = {"instance_body_info": _array({"type": "integer", "enum": [0, 1]}, 2, 2),
+                 "instance_configurations": _array(NAME, 2, 2),
                  "peer_component": NAME, "selected_pair_only": {"type": "boolean", "const": True},
                  "snapshot_pose": {"type": "boolean", "const": True},
                  "interference_faces": {"type": "boolean"},
@@ -77,7 +78,8 @@ SOLID_OPTIONS = {"instance_configurations": _array(NAME, 2, 2),
                  SCHEDULE: PARAMETERS["angles_deg"], "observe_distance": {"type": "boolean"}, "moving_translation_mm": MOTION["pivot_mm"],
                  **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **SCAN_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
-SOLID_MODES = [{"if": {"required": ["instance_configurations"]}, "then": {"required": ["snapshot_pose"]}},
+SOLID_MODES = [{"if": {"required": ["instance_body_info"]}, "then": {"required": ["snapshot_pose"]}},
+               {"if": {"required": ["instance_configurations"]}, "then": {"required": ["snapshot_pose"]}},
                {"not": {"required": ["selected_pair_only", "peer_component"]}},
                {"if": {"required": ["snapshot_pose"]}, "then": {"required": ["selected_pair_only"]}},
                {"if": {"required": ["interference_faces"], "properties": {"interference_faces": {"const": True}}},
@@ -215,12 +217,20 @@ def has_schedule(params):
     return SCHEDULE in params or TRANSLATIONS in params
 
 
+def valid_instance_body_info(values):
+    return (isinstance(values, list) and len(values) == 2
+            and all(type(value) is int and value in (0, 1) for value in values))
+
+
 def valid_instance_configurations(names):
     return (isinstance(names, list) and len(names) == 2
             and all(type(n) is str and n.strip() and len(n) <= 255 and "\x00" not in n for n in names))
 
 
 def validate_request(params, document_id, stamp):
+    if "instance_body_info" in params and (
+            params.get("snapshot_pose") is not True or not valid_instance_body_info(params["instance_body_info"])):
+        raise ValueError("instance_body_info requires a snapshot and two integer body flags (0 or 1)")
     if "instance_configurations" in params and (
             params.get("snapshot_pose") is not True or not valid_instance_configurations(params["instance_configurations"])):
         raise ValueError("instance_configurations requires a snapshot and two explicit configuration names")

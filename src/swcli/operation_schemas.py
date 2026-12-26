@@ -1667,6 +1667,8 @@ OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
                 "Only snapshots accept up to 32 unmarked component or face selections, checked in order. "
                 "Snapshots allow up to 256 configurations per part and one assembly configuration. "
                 "By default each instance must reference its source's active configuration. "
+                "Only snapshots with explicit instance_body_info can include a user body. Pin both "
+                "component_body_info values in fixed, moving order (0 user, 1 normal). "
                 "For snapshots only, instance_configurations pins the exact fixed and moving references "
                 "in order. Scan the loaded instance bodies even if a source has another active configuration. "
                 "source_volumes_mm3 reports the scanned bodies. No switching. "
