@@ -77,5 +77,5 @@ def crossings(app, guide, expected, names, circles):
                  "native guide point and parameter disagree")
         rows.append(dict(profile=names[i], parameter=parameter, point_mm=[v * 1000 for v in point],
                          center_mm=[x, y, z], radius_mm=radius))
-    validate_crossings([r["profile"] for r in rows], rows, expected["endpoints_m"])
+    validate_crossings([r["profile"] for r in rows], rows, expected["endpoints_m"], dual=len(rows) == 2)
     return rows

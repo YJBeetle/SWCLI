@@ -16,9 +16,9 @@ def _strict_order(values, tolerance=0.0):
     return all(step > tolerance for step in steps) or all(step < -tolerance for step in steps)
 
 
-def validate_crossings(profiles, crossings, endpoints_m):
+def validate_crossings(profiles, crossings, endpoints_m, *, dual=False):
     """Allow native profile order to run either way along the same bounded curve."""
-    _check(3 <= len(profiles) <= MAX_SECTIONS and len(set(profiles)) == len(profiles)
+    _check((2 if dual else 3) <= len(profiles) <= MAX_SECTIONS and len(set(profiles)) == len(profiles)
            and all(profiles) and [row["profile"] for row in crossings] == profiles,
            "guide intersections do not match native profiles")
     for row in crossings:
@@ -42,16 +42,29 @@ def validate_crossings(profiles, crossings, endpoints_m):
 
 def validate_scope_frame(scope, frame):
     profiles = scope["profiles"]
-    if len(profiles) == 2:
+    dual = "guides" in scope
+    if dual:
+        _check("guide" not in scope and "guide_intersections" not in scope
+               and len(scope["guides"]) == 2 and len({g["name"] for g in scope["guides"]}) == 2,
+               "expected two distinct guides")
+    elif len(profiles) == 2:
         _check("guide_intersections" not in scope, "unexpected guide intersections")
         return
     members = [feat for feat in frame["features"] if feat["name"] in profiles]
     _check(len(members) == len(profiles) and {f["name"] for f in members} == set(profiles)
            and all(f["kind"] == "ProfileFeature" and not (f["suppressed"] or f["rolled_back"])
                    for f in members), "unavailable loft section")
-    guides = [feat for feat in frame["features"] if feat["name"] == scope["guide"]]
-    _check(len(guides) == 1 and guides[0]["kind"] == "3DProfileFeature"
-           and not (guides[0]["rolled_back"] or guides[0]["suppressed"])
-           and len(guides[0].get("equation_curves", [])) == 1 and scope["guide"] not in profiles,
-           "unavailable loft guide")
-    validate_crossings(profiles, scope["guide_intersections"], guides[0]["equation_curves"][0]["endpoints_m"])
+    guides = scope["guides"] if dual else [dict(name=scope["guide"], intersections=scope["guide_intersections"])]
+    for guide in guides:
+        matches = [feat for feat in frame["features"] if feat["name"] == guide["name"]]
+        _check(len(matches) == 1 and matches[0]["kind"] == "3DProfileFeature"
+               and not (matches[0]["rolled_back"] or matches[0]["suppressed"])
+               and len(matches[0].get("equation_curves", [])) == 1 and guide["name"] not in profiles,
+               "unavailable loft guide")
+        validate_crossings(profiles, guide["intersections"],
+                           matches[0]["equation_curves"][0]["endpoints_m"], dual=dual)
+    if dual:
+        for a, b in zip(*(guide["intersections"] for guide in guides)):
+            _check(a["center_mm"] == b["center_mm"] and a["radius_mm"] == b["radius_mm"]
+                   and math.dist(a["point_mm"], b["point_mm"]) > 2 * TOL_MM,
+                   "guides must cross the same sections at distinct points")

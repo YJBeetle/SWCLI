@@ -171,6 +171,116 @@ class LoftTargetTests(MultibodyFixture):
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(LOFT_SCOPE, bad)
 
+    def dual_guides(self, *, three=True, second_x=-.001):
+        if three:
+            self.three_sections()
+        first, = self.data.GuideCurves
+        second = Obj(_oleobj_=object(), Name="G2", GetTypeName2="3DProfileFeature")
+        self.cut.GetParents.append(second)
+        self.data.GetGuideCurvesCount = 2
+        self.data.GuideCurves = [second, first]  # native order differs from parent order
+        self.doc.FeatureByName = {"G": first, "G2": second, "Cut": self.cut}.get
+
+        def report(**kwargs):
+            reply = self.report(**kwargs)
+            features = reply["parametric"]["features"]
+            if not three:
+                features.extend(dict(name=p.Name, index=i, kind="ProfileFeature", suppressed=False,
+                                     rolled_back=False) for i, p in enumerate(self.profiles, 2))
+            extra = deepcopy(features[0])
+            extra.update(name="G2", index=len(features))
+            extra["equation_curves"][0].update(xyz=[str(second_x * 1000), "30*(1-t)", "0"],
+                                               endpoints_m=[[second_x, .03, 0.], [second_x, 0., 0.]])
+            features.append(extra)
+            return reply
+
+        self.diagnose.side_effect = report
+
+        def native(app, guide, expected):
+            x = expected["endpoints_m"][0][0]
+            reverse = guide is second
+            curve = Obj(reverse=reverse, Evaluate2=lambda u, n: [x, .03-u if reverse else u, 0.])
+            return None, curve, 0., .03
+
+        def intersect(modeler, curve, bounds, y):
+            u = .03-y if curve.reverse else y
+            return curve.Evaluate2(u, 0), u
+
+        self.start_patch("windows_loft_sections._native_guide", side_effect=native)
+        return self.start_patch("windows_loft_sections._intersect", side_effect=intersect)
+
+    def test_two_independent_guides_follow_native_order_in_both_dimensions(self):
+        probe = self.dual_guides()
+        result = self.verify()
+        self.assertTrue(result["ok"], result.get("error"))
+        scope = result["loft_scope"]
+        self.assertNotIn("guide", scope)
+        self.assertNotIn("guide_intersections", scope)
+        self.assertEqual([g["name"] for g in scope["guides"]], ["G2", "G"])
+        self.assertEqual([c.args[-1] for c in probe.call_args_list], [0., .011, .03, .03, .011, 0.])
+        for item, x in zip(scope["guides"], [-1., 1.]):
+            hits = item["intersections"]
+            self.assertEqual([h["profile"] for h in hits], ["P4", "Mid", "P3"])
+            self.assertEqual([h["point_mm"][0] for h in hits], [x]*3)
+        self.data.AccessSelections.assert_called_once()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_dual_guides_require_complete_hits_even_with_two_sections(self):
+        probe = self.dual_guides(three=False)
+        result = self.verify()
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual(probe.call_count, 4)
+        self.assertEqual([len(g["intersections"]) for g in result["loft_scope"]["guides"]], [2, 2])
+
+    def test_dual_result_rejects_mixed_or_forged_evidence(self):
+        self.dual_guides()
+        result = self.verify()
+        self.assertTrue(result["ok"], result.get("error"))
+        for change in (lambda s: s.update(guide="G"),
+                       lambda s: s.update(guide_intersections=s["guides"][1]["intersections"]),
+                       lambda s: s["guides"].pop(),
+                       lambda s: s["guides"][0].update(name="G"),
+                       lambda s: s["guides"][0]["intersections"].reverse(),
+                       lambda s: s["guides"][0]["intersections"].pop(),
+                       lambda s: s["guides"][0]["intersections"][1].update(point_mm=[1., 11., 0.]),
+                       lambda s: s["guides"][0]["intersections"][1].update(center_mm=[1., 11., 0.], radius_mm=2.),
+                       lambda s: s["guides"][1]["intersections"][0].update(point_mm=[0., 30., 1.])):
+            altered = deepcopy(result)
+            change(altered["loft_scope"])
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(LOFT_SCOPE, altered)
+
+    def test_coincident_guides_rejected_before_access(self):
+        self.dual_guides(second_x=.001)
+        result = self.verify()
+        self.assertFalse(result["attempted"])
+        self.assertIn("distinct points", result["error"]["message"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_two_parents_do_not_establish_two_definition_guides(self):
+        self.dual_guides()
+        self.data.GetGuideCurvesCount = 1
+        self.data.GuideCurves.pop()
+        result = self.verify()
+        self.assertFalse(result["ok"])
+        self.assertIn("definition counts", result["error"]["message"])
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_duplicate_definition_guide_is_not_a_bijection(self):
+        self.dual_guides()
+        self.data.GuideCurves[1] = self.data.GuideCurves[0]
+        result = self.verify()
+        self.assertFalse(result["ok"])
+        self.assertIn("guide identity", result["error"]["message"])
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_third_guide_rejected_before_access(self):
+        self.dual_guides()
+        self.cut.GetParents.append(Obj(_oleobj_=object(), Name="G3", GetTypeName2="3DProfileFeature"))
+        result = self.verify()
+        self.assertFalse(result["attempted"])
+        self.data.AccessSelections.assert_not_called()
+
     def test_profile_permutation_must_follow_the_bounded_guide(self):
         self.three_sections(order=(2, 1, 0))
         result = self.verify()

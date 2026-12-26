@@ -477,6 +477,13 @@ _HOLE_INSTANCE_TABLE = _object({
 _HOLE_INSTANCE = {"sheet": STRING, "view_name": STRING, "table": _HOLE_INSTANCE_TABLE}
 _REVISION_INSTANCE = {"sheet": STRING, "table": _REVISION_INSTANCE_TABLE}
 
+_LOFT_INTERSECTION = _object({
+    "profile": parametric_edits.TEXT, "parameter": NUMBER,
+    "point_mm": _vector(NUMBER, 3), "center_mm": _vector(NUMBER, 3),
+    "radius_mm": {"type": "number", "exclusiveMinimum": 0},
+}, ("profile", "parameter", "point_mm", "center_mm", "radius_mm"))
+
+
 _RESULT_FIELDS = {
     "drawing.hole-table.inspect": (_HOLE_INSTANCE, ("document", *_HOLE_INSTANCE)),
     "drawing.hole-table.insert": ({
@@ -1072,11 +1079,13 @@ _RESULT_FIELDS = {
              "explicit": BOOL, "auto_select": BOOL, "body_count": INTEGER, "identity_verified": BOOL,
              "released": BOOL, "profiles": STRING_LIST, "guide": STRING,
              "guide_intersections": {"type": "array", "minItems": 3, "maxItems": loft_sections.MAX_SECTIONS,
-                                     "items": _object({
-                                         "profile": parametric_edits.TEXT, "parameter": NUMBER,
-                                         "point_mm": _vector(NUMBER, 3), "center_mm": _vector(NUMBER, 3),
-                                         "radius_mm": {"type": "number", "exclusiveMinimum": 0},
-                                     }, ("profile", "parameter", "point_mm", "center_mm", "radius_mm"))},
+                                     "items": _LOFT_INTERSECTION},
+             "guides": {"type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": True,
+                        "items": _object({
+                            "name": parametric_edits.TEXT,
+                            "intersections": {"type": "array", "minItems": 2,
+                                              "maxItems": loft_sections.MAX_SECTIONS, "items": _LOFT_INTERSECTION},
+                        }, ("name", "intersections"))},
              "matches_rollback_body": BOOL, "matches_tree_end_body": BOOL,
              "scope_reference_status": {"type": "string", "enum": [
                  "capture_failed", "resolution_failed", "matches_tree_end", "different_tree_end"]},
@@ -2749,7 +2758,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             schema["then"]["required"].append("loft_scope")
             schema["then"]["properties"].update({
                 "loft_scope": {
-                    "required": ["stamp_after", "explicit", "auto_select", "body_count", "profiles", "guide"],
+                    "required": ["stamp_after", "explicit", "auto_select", "body_count", "profiles"],
                     "properties": {"explicit": {"const": True}, "auto_select": {"const": False},
                                    "body_count": {"const": 1}, "identity_verified": {"const": True},
                                    "scope_reference_status": {"not": {}},
@@ -2758,9 +2767,12 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                                    "released": {"const": True},
                                    "profiles": {"minItems": 2, "maxItems": loft_sections.MAX_SECTIONS,
                                                 "uniqueItems": True}},
-                    "if": {"properties": {"profiles": {"minItems": 3}}},
-                    "then": {"required": ["guide_intersections"]},
-                    "else": {"properties": {"guide_intersections": {"not": {}}}},
+                    "if": {"required": ["guides"]},
+                    "then": {"properties": {"guide": {"not": {}}, "guide_intersections": {"not": {}}}},
+                    "else": {"required": ["guide"],
+                             "if": {"properties": {"profiles": {"minItems": 3}}},
+                             "then": {"required": ["guide_intersections"]},
+                             "else": {"properties": {"guide_intersections": {"not": {}}}}},
                 },
                 "completed": {"const": ["AccessSelections", "ReleaseSelectionAccess"]},
             })
@@ -4381,10 +4393,10 @@ def validate_operation_result(name: str, result: Any) -> None:
                 or ("diagnostics_before" in scope) != ("needs_rebuild_before" in scope)
                 or (scope["identity_verified"] and (not scope["released"] or result["cleanup_errors"]))):
             raise OperationResultInvalid("inconsistent loft target or prior diagnostics")
-        if result["ok"] and solids > 1 and not {
+        if result["ok"] and (solids > 1 or "guides" in scope) and not {
                 "stamp_during", "diagnostics_before", "passive_explicit", "passive_auto_select",
                 "passive_body_count", "matches_rollback_body", "matches_tree_end_body"} <= scope.keys():
-            raise OperationResultInvalid("incomplete multibody loft verification")
+            raise OperationResultInvalid("incomplete multibody or dual-guide loft verification")
     if name == parametric_edits.LOFT_SCOPE and result["ok"]:
         scope = result["loft_scope"]
         frame = result["parametric"]
