@@ -88,8 +88,7 @@ def _source_order(app, actual, candidates, label):
     return [row[0] for row in order]
 
 
-def _definition(app, doc, data, originals, profiles, guides, proof, references):
-    _read_scope(data, proof)
+def _verify_body(app, doc, data, originals, proof, references):
     require(proof["explicit"] and not proof["auto_select"] and proof["body_count"] == 1,
             "expected one explicitly scoped loft body")
     scoped, = objects(read(data, "FeatureScopeBodies"), "scope array", 1)
@@ -116,6 +115,9 @@ def _definition(app, doc, data, originals, profiles, guides, proof, references):
         except Exception:
             proof["scope_reference_status"] = "capture_failed"
     require(proof["matches_rollback_body"] and proof["matches_tree_end_body"], "loft scope body differs")
+
+
+def _sources(app, data, profiles, guides):
     for member, expected in (("GetProfileCount", len(profiles)), ("GetGuideCurvesCount", len(guides))):
         actual = read(data, member)
         require(type(actual) is int and actual == expected, "unexpected loft definition counts")
@@ -198,6 +200,7 @@ def verify(app, doc, reply_before, plan, guard, inspect, result):
     require(data is not None and state(doc) == baseline, "loft preflight unavailable or changed")
     guard(stamp)
     references = []
+    empty_context = None
     result.update(attempted=True, may_have_changed=True)
     try:
         require(native_call("loft-scope", "AccessSelections",
@@ -209,22 +212,44 @@ def verify(app, doc, reply_before, plan, guard, inspect, result):
             require(type(during) is int and during >= stamp, "invalid loft access stamp")
             proof["stamp_during"] = during
             guard(during, idle=False)
-            profile_order, order = _definition(app, doc, data, originals, profiles, guides, proof, references)
-            # Bind native order to the pre-access intersections. A temporary name swap
-            # during rollback must not make a permuted profile array appear valid.
-            require(all(read(p, "Name") == names[key] for p, key in zip(profiles, ids)), "loft profiles changed")
-            proof["profiles"] = [names[ids[i]] for i in profile_order]
-            require([read(g, "Name") for g in guides] == guide_names, "loft guides changed")
-            if dual:
-                proof["guides"] = [dict(name=guide_names[i], intersections=_ordered_hits(hits[i], proof["profiles"]))
-                                   for i in order]
-            else:
-                proof["guide"] = guide_names[0]
+            _read_scope(data, proof)
+            # A zero count cannot prove scope membership. Check only the surrounding
+            # objects, without fetching a scope array or attempting a repair.
+            empty = (proof["explicit"] and not proof["auto_select"] and proof["body_count"] == 0
+                     and proof["passive_explicit"] and not proof["passive_auto_select"]
+                     and proof["passive_body_count"] in (-1, 0))
+            if not empty:
+                _verify_body(app, doc, data, originals, proof, references)
+            sources = {} if empty else proof
+            try:
+                if empty:
+                    live = objects(doc.GetBodies2(0, False), "rollback solids", len(originals))
+                    if snapshot is not None:
+                        require(not _sequence(doc.GetBodies2(1, False), "rollback sheets"), "unexpected rollback sheets")
+                    sources["empty_scope_rollback_order"] = _body_order(app, originals, live)
+                profile_order, order = _sources(app, data, profiles, guides)
+                # Bind native order to the pre-access intersections. A temporary name swap
+                # during rollback must not make a permuted profile array appear valid.
+                require(all(read(p, "Name") == names[key] for p, key in zip(profiles, ids)), "loft profiles changed")
+                sources["profiles"] = [names[ids[i]] for i in profile_order]
+                require([read(g, "Name") for g in guides] == guide_names, "loft guides changed")
+                if dual:
+                    sources["guides"] = [dict(name=guide_names[i], intersections=_ordered_hits(hits[i], sources["profiles"]))
+                                       for i in order]
+                else:
+                    sources["guide"] = guide_names[0]
+                    if hits:
+                        sources["guide_intersections"] = _ordered_hits(hits[0], sources["profiles"])
                 if hits:
-                    proof["guide_intersections"] = _ordered_hits(hits[0], proof["profiles"])
-            if hits:
-                validate_scope_frame(proof, before)
-            guard(during, idle=False)
+                    validate_scope_frame(sources, before)
+                guard(during, idle=False)
+            except Exception as exc:
+                if not empty:
+                    raise
+                raise ValueError("expected one explicitly scoped loft body; context not verified: " + str(exc)) from exc
+            if empty:
+                empty_context = sources
+                raise ValueError("expected one explicitly scoped loft body")
         finally:
             try:
                 native_call("loft-scope", "ReleaseSelectionAccess", lambda: read(data, "ReleaseSelectionAccess"))
@@ -263,6 +288,8 @@ def verify(app, doc, reply_before, plan, guard, inspect, result):
                 guard(final)
                 require(state(doc) == (config, final, dirty), "configuration, update stamp or save flag changed")
                 result.update({k: reply[k] for k in ("diagnostics", "needs_rebuild", "parametric")})
+                if empty_context is not None:
+                    proof.update(empty_context)
             except Exception as exc:
                 result["cleanup_errors"].append("restoration: " + str(exc))
     require(not result["cleanup_errors"], "loft restoration not verified")

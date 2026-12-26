@@ -68,3 +68,28 @@ def validate_scope_frame(scope, frame):
             _check(a["center_mm"] == b["center_mm"] and a["radius_mm"] == b["radius_mm"]
                    and math.dist(a["point_mm"], b["point_mm"]) > 2 * TOL_MM,
                    "guides must cross the same sections at distinct points")
+
+
+def validate_empty_context(result):
+    """A restored zero-count observation is never proof of scope membership."""
+    scope = result["loft_scope"]
+    order = scope["empty_scope_rollback_order"]
+    profiles = scope["profiles"]
+    _check(not result["ok"] and not scope["identity_verified"] and scope["released"]
+           and not result["cleanup_errors"] and result["attempted"] and result["may_have_changed"]
+           and result["completed"] == ["AccessSelections", "ReleaseSelectionAccess"]
+           and result["error"]["type"] == "ValueError"
+           and result["error"]["message"] == "expected one explicitly scoped loft body",
+           "expected a restored explicit scope refusal")
+    _check(all(type(i) is int for i in order) and sorted(order) == list(range(scope["solid_count"]))
+           and {"stamp_during", "stamp_after", "diagnostics_before"} <= scope.keys()
+           and {"parametric", "document", "diagnostics", "needs_rebuild"} <= result.keys()
+           and not {"matches_rollback_body", "matches_tree_end_body", "scope_reference_status"} & scope.keys(),
+           "invalid rollback evidence for an empty scope")
+    for prefix, allowed in (("passive_", (-1, 0)), ("", (0,))):
+        count = scope[prefix + "body_count"]
+        _check(scope[prefix + "explicit"] and not scope[prefix + "auto_select"]
+               and type(count) is int and count in allowed, "not an explicit zero-count observation")
+    _check(2 <= len(set(profiles)) == len(profiles) <= MAX_SECTIONS and all(profiles)
+           and ("guides" in scope or scope["guide"] and scope["guide"] not in profiles),
+           "missing or ambiguous loft sources")

@@ -42,7 +42,12 @@ def validate_reply(name, response, request):
                 len(snapshot["bodies"]) != proof["solid_count"]
                 or proof["target_reference_sha256"] != loft_reference_digest(params["target_reference"])))):
         raise ValueError("loft target snapshot or body mismatch")
-    if result["ok"] and (doc["type"] != 1 or not doc["active"]
-                         or result["parametric"]["configuration"] != params["configuration"]
-                         or snapshot is not None and document_path(doc["path"]) != snapshot["document_path"]):
+    if "empty_scope_rollback_order" in proof and (
+            response["error"]["code"] != result["error"]["type"]
+            or response["error"]["message"] != result["error"]["message"]):
+        raise ValueError("inconsistent empty loft scope refusal")
+    complete = result["ok"] or "empty_scope_rollback_order" in proof
+    if complete and (doc["type"] != 1 or not doc["active"]
+                     or result["parametric"]["configuration"] != params["configuration"]
+                     or snapshot is not None and document_path(doc["path"]) != snapshot["document_path"]):
         raise ValueError("loft result is outside the requested document or configuration")

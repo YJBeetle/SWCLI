@@ -367,7 +367,9 @@ class LoftTargetTests(MultibodyFixture):
         for current, previous, reason in (([0, 1], [0], "ambiguous"), ([1], [0], "inconsistent")):
             with patch.object(host, "_matches", side_effect=[[0], [1], current, previous]):
                 with self.assertRaisesRegex(ValueError, reason):
-                    host._definition(self.app, self.doc, self.data, self.bodies, [], [], {}, [])
+                    proof = {}
+                    host._read_scope(self.data, proof)
+                    host._verify_body(self.app, self.doc, self.data, self.bodies, proof, [])
 
     def test_wrong_body_is_not_inferred_from_scope_or_live_order(self):
         result = self.verify(target_body_index=1)
@@ -382,6 +384,95 @@ class LoftTargetTests(MultibodyFixture):
         self.assertEqual(result["parametric"]["update_stamp"], 14)
         self.data.ReleaseSelectionAccess.assert_called_once()
 
+    def test_empty_scope_diagnoses_context_without_claiming_membership(self):
+        self.data.GetFeatureScopeBodiesCount = 0
+        del self.data.FeatureScopeBodies
+        self.data.Profiles = list(reversed(self.profiles))
+        result = self.verify()
+        proof = result["loft_scope"]
+        self.assertFalse(result["ok"])
+        self.assertFalse(proof["identity_verified"])
+        self.assertEqual(proof["empty_scope_rollback_order"], [0, 1], result)
+        self.assertEqual(proof["profiles"], ["P4", "P3"])
+        self.assertEqual(proof["guide"], "G")
+        self.assertNotIn("matches_rollback_body", proof)
+        self.assertEqual(result["completed"], ["AccessSelections", "ReleaseSelectionAccess"])
+        self.assertEqual((proof["diagnostics_before"]["issues"][0]["code"],
+                          result["diagnostics"]["issues"][0]["code"]), (71, 1))
+        for changes in (dict(empty_scope_rollback_order=[0]), dict(empty_scope_rollback_order=[0, 2]),
+                        dict(body_count=-1), dict(auto_select=True), dict(matches_tree_end_body=False),
+                        dict(profiles=["P4", "P4"]), dict(released=False), dict(identity_verified=True)):
+            with self.subTest(changes=changes), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(LOFT_SCOPE, dict(result, loft_scope=dict(proof, **changes)))
+
+    def test_empty_scope_refusal_preserved_across_all_clients(self):
+        self.data.GetFeatureScopeBodiesCount = 0
+        result = self.verify()
+        reply = dict(api_version="swcli/v1", success=False, request_id="id", duration_ms=1, result=result,
+                     error=dict(code="ValueError", message=result["error"]["message"]))
+        with patch("swcli.sdk.client.call_daemon", return_value=reply):
+            response = Client(session_id="writer").document.verify_loft_scope(**self.plan, **self.ctx, request_id="id")
+            self.assertEqual(response.raw["result"], result)
+        with patch("swcli.mcp.call_daemon", return_value=reply):
+            received = DaemonBridge(session_id="writer").call(
+                "execute", dict(operation=LOFT_SCOPE, parameters=self.plan, request_id="id", **self.ctx))
+            self.assertEqual(received["result"], result)
+        output = StringIO()
+        with patch("swcli.cli.call_daemon", return_value=reply), redirect_stdout(output):
+            self.assertEqual(main(["--session", "writer", "--request-id", "id", "document", "verify-loft-scope",
+                                   "--document", self.ctx["document_id"], "--if-update-stamp", "12",
+                                   "--lease", self.ctx["lease_id"], "--plan", json.dumps(self.plan), "--json"]), 1)
+        payload = json.loads(output.getvalue())
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["loft_scope"], result["loft_scope"])
+        request = dict(session_id="writer", request_id="id", parameters=self.plan, **self.ctx)
+        moved = deepcopy(reply)
+        moved["result"]["document"]["path"] = r"C:\other.SLDPRT"
+        with self.assertRaisesRegex(ValueError, "outside"):
+            validate_reply(LOFT_SCOPE, moved, request)
+        with self.assertRaisesRegex(ValueError, "inconsistent empty"):
+            validate_reply(LOFT_SCOPE, dict(reply, error=dict(reply["error"], code="OtherError")), request)
+
+    def test_zero_scope_reports_snapshot_order_not_enumeration_order(self):
+        self.data.GetFeatureScopeBodiesCount = 0
+        self.data.AccessSelections.side_effect = self.access_without_reorder
+        result = self.verify(target_body_index=1)
+        self.assertEqual(result["loft_scope"]["empty_scope_rollback_order"], [1, 0])
+        self.assertFalse(result["ok"])
+
+    def access_without_reorder(self, doc, component):
+        self.stamp += 1
+        return True
+
+    def test_unavailable_body_identity_omits_zero_scope_mapping(self):
+        self.data.GetFeatureScopeBodiesCount = 0
+
+        def access(doc, component):
+            self.stamp += 1
+            self.bodies[0] = self.scope_body
+            return True
+
+        def release():
+            self.bodies[0] = self.other
+            self.release()
+
+        self.data.AccessSelections.side_effect = access
+        self.data.ReleaseSelectionAccess.side_effect = release
+        result = self.verify()
+        self.assertIn("ambiguous", result["error"]["message"])
+        self.assertNotIn("empty_scope_rollback_order", result["loft_scope"])
+        self.assertTrue(result["loft_scope"]["released"])
+        self.assertEqual(result["cleanup_errors"], [])
+
+    def test_empty_scope_ambiguous_sources_preserve_refusal_and_release(self):
+        self.data.GetFeatureScopeBodiesCount = 0
+        self.data.Profiles = [self.profiles[0]] * 2
+        result = self.verify()
+        self.assertIn("context not verified", result["error"]["message"])
+        self.assertNotIn("empty_scope_rollback_order", result["loft_scope"])
+        self.assertTrue(result["loft_scope"]["released"])
+        self.assertEqual(result["cleanup_errors"], [])
+
     def test_auto_select_and_empty_scope_keep_distinct_raw_counts(self):
         self.data.AutoSelect = True
         self.data.GetFeatureScopeBodiesCount = 0
@@ -390,6 +481,7 @@ class LoftTargetTests(MultibodyFixture):
         proof = result["loft_scope"]
         self.assertEqual((proof["passive_body_count"], proof["body_count"]), (-1, 0))
         self.assertTrue(proof["auto_select"] and proof["released"])
+        self.assertNotIn("empty_scope_rollback_order", proof)
         self.assertEqual(result["cleanup_errors"], [])
 
     def test_multiple_scope_bodies_are_never_a_single_target(self):

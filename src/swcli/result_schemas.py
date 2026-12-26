@@ -1086,6 +1086,10 @@ _RESULT_FIELDS = {
                             "intersections": {"type": "array", "minItems": 2,
                                               "maxItems": loft_sections.MAX_SECTIONS, "items": _LOFT_INTERSECTION},
                         }, ("name", "intersections"))},
+             "empty_scope_rollback_order": {"type": "array", "minItems": 1,
+                                            "maxItems": parametric_edits.MAX_BODIES, "uniqueItems": True,
+                                            "items": {"type": "integer", "minimum": 0,
+                                                      "maximum": parametric_edits.MAX_BODIES - 1}},
              "matches_rollback_body": BOOL, "matches_tree_end_body": BOOL,
              "scope_reference_status": {"type": "string", "enum": [
                  "capture_failed", "resolution_failed", "matches_tree_end", "different_tree_end"]},
@@ -4424,10 +4428,13 @@ def validate_operation_result(name: str, result: Any) -> None:
                 "stamp_during", "diagnostics_before", "passive_explicit", "passive_auto_select",
                 "passive_body_count", "matches_rollback_body", "matches_tree_end_body"} <= scope.keys():
             raise OperationResultInvalid("incomplete multibody or dual-guide loft verification")
-    if name == parametric_edits.LOFT_SCOPE and result["ok"]:
+    if name == parametric_edits.LOFT_SCOPE and (
+            result["ok"] or "empty_scope_rollback_order" in result.get("loft_scope", {})):
         scope = result["loft_scope"]
-        frame = result["parametric"]
         try:
+            if "empty_scope_rollback_order" in scope:
+                loft_sections.validate_empty_context(result)
+            frame = result["parametric"]
             loft_sections.validate_scope_frame(scope, frame)
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise OperationResultInvalid(f"invalid loft section proof: {exc}") from exc

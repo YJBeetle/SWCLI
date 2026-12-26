@@ -149,6 +149,7 @@ class LoftScopeTests(unittest.TestCase):
         self.assertEqual(proof["diagnostics_before"]["issues"], [{"code": 71, "severity": "error"}])
         self.assertEqual((proof["passive_body_count"], proof["body_count"]), (-1, 0))
         self.assertTrue(self.result["may_have_changed"])
+        self.assertNotIn("empty_scope_rollback_order", self.result["loft_scope"])
         self.assertNotIn("diagnostics", self.result)
 
     def test_empty_scope_still_reports_health_after_verified_restoration(self):
@@ -159,15 +160,18 @@ class LoftScopeTests(unittest.TestCase):
         self.assertFalse(self.result["loft_scope"]["identity_verified"])
         self.assertTrue(self.result["loft_scope"]["released"])
         self.assertEqual(self.result["parametric"]["update_stamp"], 12)
+        self.assertEqual(self.result["loft_scope"]["empty_scope_rollback_order"], [0])
+        self.assertEqual(self.result["loft_scope"]["profiles"], ["P2", "P1"])
         self.assertFalse(self.result["diagnostics"]["healthy"])
         self.assertEqual(self.result["cleanup_errors"], [])
 
     def test_restoration_error_does_not_replace_scope_failure(self):
         self.data.GetFeatureScopeBodiesCount = 0
-        self.doc.GetBodies2.side_effect = [[self.body], [self.guide]]
+        self.doc.GetBodies2.side_effect = [[self.body], [self.body], [self.guide]]
         with self.assertRaisesRegex(ValueError, "explicitly scoped"):
             self.run_check()
         self.assertEqual(self.result["cleanup_errors"], ["restoration: solid identity differs or is ambiguous"])
+        self.assertNotIn("empty_scope_rollback_order", self.result["loft_scope"])
         self.assertNotIn("diagnostics", self.result)
 
     def test_dirty_change_invalidates_result(self):
