@@ -110,6 +110,31 @@ class ReferenceGuardTests(unittest.TestCase):
         self.assertEqual(last["response"], self.replies[-1])
         self.assertEqual(last["error"]["type"], "ProtocolError")
 
+    def test_wire_failures_never_become_step_responses(self):
+        for break_wire in (lambda r: r.update(request_id="foreign"),
+                           lambda r: r["result"].update(action="document.save"),
+                           lambda r: r.update(duration_ms=-1),
+                           lambda r: r["result"].update(extra=float("nan")),
+                           lambda r: r["result"].update(extra=chr(0xd800))):
+            with self.subTest(change=break_wire):
+                self.sent.clear()
+                self.change = lambda i, raw: break_wire(raw)
+                first, second = self.client.execute_batch([add(), COPY], **CONTEXT)
+                self.assertEqual((first.status, second.status), ("outcome_unknown", "not_executed"))
+                self.assertIsInstance(first.error, ProtocolError)
+                self.assertIsNone(first.response)
+                self.assertEqual(len(self.sent), 1)
+
+    def test_unverified_native_error_cannot_replace_protocol_failure(self):
+        self.change = lambda i, raw: raw.update(
+            success=False, error=dict(code="Unverified", message="wrong status"))
+        code, result = cli_plan(("127.0.0.1", 3001), [add(), COPY])
+        self.assertEqual((code, result["ok"], result["error"]["type"]), (1, False, "ProtocolError"))
+        first, second = result["receipts"]
+        self.assertEqual((first["status"], second["status"]), ("outcome_unknown", "not_executed"))
+        self.assertEqual(first["response"], self.replies[0])
+        self.assertEqual(len(self.sent), 1)
+
     def test_invalid_terminal_property_is_not_cli_success(self):
         for alter in (lambda r: r.update(replayed=True),
                       lambda r: r["result"].update(property=None),

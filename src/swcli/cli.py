@@ -2164,10 +2164,11 @@ def _run_batch(args: argparse.Namespace) -> int:
         if receipt.status != "succeeded" and failure is None:
             remote = receipt.response.error if receipt.response is not None else None
             failure = {"step": number, "type": "BatchStopped", "message": receipt.status}
-            if remote is not None:
-                failure.update(type=remote.code, message=remote.message)
-            elif "error" in item:
+            if "error" in item:
+                # A rejected receipt can contain its own unverified error.
                 failure.update(item["error"])
+            elif remote is not None:
+                failure.update(type=remote.code, message=remote.message)
         items.append(item)
         if not args.as_json:
             print(f"{number}. {receipt.operation}: {receipt.status} ({receipt.request_id})")

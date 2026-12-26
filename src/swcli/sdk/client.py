@@ -326,7 +326,8 @@ class Client(GeneratedAPI):
                 response = self._dispatch(envelope) if transport is None else self._dispatch(envelope, transport)
             except (TransportError, ProtocolError) as exc:
                 receipts.append(BatchReceipt(operation, request_id,
-                    "outcome_unknown" if exc.outcome_unknown else "failed", error=exc))
+                    "outcome_unknown" if exc.outcome_unknown else "failed",
+                    response=exc.response if isinstance(exc, ProtocolError) else None, error=exc))
                 stopped = True
                 continue
             if not response.ok:
@@ -420,11 +421,20 @@ class Client(GeneratedAPI):
             _envelope_validator("response").validate(response)
             if response["request_id"] != request_id:
                 raise ValueError("Daemon response request_id differs from the submitted ID")
+        except Exception as exc:
+            raise ProtocolError(operation, request_id, response, exc) from exc
+
+        received: Response[JSONValue] = Response(cast(Dict[str, JSONValue], response))
+        try:
             contract = CONTRACTS.get(operation)
             if contract is not None:
                 contract.validate_reply(operation, response, envelope)
             elif response["success"]:
                 validate_operation_result(operation, response["result"])
         except Exception as exc:
-            raise ProtocolError(operation, request_id, response, exc) from exc
-        return Response(cast(Dict[str, JSONValue], response))
+            problem = ProtocolError(operation, request_id, response, exc)
+            result = received.result
+            if isinstance(result, dict) and result.get("action") == operation:
+                problem.response = received
+            raise problem from exc
+        return received

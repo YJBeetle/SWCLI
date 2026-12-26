@@ -72,6 +72,9 @@ class ProtocolError(ValueError):
             message = message[:1024] + "…"
         super().__init__(f"Invalid {operation} response: {message}")
         self.operation, self.request_id, self.raw = operation, request_id, raw
+        # Only populated after wire validation and request/action correlation.
+        # It is evidence of a possible mutation, never proof of its success.
+        self.response: Optional[Response[JSONValue]] = None
         self.outcome_unknown = True
 
 
