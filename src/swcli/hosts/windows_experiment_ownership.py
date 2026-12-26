@@ -53,7 +53,7 @@ def confirm_hidden(flags, prior=None):
             require(flags[name] is value, "experiment control changed: " + name)
 
 
-def pair(ctx, source, copy, path, title, baseline, phase, prior):
+def pair(ctx, source, copy, path, title, baseline, phase, prior, *, allow_source=False):
     app = ctx.app
     flags = visibility(app, source, phase, copy)
     count = _observe(phase, "count", lambda: read(app, "GetDocumentCount"))
@@ -84,8 +84,30 @@ def pair(ctx, source, copy, path, title, baseline, phase, prior):
     require(read(copy, "GetTitle") == title and title.casefold() in (path.name.casefold(), path.stem.casefold())
             and baseline["title"].casefold() != title.casefold(), f"{phase}: ambiguous snapshot title")
     confirm_hidden(flags, prior)
-    require(is_copy and not is_source, f"{phase}: snapshot not active")
-    return flags
+    require(is_copy != is_source and (is_copy or allow_source), f"{phase}: snapshot not active")
+    return flags, is_copy
+
+
+def activate_snapshot(app, path, copy, source):
+    """One exact filename including extension. Never invoke the user rebuild preference."""
+    import pythoncom
+    from win32com.client import VARIANT
+
+    status = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, -2147483648)
+    try:
+        # swRebuildOnActivation_e.swDontRebuildActiveDoc = 1
+        selected = _observe("activate", "ActivateDoc3", lambda: app.ActivateDoc3(path.name, False, 1, status))
+    finally:
+        code = _observe("activate", "status", lambda: status.value)
+    _observe("activate", "returned", lambda: selected is not None)
+    if selected is not None:
+        for label, expected, handle in (("copy", 1, copy), ("source", 0, source)):
+            forward = _observe("activate", label + ".forward", lambda: app.IsSame(selected, handle))
+            reverse = _observe("activate", label + ".reverse", lambda: app.IsSame(handle, selected))
+            require(type(forward) is type(reverse) is int and forward == reverse == expected,
+                    f"ActivateDoc3 returned the wrong document ({label})")
+    require(type(code) is int and code == 0 and selected is not None,
+            f"ActivateDoc3 did not verify the snapshot (status {code})")
 
 
 @contextmanager

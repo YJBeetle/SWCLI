@@ -10,7 +10,9 @@ from ..experiments import METRICS, check_plan, fingerprint
 from ..parametric_edits import VARIABLES
 from . import windows_experiment_dimensions as lengths
 from .native_trace import native_call
-from .windows_experiment_ownership import confirm_hidden, hidden_part_open, pair, require_owner, visibility
+from .windows_experiment_ownership import (
+    activate_snapshot, confirm_hidden, hidden_part_open, pair, require_owner, visibility,
+)
 from .windows import _com_value as read
 from .windows_documents import diagnose_active_windows_document, open_windows_document_with_handle
 from .windows_entity_references import capture_verified_reference, resolve_verified_reference
@@ -244,6 +246,52 @@ def _receipt(ctx, data):
     return dict(ok=False, action=ctx.operation, request_sha256=fingerprint(data), completed=[], cleanup_errors=[])
 
 
+def _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, title, flags, errors):
+    """Only the original may be foreground here. Other paths never dispatch activation."""
+    app = ctx.app
+
+    def stamps(phase):
+        return {label: native_call("experiment-ownership", phase + "." + label + ".updateStamp",
+                                   lambda: read(model, "GetUpdateStamp"))
+                for label, model in (("source", source), ("copy", copy))}
+
+    def verify(phase, active):
+        current = stamps(phase)
+        if active:
+            pair(ctx, source, copy, path, title, baseline, "activationResult", flags)
+        if baseline["disk"]:
+            capture(Path(baseline["path"]), expected=baseline["disk"], stage=phase + " source")
+        capture(path, expected=snapshot, stage=phase + " snapshot")
+        for label, model, expected in (("source", source, ctx.expected_update_stamp),
+                                       ("copy", copy, trial.expected_update_stamp)):
+            stamp = current[label]
+            require(type(stamp) is int and stamp == expected, f"{phase}: {label} stamp changed")
+            pending = native_call("experiment-ownership", phase + "." + label + ".needsRebuild",
+                                  lambda: read(read(model, "Extension"), "NeedsRebuild2"))
+            require(type(pending) is int and pending == 0, f"{phase}: {label} requires rebuild")
+            require(_configurations(model, plan) == baseline["frame"]["configurations"],
+                    f"{phase}: {label} configuration changed")
+        require(_bound(ctx, plan, 2, active=not active) == baseline["state"], f"{phase}: original changed")
+        state = _bound(trial, dict(plan, source_modified=False), 2, active=active)
+        require(_same_object(app, trial.entry.document, copy), f"{phase}: rebound snapshot")
+        _, is_copy = pair(ctx, source, copy, path, title, baseline, phase, flags, allow_source=not active)
+        require(is_copy is active, f"{phase}: foreground changed")
+        return state
+
+    before = verify("beforeActivate", False)
+    try:
+        activate_snapshot(app, path, copy, source)
+    except Exception:
+        # Preserve the original invocation failure even when activation partially succeeded.
+        try:
+            stamps("activationFailure")
+            pair(ctx, source, copy, path, title, baseline, "activationFailure", flags, allow_source=True)
+        except Exception as exc:
+            errors.append(f"activation observation: {exc}")
+        raise
+    require(verify("afterActivate", True) == before, "activation changed snapshot state")
+
+
 def preview(ctx, data):
     app, docs, source = ctx.app, ctx.documents, ctx.entry.document
     result = dict(_receipt(ctx, data), copy_attempted=False, save_attempted=False,
@@ -302,23 +350,29 @@ def preview(ctx, data):
                 str(path), app=app, mode="resolved", read_only=False, configuration=plan["configuration"])
             require(copy is not None, "snapshot open failed: " + str(opened.get("error", {}).get("type")))
             title = read(copy, "GetTitle")
-            pair(ctx, source, copy, path, title, baseline, "afterOpen", masked)
+            observed, active = pair(ctx, source, copy, path, title, baseline, "afterOpen", masked,
+                                    allow_source=True)
             flags = opened["open_mode"]
             require(opened["ok"] and opened["api_errors"] == opened["api_warnings"] == 0
                     and flags["actual"] == "resolved" and flags["actual_read_only"] is False
                     and flags["view_only"] is False and flags["matches_request"] is True,
                     "snapshot not opened resolved and writable")
+            snapshot = capture_after_copy_transition(path, expected=snapshot, stage="opened snapshot")
+            entry = docs.register(copy)
+            require(entry.document_id != ctx.document_id, "snapshot collided with source")
+            lease = docs.acquire_lease(entry, session_id=ctx.session_id, ttl_seconds=180)
+            opened_stamp = opened["document"]["update_stamp"]
+            require(type(opened_stamp) is int and opened["document"]["modified"] is False,
+                    "snapshot was dirty or its initial stamp was unreadable")
+            trial = replace(ctx, entry=entry, document_id=entry.document_id, lease_id=lease["lease_id"],
+                            expected_update_stamp=opened_stamp)
+            if not active:
+                _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, title, observed, errors)
         if errors:
             raise ValueError(errors[0])
-        pair_flags = pair(ctx, source, copy, path, title, baseline, "restored", control)
-        _owned(app, source, copy, path, title)
-        snapshot = capture_after_copy_transition(path, expected=snapshot, stage="opened snapshot")
-        entry = docs.register(copy)
-        require(entry.document_id != ctx.document_id, "snapshot collided with source")
-        lease = docs.acquire_lease(entry, session_id=ctx.session_id, ttl_seconds=180)
-        trial = replace(ctx, entry=entry, document_id=entry.document_id, lease_id=lease["lease_id"],
-                        expected_update_stamp=read(copy, "GetUpdateStamp"))
         copy_plan = dict(plan, source_modified=False)
+        pair_flags, _ = pair(ctx, source, copy, path, title, baseline, "restored", control)
+        _owned(app, source, copy, path, title)
 
         def guard():
             pair(ctx, source, copy, path, title, baseline, "beforeTrial", pair_flags)
@@ -360,6 +414,8 @@ def preview(ctx, data):
                 _owned(app, source, copy, path, title)
                 prior = capture(path, expected=snapshot, stage="before snapshot close")
                 require(_bound(ctx, plan, 2, active=False) == baseline["state"], "source changed before close")
+                _bound(trial, copy_plan, 2, after=None)
+                require(_same_object(app, trial.entry.document, copy), "rebound snapshot before close")
                 pair(ctx, source, copy, path, title, baseline, "close", pair_flags)
                 _owned(app, source, copy, path, title)
                 app.CloseDoc(title)
