@@ -77,6 +77,59 @@ class WindowsTaskEvidenceContracts(unittest.TestCase):
         self.assertIn('Join-Path $Workspace "$Name.json"', transport)
         self.assertIn('Join-Path $Workspace "$Name.stderr.log"', transport)
 
+    def test_negative_controls_require_exit_one_separately_from_startup_polling(self):
+        command = function(self.source, "Invoke-SwCliJson")
+        self.assertIn("$null = $process.Handle", command)
+        self.assertIn("$process.ExitCode -ne 1", command)
+        self.assertEqual(self.source.count("-ExpectRejection"), 4)
+        for name in ("attach-without-host", "invalid-restart-timeout",
+                     "document-list-after-host-exit", "list-after-attached-host-exit"):
+            call = self.source.split('-Name "' + name + '"', 1)[1].split('\n    if (', 1)[0]
+            self.assertIn("-ExpectRejection", call, name)
+        self.assertEqual(self.source.count("-AllowFailure"), 1)
+        self.assertIn('"windows-extra-startup-$attempt" -AllowFailure', self.source)
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell required for CLI outcome checks")
+    def test_rejection_json_with_wrong_exit_code_is_not_a_pass(self):
+        program = function(self.source, "Invoke-SwCliJson") + r'''
+$ErrorActionPreference = 'Stop'
+$Workspace = $args[0]
+function Get-Command { param($Name, $ErrorAction) [pscustomobject]@{Source='fixture'} }
+function Start-Process {
+    param($FilePath, $ArgumentList, $RedirectStandardOutput, $RedirectStandardError,
+          [switch]$NoNewWindow, [switch]$PassThru)
+    Set-Content -LiteralPath $RedirectStandardOutput -Value $script:raw -Encoding utf8
+    $child = [pscustomobject]@{Handle=1; HasExited=$true; ExitCode=$script:code}
+    $child | Add-Member ScriptMethod WaitForExit {}
+    $child | Add-Member ScriptMethod Refresh {}
+    return $child
+}
+foreach ($kind in @('daemon','document')) {
+    $key = if ($kind -eq 'daemon') { 'success' } else { 'ok' }
+    foreach ($flag in @('false', 'true', 'null')) {
+        $script:raw = '{"' + $key + '":' + $flag + '}'
+        foreach ($script:code in @(0,1,2,$null)) {
+            $accepted = $false
+            try {
+                $null = Invoke-SwCliJson -Name 'check' -Arguments @($kind) -ExpectRejection
+                $accepted = $true
+            } catch {
+                if ($_.Exception.Message -notlike '*expected explicit rejection*') { throw }
+            }
+            if ($accepted -ne ($flag -eq 'false' -and $script:code -eq 1)) {
+                throw "wrong verdict for $kind $flag $script:code"
+            }
+        }
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "cli-outcome.ps1"
+            path.write_text(program, encoding="utf-8")
+            result = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                                     "-File", str(path), temporary], capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_preexisting_hosts_are_observed_and_refused_without_global_termination(self):
         block = self.source.split('$lifecycleInitial = Save-LifecycleInventory', 1)[1].split('$python =', 1)[0]
         self.assertIn('"SLDWORKS.exe"', block)
@@ -138,7 +191,8 @@ function Get-CimInstance {
 function Get-Process { [CmdletBinding()] param($Name) }
 function Invoke-SwCliJson {
     [CmdletBinding()]
-    param($Name, $Arguments, [switch]$AllowFailure)
+    param($Name, $Arguments, [switch]$ExpectRejection)
+    if (-not $ExpectRejection) { throw "expected a rejection probe" }
     $script:probeCalls++
     $raw = '{"success":false,"error":{"code":"ExistingHostNotFound"}}'
     Set-Content -LiteralPath (Join-Path $Workspace "$Name.json") -Value $raw -Encoding utf8
