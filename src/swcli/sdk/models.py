@@ -3931,8 +3931,15 @@ class SketchConstrainResult(_SketchConstrainResultRequired, total=False):
     constraint_status: int
     relations_before: int
     relations_after: int
+    selection_counts: List[int]
+    selection_marks: List[int]
+    selection_types: List[int]
+    deselect_status: List[int]
     driver_name: str
     actual_mm: float
+    force_rebuild_attempted: Literal[True]
+    force_rebuilt: bool
+    ordinary_update_stamp: int
 
 
 class SketchDimensionPitchParameters(TypedDict):
@@ -5298,6 +5305,9 @@ class DimensionSetResultPointDistance(_DimensionSetResultPointDistanceRequired, 
     actual_mm: float
     verified_others: int
     radii_mm: List[float]
+    force_rebuild_attempted: Literal[True]
+    force_rebuilt: bool
+    ordinary_update_stamp: int
 
 
 class _DimensionSetResultRequired(TypedDict):

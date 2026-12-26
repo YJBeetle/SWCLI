@@ -143,6 +143,36 @@ class DistanceContract(unittest.TestCase):
             self.assertFalse(point_distances.set_distance(ctx, driver, PARAM, Mock())["ok"])
             native.assert_called_once()
 
+    def test_one_distance_setter_with_same_stamp(self):
+        dim = NS(SetSystemValue3=Mock(return_value=0))
+        previous = NS(rows=sheet(), frame=[], membership={}, fingerprint=lambda: "expected")
+        current = copy.deepcopy(previous)
+        current.rows[4]["geometry"]["center_mm"]["y"] = -1.
+        b = NS(axis=1, old=3., stamp=12, snapshot="expected")
+        doc = NS(GetUpdateStamp=12, Extension=NS(NeedsRebuild2=0), EditRebuild3=True)
+        r = dict(point_distance={})
+
+        def force(app, document, *, stamp, result, **kwargs):
+            self.assertEqual(stamp, 12)
+            document.GetUpdateStamp = 15
+            result.update(force_rebuild_attempted=True, force_rebuilt=True, ordinary_update_stamp=stamp)
+
+        observe = [(previous, [4, 5], dim, ("D", 3.))] + [(current, [4, 5], dim, ("D", 4.))]*2
+        with patch.object(host, "_observe", side_effect=observe) as seen, patch.object(host, "_check"), \
+             patch.object(host, "_variant", return_value=None), patch.object(host, "_health"), \
+             patch.object(host, "force_verified_edit", side_effect=force) as full:
+            self.assertEqual(host.edit(None, doc, b, (12,), 4., Mock(), r), 15)
+        self.assertEqual(seen.call_count, 3)
+        self.assertTrue(r["point_distance"]["force_rebuilt"])
+        dim.SetSystemValue3.assert_called_once()
+        full.assert_called_once()
+        data = result()
+        data["point_distance"].update(force_rebuild_attempted=True, force_rebuilt=True, ordinary_update_stamp=12)
+        validate_operation_result(pd.OP, data)
+        data["point_distance"]["force_rebuilt"] = False
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(pd.OP, data)
+
     def test_single_native_setter_and_rebuild(self):
         for code in (0, 1):
             dim = NS(SetSystemValue3=Mock(return_value=code))

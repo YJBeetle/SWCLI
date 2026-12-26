@@ -12,6 +12,7 @@ from .windows_feature_depth import _running_command
 from .windows_link_selection import _both, empty
 from .windows_linked_diameter import _health
 from .windows_segment_edit import _live
+from .windows_sketch_rebuild import force_verified_edit
 from .windows_sketch_constraints import Profile, _graph, _resolve
 
 
@@ -113,17 +114,38 @@ def edit(app, doc, binding, scope, new, guard, result):
     _check(app, doc, binding, guard, None)
     result["rebuilt"] = native_call(OP, "EditRebuild3", lambda: read(doc, "EditRebuild3")) is True
     require(result["rebuilt"], "distance rebuild failed")
-    stamp = _integer(doc, "GetUpdateStamp")
-    _check(app, doc, binding, guard, stamp)
-    require(stamp != binding.stamp, "unchanged update stamp")
-    result["needs_rebuild"] = _integer(read(doc, "Extension"), "NeedsRebuild2")
-    require(result["needs_rebuild"] == 0, "rebuild still required")
-    _health(doc, tree_end=True)
-    final, final_keys, _, (current_name, actual) = _observe(app, doc, binding, (*scope[:-1], stamp), new)
-    require(name == current_name and final_keys == keys, "driver or center identity changed")
-    verify_others(owner, final, keys)
-    after, _ = plan(final.rows, keys, axis, 0.)
-    verify_motion(before, after, axis, old, new)
-    _check(app, doc, binding, guard, stamp)
+
+    def verify():
+        stamp = _integer(doc, "GetUpdateStamp")
+        _check(app, doc, binding, guard, stamp)
+        require(stamp >= binding.stamp, "regressed update stamp")
+        result["needs_rebuild"] = _integer(read(doc, "Extension"), "NeedsRebuild2")
+        require(result["needs_rebuild"] == 0, "rebuild still required")
+        _health(doc, tree_end=True)
+        final, final_keys, _, (current_name, actual) = _observe(app, doc, binding, (*scope[:-1], stamp), new)
+        require(name == current_name and final_keys == keys, "driver or center identity changed")
+        verify_others(owner, final, keys)
+        after, _ = plan(final.rows, keys, axis, 0.)
+        verify_motion(before, after, axis, old, new)
+        _check(app, doc, binding, guard, stamp)
+        return stamp, after, actual
+
+    stamp, after, actual = verify()
+    if stamp == binding.stamp:
+        def check_force_target():
+            _check(app, doc, binding, guard, None)
+            require(_both(app, read(binding.feature, "GetSpecificFeature2"), binding.sketch),
+                    "changed dimension owner before or after forced rebuild")
+
+        evidence = dict(rebuilt=result["rebuilt"], may_have_changed=proof["may_have_changed"], cleanup_errors=[])
+        try:
+            force_verified_edit(app, doc, stamp=stamp, operation=OP, result=evidence,
+                                check=check_force_target)
+        finally:
+            for key in ("ordinary_update_stamp", "force_rebuild_attempted", "force_rebuilt"):
+                if key in evidence:
+                    proof[key] = evidence[key]
+        stamp, after, actual = verify()
+        require(stamp > binding.stamp, f"distance verified but stamp {stamp} unchanged after ForceRebuild3")
     proof.update(after_mm=after, actual_mm=actual, verified_others=len(owner.rows)-2)
     return stamp

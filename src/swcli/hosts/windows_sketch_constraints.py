@@ -6,13 +6,16 @@ from .native_trace import native_call
 from .windows import _com_value as read, _dispatch, _error
 from .windows_circle_positions import _length
 from .windows_dimension_pitch import _quiet_input
-from .windows_dimensions import _annotation_location, _configuration, _integer, _variant
+from .windows_dimensions import _annotation_location, _configuration, _integer, _same_dimension, _variant
 from .windows_document_detailing import _native_windows
 from .windows_feature_depth import _running_command
 from .windows_link_selection import _both, _count, empty, selected_sketch
 from .windows_linked_diameter import _health
 from .windows_rectangle_center import _key as point_key
 from .windows_sketch_inspection import _segment, inspect_sketch_windows
+from .windows_sketch_rebuild import force_verified_edit
+from .windows_segment_edit import _deselect_segment
+from .windows_feature_inspection import _integer as strict_int
 from .windows_sketch_references import _key as segment_key
 
 POINTS = {"start": "GetStartPoint2", "end": "GetEndPoint2", "center": "GetCenterPoint2"}
@@ -204,12 +207,68 @@ def _verify_change(before, after, key, mode):
     require(after == expected, "non-target relation or dimension changed")
 
 
+def _release_owned(app, doc, profiles, selected, driver, config, check, result):
+    """Inspect both views before any deselection. Never sweep the global selection."""
+    manager = read(doc, "SelectionManager")
+    count, unmarked = [strict_int(manager.GetSelectedObjectCount2(m), "selection count") for m in (-1, 0)]
+    result.update(selection_counts=[count, unmarked], selection_marks=[], selection_types=[], deselect_status=[])
+    require(0 <= count <= 3, "unexpected selection count")
+    for i in range(1, count+1):
+        result["selection_marks"].append(strict_int(manager.GetSelectedObjectMark(i), "selection mark"))
+        result["selection_types"].append(strict_int(manager.GetSelectedObjectType3(i, -1), "selection type"))
+    require(unmarked == count and not any(result["selection_marks"]), "foreign marked selection")
+    if not count:
+        return
+    stamp = _integer(doc, "GetUpdateStamp")
+
+    def snapshot(n):
+        check(editing=True)
+        _count(manager, n)
+        identities = []
+        for i in range(1, n+1):
+            require(strict_int(manager.GetSelectedObjectMark(i), "mark") == 0, "selection mark changed")
+            views = []
+            for mark in (-1, 0):
+                typ = strict_int(manager.GetSelectedObjectType3(i, mark), "type")
+                obj = _dispatch(manager.GetSelectedObject6(i, mark))
+                if typ == 14:
+                    require(driver is not None and n == 1, "unexpected selected dimension")
+                    facts, actual = _length(app, doc, profiles[0].feature, obj, driver[0], config, False)
+                    require(facts["native_name"] == result["driver_name"]
+                            and _same_dimension(app, actual, driver[1]) and _same_dimension(app, driver[1], actual),
+                            "selected driver identity changed")
+                    views.append(("driver", result["driver_name"]))
+                else:
+                    require(typ in (10, 11, 24), "unknown selected object")
+                    key = _entity(profiles, obj, 2 if typ == 11 else 3+_integer(obj, "GetType"))
+                    require(key in selected and typ == (11 if key[1] == 2 else 24 if key[0] else 10),
+                            "foreign selected element")
+                    original = selected[key]
+                    require(_both(app, obj, original), "selected element identity changed")
+                    views.append(key)
+            require(views[0] == views[1] and views[0] not in identities, "ambiguous selection")
+            identities.append(views[0])
+        check(editing=True)
+        require(_integer(doc, "GetUpdateStamp") == stamp, "document changed during selection cleanup")
+        return identities
+
+    remaining = snapshot(count)
+    while remaining:
+        require(snapshot(len(remaining)) == remaining, "selection changed before deselect")
+        status = native_call(OP, "DeSelect2", lambda: _deselect_segment(manager))
+        result["deselect_status"].append(strict_int(status, "deselection status"))
+        require(status in (-1, 1), "deselection refused")
+        remaining.pop(0)
+    empty(manager)
+
+
 def _edit(app, doc, profiles, roles, values, check, before, target, config, result):
     owner = profiles[0]
     manager, selection = read(doc, "SketchManager"), read(doc, "SelectionManager")
     rm = read(owner.sketch, "RelationManager")
     entered = False
-    selected = []
+    selected = {}
+    driver = None
 
     def verify_selection():
         _count(selection, len(selected))
@@ -221,7 +280,8 @@ def _edit(app, doc, profiles, roles, values, check, before, target, config, resu
                 want = 11 if expected[1] == 2 else (24 if expected[0] else 10)
                 require(type(typ) is int and typ == want, "unexpected selection type")
                 obj = selection.GetSelectedObject6(i, mark)
-                require(_entity(profiles, obj, expected[1]) == expected, "foreign selection")
+                require(_entity(profiles, obj, expected[1]) == expected
+                        and _both(app, _dispatch(obj), selected[expected]), "foreign selection")
 
     check()
     empty(selection)
@@ -264,18 +324,19 @@ def _edit(app, doc, profiles, roles, values, check, before, target, config, resu
                     check_pending()
                     verify_selection()
                     require(handle.Select4(True, _variant("dispatch", None)) is True, "point selection failed")
-                    selected.append(_entity(profiles, handle, 2))
+                    selected[_entity(profiles, handle, 2)] = handle
                 check_pending()
                 verify_selection()
                 result["attempted"] = True
                 display = native_call(OP, method, lambda: getattr(doc, method)(*loc))
                 require(display is not None, "no dimension returned")
-                facts, _ = _length(app, doc, owner.feature, display,
-                                   "center_x" if horizontal else "center_y", config, False)
+                role = "center_x" if horizontal else "center_y"
+                facts, dimension = _length(app, doc, owner.feature, display, role, config, False)
+                driver = role, dimension
                 result["driver_name"] = facts["native_name"]
         else:
             array = _variant("dispatch-array", tuple(handles))
-            selected.extend(_entity(profiles, h, 2 if role[1] != "segment" else 3+role[0][0])
+            selected.update((_entity(profiles, h, 2 if role[1] != "segment" else 3+role[0][0]), h)
                             for h, (_, role) in zip(handles, roles))
             check_pending()
             empty(selection)
@@ -289,18 +350,18 @@ def _edit(app, doc, profiles, roles, values, check, before, target, config, resu
             active = read(manager, "ActiveSketch")
             if active is not None:
                 require(entered and _both(app, active, owner.sketch), "foreign active edit")
-                if selection.GetSelectedObjectCount2(-1):
-                    verify_selection()
-                    doc.ClearSelection2(True)
+                _release_owned(app, doc, profiles, selected, driver, config, check, result)
                 empty(selection)
                 native_call(OP, "ExitSketch", lambda: manager.InsertSketch(True))
             elif not entered and selection.GetSelectedObjectCount2(-1):
                 selected_sketch(app, selection, owner.feature)
-                doc.ClearSelection2(True)
+                require(strict_int(_deselect_segment(selection), "sketch deselection") in (-1, 1),
+                        "sketch deselection failed")
             require(read(manager, "ActiveSketch") is None, "sketch edit remained open")
             empty(selection)
         except Exception as exc:
             result["cleanup_errors"].append("exit sketch: " + str(exc))
+    return driver
 
 
 def constrain(app, doc, feature, scope, values, guard, *, guide=None, bindings=None):
@@ -363,35 +424,59 @@ def constrain(app, doc, feature, scope, values, guard, *, guide=None, bindings=N
             require(bindings is not None, "driver registry unavailable")
             preflight(profiles[0], roles, before, values["mode"], readonly, key[2]-11)
         initial = [p.fingerprint() for p in profiles]
+        driver = None
         if write:
-            _edit(app, doc, profiles, roles, values, check, before, key, config, result)
+            driver = _edit(app, doc, profiles, roles, values, check, before, key, config, result)
             require(not result["cleanup_errors"], "sketch cleanup failed")
             check()
             result["rebuilt"] = native_call(OP, "EditRebuild3", lambda: read(doc, "EditRebuild3")) is True
             require(result["rebuilt"], "constraint rebuild failed")
         else:
             result["rebuilt"] = False
-        check()
-        empty(selection)
-        _health(doc, tree_end=True)
-        stamp = _integer(doc, "GetUpdateStamp")
-        require((stamp != scope[-1]) == write, "unexpected update stamp")
-        final = inspect(stamp)
-        require(initial == [p.fingerprint() for p in final]
-                and _resolve(final, roles, values)[0] == key, "sketch geometry or point identity changed")
-        after, relation_handles = _graph(final, doc, config, readonly)
-        _verify_change(before, after, key, values["mode"])
-        if key[0] == 1:
-            name, actual = after[key]
-            require(name == result.get("driver_name", name) and abs(actual-values["distance_mm"]) <= TOL,
-                    "wrong driving dimension")
-            result.update(driver_name=name, actual_mm=actual)
-            if values.get("bind_driver"):
-                from .windows_point_distance import capture
-                bindings.append(capture(final[0], doc, config, stamp, roles, key, relation_handles, values))
-        check()
-        empty(selection)
-        require(_integer(doc, "GetUpdateStamp") == stamp, "part changed during verification")
+
+        def verify():
+            check()
+            empty(selection)
+            _health(doc, tree_end=True)
+            stamp = _integer(doc, "GetUpdateStamp")
+            require(stamp >= scope[-1] if write else stamp == scope[-1], "unexpected update stamp")
+            candidate = None
+            final = inspect(stamp)
+            require(initial == [p.fingerprint() for p in final]
+                    and _resolve(final, roles, values)[0] == key, "sketch geometry or point identity changed")
+            after, relation_handles = _graph(final, doc, config, readonly)
+            _verify_change(before, after, key, values["mode"])
+            if key[0] == 1:
+                name, actual = after[key]
+                require(name == result.get("driver_name", name) and abs(actual-values["distance_mm"]) <= TOL,
+                        "wrong driving dimension")
+                result.update(driver_name=name, actual_mm=actual)
+                if driver is not None:
+                    display = _dispatch(read(relation_handles[key], "GetDisplayDimension"))
+                    dim = display.GetDimension2(0)
+                    require(dim is not None and _same_dimension(app, dim, driver[1])
+                            and _same_dimension(app, driver[1], dim), "returned driver differs from relation")
+                if values.get("bind_driver"):
+                    from .windows_point_distance import capture
+                    candidate = capture(final[0], doc, config, stamp, roles, key, relation_handles, values)
+            check()
+            empty(selection)
+            require(_integer(doc, "GetUpdateStamp") == stamp, "part changed during verification")
+            return stamp, final, after, candidate
+
+        stamp, final, after, candidate = verify()
+        if write and stamp == scope[-1]:
+            def check_force_target():
+                check()
+                require(_both(app, read(feature, "GetSpecificFeature2"), sketch)
+                        and (guide is None or _both(app, read(guide, "GetSpecificFeature2"), other)),
+                        "changed sketch before or after forced rebuild")
+
+            force_verified_edit(app, doc, stamp=stamp, check=check_force_target, operation=OP, result=result)
+            stamp, final, after, candidate = verify()
+            require(stamp > scope[-1], f"constraint verified but stamp {stamp} unchanged after ForceRebuild3")
+        if candidate is not None:
+            bindings.append(candidate)
         result.update(ok=True, constraint_status=final[0].status, geometry_unchanged=True,
                       relations_after=len(after))
     except Exception as exc:

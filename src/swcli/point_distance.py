@@ -2,7 +2,7 @@
 import math
 import re
 
-from .sketch_constraints import TOL, point, require
+from .sketch_constraints import FORCE_FIELDS, TOL, check_force, point, require
 
 OP = "dimension.set"
 OPERATIONS = (OP,)
@@ -92,7 +92,7 @@ def extend_schema(schema):
     props = {k: schema["properties"][k] for k in (
         "action", "ok", "error", "warnings", "session_id", "document", "value_mm", "sketch_id",
         "native_status", "needs_rebuild", "rebuilt")}
-    props["point_distance"] = dict(type="object", properties=FIELDS, required=list(ALWAYS),
+    props["point_distance"] = dict(type="object", properties={**FIELDS, **FORCE_FIELDS}, required=list(ALWAYS),
                                    additionalProperties=False)
     schema["properties"]["point_distance"] = props["point_distance"]
     branch = dict(type="object", properties=props, required=["ok", "action", "value_mm", "point_distance"],
@@ -108,12 +108,13 @@ def extend_schema(schema):
 
 def validate_result(r):
     proof = r["point_distance"]
+    check_force(r, proof)
     require(proof["attempted"] == proof["may_have_changed"], "inconsistent setter evidence")
     if not r["ok"]:
         return
     d = r["document"]
     old, new = proof["from_distance_mm"], r["value_mm"]
-    require(d["type"] == 1 and d["active"] and d["modified"] and d["update_stamp"] != proof["before_update_stamp"]
+    require(d["type"] == 1 and d["active"] and d["modified"] and d["update_stamp"] > proof["before_update_stamp"]
             and r["rebuilt"] and r["native_status"] == r["needs_rebuild"] == 0 and proof["attempted"]
             and .01 <= new <= 10000 and abs(new-old) > 2*TOL and abs(proof["actual_mm"]-new) <= TOL,
             "inconsistent distance edit")

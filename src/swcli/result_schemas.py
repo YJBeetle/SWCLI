@@ -2050,7 +2050,10 @@ _RESULT_FIELDS[sketch_constraints.OP] = (
          native_type={"type": "integer"}, constraint_status={"type": "integer"},
          relations_before={"type": "integer", "minimum": 0, "maximum": 256},
          relations_after={"type": "integer", "minimum": 0, "maximum": 256},
-         driver_name=STRING, actual_mm=NUMBER),
+         selection_counts={"type": "array", "items": INTEGER, "minItems": 2, "maxItems": 2},
+         **{field: {"type": "array", "items": INTEGER, "maxItems": 3}
+            for field in ("selection_marks", "selection_types", "deselect_status")},
+         driver_name=STRING, actual_mm=NUMBER, **sketch_constraints.FORCE_FIELDS),
     ("document", "session_id", *_CONSTRAINT_BASE, "geometry_unchanged", "rebuilt",
      "native_type", "constraint_status", "relations_before", "relations_after"),
 )

@@ -60,13 +60,39 @@ def validate_input(p):
                 "dimensions require a positive current distance and add or verify")
 
 
+FORCE_FIELDS = dict(force_rebuild_attempted={"const": True}, force_rebuilt={"type": "boolean"},
+                    ordinary_update_stamp={"type": "integer", "minimum": 0})
+
+
+def check_force(r, proof):
+    if FORCE_FIELDS.keys() & proof.keys():
+        require(all(k in proof for k in FORCE_FIELDS) and proof["force_rebuild_attempted"] is True
+                and proof["ordinary_update_stamp"] == proof["before_update_stamp"]
+                and r.get("rebuilt") is True and proof["attempted"] and proof["may_have_changed"]
+                and (not r["ok"] or proof["force_rebuilt"] is True), "incomplete forced rebuild evidence")
+
+
 def validate_result(r):
     validate_input(r)
+    check_force(r, r)
     write = r["mode"] != "verify"
     require((not r["attempted"] or r["may_have_changed"]) and
             (write or not r["may_have_changed"]), "invalid mutation flags")
     if not r["ok"]:
         return
+    selection = {"selection_counts", "selection_types", "selection_marks", "deselect_status"}
+    if selection & r.keys():
+        require(selection <= r.keys(), "incomplete selection cleanup")
+        counts = r["selection_counts"]
+        types = r["selection_types"]
+        if "distance_mm" in r:
+            require(types in ([], [11], [11, 11], [14]), "unexpected dimension selection")
+        else:
+            require(len(types) <= len(r["element_ids"]) and all(t in (10, 11, 24) for t in types),
+                    "unexpected relation selection")
+        require(write and counts[0] == counts[1] == len(r["selection_types"]) == len(r["selection_marks"])
+                == len(r["deselect_status"]) and all(m == 0 for m in r["selection_marks"])
+                and all(s in (-1, 1) for s in r["deselect_status"]), "unverified selection cleanup")
     require(("dimension_id" in r) == r.get("bind_driver", False), "driver binding mismatch")
     if r.get("bind_driver"):
         require(r["relations_after"] == 1, "expected sole distance relation")
@@ -75,7 +101,7 @@ def validate_result(r):
     require(r["native_type"] == CODES[r["relation"]] and r["attempted"] == r["may_have_changed"] == write
             and r["rebuilt"] == write and not r["cleanup_errors"] and r["geometry_unchanged"]
             and doc["active"] and doc["type"] == 1 and (not write or doc["modified"])
-            and (doc["update_stamp"] != r["before_update_stamp"]) == write
+            and (doc["update_stamp"] > r["before_update_stamp"] if write else doc["update_stamp"] == r["before_update_stamp"])
             and r["relations_after"] == r["relations_before"] + delta
             and r["relations_before"] >= (delta != 1)
             and r["relations_after"] >= (delta != -1)

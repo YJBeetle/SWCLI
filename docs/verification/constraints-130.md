@@ -31,6 +31,12 @@ CLI 使用 `sketch constrain SKETCH_ID --mode add --relation horizontal-distance
 
 每次写后重新 inspect。拒绝重复关系、已完全定义草图上的新增关系、悬空或过定义草图、不支持的关系成员及不明外部引用。无法提前证明所有组合的约束独立性，重建后发现冲突会报告失败。进入编辑后即按可能发生变化处理。`attempted` 标记已准备调用关系或尺寸写入 API，`may_have_changed` 包括已经进入编辑但尚未调用写入的情况。失败后保留首错和 cleanup_errors，不自动重试、保存或承诺回滚。
 
+## 选区与更新戳
+
+添加尺寸后，宿主检查全部选择和标记 0 的选择。对于 SOLIDWORKS 自动选中的[显示尺寸](https://help.solidworks.com/2025/English/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swSelectType_e.html)，只接受单个未标记的类型 14 对象，按所属草图、方向、驱动状态、原生名称及底层尺寸双向身份与本次返回对象核对。若留下的是输入点或关系元素，只允许本次操作的实体。确认全组选区后，逐个复核并用 DeSelect2 定向取消。无法核验的选区保留，报告首错及清理错误。可用 selection_counts（全部、标记 0）、selection_types、selection_marks 和 deselect_status 排查，不从早期未记录这些值的失败回执反推原对象。
+
+关系写入与孔距改值均先普通重建并核对几何、实体身份和约束。若普通重建成功、上述核对通过而戳未推进，限独占、无设计表、未链接外部方程且无外部依赖的已修改零件，调用一次 ForceRebuild3(False)。随后重新完整核对，仍要求戳推进。不会再次执行初始修改。ordinary_update_stamp、force_rebuild_attempted 和 force_rebuilt 位于关系结果或改距的 point_distance 对象。只读核验不会触发重建。
+
 ## 显式调整横纵孔距
 
 仅限未被下游特征使用的可写独立草图。草图含四条平行于局部坐标轴的矩形边及内部 2 至 16 个互不接触的整圆，无构造线。除指定的两圆心横向或纵向驱动距离外不得有其他关系。添加时要求原关系图为空，或用 verify 登记已有的唯一距离。使用闭环引用。

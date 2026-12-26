@@ -51,6 +51,18 @@ class Constraints(unittest.TestCase):
         for transport in (sdk, mcp):
             self.assertEqual(transport.call_args.args, (OP, P))
 
+    def test_selection_and_force_receipt(self):
+        data = dict(receipt(), selection_counts=[1, 1], selection_marks=[0], selection_types=[14],
+                    deselect_status=[1], force_rebuild_attempted=True, force_rebuilt=True, ordinary_update_stamp=12)
+        validate_operation_result(OP, data)
+        for changes in (dict(selection_marks=[1]), dict(selection_counts=[1, 0]), dict(deselect_status=[0]),
+                        dict(selection_types=[10]), dict(force_rebuilt=False), dict(ordinary_update_stamp=11)):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(data, **changes))
+        for field in ("force_rebuilt", "selection_counts", "selection_marks"):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, {k: v for k, v in data.items() if k != field})
+
     def test_context(self):
         for field in CTX:
             with self.assertRaises(ValueError):
@@ -255,6 +267,115 @@ class SimulatedSketch(unittest.TestCase):
         self.assertEqual(len(self.selection), 1)
         self.doc.ClearSelection2.assert_not_called()
         self.assertEqual(self.rebuilds, 0)
+
+    def distance(self, mismatch=None):
+        driver = object()
+        display = NS(GetDimension2=lambda i: driver, Type2=11)
+        other = NS(GetDimension2=lambda i: object(), Type2=11)
+        selection = self.doc.SelectionManager
+        selection.GetSelectedObjectType3 = lambda i, mark: (
+            9 if self.selection[i-1] is self.feature else
+            14 if any(self.selection[i-1] is obj for obj in (other, display)) else 11)
+        a, b = self.circle.GetCenterPoint2, self.other.GetCenterPoint2
+        a.Select4 = lambda *args: self.selection.append(a) is None
+        b.Select4 = lambda *args: self.selection.append(b) is None
+
+        def add(*xyz):
+            self.assertEqual(self.selection, [a, b])
+            self.graph.append(NS(GetRelationType=1, Suppressed=False, GetEntitiesCount=2,
+                GetEntitiesType=[2, 2], GetDefinitionEntities2=[b, a], GetDisplayDimension=display))
+            self.selection[:] = [display]
+            if mismatch == "other":
+                self.selection[:] = [other]
+            elif mismatch == "mark":
+                selection.GetSelectedObjectMark = lambda i: 2
+            elif mismatch == "asymmetric":
+                selection.GetSelectedObject6 = lambda i, mark: display if mark else other
+            elif mismatch == "points":
+                self.selection[:] = [a, b]
+            return display
+
+        def length(app, doc, feature, selected, role, config, readonly):
+            self.assertEqual(role, "center_x")
+            return dict(value=5., native_name="D1"), selected.GetDimension2(0)
+
+        def deselect(manager):
+            if mismatch == "failed":
+                return 0
+            self.selection.pop(0)
+            return 1
+
+        self.app.GetUserPreferenceToggle = lambda i: False
+        self.doc.AddHorizontalDimension2 = Mock(side_effect=add)
+        with patch.object(host, "_length", side_effect=length), patch.object(host, "_annotation_location",
+                return_value=(0., 0., 0.)), patch.object(host, "_deselect_segment", side_effect=deselect) as release:
+            r = host.constrain(self.app, self.doc, self.feature, ("test", "d-abc123", "s-abc123", 12),
+                               dict(P, element_ids=[A, C], distance_mm=5.), lambda: None)
+        self.doc.AddHorizontalDimension2.assert_called_once()
+        self.doc.ClearSelection2.assert_not_called()
+        return r, release
+
+    def test_owned_driver_selection(self):
+        r, release = self.distance()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((r["selection_counts"], r["selection_types"], r["deselect_status"]), ([1, 1], [14], [1]))
+        release.assert_called_once()
+        self.assertFalse(self.selection)
+
+    def test_owned_point_selections(self):
+        r, release = self.distance("points")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(release.call_count, 2)
+        self.assertFalse(self.selection)
+
+    def test_wrong_driver_mark_or_view(self):
+        for issue in ("other", "mark", "asymmetric", "failed"):
+            with self.subTest(issue=issue):
+                self.graph.clear()
+                self.manager.ActiveSketch = None
+                self.selection.clear()
+                self.doc.SelectionManager.GetSelectedObjectMark = lambda i: 0
+                self.doc.SelectionManager.GetSelectedObject6 = lambda i, mark: self.selection[i-1]
+                r, release = self.distance(issue)
+                self.assertFalse(r["ok"])
+                self.assertTrue(r["cleanup_errors"] and r["attempted"] and self.selection)
+                self.assertEqual(release.call_count, int(issue == "failed"))
+                self.assertEqual(self.rebuilds, 0)
+
+    def same_stamp(self, outcome):
+        def ordinary():
+            if outcome == "ordinary-drift":
+                self.other.GetRadius = .003
+            return True
+
+        def force(app, doc, *, stamp, check, operation, result):
+            self.assertEqual(stamp, 12)
+            check()
+            result.update(force_rebuild_attempted=True, force_rebuilt=True, ordinary_update_stamp=stamp)
+            if outcome != "still-stale":
+                self.rebuild()
+            if outcome == "drift":
+                self.other.GetRadius = .003
+
+        self.doc.EditRebuild3 = ordinary
+        with patch.object(host, "force_verified_edit", side_effect=force) as full:
+            r = self.invoke("add")
+        self.sketch.RelationManager.AddRelation.assert_called_once()
+        self.assertEqual(full.call_count, int(outcome != "ordinary-drift"))
+        return r
+
+    def test_same_stamp_forces_once(self):
+        r = self.same_stamp("ok")
+        self.assertTrue(r["ok"] and r["force_rebuilt"], r)
+
+    def test_drift_blocks_force(self):
+        self.assertFalse(self.same_stamp("ordinary-drift")["ok"])
+
+    def test_drift_after_force(self):
+        self.assertFalse(self.same_stamp("drift")["ok"])
+
+    def test_still_stale_after_force(self):
+        self.assertFalse(self.same_stamp("still-stale")["ok"])
 
     def test_wrong_membership_fails_even_with_valid_return(self):
         def forged(*args):
