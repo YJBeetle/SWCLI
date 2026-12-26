@@ -17,6 +17,14 @@ def _identity(app, first, second):
     return a
 
 
+class PointBinding(NamedTuple):
+    segment: tuple
+    role: str
+    reference: bytes
+    anchor: object
+    proxy: bool
+
+
 class InputBindings(NamedTuple):
     segments: dict
     points: dict
@@ -72,15 +80,26 @@ def bind_inputs(app, doc, profile, selected):
                                                segment, profile.rows[segment])
         ref = _point_ref(ext, obj)
         resolved = resolve_verified_reference(ext, ref)
-        require(_identity(app, resolved, obj) == 1, "original point did not survive reference round trip")
-        _unique_point(app, profile, census, key, resolved, "bound")
-        refs.points[key] = (segment, role, ref)
+        require(profile.check_point(resolved) == key, "original point reference changed local key")
+        proxy = _identity(app, resolved, obj) == 0
+        refs.points[key] = PointBinding(segment, role, ref, resolved, proxy)
+        if proxy:
+            # Re-entering a sketch after deleting a relation may expose point
+            # proxies. The raw input already matched exactly one raw role above.
+            # Prove the resolved anchor using the independently resolved owning
+            # segment, all current point roles and its own second round trip.
+            try:
+                _verify_point(app, ext, profile, key, obj, resolved, refs)
+            except Exception as exc:
+                raise ValueError(f"original point {key} canonical preflight failed: {exc}") from exc
+        else:
+            _unique_point(app, profile, census, key, resolved, "bound")
     return refs
 
 
 def _verify_point(app, ext, profile, key, original, selected, refs):
     require(key in refs.points, "missing pre-edit point binding")
-    segment, role, saved = refs.points[key]
+    segment, role, saved, anchor, proxy = refs.points[key]
     require(segment in refs.segments and profile.membership[segment, role] == key, "point role changed")
     live = _live(app, ext, profile.sketch, profile.rows, dict(refs.segments))
     owner = resolve_verified_reference(ext, refs.segments[segment])
@@ -89,14 +108,15 @@ def _verify_point(app, ext, profile, key, original, selected, refs):
                 "bound point parent did not resolve uniquely")
     census = _point_census(profile, live)
     target = (segment, role)
-    require(profile.check_point(original) == profile.check_point(selected) == key,
-            "original or selected point key changed")
+    require(profile.check_point(original) == profile.check_point(selected) == profile.check_point(anchor) == key,
+            "original, bound or selected point key changed")
+    require(_identity(app, original, anchor) == int(not proxy), "original point anchor comparison changed")
     # AddRelation can yield a new point wrapper even through the current
     # segment getter. Do not treat the wrapper or the local ID as identity.
     # A 0/0 proxy is eligible only for the target. Any foreign raw match,
     # unsupported or asymmetric comparison is already a contradiction.
     for current_role, obj in census.items():
-        for label, candidate in (("original", original), ("selection", selected)):
+        for label, candidate in (("original", original), ("selection", selected), ("anchor", anchor)):
             same = _identity(app, candidate, obj)
             require(current_role == target or same == 0,
                     f"{label} point identity mismatch: aliases {current_role}")
@@ -117,12 +137,13 @@ def _verify_point(app, ext, profile, key, original, selected, refs):
     canonical = {r: resolve(f"live {r}", obj, profile.membership[r]) for r, obj in census.items()}
     sources["live"] = canonical[target]
     identities = {label: tuple(_identity(app, point, other) for other in
-                               (original, selected, census[target], canonical[target]))
+                               (original, selected, census[target], canonical[target], anchor))
                   for label, point in sources.items()}
-    require(all(values[0] == values[3] == 1 for values in identities.values()),
+    require(all(values[0] == int(not proxy) and values[3] == values[4] == 1
+                for values in identities.values()),
             "resolved point differs from original or current canonical point; "
-            f"IsSame(original,selected,live,canonical)={identities!r}")
-    for label, obj in (("original", original), *sources.items()):
+            f"IsSame(original,selected,live,canonical,anchor)={identities!r}")
+    for label, obj in (("anchor", anchor), *sources.items()):
         _unique_point(app, profile, canonical, key, obj, label)
         for other, candidate in sources.items():
             require(_identity(app, obj, candidate) == 1,
@@ -132,20 +153,23 @@ def _verify_point(app, ext, profile, key, original, selected, refs):
                 require(_identity(app, obj, raw) == 0, f"{label} resolved point aliases {current_role}")
     for other, obj in canonical.items():
         if other != target:
-            require(_identity(app, selected, obj) == 0 and _identity(app, census[target], obj) == 0,
+            require(_identity(app, selected, obj) == 0 and _identity(app, census[target], obj) == 0
+                    and _identity(app, original, obj) == 0,
                     f"target wrapper aliases resolved point at {other}")
 
 
 def verify_selected(app, doc, profile, identity, selected, original, refs):
     """Direct identity or a strict round trip for a verified same-sketch relation."""
-    if _identity(app, selected, original):
-        return
     owner, code, key = identity
+    direct = _identity(app, selected, original)
+    if direct and not (owner == 0 and code == 2 and refs is not None and key in refs.points
+                       and refs.points[key].proxy):
+        return
     if owner == 0 and code == 2 and refs is not None:
         try:
             _verify_point(app, read(doc, "Extension"), profile, key, original, selected, refs)
         except Exception as exc:
-            raise ValueError(f"IsSame=(0,0) local point {key} reference proof failed: {exc}") from exc
+            raise ValueError(f"IsSame=({direct},{direct}) local point {key} reference proof failed: {exc}") from exc
         return
     require(owner == 0 and code in (3, 4) and refs and key in refs.segments,
             "IsSame=(0,0) without a verified local segment binding")
