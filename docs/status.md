@@ -2,9 +2,13 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 对角双边创建与重开编辑 · 开发版
+
+`cadc02ee` 已经通过公开 SDK [创建双边圆角](design/fillet-radius-edit.md#对角双边创建开发版)、显式保存、在新进程重开改径并另行保存。第三个进程通过原生接口只读核对 R0.17321 和全部七条引用。CLI、MCP 的双边路径仅核对参数转发。另对 [24 孔阵列](verification/full-circle.md#重开后定位种子只读原生试验)完成种子定位试验，公开改数仍限原创建会话。
+
 ## 对角双边圆角与放样核验 · 开发版
 
-`cb92cfc2` 在已保存的双边样件上通过公开 SDK 实测[重开后改径](design/fillet-radius-edit.md#重开后对角双边改径开发版)，再用独立原生进程复核全部七条引用。创建仍限单边。CLI、MCP 已核对参数转发。`1004f44f` 拒绝选择访问期间截面名称变化，临时交换名称由模拟测试复现。
+`cb92cfc2` 在已保存的双边样件上通过公开 SDK 实测[重开后改径](design/fillet-radius-edit.md#重开后对角双边改径开发版)，再用独立原生进程复核全部七条引用。该次基准件为原生制样。CLI、MCP 已核对参数转发。`1004f44f` 拒绝选择访问期间截面名称变化，临时交换名称由模拟测试复现。
 
 ## 三截面双引导线 · 开发版 SDK
 

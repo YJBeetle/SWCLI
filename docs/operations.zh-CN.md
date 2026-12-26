@@ -206,7 +206,7 @@
 | `feature.cut-extrude` | 限定 | 可可可 | 受支持草图盲切或贯穿，核对母体 | CLI | — |
 | `feature.extrude` | 限定 | 可可可 | 受支持闭合草图的凸台拉伸 | CLI、协议 | — |
 | `feature.extrude-profile` | 限定 | 必必必 | 三个标准面上按一个材料区的外环及其全部内圆创建首个盲凸台 | — | [选择和成品核验](verification/profile-extrusion.md) |
-| `feature.fillet` | 限定 | 可可可 | 单体单配置指定边的恒定半径圆角，2 mm 样件可返回四条原始引用 | CLI | — |
+| `feature.fillet` | 限定 | 可可可 | 单边或[指定对角双边](design/fillet-radius-edit.md#对角双边创建开发版)恒定半径圆角，双边须显式指定文档、戳和租约，R2 返回七条引用 | CLI | 单边 CLI，双边另见专项记录 |
 | `feature.inspect` | 只读 | 可可禁 | 按注册 ID 检查特征 | CLI | — |
 | `feature.inspect-shell` | 只读 | 必必必 | 被动读取抽壳，开口证明不足时拒绝 | — | — |
 | `feature.linear-pattern` | 限定 | 必必必 | 三实例直线阵列，节距 6、8、10 或 12 mm，可用 `--include-references` 返回阵列、种子与方向边引用 | — | [四档宿主创建和独立重开](design/fixed-linear-pattern.md#references-on-creation) |

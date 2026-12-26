@@ -1267,8 +1267,11 @@ For an existing uniform fillet on both opposite vertical edges of the same
 block, keep the original four fields for the feature and +X/+Y corner.
 Include `second_edge`, `second_support_x` and `second_support_y` for the
 −X/−Y corner in the same references object. All seven persistent references
-must have been captured during construction. Public creation provides only
-the single-edge set. Both radii change together.
+must have been captured during construction. To capture both sets with a supporting daemon, run
+`feature fillet POSITIVE_ID --second-entity-id NEGATIVE_ID --radius-mm 2
+--include-references` with explicit document, stamp and lease on the original
+40 × 30 × 10 mm block. Keep all seven returned fields, save explicitly and
+reopen for a single edit. Both radii change together.
 
 For both features, use the 64 lowercase hexadecimal SHA-256 characters of
 the saved SLDPRT. Use `--json` for structured receipts. SDK and MCP parameters
