@@ -11,6 +11,7 @@ from .windows_entity_observation import _sequence
 from .windows_feature_depth import _running_command
 from .windows_feature_inspection import _state
 from .windows_feature_selections import _null_dispatch
+from .windows_guided_bodies import bind_after_cut, _matrix
 from .windows_guided_sections import sources
 from .windows_loft_scope import _body_order, _sources, _tree_bodies, objects, same
 from .windows_parametric import _numbers
@@ -122,7 +123,9 @@ def _clear_after_creation(context, plan, stamp, selection, selected, feature):
 
 def _ordered_bodies(app, doc, originals):
     live = objects(doc.GetBodies2(0, False), "solids", len(originals))
-    return [live[i] for i in _body_order(app, originals, live)]
+    order = _matrix(app, originals, live, "rollback")
+    require(sorted(order) == list(range(len(live))), f"rollback body order differs: {order}")
+    return [live[i] for i in order]
 
 
 def _definition(app, doc, feature, profiles, guides, solids, index, result):
@@ -135,13 +138,15 @@ def _definition(app, doc, feature, profiles, guides, solids, index, result):
                 and read(data, "IsThinFeature") is False, "loft definition differs")
         if solids:
             count = read(data, "GetFeatureScopeBodiesCount")
-            require(read(data, "FeatureScope") is True and read(data, "AutoSelect") is False
-                    and type(count) is int and count == 1, "unexpected loft scope")
+            scope, auto = read(data, "FeatureScope"), read(data, "AutoSelect")
+            require(scope is True and auto is False and type(count) is int and count == 1,
+                    f"unexpected loft scope: FeatureScope={scope!r}, AutoSelect={auto!r}, count={count!r}")
             scoped, = objects(read(data, "FeatureScopeBodies"), "scope body", 1)
             rollback = _ordered_bodies(app, doc, solids)
-            for group in (solids, rollback):
-                require([i for i, b in enumerate(group) if same(app, scoped, b)] == [index],
-                        "scope does not bind selected body")
+            for phase, group in (("rebuilt", solids), ("rollback", rollback)):
+                matches = [i for i, b in enumerate(group) if same(app, scoped, b)]
+                require(matches == [index], f"scope does not bind selected body at {phase}: "
+                        f"matches={matches}, expected={index}")
     finally:
         try:
             native_call("guided-loft", "ILoftFeatureData.ReleaseSelectionAccess",
@@ -237,7 +242,12 @@ def create(context, plan):
         _check_selection(app, selection, [])
         rebuilt_stamp = read(doc, "GetUpdateStamp")
         _guard(context, plan, rebuilt_stamp)
-        solids = _ordered_bodies(app, doc, originals) if originals else []
+        solids = []
+        if originals:
+            result["stage"] = "rebuilt-bodies"
+            solids = bind_after_cut(app, doc, feature, originals, index, snapshot, "rebuilt", result)
+            _unchanged(controls, _controls(solids, index))
+            result["stage"] = "definition"
         _guard(context, plan, rebuilt_stamp)
         _check_selection(app, selection, [])
         _definition(app, doc, feature, profiles, guides, solids, index, result)
@@ -246,7 +256,14 @@ def create(context, plan):
         _guard(context, plan, released_stamp)
         _check_selection(app, selection, [])
         require(len(_sequence(doc.GetBodies2(-1, False), "all bodies")) == (len(originals) or 1), "unexpected body count")
-        final = _ordered_bodies(app, doc, originals) if originals else objects(doc.GetBodies2(0, False), "boss", 1)
+        if originals:
+            result["stage"] = "released-bodies"
+            final = bind_after_cut(app, doc, feature, originals, index, snapshot, "released", result)
+            require(_body_order(app, solids, final) == list(range(len(solids))),
+                    "rebuilt and released solid identities differ")
+            result["stage"] = "postflight"
+        else:
+            final = objects(doc.GetBodies2(0, False), "boss", 1)
         _unchanged(controls, _controls(final, index))
         volume = _mass(final[index])[3]*1e9
         require(not originals or volume < result["volume_before_mm3"], "cut did not remove material")

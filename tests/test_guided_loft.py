@@ -95,6 +95,7 @@ class GuidedLoft(MultibodyFixture):
                         GetProfileCount=3, Profiles=self.profiles, GetGuideCurvesCount=2, GuideCurves=self.guides,
                         AccessSelections=Mock(return_value=True), ReleaseSelectionAccess=Mock(spec=lambda: None, return_value=None))
         self.feature = Obj(Name="new", GetTypeName2="BlendCut", GetDefinition=self.data)
+        self.feature.GetFaces = lambda: [Obj(_oleobj_=object(), GetBody=lambda: self.target)]
         self.doc.FeatureByName = lambda _: self.feature
         self.doc.FeatureManager = Obj(InsertCutBlend=Mock(side_effect=self.insert),
                                       InsertProtrusionBlend2=Mock(side_effect=self.insert))
@@ -220,6 +221,117 @@ class GuidedLoft(MultibodyFixture):
         self.assertIn("native clear failed", result["error"]["message"])
         self.doc.ClearSelection2.assert_called_once()
         self.doc.ForceRebuild3.assert_not_called()
+
+    def replace_target(self, *, resolve=True):
+        old = self.target
+        new = Obj(_oleobj_=object(), GetMassProperties=old.GetMassProperties)
+        self.bodies[1] = self.target = new
+        self.data.FeatureScopeBodies = [new]
+        if resolve:
+            self.objects[old.reference] = new
+        return True
+
+    def test_rebound_target_and_reordered_controls(self):
+        def rebuild(_):
+            self.replace_target()
+            self.control.faces.reverse()
+            self.control.edges.reverse()
+            self.bodies.reverse()
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.execute()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["target_identity"], [
+            dict(phase=phase, direct=[-1, 1], order=[0, 1], cut_faces=1, control_faces=[2], control_edges=[2])
+            for phase in ("rebuilt", "released")])
+        self.data.ReleaseSelectionAccess.assert_called_once()
+        self.doc.FeatureManager.InsertCutBlend.assert_called_once()
+
+    def test_unresolved_target_does_not_use_remaining_body(self):
+        self.doc.ForceRebuild3.side_effect = lambda _: self.replace_target(resolve=False)
+        result = self.execute()
+        self.assertIn("incomplete solid binding", result["error"]["message"])
+        self.assertTrue(result["rebuilt"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_stale_target_and_failed_native_resolution(self):
+        def rebuild(_):
+            self.replace_target()
+            self.compare_resolution.side_effect = lambda extension, key: (self.objects[key], 2)
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.execute()
+        self.assertIn("persistent binding failed", result["error"]["message"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_body_reference_contradiction(self):
+        def rebuild(_):
+            self.objects[self.control.reference] = self.target
+            self.objects[self.target.reference] = self.control
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.execute()
+        self.assertIn("contradictory solid binding", result["error"]["message"])
+        self.assertTrue(result["may_have_changed"])
+
+    def test_duplicate_body_reference(self):
+        def rebuild(_):
+            self.objects[self.control.reference] = self.target
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.execute()
+        self.assertIn("duplicate solid order", result["error"]["message"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_control_topology_swap_with_same_counts_and_mass(self):
+        def rebuild(_):
+            self.control.edges[0] = self.native_object("other-edge", GetBody=lambda: self.control)
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.execute()
+        self.assertIn("control[1]", result["error"]["message"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_control_topology_change_during_release(self):
+        def release():
+            self.control.faces[0] = self.native_object("other-face", GetBody=lambda: self.control)
+        self.data.ReleaseSelectionAccess.side_effect = release
+        result = self.execute()
+        self.assertIn("released control[1]", result["error"]["message"])
+        self.assertTrue(result["released"])
+        self.assertEqual(len(result["target_identity"]), 1)
+
+    def test_cut_face_outside_target(self):
+        self.feature.GetFaces = lambda: [Obj(_oleobj_=object(), GetBody=lambda: self.control)]
+        result = self.execute()
+        self.assertIn("cut face[0]", result["error"]["message"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_unsupported_direct_identity_not_rebound(self):
+        def rebuild(_):
+            old = self.target
+            self.replace_target()
+            self.app.IsSame = lambda a, b: 2 if a is old or b is old else int(a is b)
+            return True
+        self.doc.ForceRebuild3.side_effect = rebuild
+        result = self.execute()
+        self.assertIn("IsSame=(2, 2)", result["error"]["message"])
+        self.data.AccessSelections.assert_not_called()
+
+    def test_malformed_identity_evidence(self):
+        result = self.execute()
+        rebuilt, released = result["target_identity"]
+        for invalid in ([rebuilt], [released, rebuilt], [rebuilt, dict(released, direct=[1, 1])],
+                        [rebuilt, dict(released, order=[0, 0])], [rebuilt, dict(released, control_faces=[])],
+                        [rebuilt, dict(released, cut_faces=5)]):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(result, target_identity=invalid))
+        forged = dict(result, target_identity=[dict(row, control_edges=[4]) for row in (rebuilt, released)])
+        validate_operation_result(OP, forged)
+        with self.assertRaisesRegex(ValueError, "wrong loft control topology"):
+            validate_reply(OP, dict(api_version="swcli/v1", success=True, request_id="id", duration_ms=1,
+                                    result=forged),
+                           dict(request_id="id", session_id="writer", parameters=self.plan, **self.ctx))
 
     def test_exact_cut_transport(self):
         result = self.execute()

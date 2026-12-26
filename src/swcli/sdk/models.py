@@ -3709,6 +3709,15 @@ class FeatureGuidedLoftParameters(_FeatureGuidedLoftParametersRequired, total=Fa
     target_body_index: int
 
 
+class FeatureGuidedLoftResultTargetIdentityItem(TypedDict):
+    phase: Literal['rebuilt', 'released']
+    direct: List[int]
+    order: List[int]
+    cut_faces: int
+    control_faces: List[int]
+    control_edges: List[int]
+
+
 class _FeatureGuidedLoftResultRequired(TypedDict):
     ok: bool
     action: Literal['feature.guided-loft']
@@ -3733,6 +3742,7 @@ class FeatureGuidedLoftResult(_FeatureGuidedLoftResultRequired, total=False):
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
     target_body_index: int
+    target_identity: List[FeatureGuidedLoftResultTargetIdentityItem]
     target_reference_sha256: str
     stamp_after: int
     feature_name: str

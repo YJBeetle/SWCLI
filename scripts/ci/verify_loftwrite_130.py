@@ -90,6 +90,11 @@ def run(mode, endpoint, base, record):
         receipt = receive(client.feature.guided_loft(**plan, **ctx, **write))
         require(receipt["released"] and receipt["definition_verified"] and not receipt["cleanup_errors"]
                 and receipt["controls_verified"] == int(kind == "cut"), "incomplete definition proof")
+        if kind == "cut":
+            proof = receipt["target_identity"]
+            require([item["phase"] for item in proof] == ["rebuilt", "released"] and all(
+                item["cut_faces"] > 0 and item["control_faces"] == [3] and item["control_edges"] == [2] and
+                sorted(item["order"]) == [0, 1] for item in proof), "incomplete control identity")
         ctx["expected_update_stamp"] = receipt["stamp_after"]
     frame = inspect()
     feature, = [f for f in frame["features"] if f["kind"] == ("BlendCut" if kind == "cut" else "Blend")]

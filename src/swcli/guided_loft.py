@@ -1,6 +1,7 @@
 """One ordered native loft. No automatic body selection, repair or save."""
 import math
 
+from .multibody_reference_contracts import MAX_MEMBERS
 from .parametric_edits import FIELDS as EDIT_FIELDS, LOFT_SCOPE, TEXT, loft_reference_digest, loft_target
 from .topology_references import document_path
 
@@ -43,11 +44,26 @@ def validate(plan, stamp):
     return snapshot
 
 
+def _identity_schema():
+    def array(lower, upper, minimum=0, maximum=3):
+        return dict(type="array", minItems=minimum, maxItems=maximum,
+                    items=dict(type="integer", minimum=lower, maximum=upper))
+
+    properties = dict(phase={"type": "string", "enum": ["rebuilt", "released"]},
+                      direct=array(-1, 3, 1, 4), order=array(0, 3, 1, 4),
+                      cut_faces=dict(type="integer", minimum=1),
+                      control_faces=array(1, MAX_MEMBERS), control_edges=array(1, MAX_MEMBERS))
+    return dict(type="array", minItems=1, maxItems=2,
+                items=dict(type="object", properties=properties, required=list(properties),
+                           additionalProperties=False))
+
+
 def result_fields():
     boolean = {"type": "boolean"}
     volume = {"type": "number", "minimum": 0}
     fields = {
         **{k: FIELDS[k] for k in (*REQUIRED, "target_body_index")},
+        "target_identity": _identity_schema(),
         "target_reference_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "stamp_before": {"type": "integer"}, "stamp_after": {"type": "integer"},
         "stage": TEXT, "feature_name": TEXT, "feature_type": {"enum": ["Blend", "BlendCut"], "type": "string"},
@@ -73,6 +89,22 @@ def check_result(result):
     if cut and "target_reference_sha256" not in result:
         require(result["target_body_index"] == 0 and not result.get("controls_verified"),
                 "invalid sole-solid proof")
+    evidence = result.get("target_identity", [])
+    require(not evidence or (cut and result["rebuilt"]), "unexpected body proof")
+    if result["ok"] and cut:
+        require(len(evidence) == 2, "missing body proof")
+    for step, row in enumerate(evidence):
+        direct, order = row["direct"], row["order"]
+        n = len(order)
+        require(row["phase"] == ("rebuilt", "released")[step] and len(direct) == n
+                and all(type(x) is int for x in direct + order + row["control_faces"] + row["control_edges"]
+                        + [row["cut_faces"]]) and sorted(order) == list(range(n))
+                and result["target_body_index"] < n
+                and (n > 1) == ("target_reference_sha256" in result)
+                and all(a == b or (n > 1 and a == -1) for a, b in zip(direct, order))
+                and len(row["control_faces"]) == len(row["control_edges"]) == n - 1
+                and all(row[k] == evidence[0][k] for k in ("control_faces", "control_edges", "cut_faces"))
+                and (not result["ok"] or result["controls_verified"] == n-1), "invalid loft body proof")
     require(not set(result["profiles"]).intersection(result["guides"]), "duplicate loft sources")
     chain = [result[k] for k in ("may_have_changed", "attempted", "creation_returned", "rebuilt",
                                  "released", "definition_verified")]
@@ -112,6 +144,10 @@ def validate_reply(name, response, request):
     if snapshot is not None:
         require(result["target_reference_sha256"] == loft_reference_digest(plan["target_reference"]),
                 "wrong loft target")
+        controls = [r for i, r in enumerate(snapshot["bodies"]) if i != plan["target_body_index"]]
+        for row in result.get("target_identity", []):
+            require(all(row["control_" + k] == [len(r[k]) for r in controls] for k in ("faces", "edges")),
+                    "wrong loft control topology")
         if result["ok"]:
             require(document_path(doc["path"]) == snapshot["document_path"]
                     and result["controls_verified"] == len(snapshot["bodies"]) - 1, "wrong loft body scope")
