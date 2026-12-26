@@ -2,13 +2,17 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 双边圆角选边 · 开发版
+
+限定长方体上[任意两条不同竖边](design/fillet-radius-edit.md#双边选边顺序开发版)可按任意顺序选取。新增负 Y 共面和另一组对角布局的 SDK 创建、重开改径和独立原生只读验证。单边约束不变。
+
 ## 整周阵列主轴 · 开发版
 
 [X、Y 主轴](verification/full-circle.md#主轴选择开发版)均通过公开 SDK 创建 20 孔、同会话改为 24 孔、重开后改为 17 孔。两次改数保存后均经独立原生只读复核。默认 Z 保留 XY 回执。
 
 ## 相邻双边圆角 · 开发版
 
-[两种相邻布局](design/fillet-radius-edit.md#相邻双边圆角开发版)已通过公开 SDK 创建 R2、保存、重开改为 R0.17321 和独立原生只读复核。限指定长方体与首条正角竖边，两个半径同步变化。
+[两种相邻布局](design/fillet-radius-edit.md#相邻双边圆角开发版)已通过公开 SDK 创建 R2、保存、重开改为 R0.17321 和独立原生只读复核。这两例首条竖边均位于正角，两个半径同步变化。
 
 ## 整周阵列选择保护 · 开发版
 
