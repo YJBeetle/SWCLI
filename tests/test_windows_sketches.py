@@ -171,7 +171,7 @@ class CircleSegment:
 class WindowsCircleTests(unittest.TestCase):
     def setUp(self):
         self.document = Document()
-        self.app = SimpleNamespace(IsSame=lambda a, b: int(a is b))
+        self.app = SimpleNamespace(ActiveDoc=self.document, IsSame=lambda a, b: int(a is b))
         manager = self.document.SketchManager
 
         def circle(x, y, z, radius):
@@ -374,7 +374,7 @@ class WindowsCircleTests(unittest.TestCase):
                 elif stage == "sketch-enter":
                     manager.InsertSketch.side_effect = native
                 elif stage == "exact-feature":
-                    self.app.IsSame = mock.Mock(side_effect=native)
+                    self.app.IsSame = lambda a, b: (1 if a is b is self.document else raise_native())
                 elif stage == "transform":
                     patcher = mock.patch.object(
                         Sketch, "ModelToSketchTransform", new_callable=mock.PropertyMock,
@@ -405,7 +405,12 @@ class WindowsCircleTests(unittest.TestCase):
                 self.assertEqual(warning["native_error"], {
                     **expected_error, "hresult": -2147023898, "hresult_hex": "0x800703E6",
                 })
-                self.assertIsNone(manager.ActiveSketch)
+                if stage == "exact-feature":
+                    self.assertIsNotNone(manager.ActiveSketch)
+                    self.assertTrue(result["editing"])
+                    self.assertEqual(manager.InsertSketch.call_count, 1)
+                else:
+                    self.assertIsNone(manager.ActiveSketch)
                 self.assertFalse(manager.AddToDB)
                 if stage in ("plane-resolve", "plane-select", "sketch-enter", "exact-feature"):
                     self.assertIsNone(feature)
@@ -599,6 +604,7 @@ class WindowsSketchTests(unittest.TestCase):
             return True
 
         self.app = SimpleNamespace(
+            ActiveDoc=self.document,
             IsSame=lambda a, b: int(a is b),
             GetUserPreferenceToggle=mock.Mock(side_effect=lambda flag: self.inference),
             SetUserPreferenceToggle=mock.Mock(side_effect=set_inference),
