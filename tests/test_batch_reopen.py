@@ -78,6 +78,18 @@ class ReopenPlan(unittest.TestCase):
                 _compatible(writer, reader)
             reader.document.open.assert_not_called()
 
+    def test_attached_reader_requires_explicit_pid_and_empty_inventory(self):
+        from swcli.sdk._batch_reopen import _compatible
+        writer, reader = host(1), host(2)
+        reader.daemon.runtime_status.return_value.require_result.return_value["daemon_sw_owned"] = False
+        for value in (None, True, 2.0, 1, 3, -4):
+            with self.assertRaises(ValueError):
+                _compatible(writer, reader, value)
+        self.assertEqual(_compatible(writer, reader, 2), (1, 2))
+        reader.document.list.return_value = reply(count=1, documents=[{}])
+        with self.assertRaisesRegex(ValueError, "empty"):
+            _compatible(writer, reader, 2)
+
     @patch("swcli.sdk._batch_reopen.profile_index")
     def test_reopened_locations_and_diameter_independent_of_mass(self, index):
         from swcli.revolve_geometry import FRONT_REVOLVE_FRAME

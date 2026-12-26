@@ -49,12 +49,13 @@ def _empty(client: Client) -> None:
     _need(listing["count"] == 0 and listing["documents"] == [], "reader must be empty")
 
 
-def _compatible(writer: Client, reader: Client) -> tuple[int, int]:
+def _compatible(writer: Client, reader: Client, reader_pid: Optional[int] = None) -> tuple[int, int]:
     for client in (writer, reader):
         _need(parse_endpoint(client.endpoint)[0] in ("127.0.0.1", "localhost", "::1"),
               "saved profile verification requires two local daemons")
     _need(writer.endpoint != reader.endpoint, "expected a separate reader endpoint")
-    pids = (_pid(writer, owned=False), _pid(reader, owned=True))
+    pids = (_pid(writer, owned=False), _pid(reader, owned=reader_pid is None))
+    _need(reader_pid is None or (type(reader_pid) is int and pids[1] == reader_pid), "reader PID differs")
     _need(pids[0] != pids[1], "reader must use a different SOLIDWORKS process")
     _empty(reader)
     return pids
@@ -162,7 +163,7 @@ def _read(reader: Client, path: Path, pid: int, sketch: Any, boss: Any,
         report["geometry"] = _geometry(sketch, boss, measured["metrics"], faces)
     finally:
         try:
-            _need(_pid(reader, owned=True) == pid, "reader changed before close")
+            _need(_pid(reader, owned=not report.get("explicit_pid", False)) == pid, "reader changed before close")
             current = _live(reader.document.list())
             _need(current["documents"] == [doc], "changed reader state, refusing to close")
             _need(_live(reader.document.close(**context))["closed"], "reader close failed")
@@ -173,7 +174,8 @@ def _read(reader: Client, path: Path, pid: int, sketch: Any, boss: Any,
 
 
 def execute_reopen(writer: Client, reader: Optional[Client], steps: Sequence[BatchStep],
-                   document_id: str, lease_id: str, stamp: int) -> tuple[BatchReceipt, ...]:
+                   document_id: str, lease_id: str, stamp: int,
+                   reader_pid: Optional[int] = None) -> tuple[BatchReceipt, ...]:
     from .batch_check import check_batch
 
     if not steps or steps[-1].operation != REOPEN or reader is None:
@@ -181,7 +183,7 @@ def execute_reopen(writer: Client, reader: Optional[Client], steps: Sequence[Bat
     check_batch(steps)
     identity = (writer.endpoint, writer.session_id, reader.endpoint, reader.session_id)
     try:
-        pids = _compatible(writer, reader)
+        pids = _compatible(writer, reader, reader_pid)
         docs = _live(writer.document.list())["documents"]
         target, = [d for d in docs if d["document_id"] == document_id and d["active"]
                    and d["update_stamp"] == stamp and d["type"] == 1]
@@ -196,20 +198,20 @@ def execute_reopen(writer: Client, reader: Optional[Client], steps: Sequence[Bat
     if any(item.status != "succeeded" for item in run):
         return (*run, BatchReceipt(REOPEN, request_id, "not_executed"))
     report: dict[str, Any] = dict(stage="saved", saved=True, writer_pid=pids[0], reader_pid=pids[1],
-                                  reader_closed=False)
+                                  reader_closed=False, explicit_pid=reader_pid is not None)
     try:
         sketch, boss, save = [_live(item.response) for item in run[-3:]]
         _need(Path(save["document_after"]["path"]) == path and save["save_warnings"] == 0,
               "unexpected saved path or save warning")
         _need(identity == (writer.endpoint, writer.session_id, reader.endpoint, reader.session_id)
-              and _compatible(writer, reader) == pids, "host changed since preflight")
+              and _compatible(writer, reader, reader_pid) == pids, "host changed since preflight")
         report["sha256"] = _digest(path)
         _read(reader, path, pids[1], sketch, boss, report)
         report["stage"] = "postcheck"
         _need(report["reader_closed"] and "cleanup_error" not in report, "reader cleanup failed")
         _need(report["sha256"] == _digest(path), "saved file changed during verification")
         _need(identity == (writer.endpoint, writer.session_id, reader.endpoint, reader.session_id)
-              and _compatible(writer, reader) == pids, "host changed during verification")
+              and _compatible(writer, reader, reader_pid) == pids, "host changed during verification")
         after = save["document_after"]
         _need(any(d["document_id"] == document_id and d["active"] and
                   all(d[key] == after[key] for key in ("path", "title", "modified", "update_stamp"))

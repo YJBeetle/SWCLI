@@ -144,10 +144,11 @@ def saved_driver(previous, path, title):
 
 
 def run_stage(client, path, expected_sha=None, record=None, *, previous=None, batch_profile=False, batch_edit=False,
-              batch_save=False, layout=PAIR, batch_reader=None):
+              batch_save=False, layout=PAIR, batch_reader=None, batch_reader_pid=None):
     """Write a fresh linked-hole fixture or inspect its saved copy on an empty host."""
     require(not batch_save or (batch_edit and previous is None), "save requires the edit writer")
     require(batch_reader is None or batch_save, "verification requires a terminal save")
+    require(batch_reader_pid is None or batch_reader is not None, "missing reader")
     require(not (batch_edit and batch_profile), "select only one batch route")
     path = Path(path)
     require(path.is_absolute() and path.suffix.lower() == ".sldprt", "absolute SLDPRT path required")
@@ -299,6 +300,7 @@ def run_stage(client, path, expected_sha=None, record=None, *, previous=None, ba
                 if batch_reader is not None:
                     plan.append(dict(operation="batch.verify-reopen"))
                     readers["reader"] = batch_reader
+                    readers["reader_pid"] = batch_reader_pid
                 results = client.execute_batch(parse_batch_plan(plan), **ctx, **lease, **readers)
                 if record:
                     record(profile_plan=plan, steps=[dict(status=r.status, error=str(r.error),

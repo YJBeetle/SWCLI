@@ -211,7 +211,8 @@ class Client(GeneratedAPI):
             params["cursor"] = token
 
     def execute_batch(self, steps: Sequence[BatchStep], *, document_id: str, lease_id: str,
-                      expected_update_stamp: int, reader: Optional[Client] = None) -> tuple[BatchReceipt, ...]:
+                      expected_update_stamp: int, reader: Optional[Client] = None,
+                      reader_pid: Optional[int] = None) -> tuple[BatchReceipt, ...]:
         """Run selected-document operations under one writer lease in order, stopping at the first failure.
 
         A step without its own stamp uses the initial stamp (first step) or the
@@ -225,7 +226,8 @@ class Client(GeneratedAPI):
         sketch.link-diameter set requires a fresh inspection before extrusion.
         Profile plans may end in document.save on a part with an existing path.
         Append batch.verify-reopen with an independent empty reader to verify
-        the saved part. The writer remains open. Neither host is started here.
+        the saved part. An attached reader requires its explicit reader_pid.
+        The writer remains open. Neither host is started here.
         Only the rectangle plan may immediately read the returned feature_id
         using {"$ref": {"step": 2, "field": "feature.feature_id"}} without sending the lease.
         """
@@ -242,9 +244,9 @@ class Client(GeneratedAPI):
             if not isinstance(step.parameters, Mapping):
                 raise ValueError("batch step parameters must be an object")
             snapshot.append(BatchStep(step.operation, deepcopy(dict(step.parameters)), step.expected_update_stamp))
-        if reader is not None or any(step.operation == "batch.verify-reopen" for step in snapshot):
+        if reader is not None or reader_pid is not None or any(step.operation == "batch.verify-reopen" for step in snapshot):
             from ._batch_reopen import execute_reopen
-            return execute_reopen(self, reader, snapshot, document_id, lease_id, expected_update_stamp)
+            return execute_reopen(self, reader, snapshot, document_id, lease_id, expected_update_stamp, reader_pid)
         references = None
         transport = None
         if any(isinstance(value, dict) and "$ref" in value

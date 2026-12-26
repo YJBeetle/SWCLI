@@ -322,6 +322,7 @@ def build_parser() -> argparse.ArgumentParser:
     batch.add_argument("plan", help="local UTF-8 JSON file or - for standard input")
     batch.add_argument("--reader-endpoint", metavar="HOST:PORT",
                        help="independent empty local daemon for a final batch.verify-reopen after profile save")
+    batch.add_argument("--reader-pid", type=int, help="pin the empty reader's SOLIDWORKS PID, required for attach")
     add_document_selector(batch, require_id=True, require_stamp=True)
     add_lease_token(batch, required=True)
     batch.add_argument("--json", action="store_true", dest="as_json", help="include full per-step receipts")
@@ -1979,12 +1980,14 @@ def _run_batch(args: argparse.Namespace) -> int:
         client = Client(endpoint=args.endpoint, session_id=args.session or DEFAULT_SESSION_ID,
                         timeout_seconds=args.request_timeout, connect_timeout_seconds=args.connect_timeout)
         reader = None
+        if args.reader_pid is not None and args.reader_endpoint is None:
+            raise ValueError("--reader-pid requires --reader-endpoint")
         if args.reader_endpoint is not None:
             reader = Client(endpoint=args.reader_endpoint, session_id=client.session_id,
                             timeout_seconds=args.request_timeout, connect_timeout_seconds=args.connect_timeout)
         receipts = client.execute_batch(_read_batch(args), document_id=args.document_id,
                                         lease_id=args.lease_id, expected_update_stamp=args.expected_update_stamp,
-                                        **({"reader": reader} if reader is not None else {}))
+                                        **({"reader": reader, "reader_pid": args.reader_pid} if reader is not None else {}))
     except (ValueError, TypeError, OverflowError, RecursionError, OSError,
             subprocess.SubprocessError, ValidationError) as exc:
         # Schema exceptions can include the entire request, including the lease.
