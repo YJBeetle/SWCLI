@@ -3134,14 +3134,26 @@ def feature_weldment(context: OperationContext, values: Dict[str, Any]) -> Dict[
 @_register_handler
 def feature_loft(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_lofts import create_loft_windows_with_handle
+    from ..hosts.windows_loft_scope import same
 
     if context.documents is None or context.entry is None:
         raise RuntimeError("document registry is unavailable")
-    sections = tuple(context.documents.resolve_sketch(context.entry, values[key])
-                     for key in ("sketch_id", "end_sketch_id"))
+    registry, entry = context.documents, context.entry
+    document = entry.document
+    ids = values["sketch_id"], values["end_sketch_id"]
+    sections = tuple(registry.resolve_sketch(entry, key) for key in ids)
+
+    def recheck():
+        if (registry.resolve(context.document_id, session_id=context.session_id) is not entry
+                or not same(context.app, document, entry.document)
+                or any(registry.resolve_sketch(entry, key) is not section for key, section in zip(ids, sections))
+                or not context.lease_id
+                or registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None):
+            raise DocumentUpdateConflict("loft document, lease or registered section changed")
+
     result, feature = create_loft_windows_with_handle(
-        app=context.app, document=context.entry.document, sections=sections,
-        expected_update_stamp=context.expected_update_stamp)
+        app=context.app, document=document, sections=sections,
+        expected_update_stamp=context.expected_update_stamp, recheck_context=recheck)
     result.update(sketch_id=values["sketch_id"], end_sketch_id=values["end_sketch_id"])
     if context.entry.entities is not None and (result["mutation"]["may_have_changed"] or result["cleanup_errors"]):
         try:

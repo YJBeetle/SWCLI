@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 from swcli.cli import _typed_operation, build_parser
 from swcli.daemon import operations, server
-from swcli.daemon.documents import SketchNotFound
+from swcli.daemon.documents import DocumentLeaseNotFound, SketchNotFound
 from swcli.hosts import windows_lofts as native
 from swcli.loft_geometry import verify_loft_box, verify_loft_metrics
 from swcli.operation_schemas import OPERATION_CATALOG, validate_operation_request
@@ -77,7 +77,7 @@ class LoftTests(unittest.TestCase):
         replace("_unabsorbed_profile", lambda app, doc, section: section)
         replace("inspect_sketch_windows", Mock())
         replace("verify_section", Mock())
-        return SimpleNamespace(app=SimpleNamespace(RevisionNumber="33.5.0"), document=document,
+        return SimpleNamespace(app=SimpleNamespace(RevisionNumber="33.5.0", IsSame=lambda a, b: int(a is b)), document=document,
                                sections=(first, end), manager=manager, feature=feature)
 
     def test_second_stamp_check_prevents_mutation_after_activation(self):
@@ -94,7 +94,7 @@ class LoftTests(unittest.TestCase):
         host.document.ClearSelection2.side_effect = (None, RuntimeError("cleanup failed"))
         with patch.object(native, "read_definition", side_effect=RuntimeError("first native readback")):
             result, feature = native.create_loft_windows_with_handle(
-                app=host.app, document=host.document, sections=host.sections, expected_update_stamp=12)
+                app=host.app, document=host.document, sections=host.sections, expected_update_stamp=12, recheck_context=Mock())
         host.sections[0].Select2.assert_called_once_with(False, 1)
         host.sections[1].Select2.assert_called_once_with(True, 1)
         host.manager.InsertProtrusionBlend2.assert_called_once()
@@ -103,6 +103,54 @@ class LoftTests(unittest.TestCase):
         self.assertTrue(all(result["mutation"].values()))
         self.assertEqual(result["cleanup_errors"][0]["error"], "cleanup failed")
         validate_operation_result("feature.loft", dict(result, **PARAMETERS))
+
+    def test_changed_context_after_second_select_blocks_creation(self):
+        for change in ("stamp", "configuration", "active"):
+            with self.subTest(change=change):
+                host = self.host()
+                state = dict(update_stamp=12, editing=False, configuration="Default")
+                active = [host.document]
+                def select(*args):
+                    if change == "active":
+                        active[0] = object()
+                    else:
+                        state["update_stamp" if change == "stamp" else "configuration"] = 13 if change == "stamp" else "Other"
+                    return True
+                host.sections[1].Select2.side_effect = select
+                with patch.object(native, "_state", side_effect=lambda *_: (state.copy(), None, active[0])):
+                    result, _ = native.create_loft_windows_with_handle(
+                        app=host.app, document=host.document, sections=host.sections,
+                        expected_update_stamp=12, recheck_context=Mock())
+                self.assertEqual(result["error"]["type"], "DocumentUpdateConflict")
+                self.assertFalse(result["mutation"]["attempted"])
+                host.manager.InsertProtrusionBlend2.assert_not_called()
+
+    def test_daemon_rechecks_lease_and_registered_sections_after_selection(self):
+        for change in ("lease", "section", "document"):
+            with self.subTest(change=change):
+                host = self.host()
+                entry = SimpleNamespace(document=host.document, entities=None)
+                registry = Mock()
+                registry.resolve.return_value = entry
+                sections = dict(zip(PARAMETERS.values(), host.sections))
+                registry.resolve_sketch.side_effect = lambda _, key: sections[key]
+                def select(*args):
+                    if change == "lease":
+                        registry.require_lease.side_effect = DocumentLeaseNotFound("expired")
+                    elif change == "section":
+                        sections["s-offset"] = object()
+                    else:
+                        entry.document = object()
+                    return True
+                host.sections[1].Select2.side_effect = select
+                ctx = operations.OperationContext(app=host.app, operation="feature.loft", documents=registry,
+                                                  entry=entry, session_id="writer", **CONTEXT)
+                result = operations.feature_loft(ctx, PARAMETERS)
+                self.assertEqual(result["error"]["stage"], "commit-guard")
+                self.assertEqual(result["error"]["type"], "DocumentLeaseNotFound" if change == "lease"
+                                 else "DocumentUpdateConflict")
+                self.assertFalse(result["mutation"]["attempted"])
+                host.manager.InsertProtrusionBlend2.assert_not_called()
 
     def test_daemon_resolves_end_before_activation_and_honors_lease(self):
         registry = Mock()

@@ -70,7 +70,7 @@ def read_definition(app, document, feature, sections, cleanup):
         cleanup("ReleaseSelectionAccess", lambda: _com_value(data, "ReleaseSelectionAccess"))
 
 
-def create_loft_windows_with_handle(*, app, document, sections, expected_update_stamp):
+def create_loft_windows_with_handle(*, app, document, sections, expected_update_stamp, recheck_context=None):
     """Create one bounded native loft, retaining the first failure."""
     receipt = {"ok": False, "action": "feature.loft", "cleanup_errors": [],
                "mutation": dict(attempted=False, creation_returned=False, may_have_changed=False)}
@@ -115,14 +115,25 @@ def create_loft_windows_with_handle(*, app, document, sections, expected_update_
         require(ready == before and _same(app, edit, ready_edit) and _same(app, foreground, ready_foreground),
                 "document changed during preflight")
 
+        require(callable(recheck_context), "loft requires a live registry and lease check")
         stage = "select-sections"
         owns_selection = True
         for index, section in enumerate(sections):
             require(section.Select2(index == 1, 1) is True, "loft section selection failed")
+        stage = "commit-guard"
+        recheck_context()
+        require(_com_value(document, "IsOpenedReadOnly") is False and
+                _com_value(document, "IsOpenedViewOnly") is False and
+                _com_value(document, "GetConfigurationCount") == 1 and not _running_command(app)["ui_active"],
+                "loft part no longer writable or idle")
         require(selection.GetSelectedObjectCount2(-1) == selection.GetSelectedObjectCount2(1) == 2
                 and all(_is_source(app, selection.GetSelectedObject6(index, 1), section)
                         for index, section in enumerate(sections, start=1)),
                 "marked sections do not match the requested order")
+        current, current_edit, current_foreground = _state(app, document)
+        if (current != before or not _same(app, edit, current_edit)
+                or not _same(app, document, current_foreground) or not _same(app, current_foreground, document)):
+            raise _FeatureError("DocumentUpdateConflict", "loft context changed after section selection")
         stage = "InsertProtrusionBlend2"
         receipt["mutation"].update(attempted=True, may_have_changed=True)
         # No start/end constraints, guides, centerline or thin walls.
