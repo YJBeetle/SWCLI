@@ -79,6 +79,7 @@ class DiameterFixture:
         )
         self.preference = True
         self.app = SimpleNamespace(
+            ActiveDoc=self.document,
             IsSame=lambda a, b: int(a is b),
             GetUserPreferenceToggle=lambda flag: self.preference,
             SetUserPreferenceToggle=mock.Mock(side_effect=self.set_preference),
@@ -596,7 +597,8 @@ class DiameterCreationTests(DiameterFixture, unittest.TestCase):
 
         self.app.SetUserPreferenceToggle.side_effect = restore_failure
         result, _ = self.call()
-        self.assertTrue(result["ok"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], "DimensionCleanupFailed")
         self.assertEqual(
             result["warnings"][0]["code"], "dimension-preference-restore-failed"
         )
@@ -619,7 +621,8 @@ class DiameterCreationTests(DiameterFixture, unittest.TestCase):
 
         self.app.SetUserPreferenceToggle.side_effect = restore_rejected
         result, _ = self.call()
-        self.assertTrue(result["ok"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], "DimensionCleanupFailed")
         self.assertEqual(
             result["warnings"][0]["code"], "dimension-preference-restore-failed"
         )
@@ -660,6 +663,9 @@ class DiameterCreationTests(DiameterFixture, unittest.TestCase):
 class DiameterObservationTests(DiameterFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
+        self.document.GetUpdateStamp = 17
+        self.document.IsOpenedReadOnly = False
+        self.document.IsOpenedViewOnly = False
         self.feature.GetFirstDisplayDimension = lambda: SimpleNamespace(
             GetDimension2=lambda index: self.dimension
         )

@@ -34,6 +34,35 @@ class _DimensionError(Exception):
         self.code = code
 
 
+def _check_dimension_edit(app, document, manager, sketch=None):
+    """Prove the expected editing state before selection changes and edit toggles."""
+    from .windows_link_selection import _both
+
+    if not _both(app, _com_value(app, "ActiveDoc"), document):
+        raise _DimensionError("SketchUnavailable", "active document changed")
+    active = _com_value(manager, "ActiveSketch")
+    if sketch is None:
+        if active is not None:
+            raise _DimensionError("SketchEditInProgress", "another sketch edit became active")
+    elif not _both(app, active, sketch):
+        raise _DimensionError("SketchUnavailable", "cannot prove the target sketch is being edited")
+
+
+def _clear_idle_selection(app, document, manager):
+    _check_dimension_edit(app, document, manager)
+    document.ClearSelection2(True)
+
+
+def _prompt(app: Any) -> bool:
+    value = app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE)
+    if not isinstance(value, bool):
+        raise _DimensionError(
+            "DimensionObservationUnavailable",
+            "native dimension prompt is not a boolean",
+        )
+    return value
+
+
 def _positive_length(value: Any) -> bool:
     try:
         return (
@@ -433,6 +462,7 @@ def set_dimension_windows(
             ),
         )
     result["value_mm"] = value_mm
+    attempted = False
     try:
         manager = _com_value(document, "SketchManager")
         if _com_value(manager, "ActiveSketch") is not None:
@@ -440,6 +470,8 @@ def set_dimension_windows(
                 "SketchEditInProgress",
                 "finish the existing sketch edit before setting a dimension",
             )
+        configuration = _configuration(document)
+        stamp = _integer(document, "GetUpdateStamp")
         before = inspect_dimension_windows(
             app=app,
             document=document,
@@ -479,20 +511,48 @@ def set_dimension_windows(
             "measurement_before": measurement_before,
             "measurement_after": None,
         }
-        status = int(
-            dimension.SetSystemValue3(
-                value_mm / 1000, _CURRENT_CONFIGURATION, _variant("empty", None)
-            )
+        # GetBodies2 and mass properties can yield to the interactive session.
+        # Bind the original scope through the final check before each write.
+        def check_target():
+            active = _com_value(app, "ActiveDoc")
+            if (
+                active is None
+                or not _same(app, active, document)
+                or not _same(app, document, active)
+                or _com_value(manager, "ActiveSketch") is not None
+                or _boolean(document, "IsOpenedReadOnly")
+                or _boolean(document, "IsOpenedViewOnly")
+                or configuration != before["dimension"]["configuration"]
+                or _configuration(document) != configuration
+            ):
+                raise _DimensionError(
+                    "DimensionVerificationFailed", "diameter target or configuration changed"
+                )
+
+        _require_writable(
+            {"driven_state": _integer(dimension, "DrivenState"),
+             "read_only": _boolean(dimension, "ReadOnly", integer_binding=True)},
+            _equation_control(document, before["dimension"]["native_name"]),
+            _boolean(dimension, "IsDesignTableDimension"),
         )
+        empty = _variant("empty", None)
+        check_target()
+        if stamp < 0 or _integer(document, "GetUpdateStamp") != stamp:
+            raise _DimensionError(
+                "DimensionObservationUnavailable", "document changed before diameter write"
+            )
+        attempted = True
+        status = dimension.SetSystemValue3(value_mm / 1000, _CURRENT_CONFIGURATION, empty)
+        if type(status) is not int:
+            raise _DimensionError("DimensionObservationUnavailable", "invalid diameter setter status")
         result["native_status"] = status
         if status != 0:
             raise _DimensionError(
                 "DimensionSetFailed", "SOLIDWORKS rejected the driving diameter value"
             )
-        result["rebuilt"] = bool(_com_value(document, "EditRebuild3"))
-        result["needs_rebuild"] = int(
-            _com_value(_com_value(document, "Extension"), "NeedsRebuild2")
-        )
+        check_target()
+        result["rebuilt"] = _boolean(document, "EditRebuild3")
+        result["needs_rebuild"] = _integer(_com_value(document, "Extension"), "NeedsRebuild2")
         result["diagnostics"] = _diagnose_features(document, 500)
         # Re-resolve ownership after the rebuild; COM success is not evidence of
         # live, correctly driven geometry or unchanged configuration scope.
@@ -514,6 +574,7 @@ def set_dimension_windows(
             descriptor, equation_control, design_table, post_mutation=True
         )
         measurement_after = _measurement(document)
+        check_target()
         result["downstream"].update(
             applicable=measurement_before is not None or measurement_after is not None,
             measurement_after=measurement_after,
@@ -548,7 +609,7 @@ def set_dimension_windows(
         return result
     except Exception as exc:
         _failure(result, exc)
-        if result.get("native_status") == 0:
+        if attempted and result.get("native_status") in (None, 0):
             result["error"]["message"] += "; modification may have happened"
         return result
 
@@ -641,7 +702,8 @@ def create_circle_diameter_windows_with_handle(
         location = _annotation_location(
             app, sketch, (x_mm + radius_mm * 2) / 1000, (y_mm + radius_mm * 2) / 1000
         )
-        document.ClearSelection2(True)
+        preference = _prompt(app)
+        _clear_idle_selection(app, document, manager)
         selected = True
         if not sketch_feature.Select2(False, 0):
             result["error"] = {
@@ -649,11 +711,10 @@ def create_circle_diameter_windows_with_handle(
                 "message": "SOLIDWORKS could not select the exact sketch",
             }
             return result, None
+        _check_dimension_edit(app, document, manager)
         entered = True
         _com_value(document, "EditSketch")
-        active = _com_value(manager, "ActiveSketch")
-        if active is None or int(app.IsSame(active, sketch)) != 1:
-            raise RuntimeError("SOLIDWORKS did not enter the exact registered sketch")
+        _check_dimension_edit(app, document, manager, sketch)
         document.ClearSelection2(True)
         if not arc.Select4(False, _variant("dispatch", None)):
             result["error"] = {
@@ -661,15 +722,17 @@ def create_circle_diameter_windows_with_handle(
                 "message": "SOLIDWORKS could not select the circle",
             }
             return result, None
-        preference = bool(app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE))
-        preference_changed = True
-        # Native late binding can return None even after a successful setter.
-        # Verify the actual preference instead of inferring success from it.
-        app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, False)
-        if bool(app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE)):
+        if _prompt(app) is not preference:
+            raise _DimensionError("DimensionObservationUnavailable", "dimension prompt changed before edit")
+        if preference:
+            # A native setter can return None even when it applied the change.
+            preference_changed = True
+            app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, False)
+        if _prompt(app):
             raise RuntimeError(
                 "SOLIDWORKS could not suppress the dimension-value dialog"
             )
+        _check_dimension_edit(app, document, manager, sketch)
         display = document.AddDiameterDimension2(*location)
         if display is None:
             result["error"] = {
@@ -691,6 +754,7 @@ def create_circle_diameter_windows_with_handle(
             _equation_control(document, descriptor["native_name"]),
             _boolean(dimension, "IsDesignTableDimension"),
         )
+        _check_dimension_edit(app, document, manager, sketch)
         status = int(
             dimension.SetSystemValue3(
                 diameter_mm / 1000, _CURRENT_CONFIGURATION, _variant("empty", None)
@@ -703,6 +767,7 @@ def create_circle_diameter_windows_with_handle(
                 "message": "SOLIDWORKS rejected the driving diameter value",
             }
             return result, dimension
+        _check_dimension_edit(app, document, manager, sketch)
         manager.InsertSketch(True)
         if _com_value(manager, "ActiveSketch") is not None:
             raise RuntimeError("SOLIDWORKS did not exit the dimension edit")
@@ -753,6 +818,11 @@ def create_circle_diameter_windows_with_handle(
                 result.setdefault("warnings", []).append(
                     {"code": code, "message": str(exc)}
                 )
+                if result["ok"]:
+                    result["ok"] = False
+                    _failure(result, _DimensionError(
+                        "DimensionCleanupFailed", f"{exc}; modification may have happened"
+                    ))
 
         if entered and sketch is not None:
 
@@ -761,10 +831,7 @@ def create_circle_diameter_windows_with_handle(
                 result["editing"] = active is not None
                 if active is None:
                     return
-                if int(app.IsSame(active, sketch)) != 1:
-                    raise RuntimeError(
-                        "another sketch became active; refusing to close its edit"
-                    )
+                _check_dimension_edit(app, document, manager, sketch)
                 manager.InsertSketch(True)
                 result["editing"] = _com_value(manager, "ActiveSketch") is not None
                 if result["editing"]:
@@ -777,10 +844,7 @@ def create_circle_diameter_windows_with_handle(
 
             def restore_preference():
                 app.SetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE, preference)
-                if (
-                    bool(app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE))
-                    != preference
-                ):
+                if _prompt(app) is not preference:
                     raise RuntimeError(
                         "SOLIDWORKS could not restore the dimension-value preference"
                     )
@@ -790,4 +854,4 @@ def create_circle_diameter_windows_with_handle(
                 restore_preference,
             )
         if selected:
-            cleanup("selection-cleanup-failed", lambda: document.ClearSelection2(True))
+            cleanup("selection-cleanup-failed", lambda: _clear_idle_selection(app, document, manager))

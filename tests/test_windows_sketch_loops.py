@@ -323,7 +323,11 @@ class SketchLoopCreationTests(unittest.TestCase):
             result, feature = self.create()
             self.assertFalse(result["ok"])
             self.assertIsNone(feature)
-            self.assertEqual(self.doc.ClearSelection2.call_count, 2)
+            # Never clear a selection in a foreign document or active sketch.
+            foreign = self.app.ActiveDoc is not self.doc or self.manager.ActiveSketch is not None
+            self.assertEqual(self.doc.ClearSelection2.call_count, 1 if foreign else 2)
+            if foreign:
+                self.assertEqual(result["warnings"][-1]["code"], "sketch-cleanup-failed")
             self.manager.InsertSketch.assert_not_called()
         for selected in (False, True):
             self.setUp()

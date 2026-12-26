@@ -493,10 +493,26 @@ def _create_profile_sketch_windows_with_handle(
     support: Any = None,
 ) -> Tuple[Dict[str, Any], Optional[Any]]:
     """Own the fresh sketch edit lifecycle and return its exact feature handle."""
+    from .windows_dimensions import _same
+    from .windows_link_selection import _both
+
     result: Dict[str, Any] = {"ok": False, "action": action}
     feature = None
     manager = None
+    owned_sketch = None
     entered = False
+
+    def check_edit(*, owned=False):
+        # InsertSketch toggles edit mode. Never call it to probe activity.
+        if not _both(app, _com_value(app, "ActiveDoc"), document):
+            raise RuntimeError("active document changed during sketch creation")
+        active = _com_value(manager, "ActiveSketch")
+        if owned:
+            if not _both(app, active, owned_sketch):
+                raise RuntimeError("cannot prove ownership of the active sketch")
+        elif active is not None:
+            raise RuntimeError("another sketch edit became active")
+
     try:
         _mark(failure_context, "document-preflight", "GetType")
         if int(_observe(document, "GetType", failure_context)) != 1:
@@ -521,8 +537,13 @@ def _create_profile_sketch_windows_with_handle(
                 "message": f"no origin plane aligned with '{plane}' was found",
             }
             return result, None
+        # Exclude a pre-existing sketch exposed by a re-entrant selection
+        # or manager call, even if it has the requested plane and geometry.
+        previous = [f for f in _features(document, failure_context)
+                    if _observe(f, "GetTypeName2", failure_context) == "ProfileFeature"]
         if check_target is not None:
             check_target()
+        check_edit()
         if support is None:
             _mark(failure_context, "plane-select", "ClearSelection2")
             native_call("plane-select", "ClearSelection2", lambda: document.ClearSelection2(True))
@@ -546,12 +567,14 @@ def _create_profile_sketch_windows_with_handle(
                 try:
                     if support is not None:
                         support.check_selected()
+                    check_edit()
                     native_call("cleanup", "ClearSelection2", lambda: document.ClearSelection2(True))
                 except Exception as cleanup:
                     result.setdefault("warnings", []).append(
                         {"code": "sketch-cleanup-failed", "message": str(cleanup)}
                     )
                 raise
+        check_edit()
         entered = True
         _mark(failure_context, "sketch-enter", "InsertSketch")
         native_call(
@@ -561,11 +584,14 @@ def _create_profile_sketch_windows_with_handle(
         if sketch is None:
             raise RuntimeError("SOLIDWORKS did not enter a new sketch")
         _mark(failure_context, "exact-feature", "_sketch_feature")
-        feature = _sketch_feature(app, document, sketch, failure_context)
-        if feature is None:
+        candidate = _sketch_feature(app, document, sketch, failure_context)
+        if (candidate is None
+                or not _both(app, _com_value(candidate, "GetSpecificFeature2"), sketch)
+                or any(_same(app, old, candidate) or _same(app, candidate, old) for old in previous)):
             raise RuntimeError(
                 "the new sketch could not be identified by native object identity"
             )
+        feature, owned_sketch = candidate, sketch
         _mark(failure_context, "transform", "ModelToSketchTransform")
         transform = _observe(sketch, "ModelToSketchTransform", failure_context)
         transform_values = [float(v) for v in _observe(transform, "ArrayData", failure_context)]
@@ -577,6 +603,7 @@ def _create_profile_sketch_windows_with_handle(
             )
         if support is not None:
             support.verify(sketch)
+        check_edit(owned=True)
         _mark(failure_context, "create", "create_segments")
         segments = native_call("create", "create_segments", lambda: create_segments(manager))
         if not segments:
@@ -596,6 +623,7 @@ def _create_profile_sketch_windows_with_handle(
             "constraint_status": int(_observe(sketch, "GetConstrainedStatus", failure_context)),
             "dimensions_created": False,
         }
+        check_edit(owned=True)
         _mark(failure_context, "close", "InsertSketch")
         native_call(
             "sketch-close", "SketchManager.InsertSketch", lambda: manager.InsertSketch(True)
@@ -603,6 +631,7 @@ def _create_profile_sketch_windows_with_handle(
         if _observe(manager, "ActiveSketch", failure_context) is not None:
             raise RuntimeError("SOLIDWORKS did not exit sketch editing")
         entered = False
+        check_edit()
         _mark(failure_context, "close", "ClearSelection2")
         native_call(
             "sketch-close", "ClearSelection2", lambda: document.ClearSelection2(True)
@@ -646,12 +675,16 @@ def _create_profile_sketch_windows_with_handle(
             try:
                 result["editing"] = _com_value(manager, "ActiveSketch") is not None
                 if result["editing"]:
+                    check_edit(owned=True)
                     native_call(
                         "cleanup", "SketchManager.InsertSketch", lambda: manager.InsertSketch(True)
                     )
                 result["editing"] = _com_value(manager, "ActiveSketch") is not None
                 if result["editing"]:
                     raise RuntimeError("sketch editing remained active after cleanup")
+                if owned_sketch is None:
+                    raise RuntimeError("no owned sketch for selection cleanup")
+                check_edit()
                 native_call("cleanup", "ClearSelection2", lambda: document.ClearSelection2(True))
                 result["editing"] = False
             except Exception as exc:
