@@ -17,7 +17,11 @@ concentric. Reversed planes require opposing outward normals and a negligible
 gap in the assembly pose. Reversed cylinders require two instances of one
 source part, both referencing its sole cylindrical face. The transformed axes
 must point in opposite directions and have negligible radial separation.
-Both reversed cases are read-only. Unknown,
+A reversed coincidence is read-only. A reversed concentric can also be
+created as the first and sole mate with `--alignment anti-aligned`. After
+saving, pass the returned JSON to `assembly mates list --concentric-reference`
+on the original read-only assembly to check the saved identities and poses.
+It cannot serve as the guide for a distance drive. Unknown,
 suppressed, ambiguous or drifting objects fail the complete read.
 
 ```text
@@ -59,7 +63,7 @@ swcli --session SESSION assembly mates create coincident --snapshot-id SNAPSHOT 
 swcli --session SESSION document save --document DOC --if-update-stamp NEW_STAMP --lease LEASE --json
 ```
 
-Use `coincident` for two planes or `concentric` for two cylinders. Both use
+Use `coincident` for two planes or `concentric` for two cylinders. The default is
 aligned orientation, with concentric rotation unlocked. This scope supports a
 first mate or adding a concentric mate after saving one aligned coincident mate
 or one compatible axial distance mate.

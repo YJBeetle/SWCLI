@@ -1470,6 +1470,7 @@ OPERATION_CATALOG["feature.revolve"].parameters["allOf"] = [{
 OPERATION_CATALOG["document.font-scope-set"].parameters["x-swcli-font-write-profiles"] = deepcopy(NATIVE_FONT_WRITE_PROFILES)
 
 # Append new operations so generated existing SDK model names stay stable.
+from . import concentric_reference
 from .assembly_mate_contracts import (
     ANGLE_DEG, CONFIGURATIONS, CREATE, CREATE_SNAPSHOT, DELETE, DISTANCE_MM, EDIT, EDIT_MATE_ID,
     OPERATIONS as ASSEMBLY_MATE_OPERATIONS, SUPPRESS, SUPPRESSION_TARGETS, TARGETS,
@@ -1506,14 +1507,14 @@ OPERATION_CATALOG.update({
         description="Consume one preview ticket with the SAME profile (default axial-z-v1). eccentric-x-v1 is a bounded candidate awaiting native acceptance. No custom motion. Leaves the assembly modified without saving.",
     ),
     "assembly.mates.list": _operation(
-        "assembly.mates.list", {}, document_id="required", expected_update_stamp="required", lease_id="optional",
+        "assembly.mates.list", {"concentric_reference": concentric_reference.REFERENCE}, document_id="required", expected_update_stamp="required", lease_id="optional",
         description="Native Windows SOLIDWORKS 2025 SP5 only. List the complete MateGroup of an already-active "
                     "clean readonly ASM with one or two resolved top-level parts in a single configuration. "
                     "Supports aligned plane parallel mates, aligned plane coincidences, aligned unlocked "
                     "cylindrical concentrics, aligned fixed plane distances, directed fixed plane angles and "
                     "empty inventories. A sole anti-aligned plane coincidence or unlocked concentric requires "
                     "a signed geometry check. Reversed cylinders require the same unique face on two instances "
-                    "of one part.",
+                    "of one part. Pass the creation concentric_reference to verify original endpoints and poses.",
     ),
     TARGETS: _operation(
         TARGETS, {}, document_id="required", expected_update_stamp="required", lease_id="required",
@@ -1521,6 +1522,7 @@ OPERATION_CATALOG.update({
     ),
     CREATE: _operation(
         CREATE, {"snapshot_id": CREATE_SNAPSHOT, "kind": _string(enum=["coincident", "concentric", "distance", "angle", "parallel"]),
+                 "alignment": _string(enum=["aligned", "anti-aligned"]),
                  "distance_mm": DISTANCE_MM, "angle_deg": ANGLE_DEG,
                  "reference_face_index": _integer(minimum=0, maximum=63),
                  "fixed_face_index": _integer(minimum=0, maximum=63),
@@ -1531,8 +1533,10 @@ OPERATION_CATALOG.update({
             "if": {"properties": {"kind": {"const": kind}}},
             "then": {"required": fields},
             "else": {"not": {"anyOf": [{"required": [field]} for field in fields]}},
-        } for kind, fields in (("distance", ["distance_mm"]), ("angle", ["angle_deg", "reference_face_index"]))],
-        description="Create one aligned plane coincident, unlocked cylinder concentric, fixed plane distance, directed planar angle or plane parallel mate. Uses a live lease and writable target snapshot. Leaves the verified assembly dirty for explicit save.",
+        } for kind, fields in (("distance", ["distance_mm"]), ("angle", ["angle_deg", "reference_face_index"]))] + [
+            {"if": {"required": ["alignment"]}, "then": {"properties": {"kind": {"const": "concentric"}}}}
+        ],
+        description="Create one aligned plane coincident, unlocked cylinder concentric, fixed plane distance, directed planar angle or plane parallel mate. Concentric accepts alignment=anti-aligned for two instances of the same unique cylinder without prior mates. A distance mate can only be paired with an aligned concentric guide. Uses a live lease and writable target snapshot. Leaves the verified assembly dirty for explicit save.",
     ),
     EDIT: _operation(
         EDIT, {"snapshot_id": CREATE_SNAPSHOT, "mate_id": EDIT_MATE_ID,
@@ -2197,8 +2201,15 @@ def validate_operation_request(
             raise ValueError("drawing BOM requires an integer expected_update_stamp")
     if operation == EDIT:
         distance_edit.validate_parameters(parameters)
+    if operation == concentric_reference.LIST and "concentric_reference" in parameters:
+        concentric_reference.decode(parameters["concentric_reference"])
     if operation == CREATE:
         kind = parameters["kind"]
+        if "alignment" in parameters and kind != "concentric":
+            raise ValueError("alignment is supported only for concentric mates")
+        if (parameters.get("alignment") == "anti-aligned"
+                and parameters["fixed_face_index"] != parameters["floating_face_index"]):
+            raise ValueError("reversed concentric requires the same source cylinder index")
         for field, owner in (("distance_mm", "distance"), ("angle_deg", "angle"), ("reference_face_index", "angle")):
             if (kind == owner) != (field in parameters):
                 raise ValueError(f"{field} is required exactly for {owner} mates")

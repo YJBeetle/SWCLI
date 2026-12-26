@@ -8,6 +8,7 @@ from unittest import TestCase, mock
 from test_verify_mate_solve_sdk import sample
 with mock.patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "scripts/ci"), *sys.path]):
     import verify_mechanism_130 as gate
+    import verify_concentric_130 as reverse_gate
 
 
 class SliderGate(TestCase):
@@ -56,6 +57,7 @@ class SliderGate(TestCase):
             old = self.targets()["mates"]
             self.stamp += 1
             if params.get("kind") == "concentric":
+                self.assertEqual(params["alignment"], "aligned")
                 self.guided = True
             else:
                 self.gap = params["distance_mm"]
@@ -85,17 +87,33 @@ class SliderGate(TestCase):
             return dict(document=self.doc())
         self.fail(label)
 
+    def test_both_writers_use_the_default_part_template(self):
+        self.assertIs(reverse_gate.Trial, gate.Trial)
+        trial = reverse_gate.Trial(gate.Client(), mock.Mock(), self.root)
+        with mock.patch.object(trial, "call", side_effect=RuntimeError("stop after first request")) as invoke:
+            with self.assertRaisesRegex(RuntimeError, "stop after first request"):
+                trial.fixture(None)
+        invoke.assert_called_once_with("new-part", trial.doc.create, type="part")
+
     def test_roundtrip_and_copy_integrity(self):
         def rejection(**kw):
             result = dict(action="assembly.mates.edit", ok=False, error=dict(type="UnsupportedAssemblyMateScope"),
                           cleanup_errors=[], mutation=dict(attempted=False, native_succeeded=False, may_have_changed=False))
             return SimpleNamespace(raw=dict(result=result), ok=False, replayed=False, request_id=kw["request_id"])
+        def reverse(**kw):
+            self.assertEqual(kw["alignment"], "anti-aligned")
+            result = dict(action="assembly.mates.create", ok=False,
+                          error=dict(type="UnsupportedAssemblyMateScope", message="requires an empty MateGroup"),
+                          mutation=dict(attempted=False, creation_returned=False, may_have_changed=False))
+            return SimpleNamespace(raw=dict(result=result), ok=False, replayed=False, request_id=kw["request_id"])
         self.trial = gate.Trial(gate.Client(session_id="one"), mock.Mock(), self.root)
         self.trial.call = self.serve
         with mock.patch.object(self.trial, "fixture", return_value="默认"), mock.patch.object(
-                self.trial.asm.mates, "edit", side_effect=rejection) as reject:
+                self.trial.asm.mates, "edit", side_effect=rejection) as reject, mock.patch.object(
+                self.trial.asm.mates, "create", side_effect=reverse) as wrong_direction:
             gate.write(self.trial, 11)
             reject.assert_called_once()
+            wrong_direction.assert_called_once()
         self.trial = gate.Trial(gate.Client(session_id="two"), mock.Mock(), self.root)
         self.trial.call = self.serve
         gate.read(self.trial, 12)

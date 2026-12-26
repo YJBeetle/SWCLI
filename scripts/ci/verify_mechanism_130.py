@@ -38,21 +38,28 @@ def same_pose(left, right):
     require(all(left[k] == right[k] for k in ("guide_name", "guide_endpoints")), "guide changed")
 
 
-def reject(trial, doc, lease, targets, args):
-    """Reject a wrong expected value without touching the document or consuming the snapshot."""
+def reject(trial, doc, lease, targets, args, *, reversed_guide=False):
+    """Both negative controls must leave the clean assembly and snapshot intact."""
     rid = str(uuid4())
-    params = dict(args, expected_distance_mm=STOPS[0]+1, request_id=rid, document_id=doc["document_id"],
+    label = "reverse-with-distance" if reversed_guide else "wrong-distance"
+    method = trial.asm.mates.create if reversed_guide else trial.asm.mates.edit
+    action = "assembly.mates.create" if reversed_guide else "assembly.mates.edit"
+    flag = "creation_returned" if reversed_guide else "native_succeeded"
+    fault = dict(alignment="anti-aligned") if reversed_guide else dict(expected_distance_mm=STOPS[0]+1)
+    params = dict(args, **fault, request_id=rid, document_id=doc["document_id"],
                   expected_update_stamp=doc["update_stamp"], lease_id=lease)
-    trial.record(label="wrong-distance", parameters=params)
-    response = trial.asm.mates.edit(**params)
-    trial.record(label="wrong-distance", sdk=response.raw)
+    trial.record(label=label, parameters=params)
+    response = method(**params)
+    trial.record(label=label, sdk=response.raw)
     result = response.raw["result"]
     require(response.request_id == rid and not response.replayed and not response.ok and result["ok"] is False
             and result["error"]["type"] == "UnsupportedAssemblyMateScope"
-            and result["action"] == "assembly.mates.edit" and not result["cleanup_errors"]
-            and all(result["mutation"][k] is False for k in ("attempted", "native_succeeded", "may_have_changed")),
+            and result["action"] == action and not result.get("cleanup_errors")
+            and all(result["mutation"][k] is False for k in ("attempted", flag, "may_have_changed")),
             "unsafe or unrelated rejection")
-    current = trial.bound("after-refusal", trial.asm.mates.targets, doc, lease)
+    if reversed_guide:
+        require("empty MateGroup" in result["error"]["message"], "expected an empty-group refusal")
+    current = trial.bound("after-"+label, trial.asm.mates.targets, doc, lease)
     require(current == targets, "refusal changed targets")
 
 
@@ -77,6 +84,9 @@ def write(trial, pid):
                           floating_face_index=moving["face_index"])
             if not i:
                 params["distance_mm"] = gap
+            else:
+                params["alignment"] = "aligned"
+                reject(trial, doc, token, targets, params, reversed_guide=True)
         else:
             old = STOPS[i-2]
             prior = {row["kind"]: row for row in targets["mates"]}
@@ -92,6 +102,9 @@ def write(trial, pid):
                 and asm.samefile(dirty["path"]) and sha(asm) == last and sha(trial.part) == part_sha
                 and not reply.get("cleanup_errors") and all(v is True for v in reply["mutation"].values()),
                 "unexpected mutation")
+        if i == 1:
+            require(reply["mate"]["alignment"] == "aligned" and "concentric_reference" not in reply,
+                    "guide unexpectedly used a reversed concentric witness")
         if i >= 2:
             drive = reply["drive"]
             require(reply["previous_mate"] == prior["distance"] and drive["previous_guide"] == prior["concentric"]

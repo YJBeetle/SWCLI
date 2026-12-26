@@ -31,7 +31,7 @@ class MechanismTests(unittest.TestCase):
         self.doc.stamp_reader.return_value += 1
         return True
 
-    def create_guide(self, axial=True):
+    def create_guide(self, axial=True, explicit=False):
         if axial:
             self.fx.mates.f.source_faces[1].GetSurface().CylinderParams = (0, 0, 0, 1, 0, 0, .003)
         def solve(draft):
@@ -41,7 +41,10 @@ class MechanismTests(unittest.TestCase):
             guide.GetErrorCode2 = self.base.feature.GetErrorCode2
             return guide
         self.doc.CreateMate.side_effect = solve
-        result = self.fx.call(CREATE, self.fx.values("concentric", 1))
+        params = self.fx.values("concentric", 1)
+        if explicit:
+            params["alignment"] = "aligned"
+        result = self.fx.call(CREATE, params)
         if not axial:
             self.assertFalse(result["mutation"]["attempted"], result)
             self.doc.CreateMate.assert_not_called()
@@ -78,6 +81,60 @@ class MechanismTests(unittest.TestCase):
                                guide_mate_id=targets["mates"][1]["mate_id"])
         self.assertEqual(self.base.feature.ModifyDefinition.call_count, 2)
         self.assertEqual(self.doc.EditRebuild3.call_count, 2)
+        self.doc.Save3.assert_not_called()
+
+    def test_reversed_guide_rejected_without_consuming_distance_snapshot(self):
+        self.fx.mates.f.source_faces[1].GetSurface().CylinderParams = (0, 0, 0, 1, 0, 0, .003)
+        existing = self.fx.call(TARGETS, {})
+        params = dict(self.fx.values("concentric", 1), alignment="anti-aligned")
+        result = self.fx.call(CREATE, params)
+        self.assertFalse(result["ok"])
+        self.assertIn("empty MateGroup", result["error"]["message"])
+        self.assertFalse(any(result["mutation"].values()))
+        self.assertNotIn("concentric_reference", result)
+        self.doc.CreateMateData.assert_not_called()
+        self.doc.CreateMate.assert_not_called()
+        self.doc.EditRebuild3.assert_not_called()
+        self.assertEqual(self.fx.call(TARGETS, {}), existing)
+        self.create_guide(explicit=True)
+        edited = self.fx.call(EDIT, self.params)
+        self.assertTrue(edited["ok"], edited)
+        self.assertEqual(edited["drive"]["guide"]["alignment"], "aligned")
+        self.assertNotIn("concentric_reference", edited)
+        for side in ("guide", "previous_guide"):
+            bad = deepcopy(edited)
+            bad["drive"][side]["alignment"] = "anti-aligned"
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(EDIT, bad)
+        self.doc.CreateMate.assert_called_once()
+        self.base.feature.ModifyDefinition.assert_called_once()
+
+    def test_changed_guide_draft_direction_is_rejected_before_create(self):
+        from swcli.hosts import windows_assembly_mate_create as host
+        original = host._stage
+
+        def changed(*args):
+            draft = original(*args)
+            draft.MateAlignment = 1
+            return draft
+
+        self.fx.mates.f.source_faces[1].GetSurface().CylinderParams = (0, 0, 0, 1, 0, 0, .003)
+        with mock.patch.object(host, "_stage", side_effect=changed):
+            r = self.fx.call(CREATE, dict(self.fx.values("concentric", 1), alignment="aligned"))
+        self.assertIn("concentric draft changed", r["error"]["message"])
+        self.assertFalse(any(r["mutation"].values()))
+        self.doc.CreateMate.assert_not_called()
+
+    def test_native_guide_direction_changes_are_rejected_before_distance_setter(self):
+        self.create_guide()
+        self.fx.mates.features[1].GetSpecificFeature2.Alignment = 1
+        for rows in self.fx.mates.returned:
+            rows[1].Alignment = 1
+        r = self.fx.call(EDIT, self.params)
+        self.assertIn("only aligned", r["error"]["message"])
+        self.assertFalse(any(r["mutation"].values()))
+        self.base.data.setter.assert_not_called()
+        self.base.feature.ModifyDefinition.assert_not_called()
         self.doc.Save3.assert_not_called()
 
     def test_guide_must_be_normal_to_distance_faces(self):

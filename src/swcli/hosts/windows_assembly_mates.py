@@ -318,13 +318,12 @@ class Inventory:
     features: tuple
 
 
-def _verify_reversed_cylinders(app, planned, census, endpoints):
+def verify_cylinder_source(app, planned, census, indices):
     """A cylinder's parametrization has no common sign across unrelated faces."""
     fixed, moving = planned
     components = census.value["components"]
     require(same(app, fixed.source, moving.source) and fixed.facts["state"] == moving.facts["state"],
             "anti-aligned concentric requires two instances of one source part", "UnsupportedAssemblyMateScope")
-    indices = [end["face_index"] for end in endpoints]
     require(indices[0] == indices[1] and all(
         [f["index"] for f in c["faces"] if f["geometry"]["surface_kind"] == "cylinder"] == [index]
         for c, index in zip(components, indices)
@@ -336,6 +335,12 @@ def _verify_reversed_cylinders(app, planned, census, endpoints):
             "anti-aligned endpoints differ from the same native source cylinder", "MateTargetMismatch")
     require(all(c["transform"] == item.facts["pose"] for c, item in zip(components, planned)),
             "component pose changed during cylinder census", "AssemblyMateStale")
+
+
+def _verify_reversed_cylinders(app, planned, census, endpoints):
+    components = census.value["components"]
+    indices = [end["face_index"] for end in endpoints]
+    verify_cylinder_source(app, planned, census, indices)
     offset, _ = separation(components, endpoints, "cylinder")
     dot = signed_cylinder_dot(components, indices)
     require(offset <= LINEAR_TOLERANCE_MM and abs(1 + dot) <= PARALLEL_TOLERANCE,
@@ -343,7 +348,7 @@ def _verify_reversed_cylinders(app, planned, census, endpoints):
 
 
 def observe(app, document, *, document_id, expected_update_stamp, writable=False, allow_modified=False,
-            configuration_state=None):
+            configuration_state=None, reversed_postflight=False):
     require_active_assembly(app, document, stage=STAGE)
     require(read(app, "RevisionNumber") == "33.5.0", "only SOLIDWORKS 2025 SP5 is supported",
             "UnsupportedAssemblyMateScope")
@@ -408,6 +413,8 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
     by_type = {native: (kind, surface) for native, kind, surface in KINDS.values()}
     angle_roles = None
     anti_aligned_read = not writable and configuration_state is None and len(features) == 1
+    reversed_solve = (reversed_postflight and writable and allow_modified and configuration_state is None
+                      and len(features) == 1 and features[0][0] == "MateConcentric")
     anchors = [item.native for item in planned]
     faces = []
     interfaces = None
@@ -476,7 +483,8 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
             else:
                 endpoints, alignment = _endpoints(
                     app, mate, anchors, faces, surface, interfaces, check_active, check_returned_owner=False,
-                    allow_anti_aligned=anti_aligned_read and kind in ("coincident", "concentric"))
+                    allow_anti_aligned=(anti_aligned_read and kind in ("coincident", "concentric"))
+                    or (reversed_solve and kind == "concentric"))
             relation = (native_type, alignment, endpoints)
             require(expected[relation] == 0, "authoritative mates have a repeated endpoint relationship")
             expected[relation] += 1
@@ -527,7 +535,8 @@ def observe(app, document, *, document_id, expected_update_stamp, writable=False
             else:
                 endpoints, alignment = _endpoints(
                     app, mate, anchors, faces, surface, interfaces, check_active, check_returned_owner=True,
-                    allow_anti_aligned=anti_aligned_read and kind in ("coincident", "concentric"))
+                    allow_anti_aligned=(anti_aligned_read and kind in ("coincident", "concentric"))
+                    or (reversed_solve and kind == "concentric"))
             relation = (native_type, alignment, endpoints)
             actual[relation] += 1
             require(actual[relation] <= expected[relation], "component mate relationship is unexpected or repeated")
