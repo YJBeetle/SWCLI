@@ -57,6 +57,104 @@ class MechanismTests(unittest.TestCase):
                            guide_mate_id=targets["mates"][1]["mate_id"])
         self.doc.EditRebuild3.reset_mock()
 
+    def test_switch_during_guide_creation_stops_before_rebuild(self):
+        self.fx.mates.f.source_faces[1].GetSurface().CylinderParams = (0, 0, 0, 1, 0, 0, .003)
+
+        def switched(draft):
+            guide = self.fx.create_native(draft)
+            self.fx.app.ActiveDoc = self.fx.mates.part
+            return guide
+
+        self.doc.CreateMate.side_effect = switched
+        result = self.fx.call(CREATE, self.fx.values("concentric", 1))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], "AssemblyNotActive")
+        self.assertTrue(all(result["mutation"].values()))
+        self.doc.CreateMate.assert_called_once()
+        self.doc.EditRebuild3.assert_not_called()
+        self.doc.Save3.assert_not_called()
+        self.fx.app.ActivateDoc3.assert_not_called()
+        self.assertIs(self.fx.app.ActiveDoc, self.fx.mates.part)
+
+    def test_switch_during_guided_distance_modify_stops_before_rebuild(self):
+        self.create_guide()
+
+        def switched(*args):
+            self.solve(*args)
+            self.fx.app.ActiveDoc = self.fx.mates.part
+            return True
+
+        self.base.feature.ModifyDefinition.side_effect = switched
+        result = self.fx.call(EDIT, self.params)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], "AssemblyNotActive")
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertNotIn("drive", result)
+        self.base.feature.ModifyDefinition.assert_called_once()
+        self.doc.EditRebuild3.assert_not_called()
+        self.doc.Save3.assert_not_called()
+        self.fx.app.ActivateDoc3.assert_not_called()
+        self.assertIs(self.fx.app.ActiveDoc, self.fx.mates.part)
+
+    def test_guide_lease_lost_during_create_stops_before_rebuild(self):
+        self.fx.mates.f.source_faces[1].GetSurface().CylinderParams = (0, 0, 0, 1, 0, 0, .003)
+
+        def expired(draft):
+            guide = self.fx.create_native(draft)
+            self.fx.documents.release_lease(self.fx.context["lease_id"], session_id="mates")
+            return guide
+
+        self.doc.CreateMate.side_effect = expired
+        result = self.fx.call(CREATE, self.fx.values("concentric", 1))
+        self.assertFalse(result["ok"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.doc.CreateMate.assert_called_once()
+        self.doc.EditRebuild3.assert_not_called()
+        self.doc.Save3.assert_not_called()
+
+    def test_path_change_during_distance_modify_stops_before_rebuild(self):
+        def moved(*args):
+            self.solve(*args)
+            self.doc.GetPathName = "changed.SLDASM"
+            return True
+
+        self.base.feature.ModifyDefinition.side_effect = moved
+        result = self.fx.call(EDIT, self.params)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], "AssemblyMateStale")
+        self.assertTrue(all(result["mutation"].values()))
+        self.doc.EditRebuild3.assert_not_called()
+
+    def test_distance_lease_lost_during_modify_stops_before_rebuild(self):
+        def expired(*args):
+            self.solve(*args)
+            self.fx.documents.release_lease(self.fx.context["lease_id"], session_id="mates")
+            return True
+
+        self.base.feature.ModifyDefinition.side_effect = expired
+        result = self.fx.call(EDIT, self.params)
+        self.assertFalse(result["ok"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.base.feature.ModifyDefinition.assert_called_once()
+        self.doc.EditRebuild3.assert_not_called()
+
+    def test_distance_dirty_stamp_and_pending_rebuild_are_legal(self):
+        def pending(*args):
+            self.solve(*args)
+            self.doc.Extension.NeedsRebuild2 = 1
+            return True
+
+        def rebuild():
+            self.doc.Extension.NeedsRebuild2 = 0
+            return True
+
+        self.base.feature.ModifyDefinition.side_effect = pending
+        self.doc.EditRebuild3.side_effect = rebuild
+        result = self.fx.call(EDIT, self.params)
+        self.assertTrue(result["ok"], result)
+        self.assertNotEqual(result["update_stamp"], self.context["expected_update_stamp"])
+        self.doc.EditRebuild3.assert_called_once()
+
     def test_one_distance_solve_without_a_guide(self):
         result = self.fx.call(EDIT, self.params)
         self.assertTrue(result["ok"], result)

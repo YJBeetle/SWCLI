@@ -105,6 +105,7 @@ def run_write(context, values):
             args = dict(inspect_again=inspect_again, commit=commit, mutation=receipt["mutation"])
             if operation == CREATE:
                 inventory, mate = creation.create(app, document, inventory, kind=values["kind"],
+                    verify_lease=require_lease,
                     indices=(values["fixed_face_index"], values["floating_face_index"]),
                     alignment=values.get("alignment", "aligned"),
                     distance_mm=values.get("distance_mm"), angle_deg=values.get("angle_deg"),
