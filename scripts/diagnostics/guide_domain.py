@@ -220,7 +220,7 @@ def _run(context, source, copy, pid, configuration, sketch, segment_id, *, degre
             require(state(doc)[2] is False, "baseline inspection changed the copy")
             files()
         result["stage"] = "edit"
-        _write_curve(doc, data, before, result["before"]["curve"], guard, result)
+        _write_curve(doc, data, before, result["before"]["curve"], guard, result, app=app)
         result["stage"] = "rebuild"
         guard(state(doc)[1])
         require(native_call("write", "ForceRebuild3", lambda: doc.ForceRebuild3(False)) is True,

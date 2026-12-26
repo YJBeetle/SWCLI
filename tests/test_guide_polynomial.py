@@ -92,7 +92,8 @@ class Polynomial(unittest.TestCase):
             return r*math.cos(angle), y, r*math.sin(angle), 0., 0.
         return closest
 
-    def edit(self, doc, data, before, old, guard, result):
+    def edit(self, doc, data, before, old, guard, result, *, app):
+        self.assertIs(app, self.context.app)
         guard(1)
         self.assertEqual(data["xyz"], ['2.7+"bulge"*t*(1-t)*(1-t*(1-t))', '30*t', '0*t'])
         self.assertEqual(data["parameter_range"], [0., 1.])
@@ -157,8 +158,8 @@ class Polynomial(unittest.TestCase):
         self.doc.GetEquationMgr = NS(GetDisabledEquationCount=0, LinkToFile=False)
         self.curve["domain_quartiles_m"] = [[radius(t, False), .03*t, 0.] for t in (.21, .5, .77)]
 
-        def write(doc, data, before, old, guard, result):
-            self.edit(doc, dict(data, parameter_range=[0., 1.]), before, old, guard, result)
+        def write(doc, data, before, old, guard, result, *, app):
+            self.edit(doc, dict(data, parameter_range=[0., 1.]), before, old, guard, result, app=app)
             self.curve["domain_quartiles_m"] = [[radius(t, True), .03*t, 0.] for t in (.21, .5, .77)]
 
         plan = dict(configuration="A", sketch="guide", segment_id=[1, 2],

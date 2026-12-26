@@ -70,7 +70,8 @@ class GuideDomain(unittest.TestCase):
         self.stamp = 1
         self.bindings = [1, 1]
 
-        def edit(doc, data, before, old, guard, result):
+        def edit(doc, data, before, old, guard, result, *, app):
+            self.assertIs(app, self.context.app)
             guard(1)
             self.assertEqual(data["parameter_range"], [-.01, 1.])
             result.update(attempted=True, may_have_changed=True)
