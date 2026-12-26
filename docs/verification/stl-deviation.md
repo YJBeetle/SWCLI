@@ -45,3 +45,5 @@ python examples/compare_stl.py patches.stl plan.json --endpoint "$SWCLI_ENDPOINT
 在隔离的空宿主中调用 `scripts/ci/verify_stl_130.py` 的 `run("write", endpoint, base, record)`。写入端创建并保存 `block.SLDPRT`，关闭后核验摘要。调度方核对 SHA-256，向独立空宿主的工作目录传入同字节副本，再调用 `run("read", endpoint, base, record)`。两阶段的 `base` 均为绝对路径的 `Path`，`record(**kwargs)` 保留逐次请求和回执。失败时保留首错，交由外层监督清场。
 
 读取端以只读 resolved 打开，按每区 9 个正向与 6 个反向点检查。基准使用六块各留 1 mm 边界的参考面。仅将 +Z 面外移 0.125 mm，预期该区两个方向均检出偏移，其他区不变。将匹配上限收紧到 0.05 mm，预期该区全部漏配。最后在基准网格增加一个高出 1 mm 的微小三角片，固定预算和种子下双向采样均达标，但覆盖报告应明确漏掉一片。四组对照均使用同一原生模型，关闭后复核文件摘要。
+
+Windows 33.5.0 公开 SDK 在独立只读重开后通过上述四组对照。源件与副本 SHA-256 均为 `e253fc20d01ad29decd43cb6a2bba2c479ceb81918e1cf19b261e446564fdf10`。读写进程正常退出。SOLIDWORKS 提供解析面及裁剪面最近点，STL 对齐与误差汇总在调用方完成。微小面片的漏检反例仍成立。

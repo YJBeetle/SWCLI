@@ -46,7 +46,7 @@ while True:
 
 ## 验收入口
 
-`scripts/ci/verify_mesh_130.py` 的 `run(mode, endpoint, base, record)` 由外层监督调用。先在空目录、独占空宿主执行 `write`，公开 SDK 新建并保存 `mesh-prism.SLDPRT`，检查三页六个面的映射、每点坐标、两个 0.006 mm² 端面和面积。外层按返回 SHA-256 核对副本后，另一空宿主在新目录执行 `read`，只读解析并复核同项及磁盘摘要。任一失败保留首错交监督处理。定向测试包含模拟碎面、计数及状态异常和三客户端回执核对。Windows 原生结果待记录。
+`scripts/ci/verify_mesh_130.py` 的 `run(mode, endpoint, base, record)` 由外层监督调用。先在空目录、独占空宿主执行 `write`，公开 SDK 新建并保存 `mesh-prism.SLDPRT`，检查三页六个面的映射、每点坐标、两个 0.006 mm² 端面和面积。外层按返回 SHA-256 核对副本后，另一空宿主在新目录执行 `read`，只读解析并复核同项及磁盘摘要。任一失败保留首错交监督处理。定向测试包含模拟碎面、计数及状态异常和三客户端回执核对。Windows 33.5.0 公开 SDK 实测，创建与独立只读重开都得到 6 面、12 个三角片。最小面 0.006 mm²，磁盘摘要不变。首轮执行目录混有测试脚本，在创建文档前被拒。改用独立空目录后两轮均正常退出。
 
 ## 同时检查小面和显示网格
 
@@ -68,4 +68,4 @@ for source, mesh in zip(page["faces"], page["tessellation"]["faces"]):
         print(body, source["face_index"], source["face"]["area_mm2"], mesh["status"])
 ```
 
-[薄板验收脚本](../../scripts/ci/verify_edges_130.py)的 `write` 和 `read` 阶段同时请求上述两项，阈值为 2 mm²，要求七个面网格齐全、唯一小面为通孔圆柱壁，孔壁网格顶点落在半径 0.6 mm 的偏心圆柱上。独立大件模式只要求原生面和边测量。双模式已通过离线回执与游标测试，实机待验。
+[薄板验收脚本](../../scripts/ci/verify_edges_130.py)的 `write` 和 `read` 阶段同时请求上述两项，阈值为 2 mm²，要求七个面网格齐全、唯一小面为通孔圆柱壁，孔壁网格顶点落在半径 0.6 mm 的偏心圆柱上。独立大件模式只要求原生面和边测量。双模式在 Windows 33.5.0 公开 SDK 实测得到 7 面、112 个三角片和唯一小面，独立只读重开一致。

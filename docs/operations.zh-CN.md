@@ -4,7 +4,7 @@
 
 ## 先看结论
 
-安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 216 项。新增 `entity.surface-page`、`assembly.scan-preflight`、`entity.counts`、[多外环草图](verification/disjoint-loops.md)、[按区拉伸](verification/profile-extrusion.md)、[整周阵列](verification/full-circle.md)和阵列改数。按区改径和多截面放样核验扩展已有操作，未重复计数。切换版本前请向当前 daemon 查询操作及参数。
+安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 217 项。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
 
 | 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -13,17 +13,17 @@
 | dimension | 0 | 2 | 4 | 0 | 6 |
 | document | 15 | 25 | 29 | 0 | 69 |
 | drawing | 1 | 16 | 11 | 1 | 29 |
-| entity | 0 | 0 | 12 | 0 | 12 |
+| entity | 0 | 0 | 13 | 0 | 13 |
 | feature | 0 | 34 | 7 | 0 | 41 |
 | part | 0 | 1 | 0 | 0 | 1 |
 | plane | 0 | 1 | 3 | 0 | 4 |
 | sketch | 0 | 18 | 6 | 0 | 24 |
 | workspace | 7 | 0 | 1 | 0 | 8 |
-| 合计 | 25 | 102 | 88 | 1 | 216 |
+| 合计 | 25 | 102 | 89 | 1 | 217 |
 
 - 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
 - 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
-- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 216 项。204 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 217 项。205 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
 - [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
 - 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
 
@@ -186,7 +186,7 @@
 | `entity.compare-samples` | 只读 | 必必禁 | 两个已对齐单实体零件的指定面双向采样偏差 | — | 20 实例放样、同件对照与[等体积移槽](verification/mixed-contours.md#等体积移槽与逐面偏差) |
 | `entity.closest-points` | 只读 | 可可禁 | 批量最近点和 UV，可选[并列最近面](verification/mixed-contours.md#并列最近面)和法向投影，单实体可限定候选面 | — | 四孔板与 20 实例放样 |
 | `entity.counts` | 只读 | 可可禁 | 当前配置下 1 至 4 个实体、无曲面体，仅读取面数和边数，按默认上限检查数量 | — | [三份零件 SDK 实测](verification/entity-counts.md) |
-| `entity.surface-page` | 只读 | 必必禁 | 每页访问 1 至 64 个面，可按类型筛选及[批量测量页内最近点](verification/entity-counts.md#分页最近点)，可选 [`--samples-only`](verification/entity-counts.md#仅返回采样与匹配位置) 省去面描述，无编辑句柄 | — | [面分页](verification/entity-counts.md#面分页) |
+| `entity.surface-page` | 只读 | 必必禁 | 每页 1 至 64 个面，按类型筛选，可选小面、批量最近点或面对应的显示网格 | — | [分页最近点](verification/entity-counts.md#分页最近点)和[网格遗漏](verification/surface-tessellation.md) |
 | `entity.surfaces` | 只读 | 可可禁 | 当前配置按实体读取面面积及平面、圆柱面参数，无编辑句柄 | — | 双实体 18 面只读复核 |
 | `entity.inspect` | 只读 | 可可禁 | 按类型与句柄检查实体 | CLI | — |
 | `entity.list` | 只读 | 可可禁 | 单实体完整枚举面或边，每类最多 64 项，重建后重新发现 | CLI | [面数限制](verification/profile-extrusion.md#只读复核完整面数上限) |
@@ -194,6 +194,7 @@
 | `entity.reference-create` | 只读 | 可可禁 | 创建引用令牌，不修改模型几何 | — | — |
 | `entity.reference-resolve` | 只读 | 可可禁 | 从引用重新定位，歧义时拒绝 | — | — |
 | `entity.reference-snapshot` | 只读 | 可可禁 | 记录实体引用快照 | — | — |
+| `entity.edge-page` | 只读 | 必必禁 | 按页核对裁剪边长和邻面，可指定局部面或标记短边和小面 | — | [边分页](verification/edge-pages.md) |
 
 ## feature
 
@@ -219,7 +220,7 @@
 | `feature.revolve` | 限定 | 必必可 | 限定轮廓、构造轴与旋转角 | — | — |
 | `feature.revolve-cut` | 限定 | 必必必 | 已保存单圆柱、固定矩形和构造轴，切除 90° | — | SDK 创建保存 |
 | `feature.set-chamfer-width` | 限定 | 必必必 | 指定单边倒角 2→3 mm | — | — |
-| `feature.set-cut-end` | 限定 | 必必必 | 已保存的矩形板上，将单圆贯穿切除改为相对指定背面向内偏移，0 表示贴面 | — | 见[终止面](design/cut-end.md) |
+| `feature.set-cut-end` | 限定 | 必必必 | 单圆贯穿切除改为到指定背面或相对背面偏移，按预期旧值重设偏移 | — | [终止面](design/cut-end.md) |
 | `feature.set-depth` | 限定 | 可可可 | 指定双孔板 1→5 或 10 mm | CLI | — |
 | `feature.set-fillet-radius` | 限定 | 必必必 | 单边或[重开后的任意两条竖边](design/fillet-radius-edit.md#双边选边顺序开发版)圆角可改为 0.1–0.3、1.5、2.5 或 3 mm，可[重开后单次改径](design/fillet-radius-edit.md#重开后单次改径)，创建会话显式保存后可[继续改径](design/fillet-radius-edit.md#同一创建会话连续改径) | — | 三档宿主保存及 SDK 0.2 mm 独立重开核几何 |
 | `feature.set-mirror-seed-depth` | 限定 | 必必必 | 镜向种子深度 4 与 6 mm 间切换，逆向仍待补证 | — | SDK 4→6 重开几何 |

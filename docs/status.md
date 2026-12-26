@@ -8,6 +8,10 @@
 
 `f86ea70f` [六孔支架六步计划](verification/profile-extrusion.md#计划内独立只读重开)已通过 Windows SDK 双实例实测。`8a088e8d` 已在两实例上完成[局部切除、增料和逐段重开](verification/profile-extrusion.md#已有实体增料与切除)。实体面、偏置面另在独立进程重开后核对。新增组合为 SDK 实测，CLI 执行仍待实测。
 
+## 分页、偏差和终止条件 · 开发中
+
+[薄板短边与碎面](verification/edge-pages.md)、[逐面显示网格](verification/surface-tessellation.md)、[STL 四组对照](verification/stl-deviation.md)及[两个终止条件](design/cut-end.md#再次修改偏移和直接终止到面)已取得公开 SDK 的 Windows 33.5.0 实测证据。[接触区间](verification/contact-intervals.md)在 SDK 离线回放已有扫描回执，未重复启动 CAD。普通 CI #1371 的 SDK 类型错误已在 `fa488895` 修正。
+
 ## 多截面放样 · 开发版 SDK
 
 `b93b7ef6` [五至八截面双引导线](verification/parametric-diagnostics.md#五至八截面双引导线的独立重开)四件均在独立重开后拒绝错误实体、核验正确实体，52 个交点与制样一致。制样测得的切除面偏差超过默认严格几何阈值。未开放放样修复。
