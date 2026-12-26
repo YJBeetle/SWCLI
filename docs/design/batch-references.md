@@ -308,3 +308,11 @@ closes only the unchanged reader document. The writer stays open. A failed
 verification retains the previous save receipt, failing stage and any cleanup
 error. Inspect both hosts before recovery. Never repeat a save on this basis.
 This checks the measured profile invariants, not exact B-rep equivalence.
+
+For an existing solid use the same plan with `"material":"cut"` or
+`"material":"add"` in the extrusion parameters. Set `support_distance_mm`
+only with a material operation. Depth is measured from the sketch, including
+this gap. Check the signed material change in the extrusion reply. The final
+reader checks the overall area, volume and face count, the new end face and
+the axes, diameters, heights and orientation of the selected holes or islands.
+See the [two-region SDK example](../../scripts/ci/verify_profile_material.py).

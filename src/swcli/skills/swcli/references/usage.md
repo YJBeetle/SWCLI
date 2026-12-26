@@ -569,7 +569,9 @@ Estimates describe an isolated extrusion. Measure again after merging solids.
 
 Check for `sketch.loops` in daemon capabilities. Use a writable part, an
 explicit document ID, its current update stamp and a lease from the same
-session. Supply `--plane front`, `top` or `right` and `--loops` with one JSON
+session. Use `--plane front`, `top` or `right`, or pass `--plane face --support-id e-…`
+for a planar face or `--plane reference --support-id f-…` for a datum.
+Check the sketch transform before editing. Supply `--loops` with one JSON
 array of 1–16 outer loops. Each has a sketch-local `start_mm`, ordered
 `segments` and optional `holes`. Use 3–64 straight edges or the mixed
 line and arc syntax above. Close each loop exactly. Keep outer loops
@@ -598,7 +600,10 @@ at the current document ID and stamp. Match segment groups by their
 `references.contour` and verify the chosen profile's outer contour and all
 hole IDs. Use the returned `sp-` ID with `feature extrude-profile SKETCH_ID
 --profile-id PROFILE_ID --depth-mm D --document DOC --if-update-stamp N --lease LEASE`.
-The operation requires an unconsumed sketch on a standard origin plane.
+Start the first solid from an unconsumed sketch on a standard origin plane.
+For one existing solid use `--material add` or `--material cut` with the
+intended direction. A planar support is required. `--depth-mm` includes
+any gap specified with `--support-distance-mm`. Check net depth and volume.
 It includes all inner circles of that outline. Inspect again after edits
 or reopening. Check `mutation` on failure and never repeat an uncertain write.
 

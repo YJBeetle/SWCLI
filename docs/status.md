@@ -6,7 +6,7 @@
 
 从 `f4c1577c` 继续推进[建模路线](modeling-roadmap.zh-CN.md)的近期项、现有特征扩展和装配几何核验。首批将已有草图的选区拉伸、显式保存与独立重开核验串入同一份计划。保留调用者现有会话，单列内存修改、磁盘保存和重开结果。
 
-`f86ea70f` [六孔支架六步计划](verification/profile-extrusion.md#计划内独立只读重开)已通过 Windows SDK 双实例实测。CLI 执行仍待实测。下一项为已有实体的局部增料与切除。
+`f86ea70f` [六孔支架六步计划](verification/profile-extrusion.md#计划内独立只读重开)已通过 Windows SDK 双实例实测。`8a088e8d` 已在两实例上完成[局部切除、增料和逐段重开](verification/profile-extrusion.md#已有实体增料与切除)。实体面、偏置面另在独立进程重开后核对。新增组合为 SDK 实测，CLI 执行仍待实测。
 
 ## 多截面放样 · 开发版 SDK
 

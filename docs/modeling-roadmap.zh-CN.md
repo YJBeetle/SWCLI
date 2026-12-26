@@ -18,11 +18,10 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 ### 通用建模验收
 
-复用[四孔联动件](verification/flanged-hub-sdk.md)和[多外环草图](verification/disjoint-loops.md)，以[六孔支架](verification/profile-extrusion.md#跨四象限六孔支架)为基线，下一步在已有实体上选择局部轮廓切除，核对目标体、深度与未选区域。调用端只用公开接口。记录首次仍需直接调用 COM 的步骤及缺失输入，避免把单个样件的参数写进接口。
+复用[四孔联动件](verification/flanged-hub-sdk.md)和[多外环草图](verification/disjoint-loops.md)，以[六孔支架](verification/profile-extrusion.md#跨四象限六孔支架)为基线。[已有实体上的局部切除和增料](verification/profile-extrusion.md#已有实体增料与切除)已通过独立重开，后续样件继续核对目标体、深度与未选区域。调用端只用公开接口。记录首次仍需直接调用 COM 的步骤及缺失输入，避免把单个样件的参数写进接口。
 
 ## 第一批 · 基础创建的剩余工作
 
-- 将[按材料区拉伸](verification/profile-extrusion.md)从标准平面上的首个盲凸台扩展到实体平面、偏置基准面和已有实体上的材料增减。
 - 支持在已有草图中增删几何、构造线和驱动尺寸。补齐重合、穿透、相切、对称与过约束拒绝，验证编辑后非目标轮廓不变。
 - 继续核验[图页重排](design/drawing-sheet-edits.md)的真实写入和重开结果。当前只能接受顺序不变的请求。
 

@@ -205,7 +205,7 @@
 | `feature.circular-pattern` | 限定 | 必必必 | 指定种子与轴，仅 25°×3、30°×3、45°×2 | — | SDK 25°×3 重开几何 |
 | `feature.cut-extrude` | 限定 | 可可可 | 受支持草图盲切或贯穿，核对母体 | CLI | — |
 | `feature.extrude` | 限定 | 可可可 | 受支持闭合草图的凸台拉伸 | CLI、协议 | — |
-| `feature.extrude-profile` | 限定 | 必必必 | 三个标准面上按一个材料区的外环及其全部内圆创建首个盲凸台 | — | [选择和成品核验](verification/profile-extrusion.md) |
+| `feature.extrude-profile` | 限定 | 必必必 | 按材料区创建首个盲凸台，或在已有单实体上增料、切除。含偏置距离 | — | [选择和成品核验](verification/profile-extrusion.md) |
 | `feature.fillet` | 限定 | 可可可 | 单边或[长方体任意两条不同竖边](design/fillet-radius-edit.md#双边选边顺序开发版)恒定半径圆角，双边须显式指定文档、戳和租约，R2 返回七条引用 | CLI | 单边 CLI，双边另见专项记录 |
 | `feature.inspect` | 只读 | 可可禁 | 按注册 ID 检查特征 | CLI | — |
 | `feature.inspect-shell` | 只读 | 必必必 | 被动读取抽壳，开口证明不足时拒绝 | — | — |
@@ -277,7 +277,7 @@
 | `sketch.set-grid` | 限定 | 必必必 | 修改定位四孔的孔径和孔距，每轴改距后恢复组中心 | — | 宿主联动修改与独立只读重开 |
 | `sketch.set-pitch` | 限定 | 必必必 | 修改原点定位四孔草图的已有横纵孔距驱动 | — | 宿主两轴改距与独立只读重开 |
 | `sketch.link-diameter` | 限定 | 必必必 | 为整张草图或指定材料区的全部圆建立等径和直径驱动，或修改原驱动 | — | [SDK 与 CLI、MCP 跨客户端改径和重开](verification/mixed-contours.md#只联动一个外环内的圆孔) |
-| `sketch.loops` | 限定 | 必必必 | 三标准面，1 至 16 个分离外环，每环可带内圆。求解后核对各轮廓成员 | — | [SDK 保存重开，CLI 与 MCP 标准流创建](verification/disjoint-loops.md) |
+| `sketch.loops` | 限定 | 必必必 | 标准面、实体平面或基准面，1 至 16 个分离外环，每环可带内圆。求解后核对各轮廓成员 | — | [SDK 保存重开，CLI 与 MCP 标准流创建](verification/disjoint-loops.md) |
 | `sketch.list` | 只读 | 可可禁 | 枚举草图 | CLI、协议 | — |
 | `sketch.perpendicular-lines` | 限定 | 必必必 | 原生 AMD64 Windows 两线垂直约束 | — | SDK 保存重开 |
 | `sketch.perpendicular-lines-inspect` | 只读 | 必可禁 | 以端点、草图与持久引用核验垂直关系 | — | SDK 重开 |
