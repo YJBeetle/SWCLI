@@ -2,7 +2,7 @@
 
 import math
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from swcli.assembly_motion import scan
 from swcli.cylinder_gap import check_gap
@@ -39,6 +39,41 @@ class CylinderContactTests(unittest.TestCase):
                                         min_gap_index=0, gaps=[crossing])
         with self.assertRaisesRegex(OperationResultInvalid, "common supporting plane"):
             client.run_scan()
+
+    def test_native_hit_without_faces_or_bodies_does_not_establish_contact(self):
+        # Recorded side tangency: the kernel reported a hit but supplied no
+        # intersection bodies. Do not infer zero overlap or fall back to a gap.
+        f, client = host.MotionHostTests(), api.ScanApiTests()
+        for fixture in (f, client):
+            self.addCleanup(fixture.doCleanups)
+            fixture.setUp()
+        client.params.update(angles_deg=[180], rotation_axis=[1, 0, 0], pivot_mm=[0, 4, 15],
+                             transition_divisions=1, measure_gap=True)
+        kernel = Mock()
+        kernel.CheckInterferenceBetweenTwoBodies.return_value = True
+        outputs = [Mock(value=()) for _ in range(3)]
+        gaps = {}
+
+        def measure(app, document, part, angles, **options):
+            angle, = angles
+            return motion._sample(app, kernel, f.census, motion.volume._mass(f.source, False),
+                                  f.pair, angle, rotation_axis=options["rotation_axis"],
+                                  pivot_mm=options["pivot_mm"], gaps=gaps)
+
+        client.host.side_effect = measure
+        with patch.object(motion.volume, "_transform", side_effect=lambda app, params: params), \
+             patch.object(motion.volume, "_outputs", return_value=outputs), \
+             patch.object(motion, "_gap") as gap:
+            refusal = client.run_scan()
+        kernel.CheckInterferenceBetweenTwoBodies.assert_called_once()
+        gap.assert_not_called()
+        self.assertEqual(gaps, {})
+        self.assertIs(refusal["ok"], False)
+        self.assertEqual(refusal["error"]["message"],
+                         "inconsistent interference response: hit=True, faces=(0, 0), bodies=0 "
+                         "(travel_deg=180, driver_deg=180.0)")
+        self.assertFalse({"samples", "gaps", "first_hit_index", "peak_index", "hit_runs",
+                          "min_gap_index"} & refusal.keys())
 
     def test_coincident_bodies_and_missing_witnesses_rejected(self):
         for point in ([4., 0., 0.], [0., 0., 5.], [4., 0., 5.]):
