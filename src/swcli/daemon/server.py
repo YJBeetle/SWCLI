@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, Optional
 
 from ..weldment_contract import WELDMENT_OPERATION
 from ..document_tables import TABLE_WRITE_OPERATIONS
-from .. import assembly_pose, experiments
+from .. import assembly_pose, experiments, parametric_edits
 from .assembly_pose_operations import pose_host
 from .drawing_dimension_operations import dimension_host
 from . import pose_generation, view_generation
@@ -784,6 +784,22 @@ def _host_documents_empty(app: Any) -> bool:
     return documents is None or (type(documents) in (tuple, list) and not documents)
 
 
+_TRIAL_OPERATIONS = (*experiments.OPERATIONS, parametric_edits.PREVIEW, parametric_edits.APPLY)
+
+
+def _worker_reply(response, *, command_failed: bool, trial_failed: bool):
+    """Retirement must travel with the reply, ahead of the separate status event."""
+    if not (command_failed or trial_failed):
+        return response
+    if response["success"]:
+        # Some adapters have a separate restore flag and no primary error.
+        response = dict(response, success=False, error={
+            "code": "WorkerRetired",
+            "message": "The original host state could not be confirmed. Inspect SOLIDWORKS.",
+        })
+    return dict(response, _worker_retirement="experiment" if trial_failed else "command")
+
+
 def _worker_main(
     request_queue: Any,
     response_queue: Any,
@@ -1062,8 +1078,12 @@ def _worker_main(
                     response["result"] = preserve_save_finalization_failure(
                         str(request["operation"]), result, exc,
                         session_id=str(request.get("session_id") or DEFAULT_SESSION_ID))
+            response = _worker_reply(
+                response, command_failed=command_state_failed,
+                trial_failed=documents.experiment_restore_failed is True,
+            )
             response_queue.put(response)
-            if command_state_failed or documents.experiment_restore_failed is True:
+            if "_worker_retirement" in response:
                 lifecycle_queue.put(
                     {"event": "host-disconnected", "error": response["error"]}
                 )
@@ -1260,8 +1280,10 @@ class WorkerManager:
 
     def _refresh_worker_state_locked(self) -> None:
         self._settle_shutdown_locked()
-        if (self._recovery_required or {}).get("code") == "OwnedHostRecoveryRequired":
-            # A late disconnect cannot prove the retained CAD process exited.
+        if (self._recovery_required or {}).get("code") in {
+            "OwnedHostRecoveryRequired", "ExperimentHostUncertain", "WorkerRetired", "WorkerResponseMismatch",
+        }:
+            # A late disconnect proves neither cleanup nor the retained CAD's exit.
             if self._process is not None and not self._process.is_alive():
                 self._process.join(timeout=0.0)
                 self._process = None
@@ -1342,7 +1364,10 @@ class WorkerManager:
                 or type(late.get("success")) is not bool
                 or not isinstance(late.get("error", {}), dict)
                 or not isinstance(late.get("result", {}), dict)
-                or late.get("error", {}).get("code") in {"HostDisconnected", "NativeCommandRestoreFailed"}
+                or "_worker_retirement" in late
+                or late.get("error", {}).get("code") in {
+                    "HostDisconnected", "NativeCommandRestoreFailed", "ExperimentCleanupFailed", "PreviewCleanupFailed",
+                }
                 or late.get("result", {}).get("cleanup_errors")):
             self._recovery_required = {
                 "code": "ExperimentHostUncertain",
@@ -1400,6 +1425,27 @@ class WorkerManager:
         if (getattr(self, "_recovery_required", None) or {}).get("code") != "OwnedHostRecoveryRequired":
             self.host = {}
 
+    def _retire_after_reply(self, request: Dict[str, Any], response: Dict[str, Any]) -> bool:
+        marker = response.pop("_worker_retirement", None)
+        is_trial = request["operation"] in _TRIAL_OPERATIONS
+        # Preserve a first business error even if cleanup was a separate error.
+        result = response.get("result")
+        cleanup_failed = is_trial and (
+            (response.get("error") or {}).get("code") in {"ExperimentCleanupFailed", "PreviewCleanupFailed"}
+            or (isinstance(result, dict) and bool(result.get("cleanup_errors")))
+        )
+        if marker is None and not cleanup_failed:
+            return False
+        self._recovery_required = {
+            "code": "ExperimentHostUncertain" if is_trial or marker == "experiment" else "WorkerRetired",
+            "message": "Could not verify host restoration. Inspect SOLIDWORKS before restarting. Do not retry.",
+        }
+        # The worker is leaving its STA. Let it uninitialize normally if
+        # possible, but never force the original CAD host down on this path.
+        self._process.join(timeout=5.0)
+        self._terminate_worker(preserve_owned_host=True)
+        return True
+
     def call(self, request: Dict[str, Any]) -> Dict[str, Any]:
         generation = getattr(self, "_generation", 0)
         with self._lock:
@@ -1439,7 +1485,7 @@ class WorkerManager:
             assert self._request_queue is not None
             assert self._response_queue is not None
             protect_source = inspecting or (
-                request.get("operation") in experiments.OPERATIONS and self.host.get("owned_by_daemon") is True
+                request.get("operation") in _TRIAL_OPERATIONS and self.host.get("owned_by_daemon") is True
             )
             self._request_queue.put(request)
             timeout_seconds = request["timeout_ms"] / 1000.0
@@ -1491,6 +1537,9 @@ class WorkerManager:
                 return response
             if not self._correlated(response, request["request_id"]):
                 response = self._uncorrelated_reply(request["request_id"])
+                self._remember_response(request, response)
+                return response
+            if self._retire_after_reply(request, response):
                 self._remember_response(request, response)
                 return response
             if inspecting:
@@ -1733,7 +1782,12 @@ class WorkerManager:
     def close(self) -> None:
         with self._lock:
             self._stopping = True
-            self._terminate_worker()
+            self._terminate_worker(preserve_owned_host=(
+                getattr(self, "_pending_shutdown_id", None) is not None
+                or (getattr(self, "_recovery_required", None) or {}).get("code") in {
+                    "ExperimentHostUncertain", "WorkerRetired", "WorkerResponseMismatch", "OwnedHostRecoveryRequired",
+                }
+            ))
 
 
 class SwclidServer(socketserver.ThreadingTCPServer):

@@ -78,3 +78,66 @@ class SupervisorReplyTests(unittest.TestCase):
         self.m._response_queue.put(server._success_response("one", {"stopping": True}))
         self.assertEqual(self.m.call(trial.request("one"))["error"]["code"], "WorkerResponseMismatch")
         self.case.kill.assert_not_called()
+
+    def test_restore_failure_fences_queue_before_lifecycle_event(self):
+        req = trial.request("trial", trial.experiments.PREVIEW)
+        failed = server._error_response("trial", "NativeModelFailure", "first error")
+        failed["result"] = {"ok": False, "mutation": {"may_have_changed": True}}
+        self.m._response_queue.put(server._worker_reply(
+            failed, command_failed=False, trial_failed=True,
+        ))
+        self.assertEqual(self.m.call(req), failed)
+        self.assertEqual(self.m.call(req), dict(failed, replayed=True))
+        second = self.m.call(trial.request("next"))
+        self.assertEqual(second["error"]["code"], "ExperimentHostUncertain")
+        self.m._lifecycle_queue.put({"event": "host-disconnected", "error": failed["error"]})
+        self.assertEqual(self.m.health()["recovery_error"]["code"], "ExperimentHostUncertain")
+        self.m._request_queue.put.assert_called_once_with(req)
+        self.m.close()
+        self.case.kill.assert_not_called()
+
+    def test_legacy_cleanup_failure_on_attached_process_never_ends_cad(self):
+        self.m.host["owned_by_daemon"] = False
+        req = dict(trial.request("preview"), operation="document.preview-variables")
+        failed = server._error_response("preview", "PreviewCleanupFailed", "first")
+        failed["result"] = {"cleanup_errors": ["close failed"]}
+        self.m._response_queue.put(failed)
+        self.assertEqual(self.m.call(req), failed)
+        self.assertFalse(self.m.call(trial.request("next"))["success"])
+        self.m._request_queue.put.assert_called_once_with(req)
+        self.case.kill.assert_not_called()
+
+    def test_unmarked_experiment_cleanup_failure_cannot_dispatch_again(self):
+        req = trial.request("trial", trial.experiments.PREVIEW)
+        failed = server._error_response("trial", "ExperimentCleanupFailed", "uncertain")
+        failed["result"] = {"cleanup_errors": ["unknown snapshot"]}
+        self.m._response_queue.put(failed)
+        self.assertEqual(self.m.call(req), failed)
+        self.assertFalse(self.m.call(trial.request("next"))["success"])
+        self.m._request_queue.put.assert_called_once_with(req)
+        self.case.kill.assert_not_called()
+
+    def test_late_retirement_is_not_permission_to_inspect(self):
+        req = trial.request("trial", trial.experiments.PREVIEW)
+        self.assertEqual(self.m.call(req)["error"]["code"], "WorkerTimeout")
+        self.m._response_queue.put(server._worker_reply(
+            server._error_response("trial", "BusinessError", "first"),
+            command_failed=False, trial_failed=True,
+        ))
+        self.assertEqual(self.m.call(trial.request("next"))["error"]["code"], "ExperimentHostUncertain")
+        self.m._request_queue.put.assert_called_once_with(req)
+        self.case.kill.assert_not_called()
+
+    def test_restore_flag_overrules_success_and_never_leaks_internal_control(self):
+        response = server._worker_reply(
+            trial.inventory("test"), command_failed=True, trial_failed=False,
+        )
+        self.m._response_queue.put(response)
+        failed = self.m.call(trial.request("test"))
+        self.assertFalse(failed["success"])
+        self.assertEqual(failed["result"], trial.inventory("test")["result"])
+        self.assertNotIn("_worker_retirement", failed)
+        self.assertNotIn("_worker_retirement", str(self.m._request_cache))
+        self.assertFalse(self.m.call(trial.request("next"))["success"])
+        self.m._request_queue.put.assert_called_once()
+        self.case.kill.assert_not_called()
