@@ -69,6 +69,7 @@ def verify_single(seed, reply, reader):
             and proof["cut_face_count"] == 4 and proof["needs_rebuild_before"] == 0
             and reply["diagnostics_before"]["healthy"] and reply["diagnostics"]["healthy"]
             and reply["needs_rebuild"] == 0 and proof["released"]
+            and proof.get("sole_reference_phases", []) == ([] if reader else ["initial", "rebuilt", "released"])
             and proof["intent"] == ("check" if reader else "repair-auto")
             and proof["committed"] is not reader and proof["setter_attempted"] is not reader,
             "incomplete scope-only repair")

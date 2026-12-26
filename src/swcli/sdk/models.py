@@ -2845,6 +2845,7 @@ class DocumentEditLoftResultLoftEdit(_DocumentEditLoftResultLoftEditRequired, to
     stamp_after: int
     cut_face_count: int
     target_identity: List[DocumentEditLoftResultLoftEditTargetIdentityItem]
+    sole_reference_phases: List[Literal['initial', 'rebuilt', 'released']]
     intersections_before_mm: List[List[List[float]]]
     intersections_after_mm: List[List[List[float]]]
     target_volume_before_mm3: float

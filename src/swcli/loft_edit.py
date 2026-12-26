@@ -84,6 +84,8 @@ def evidence_schema(obj, boolean, integer, number):
     return obj(dict(required, selection_history=history, before=observation, after=observation, target_body_index=integer,
                     solid_count=integer, released=boolean, stamp_after=integer, cut_face_count=integer,
                     target_identity=_identity_schema(),
+                    sole_reference_phases=dict(type="array", minItems=1, maxItems=3,
+                        items=dict(type="string", enum=["initial", "rebuilt", "released"])),
                     intersections_before_mm=hits, intersections_after_mm=hits,
                     target_volume_before_mm3=number, target_volume_after_mm3=number,
                     needs_rebuild_before=integer, controls_verified=boolean), tuple(required))
@@ -96,6 +98,12 @@ def check_result(result):
             or (result["attempted"] != result["may_have_changed"])
             or (evidence["setter_attempted"] and not result["attempted"])):
         raise ValueError("inconsistent loft mutation flags")
+    auto = evidence["intent"] == "repair-auto"
+    phases = evidence.get("sole_reference_phases", [])
+    required = ["initial", "rebuilt", "released"]
+    if (phases and (not auto or phases != required[:len(phases)] or evidence.get("solid_count") != 1)
+            or auto and result["ok"] and phases != required):
+        raise ValueError("invalid sole body reference proof")
     if not result["ok"]:
         return
     write = evidence["intent"] != "check"
@@ -107,7 +115,7 @@ def check_result(result):
         order, direct = step["order"], step["direct"]
         if (step["phase"] != phase or sorted(order) != list(range(n)) or len(direct) != n
                 or any(type(i) is not int for i in direct + order)
-                or any(i != j and not (i == -1 and n > 1) for i, j in zip(direct, order))
+                or any(i != j and not (i == -1 and (n > 1 or auto)) for i, j in zip(direct, order))
                 or step["cut_faces"] != evidence["cut_face_count"]
                 or any(len(step[k]) != n-1 or step[k] != identity[0][k]
                        for k in ("control_faces", "control_edges"))):
@@ -128,6 +136,8 @@ def check_result(result):
                 or not post["count"] and "deselected" in post):
             raise ValueError("incomplete post-commit selection evidence")
     first, last = evidence["before"], evidence["after"]
+    if auto and (first["scope"] == "automatic" or last["scope"] != "automatic"):
+        raise ValueError("automatic scope transition not verified")
     expected = ["AccessSelections"]
     if write:
         expected.extend(["ModifyDefinition", "ForceRebuild3", "AccessSelections"])
