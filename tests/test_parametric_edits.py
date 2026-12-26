@@ -486,6 +486,28 @@ class ParametricEdits(unittest.TestCase):
         derived = edits._derived_values(rows, [other, CHANGE])
         self.assertEqual({k: v for k, (_, v) in derived.items()}, {"差": 2, "比例": 11})
 
+    def test_integer_and_float_requests_check_the_same_binary64_prefix(self):
+        product = "*".join(['"A"'] * 6)
+        rows = [dict(expression=f'"{key}"={v}', value=float(v), configuration_option=2, global_variable=True)
+                for key, v in zip("ABC", (2, 2, 0))]
+        rows.append(dict(expression=f'"D"=1/({product}+"B"-{product}+"C")', value=.5,
+                         configuration_option=2, global_variable=True))
+        for number in (int, float):
+            with self.subTest(number=number):
+                changes = [dict(name=key, expected=rows["ABC".index(key)]["expression"], value=number(v))
+                           for key, v in (("B", 1), ("A", 512), ("C", 8))]
+                data = validate_operation_request(VARIABLES, dict(VARS, changes=changes), **CTX)
+                manager = SimpleNamespace(GetDisabledEquationCount=0, LinkToFile=False, _oleobj_=Mock())
+                result = dict(attempted=False, completed=[])
+                # 512**6 + 1 rounds to 512**6 before subtraction, while C is still zero.
+                with self.assertRaisesRegex(ValueError, "invalid derived operand"):
+                    edits._set_variables(SimpleNamespace(GetEquationMgr=manager), data["changes"],
+                                         dict(equations=rows, features=[], update_stamp=8), Mock(), result)
+                manager._oleobj_.InvokeTypes.assert_not_called()
+                self.assertFalse(result["attempted"])
+                b, a, c = data["changes"]
+                self.assertEqual(edits._derived_values(rows, [b, c, a])["D"][1], 1 / 8)
+
     def test_compound_arithmetic_preserves_precedence_and_operand_order(self):
         def row(expression, value):
             return dict(global_variable=True, expression=expression, value=value, configuration_option=2)

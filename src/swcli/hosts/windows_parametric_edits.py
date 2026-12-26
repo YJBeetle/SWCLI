@@ -183,7 +183,9 @@ def _derived_values(rows, changes):
             require(count == 2, "expected one coefficient change")
             rewritten[change["name"].casefold()] = contract.coefficient_expression(change)
             continue
-        values[change["name"].casefold()] = [old] * i + [change["value"]] * (count - i)
+        # JSON integers must round at each arithmetic operation just like
+        # VT_R8 equation values, including prefixes before the final write.
+        values[change["name"].casefold()] = [float(old)] * i + [float(change["value"])] * (count - i)
     definitions, children, formulas = {}, {}, {}
     for row in rows:
         if not row["global_variable"]:
@@ -226,7 +228,7 @@ def _derived_values(rows, changes):
                 literal = contract.LITERAL.fullmatch(row["expression"])
                 require(literal and math.isfinite(row["value"]) and float(literal[2]) == row["value"],
                         "unsupported secondary variable")
-                values[key] = [row["value"]] * count
+                values[key] = [float(row["value"])] * count
                 derived[literal[1]] = (row, row["value"])
             continue
         name, _, program = formulas[key]
