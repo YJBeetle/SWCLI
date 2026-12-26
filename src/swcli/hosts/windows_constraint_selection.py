@@ -88,16 +88,52 @@ def _verify_point(app, ext, profile, key, original, selected, refs):
         require(_identity(app, owner, current) == int(other == segment),
                 "bound point parent did not resolve uniquely")
     census = _point_census(profile, live)
-    _unique_point(app, profile, census, key, original, "original")
-    require(profile.check_point(selected) == key, "selected point key changed")
-    for stage, obj in (("bound", None), ("input", original), ("selection", selected)):
+    target = (segment, role)
+    require(profile.check_point(original) == profile.check_point(selected) == key,
+            "original or selected point key changed")
+    # AddRelation can yield a new point wrapper even through the current
+    # segment getter. Do not treat the wrapper or the local ID as identity.
+    # A 0/0 proxy is eligible only for the target. Any foreign raw match,
+    # unsupported or asymmetric comparison is already a contradiction.
+    for current_role, obj in census.items():
+        for label, candidate in (("original", original), ("selection", selected)):
+            same = _identity(app, candidate, obj)
+            require(current_role == target or same == 0,
+                    f"{label} point identity mismatch: aliases {current_role}")
+
+    def resolve(label, obj, expected):
         try:
             ref = saved if obj is None else _point_ref(ext, obj)
-            point = resolve_verified_reference(ext, ref)
-            require(_identity(app, point, original) == 1, "resolved point differs from original")
-            _unique_point(app, profile, census, key, point, stage)
+            resolved = resolve_verified_reference(ext, ref)
+            require(profile.check_point(resolved) == expected, "resolved point key changed")
+            return resolved
         except Exception as exc:
-            raise ValueError(f"{stage} point at {segment}/{role}: {exc}") from exc
+            raise ValueError(f"{label} point at {segment}/{role}: {exc}") from exc
+
+    # Every source is resolved separately. In particular the post-edit input
+    # must be captured again, never inferred from the pre-edit bytes.
+    sources = {label: resolve(label, obj, key) for label, obj in
+               (("bound", None), ("input", original), ("selection", selected))}
+    canonical = {r: resolve(f"live {r}", obj, profile.membership[r]) for r, obj in census.items()}
+    sources["live"] = canonical[target]
+    identities = {label: tuple(_identity(app, point, other) for other in
+                               (original, selected, census[target], canonical[target]))
+                  for label, point in sources.items()}
+    require(all(values[0] == values[3] == 1 for values in identities.values()),
+            "resolved point differs from original or current canonical point; "
+            f"IsSame(original,selected,live,canonical)={identities!r}")
+    for label, obj in (("original", original), *sources.items()):
+        _unique_point(app, profile, canonical, key, obj, label)
+        for other, candidate in sources.items():
+            require(_identity(app, obj, candidate) == 1,
+                    f"{label} and {other} do not agree on canonical point identity")
+        for current_role, raw in census.items():
+            if current_role != target:
+                require(_identity(app, obj, raw) == 0, f"{label} resolved point aliases {current_role}")
+    for other, obj in canonical.items():
+        if other != target:
+            require(_identity(app, selected, obj) == 0 and _identity(app, census[target], obj) == 0,
+                    f"target wrapper aliases resolved point at {other}")
 
 
 def verify_selected(app, doc, profile, identity, selected, original, refs):

@@ -93,10 +93,58 @@ class Selection(unittest.TestCase):
         self.assertEqual(result["selection_types"], [11, 10])
         self.assertEqual(result["deselect_status"], [1, 1])
 
+    def rebound_center(self):
+        self.choose_points(self.center)
+        self.circle.GetCenterPoint2 = copy(self.center)
+        getter = self.doc.Extension.GetPersistReference3
+        sources = {id(self.center): b"input", id(self.circle.GetCenterPoint2): b"live",
+                   id(self.chosen[0]): b"selected"}
+        self.native.update({ref: self.center for ref in sources.values()})
+        captured = []
+
+        def capture(obj):
+            ref = sources.get(id(obj), getter(obj))
+            captured.append(ref)
+            return ref
+
+        self.doc.Extension.GetPersistReference3 = capture
+        return captured
+
+    def test_original_selected_and_current_wrappers_are_distinct(self):
+        captured = self.rebound_center()
+        self.assertEqual(self.release()["deselect_status"], [1, 1])
+        for ref in (b"input", b"live", b"selected", bytes([101]), bytes([102])):
+            self.assertIn(ref, captured)
+
+    def test_changed_or_reassigned_target_reference(self):
+        self.rebound_center()
+        for ref in (b"input", b"live", b"selected", bytes([103])):
+            with self.subTest(ref=ref), patch.dict(self.native, {ref: copy(self.center)}):
+                self.reject("resolved point differs")
+            with self.subTest(other=ref), patch.dict(self.native, {ref: self.line.GetEndPoint2}):
+                self.reject("resolved point key changed")
+
+    def test_consistent_references_may_not_replace_original(self):
+        self.rebound_center()
+        impostor = copy(self.center)
+        for ref in (b"input", b"live", b"selected", bytes([103])):
+            self.native[ref] = impostor
+        self.reject("resolved point differs from original")
+
+    def test_aliased_foreign_endpoint_and_unsupported_same(self):
+        self.rebound_center()
+        with patch.dict(self.native, {bytes([102]): self.center}):
+            self.reject("resolved point key changed")
+        live = self.circle.GetCenterPoint2
+        for status in (2, True):
+            self.app.IsSame = lambda a, b: status if a is live and b is self.center else int(a is b)
+            self.reject("asymmetric IsSame")
+
     def test_endpoint_binding(self):
         point = self.line.GetStartPoint2
         self.original[0, 2, point.GetID] = point
         self.refs = bind_inputs(self.app, self.doc, self.profile, self.original)
+        self.line.GetStartPoint2 = copy(point)
         self.choose_points(point)
         self.assertEqual(self.release()["deselect_status"], [1, 1])
 
@@ -113,6 +161,8 @@ class Selection(unittest.TestCase):
         self.original[0, 2, other.GetID] = other
         self.refs = bind_inputs(self.app, self.doc, self.profile, self.original)
         self.choose_points(other, self.center)
+        circle.GetCenterPoint2 = copy(other)
+        self.circle.GetCenterPoint2 = copy(self.center)
         result = self.release()
         self.assertEqual(result["selection_types"], [11, 11, 10])
         self.assertEqual(result["deselect_status"], [1, 1, 1])
