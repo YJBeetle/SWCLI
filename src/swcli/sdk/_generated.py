@@ -1749,6 +1749,18 @@ class FeatureOperations:
         return cast("Response[models.FeatureFullCirclePatternResult]", self._client._execute('feature.full-circle-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def lifecycle(self, *, feature_id: str, change: Literal['suppress', 'unsuppress', 'delete'], expected_name: str, expected_type: Literal['Boss', 'Extrusion', 'BaseBody', 'Cut', 'Revolution', 'Chamfer', 'Fillet', 'CirPattern'], confirm_delete: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureLifecycleResult]:
+        """feature.lifecycle; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['feature_id'] = feature_id
+        parameters['change'] = change
+        parameters['expected_name'] = expected_name
+        parameters['expected_type'] = expected_type
+        if confirm_delete is not UNSET:
+            parameters['confirm_delete'] = confirm_delete
+        return cast("Response[models.FeatureLifecycleResult]", self._client._execute('feature.lifecycle', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def set_circle_count(self, *, feature_id: str, expected_instances: int, total_instances: int, reopen_sha256: Union[str, Unset] = UNSET, principal_axis: Union[Literal['x', 'y'], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetCircleCountResult]:
         """feature.set-circle-count; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

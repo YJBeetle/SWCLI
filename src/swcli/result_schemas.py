@@ -11,6 +11,7 @@ import json
 import math
 from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
+from . import feature_lifecycle as lifecycle
 from . import radial_pattern, circle_count, full_circle, circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
@@ -2527,6 +2528,18 @@ _FULL_FIELDS = {
                                for fields in (full_circle.PROOF, full_circle.UV_PROOF)]},
 }
 _RESULT_FIELDS[full_circle.OP] = (dict(_FULL_FIELDS, principal_axis=full_circle.AXIS), tuple(_FULL_FIELDS))
+_LIFECYCLE_FIELDS = {
+    **lifecycle.PARAMS,
+    "mutation": _object({k: BOOL for k in lifecycle.FLAGS}, lifecycle.FLAGS),
+    "cleanup_errors": _PATTERN_FIELDS["cleanup_errors"],
+    "before_state": {"enum": ["active", "suppressed"]},
+    "after_state": {"enum": ["active", "suppressed", "deleted"]},
+    "dependent_names": {"type": "array", "items": STRING},
+    "parent_names": {"type": "array", "items": STRING},
+}
+_RESULT_FIELDS[lifecycle.OP] = (dict(_LIFECYCLE_FIELDS, confirm_delete=lifecycle.CONFIRM),
+                                tuple(_LIFECYCLE_FIELDS))
+
 _COUNT_FIELDS = {
     **{k: v for k, v in _FULL_FIELDS.items() if k not in ("entity_id", "feature")},
     "expected_instances": full_circle.COUNT,
@@ -3043,6 +3056,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
              "then": {"properties": {"verification": {"properties": {"pitch_mm": {"const": pitch}}}}}}
             for pitch in linear_pattern.PITCHES_MM
         ]
+    if name == lifecycle.OP:
+        schema["required"].extend((*lifecycle.PARAMS, "mutation", "cleanup_errors"))
     if name == circle_count.OP:
         schema["required"].extend(("feature_id", "expected_instances", "total_instances", "mutation", "cleanup_errors"))
         schema["then"]["properties"] = {
@@ -5097,6 +5112,11 @@ def validate_operation_result(name: str, result: Any) -> None:
                 or not isclose(result["before_volume_mm3"], 18000 - 16 * pi, rel_tol=0, abs_tol=1e-5)
                 or not isclose(result["after_volume_mm3"], 18000 - 48 * pi, rel_tol=0, abs_tol=1e-5)):
             raise OperationResultInvalid("feature.linear-pattern: inconsistent seed, centers or volume")
+    if name == lifecycle.OP:
+        try:
+            lifecycle.validate_result(result)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name == circle_count.OP:
         try:
             circle_count.validate_result(result)

@@ -208,6 +208,8 @@ class DocumentRegistry:
         # Keep retired tokens until worker replacement. A closed/deleted
         # feature's short handle must not become valid for a later object.
         self._issued_feature_ids: set[str] = set()
+        self._issued_sketch_ids: set[str] = set()
+        self._issued_dimension_ids: set[str] = set()
         self._issued_entity_ids: set[str] = set()
         self._issued_assembly_target_ids: set[str] = set()
 
@@ -500,7 +502,7 @@ class DocumentRegistry:
             token = "s-" + "".join(
                 secrets.choice(_HANDLE_ALPHABET) for _ in range(_HANDLE_LENGTH)
             )
-            if not any(token in item.sketches for item in self._entries.values()):
+            if token not in self._issued_sketch_ids:
                 if expired_id is not None:
                     entry.circle_positions.pop(expired_id, None)
                     if entry.line_length_binding and entry.line_length_binding.sketch_id == expired_id:
@@ -509,6 +511,7 @@ class DocumentRegistry:
                     del entry.sketch_ids_by_native_id[native_id]
                     for dimension_id in entry.dimensions_by_sketch.pop(expired_id, {}):
                         del entry.dimensions[dimension_id]
+                self._issued_sketch_ids.add(token)
                 entry.sketches[token] = feature
                 entry.sketch_ids_by_native_id[native_id] = token
                 return token
@@ -580,7 +583,7 @@ class DocumentRegistry:
                 token = "m-" + "".join(
                     secrets.choice(_HANDLE_ALPHABET) for _ in range(_HANDLE_LENGTH)
                 )
-                if not any(token in item.dimensions for item in self._entries.values()):
+                if token not in self._issued_dimension_ids:
                     break
         for dimension_id in expired_ids:
             del entry.dimensions[dimension_id]
@@ -590,6 +593,7 @@ class DocumentRegistry:
             return matched_id
 
         registered = DimensionEntry(sketch_id, dimension, kind, profile_kind)
+        self._issued_dimension_ids.add(token)
         entry.dimensions[token] = registered
         entry.dimensions_by_sketch.setdefault(sketch_id, {})[token] = registered
         return token

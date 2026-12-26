@@ -871,6 +871,9 @@ def _worker_main(
                     response["result"] = dict(result, ok=False, error=result.get("error") or detail,
                                               cleanup_errors=[*result.get("cleanup_errors", []),
                                                               "worker: " + detail["message"]])
+                if request["operation"] == "feature.lifecycle" and isinstance(result, dict):
+                    from .feature_lifecycle import preserve_worker_error
+                    preserve_worker_error(response, request, result, exc)
                 _preserve_circle_worker_receipt(response, request, result, exc, documents)
                 _preserve_profile_feature_worker_receipt(response, request, result, exc)
                 from ..reference_planes import OPERATIONS as plane_operations
