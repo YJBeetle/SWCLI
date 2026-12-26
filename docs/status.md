@@ -26,6 +26,8 @@
 
 `036da458` 将[装配干涉扫描输入](verification/assembly-motion.md#大件输入核验)提高到每个源体和组件体各 2048 面，预检同步。Windows 公开 SDK 已验证 1055 面台阶件分别与 6 面方块和 435 面台阶件的扫描。公开 SDK 已实测[2048 面通过与 2049 面拒绝](verification/assembly-motion.md#2048-面上限与超限拒绝)，并核对[放样阵列件的离散交叠](verification/assembly-motion.md#放样阵列与台阶件)。已实测[双 2048 面](verification/assembly-motion.md#两个-2048-面实例)。预检对标志 0 的单实体也报告面数，能识别[仅装配实例超限](verification/assembly-motion.md#仅装配实例超限)。默认要求干净、只读、无配合且选区为空。
 
+开发版 `entity.surface-page` 可传 1 至 32 个模型坐标点，在每页匹配面中[查询最近点](verification/entity-counts.md#分页最近点)。已完成 2048 面只读实测。原 `entity.closest-points` 仍要求完整面集不超过 64 面。
+
 `fede5c17` 新增 [按曲面类型分页](verification/entity-counts.md#跨客户端续读实测)。CLI、MCP 标准流、SDK 在同一会话接续读取 128 面实体、六孔支架和双实体放样件。原完整枚举和装配扫描限制不变。开发版共 214 项操作，202 个直接 CLI 命令。
 
 `c4de75b0` 补充跨页引用别名、路径变化和请求上下文检查。`cf9857bf` 上的 [435 和 1055 面合成件](verification/entity-counts.md#大零件独立重开)经公开 SDK 建模保存、独立只读重开，CLI、MCP、SDK 分别接续读取。整合后 191 项定向测试通过，未提升实体扫描的 128 面上限。

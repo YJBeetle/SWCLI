@@ -969,6 +969,14 @@ true, even if the page is empty. Each cursor advances once and preserves the
 filter and page size. Restart if it expires or the part changes. Never use
 page positions as selection IDs or as correspondence across rebuilds.
 
+When the daemon advertises `points_mm`, repeat the same 1–32 part-model XYZ
+triples in mm on every call, e.g. `--points-mm '[[5,0,5],[0,3,6]]'`.
+Each `page_samples` row gives the nearest point on matching faces of that
+page for the corresponding input. Skip empty arrays and continue. Compare
+`distance_mm` per input across all pages before reporting a minimum for the
+filter. Use `all` for the whole part. Discard partial minima on failure.
+The tie count applies only to the current page.
+
 
 ### Observe exact faces and edges (since a8)
 

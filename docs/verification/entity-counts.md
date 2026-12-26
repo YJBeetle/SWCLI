@@ -59,8 +59,50 @@ while True:
 
 - `page_size` 是每次访问的面数，默认为 32，范围 1 至 64。`surface_kind` 支持 `all`（默认）、`plane`、`cylinder`、`cone` 和 `unclassified`。先按页访问，再按类型返回几何。空页可能还有后续结果。
 - `body_face_counts` 和 `total_face_count` 为未过滤的数量。`offset` 是本页之前已访问的面数，`visited_count` 包括未匹配的面。`body_index` 和体内的 `face_index` 从零开始，仅对这次遍历有效。页内返回近似面积与解析曲面参数，不提供编辑句柄。跨页结束也不能将位置当作持久引用。
-- 续读只需 `cursor`，沿用首个请求的大小和过滤条件。每次取走一个续读凭据。每个打开的文档最多保留四条未完成遍历，超出时淘汰最早保留的一条。重启、关闭、另存改名、换配置、修改、更新戳变化或续读失败后应重新开始，不能拼接新旧页面。
+- 未查询最近点时，续读只需 `cursor`，沿用首个请求的大小和过滤条件。每次取走一个续读凭据。每个打开的文档最多保留四条未完成遍历，超出时淘汰最早保留的一条。重启、关闭、另存改名、换配置、修改、更新戳变化或续读失败后应重新开始，不能拼接新旧页面。
 - 宿主沿 [SOLIDWORKS 的逐面遍历接口](https://help.solidworks.com/2025/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IBody2~EnumFaces.html) 前进，核对实体身份、面数、归属、持久引用回读和跨页衔接。对原对象和解析出的对象都提取引用摘要，重复只用于拒绝。若同一面在两次读取中连解析后的引用表示也发生变化，摘要比较无法证明全局唯一性。每个实体结束时核对链尾和面数。单页成功不保证其余面的完整性，不能代替需要全量双向身份核验的写入检查。
+
+### 分页最近点
+
+在开发版的 `entity.surface-page` 加上 `points_mm`，可在完整面集超过 64 面时分批查询。每次传入 1 至 32 个零件模型坐标系下的 XYZ 点，单位 mm。每页只测量该页通过 `surface_kind` 筛选的面。CLI 使用 `--points-mm`，SDK 和 MCP 的 `execute` 均传 `points_mm`。先确认 daemon 的操作描述包含该参数。
+
+```sh
+swcli --session probe entity surface-page --document "$doc_id" --if-update-stamp "$stamp" \
+  --page-size 64 --surface-kind cylinder --points-mm '[[5,0,5],[0,3,6]]' --json
+swcli --session probe entity surface-page --document "$doc_id" --if-update-stamp "$stamp" \
+  --cursor "$next_cursor" --points-mm '[[5,0,5],[0,3,6]]' --json
+```
+
+- 有候选时，`page_samples` 按输入顺序每点一项，含 `input_mm`、原生裁剪面最近点 `point_mm`、无符号 `distance_mm`、`uv_native`、`body_index` 和体内 `face_index`。索引与本页 `faces` 中的位置字段对应，不按过滤后的数组重新编号。`tied_faces` 只统计本页距最小值不超过 1e-7 mm 的面。
+- 无匹配面时返回 `page_samples=[]`，不表示距离为零。未传点列时省略该字段。续页必须原样重传点列，不能中途添加、删除、换序或改值。任一候选面查询失败即拒绝整页。续页失败后丢弃本轮汇总，从首页重新查询。
+- 只看一页无法判断全件最近点。下例遍历所有圆柱面，逐点保留最小值。若要比较所有面，改用 `surface_kind="all"`。只有读到末页才能使用汇总。没有匹配面时结果保持 `None`。
+
+```python
+points = [[5.0, 0.0, 5.0], [0.0, 3.0, 6.0]]
+best = [None] * len(points)
+params = dict(page_size=64, surface_kind="cylinder")
+while True:
+    page = client.entity.surface_page(
+        document_id=doc_id, expected_update_stamp=stamp, points_mm=points, **params
+    ).require_result()
+    for i, hit in enumerate(page["page_samples"]):
+        if best[i] is None or hit["distance_mm"] < best[i]["distance_mm"]:
+            best[i] = hit
+    if not page["has_more"]:
+        break
+    params = {"cursor": page["next_cursor"]}
+print(best)
+```
+
+### 分页最近点实测
+
+开发提交 `8671c7e1`，候选 wheel SHA-256 为 `a69d6f3b4d0365cbcc2dd47cde227aabe7b0bfc288be4960f20a3547006a9cb6`。在 Windows x64 SOLIDWORKS 2025 SP5 通过公开 SDK 只读打开[2048 面台阶件](assembly-motion.md#2048-面上限与超限拒绝)的独立副本。在模型轴线上取 (0,0,−1) 与 (0,0,97) mm，每页访问 64 面。
+
+- `all` 共 32 页，用时 27.707 s。按层高、各层正多边形内切半径及台肩内孔独立计算每页两个点的最小距离。全部 64 项误差小于 10⁻⁶ mm。汇总后两点距离均为 1 mm，对应本轮面索引 94 和 2047，命中 Z=0 和 Z=96 mm 的端面。
+- `cone` 共 32 个空页，用时 12.338 s。每页均无候选面和采样结果，末页才结束遍历。筛选仍需按顺序访问全部面。
+- 两组查询前后文档清单、更新戳与文件摘要不变。任务退出 0，归档 SHA-256 为 `ebf8e9986d1480560df545106fd14c6a7d207b3c5bab643bcc0cc5c5d5082c3f`。耗时为单次遍历记录。
+
+同一构建另用半径 4 mm、高 10 mm 的圆柱，每页只访问一面。分别以 `all`、`cylinder`、`plane` 发起三次遍历，均在同一会话用 CLI 首读、MCP stdio 续页、SDK 读末页。输入 (5,0,5) 与 (0,3,6) mm。`plane` 首页面被筛除，第二页返回距离 √26、4 mm，第三页为 √26、6 mm。首点位于端面投影范围外，命中圆周。另起一次查询，续页改动第二点 Z 坐标后被拒绝，无面、采样或新凭据返回。文档和文件未变，任务退出 0，归档 SHA-256 为 `a9a81b8274966c76065e1557e1287a498e432403f73ce5545c48319193d762db`。
 
 ### 跨客户端续读实测
 
