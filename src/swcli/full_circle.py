@@ -3,6 +3,7 @@
 import math
 
 OP = "feature.full-circle-pattern"
+OPERATIONS = (OP,)
 DESCRIPTION = ("Pattern the sole axial through-all Cut on a circular disk around its outer cylindrical "
                "face. Supply the registered seed feature and outer face IDs, 2-60 total instances "
                "including the seed. Equal spacing over 360 degrees, no intersecting holes.")
@@ -98,3 +99,26 @@ def validate_success(result):
            "incorrect instance count or feature ID")
     _verify(proof, count, [proof["seed_xy_mm"]], result["before_volume_mm3"])
     _verify(proof, count, centers, result["after_volume_mm3"])
+
+
+def validate_reply(name, response, request):
+    """Check the binding even when the host reports a partial write."""
+    from jsonschema import Draft202012Validator
+    from .protocol import load_schema
+    from .result_schemas import validate_operation_result
+
+    Draft202012Validator(load_schema("response")).validate(response)
+    _check(response["request_id"] == request["request_id"], "pattern request ID mismatch")
+    if "result" not in response:
+        _check(not response["success"], "missing pattern result")
+        return
+    result = response["result"]
+    validate_operation_result(name, result)
+    _check(result["ok"] is response["success"] and result.get("session_id") == request["session_id"],
+           "pattern status or session mismatch")
+    document = result["document"]
+    _check(document["document_id"] == request["document_id"], "pattern document mismatch")
+    for key in ("feature_id", "entity_id", "total_instances"):
+        _check(result[key] == request["parameters"][key], f"pattern {key} mismatch")
+    if result["ok"]:
+        _check(document["update_stamp"] != request["expected_update_stamp"], "unchanged pattern stamp")
