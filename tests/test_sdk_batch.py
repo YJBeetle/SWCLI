@@ -58,6 +58,50 @@ class BatchTests(unittest.TestCase):
         self.assertIsNone(result[2].response)
 
     @patch("swcli.sdk.client.call_daemon")
+    def test_update_conflict_after_cut_commit_retains_mutation_and_stops(self, call):
+        from test_cut_end_contract import CONTEXT as cut_context, EDIT, parameters, success
+
+        def send(operation, params, **kwargs):
+            reply = envelope(success=False, request_id=kwargs["request_id"], error=error)
+            reply["result"] = dict(ok=False, action=EDIT, mutation=mutation, cleanup_errors=[],
+                                   error=dict(type=error["code"], message=error["message"]))
+            return reply
+
+        call.side_effect = send
+        committed = success(EDIT)["mutation"]
+        for mutation, status, message in [
+            (committed, "outcome_unknown", "unexpected document state after rebuild"),
+            (dict.fromkeys(committed, False), "failed", "cut document changed before face lookup"),
+        ]:
+            with self.subTest(status=status):
+                call.reset_mock()
+                error = dict(code="DocumentUpdateConflict", message=message)
+                receipts = Client(session_id="cut-test").execute_batch(
+                    [BatchStep(EDIT, parameters(EDIT)), self.save], **cut_context)
+                self.assertEqual([r.status for r in receipts], [status, "not_executed"])
+                self.assertEqual(receipts[0].response.result["mutation"], mutation)
+                self.assertEqual(receipts[0].response.raw["error"], error)
+                call.assert_called_once()
+
+    @patch("swcli.sdk.client.call_daemon")
+    def test_partial_conflict_without_clear_no_change_proof_is_unknown(self, call):
+        def send(operation, params, **kwargs):
+            reply = envelope(success=False, request_id=kwargs["request_id"],
+                             error=dict(code="DocumentUpdateConflict", message="state changed"))
+            reply["result"] = row
+            return reply
+
+        call.side_effect = send
+        for row in ({"ok": False}, {"mutation": {"attempted": True}},
+                    {"mutation": {"committed": True, "may_have_changed": False}}):
+            with self.subTest(result=row):
+                call.reset_mock()
+                receipts = self.client.execute_batch([self.save, self.save], **CONTEXT)
+                self.assertEqual([r.status for r in receipts], ["outcome_unknown", "not_executed"])
+                self.assertEqual(receipts[0].response.result, row)
+                call.assert_called_once()
+
+    @patch("swcli.sdk.client.call_daemon")
     def test_ambiguous_failures_keep_first_evidence(self, call):
         def send(operation, parameters, **kwargs):
             reply = failure

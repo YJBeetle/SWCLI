@@ -332,13 +332,15 @@ class Client(GeneratedAPI):
                 result = response.result
                 mutation = result.get("mutation") if isinstance(result, dict) else None
                 error = response.error
-                # Many native handlers can fail after touching the document. Only
-                # explicit preflight failures or a no-change receipt establish the outcome.
-                preflight = error is not None and error.code in {
+                # A handler can report the same conflict after ModifyDefinition.
+                # Only a bare daemon rejection has no handler receipt to interpret.
+                preflight = "result" not in response.raw and error is not None and error.code in {
                     "DocumentUpdateConflict", "DocumentUpdateStampUnavailable",
                     "DocumentLeaseConflict", "DocumentLeaseNotFound",
                 }
-                unchanged = isinstance(mutation, dict) and mutation.get("may_have_changed") is False
+                unchanged = (isinstance(mutation, dict) and mutation.get("may_have_changed") is False
+                             and mutation.get("committed", False) is False
+                             and mutation.get("creation_returned", False) is False)
                 receipts.append(BatchReceipt(operation, request_id,
                     "failed" if preflight or unchanged else "outcome_unknown", response=response))
                 stopped = True
