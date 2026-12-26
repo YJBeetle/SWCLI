@@ -1,6 +1,6 @@
-# 反向同心配合的只读核验
+# 反向同心配合的创建与只读核验
 
-本轮扩展 `assembly.mates.list`。Windows SOLIDWORKS 2025 SP5 中，活动装配和引用零件应已保存、干净、单配置、实际只读。仅当装配中唯一的配合是未锁定旋转的反向同心，并且固定和浮动实例引用同一零件的唯一圆柱面时，列表才允许返回该反向同心项。零件仍需满足完整目标面枚举的限制。创建、修改、删除和压缩入口不支持反向同心。
+只读核验使用 `assembly.mates.list`。Windows SOLIDWORKS 2025 SP5 中，活动装配和引用零件应已保存、干净、单配置、实际只读。仅当装配中唯一的配合是未锁定旋转的反向同心，并且固定和浮动实例引用同一零件的唯一圆柱面时，列表才允许返回该反向同心项。零件仍需满足完整目标面枚举的限制。修改、删除和压缩入口不支持反向同心。创建入口的范围和验证状态见文末。
 
 - MateGroup 和两个组件的 GetMates 都须返回相同的类型、方向和装配上下文端点。方向由原生 Alignment 给出。对两个实例的源文档和圆柱面分别做双向 IsSame，单靠名称、索引或几何一致无法证明身份。
 - 以各实例的 Transform2 旋转源面轴向，在装配坐标系验证有符号点积和轴线径向间距。反向要求点积在 −1 的 1e−8 范围内，径向间距不超过 1e−5 mm。轴向平移不影响同心。不同来源的曲面可能有不同的参数化方向，不在此范围内。
@@ -46,3 +46,21 @@ frames = run(endpoint, record, cad_pid=owned_pid, writer_root=writer,
 ## 4. 原生结果
 
 Windows x64 SOLIDWORKS 2025 SP5，`a38a4a1e`。三个独立 CAD 进程依次制样、解析最初的配合和装配面引用、通过公开 SDK 读取。写端清单 SHA-256 为 `6802b264e6eb9d2b9ef89901bd5ddc916ca7e8284623a2291ee915983e0786e0`。两种方向的旧引用均按预期唯一解析，新实例与旧实例的位姿和端点相符。SDK 两次错误更新戳请求均拒绝，正确请求从面和姿态复算的有符号点积为 +1 和 −1，轴间距均为 0 mm。文件摘要未变。三个 CAD 进程及任务、SDK 工作进程均自然退出 0。
+
+## 开发中的公开创建和原引用重开
+
+以下流程待 Windows 实机验证。上文的私有制样与公开只读核验不覆盖这条写入路径。
+
+在已保存、干净、可写的活动装配上取得租约，使用 `assembly mates targets` 获取当前快照。要求装配尚无配合，固定和浮动实例均来自同一个已保存、干净、只读的单配置零件。两端必须选择同一个唯一圆柱面，面索引取自各自的快照。反向同心不锁定旋转，省略方向时仍为正向。
+
+```sh
+swcli --session "$SESSION" assembly mates create concentric --alignment anti-aligned \
+  --snapshot-id "$SNAPSHOT" --fixed-face-index "$INDEX" --floating-face-index "$INDEX" \
+  --document "$DOC" --lease "$LEASE" --if-update-stamp "$STAMP" --json
+```
+
+SDK 用 `client.assembly.mates.create(kind="concentric", alignment="anti-aligned", ...)`，MCP 的 `execute` 用 `assembly.mates.create` 和相同参数。调用在一次提交后核验方向、轴线和配合端点。失败时检查 `mutation`，可能已写入时须先重读现场。成功不自动保存。保留返回的 `concentric_reference`，再显式保存并记录装配和源零件的 SHA-256。
+
+在另一宿主按原路径只读打开原零件与装配，核对文件摘要并使用新会话的文档 ID 和更新戳。在 `assembly mates list` 上增加 `--concentric-reference "$REFERENCE_JSON"`，或给 SDK 的 `client.assembly.mates.list` 和 MCP 的 `assembly.mates.list` 传 `concentric_reference` 对象。该对象用于核对路径、配置、实例、配合名和两个变换，重新解析原配合特征及两端装配上下文面并与当前对象双向比较。它不授予写入权限，也不能替代文件摘要。
+
+监督脚本为 `scripts/ci/verify_concentric_130.py`，同目录需有 `verify_mate_solve_sdk.py`。在两个独占、空闲的自有宿主分别调用 `run("write", endpoint, base, record)` 和 `run("read", endpoint, new_base, record)`。第一阶段用默认模板创建圆柱零件、两个实例和一个反向同心配合，显式保存并关闭。确认进程正常退出后，将经摘要核对的 `concentric.json` 原样复制到第二阶段的新目录，保留模型原路径。第二阶段只读复核原引用、姿态、轴线和文件摘要。监督者逐次保留 `record(**event)` 事件和退出状态。两阶段均不重试写入。

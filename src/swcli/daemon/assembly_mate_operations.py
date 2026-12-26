@@ -8,6 +8,7 @@ from ..assembly_mate_contracts import (
 from ..assembly_target_contracts import canonical
 from ..hosts import windows_assembly_mate_create as creation
 from ..hosts import windows_assembly_mates as native
+from ..hosts import windows_concentric_reference as concentric
 from ..hosts import windows_assembly_mate_mutation as changes
 from ..hosts import windows_assembly_distance_edit as distance_changes
 from .. import assembly_distance_edit_contracts as distance_contract
@@ -72,6 +73,9 @@ def run_write(context, values):
         def inspect(stamp=None):
             return native.observe(app, document, document_id=entry.document_id, writable=True,
                                   allow_modified=stamp is not None,
+                                  reversed_postflight=(operation == CREATE and stamp is not None
+                                                       and receipt["mutation"]["creation_returned"]
+                                                       and values.get("alignment") == "anti-aligned"),
                                   expected_update_stamp=context.expected_update_stamp if stamp is None else stamp)
 
         def snapshot_id(inventory):
@@ -102,10 +106,13 @@ def run_write(context, values):
             if operation == CREATE:
                 inventory, mate = creation.create(app, document, inventory, kind=values["kind"],
                     indices=(values["fixed_face_index"], values["floating_face_index"]),
+                    alignment=values.get("alignment", "aligned"),
                     distance_mm=values.get("distance_mm"), angle_deg=values.get("angle_deg"),
                     reference_index=values.get("reference_face_index"), **args)
                 result = dict(receipt, ok=True, scope=CREATE_SCOPE, mate=mate,
                               update_stamp=inventory.assembly["update_stamp"])
+                if values.get("alignment") == "anti-aligned":
+                    result["concentric_reference"] = concentric.verify(app, document, inventory)
             else:
                 mate_id = values["mate_id"]
                 rows = [row for row in inventory.mates if row["mate_id"] == mate_id]
@@ -155,6 +162,9 @@ def run(context, values):
         scope = CONFIGURATION_SCOPE
     else:
         inventory = native.observe(context.app, entry.document, **args)
+        if "concentric_reference" in values:
+            fields["concentric_reference"] = concentric.verify(
+                context.app, entry.document, inventory, values["concentric_reference"])
     result = _with_document(
         dict(ok=True, action=context.operation, scope=scope, configuration=inventory.assembly["configuration"],
              update_stamp=inventory.assembly["update_stamp"], mates=inventory.mates,

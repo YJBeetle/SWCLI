@@ -1,4 +1,4 @@
-"""Stage and create one aligned standard mate in the active writable assembly."""
+"""Stage and create one standard mate in the active writable assembly."""
 import math
 
 from ..assembly_mate_contracts import ANGLE_SOLVE_TOLERANCE_DEG
@@ -40,13 +40,13 @@ def _root_health(document):
                    and report["scanned_feature_count"] > 0, "assembly root diagnostics failed", "MateSolveFailed")
 
 
-def _stage(app, document, kind, faces, distance_mm, angle_deg, reference):
+def _stage(app, document, kind, faces, distance_mm, angle_deg, reference, alignment=0):
     code, _, interface = TYPES[kind]
     data = native.read(document, "CreateMateData", code)
     native.require(data is not None, "CreateMateData returned no definition", "MateCreationFailed")
     data = native.OfficialInterfaces(app).bind_dispatch(data, interface)
     stage_entities(data, faces, stage=STAGE)
-    native_call(STAGE, "MateFeatureData.MateAlignment.set", lambda: setattr(data, "MateAlignment", 0))
+    native_call(STAGE, "MateFeatureData.MateAlignment.set", lambda: setattr(data, "MateAlignment", alignment))
     if kind == "concentric":
         native_call(STAGE, "ConcentricMateFeatureData.LockRotation.set", lambda: setattr(data, "LockRotation", False))
         native.require(native.read(data, "LockRotation") is False, "staged rotation lock differs")
@@ -66,7 +66,7 @@ def _stage(app, document, kind, faces, distance_mm, angle_deg, reference):
         returned = native.read(data, "ReferenceEntity")
         native.require(returned is not None and native.same(app, returned, reference),
                        "staged angle direction reference differs", "MateTargetMismatch")
-    native.require(native.integer(native.read(data, "MateAlignment"), "staged mate alignment") == 0,
+    native.require(native.integer(native.read(data, "MateAlignment"), "staged mate alignment") == alignment,
                    "staged alignment differs")
     verify_staged_entities(app, data, faces)
     return data
@@ -147,7 +147,7 @@ def _verify_create(app, before, after, created, kind, indices, distance_mm, angl
 
 
 def create(app, document, before, *, kind, indices, inspect_again, commit, mutation,
-           distance_mm=None, angle_deg=None, reference_index=None):
+           distance_mm=None, angle_deg=None, reference_index=None, alignment="aligned"):
     """The draft is detached; mark possible modification immediately before CreateMate."""
     native.require(not before.mates or ([mate["kind"] for mate in before.mates] == ["coincident"]
                    and kind == "concentric"), "this scope permits a first mate or concentric after one coincident",
@@ -166,8 +166,21 @@ def create(app, document, before, *, kind, indices, inspect_again, commit, mutat
         native.require(axial <= PARALLEL_TOLERANCE and 1 <= initial_angle <= 179,
                        "initial planes do not define the positive side of the fixed direction reference",
                        "MateTargetMismatch")
-    data = _stage(app, document, kind, faces, distance_mm, angle_deg, reference)
+    reverse = alignment == "anti-aligned"
+    native.require(alignment == "aligned" or (reverse and kind == "concentric" and not before.mates),
+                   "reversed concentric requires an empty MateGroup", "UnsupportedAssemblyMateScope")
+    if reverse:
+        from ..assembly_pose_profiles import rigid
+        for item in before.components:
+            rigid(item.facts["pose"])
+        native.verify_cylinder_source(app, before.components, before.census, indices)
+    data = _stage(app, document, kind, faces, distance_mm, angle_deg, reference, int(reverse))
     current = inspect_again()
+    if reverse:
+        native.verify_cylinder_source(app, current.components, current.census, indices)
+        native.require(not current.mates and native.integer(native.read(data, "MateAlignment"), "alignment") == 1
+                       and native.read(data, "LockRotation") is False, "reversed draft changed", "AssemblyMateStale")
+        verify_staged_entities(app, data, faces)
     if reference is not None:
         current_reference, = _bindings(current, (reference_index,), "plane")
         native.require(native.same(app, reference, current_reference), "staged direction reference changed before commit",
@@ -185,5 +198,6 @@ def create(app, document, before, *, kind, indices, inspect_again, commit, mutat
     stamp = native.integer(native.read(document, "GetUpdateStamp"), "post-create stamp")
     after = inspect_again(stamp)
     mate = _verify_create(app, before, after, created, kind, indices, distance_mm, angle_deg, reference_index)
+    native.require(mate["alignment"] == alignment, "created mate alignment differs", "MateVerificationFailed")
     _root_health(document)
     return after, mate

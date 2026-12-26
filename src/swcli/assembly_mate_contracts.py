@@ -2,6 +2,7 @@
 from copy import deepcopy
 import math
 
+from . import concentric_reference
 from . import assembly_distance_edit_contracts as distance_edit
 from .assembly_target_contracts import CENSUS
 from .entity_contracts import _object
@@ -94,7 +95,7 @@ def result_fields():
         "then": {"maxItems": 1},
     }]
     fields = dict(_FIELDS, mates=mates)
-    return fields, ("document", "session_id", *fields)
+    return dict(fields, concentric_reference=concentric_reference.REFERENCE), ("document", "session_id", *fields)
 
 
 def configuration_result_fields():
@@ -169,11 +170,18 @@ def creation_result_fields():
     writable_census = dict(CENSUS, properties=dict(CENSUS["properties"], assembly=assembly))
     fields = {"scope": {"const": CREATE_SCOPE}, "census": writable_census,
               "snapshot_id": CREATE_SNAPSHOT, "mates": _FIELDS["mates"]}
-    creation = {"scope": {"const": CREATE_SCOPE}, "update_stamp": _STAMP, "mate": _MATE,
+    created_mate = deepcopy(_MATE)
+    created_mate["properties"]["alignment"] = {"enum": ["aligned", "anti-aligned"]}
+    created_mate["allOf"].append({
+        "if": {"properties": {"alignment": {"const": "anti-aligned"}}},
+        "then": {"properties": {"kind": {"const": "concentric"}}},
+    })
+    creation = {"scope": {"const": CREATE_SCOPE}, "update_stamp": _STAMP, "mate": created_mate,
                 "mutation": _object({name: {"type": "boolean"}
                                      for name in ("attempted", "creation_returned", "may_have_changed")})}
     return {TARGETS: (fields, ("document", "session_id", *fields)),
-            CREATE: (creation, ("document", "session_id", *creation))}
+            CREATE: (dict(creation, concentric_reference=concentric_reference.REFERENCE),
+                     ("document", "session_id", *creation))}
 
 
 def edit_delete_result_fields():
@@ -248,7 +256,11 @@ def validate_creation_result(operation, result):
             raise ValueError("verified mate creation requires a dirty assembly and matching post-create stamp")
         if result["ok"]:
             _validate_dimension(result["mate"])
-        if not result["ok"] and any(key in result for key in ("mate", "update_stamp")):
+            if (result["mate"]["alignment"] == "anti-aligned") != ("concentric_reference" in result):
+                raise ValueError("only reversed concentric creation requires original references")
+            if "concentric_reference" in result:
+                concentric_reference.validate_witness(result, result["mate"])
+        if not result["ok"] and any(key in result for key in ("mate", "update_stamp", "concentric_reference")):
             raise ValueError("failed mate creation cannot publish a verified mate")
     elif result["ok"]:
         for mate in result["mates"]:
@@ -266,7 +278,7 @@ def validate_creation_result(operation, result):
 
 def validate_result(result):
     if not result["ok"]:
-        if _FIELDS.keys() & result.keys():
+        if _FIELDS.keys() & result.keys() or "concentric_reference" in result:
             raise ValueError("failed mate observation published partial results")
         return
     doc = result["document"]
@@ -279,6 +291,10 @@ def validate_result(result):
     components = {row["component_name"] for row in sources}
     if len(components) != len(sources):
         raise ValueError("mate source instance names are ambiguous")
+    if "concentric_reference" in result:
+        if len(result["mates"]) != 1 or len(sources) != 2:
+            raise ValueError("concentric reference requires one mate and two instances")
+        concentric_reference.validate_witness(result, result["mates"][0])
     identities = set()
     relationships = set()
     for mate in result["mates"]:
