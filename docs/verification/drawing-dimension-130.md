@@ -21,3 +21,11 @@ CLI `drawing dimension create`、SDK `client.drawing.dimension.create` 和 MCP `
 4. SDK `moved` 使用同一模型、views130.json、initial130.json 及 moved130.SLDDRW。重查两边和投影，独立创建一次，核对原点位移。可选 SDK `read` 仅在移动后的干净副本上只读预检，不创建。
 
 两次独立创建的坐标对照不证明已有尺寸随视图移动。未保存含标注的图纸。首错停，恢复输入提示失败时交回宿主检查，勿接续下一步。
+
+## 同一标注随视图移动
+
+以第 2 步产出的 anchor130.SLDPRT、initial130.SLDDRW 和 views130.json 的独立副本为输入。无需 SDK 写入步骤的输出。独占隐藏实例运行 `scripts/ci/direct_drawing_follow_130.py` 的 `run("follow", app, base, record)`。脚本通过宿主内部创建函数仅加一次 18 mm 标注，临时关闭输入提示，创建函数退出时立即恢复并读回。失败后不重复写入，不保存含标注的图纸。
+
+保留同一个 DisplayDimension、Dimension 和 Annotation，移动原视图 (+7, −4) mm 并重建。移动前后逐次解析原始模型边引用，在完整 12 条模型边中唯一匹配。反查所有可见边，要求原标注唯一附着在前边、相同投影的背边未进入可见集合。核对原生值与覆盖状态、标注原点和投影端点位移、文件摘要及关闭。此处只移动视图，背边持续完全遮挡，未制造动态局部遮挡。不同工况的双圆柱局部遮挡、边替换和独立重开已有[观察](linked-partial.md)及[重开复核](linked-coupling.md)，当时未验证附着尺寸。
+
+这是独立宿主验证脚本，尚未实机执行。公开视图移动入口仍只支持其规定的无注解样件。
