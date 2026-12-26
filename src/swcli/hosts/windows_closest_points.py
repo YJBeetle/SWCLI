@@ -21,11 +21,28 @@ def _normal(face, uv, hit):
     return [-x for x in normal] if sense else normal
 
 
-def sample_faces(census, points, *, selected=None, normals=False, tie_details=False):
+def _bind_faces(census, selected):
     # Bind once per face. Never skip a failed candidate: it could be the nearest.
-    faces = [(i, j, bind_closest_point(face, {}, "closest-points"))
-             for i, body in enumerate(census) for j, face in enumerate(body.faces)
-             if selected is None or j in selected]
+    return [(i, j, bind_closest_point(face, {}, "closest-points"))
+            for i, body in enumerate(census) for j, face in enumerate(body.faces)
+            if selected is None or j in selected]
+
+
+def sample_witness(census, points, bindings, role):
+    """Reuse only interfaces from this scan's exact list of frozen BodyCensus rows."""
+    original, rows, faces = bindings.get(role, (None, (), None))
+    if (original is not census or len(rows) != len(census)
+            or any(old is not current for old, current in zip(rows, census))):
+        faces = _bind_faces(census, None)
+        bindings[role] = (census, tuple(census), faces)
+    return _sample_faces(census, points, faces, normals=False, tie_details=False)
+
+
+def sample_faces(census, points, *, selected=None, normals=False, tie_details=False):
+    return _sample_faces(census, points, _bind_faces(census, selected), normals=normals, tie_details=tie_details)
+
+
+def _sample_faces(census, points, faces, *, normals, tie_details):
     samples = []
     for index, point in enumerate(points):
         xyz = tuple(v / 1000 for v in point)

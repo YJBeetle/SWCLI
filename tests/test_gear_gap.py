@@ -3,6 +3,7 @@ from unittest import TestCase, mock
 
 from swcli.assembly_pose_profiles import LEGACY
 from swcli.hosts import windows_assembly_motion as motion
+from swcli.hosts import windows_closest_points as closest_points
 from swcli.hosts import windows_gear_gap as gap
 from swcli.hosts.windows_assembly_target_observation import AssemblyTargetObservationError
 
@@ -57,6 +58,72 @@ class GearGapTests(TestCase):
         self.assertEqual(row["state"], "overlap")
         self.assertIsNone(row["distance_mm"])
         self.closest.assert_not_called()
+
+    def witness_sources(self):
+        def source(point):
+            hit = [v / 1000 for v in gap._unplace(point, LEGACY.final, None)]
+            faces = tuple(SimpleNamespace(GetClosestPointOn=mock.Mock(return_value=(*hit, 0., 0.)))
+                          for _ in range(2))
+            return [motion.BodyCensus(object(), faces, ())], LEGACY.final, None
+        return tuple(source(point) for point in self.closest.return_value["points_mm"])
+
+    def test_lazy_witness_bindings_reuse_only_the_same_census_and_never_results(self):
+        sources = self.witness_sources()
+        bindings = {}
+        with mock.patch.object(closest_points, "bind_closest_point", side_effect=lambda face, *_: face) as bind:
+            row = gap.observe(0, True, self.closest, sources, bindings=bindings)
+            self.assertEqual(row["state"], "overlap")
+            self.closest.assert_not_called()
+            bind.assert_not_called()
+            for angle in (1, 2):
+                row = gap.observe(angle, False, self.closest, sources, bindings=bindings)
+                self.assertEqual(row["state"], "positive_witness")
+                self.assertEqual(row["distance_mm"], .2)
+                self.assertEqual(bind.call_count, 4)
+            for census, _, _ in sources:
+                for face in census[0].faces:
+                    self.assertEqual(face.GetClosestPointOn.call_count, 4)
+            # Neither a new list nor replacing a row in place may reuse the old binding.
+            fixed, moving = sources
+            new_fixed = (list(fixed[0]), *fixed[1:])
+            gap.observe(3, False, self.closest, (new_fixed, moving), bindings=bindings)
+            self.assertEqual(bind.call_count, 6)
+            new_fixed[0][0] = self.witness_sources()[0][0][0]
+            gap.observe(4, False, self.closest, (new_fixed, moving), bindings=bindings)
+            self.assertEqual(bind.call_count, 8)
+            gap.observe(5, False, self.closest, (new_fixed, moving), bindings={})
+            self.assertEqual(bind.call_count, 12)
+
+    def test_failed_binding_and_cached_query_are_unknown_and_discarded(self):
+        sources = self.witness_sources()
+        bindings = {}
+        last = sources[1][0][0].faces[-1]
+
+        def bind_face(face, *_):
+            if face is last:
+                raise RuntimeError("QI refused")
+            return face
+
+        with mock.patch.object(closest_points, "bind_closest_point", side_effect=bind_face) as bind:
+            row = gap.observe(0, False, self.closest, sources, bindings=bindings)
+            self.assertEqual((row["state"], row["stage"], row["distance_mm"]), ("unknown", "moving", None))
+            self.assertEqual(row["error"]["message"], "QI refused")
+            self.assertEqual(bind.call_count, 4)
+            self.assertFalse(bindings)
+            bind.side_effect = lambda face, *_: face
+            self.assertEqual(gap.observe(1, False, self.closest, sources, bindings=bindings)["state"],
+                             "positive_witness")
+            self.assertEqual(bind.call_count, 8)
+            last.GetClosestPointOn.side_effect = RuntimeError("stale interface")
+            row = gap.observe(2, False, self.closest, sources, bindings=bindings)
+            self.assertEqual((row["state"], row["stage"], row["distance_mm"]), ("unknown", "moving", None))
+            self.assertIn("sample 0, body 0, face 1: stale interface", row["error"]["message"])
+            self.assertEqual(bind.call_count, 8)
+            self.assertFalse(bindings)
+            last.GetClosestPointOn.side_effect = None
+            self.assertEqual(gap.observe(3, False, self.closest, sources, bindings=bindings)["state"],
+                             "positive_witness")
+            self.assertEqual(bind.call_count, 12)
 
     def test_unknown_not_zero(self):
         for bad in (dict(gap_mm=-1), dict(gap_mm=float("nan")), dict(gap_mm=0),

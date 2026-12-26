@@ -103,7 +103,7 @@ def _face_observation(face, matrix, motion):
 def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0.),
             pivot_mm=(0., 2., 17.), phase_deg=0., document=None, gaps=None, follower=None, moving_source=None,
             observations=None, follower_offset_mm=0., moving_translation_mm=None, sample_index=None, interference=None,
-            interference_faces=False):
+            interference_faces=False, witness_bindings=None):
     fixed, anchor = _placed(census, mass, pair[0])
     moving, initial = _placed(*(moving_source or (census, mass)), pair[1])
     params = dict(rotation_axis=rotation_axis, angle_deg=angle + phase_deg,
@@ -134,7 +134,8 @@ def _sample(app, modeler, census, mass, pair, angle, *, rotation_axis=(1., 0., 0
     if observations is not None:
         observations[sample_index if sample_index is not None else angle] = windows_gear_gap.observe(
             angle, bool(pieces), lambda: _gap(document, fixed, moving, angle, False),
-            ((census, pair[0].facts["pose"], secondary), (moving_source[0], pair[1].facts["pose"], params)))
+            ((census, pair[0].facts["pose"], secondary), (moving_source[0], pair[1].facts["pose"], params)),
+            bindings=witness_bindings)
     if gaps is not None:
         row = _gap(document, fixed, moving, angle, bool(pieces))
         check_gap(row, bool(pieces), follower=follower, poses=[c.facts["pose"] for c in pair],
@@ -316,6 +317,7 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
     pair, censuses, all_items, originals = instances()
     refs = pose._check_refs(app, document, all_items)
     sources = []
+    witness_bindings = {} if observe_gap or observe_distance else None
     try:
         if gears is not None:
             options = gear_motion(driver=gears[0], follower=gears[1],
@@ -353,7 +355,8 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
             values = _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
                            sample_index=index, interference=interference, interference_faces=interference_faces,
                            moving_translation_mm=shifts[index] if shifts is not None else moving_translation_mm,
-                           moving_source=sources[-1][1:], observations=observations, follower_offset_mm=follower_offset_mm,
+                           moving_source=sources[-1][1:], observations=observations, witness_bindings=witness_bindings,
+                           follower_offset_mm=follower_offset_mm,
                            pivot_mm=pivot_mm, phase_deg=phase_deg, document=document, gaps=gaps, follower=follower)
 
             if interference_faces:
@@ -411,6 +414,8 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
             report.update(gaps=ordered, min_gap_index=min(range(len(ordered)), key=lambda i: ordered[i]["gap_mm"]))
         return report
     finally:
+        if witness_bindings is not None:
+            witness_bindings.clear()
         _, late_censuses, late_all, late_originals = instances()
         pose._check_refs(app, document, late_all, previous=refs)
         for old, current in zip(all_items, late_all):
