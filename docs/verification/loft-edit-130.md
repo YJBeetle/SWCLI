@@ -1,6 +1,6 @@
 # 现有放样切除原位编辑
 
-开发候选已接入 `document edit-loft --plan`、SDK `client.document.edit_loft` 和 MCP `execute` 的 `document.edit-loft`。离线测试覆盖协议和模拟原生对象。Windows 实测待办。没有从错误码 71 推断失效原因，也没有修改原来的 `document.verify-loft-scope`。
+开发候选已接入 `document edit-loft --plan`、SDK `client.document.edit_loft` 和 MCP `execute` 的 `document.edit-loft`。离线测试覆盖协议和模拟原生对象。[Windows SDK 三组实测](#三组编辑与独立重开)均通过，CLI 和 MCP 仅做了离线测试。没有从错误码 71 推断失效原因，也没有修改原来的 `document.verify-loft-scope`。
 
 ## 计划
 
@@ -47,7 +47,7 @@ CLI 使用 `swcli document edit-loft --document "$doc" --lease "$lease" --if-upd
 
 首轮矩形截面替换在 SDK 返回失败。原始回执显示进入选择访问前更新戳为 207，访问期间为 208，作用实体计数由被动 −1 读到 1。ModifyDefinition 已返回真，文档的修改标志为真，戳为 211。下一次空闲检查在强制重建之前拒绝，未保存。原件没有记录活动草图与选择数量的独立读值，也没有逐次 COM 轨迹。仅凭这份回执无法断定哪个对象被选中。进程强制退出 1，保留首错。
 
-后续候选在写入路径通过 `loft_edit.selection_history` 记录选择访问前、访问后、属性设置后、提交后及重建后的选择数量和活动草图状态。初始必须为空。只在守护进程自有、隐藏且只有这一个文档的实例里处理一种提交残留。它必须是唯一未标记的实体特征（类型 22、标记 0），按全部选择和未标记选择分别读取时都与刚提交的切除特征双向同一。复核文档、路径、租约、更新戳、配置、活动草图、宿主和特征身份后，再读一遍选择，才调用一次 [ISelectionMgr.DeSelect2](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISelectionMgr~DeSelect2.html) 取消该项。保留原生返回值并验证空闲。共享或可见实例、其他对象、非零标记、多选及身份未知均不清理。不会自动退出草图、清空整个选择集或重复提交。该分支尚待新副本实测。
+后续候选在写入路径通过 `loft_edit.selection_history` 记录选择访问前、访问后、属性设置后、提交后及重建后的选择数量和活动草图状态。初始必须为空。只在守护进程自有、隐藏且只有这一个文档的实例里处理一种提交残留。它必须是唯一未标记的实体特征（类型 22、标记 0），按全部选择和未标记选择分别读取时都与刚提交的切除特征双向同一。复核文档、路径、租约、更新戳、配置、活动草图、宿主和特征身份后，再读一遍选择，才调用一次 [ISelectionMgr.DeSelect2](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISelectionMgr~DeSelect2.html) 取消该项。保留原生返回值并验证空闲。共享或可见实例、其他对象、非零标记、多选及身份未知均不清理。不会自动退出草图、清空整个选择集或重复提交。第二轮和下述三组新副本均实测到这种残留。
 
 ## 重建后重新确认实体
 
@@ -55,4 +55,46 @@ CLI 使用 `swcli document edit-loft --document "$doc" --lease "$lease" --if-upd
 
 后续候选与[引导放样创建](guided-loft.md)共用树末端实体核验。多实体在重建后、第二次选择访问释放后分别解析初始快照的每条实体持久引用。解析必须成功，并与当前完整实体集合形成双向一一映射。旧句柄若与所有当前对象明确双向不等，可按上述解析结果重新定位。有直接匹配时必须与解析一致。任何非对称、未知、重复、错误归属或未解析的引用都停止。未选实体逐面逐边重新解析，所有切除面均须归属指定目标。单实体无快照时仍须直接匹配。
 
-`loft_edit.target_identity` 记录 `rebuilt`、`released` 两次结果。每行的 `direct` 和 `order` 均按初始快照顺序列出当次原生枚举索引，`direct` 中 −1 仅表示旧句柄无直接命中。选择访问期间只与本次访问前刚确认的树末端句柄进行双向直接比较，写入 `before.rollback_order` 或 `after.rollback_order`，不按几何或枚举顺序推断身份。两阶段重绑仍待新的独立原生验证。
+`loft_edit.target_identity` 记录 `rebuilt`、`released` 两次结果。每行的 `direct` 和 `order` 均按初始快照顺序列出当次原生枚举索引，`direct` 中 −1 仅表示旧句柄无直接命中。选择访问期间只与本次访问前刚确认的树末端句柄进行双向直接比较，写入 `before.rollback_order` 或 `after.rollback_order`，不按几何或枚举顺序推断身份。三组编辑均实际走过两阶段重绑。
+
+## 三组编辑与独立重开
+
+`519e35b8bcf47aee89a3b0cfe0e44477e7f59b39` 在 Windows SOLIDWORKS 2025 SP5（33.5.0）上通过三组公开 SDK 写入和三次独立只读重开。六份部署包内的 366 个产品 Python 文件分别与该提交逐字节一致。样件由独立原生脚本制作，SDK 在副本上编辑已有切除。本轮没有通过公开入口创建这些样件。
+
+| 操作 | 实际编辑 | 目标体积变化（mm³） | 写入更新戳 | 重开检查更新戳 |
+| --- | --- | ---: | --- | --- |
+| `replace-profiles` | 中间矩形由草图4换成草图6，保留首末截面及两条引导线 | 2318.394490 → 2309.993769 | 207 → 239 | 239 → 241 |
+| `replace-guides` | 第一条引导线由 3D草图1换成 3D草图3，保留第二条和三个矩形截面 | 2318.394490 → 2317.767306 | 209 → 241 | 241 → 243 |
+| `repair-explicit` | 指定快照下标 1 的唯一目标，保留全部截面及引导线 | 2318.394490 → 2318.394490 | 232 → 263 | 263 → 265 |
+
+三次写入的同请求轨迹各有一次 ModifyDefinition 和一次 ForceRebuild3。提交后的唯一选择均为类型 22、标记 0，与切除双向相同，DeSelect2 返回 1 后计数归零。重建后和第二次选择访问释放后，两个旧实体的直接匹配结果均为 `[-1,-1]`。两次持久引用解析在截面组都得到 `[0,1]`，引导线和范围组都得到 `[1,0]`。三组的四个切除面均属于指定实体，未选实体的三面、两边和质量属性检查通过。
+
+写入均以 resolved 可写方式打开。显式保存返回成功、错误和警告均为零，保存后修改标志为假。每个重开进程都用同字节副本，以 resolved、read-only、非 view-only 模式实际打开，重新取得快照并执行一次 `check`。三组重开的来源顺序、六个交点及目标体积分别与写入回执相同，显式范围均唯一匹配。只读检查各访问和释放一次选择，未提交、未保存，修改标志为假。六轮均关闭自有文档、确认空列表，停止请求成功，CAD、worker 和任务退出码均为 0，无强制退出或清理错误。重开核验使用新快照，没有验证跨进程复用编辑前的旧引用，也没有测量整个切除面的偏差上界。
+
+### 范围修复实测边界
+
+范围组的输入由制样脚本主动关闭 FeatureScope，写入前诊断健康、零问题、无需重建。原生回执按下表记录，计数为 GetFeatureScopeBodiesCount 的原始值。
+
+| 阶段 | FeatureScope | AutoSelect | 被动计数 | AccessSelections 后计数 |
+| --- | --- | --- | ---: | ---: |
+| 提交前 | false | false | −1 | 0 |
+| 提交并强制重建后重取定义 | true | false | −1 | 1 |
+| 新进程只读重开 | true | false | −1 | 1 |
+
+该次写入依次设置 FeatureScope、AutoSelect、FeatureScopeBodies，验证了从关闭范围到显式指定一个实体。原本健康的切除仍然健康，目标体积未变。**没有复现失效的显式空范围或错误 71**。[历史案例](parametric-diagnostics.md#特征错误采集顺序)在修改前已是 FeatureScope=true、AutoSelect=false，访问前后计数为 −1 和 0，在单原生实体上改为自动选择后重建恢复，未重读提交后的计数。此次结果无法推断历史案例的修复后计数、失效原因或复现条件。`empty` 起点和 `repair-auto` 仍待原生实测。前述两次失败的原始结论保持不变。
+
+### 原始证据索引
+
+六个原始 ZIP 均通过 CRC 检查。每对写入和重开归档中的保存件逐字节相同。下表只列出归档标识和 SHA-256，模型与原始回执另存。
+
+| 组别 | 归档标识或保存件 | SHA-256 |
+| --- | --- | --- |
+| 截面 | eloftprofiles1702 | `d743cd642ff21fc83253531e7f3effd2c8f7701a6b30f15b7044667572bfc088` |
+| 截面 | eloftprofiles1703 | `389b965b3a59760262714576f2c769b601ce004bf69776d0ddbde19f2bcdeb3e` |
+| 截面 | 保存件 | `741b68cc4fb2c9567da3d686f2c8011bb0035bab212e2b50c15379e8f2125acc` |
+| 引导线 | eloftguides1702 | `6604ccf2bb5cf45069786dc92d791657678db43c0f95ce71e6d08e0deeb70c0a` |
+| 引导线 | eloftguides1703 | `3a6e94c7e4c0edcfc8f12aef752cf0b5e5b57527f7e76f35c45b641f6e8887c5` |
+| 引导线 | 保存件 | `2d70ddcfd74e3d39763db44ac530cf07be18978d247a232eb2ed3ae2b37f4c52` |
+| 范围 | eloftrepair1702 | `48a721213051353656222b87d23916f4ed0d7b74eb90e4767b3f0e6afcbbdfb5` |
+| 范围 | eloftrepair1703 | `79058f318e450a40024bc429de0954b1c60f44e54872993faf4ef12aaaebf865` |
+| 范围 | 保存件 | `04c7a8e63349ad8682644d52070cb8b468dfa5be2820a5f7292471935408825b` |
