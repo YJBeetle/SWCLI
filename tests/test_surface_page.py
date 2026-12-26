@@ -16,6 +16,10 @@ from test_multibody_references import MultibodyFixture
 class SurfacePageTests(MultibodyFixture):
     def setUp(self):
         super().setUp()
+        from swcli.hosts import windows_surface_page as pages
+        dispatch = mock.patch.object(pages, "_member", pages._com_value)
+        dispatch.start()
+        self.addCleanup(dispatch.stop)
         self.large(3, 2)
 
     def large(self, *lengths):
@@ -264,3 +268,30 @@ class SurfacePageTests(MultibodyFixture):
         result["faces"][0]["body_index"] = 0.0
         with self.assertRaises(OperationResultInvalid):
             validate_operation_result(OP, result)
+
+
+class PageDispatchTests(unittest.TestCase):
+    def test_page_uses_raw_owner_and_lazy_surface_and_successor(self):
+        from swcli.hosts.windows_surface_page import _member
+        wrap = mock.Mock(spec=[])
+        with mock.patch.dict("sys.modules", {"win32com.client.dynamic": SimpleNamespace(DumbDispatch=wrap)}):
+            for name, member in (("GetBody", 32), ("GetNextFace", 2), ("GetSurface", 3)):
+                with self.subTest(method=name):
+                    raw = mock.Mock(spec=["GetIDsOfNames", "InvokeTypes"])
+                    raw.GetIDsOfNames.return_value = member
+                    wrap.reset_mock()
+                    result = _member(SimpleNamespace(_oleobj_=raw), name)
+                    raw.GetIDsOfNames.assert_called_once_with(name)
+                    raw.InvokeTypes.assert_called_once_with(member, 0, 1, (9, 0), ())
+                    if name == "GetBody":
+                        self.assertIs(result, raw.InvokeTypes.return_value)
+                        wrap.assert_not_called()
+                    else:
+                        wrap.assert_called_once_with(raw.InvokeTypes.return_value)
+                        self.assertIs(result, wrap.return_value)
+                    raw.InvokeTypes.return_value = None
+                    self.assertIsNone(_member(raw, name))
+                    raw.GetIDsOfNames.return_value = -1
+                    with self.assertRaisesRegex(RuntimeError, "unexpected face method"):
+                        _member(raw, name)
+                    self.assertEqual(raw.InvokeTypes.call_count, 2)

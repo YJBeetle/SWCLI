@@ -15,10 +15,9 @@ from typing import Any
 from .native_trace import native_call
 from .windows import _com_value
 from .windows_entity_geometry import _numbers, _direction
-from .windows_entity_observation import _geometry
+from .windows_entity_observation import _geometry, face_dispatch
 from .windows_entity_references import _reference_bytes
 from .windows_feature_inspection import _same
-from .windows_simple_hole_dispatch import IFACE2_IID
 
 MAX_FACES = 64
 RESOLVE_DESCRIPTOR = [101, [], [[12, 1, None], [[26, 3], 2, None]], 4, 1, 4, 0, 880, [9, 0, None], 0]
@@ -283,8 +282,6 @@ _IBODY2 = "{3A075BFD-9962-4431-8321-7AF4903C55AD}"
 _SCAN_METHODS = {
     "GetFaces": (_IBODY2, 185, 12),  # VT_VARIANT containing the face array
     "GetFirstFace": (_IBODY2, 1, 9),  # VT_DISPATCH
-    "GetBody": (IFACE2_IID, 32, 9),
-    "GetNextFace": (IFACE2_IID, 2, 9),
 }
 
 
@@ -292,15 +289,12 @@ def _scan_member(native, name):
     import pythoncom
     from pywintypes import IID
 
+    if name in ("GetBody", "GetNextFace"):
+        return face_dispatch(native, name, "assembly-targets", AssemblyTargetObservationError)
     iid, member, result_type = _SCAN_METHODS[name]
     raw = getattr(native, "_oleobj_", native)
-    if iid == IFACE2_IID:
-        actual = native_call("assembly-targets", "GetIDsOfNames." + name, lambda: raw.GetIDsOfNames(name))
-        require(type(actual) is int and actual == member, "unexpected face method")
-        queried = raw
-    else:
-        queried = native_call("assembly-targets", "QueryInterface." + name,
-                              lambda: raw.QueryInterface(IID(iid), pythoncom.IID_IDispatch))
+    queried = native_call("assembly-targets", "QueryInterface." + name,
+                          lambda: raw.QueryInterface(IID(iid), pythoncom.IID_IDispatch))
     return native_call("read", name, lambda: queried.InvokeTypes(member, 0, 1, (result_type, 0), ()))
 
 

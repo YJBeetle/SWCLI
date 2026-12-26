@@ -85,8 +85,25 @@ def _identical(app: Any, first: Any, second: Any) -> bool:
     return status == 1
 
 
+# SOLIDWORKS 2025 IFace2 methods returning IDispatch. Resolve on the actual
+# face before invoking. Never retry a failed native read via another interface.
+_FACE_MEMBERS = {"GetNextFace": 2, "GetSurface": 3, "GetBody": 32}
+
+
+def face_dispatch(face, name, stage, error=EntityObservationUnavailable):
+    member = _FACE_MEMBERS[name]
+    raw = getattr(face, "_oleobj_", face)
+    actual = native_call(stage, "GetIDsOfNames." + name, lambda: raw.GetIDsOfNames(name))
+    if type(actual) is not int or actual != member:
+        raise error("unexpected face method: " + name)
+    return native_call("read", name, lambda: raw.InvokeTypes(member, 0, 1, (9, 0), ()))
+
+
 def _surface(face: Any) -> Tuple[Any, str]:
-    surface = _com_value(face, "GetSurface")
+    return classify_surface(_com_value(face, "GetSurface"))
+
+
+def classify_surface(surface: Any) -> Tuple[Any, str]:
     if surface is None:
         raise EntityObservationUnavailable("native face surface is absent")
     plane = _com_value(surface, "IsPlane")

@@ -6,7 +6,7 @@ from typing import Any, Set, Tuple
 
 from ..surface_page import DEFAULT_SIZE, OP, TOTAL_LIMIT
 from .windows import _com_value, _error
-from .windows_entity_observation import _identical, _integer, _surface, _surface_record
+from .windows_entity_observation import _identical, _integer, classify_surface, face_dispatch, _surface_record
 from .windows_entity_references import _reference_bytes, capture_and_resolve
 from .native_trace import native_call
 from .windows_feature_inspection import _state
@@ -29,6 +29,17 @@ class Continuation:
     # The worker consumes a cursor before reading. Transfer this set instead of
     # copying every earlier digest on each page.
     seen: Set[bytes]
+
+
+def _member(face, name):
+    # Owner identity needs only the raw pointer. Surface and successor
+    # properties are read lazily on the owning worker thread.
+    from win32com.client.dynamic import DumbDispatch
+
+    raw = face_dispatch(face, name, OP)
+    if raw is None or name == "GetBody":
+        return raw
+    return DumbDispatch(raw)
 
 
 def _require_same(app, left, right, label):
@@ -74,14 +85,14 @@ def _read(app, document, before, cursor, page_size, surface_kind):
             continue
         first = max(0, offset - start)
         if first:
-            face = _com_value(cursor.previous, "GetNextFace")
+            face = _member(cursor.previous, "GetNextFace")
             _require_same(app, face, cursor.following, "next face changed between pages")
         else:
             face = _com_value(body, "GetFirstFace")
         if face is None:
             raise PersistentReferenceTopologyChanged("nonempty solid has no starting face")
         for i in range(first, min(end - start, count)):
-            _require_same(app, body, _com_value(face, "GetBody"), "face belongs to another solid")
+            _require_same(app, body, _member(face, "GetBody"), "face belongs to another solid")
             # Native resolution proves each identity. A repeated byte digest
             # can only reject an ambiguous traversal, never establish identity.
             reference, resolved = capture_and_resolve(app, extension, face)
@@ -93,10 +104,10 @@ def _read(app, document, before, cursor, page_size, surface_kind):
             if not keys.isdisjoint(seen):
                 raise PersistentReferenceTopologyChanged("ambiguous or repeated face in traversal")
             seen.update(keys)
-            surface, actual = _surface(face)
+            surface, actual = classify_surface(_member(face, "GetSurface"))
             if kind in ("all", actual):
                 rows.append(dict(body_index=b, face_index=i, face=_surface_record(face, surface, actual)))
-            previous, face = face, _com_value(face, "GetNextFace")
+            previous, face = face, _member(face, "GetNextFace")
             if (face is None) != (i + 1 == count):
                 raise PersistentReferenceTopologyChanged("face chain length disagrees with GetFaceCount")
         start += count
