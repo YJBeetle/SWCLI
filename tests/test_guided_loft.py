@@ -122,6 +122,105 @@ class GuidedLoft(MultibodyFixture):
         validate_operation_result(OP, result)
         return result
 
+    def replacement(self, *, mark=0, kind=22, item=None):
+        self.feature._oleobj_ = object()
+        manager = self.doc.SelectionManager
+        manager.GetSelectedObjectCount2 = lambda m: sum(1 for k, _ in self.selected if m in (-1, k))
+        manager.GetSelectedObjectType3 = lambda i, m: kind
+        self.doc.ClearSelection2 = Mock(side_effect=lambda _: self.selected.clear())
+
+        def insert(*args):
+            feature = self.insert(*args)
+            self.selected[:] = [(mark, feature if item is None else item)]
+            return feature
+
+        self.doc.FeatureManager.InsertProtrusionBlend2.side_effect = insert
+        self.doc.FeatureManager.InsertCutBlend.side_effect = insert
+
+    def test_boss_replaces_inputs_with_returned_feature(self):
+        self.replacement()
+        result = self.execute_empty_boss()
+        self.assertTrue(result["ok"], result)
+        self.doc.ClearSelection2.assert_called_once_with(True)
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_cut_replaces_inputs_but_scope_still_checked(self):
+        self.replacement()
+        self.data.FeatureScopeBodies = [self.control]
+        result = self.execute()
+        self.assertIn("scope does not bind", result["error"]["message"])
+        self.assertTrue(result["rebuilt"] and result["released"])
+        self.doc.ClearSelection2.assert_called_once_with(True)
+
+    def rejected_replacement(self, reason):
+        result = self.execute()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["creation_returned"] and result["may_have_changed"])
+        self.assertEqual(result["stage"], "post-selection")
+        self.assertIn(reason, result["error"]["message"])
+        self.doc.ClearSelection2.assert_not_called()
+        self.doc.FeatureManager.InsertCutBlend.assert_called_once()
+        self.doc.ForceRebuild3.assert_not_called()
+        self.data.AccessSelections.assert_not_called()
+
+    def test_same_name_different_feature_preserved(self):
+        self.replacement(item=Obj(Name="new", GetTypeName2="BlendCut", _oleobj_=object()))
+        self.rejected_replacement("IsSame=(0, 0)")
+
+    def test_wrong_mark_preserved(self):
+        self.replacement(mark=1)
+        self.rejected_replacement("count=1, input_count=6, marks=[1], types=[22]")
+
+    def test_wrong_type_preserved(self):
+        self.replacement(kind=2)
+        self.rejected_replacement("types=[2]")
+
+    def test_asymmetric_new_feature_preserved(self):
+        proxy = Obj(_oleobj_=object())
+        self.replacement(item=proxy)
+        self.app.IsSame = lambda a, b: int(a is b or (a is proxy and b is self.feature))
+        self.rejected_replacement("IsSame=(1, 0)")
+
+    def test_unsupported_feature_identity_preserved(self):
+        proxy = Obj(_oleobj_=object())
+        self.replacement(item=proxy)
+        self.app.IsSame = lambda a, b: 2 if a is proxy or b is proxy else int(a is b)
+        self.rejected_replacement("IsSame=(2, 2)")
+
+    def test_changed_while_rechecking_preserved(self):
+        self.replacement()
+        calls = []
+        other = Obj(_oleobj_=object())
+
+        def fetch(index, mark):
+            if not self.selected[0][0]:
+                calls.append(mark)
+                if len(calls) == 4:
+                    self.selected[:] = [(0, other)]
+            return self.selected[index-1][1]
+
+        self.doc.SelectionManager.GetSelectedObject6 = fetch
+        self.rejected_replacement("at mark=0, IsSame=(0, 0)")
+        self.assertEqual(calls, [-1, 0, -1, 0])
+        self.assertIs(self.selected[0][1], other)
+
+    def test_stale_prefix_not_cleared_after_create(self):
+        self.replacement()
+        def insert(*args):
+            created = self.insert(*args)
+            del self.selected[2:]
+            return created
+        self.doc.FeatureManager.InsertCutBlend.side_effect = insert
+        self.rejected_replacement("count=2, input_count=6")
+
+    def test_clear_failure_not_retried(self):
+        self.replacement()
+        self.doc.ClearSelection2.side_effect = RuntimeError("native clear failed")
+        result = self.execute()
+        self.assertIn("native clear failed", result["error"]["message"])
+        self.doc.ClearSelection2.assert_called_once()
+        self.doc.ForceRebuild3.assert_not_called()
+
     def test_exact_cut_transport(self):
         result = self.execute()
         self.assertTrue(result["ok"], result)
@@ -150,11 +249,14 @@ class GuidedLoft(MultibodyFixture):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result(OP, dict(result, **changes))
 
-    def test_empty_boss(self):
+    def execute_empty_boss(self):
         self.bodies.clear()
         self.plan.pop("target_reference")
         self.plan.pop("target_body_index")
-        result = self.execute(kind="boss")
+        return self.execute(kind="boss")
+
+    def test_empty_boss(self):
+        result = self.execute_empty_boss()
         self.assertTrue(result["ok"], result)
         self.doc.FeatureManager.InsertProtrusionBlend2.assert_called_once()
 

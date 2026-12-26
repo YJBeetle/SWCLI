@@ -4,7 +4,7 @@ import math
 from ..guided_loft import OP, REQUIRED, require, validate
 from ..parametric_edits import loft_reference_digest
 from .native_trace import native_call
-from .windows import _com_value as read, _error
+from .windows import _com_value as read, _dispatch, _error
 from .windows_document_detailing import _native_windows
 from .windows_documents import diagnose_active_windows_document
 from .windows_entity_observation import _sequence
@@ -69,12 +69,55 @@ def _guard(context, plan, stamp):
 
 def _check_selection(app, selection, selected):
     count = selection.GetSelectedObjectCount2(-1)
-    require(type(count) is int and count == len(selected), "foreign or unreadable selection")
+    require(type(count) is int and count == len(selected),
+            f"foreign or unreadable selection: count={count!r}, expected={len(selected)}")
     for i, (mark, source) in enumerate(selected, 1):
         actual = selection.GetSelectedObject6(i, -1)
-        require(selection.GetSelectedObjectMark(i) == mark and
+        observed = selection.GetSelectedObjectMark(i)
+        require(type(observed) is int and observed == mark and
                 (same(app, actual, source) if mark == 8 else _exact_source(app, actual, source)),
-                "selection identity or order differs")
+                f"selection identity or order differs: index={i}, mark={observed!r}, expected={mark}")
+
+
+def _post_selection(app, selection, selected, feature):
+    # The loft can consume its inputs, retain the complete marked list, or
+    # replace it with the exact feature it returned (swSelBODYFEATURES).
+    count = selection.GetSelectedObjectCount2(-1)
+    require(type(count) is int and count >= 0, f"invalid post-selection count={count!r}")
+    if count == 0:
+        return "empty"
+    if count == len(selected):
+        _check_selection(app, selection, selected)
+        return "inputs"
+    marks = [selection.GetSelectedObjectMark(i) for i in range(1, min(count, 12)+1)]
+    kinds = [selection.GetSelectedObjectType3(i, -1) for i in range(1, min(count, 12)+1)]
+    info = f"count={count}, input_count={len(selected)}, marks={marks!r}, types={kinds!r}"
+    require(count == 1 and type(marks[0]) is int and marks[0] == 0 and
+            type(kinds[0]) is int and kinds[0] == 22, "unowned post-selection: " + info)
+    counts = [selection.GetSelectedObjectCount2(m) for m in (0, 1, 2, 8)]
+    require(all(type(n) is int for n in counts) and counts == [1, 0, 0, 0],
+            f"unexpected feature selection counts (0,1,2,8)={counts!r}: " + info)
+    for mark in (-1, 0):
+        raw = selection.GetSelectedObject6(1, mark)
+        kind = selection.GetSelectedObjectType3(1, mark)
+        require(type(kind) is int and kind == 22 and raw is not None,
+                f"missing created feature at mark={mark}, type={kind!r}: " + info)
+        item = _dispatch(raw)
+        pair = (app.IsSame(item, feature), app.IsSame(feature, item))
+        require(all(type(n) is int for n in pair) and pair == (1, 1),
+                f"post-selection is not the returned feature at mark={mark}, IsSame={pair!r}: " + info)
+    return "feature"
+
+
+def _clear_after_creation(context, plan, stamp, selection, selected, feature):
+    app, doc = context.app, context.entry.document
+    observed = _post_selection(app, selection, selected, feature)
+    if observed != "empty":
+        _guard(context, plan, stamp)
+        require(observed == _post_selection(app, selection, selected, feature),
+                "selection changed before loft cleanup")
+        doc.ClearSelection2(True)
+    _check_selection(app, selection, [])
 
 
 def _ordered_bodies(app, doc, originals):
@@ -169,19 +212,25 @@ def create(context, plan):
                                                                   False, 0., 0., 0, True, True, True, 2))
         result["creation_returned"] = feature is not None
         require(feature is not None, "native loft returned null")
+        # Never let the pre-write prefix cleanup clear a post-write
+        # replacement, even after a failed ownership check.
+        owns = False
+        result["stage"] = "post-selection"
         created_stamp = read(doc, "GetUpdateStamp")
         _guard(context, plan, created_stamp)
-        if selection.GetSelectedObjectCount2(-1):
-            _check_selection(app, selection, selected)
-            doc.ClearSelection2(True)
-        _check_selection(app, selection, [])
-        owns = False
-        result["stage"] = "rebuild"
         name, kind = read(feature, "Name"), read(feature, "GetTypeName2")
         require(kind == ("BlendCut" if originals else "Blend") and isinstance(name, str) and name.strip(),
                 "unexpected feature")
         result.update(feature_name=name, feature_type=kind)
+        require(same(app, doc.FeatureByName(name), feature), "returned feature not found in active part")
+        try:
+            _clear_after_creation(context, plan, created_stamp, selection, selected, feature)
+        except Exception as exc:
+            result["cleanup_errors"].append("post-selection: " + str(exc))
+            raise
+        result["stage"] = "rebuild"
         _guard(context, plan, created_stamp)
+        _check_selection(app, selection, [])
         require(native_call("guided-loft", "IModelDoc2.ForceRebuild3",
                             lambda: doc.ForceRebuild3(False)) is True, "loft rebuild failed")
         result.update(rebuilt=True, stage="definition")
@@ -217,7 +266,7 @@ def create(context, plan):
                 count = selection.GetSelectedObjectCount2(-1)
                 if count:
                     # Failed Select2 can leave the already checked prefix.
-                    _check_selection(app, selection, selected[:count])
+                    _check_selection(app, selection, selected if result["attempted"] else selected[:count])
                     doc.ClearSelection2(True)
                 _check_selection(app, selection, [])
             except Exception as exc:
