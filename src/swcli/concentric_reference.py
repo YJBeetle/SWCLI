@@ -87,3 +87,15 @@ def validate_reply(name, response, request):
             or [e["face_index"] for e in mate["endpoints"]] != [
                 params["fixed_face_index"], params["floating_face_index"]]):
         raise ValueError("mate solve stamp, kind, alignment or endpoints differ")
+    if mate["kind"] in ("distance", "angle"):
+        from .assembly_mate_contracts import ANGLE_SOLVE_TOLERANCE_DEG, DISTANCE_SOLVE_TOLERANCE_MM
+
+        if mate["kind"] == "angle":
+            if mate["direction_reference"]["face_index"] != params["reference_face_index"]:
+                raise ValueError("mate direction reference differs from request")
+            field, tolerance = "angle_deg", ANGLE_SOLVE_TOLERANCE_DEG
+        else:
+            field, tolerance = "distance_mm", DISTANCE_SOLVE_TOLERANCE_MM
+        # Definition and solved geometry can agree with each other yet miss the requested value.
+        if not all(abs(mate[key] - params[field]) <= tolerance for key in (field, "solved_" + field)):
+            raise ValueError(f"mate {field} differs from request")
