@@ -20,6 +20,7 @@ REOPEN = dict(PARAMS, references=REFS, reopen_sha256="a"*64, expected_radius_mm=
 
 
 PAIR = dict(REFS, second_edge="AQ==", second_support_x="Ag==", second_support_y="Aw==")
+ADJACENT = dict(PAIR, second_support_y=REFS["support_y"])
 
 
 class ReopenTests(unittest.TestCase):
@@ -40,6 +41,9 @@ class ReopenTests(unittest.TestCase):
             (OPERATION, dict(REOPEN, references=PAIR),
              ["set-fillet-radius", PARAMS["feature_id"], "--radius-mm", "3", "--expected-radius-mm", "2",
               "--references", json.dumps(PAIR), "--reopen-sha256", REOPEN["reopen_sha256"]]),
+            (OPERATION, dict(REOPEN, references=ADJACENT),
+             ["set-fillet-radius", PARAMS["feature_id"], "--radius-mm", "3", "--expected-radius-mm", "2",
+              "--references", json.dumps(ADJACENT), "--reopen-sha256", REOPEN["reopen_sha256"]]),
             ("feature.list", dict(fillets=True, max_features=1000), ["list", "--fillets"]),
         ]:
             ctx = dict(CONTEXT)

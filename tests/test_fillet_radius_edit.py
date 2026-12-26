@@ -153,7 +153,6 @@ class FilletRadiusTransactionTests(unittest.TestCase):
     def test_pair_wrong_roles_alias_missing_or_foreign_edges_prevent_setter(self):
         self.bind_pair()
         changes = ((self.binding, dict(second_support_references=(b"y-", b"x-"))),
-                   (self.binding, dict(second_support_references=(b"x", b"y"))),
                    (self.binding, dict(second_edge_reference=b"edge")),
                    (self.other_edge, dict(sign=1)), (self.other_edge, dict(GetBody=object())),
                    (self.data, dict(Edges=[self.edge, self.edge])), (self.data, dict(GetEdgeCount=1)),
@@ -162,8 +161,25 @@ class FilletRadiusTransactionTests(unittest.TestCase):
             with self.subTest(change=change), patch.dict(vars(target), change), self.assertRaises(edit._FeatureError):
                 self.run_edit()
         self.assertEqual(self.data.setter_calls, 0)
-        self.assertEqual(self.data.ReleaseSelectionAccess.call_count, len(changes) - 1)
+        self.assertEqual(self.data.ReleaseSelectionAccess.call_count, len(changes))
         self.feature.ModifyDefinition.assert_not_called()
+
+    def test_sharing_both_supports_rejected_before_access(self):
+        self.bind_pair()
+        self.binding.second_support_references = self.binding.support_references
+        with self.assertRaisesRegex(edit._FeatureError, "invalid shared fillet supports"):
+            self.run_edit()
+        self.data.AccessSelections.assert_not_called()
+        self.feature.ModifyDefinition.assert_not_called()
+
+    def test_forged_shared_plane_does_not_authorize_a_diagonal_edit(self):
+        self.bind_pair()
+        self.binding.second_support_references = (b"x-", b"y")
+        with self.assertRaisesRegex(edit._FeatureError, "reopened source edge differs"):
+            self.run_edit()
+        self.assertEqual(self.data.setter_calls, 0)
+        self.feature.ModifyDefinition.assert_not_called()
+        self.data.ReleaseSelectionAccess.assert_called_once()
 
     def test_pair_losing_second_edge_after_commit_is_partial(self):
         self.bind_pair()
