@@ -100,12 +100,27 @@ def create_paired_fillet(*, app, document, binding, second_binding, radius_mm, e
     mutation = dict(attempted=False, creation_returned=False, may_have_changed=False)
     result = dict(ok=False, action="feature.fillet", radius_mm=radius_mm, mutation=mutation, cleanup_errors=[])
     before = feature = None
-    owned = False
+    owned = ()
 
     def clear():
-        _check(_matches(app, document, _com_value(app, "ActiveDoc")), "foreground changed before cleanup")
-        _call("ClearSelection2", lambda: document.ClearSelection2(True))
-        _selected(app, selection, ())
+        nonlocal owned
+        # A failed cleanup must not retry against a potentially different selection.
+        expected, owned = owned, ()
+        try:
+            _check(_matches(app, document, _com_value(app, "ActiveDoc")), "foreground changed before cleanup")
+            current = _com_value(document, "SelectionManager")
+            count = current.GetSelectedObjectCount2(-1)
+            _check(type(count) is int and 0 <= count <= len(expected), "selection changed before cleanup")
+            # Creation may consume the selection. Only a proven prefix of our
+            # successful Select4 calls can still be ours, never an extra pick.
+            _selected(app, current, expected[:count])
+            if count:
+                _check(_integer(current.GetSelectedObjectCount2(-1), count), "selection changed during cleanup")
+                _call("ClearSelection2", lambda: document.ClearSelection2(True))
+                _selected(app, current, ())
+        except Exception as exc:
+            result["cleanup_errors"].append(dict(stage="ClearSelection2", error=str(exc)))
+            raise
 
     try:
         _check(supported_host(app) and type(radius_mm) in (int, float) and radius_mm == SOURCE_RADIUS_MM,
@@ -128,10 +143,10 @@ def create_paired_fillet(*, app, document, binding, second_binding, radius_mm, e
         check_target()
         _check(_context(app, document) == before, "part changed before selection")
         _selected(app, selection, ())
-        owned = True
         for i, edge in enumerate(edges):
             _check(_call("Edge.Select4", lambda: edge.Select4(i != 0, data)) is True, "selection failed")
-            _selected(app, selection, edges[:i+1])
+            owned = edges[:i+1]
+            _selected(app, selection, owned)
         create = _prepare_fillet(_com_value(document, "FeatureManager"), radius_mm, _call)
         check_target()
         _check(_context(app, document) == before, "part changed before creation")
@@ -144,8 +159,7 @@ def create_paired_fillet(*, app, document, binding, second_binding, radius_mm, e
         _check(result["feature"]["type"] == "Fillet", "created feature is not a fillet")
         clear()
         verification = _readback(app, document, feature, refs, radius_mm, result)
-        clear()
-        owned = False
+        _selected(app, _com_value(document, "SelectionManager"), ())
         _check(_call("EditRebuild3", lambda: _com_value(document, "EditRebuild3")) is True, "rebuild failed")
         result["rebuilt"] = True
         diagnose(app, document)
@@ -170,8 +184,9 @@ def create_paired_fillet(*, app, document, binding, second_binding, radius_mm, e
         if owned:
             try:
                 clear()
-            except Exception as exc:
-                result["cleanup_errors"].append(dict(stage="ClearSelection2", error=str(exc)))
+            except Exception:
+                # clear() recorded the cleanup failure; keep the primary error.
+                pass
         if before is not None:
             try:
                 after = _context(app, document)

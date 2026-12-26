@@ -143,8 +143,88 @@ class PairedFilletTests(unittest.TestCase):
         self.selection.GetSelectedObjectMark = lambda i: int(i == 1)
         result, _ = self.invoke()
         self.assertFalse(result["mutation"]["attempted"])
-        self.assertEqual(self.selected, [])
+        self.assertEqual(len(self.selected), 2)
+        self.doc.ClearSelection2.assert_not_called()
+        self.assertTrue(result["cleanup_errors"])
         self.create.assert_not_called()
+
+    def test_second_select_exception_clears_only_the_first_verified_edge(self):
+        self.second.edge.Select4.side_effect = RuntimeError("selection interrupted")
+        result, _ = self.invoke()
+        self.assertEqual(result["error"]["message"], "selection interrupted")
+        self.assertEqual(result["cleanup_errors"], [])
+        self.doc.ClearSelection2.assert_called_once_with(True)
+        self.assertEqual(self.selected, [])
+
+    def test_failed_first_select_does_not_claim_a_user_pick(self):
+        def fail(*args):
+            self.selected.append(self.first.edge)
+            return False
+        self.first.edge.Select4.side_effect = fail
+        result, _ = self.invoke()
+        self.assertFalse(result["ok"])
+        self.doc.ClearSelection2.assert_not_called()
+        self.assertIs(self.selected[0], self.first.edge)
+
+    def test_user_append_before_creation_preserved(self):
+        foreign = object()
+        self.guard.side_effect = lambda: self.selected.append(foreign) if self.selected else None
+        result, _ = self.invoke()
+        self.create.assert_not_called()
+        self.assertFalse(result["ok"])
+        self.assertIs(self.selected[-1], foreign)
+        self.assertTrue(result["cleanup_errors"])
+        self.doc.ClearSelection2.assert_not_called()
+
+    def test_created_feature_consumed_all_selections(self):
+        create = self.create.side_effect
+        def consume(data):
+            self.selected.clear()
+            return create(data)
+        self.create.side_effect = consume
+        result, _ = self.invoke()
+        self.assertTrue(result["ok"], result)
+        self.doc.ClearSelection2.assert_not_called()
+
+    def test_same_count_replaced_edge_after_creation(self):
+        foreign = object()
+        create = self.create.side_effect
+        def replace(data):
+            self.selected[1] = foreign
+            return create(data)
+        self.create.side_effect = replace
+        result, feature = self.invoke()
+        self.assertIs(feature, self.feature)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["mutation"]["creation_returned"])
+        self.assertTrue(result["cleanup_errors"])
+        self.doc.ClearSelection2.assert_not_called()
+        self.assertIs(self.selected[1], foreign)
+
+    def test_user_pick_during_definition_access_is_not_ours(self):
+        self.release.side_effect = lambda: self.selected.append(self.first.edge)
+        result, feature = self.invoke()
+        self.assertIs(feature, self.feature)
+        self.assertFalse(result["ok"])
+        self.doc.ClearSelection2.assert_called_once_with(True)
+        self.assertIs(self.selected[0], self.first.edge)
+
+    def test_unknown_selection_count_on_failure_keeps_original_error(self):
+        def fail(data):
+            self.selection.GetSelectedObjectCount2 = lambda mark: True
+            raise RuntimeError("creation interrupted")
+        self.create.side_effect = fail
+        result, _ = self.invoke()
+        self.assertEqual(result["error"]["message"], "creation interrupted")
+        self.assertTrue(result["cleanup_errors"])
+        self.doc.ClearSelection2.assert_not_called()
+
+    def test_clear_exception_is_not_retried(self):
+        self.doc.ClearSelection2.side_effect = RuntimeError("uncertain cleanup")
+        result, _ = self.invoke()
+        self.assertEqual(result["error"]["message"], "uncertain cleanup")
+        self.assertEqual(len(result["cleanup_errors"]), 1)
+        self.doc.ClearSelection2.assert_called_once_with(True)
 
     def test_creation_uncertain(self):
         self.create.side_effect = RuntimeError("unknown")
