@@ -79,6 +79,7 @@ class DiameterFixture:
         )
         self.preference = True
         self.app = SimpleNamespace(
+            ActiveDoc=self.document,
             IsSame=lambda a, b: int(a is b),
             GetUserPreferenceToggle=lambda flag: self.preference,
             SetUserPreferenceToggle=mock.Mock(side_effect=self.set_preference),
@@ -662,7 +663,6 @@ class DiameterCreationTests(DiameterFixture, unittest.TestCase):
 class DiameterObservationTests(DiameterFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        self.app.ActiveDoc = self.document
         self.document.GetUpdateStamp = 17
         self.document.IsOpenedReadOnly = False
         self.document.IsOpenedViewOnly = False

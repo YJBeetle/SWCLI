@@ -89,6 +89,7 @@ class RectangleDimensionTests(unittest.TestCase):
             ),
         )
         self.app = SimpleNamespace(
+            ActiveDoc=self.document,
             IsSame=mock.Mock(side_effect=lambda first, second: int(first is second)),
             GetUserPreferenceToggle=mock.Mock(side_effect=lambda flag: self.preference),
             SetUserPreferenceToggle=mock.Mock(side_effect=self.set_preference),

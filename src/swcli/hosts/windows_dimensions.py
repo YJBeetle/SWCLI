@@ -34,6 +34,25 @@ class _DimensionError(Exception):
         self.code = code
 
 
+def _check_dimension_edit(app, document, manager, sketch=None):
+    """Prove the expected editing state before selection changes and edit toggles."""
+    from .windows_link_selection import _both
+
+    if not _both(app, _com_value(app, "ActiveDoc"), document):
+        raise _DimensionError("SketchUnavailable", "active document changed")
+    active = _com_value(manager, "ActiveSketch")
+    if sketch is None:
+        if active is not None:
+            raise _DimensionError("SketchEditInProgress", "another sketch edit became active")
+    elif not _both(app, active, sketch):
+        raise _DimensionError("SketchUnavailable", "cannot prove the target sketch is being edited")
+
+
+def _clear_idle_selection(app, document, manager):
+    _check_dimension_edit(app, document, manager)
+    document.ClearSelection2(True)
+
+
 def _prompt(app: Any) -> bool:
     value = app.GetUserPreferenceToggle(_INPUT_VALUE_ON_CREATE)
     if not isinstance(value, bool):
@@ -684,7 +703,7 @@ def create_circle_diameter_windows_with_handle(
             app, sketch, (x_mm + radius_mm * 2) / 1000, (y_mm + radius_mm * 2) / 1000
         )
         preference = _prompt(app)
-        document.ClearSelection2(True)
+        _clear_idle_selection(app, document, manager)
         selected = True
         if not sketch_feature.Select2(False, 0):
             result["error"] = {
@@ -692,11 +711,10 @@ def create_circle_diameter_windows_with_handle(
                 "message": "SOLIDWORKS could not select the exact sketch",
             }
             return result, None
+        _check_dimension_edit(app, document, manager)
         entered = True
         _com_value(document, "EditSketch")
-        active = _com_value(manager, "ActiveSketch")
-        if active is None or int(app.IsSame(active, sketch)) != 1:
-            raise RuntimeError("SOLIDWORKS did not enter the exact registered sketch")
+        _check_dimension_edit(app, document, manager, sketch)
         document.ClearSelection2(True)
         if not arc.Select4(False, _variant("dispatch", None)):
             result["error"] = {
@@ -714,6 +732,7 @@ def create_circle_diameter_windows_with_handle(
             raise RuntimeError(
                 "SOLIDWORKS could not suppress the dimension-value dialog"
             )
+        _check_dimension_edit(app, document, manager, sketch)
         display = document.AddDiameterDimension2(*location)
         if display is None:
             result["error"] = {
@@ -735,6 +754,7 @@ def create_circle_diameter_windows_with_handle(
             _equation_control(document, descriptor["native_name"]),
             _boolean(dimension, "IsDesignTableDimension"),
         )
+        _check_dimension_edit(app, document, manager, sketch)
         status = int(
             dimension.SetSystemValue3(
                 diameter_mm / 1000, _CURRENT_CONFIGURATION, _variant("empty", None)
@@ -747,6 +767,7 @@ def create_circle_diameter_windows_with_handle(
                 "message": "SOLIDWORKS rejected the driving diameter value",
             }
             return result, dimension
+        _check_dimension_edit(app, document, manager, sketch)
         manager.InsertSketch(True)
         if _com_value(manager, "ActiveSketch") is not None:
             raise RuntimeError("SOLIDWORKS did not exit the dimension edit")
@@ -810,10 +831,7 @@ def create_circle_diameter_windows_with_handle(
                 result["editing"] = active is not None
                 if active is None:
                     return
-                if int(app.IsSame(active, sketch)) != 1:
-                    raise RuntimeError(
-                        "another sketch became active; refusing to close its edit"
-                    )
+                _check_dimension_edit(app, document, manager, sketch)
                 manager.InsertSketch(True)
                 result["editing"] = _com_value(manager, "ActiveSketch") is not None
                 if result["editing"]:
@@ -836,4 +854,4 @@ def create_circle_diameter_windows_with_handle(
                 restore_preference,
             )
         if selected:
-            cleanup("selection-cleanup-failed", lambda: document.ClearSelection2(True))
+            cleanup("selection-cleanup-failed", lambda: _clear_idle_selection(app, document, manager))

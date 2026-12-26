@@ -20,6 +20,8 @@ from .windows_dimensions import (
     _DimensionError,
     _annotation_location,
     _boolean,
+    _check_dimension_edit,
+    _clear_idle_selection,
     _configuration,
     _descriptor,
     _equation_control,
@@ -184,23 +186,20 @@ def create_rectangle_dimensions_windows_with_handles(
             )
         configuration = _configuration(document)
         preference = _prompt(app)
-        document.ClearSelection2(True)
+        _clear_idle_selection(app, document, manager)
         selected = True
         if feature.Select2(False, 0) is not True:
             raise _DimensionError(
                 "SketchSelectionFailed", "could not select the exact profile"
             )
+        _check_dimension_edit(app, document, manager)
         entered = True
         native_call(
             "rectangle-dimension",
             "ModelDoc2.EditSketch",
             lambda: _com_value(document, "EditSketch"),
         )
-        active = _com_value(manager, "ActiveSketch")
-        if active is None or not _same(app, active, sketch):
-            raise _DimensionError(
-                "SketchUnavailable", "did not enter the exact profile edit"
-            )
+        _check_dimension_edit(app, document, manager, sketch)
         if _prompt(app) is not preference:
             raise _DimensionError("DimensionObservationUnavailable", "dimension prompt changed before edit")
         if preference:
@@ -217,6 +216,7 @@ def create_rectangle_dimensions_windows_with_handles(
         ):
             current = _observe(sketch)
             edge = current.bottom_edge if kind == "width" else current.left_edge
+            _check_dimension_edit(app, document, manager, sketch)
             document.ClearSelection2(True)
             if edge.Select4(False, _variant("dispatch", None)) is not True:
                 raise _DimensionError(
@@ -236,6 +236,7 @@ def create_rectangle_dimensions_windows_with_handles(
             location = _annotation_location(app, sketch, x / 1000, y / 1000)
             if _prompt(app):
                 raise _DimensionError("DimensionCreationFailed", "dimension prompt was re-enabled")
+            _check_dimension_edit(app, document, manager, sketch)
             mutation_attempted = True
             display = native_call(
                 "rectangle-dimension",
@@ -273,6 +274,7 @@ def create_rectangle_dimensions_windows_with_handles(
                 configuration,
                 post_mutation=False,
             )
+            _check_dimension_edit(app, document, manager, sketch)
             status = native_call(
                 "rectangle-dimension",
                 f"Dimension.SetSystemValue3({kind})",
@@ -319,6 +321,7 @@ def create_rectangle_dimensions_windows_with_handles(
                     f"{kind} value, rectangle size or center did not match",
                 )
 
+        _check_dimension_edit(app, document, manager, sketch)
         native_call(
             "rectangle-dimension",
             "SketchManager.InsertSketch(exit)",
@@ -389,10 +392,7 @@ def create_rectangle_dimensions_windows_with_handles(
                 result["editing"] = active is not None
                 if active is None:
                     return
-                if not _same(app, active, sketch):
-                    raise RuntimeError(
-                        "another sketch became active; refusing to close it"
-                    )
+                _check_dimension_edit(app, document, manager, sketch)
                 manager.InsertSketch(True)
                 result["editing"] = _com_value(manager, "ActiveSketch") is not None
                 if result["editing"]:
@@ -410,5 +410,5 @@ def create_rectangle_dimensions_windows_with_handles(
 
             cleanup("dimension-preference-restore-failed", restore_prompt)
         if selected:
-            cleanup("selection-cleanup-failed", lambda: document.ClearSelection2(True))
+            cleanup("selection-cleanup-failed", lambda: _clear_idle_selection(app, document, manager))
     return result, handles
