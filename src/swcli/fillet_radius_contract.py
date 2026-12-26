@@ -5,8 +5,12 @@ import math
 OPERATION = "feature.set-fillet-radius"
 SOURCE_RADIUS_MM = 2.0
 TARGET_RADII_MM = (1.5, 2.5, 3.0)
+SMALL_RADIUS_MIN_MM = 0.1
+SMALL_RADIUS_MAX_MM = 0.3
+GEOMETRY_TOLERANCE_MM = 1e-5
 DESCRIPTION = (
-    "Edit the generated single-edge 2 mm circular fillet to 1.5, 2.5 or 3 mm. "
+    "Edit the generated single-edge 2 mm circular fillet to 0.1–0.3 mm inclusive, 1.5, 2.5 or 3 mm. "
+    "The radius change must exceed 0.00002 mm. "
     "After successful edit and explicit save, pass expected_radius_mm equal to the last verified target. "
     "Reopening requires references, reopen_sha256 and expected_radius_mm. Requires the current session/lease, exact native identities, a clean active "
     "40 x 30 x 10 mm part and complete geometry checks. Native Windows 33.5.0 only; "
@@ -31,7 +35,31 @@ def number(value):
         return False
 
 
-def close(value, expected, tolerance=1e-5):
+def radius_schema(*, source=False):
+    discrete = [SOURCE_RADIUS_MM, *TARGET_RADII_MM] if source else list(TARGET_RADII_MM)
+    return {"type": "number", "anyOf": [
+        {"type": "number", "enum": discrete},
+        {"type": "number", "minimum": SMALL_RADIUS_MIN_MM, "maximum": SMALL_RADIUS_MAX_MM,
+         # Some Python schema validators accept NaN under both inclusive bounds.
+         "not": {"exclusiveMinimum": SMALL_RADIUS_MAX_MM}},
+    ]}
+
+
+def supported_radius(value, *, source=False):
+    return number(value) and (
+        SMALL_RADIUS_MIN_MM <= value <= SMALL_RADIUS_MAX_MM
+        or value in TARGET_RADII_MM or (source and value == SOURCE_RADIUS_MM)
+    )
+
+
+def distinct_radii(source, target):
+    # The two observed cylinder-radius tolerance intervals must not overlap.
+    # Account for rounding both decimal inputs at the exact separation limit.
+    rounding = max(math.ulp(source), math.ulp(target))
+    return abs(target - source) > 2 * GEOMETRY_TOLERANCE_MM + rounding
+
+
+def close(value, expected, tolerance=GEOMETRY_TOLERANCE_MM):
     return number(value) and abs(value - expected) <= tolerance
 
 
@@ -93,8 +121,8 @@ GEOMETRY_SCHEMA = _object({
 OBSERVATION_SCHEMA = _object({"definition": DEFINITION_SCHEMA, "geometry": GEOMETRY_SCHEMA})
 RESULT_FIELDS = {
     "feature_id": {"type": "string", "pattern": "^f-[a-z0-9]{6}$"},
-    "radius_mm": {"type": "number", "enum": list(TARGET_RADII_MM)},
-    "expected_radius_mm": {"type": "number", "enum": [SOURCE_RADIUS_MM, *TARGET_RADII_MM]},
+    "radius_mm": radius_schema(),
+    "expected_radius_mm": radius_schema(source=True),
     "native_acceptance": {"const": False},
     "mutation": _object({key: {"type": "boolean"} for key in MUTATION_KEYS}),
     "ticket_consumed": {"type": "boolean"},
@@ -127,8 +155,8 @@ def validate_result(result):
         raise ValueError("fillet cleanup failure cannot claim no possible change")
     if result["ok"]:
         source = result.get("expected_radius_mm", SOURCE_RADIUS_MM)
-        if source == result["radius_mm"]:
-            raise ValueError("fillet radius must change")
+        if not distinct_radii(source, result["radius_mm"]):
+            raise ValueError("fillet radius change must exceed 0.00002 mm")
         for key, radius in (("before", source), ("after", result["radius_mm"])):
             observation = result[key]
             geometry = observation["geometry"]

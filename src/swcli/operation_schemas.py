@@ -839,8 +839,8 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     ),
     fillet_radius_contract.OPERATION: _operation(
         fillet_radius_contract.OPERATION,
-        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "radius_mm": _number(enum=list(fillet_radius_contract.TARGET_RADII_MM)),
-         "expected_radius_mm": _number(enum=[2, *fillet_radius_contract.TARGET_RADII_MM]),
+        {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "radius_mm": fillet_radius_contract.radius_schema(),
+         "expected_radius_mm": fillet_radius_contract.radius_schema(source=True),
          "references": fillet_radius_contract.REFERENCES,
          "reopen_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64}},
         parameter_conditions=[{"if": {"anyOf": [{"required": ["references"]}, {"required": ["reopen_sha256"]}]},
@@ -1915,6 +1915,10 @@ def validate_operation_request(
     if operation not in _DOCUMENT_PREFERENCE_OPERATIONS:
         for name, value in parameters.items():
             _validate_parameter(name, value, properties[name])
+    if operation == fillet_radius_contract.OPERATION:
+        source = parameters.get("expected_radius_mm", fillet_radius_contract.SOURCE_RADIUS_MM)
+        if not fillet_radius_contract.distinct_radii(source, parameters["radius_mm"]):
+            raise ValueError("fillet radius change must exceed 0.00002 mm")
     if operation == parametric_edits.PREVIEW:
         parametric_edits.validate(parametric_edits.VARIABLES, parameters)
     if operation in parametric_edits.OPERATIONS:

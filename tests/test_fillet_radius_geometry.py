@@ -13,10 +13,14 @@ from swcli.hosts.windows_feature_inspection import _FeatureError
 
 class FilletGeometryTests(unittest.TestCase):
     def setUp(self):
-        self.radius = 2
+        self.make_geometry(2)
+
+    def make_geometry(self, radius):
+        self.radius = radius
+        center = [20 - radius, 15 - radius]
         self.app = NS(IsSame=lambda a, b: int(a is b))
         self.document = object()
-        self.body = NS(GetMassProperties=lambda density: [0, 0, 0, volume(2)/1e9, area(2)/1e6])
+        self.body = NS(GetMassProperties=lambda density: [0, 0, 0, volume(radius)/1e9, area(radius)/1e6])
         self.roles, self.face_rows, self.fb = {}, [], []
         for role, (normal, offset) in geometry.PLANES.items():
             surface = NS()
@@ -37,7 +41,7 @@ class FilletGeometryTests(unittest.TestCase):
             *([1, 0, 0] if abs(u-.020) < 1e-10 else [0, 1, 0])]
         self.roles["round"] = face
         self.face_rows.append(dict(surface_kind="cylinder", surface_geometry=dict(available=True,
-            cylinder=dict(radius_mm=2, axis_point_mm=[18, 13, 0], axis_direction=[0, 0, 1]))))
+            cylinder=dict(radius_mm=radius, axis_point_mm=[*center, 0], axis_direction=[0, 0, 1]))))
         self.fb.append(NS(face=face, body=self.body))
         for face in self.roles.values():
             def closest(x, y, z):
@@ -46,7 +50,7 @@ class FilletGeometryTests(unittest.TestCase):
             face.GetClosestPointOn = closest
         self.vertices = {}
         self.edge_rows, self.eb = [], []
-        for role, ends, adjacent, kind in expected_edges(2):
+        for role, ends, adjacent, kind in expected_edges(radius):
             for end in ends:
                 self.vertices.setdefault(tuple(end), NS(GetPoint=[v/1000 for v in end]))
             curve = dict(available=True)
@@ -55,7 +59,7 @@ class FilletGeometryTests(unittest.TestCase):
                 length = math.hypot(*delta)
                 curve["line"] = dict(root_point_mm=list(ends[0]), direction=[v/length for v in delta])
             else:
-                curve["circle"] = dict(center_mm=[18, 13, ends[0][2]], radius_mm=2, axis_direction=[0, 0, 1])
+                curve["circle"] = dict(center_mm=[*center, ends[0][2]], radius_mm=radius, axis_direction=[0, 0, 1])
             row = dict(curve_kind=kind, parameter_data=dict(start_point_mm=list(ends[0]), end_point_mm=list(ends[1])),
                        curve_geometry=curve)
             edge = NS(GetBody=self.body, GetTwoAdjacentFaces2=[self.roles[r] for r in adjacent],
@@ -73,7 +77,20 @@ class FilletGeometryTests(unittest.TestCase):
         self.state = stack.enter_context(patch.object(geometry, "_state", return_value=({"stamp": 1}, None, self.document)))
 
     def observe(self):
-        return geometry.observe_fillet_geometry(self.app, self.document, 2)
+        return geometry.observe_fillet_geometry(self.app, self.document, self.radius)
+
+    def test_small_radii_verify_cylinder_arcs_tangency_and_mass(self):
+        for radius in (0.1, 0.17321, 0.3):
+            with self.subTest(radius=radius):
+                self.make_geometry(radius)
+                observed = self.observe()
+                self.assertEqual(observed["radius_mm"], radius)
+                self.assertEqual(observed["tangent_sample_count"], 6)
+                self.assertAlmostEqual(observed["volume_mm3"], 12000 - 10 * (1 - math.pi / 4) * radius**2)
+                arc = next(row for row in self.edge_rows if row["curve_kind"] == "circle")
+                arc["curve_geometry"]["circle"]["radius_mm"] += 0.001
+                with self.assertRaisesRegex(_FeatureError, "arc center/radius"):
+                    self.observe()
 
     def test_complete_geometry_and_reordered_native_enumeration(self):
         first = self.observe()

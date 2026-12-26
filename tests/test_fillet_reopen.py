@@ -4,6 +4,7 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
+from swcli import PROTOCOL_VERSION
 from swcli.cli import _typed_operation, build_parser
 from swcli.fillet_radius_contract import OPERATION, ROLES
 from swcli.mcp import DaemonBridge
@@ -26,6 +27,10 @@ class ReopenTests(unittest.TestCase):
             (OPERATION, REOPEN, ["set-fillet-radius", PARAMS["feature_id"], "--radius-mm", "3",
                                  "--expected-radius-mm", "2", "--references", json.dumps(REFS),
                                  "--reopen-sha256", REOPEN["reopen_sha256"]]),
+            (OPERATION, dict(REOPEN, expected_radius_mm=0.17321, radius_mm=0.3),
+             ["set-fillet-radius", PARAMS["feature_id"], "--radius-mm", "0.3",
+              "--expected-radius-mm", "0.17321", "--references", json.dumps(REFS),
+              "--reopen-sha256", REOPEN["reopen_sha256"]]),
             ("feature.list", dict(fillets=True, max_features=1000), ["list", "--fillets"]),
         ]:
             ctx = dict(CONTEXT)
@@ -40,8 +45,13 @@ class ReopenTests(unittest.TestCase):
             client = Mock()
             getattr(FeatureOperations(client), args[0].replace("-", "_"))(**params, **ctx)
             client._execute.assert_called_once_with(operation, params, request_id=None, **ctx)
-            with patch("swcli.mcp.call_daemon", return_value={"success": True}) as call:
-                DaemonBridge(session_id="reopen").call("execute", dict(operation=operation, parameters=params, **ctx))
+            stale = dict(api_version=PROTOCOL_VERSION, request_id="reopen-test", success=False,
+                         duration_ms=0, error=dict(code="DocumentUpdateConflict", message="stale"))
+            with patch("swcli.mcp.call_daemon", return_value=stale) as call:
+                reply = DaemonBridge(session_id="reopen").call("execute", dict(
+                    operation=operation, parameters=params, request_id="reopen-test", **ctx))
+                self.assertEqual(reply, stale)
+                call.assert_called_once()
             self.assertEqual(call.call_args.args, (operation, params))
 
     def test_incomplete_reopen_and_bad_references(self):

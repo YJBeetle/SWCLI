@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 import sys
 
-from ..fillet_radius_contract import MUTATION_KEYS, SOURCE_RADIUS_MM, TARGET_RADII_MM, close, vector
+from ..fillet_radius_contract import MUTATION_KEYS, SOURCE_RADIUS_MM, close, distinct_radii, supported_radius, vector
 from ..windows_tray import is_wine
 from .native_trace import native_call
 from .windows import _com_value
@@ -216,14 +216,14 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
                   rollback_restored=True, cleanup_errors=[], native_acceptance=False)
     before = None
     try:
-        require(type(radius_mm) in (int, float) and radius_mm in TARGET_RADII_MM,
-                "expected a 1.5, 2.5 or 3 mm target", "UnsupportedFilletEditRadius")
+        require(supported_radius(radius_mm),
+                "expected a 0.1–0.3, 1.5, 2.5 or 3 mm target", "UnsupportedFilletEditRadius")
         require(supported_host(app), "candidate requires native Windows SOLIDWORKS 33.5.0", "UnsupportedFilletEditHost")
         require(isinstance(binding, FilletEditBinding) and not binding.consumed,
                 "unconsumed generated fillet authority required", "FilletEditSourceMismatch")
         source = binding.source_radius_mm
-        require(source in (SOURCE_RADIUS_MM, *TARGET_RADII_MM) and radius_mm != source,
-                "expected a different radius", "FilletEditSourceMismatch")
+        require(supported_radius(source, source=True) and distinct_radii(source, radius_mm),
+                "unsupported source or radius change no greater than 0.00002 mm", "FilletEditSourceMismatch")
         require(_same(app, document, binding.document) and _same(app, feature, binding.feature),
                 "generated document/feature identity differs", "FilletEditSourceMismatch")
         before, edit, foreground = _state(app, document)

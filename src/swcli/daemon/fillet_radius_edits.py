@@ -7,7 +7,7 @@ from ..fillet_radius_contract import ROLES, decode_references
 from ..hosts.windows import _com_value
 from ..hosts.windows_entity_references import capture_verified_reference, resolve_verified_reference
 
-from ..fillet_radius_contract import MUTATION_KEYS, OPERATION, SOURCE_RADIUS_MM, validate_result
+from ..fillet_radius_contract import MUTATION_KEYS, OPERATION, SOURCE_RADIUS_MM, distinct_radii, validate_result
 from ..hosts.windows_feature_inspection import _FeatureError, _same, _state
 from ..hosts.windows_fillet_radius_edit import (
     FilletEditBinding, capture_source, edit_fillet_radius, supported_host,
@@ -118,8 +118,8 @@ def set_fillet_radius(context, values, with_document):
             raise _FeatureError("FilletEditSourceMismatch", "original creation session/lease and unused authority required")
 
         if (values.get("expected_radius_mm", SOURCE_RADIUS_MM) != binding.source_radius_mm
-                or values["radius_mm"] == binding.source_radius_mm):
-            raise _FeatureError("FilletEditSourceMismatch", "expected radius differs or target is unchanged")
+                or not distinct_radii(binding.source_radius_mm, values["radius_mm"])):
+            raise _FeatureError("FilletEditSourceMismatch", "expected radius differs or change does not exceed 0.00002 mm")
 
         def check_target(stamp):
             if saved is not None and not result["mutation"]["commit_attempted"]:

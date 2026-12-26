@@ -79,6 +79,54 @@ class FilletRadiusDaemonTests(unittest.TestCase):
         self.assertEqual(successor.support_references, self.binding.support_references)
         self.assertEqual(successor.edge_reference, self.binding.edge_reference)
 
+    def test_successive_edits_require_the_last_verified_radius_and_original_lease(self):
+        from test_fillet_radius_edit import geometry
+
+        def native(*args, binding, radius_mm, expected_update_stamp, check_target, consume, result):
+            check_target(expected_update_stamp)
+            consume()
+            stamp = expected_update_stamp + 4
+            self.registry.describe.return_value = dict(active=True, update_stamp=stamp)
+            source = binding.source_radius_mm
+            result.update(ticket_consumed=True, mutation=dict.fromkeys(MUTATION_KEYS, True),
+                          document={"update_stamp": stamp},
+                          before=dict(definition=dict(radius_mm=source), geometry=geometry(source)),
+                          after=dict(definition=dict(radius_mm=radius_mm), geometry=geometry(radius_mm)))
+
+        bindings = self.entry.fillet_radius_bindings
+        key = PARAMS["feature_id"]
+        with patch.object(wiring, "edit_fillet_radius", side_effect=native) as method:
+            for index, (source, target) in enumerate(((2, 0.1), (0.1, 0.17321), (0.17321, 0.3), (0.3, 1.5))):
+                previous = bindings[key]
+                self.assertEqual(previous.source_radius_mm, source)
+                params = dict(PARAMS, radius_mm=target)
+                if index:
+                    near = source + (1e-5 if source < 0.3 else -1e-5)
+                    for bad in (params, dict(params, expected_radius_mm=2),
+                                dict(params, expected_radius_mm=source, radius_mm=near)):
+                        rejected = wiring.set_fillet_radius(self.context, bad, self.finish)
+                        self.assertEqual(rejected["error"]["type"], "FilletEditSourceMismatch")
+                        self.assertFalse(any(rejected["mutation"].values()))
+                        self.assertFalse(previous.consumed)
+                        self.assertIs(bindings[key], previous)
+                    self.assertEqual(method.call_count, index)
+                    params["expected_radius_mm"] = source
+                result = wiring.set_fillet_radius(self.context, params, self.finish)
+                self.assertTrue(result["ok"], result)
+                self.assertTrue(previous.consumed)
+                self.assertFalse(bindings[key].consumed)
+                self.assertEqual(bindings[key].lease_id, CONTEXT["lease_id"])
+                self.assertEqual(bindings[key].source_radius_mm, target)
+                self.context.expected_update_stamp = result["document"]["update_stamp"]
+            self.context.lease_id = "l-000000000000"
+            rejected = wiring.set_fillet_radius(self.context, dict(PARAMS, expected_radius_mm=1.5,
+                                                                   radius_mm=0.2), self.finish)
+            self.assertEqual(rejected["error"]["type"], "FilletEditSourceMismatch")
+            self.assertFalse(any(rejected["mutation"].values()))
+            self.assertFalse(bindings[key].consumed)
+            self.assertEqual(method.call_count, 4)
+            self.assertEqual(self.entry.entities.retire_scope.call_count, 4)
+
     def test_reopened_binding_cannot_be_reissued_or_renewed(self):
         from test_fillet_radius_edit import geometry
         self.entry.fillet_radius_bindings.clear()

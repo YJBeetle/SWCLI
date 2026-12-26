@@ -5,6 +5,7 @@ runner. Success means this smoke only; full definition/reference read-only reope
 and TLB/value calibration remain separate acceptance requirements.
 """
 import argparse
+from functools import partial
 import importlib
 import json
 import os
@@ -15,7 +16,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gate_support.assembly_target_public_plan import digest, durable, require
-from swcli.fillet_radius_contract import OPERATION, close, volume
+from swcli.fillet_radius_contract import OPERATION, close, supported_radius, volume
 from swcli.result_schemas import validate_operation_result
 
 public = importlib.import_module("verify-public-next")
@@ -63,12 +64,14 @@ def _check_saved_edit(saved, doc, path, stamp):
     before, after = saved["document"], saved["document_after"]
     require(saved["action"] == "document.save" and saved["ok"] is True and saved["api_saved"] is True
             and all(type(saved[k]) is int and saved[k] == 0 for k in ("save_errors", "save_warnings"))
-            and before["document_id"] == doc and before["modified"] is True and after["modified"] is False
+            and before["document_id"] == doc and after.get("document_id", doc) == doc
+            and before["modified"] is True and after["modified"] is False
             and all(row["path"] == str(path) and row["type"] == 1 and row["update_stamp"] == stamp
-                    for row in (before, after)), "3 mm native save failed")
+                    for row in (before, after)), "edited fillet native save failed")
 
 
-def writer(root, endpoint, session, cli):
+def writer(root, endpoint, session, cli, *, radius_mm=3):
+    require(supported_radius(radius_mm), "unsupported target fillet radius")
     require(cli("initial", "document", "list")["count"] == 0, "initial documents are not empty")
     client = Clients(root, endpoint, session, cli)
     results, passed, rejected = [], [], []
@@ -94,7 +97,7 @@ def writer(root, endpoint, session, cli):
             require(saved["api_saved"] is True and saved["save_errors"] == saved["save_warnings"] == 0
                     and not saved["document"]["modified"], "2 mm baseline save failed")
             stamp = saved["document"]["update_stamp"]
-            args = ["feature", "set-fillet-radius", feature, "--radius-mm", "3", *owned]
+            args = ["feature", "set-fillet-radius", feature, "--radius-mm", str(radius_mm), *owned]
             stale = command("stale", *args, "--if-update-stamp", str(stamp + 1), expected=1)
             require(stale["error"]["type"] == "DocumentUpdateConflict", "wrong stale-stamp refusal")
             invalid = command("radius", "feature", "set-fillet-radius", feature, "--radius-mm", "30", *owned,
@@ -108,8 +111,11 @@ def writer(root, endpoint, session, cli):
             if route == "cli":
                 changed = command("edit", *args, "--if-update-stamp", str(stamp))
             else:
-                changed = getattr(client, route)(route + "-edit", OPERATION, dict(feature_id=feature, radius_mm=3), **context)
+                changed = getattr(client, route)(route + "-edit", OPERATION,
+                                                 dict(feature_id=feature, radius_mm=radius_mm), **context)
             validate_operation_result(OPERATION, {k: v for k, v in changed.items() if k != "request_id"})
+            require(changed["radius_mm"] == radius_mm and changed["feature_id"] == feature
+                    and changed["document"]["document_id"] == doc, "edit target differs")
             require(changed["native_acceptance"] is False and changed["ticket_consumed"] is True,
                     "candidate must not self-certify native acceptance")
             passed.append(route + "-edit")
@@ -135,31 +141,39 @@ def writer(root, endpoint, session, cli):
             durable(root / "mcp-info.json", client.stdio.info)
 
 
-def reader(source):
+def reader(source, *, radius_mm=3):
+    require(supported_radius(radius_mm), "unsupported target fillet radius")
     def scenario(root, endpoint, session, cli):
         report = json.loads((source / "report.json").read_bytes())
         require(report["success"] is True, "writer host did not finish naturally")
         require(cli("initial", "document", "list")["count"] == 0, "reader host not empty")
         results = []
-        for case in report["business"]["cases"]:
+        cases = report["business"]["cases"]
+        require(tuple(case["route"] for case in cases) == ROUTES, "missing or repeated writer route")
+        for case in cases:
             route, path = case["route"], Path(case["path"])
+            require(case["result"]["radius_mm"] == radius_mm, "writer radius differs from reader target")
             require(digest(path) == case["sha256"], "saved file changed before reader")
             opened = cli(route + "-open", "document", "open", str(path), "--read-only", "--mode", "resolved")
             doc, mode = opened["document"], opened["open_mode"]
-            require(mode["actual_read_only"] is True and not mode["view_only"] and mode["matches_request"]
-                    and not doc["modified"] and opened["api_errors"] == opened["api_warnings"] == 0,
+            require(mode["actual_read_only"] is True and mode["actual"] == "resolved"
+                    and mode["view_only"] is False and mode["matches_request"] is True
+                    and doc["modified"] is False and os.path.samefile(doc["path"], path)
+                    and opened["api_errors"] == opened["api_warnings"] == 0,
                     "actual read-only mode not proved")
             target = ["--document", doc["document_id"]]
             metrics = cli(route + "-measure", "document", "measure", *target)["metrics"]
-            require(close(metrics["volume_mm3"], volume(3)), "reader volume differs")
+            require(close(metrics["volume_mm3"], volume(radius_mm)), "reader volume differs")
             faces = cli(route + "-faces", "entity", "list", "--kind", "face", *target)["entities"]
             cylinders = [f["surface_geometry"]["cylinder"] for f in faces if f["surface_kind"] == "cylinder"]
-            require(len(faces) == 7 and len(cylinders) == 1 and close(cylinders[0]["radius_mm"], 3), "reader cylinder differs")
+            require(len(faces) == 7 and len(cylinders) == 1 and close(cylinders[0]["radius_mm"], radius_mm),
+                    "reader cylinder differs")
             after = cli(route + "-after", "document", "inspect", *target)["document"]
             require(after["update_stamp"] == doc["update_stamp"] and not after["modified"], "reader changed model state")
             cli(route + "-close", "document", "close", *target)
             require(digest(path) == case["sha256"], "read-only reader changed file bytes")
-            results.append(dict(route=route, sha256=case["sha256"], geometry_smoke=True))
+            results.append(dict(route=route, sha256=case["sha256"], radius_mm=cylinders[0]["radius_mm"],
+                                volume_mm3=metrics["volume_mm3"], geometry_smoke=True))
         return dict(cases=results, native_acceptance=False,
                     pending="independent full definition/persistent-reference/adjacency/tangency reopen collector")
     return scenario
@@ -169,7 +183,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--expected-head", required=True)
+    parser.add_argument("--radius-mm", type=float, default=3,
+                        help="Target radius in mm: 0.1 through 0.3 inclusive, 1.5, 2.5 or 3 (default).")
     args = parser.parse_args(argv)
+    if not supported_radius(args.radius_mm):
+        parser.error("unsupported --radius-mm (expected 0.1 through 0.3 inclusive, 1.5, 2.5 or 3)")
     require(sys.platform == "win32" and sys.flags.isolated and re.fullmatch(r"[0-9a-f]{40}", args.expected_head),
             "explicit Windows python -I and full expected SHA required")
     checkout = Path(__file__).resolve().parents[2]
@@ -189,10 +207,10 @@ def main(argv=None):
     reader_output = output.with_name(output.name + "-reader")
     require(output.is_absolute() and output.parent.resolve() == Path(os.environ["RUNNER_TEMP"]).resolve()
             and not output.exists() and not reader_output.exists(), "fresh directories under RUNNER_TEMP required")
-    code = host.run_host(output, writer, "f17-writer")
+    code = host.run_host(output, partial(writer, radius_mm=args.radius_mm), "f17-writer")
     if code:
         return code
-    return host.run_host(reader_output, reader(output), "f17-reader")
+    return host.run_host(reader_output, reader(output, radius_mm=args.radius_mm), "f17-reader")
 
 
 if __name__ == "__main__":

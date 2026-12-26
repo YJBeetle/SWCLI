@@ -3617,7 +3617,7 @@ class _FeatureSetFilletRadiusParametersRequired(TypedDict):
 
 
 class FeatureSetFilletRadiusParameters(_FeatureSetFilletRadiusParametersRequired, total=False):
-    expected_radius_mm: Union[Literal[2], float]
+    expected_radius_mm: float
     references: FeatureSetFilletRadiusParametersReferences
     reopen_sha256: str
 

@@ -1,6 +1,7 @@
 """F17 transaction, negative controls and public paths; all native objects are fakes."""
 from contextlib import ExitStack
 from copy import deepcopy
+import math
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch
@@ -15,6 +16,9 @@ from swcli.sdk._generated import FeatureOperations
 
 CONTEXT = dict(document_id="d-abc123", expected_update_stamp=12, lease_id="l-abcdefghjkmn")
 PARAMS = dict(feature_id="f-abc123", radius_mm=3)
+SMALL_RADII = (0.1, 0.15, 0.17321, 0.2, 0.25, 0.3)
+OUTSIDE_RADII = (math.nextafter(0.1, 0), math.nextafter(0.3, 1), 0.4, 1.49999, 2.49999)
+NONFINITE = (math.nan, math.inf, -math.inf)
 
 
 def geometry(radius):
@@ -140,6 +144,20 @@ class FilletRadiusTransactionTests(unittest.TestCase):
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result(OPERATION, bad)
 
+    def test_small_saved_source_and_new_target_are_independently_verified(self):
+        self.binding.source_radius_mm = 0.17321
+        self.data.radius = 0.17321 / 1000
+        self.run_edit(radius_mm=0.25)
+        self.assertEqual(self.data.setter_calls, 1)
+        self.assertEqual(self.data.radius, 0.00025)
+        self.assertEqual(self.result["before"]["geometry"], geometry(0.17321))
+        self.assertEqual(self.result["after"]["geometry"], geometry(0.25))
+        result = dict(self.receipt(), expected_radius_mm=0.17321, radius_mm=0.25)
+        validate_operation_result(OPERATION, result)
+        for change in (dict(expected_radius_mm=0.17), dict(radius_mm=0.251)):
+            with self.subTest(change=change), self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OPERATION, dict(result, **change))
+
     def test_saved_successor_rejects_native_radius_drift(self):
         self.binding.source_radius_mm = 1.5
         with self.assertRaisesRegex(Exception, "fillet radius differs"):
@@ -148,7 +166,7 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.feature.ModifyDefinition.assert_not_called()
 
     def test_fractional_targets_are_bound_to_the_committed_geometry(self):
-        for radius in (1.5, 2.5):
+        for radius in (*SMALL_RADII, 1.5, 2.5):
             with self.subTest(radius=radius):
                 case = FilletRadiusTransactionTests()
                 self.addCleanup(case.doCleanups)
@@ -268,7 +286,7 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         self.assertEqual(self.data.setter_calls, 0)
 
     def test_stale_stamp_invalid_radius_and_unsupported_host_have_no_access(self):
-        for value in (0, -1, True, float("nan"), float("inf"), 2, 2.999, 30, 1e300):
+        for value in (0, -1, True, *NONFINITE, *OUTSIDE_RADII, 2, 2.999, 30, 1e300):
             with self.subTest(value=value), self.assertRaises(edit._FeatureError):
                 self.run_edit(radius_mm=value)
         with self.assertRaises(edit._FeatureError):
@@ -400,12 +418,14 @@ class FilletRadiusTransactionTests(unittest.TestCase):
 
 class FilletRadiusPublicTests(unittest.TestCase):
     def test_cli_sdk_and_mcp_forward_same_operation_and_context(self):
-        for radius in (1.5, 2.5, 3):
+        for radius in (*SMALL_RADII, 1.5, 2.5, 3):
             with self.subTest(radius=radius):
                 self.check_routes(dict(PARAMS, radius_mm=radius))
 
     def test_followup_routes(self):
         self.check_routes(dict(PARAMS, expected_radius_mm=1.5))
+        self.check_routes(dict(PARAMS, expected_radius_mm=0.1, radius_mm=0.17321))
+        self.check_routes(dict(PARAMS, expected_radius_mm=0.3, radius_mm=2.5))
 
     def check_routes(self, params):
         args = build_parser().parse_args(["feature", "set-fillet-radius", params["feature_id"], "--radius-mm", str(params["radius_mm"]),
@@ -413,16 +433,23 @@ class FilletRadiusPublicTests(unittest.TestCase):
                                         "--document", CONTEXT["document_id"], "--if-update-stamp", "12",
                                         "--lease", CONTEXT["lease_id"], "--json"])
         self.assertEqual(_typed_operation(args), (OPERATION, params, True, *CONTEXT.values()))
+        from jsonschema import Draft202012Validator
+        Draft202012Validator(OPERATION_CATALOG[OPERATION].parameters).validate(params)
         validate_operation_request(OPERATION, params, **CONTEXT)
         client = Mock()
         FeatureOperations(client).set_fillet_radius(**params, **CONTEXT)
         client._execute.assert_called_once_with(OPERATION, params, request_id=None, **CONTEXT)
         from swcli.mcp import DaemonBridge
         with patch("swcli.mcp.DaemonManager") as manager, patch("swcli.mcp.call_daemon") as transport:
-            transport.return_value = dict(api_version=PROTOCOL_VERSION, request_id="f17", success=True,
-                                          duration_ms=0, result={"ok": True})
+            transport.return_value = dict(api_version=PROTOCOL_VERSION, request_id="f17", success=False,
+                                          duration_ms=0, error=dict(code="DocumentUpdateConflict", message="stale"))
             bridge = DaemonBridge(session_id="f17")
-            self.assertTrue(bridge.call("execute", dict(operation=OPERATION, parameters=params, **CONTEXT))["success"])
+            reply = bridge.call("execute", dict(operation=OPERATION, parameters=params, request_id="f17", **CONTEXT))
+            self.assertFalse(reply["success"])
+            self.assertEqual(reply["error"]["code"], "DocumentUpdateConflict")
+            self.assertEqual(reply["request_id"], "f17")
+            transport.assert_called_once()
+            self.assertEqual(transport.call_args.kwargs["request_id"], "f17")
             self.assertEqual(transport.call_args.args, (OPERATION, params))
             for key, value in CONTEXT.items():
                 self.assertEqual(transport.call_args.kwargs[key], value)
@@ -432,18 +459,31 @@ class FilletRadiusPublicTests(unittest.TestCase):
     def test_request_schema_and_runtime_reject_negative_controls(self):
         from jsonschema import Draft202012Validator
         schema = Draft202012Validator(OPERATION_CATALOG[OPERATION].parameters)
-        for radius in (0, -1, True, 2, 3.00001, 30, "3", None, float("nan"), float("inf")):
-            with self.subTest(radius=radius):
-                bad = dict(PARAMS, radius_mm=radius)
-                self.assertFalse(schema.is_valid(bad))
-                with self.assertRaises(ValueError):
-                    validate_operation_request(OPERATION, bad, **CONTEXT)
-        for key in CONTEXT:
-            for value in (None, True, "active", -1):
-                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                    validate_operation_request(OPERATION, PARAMS, **dict(CONTEXT, **{key: value}))
+        for field in ("radius_mm", "expected_radius_mm"):
+            for radius in (0, -1, True, *OUTSIDE_RADII, 3.00001, 30, "3", None, *NONFINITE):
+                with self.subTest(field=field, radius=radius):
+                    bad = dict(PARAMS, **{field: radius})
+                    self.assertFalse(schema.is_valid(bad))
+                    with self.assertRaises(ValueError):
+                        validate_operation_request(OPERATION, bad, **CONTEXT)
+        bad = dict(PARAMS, radius_mm=2)
+        self.assertFalse(schema.is_valid(bad))
+        with self.assertRaises(ValueError):
+            validate_operation_request(OPERATION, bad, **CONTEXT)
+        for params in (PARAMS, dict(PARAMS, radius_mm=0.15)):
+            for key in CONTEXT:
+                for value in (None, True, "active", -1):
+                    with self.subTest(params=params, key=key, value=value), self.assertRaises(ValueError):
+                        validate_operation_request(OPERATION, params, **dict(CONTEXT, **{key: value}))
         with self.assertRaises(ValueError):
             validate_operation_request(OPERATION, dict(PARAMS, force=True), **CONTEXT)
+
+    def test_change_must_exceed_both_radius_tolerances_in_either_direction(self):
+        for source, target in ((0.25, 0.25002), (0.25002, 0.25), (0.1, 0.100019), (0.2, 0.2)):
+            with self.subTest(source=source, target=target), self.assertRaises(ValueError):
+                validate_operation_request(OPERATION, dict(PARAMS, expected_radius_mm=source,
+                                                           radius_mm=target), **CONTEXT)
+        validate_operation_request(OPERATION, dict(PARAMS, expected_radius_mm=0.25, radius_mm=0.250021), **CONTEXT)
 
     def test_result_schema_rejects_false_success_and_inconsistent_failure(self):
         result = dict(ok=False, action=OPERATION, **PARAMS, native_acceptance=False,

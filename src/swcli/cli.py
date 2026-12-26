@@ -1271,7 +1271,7 @@ def build_parser() -> argparse.ArgumentParser:
         add_lease_token(cut_end, required=True)
         cut_end.add_argument("--json", action="store_true", dest="as_json")
     fillet_radius_parser = feature_commands.add_parser(
-        "set-fillet-radius", help="edit a generated single-edge fillet to 1.5, 2.5 or 3 mm"
+        "set-fillet-radius", help="edit a generated single-edge fillet to 0.1–0.3, 1.5, 2.5 or 3 mm"
     )
     fillet_radius_parser.add_argument("feature_id")
     fillet_radius_parser.add_argument("--radius-mm", type=float, required=True)
