@@ -16,11 +16,11 @@ class FilletTests(unittest.TestCase):
                  editing=False, inactive=False, observation=False, membership=False,
                  reference=False, native_settings=None, clear_error=False, stamp=False,
                  document_type=1, marked_count=1, chamfer=False, straight=True,
-                 native_width=.00254, supported=True, equal=False):
+                 native_width=.00254, supported=True, equal=False, on_initialize=None, on_create=None):
         edge, body = object(), object()
         binding = EdgeBinding(edge, body, b"edge")
         selection = NS(GetSelectedObjectCount2=Mock(return_value=initial_selection),
-                       CreateSelectData=NS(Mark=0), GetSelectedObject6=lambda *a: edge, GetSelectedObjectMark=lambda i: 0)
+                       CreateSelectData=NS(Mark=0), GetSelectedObject6=lambda *a: edge, GetSelectedObjectMark=lambda i: selection.CreateSelectData.Mark)
         edge = NS(Select4=Mock(side_effect=lambda *a: selection.GetSelectedObjectCount2.configure_mock(return_value=marked_count) or True))
         edge.GetCurve = NS(IsLine=straight)
         binding = EdgeBinding(edge, body, b"edge")
@@ -41,6 +41,8 @@ class FilletTests(unittest.TestCase):
         kind = "Chamfer" if chamfer else "Fillet"
         feature = NS(Name=kind + "1", GetTypeName2=kind, GetDefinition=data)
         def create(definition):
+            if on_create:
+                on_create(selection)
             if create_error:
                 raise create_error
             for name, value in (native_settings or {}).items():
@@ -48,6 +50,8 @@ class FilletTests(unittest.TestCase):
             return None if missing else feature
         manager = NS(CreateDefinition=Mock(return_value=data), CreateFeature=Mock(side_effect=create))
         data.Initialize = Mock(return_value=True)
+        if on_initialize:
+            data.Initialize.side_effect = lambda _: on_initialize(selection) or True
         manager.InsertFeatureChamfer = Mock(side_effect=lambda *args: create(None))
         names = ["Default"] if configurations is None else configurations
         document = NS(IsOpenedReadOnly=readonly, IsOpenedViewOnly=viewonly, GetType=document_type,
@@ -66,7 +70,8 @@ class FilletTests(unittest.TestCase):
         final = dict(state, configuration="Other") if restoration else dict(state)
         if stamp:
             final["update_stamp"] = 2
-        states = [(state, edit, foreground)] * (2 if chamfer else 1) + [(final, edit, foreground)]
+        states = [(state, edit, foreground)] * (1 if readonly else 3 if chamfer else 2)
+        states.append((final, edit, foreground))
         def row(line):
             return dict(curve_kind="line", parameter_data=dict(
                 start_point_mm=line[0], end_point_mm=line[1]))
@@ -169,6 +174,37 @@ class FilletTests(unittest.TestCase):
             result, _, _, _, manager, _ = self.run_case(radius=radius)
             self.assertFalse(result["ok"])
             manager.CreateFeature.assert_not_called()
+
+    def test_replaced_selection_during_definition_prevents_creation_and_clear(self):
+        for chamfer in (False, True):
+            for change in (
+                lambda sel: setattr(sel, "GetSelectedObject6", lambda *a: object()),
+                lambda sel: setattr(sel, "GetSelectedObjectMark", lambda i: 7),
+                lambda sel: sel.GetSelectedObjectCount2.configure_mock(return_value=2),
+            ):
+                with self.subTest(chamfer=chamfer, change=change):
+                    result, handle, _, _, manager, doc = self.run_case(
+                        chamfer=chamfer, equal=chamfer, on_initialize=change)
+                    self.assertFalse(result["ok"])
+                    self.assertIn("marked selection", result["error"]["message"])
+                    self.assertFalse(any(result["mutation"].values()))
+                    self.assertIsNone(handle)
+                    manager.CreateFeature.assert_not_called()
+                    manager.InsertFeatureChamfer.assert_not_called()
+                    doc.ClearSelection2.assert_not_called()
+                    self.assertTrue(result["cleanup_errors"])
+
+    def test_changed_selection_after_creation_preserves_handle_without_clear(self):
+        def replace(selection):
+            selection.GetSelectedObject6 = lambda *args: object()
+
+        result, handle, feature, _, manager, doc = self.run_case(on_create=replace)
+        self.assertFalse(result["ok"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertIs(handle, feature)
+        manager.CreateFeature.assert_called_once()
+        doc.ClearSelection2.assert_not_called()
+        self.assertTrue(result["cleanup_errors"])
 
     def test_existing_selection_untouched(self):
         result, _, _, _, manager, document = self.run_case(initial_selection=1)

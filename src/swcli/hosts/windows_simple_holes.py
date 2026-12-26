@@ -276,6 +276,25 @@ def verify_simple_hole_scope(*, app, document, expected_stamp, check_target):
         return result, None
 
 
+def _verify_selected_face(app, document, face, point):
+    selection = read(document, "SelectionManager")
+    require(_integer(selection.GetSelectedObjectCount2(-1), "selected count") == 1
+            and _integer(selection.GetSelectedObjectType3(1, -1), "selected type") == 2
+            and _integer(selection.GetSelectedObjectMark(1), "selected mark") == 0
+            and _identical(app, selection.GetSelectedObject6(1, -1), face), "selection identity/type/mark mismatch")
+    actual = _numbers(selection.GetSelectionPoint2(1, -1), 3, "selection point")
+    require(all(close(a, b, 1e-12) for a, b in zip(actual, point)), "selection point differs")
+
+
+def _clear_selected_face(app, document, face, point):
+    selection = read(document, "SelectionManager")
+    if _integer(selection.GetSelectedObjectCount2(-1), "cleanup selections") == 0:
+        return
+    _verify_selected_face(app, document, face, point)
+    document.ClearSelection2(True)
+    require(_integer(selection.GetSelectedObjectCount2(-1), "post selection") == 0, "selection cleanup failed")
+
+
 def create_simple_hole(*, app, document, binding, values, expected_stamp, check_target):
     result = base_result(CREATE)
     feature = None
@@ -303,28 +322,28 @@ def create_simple_hole(*, app, document, binding, values, expected_stamp, check_
         require(_integer(read(select_data, "Mark"), "selection data mark") == 0
                 and vector(_numbers([read(select_data, n) for n in ("X", "Y", "Z")], 3, "selection data point"), point),
                 "selection data setters did not retain requested point/mark")
+        require(_integer(selection.GetSelectedObjectCount2(-1), "selected count") == 0,
+                "selection changed before face selection")
         selected = True  # Select4 failure can still affect selection.
         require(native_call("simple-hole-select", "IEntity.Select4", lambda: face.Select4(False, select_data)) is True,
                 "exact face selection failed")
-        require(_integer(selection.GetSelectedObjectCount2(-1), "selected count") == 1
-                and _integer(selection.GetSelectedObjectType3(1, -1), "selected type") == 2
-                and _integer(selection.GetSelectedObjectMark(1), "selected mark") == 0
-                and _identical(app, selection.GetSelectedObject6(1, -1), face), "selection identity/type/mark mismatch")
-        actual = _numbers(selection.GetSelectionPoint2(1, -1), 3, "selection point")
-        require(all(close(a, b, 1e-12) for a, b in zip(actual, point)), "selection point differs")
-        result["selection_verified"] = True
+        _verify_selected_face(app, document, face, point)
         check_target(expected_stamp)
         require(_guard(app, document, write=True, selected=1) == before, "state changed before native write")
+        _verify_selected_face(app, document, face, point)
+        result["selection_verified"] = True
         result["mutation"].update(attempted=True, may_have_changed=True)
         result["native_evidence"]["simple_hole2_arguments"] = list(NATIVE_ARGUMENTS)
         feature = native_call("simple-hole-create", "IFeatureManager.SimpleHole2", lambda: create(*NATIVE_ARGUMENTS))
         result["mutation"]["creation_returned"] = feature is not None
         require(feature is not None, "SimpleHole2 returned no feature; do not retry")
         require(read(feature, "GetTypeName2") == "SketchHole", "creation returned a non-SketchHole feature")
-        # Clear only our own verified empty-at-entry selection, never somebody's.
-        document.ClearSelection2(True)
-        require(_integer(selection.GetSelectedObjectCount2(-1), "post selection") == 0, "selection cleanup failed")
         selected = False
+        try:
+            _clear_selected_face(app, document, face, point)
+        except Exception as exc:
+            result["cleanup_errors"].append(dict(stage="selection-cleanup", error=str(exc)))
+            raise
         result["rebuilt"] = native_call("simple-hole-rebuild", "IModelDoc2.EditRebuild3", lambda: read(document, "EditRebuild3"))
         require(result["rebuilt"] is True, "native rebuild failed")
         scope_state = _access_scope(app, document, feature, original, result)
@@ -337,12 +356,9 @@ def create_simple_hole(*, app, document, binding, values, expected_stamp, check_
     finally:
         if selected:
             try:
-                document.ClearSelection2(True)
-                require(_integer(read(document, "SelectionManager").GetSelectedObjectCount2(-1), "cleanup selections") == 0,
-                        "cleanup did not leave an empty selection")
+                _clear_selected_face(app, document, face, point)
             except Exception as exc:
-                result["cleanup_errors"].append(dict(stage="selection-cleanup", error=str(exc)))
-                failure(result, exc)
+                failure(result, exc, stage="selection-cleanup")
         # No guessed SetPickMode/rollback on failed SimpleHole2. If native
         # command state is no longer idle, retain an explicit cleanup blocker.
         if result["mutation"]["attempted"]:

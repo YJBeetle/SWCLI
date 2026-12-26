@@ -276,7 +276,41 @@ class NativeTests(unittest.TestCase):
             with f.patches(): result,_=f.create_hole()
             self.assertFalse(result["ok"])
             self.assertEqual(f.calls,[])
-            self.assertEqual(f.clear_count,1)
+            self.assertEqual(f.clear_count,0)
+            self.assertTrue(result["cleanup_errors"])
+
+    def test_final_guard_rejects_replaced_face_point_or_count_without_clearing(self):
+        for attr, replacement in (("point", [.007,.004,0]), ("selected_face", object()), ("count", 2)):
+            with self.subTest(attr=attr):
+                f = Fixture()
+                def change(stamp):
+                    if f.select_count:
+                        setattr(f, attr, replacement)
+                with f.patches():
+                    result, handle = f.create_hole(check=change)
+                self.assertFalse(result["ok"])
+                self.assertFalse(result.get("selection_verified"))
+                self.assertFalse(any(result["mutation"].values()))
+                self.assertIsNone(handle)
+                self.assertEqual(f.calls, [])
+                self.assertEqual(f.clear_count, 0)
+                self.assertTrue(result["cleanup_errors"])
+
+    def test_replaced_selection_after_creation_preserves_handle_without_clear(self):
+        f = Fixture()
+        def create(*args):
+            feature = f.create(*args)
+            f.selected_face = object()
+            return feature
+        f.document.FeatureManager.SimpleHole2 = create
+        with f.patches():
+            result, handle = f.create_hole()
+        self.assertFalse(result["ok"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertIs(handle, f.feature)
+        self.assertEqual(len(f.calls), 1)
+        self.assertEqual(f.clear_count, 0)
+        self.assertTrue(result["cleanup_errors"])
 
     def test_null_exception_wrong_kind_never_retries_or_falls_back(self):
         for outcome in (None,RuntimeError("native first error"),NS(GetTypeName2="Cut")):

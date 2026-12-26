@@ -150,6 +150,27 @@ def _chamfer_settings(data, distance_mm, call):
     return dict(distance_mm=measured_distance(0), angle_deg=math.degrees(angle), tangent_propagation=tangent)
 
 
+def _verify_selected_edge(app, selection, edge, mark):
+    count = selection.GetSelectedObjectCount2(-1)
+    marked = selection.GetSelectedObjectCount2(mark)
+    actual = selection.GetSelectedObjectMark(1)
+    _check(type(count) is int and count == 1 and type(marked) is int and marked == 1
+           and type(actual) is int and actual == mark
+           and _identical(app, selection.GetSelectedObject6(1, mark), edge),
+           "marked selection does not identify exact edge")
+
+
+def _clear_selected_edge(app, document, edge, mark):
+    selection = _com_value(document, "SelectionManager")
+    count = selection.GetSelectedObjectCount2(-1)
+    if type(count) is int and count == 0:
+        return
+    _verify_selected_edge(app, selection, edge, mark)
+    document.ClearSelection2(True)
+    remaining = selection.GetSelectedObjectCount2(-1)
+    _check(type(remaining) is int and remaining == 0, "owned selection was not cleared")
+
+
 def create_edge_fillet_windows_with_handle(*, app, document, binding: EdgeBinding, radius_mm):
     return _create_edge_feature(app, document, binding, "Fillet", "radius_mm", radius_mm)
 
@@ -168,7 +189,8 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
     before = None
     stock = None
     rim_contract = None
-    owned_selection = False
+    selection_attempted = False
+    cleanup_attempted = False
 
     def call(name, function):
         return native_call("feature-" + operation, name, function)
@@ -255,21 +277,16 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
         data = _com_value(selection, "CreateSelectData")
         mark = 0 if kind == "Chamfer" else 1
         data.Mark = mark
-        owned_selection = True
+        count = selection.GetSelectedObjectCount2(-1)
+        _check(type(count) is int and count == 0, "selection changed before edge selection")
+        selection_attempted = True
         _check(call("Edge.Select4", lambda: binding.edge.Select4(False, data)) is True,
                "exact edge selection failed")
-        selected_count = selection.GetSelectedObjectCount2(-1)
-        _check(type(selected_count) is int and selected_count == 1 and
-               _identical(app, selection.GetSelectedObject6(1, mark), binding.edge),
-               "marked selection does not identify exact edge")
+        _verify_selected_edge(app, selection, binding.edge, mark)
         if kind == "Chamfer":
-            actual_mark = selection.GetSelectedObjectMark(1)
-            mark_count = selection.GetSelectedObjectCount2(0)
             selected_state, _, selected_foreground = _state(app, document)
-            _check(type(actual_mark) is int and actual_mark == 0
-                   and type(mark_count) is int and mark_count == 1 and selected_state == before
-                   and _same(app, document, selected_foreground),
-                   "chamfer selection mark, stamp or active document differs")
+            _check(selected_state == before and _same(app, document, selected_foreground),
+                   "chamfer stamp or active document differs")
         manager = _com_value(document, "FeatureManager")
         if kind == "Chamfer":
             distance_m = size_mm / 1000
@@ -280,26 +297,36 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
                     4, 1, distance_m, _CHAMFER_ANGLE_RAD, 0.0, 0.0, 0.0, 0.0))
         else:
             create = _prepare_fillet(manager, size_mm, call)
+        # Initialization can change the foreground or the selected target.
         if rim_contract is flange_chamfer:
-            state, _, foreground = _state(app, document)
-            actual_mark = selection.GetSelectedObjectMark(1)
-            count = selection.GetSelectedObjectCount2(-1)
             docs = _com_value(app, "GetDocumentCount")
-            _check(type(docs) is int and docs == 1 and not _running_command(app)["ui_active"]
-                   and _com_value(document, "IsOpenedReadOnly") is False
-                   and _com_value(document, "IsOpenedViewOnly") is False
-                   and state == before and _same(app, document, foreground) and _same(app, foreground, document)
-                   and type(count) is int and count == 1 and type(actual_mark) is int and actual_mark == 0
-                   and both(app, selection.GetSelectedObject6(1, 0), binding.edge)
+            _check(type(docs) is int and docs == 1
                    and capture_verified_reference(app, extension, binding.edge) == binding.reference,
-                   "flange selection or state changed during initialization")
+                   "flange target changed during initialization")
+        state, _, foreground = _state(app, document)
+        _check(state == before and _same(app, document, foreground)
+               and not _running_command(app)["ui_active"]
+               and _com_value(document, "IsOpenedReadOnly") is False
+               and _com_value(document, "IsOpenedViewOnly") is False,
+               f"{operation} state changed during initialization")
+        selection = _com_value(document, "SelectionManager")
+        if rim_contract is flange_chamfer:
+            _check(_same(app, foreground, document)
+                   and both(app, selection.GetSelectedObject6(1, 0), binding.edge),
+                   "flange selection changed during initialization")
+        _verify_selected_edge(app, selection, binding.edge, mark)
         result["mutation"].update(attempted=True, may_have_changed=True)
         feature = create()
         result["mutation"]["creation_returned"] = feature is not None
         _check(feature is not None, f"{operation} creation returned no feature; do not retry")
         result["feature"] = dict(name=_com_value(feature, "Name"), type=_com_value(feature, "GetTypeName2"))
         _check(result["feature"]["type"] == kind, f"created feature is not a {operation}")
-        document.ClearSelection2(True)
+        cleanup_attempted = True
+        try:
+            _clear_selected_edge(app, document, binding.edge, mark)
+        except Exception as exc:
+            result["cleanup_errors"].append(dict(stage="ClearSelection2", error=str(exc)))
+            raise
         readback = call("GetDefinition", lambda: _com_value(feature, "GetDefinition"))
         _check(readback is not None, "created definition is absent")
         try:
@@ -314,7 +341,8 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
         finally:
             cleanup("ReleaseSelectionAccess", lambda: _com_value(readback, "ReleaseSelectionAccess"))
         _check(not result["cleanup_errors"], "selection access release failed")
-        document.ClearSelection2(True)
+        count = selection.GetSelectedObjectCount2(-1)
+        _check(type(count) is int and count == 0, "unexpected selection after definition access")
         _check(call("EditRebuild3", lambda: _com_value(document, "EditRebuild3")) is True, "rebuild failed")
         result["rebuilt"] = True
         result["diagnostics"] = call("diagnose", lambda: _diagnose_features(document, 200))
@@ -357,8 +385,8 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
     except Exception as exc:
         result["error"] = _error(exc)
     finally:
-        if owned_selection:
-            cleanup("ClearSelection2", lambda: document.ClearSelection2(True))
+        if selection_attempted and not cleanup_attempted:
+            cleanup("ClearSelection2", lambda: _clear_selected_edge(app, document, binding.edge, mark))
         if before is not None:
             def verify_state():
                 after, edit_after, foreground_after = _state(app, document)
@@ -367,8 +395,8 @@ def _create_edge_feature(app, document, binding, kind, size_field, size_mm):
                 _check(after["configuration"] == before["configuration"] and
                        _same(app, edit_before, edit_after) and _same(app, foreground_before, foreground_after),
                        "configuration, foreground or edit state was not restored")
-                if owned_selection:
-                    count = selection.GetSelectedObjectCount2(-1)
+                if selection_attempted:
+                    count = _com_value(document, "SelectionManager").GetSelectedObjectCount2(-1)
                     _check(type(count) is int and count == 0, "owned selection was not cleared")
             cleanup("verify-restoration", verify_state)
     if result["cleanup_errors"] and "error" not in result:
