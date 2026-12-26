@@ -1241,7 +1241,8 @@ at creation with explicit document, stamp and lease. Keep all four returned
 references (fillet, edge and both support faces). Save the baseline explicitly.
 Use `feature set-fillet-radius FEATURE_ID --radius-mm 3 --document DOCUMENT_ID
 --if-update-stamp STAMP --lease LEASE_ID` on the clean active part. Choose a
-different target of 1.5, 2.5 or 3 mm. To edit again in the creation session,
+target in [0.1, 0.3] mm or one of 1.5, 2.5 and 3 mm. The change must exceed
+0.00002 mm. To edit again in the creation session,
 save first, retain the lease and feature ID, refresh the stamp and pass the
 previous radius with `--expected-radius-mm`.
 

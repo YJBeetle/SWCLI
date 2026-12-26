@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 单边圆角连续改径 · 开发版
+
+`ac3ebdc3` 的 [单边圆角编辑](design/fillet-radius-edit.md) 新增 0.1–0.3 mm 连续区间。Windows 33.5.0 公开 SDK 已完成 0.2 mm 保存和独立只读重开几何核验，另一件连续改至 0.1、0.3、0.173 mm 并逐次保存，错误旧值在写入前被拒绝。仍限 40×30×10 mm 单边样件，多边编辑和小半径跨进程引用核验待做。
+
 ## 整周等距阵列 · 开发版
 
 新增 `feature.full-circle-pattern`，以圆盘外壁定轴，按总实例数等距复制一个轴向贯穿孔。[20 与 30 实例](verification/full-circle.md)均经公开 SDK 创建和保存，独立原生进程只读重开核对定义和几何。CLI 与 MCP 已测参数转发，未在实机写入。原直边定轴命令保留原来的三种角距组合。
