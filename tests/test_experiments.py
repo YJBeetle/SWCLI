@@ -74,6 +74,8 @@ class ExperimentTests(unittest.TestCase):
         self.app = Obj(GetDocumentCount=1, ActiveDoc=self.doc, Visible=False, GetProcessID=1234,
                        UserControl=True, UserControlBackground=True, GetDocumentVisible=lambda kind: self.policy,
                        ActivateDoc3=Mock(), DocumentVisible=Mock(side_effect=set_policy), IsSame=lambda a,b: int(a is b))
+        self.activation = Mock()
+        self.app._oleobj_ = Obj(QueryInterface=Mock(return_value=Obj(InvokeTypes=self.activation)))
         self.app.GetDocuments = lambda: [self.doc] if self.app.GetDocumentCount == 1 else [self.doc, self.copy]
         self.entry = Obj(document_id=IDS["document_id"], document=self.doc)
         self.docs = Mock(experiment=None, experiment_owner=(self.app, 1234), experiment_restore_failed=False)
@@ -130,6 +132,10 @@ class ExperimentTests(unittest.TestCase):
 
     def preview(self, plan=PLAN, prepare=True):
         with com_arguments():
+            import pythoncom
+            pythoncom.MakeIID = str
+            pythoncom.IID_IDispatch = "IDispatch"
+            pythoncom.VT_BSTR, pythoncom.VT_BOOL, pythoncom.DISPATCH_METHOD = 8, 11, 1
             return host.preview(self.ctx, dict(plan, prepare_apply=prepare))
 
     def prepare(self, plan=PLAN):
@@ -242,7 +248,7 @@ class ExperimentTests(unittest.TestCase):
         self.drift_on_open(during_open)
         plan = self.prepare()
         self.assertEqual(states, [False, True])
-        self.app.ActivateDoc3.assert_not_called()
+        self.activation.assert_not_called()
         self.assertTrue(host.apply(self.apply_ctx, plan)["ok"])
         self.assertEqual(self.app.DocumentVisible.call_args_list, [call(False, 1), call(True, 1)])
         self.open.assert_called_once()
@@ -294,27 +300,28 @@ class ExperimentTests(unittest.TestCase):
     def inactive(self, effect=None, *, status=0):
         self.drift_on_open(lambda copy: setattr(self.app, "ActiveDoc", self.doc))
 
-        def activate(name, preferences, option, out):
+        def activate(dispid, locale, method, returns, signature, name, preferences, option, initial):
+            self.assertEqual((dispid, locale, method, returns), (306, 0, 1, (9, 0)))
+            self.assertEqual(signature, ((8, 1), (11, 1), (3, 1), (0x4003, 3)))
             self.assertEqual(name, Path(self.copy.GetPathName).name)
             self.assertIs(preferences, False)
             self.assertEqual(option, 1)
-            self.assertEqual(out.varianttype, 0x4003)
-            self.assertEqual(out.value, -2147483648)
+            self.assertIs(type(initial), int)
+            self.assertEqual(initial, -2147483648)
             self.assertFalse(self.policy)
             self.assertIs(self.app.ActiveDoc, self.doc)
-            if status is not None:
-                out.value = status
             self.app.ActiveDoc = self.copy
-            if effect:
-                return effect()
-            return self.copy
+            return (effect() if effect else self.copy), status
 
-        self.app.ActivateDoc3.side_effect = activate
+        self.activation.side_effect = activate
 
     def test_activate_once_without_rebuild_while_new_parts_hidden(self):
         self.inactive()
         self.prepare()
-        self.app.ActivateDoc3.assert_called_once()
+        self.activation.assert_called_once()
+        self.app._oleobj_.QueryInterface.assert_called_once_with(
+            "{83A33D22-27C5-11CE-BFD4-00400513BB57}", "IDispatch")
+        self.app.ActivateDoc3.assert_not_called()
         self.app.CloseDoc.assert_called_once_with(self.copy.GetTitle)
         self.copy.Extension.feature.SetSuppression2.assert_called_once()
         self.copy.ForceRebuild3.assert_called_once_with(False)
@@ -351,14 +358,14 @@ class ExperimentTests(unittest.TestCase):
         result = self.preview()
         self.assert_refused_pair(result)
         self.assertIn("copy stamp changed", result["error"]["message"])
-        self.app.ActivateDoc3.assert_not_called()
+        self.activation.assert_not_called()
 
     def test_activation_rejects_file_replacement(self):
         self.inactive()
         self.drift_on_open(lambda copy: Path(copy.GetPathName).write_bytes(b"replaced"))
         result = self.preview()
         self.assert_refused_pair(result)
-        self.app.ActivateDoc3.assert_not_called()
+        self.activation.assert_not_called()
 
     def test_hidden_open_activation_must_make_the_exact_copy_active(self):
         def unchanged():
@@ -371,10 +378,10 @@ class ExperimentTests(unittest.TestCase):
         self.assertTrue(self.policy)
         self.assertIs(self.app.ActiveDoc, self.doc)
         self.open.assert_called_once()
-        self.app.ActivateDoc3.assert_called_once()
+        self.activation.assert_called_once()
 
     def test_bad_status_unwritten_and_rebuild_warning_fail(self):
-        for status in (None, False, 1, 2):
+        for status in (None, False, 0.0, "0", -2147483648, 1, 2):
             with self.subTest(status=status):
                 case = ExperimentTests()
                 case.setUp()
@@ -384,15 +391,49 @@ class ExperimentTests(unittest.TestCase):
                 case.assert_refused_pair(result)
                 self.assertIn("status", result["error"]["message"])
                 self.assertTrue(case.policy)
-                case.app.ActivateDoc3.assert_called_once()
+                case.activation.assert_called_once()
                 case.copy.ForceRebuild3.assert_not_called()
+
+    def test_typed_activation_rejects_missing_or_malformed_tuple(self):
+        for reply in (None, True, (), (None,), (None, 0), [self.doc, 0], (self.doc, 0, 0), ("doc", 0)):
+            with self.subTest(reply=reply):
+                case = ExperimentTests()
+                case.setUp()
+                self.addCleanup(case.doCleanups)
+                case.inactive()
+                case.activation.side_effect = None
+                case.activation.return_value = reply
+                case.assert_refused_pair(case.preview())
+                case.activation.assert_called_once()
+                case.app.ActivateDoc3.assert_not_called()
+                self.assertTrue(case.policy)
+
+    def test_unwritten_status_captures_hidden_active_copy_without_edit(self):
+        from swcli.hosts.native_trace import trace_native_request
+        self.inactive(status=-2147483648)
+        stream = io.StringIO()
+        with patch.dict(os.environ, SWCLI_TRACE_NATIVE_CALLS="1"), patch("sys.stderr", stream), \
+                trace_native_request("trial", contract.PREVIEW):
+            result = self.preview()
+        self.assert_refused_pair(result)
+        events = [json.loads(line) for line in stream.getvalue().splitlines()]
+        rows = {r["call"]: r["value"] for r in events
+                if r["stage"] == "experiment-ownership" and r["phase"] == "end"}
+        self.assertEqual(rows["activate.arity"], 2)
+        self.assertEqual(rows["activate.status"], -2147483648)
+        self.assertEqual(rows["activationFailure.activeCopy.forward"], 1)
+        self.assertEqual(rows["activationFailure.activeSource.reverse"], 0)
+        for name in ("Visible", "sourceVisible", "copyVisible"):
+            self.assertIs(rows["activationFailure." + name], False)
+        self.assertIs(rows["restore.GetDocumentVisible"], True)
+        self.app.ActivateDoc3.assert_not_called()
 
     def test_activation_wrong_return_object(self):
         self.inactive(lambda: self.doc)
         result = self.preview()
         self.assert_refused_pair(result)
         self.assertIn("wrong document", result["error"]["message"])
-        self.app.ActivateDoc3.assert_called_once()
+        self.activation.assert_called_once()
 
     def test_activation_must_not_change_original_stamp(self):
         def change():
@@ -423,12 +464,12 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(result["error"]["message"], "activation failed")
         self.assertTrue(self.app.Visible and self.policy)
         self.assertIn("Visible is true", result["cleanup_errors"][0])
-        self.app.ActivateDoc3.assert_called_once()
+        self.activation.assert_called_once()
 
     def test_ambiguous_foreground_never_activates(self):
         self.drift_on_open(lambda copy: setattr(self.app, "ActiveDoc", part()))
         self.assert_refused_pair(self.preview())
-        self.app.ActivateDoc3.assert_not_called()
+        self.activation.assert_not_called()
 
     def test_copy_requires_rebuild_before_activation(self):
         self.inactive()
@@ -436,7 +477,7 @@ class ExperimentTests(unittest.TestCase):
         result = self.preview()
         self.assert_refused_pair(result)
         self.assertIn("copy requires rebuild", result["error"]["message"])
-        self.app.ActivateDoc3.assert_not_called()
+        self.activation.assert_not_called()
 
     def test_open_exception_keeps_first_error_even_if_restore_also_fails(self):
         self.open.side_effect = RuntimeError("native open failed")

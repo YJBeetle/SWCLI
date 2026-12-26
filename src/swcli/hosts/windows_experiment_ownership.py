@@ -89,25 +89,37 @@ def pair(ctx, source, copy, path, title, baseline, phase, prior, *, allow_source
 
 
 def activate_snapshot(app, path, copy, source):
-    """One exact filename including extension. Never invoke the user rebuild preference."""
+    """Use the ISldWorks dual interface and the in/out I4 from its installed TLB."""
     import pythoncom
-    from win32com.client import VARIANT
 
-    status = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, -2147483648)
-    try:
-        # swRebuildOnActivation_e.swDontRebuildActiveDoc = 1
-        selected = _observe("activate", "ActivateDoc3", lambda: app.ActivateDoc3(path.name, False, 1, status))
-    finally:
-        code = _observe("activate", "status", lambda: status.value)
+    iid = pythoncom.MakeIID("{83A33D22-27C5-11CE-BFD4-00400513BB57}")
+    dispatch = _observe("activate", "QueryInterface", lambda: app._oleobj_.QueryInterface(
+        iid, pythoncom.IID_IDispatch))
+    # ActivateDoc3(BSTR, BOOL, I4, I4*) -> IDispatch. The fourth argument
+    # has PARAMFLAG_FIN | PARAMFLAG_FOUT. Pass a scalar sentinel, not a
+    # VARIANT wrapper, and only accept the typed tuple's explicit output.
+    sentinel = -2147483648
+    signature = ((pythoncom.VT_BSTR, 1), (pythoncom.VT_BOOL, 1), (pythoncom.VT_I4, 1),
+                 (pythoncom.VT_BYREF | pythoncom.VT_I4, 3))
+    result = _observe("activate", "ActivateDoc3", lambda: dispatch.InvokeTypes(
+        306, 0, pythoncom.DISPATCH_METHOD, (pythoncom.VT_DISPATCH, 0), signature,
+        path.name, False, 1, sentinel))  # swDontRebuildActiveDoc
+    size = _observe("activate", "arity", lambda: len(result) if type(result) is tuple else None)
+    require(size == 2, "ActivateDoc3 expected a typed document and status tuple")
+    selected, code = result
+    _observe("activate", "status", lambda: code)
+    _observe("activate", "document", lambda: selected)
     _observe("activate", "returned", lambda: selected is not None)
-    if selected is not None:
-        for label, expected, handle in (("copy", 1, copy), ("source", 0, source)):
-            forward = _observe("activate", label + ".forward", lambda: app.IsSame(selected, handle))
-            reverse = _observe("activate", label + ".reverse", lambda: app.IsSame(handle, selected))
-            require(type(forward) is type(reverse) is int and forward == reverse == expected,
-                    f"ActivateDoc3 returned the wrong document ({label})")
-    require(type(code) is int and code == 0 and selected is not None,
-            f"ActivateDoc3 did not verify the snapshot (status {code})")
+    typed = _observe("activate", "dispatch", lambda: type(selected) is type(dispatch))
+    require(typed and selected is not None, "ActivateDoc3 returned no valid dispatch")
+    for label, expected, handle in (("copy", 1, copy), ("source", 0, source)):
+        forward = _observe("activate", label + ".forward", lambda: app.IsSame(selected, handle))
+        reverse = _observe("activate", label + ".reverse", lambda: app.IsSame(handle, selected))
+        require(type(forward) is type(reverse) is int and forward == reverse == expected,
+                f"ActivateDoc3 returned the wrong document ({label})")
+    require(type(code) is int, "ActivateDoc3 status is not an integer")
+    require(code != sentinel, "ActivateDoc3 status was not written")
+    require(code == 0, f"ActivateDoc3 did not verify the snapshot (status {code})")
 
 
 @contextmanager

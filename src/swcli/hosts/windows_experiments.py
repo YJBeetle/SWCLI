@@ -284,10 +284,13 @@ def _activate_trial(ctx, trial, plan, source, copy, baseline, snapshot, path, ti
     except Exception:
         # Preserve the original invocation failure even when activation partially succeeded.
         try:
-            stamps("activationFailure")
             pair(ctx, source, copy, path, title, baseline, "activationFailure", flags, allow_source=True)
         except Exception as exc:
             errors.append(f"activation observation: {exc}")
+        try:
+            stamps("activationFailure")
+        except Exception as exc:
+            errors.append(f"activation stamps: {exc}")
         raise
     require(verify("afterActivate", True) == before, "activation changed snapshot state")
 
