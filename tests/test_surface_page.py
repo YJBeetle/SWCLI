@@ -288,6 +288,19 @@ class PageDispatchTests(unittest.TestCase):
                     pages._com_value(surface, name)
             raw.Invoke.assert_called_once_with(member, 0, kind, True)
 
+    def test_cone_classification_feeds_geometry_with_all_eleven_parameters(self):
+        from swcli.hosts import windows_surface_page as pages
+        raw = mock.Mock(spec=["GetIDsOfNames", "Invoke"])
+        raw.GetIDsOfNames.side_effect = {"IsPlane": 6, "IsCylinder": 7, "IsCone": 8,
+                                         "ConeParams2": 82}.__getitem__
+        raw.Invoke.side_effect = [False, False, True, (0, 0, .01, 0, 0, 1, .006, .75, 0, 0, 0)]
+        face = SimpleNamespace(GetArea=.001, FaceInSurfaceSense=False)
+        surface, kind = pages.classify_surface(pages._Surface(raw))
+        row = pages._surface_record(face, surface, kind)
+        self.assertEqual(row["surface_kind"], "cone")
+        self.assertEqual(row["surface_geometry"]["cone"]["radius_mm"], 6.)
+        raw.Invoke.assert_called_with(82, 0, 2, True)
+
     def test_page_uses_raw_owner_and_lazy_surface_and_successor(self):
         from swcli.hosts.windows_surface_page import _member, _Surface
         wrap = mock.Mock(spec=[])
