@@ -181,6 +181,47 @@ def _verify_change(before, after, target, changed, values):
     return len(others)
 
 
+def _deselect_segment(selection):
+    import pythoncom
+    from win32com.client import VARIANT
+
+    return selection.DeSelect2(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_I4, (1,)), 0)
+
+
+def _release_selection(app, selection, ext, sketch, key, row, canonical, ready, stage):
+    """A native call can select its own result. Never clear an unverified selection."""
+    detail = {}
+    try:
+        ready(selected=True)
+        for mark in (-1, 0):
+            count = _integer(selection.GetSelectedObjectCount2(mark), "selection count")
+            detail[f"count[{mark}]"] = count
+        if detail["count[-1]"] == detail["count[0]"] == 0:
+            return
+        if detail["count[-1]"] == 1:
+            detail["mark"] = _integer(selection.GetSelectedObjectMark(1), "selection mark")
+            detail["type"] = _integer(selection.GetSelectedObjectType3(1, -1), "selection type")
+        require(detail["count[-1]"] == detail["count[0]"] == 1
+                and detail["mark"] == 0 and detail["type"] == 10, "expected only one unmarked segment")
+
+        def verify(mark):
+            selected = _selected(selection, 1, mark, 10)
+            _, resolved = _canonical(app, ext, sketch, selected, key, row)
+            require(_both(app, resolved, canonical), "selected object differs from edited segment")
+
+        for mark in (-1, 0):
+            verify(mark)
+        ready(selected=True)
+        _count(selection, 1)
+        verify(0)
+        status = _call(stage + ".DeSelect2", lambda: _deselect_segment(selection))
+        detail["deselected"] = _integer(status, "deselect status")
+        require(status in (-1, 1), "native deselection failed")
+        ready()
+    except Exception as exc:
+        raise ValueError(f"{stage} selection {detail}: {exc}") from exc
+
+
 def _change(app, doc, feature, sketch, index, target, values, refs, result, check):
     manager, selection, ext = (read(doc, name) for name in ("SketchManager", "SelectionManager", "Extension"))
     require(read(manager, "AddToDB") is False, "unexpected direct mode")
@@ -217,8 +258,10 @@ def _change(app, doc, feature, sketch, index, target, values, refs, result, chec
             row = _segment(obj, 0, free=True)
             require(_matches(row, values), "returned segment differs")
             refs[changed], obj = _canonical(app, ext, sketch, obj, changed, row)
+            _release_selection(app, selection, ext, sketch, changed, row, obj, ready, "after-create")
         else:
             obj = live[target]
+            row = index[target]
         if mode == "delete":
             require(obj.Select4(True, _variant("dispatch", None)) is True, "segment selection failed")
             ready(selected=True)
@@ -241,7 +284,10 @@ def _change(app, doc, feature, sketch, index, target, values, refs, result, chec
             result["write_attempted"] = True
             _call("ConstructionGeometry.set", lambda: setattr(obj, "ConstructionGeometry", values["construction"]))
             result["write_returned"] = True
+            stamp = _integer(read(doc, "GetUpdateStamp"), "construction stamp")
             require(read(obj, "ConstructionGeometry") is values["construction"], "construction setting failed")
+            _release_selection(app, selection, ext, sketch, changed,
+                               dict(row, construction=values["construction"]), obj, ready, "after-conversion")
         check(True)
         empty(selection)
         return changed

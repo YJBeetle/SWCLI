@@ -41,3 +41,9 @@ converted = client.sketch.edit_segment(
 
 由监督程序在两个独立空宿主中分别执行 `scripts/ci/verify_sketchedit_130.py` 的
 `run(mode, endpoint, base, record)`。先用 `write` 创建偏心圆，添加构造线、核对旧引用拒绝、来回转换构造属性、增加四分之一圆弧并增删另一个整圆。显式保存 `base/sketchedit.SLDPRT`，关闭并记录 SHA-256。再把同字节副本交给 `read`，只读重开核对原圆、构造线、弧向、弧长及各位置，关闭后检查文件未变。监督程序比对两轮返回的 SHA-256 并保留每次 SDK 请求和响应。任何失败保留首错，禁止重做写入。
+
+## 首轮 Windows 记录
+
+首轮公开 SDK 的偏心圆和段引用读取成功。新增构造线时 `write_returned=true`，随后选区数量或标记校验失败，`rebuilt=false`，未保存，监督强制回收并退出 1。现存回执无法区分创建后与构造属性修改后的选区，未证明实际选中的是新段。
+
+后续候选在这两个阶段分别诊断 `after-create`、`after-conversion`。若选择非空，要求仅有一个标记为 0 的草图段，并复核原生归属、点、几何和持久引用解析后的双向身份。只对该项执行一次 `DeSelect2`，检查返回状态及空选择。任何替换、身份不确定或残留选区均报告失败。候选仍待独立 Windows 验证。
