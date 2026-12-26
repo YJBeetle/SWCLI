@@ -1,0 +1,158 @@
+"""Equal-angle cut patterns in model coordinates. Lengths in millimetres."""
+import math
+
+CREATE = "feature.radial-pattern"
+VERIFY = "feature.verify-radial-pattern"
+OPERATIONS = CREATE, VERIFY
+FEATURE = {"type": "string", "pattern": "^f-[a-z0-9]{6}$"}
+PARAMETERS = {
+    "axis_id": {"type": "string", "pattern": "^[ef]-[a-z0-9]{6}$"},
+    "seed_ids": {"type": "array", "items": FEATURE, "minItems": 1, "maxItems": 8, "uniqueItems": True},
+    "geometry_pattern": {"type": "boolean"},
+    "total_instances": {"type": "integer", "minimum": 2, "maximum": 60},
+}
+DESCRIPTION = ("Full turn on one cylindrical disk. Axis is a registered RefAxis parallel to the holes "
+               "or the outer cylindrical face. Supply 1–8 distinct through-all Cut seeds, 2–60 "
+               "instances including seeds, maximum 60 holes. Explicit geometry pattern switch. ")
+DESCRIPTIONS = {
+    CREATE: DESCRIPTION + "Create once on the active writable part. Save separately.",
+    VERIFY: DESCRIPTION + "Verify the supplied existing pattern and expected options. Selection access "
+                          "can change the stamp; refresh entity IDs afterwards.",
+}
+_VECTOR = {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}
+_POS = {"type": "number", "exclusiveMinimum": 0}
+_HOLE = {"type": "object", "additionalProperties": False, "required": ["center_mm", "radius_mm"],
+         "properties": {"center_mm": _VECTOR, "radius_mm": _POS}}
+PROOF = {
+    "axis_mm": _VECTOR, "normal": _VECTOR, "disk_mm": _VECTOR,
+    "depth_mm": _POS, "radius_mm": _POS,
+    "seeds": {"type": "array", "minItems": 1, "maxItems": 8, "items": _HOLE},
+    "holes": {"type": "array", "minItems": 2, "maxItems": 60, "items": _HOLE},
+    "geometry_pattern": {"type": "boolean"},
+    "total_instances": PARAMETERS["total_instances"],
+    "seed_ids": PARAMETERS["seed_ids"], "axis_id": PARAMETERS["axis_id"],
+    "released": {"const": True}, "equal_spacing": {"const": True},
+}
+FLAGS = ("attempted", "creation_returned", "selection_access_attempted", "may_have_changed")
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def check_request(values):
+    n, seeds = values["total_instances"], values["seed_ids"]
+    require(type(seeds) is list and all(type(s) is str for s in seeds), "expected seed ID list")
+    require(type(n) is int and 2 <= n <= 60 and 1 <= len(seeds) <= 8 and len(seeds)*n <= 60,
+            "expected 2–60 instances and at most 60 holes")
+    keys = [values["axis_id"], *seeds]
+    if "feature_id" in values:
+        keys.append(values["feature_id"])
+    require(all(type(k) is str for k in keys) and len(set(keys)) == len(keys) and type(values["geometry_pattern"]) is bool,
+            "distinct axis, seeds and pattern and boolean geometry_pattern required")
+
+
+def dot(a, b):
+    return sum(x*y for x, y in zip(a, b))
+
+
+def delta(a, b):
+    return [x-y for x, y in zip(a, b)]
+
+
+def project(p, normal, level):
+    distance = dot(normal, p) - level
+    return [x-distance*t for x, t in zip(p, normal)]
+
+
+def plan(proof):
+    """Rotate each seed around a parallel, possibly eccentric axis (Rodrigues)."""
+    n = proof["normal"]
+    axis = proof["axis_mm"]
+    disk = proof["disk_mm"]
+    seeds = proof["seeds"]
+    points = [axis, disk, n, *(s["center_mm"] for s in seeds)]
+    require(all(len(p) == 3 and all(math.isfinite(v) for v in p) for p in points)
+            and abs(math.hypot(*n) - 1) <= 1e-8
+            and all(abs(dot(delta(p, disk), n)) <= 1e-6 for p in [axis, *points[3:]]),
+            "axis, disk and seeds must lie on one normal plane")
+    require(all(math.isfinite(v) and v > 1e-5 for v in
+                [proof["depth_mm"], proof["radius_mm"], *(s["radius_mm"] for s in seeds)]),
+            "invalid disk dimensions")
+    expected = []
+    x, y, z = n
+    count = proof["total_instances"]
+    for seed in seeds:
+        d = delta(seed["center_mm"], axis)
+        a, b, c = d
+        cross = (y*c-z*b, z*a-x*c, x*b-y*a)
+        r = seed["radius_mm"]
+        for i in range(count):
+            theta = i * math.tau/count
+            p = [u + v*math.cos(theta) + w*math.sin(theta) for u, v, w in zip(axis, d, cross)]
+            require(math.dist(p, disk)+r+1e-5 < proof["radius_mm"], "hole crosses disk edge")
+            require(all(math.dist(p, h["center_mm"]) > r+h["radius_mm"]+1e-5 for h in expected),
+                    "pattern holes overlap or touch")
+            expected.append(dict(center_mm=p, radius_mm=r))
+    return expected
+
+
+def area(proof, holes):
+    return math.pi*(proof["radius_mm"]**2 - sum(h["radius_mm"]**2 for h in holes))
+
+
+def compare(actual, expected):
+    rest = list(actual)
+    for hole in expected:
+        matches = [i for i, h in enumerate(rest) if abs(h["radius_mm"]-hole["radius_mm"]) <= 1e-6
+                   and math.dist(h["center_mm"], hole["center_mm"]) <= 1e-5]
+        require(len(matches) == 1, "missing or ambiguous hole")
+        rest.pop(matches[0])
+    require(not rest, "unexpected holes")
+
+
+def validate_result(name, result):
+    check_request(result)
+    mutation = result["mutation"]
+    creating = name == CREATE
+    require((creating or not (mutation["attempted"] or mutation["creation_returned"]))
+            and (not mutation["creation_returned"] or mutation["attempted"])
+            and (not (mutation["attempted"] or mutation["selection_access_attempted"])
+                 or mutation["may_have_changed"]), "inconsistent mutation evidence")
+    if not result["ok"]:
+        return
+    proof = result["verification"]
+    require(result["axis_id"] != result["feature_id"] and result["feature_id"] not in result["seed_ids"]
+            and all(proof[k] == result[k] for k in PARAMETERS)
+            and type(proof["total_instances"]) is int and len(proof["seeds"]) == len(result["seed_ids"])
+            and not result["cleanup_errors"] and mutation["selection_access_attempted"]
+            and mutation["creation_returned"] is creating and result["rebuilt"] is creating
+            and result["document"]["type"] == 1 and result["document"]["active"]
+            and (not creating or result["document"]["modified"])
+            and result["diagnostics"]["healthy"] and not result["diagnostics"]["truncated"]
+            and result["diagnostics"]["issue_count"] == 0 and not result["diagnostics"]["issues"], "inconsistent pattern evidence")
+    compare(proof["holes"], plan(proof))
+    before = proof["seeds"] if creating else proof["holes"]
+    for key, holes in (("before_volume_mm3", before), ("after_volume_mm3", proof["holes"])):
+        require(abs(result[key]-area(proof, holes)*proof["depth_mm"]) <= 1e-4, "disk volume differs")
+
+
+def validate_reply(name, response, request):
+    from jsonschema import Draft202012Validator
+    from .protocol import load_schema
+    from .result_schemas import validate_operation_result
+
+    Draft202012Validator(load_schema("response")).validate(response)
+    require(response["request_id"] == request["request_id"], "radial pattern request ID mismatch")
+    if "result" not in response:
+        require(not response["success"], "missing radial pattern result")
+        return
+    result = response["result"]
+    validate_operation_result(name, result)
+    require(result["ok"] is response["success"] and result["session_id"] == request["session_id"]
+            and all(result[k] == v for k, v in request["parameters"].items()), "wrong pattern reply")
+    if result["ok"] or "document" in result:
+        require(result["document"]["document_id"] == request["document_id"], "wrong pattern document")
+    if result["ok"] and name == CREATE:
+        require(result["document"]["update_stamp"] != request["expected_update_stamp"], "unchanged pattern stamp")

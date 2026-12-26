@@ -1243,6 +1243,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     feature_family = feature_list_parser.add_mutually_exclusive_group()
     feature_family.add_argument("--revolves", action="store_true", help="list native revolve handles")
+    feature_family.add_argument("--reference-axes", action="store_true", help="list reference axis handles")
     feature_family.add_argument("--circular-patterns", action="store_true", help="list circular pattern handles")
     feature_family.add_argument("--fillets", action="store_true", help="list native fillet handles")
     feature_family.add_argument("--chamfers", action="store_true", help="list native chamfer handles")
@@ -1368,6 +1369,18 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(change, require_stamp=True, require_id=True)
     add_lease_token(change, required=True)
     change.add_argument("--json", action="store_true", dest="as_json")
+    from . import radial_pattern
+    for name, description in radial_pattern.DESCRIPTIONS.items():
+        radial = feature_commands.add_parser(name.split(".")[1], help=description, description=description)
+        if name == radial_pattern.VERIFY:
+            radial.add_argument("feature_id", help="registered circular pattern")
+        radial.add_argument("--axis-id", required=True, help="RefAxis feature or outer cylinder face")
+        radial.add_argument("--seed-id", action="append", dest="seed_ids", required=True)
+        radial.add_argument("--total-instances", type=int, required=True)
+        radial.add_argument("--geometry-pattern", choices=("on", "off"), required=True)
+        add_document_selector(radial, require_stamp=True, require_id=True)
+        add_lease_token(radial, required=True)
+        radial.add_argument("--json", action="store_true", dest="as_json")
     from .full_circle import DESCRIPTION as full_description
     ring = feature_commands.add_parser("full-circle-pattern", help=full_description, description=full_description)
     ring.add_argument("feature_id", help="seed through-all cut")
@@ -2576,7 +2589,7 @@ def _typed_operation(
             f"feature.{args.feature_command}",
             (
                 {"max_features": args.max_features,
-                 **{family: True for family in ("revolves", "chamfers", "fillets", "circular_patterns") if getattr(args, family)}}
+                 **{family: True for family in ("revolves", "chamfers", "fillets", "circular_patterns", "reference_axes") if getattr(args, family)}}
                 if args.feature_command == "list"
                 else {"feature_id": args.feature_id}
             ),
@@ -2668,6 +2681,13 @@ def _typed_operation(
                 **({"principal_axis": args.principal_axis} if args.principal_axis else {}),
                 **({"reopen_sha256": args.reopen_sha256} if args.reopen_sha256 is not None else {})),
                 args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
+    if args.command == "feature" and args.feature_command in ("radial-pattern", "verify-radial-pattern"):
+        params = dict(axis_id=args.axis_id, seed_ids=args.seed_ids, total_instances=args.total_instances,
+                      geometry_pattern=args.geometry_pattern == "on")
+        if args.feature_command == "verify-radial-pattern":
+            params["feature_id"] = args.feature_id
+        return ("feature." + args.feature_command, params, args.as_json,
+                args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "full-circle-pattern":
         return (
             "feature.full-circle-pattern",
@@ -3461,8 +3481,10 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         label = "Pattern ID:" if payload["action"] == "feature.linear-pattern" else "Fillet ID:"
         print(label, payload["feature"]["feature_id"])
         print("References:", json.dumps(payload["references"], separators=(",", ":"), sort_keys=True))
-    if payload["ok"] and payload["action"] == "feature.list" and payload.get("scope") in ("part-fillets", "part-circular-patterns"):
-        print("Fillets:" if payload["scope"] == "part-fillets" else "Circular patterns:", len(payload["features"]))
+    if payload["ok"] and payload["action"] == "feature.list" and payload.get("scope") in ("part-fillets", "part-circular-patterns", "part-reference-axes"):
+        labels = {"part-fillets": "Fillets:", "part-circular-patterns": "Circular patterns:",
+                  "part-reference-axes": "Reference axes:"}
+        print(labels[payload["scope"]], len(payload["features"]))
         for feature in payload["features"]:
             print(feature["feature_id"], json.dumps(feature["name"], ensure_ascii=False))
     if payload["ok"] and payload["action"] == "feature.linear-pattern-verify-axis" and payload.get("prepared_edit_sha256"):
