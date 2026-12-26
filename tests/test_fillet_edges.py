@@ -385,6 +385,119 @@ class Dispatch(unittest.TestCase):
         self.create.assert_called_once()
 
 
+    def test_edit_releases_only_the_modified_feature_before_rebuild(self):
+        from io import StringIO
+        import os
+        from swcli.hosts.native_trace import trace_native_request
+
+        created = self.execute(CREATE)
+        self.assertTrue(created["ok"], created)
+        self.doc.ClearSelection2.reset_mock()
+        self.selection.GetSelectedObjectCount2 = lambda mark: len(self.selected) if mark in (-1, 0) else 0
+        self.selection.GetSelectedObjectType3 = lambda i, m: 22
+        self.selection.GetSelectedObjectMark = lambda i: 0
+        self.doc.EditRebuild3 = Mock(spec=[], side_effect=lambda: not self.selected)
+
+        def commit(*args):
+            self.stamp += 4
+            self.selected.append(self.feature)
+            return True
+
+        self.feature.ModifyDefinition = Mock(side_effect=commit)
+        edit = dict(INSPECT, mode="edit", expected=created["after"], radius_mm=1.35)
+        log = StringIO()
+        with patch.object(host, "_null_dispatch", return_value=None), patch.object(
+                host, "_put", side_effect=lambda d, k, v: setattr(d, k, v)), patch.object(
+                host, "_deselect_first", side_effect=lambda manager: self.selected.clear() or 1) as deselect, patch.dict(
+                os.environ, SWCLI_TRACE_NATIVE_CALLS="1"), patch("sys.stderr", log), trace_native_request("edit", c.OP):
+            reply = self.execute(edit, 15)
+        self.assertTrue(reply["ok"], reply)
+        validate_operation_result(c.OP, reply)
+        self.assertTrue(reply["mutation"]["committed"])
+        self.assertEqual(reply["after"]["radius_mm"], 1.35)
+        self.assertEqual(reply["document"]["update_stamp"], 22)
+        self.feature.ModifyDefinition.assert_called_once()
+        self.doc.EditRebuild3.assert_called_once()
+        self.doc.ClearSelection2.assert_not_called()
+        deselect.assert_called_once_with(self.selection)
+        rows = [json.loads(line) for line in log.getvalue().splitlines()]
+        events = [(item["call"], item.get("value")) for item in rows if item["phase"] == "end"
+                  and item["stage"] == "fillet-commit-selection"]
+        self.assertEqual(events.count(("IsSame", 1)), 8)
+        self.assertEqual(events[-2:], [("DeSelect2", 1), ("GetSelectedObjectCount2", 0)])
+
+
+class CommitSelection(unittest.TestCase):
+    def setUp(self):
+        self.feature = object()
+        self.selected = [self.feature]
+        self.app = NS(IsSame=lambda a, b: int(a is b))
+        self.manager = NS(GetSelectedObjectCount2=lambda mark: len(self.selected) if mark in (-1, 0) else 0,
+                          GetSelectedObjectType3=lambda i, m: 22, GetSelectedObjectMark=lambda i: 0,
+                          GetSelectedObject6=lambda i, m: self.selected[i-1])
+        self.doc = NS(SelectionManager=self.manager, ClearSelection2=Mock())
+        self.guard, self.confirm = Mock(), Mock()
+        patcher = patch.object(host, "_deselect_first", side_effect=lambda m: self.selected.clear() or -1)
+        self.deselect = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.doc.ClearSelection2.assert_not_called)
+
+    def finish(self):
+        host._finish_commit_selection(self.app, self.doc, self.feature, self.guard, self.confirm)
+
+    def test_empty_noop(self):
+        self.selected.clear()
+        self.finish()
+        self.deselect.assert_not_called()
+
+    def test_extra_or_foreign_selection_never_cleared(self):
+        for selection in ([self.feature, object()], [object()]):
+            self.selected = selection
+            with self.assertRaises(Exception):
+                self.finish()
+        self.deselect.assert_not_called()
+
+    def test_metadata_mismatch_never_cleared(self):
+        for key, value in (("GetSelectedObjectCount2", lambda mark: True),
+                           ("GetSelectedObjectCount2", lambda mark: 1),
+                           ("GetSelectedObjectType3", lambda *a: 1),
+                           ("GetSelectedObjectMark", lambda i: False),
+                           ("GetSelectedObjectMark", lambda i: 1),
+                           ("GetSelectedObject6", lambda i, mark: self.feature if mark == -1 else object())):
+            with self.subTest(key=key), patch.object(self.manager, key, value), self.assertRaises(Exception):
+                self.finish()
+        self.deselect.assert_not_called()
+
+    def test_asymmetric_and_unknown_identity_never_cleared(self):
+        for status in (0, 2, True, None):
+            self.app.IsSame = Mock(side_effect=[1, status])
+            with self.subTest(status=status), self.assertRaisesRegex(Exception, "identity"):
+                self.finish()
+        self.deselect.assert_not_called()
+
+    def test_same_size_replacement_during_guard(self):
+        self.guard.side_effect = lambda: self.selected.__setitem__(0, object())
+        with self.assertRaisesRegex(Exception, "identity"):
+            self.finish()
+        self.deselect.assert_not_called()
+
+    def test_lost_identity_or_context(self):
+        for fn in (self.confirm, self.guard):
+            fn.side_effect = RuntimeError("changed")
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                self.finish()
+            fn.side_effect = None
+        self.deselect.assert_not_called()
+
+    def test_ambiguous_deselection_never_retried(self):
+        for status in (0, True, 1, None):
+            self.deselect.reset_mock()
+            self.deselect.side_effect = lambda m: status
+            with self.subTest(status=status), self.assertRaisesRegex(Exception, "returned|remains"):
+                self.finish()
+            self.deselect.assert_called_once_with(self.manager)
+
+
 class TangentGate(unittest.TestCase):
     def test_single_seed_needs_four_verified_cylinders_and_volume(self):
         import math

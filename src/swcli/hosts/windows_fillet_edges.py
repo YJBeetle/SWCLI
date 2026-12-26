@@ -5,6 +5,7 @@ import sys
 from ..fillet_edges import MAX, check_definition, decode, encode
 from .native_trace import native_call
 from .windows import _com_value
+from .windows_drawing_view import _deselect_first
 from .windows_edge_observation import EdgeBinding, observe_part_edges_with_handles
 from .windows_entity_observation import _single_body
 from .windows_entity_references import capture_verified_reference, resolve_verified_reference
@@ -199,6 +200,50 @@ def _edit(app, doc, feature, values, added, guard, before, result):
     return target
 
 
+def _finish_commit_selection(app, doc, feature, guard, confirm_feature):
+    """Only the just-committed fillet may replace the initially empty selection."""
+    def read(name, fn):
+        return native_call("fillet-commit-selection", name, fn)
+
+    def owned(manager, *, allow_empty):
+        count = read("GetSelectedObjectCount2", lambda: manager.GetSelectedObjectCount2(-1))
+        if allow_empty and _integer(count, 0):
+            return False
+        require(_integer(count, 1), f"post-commit fillet selection count={count!r}, expected one")
+        kind = read("GetSelectedObjectType3", lambda: manager.GetSelectedObjectType3(1, -1))
+        mark = read("GetSelectedObjectMark", lambda: manager.GetSelectedObjectMark(1))
+        require(_integer(kind, 22) and _integer(mark, 0),
+                f"post-commit fillet selection type={kind!r}, mark={mark!r}, expected 22/0")
+        for scope, expected in ((0, 1), (1, 0)):
+            actual = read("GetSelectedObjectCount2", lambda: manager.GetSelectedObjectCount2(scope))
+            require(_integer(actual, expected), f"post-commit mark {scope} count={actual!r}")
+        for scope in (-1, 0):
+            selected = read("GetSelectedObject6", lambda: manager.GetSelectedObject6(1, scope))
+            require(selected is not None, "missing post-commit selection")
+            forward = read("IsSame", lambda: app.IsSame(selected, feature))
+            reverse = read("IsSame", lambda: app.IsSame(feature, selected))
+            require(_integer(forward, 1) and _integer(reverse, 1),
+                    f"post-commit fillet identity differs at mark {scope}: {forward!r}/{reverse!r}")
+        require(_integer(read("GetSelectedObjectCount2", lambda: manager.GetSelectedObjectCount2(-1)), 1),
+                "selection changed during post-commit identity check")
+        return True
+
+    if not owned(_com_value(doc, "SelectionManager"), allow_empty=True):
+        return
+    # Revalidate the persistent feature and document/lease/stamp, then repeat
+    # both identity lookups in case the foreground selection was replaced.
+    confirm_feature()
+    guard()
+    manager = _com_value(doc, "SelectionManager")
+    owned(manager, allow_empty=False)
+    returned = read("DeSelect2", lambda: _deselect_first(manager))
+    require(type(returned) is int and returned in (-1, 1),
+            f"post-commit fillet deselection returned {returned!r}, do not retry")
+    remaining = read("GetSelectedObjectCount2", lambda: manager.GetSelectedObjectCount2(-1))
+    require(_integer(remaining, 0), f"post-commit fillet selection remains: {remaining!r}")
+    guard()
+
+
 def execute(app, doc, values, bindings, feature, expected_stamp, check_target, register, result):
     mode = values["mode"]
     require(supported_host(app), "requires native Windows SOLIDWORKS 33.5.0")
@@ -236,6 +281,14 @@ def execute(app, doc, values, bindings, feature, expected_stamp, check_target, r
         pre_rebuild = _context(app, doc)
         require(pre_rebuild["configuration"] == before["configuration"], "configuration changed before rebuild")
         guard(pre_rebuild)
+        if mode == "edit":
+            require(result["mutation"]["committed"] is True and result["rollback_restored"] is True,
+                    "commit ownership uncertain")
+            try:
+                _finish_commit_selection(app, doc, feature, lambda: guard(pre_rebuild), confirm_feature)
+            except Exception as exc:
+                result["cleanup_errors"].append(dict(stage="post-commit-selection", error=str(exc)))
+                raise
         _selected(app, _com_value(doc, "SelectionManager"), ())
         result["rebuilt"] = call("EditRebuild3", lambda: _com_value(doc, "EditRebuild3")) is True
         require(result["rebuilt"], "fillet rebuild failed")

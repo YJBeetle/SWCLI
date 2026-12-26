@@ -51,6 +51,10 @@ def _emit(state: _TraceState, sequence: int, stage: str, call: str,
                 call in {"GetSelectedObjectCount2", "GetSelectedObjectType3", "IsSame", "DeSelect2"}):
             record["return_type"] = type(result).__name__
             record["value"] = result if type(result) in (int, bool) else None
+        if stage == "fillet-commit-selection" and phase == "end" and call in {
+                "GetSelectedObjectCount2", "GetSelectedObjectType3", "GetSelectedObjectMark", "IsSame", "DeSelect2"}:
+            record["return_type"] = type(result).__name__
+            record["value"] = result if type(result) in (int, bool) else None
         if stage == "projected-view" and phase == "end" and call in {
                 "IsSame", "Type", "GetAlignment", "GetDependentViewCount", "UseSheetScale", "UseParentScale",
                 "SelectByID2", "GetSelectedObjectCount2", "GetSelectedObjectType3", "GetSelectedObjectMark",
