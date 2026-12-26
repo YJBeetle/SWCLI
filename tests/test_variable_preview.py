@@ -189,7 +189,7 @@ class PreviewTests(unittest.TestCase):
         self.edit.assert_not_called()
 
     def test_changed_file_is_preserved(self):
-        def change(ctx, data):
+        def change(ctx, data, *, before_variable_mutation):
             Path(ctx.entry.document.GetPathName).write_bytes(b"changed")
             return self.edit.return_value
         self.edit.side_effect = change
@@ -201,7 +201,7 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(next(self.root.glob("swcli-preview-*/*.SLDPRT")).read_bytes(), b"changed")
 
     def test_temporary_replacement_is_never_unlinked(self):
-        def replace_copy(ctx, data):
+        def replace_copy(ctx, data, *, before_variable_mutation):
             replace_identical(Path(ctx.entry.document.GetPathName))
             return self.edit.return_value
 
@@ -297,7 +297,7 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(next(self.root.glob("swcli-preview-*/*.SLDPRT")).read_bytes(), b"source")
 
     def test_same_bytes_do_not_authorize_replaced_source(self):
-        def replace_source(ctx, data):
+        def replace_source(ctx, data, *, before_variable_mutation):
             replace_identical(Path(self.part.GetPathName))
             return self.edit.return_value
 
@@ -319,7 +319,7 @@ class PreviewTests(unittest.TestCase):
         self.ctx.documents.forget.assert_not_called()
 
     def test_foreground_change_does_not_close_user_document(self):
-        def switch(*args):
+        def switch(*args, **kwargs):
             self.app.ActiveDoc = self.part
             return self.edit.return_value
         self.edit.side_effect = switch
@@ -329,7 +329,7 @@ class PreviewTests(unittest.TestCase):
         self.app.CloseDoc.assert_not_called()
 
     def test_source_changed(self):
-        def change(*args):
+        def change(*args, **kwargs):
             self.part.GetUpdateStamp += 1
             return self.edit.return_value
         self.edit.side_effect = change
@@ -419,7 +419,7 @@ class PreviewTests(unittest.TestCase):
     def test_apply_checks_again_at_setter(self):
         self.prepare()
 
-        def switched(ctx, plan, *, before_first_write):
+        def switched(ctx, plan, *, before_first_write, before_variable_mutation):
             self.part.GetSaveFlag = True
             before_first_write()
             self.fail("changed document accepted")
@@ -443,7 +443,7 @@ class PreviewTests(unittest.TestCase):
         self.prepare()
         write = mock.Mock()
 
-        def replaced(ctx, plan, *, before_first_write):
+        def replaced(ctx, plan, *, before_first_write, before_variable_mutation):
             replace_identical(Path(self.part.GetPathName))
             before_first_write()
             write()
@@ -507,7 +507,7 @@ class PreviewTests(unittest.TestCase):
             self.part.GetSaveFlag = True
             return snapshot
 
-        def checking(ctx, plan, *, before_first_write):
+        def checking(ctx, plan, *, before_first_write, before_variable_mutation):
             with mock.patch.object(host, "capture", side_effect=dirty):
                 before_first_write()
             write()
@@ -522,7 +522,7 @@ class PreviewTests(unittest.TestCase):
     def test_post_write_replacement_preserves_mutation(self):
         self.prepare()
 
-        def changed(ctx, plan, *, before_first_write):
+        def changed(ctx, plan, *, before_first_write, before_variable_mutation):
             before_first_write()
             self.part.GetSaveFlag = True
             replace_identical(Path(self.part.GetPathName))
@@ -540,7 +540,7 @@ class PreviewTests(unittest.TestCase):
     def test_post_write_failure_preserves_mutation(self):
         self.prepare()
 
-        def changed(ctx, plan, *, before_first_write):
+        def changed(ctx, plan, *, before_first_write, before_variable_mutation):
             before_first_write()
             self.part.GetSaveFlag = True
             return dict(ok=True, attempted=True, may_have_changed=True, completed=["depth", "ForceRebuild3"],

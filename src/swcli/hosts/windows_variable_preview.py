@@ -123,8 +123,12 @@ def preview(context, data):
         capture(target, expected=copy_file, stage=f"copy before edit, {writer_transition}")
         trial = replace(context, operation=VARIABLES, entry=entry, document_id=entry.document_id,
                         expected_update_stamp=stamp, lease_id=lease["lease_id"])
+        def variable_guard():
+            guard(2)
+            _owned(app, source, copy, target, title)
+
         result["copy_attempted"] = True
-        edited = edit(trial, data)
+        edited = edit(trial, data, before_variable_mutation=variable_guard)
         result["copy_attempted"] = edited["attempted"]
         errors.extend(edited["cleanup_errors"])
         if not edited["ok"]:
@@ -241,10 +245,10 @@ def apply_preview(context, data):
                     "isolated document or lease lost")
             state, _, active = _state(app, doc)
             require(_same(app, active, doc) and state["configuration"] == plan["configuration"]
-                    and state["modified"] is after and read(doc, "IsOpenedReadOnly") is False
+                    and (after is None or state["modified"] is after) and read(doc, "IsOpenedReadOnly") is False
                     and read(doc, "IsOpenedViewOnly") is False
                     and read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 0
-                    and (after or state["update_stamp"] == context.expected_update_stamp),
+                    and (after is not False or state["update_stamp"] == context.expected_update_stamp),
                     "unexpected active part state")
             scoped_path(doc, state)
             require(Path(read(doc, "GetPathName")) == ticket.path, "source path changed")
@@ -262,7 +266,7 @@ def apply_preview(context, data):
         check_target(stage="apply reopen")
         _check_volume(doc, ticket.before_mm3)
         result = edit(replace(context, operation=VARIABLES), deepcopy(ticket.plan),
-                      before_first_write=check_target)
+                      before_first_write=check_target, before_variable_mutation=lambda: target_state(None))
         result["action"] = context.operation
         if result["ok"]:
             _check_volume(doc, ticket.after_mm3)
