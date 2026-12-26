@@ -227,16 +227,21 @@ def validate_result(name, result):
 TIE_MM = 1e-7
 
 
-def closest_fields():
+def closest_sample_schema(face_limit=MAX_MEMBERS):
     xyz = _array({"type": "number"}, 3, 3)
-    sample = _object({
+    return _object({
         "input_mm": _array({"type": "number", "minimum": -1e6, "maximum": 1e6}, 3, 3),
         "point_mm": xyz, "distance_mm": {"type": "number", "minimum": 0},
         "uv_native": _array({"type": "number"}, 2, 2),
         "body_index": {"type": "integer", "minimum": 0, "maximum": MAX_BODIES - 1},
-        "face_index": {"type": "integer", "minimum": 0, "maximum": MAX_MEMBERS - 1},
+        "face_index": {"type": "integer", "minimum": 0, "maximum": face_limit - 1},
         "tied_faces": {"type": "integer", "minimum": 1, "maximum": MAX_MEMBERS},
     })
+
+
+def closest_fields():
+    xyz = _array({"type": "number"}, 3, 3)
+    sample = closest_sample_schema()
     tie = _object({key: sample["properties"][key] for key in
                    ("body_index", "face_index", "point_mm", "distance_mm", "uv_native")})
     sample["properties"]["ties"] = _array(tie, 1, MAX_MEMBERS)

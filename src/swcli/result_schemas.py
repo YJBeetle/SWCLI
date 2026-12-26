@@ -2288,7 +2288,8 @@ _RESULT_FIELDS.update(reference_result_fields(_ENTITY, _OBSERVATION))
 from . import assembly_reference_contracts, multibody_reference_contracts, surface_page
 
 _RESULT_FIELDS[surface_page.OP] = (
-    {**surface_page.FIELDS, "next_cursor": surface_page.CURSOR}, ("document", *surface_page.FIELDS),
+    {**surface_page.FIELDS, "next_cursor": surface_page.CURSOR, "page_samples": surface_page.PAGE_SAMPLES},
+    ("document", *surface_page.FIELDS),
 )
 
 _RESULT_FIELDS.update(multibody_reference_contracts.result_fields())

@@ -29,6 +29,7 @@ class Continuation:
     # The worker consumes a cursor before reading. Transfer this set instead of
     # copying every earlier digest on each page.
     seen: Set[bytes]
+    points_mm: Tuple[Tuple[float, ...], ...]
 
 
 def _member(face, name):
@@ -58,7 +59,10 @@ def _check_bodies(app, document, bodies, counts):
     return ordered
 
 
-def _read(app, document, before, cursor, page_size, surface_kind):
+def _read(app, document, before, cursor, page_size, surface_kind, points_mm):
+    if points_mm is not None and not 1 <= len(points_mm) <= 32:
+        raise ValueError("surface page requires 1 to 32 sample points when supplied")
+    points = tuple(tuple(point) for point in points_mm) if points_mm is not None else ()
     if cursor is None:
         bodies = _solid_bodies(app, document, 1)
         counts = tuple(_counts(bodies, "Face", TOTAL_LIMIT))
@@ -70,12 +74,15 @@ def _read(app, document, before, cursor, page_size, surface_kind):
         size, kind = cursor.page_size, cursor.surface_kind
         if page_size not in (None, size) or surface_kind not in (None, kind):
             raise ValueError("cannot change page size or surface filter during traversal")
+        if points != cursor.points_mm:
+            raise ValueError("points_mm must be repeated unchanged on every surface page")
         counts, offset, seen = cursor.counts, cursor.offset, cursor.seen
         bodies = _check_bodies(app, document, cursor.bodies, counts)
     extension = _com_value(document, "Extension")
     total = sum(counts)
     end = min(total, offset + size)
     rows = []
+    candidates = []
     start = 0
     for b, (body, count) in enumerate(zip(bodies, counts)):
         if start >= end:
@@ -107,19 +114,25 @@ def _read(app, document, before, cursor, page_size, surface_kind):
             surface, actual = classify_surface(_member(face, "GetSurface"))
             if kind in ("all", actual):
                 rows.append(dict(body_index=b, face_index=i, face=_surface_record(face, surface, actual)))
+                if points:
+                    candidates.append((b, i, face))
             previous, face = face, _member(face, "GetNextFace")
             if (face is None) != (i + 1 == count):
                 raise PersistentReferenceTopologyChanged("face chain length disagrees with GetFaceCount")
         start += count
+    payload = dict(body_face_counts=list(counts), total_face_count=total, offset=offset,
+                   visited_count=end - offset, page_size=size, surface_kind=kind,
+                   faces=rows, has_more=end < total)
+    if points:
+        from .windows_closest_points import sample_page
+        payload["page_samples"] = sample_page(candidates, [list(point) for point in points])
     _check_bodies(app, document, bodies, counts)
-    continuation = (Continuation(before.copy(), bodies, counts, kind, size, end, previous, face, seen)
+    continuation = (Continuation(before.copy(), bodies, counts, kind, size, end, previous, face, seen, points)
                     if end < total else None)
-    return dict(body_face_counts=list(counts), total_face_count=total, offset=offset,
-                visited_count=end - offset, page_size=size, surface_kind=kind,
-                faces=rows, has_more=end < total), continuation
+    return payload, continuation
 
 
-def observe(app, document, stamp, cursor, *, page_size=None, surface_kind=None):
+def observe(app, document, stamp, cursor, *, page_size=None, surface_kind=None, points_mm=None):
     result = {"ok": False, "action": OP}
     before = None
     try:
@@ -129,7 +142,7 @@ def observe(app, document, stamp, cursor, *, page_size=None, surface_kind=None):
             raise PersistentReferenceUnsupportedScope("a part outside sketch edit is required")
         if before["update_stamp"] != stamp:
             raise PersistentReferenceTopologyChanged("part changed before surface traversal")
-        payload, continuation = _read(app, document, before, cursor, page_size, surface_kind)
+        payload, continuation = _read(app, document, before, cursor, page_size, surface_kind, points_mm)
     except Exception as exc:
         result["error"] = _error(exc)
     finally:

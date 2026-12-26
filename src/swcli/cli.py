@@ -1180,6 +1180,9 @@ def build_parser() -> argparse.ArgumentParser:
         "surface-page", help="read one bounded page of native faces without edit handles")
     page.add_argument("--page-size", type=int, help="faces visited before filtering (1-64, default 32)")
     page.add_argument("--surface-kind", choices=KINDS, help="return only matching faces on this page")
+    page.add_argument("--points-mm", type=_strict_json, default=argparse.SUPPRESS,
+                      help="repeat the same 1-32 part-model XYZ triples as JSON on each page for "
+                           "nearest points on matching faces of this page only")
     page.add_argument("--cursor", help="next_cursor from the previous page in this session and document")
     add_document_selector(page, require_id=True, require_stamp=True)
     page.add_argument("--json", action="store_true", dest="as_json")
@@ -2432,6 +2435,8 @@ def _typed_operation(
         if args.entity_command == "surface-page":
             parameters = {k: getattr(args, k) for k in ("cursor", "surface_kind", "page_size")
                           if getattr(args, k) is not None}
+            if hasattr(args, "points_mm"):
+                parameters["points_mm"] = args.points_mm
             return "entity.surface-page", parameters, args.as_json, args.document_id, args.expected_update_stamp, None
         if args.entity_command == "volume-diff":
             from .volume_diff import OP, PARAMETERS, ROTATION

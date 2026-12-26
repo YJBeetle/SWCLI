@@ -8338,12 +8338,23 @@ class EntitySurfacePageParameters(TypedDict, total=False):
     page_size: int
     surface_kind: Literal['all', 'plane', 'cylinder', 'cone', 'unclassified']
     cursor: str
+    points_mm: List[List[float]]
 
 
 class EntitySurfacePageResultFacesItem(TypedDict):
     body_index: int
     face_index: int
     face: Union[AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant1, AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant2, EntityReferenceSnapshotResultBodiesItemFacesItemVariant3, EntityReferenceSnapshotResultBodiesItemFacesItemVariant4]
+
+
+class EntitySurfacePageResultPageSamplesItem(TypedDict):
+    input_mm: List[float]
+    point_mm: List[float]
+    distance_mm: float
+    uv_native: List[float]
+    body_index: int
+    face_index: int
+    tied_faces: int
 
 
 class _EntitySurfacePageResultRequired(TypedDict):
@@ -8366,6 +8377,7 @@ class EntitySurfacePageResult(_EntitySurfacePageResultRequired, total=False):
     has_more: bool
     observation: FeatureListResultObservation
     next_cursor: str
+    page_samples: List[EntitySurfacePageResultPageSamplesItem]
 
 
 EntityCountsParameters = DocumentLineFontParameters

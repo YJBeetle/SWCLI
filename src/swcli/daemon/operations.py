@@ -1813,7 +1813,8 @@ def entity_surface_page(context: OperationContext, values: Dict[str, Any]) -> Di
         _, walk = cursors.pop(token)
     result, continuation = observe(
         context.app, context.entry.document, context.expected_update_stamp, walk,
-        page_size=values.get("page_size"), surface_kind=values.get("surface_kind"))
+        page_size=values.get("page_size"), surface_kind=values.get("surface_kind"),
+        points_mm=values.get("points_mm"))
     _with_document(result, context.documents, context.entry, session_id=context.session_id)
     if continuation is not None:
         token = "sfpg-" + token_hex(16)

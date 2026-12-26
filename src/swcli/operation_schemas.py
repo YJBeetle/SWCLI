@@ -1599,6 +1599,8 @@ OPERATION_CATALOG[surface_page.OP] = _operation(
     surface_page.OP, surface_page.PARAMETERS, document_id="required", expected_update_stamp="required",
     description="Visit 1-64 faces per page (default 32) on 1-4 solids, no sheet bodies, at most 16384 faces. "
                 "Optionally return only a given surface kind. An empty page can have a next_cursor. "
+                "Repeat optional points_mm (1-32 part-model XYZ triples) on every page for unsigned nearest "
+                "points on matching faces of this page only. Empty matches give page_samples=[]. "
                 "Resume in the same session, document and stamp. No selection or edit handles.",
 )
 OPERATION_CATALOG.update({

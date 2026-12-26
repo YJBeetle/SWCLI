@@ -47,6 +47,14 @@ def sample_faces(census, points, *, selected=None, normals=False, tie_details=Fa
     return _sample_faces(census, points, _bind_faces(census, selected), normals=normals, tie_details=tie_details)
 
 
+def sample_page(indexed_faces, points):
+    """Keep traversal positions even when filtering leaves gaps or crosses bodies."""
+    if not indexed_faces:
+        return []
+    faces = [(i, j, bind_closest_point(face, {}, "closest-points")) for i, j, face in indexed_faces]
+    return _sample_faces(None, points, faces, normals=False, tie_details=False)
+
+
 def _sample_faces(census, points, faces, *, normals, tie_details):
     samples = []
     # Positions identify faces only within this census. Evaluate every hit at its own UV.
