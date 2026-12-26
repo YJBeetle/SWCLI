@@ -199,6 +199,7 @@ class StagedFile:
         self.temporary = ".swcli-upload-" + uuid.uuid4().hex + ".tmp"
         self.stream = None
         self.published = False
+        self.cleanup_error = None
         try:
             try:
                 target = parent.info(parent.name)
@@ -232,25 +233,55 @@ class StagedFile:
             os.replace(source, target, **kwargs)
         else:
             os.link(source, target, follow_symlinks=False, **kwargs)
-            self.published = True
-            self.parent.unlink(self.temporary)
+        # Both operations above have already made the final bytes visible.
+        # Remove the extra name only after recording this irreversible step.
         self.published = True
+        if not self.overwrite:
+            self._cleanup_link(self.parent)
+
+    def _unlink_temporary(self, parent):
+        try:
+            current = parent.info(self.temporary)
+            if (current.st_dev, current.st_ino) != self.identity:
+                raise ValueError("Workspace staging identity changed")
+            parent.unlink(self.temporary)
+        except FileNotFoundError:
+            pass
+
+    def _cleanup_link(self, parent):
+        try:
+            self._unlink_temporary(parent)
+        except OSError as exc:
+            self.cleanup_error = f"Published; staging cleanup failed ({type(exc).__name__})"
+        except ValueError:
+            self.cleanup_error = "Published; staging identity changed"
+        else:
+            self.cleanup_error = None
+
+    def retry_cleanup(self):
+        # No open descriptor is retained with a completed receipt. Do not
+        # unlink by name after a replacement, even on an explicit retry.
+        try:
+            with self.parent.root.parent("/".join(self.parent.parts)) as parent:
+                final = parent.info(parent.name)
+                if (final.st_dev, final.st_ino) == self.identity:
+                    self._cleanup_link(parent)
+        except (ValueError, OSError):
+            return
 
     def close(self):
-        if self.stream is not None:
+        if self.stream is None:
+            return
+        try:
             self.stream.close()
-            self.stream = None
             if not self.published:
-                try:
-                    current = self.parent.info(self.temporary)
-                    if (current.st_dev, current.st_ino) == self.identity:
-                        self.parent.unlink(self.temporary)
-                except FileNotFoundError:
-                    pass
-                finally:
-                    self.parent.close()
-            else:
-                self.parent.close()
+                self._unlink_temporary(self.parent)
+            elif self.cleanup_error:
+                # The staging file may have been busy until the stream closed.
+                self._cleanup_link(self.parent)
+        finally:
+            self.stream = None
+            self.parent.close()
 
     def __enter__(self):
         return self
