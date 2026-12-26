@@ -33,6 +33,20 @@ def verify_activation(result, source, plan):
             "incomplete hidden-pair evidence")
 
 
+def same_measurement(before, after):
+    """Compare re-reads in mm, mm² and mm³ with no scale-dependent tolerance."""
+    def close(a, b):
+        return (type(a) in (int, float) and type(b) in (int, float)
+                and math.isfinite(a) and math.isfinite(b) and abs(a - b) <= 1e-6)
+
+    return (before.keys() == after.keys() == {"solid_body_count", "volume_mm3", "surface_area_mm2", "centroid_mm"}
+            and type(before["solid_body_count"]) is type(after["solid_body_count"]) is int
+            and before["solid_body_count"] == after["solid_body_count"] == 1
+            and all(close(before[key], after[key]) for key in ("volume_mm3", "surface_area_mm2"))
+            and before["centroid_mm"].keys() == after["centroid_mm"].keys() == {"x", "y", "z"}
+            and all(close(before["centroid_mm"][axis], after["centroid_mm"][axis]) for axis in "xyz"))
+
+
 def digest(path):
     require(path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1
             and path.stat().st_size > 0, "unexpected file")
@@ -130,7 +144,7 @@ def run(mode, endpoint, base, record):
                 and frame["needs_rebuild"] == 0 and feature["suppressed"] is suppressed
                 and abs(volume - (12000 if suppressed else 12000-loss)) < 1e-5,
                 "wrong state or volume")
-        return configs, feature["name"], inspected["document"], volume
+        return configs, feature["name"], inspected["document"], measure["metrics"]
 
     if not length_trial:
         before = observe(reader)
@@ -143,14 +157,17 @@ def run(mode, endpoint, base, record):
         preview = write(doc.preview_experiment, prepare_apply=True, **plan)
         verify_activation(preview, live, plan)
         require(preview["document"] == live and preview["source_unchanged"] and preview["discarded"]
-                and abs(preview["added_mm3"]-loss) < 1e-5 and preview["removed_mm3"] < 1e-5
-                and observe(False) == before and (source is None or digest(source) == original),
+                and abs(preview["added_mm3"]-loss) < 1e-5 and preview["removed_mm3"] < 1e-5,
+                "preview result failed")
+        repeated = observe(False)
+        require(repeated[:3] == before[:3] and same_measurement(before[3], repeated[3])
+                and (source is None or digest(source) == original),
                 "preview or isolation failed")
         applied = write(doc.apply_experiment, preview_id=preview["preview_id"], **plan)
         after = observe(True)
         require(applied["ticket_consumed"] and applied["attempted"] and after[:2] == before[:2]
                 and applied["document"] == after[2] and after[2]["path"] == live["path"]
-                and after[2]["modified"] and abs(applied["volume_mm3"]-after[3]) < 1e-5
+                and after[2]["modified"] and abs(applied["volume_mm3"]-after[3]["volume_mm3"]) < 1e-5
                 and (source is None or digest(source) == original), "replay failed")
     if not reader:
         saved = write(doc.save_as, output=str(output))
@@ -214,8 +231,10 @@ def _length_stage(client, ctx, call, write, reader):
     trial = write(doc.preview_experiment, prepare_apply=True, **plan)
     verify_activation(trial, before, plan)
     require(trial["document"] == before and trial["source_unchanged"] and trial["discarded"]
-            and abs(trial["added_mm3"] - 360*math.pi) <= 1e-5 and trial["removed_mm3"] <= 1e-6
-            and verify(16) == (before, metrics), "source drift or incorrect material delta")
+            and abs(trial["added_mm3"] - 360*math.pi) <= 1e-5 and trial["removed_mm3"] <= 1e-6,
+            "wrong trial source or material delta")
+    repeated, measured = verify(16)
+    require(repeated == before and same_measurement(metrics, measured), "original cylinder drifted")
     applied = write(doc.apply_experiment, preview_id=trial["preview_id"], **plan)
     current, final = verify(20)
     require(applied["document"] == current and current["modified"] and not current["path"]
