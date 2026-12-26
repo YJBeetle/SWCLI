@@ -68,13 +68,15 @@ DISTANCE_ROW["properties"].update(
 DISTANCE_RESULT = {"distance_observations": _array(DISTANCE_ROW, 1, 489)}
 SCHEDULE = "follower_schedule_deg"
 TRANSLATIONS = "moving_translation_schedule_mm"
-SOLID_OPTIONS = {"peer_component": NAME, "interference_faces": {"type": "boolean"},
+SOLID_OPTIONS = {"peer_component": NAME, "selected_pair_only": {"type": "boolean", "const": True},
+                 "interference_faces": {"type": "boolean"},
                  "interference_details": {"type": "boolean"},
                  TRANSLATIONS: _array(MOTION["pivot_mm"], 1, 361),
                  SCHEDULE: PARAMETERS["angles_deg"], "observe_distance": {"type": "boolean"}, "moving_translation_mm": MOTION["pivot_mm"],
                  **SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, **GEARS, **SCAN_OPTIONS}
 SOLID_REQUIRED = ("part_document_id", "part_update_stamp", "angles_deg", *SECOND_SOURCE, *ROLES)
-SOLID_MODES = [{"if": {"required": ["interference_faces"], "properties": {"interference_faces": {"const": True}}},
+SOLID_MODES = [{"not": {"required": ["selected_pair_only", "peer_component"]}},
+               {"if": {"required": ["interference_faces"], "properties": {"interference_faces": {"const": True}}},
                 "then": {"required": ["interference_details"], "properties": {"interference_details": {"const": True}}}},
                {"oneOf": [
     {"required": ["rotation_axis", "pivot_mm"], "not": {"anyOf": [{"required": [k]} for k in GEARS]},
@@ -210,6 +212,9 @@ def has_schedule(params):
 
 
 def validate_request(params, document_id, stamp):
+    if "selected_pair_only" in params and (
+            params["selected_pair_only"] is not True or "peer_component" in params):
+        raise ValueError("selected_pair_only requires true and excludes peer_component")
     if params.get("interference_faces") and not params.get("interference_details"):
         raise ValueError("face observations require interference details")
     if TRANSLATIONS in params and ({"moving_translation_mm", "adaptive_depth", *GEARS} & params.keys()

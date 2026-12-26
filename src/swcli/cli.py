@@ -1592,8 +1592,12 @@ def build_parser() -> argparse.ArgumentParser:
         scan.add_argument("--fixed-component", required=solids, help="exact fixed instance name, requires --moving-component")
         scan.add_argument("--moving-component", required=solids, help="exact floating instance name, requires --fixed-component")
         if solids:
-            scan.add_argument("--peer-component",
-                              help="third instance of the moving source to verify but exclude from this pair scan")
+            scope = scan.add_mutually_exclusive_group()
+            scope.add_argument("--peer-component",
+                               help="third instance of the moving source to verify but exclude from this pair scan")
+            scope.add_argument("--selected-pair-only", action="store_true", default=None,
+                               help="check and scan only the two named instances among 2 to 64 unmated "
+                                    "top-level instances, ignoring other instances' geometry and motion")
         scan.add_argument("--follower-axis", type=_scan_json, help="unit axis for the fixed copy in assembly coordinates")
         scan.add_argument("--follower-pivot-mm", type=_scan_json, help="point on follower axis in assembly mm")
         scan.add_argument("--follower-ratio", type=float, help="signed multiplier of input angle, e.g. -0.6666666666666666")

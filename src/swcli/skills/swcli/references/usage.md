@@ -390,6 +390,13 @@ instance of the moving source and configuration, name it with
 it from the calculation. Swap the two floating names in a second scan to
 measure the other pair.
 
+For an unmated assembly with 2 to 64 top-level instances, use
+`--selected-pair-only` to check and scan just the named fixed and moving
+instances. They still require two distinct source parts. Other instances are
+not analyzed, so the result says nothing about their interference. This option
+excludes `--peer-component`. In SDK or MCP requests, pass `selected_pair_only`
+as true or omit it. A successful response echoes the flag when requested.
+
 Use an assembly axis and pivot for rotation, or both local gear descriptions
 for a coupled scan. `--observe-distance` requests native point pairs. A positive
 witness records a sampled distance. An unknown distance must remain unknown.

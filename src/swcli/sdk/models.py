@@ -8637,6 +8637,7 @@ class _AssemblyScanSolidsParametersRequired(TypedDict):
 class AssemblyScanSolidsParameters(_AssemblyScanSolidsParametersRequired, total=False):
     transition_divisions: int
     peer_component: str
+    selected_pair_only: Literal[True]
     interference_faces: bool
     interference_details: bool
     moving_translation_schedule_mm: List[List[float]]
@@ -8729,6 +8730,7 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     peak_index: Union[int, None]
     added_sample_count: int
     peer_component: str
+    selected_pair_only: Literal[True]
     interference_faces: bool
     interference_details: bool
     moving_translation_schedule_mm: List[List[float]]
