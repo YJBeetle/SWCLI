@@ -1115,6 +1115,7 @@ class WorkerManager:
         ] = OrderedDict()
         self._request_cache_bytes = 0
         self._recovery_required: Optional[Dict[str, str]] = None
+        self._pending_shutdown_id: Optional[str] = None
         self._overdue_experiment: Optional[tuple[Optional[str], str]] = None
         self.host: Dict[str, Any] = {}
         self._stopping = False
@@ -1155,6 +1156,7 @@ class WorkerManager:
             self._lock.release()
 
     def _start_worker(self, *, target_pid=None) -> None:
+        self._pending_shutdown_id = None
         self._overdue_experiment = None
         self._release_owned_process()
         self._request_queue = self._context.Queue()
@@ -1210,7 +1212,54 @@ class WorkerManager:
                 "SOLIDWORKS worker returned an unknown startup phase",
             )
 
+    @staticmethod
+    def _correlated(response: Any, request_id: str, *, shutdown: bool = False) -> bool:
+        if (not isinstance(response, dict) or response.get("request_id") != request_id
+                or type(response.get("success")) is not bool):
+            return False
+        if not response["success"]:
+            error = response.get("error")
+            return isinstance(error, dict) and isinstance(error.get("code"), str)
+        result = response.get("result")
+        if not isinstance(result, dict):
+            return False
+        if shutdown:
+            return result.get("stopping") is True
+        return "stopping" not in result
+
+    def _uncorrelated_reply(self, request_id: str) -> Dict[str, Any]:
+        # Neither associate the reply with this request nor let a later call
+        # reach this queue. There may be uncommitted work in the original CAD.
+        response = _error_response(
+            request_id, "WorkerResponseMismatch",
+            "Uncorrelated worker reply. Operation outcome unknown. Inspect SOLIDWORKS before restarting. Do not retry.",
+        )
+        self._recovery_required = dict(response["error"])
+        self._terminate_worker(preserve_owned_host=True)
+        return response
+
+    def _settle_shutdown_locked(self) -> None:
+        pending = getattr(self, "_pending_shutdown_id", None)
+        if pending is None:
+            return
+        if self._process is None:
+            self._pending_shutdown_id = None
+            return
+        try:
+            late = self._response_queue.get_nowait()
+        except queue.Empty:
+            return
+        self._pending_shutdown_id = None
+        if not self._correlated(late, pending, shutdown=True):
+            self._uncorrelated_reply(pending)
+        elif late["success"]:
+            self._stopping = True
+        elif late["error"]["code"] == "HostDisconnected":
+            self._recovery_required = dict(late["error"])
+        # A confirmed refusal (e.g. ActiveDocument) leaves the worker usable.
+
     def _refresh_worker_state_locked(self) -> None:
+        self._settle_shutdown_locked()
         if (self._recovery_required or {}).get("code") == "OwnedHostRecoveryRequired":
             # A late disconnect cannot prove the retained CAD process exited.
             if self._process is not None and not self._process.is_alive():
@@ -1360,6 +1409,9 @@ class WorkerManager:
             replay = self._replay_response(request)
             if replay is not None:
                 return replay
+            if getattr(self, "_stopping", False) or getattr(self, "_pending_shutdown_id", None) is not None:
+                return _error_response(request["request_id"], "ShutdownPending",
+                                       "Awaiting worker shutdown. No operation was dispatched.")
             inspecting = self._resume_experiment_inspection(request)
             if self._recovery_required is not None and not inspecting:
                 response = _error_response(
@@ -1437,9 +1489,12 @@ class WorkerManager:
                 )
                 self._remember_response(request, response)
                 return response
+            if not self._correlated(response, request["request_id"]):
+                response = self._uncorrelated_reply(request["request_id"])
+                self._remember_response(request, response)
+                return response
             if inspecting:
-                if (response.get("request_id") != request["request_id"]
-                        or (response.get("success") is True and not self._valid_experiment_inventory(response))):
+                if response["success"] and not self._valid_experiment_inventory(response):
                     self._terminate_worker(preserve_owned_host=True)
                     response = _error_response(request["request_id"], "ExperimentHostUncertain",
                                                "Uncorrelated document inventory. Inspect SOLIDWORKS. Do not retry.")
@@ -1556,6 +1611,9 @@ class WorkerManager:
                 self._process is not None and self._process.is_alive()
             )
             recovery_error = self._recovery_required
+            if recovery_error is None and (getattr(self, "_pending_shutdown_id", None) is not None
+                                           or getattr(self, "_stopping", False)):
+                recovery_error = {"code": "ShutdownPending", "message": "Worker shutdown in progress."}
             host = dict(self.host) if self.host else None
         finally:
             if acquired:
@@ -1614,6 +1672,11 @@ class WorkerManager:
                 )
             assert self._request_queue is not None
             assert self._response_queue is not None
+            if getattr(self, "_stopping", False):
+                return _success_response(request["request_id"], {"stopping": True})
+            if getattr(self, "_pending_shutdown_id", None) is not None:
+                return _error_response(request["request_id"], "ShutdownPending",
+                                       "Awaiting the previous worker shutdown response.")
             if getattr(self, "_overdue_experiment", None) is not None:
                 # Never consume an experiment's late response as shutdown acknowledgement.
                 return _error_response(request["request_id"], "ExperimentRecoveryRequired",
@@ -1640,11 +1703,14 @@ class WorkerManager:
                             },
                         )
                     if time.monotonic() >= deadline:
+                        self._pending_shutdown_id = request["request_id"]
                         return _error_response(
                             request["request_id"],
                             "ShutdownTimeout",
                             "COM worker did not stop within 15 seconds",
                         )
+            if not self._correlated(response, request["request_id"], shutdown=True):
+                return self._uncorrelated_reply(request["request_id"])
             if (response.get("error") or {}).get("code") == "HostDisconnected":
                 self._recovery_required = dict(response["error"])
                 self._process.join(timeout=5.0)
