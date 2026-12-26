@@ -1,4 +1,4 @@
-"""Public third-component binding for named solid motion scans."""
+"""Public selected-pair and third-component binding for named solid motion scans."""
 
 import copy
 import json
@@ -42,6 +42,9 @@ class SolidPeerApiTests(unittest.TestCase):
         args = ["--session", "reader", "--request-id", "scan", "assembly", "scan-solids",
                 "--document", self.context["document_id"], "--if-update-stamp", "12", "--json"]
         for key, value in params.items():
+            if key == "selected_pair_only" and value is True:
+                args.append("--selected-pair-only")
+                continue
             args.extend(("--" + names.get(key, key.replace("_", "-")),
                          value if isinstance(value, str) else json.dumps(value)))
         return args
@@ -63,7 +66,10 @@ class SolidPeerApiTests(unittest.TestCase):
         answer = self.answer(result)
         with patch("swcli.cli.call_daemon", return_value=answer) as command, redirect_stdout(StringIO()) as output:
             self.assertEqual(cli.main(self.argv(self.params)), 0)
-            self.assertEqual(json.loads(output.getvalue())[PLACEMENT], self.report[PLACEMENT])
+            payload = json.loads(output.getvalue())
+            for key in (PLACEMENT, "selected_pair_only"):
+                self.assertEqual(key in payload, key in result)
+                self.assertEqual(payload.get(key), result.get(key))
         with patch("swcli.sdk.client.call_daemon", return_value=answer) as sdk:
             self.assertEqual(self.sdk(self.params).require_result(), result)
         with patch("swcli.mcp.call_daemon", return_value=answer) as mcp:
@@ -71,6 +77,79 @@ class SolidPeerApiTests(unittest.TestCase):
         for transport in (command, sdk, mcp):
             transport.assert_called_once()
             self.assertEqual(transport.call_args.args, (OP, self.params))
+
+    def selected_pair(self, scanner):
+        self.params["selected_pair_only"] = True
+        self.report["selected_pair_only"] = True
+        result = self.fixture.run_scan()
+        self.assertTrue(result["ok"], result)
+        scanner.assert_called_once()
+        self.assertIs(scanner.call_args.kwargs["selected_pair_only"], True)
+        self.assertIs(result["selected_pair_only"], True)
+        self.assertNotIn(PLACEMENT, result)
+        self.assertEqual(result["placements"], self.report["placements"])
+        self.assert_public_success(result)
+
+    def test_selected_pair_with_assembly_axes(self):
+        self.selected_pair(self.fixture.host)
+
+    def test_selected_pair_with_local_gears(self):
+        self.selected_pair(self.fixture.gears())
+        self.fixture.host.assert_not_called()
+
+    def test_selected_pair_requires_true_distinct_sources_and_no_peer(self):
+        from jsonschema import Draft202012Validator
+        from swcli.operation_schemas import OPERATION_SCHEMAS
+        schema = Draft202012Validator(OPERATION_SCHEMAS[OP])
+        params = dict(self.params, selected_pair_only=True)
+        schema.validate(params)
+        conflict = dict(params, peer_component=PEER)
+        invalid = [dict(params, selected_pair_only=value) for value in (False, None, 1, "true")]
+        invalid.append(conflict)
+        for candidate in invalid:
+            with self.subTest(candidate=candidate):
+                self.assertFalse(schema.is_valid(candidate))
+                with self.assertRaises(ValueError):
+                    validate_operation_request(OP, candidate, **self.context)
+                with patch("swcli.sdk.client.call_daemon") as sdk, self.assertRaises(ValueError):
+                    self.sdk(candidate)
+                sdk.assert_not_called()
+        with self.assertRaises(ValueError):
+            validate_operation_request(OP, dict(params, moving_part_document_id=params["part_document_id"]),
+                                       **self.context)
+        with patch("swcli.cli.call_daemon") as command, redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            cli.main(self.argv(conflict))
+        command.assert_not_called()
+
+    def test_host_must_echo_only_requested_pair_scope(self):
+        for requested, returned in ((True, None), (True, False), (True, 1), (False, True)):
+            with self.subTest(requested=requested, returned=returned):
+                if requested:
+                    self.params["selected_pair_only"] = True
+                else:
+                    self.params.pop("selected_pair_only")
+                if returned is not None:
+                    self.report["selected_pair_only"] = returned
+                result = self.fixture.run_scan()
+                self.assertFalse(result["ok"])
+                self.assertIn("pair scope", result["error"]["message"])
+                self.assertNotIn("selected_pair_only", result)
+
+    def test_all_clients_reject_missing_or_unrequested_pair_scope(self):
+        default = self.fixture.run_scan()
+        self.assertNotIn("selected_pair_only", default)
+        self.assertNotIn("selected_pair_only", self.fixture.host.call_args.kwargs)
+        scoped = dict(default, selected_pair_only=True)
+        validate_operation_result(OP, scoped)
+        for value in (False, 1, None):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, dict(default, selected_pair_only=value))
+        self.assert_rejected_by_clients(self.params, scoped)
+        self.assert_rejected_by_clients(dict(self.params, selected_pair_only=True), default)
+        self.peer()
+        peer_result = self.fixture.run_scan()
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, dict(peer_result, selected_pair_only=True))
 
     def test_standard_scan_preserves_two_placements_and_passes_peer_to_three_entries(self):
         self.peer()
@@ -163,21 +242,23 @@ class SolidPeerApiTests(unittest.TestCase):
         unsolicited = {k: v for k, v in self.params.items() if k != KEY}
         for params, forged in ((self.params, foreign), (self.params, different_peer),
                                (self.params, missing), (unsolicited, result)):
-            answer = self.answer(forged)
-            with self.subTest(peer=params.get(KEY), placement=forged.get(PLACEMENT)):
-                with patch("swcli.cli.call_daemon", return_value=answer) as command, redirect_stdout(StringIO()) as output:
-                    self.assertEqual(cli.main(self.argv(params)), 1)
-                    self.assertTrue(json.loads(output.getvalue())["outcome_unknown"])
-                    command.assert_called_once()
-                with patch("swcli.sdk.client.call_daemon", return_value=answer) as sdk, self.assertRaises(ProtocolError):
-                    self.sdk(params)
-                sdk.assert_called_once()
-                with patch("swcli.mcp.call_daemon", return_value=answer) as mcp:
-                    refused = self.execute(params)
-                    self.assertFalse(refused["success"])
-                    self.assertTrue(refused["outcome_unknown"])
-                    mcp.assert_called_once()
+            self.assert_rejected_by_clients(params, forged)
 
+    def assert_rejected_by_clients(self, params, forged):
+        answer = self.answer(forged)
+        with self.subTest(peer=params.get(KEY), placement=forged.get(PLACEMENT)):
+            with patch("swcli.cli.call_daemon", return_value=answer) as command, redirect_stdout(StringIO()) as output:
+                self.assertEqual(cli.main(self.argv(params)), 1)
+                self.assertTrue(json.loads(output.getvalue())["outcome_unknown"])
+                command.assert_called_once()
+            with patch("swcli.sdk.client.call_daemon", return_value=answer) as sdk, self.assertRaises(ProtocolError):
+                self.sdk(params)
+            sdk.assert_called_once()
+            with patch("swcli.mcp.call_daemon", return_value=answer) as mcp:
+                refused = self.execute(params)
+                self.assertFalse(refused["success"])
+                self.assertTrue(refused["outcome_unknown"])
+                mcp.assert_called_once()
     def test_native_failure_does_not_accept_peer_placement(self):
         self.peer()
         self.fixture.host.side_effect = RuntimeError("peer placement unavailable")
