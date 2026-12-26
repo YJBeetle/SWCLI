@@ -43,7 +43,7 @@ FOLLOWER = {
 COUPLED = {"follower_angles_deg": _array({"type": "number"}, 1, 489)}
 SECOND_SOURCE = {"moving_part_document_id": DOC, "moving_part_update_stamp": STAMP}
 OPTIONS = {**SECOND_SOURCE, **MOTION, **ROLES, **FOLLOWER, "measure_gap": {"type": "boolean"}}
-OPERATIONS = (SOLIDS,)
+OPERATIONS = (OP, SOLIDS)
 GEAR = _object(dict(teeth={"type": "integer", "minimum": 1, "maximum": 1000},
                     axis=MOTION["rotation_axis"], pivot_mm=MOTION["pivot_mm"], phase_deg=MOTION["phase_deg"]))
 GEARS = {"driver_gear": GEAR, "follower_gear": GEAR}
@@ -484,7 +484,7 @@ def validate_reply(name, response, request):
         return
     params = request["parameters"]
     expected = dict(params, transition_divisions=params.get("transition_divisions", 1))
-    keys = {*PARAMETERS, *SOLID_OPTIONS}
+    keys = PARAMETERS.keys() | (OPTIONS if name == OP else SOLID_OPTIONS).keys()
     if "driver_gear" in params:
         # These are derived from both placements, checked by validate_result.
         keys.difference_update(MOTION, FOLLOWER)
@@ -493,4 +493,4 @@ def validate_reply(name, response, request):
     if (result["document"]["document_id"] != request["document_id"]
             or result["assembly_update_stamp"] != request["expected_update_stamp"]
             or {key: result[key] for key in keys if key in result} != expected):
-        raise ValueError("solid scan differs from requested assembly, sources or motion")
+        raise ValueError("scan differs from requested assembly, sources or motion")
