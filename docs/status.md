@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 整周阵列选择保护 · 开发版
+
+[偏心盘斜向种子](verification/full-circle.md#斜向种子与选区保护开发版)已通过 SDK 20→24 孔验证。清理前复核选择身份，保留外来对象。四截面放样在每次释放后立即比对原始拓扑，区分目标错误和身份不明。
+
 ## 四截面双引导线 · 开发版 SDK
 
 [独立重开核验](verification/parametric-diagnostics.md#四截面双引导线的范围与几何偏差)确认双实体中的唯一目标和八个交点，错误目标被拒绝。严格制样的切除面偏差检查未通过，四个位置实测最大偏移约 3.04 µm。
