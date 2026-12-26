@@ -368,6 +368,46 @@ class SegmentHost(unittest.TestCase):
         self.assertTrue(self.objects[-1].ConstructionGeometry)
         self.deselect.assert_called_once()
 
+    def test_unchanged_stamp_retains_observations_without_issuing_ids(self):
+        self.doc.GetUpdateStamp = 146
+        self.scope = (*self.scope[:-1], 146)
+        self.manager.InsertSketch = lambda _: setattr(self.manager, "ActiveSketch", None)
+        initial = native._snapshot(self.app, self.doc, self.feature, self.scope)[1]
+        old = initial["segments"][0]["references"]["segment"]
+        result = self.perform(ARC)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["rebuilt"] and result["write_returned"] and result["may_have_changed"])
+        self.assertIn("GetUpdateStamp=146->146, GetSaveFlag=True", result["error"]["message"])
+        self.assertIn("reference rotation verified", result["error"]["message"])
+        self.assertEqual(result["before_update_stamp"], result["final_update_stamp"])
+        self.assertEqual(result["before_count"] + 1, result["after_count"])
+        self.assertEqual(result["before_count"], result["verified_others"])
+        self.assertNotIn("new_segment_id", result)
+        self.assertFalse(self.perform(dict(sketch_id=SID, mode="delete", segment_id=old))["attempted"])
+        self.doc.EditRebuild3.assert_called_once()
+
+    def test_same_stamp_drift_retains_first_error_without_claiming_identity(self):
+        self.manager.InsertSketch = lambda _: setattr(self.manager, "ActiveSketch", None)
+
+        def drift():
+            self.objects[0].GetStartPoint2.X += .001
+            return True
+
+        self.doc.EditRebuild3.side_effect = drift
+        result = self.perform(CIRCLE)
+        self.assertFalse(result["ok"])
+        self.assertIn("GetUpdateStamp=12->12", result["error"]["message"])
+        self.assertIn("unrelated sketch segment changed", result["error"]["message"])
+        self.assertNotIn("verified_others", result)
+        self.assertNotIn("new_segment_id", result)
+
+    def test_dirty_false_is_not_a_success_even_when_stamp_advances(self):
+        self.doc.GetSaveFlag = False
+        result = self.perform(ARC)
+        self.assertFalse(result["ok"])
+        self.assertIn("GetUpdateStamp=12->13, GetSaveFlag=False", result["error"]["message"])
+        self.assertNotIn("new_segment_id", result)
+
     def test_existing_dependency_and_rollover(self):
         self.feature.GetChildren = [object()]
         self.assertFalse(self.perform(CIRCLE)["attempted"])

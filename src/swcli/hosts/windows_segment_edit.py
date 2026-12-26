@@ -348,17 +348,41 @@ def edit_segment(app, doc, feature, scope, values, guard):
         _health(doc, tree_end=True)
         _free(feature, sketch)
         stamp = _integer(read(doc, "GetUpdateStamp"), "final stamp")
-        require(stamp > scope[-1] and read(doc, "GetSaveFlag") is True, "edit not observable")
-        final, observed = _snapshot(app, doc, feature, (*scope[:-1], stamp))
-        require(initial["model_to_sketch_transform"] == observed["model_to_sketch_transform"],
-                "sketch transform changed")
-        others = _verify_change(index, final, target, changed, values)
-        _live(app, ext, sketch, final, refs)
-        check()
-        empty(read(doc, "SelectionManager"))
-        require(read(doc, "GetUpdateStamp") == stamp, "document changed during verification")
-        result.update(ok=True, after_count=len(final), final_update_stamp=stamp, verified_others=others,
-                      constraint_status=observed["sketch"]["constraint_status"])
+        require(stamp >= 0, "negative native update stamp")
+        result["final_update_stamp"] = stamp
+        dirty = read(doc, "GetSaveFlag")
+        require(type(dirty) is bool, "unreadable native save flag")
+        observation = (f"edit not observable: GetUpdateStamp={scope[-1]}->{stamp}, GetSaveFlag={dirty}")
+        require(stamp >= scope[-1] and dirty, observation)
+        # An unconsumed sketch may change without invalidating the document stamp.
+        # Collect diagnostic evidence, but do not publish IDs or allow callers to
+        # reuse document-level tickets on the strength of a local geometry delta.
+        try:
+            final, observed = _snapshot(app, doc, feature, (*scope[:-1], stamp))
+            result["after_count"] = len(final)
+            solver = _integer(observed["sketch"]["constraint_status"], "final solver state")
+            require(solver in (2, 3), "sketch solver state changed")
+            result["constraint_status"] = solver
+            require(initial["model_to_sketch_transform"] == observed["model_to_sketch_transform"],
+                    "sketch transform changed")
+            others = _verify_change(index, final, target, changed, values)
+            _live(app, ext, sketch, final, refs)
+            before_ids = {token for row in index.values() for token in row["references"].values()}
+            require(all(before_ids.isdisjoint(row["references"].values()) for row in final.values()),
+                    "previous segment or point ID survived the edit")
+            check()
+            empty(read(doc, "SelectionManager"))
+            require(_integer(read(doc, "GetUpdateStamp"), "verification stamp") == stamp
+                    and read(doc, "GetSaveFlag") is True,
+                    "document changed during verification")
+            result["verified_others"] = others
+        except Exception as exc:
+            if stamp == scope[-1]:
+                raise ValueError(f"{observation}; post-edit inspection failed: {exc}") from exc
+            raise
+        require(stamp > scope[-1], observation + "; local geometry, persistent identities and reference rotation "
+                "verified, document stamp did not advance")
+        result["ok"] = True
         if values["mode"] != "delete":
             result.update(new_segment_id=final[changed]["references"]["segment"],
                           construction=final[changed]["construction"])
