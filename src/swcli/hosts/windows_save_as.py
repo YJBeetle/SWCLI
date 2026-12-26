@@ -9,7 +9,8 @@ SAVE_AS_API = "IModelDocExtension.SaveAs3"
 _UNWRITTEN = -2147483648
 
 
-def save_as3(document: Any, output: str, *, receipt: Dict[str, Any], stage: str = "save-as") -> bool:
+def save_as3(document: Any, output: str, *, receipt: Dict[str, Any], stage: str = "save-as",
+             as_copy: bool = False) -> bool:
     """Retain actual outputs and attempted state, including on a COM exception.
 
     DumbDispatch keeps the explicit BYREF VARIANTs intact instead of applying
@@ -32,7 +33,7 @@ def save_as3(document: Any, output: str, *, receipt: Dict[str, Any], stage: str 
     receipt["save_attempted"] = True
     try:
         returned = native_call(stage, SAVE_AS_API, lambda: extension.SaveAs3(
-            str(output), 0, 1, export_data, advanced_options, errors, warnings))
+            str(output), 0, 3 if as_copy else 1, export_data, advanced_options, errors, warnings))
         if type(returned) is not bool:
             raise RuntimeError("IModelDocExtension.SaveAs3 returned a non-boolean result")
         receipt["api_saved"] = returned

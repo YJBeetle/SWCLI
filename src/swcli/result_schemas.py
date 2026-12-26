@@ -2328,7 +2328,19 @@ _RESULT_FIELDS[motion_contract.OP] = (
      **motion_contract.COUPLED},
     ("document", *motion_contract.FIELDS))
 
-from . import volume_diff
+from . import experiments, volume_diff
+_EXPERIMENT_FIELDS = {"request_sha256": experiments.SHA, "completed": STRING_LIST, "cleanup_errors": STRING_LIST}
+_TRIAL_FIELDS = {
+    **_EXPERIMENT_FIELDS, "snapshot_sha256": experiments.SHA,
+    "save_attempted": BOOL, "api_saved": BOOL, "save_errors": {"type": "integer"},
+    "save_warnings": {"type": "integer"}, "copy_attempted": BOOL, "discarded": BOOL, "source_unchanged": BOOL,
+    **{k: volume_diff.FIELDS[k] for k in experiments.METRICS},
+}
+_REPLAY_FIELDS = {**_EXPERIMENT_FIELDS, "ticket_consumed": BOOL, "attempted": BOOL,
+                  "may_have_changed": BOOL, "volume_mm3": volume_diff.NONNEGATIVE}
+_RESULT_FIELDS[experiments.PREVIEW] = (
+    {**_TRIAL_FIELDS, "preview_id": experiments.TOKEN}, ("document", "session_id", *_TRIAL_FIELDS))
+_RESULT_FIELDS[experiments.APPLY] = (_REPLAY_FIELDS, ("document", "session_id", *_REPLAY_FIELDS))
 _PREVIEW_METRICS = ("added_mm3", "removed_mm3", "net_mm3", "intersection_mm3")
 _PREVIEW_FIELDS = {
     "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
@@ -5202,6 +5214,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         _validate_entity_semantics(name, result)
     if name == volume_diff.OP and not result["ok"] and set(result).intersection(volume_diff.FIELDS):
         raise OperationResultInvalid("failed volume analysis must not publish partial measurements")
+    if name in experiments.OPERATIONS:
+        try:
+            experiments.check_result(name, result)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid(str(exc)) from exc
     if name == parametric_edits.APPLY and result["ok"]:
         if (result["completed"][-1] != "ForceRebuild3" or not result["diagnostics"]["healthy"]
                 or result["document"]["update_stamp"] != result["parametric"]["update_stamp"]

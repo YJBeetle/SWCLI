@@ -1723,6 +1723,22 @@ OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
                 "per returned face (up to 128 per side per sample, "
                 f"{motion_contract.MAX_FACE_OBSERVATIONS} total). These are not source IDs or contact points.",
 )
+from . import experiments
+for _experiment in experiments.OPERATIONS:
+    _trial = _experiment == experiments.PREVIEW
+    OPERATION_CATALOG[_experiment] = _operation(
+        _experiment, {**experiments.BASE, **experiments.OPTIONS,
+                      **({"prepare_apply": _boolean()} if _trial else {"preview_id": experiments.TOKEN})},
+        required=tuple(experiments.BASE) + (() if _trial else ("preview_id",)),
+        parameter_conditions=experiments.CONDITIONS, document_id="required", expected_update_stamp="required",
+        lease_id="required", description=(
+            "Save a temporary copy of a writable standalone in-memory part, including unsaved changes. "
+            "Try active configuration feature suppression or all-configuration variables, measure active solids "
+            "and discard. Hidden isolated instance only. prepare_apply issues a private single-use ID."
+            if _trial else "Consume preview_id within five minutes on the same live part, session, lease, "
+            "stamp and plan. Replay explicitly. May modify even on failure. No save or automatic rollback."),
+    )
+
 from . import volume_diff
 OPERATION_CATALOG[volume_diff.OP] = _operation(
     volume_diff.OP, {**volume_diff.PARAMETERS, **volume_diff.ROTATION}, required=tuple(volume_diff.PARAMETERS),
@@ -1894,7 +1910,7 @@ def validate_operation_request(
             if "references" in parameters:
                 linear_pattern_edit.decode_references(parameters["references"])
     if (operation == "feature.fillet" and parameters.get("include_references")) or operation in (
-        *cut_end.OPERATIONS, *parametric_edits.OPERATIONS, parametric_edits.PREVIEW, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
+        *cut_end.OPERATIONS, *experiments.OPERATIONS, *parametric_edits.OPERATIONS, parametric_edits.PREVIEW, linear_pattern_edit.EDIT, linear_pattern_edit.VERIFY,
         "feature.chamfer", "feature.set-chamfer-width", fillet_radius_contract.OPERATION, "feature.linear-pattern", "feature.circular-pattern", full_circle.OP, circle_count.OP,
         "feature.mirror", "feature.shell", shell_edit.EDIT, shell_edit.INSPECT, shell_edit.VERIFY, "feature.sheet-metal-base-flange",
         "sketch.line-constraints", "sketch.line-length", "sketch.link-diameter", "sketch.set-pitch",
@@ -1950,6 +1966,14 @@ def validate_operation_request(
         source = parameters.get("expected_radius_mm", fillet_radius_contract.SOURCE_RADIUS_MM)
         if not fillet_radius_contract.distinct_radii(source, parameters["radius_mm"]):
             raise ValueError("fillet radius change must exceed 0.00002 mm")
+    if operation in experiments.OPERATIONS:
+        experiments.check_plan(parameters)
+        if type(lease_id) is not str or not fullmatch(r"l-[a-z0-9]{12}", lease_id):
+            raise ValueError("experiment requires a lease token")
+        if type(expected_update_stamp) is not int or expected_update_stamp < 0:
+            raise ValueError("experiment requires an integer update stamp")
+        if operation == experiments.APPLY and not fullmatch(experiments.TOKEN["pattern"], parameters["preview_id"]):
+            raise ValueError("invalid experiment credential")
     if operation == parametric_edits.PREVIEW:
         parametric_edits.validate(parametric_edits.VARIABLES, parameters)
     if operation in parametric_edits.OPERATIONS:

@@ -8923,6 +8923,86 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     distance_observations: List[AssemblyScanSolidsResultDistanceObservationsItem]
 
 
+class DocumentPreviewExperimentParametersFeature(TypedDict):
+    name: str
+    kind: Literal['Fillet', 'Chamfer', 'Cut', 'Boss', 'Extrusion', 'BlendCut', 'CirPattern', 'LPattern', 'MoveFace']
+    expected_suppressed: bool
+    suppress: bool
+
+
+class _DocumentPreviewExperimentParametersRequired(TypedDict):
+    configuration: str
+    configurations: List[str]
+    source_modified: bool
+    scope: Literal['active-configuration', 'all-configurations']
+
+
+class DocumentPreviewExperimentParameters(_DocumentPreviewExperimentParametersRequired, total=False):
+    changes: List[DocumentSetVariablesParametersChangesItem]
+    feature: DocumentPreviewExperimentParametersFeature
+    prepare_apply: bool
+
+
+class _DocumentPreviewExperimentResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.preview-experiment']
+
+
+class DocumentPreviewExperimentResult(_DocumentPreviewExperimentResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    request_sha256: str
+    completed: List[str]
+    cleanup_errors: List[str]
+    snapshot_sha256: str
+    save_attempted: bool
+    api_saved: bool
+    save_errors: int
+    save_warnings: int
+    copy_attempted: bool
+    discarded: bool
+    source_unchanged: bool
+    added_mm3: float
+    removed_mm3: float
+    net_mm3: float
+    intersection_mm3: float
+    preview_id: str
+
+
+class _DocumentApplyExperimentParametersRequired(TypedDict):
+    configuration: str
+    configurations: List[str]
+    source_modified: bool
+    scope: Literal['active-configuration', 'all-configurations']
+    preview_id: str
+
+
+class DocumentApplyExperimentParameters(_DocumentApplyExperimentParametersRequired, total=False):
+    changes: List[DocumentSetVariablesParametersChangesItem]
+    feature: DocumentPreviewExperimentParametersFeature
+
+
+class _DocumentApplyExperimentResultRequired(TypedDict):
+    ok: bool
+    action: Literal['document.apply-experiment']
+
+
+class DocumentApplyExperimentResult(_DocumentApplyExperimentResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    request_sha256: str
+    completed: List[str]
+    cleanup_errors: List[str]
+    ticket_consumed: bool
+    attempted: bool
+    may_have_changed: bool
+    volume_mm3: float
+
+
 class _EntityVolumeDiffParametersRequired(TypedDict):
     other_document_id: str
     other_update_stamp: int

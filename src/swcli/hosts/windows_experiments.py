@@ -1,0 +1,377 @@
+"""Disposable trials of the live part. Never replace, reopen or save the source."""
+from copy import deepcopy
+from dataclasses import dataclass, replace
+import math
+from pathlib import Path
+import secrets
+import tempfile
+
+from ..experiments import METRICS, check_plan, fingerprint
+from ..parametric_edits import VARIABLES
+from .native_trace import native_call
+from .windows import _com_value as read
+from .windows_documents import diagnose_active_windows_document, open_windows_document_with_handle
+from .windows_entity_references import capture_verified_reference, resolve_verified_reference
+from .windows_feature_depth import _running_command
+from .windows_feature_inspection import _integer, _same, _state
+from .windows_open_modes import owned_open_host
+from .windows_parametric_edits import edit, require
+from .windows_save_as import save_as3
+from .windows_sketch_inspection import _feature_id, _list_features
+from .windows_variable_preview import _check_volume, _owned, _standalone
+from .windows_variable_preview_files import capture, capture_after_copy_transition, discard_copy
+from .windows_volume_diff import compare
+
+
+@dataclass(frozen=True)
+class Ticket:
+    token: str
+    session: str
+    document_id: str
+    entry: object
+    native_document: object
+    lease_id: str
+    stamp: int
+    expires: float
+    plan: dict
+    baseline: dict
+    reference: bytes
+    expected: dict
+    before_mm3: float
+    after_mm3: float
+
+
+def _same_object(app, left, right):
+    return left is not None and right is not None and _same(app, left, right) and _same(app, right, left)
+
+
+def _bound(ctx, plan, count, *, active=True, after=False):
+    docs, app, doc = ctx.documents, ctx.app, ctx.entry.document
+    require(owned_open_host(), "experiment requires a daemon-owned instance")
+    require(docs.resolve(ctx.document_id, session_id=ctx.session_id) is ctx.entry
+            and _same_object(app, doc, ctx.entry.document)
+            and docs.require_lease(ctx.entry, session_id=ctx.session_id, lease_id=ctx.lease_id) is not None,
+            "experiment document or lease changed")
+    state, _, foreground = _state(app, doc)
+    require(read(app, "Visible") is False and _integer(read(app, "GetDocumentCount"), "document count") == count
+            and _integer(read(doc, "GetType"), "document type") == 1
+            and read(doc, "IsOpenedViewOnly") is False and read(doc, "IsOpenedReadOnly") is False
+            and not state["editing"] and not _running_command(app)["ui_active"]
+            and _integer(read(doc, "SelectionManager").GetSelectedObjectCount2(-1), "selection count") == 0
+            and state["configuration"] == plan["configuration"]
+            and (not active or _same_object(app, foreground, doc)), "requires idle isolated writable active part")
+    if after is not None:
+        require((state["update_stamp"] != ctx.expected_update_stamp) is after
+                and state["modified"] is (True if after else plan["source_modified"]), "stamp or dirty state changed")
+    return state
+
+
+def _configurations(doc, plan):
+    names = read(doc, "GetConfigurationNames")
+    require(isinstance(names, (tuple, list)) and list(names) == plan["configurations"]
+            and len(names) == _integer(read(doc, "GetConfigurationCount"), "configuration count"),
+            "configuration inventory differs")
+    ids = {}
+    for name in names:
+        cfg = doc.GetConfigurationByName(name)
+        require(cfg is not None and read(cfg, "Name") == name and read(cfg, "GetParent") is None
+                and read(cfg, "IsDerived") is False, "independent named configurations required")
+        ids[name] = _integer(read(cfg, "GetID"), "configuration ID")
+    active = read(read(doc, "ConfigurationManager"), "ActiveConfiguration")
+    require(len(set(ids.values())) == len(ids) and min(ids.values()) >= 0
+            and ids[plan["configuration"]] == _integer(read(active, "GetID"), "active ID"),
+            "configuration identity conflict")
+    return ids
+
+
+def _name_array(name):
+    import pythoncom
+    from win32com.client import VARIANT
+    return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_BSTR, (name,))
+
+
+def _suppression(feature, plan):
+    result = {}
+    feature._FlagAsMethod("IsSuppressed2")
+    for name in plan["configurations"]:
+        raw = native_call("experiment", "IsSuppressed2", lambda: feature.IsSuppressed2(3, _name_array(name)))
+        require(isinstance(raw, (tuple, list)) and len(raw) == 1 and type(raw[0]) is bool,
+                "unavailable named suppression")
+        result[name] = raw[0]
+    return result
+
+
+def _target(app, doc, specification, reference):
+    matches = [f for f in _list_features(app, doc) if read(f, "Name") == specification["name"]]
+    require(len(matches) == 1 and read(matches[0], "GetTypeName2") == specification["kind"]
+            and read(matches[0], "IsRolledBack") is False, "missing or ambiguous target feature")
+    feature = matches[0]
+    if reference:
+        resolved = resolve_verified_reference(read(doc, "Extension"), reference)
+        require(_same_object(app, feature, resolved), "feature reference changed")
+    return feature
+
+
+def _frame(app, doc, plan, path, reference=b"", *, after=False):
+    ids = _configurations(doc, plan)
+    rows = _standalone(app, doc, path)
+    reply = diagnose_active_windows_document(app=app, document=doc, parametric=True)
+    require(reply["ok"] and not reply["diagnostics"]["truncated"] and reply["diagnostics"]["healthy"]
+            and reply["needs_rebuild"] == 0, "complete healthy part required")
+    frame = reply["parametric"]
+    require(frame["scope"] == "tree_end" and frame["equations"] == rows
+            and frame["configuration"] == plan["configuration"], "unstable or rolled back part")
+    proof = dict(configurations=ids, equations=rows, features=frame["features"])
+    if "feature" in plan:
+        spec = plan["feature"]
+        feature = _target(app, doc, spec, reference)
+        statuses = _suppression(feature, plan)
+        expected = spec["suppress" if after else "expected_suppressed"]
+        observed = [row for row in frame["features"] if row["name"] == spec["name"]]
+        require(len(observed) == 1 and observed[0]["kind"] == spec["kind"]
+                and observed[0]["suppressed"] is expected and statuses[plan["configuration"]] is expected,
+                "feature suppression differs")
+        proof.update(target_id=_feature_id(feature), suppression=statuses)
+    return proof
+
+
+def _source(ctx, plan, reference, *, after=False):
+    doc = ctx.entry.document
+    state = _bound(ctx, plan, 1, after=after)
+    raw, title = read(doc, "GetPathName"), read(doc, "GetTitle")
+    require(isinstance(raw, str) and title, "source identity unavailable")
+    path = Path(raw) if raw else None
+    if path:
+        require(path.is_absolute() and path.suffix.lower() == ".sldprt" and not path.is_symlink(),
+                "unexpected part path")
+    disk = capture(path, stage="experiment source") if path else None
+    frame = _frame(ctx.app, doc, plan, path, reference, after=after)
+    require(_bound(ctx, plan, 1, after=after) == state and read(doc, "GetPathName") == raw
+            and read(doc, "GetTitle") == title, "live source changed during inspection")
+    return dict(path=raw, title=title, disk=disk, state=state, frame=frame)
+
+
+def _transition(before, after, plan):
+    require(before["configurations"] == after["configurations"], "configuration identity changed")
+    if "feature" in plan:
+        expected = deepcopy(before)
+        spec = plan["feature"]
+        expected["suppression"][plan["configuration"]] = spec["suppress"]
+        for row in expected["features"]:
+            if row["name"] == spec["name"]:
+                row["suppressed"] = spec["suppress"]
+        require(expected == after, "suppression changed another feature, equation or configuration")
+
+
+def _change(ctx, plan, reference, guard, result, *, trial):
+    flag = "copy_attempted" if trial else "attempted"
+    if "changes" in plan:
+        edited = edit(replace(ctx, operation=VARIABLES),
+                      {k: plan[k] for k in ("configuration", "scope", "changes")}, before_first_write=guard)
+        result[flag] = edited["attempted"]
+        if not trial:
+            result["may_have_changed"] = edited["may_have_changed"]
+        result["completed"] = edited["completed"]
+        result["cleanup_errors"].extend(edited["cleanup_errors"])
+        if not edited["ok"]:
+            result["error"] = edited["error"]
+            raise ValueError("variable experiment failed")
+        return
+    doc, spec = ctx.entry.document, plan["feature"]
+    feature = _target(ctx.app, doc, spec, reference)
+    names = _name_array(plan["configuration"])
+    feature._FlagAsMethod("SetSuppression2")
+    guard()
+    result[flag] = True
+    if not trial:
+        result["may_have_changed"] = True
+    value = native_call("experiment", "SetSuppression2",
+                        lambda: feature.SetSuppression2(0 if spec["suppress"] else 1, 3, names))
+    require(value is True, "native suppression rejected")
+    result["completed"].append("SetSuppression2")
+    # Rebuild may be what advances the stamp. Still require ownership and idle state here.
+    _bound(ctx, plan, 2 if trial else 1, after=None)
+    require(native_call("experiment", "ForceRebuild3", lambda: doc.ForceRebuild3(False)) is True,
+            "force rebuild failed")
+    result["completed"].append("ForceRebuild3")
+    require(_same_object(ctx.app, feature, _target(ctx.app, doc, spec, b"")), "target identity changed")
+
+
+def _diff(ctx, entry):
+    result = compare(ctx, dict(other_document_id=entry.document_id,
+                               other_update_stamp=read(entry.document, "GetUpdateStamp"),
+                               translation_mm=[0., 0., 0.]))
+    require(result["ok"] and not result.get("warnings"), str(result.get("error")))
+    values = {k: result[k] for k in METRICS}
+    require(all(math.isfinite(v) for v in values.values())
+            and abs(values["added_mm3"] - values["removed_mm3"] - values["net_mm3"]) <= 1e-6,
+            "unverified volume difference")
+    return values
+
+
+def _receipt(ctx, data):
+    return dict(ok=False, action=ctx.operation, request_sha256=fingerprint(data), completed=[], cleanup_errors=[])
+
+
+def preview(ctx, data):
+    app, docs, source = ctx.app, ctx.documents, ctx.entry.document
+    result = dict(_receipt(ctx, data), copy_attempted=False, save_attempted=False,
+                  source_unchanged=False, discarded=False)
+    plan = deepcopy(data)
+    prepare = plan.pop("prepare_apply", False)
+    reference = b""
+    baseline = root = snapshot = entry = copy = title = None
+    opening = False
+    errors = result["cleanup_errors"]
+    try:
+        check_plan(plan)
+        baseline = _source(ctx, plan, reference)
+        require(_same_object(app, source, ctx.entry.document), "source identity changed")
+        if "feature" in plan:
+            feature = _target(app, source, plan["feature"], b"")
+            reference = capture_verified_reference(app, read(source, "Extension"), feature)
+        root = Path(tempfile.mkdtemp(prefix="swcli-live-"))
+        path = root / (root.name + ".SLDPRT")
+        require(not path.exists() and not path.is_symlink() and not root.is_symlink()
+                and baseline["title"].casefold() not in (path.name.casefold(), path.stem.casefold())
+                and _source(ctx, plan, reference) == baseline, "unsafe snapshot target or source drift")
+        # swSaveAsOptions_Silent | swSaveAsOptions_Copy. No fallback to normal save.
+        with path.open("xb"):
+            pass
+        saved = save_as3(source, str(path), receipt=result, stage="experiment-copy", as_copy=True)
+        require(saved is True and result["save_errors"] == result["save_warnings"] == 0,
+                "temporary SaveAs3 copy failed")
+        require(_source(ctx, plan, reference) == baseline, "saving a copy disturbed the source")
+        require(path.is_file() and not path.is_symlink(), "snapshot path unavailable")
+        snapshot = capture(path, stage="live snapshot")
+        require(snapshot.version.size > 0 and snapshot.version.links == 1
+                and (not baseline["disk"] or baseline["disk"].version.identity != snapshot.version.identity),
+                "invalid snapshot identity")
+        result["snapshot_sha256"] = snapshot.digest
+        opening = True
+        opened, copy = open_windows_document_with_handle(
+            str(path), app=app, mode="resolved", read_only=False, configuration=plan["configuration"])
+        require(copy is not None, "snapshot open failed")
+        title = read(copy, "GetTitle")
+        _owned(app, source, copy, path, title)
+        flags = opened["open_mode"]
+        require(opened["ok"] and opened["api_errors"] == opened["api_warnings"] == 0
+                and flags["actual"] == "resolved" and flags["actual_read_only"] is False
+                and flags["view_only"] is False and flags["matches_request"] is True,
+                "snapshot not opened resolved and writable")
+        snapshot = capture_after_copy_transition(path, expected=snapshot, stage="opened snapshot")
+        entry = docs.register(copy)
+        require(entry.document_id != ctx.document_id, "snapshot collided with source")
+        lease = docs.acquire_lease(entry, session_id=ctx.session_id, ttl_seconds=180)
+        trial = replace(ctx, entry=entry, document_id=entry.document_id, lease_id=lease["lease_id"],
+                        expected_update_stamp=read(copy, "GetUpdateStamp"))
+        copy_plan = dict(plan, source_modified=False)
+
+        def guard():
+            _owned(app, source, copy, path, title)
+            require(_bound(ctx, plan, 2, active=False) == baseline["state"]
+                    and read(source, "GetPathName") == baseline["path"]
+                    and read(source, "GetTitle") == baseline["title"], "inactive source changed")
+            if baseline["disk"]:
+                capture(Path(baseline["path"]), expected=baseline["disk"], stage="source before trial")
+            capture(path, expected=snapshot, stage="snapshot before trial")
+            require(_frame(app, copy, plan, path, reference) == baseline["frame"],
+                    "snapshot differs from live configuration, equations or tree")
+            _bound(trial, copy_plan, 2)
+
+        guard()
+        initial = _diff(ctx, entry)
+        require(max(initial["added_mm3"], initial["removed_mm3"]) <= 1e-6, "snapshot geometry differs")
+        _change(trial, copy_plan, reference, guard, result, trial=True)
+        state = _bound(trial, copy_plan, 2, after=True)
+        expected = _frame(app, copy, plan, path, after=True)
+        _transition(baseline["frame"], expected, plan)
+        metrics = _diff(ctx, entry)
+        before = metrics["intersection_mm3"] + metrics["removed_mm3"]
+        after = metrics["intersection_mm3"] + metrics["added_mm3"]
+        _check_volume(copy, after)
+        require(_bound(trial, copy_plan, 2, after=True) == state, "trial changed during comparison")
+    except Exception as exc:
+        result.setdefault("error", dict(type=type(exc).__name__, message=str(exc)))
+    finally:
+        if opening:
+            try:
+                require(copy is not None and title, "snapshot open outcome unknown")
+                _owned(app, source, copy, path, title)
+                prior = capture(path, expected=snapshot, stage="before snapshot close")
+                _owned(app, source, copy, path, title)
+                app.CloseDoc(title)
+                require(_integer(read(app, "GetDocumentCount"), "document count") == 1
+                        and _same_object(app, read(app, "ActiveDoc"), source),
+                        "snapshot close unconfirmed")
+                if entry is not None and entry.document_id != ctx.document_id:
+                    docs.forget(entry.document_id)
+                snapshot = capture_after_copy_transition(path, expected=prior, stage="closed snapshot")
+                opening = False
+            except Exception as exc:
+                errors.append(str(exc))
+        if baseline is not None:
+            try:
+                require(_source(ctx, plan, reference) == baseline, "source drift after trial")
+                if "error" not in result:
+                    _check_volume(source, before)
+                result["source_unchanged"] = True
+            except Exception as exc:
+                errors.append(str(exc))
+        if root is not None and not opening:
+            try:
+                if snapshot is not None and result["source_unchanged"]:
+                    discard_copy(path, snapshot)
+                    result["discarded"] = True
+                root.rmdir()
+            except Exception as exc:
+                errors.append(str(exc))
+    if errors:
+        result.setdefault("error", dict(type="ExperimentCleanupFailed", message=errors[0]))
+    if "error" not in result:
+        if prepare:
+            token = "xp-" + secrets.token_hex(16)
+            docs.experiment = Ticket(token, ctx.session_id, ctx.document_id, ctx.entry, source, ctx.lease_id,
+                                     ctx.expected_update_stamp, docs._clock() + 300, plan, baseline,
+                                     reference, expected, before, after)
+            result["preview_id"] = token
+        result.update(ok=True, **metrics)
+    return result
+
+
+def apply(ctx, data):
+    docs, doc = ctx.documents, ctx.entry.document
+    result = dict(_receipt(ctx, data), attempted=False, may_have_changed=False, ticket_consumed=False)
+    try:
+        ticket = docs.experiment
+        plan = deepcopy(data)
+        token = plan.pop("preview_id")
+        require(ticket is not None and token == ticket.token and ticket.session == ctx.session_id,
+                "unknown experiment or wrong session")
+        docs.experiment = None
+        result["ticket_consumed"] = True
+        require(ctx.entry is ticket.entry and (ctx.document_id, ctx.lease_id, ctx.expected_update_stamp) ==
+                (ticket.document_id, ticket.lease_id, ticket.stamp)
+                and fingerprint(plan) == fingerprint(ticket.plan), "experiment context or plan changed")
+        plan = deepcopy(ticket.plan)
+        check_plan(plan)
+
+        def guard():
+            require(docs._clock() < ticket.expires, "experiment expired")
+            require(_same_object(ctx.app, ticket.native_document, doc)
+                    and _source(ctx, plan, ticket.reference) == ticket.baseline, "source differs from preview")
+            _check_volume(doc, ticket.before_mm3)
+            _bound(ctx, plan, 1)
+            require(docs._clock() < ticket.expires, "experiment expired before write")
+
+        guard()
+        _change(ctx, plan, ticket.reference, guard, result, trial=False)
+        actual = _source(ctx, plan, b"", after=True)
+        require(all(actual[k] == ticket.baseline[k] for k in ("path", "title", "disk"))
+                and actual["frame"] == ticket.expected, "result differs from trial or source file changed")
+        actual_volume = _check_volume(doc, ticket.after_mm3)
+        require(_bound(ctx, plan, 1, after=True) == actual["state"], "source changed after application")
+        result.update(ok=True, volume_mm3=actual_volume)
+    except Exception as exc:
+        result.setdefault("error", dict(type=type(exc).__name__, message=str(exc)))
+    return result

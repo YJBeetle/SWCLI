@@ -1278,6 +1278,37 @@ class DocumentOperations:
         return cast("Response[models.DocumentDraftingStandardIdentityResult]", self._client._execute('document.drafting-standard-identity', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
+    def preview_experiment(self, *, configuration: str, configurations: List[str], source_modified: bool, scope: Literal['active-configuration', 'all-configurations'], changes: Union[List[models.DocumentSetVariablesParametersChangesItem], Unset] = UNSET, feature: Union[models.DocumentPreviewExperimentParametersFeature, Unset] = UNSET, prepare_apply: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentPreviewExperimentResult]:
+        """document.preview-experiment; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['configuration'] = configuration
+        parameters['configurations'] = configurations
+        parameters['source_modified'] = source_modified
+        parameters['scope'] = scope
+        if changes is not UNSET:
+            parameters['changes'] = changes
+        if feature is not UNSET:
+            parameters['feature'] = feature
+        if prepare_apply is not UNSET:
+            parameters['prepare_apply'] = prepare_apply
+        return cast("Response[models.DocumentPreviewExperimentResult]", self._client._execute('document.preview-experiment', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
+    def apply_experiment(self, *, configuration: str, configurations: List[str], source_modified: bool, scope: Literal['active-configuration', 'all-configurations'], preview_id: str, changes: Union[List[models.DocumentSetVariablesParametersChangesItem], Unset] = UNSET, feature: Union[models.DocumentPreviewExperimentParametersFeature, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DocumentApplyExperimentResult]:
+        """document.apply-experiment; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['configuration'] = configuration
+        parameters['configurations'] = configurations
+        parameters['source_modified'] = source_modified
+        parameters['scope'] = scope
+        parameters['preview_id'] = preview_id
+        if changes is not UNSET:
+            parameters['changes'] = changes
+        if feature is not UNSET:
+            parameters['feature'] = feature
+        return cast("Response[models.DocumentApplyExperimentResult]", self._client._execute('document.apply-experiment', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
 class DrawingOperations:
     def __init__(self, client: Dispatcher) -> None:
         self._client = client

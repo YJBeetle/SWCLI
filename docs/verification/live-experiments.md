@@ -1,0 +1,47 @@
+# 在当前零件的内存副本上试改
+
+`document.preview-experiment` 和 `document.apply-experiment` 使用同一工作进程、同一已打开零件和同一租约。预览会把当前模型写到随机私有临时目录，完成试改和体积比较后关闭并删除副本。应用只在当前原件的内存中重放同一计划。需要持久化时，检查应用结果后单独保存。原来从只读磁盘件开始的[变量预览](variable-preview.md)仍使用原流程和独立凭据。
+
+## 请求
+
+仅限 daemon 自有、隐藏且只打开一个可写实体零件的实例。先通过 `document.inspect(detail="structure")` 取得配置名称与顺序，使用 `document.diagnose(parametric=True)` 取得目标名称、类型、压缩状态或变量原始表达式。所有调用都绑定明确的文档 ID、更新戳和租约。以下示例的 `client`、`doc_id`、`stamp` 和 `lease_id` 已由调用方取得。
+
+```python
+ctx = dict(document_id=doc_id, expected_update_stamp=stamp, lease_id=lease_id)
+plan = dict(configuration="默认", configurations=["默认", "对照"],
+            source_modified=True, scope="active-configuration",
+            feature=dict(name="圆角1", kind="Fillet",
+                         expected_suppressed=False, suppress=True))
+trial = client.document.preview_experiment(**ctx, **plan, prepare_apply=True).require_result()
+print(trial["added_mm3"], trial["removed_mm3"], trial["net_mm3"])
+```
+
+核对体积、`discarded`、`source_unchanged` 和 `cleanup_errors`。仅当决定应用时执行下一步。
+
+```python
+result = client.document.apply_experiment(
+    **ctx, **plan, preview_id=trial["preview_id"]).require_result()
+print(result["volume_mm3"], result["document"]["update_stamp"])
+```
+
+CLI 命令为 `swcli document preview-experiment` 和 `swcli document apply-experiment`，两者均需 `--document`、`--if-update-stamp`、`--lease` 和 `--plan`。计划用 JSON 对象表达，预览时可加 `"prepare_apply":true`，应用时换为 `"preview_id":"xp-…"`。MCP 通过 `execute` 传同名操作和 `parameters`，上下文字段放在外层。凭据只交给原会话，勿将带凭据的请求、响应或日志公开。
+
+| 计划 | 适用范围和核对内容 |
+| --- | --- |
+| `feature` | 仅当前配置。指定一个名称唯一、类型匹配、持久引用可双向核验的已有特征。通过 `SetSuppression2` 按名称指定当前配置，复查所有配置上该目标的压缩状态、当前配置的特征树和方程。可选类型见请求 schema，包含圆角、倒角、切除、阵列等。禁止同值、连带压缩其他树项或无法解析的引用。解除压缩同样要求原生持久引用状态正常。 |
+| `changes` | 将 `feature` 替换为 `"changes":[{"name":"depth","expected":"\"depth\"=10","value":12}]` 并设置 `"scope":"all-configurations"`。复用 `document.set-variables` 的字面量或单个首项系数检查。影响所有配置，只有当前配置执行重建和几何验证。 |
+
+## 状态和边界
+
+- 接受未命名的新件、已保存的干净件及有未保存修改的已命名件。要求 `source_modified` 与实读一致。按原生顺序提供全部 1 至 32 个独立非派生配置。拒绝设计表、链接方程、已检出的外部或辅助引用、回退、活动草图、选择、待重建或诊断异常。仅使用可信独立模型。未命名件没有可检查的磁盘依赖图，保存的临时副本打开后再查其文件依赖。
+- `save_attempted/api_saved/save_errors/save_warnings` 只描述临时 `SaveAs3` 的 Silent + Copy 调用。`snapshot_sha256` 属于临时文件。调用失败、出现警告、文档被重新命名、修改标志或更新戳变化时停止，不尝试其他保存方式。已命名件另查原路径、文件身份、时间和内容摘要。副本必须可写、完全解析、未修改，初始双向体积差各不超过 0.000001 mm³。
+- `copy_attempted` 表示尝试修改副本。`source_unchanged` 仅覆盖受检的文档状态、配置、树、方程和磁盘身份。活动配置用现有[实体体积算法](volume-diff.md)核对，保留该算法的实体和面数上限。应用后体积与预览比较，绝对容差 0.00001 mm³，相对容差 1e-9。相同体积不证明局部工作面等价。其余配置不切换、不测几何。
+- 默认不发凭据。每个工作进程仅保留最新一次成功准备的试改，五分钟到期。关闭文档、租约到期或释放也使其失效。进入宿主后，凭据和会话匹配即消耗，后续核对失败也不能再用。入口旧戳或租约拒绝可能先发生。应用需要新请求 ID、完全相同的计划（含数值表示）、原文档 ID、更新戳和原租约。应用不覆盖磁盘。若 `attempted` 或 `may_have_changed` 为真，先检查原件，不能假设撤销或自动重试。
+- 若原件或副本身份、打开状态、文件版本无法确认，可能保留临时文件或文档。检查首错和 `cleanup_errors`。不能用文件名推断所有权。
+
+## Windows 专项入口
+
+当前只有便携测试与脚本，尚未在原生宿主执行。每阶段由外层监督启动独立空宿主，提供空工作目录，任何输入仅由上阶段成功的合成件复制得到，连同同名 `.sha256` 一起传入。SDK 驱动入口是 `scripts/ci/verify_experiment_130.py` 的 `run(mode, endpoint, base, record)`。每阶段出现首错即停，未知写入留给监督处理。
+
+1. `write` 从未保存新件创建 40 × 30 × 10 mm 凸台和 R2 竖边圆角，预览压缩、检查原件，再显式应用并另存 `experiment.SLDPRT`。预期增加 40(1−π/4) mm³。下一独立宿主 `read` 对另存件只读重开，核对特征、体积和文件摘要。
+2. `seed` 生成带未压缩圆角的 `seed.SLDPRT`。公开 SDK 没有新增配置操作，制样使用 `scripts/ci/direct_experiment_130.py` 的 `run("dual", app, base, record)` 在独立副本中新增第二个非派生配置并保存为 `dual.SLDPRT`。随后 SDK `multi` 只在传入的合成副本上试改和显式应用，另存为 `experiment.SLDPRT`。最后 SDK `readmulti` 只读重开，核对当前配置和两配置清单。非活动配置的目标状态由试改、应用阶段检查。

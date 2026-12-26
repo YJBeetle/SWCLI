@@ -27,6 +27,11 @@ def open_modes_host_scope(owned):
         _OWNED_HOST.reset(token)
 
 
+def owned_open_host():
+    """Whether this operation runs inside the daemon-owned document host."""
+    return _OWNED_HOST.get() is True
+
+
 def _bool(value, member):
     if type(value) is not bool:
         raise RuntimeError(f"unreadable SOLIDWORKS {member}")

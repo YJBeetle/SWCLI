@@ -1,0 +1,138 @@
+"""Single SDK stage on synthetic parts only. Caller owns the isolated daemon."""
+import hashlib
+import math
+from pathlib import Path
+
+from swcli.sdk import Client
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def digest(path):
+    require(path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1
+            and path.stat().st_size > 0, "unexpected file")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def run(mode, endpoint, base, record):
+    require(mode in ("write", "read", "seed", "multi", "readmulti"), "unknown stage")
+    reader = mode in ("read", "readmulti")
+    dual = mode in ("multi", "readmulti")
+    client = Client(endpoint=endpoint, timeout_seconds=180)
+    doc = client.document
+
+    def call(method, **kwargs):
+        record(begin=method.__qualname__, sdk_input=kwargs)
+        response = method(**kwargs)
+        record(sdk=response.raw)
+        require(not response.replayed, "unexpected daemon replay")
+        result = response.require_result()
+        require(result.get("session_id", client.session_id) == client.session_id and result.get("ok", True),
+                "wrong session or outcome")
+        return result
+
+    runtime = call(client.daemon.runtime_status)
+    require(runtime["daemon_sw_owned"] and runtime["other_sw_running"] is False and call(doc.list)["count"] == 0,
+            "need a dedicated empty instance")
+    output = base / ("seed.SLDPRT" if mode == "seed" else "experiment.SLDPRT")
+    if not reader:
+        for path in (output, output.with_suffix(".sha256")):
+            require(not path.exists() and not path.is_symlink(), "output already exists")
+    source = None
+    if reader or dual:
+        source = output if reader else base / "dual.SLDPRT"
+        original = digest(source)
+        require(source.with_suffix(".sha256").read_text(encoding="ascii").strip() == original, "wrong fixture")
+        result = call(doc.open, path=str(source), mode="resolved", read_only=reader)
+        flags = result["open_mode"]
+        state = result["document"]
+        require(flags["actual"] == "resolved" and flags["actual_read_only"] is reader
+                and flags["view_only"] is False and flags["matches_request"]
+                and result["api_errors"] == result["api_warnings"] == 0
+                and source.samefile(state["path"]) and not state["modified"], "wrong open mode")
+    else:
+        state = call(doc.create, type="part")["document"]
+        require(not state["path"], "expected new untitled part")
+
+    require(state["active"] and state["type"] == 1, "not the active part")
+    did = state["document_id"]
+    lease = call(doc.lease.acquire, document_id=did, ttl_seconds=600)["lease"]
+    require(lease["document_id"] == did and lease["session_id"] == client.session_id, "lease mismatch")
+    ctx = dict(document_id=did, expected_update_stamp=state["update_stamp"])
+
+    def write(method, **kwargs):
+        result = call(method, lease_id=lease["lease_id"], **ctx, **kwargs)
+        current = result.get("document_after", result["document"])
+        require(current["document_id"] == did and current["active"] and current["type"] == 1,
+                "document switched")
+        ctx["expected_update_stamp"] = current["update_stamp"]
+        return result
+
+    if source is None:
+        rect = write(client.sketch.rectangle, plane="front", width_mm=40, height_mm=30)
+        write(client.feature.extrude, sketch_id=rect["sketch"]["sketch_id"], depth_mm=10)
+        edges = call(client.entity.list, kind="edge", **ctx)["entities"]
+        require(len(edges) == 12, "unexpected stock")
+
+        def matches(edge):
+            points = edge["parameter_data"]
+            a, b = sorted([points["start_point_mm"], points["end_point_mm"]], key=lambda pt:pt[2])
+            return math.dist(a, [20,15,0]) < 1e-6 and math.dist(b, [20,15,10]) < 1e-6
+        edge, = [e for e in edges if e["curve_kind"] == "line" and matches(e)]
+        fillet = write(client.feature.fillet, entity_id=edge["entity_id"], radius_mm=2)
+        require(fillet["verification"]["passed"] and fillet["rebuilt"] and not fillet["cleanup_errors"],
+                "fillet not verified")
+
+    loss = 40 * (1 - math.pi/4)
+
+    def observe(suppressed):
+        inspected = call(doc.inspect, detail="structure", **ctx)
+        configs = inspected["structure"]["configurations"]
+        require(configs["count"] == (2 if dual else 1) and configs["active"] in configs["names"],
+                "wrong configurations")
+        frame = call(doc.diagnose, parametric=True, **ctx)
+        feature, = [f for f in frame["parametric"]["features"] if f["kind"] == "Fillet"]
+        measure = call(doc.measure, **ctx)
+        volume = measure["metrics"]["volume_mm3"]
+        require(inspected["document"] == measure["document"] == frame["document"]
+                and frame["parametric"]["configuration"] == configs["active"]
+                and frame["diagnostics"]["healthy"] and not frame["diagnostics"]["truncated"]
+                and frame["needs_rebuild"] == 0 and feature["suppressed"] is suppressed
+                and abs(volume - (12000 if suppressed else 12000-loss)) < 1e-5,
+                "wrong state or volume")
+        return configs, feature["name"], inspected["document"], volume
+
+    before = observe(reader)
+    if mode in ("write", "multi"):
+        configs, name, live, _ = before
+        require(live["modified"] is (mode == "write"), "wrong original dirty state")
+        plan = dict(configuration=configs["active"], configurations=configs["names"],
+                    source_modified=live["modified"], scope="active-configuration",
+                    feature=dict(name=name, kind="Fillet", expected_suppressed=False, suppress=True))
+        preview = write(doc.preview_experiment, prepare_apply=True, **plan)
+        require(preview["document"] == live and preview["source_unchanged"] and preview["discarded"]
+                and abs(preview["added_mm3"]-loss) < 1e-5 and preview["removed_mm3"] < 1e-5
+                and observe(False) == before and (source is None or digest(source) == original),
+                "preview or isolation failed")
+        applied = write(doc.apply_experiment, preview_id=preview["preview_id"], **plan)
+        after = observe(True)
+        require(applied["ticket_consumed"] and applied["attempted"] and after[:2] == before[:2]
+                and applied["document"] == after[2] and after[2]["path"] == live["path"]
+                and after[2]["modified"] and abs(applied["volume_mm3"]-after[3]) < 1e-5
+                and (source is None or digest(source) == original), "replay failed")
+    if not reader:
+        saved = write(doc.save_as, output=str(output))
+        require(saved["api_saved"] and saved["save_errors"] == saved["save_warnings"] == 0
+                and not saved["document"]["modified"] and output.samefile(saved["document"]["path"]),
+                "explicit save failed")
+    final = digest(output)
+    require(call(doc.close, discard=False, lease_id=lease["lease_id"], **ctx)["closed"]
+            and call(doc.list)["count"] == 0 and digest(output) == final
+            and (source is None or digest(source) == original), "close or file drift")
+    if not reader:
+        with output.with_suffix(".sha256").open("x", encoding="ascii") as stream:
+            stream.write(final)
+    record(proof=True, mode=mode, sha256=final, pid=runtime["daemon_sw_pid"])
