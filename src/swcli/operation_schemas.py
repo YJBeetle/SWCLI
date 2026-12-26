@@ -1627,9 +1627,12 @@ from . import reference_planes, surface_page
 OPERATION_CATALOG.update(reference_planes.catalog(_operation))
 OPERATION_CATALOG[surface_page.OP] = _operation(
     surface_page.OP, surface_page.PARAMETERS, document_id="required", expected_update_stamp="required",
-    parameter_conditions=[{"if": {"required": ["samples_only"]}, "then": {"required": ["points_mm"]}}],
+    parameter_conditions=[{"if": {"required": ["samples_only"]}, "then": {"required": ["points_mm"]}},
+                          {"not": {"required": ["points_mm", "tessellation"]}}],
     description="Visit 1-64 faces per page (default 32) on 1-4 solids, no sheet bodies, at most 16384 faces. "
                 "Optionally return only a given surface kind. An empty page can have a next_cursor. "
+                "Repeat tessellation=true for part-model mm display triangles and omissions per matching face "
+                "(8192 triangles/page, no accuracy guarantee, incompatible with points_mm). "
                 "Repeat optional points_mm (1-32 part-model XYZ triples) on every page for unsigned nearest "
                 "points on matching faces of this page only. Empty matches give page_samples=[]. "
                 "Repeat samples_only=true with points_mm to return zero-based matched_offsets within "
@@ -2161,6 +2164,8 @@ def validate_operation_request(
             raise ValueError("surface page requires an explicit document ID")
         if type(expected_update_stamp) is not int or expected_update_stamp < 0:
             raise ValueError("surface page requires an update stamp")
+        if "tessellation" in parameters and (parameters["tessellation"] is not True or "points_mm" in parameters):
+            raise ValueError("tessellation requires true and excludes points_mm")
         if "samples_only" in parameters and (parameters["samples_only"] is not True or "points_mm" not in parameters):
             raise ValueError("samples_only requires true and points_mm")
         if "cursor" in parameters and not fullmatch(surface_page.CURSOR["pattern"], parameters["cursor"]):

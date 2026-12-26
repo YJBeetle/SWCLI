@@ -2302,7 +2302,7 @@ from . import assembly_reference_contracts, multibody_reference_contracts, surfa
 
 _RESULT_FIELDS[surface_page.OP] = (
     {**surface_page.FIELDS, "next_cursor": surface_page.CURSOR, "page_samples": surface_page.PAGE_SAMPLES,
-     "matched_offsets": surface_page.MATCHED_OFFSETS},
+     "matched_offsets": surface_page.MATCHED_OFFSETS, "tessellation": surface_page.TESSELLATION},
     ("document", *(k for k in surface_page.FIELDS if k != "faces")),
 )
 
