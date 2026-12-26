@@ -17,20 +17,34 @@ def _submit(app, document, binding, target, result, guard):
     mutation = result["mutation"]
     data = get(binding.pattern, "GetDefinition")
     null = _null_dispatch()
+    selection = get(document, "SelectionManager")
+
+    def current():
+        _check(_count(selection) == 0, "unexpected selection during pattern edit")
+        return _guard(app, document, binding.state)
+
+    before = current()
+    start = binding.state["update_stamp"]
+    _check(before["update_stamp"] == start and before["modified"] is False,
+           "part changed before pattern access")
     mutation.update(selection_access_attempted=True, may_have_changed=True)
     _check(native_call(OP, "AccessSelections", lambda: data.AccessSelections(document, null)) is True,
            "pattern selection access failed")
 
     try:
+        # Native rollback can advance the stamp. Freeze it before reading any definition fields.
+        live = current()
+        _check(live["update_stamp"] >= start and live == dict(before, update_stamp=live["update_stamp"]),
+               "part changed during pattern access")
         settings = dict(_settings(False, 360, binding.count), EqualSpacing=True)
         _check_definition(app, document, data, binding.seed, binding.reference, settings)
-        live = _guard(app, document, binding.state)
         guard(live["update_stamp"])
+        _check(current() == live, "part changed before pattern setter")
         mutation["setter_attempted"] = True
         native_call(OP, "TotalInstances.set", lambda: setattr(data, "TotalInstances", target))
         _check_definition(app, document, data, binding.seed, binding.reference, dict(settings, TotalInstances=target))
-        _check(_guard(app, document, binding.state) == live, "part changed before pattern commit")
         guard(live["update_stamp"])
+        _check(current() == live, "part changed before pattern commit")
         mutation["commit_attempted"] = True
         ok = native_call(OP, "ModifyDefinition", lambda: binding.pattern.ModifyDefinition(data, document, null))
         _check(ok is True, "pattern commit failed or unknown")

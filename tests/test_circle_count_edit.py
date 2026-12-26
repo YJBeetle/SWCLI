@@ -21,7 +21,7 @@ class CircleCountEditTests(unittest.TestCase):
         self.axis, self.seed, self.null = object(), object(), object()
         self.data = PatternData(self.seed, self.axis)
         self.pattern = NS(GetDefinition=self.data, ModifyDefinition=Mock(return_value=True))
-        self.doc = NS(Extension=object())
+        self.doc = NS(Extension=object(), SelectionManager=NS(GetSelectedObjectCount2=Mock(return_value=0)))
         self.entry = DocumentEntry("d-ab12cd", self.doc, entities=Mock())
         self.registry = Mock()
         self.registry.resolve.return_value = self.entry
@@ -44,7 +44,7 @@ class CircleCountEditTests(unittest.TestCase):
         self.trace = Mock(wraps=host.native_call)
         stack.enter_context(patch.object(host, "native_call", self.trace))
         stack.enter_context(patch.object(disk, "native_call", self.trace))
-        self.live = stack.enter_context(patch.object(host, "_guard", return_value=dict(update_stamp=12)))
+        self.live = stack.enter_context(patch.object(host, "_guard", return_value=dict(update_stamp=12, modified=False)))
         self.resolve = stack.enter_context(patch.object(disk, "resolve_verified_reference", return_value=self.axis))
         # Isolate submission from the outer rebuild and geometry observations.
         self.edit = stack.enter_context(patch.object(host, "edit", side_effect=host._submit))
@@ -198,8 +198,69 @@ class CircleCountEditTests(unittest.TestCase):
         self.assertIn("axis", result["error"]["message"])
         self.assert_spent(result, setter=True, released=True)
 
+    def access_transition(self, stamp, modified):
+        self.binding.state.update(configuration="Default", modified=False)
+        self.app.ActiveDoc = self.doc
+        vars(self.doc).update(GetConfigurationCount=1, GetUpdateStamp=12, GetSaveFlag=False,
+                              IsOpenedReadOnly=False, IsOpenedViewOnly=False, SketchManager=NS(ActiveSketch=None),
+                              ConfigurationManager=NS(ActiveConfiguration=NS(Name="Default")))
+
+        def access(*_):
+            self.doc.GetUpdateStamp, self.doc.GetSaveFlag = stamp, modified
+            self.registry.describe.return_value = dict(active=True, update_stamp=stamp, modified=modified)
+            return True
+
+        self.data.AccessSelections.side_effect = access
+        with patch.object(host, "_guard", disk._guard), \
+                patch.object(disk, "_running_command", return_value={"ui_active": False}):
+            return self.submit()
+
+    def test_clean_access_can_advance_one_stamp(self):
+        result = self.access_transition(13, False)
+        self.assertTrue(result["ok"], result)
+        self.assert_spent(result, setter=True, attempted=True, committed=True)
+
+    def test_clean_access_stamp_increment_is_not_fixed(self):
+        result = self.access_transition(17, False)
+        self.assertTrue(result["ok"], result)
+        self.assert_spent(result, setter=True, attempted=True, committed=True)
+
+    def test_foreign_selection_during_access(self):
+        self.doc.SelectionManager.GetSelectedObjectCount2.side_effect = [0, 1]
+        result = self.submit()
+        self.assertIn("unexpected selection", result["error"]["message"])
+        self.assert_spent(result, released=True)
+
+    def test_clean_access_cannot_regress_stamp(self):
+        result = self.access_transition(11, False)
+        self.assertIn("changed during pattern access", result["error"]["message"])
+        self.assert_spent(result, released=True)
+
+    def test_access_cannot_dirty_saved_part(self):
+        result = self.access_transition(13, True)
+        self.assertIn("changed during pattern access", result["error"]["message"])
+        self.assert_spent(result, released=True)
+
+    def test_access_drift_and_dirty_registry_cannot_authorize_write(self):
+        result = self.access_transition(99, True)
+        self.assertIn("changed during pattern access", result["error"]["message"])
+        self.assert_spent(result, released=True)
+
+    def test_pre_access_drift_preserves_binding(self):
+        self.live.return_value = dict(update_stamp=13, modified=False)
+        result = self.submit()
+        self.assertIn("changed before pattern access", result["error"]["message"])
+        self.assertIs(self.bindings[KEY], self.binding)
+        self.data.AccessSelections.assert_not_called()
+
+    def test_stamp_drift_during_definition_check(self):
+        self.live.side_effect = [self.live.return_value] * 2 + [dict(update_stamp=13, modified=False)]
+        result = self.submit()
+        self.assertIn("changed before pattern setter", result["error"]["message"])
+        self.assert_spent(result, released=True)
+
     def test_stamp_drift_between_setter_and_commit(self):
-        self.live.side_effect = [dict(update_stamp=12), dict(update_stamp=13)]
+        self.live.side_effect = [self.live.return_value] * 3 + [dict(update_stamp=13, modified=False)]
         result = self.submit()
         self.assertIn("part changed", result["error"]["message"])
         self.assert_spent(result, setter=True, released=True)
