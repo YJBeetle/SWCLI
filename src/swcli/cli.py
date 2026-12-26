@@ -1437,7 +1437,8 @@ def build_parser() -> argparse.ArgumentParser:
             add_lease_token(candidate, required=True)
         else:
             candidate.add_argument("--references", type=_feature_references, help="original pattern/seed/direction references as a JSON object")
-            add_document_selector(candidate)
+            add_document_target(candidate, required=True)
+            candidate.set_defaults(expected_update_stamp=None)
         candidate.add_argument("--json", action="store_true", dest="as_json")
     pattern_parser = feature_commands.add_parser(
         "linear-pattern", help="pattern the verified blind cut at 6, 8, 10 or 12 mm pitch along +X (3 total)")
