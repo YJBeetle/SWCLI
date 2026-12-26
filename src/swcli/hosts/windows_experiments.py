@@ -478,6 +478,7 @@ def preview(ctx, data):
                 require(_same_object(app, trial.entry.document, copy), "rebound snapshot before close")
                 pair(ctx, source, copy, path, title, baseline, "close", pair_flags)
                 _owned(app, source, copy, path, title)
+                directory.observe("dispatchClose")
                 app.CloseDoc(title)
                 directory.observe("afterClose", transition=True)
                 require(_integer(read(app, "GetDocumentCount"), "document count") == 1
@@ -526,9 +527,16 @@ def preview(ctx, data):
                 errors.append(safe_error(exc))
                 if directory is not None and (directory.in_snapshot or directory.uncertain):
                     docs.experiment_restore_failed = True
-        elif directory is not None and (directory.in_snapshot or directory.uncertain):
-            errors.append("CAD working directory restoration unsafe")
+        elif opening:
+            # Open, activate and close can all change CAD cwd before raising.
+            # Never trust the last successful pre-call observation, restore cwd
+            # or reuse a worker whose document pair was not safely released.
             docs.experiment_restore_failed = True
+            try:
+                directory.observe("unconfirmedSnapshot")
+            except Exception as exc:
+                errors.append("snapshot working directory: " + safe_error(exc))
+            errors.append("snapshot release unconfirmed; worker retirement required")
     if errors:
         result.setdefault("error", dict(type="ExperimentCleanupFailed", message=errors[0]))
     if "error" not in result:

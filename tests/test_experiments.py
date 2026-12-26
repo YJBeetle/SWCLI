@@ -1019,13 +1019,103 @@ class ExperimentTests(unittest.TestCase):
         self.assertTrue(result["discarded"])
         self.copy.Extension.feature.SetSuppression2.assert_not_called()
 
+    def assert_unconfirmed_snapshot(self, result, first):
+        self.assertFalse(result["ok"] or result["discarded"])
+        self.assertEqual(result["error"]["message"], first)
+        self.assertIn("worker retirement required", result["cleanup_errors"][-1])
+        self.assertTrue(self.docs.experiment_restore_failed)
+        self.assertNotIn("preview_id", result)
+        self.assertTrue(Path(self.copy.GetPathName).is_file())
+        self.assertTrue(all(len(c.args) == 1 for c in self.cwd_call.call_args_list))
+        self.doc.Extension.feature.SetSuppression2.assert_not_called()
+        self.doc.ForceRebuild3.assert_not_called()
+
+    def test_save_copy_raises_after_changing_cwd_never_blindly_restores(self):
+        save = self.doc.Extension.SaveAs3.side_effect
+
+        def fail(path, *args):
+            save(path, *args)
+            self.cwd = str(Path(path).parent)
+            raise RuntimeError("failed after save")
+        self.doc.Extension.SaveAs3.side_effect = fail
+        result = self.preview()
+        self.assertEqual(result["error"]["message"], "failed after save")
+        self.assertFalse(result["ok"] or result["discarded"])
+        self.assertNotIn("preview_id", result)
+        self.assertTrue(self.docs.experiment_restore_failed)
+        self.assertTrue(any("unattributed CAD" in e for e in result["cleanup_errors"]))
+        self.assertTrue(all(len(c.args) == 1 for c in self.cwd_call.call_args_list))
+        self.assertTrue(Path(self.doc.Extension.SaveAs3.call_args.args[0]).is_file())
+        self.open.assert_not_called()
+        self.app.CloseDoc.assert_not_called()
+
+    def test_change_between_close_checks_not_attributed_to_close(self):
+        capture = host.capture
+
+        def change(path, **kwargs):
+            snapshot = capture(path, **kwargs)
+            if kwargs.get("stage") == "before snapshot close":
+                self.cwd = str(path.parent)
+            return snapshot
+        self.patch("capture", side_effect=change)
+        result = self.preview()
+        self.assert_unconfirmed_snapshot(result, "unattributed CAD working directory change")
+        self.app.CloseDoc.assert_not_called()
+
+    def test_open_raises_after_changing_cwd_retire_without_closing(self):
+        def fail(copy):
+            self.cwd = str(Path(copy.GetPathName).parent)
+            raise RuntimeError("failed after open")
+        self.drift_on_open(fail)
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assert_unconfirmed_snapshot(result, "failed after open")
+        self.assertTrue(any("unattributed CAD" in e for e in result["cleanup_errors"]))
+        self.assertTrue(self.policy)
+
+    def test_activate_raises_after_changing_cwd_retire_without_closing(self):
+        def fail():
+            self.cwd = str(Path(self.copy.GetPathName).parent)
+            raise RuntimeError("failed after activation")
+        self.inactive(fail)
+        result = self.preview()
+        self.assert_refused_pair(result)
+        self.assert_unconfirmed_snapshot(result, "failed after activation")
+        self.assertTrue(any("unattributed CAD" in e for e in result["cleanup_errors"]))
+        self.activation.assert_called_once()
+
+    def test_close_raises_after_side_effect_retire_even_when_only_original_remains(self):
+        close = self.app.CloseDoc.side_effect
+
+        def fail(title):
+            close(title)
+            self.cwd = str(Path(self.copy.GetPathName).parent)
+            raise RuntimeError("failed after close")
+        self.app.CloseDoc.side_effect = fail
+        result = self.preview()
+        self.assert_unconfirmed_snapshot(result, "failed after close")
+        self.assertTrue(any("unattributed CAD" in e for e in result["cleanup_errors"]))
+        self.app.CloseDoc.assert_called_once()
+        self.assertIs(self.app.ActiveDoc, self.doc)
+
+    def test_close_and_directory_readback_fail_preserving_initial_error(self):
+        def fail(title):
+            self.cwd_call.side_effect = RuntimeError("cannot observe cwd")
+            raise RuntimeError("close unknown")
+        self.app.CloseDoc.side_effect = fail
+        self.compare.side_effect = RuntimeError("comparison failed")
+        result = self.preview()
+        self.assert_unconfirmed_snapshot(result, "comparison failed")
+        self.assertIn("close unknown", result["cleanup_errors"])
+        self.assertTrue(any("CAD working directory unavailable" in e for e in result["cleanup_errors"]))
+        self.app.CloseDoc.assert_called_once()
+
     def test_snapshot_close_failure_preserves_proof_and_no_token(self):
         self.app.CloseDoc.side_effect = RuntimeError("close failed")
         result = self.preview()
         self.assertFalse(result["ok"] or result["discarded"])
         self.assertIn("close failed", result["cleanup_errors"])
-        self.assertNotIn("preview_id", result)
-        self.assertTrue(Path(self.copy.GetPathName).exists())
+        self.assert_unconfirmed_snapshot(result, "close failed")
 
     def test_variable_plan_uses_existing_edit_for_both_phases(self):
         def edit(ctx, data, *, before_first_write):
