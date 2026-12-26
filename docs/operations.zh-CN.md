@@ -206,7 +206,7 @@
 | `feature.cut-extrude` | 限定 | 可可可 | 受支持草图盲切或贯穿，核对母体 | CLI | — |
 | `feature.extrude` | 限定 | 可可可 | 受支持闭合草图的凸台拉伸 | CLI、协议 | — |
 | `feature.extrude-profile` | 限定 | 必必必 | 三个标准面上按一个材料区的外环及其全部内圆创建首个盲凸台 | — | [选择和成品核验](verification/profile-extrusion.md) |
-| `feature.fillet` | 限定 | 可可可 | 单边或[指定对角双边](design/fillet-radius-edit.md#对角双边创建开发版)恒定半径圆角，双边须显式指定文档、戳和租约，R2 返回七条引用 | CLI | 单边 CLI，双边另见专项记录 |
+| `feature.fillet` | 限定 | 可可可 | 单边或[指定相邻或对角双边](design/fillet-radius-edit.md#相邻双边圆角开发版)恒定半径圆角，双边须显式指定文档、戳和租约，R2 返回七条引用 | CLI | 单边 CLI，双边另见专项记录 |
 | `feature.inspect` | 只读 | 可可禁 | 按注册 ID 检查特征 | CLI | — |
 | `feature.inspect-shell` | 只读 | 必必必 | 被动读取抽壳，开口证明不足时拒绝 | — | — |
 | `feature.linear-pattern` | 限定 | 必必必 | 三实例直线阵列，节距 6、8、10 或 12 mm，可用 `--include-references` 返回阵列、种子与方向边引用 | — | [四档宿主创建和独立重开](design/fixed-linear-pattern.md#references-on-creation) |
@@ -221,7 +221,7 @@
 | `feature.set-chamfer-width` | 限定 | 必必必 | 指定单边倒角 2→3 mm | — | — |
 | `feature.set-cut-end` | 限定 | 必必必 | 已保存的矩形板上，将单圆贯穿切除改为相对指定背面向内偏移，0 表示贴面 | — | 见[终止面](design/cut-end.md) |
 | `feature.set-depth` | 限定 | 可可可 | 指定双孔板 1→5 或 10 mm | CLI | — |
-| `feature.set-fillet-radius` | 限定 | 必必必 | 单边或[重开后的对角双边](design/fillet-radius-edit.md#重开后对角双边改径开发版)圆角可改为 0.1–0.3、1.5、2.5 或 3 mm，可[重开后单次改径](design/fillet-radius-edit.md#重开后单次改径)，创建会话显式保存后可[继续改径](design/fillet-radius-edit.md#同一创建会话连续改径) | — | 三档宿主保存及 SDK 0.2 mm 独立重开核几何 |
+| `feature.set-fillet-radius` | 限定 | 必必必 | 单边或[重开后的相邻或对角双边](design/fillet-radius-edit.md#相邻双边圆角开发版)圆角可改为 0.1–0.3、1.5、2.5 或 3 mm，可[重开后单次改径](design/fillet-radius-edit.md#重开后单次改径)，创建会话显式保存后可[继续改径](design/fillet-radius-edit.md#同一创建会话连续改径) | — | 三档宿主保存及 SDK 0.2 mm 独立重开核几何 |
 | `feature.set-mirror-seed-depth` | 限定 | 必必必 | 镜向种子深度 4 与 6 mm 间切换，逆向仍待补证 | — | SDK 4→6 重开几何 |
 | `feature.set-revolve-angle` | 限定 | 必必必 | 指定旋转特征改至 90° | — | — |
 | `feature.set-shell-thickness` | 限定 | 必必必 | 本会话受支持抽壳 2→3 mm | — | SDK 编辑保存 |

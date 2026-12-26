@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 相邻双边圆角 · 开发版
+
+[两种相邻布局](design/fillet-radius-edit.md#相邻双边圆角开发版)已通过公开 SDK 创建 R2、保存、重开改为 R0.17321 和独立原生只读复核。限指定长方体与首条正角竖边，两个半径同步变化。
+
 ## 整周阵列选择保护 · 开发版
 
 [偏心盘斜向种子](verification/full-circle.md#斜向种子与选区保护开发版)已通过 SDK 20→24 孔验证。清理前复核选择身份，保留外来对象。四截面放样在每次释放后立即比对原始拓扑，区分目标错误和身份不明。
