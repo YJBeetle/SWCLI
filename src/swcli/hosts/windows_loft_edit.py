@@ -11,6 +11,7 @@ from .windows_feature_selections import _null_dispatch
 from .windows_loft_scope import (
     _body_order, _matches, _read_scope, _sources, _tree_bodies, objects, require, same,
 )
+from .windows_loft_selection import before_access, finish_commit, sample
 from .windows_loft_sections import _native_guide, _intersect
 from .windows_multibody_references import compare_census, observe_census
 from .windows_parametric import _numbers, state
@@ -192,6 +193,7 @@ def _access(app, doc, cut, plan, expected, originals, registry, stamp, guard, re
     data = read(cut, "GetDefinition")
     require(data is not None, "loft definition unavailable")
     guard(stamp)
+    isolated = before_access(app, doc, proof) if commit else False
     result.update(attempted=True, may_have_changed=True)
     proof["released"] = False
     acquired = issued = False
@@ -211,13 +213,25 @@ def _access(app, doc, cut, plan, expected, originals, registry, stamp, guard, re
         body = _observe(app, doc, data, originals, proof["target_body_index"], expected, registry, row)
         locked()
         if commit:
+            sample(doc, proof, "after-access")
             _stage(app, doc, data, plan, registry, body, locked, proof)
+            sample(doc, proof, "after-setter")
             locked()
             issued = proof["commit_attempted"] = True
             proof["committed"] = call("ModifyDefinition",
                                       lambda: cut.ModifyDefinition(data, doc, _null_dispatch())) is True
             require(proof["committed"], "uncertain ModifyDefinition result; do not retry")
             result["completed"].append("ModifyDefinition")
+            committed_stamp = state(doc)[1]
+            require(type(committed_stamp) is int and committed_stamp >= during, "invalid loft commit stamp")
+            try:
+                finish_commit(app, doc, cut, plan["feature_name"],
+                              guard, committed_stamp, proof, isolated)
+                guard(committed_stamp)
+            except Exception as exc:
+                result["cleanup_errors"].append("post-commit selection: " + str(exc))
+                raise
+            return committed_stamp
     finally:
         # ModifyDefinition consumes access. Once issued, even a failed COM call
         # does not prove we still own a rollback that could safely be released.
@@ -273,14 +287,15 @@ def execute(app, doc, prior, plan, guard, inspect, result):
             source, = [f for f in frame["features"] if f["name"] == name]
             require(source["index"] < entry["index"], "replacement must precede the loft")
     require(state(doc) == (config, stamp, dirty), "state changed during preflight")
-    _access(app, doc, cut, plan, expected, originals, registry, stamp, bound, result, commit=write, phase="before")
+    current = _access(app, doc, cut, plan, expected, originals, registry, stamp, bound, result,
+                      commit=write, phase="before")
     if write:
-        current = state(doc)[1]
         bound(current)
         require(call("ForceRebuild3", lambda: doc.ForceRebuild3(False)) is True, "loft rebuild failed")
         result["completed"].append("ForceRebuild3")
         rebuilt = state(doc)
         require(rebuilt[2] and rebuilt[1] > proof["before"]["stamp_during"], "no verified dirty rebuild")
+        sample(doc, proof, "after-rebuild")
         bound(rebuilt[1])
         _access(app, doc, cut, plan, desired, originals, registry, rebuilt[1], bound, result,
                 commit=False, phase="after")

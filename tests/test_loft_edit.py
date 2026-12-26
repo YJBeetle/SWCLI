@@ -271,3 +271,93 @@ class LoftEditTests(MultibodyFixture):
         self.assertEqual(target_index([body(30,2),body(0,5)]), 1)
         with self.assertRaises(ValueError):
             target_index([body(30,2),body(30,2)])
+
+    def _commit_selection(self, selected, *, owned=True, visible=False, documents=1, active=False,
+                          change=False, returned=1, kind=22, mark=0):
+        from swcli.hosts.windows_open_modes import open_modes_host_scope
+        self.app.Visible = visible
+        self.app.GetDocumentCount = lambda: documents
+        current = []
+        observed = []
+
+        def get(index, mark):
+            observed.append(index)
+            if change and len(observed) > len(current):
+                return self.other
+            return current[index-1]
+
+        self.doc.SelectionManager = Obj(GetSelectedObjectCount2=lambda mark: len(current),
+                                        GetSelectedObjectType3=lambda idx, scope: kind,
+                                        GetSelectedObjectMark=lambda idx: mark, GetSelectedObject6=get)
+
+        def commit(*args):
+            self.commit(*args)
+            self.stamp += 2
+            current.extend(selected)
+            if active:
+                self.doc.SketchManager.ActiveSketch = self.other
+            return True
+
+        self.cut.ModifyDefinition.side_effect = commit
+
+        def deselect(manager):
+            self.assertIs(manager, self.doc.SelectionManager)
+            if returned:
+                current.pop(0)
+            return returned
+
+        with open_modes_host_scope(owned), patch("swcli.hosts.windows_loft_selection._deselect_first",
+                                                 side_effect=deselect) as remove:
+            result = self.run_edit()
+        self.cut.ModifyDefinition.assert_called_once()
+        return result, remove, current
+
+    def test_commit_owned_residue_rechecked_and_removed(self):
+        self.plan.update(intent="replace-profiles", replacement=["P3", "P5"])
+        result, remove, remaining = self._commit_selection([self.cut])
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(remaining)
+        self.assertEqual(remove.call_count, 1)
+        row = result["loft_edit"]["selection_history"][3]
+        self.assertTrue(row["matches_cut"])
+        self.assertEqual(row["deselected"], 1)
+        self.doc.ForceRebuild3.assert_called_once()
+        bad = deepcopy(result)
+        bad["loft_edit"]["selection_history"][3].pop("deselected")
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, bad)
+
+    def test_shared_visible_multiple_or_unknown_selection_untouched(self):
+        for options in (dict(owned=False), dict(visible=True), dict(documents=2), dict(active=True),
+                        dict(change=True), dict(foreign=True), dict(duplicate=True), dict(kind=9), dict(mark=1)):
+            with self.subTest(options=options):
+                selected = [self.cut]
+                if options.pop("foreign", False):
+                    selected[0] = self.other
+                if options.pop("duplicate", False):
+                    selected.append(self.cut)
+                result, remove, remaining = self._commit_selection(selected, **options)
+                self.assertFalse(result["ok"])
+                self.assertTrue(result["loft_edit"]["committed"])
+                self.assertTrue(result["cleanup_errors"])
+                self.assertEqual(result["completed"], ["AccessSelections", "ModifyDefinition"])
+                self.assertEqual(remaining, selected)
+                remove.assert_not_called()
+                self.doc.ForceRebuild3.assert_not_called()
+                self.doCleanups()
+                self.setUp()
+
+    def test_failed_deselection_is_not_retried(self):
+        result, remove, remaining = self._commit_selection([self.cut], returned=0)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["cleanup_errors"])
+        self.assertEqual(remaining, [self.cut])
+        remove.assert_called_once()
+        self.doc.ForceRebuild3.assert_not_called()
+
+    def test_preexisting_selection_still_prevents_access(self):
+        self.doc.SelectionManager.GetSelectedObjectCount2 = lambda mark: 1
+        result = self.run_edit()
+        self.assertFalse(result["attempted"])
+        self.data.AccessSelections.assert_not_called()
+        self.cut.ModifyDefinition.assert_not_called()

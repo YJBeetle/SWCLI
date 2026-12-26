@@ -71,9 +71,13 @@ def evidence_schema(obj, boolean, integer, number):
     point = {"type": "array", "minItems": 3, "maxItems": 3, "items": number}
     hits = {"type": "array", "minItems": 1, "maxItems": 8, "items": {
         "type": "array", "minItems": 2, "maxItems": 8, "items": point}}
+    history = {"type": "array", "maxItems": 6, "items": obj(dict(
+        phase={"type": "string"}, active_sketch=boolean, count=integer,
+        kind=integer, mark=integer, matches_cut=boolean, deselected=integer),
+        ("phase", "active_sketch", "count"))}
     required = dict(plan_sha256={"type": "string", "pattern": "^[a-f0-9]{64}$"},
                     intent=MODE, setter_attempted=boolean, commit_attempted=boolean, committed=boolean)
-    return obj(dict(required, before=observation, after=observation, target_body_index=integer,
+    return obj(dict(required, selection_history=history, before=observation, after=observation, target_body_index=integer,
                     solid_count=integer, released=boolean, stamp_after=integer, cut_face_count=integer,
                     intersections_before_mm=hits, intersections_after_mm=hits,
                     target_volume_before_mm3=number, target_volume_after_mm3=number,
@@ -90,6 +94,21 @@ def check_result(result):
     if not result["ok"]:
         return
     write = evidence["intent"] != "check"
+    if write:
+        history = evidence["selection_history"]
+        phases = ["before-access", "after-access", "after-setter", "after-commit", "after-rebuild"]
+        if len(history) == 6:
+            phases.insert(-1, "after-deselect")
+        if ([row["phase"] for row in history] != phases or any(
+                type(row["count"]) is not int or row["count"] < 0 for row in history)
+                or any(row["count"] or row["active_sketch"] for row in [history[0], *history[4:]])):
+            raise ValueError("invalid loft selection history")
+        post = history[3]
+        if (post["active_sketch"] or post["count"] != int(len(history) == 6)
+                or post["count"] and (post["kind"] != 22 or post["mark"] != 0
+                                      or not post["matches_cut"] or post["deselected"] not in (-1, 1))
+                or not post["count"] and "deselected" in post):
+            raise ValueError("incomplete post-commit selection evidence")
     first, last = evidence["before"], evidence["after"]
     expected = ["AccessSelections"]
     if write:

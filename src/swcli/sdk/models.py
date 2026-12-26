@@ -2787,6 +2787,19 @@ class DocumentEditLoftParameters(_DocumentEditLoftParametersRequired, total=Fals
     replacement: List[str]
 
 
+class _DocumentEditLoftResultLoftEditSelectionHistoryItemRequired(TypedDict):
+    phase: str
+    active_sketch: bool
+    count: int
+
+
+class DocumentEditLoftResultLoftEditSelectionHistoryItem(_DocumentEditLoftResultLoftEditSelectionHistoryItemRequired, total=False):
+    kind: int
+    mark: int
+    matches_cut: bool
+    deselected: int
+
+
 class DocumentEditLoftResultLoftEditBeforePassive(TypedDict):
     explicit: bool
     auto_select: bool
@@ -2813,6 +2826,7 @@ class _DocumentEditLoftResultLoftEditRequired(TypedDict):
 
 
 class DocumentEditLoftResultLoftEdit(_DocumentEditLoftResultLoftEditRequired, total=False):
+    selection_history: List[DocumentEditLoftResultLoftEditSelectionHistoryItem]
     before: DocumentEditLoftResultLoftEditBefore
     after: DocumentEditLoftResultLoftEditBefore
     target_body_index: int

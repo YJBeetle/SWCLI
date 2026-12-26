@@ -42,3 +42,9 @@ CLI 使用 `swcli document edit-loft --document "$doc" --lease "$lease" --if-upd
 3. 将对应的 `edited.SLDPRT`、`edited.json` 复制到新目录，另开宿主运行 `run("read", endpoint, base, record)`。SDK 只读重开，取得新快照，重新核对定义、范围、体积与文件摘要。任何阶段首错停止，记录退出和清场情况。
 
 接口参考 [Profiles](https://help.solidworks.com/2019/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ILoftFeatureData~Profiles.html)、[GuideCurves](https://help.solidworks.com/2019/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ILoftFeatureData~GuideCurves.html) 和 [FeatureScopeBodies](https://help.solidworks.com/2024/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ILoftFeatureData~FeatureScopeBodies.html)。
+
+## 原位替换后出现选择或活动草图
+
+首轮矩形截面替换在 SDK 返回失败。原始回执显示进入选择访问前更新戳为 207，访问期间为 208，作用实体计数由被动 −1 读到 1。ModifyDefinition 已返回真，文档的修改标志为真，戳为 211。下一次空闲检查在强制重建之前拒绝，未保存。原件没有记录活动草图与选择数量的独立读值，也没有逐次 COM 轨迹。仅凭这份回执无法断定哪个对象被选中。进程强制退出 1，保留首错。
+
+后续候选在写入路径通过 `loft_edit.selection_history` 记录选择访问前、访问后、属性设置后、提交后及重建后的选择数量和活动草图状态。初始必须为空。只在守护进程自有、隐藏且只有这一个文档的实例里处理一种提交残留。它必须是唯一未标记的实体特征（类型 22、标记 0），按全部选择和未标记选择分别读取时都与刚提交的切除特征双向同一。复核文档、路径、租约、更新戳、配置、活动草图、宿主和特征身份后，再读一遍选择，才调用一次 [ISelectionMgr.DeSelect2](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISelectionMgr~DeSelect2.html) 取消该项。保留原生返回值并验证空闲。共享或可见实例、其他对象、非零标记、多选及身份未知均不清理。不会自动退出草图、清空整个选择集或重复提交。该分支尚待新副本实测。
