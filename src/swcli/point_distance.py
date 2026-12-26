@@ -4,6 +4,9 @@ import re
 
 from .sketch_constraints import FORCE_FIELDS, TOL, check_force, point, require
 
+# Absolute millimetres, no relative tolerance. The solver's intended motion
+# uses TOL; nominally fixed geometry is held to this tighter bound.
+FIXED_TOL = 1e-9
 OP = "dimension.set"
 OPERATIONS = (OP,)
 LENGTH = {"type": "number", "minimum": .01, "maximum": 10000}
@@ -19,6 +22,7 @@ FIELDS = {
     "radii_mm": {"type": "array", "minItems": 2, "maxItems": 2,
                  "items": {"type": "number", "exclusiveMinimum": 0}},
 }
+FIELDS["after_radii_mm"] = FIELDS["radii_mm"]
 ALWAYS = ("dimension_id", "from_distance_mm", "before_update_stamp", "attempted", "may_have_changed")
 
 
@@ -33,17 +37,26 @@ def validate_request(p, document_id, stamp, lease):
             and abs(old-new) > 2*TOL, "point distance must change by more than 0.000002 mm")
 
 
+def verify_radii(before, after):
+    for index, (old, new) in enumerate(zip(before, after)):
+        require(abs(old-new) <= FIXED_TOL,
+                f"target hole radius changed: index={index} before_mm={old!r} after_mm={new!r} "
+                f"delta_mm={new-old!r} tolerance_mm={FIXED_TOL}")
+
+
 def verify_motion(before, after, axis, old, new):
     j = 1-axis
     start, end = (pair[1][axis]-pair[0][axis] for pair in (before, after))
     require(abs(abs(start)-old) <= TOL and abs(abs(end)-new) <= TOL and start*end > 0,
-            "wrong initial/final spacing or reversed centers")
+            f"wrong initial/final spacing or reversed centers: axis={axis} signed_mm={start!r}->{end!r} "
+            f"expected_mm={old!r}->{new!r} tolerance_mm={TOL}")
     # The solver may split travel between centers, but never translate both
     # together or move either beyond the conservative clearance envelope.
     for i, (a, b) in enumerate(zip(before, after)):
         extent = math.copysign(1., start)*(new-old)*(1 if i else -1)
         require(abs(a[j]-b[j]) <= TOL and min(0., extent)-TOL <= b[axis]-a[axis] <= max(0., extent)+TOL,
-                "off-axis or excessive center movement")
+                f"off-axis or excessive center movement: axis={axis} index={i} before_mm={a!r} "
+                f"after_mm={b!r} signed_extent_mm={extent!r} tolerance_mm={TOL}")
 
 
 def plan(rows, keys, axis, change):
@@ -62,8 +75,18 @@ def plan(rows, keys, axis, change):
     xs, ys = zip(*(p for line in lines for p in line))
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
     corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-    require({frozenset(line) for line in lines} ==
-            {frozenset(edge) for edge in zip(corners, corners[1:]+corners[:1])}, "axis-aligned rectangle required")
+    # Match each observed endpoint to exactly one extremal corner. A small
+    # floating error must never turn ambiguous or repeated sides into a loop.
+    sides = set()
+    for line in lines:
+        indices = []
+        for end in line:
+            hits = [i for i, corner in enumerate(corners) if math.dist(end, corner) <= FIXED_TOL]
+            require(len(hits) == 1, f"axis-aligned rectangle required: endpoint_mm={end!r} "
+                    f"corners_mm={corners!r} matches={hits} tolerance_mm={FIXED_TOL}")
+            indices.append(hits[0])
+        sides.add(tuple(sorted(indices)))
+    require(sides == {(0, 1), (1, 2), (2, 3), (0, 3)}, "axis-aligned rectangle required")
     before = [circles[k][0] for k in keys]
     offset = before[1][axis] - before[0][axis]
     travel = math.copysign(1., offset)*change
@@ -118,6 +141,7 @@ def validate_result(r):
             and r["rebuilt"] and r["native_status"] == r["needs_rebuild"] == 0 and proof["attempted"]
             and .01 <= new <= 10000 and abs(new-old) > 2*TOL and abs(proof["actual_mm"]-new) <= TOL,
             "inconsistent distance edit")
+    verify_radii(proof["radii_mm"], proof["after_radii_mm"])
     verify_motion(proof["before_mm"], proof["after_mm"], "xy".index(proof["axis"]), old, new)
 
 

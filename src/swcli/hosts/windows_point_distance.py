@@ -1,7 +1,8 @@
 """Re-identify a registered sole distance, write it once, verify the entire free sketch."""
+import math
 from types import SimpleNamespace
 
-from ..point_distance import OP, TOL, plan, require, verify_motion
+from ..point_distance import FIXED_TOL, OP, TOL, plan, point, require, verify_motion, verify_radii
 from .native_trace import native_call
 from .windows import _com_value as read, _dispatch
 from .windows_circle_positions import _length
@@ -32,7 +33,8 @@ def _driver(owner, doc, config, relation, axis, expected, original=None):
                                "center_x" if axis == 0 else "center_y", config, False)
     first = read(owner.feature, "GetFirstDisplayDimension")
     require(first is not None and owner.feature.GetNextDisplayDimension(first) is None
-            and abs(facts["value"]-expected) <= TOL, "unexpected driver count or distance")
+            and abs(facts["value"]-expected) <= TOL, f"unexpected driver count or distance: "
+            f"expected_mm={expected!r} actual_mm={facts['value']!r} tolerance_mm={TOL}")
     targets = [first.GetDimension2(0)]
     if original is not None:
         targets.append(original)
@@ -67,11 +69,18 @@ def _check(app, doc, binding, guard, stamp):
         require(_integer(doc, "GetUpdateStamp") == stamp, "stale point distance")
 
 
-def _observe(app, doc, binding, scope, expected):
+def _observe(app, doc, binding, scope, expected, *, proof=None):
     owner = Profile(app, doc, binding.feature, scope, False)
     require(_both(app, owner.sketch, binding.sketch) and set(owner.rows) == set(binding.refs),
             "registered sketch or segment census changed")
     _live(app, read(doc, "Extension"), owner.sketch, owner.rows, binding.refs)
+    if proof is not None:
+        # Collect the complete pair before testing the new distance, clearance
+        # or fixed geometry. Failed observations must not masquerade as a pass.
+        targets = [owner.rows[k]["geometry"] for _, (k, _) in binding.roles]
+        require(all(g.get("complete_circle") is True for g in targets), "changed circle type")
+        proof.update(after_mm=[list(point(g["center_mm"])) for g in targets],
+                     after_radii_mm=[g["radius_mm"] for g in targets])
     key, _, _ = _resolve([owner], binding.roles, dict(relation=binding.relation, distance_mm=expected))
     graph, handles = _graph([owner], doc, binding.config, False)
     keys = preflight(owner, binding.roles, graph, "verify", False, binding.axis)
@@ -81,17 +90,40 @@ def _observe(app, doc, binding, scope, expected):
 
 
 def verify_others(previous, current, keys):
-    require(previous.frame == current.frame and previous.membership == current.membership
-            and previous.rows.keys() == current.rows.keys(), "topology or sketch frame changed")
+    # Coordinate frame and element membership are identity checks. Never use
+    # proximity to match, reorder or replace an entity.
+    require(previous.frame == current.frame, f"sketch frame changed: {previous.frame!r} -> {current.frame!r}")
+    require(previous.membership == current.membership and previous.rows.keys() == current.rows.keys(),
+            "sketch topology changed")
     for k, old in previous.rows.items():
         new = current.rows[k]
-        require(old["construction"] is new["construction"], "construction changed")
-        if k in keys:
-            require(old["geometry"]["radius_mm"] == new["geometry"]["radius_mm"],
-                    "target hole radius changed")
+        a, b = old["geometry"], new["geometry"]
+        require(old["construction"] is new["construction"] is False and a.keys() == b.keys()
+                and a["kind"] == b["kind"], f"construction or geometry type changed: segment={k}")
+        if a["kind"] == "line":
+            require(k not in keys, "target is no longer a circle")
+            coords = ("start_mm", "end_mm")
+            if "length_mm" in old or "length_mm" in new:
+                delta = abs(old["length_mm"]-new["length_mm"])
+                require(delta <= FIXED_TOL, f"non-target length changed: segment={k} "
+                        f"before_mm={old['length_mm']!r} after_mm={new['length_mm']!r} "
+                        f"delta_mm={delta!r} tolerance_mm={FIXED_TOL}")
         else:
-            require(old["geometry"] == new["geometry"] and old.get("length_mm") == new.get("length_mm"),
-                    "non-target segment changed")
+            require(a["kind"] == "arc" and a["complete_circle"] is b["complete_circle"] is True,
+                    f"circle type changed: segment={k}")
+            if k in keys:
+                continue
+            delta = abs(a["radius_mm"]-b["radius_mm"])
+            require(delta <= FIXED_TOL, f"non-target radius changed: segment={k} "
+                    f"before_mm={a['radius_mm']!r} after_mm={b['radius_mm']!r} "
+                    f"delta_mm={delta!r} tolerance_mm={FIXED_TOL}")
+            coords = ("center_mm",)
+        for label in coords:
+            start, end = (tuple(g[label][axis] for axis in "xyz") for g in (a, b))
+            delta = math.dist(start, end)
+            require(delta <= FIXED_TOL, f"non-target {label} changed: segment={k} "
+                    f"before_mm={start!r} after_mm={end!r} delta_mm={delta!r} tolerance_mm={FIXED_TOL}")
+    verify_radii(*([owner.rows[k]["geometry"]["radius_mm"] for k in keys] for owner in (previous, current)))
 
 
 def edit(app, doc, binding, scope, new, guard, result):
@@ -122,10 +154,12 @@ def edit(app, doc, binding, scope, new, guard, result):
         result["needs_rebuild"] = _integer(read(doc, "Extension"), "NeedsRebuild2")
         require(result["needs_rebuild"] == 0, "rebuild still required")
         _health(doc, tree_end=True)
-        final, final_keys, _, (current_name, actual) = _observe(app, doc, binding, (*scope[:-1], stamp), new)
+        final, final_keys, _, (current_name, actual) = _observe(
+            app, doc, binding, (*scope[:-1], stamp), new, proof=proof)
         require(name == current_name and final_keys == keys, "driver or center identity changed")
+        after, after_radii = plan(final.rows, keys, axis, 0.)
+        proof.update(after_mm=after, after_radii_mm=after_radii, actual_mm=actual)
         verify_others(owner, final, keys)
-        after, _ = plan(final.rows, keys, axis, 0.)
         verify_motion(before, after, axis, old, new)
         _check(app, doc, binding, guard, stamp)
         return stamp, after, actual
@@ -142,6 +176,9 @@ def edit(app, doc, binding, scope, new, guard, result):
             force_verified_edit(app, doc, stamp=stamp, operation=OP, result=evidence,
                                 check=check_force_target)
         finally:
+            if evidence.get("force_rebuild_attempted"):
+                for field in ("after_mm", "after_radii_mm", "actual_mm"):
+                    proof.pop(field, None)
             for key in ("ordinary_update_stamp", "force_rebuild_attempted", "force_rebuilt"):
                 if key in evidence:
                     proof[key] = evidence[key]
