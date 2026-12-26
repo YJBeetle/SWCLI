@@ -118,10 +118,27 @@ class StlPublicCIWiringTests(unittest.TestCase):
 @unittest.skipUnless(importlib.util.find_spec("mcp") is not None, "optional official MCP SDK")
 class StlActualMCPTransportTests(unittest.IsolatedAsyncioTestCase):
     async def test_exact_stl_options_cross_real_stdio_without_native_lifecycle_side_effects(self):
-        from test_mcp import MCPStdioIntegrationTests
+        import json
+        import socketserver
+        import threading
+        from swcli import PROTOCOL_VERSION
         from swcli.stl_calibrated_profiles import PROFILES
-        fixture = MCPStdioIntegrationTests()
-        daemon, captured = fixture.fake_daemon()
+        captured = []
+
+        class ExportHandler(socketserver.StreamRequestHandler):
+            def handle(self):
+                request = json.loads(self.rfile.readline())
+                captured.append(request)
+                output = request["parameters"]["output"]
+                artifact = dict(kind="cad-export", format="STL", path=output, size_bytes=134)
+                value = dict(ok=True, action="document.export", output=output, artifact=artifact,
+                             api_saved=True, save_errors=0, save_warnings=0)
+                envelope = dict(api_version=PROTOCOL_VERSION, request_id=request["request_id"],
+                                success=True, duration_ms=0, result=value)
+                self.wfile.write(json.dumps(envelope).encode() + b"\n")
+
+        daemon = socketserver.ThreadingTCPServer(("127.0.0.1", 0), ExportHandler)
+        threading.Thread(target=daemon.serve_forever, daemon=True).start()
         self.addCleanup(daemon.server_close)
         self.addCleanup(daemon.shutdown)
         spec = importlib.util.spec_from_file_location("stl_public_transport", ROOT / "scripts/ci/verify-stl-options.py")
@@ -131,7 +148,9 @@ class StlActualMCPTransportTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as folder:
             result, transport = await module.mcp_stdio_export("127.0.0.1:"+str(daemon.server_address[1]),
                 context, PROFILES["fine"], Path(folder)/"curved.stl", Path(folder)/"mcp.stderr.log")
-        self.assertTrue(result["success"])
+        self.assertTrue(result["success"], result)
+        self.assertEqual(result["result"]["action"], "document.export")
+        self.assertEqual(result["result"]["artifact"]["format"], "STL")
         self.assertEqual(transport["transport"], "official-sdk-stdio")
         self.assertFalse(transport["is_error"])
         self.assertEqual(len(captured), 1)
