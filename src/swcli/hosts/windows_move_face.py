@@ -125,7 +125,35 @@ def direction(data):
     return item
 
 
-def definition(app, doc, data, p, raw, amount):
+def _accessors(app, data, key):
+    """Use the owning SW installation's interface, never a cached Python attribute."""
+    import pythoncom
+    from .windows_assembly_target_observation import OfficialInterfaces
+    info = OfficialInterfaces(app).info("IMoveFaceFeatureData")
+    dispatch = data._oleobj_.QueryInterface(info.GetTypeAttr().iid, pythoncom.IID_IDispatch)
+    member = _integer(dispatch.GetIDsOfNames(key), key)
+    require(member >= 0 and info.GetDocumentation(member)[0] == key,
+            "unexpected Move Face property dispatch")
+
+    def get():
+        return dispatch.InvokeTypes(member, 0, pythoncom.DISPATCH_PROPERTYGET, (pythoncom.VT_R8, 0), ())
+
+    def put(value):
+        return dispatch.InvokeTypes(member, 0, pythoncom.DISPATCH_PROPERTYPUT, (pythoncom.VT_VOID, 0),
+                                    ((pythoncom.VT_R8, 1),), value)
+    return get, put
+
+
+def _amount(mode, value, expected, stage):
+    unit = "rad" if mode == "rotate" else "m"
+    actual = repr(value) if type(value) in (int, float) else type(value).__name__
+    target = math.radians(expected) if mode == "rotate" else expected / 1000
+    require(type(value) in (float, int) and math.isfinite(value)
+            and abs((math.degrees(value) if mode == "rotate" else value*1000)-expected) < 1e-7,
+            f"Move Face amount differs at {stage}: expected_{unit}={target}, actual_{unit}={actual}")
+
+
+def definition(app, doc, data, p, raw, amount, stage="definition"):
     mode = p["move_type"]
     require(_integer(read(data, "MoveType"), "move type") == contract.MODES.index(mode)
             and read(data, "ReverseDirection") is p["reverse"]
@@ -133,9 +161,7 @@ def definition(app, doc, data, p, raw, amount):
     if mode == "translate":
         require(_integer(read(data, "EndCondition"), "end condition") == 0, "blind translation required")
     value = read(data, "Angle" if mode == "rotate" else "Distance")
-    require(type(value) in (float, int) and math.isfinite(value)
-            and abs((math.degrees(value) if mode == "rotate" else value*1000)-amount) < 1e-7,
-            "Move Face amount differs")
+    _amount(mode, value, amount, stage)
     ext = read(doc, "Extension")
     faces = read(data, "Faces")
     face = resolve_verified_reference(ext, raw["face"])
@@ -187,6 +213,7 @@ def apply(app, doc, result, bindings, check):
     before = supports(app, doc) if op != contract.CREATE else None
     before_volume = volume(doc)
     old_delta = None
+    stage = "created" if op == contract.CREATE else "verify"
     if op == contract.CREATE:
         check_controls(app, doc, list(_list_features(app, doc))[-1], True)
         raw = {key: binding.reference for key, binding in bindings.items()}
@@ -209,12 +236,22 @@ def apply(app, doc, result, bindings, check):
             live = dict(initial, update_stamp=initial["update_stamp"]+1)
             with access(feature, doc, result, writing=True) as data:
                 guard(live)
-                stock = definition(app, doc, data, p, raw, p["expected_amount"])
+                stock = definition(app, doc, data, p, raw, p["expected_amount"], "before-edit")
                 old_delta = difference(before, stock, mode, p["expected_amount"])
                 guard(live)
                 key, value = ("Angle", math.radians(amount)) if mode == "rotate" else ("Distance", amount/1000)
+                get, put = call(key+".QI", lambda: _accessors(app, data, key))
+                previous = call(key+".before-set", get)
+                _amount(mode, previous, p["expected_amount"], "typed preflight")
+                guard(live)
                 m["setter_attempted"] = True
-                call(key+".set", lambda: setattr(data, key, value))
+                require(call(key+".set", lambda: put(value)) is None, "unexpected Move Face PUT result")
+                staged = call(key+".after-set", get)
+                # The detached definition may still report its source value. Never
+                # use that provisional value as the final definition or geometric proof.
+                require(type(staged) is float and staged in (previous, value),
+                        f"unexpected staged {key} value: {staged!r}")
+                stage = f"fresh after rebuild ({key} before={previous}, staged={staged})"
                 guard(live)
                 m["commit_attempted"] = True
                 m["committed"] = call("ModifyDefinition", lambda: feature.ModifyDefinition(
@@ -238,7 +275,7 @@ def apply(app, doc, result, bindings, check):
     with access(feature, doc, result) as data:
         live = dict(rebuilt, update_stamp=rebuilt["update_stamp"]+1)
         guard(live)
-        measured = definition(app, doc, data, p, raw, amount)
+        measured = definition(app, doc, data, p, raw, amount, stage)
         guard(live)
     final = dict(rebuilt, update_stamp=rebuilt["update_stamp"]+2)
     guard(final)

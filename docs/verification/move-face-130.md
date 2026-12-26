@@ -1,6 +1,6 @@
 # 单平面移动与原位改量
 
-当前为开发候选。只做了离线契约、宿主模拟及验收脚本测试，Windows 33.5.0 的创建、修改、保存和独立重开均待验证。三个入口共用操作契约，CLI 子命令为下表操作名去掉 `feature.` 前缀后接在 `swcli feature` 后面，SDK 把连字符换成下划线，MCP 使用 `execute`。
+当前为开发候选。Windows 33.5.0 的 SDK 已实测一次偏移创建，改量后核验失败。显式属性写入修正、保存和独立重开均待原生验证。三个入口共用操作契约，CLI 子命令为下表操作名去掉 `feature.` 前缀后接在 `swcli feature` 后面，SDK 把连字符换成下划线，MCP 使用 `execute`。
 
 | 操作 | 输入及效果 |
 | --- | --- |
@@ -36,3 +36,9 @@ swcli feature set-move-face --document "$DOC" --if-update-stamp "$NEXT_STAMP" --
 - 分组执行 `writeoffset` → `readoffset`，`writetranslate` → `readtranslate`，`writerotate` → `readrotate`。读回根中放入 `move-<模式>.SLDPRT` 与 `move-<模式>.json`。也支持 `write` 和 `read` 各跑三个模式。
 - 每个模式分别新建 40 × 30 × 10 mm 长方体，移动 +Z 面，偏移或平移 1 → 2 mm，旋转 3 → 5°。体积变化分别核对底面积乘位移或三角楔体积。编辑后显式另存并关闭，独立只读重开验证原始引用、定义、几何和文件摘要。
 - 失败时不要继续对失败样件写入。整组能否通过需另核原始业务记录、自然退出和清理结果。
+
+## 首次偏移试验
+
+公开 SDK 单件从更新戳 144 创建偏移 1 mm，重建、身份、6 面及几何检查通过，体积约 13200 mm³，更新戳 148。原位改到 2 mm 的 setter 和提交均已调用，提交与重建均返回成功。重新访问定义时幅值不符，已释放选择访问，最终戳 155、modified=true。旧错误没有包含实际读数，无法据此认定距离保持在 1 mm。没有保存或重开，停止时存在打开的文档，监督强制退出，原轮失败。
+
+针对该路径，使用宿主安装的类型库查询 IMoveFaceFeatureData 并精确分派 VT_R8 属性写入。偏移及盲平移用 [Distance](https://help.solidworks.com/2024/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IMoveFaceFeatureData~Distance.html)，旋转用 Angle。写入一次后，暂存定义只允许精确读到原值或目标值。重建后的新定义必须读到目标值，同时仍要求原面、方向、完整支撑平面与实际几何都通过。首次失败原因尚未由原生对照证实。

@@ -209,7 +209,7 @@ class MoveFace(unittest.TestCase):
 
     def test_edit_flow(self):
         from contextlib import ExitStack
-        for fail in ("none", "lease", "commit"):
+        for fail in ("none", "lease", "commit", "deferred", "ignored", "wrong-staged"):
             with self.subTest(fail=fail), ExitStack() as stack:
                 state = dict(update_stamp=11, modified=False, configuration="默认", editing=False)
                 app = SimpleNamespace(IsSame=lambda a, b: int(a is b))
@@ -226,6 +226,8 @@ class MoveFace(unittest.TestCase):
                 def commit(*args):
                     if fail == "commit":
                         raise RuntimeError("RPC refused")
+                    if fail == "deferred":
+                        data.Distance = .002
                     state["modified"] = True
                     return advance()
                 feat = SimpleNamespace(GetDefinition=data, ModifyDefinition=Mock(side_effect=commit),
@@ -242,27 +244,38 @@ class MoveFace(unittest.TestCase):
                                     side_effect=lambda ext, ref: feat if ref == b"feat" else data.Faces[0]))
                 stack.enter_context(patch.object(host, "supports", side_effect=[
                     [support, ((0.,0.,1.),11.)], [support, ((0.,0.,1.),12.)]]))
+                def put(value):
+                    if fail not in ("deferred", "ignored"):
+                        data.Distance = .004 if fail == "wrong-staged" else value
+                setter = Mock(side_effect=put)
+                stack.enter_context(patch.object(host, "_accessors", return_value=(lambda: data.Distance, setter)))
                 def guard(stamp):
                     self.assertEqual(stamp, state["update_stamp"])
                     if fail == "lease" and data.Distance == .002:
                         raise RuntimeError("lease changed")
                 row = dict(ok=False, action=c.EDIT, inputs=params(c.EDIT), initial_update_stamp=11, cleanup_errors=[],
                            mutation=dict.fromkeys(c.MUTATION, False))
-                if fail == "none":
+                if fail in ("none", "deferred"):
                     host.apply(app, doc, row, {}, guard)
                     self.assertTrue(row["ok"])
                     self.assertAlmostEqual(data.Distance, .002)
                     self.assertEqual(row["measured_amount"], 2.)
                     self.assertEqual(row["final_update_stamp"], 15)
                     self.assertEqual(data.AccessSelections.call_count, 2)
+                elif fail == "ignored":
+                    with self.assertRaisesRegex(RuntimeError, "fresh after rebuild .*staged=0.001.*actual_m=0.001"):
+                        host.apply(app, doc, row, {}, guard)
+                    self.assertTrue(row["mutation"]["committed"] and row["rebuilt"])
+                    self.assertFalse(row["ok"])
                 else:
-                    with self.assertRaisesRegex(RuntimeError, "lease changed|RPC refused"):
+                    with self.assertRaisesRegex(RuntimeError, "lease changed|RPC refused|unexpected staged"):
                         host.apply(app, doc, row, {}, guard)
                     self.assertFalse(row["ok"])
                     self.assertEqual(data.AccessSelections.call_count, 1)
                 self.assertEqual(data.ReleaseSelectionAccess.call_count, int(fail != "commit"))
-                self.assertEqual(feat.ModifyDefinition.call_count, int(fail != "lease"))
-                self.assertEqual(doc.EditRebuild3.call_count, int(fail == "none"))
+                setter.assert_called_once_with(.002)
+                self.assertEqual(feat.ModifyDefinition.call_count, int(fail not in ("lease", "wrong-staged")))
+                self.assertEqual(doc.EditRebuild3.call_count, int(fail in ("none", "deferred", "ignored")))
 
     def test_runner_independent_read_and_hash(self):
         from pathlib import Path
@@ -303,3 +316,31 @@ class MoveFace(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "unverified input"):
                     gate.run("readoffset", "unused", base, lambda **r: None)
                 self.assertEqual([k for k, _ in actions], ["runtime","list"])
+
+    def test_official_dispatch_reads_and_puts_r8_once(self):
+        import sys
+        pythoncom = SimpleNamespace(IID_IDispatch="IDispatch", DISPATCH_PROPERTYGET=2,
+                                    DISPATCH_PROPERTYPUT=4, VT_R8=5, VT_VOID=24)
+        with patch.dict(sys.modules, pythoncom=pythoncom), \
+                patch("swcli.hosts.windows_assembly_target_observation.OfficialInterfaces") as official:
+            for key in ("Distance", "Angle"):
+                info = official.return_value.info.return_value
+                info.GetTypeAttr.return_value.iid = "move-interface"
+                info.GetDocumentation.return_value = (key,)
+                app, data = object(), Mock()
+                raw = data._oleobj_.QueryInterface.return_value
+                raw.GetIDsOfNames.return_value = 79
+                raw.InvokeTypes.side_effect = [.001, None]
+                get, put = host._accessors(app, data, key)
+                self.assertEqual(get(), .001)
+                self.assertIsNone(put(.002))
+                official.assert_called_with(app)
+                official.return_value.info.assert_called_with("IMoveFaceFeatureData")
+                data._oleobj_.QueryInterface.assert_called_once_with("move-interface", "IDispatch")
+                raw.GetIDsOfNames.assert_called_once_with(key)
+                self.assertEqual([c.args for c in raw.InvokeTypes.call_args_list],
+                                 [(79, 0, 2, (5, 0), ()), (79, 0, 4, (24, 0), ((5, 1),), .002)])
+                info.GetDocumentation.return_value = ("OffsetDistance",)
+                with self.assertRaisesRegex(RuntimeError, "unexpected Move Face property"):
+                    host._accessors(app, data, key)
+                self.assertEqual(raw.InvokeTypes.call_count, 2)
