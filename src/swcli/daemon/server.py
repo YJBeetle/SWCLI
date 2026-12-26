@@ -869,7 +869,8 @@ def _worker_main(
                         session_id=str(request.get("session_id") or DEFAULT_SESSION_ID))
                 if request["operation"] == "sketch.edit-segment" and isinstance(result, dict):
                     from ..segment_edit import ALWAYS
-                    partial = {k: result[k] for k in ALWAYS if k in result}
+                    keys = ALWAYS + ("ordinary_update_stamp", "force_rebuild_attempted", "force_rebuilt")
+                    partial = {k: result[k] for k in keys if k in result}
                     partial.update(ok=False, action="sketch.edit-segment", error=result.get("error") or
                                    dict(type=type(exc).__name__, message=_safe_error_text(exc)))
                     partial["cleanup_errors"] = [*result.get("cleanup_errors", []), "finalize: " + _safe_error_text(exc)]

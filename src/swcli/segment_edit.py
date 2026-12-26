@@ -33,7 +33,8 @@ RESULT = {
               "required": list(REQUIRED), "allOf": CONDITIONS},
     **{k: {"type": "boolean"} for k in LEDGER},
     "cleanup_errors": {"type": "array", "items": {"type": "string"}},
-    "before_update_stamp": STAMP, "final_update_stamp": STAMP,
+    "before_update_stamp": STAMP, "final_update_stamp": STAMP, "ordinary_update_stamp": STAMP,
+    "force_rebuild_attempted": {"const": True}, "force_rebuilt": {"type": "boolean"},
     "before_count": COUNT, "after_count": COUNT, "verified_others": {"type": "integer", "minimum": 0},
     "constraint_status": {"type": "integer", "enum": [2, 3]},
     "new_segment_id": ID, "construction": {"type": "boolean"},
@@ -75,6 +76,11 @@ def validate_result(result):
     require(result["attempted"] == result["may_have_changed"]
             and result["attempted"] >= result["write_attempted"] >= result["write_returned"] >= result["rebuilt"],
             "inconsistent segment mutation ledger")
+    forced = {"force_rebuild_attempted", "force_rebuilt", "ordinary_update_stamp"}
+    if forced.intersection(result):
+        require(forced.issubset(result) and result["rebuilt"] is True
+                and result["ordinary_update_stamp"] == result["before_update_stamp"]
+                and (not result["ok"] or result["force_rebuilt"] is True), "unverified forced rebuild")
     if not result["ok"]:
         require("new_segment_id" not in result, "unverified segment ID")
         return

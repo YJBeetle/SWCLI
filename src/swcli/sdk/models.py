@@ -4090,6 +4090,9 @@ class SketchEditSegmentResult(_SketchEditSegmentResultRequired, total=False):
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
     final_update_stamp: int
+    ordinary_update_stamp: int
+    force_rebuild_attempted: Literal[True]
+    force_rebuilt: bool
     before_count: int
     after_count: int
     verified_others: int
