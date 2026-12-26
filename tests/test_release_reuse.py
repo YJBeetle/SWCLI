@@ -46,6 +46,16 @@ class ReuseTests(unittest.TestCase):
             return {"artifacts": self.rows}
         return self.run
 
+    def test_main_reuse_supports_post_and_dev_tags(self):
+        for version in ("0.5.1.dev1", "0.5.0.post1"):
+            tag = dict(self.tag, tag="v" + version, version=version)
+            with self.subTest(version=version), patch.dict(self.publisher, head_branch=tag["tag"]):
+                context = publisher.find_candidate(self.api, tag)
+                self.assertEqual(context["version"], version)
+                env = dict(SWCLI_MAIN_RUN="123", SWCLI_MAIN_PIN=publisher.fingerprint(context),
+                           GITHUB_RUN_ID="456", GITHUB_RUN_ATTEMPT="1", GITHUB_SHA=tag["commit"])
+                self.assertEqual(publisher.release_source(self.api, env, tag)[0], "123")
+
     def test_select_original_pair_and_pin_before_download_and_publish(self):
         context = publisher.find_candidate(self.api, self.tag)
         env = dict(SWCLI_MAIN_RUN="123", SWCLI_MAIN_PIN=publisher.fingerprint(context),
