@@ -4,9 +4,9 @@ import re
 
 from .assembly_pose_profiles import rigid
 from .assembly_motion import _collect, validate_grid
-from .cylinder_gap import check_gap, TOL_MM
+from .cylinder_gap import check_gap, sample_transforms, unplace, TOL_MM
 from .entity_contracts import _object
-from .interference_trace import TRACE, validate_trace
+from .interference_trace import TRACE, TOL_MM as FACE_TOL_MM, validate_trace
 from .gear_motion import LocalGear, gear_motion, gear_ratio
 from .sample_comparison import DOC, _array
 
@@ -303,13 +303,21 @@ def _validate_distances(result):
             raise ValueError("inconsistent distance witness")
 
 
-def _validate_interference(row, requested, observe_faces, result):
+def _validate_interference(row, result, motion, follower):
+    requested = result.get("interference_details", False)
+    observe_faces = result.get("interference_faces", False)
     if ("interference" in row) != requested:
         raise ValueError("missing or unexpected interference details")
     if not requested:
         return
     detail = row["interference"]
-    for side in ("fixed", "moving"):
+    if observe_faces:
+        index = row.get("sample_index")
+        shift = result[TRANSLATIONS][index] if TRANSLATIONS in result else result.get("moving_translation_mm")
+        transforms = sample_transforms(
+            row["angle_deg"], **motion, follower=follower, sample_index=index,
+            follower_offset_mm=result.get("follower_offset_mm", 0.), moving_translation_mm=shift)
+    for role, side in enumerate(("fixed", "moving")):
         key = side + "_faces"
         if (key in detail) != observe_faces:
             raise ValueError("missing or unexpected face observations")
@@ -317,9 +325,12 @@ def _validate_interference(row, requested, observe_faces, result):
             if len(detail[key]) != detail[side + "_face_count"]:
                 raise ValueError("inconsistent interfering face count")
             for face in detail[key]:
-                validate_trace(result, 0 if side == "fixed" else 1, face)
                 if not all(math.isfinite(x) for x in (face["area_mm2"], *face["assembly_point_mm"], *face["part_point_mm"])):
                     raise ValueError("invalid face observation")
+                local = unplace(face["assembly_point_mm"], result["placements"][role]["transform"], transforms[role])
+                if not math.dist(local, face["part_point_mm"]) <= FACE_TOL_MM:
+                    raise ValueError(f"{side} face coordinates disagree with sampled component pose")
+                validate_trace(result, role, face)
     pieces = detail["pieces"]
     if len(pieces) != row["piece_count"] or (not pieces and (detail["fixed_face_count"] or detail["moving_face_count"])):
         raise ValueError("inconsistent interference counts")
@@ -387,6 +398,7 @@ def validate_result(result):
     indexed = has_schedule(result)
     if indexed and len(result["samples"]) != len(result["angles_deg"]):
         raise ValueError("missing scheduled samples")
+    follower = follower_params(result)
     face_count = 0
     by_angle = {}
     for index, row in enumerate(result["samples"]):
@@ -400,7 +412,7 @@ def validate_result(result):
         if (not math.isfinite(volume) or (volume > limit and not (solids and math.isclose(volume, limit, rel_tol=1e-9)))
                 or bool(row["piece_count"]) != (volume > 0)):
             raise ValueError("inconsistent solid intersection")
-        _validate_interference(row, result.get("interference_details", False), result.get("interference_faces", False), result)
+        _validate_interference(row, result, motion, follower)
         if result.get("interference_faces"):
             detail = row["interference"]
             face_count += detail["fixed_face_count"] + detail["moving_face_count"]
@@ -425,7 +437,6 @@ def validate_result(result):
             raise ValueError("local gear inputs disagree with assembly motion")
     elif "driver_angles_deg" in result:
         raise ValueError("unexpected driver angles")
-    follower = follower_params(result)
     if SCHEDULE in follower:
         if result.get("follower_angles_deg") != follower[SCHEDULE]:
             raise ValueError("inconsistent explicit follower angles")

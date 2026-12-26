@@ -313,7 +313,7 @@ class SolidDistanceApiTests(unittest.TestCase):
         self.report[KEY] = observations(self.report["samples"])
         for sample in self.report["samples"]:
             hit = sample["piece_count"] > 0
-            faces = [dict(area_mm2=12., assembly_point_mm=[1, 2, 3], part_point_mm=[0, 2, 3])] if hit else []
+            faces = [dict(area_mm2=12., assembly_point_mm=[0, 2, -2], part_point_mm=[0, 2, 3])] if hit else []
             pieces = [dict(centroid_mm=[0, 0, 0], volume_mm3=sample["overlap_mm3"])] if hit else []
             sample["interference"] = dict(fixed_face_count=len(faces), moving_face_count=0,
                                           fixed_faces=faces, moving_faces=[], pieces=pieces)
@@ -321,7 +321,7 @@ class SolidDistanceApiTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         self.assert_public_success(result)
         self.assertIs(self.fixture.host.call_args.kwargs["interference_faces"], True)
-        for change in ("missing", "count", "area", "point", "unexpected"):
+        for change in ("missing", "count", "area", "point", "frame", "unexpected"):
             bad = copy.deepcopy(result)
             detail = next(s["interference"] for s in bad["samples"] if s["piece_count"])
             if change == "missing":
@@ -330,6 +330,8 @@ class SolidDistanceApiTests(unittest.TestCase):
                 detail["fixed_faces"].clear()
             elif change == "area":
                 detail["fixed_faces"][0]["area_mm2"] = 0
+            elif change == "frame":
+                detail["fixed_faces"][0]["part_point_mm"][0] += 1e-5
             elif change == "point":
                 detail["fixed_faces"][0]["part_point_mm"][0] = float("nan")
             else:
