@@ -113,6 +113,19 @@ class MultibodyReferenceTests(MultibodyFixture):
         self.assertEqual(self.registry._issued_entity_ids, set())
         self.app.ActivateDoc3.assert_not_called()
 
+    def test_resolved_member_must_match_in_both_directions(self):
+        captured = self.capture()
+        body = self.bodies[0]
+        for current in (body, body.faces[0], body.edges[0]):
+            old = SimpleNamespace(reference=current.reference, GetBody=lambda: body)
+
+            def asymmetric(a, b):
+                return int(a is b or (a is old and b is current))
+
+            with self.subTest(member=current.reference), mock.patch.object(self.app, "IsSame", asymmetric), \
+                    mock.patch.dict(self.objects, {current.reference: old}):
+                self.assert_rejected(self.compare(captured), "PersistentReferenceTopologyChanged")
+
     def test_cross_body_face_and_edge_are_rejected_with_equal_counts(self):
         captured = self.capture()
         for kind in ("faces", "edges"):
@@ -279,6 +292,22 @@ class SurfaceReadTests(MultibodyFixture):
         self.assertFalse(self.registry._issued_entity_ids)
         self.resolution.assert_not_called()
         self.app.ActivateDoc3.assert_not_called()
+
+    def test_observed_members_require_a_bidirectional_permutation(self):
+        body = self.bodies[0]
+        a, b = body.faces
+        x, y = (self.native_object(key, GetBody=lambda: body) for key in ("new-x", "new-y"))
+        for links, accepted in [([(a, x), (x, a), (b, x), (x, b)], False),
+                                ([(a, x), (b, y), (y, b)], False),
+                                ([(a, y), (y, a), (b, x), (x, b)], True)]:
+            def same(left, right):
+                return int(left is right or any(left is u and right is v for u, v in links))
+
+            with mock.patch.object(self.app, "IsSame", same):
+                body.GetFaces = mock.Mock(spec=[], side_effect=[(a, b), (x, y)])
+                result = self.call("entity.surfaces", expected_update_stamp=12)
+                self.assertIs(result["ok"], accepted, result)
+                self.assertIs("bodies" in result, accepted)
 
     def test_incomplete_or_changed_census(self):
         a, b = self.bodies

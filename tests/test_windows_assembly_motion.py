@@ -200,8 +200,9 @@ class MotionHostTests(TestCase):
                         self.assertEqual(body.GetFaces.call_count, 2)
                     self.assertEqual(sample.call_count, 2)
                     if count <= 16:
-                        # Original exhaustive comparisons for two sources.
-                        self.assertEqual(face_comparisons, 4 * count**2 - 2 * count)
+                        # Per source: two duplicate checks cost n(n-1),
+                        # bidirectional census matching costs 2n².
+                        self.assertEqual(face_comparisons, 6 * count**2 - 2 * count)
                     else:
                         # Both observations of four bodies, then two source rechecks.
                         # Count comparisons directly so mocks never retain a quadratic log.
@@ -222,7 +223,7 @@ class MotionHostTests(TestCase):
                     self.assertEqual(sample.call_count, 2)
                     self.assertEqual([body.GetFaces.call_count for body in bodies], [2] * 4)
                     # Small user bodies also need two independent chain checks.
-                    expected = (8 * count**2 - 4 * count + flags.count(0) * 4 * count
+                    expected = (12 * count**2 - 4 * count + flags.count(0) * 4 * count
                                 if count <= 16 else 24 * count)
                     self.assertEqual(comparisons, expected)
 
@@ -235,8 +236,8 @@ class MotionHostTests(TestCase):
                 self.assertEqual(sample.call_count, 2)
                 self.assertEqual(len(sample.call_args.args[2][0].faces), instance)
                 # Both source parts and the unmodified moving instance share one count.
-                standard = 2 * source**2 - source if source <= 16 else 6 * source
-                modified = 2 * instance**2 + 3 * instance if instance <= 16 else 6 * instance
+                standard = 3 * source**2 - source if source <= 16 else 6 * source
+                modified = 3 * instance**2 + 3 * instance if instance <= 16 else 6 * instance
                 self.assertEqual(comparisons, 3 * standard + modified)
 
     def test_large_solid_scan_rejects_invalid_chain_before_sampling(self):

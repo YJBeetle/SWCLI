@@ -217,18 +217,22 @@ def compare_census(app, extension, original, current, *, bidirectional=False):
     return mapping
 
 
+def _permutation(app, previous, current, label):
+    if len(previous) != len(current):
+        raise PersistentReferenceTopologyChanged(f"{label} count changed during observation")
+    indices = [_unique_index(app, member, current, f"observed {label}", bidirectional=True)
+               for member in previous]
+    if len(set(indices)) != len(current):
+        raise PersistentReferenceTopologyChanged(f"multiple observed {label} map to one native object")
+    return indices
+
+
 def confirm_census(app, before, after):
-    if len(before) != len(after):
-        raise PersistentReferenceTopologyChanged("solid body count changed during observation")
-    current = [row.body for row in after]
-    for row in before:
-        fresh = after[_unique_index(app, row.body, current, "observed body")]
+    order = _permutation(app, [row.body for row in before], [row.body for row in after], "solid body")
+    for row, index in zip(before, order):
+        fresh = after[index]
         for kind in ("faces", "edges"):
-            old, new = getattr(row, kind), getattr(fresh, kind)
-            if len(old) != len(new):
-                raise PersistentReferenceTopologyChanged(f"{kind} count changed during observation")
-            for member in old:
-                _unique_index(app, member, new, f"observed {kind} member")
+            _permutation(app, getattr(row, kind), getattr(fresh, kind), kind)
 
 
 def describe_census(census):
