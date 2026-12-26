@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "scripts/ci"), *sys.path]):
     import verify_cut_end_sdk as gate
+    import verify_cutend_130 as stages
 
 
 def response(**result):
@@ -80,6 +81,27 @@ class VerifyCutEndSDKTests(unittest.TestCase):
 
         doc.save.side_effect = save
         return client
+
+    def test_face_writer_and_reedit_evidence(self):
+        client = self.writer_host(0)
+        client.feature.set_cut_end.return_value.require_result.return_value["end_condition"] = "up-to-face"
+        result = gate.writer(client, self.path, 0, end_condition="up-to-face")
+        self.assertEqual(result["end_condition"], "up-to-face")
+        self.assertEqual(client.feature.set_cut_end.call_args.kwargs["end_condition"], "up-to-face")
+        self.path.write_bytes(b"old offset")
+        client = self.writer_host(2)
+        self.discovery(client, self.document(146), offset=2)
+        edited = self.edited(self.document(147, modified=True), 1.25)
+        edited.require_result.return_value.update(previous_end_condition="offset-from-face", previous_offset_mm=2,
+            native_end_condition=5, end_condition="offset-from-face", reference_type=3,
+            before_geometry=self.edited(self.document(146), 2).require_result()["geometry"])
+        client.feature.set_cut_end.return_value = edited
+        receipt = dict(sha256=gate.digest(self.path), references=self.references, offset_mm=2)
+        result = stages._edit(client, self.path, receipt)
+        self.assertEqual(result["offset_mm"], 1.25)
+        self.assertEqual(result["sha256"], gate.digest(self.path))
+        self.assertEqual(client.feature.set_cut_end.call_args.kwargs["expected_offset_mm"], 2)
+        self.assertEqual(client.feature.set_cut_end.call_args.kwargs["references"], self.references)
 
     def test_writer_reopens_before_edit_and_checks_document_after_save(self):
         client = self.writer_host(2)

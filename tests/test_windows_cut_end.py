@@ -103,6 +103,29 @@ class CutEndAccessTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     host._definition(app, self.doc, self.data, self.face, through=False, offset=2)
 
+    def test_saved_offset_only_sets_depth(self):
+        self.cut.ModifyDefinition.return_value = True
+        with patch.object(host, "_definition") as check:
+            host._commit(None, self.doc, self.cut, self.data, self.face, 1.25, self.result, Mock(), reedit=True)
+        self.data.SetEndCondition.assert_not_called()
+        self.data.SetEndConditionReference.assert_not_called()
+        self.data.SetDepth.assert_called_once_with(True, .00125)
+        check.assert_called_once_with(None, self.doc, self.data, self.face, through=False,
+                                      offset=1.25, mode="offset-from-face")
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_face_mode_does_not_set_depth_or_accept_zero_offset_definition(self):
+        self.data.GetEndCondition.return_value = 5
+        self.data.GetDepth.return_value = 0.0
+        with patch.object(host, "_selection_scope", return_value=dict(
+                affected_scope="all-rollback-solids", auto_select=False)):
+            with self.assertRaisesRegex(RuntimeError, "native end condition"):
+                host._commit(None, self.doc, self.cut, self.data, self.face, 0, self.result, Mock(), mode="up-to-face")
+        self.data.SetEndCondition.assert_called_once_with(True, 4)
+        self.data.SetEndConditionReference.assert_called_once_with(True, self.face)
+        self.data.SetDepth.assert_not_called()
+        self.cut.ModifyDefinition.assert_not_called()
+
     def test_foreign_selection_never_cleared(self):
         app = SimpleNamespace(IsSame=lambda a, b: int(a is b))
         selection = Mock()
@@ -113,6 +136,29 @@ class CutEndAccessTests(unittest.TestCase):
         with patch.object(host, "read", return_value=selection), self.assertRaisesRegex(RuntimeError, "selected cut"):
             host._clear_returned_cut(app, self.doc, self.cut)
         self.doc.ClearSelection2.assert_not_called()
+
+
+class RepeatedGeometryTests(unittest.TestCase):
+    def setUp(self):
+        self.before = dict(width_mm=40.0, height_mm=30.0, thickness_mm=10.0, center_mm=[0.0, 0.0],
+                           radius_mm=3.0, depth_mm=8.75, volume_mm3=11752.599578529802,
+                           surface_area_mm2=3964.933614313464, face_count=8)
+
+    def test_native_roundoff_does_not_change_result(self):
+        after = dict(self.before, width_mm=40.000000000001, center_mm=[1e-15, -1e-15],
+                     volume_mm3=11752.5995785298, surface_area_mm2=3964.933614313465)
+        host._check_repeated_geometry(self.before, after)
+        self.assertNotEqual(self.before, after)
+
+    def test_report_changed_field_and_reject_incomplete_or_nonfinite_metrics(self):
+        for key, value in (("center_mm", [1e-7, 0]), ("radius_mm", 3.0000001), ("depth_mm", 8.749999),
+                           ("face_count", 7), ("face_count", 8.0), ("volume_mm3", 11752.599579),
+                           ("surface_area_mm2", 3964.933615), ("width_mm", float("nan")),
+                           ("volume_mm3", float("inf"))):
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, key):
+                host._check_repeated_geometry(self.before, dict(self.before, **{key: value}))
+        with self.assertRaisesRegex(RuntimeError, "fields"):
+            host._check_repeated_geometry(self.before, dict(self.before, unexpected=1))
 
 
 class CutEndRegistryTests(unittest.TestCase):

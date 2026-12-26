@@ -3697,15 +3697,21 @@ class FeatureSetFilletRadiusResult(_FeatureSetFilletRadiusResultRequired, total=
     after: FeatureSetFilletRadiusResultBefore
 
 
-class FeatureSetCutEndParameters(TypedDict):
+class FeatureSetCutEndParametersReferences(TypedDict):
+    cut: str
+    face: str
+
+
+class _FeatureSetCutEndParametersRequired(TypedDict):
     feature_id: str
     face_id: str
     offset_mm: float
 
 
-class FeatureSetCutEndResultReferences(TypedDict):
-    cut: str
-    face: str
+class FeatureSetCutEndParameters(_FeatureSetCutEndParametersRequired, total=False):
+    end_condition: Literal['offset-from-face', 'up-to-face']
+    expected_offset_mm: float
+    references: FeatureSetCutEndParametersReferences
 
 
 class FeatureSetCutEndResultGeometry(TypedDict):
@@ -3735,9 +3741,9 @@ class FeatureSetCutEndResult(_FeatureSetCutEndResultRequired, total=False):
     feature_id: str
     face_id: str
     offset_mm: float
-    references: FeatureSetCutEndResultReferences
-    end_condition: Literal['offset-from-face']
-    native_end_condition: Literal[5]
+    references: FeatureSetCutEndParametersReferences
+    end_condition: Literal['offset-from-face', 'up-to-face']
+    native_end_condition: Literal[5, 4]
     reference_type: Literal[3]
     geometry: FeatureSetCutEndResultGeometry
     initial_update_stamp: int
@@ -3746,14 +3752,19 @@ class FeatureSetCutEndResult(_FeatureSetCutEndResultRequired, total=False):
     selection_released: bool
     before_geometry: FeatureSetCutEndResultGeometry
     rebuilt: bool
-    previous_end_condition: Literal['through-all']
+    previous_end_condition: Literal['through-all', 'offset-from-face']
+    previous_offset_mm: float
 
 
-class FeatureVerifyCutEndParameters(TypedDict):
+class _FeatureVerifyCutEndParametersRequired(TypedDict):
     feature_id: str
     face_id: str
     expected_offset_mm: float
-    references: FeatureSetCutEndResultReferences
+    references: FeatureSetCutEndParametersReferences
+
+
+class FeatureVerifyCutEndParameters(_FeatureVerifyCutEndParametersRequired, total=False):
+    end_condition: Literal['offset-from-face', 'up-to-face']
 
 
 class _FeatureVerifyCutEndResultRequired(TypedDict):
@@ -3771,9 +3782,9 @@ class FeatureVerifyCutEndResult(_FeatureVerifyCutEndResultRequired, total=False)
     feature_id: str
     face_id: str
     offset_mm: float
-    references: FeatureSetCutEndResultReferences
-    end_condition: Literal['offset-from-face']
-    native_end_condition: Literal[5]
+    references: FeatureSetCutEndParametersReferences
+    end_condition: Literal['offset-from-face', 'up-to-face']
+    native_end_condition: Literal[5, 4]
     reference_type: Literal[3]
     geometry: FeatureSetCutEndResultGeometry
     initial_update_stamp: int
@@ -9147,6 +9158,9 @@ class FeatureRevolveCutResult(_FeatureRevolveCutResultRequired, total=False):
     evidence: FeatureRevolveCutResultEvidence
     update_stamp: int
     error: DocumentCreateResultError
+
+
+FeatureSetCutEndResultReferences = FeatureSetCutEndParametersReferences
 
 
 FeatureFilletResultReferences = FeatureSetFilletRadiusParametersReferences

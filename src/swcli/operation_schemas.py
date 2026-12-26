@@ -852,18 +852,22 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         description=fillet_radius_contract.DESCRIPTION,
     ),
     cut_end.EDIT: _operation(
-        cut_end.EDIT, dict(feature_id=cut_end.FEATURE, face_id=cut_end.FACE, offset_mm=cut_end.OFFSET),
+        cut_end.EDIT, dict(feature_id=cut_end.FEATURE, face_id=cut_end.FACE, offset_mm=cut_end.OFFSET,
+                           end_condition=cut_end.END_SCHEMA, expected_offset_mm=cut_end.OFFSET, references=cut_end.REFERENCES),
+        parameter_conditions=cut_end.conditions(cut_end.EDIT),
         required=("feature_id", "face_id", "offset_mm"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description="Change one through-all circular cut in a saved, clean rectangular plate to offset from its +Z "
-                    "back face. Zero ends on that face. Positive mm leave material. Changes stamp, no save. Windows 33.5.0.",
+                    "back face (default), or up-to-face with zero offset. To re-edit an offset provide expected_offset_mm "
+                    "and original references. Changes stamp, no save. Windows 33.5.0.",
     ),
     cut_end.VERIFY: _operation(
         cut_end.VERIFY, dict(feature_id=cut_end.FEATURE, face_id=cut_end.FACE,
-                             expected_offset_mm=cut_end.OFFSET, references=cut_end.REFERENCES),
+                             expected_offset_mm=cut_end.OFFSET, references=cut_end.REFERENCES, end_condition=cut_end.END_SCHEMA),
+        parameter_conditions=cut_end.conditions(cut_end.VERIFY),
         required=("feature_id", "face_id", "expected_offset_mm", "references"),
         document_id="required", expected_update_stamp="required", lease_id="required",
-        description="Check a saved offset cut against the original cut and +Z face references on a clean part. "
+        description="Check a saved up-to-face (zero offset) or offset-from-face (default) cut against the original cut and +Z face references on a clean part. "
                     "Selection access advances the stamp and retires entity IDs. No setter or save. Windows 33.5.0.",
     ),
     "feature.set-depth": _operation(

@@ -92,3 +92,9 @@ class CutEndCliTests(unittest.TestCase):
             action = "feature." + command[0]
             failure = dict(action=action, ok=False, references=REFS, error=dict(type="Invalid", message="failed"))
             self.assertEqual(self.render(failure), "SWCLI " + action + ": failed\nInvalid: failed\n")
+
+    def test_native_face_and_reedit_options(self):
+        self.assertEqual(self.route(SET + ["--end-condition", "up-to-face"])[1]["end_condition"], "up-to-face")
+        self.reject(SET + ["--end-condition", "blind"])
+        params = self.route(SET + ["--expected-offset-mm", "2", "--references", json.dumps(REFS)])[1]
+        self.assertEqual((params["expected_offset_mm"], params["references"]), (2, REFS))
