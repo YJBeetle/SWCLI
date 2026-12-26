@@ -4,7 +4,9 @@
 
 ## 大模型读取与装配预检 · 开发版
 
-`ad352192` 已实测[组合配合快照](verification/assembly-pairs.md#同心与距离配合同时存在)和[装配级切除对照](verification/assembly-motion.md#装配级切除对照)。配置不一致时仍报告实例面数。切除后的实例标志为 0，当前拒绝扫描。`e0b7bc90` 统一三端预检回执校验。
+`26a8d264` 支持[装配加工后实例的快照扫描](verification/assembly-motion.md#加工后实例的快照扫描)。显式绑定两件原生标志，默认拒绝不变。实机覆盖固定件装配贯穿切除，移动件为正常体。
+
+`ad352192` 已实测[组合配合快照](verification/assembly-pairs.md#同心与距离配合同时存在)和[装配级切除对照](verification/assembly-motion.md#装配级切除对照)。配置不一致时仍报告实例面数。切除后的实例标志为 0，默认拒绝扫描。`e0b7bc90` 统一三端预检回执校验。
 
 `de7b1cea` 支持显式[按实例引用配置扫描](verification/assembly-pairs.md#按实例引用配置扫描)。原生 SDK 实测源件停留在默认配置时，扫描取用装配已加载的短圆柱，错配请求仍被拒绝。尚未验证非活动配置在重建后的几何。
 
