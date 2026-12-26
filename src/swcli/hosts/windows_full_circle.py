@@ -103,13 +103,40 @@ def _count(selection, mark=-1):
     return _integer(selection.GetSelectedObjectCount2(mark), "selection count")
 
 
-def _selected(app, document, initial, selection, face, seed):
+def _axis_only(app, selection, face):
+    _check(_count(selection) == _count(selection, 1) == 1
+           and _integer(selection.GetSelectedObjectMark(1), "selection mark") == 1,
+           "expected only the marked exterior face")
+    _match(app, selection.GetSelectedObject6(1, 1), face, "selected exterior face")
+
+
+def _marked_pair(app, selection, face, seed):
     _check([_count(selection, mark) for mark in (-1, 1, 4)] == [2, 1, 1]
            and [_integer(selection.GetSelectedObjectMark(i), "selection mark") for i in (1, 2)] == [1, 4],
            "expected only exterior face and seed in order")
     _match(app, selection.GetSelectedObject6(1, 1), face, "selected exterior face")
     _match(app, selection.GetSelectedObject6(1, 4), seed, "selected seed")
+
+
+def _selected(app, document, initial, selection, face, seed):
+    _marked_pair(app, selection, face, seed)
     _check(_guard(app, document, initial) == initial, "part changed during selection")
+
+
+def _clear_owned(app, document, initial, selection, face, seed, acquired):
+    # A failed second selection may leave just the axis. After creation
+    # the host may already have consumed both selections.
+    count = _count(selection)
+    if count == 0:
+        return
+    _check(count == acquired, "selection ownership changed")
+    _guard(app, document, initial)
+    if count == 1:
+        _axis_only(app, selection, face)
+    else:
+        _marked_pair(app, selection, face, seed)
+    _check(_count(selection) == count, "selection changed before cleanup")
+    document.ClearSelection2(True)
 
 
 def create_full_circle(*, app, document, binding, seed, total_instances, capture=None):
@@ -139,9 +166,15 @@ def create_full_circle(*, app, document, binding, seed, total_instances, capture
         _check(_guard(app, document, initial) == initial and _count(selection) == 0,
                "part or selection changed before selection")
         owned = True
-        with _cleanup(result, "ClearSelection2", lambda: document.ClearSelection2(True)):
-            _check(binding.face.Select4(False, mark) is True and seed.Select2(True, 4) is True,
-                   "axis or seed selection failed")
+        acquired = 0
+        with _cleanup(result, "ClearSelection2", lambda: _clear_owned(
+                app, document, initial, selection, binding.face, seed, acquired)):
+            _check(binding.face.Select4(True, mark) is True, "axis selection failed")
+            acquired = 1
+            _axis_only(app, selection, binding.face)
+            _check(_guard(app, document, initial) == initial, "part changed before seed selection")
+            _check(seed.Select2(True, 4) is True, "seed selection failed")
+            acquired = 2
             _selected(app, document, initial, selection, binding.face, seed)
             definition = native_call(OP, "CreateDefinition", lambda: manager.CreateDefinition(_CIRCULAR_PATTERN))
             _check(definition is not None, "missing pattern definition")

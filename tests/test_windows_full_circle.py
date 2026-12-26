@@ -21,7 +21,8 @@ class FullCircleHostTests(unittest.TestCase):
         self.selection = NS(CreateSelectData=NS(), GetSelectedObjectMark=lambda i: self.chosen[i-1][0],
                             GetSelectedObjectCount2=lambda mark: sum(mark in (-1, m) for m, _ in self.chosen),
                             GetSelectedObject6=lambda i, mark: dict(self.chosen)[mark])
-        self.seed.Select2.side_effect = lambda append, m: self.choose(m)
+        self.outer.Select4.side_effect = lambda append, mark: self.choose(mark.Mark, self.outer)
+        self.seed.Select2.side_effect = lambda append, m: self.choose(m, self.seed)
         self.data = NS(Axis=self.rebound, PatternFeatureArray=[self.seed], GetPatternFeatureCount=1,
                        GetPatternFaceCount=0, GetPatternBodyCount=0, GetSkippedItemCount=0,
                        AccessSelections=Mock(return_value=True), ReleaseSelectionAccess=Mock())
@@ -54,8 +55,8 @@ class FullCircleHostTests(unittest.TestCase):
         return dict(ok=True, faces=rows), [FaceBinding(axis, self.body, b"wall"),
                                            FaceBinding(self.hole, self.body, b"hole")]
 
-    def choose(self, mark):
-        self.chosen[:] = [(self.selection.CreateSelectData.Mark, self.outer), (mark, self.seed)]
+    def choose(self, mark, item):
+        self.chosen.append((mark, item))
         return True
 
     def create(self, definition):
@@ -134,7 +135,42 @@ class FullCircleHostTests(unittest.TestCase):
             return NS()
         self.manager.CreateDefinition.side_effect = swap
         self.refused()
+        self.assertIs(self.chosen[0][1], self.hole)
+        self.doc.ClearSelection2.assert_not_called()
+
+    def test_failed_seed_clears_only_confirmed_axis(self):
+        self.seed.Select2.side_effect = None
+        self.seed.Select2.return_value = False
+        self.refused()
+        self.outer.Select4.assert_called_once_with(True, self.selection.CreateSelectData)
+        self.doc.ClearSelection2.assert_called_once_with(True)
         self.assertFalse(self.chosen)
+
+    def test_foreign_selection_before_seed(self):
+        self.outer.Select4.side_effect = lambda *_: self.choose(1, self.hole)
+        self.refused()
+        self.seed.Select2.assert_not_called()
+        self.doc.ClearSelection2.assert_not_called()
+
+    def test_foreign_selection_after_native_error(self):
+        def failed(_):
+            self.chosen.append((0, self.hole))
+            raise RuntimeError("native error")
+        self.manager.CreateFeature.side_effect = failed
+        result, _ = self.write()
+        self.assertEqual(result["error"]["message"], "native error")
+        self.assertEqual(result["cleanup_errors"][0]["stage"], "ClearSelection2")
+        self.doc.ClearSelection2.assert_not_called()
+        self.assertIs(self.chosen[-1][1], self.hole)
+
+    def test_consumed_selection(self):
+        def consume(definition):
+            self.chosen.clear()
+            return self.create(definition)
+        self.manager.CreateFeature.side_effect = consume
+        result, _ = self.write()
+        self.assertTrue(result["ok"], result)
+        self.doc.ClearSelection2.assert_not_called()
 
     def test_create_exception_no_retry(self):
         self.manager.CreateFeature.side_effect = RuntimeError("unknown")
