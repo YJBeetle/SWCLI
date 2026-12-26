@@ -17,7 +17,7 @@ import uuid
 from swcli.daemon.client import call_daemon
 from swcli.daemon.server import SwclidServer, validate_request
 from swcli.file_transfer import FileTransferClient, TransferError
-from swcli.safe_workspace import SafeWorkspace, CHUNK_BYTES, file_hash, relative_parts
+from swcli.safe_workspace import Parent, SafeWorkspace, CHUNK_BYTES, file_hash, relative_parts
 from swcli.secure_transport import ServerSecurity
 from swcli.workspace import WorkspaceStore
 from tests.test_secure_transport import certificate
@@ -122,6 +122,117 @@ class StoreTests(unittest.TestCase):
         return self.call("upload-chunk", {"transfer_id": transfer["transfer_id"], "offset": offset,
             "data": base64.b64encode(data).decode()}, **kwargs)
 
+    def test_download_interruption_releases_each_handle_and_preserves_cancellation(self):
+        (self.path / "source").write_bytes(b"abc")
+        client = FileTransferClient(self.path, session_id="file-tests")
+        client.rpc = Mock(side_effect=self.call)
+        for _ in range(8):
+            stopped = KeyboardInterrupt("cancel")
+            with self.assertRaises(KeyboardInterrupt) as caught:
+                client.download("source", "dest", progress=Mock(side_effect=stopped))
+            self.assertIs(caught.exception, stopped)
+            self.assertEqual(list(self.path.iterdir()), [self.path / "source"])
+            self.assertFalse(any("resource" in r for r in self.store.transfers.values()))
+        self.assertTrue(client.download("source", "dest")["success"])
+        self.assertEqual((self.path / "dest").read_bytes(), b"abc")
+        self.assertEqual(sum(c.args[0] == "download-end" for c in client.rpc.call_args_list), 9)
+
+    def test_download_end_failure_does_not_replace_callback_failure_or_delivery(self):
+        (self.path / "source").write_bytes(b"abc")
+        client = FileTransferClient(self.path, session_id="file-tests")
+
+        def rpc(name, params, **kwargs):
+            value = self.call(name, params, **kwargs)
+            if name == "download-end":
+                raise OSError("end ack lost")
+            return value
+
+        client.rpc = rpc
+        for stopped in (KeyboardInterrupt(), ValueError("callback")):
+            expected = KeyboardInterrupt if isinstance(stopped, KeyboardInterrupt) else TransferError
+            with self.assertRaises(expected) as caught:
+                client.download("source", "dest", progress=Mock(side_effect=stopped))
+            error = caught.exception
+            self.assertIs(error if expected is KeyboardInterrupt else error.__cause__, stopped)
+            self.assertEqual(error.cleanup_error, "end ack lost")
+        delivered = client.download("source", "dest")
+        self.assertTrue(delivered["success"])
+        self.assertEqual(delivered["cleanup_error"], "end ack lost")
+
+    def test_linked_upload_retries_transient_cleanup_only_not_publication(self):
+        handle = self.begin()
+        self.put(handle)
+        args = {"transfer_id": handle["transfer_id"]}
+        unlink = Parent.unlink
+
+        def busy_once(parent, name):
+            if remove.call_count == 1:
+                raise PermissionError("busy")
+            unlink(parent, name)
+
+        with patch.object(Parent, "unlink", autospec=True, side_effect=busy_once) as remove:
+            receipt = self.call("upload-commit", args)
+        self.assertEqual(remove.call_count, 2)
+        self.assertEqual(receipt["state"], "committed")
+        self.assertNotIn("cleanup_error", receipt)
+        self.assertEqual(self.call("upload-abort", args), receipt)
+        self.assertEqual((self.path / "file").stat().st_nlink, 1)
+        client = FileTransferClient(self.path)
+        client.rpc = self.call
+        client.download("file", "result")
+        self.assertEqual((self.path / "result").read_bytes(), b"abc")
+
+    def test_linked_upload_keeps_commit_and_retryable_cleanup_receipt(self):
+        from swcli.result_schemas import validate_operation_result
+        client = FileTransferClient(self.path, session_id="file-tests")
+        client.rpc = self.call
+        (self.path / "source").write_bytes(b"abc")
+        with patch.object(Parent, "unlink", side_effect=PermissionError("internal path")):
+            output = client.upload("source", "dir/file", request_id="upload")
+            self.assertTrue(output["success"])
+            self.assertNotIn("internal path", output["cleanup_error"])
+            args = {"transfer_id": output["transfer_id"]}
+            receipt = self.call("upload-status", args)
+            self.assertEqual(receipt["state"], "committed")
+            self.assertEqual(receipt["cleanup_error"], output["cleanup_error"])
+            self.assertNotIn("resource", self.store.transfers[output["transfer_id"]])
+            for name in ("upload-status", "upload-commit", "upload-abort"):
+                self.assertEqual(self.call(name, args), receipt)
+                validate_operation_result("workspace." + name, receipt)
+            self.assertEqual((self.path / "dir/file").stat().st_nlink, 2)
+            self.assertEqual(client.upload("source", "dir/file", resume_transfer=args["transfer_id"]), output)
+        final = self.call("upload-abort", args)
+        self.assertEqual(final["state"], "committed")
+        self.assertNotIn("cleanup_error", final)
+        self.assertEqual(self.call("upload-commit", args), final)
+        self.assertEqual((self.path / "dir/file").stat().st_nlink, 1)
+        self.assertEqual((self.path / "dir/file").read_bytes(), b"abc")
+
+    def test_cleanup_never_removes_replaced_staging_name(self):
+        handle = self.begin()
+        self.put(handle)
+        args = {"transfer_id": handle["transfer_id"]}
+        with patch.object(Parent, "unlink", side_effect=PermissionError("busy")):
+            self.call("upload-commit", args)
+        stage, = self.path.glob(".swcli-upload-*")
+        stage.unlink()
+        stage.write_bytes(b"independent")
+        receipt = self.call("upload-commit", args)
+        self.assertEqual(receipt["state"], "committed")
+        self.assertIn("identity", receipt["cleanup_error"])
+        self.assertEqual(stage.read_bytes(), b"independent")
+        self.assertEqual((self.path / "file").read_bytes(), b"abc")
+
+    def test_local_download_reports_published_file_even_when_staging_cleanup_fails(self):
+        (self.path / "source").write_bytes(b"abc")
+        client = FileTransferClient(self.path)
+        client.rpc = self.call
+        with patch.object(Parent, "unlink", side_effect=PermissionError("busy")):
+            receipt = client.download("source", "dest")
+        self.assertTrue(receipt["success"])
+        self.assertIn("cleanup failed", receipt["cleanup_error"])
+        self.assertEqual((self.path / "dest").read_bytes(), b"abc")
+
     def test_chunk_replay_commit_and_lost_commit_ack_are_idempotent(self):
         handle = self.begin(request_id="once")
         self.assertEqual(self.begin(request_id="once"), handle)
@@ -148,6 +259,36 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.call("upload-status", {"transfer_id": handle["transfer_id"]})["state"], "failed")
         self.call("upload-abort", {"transfer_id": handle["transfer_id"]})
         self.assertFalse(list(self.path.glob(".swcli-*")))
+
+    def test_omitted_session_defaults_but_explicit_empty_cannot_abort_default_upload(self):
+        client = FileTransferClient(self.path)
+        self.assertEqual(client.session_id, "default")
+        self.assertEqual(FileTransferClient(self.path, session_id="a"*256).session_id, "a"*256)
+        handle = self.begin(session=client.session_id)
+        params = {"transfer_id": handle["transfer_id"]}
+        query = request("upload-abort", params, session=client.session_id)
+        for invalid in ("", "a"*257, False):
+            with self.subTest(session=invalid):
+                with self.assertRaisesRegex(ValueError, "session"):
+                    FileTransferClient(self.path, session_id=invalid)
+                with self.assertRaisesRegex(ValueError, "session"):
+                    self.store.execute(dict(query, session_id=invalid))
+        query.pop("session_id")
+        query["operation"] = "workspace.upload-status"
+        self.assertEqual(self.store.execute(query)["state"], "uploading")
+
+    def test_cli_explicit_empty_session_stops_before_transfer(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from swcli.cli import main
+
+        out = StringIO()
+        with patch("swcli.file_transfer.call_daemon") as rpc, redirect_stdout(out):
+            code = main(["--session", "", "--client-workspace", str(self.path),
+                         "transfer", "download", "source", "dest", "--json"])
+        rpc.assert_not_called()
+        self.assertEqual(code, 1)
+        self.assertIn("session", json.loads(out.getvalue())["error"]["message"])
 
     def test_size_active_count_and_session_boundaries(self):
         with self.assertRaisesRegex(ValueError, "maximum"):

@@ -39,6 +39,8 @@ def result_schema(name):
     fields = {"transfer_id": _ID, "path": _STRING, "size_bytes": _SIZE, "sha256": _HASH,
               "offset": _SIZE, "chunk_bytes": _CHUNK, "state": {"enum": ["uploading", "committed", "aborted", "failed", "downloading", "closed"]}}
     required = ["transfer_id", "path", "size_bytes", "sha256", "offset", "chunk_bytes", "state"]
+    if name.startswith("workspace.upload-"):
+        fields["cleanup_error"] = _STRING
     if name == "workspace.download-chunk":
         fields["data"] = {"type": "string", "maxLength": 4 * ((CHUNK_BYTES + 2) // 3)}
         required.append("data")
@@ -67,6 +69,13 @@ class WorkspaceStore:
         resource = record.pop("resource", None)
         if resource is not None:
             resource.close()
+            if record["state"] == "committed" and resource.cleanup_error:
+                record["pending_cleanup"] = resource
+        elif "pending_cleanup" in record:
+            stage = record["pending_cleanup"]
+            stage.retry_cleanup()
+            if not stage.cleanup_error:
+                del record["pending_cleanup"]
 
     def _expire(self):
         now = self.clock()
@@ -81,7 +90,11 @@ class WorkspaceStore:
 
     @staticmethod
     def _receipt(record):
-        return {key: record[key] for key in ("transfer_id", "path", "size_bytes", "sha256", "offset", "state")} | {"chunk_bytes": CHUNK_BYTES}
+        receipt = {key: record[key] for key in ("transfer_id", "path", "size_bytes", "sha256", "offset", "state")}
+        receipt["chunk_bytes"] = CHUNK_BYTES
+        if "pending_cleanup" in record:
+            receipt["cleanup_error"] = record["pending_cleanup"].cleanup_error
+        return receipt
 
     def _get(self, transfer_id, session, direction):
         record = self.transfers.get(transfer_id)
@@ -97,9 +110,9 @@ class WorkspaceStore:
     def execute(self, request):
         name = request["operation"].removeprefix("workspace.")
         p = request["parameters"]
-        session = request.get("session_id") or "default"
-        if len(session) > 256:
-            raise ValueError("Workspace session ID exceeds 256 characters")
+        session = request.get("session_id", "default")
+        if not isinstance(session, str) or not 1 <= len(session) <= 256:
+            raise ValueError("Workspace session ID must contain 1–256 characters")
         with self.lock:
             if self.closed:
                 raise RuntimeError("Workspace is closed")
@@ -116,6 +129,7 @@ class WorkspaceStore:
                     record["state"] = "aborted" if direction == "upload" else "closed"
                 return self._receipt(record)
             if name == "upload-commit" and record["state"] == "committed":
+                self._dispose(record)
                 return self._receipt(record)
             if record["state"] != ("uploading" if direction == "upload" else "downloading"):
                 raise ValueError("Workspace transfer is not active")

@@ -25,7 +25,9 @@ class FileTransferClient:
             raise ValueError("Configure SWCLI_CLIENT_WORKSPACE or --client-workspace first")
         self.root = root
         self.endpoint = endpoint
-        self.session_id = session_id or "default"
+        self.session_id = "default" if session_id is None else session_id
+        if not isinstance(self.session_id, str) or not 1 <= len(self.session_id) <= 256:
+            raise ValueError("Workspace session ID must contain 1–256 characters")
         self.timeout_seconds = timeout_seconds
         self.connect_timeout_seconds = connect_timeout_seconds
         self.security = security
@@ -152,24 +154,36 @@ class FileTransferClient:
                 target.publish()
                 result = self._result("download", record)
                 result.update(local_path=str(root.path.joinpath(*destination.replace("\\", "/").split("/"))))
+            if target.cleanup_error:
+                result["cleanup_error"] = target.cleanup_error
         except Exception as exc:
             failure = TransferError(str(exc), transfer_id=transfer_id, session_id=self.session_id)
             failure._swcli_transport_phase = getattr(exc, "_swcli_transport_phase", None)
-        try:
-            self.rpc("download-end", {"transfer_id": transfer_id})
-        except Exception as exc:
-            if failure is None:
-                result["cleanup_error"] = str(exc)
-            else:
-                failure.add_note(str(exc)) if hasattr(failure, "add_note") else None
-        if failure:
-            raise failure
+            raise failure from exc
+        except BaseException as exc:
+            failure = exc
+            raise
+        finally:
+            try:
+                self.rpc("download-end", {"transfer_id": transfer_id})
+            except BaseException as exc:
+                if failure is not None:
+                    failure.cleanup_error = str(exc)
+                    if hasattr(failure, "add_note"):
+                        failure.add_note(f"download-end: {exc}")
+                elif isinstance(exc, Exception):
+                    result["cleanup_error"] = "; ".join(filter(None, (result.get("cleanup_error"), str(exc))))
+                else:
+                    raise
         return result
 
     @staticmethod
     def _result(direction, record):
-        return {"success": True, "direction": direction,
-                **{key: record[key] for key in ("transfer_id", "path", "size_bytes", "sha256")}}
+        result = {"success": True, "direction": direction,
+                  **{key: record[key] for key in ("transfer_id", "path", "size_bytes", "sha256")}}
+        if "cleanup_error" in record:
+            result["cleanup_error"] = record["cleanup_error"]
+        return result
 
 
 def configure_parser(subcommands):
@@ -203,6 +217,8 @@ def run(args):
         print(json.dumps(result, ensure_ascii=False))
     elif result["success"]:
         print(f"{result['direction']}: {result['path']} ({result['size_bytes']} bytes, SHA256 {result['sha256']})")
+        if result.get("cleanup_error"):
+            print(result["cleanup_error"], file=sys.stderr)
     else:
         print(result["error"]["message"], file=sys.stderr)
     return 0 if result["success"] else 1
