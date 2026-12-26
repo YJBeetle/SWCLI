@@ -110,6 +110,56 @@ class Selection(unittest.TestCase):
         self.doc.Extension.GetPersistReference3 = capture
         return captured
 
+    def reenter(self):
+        # The input and getter of the original segment agree directly. A new
+        # wrapper from the resolved owner has a separate, independently read ID.
+        anchor = copy(self.center)
+        self.native[bytes([103])] = anchor
+        getter = self.doc.Extension.GetPersistReference3
+        self.native[b"anchor"] = anchor
+        self.doc.Extension.GetPersistReference3 = lambda p: b"anchor" if p is anchor else getter(p)
+        self.refs = bind_inputs(self.app, self.doc, self.profile, self.original)
+        return anchor
+
+    def test_proxy_input_on_reentry(self):
+        anchor = self.reenter()
+        self.assertIs(self.refs.points[self.center.GetID].anchor, anchor)
+        self.assertTrue(self.refs.points[self.center.GetID].proxy)
+        self.choose_points(self.center)
+        self.assertEqual(self.release()["deselect_status"], [1, 1])
+
+    def test_proxy_requires_roundtrip_before_add(self):
+        anchor = copy(self.center)
+        self.native[bytes([103])] = anchor
+        getter = self.doc.Extension.GetPersistReference3
+        self.native[b"anchor"] = copy(anchor)
+        self.doc.Extension.GetPersistReference3 = lambda p: b"anchor" if p is anchor else getter(p)
+        with self.assertRaisesRegex(ValueError, "canonical preflight failed"):
+            bind_inputs(self.app, self.doc, self.profile, self.original)
+        self.remove.assert_not_called()
+
+    def test_proxy_rejects_ambiguous_resolved_identity_before_add(self):
+        anchor = copy(self.center)
+        self.native[bytes([103])] = anchor
+        self.app.IsSame = lambda a, b: int(a is b or {id(a), id(b)} ==
+                                          {id(anchor), id(self.line.GetStartPoint2)})
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            bind_inputs(self.app, self.doc, self.profile, self.original)
+        self.remove.assert_not_called()
+
+    def test_proxy_rejects_reassigned_anchor_even_on_direct_match(self):
+        anchor = self.reenter()
+        self.chosen = [self.center, copy(self.line)]
+        self.native[bytes([103])] = copy(anchor)
+        self.reject("resolved point differs")
+
+    def test_proxy_rejects_nonunique_or_changed_parent_before_add(self):
+        self.native[bytes([103])] = copy(self.center)
+        self.app.IsSame = lambda a, b: int(a is b or {id(a), id(b)} == {id(self.line), id(self.circle)})
+        with self.assertRaisesRegex(ValueError, "point parent did not resolve uniquely"):
+            bind_inputs(self.app, self.doc, self.profile, self.original)
+        self.remove.assert_not_called()
+
     def test_original_selected_and_current_wrappers_are_distinct(self):
         captured = self.rebound_center()
         self.assertEqual(self.release()["deselect_status"], [1, 1])
@@ -157,7 +207,8 @@ class Selection(unittest.TestCase):
         self.profile.rows[1, 1, 4] = host._segment(circle, 2, free=True)
         self.profile.points[other.GetID] = (-1., 1.)
         self.profile.membership[(1, 1, 4), "center"] = other.GetID
-        self.native[bytes([4])], self.native[bytes([104])] = circle, other
+        self.native[bytes([4])], self.native[bytes([104])] = circle, copy(other)
+        self.native[bytes([103])] = copy(self.center)
         self.original[0, 2, other.GetID] = other
         self.refs = bind_inputs(self.app, self.doc, self.profile, self.original)
         self.choose_points(other, self.center)
