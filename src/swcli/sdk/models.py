@@ -3697,6 +3697,51 @@ class FeatureSetFilletRadiusResult(_FeatureSetFilletRadiusResultRequired, total=
     after: FeatureSetFilletRadiusResultBefore
 
 
+class _FeatureGuidedLoftParametersRequired(TypedDict):
+    configuration: str
+    kind: Literal['boss', 'cut']
+    profiles: List[str]
+    guides: List[str]
+
+
+class FeatureGuidedLoftParameters(_FeatureGuidedLoftParametersRequired, total=False):
+    target_reference: str
+    target_body_index: int
+
+
+class _FeatureGuidedLoftResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.guided-loft']
+    configuration: str
+    kind: Literal['boss', 'cut']
+    profiles: List[str]
+    guides: List[str]
+    stamp_before: int
+    stage: str
+    attempted: bool
+    creation_returned: bool
+    may_have_changed: bool
+    released: bool
+    definition_verified: bool
+    rebuilt: bool
+    cleanup_errors: List[str]
+
+
+class FeatureGuidedLoftResult(_FeatureGuidedLoftResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    target_body_index: int
+    target_reference_sha256: str
+    stamp_after: int
+    feature_name: str
+    feature_type: Literal['Blend', 'BlendCut']
+    volume_before_mm3: float
+    volume_after_mm3: float
+    controls_verified: int
+
+
 class FeatureSetCutEndParameters(TypedDict):
     feature_id: str
     face_id: str

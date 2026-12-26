@@ -13,6 +13,7 @@ from . import (
     fillet_radius_replies,
     full_circle,
     linked_diameter,
+    guided_loft,
     loft_scope_replies,
     material_profile_replies,
     parametric_chamfer_replies,
@@ -28,7 +29,7 @@ from . import (
 CONTRACTS = {}
 for _contract in (assembly_motion_contract, assembly_pose, boolean_subtract, circle_count, closest_point_replies, cut_end,
                   drawing_dimension, drawing_sheet_edits, drawing_view, fillet_radius_replies, full_circle,
-                  linked_diameter, loft_scope_replies, material_profile_replies,
+                  guided_loft, linked_diameter, loft_scope_replies, material_profile_replies,
                   parametric_chamfer_replies, profile_extrusion_replies, projected_view,
                   reference_planes, scan_preflight, sketch_loop_replies, surface_page):
     for _operation in _contract.OPERATIONS:
