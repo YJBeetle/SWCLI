@@ -9,7 +9,8 @@ from uuid import uuid4
 
 from ..daemon.client import parse_endpoint
 from ..material_profile_replies import profile_index
-from ..revolve_geometry import STANDARD_REVOLVE_FRAMES, calibrated_revolve_plane
+from ..revolve_geometry import calibrated_revolve_plane
+from ..sketch_frame import axes_for
 from .client import BatchReceipt, BatchStep, Client
 
 REOPEN = "batch.verify-reopen"
@@ -70,53 +71,71 @@ def _geometry(sketch: Any, boss: Any, metrics: Any, faces: list[Any]) -> dict[st
     scope = (sketch["session_id"], sketch["document"]["document_id"],
              sketch["sketch"]["sketch_id"], sketch["document"]["update_stamp"])
     frame = sketch["model_to_sketch_transform"]
-    plane = calibrated_revolve_plane(frame)
-    _need(boss["plane"] == plane, "source plane differs")
+    material = boss.get("material")
+    plane = calibrated_revolve_plane(frame) or ("sketch" if material else None)
+    _need(plane and boss["plane"] == plane, "source plane differs")
     geometry = profile_index(sketch["segments"], frame, scope)[boss["profile_id"]].geometry
     proof, depth = boss["geometry_verification"], boss["depth_mm"]
     _need(len(faces) == proof["face_count"] and metrics["solid_body_count"] == proof["solid_body_count"] == 1
           and _close(metrics["volume_mm3"], proof["volume_mm3"])
           and _close(metrics["surface_area_mm2"], proof["area_mm2"]), "saved solid count, volume or area differs")
-    matrix = STANDARD_REVOLVE_FRAMES[plane]
-    axes = tuple(zip(matrix[:3], matrix[3:6], matrix[6:9]))
+    axes = axes_for(frame)
 
-    def local(point: Sequence[float]) -> list[float]:
-        return [math.fsum(x*y for x, y in zip(point, axis)) for axis in axes]
+    def local(point: Sequence[float], *, direction: bool = False) -> list[float]:
+        return [math.fsum(x*y for x, y in zip(point, axis[:3])) + (0. if direction else axis[3]) for axis in axes]
 
     holes = list(geometry.holes)
-    ends = {-1: -depth if boss["reverse"] else 0., 1: 0. if boss["reverse"] else depth}
+    sign = -1 if boss["reverse"] else 1
+    cut = material == "cut"
+    ends = {(-sign if cut else sign): sign*depth}
+    if not material:
+        ends[-sign] = 0.
+    height = depth - boss.get("support_distance_mm", 0.)
     matched = []
+    seen_ends: set[int] = set()
+    matched_holes: set[int] = set()
     for row in faces:
+        if material and row["surface_kind"] not in ("plane", "cylinder"):
+            continue
         surface = row["surface_geometry"]
         _need(surface["available"] and surface["coordinate_system"] == "part-model",
               "missing model-space surface geometry")
         if row["surface_kind"] == "plane":
             wall = surface["plane"]
-            normal = local(wall["outward_normal"])
+            normal = local(wall["outward_normal"], direction=True)
             if abs(normal[2]) < 1e-8:
                 continue
             sign = 1 if normal[2] > 0 else -1
-            _need(sign in ends and math.dist(normal, (0., 0., sign)) < 1e-8
-                  and abs(local(wall["point_mm"])[2] - ends[sign]) <= 1e-6
-                  and _close(row["area_mm2"], abs(geometry.signed_area_mm2)), "extrusion end differs")
-            del ends[sign]
+            is_end = (sign in ends and math.dist(normal, (0., 0., sign)) < 1e-8
+                      and abs(local(wall["point_mm"])[2] - ends[sign]) <= 1e-6
+                      and _close(row["area_mm2"], abs(geometry.signed_area_mm2)))
+            if material and not is_end:
+                continue
+            _need(is_end and sign not in seen_ends, "extrusion end differs or is ambiguous")
+            seen_ends.add(sign)
             continue
         _need(row["surface_kind"] == "cylinder", "unexpected extrusion side")
         cyl = surface["cylinder"]
-        axis = local(cyl["axis_direction"])
-        _need(math.dist(axis, (0., 0., math.copysign(1., axis[2]))) < 1e-8, "wrong cylinder axis")
+        axis = local(cyl["axis_direction"], direction=True)
+        aligned = math.dist(axis, (0., 0., math.copysign(1., axis[2]))) < 1e-8
+        if material and not aligned:
+            continue
+        _need(aligned, "wrong cylinder axis")
         radius = cyl["radius_mm"]
-        if not _close(row["area_mm2"], math.tau * radius * depth):
+        if not _close(row["area_mm2"], math.tau * radius * height):
             continue  # a trimmed arc on the outside of a mixed contour
         center = local(cyl["axis_point_mm"])[:2]
         hits = [i for i, (xy, r) in enumerate(holes)
                 if math.dist(xy, center) <= 1e-6 and abs(radius-r) <= 1e-6]
-        _need(len(hits) == 1 and surface["face_normal_opposes_surface"] is True,
+        if material and not hits:
+            continue
+        _need(len(hits) == 1 and hits[0] not in matched_holes and surface["face_normal_opposes_surface"] is (not cut),
               "missing, ambiguous or reversed bore wall")
-        holes.pop(hits[0])
+        matched_holes.add(hits[0])
         matched.append(dict(center_mm=center, diameter_mm=2*radius))
-    _need(not holes and not ends and len(matched) == proof["hole_count"], "incomplete holes or caps")
+    _need(len(holes) == len(matched) == proof["hole_count"] and set(ends) == seen_ends, "incomplete holes or caps")
     return dict(plane=plane, depth_mm=depth, reverse=boss["reverse"], holes=matched,
+                material=material or "first", material_depth_mm=height,
                 solid_body_count=1, face_count=len(faces), volume_mm3=metrics["volume_mm3"],
                 surface_area_mm2=metrics["surface_area_mm2"])
 

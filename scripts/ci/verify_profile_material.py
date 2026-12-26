@@ -7,7 +7,7 @@ from verify_hub_sdk import require, digest
 from verify_profile_diameters import BRACKET, fixture
 
 
-def run_material(client, path, record, previous=None):
+def run_material(client, path, record, previous=None, *, reader=None, reader_pid=None):
     doc = client.document
     path = Path(path)
     assert path.is_absolute() and path.suffix.lower() == ".sldprt"
@@ -47,6 +47,10 @@ def run_material(client, path, record, previous=None):
     if previous is None:
         held = call(doc.lease.acquire, document_id=ctx["document_id"], ttl_seconds=300)
         lease["lease_id"] = held["lease"]["lease_id"]
+        if reader is not None:
+            baseline = write(doc.save_as, output=str(path))
+            require(baseline["api_saved"] and baseline["save_errors"] == baseline["save_warnings"] == 0,
+                    "initial save failed")
         rectangle = write(client.sketch.rectangle, plane="front", width_mm=100., height_mm=60.,
                           center_x_mm=25., center_y_mm=0.)
         write(client.feature.extrude, sketch_id=rectangle["sketch"]["sketch_id"], depth_mm=10., merge=True)
@@ -56,15 +60,23 @@ def run_material(client, path, record, previous=None):
             bind = {"$ref": dict(step=1, field="material_profiles", point_mm=dict(x=x, y=y))}
             extrude = dict(operation="feature.extrude-profile", parameters=dict(
                 sketch_id=sketch, profile_id=bind, depth_mm=depth, reverse=reverse, material=mode))
-            receipts = client.execute_batch(parse_batch_plan([inspect, extrude]), **ctx, **lease)
+            plan = [inspect, extrude]
+            if reader is not None:
+                plan.extend([dict(operation="document.save"), dict(operation="batch.verify-reopen")])
+            receipts = client.execute_batch(parse_batch_plan(plan), **ctx, **lease, reader=reader, reader_pid=reader_pid)
             for r in receipts:
                 record(batch_operation=r.operation, status=r.status, error=str(r.error),
-                       receipt=r.response.raw if r.response is not None else None)
+                       receipt=r.response.raw if r.response is not None else None, verification=r.verification)
             require(all(r.status == "succeeded" for r in receipts), mode + " did not succeed")
-            result = receipts[-1].response.require_result()
+            result = receipts[1].response.require_result()
             require(result["material"] == mode and result["selected_contour_count"] == (7 if mode=="cut" else 2),
                     "wrong contour or material")
             advance(result)
+            if reader is not None:
+                report = receipts[-1].verification
+                require(report["sha256"] == digest(path) and report["reader_closed"]
+                        and report["geometry"]["material"] == mode, "verification differs")
+                advance(dict(document=receipts[2].response.require_result()["document_after"]))
     state = call(doc.diagnose, **ctx)
     require(state["diagnostics"]["healthy"] and not state["diagnostics"]["truncated"], "unhealthy part")
     actual = call(doc.measure, **ctx)["metrics"]
@@ -75,7 +87,7 @@ def run_material(client, path, record, previous=None):
     for x, y, r in [(*p, 1.5) for p in BRACKET.holes]+[(52., 6., 2.25)]:
         require(sum(math.dist(row["axis_point_mm"][:2], (x,y)) < 1e-6 and abs(row["radius_mm"]-r) < 1e-6
                     for row in cylinders) == 1, "island or hole position differs")
-    if previous is None:
+    if previous is None and reader is None:
         saved = write(doc.save_as, output=str(path))
         require(saved["api_saved"] and not saved["save_errors"] and not saved["save_warnings"]
                 and not saved["document"]["modified"], "save not clean")

@@ -62,8 +62,8 @@ class MaterialTests(unittest.TestCase):
         steps = plan()
         steps[-1]["parameters"].update(material="cut")
         check_batch(parse_batch_plan(steps))
-        with self.assertRaises(ValueError):
-            check_batch(parse_batch_plan(steps+[dict(operation="document.save"), dict(operation="batch.verify-reopen")]))
+        report = check_batch(parse_batch_plan(steps+[dict(operation="document.save"), dict(operation="batch.verify-reopen")]))
+        self.assertEqual(report["steps"][-1]["stamp_source"], "reopened")
 
     def test_receipt_is_bound_to_mode_and_stock(self):
         for mode in ("add", "cut"):
