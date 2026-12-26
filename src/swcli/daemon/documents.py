@@ -797,7 +797,7 @@ class DocumentRegistry:
 
         warnings: list[Dict[str, str]] = []
         previous = _com_value(self.app, "ActiveDoc")
-        if self.is_active(entry):
+        if previous is not None and self._same_document(previous, entry.document):
             yield warnings
             return
 
@@ -810,7 +810,10 @@ class DocumentRegistry:
             "document-activate", "SldWorks.ActivateDoc3",
             lambda: self.app.ActivateDoc3(title, False, 1, errors),
         )
-        if activated is None or not self.is_active(entry):
+        active = _com_value(self.app, "ActiveDoc")
+        if (activated is None or active is None
+                or not self._same_document(activated, entry.document)
+                or not self._same_document(active, entry.document)):
             raise DocumentActivationFailed(
                 f"SOLIDWORKS could not activate document '{entry.document_id}' "
                 f"(ActivateDoc3 status {int(errors.value)})"
@@ -823,28 +826,7 @@ class DocumentRegistry:
                     restore_errors = win32com.client.VARIANT(
                         pythoncom.VT_BYREF | pythoncom.VT_I4, 0
                     )
-                    previous_title = str(_com_value(previous, "GetTitle"))
-                    restored = native_call(
-                        "document-restore", "SldWorks.ActivateDoc3",
-                        lambda: self.app.ActivateDoc3(previous_title, False, 1, restore_errors),
-                    )
-                    active = _com_value(self.app, "ActiveDoc")
-                    try:
-                        compare = self.app.IsSame
-                    except AttributeError:
-                        same = active is previous
-                    else:
-                        same = (
-                            active is not None and int(native_call(
-                                "document-restore", "SldWorks.IsSame",
-                                lambda: compare(active, previous),
-                            )) == 1
-                        )
-                    if restored is None or not same:
-                        raise DocumentActivationFailed(
-                            "SOLIDWORKS did not restore the previous foreground "
-                            f"document (ActivateDoc3 status {int(restore_errors.value)})"
-                        )
+                    self._restore_foreground(previous, entry.document, restore_errors)
                 except Exception as exc:
                     # Do not discard a completed native mutation or its handles
                     # merely because restoring the user's foreground failed.
@@ -854,6 +836,30 @@ class DocumentRegistry:
                             "message": str(exc),
                         }
                     )
+
+    def _restore_foreground(self, previous: Any, target: Any, errors: Any) -> None:
+        # Reading the title can itself dispatch a COM message. Recheck the
+        # actual foreground after it, before asking SOLIDWORKS to switch.
+        title = str(_com_value(previous, "GetTitle"))
+        current = _com_value(self.app, "ActiveDoc")
+        if current is not None and self._same_document(current, previous):
+            return
+        if current is None or not self._same_document(current, target):
+            raise DocumentActivationFailed(
+                "foreground changed during the operation; left untouched"
+            )
+        restored = native_call(
+            "document-restore", "SldWorks.ActivateDoc3",
+            lambda: self.app.ActivateDoc3(title, False, 1, errors),
+        )
+        active = _com_value(self.app, "ActiveDoc")
+        if (restored is None or active is None
+                or not self._same_document(restored, previous)
+                or not self._same_document(active, previous)):
+            raise DocumentActivationFailed(
+                "SOLIDWORKS did not restore the previous foreground "
+                f"document (ActivateDoc3 status {int(errors.value)})"
+            )
 
     def list(self, *, session_id: str) -> Dict[str, Any]:
         # One enumeration per list. Never reuse a snapshot across requests or writes.

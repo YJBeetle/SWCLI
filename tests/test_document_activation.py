@@ -115,6 +115,37 @@ class ActivationTests(unittest.TestCase):
         self.assertFalse(result["document"]["current"])
         self.assertIs(self.registry.resolve(None, session_id="writer"), self.other)
 
+    def test_foreign_even_same_title_or_missing_foreground_is_not_overwritten(self):
+        for other in (Document("Part3"), Document("Part1"), None):
+            with self.subTest(other=other):
+                self.app.ActiveDoc = self.previous
+                self.activation()
+                self.app.ActivateDoc3 = mock.Mock(wraps=self.app.ActivateDoc3)
+                with self.registry.temporarily_activate(self.entry) as warnings:
+                    self.app.ActiveDoc = other
+                self.assertIs(self.app.ActiveDoc, other)
+                self.assertEqual(1, self.app.ActivateDoc3.call_count)
+                self.assertEqual("document-foreground-restore-failed", warnings[0]["code"])
+
+    def test_foreground_returned_by_user_is_not_reactivated_or_exception_suppressed(self):
+        self.activation(raises=True)
+        with self.assertRaisesRegex(ValueError, "original"):
+            with self.registry.temporarily_activate(self.entry) as warnings:
+                self.app.ActiveDoc = self.previous
+                raise ValueError("original")
+        self.assertFalse(warnings)
+
+    def test_foreground_switch_in_title_lookup_is_preserved(self):
+        self.activation()
+        third = Document("Part3")
+        def switched():
+            self.app.ActiveDoc = third
+            return self.previous.title
+        with self.registry.temporarily_activate(self.entry) as warnings:
+            self.previous.GetTitle = switched
+        self.assertIs(self.app.ActiveDoc, third)
+        self.assertEqual("document-foreground-restore-failed", warnings[0]["code"])
+
     def test_original_failure_survives_restoration_warning(self):
         self.activation(raises=True)
         with self.assertRaisesRegex(ValueError, "original"):
