@@ -1276,7 +1276,13 @@ def document_close(context: OperationContext, values: Dict[str, Any]) -> Dict[st
         document=context.entry.document if context.entry is not None else None,
     )
     if context.documents is not None and context.entry is not None:
-        if result.get("ok") and descriptor is not None:
+        confirmed = result.get("ok") is True and result.get("closed") is True
+        if result.get("ok") and not confirmed:
+            result.update(ok=False, closed=False, error={
+                "type": "CloseUnverified",
+                "message": "closing the selected document was not confirmed",
+            })
+        if confirmed and descriptor is not None:
             descriptor = dict(descriptor)
             descriptor.update({"active": False, "current": False})
         result = _with_document(
@@ -1286,7 +1292,7 @@ def document_close(context: OperationContext, values: Dict[str, Any]) -> Dict[st
             session_id=context.session_id,
             descriptor=descriptor,
         )
-        if result.get("ok"):
+        if confirmed:
             context.documents.forget(context.entry.document_id)
     return result
 

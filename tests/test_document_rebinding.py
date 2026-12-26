@@ -97,3 +97,16 @@ class RebindingTests(unittest.TestCase):
         with self.assertRaises(DocumentNotFound):
             self.registry.resolve(self.entry.document_id)
         self.assertIsNone(self.registry.active_lease(self.entry))
+
+    @patch("swcli.daemon.operations.close_active_windows_document")
+    def test_unconfirmed_close_preserves_binding_and_lease(self, close):
+        close.return_value = dict(ok=True, action="document.close", closed=False)
+        result = operations.execute_operation(
+            self.app, "document.close", {"discard": True}, documents=self.registry,
+            session_id="editor", document_id="active", lease_id=self.lease,
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], "CloseUnverified")
+        self.assertTrue(result["document"]["current"])
+        self.assertTrue(result["document"]["active"])
+        self.assert_owner()
