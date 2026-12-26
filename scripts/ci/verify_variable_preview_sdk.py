@@ -67,6 +67,15 @@ def run_stage(client, source, path, record, *, case):
             return reply.result
         return reply.require_result()
 
+    def owner():
+        health = receive(client.daemon.health())
+        host = health["host"]
+        require(health["worker_alive"] and health["host_connected"] and not health["recovery_required"]
+                and host and host["owned_by_daemon"] is True and host["shared_interactive"] is False
+                and host["visible"] is False and type(host["process_id"]) is int and host["process_id"] > 0,
+                "hidden daemon-owned host required")
+        return host["process_id"]
+
     def check(result, ctx, dirty=False):
         state = result["document"]
         require(state["type"] == 1 and state["active"] and Path(state["path"]) == path
@@ -111,12 +120,14 @@ def run_stage(client, source, path, record, *, case):
         _check_file(path, working)
         require(digest(source) == SOURCE, "original changed")
 
+    pid = owner()
     require(receive(doc.list())["count"] == 0, "exclusive empty host required")
     _copy(source, path)
     working = path.stat()
     first, first_lease = open_part(True)
     baseline = observe(first, 10)
     plan = dict(configuration=baseline[0], scope="all-configurations", changes=[CHANGE])
+    require(owner() == pid, "host changed before preview")
     preview = receive(doc.preview_variables(**first, lease_id=first_lease, prepare_apply=True, **plan))
     check(preview, first)
     require(preview["copy_attempted"] and preview["discarded"] and preview["source_unchanged"]
@@ -148,6 +159,7 @@ def run_stage(client, source, path, record, *, case):
     require(ctx["document_id"] != first["document_id"] and lease != first_lease
             and observe(ctx, 10) == baseline, "wrong reopen context")
     _check_file(path, working)
+    require(owner() == pid, "host changed before apply")
     applied = receive(doc.apply_variables(**ctx, lease_id=lease, preview_id=preview["preview_id"], **plan),
                       refusal=case != "apply")
     if case == "apply":
@@ -166,7 +178,8 @@ def run_stage(client, source, path, record, *, case):
                 and applied["completed"] == [] and not applied["cleanup_errors"], "wrong refusal")
         require(observe(ctx, 10) == baseline, "rejected request changed the part")
     close(ctx, lease, discard=case == "apply")
-    return dict(case=case, applied=case == "apply", sha256=SOURCE)
+    require(owner() == pid, "host changed after apply")
+    return dict(process_id=pid, case=case, applied=case == "apply", sha256=SOURCE)
 
 
 if __name__ == "__main__":

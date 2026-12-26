@@ -188,11 +188,12 @@ def _transition(before, after, plan):
         require(expected == after, "suppression changed another feature, equation or configuration")
 
 
-def _change(ctx, plan, reference, guard, result, *, trial, bound=None):
+def _change(ctx, plan, reference, guard, result, *, trial, variable_guard, bound=None):
     flag = "copy_attempted" if trial else "attempted"
     if "changes" in plan:
         edited = edit(replace(ctx, operation=VARIABLES),
-                      {k: plan[k] for k in ("configuration", "scope", "changes")}, before_first_write=guard)
+                      {k: plan[k] for k in ("configuration", "scope", "changes")},
+                      before_first_write=guard, before_variable_mutation=variable_guard)
         result[flag] = edited["attempted"]
         if not trial:
             result["may_have_changed"] = edited["may_have_changed"]
@@ -449,7 +450,17 @@ def preview(ctx, data):
                 neither_requires_rebuild=True, policy_restored=True))
         else:
             activation["verified_by"] = "already-active" if active else "native-status"
-        _change(trial, copy_plan, reference, guard, result, trial=True)
+        def variable_guard():
+            # The edited copy may already be dirty. Only the source remains frozen.
+            directory.observe("variable")
+            require(_bound(ctx, plan, 2, active=False) == baseline["state"], "inactive source changed")
+            require(_same_object(app, trial.entry.document, copy)
+                    and _configurations(copy, copy_plan) == baseline["frame"]["configurations"],
+                    "variable snapshot binding changed")
+            _bound(trial, copy_plan, 2, after=None)
+            pair(ctx, source, copy, path, title, baseline, "variable", pair_flags)
+
+        _change(trial, copy_plan, reference, guard, result, trial=True, variable_guard=variable_guard)
         state = _bound(trial, copy_plan, 2, after=True)
         expected = _frame(app, copy, plan, path, reference if "dimension" in plan else b"", after=True)
         _transition(baseline["frame"], expected, plan)
@@ -580,8 +591,18 @@ def apply(ctx, data):
             _bound(ctx, plan, 1)
             require(docs._clock() < ticket.expires, "experiment expired before write")
 
+        def variable_guard():
+            baseline = ticket.baseline
+            require(_same_object(ctx.app, ticket.native_document, ctx.entry.document)
+                    and read(doc, "GetPathName") == baseline["path"] and read(doc, "GetTitle") == baseline["title"]
+                    and _configurations(doc, plan) == baseline["frame"]["configurations"],
+                    "variable source binding changed")
+            _bound(ctx, plan, 1, after=None)
+            confirm_hidden(visibility(ctx.app, doc, "variable"), baseline["control"])
+
         guard()
-        _change(ctx, plan, ticket.reference, guard, result, trial=False, bound=ticket.dimension)
+        _change(ctx, plan, ticket.reference, guard, result, trial=False,
+                bound=ticket.dimension, variable_guard=variable_guard)
         actual = _source(ctx, plan, ticket.reference if "dimension" in plan else b"", after=True)
         require(all(actual[k] == ticket.baseline[k] for k in ("path", "title", "disk", "control"))
                 and actual["frame"] == ticket.expected, "result differs from trial or source file changed")

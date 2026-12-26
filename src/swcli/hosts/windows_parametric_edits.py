@@ -292,7 +292,7 @@ def _set_variables(doc, changes, before, guard, result, *, approved_curve=None):
         stamp = state(doc)[1]
         _verify(equations(manager), change)
         result["completed"].append(change["name"])
-    return derived
+    return derived, stamp
 
 
 def _check_guide_samples(curve, axis, value, baseline, *, quartic=False):
@@ -648,7 +648,7 @@ def _tree_layout(frame):
             for f in frame["features"]]
 
 
-def edit(context, data, *, before_first_write=None):
+def edit(context, data, *, before_first_write=None, before_variable_mutation=None):
     op = context.operation
     result = dict(ok=False, action=op, attempted=False, may_have_changed=False,
                   completed=[], cleanup_errors=[])
@@ -758,10 +758,12 @@ def edit(context, data, *, before_first_write=None):
                     require_clean_ring()
                     if before_first_write is not None and not result["attempted"]:
                         before_first_write()
+                    if before_variable_mutation is not None:
+                        before_variable_mutation()
                     guard(stamp)
 
-                derived = _set_variables(doc, data["changes"], before, write_guard, result,
-                                         approved_curve=approved_curve)
+                derived, last_stamp = _set_variables(
+                    doc, data["changes"], before, write_guard, result, approved_curve=approved_curve)
             elif op == contract.CURVE and "expected_locked" in data:
                 contract.validate(op, data)
                 require(reply_before["diagnostics"]["healthy"] and reply_before["needs_rebuild"] == 0,
@@ -787,7 +789,11 @@ def edit(context, data, *, before_first_write=None):
                 _set_curve(doc, data, before, guard, result)
             elif not rollback:
                 raise ValueError("unsupported edit")
-            guard(state(doc)[1])
+            if op == contract.VARIABLES and before_variable_mutation is not None:
+                before_variable_mutation()
+                guard(last_stamp)
+            else:
+                guard(state(doc)[1])
             try:
                 require(native_call("write", "ForceRebuild3", lambda: doc.ForceRebuild3(False)) is True,
                         "forced rebuild failed")

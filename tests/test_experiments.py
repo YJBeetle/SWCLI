@@ -1118,8 +1118,9 @@ class ExperimentTests(unittest.TestCase):
         self.assert_unconfirmed_snapshot(result, "close failed")
 
     def test_variable_plan_uses_existing_edit_for_both_phases(self):
-        def edit(ctx, data, *, before_first_write):
+        def edit(ctx, data, *, before_first_write, before_variable_mutation):
             before_first_write()
+            before_variable_mutation()
             ctx.entry.document.GetSaveFlag = True
             ctx.entry.document.GetUpdateStamp += 1
             return dict(ok=True, attempted=True, may_have_changed=True, completed=["depth","ForceRebuild3"],
@@ -1128,6 +1129,62 @@ class ExperimentTests(unittest.TestCase):
         plan = self.prepare(VARIABLES)
         self.assertTrue(host.apply(self.apply_ctx, plan)["ok"])
         self.assertEqual(invoke.call_count, 2)
+
+    def test_takeover_blocks_next_variable(self):
+        self.check_takeover(1)
+
+    def test_takeover_blocks_rebuild(self):
+        self.check_takeover(2)
+
+    def check_takeover(self, stop_after):
+        from copy import deepcopy
+        from swcli.hosts import windows_parametric_edits as edits
+
+        plan = dict(VARIABLES, changes=[*VARIABLES["changes"],
+                                      dict(name="width", expected='"width"=20', value=22)])
+        validate_operation_request(contract.PREVIEW, dict(plan, prepare_apply=True), **IDS)
+        writes = []
+
+        def install(doc):
+            rows = [dict(index=i, expression=c["expected"], value=(10, 20)[i], global_variable=True,
+                         configuration_option=2) for i, c in enumerate(plan["changes"])]
+
+            def invoke(member, locale, kind, vt, args, i, line):
+                self.assertEqual((member, kind), (8, 4))
+                if doc is self.doc:
+                    writes.append([line, self.app.Visible])
+                    if len(writes) == stop_after:
+                        self.app.Visible = True
+                rows[i].update(expression=line, value=float(line.partition("=")[2]))
+                doc.GetUpdateStamp += 1
+                doc.GetSaveFlag = True
+            doc.GetEquationMgr = Obj(GetDisabledEquationCount=0, LinkToFile=False,
+                                    rows=rows, _oleobj_=Obj(InvokeTypes=invoke))
+
+        install(self.doc)
+        self.drift_on_open(install)
+
+        def diag(**kwargs):
+            result = diagnostic(**kwargs)
+            doc = kwargs["document"]
+            result["parametric"].update(update_stamp=doc.GetUpdateStamp, equations=deepcopy(doc.GetEquationMgr.rows))
+            return result
+
+        self.patch("diagnose_active_windows_document", side_effect=diag)
+        self.patch("_standalone", side_effect=lambda app, doc, path: deepcopy(doc.GetEquationMgr.rows))
+        with patch.object(edits, "diagnose_active_windows_document", side_effect=diag), \
+                patch.object(edits, "equations", side_effect=lambda m: deepcopy(m.rows)):
+            data = self.prepare(plan)
+            self.assertFalse(writes or self.app.Visible)
+            validate_operation_request(contract.APPLY, data, **IDS)
+            result = host.apply(self.apply_ctx, data)
+        self.assertEqual(writes, [['"depth" = 12', False], ['"width" = 22', False]][:stop_after])
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["ticket_consumed"] and result["attempted"] and result["may_have_changed"])
+        self.assertEqual(result["completed"], ["depth", "width"][:stop_after])
+        self.assertIn("isolated", result["error"]["message"])
+        self.doc.ForceRebuild3.assert_not_called()
+        validate_operation_result(contract.APPLY, result)
 
     def dimensions(self):
         def install(doc):

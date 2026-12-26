@@ -22,6 +22,9 @@ class PreviewSDKTests(unittest.TestCase):
         original = patch.object(driver, "SOURCE", driver.digest(self.source))
         original.start()
         self.addCleanup(original.stop)
+        self.host = dict(revision="33", solidworks_revision="33", language="en", process_id=1234,
+                         visible=False, startup_wait_seconds=1, owned_by_daemon=True,
+                         shared_interactive=False, platform="windows")
         self.client = Client(session_id="preview-test")
         transport = patch("swcli.sdk.client.call_daemon", side_effect=self.handle)
         self.transport = transport.start()
@@ -38,7 +41,10 @@ class PreviewSDKTests(unittest.TestCase):
 
     def handle(self, op, params, **context):
         result = dict(ok=True, action=op, session_id=self.client.session_id)
-        if op == "document.list":
+        if op == "daemon.health":
+            result = dict(server_version="0.5.0", protocol_versions=["swcli/v1"], worker_alive=True,
+                          host_connected=True, recovery_required=False, recovery_error=None, host=dict(self.host))
+        elif op == "document.list":
             result.update(count=0, documents=[], current_document_id=None)
         else:
             if op == "document.open":
@@ -100,8 +106,8 @@ class PreviewSDKTests(unittest.TestCase):
                                         path=str(self.opens[-1]), update_stamp=self.depth, modified=self.depth == 8))
         validate_operation_result(op, result)
         response = dict(request_id=context["request_id"], duration_ms=0.5, api_version="swcli/v1",
-                        success=result["ok"], result=result)
-        if not result["ok"]:
+                        success=result.get("ok", True), result=result)
+        if not result.get("ok", True):
             response["error"] = dict(code="ValueError", message=self.reason)
         return response
 
@@ -112,6 +118,13 @@ class PreviewSDKTests(unittest.TestCase):
 
     def count(self, op):
         return sum(call.args[0] == op for call in self.transport.call_args_list)
+
+    def test_shared_daemon_rejected_before_copy(self):
+        self.host.update(owned_by_daemon=False, shared_interactive=True)
+        with self.assertRaisesRegex(ValueError, "hidden daemon-owned"):
+            self.stage("apply")
+        self.assertFalse(self.path.exists())
+        self.assertEqual(self.opens, [])
 
     def test_same_path_replacement(self):
         self.assertFalse(self.stage("replace")["applied"])
