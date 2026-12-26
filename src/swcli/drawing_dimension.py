@@ -80,8 +80,9 @@ def result_fields():
         dimension_input_prompt_enabled={"type": "boolean"},
         visibility_verified={"const": True}, state_unchanged={"const": True},
     ))
-    write = dict(common, observation=observation, value_m={"const": .010}, attached={"const": True},
-                 override={"const": False}, prompt_restored={"const": True},
+    write = dict(common, observation=observation, value_m={"type": "number", "exclusiveMinimum": 0},
+                 annotation_origin_m=_vector(3), attached={"const": True},
+                 override={"const": False}, dimension_input_prompt_after={"type": "boolean"}, prompt_restored={"const": True},
                  mutation=_object({key: {"type": "boolean"} for key in common["mutation"]["properties"]}),
                  cleanup_errors=dict(type="array", items={"type": "string"}))
     return {PREFLIGHT: (dict(common, observation=observation), ("document", "session_id", "observation", *common)),
@@ -105,8 +106,17 @@ def validate_result(operation, result):
         if result["ok"]:
             if not all(mutation.values()) or result["cleanup_errors"]:
                 raise ValueError("unverified dimension write")
-            validate_fixture(result["observation"])
-        elif any(k in result for k in ("value_m", "attached", "override", "prompt_restored")):
+            expected = validate_placement(result["observation"])
+            if (type(result["value_m"]) not in (float, int) or not isfinite(result["value_m"])
+                    or abs(result["value_m"] - expected) >= 1e-9):
+                raise ValueError("dimension differs from the model edge")
+            if result["dimension_input_prompt_after"] is not result["observation"]["dimension_input_prompt_enabled"]:
+                raise ValueError("input prompt differs after write")
+            origin = result["annotation_origin_m"]
+            if not all(isfinite(x) for x in origin) or not on_sheet(origin):
+                raise ValueError("invalid native annotation origin")
+        elif any(k in result for k in ("value_m", "annotation_origin_m", "dimension_input_prompt_after",
+                                       "attached", "override", "prompt_restored")):
             raise ValueError("failed write cannot assert a verified dimension")
         elif result["error"]["type"] == GATE_ERROR and any(mutation.values()):
             raise ValueError("isolation refusal cannot write")
@@ -164,16 +174,29 @@ def validate_reply(operation: str, response: Dict[str, Any], request: Dict[str, 
         raise ValueError("D9 observation is not bound to request")
 
 
-def validate_fixture(obs):
-    """The single measured model/view combination, in metres."""
-    def close(actual, expected):
-        return len(actual) == len(expected) and all(abs(x-y) <= 1e-9 for x, y in zip(actual, expected))
+def on_sheet(point):
+    return 0 < point[0] < .297 and 0 < point[1] < .210
 
-    if (obs["drawing_read_only"] is not False or obs["insertion_point_sheet_m"] != [.137, .091, 0.]
-            or obs["view_scale_ratio"] != [2., 1.] or obs["sheet_scale_ratio"] != [2., 1.]
-            or not close(obs["view_position_m"], [.1485, .130])):
-        raise ValueError("requires a writable 2:1 front view on a 2:1 sheet at the tested location")
-    for i, sign in enumerate((-1, 1)):
-        if (not close(obs["target_parameter_points_m"][i], [sign*.005, -.003, .003])
-                or not close(obs["target_view_points_m"][i], [.1485+sign*.01, .124, .003])):
-            raise ValueError("expected the verified visible 10 mm lower edge")
+
+def validate_placement(obs):
+    """Validate model length against native projected span, never infer a translation."""
+    if obs["drawing_read_only"] is not False:
+        raise ValueError("writable drawing required")
+    a, b = obs["target_parameter_points_m"]
+    u, v = obs["target_view_points_m"]
+    at = obs["insertion_point_sheet_m"]
+    numerator, denominator = obs["view_scale_ratio"]
+    if not all(type(x) in (int, float) and isfinite(x) for x in
+               a+b+u+v+at+obs["view_position_m"]+obs["view_scale_ratio"]+obs["sheet_scale_ratio"]):
+        raise ValueError("nonfinite drawing placement")
+    if (not all(on_sheet(p) for p in (u, v, at, obs["view_position_m"]))
+            or abs(at[1]-u[1]) <= 1e-8 or at[2] != 0):
+        raise ValueError("edge, view and insertion must lie on A4 with a distinct dimension line")
+    if min(numerator, denominator) <= 0:
+        raise ValueError("invalid view scale")
+    span = b[0]-a[0]
+    expected = span * (numerator/denominator)
+    if (not isfinite(expected) or abs(span) <= 1e-8 or abs(v[0]-u[0]-expected) > 1e-8
+            or abs(u[2]-v[2]) > 1e-8):
+        raise ValueError("horizontal projection differs from model length and view scale")
+    return abs(span)

@@ -361,7 +361,7 @@ class D9ProductTests(TestCase):
             self.assertIn("candidate" if op == d9.PREFLIGHT else "exclusive hidden", spec.parameters["description"])
         self.assertFalse(OPERATION_CATALOG[d9.CREATE].selected_document)
 
-    def prepare_write(self):
+    def prepare_write(self, value=.01):
         self.view.Position = [.1485, .130]
         self.view.ModelToViewTransform.ArrayData[9:12] = [.1485, .130, -.003]
         self.f.doc.GetCurrentSheet.GetProperties2[2:4] = [2., 1.]
@@ -385,8 +385,8 @@ class D9ProductTests(TestCase):
         def create(x, y, z):
             self.assertFalse(self.prompt)
             self.f.doc.GetSaveFlag = True
-            return Obj(GetDimension2=lambda i: Obj(SystemValue=.01), GetOverride=False,
-                       GetAnnotation=Obj(GetAttachedEntities3=[self.visible]))
+            return Obj(GetDimension2=lambda i: Obj(SystemValue=value), GetOverride=False,
+                       GetAnnotation=Obj(GetPosition=[x-.003, y, z], GetAttachedEntities3=[self.visible]))
         self.create = self.f.doc.AddHorizontalDimension2 = mock.Mock(side_effect=create)
 
     def write(self):
@@ -408,7 +408,7 @@ class D9ProductTests(TestCase):
         self.inventory.return_value = [1234, 2345]
         self.assertFalse(self.write()["ok"])
         self.inventory.return_value = [1234]
-        self.p["x_mm"] = 136
+        self.p["y_mm"] = 124
         self.assertFalse(self.write()["ok"])
         self.create.assert_not_called()
         self.assertTrue(self.prompt)
@@ -424,20 +424,30 @@ class D9ProductTests(TestCase):
         self.assertEqual(self.selected, 0)
 
     def test_one_created_dimension_reply_across_all_transports(self):
-        self.prepare_write()
+        self.prepare_write(value=.017)
+        self.view.Position = [.161, .115]
+        self.view.ModelToViewTransform.ArrayData[9:13] = [.161, .115, 0., 1.5]
+        self.view.ScaleRatio = [3., 2.]
+        self.p.update(x_mm=160., y_mm=98.)
+        self.raw["edges"][0]["parameter_data"].update(start_point_mm=[-8., -4., 3.], end_point_mm=[9., -4., 3.])
+        self.project = lambda p: [.161 + 1.5*p[0], .109, .003]
         result = self.write()
         self.assertTrue(result["ok"], result)
+        self.create.assert_called_once_with(.16, .098, 0.)
+        self.assertEqual(result["annotation_origin_m"], [.157, .098, 0.])
+        self.assertTrue(result["dimension_input_prompt_after"])
         response = self.reply(d9.CREATE, result)
         with mock.patch.object(cli, "call_daemon", return_value=deepcopy(response)), redirect_stdout(io.StringIO()) as output:
             self.assertEqual(cli.main(self.argv(d9.CREATE)), 0)
         self.assertTrue(json.loads(output.getvalue())["attached"])
         with mock.patch("swcli.sdk.client.call_daemon", return_value=deepcopy(response)):
             sdk = Client(session_id="trial").drawing.dimension.create(**self.p, **self.ctx, request_id="d9")
-            self.assertEqual(sdk.result["value_m"], .010)
+            self.assertEqual(sdk.result["value_m"], .017)
         with mock.patch.object(mcp, "call_daemon", return_value=deepcopy(response)):
             reply = mcp.DaemonBridge(session_id="trial").call("execute", self.request(d9.CREATE))
             self.assertTrue(reply["success"], reply)
         for change in (dict(attached=False), dict(value_m=10), dict(prompt_restored=False),
+                       dict(dimension_input_prompt_after=False), dict(annotation_origin_m=[.33, .08, 0.]),
                        dict(override=True), dict(cleanup_errors=["selection"]),
                        dict(document=dict(result["document"], modified=False))):
             with self.subTest(change=change), self.assertRaises(OperationResultInvalid):
@@ -460,3 +470,44 @@ class D9ProductTests(TestCase):
         self.assertEqual(self.selected, 0)
         self.assertTrue(self.prompt)
         self.create.assert_not_called()
+
+    def test_view_moved_during_selection(self):
+        self.prepare_write()
+        select = self.view.SelectEntity
+
+        def move(*args):
+            self.view.Position = [.15, .13]
+            return select(*args)
+
+        self.view.SelectEntity = move
+        result = self.write()
+        self.assertIn("view changed", result["error"]["message"])
+        self.assertFalse(any(result["mutation"].values()))
+        self.create.assert_not_called()
+        self.assertTrue(self.prompt)
+        self.assertEqual(self.selected, 0)
+
+    def test_target_occluded_during_selection(self):
+        self.prepare_write()
+        self.view.GetVisibleEntities2 = lambda c, k: [object()] if self.selected else [self.visible]
+        result = self.write()
+        self.assertIn("no unique visible", result["error"]["message"])
+        self.assertFalse(result["mutation"]["attempted"])
+        self.create.assert_not_called()
+        self.assertTrue(self.prompt)
+
+    def test_bad_scale_or_off_sheet_refused_before_selection(self):
+        self.prepare_write()
+        for origin, scale in ((.1485, 1.), (.29, 2.)):
+            self.project = lambda p: [origin + scale*p[0], .124, .003]
+            self.assertFalse(self.write()["ok"])
+        self.create.assert_not_called()
+
+    def test_wrong_native_value_after_write_is_not_retried(self):
+        self.prepare_write(value=.02)
+        result = self.write()
+        self.assertFalse(result["ok"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertNotIn("value_m", result)
+        self.create.assert_called_once()
+        self.assertTrue(self.prompt)

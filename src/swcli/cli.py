@@ -347,7 +347,7 @@ def build_parser() -> argparse.ArgumentParser:
     for action in ("preflight", "create"):
         command = dimension_actions.add_parser(action, help=(
             "observe native context only; not association proof" if action == "preflight"
-            else "create the restricted 10 mm dimension at 137,91 mm without saving"))
+            else "dimension one visible horizontal Front edge at a sheet point in mm without saving"))
         command.add_argument("source_document_id")
         for field in ("entity-id", "configuration", "sheet", "view"):
             command.add_argument("--" + field, required=True)
