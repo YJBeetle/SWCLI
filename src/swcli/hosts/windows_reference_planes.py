@@ -18,6 +18,7 @@ from .windows_entity_references import _reference_bytes, resolve_verified_refere
 from .windows_feature_depth import _running_command
 from .windows_feature_inspection import _same, _state
 from .windows_feature_selections import _null_dispatch
+from .windows_owned_selection import OwnedSelection
 from .windows_revolves import _REF_PLANE_IID, _sketch_has_plane
 from .windows_sketches import _features, _sketch_feature, _circle_verification, _create_circle_without_inference
 
@@ -202,7 +203,7 @@ def run(*, app, document, operation, values, expected_stamp, check_live,
                    mutation=dict(attempted=False, creation_returned=False, may_have_changed=False))
     new_plane = new_sketch = None
     before = None
-    owns_selection = False
+    owned = None
     entered_sketch = None
     stage = "preflight"
 
@@ -259,8 +260,8 @@ def run(*, app, document, operation, values, expected_stamp, check_live,
             require(ready == before, "document changed during preflight")
             check_live()
             stage = "select-plane"
-            owns_selection = True
-            require(selected.Select2(False, 0) is True, "exact plane selection failed")
+            owned = OwnedSelection(app, document, selection)
+            require(owned.append(0, selected, lambda: selected.Select2(True, 0)), "exact plane selection failed")
             stage = "verify-plane-selection"
             require(selection.GetSelectedObjectCount2(-1) == 1 and selection.GetSelectedObjectCount2(0) == 1,
                     "expected exactly one unmarked selection")
@@ -318,7 +319,8 @@ def run(*, app, document, operation, values, expected_stamp, check_live,
                 require(_com_value(manager, "ActiveSketch") is None, "sketch did not exit")
                 entered_sketch = None
             stage = "postwrite-verification"
-            document.ClearSelection2(True)
+            cleanup("ClearSelection2", lambda: owned.clear(new_plane if new_plane is not None else new_sketch))
+            require(not receipt["cleanup_errors"], "native cleanup failed")
             stage = "postwrite-rebuild"
             require(_com_value(document, "EditRebuild3") is True, "native rebuild failed")
             stage = "postwrite-diagnostics"
@@ -342,8 +344,8 @@ def run(*, app, document, operation, values, expected_stamp, check_live,
                 manager.InsertSketch(True)
                 require(_com_value(manager, "ActiveSketch") is None, "owned sketch remains active")
             cleanup("close-owned-sketch", close_owned)
-        if owns_selection:
-            cleanup("ClearSelection2", lambda: document.ClearSelection2(True))
+        if owned is not None and not owned.finished:
+            cleanup("ClearSelection2", owned.clear)
         if before is not None:
             def restore_check():
                 after, _ = guard(app, document, _com_value(document, "GetUpdateStamp"))

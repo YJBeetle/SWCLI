@@ -63,3 +63,32 @@ class WindowsShellTests(unittest.TestCase):
         for raw in (None, "0", 0.0, -1, 2):
             with self.subTest(raw=raw), self.assertRaisesRegex(RuntimeError, "direction is unreadable"):
                 shell.normalize_shell_direction(raw)
+
+    def test_replaced_opening_is_not_cleared_or_used(self):
+        selected = []
+        selection = SimpleNamespace(CreateSelectData=SimpleNamespace(),
+                                    GetSelectedObjectCount2=lambda _: len(selected),
+                                    GetSelectedObjectMark=lambda _: 1,
+                                    GetSelectedObject6=lambda *_: selected[0])
+        doc = SimpleNamespace(GetType=1, IsOpenedReadOnly=False, IsOpenedViewOnly=False,
+                              GetConfigurationNames=["Default"], SelectionManager=selection,
+                              InsertFeatureShell=Mock(), ClearSelection2=Mock())
+        app = SimpleNamespace(ActiveDoc=doc, IsSame=lambda a, b: int(a is b))
+        foreign = object()
+        face = SimpleNamespace(Select4=lambda *_: selected.append(foreign) is None)
+        body = object()
+        bindings = [FaceBinding(face if spec == shell.OPENING_FACE else object(), body, bytes([i]))
+                    for i, spec in enumerate(shell.BOX_FACES)]
+        observation = dict(ok=True, faces=[plane(spec) for spec in shell.BOX_FACES])
+        state = dict(editing=False, configuration="Default")
+        with patch.multiple(shell, _state=lambda *_: (state, None, doc),
+                            _running_command=lambda *_: dict(ui_active=False),
+                            observe_part_faces_with_handles=lambda *_: (observation, bindings),
+                            _volume=lambda *_: shell.INPUT_VOLUME_MM3, shell_features=lambda _: []):
+            result, _ = shell.create_box_shell_windows_with_handle(
+                app=app, document=doc, binding=bindings[shell.BOX_FACES.index(shell.OPENING_FACE)], thickness_mm=2)
+        self.assertIn("selected face", result["error"]["message"])
+        self.assertEqual(result["cleanup_errors"][0]["stage"], "clear-selection")
+        self.assertEqual(selected, [foreign])
+        doc.InsertFeatureShell.assert_not_called()
+        doc.ClearSelection2.assert_not_called()

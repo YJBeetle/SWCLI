@@ -13,6 +13,7 @@ from .windows_entity_references import capture_verified_reference, resolve_verif
 from .windows_feature_depth import _running_command
 from .windows_feature_inspection import _same, _state, _types
 from .windows_fillets import _check, _chamfer_line, _null_dispatch, _supported_chamfer_host, _volume
+from .windows_owned_selection import OwnedSelection
 
 # SW2025 SP5.0 installed swconst, verified by private native calibration.
 _LINEAR_PATTERN = 6
@@ -78,7 +79,7 @@ def create_linear_pattern(*, app, document, binding, seed, pitch_mm=10, total_in
                   mutation=dict(attempted=False, creation_returned=False, may_have_changed=False),
                   cleanup_errors=[])
     feature = before = selection = None
-    selection_owned = False
+    owned = None
 
     def call(name, function):
         return native_call("feature-linear-pattern", name, function)
@@ -137,21 +138,17 @@ def create_linear_pattern(*, app, document, binding, seed, pitch_mm=10, total_in
         manager = get(document, "FeatureManager")
         select_data = get(selection, "CreateSelectData")
         select_data.Mark = 1
-        selection_owned = True
-        _check(call("Edge.Select4", lambda: binding.edge.Select4(False, select_data)) is True
-               and call("Feature.Select2", lambda: seed.Select2(True, 4)) is True,
+        owned = OwnedSelection(app, document, selection)
+        _check(owned.append(1, binding.edge, lambda: call(
+                   "Edge.Select4", lambda: binding.edge.Select4(True, select_data)))
+               and owned.append(4, seed, lambda: call("Feature.Select2", lambda: seed.Select2(True, 4))),
                "exact direction or seed selection failed")
 
         def verify_selection():
-            counts = [selection.GetSelectedObjectCount2(mark) for mark in (-1, 1, 4)]
-            marks = [selection.GetSelectedObjectMark(index) for index in (1, 2)]
+            owned.verify()
             state, _, active = _state(app, document)
-            _check(all(type(value) is int for value in counts + marks) and
-                   counts == [2, 1, 1] and marks == [1, 4]
-                   and _same(app, selection.GetSelectedObject6(1, 1), binding.edge)
-                   and _same(app, selection.GetSelectedObject6(1, 4), seed)
-                   and state == before and _same(app, document, active),
-                   "selected references, marks or stamp differ")
+            _check(state == before and _same(app, document, active) and _same(app, active, document),
+                   "active document or state changed")
 
         verify_selection()
         definition = call("CreateDefinition", lambda: manager.CreateDefinition(_LINEAR_PATTERN))
@@ -167,7 +164,8 @@ def create_linear_pattern(*, app, document, binding, seed, pitch_mm=10, total_in
         _check(feature is not None, "CreateFeature returned null; do not retry")
         result["feature"] = dict(name=get(feature, "Name"), type=get(feature, "GetTypeName2"))
         _check(result["feature"]["type"] == "LPattern", "native returned feature is not LPattern")
-        document.ClearSelection2(True)
+        cleanup("ClearSelection2", lambda: owned.clear(feature))
+        _check(not result["cleanup_errors"], "selection cleanup failed")
         _check(call("EditRebuild3", lambda: get(document, "EditRebuild3")) is True, "native rebuild failed")
         result["rebuilt"] = True
         result["diagnostics"] = call("diagnose", lambda: _diagnose_features(document, 200))
@@ -196,8 +194,8 @@ def create_linear_pattern(*, app, document, binding, seed, pitch_mm=10, total_in
     except Exception as exc:
         result["error"] = _error(exc)
     finally:
-        if selection_owned:
-            cleanup("ClearSelection2", lambda: document.ClearSelection2(True))
+        if owned is not None and not owned.finished:
+            cleanup("ClearSelection2", owned.clear)
         if before is not None:
             def restore():
                 after, edit_after, foreground_after = _state(app, document)
@@ -205,7 +203,7 @@ def create_linear_pattern(*, app, document, binding, seed, pitch_mm=10, total_in
                     result["mutation"]["may_have_changed"] = True
                 _check(after["configuration"] == before["configuration"] and _same(app, edit, edit_after)
                        and _same(app, foreground, foreground_after), "document state changed")
-                if selection_owned:
+                if owned is not None:
                     count_after = selection.GetSelectedObjectCount2(-1)
                     _check(type(count_after) is int and count_after == 0, "owned selection was not cleared")
             cleanup("verify-restoration", restore)

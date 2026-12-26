@@ -206,4 +206,6 @@ class CircularPatternSelectionTests(unittest.TestCase):
             r, _ = native.create_circular_pattern(app=app, document=doc, binding=NS(edge=edge), seed=seed)
         doc.FeatureManager.CreateFeature.assert_not_called()
         self.assertFalse(r["mutation"]["attempted"])
-        self.assertIn("active document", r["error"]["message"])
+        self.assertIn("ownership changed", r["error"]["message"])
+        self.assertEqual(selected, [edge, seed])
+        self.assertEqual(r["cleanup_errors"][0]["stage"], "ClearSelection2")

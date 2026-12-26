@@ -163,7 +163,7 @@ class NativeTests(unittest.TestCase):
         self.assertIs(plane, self.host.plane)
         self.assertIsNone(sketch)
         self.host.FeatureManager.InsertRefPlane.assert_called_once_with(8, 0.03, 0, 0.0, 0, 0.0)
-        self.assertEqual(self.host.base.selects, [(False, 0)])
+        self.assertEqual(self.host.base.selects, [(True, 0)])
         self.result(c.OFFSET, result)
 
     def test_selection_requires_plane_type_zero_mark_and_feature_identity(self):
@@ -176,7 +176,12 @@ class NativeTests(unittest.TestCase):
                 self.assertFalse(result["ok"])
                 self.assertFalse(result["mutation"]["attempted"])
                 self.host.FeatureManager.InsertRefPlane.assert_not_called()
-                self.assertEqual(self.host.selected, [])
+                if method == "GetSelectedObjectType3":
+                    self.assertEqual(self.host.selected, [])
+                else:
+                    self.assertEqual(self.host.selected, [self.host.base])
+                    self.assertEqual(result["cleanup_errors"][0]["stage"], "ClearSelection2")
+                    self.host.selected.clear()
 
     def test_result_mutations_and_request_binding_fail_closed(self):
         from swcli import PROTOCOL_VERSION

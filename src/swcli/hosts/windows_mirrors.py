@@ -11,6 +11,7 @@ from .windows_feature_depth import _running_command
 from .windows_feature_inspection import _same, _state, _types
 from .windows_fillets import _chamfer_line, _check, _null_dispatch, _supported_chamfer_host, _volume
 from .windows_linear_patterns import _BOX_LINES
+from .windows_owned_selection import OwnedSelection
 from .windows_sketches import _features, _standard_plane
 
 
@@ -108,7 +109,7 @@ def create_mirror(*, app, document, seed, plane, expected_update_stamp):
                   mutation=dict(attempted=False, creation_returned=False, may_have_changed=False),
                   cleanup_errors=[])
     feature = before = None
-    selection_owned = False
+    owned = None
 
     def call(name, function):
         return native_call("feature-mirror", name, function)
@@ -142,23 +143,23 @@ def create_mirror(*, app, document, seed, plane, expected_update_stamp):
         _check(datum is not None, "standard right origin datum was not found")
         result["before_volume_mm3"], _ = _geometry(app, document, (10,))
         manager = get(document, "FeatureManager")
-        selection_owned = True
-        _check(call("seed.Select2", lambda: seed.Select2(False, 1)) is True
-               and call("plane.Select2", lambda: datum.Select2(True, 2)) is True, "native selection failed")
+        owned = OwnedSelection(app, document, selection)
+        _check(owned.append(1, seed, lambda: call("seed.Select2", lambda: seed.Select2(True, 1)))
+               and owned.append(2, datum, lambda: call("plane.Select2", lambda: datum.Select2(True, 2))),
+               "native selection failed")
+        _check(_identity(app, _standard_plane(document, plane, primary_only=True), datum),
+               "standard datum changed")
+        owned.verify()
         selected_state, _, active = _state(app, document)
-        _check([selection.GetSelectedObjectCount2(mark) for mark in (-1, 1, 2)] == [2, 1, 1]
-               and [selection.GetSelectedObjectMark(i) for i in (1, 2)] == [1, 2]
-               and _identity(app, selection.GetSelectedObject6(1, 1), seed)
-               and _identity(app, selection.GetSelectedObject6(1, 2), datum)
-               and _identity(app, _standard_plane(document, plane, primary_only=True), datum)
-               and selected_state == before and _same(app, document, active), "selection, datum or stamp changed")
+        _check(selected_state == before and _identity(app, document, active), "document or stamp changed")
         result["mutation"].update(attempted=True, may_have_changed=True)
         feature = call("InsertMirrorFeature2", lambda: manager.InsertMirrorFeature2(False, False, False, False, 0))
         result["mutation"]["creation_returned"] = feature is not None
         _check(feature is not None, "InsertMirrorFeature2 returned null")
         result["feature"] = dict(name=get(feature, "Name"), type=_types(feature)[1])
         _check(result["feature"]["type"] == "MirrorPattern", "native result is not a MirrorPattern")
-        document.ClearSelection2(True)
+        cleanup("ClearSelection2", lambda: owned.clear(feature))
+        _check(not result["cleanup_errors"], "selection cleanup failed")
         _check(call("EditRebuild3", lambda: get(document, "EditRebuild3")) is True, "native rebuild failed")
         result["rebuilt"] = True
         result["definition"] = {}
@@ -175,8 +176,8 @@ def create_mirror(*, app, document, seed, plane, expected_update_stamp):
     except Exception as exc:
         result["error"] = _error(exc)
     finally:
-        if selection_owned:
-            cleanup("ClearSelection2", lambda: document.ClearSelection2(True))
+        if owned is not None and not owned.finished:
+            cleanup("ClearSelection2", owned.clear)
         if before is not None:
             def restore():
                 after, edit_after, foreground_after = _state(app, document)
@@ -184,7 +185,7 @@ def create_mirror(*, app, document, seed, plane, expected_update_stamp):
                     result["mutation"]["may_have_changed"] = True
                 _check(after["configuration"] == before["configuration"] and _same(app, edit, edit_after)
                        and _same(app, foreground, foreground_after), "document state changed")
-                if selection_owned:
+                if owned is not None:
                     _check(selection.GetSelectedObjectCount2(-1) == 0, "owned selection was not cleared")
             cleanup("verify-restoration", restore)
     if result["cleanup_errors"]:
