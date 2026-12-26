@@ -1,3 +1,6 @@
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
@@ -13,6 +16,48 @@ from swcli.sdk._generated import DocumentOperations
 
 
 class ParametricDiagnosticsTests(unittest.TestCase):
+    def test_diagnose_scope_in_help_and_capabilities(self):
+        out = StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit) as exit_info:
+            build_parser().parse_args(["document", "diagnose", "--help"])
+        self.assertEqual(exit_info.exception.code, 0)
+        help_text = " ".join(out.getvalue().split())
+        self.assertIn("Assembly interference is not checked", help_text)
+        self.assertIn("incomplete scan", help_text)
+
+        from swcli.daemon.server import WorkerManager
+        from swcli.mcp import DaemonBridge
+        from swcli import PROTOCOL_VERSION
+
+        manager = Mock()
+        manager.health.return_value = {}
+        def capabilities(operation, parameters, **kwargs):
+            self.assertEqual(operation, "daemon.capabilities")
+            return dict(api_version=PROTOCOL_VERSION, request_id="diag-1", success=True,
+                        duration_ms=0, result=WorkerManager.capabilities(manager, **parameters))
+
+        with patch("swcli.mcp.call_daemon", side_effect=capabilities):
+            reply = DaemonBridge(session_id="diag").call("capabilities", {"operation": "document.diagnose"})
+        description = reply["result"]["operation_schemas"]["document.diagnose"]["description"]
+        for term in ("diagnostics.healthy", "diagnostics.truncated", "needs_rebuild", "assembly interference"):
+            self.assertIn(term, description)
+
+    def test_assembly_scope_in_text_only(self):
+        from swcli.cli import _print_action_result
+        for kind, truncated in ((1, False), (2, False), (2, True), (3, False)):
+            payload = dict(ok=True, action="document.diagnose", document={"type": kind}, needs_rebuild=0,
+                           diagnostics=dict(healthy=True, issues=[], issue_count=0, scanned_feature_count=4,
+                                            truncated=truncated, limit=4))
+            text, raw = StringIO(), StringIO()
+            with redirect_stdout(text):
+                _print_action_result(payload, False)
+            self.assertIn("Feature scan incomplete" if truncated else "Feature scan healthy", text.getvalue())
+            self.assertEqual("Assembly interference was not checked" in text.getvalue(), kind == 2)
+            self.assertEqual("assembly scan-preflight" in text.getvalue(), kind == 2)
+            with redirect_stdout(raw):
+                _print_action_result(payload, True)
+            self.assertEqual(json.loads(raw.getvalue()), payload)
+
     def test_cli_opt_in(self):
         parser = build_parser()
         for flags, expected in [([], {}), (["--parametric"], {"parametric": True})]:

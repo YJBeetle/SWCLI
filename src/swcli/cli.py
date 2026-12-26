@@ -788,10 +788,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(save_as_parser)
     save_as_parser.add_argument("--json", action="store_true", dest="as_json")
     diagnose_parser = document_commands.add_parser(
-        "diagnose", help="report rebuild state and feature errors"
+        "diagnose", help="report rebuild state and feature issues without checking assembly interference",
+        description="Report rebuild state separately from feature health. A healthy scan found no "
+                    "errors or warnings among the features scanned. Assembly interference is not checked.",
     )
     add_document_selector(diagnose_parser)
-    diagnose_parser.add_argument("--max-features", type=int, default=500)
+    diagnose_parser.add_argument("--max-features", type=int, default=500,
+                                 help="stop after this many features (default %(default)s) and report "
+                                      "an incomplete scan if more remain")
     diagnose_parser.add_argument("--parametric", action="store_true",
                                  help="include part equations, rollback state and 3D equation curves")
     diagnose_parser.add_argument("--json", action="store_true", dest="as_json")
@@ -3386,6 +3390,9 @@ def _print_action_result(payload: dict, as_json: bool) -> None:
         health = "incomplete" if diagnostics["truncated"] else ("healthy" if diagnostics["healthy"] else "issues")
         print("Feature scan", health, "scanned", diagnostics["scanned_feature_count"],
               "issues", diagnostics["issue_count"], "needs_rebuild", payload.get("needs_rebuild"))
+        if payload["action"] == "document.diagnose" and payload.get("document", {}).get("type") == 2:
+            print("Assembly interference was not checked. Use 'assembly scan-preflight' to check "
+                  "inputs before 'assembly scan-solids'.")
         for issue in diagnostics["issues"]:
             print(issue["severity"], issue["index"], json.dumps(issue["name"], ensure_ascii=False),
                   issue["type"], issue["code"], issue.get("code_name", ""))

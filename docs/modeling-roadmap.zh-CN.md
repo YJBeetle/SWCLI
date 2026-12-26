@@ -48,7 +48,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 ## 使用体验
 
-- 诊断摘要注明检查范围。重建正常不代表已检查干涉。
+- 开发版[文档诊断](verification/parametric-diagnostics.md)在装配摘要中提示未检查干涉。CLI 帮助和 MCP 操作说明标明特征健康检查范围。
 - 更新超时应注明下载阶段和目标文件。评估支持校验官方摘要的离线更新，保留守护进程停机与回滚保护。
 
 ## 长期验收案例

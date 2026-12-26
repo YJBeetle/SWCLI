@@ -31,6 +31,8 @@
 
 `document.diagnose` 的普通文本输出分别显示特征扫描状态、已扫描数量、问题数和 `needs_rebuild`。扫描截断时标记 incomplete。诊断调用成功只表示已取得结果，`needs_rebuild=0` 也不能代替检查 `diagnostics.healthy`、`truncated` 和 `issues`。
 
+装配的文本摘要会提示未检查干涉。即使 `healthy=true`、`truncated=false` 且 `needs_rebuild=0`，组件仍可能相交。用 `assembly scan-preflight` 查询装配状态和源件面数，再按[扫描条件](assembly-motion.md)决定能否执行 `assembly scan-solids`。预检本身不计算交叠。
+
 CLI JSON、SDK 和 MCP 的 `diagnostics.issues[]` 保留原始 code 和 severity。新增的可选 code_name 按 SOLIDWORKS 2025 SP5 装机 swFeatureError_e 标注 1（swFeatureErrorUnknown）和 71（swFeatureErrorCutNotIntersectModel）。其他代码保留数字，不猜测名称。旧结果可不含名称。错误码不能单独证明作用范围丢失。
 
 复用单实体、两个圆截面、单引导线、20 实例阵列的合成件。三个独立副本均未保存。通过 `check_parametric_guides.py` 回放以下归档。

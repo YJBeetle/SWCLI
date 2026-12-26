@@ -682,6 +682,9 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     "document.diagnose": _operation(
         "document.diagnose",
         {"max_features": _integer(minimum=1), "parametric": _boolean()},
+        description="Report rebuild state and feature issues. diagnostics.healthy means the scanned "
+                    "features had no errors or warnings. Check diagnostics.truncated and needs_rebuild "
+                    "separately. This operation does not check assembly interference.",
         **_DOCUMENT_READ_CONTEXT,
     ),
     **{op: _operation(op, fields, required=tuple(k for k in fields if k not in (
