@@ -413,6 +413,8 @@ def build_parser() -> argparse.ArgumentParser:
             else:
                 command.add_argument("--order", required=True, type=int, nargs="+", help="complete ordered sheet ID permutation")
                 command.add_argument("--source-sha256", help="required for changes to <base>.reorder.copy.SLDDRW")
+                command.add_argument("--rebuild-sheets", action="store_true", default=None,
+                                     help="after changing order, activate and force rebuild each blank sheet")
 
     bom_parser = drawing_commands.add_parser("bom", help="inspect, insert or edit a parts-only BOM")
     bom_commands = bom_parser.add_subparsers(dest="bom_command", required=True)

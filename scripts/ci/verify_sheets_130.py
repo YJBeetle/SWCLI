@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -19,11 +20,11 @@ def digest(path):
 
 
 def run(mode, endpoint, base, record):
-    require(mode in ("write", "read") and base.is_absolute(), "invalid phase or path")
-    reader = mode == "read"
+    require(mode in ("write", "read", "baseline") and base.is_absolute(), "invalid phase or path")
+    reader = mode != "write"
     source, work = base / "tabs.reorder.SLDDRW", base / "tabs.reorder.copy.SLDDRW"
     manifest = base / "tabs.json"
-    if reader:
+    if mode == "read":
         expected = json.loads(manifest.read_text(encoding="utf-8"))
         require(digest(work) == expected["sha256"], "input differs from saved copy")
     else:
@@ -71,18 +72,29 @@ def run(mode, endpoint, base, record):
 
     observed = inspect()
     rows, active = observed["sheets"], observed["current_sheet_id"]
+    if mode != "read":
+        names = [row["name"] for row in rows]
+        record(stage="source-inventory", mode=mode, sha256=before, sheets=rows,
+               current_sheet_id=active, modified=doc["modified"])
+        require((len(rows) == 3 and rows[1]["id"] == active and names[1:] == ["中间-2", "Review-3"])
+                or (len(rows) == 2 and rows[0]["id"] == active and names[1:] == ["Sheet2"]), "unexpected fixture")
+    if mode == "baseline":
+        # This is a control. No reordering, saving or claim of persistence.
+        expected = dict(sha256=original, sheets=rows, current_sheet_id=active)
+        observed = inspect()
     if not reader:
-        require(doc["modified"] is False and len(rows) == 3 and rows[1]["id"] == active
-                and [r["name"] for r in rows[1:]] == ["中间-2", "Review-3"], "unexpected fixture")
+        require(doc["modified"] is False, "source already modified")
         lease = call("document.lease.acquire", client.document.lease.acquire,
                      document_id=ctx["document_id"], ttl_seconds=120)["lease"]["lease_id"]
         args = dict(ctx, expected_sheets=rows, expected_current_sheet_id=active, lease_id=lease)
         order = [row["id"] for row in rows]
         same = call("drawing.sheet.reorder", sheet.reorder, **args, order=order)
         require(same["changed"] is False and not any(same["mutation"].values()), "no-op mutated")
-        result = call("drawing.sheet.reorder", sheet.reorder, **args, order=order[::-1], source_sha256=original)
+        result = call("drawing.sheet.reorder", sheet.reorder, **args, order=order[::-1],
+                      source_sha256=original, rebuild_sheets=True)
         require(result["changed"] is result["api_reordered"] is True and result["mutation"] == dict(attempted=True, may_have_changed=True)
                 and result["scope"] == "blank-sheet-reorder-copy-v1" and result["source_sha256"] == original
+                and result["rebuilt_sheet_ids"] == [sid for sid in reversed(order) if sid != active] + [active]
                 and result["previous_sheets"] == rows and result["sheets"] == rows[::-1]
                 and result["current_sheet_id"] == active and result["document"]["modified"] is True
                 and result["persistence_verified"] is False and result["native_write_available"] is True
@@ -105,11 +117,19 @@ def run(mode, endpoint, base, record):
                   id_order=[r["id"] for r in rows] == [r["id"] for r in wanted],
                   active_id=observed["current_sheet_id"] == expected["current_sheet_id"],
                   clean=observed["document"]["modified"] is False, sha256=digest(work) == expected["sha256"])
-    record(stage="reopened" if reader else "saved", checks=checks, expected=expected, modified=doc["modified"])
+    record(stage={"baseline": "baseline", "read": "reopened", "write": "saved"}[mode],
+           checks=checks, expected=expected, modified=observed["document"]["modified"])
     require(all(checks.values()), "page or file mismatch, or drawing modified on open")
     closed = call("document.close", client.document.close, **ctx, **({} if reader else {"lease_id": lease}))
     require(closed["closed"] is True and call("document.list", client.document.list)["documents"] == []
             and digest(work) == expected["sha256"], "close or final hash mismatch")
+    # Give the owned application time to finish deferred drawing teardown.
+    # The supervisor still records the process exit code independently.
+    time.sleep(2)
+    require(call("document.list", client.document.list)["documents"] == []
+            and digest(work) == expected["sha256"], "catalogue or bytes changed during quiet period")
+    if mode == "baseline":
+        require(digest(source) == original, "baseline source changed")
     if not reader:
         require(digest(source) == original, "source changed")
         with manifest.open("x", encoding="utf-8") as stream:

@@ -349,7 +349,7 @@ class DrawingSheetOperations:
         return cast("Response[models.DrawingSheetRenameResult]", self._client._execute('drawing.sheet.rename', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def reorder(self, *, expected_sheets: List[models.DrawingSheetEditInspectResultSheetsItem], expected_current_sheet_id: int, order: List[int], source_sha256: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingSheetReorderResult]:
+    def reorder(self, *, expected_sheets: List[models.DrawingSheetEditInspectResultSheetsItem], expected_current_sheet_id: int, order: List[int], source_sha256: Union[str, Unset] = UNSET, rebuild_sheets: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.DrawingSheetReorderResult]:
         """drawing.sheet.reorder; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['expected_sheets'] = expected_sheets
@@ -357,6 +357,8 @@ class DrawingSheetOperations:
         parameters['order'] = order
         if source_sha256 is not UNSET:
             parameters['source_sha256'] = source_sha256
+        if rebuild_sheets is not UNSET:
+            parameters['rebuild_sheets'] = rebuild_sheets
         return cast("Response[models.DrawingSheetReorderResult]", self._client._execute('drawing.sheet.reorder', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

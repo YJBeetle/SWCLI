@@ -34,15 +34,24 @@ swcli drawing sheet reorder --document d-abcdef --if-update-stamp 104 --lease l-
 
 SDK 和 MCP 使用 `source_sha256`。只读重开时如需诊断已经标记修改的图纸，可显式传入 `drawing.sheet.edit-inspect` 的 `allow_modified_read_only=true`，CLI 对应 `--allow-modified-read-only`。该选项仅允许观察，保留 `document.modified` 实值。页序匹配但打开即已修改，仍判持久化验证失败。未传选项仍要求图纸干净。
 
+### 逐页重建选项与历史失败
+
+仅在实际置换顺序且传入原件摘要时可指定 `rebuild_sheets=true`，CLI 为 `--rebuild-sheets`。不传时保持只重排。原生重排并核验成功后，按新页序依次激活每张非活动页，最后激活原活动页。每次调用一次 `ForceRebuild3(False)`，激活和重建前后均按同一更新戳、租约、图页身份和原始属性核对。`rebuilt_sheet_ids` 只列完成重建并复核的页。发生错误后停止，在仍能核准租约、图纸和活动页时才恢复原活动页，恢复失败不重试。重排和重建均不保存图纸。
+
+在 Windows x64 SOLIDWORKS 33.5.0 中文版，原生制样和 SDK 写入使用三个空页。初始 ID 顺序 5、10、14，重排后为 14、10、5，活动页仍为 10。未调用逐页重建的首轮中，更新戳保持 105。保存成功，错误和警告均为 0，保存后修改标记为 false。独立只读进程首条打开回执的修改标记为 true。页名、页序、ID、活动页及文件摘要均匹配，持久化验收仍失败。与早期改名再重排的样件相比，此次未改名，故无需改名也能出现该现象。未证明原因。
+
+原图 SHA-256 为 `22b7c0a3497eb100c60b4f71bd5702504ede462e96d9f24b307f19dd5afd803a`，保存件为 `5792f3dd83a470c5549c4a221d54c8e45727469af34d158dba7068a3a4d340ca`。制样和写入都已关闭文档，CAD 进程自然退出 1。读端因首次打开已修改而停止，文档仍在，监督器执行强制清理。三阶段均保留失败。
+
 ### 自建样件验收
 
-由监督器在三个独立空宿主中依次调用下列函数。每阶段使用新目录，保留原始请求、响应及退出状态，失败不重试。客户端仅经公开 SDK 访问宿主。
+由监督器在四个独立空宿主中依次调用下列函数。每阶段使用新目录，保留原始请求、响应及退出状态，失败不重试。客户端仅经公开 SDK 访问宿主。
 
-1. `scripts/ci/direct_sheets_130.py` 的 `run("fixture", app, base, record)` 使用装机 GB 模板和原生 API 制作三页空图 `tabs.reorder.SLDDRW`，中页为活动页。
-2. `scripts/ci/verify_sheets_130.py` 的 `run("write", endpoint, base, record)` 在仅含上述源文件的目录内创建独立副本，验证同序 no-op，再交换首末页，保留活动中页，显式保存并关闭。成功才输出 `tabs.reorder.copy.SLDDRW` 对应的 `tabs.json`。
-3. 同脚本 `run("read", endpoint, base, record)` 输入上一步的工作副本及 `tabs.json`，独立只读重开，检查页表、活动页、修改标记和 SHA-256。
+1. `scripts/ci/direct_sheets_130.py` 的 `run("fixture", app, base, record)` 使用装机 GB 模板和原生 API 制作三页空图 `tabs.reorder.SLDDRW`，中页为活动页。另可选 `fixture2` 制作双页对照，保留模板原始首张名称，新增 Sheet2，首张为活动页。
+2. `scripts/ci/verify_sheets_130.py` 的 `run("baseline", endpoint, base, record)` 仅输入原图，创建同字节工作副本并只读打开。检查修改状态、活动页、顺序和摘要。原图打开即修改时停止，不继续写入。
+3. `scripts/ci/verify_sheets_130.py` 的 `run("write", endpoint, base, record)` 在仅含上述源文件的目录内创建独立副本，验证同序 no-op，再交换首末页，逐页强制重建并恢复原活动页，显式保存并关闭。成功才输出 `tabs.reorder.copy.SLDDRW` 对应的 `tabs.json`。
+4. 同脚本 `run("read", endpoint, base, record)` 输入上一步的工作副本及 `tabs.json`，独立只读重开，检查页表、活动页、修改标记和 SHA-256。
 
-本次仅有便携测试，包含原生接口模拟和三入口调用，Windows 原生重排与保存重开待实测。
+新版脚本在关闭后确认空目录，等待两秒再复核文档目录和 SHA-256。制样进程另释放文档对象并处理 STA 消息。此举用来观察延后退出是否影响结果。监督器仍须检查保留句柄的实际退出码。逐页重建和退出等待目前只有离线测试，Windows 结果待补。
 
 ## 公开入口
 

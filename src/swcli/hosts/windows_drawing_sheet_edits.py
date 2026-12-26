@@ -26,7 +26,8 @@ class WindowsSheetMetadata:
         ro = read(d, "IsOpenedReadOnly")
         require(type(ro) is bool, "unavailable read-only state")
         stamp = read(d, "GetUpdateStamp")
-        require(type(stamp) is int and stamp == self.stamp, "drawing update stamp changed")
+        require(type(stamp) is int and stamp == self.stamp,
+                f"drawing update stamp changed: expected {self.stamp}, got {stamp!r}")
         require(self.file == fingerprint(Path(self.path)), "drawing file changed/replaced")
         _check_navigation(self.app, d)
         return ro

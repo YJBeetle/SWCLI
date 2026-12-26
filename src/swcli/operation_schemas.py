@@ -1597,14 +1597,16 @@ OPERATION_CATALOG.update({
 for _sheet_edit in drawing_sheet_edits.OPERATIONS:
     _sheet_parameters = drawing_sheet_edits.parameters(_sheet_edit)
     OPERATION_CATALOG[_sheet_edit] = _operation(
-        _sheet_edit, _sheet_parameters, required=tuple(k for k in _sheet_parameters if k not in ("allow_modified_read_only", "source_sha256")),
+        _sheet_edit, _sheet_parameters,
+        required=tuple(k for k in _sheet_parameters
+                       if k not in ("allow_modified_read_only", "source_sha256", "rebuild_sheets")),
         document_id="required", expected_update_stamp="required",
         lease_id="required" if _sheet_edit in drawing_sheet_edits.WRITES else "forbidden",
         description=("Metadata (modified read-only requires allow_modified_read_only), exact no-op, "
                      "one active rename on a verified blank template copy, or reorder 2-16 blank sheets "
                      "with source_sha256 on <base>.reorder.copy.SLDDRW beside <base>.reorder.SLDDRW. "
-                     "Other changes blocked. "
-                     "Never activates, saves, retries or claims persistence."))
+                     "Optional rebuild_sheets activates and rebuilds each blank page, ending on the original page. Other changes blocked. "
+                     "Never activates another document, saves, retries or claims persistence."))
 
 OPERATION_CATALOG.update({
     name: _operation(name, dict(main_feature_id=boolean_subtract.FEATURE_ID,

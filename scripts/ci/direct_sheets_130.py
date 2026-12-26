@@ -1,6 +1,8 @@
-"""Generate a blank three-tab drawing on a supervisor-owned empty host."""
+"""Generate a blank two- or three-tab drawing on a supervisor-owned empty host."""
 
+import gc
 from hashlib import sha256
+import time
 from pathlib import Path
 
 from swcli.hosts.windows import _com_value as read
@@ -15,8 +17,10 @@ def require(ok, message):
 
 
 def run(mode, app, base, record):
+    import pythoncom
+
     path = base / "tabs.reorder.SLDDRW"
-    require(mode == "fixture" and base.is_absolute() and not path.exists() and not path.is_symlink(),
+    require(mode in ("fixture", "fixture2") and base.is_absolute() and not path.exists() and not path.is_symlink(),
             "fresh fixture path required")
     require(read(app, "GetDocumentCount") == 0 and read(app, "Visible") is False
             and read(app, "RevisionNumber") == "33.5.0", "isolated empty hidden host required")
@@ -37,7 +41,8 @@ def run(mode, app, base, record):
     guard()
     props = read(read(doc, "GetCurrentSheet"), "GetProperties2")
     names = list(read(doc, "GetSheetNames"))
-    for name in ("中间-2", "Review-3"):
+    additions = ("Sheet2",) if mode == "fixture2" else ("中间-2", "Review-3")
+    for name in additions:
         guard()
         record(stage="new-sheet", name=name)
         added = doc.NewSheet3(name, paper, 13, 1., 1., bool(props[4]), "", props[5], props[6], "")
@@ -50,12 +55,14 @@ def run(mode, app, base, record):
             require(doc.ActivateSheet(name) is True, "fixture activation failed")
         require(read(read(doc, "GetCurrentSheet"), "GetName") == name
                 and read(doc, "EditRebuild3") is True, "fixture rebuild failed")
-    require(doc.ActivateSheet(names[1]) is True and read(read(doc, "GetCurrentSheet"), "GetName") == names[1]
+    active = names[0] if mode == "fixture2" else names[1]
+    require(doc.ActivateSheet(active) is True and read(read(doc, "GetCurrentSheet"), "GetName") == active
             and list(read(doc, "GetSheetNames")) == names, "fixture active sheet or order differs")
     guard()
     require(not path.exists() and not path.is_symlink(), "fixture path occupied")
     receipt = {}
-    record(stage="save-fixture", names=names, current=names[1], path=str(path))
+    rows = [dict(id=read(doc.Sheet(name), "GetID"), name=name) for name in names]
+    record(stage="save-fixture", names=names, current=active, sheets=rows, path=str(path))
     try:
         saved = save_as3(doc, str(path), receipt=receipt)
     finally:
@@ -65,7 +72,16 @@ def run(mode, app, base, record):
             "fixture save failed")
     guard()
     digest = sha256(path.read_bytes()).hexdigest()
-    app.CloseDoc(read(doc, "GetTitle"))
+    title = read(doc, "GetTitle")
+    doc = None
+    gc.collect()
+    app.CloseDoc(title)
+    require(read(app, "GetDocumentCount") == 0, "fixture still open")
+    record(stage="fixture-empty", sha256=digest)
+    until = time.monotonic() + 2
+    while time.monotonic() < until:
+        pythoncom.PumpWaitingMessages()
+        time.sleep(.05)
     require(read(app, "GetDocumentCount") == 0 and digest == sha256(path.read_bytes()).hexdigest(),
             "fixture closure failed")
     record(stage="fixture-closed", sha256=digest)

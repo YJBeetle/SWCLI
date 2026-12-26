@@ -238,9 +238,12 @@ class BlankCopyEdit(WindowsSheetMetadata):
         return ro
 
     def observe(self):
+        return self._observe_page(self.values["expected_current_sheet_id"])
+
+    def _observe_page(self, active):
         frame = super().observe()
         expected = edits.desired(self.operation, self.values) if self.dirty else self.values["expected_sheets"]
-        require(frame["sheets"] == expected and frame["current_sheet_id"] == self.values["expected_current_sheet_id"],
+        require(frame["sheets"] == expected and frame["current_sheet_id"] == active,
                 "unexpected sheet order, name or active page")
         frame["invariants"] = _blank(self.app, self.document, self.handles)
         self.context()
@@ -268,6 +271,50 @@ class BlankCopyEdit(WindowsSheetMetadata):
             return native_call("drawing-sheet-edit", "IDrawingDoc.ReorderSheets", self.invoke)
         returned = native_call("drawing-sheet-edit", "ISheet.SetName", self.invoke)
         require(returned is None, "unexpected ISheet.SetName return")
+
+    def rebuild_sheets(self, expected, check_lease, done, cleanup):
+        """Visit each sheet once. No stamp drift, implicit saves, or activation retries."""
+        original = expected["current_sheet_id"]
+        names = {row["id"]: row["name"] for row in expected["sheets"]}
+        current = original
+        target = original
+
+        def guard(sid):
+            require(self._observe_page(sid) == dict(expected, current_sheet_id=sid),
+                    "reordered page or geometry changed during refresh")
+            check_lease()
+
+        def activate(sid):
+            result = native_call("drawing-sheet-edit", "IDrawingDoc.ActivateSheet",
+                                 lambda: self.document.ActivateSheet(names[sid]))
+            require(result is True, f"ActivateSheet failed for sheet {sid}")
+
+        try:
+            for sid in edits.rebuild_order(list(names), original):
+                guard(current)
+                target = sid
+                activate(target)
+                current = target
+                guard(current)
+                rebuilt = native_call("drawing-sheet-edit", "IModelDoc2.ForceRebuild3",
+                                      lambda: self.document.ForceRebuild3(False))
+                require(rebuilt is True, f"ForceRebuild3 failed for sheet {current}")
+                guard(current)
+                done.append(current)
+        except Exception:
+            try:
+                # Only restore a known selection of ours. A failed call may
+                # already have switched pages. Never retry a failed restore.
+                actual = read(read(self.document, "GetCurrentSheet"), "GetID")
+                require(type(actual) is int and actual in (current, target), "active sheet changed externally")
+                guard(actual)
+                if actual != original:
+                    require(target != original, "original sheet activation not confirmed")
+                    activate(original)
+                    guard(original)
+            except Exception as exc:
+                cleanup.append(dict(type=type(exc).__name__, message=str(exc)))
+            raise
 
     def observe_after(self):
         first = self.observe()

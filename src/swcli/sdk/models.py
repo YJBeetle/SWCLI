@@ -8173,6 +8173,7 @@ class _DrawingSheetReorderParametersRequired(TypedDict):
 
 class DrawingSheetReorderParameters(_DrawingSheetReorderParametersRequired, total=False):
     source_sha256: str
+    rebuild_sheets: bool
 
 
 class _DrawingSheetReorderResultRequired(TypedDict):
@@ -8197,6 +8198,7 @@ class DrawingSheetReorderResult(_DrawingSheetReorderResultRequired, total=False)
     previous_sheets: List[DrawingSheetEditInspectResultSheetsItem]
     changed: bool
     source_sha256: str
+    rebuilt_sheet_ids: List[int]
     api_reordered: bool
 
 

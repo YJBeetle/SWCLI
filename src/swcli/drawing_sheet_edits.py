@@ -108,7 +108,7 @@ def parameters(operation):
     common = dict(expected_sheets=SHEETS, expected_current_sheet_id=ID)
     if operation == RENAME:
         return dict(common, sheet_id=ID, expected_name=NAME, new_name=NAME)
-    return dict(common, order=ORDER, source_sha256=DIGEST)
+    return dict(common, order=ORDER, source_sha256=DIGEST, rebuild_sheets={"type": "boolean"})
 
 
 def validate_request(operation, values):
@@ -123,6 +123,8 @@ def validate_request(operation, values):
             require(type(digest) is str and re.fullmatch("[0-9a-f]{64}", digest), "invalid source SHA-256")
             require(2 <= len(ids) <= MAX_BLANK_SHEETS and min(ids) > 0, "unsupported blank sheet inventory")
         order = values["order"]
+        if values.get("rebuild_sheets"):
+            require("source_sha256" in values and order != ids, "rebuild requires a changing, bound reorder")
         require(type(order) is list and all(type(i) is int for i in order)
                 and len(order) == len(ids) and set(order) == set(ids), "order must be a complete unique permutation")
     else:
@@ -138,6 +140,11 @@ def validate_request(operation, values):
                 "case-only or Unicode-equivalent self rename is uncalibrated")
 
 
+def rebuild_order(ids, active):
+    """Finish with the original page active, whether or not its index changed."""
+    return [sid for sid in ids if sid != active] + [active]
+
+
 def result_fields():
     common = dict(scope={"const": SCOPE}, sheets=SHEETS, current_sheet_id=ID,
                   update_stamp=ID, read_only={"type": "boolean"},
@@ -151,7 +158,8 @@ def result_fields():
                           changed={"type": "boolean"}, native_write_available={"type": "boolean"}),
                      ("document", "session_id", *writes)),
             REORDER: (dict(writes, scope={"enum": [SCOPE, REORDER_SCOPE]},
-                           source_sha256=DIGEST, api_reordered={"type": "boolean"}, changed={"type": "boolean"},
+                           source_sha256=DIGEST, rebuilt_sheet_ids=dict(ORDER, minItems=0, maxItems=MAX_BLANK_SHEETS),
+                           api_reordered={"type": "boolean"}, changed={"type": "boolean"},
                            native_write_available={"type": "boolean"}),
                       ("document", "session_id", *writes))}
 
@@ -162,6 +170,11 @@ def validate_result(operation, result):
         require(m["attempted"] == m["may_have_changed"], "contradictory mutation boundary")
         if operation == REORDER:
             require("api_reordered" not in result or m["attempted"], "unexpected native reorder result")
+            if "rebuilt_sheet_ids" in result:
+                require(result.get("api_reordered") is True, "rebuild without a native reorder")
+                if result["ok"]:
+                    require(result["rebuilt_sheet_ids"] == rebuild_order(
+                        check_sheets(result["sheets"]), result["current_sheet_id"]), "incomplete sheet rebuild")
             if result["ok"] and result["changed"]:
                 require(result.get("api_reordered") is True, "missing native reorder confirmation")
         if result["ok"]:
@@ -235,6 +248,14 @@ def validate_reply(operation: str, response: Mapping[str, Any], request: Mapping
     result = response["result"]
     validate_operation_result(operation, result)
     require(result["ok"] is response["success"], "sheet envelope status mismatch")
+    if operation == REORDER:
+        p = request["parameters"]
+        done = result.get("rebuilt_sheet_ids")
+        if done is not None:
+            order = rebuild_order(p["order"], p["expected_current_sheet_id"])
+            require(p.get("rebuild_sheets") is True and done == order[:len(done)], "unexpected rebuilt sheets")
+        if result["ok"]:
+            require(("rebuilt_sheet_ids" in result) == bool(p.get("rebuild_sheets")), "rebuild receipt mismatch")
     if not result["ok"]:
         error = result["error"].get("worker_error", result["error"])
         require(error["type"] == response["error"]["code"] and error["message"] == response["error"]["message"],
@@ -274,12 +295,13 @@ def failure(operation, error, mutation=None, cleanup_errors=None):
 
 
 def run_edit(backend, operation, values, check_lease):
-    """Apply one CAS edit through an internal backend; never save, activate or retry.
+    """Apply one CAS edit; never save, switch documents or retry a failed call.
 
     Only the Windows blank sheet backend can authorize one bound change.
     """
     mutation = dict(attempted=False, may_have_changed=False)
     native = {}
+    cleanup = []
     try:
         validate_request(operation, values)
         before = deepcopy(backend.observe())
@@ -321,6 +343,11 @@ def run_edit(backend, operation, values, check_lease):
                 require(after["update_stamp"] == before["update_stamp"], "unexpected blank edit stamp")
             require(type(after["update_stamp"]) is int and after["update_stamp"] >= 0
                     and after == expected, "unexpected sheet/view/source change after edit")
+            if operation == REORDER and values.get("rebuild_sheets") is True:
+                native["rebuilt_sheet_ids"] = []
+                backend.rebuild_sheets(expected, check_lease, native["rebuilt_sheet_ids"], cleanup)
+                after = deepcopy(backend.observe_after())
+                require(after == expected, "unexpected state after rebuilding reordered sheets")
             backend.recheck_identity()
             check_lease()
         blank_copy = operation == RENAME and changed and blank_request(values)
@@ -338,7 +365,7 @@ def run_edit(backend, operation, values, check_lease):
                           mutation=mutation, cleanup_errors=[])
         return result
     except Exception as exc:
-        return dict(failure(operation, exc, mutation), **native)
+        return dict(failure(operation, exc, mutation, cleanup), **native)
 
 
 def preserve_failure(operation, result, error):
@@ -359,6 +386,10 @@ def preserve_failure(operation, result, error):
     receipt = failure(operation, error, deepcopy(mutation), cleanup)
     if operation == REORDER and mutation["attempted"] and type(result.get("api_reordered")) is bool:
         receipt["api_reordered"] = result["api_reordered"]
+        done = result.get("rebuilt_sheet_ids")
+        if (result["api_reordered"] and type(done) is list and len(done) <= MAX_BLANK_SHEETS
+                and all(type(sid) is int and sid > 0 for sid in done) and len(done) == len(set(done))):
+            receipt["rebuilt_sheet_ids"] = list(done)
     previous = result.get("error")
     if result.get("ok") is False and type(previous) is dict and all(type(previous.get(k)) is str for k in ("type", "message")):
         receipt["error"] = dict({k: previous[k].encode("utf-8", "replace").decode("utf-8") for k in ("type", "message")},
