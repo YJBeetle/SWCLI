@@ -142,6 +142,7 @@ class DocumentEntry:
     linear_pattern_preparation_used: bool = False
     shell_edit_binding: Optional[Any] = None
     fillet_radius_bindings: Dict[str, Any] = field(default_factory=dict)
+    surface_cursors: Dict[str, Any] = field(default_factory=dict, repr=False)
     projected_view_state: Dict[str, Any] = field(default_factory=dict, repr=False)
 
 

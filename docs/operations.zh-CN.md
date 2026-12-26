@@ -4,7 +4,7 @@
 
 ## 先看结论
 
-安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 213 项。新增 `assembly.scan-preflight`、`entity.counts`、[多外环草图](verification/disjoint-loops.md)和[按区拉伸](verification/profile-extrusion.md)。按区改径和多截面放样核验扩展已有操作，未重复计数。切换版本前请向当前 daemon 查询操作及参数。
+安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 214 项。新增 `entity.surface-page`、`assembly.scan-preflight`、`entity.counts`、[多外环草图](verification/disjoint-loops.md)和[按区拉伸](verification/profile-extrusion.md)。按区改径和多截面放样核验扩展已有操作，未重复计数。切换版本前请向当前 daemon 查询操作及参数。
 
 | 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -13,17 +13,17 @@
 | dimension | 0 | 2 | 4 | 0 | 6 |
 | document | 15 | 25 | 29 | 0 | 69 |
 | drawing | 1 | 16 | 11 | 1 | 29 |
-| entity | 0 | 0 | 11 | 0 | 11 |
+| entity | 0 | 0 | 12 | 0 | 12 |
 | feature | 0 | 32 | 7 | 0 | 39 |
 | part | 0 | 1 | 0 | 0 | 1 |
 | plane | 0 | 1 | 3 | 0 | 4 |
 | sketch | 0 | 18 | 6 | 0 | 24 |
 | workspace | 7 | 0 | 1 | 0 | 8 |
-| 合计 | 25 | 100 | 87 | 1 | 213 |
+| 合计 | 25 | 100 | 88 | 1 | 214 |
 
 - 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
 - 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
-- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 213 项。201 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 214 项。202 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
 - [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
 - 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
 
@@ -186,6 +186,7 @@
 | `entity.compare-samples` | 只读 | 必必禁 | 两个已对齐单实体零件的指定面双向采样偏差 | — | 20 实例放样、同件对照与[等体积移槽](verification/mixed-contours.md#等体积移槽与逐面偏差) |
 | `entity.closest-points` | 只读 | 可可禁 | 批量最近点和 UV，可选[并列最近面](verification/mixed-contours.md#并列最近面)和法向投影，单实体可限定候选面 | — | 四孔板与 20 实例放样 |
 | `entity.counts` | 只读 | 可可禁 | 当前配置下 1 至 4 个实体、无曲面体，仅读取面数和边数，按默认上限检查数量 | — | [三份零件 SDK 实测](verification/entity-counts.md) |
+| `entity.surface-page` | 只读 | 必必禁 | 每页访问 1 至 64 个面，可按曲面类型筛选，无编辑句柄 | — | [面分页](verification/entity-counts.md#面分页) |
 | `entity.surfaces` | 只读 | 可可禁 | 当前配置按实体读取面面积及平面、圆柱面参数，无编辑句柄 | — | 双实体 18 面只读复核 |
 | `entity.inspect` | 只读 | 可可禁 | 按类型与句柄检查实体 | CLI | — |
 | `entity.list` | 只读 | 可可禁 | 单实体完整枚举面或边，每类最多 64 项，重建后重新发现 | CLI | [面数限制](verification/profile-extrusion.md#只读复核完整面数上限) |

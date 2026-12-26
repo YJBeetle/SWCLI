@@ -35,3 +35,29 @@ MCP 可用 `execute` 调用 `entity.counts`，参数对象为空，文档和更�
 | 三截面放样双实体 | 2 / 7 / 6 | 两种单实体列表的数量判断均为假，`entity.surfaces` 实读分别为 3 面和 4 面 | 178 |
 
 三件的源文件和副本摘要、更新戳、修改标志均未变化。两轮进程正常退出。CLI 验证参数解析，MCP 验证调用转发。745 面、1001 边的计数及不取回数组的检查使用[模拟对象](../../tests/test_multibody_references.py)，没有据此推断大模型实机耗时。
+
+## 面分页
+
+开发版 `entity.surface-page` 直接按原生顺序读取面，适合完整枚举超过 64 面的零件。需要同一会话、明确文档 ID 和更新戳。当前配置下允许 1 至 4 个实体（包括隐藏实体），不允许曲面体或进入草图编辑，总面数最多 16,384。完整枚举的上限不变。
+
+```sh
+swcli entity surface-page --document "$doc_id" --if-update-stamp "$stamp" --page-size 32 --surface-kind cylinder --json
+swcli entity surface-page --document "$doc_id" --if-update-stamp "$stamp" --cursor "$next_cursor" --json
+```
+
+```python
+context = dict(document_id=doc_id, expected_update_stamp=stamp)
+params = dict(page_size=32, surface_kind="cylinder")
+while True:
+    page = client.entity.surface_page(**context, **params).require_result()
+    for row in page["faces"]:
+        print(row["body_index"], row["face_index"], row["face"]["surface_geometry"])
+    if not page["has_more"]:
+        break
+    params = {"cursor": page["next_cursor"]}
+```
+
+- `page_size` 是每次访问的面数，默认为 32，范围 1 至 64。`surface_kind` 支持 `all`（默认）、`plane`、`cylinder`、`cone` 和 `unclassified`。先按页访问，再按类型返回几何。空页可能还有后续结果。
+- `body_face_counts` 和 `total_face_count` 为未过滤的数量。`offset` 是本页之前已访问的面数，`visited_count` 包括未匹配的面。`body_index` 和体内的 `face_index` 从零开始，仅对这次遍历有效。页内返回近似面积与解析曲面参数，不提供编辑句柄。跨页结束也不能将位置当作持久引用。
+- 续读只需 `cursor`，沿用首个请求的大小和过滤条件。每次取走一个续读凭据。每个打开的文档最多保留四条未完成遍历，超出时淘汰最早保留的一条。重启、关闭、换配置、修改、更新戳变化或续读失败后应重新开始，不能拼接新旧页面。
+- 宿主沿 [SOLIDWORKS 的逐面遍历接口](https://help.solidworks.com/2025/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IBody2~EnumFaces.html) 前进，核对实体身份、面数、归属、持久引用回读和跨页衔接。重复的引用摘要只用于拒绝。每个实体结束时核对链尾和面数。单页成功不保证其余面的完整性，不能代替需要全量双向身份核验的写入检查。

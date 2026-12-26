@@ -8334,6 +8334,40 @@ class SketchPlaneInspectResult(_SketchPlaneInspectResultRequired, total=False):
     radius_mm: Literal[5]
 
 
+class EntitySurfacePageParameters(TypedDict, total=False):
+    page_size: int
+    surface_kind: Literal['all', 'plane', 'cylinder', 'cone', 'unclassified']
+    cursor: str
+
+
+class EntitySurfacePageResultFacesItem(TypedDict):
+    body_index: int
+    face_index: int
+    face: Union[AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant1, AssemblyTargetsListResultCensusComponentsItemFacesItemGeometryVariant2, EntityReferenceSnapshotResultBodiesItemFacesItemVariant3, EntityReferenceSnapshotResultBodiesItemFacesItemVariant4]
+
+
+class _EntitySurfacePageResultRequired(TypedDict):
+    ok: bool
+    action: Literal['entity.surface-page']
+
+
+class EntitySurfacePageResult(_EntitySurfacePageResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    body_face_counts: List[int]
+    total_face_count: int
+    offset: int
+    visited_count: int
+    page_size: int
+    surface_kind: Literal['all', 'plane', 'cylinder', 'cone', 'unclassified']
+    faces: List[EntitySurfacePageResultFacesItem]
+    has_more: bool
+    observation: FeatureListResultObservation
+    next_cursor: str
+
+
 EntityCountsParameters = DocumentLineFontParameters
 
 

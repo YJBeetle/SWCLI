@@ -85,7 +85,7 @@ def _identical(app: Any, first: Any, second: Any) -> bool:
     return status == 1
 
 
-def _geometry(face: Any) -> Dict[str, Any]:
+def _surface(face: Any) -> Tuple[Any, str]:
     surface = _com_value(face, "GetSurface")
     if surface is None:
         raise EntityObservationUnavailable("native face surface is absent")
@@ -99,6 +99,21 @@ def _geometry(face: Any) -> Dict[str, Any]:
         raise EntityObservationUnavailable(
             "native surface classification is unreadable"
         )
+    kind = "plane" if plane else "cylinder" if cylinder else "unclassified"
+    if kind == "unclassified":
+        cone = _com_value(surface, "IsCone")
+        if not isinstance(cone, bool):
+            raise EntityObservationUnavailable("native cone classification is unreadable")
+        if cone:
+            kind = "cone"
+    return surface, kind
+
+
+def _geometry(face: Any) -> Dict[str, Any]:
+    return _surface_record(face, *_surface(face))
+
+
+def _surface_record(face: Any, surface: Any, kind: str) -> Dict[str, Any]:
     area = _com_value(face, "GetArea")
     if (
         isinstance(area, bool)
@@ -110,13 +125,6 @@ def _geometry(face: Any) -> Dict[str, Any]:
     area_mm2 = area * 1e6
     if not math.isfinite(area_mm2):
         raise EntityObservationUnavailable("native face area conversion overflowed")
-    kind = "plane" if plane else "cylinder" if cylinder else "unclassified"
-    if kind == "unclassified":
-        cone = _com_value(surface, "IsCone")
-        if not isinstance(cone, bool):
-            raise EntityObservationUnavailable("native cone classification is unreadable")
-        if cone:
-            kind = "cone"
     return {
         "kind": "face",
         "surface_kind": kind,

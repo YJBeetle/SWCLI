@@ -1407,6 +1407,18 @@ class EntityOperations:
         return cast("Response[models.EntityReferenceCompareResult]", self._client._execute('entity.reference-compare', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
 
 
+    def surface_page(self, *, page_size: Union[int, Unset] = UNSET, surface_kind: Union[Literal['all', 'plane', 'cylinder', 'cone', 'unclassified'], Unset] = UNSET, cursor: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, request_id: Optional[str] = None) -> Response[models.EntitySurfacePageResult]:
+        """entity.surface-page; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        if page_size is not UNSET:
+            parameters['page_size'] = page_size
+        if surface_kind is not UNSET:
+            parameters['surface_kind'] = surface_kind
+        if cursor is not UNSET:
+            parameters['cursor'] = cursor
+        return cast("Response[models.EntitySurfacePageResult]", self._client._execute('entity.surface-page', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp))
+
+
     def counts(self, *, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, request_id: Optional[str] = None) -> Response[models.EntityCountsResult]:
         """entity.counts; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

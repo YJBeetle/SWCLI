@@ -1788,6 +1788,33 @@ def entity_closest_points(context: OperationContext, values: Dict[str, Any]) -> 
 
 
 @_register_handler
+def entity_surface_page(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from secrets import token_hex
+    from ..hosts.windows_surface_page import observe
+    from ..result_schemas import validate_operation_result
+
+    cursors = context.entry.surface_cursors
+    token = values.get("cursor")
+    walk = None
+    if token is not None:
+        if token not in cursors or cursors[token][0] != context.session_id:
+            raise ValueError("unknown, expired or foreign surface cursor")
+        _, walk = cursors.pop(token)
+    result, continuation = observe(
+        context.app, context.entry.document, context.expected_update_stamp, walk,
+        page_size=values.get("page_size"), surface_kind=values.get("surface_kind"))
+    _with_document(result, context.documents, context.entry, session_id=context.session_id)
+    if continuation is not None:
+        token = "sfpg-" + token_hex(16)
+        result["next_cursor"] = token
+        validate_operation_result(context.operation, result)
+        if len(cursors) >= 4:
+            del cursors[next(iter(cursors))]
+        cursors[token] = (context.session_id, continuation)
+    return result
+
+
+@_register_handler
 def entity_counts(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_multibody_references import observe_counts
 

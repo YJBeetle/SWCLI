@@ -1170,6 +1170,14 @@ def build_parser() -> argparse.ArgumentParser:
     closest.add_argument("--face-id", action="append", dest="face_ids", help="repeat for live single-solid face IDs")
     closest.add_argument("--tie-details", action="store_true", help="list all nearest faces within 1e-7 mm of the minimum")
     closest.add_argument("--normals", action="store_true", help="include outward normals and signed projections")
+    from .surface_page import KINDS
+    page = entity_commands.add_parser(
+        "surface-page", help="read one bounded page of native faces without edit handles")
+    page.add_argument("--page-size", type=int, help="faces visited before filtering (1-64, default 32)")
+    page.add_argument("--surface-kind", choices=KINDS, help="return only matching faces on this page")
+    page.add_argument("--cursor", help="next_cursor from the previous page in this session and document")
+    add_document_selector(page, require_id=True, require_stamp=True)
+    page.add_argument("--json", action="store_true", dest="as_json")
     entity_counts = entity_commands.add_parser(
         "counts", help="count faces and edges per solid without fetching geometry (1-4 solids, no sheets)")
     entity_surfaces = entity_commands.add_parser(
@@ -2393,6 +2401,10 @@ def _typed_operation(
             None,
         )
     if args.command == "entity":
+        if args.entity_command == "surface-page":
+            parameters = {k: getattr(args, k) for k in ("cursor", "surface_kind", "page_size")
+                          if getattr(args, k) is not None}
+            return "entity.surface-page", parameters, args.as_json, args.document_id, args.expected_update_stamp, None
         if args.entity_command == "volume-diff":
             from .volume_diff import OP, PARAMETERS, ROTATION
             params = {k: getattr(args, k) for k in PARAMETERS}

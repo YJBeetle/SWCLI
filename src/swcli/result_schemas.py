@@ -2285,7 +2285,11 @@ _RESULT_FIELDS.update(assembly_mate_edit_delete_result_fields())
 from .topology_references import reference_result_fields
 from .entity_contracts import _ENTITY, _OBSERVATION
 _RESULT_FIELDS.update(reference_result_fields(_ENTITY, _OBSERVATION))
-from . import assembly_reference_contracts, multibody_reference_contracts
+from . import assembly_reference_contracts, multibody_reference_contracts, surface_page
+
+_RESULT_FIELDS[surface_page.OP] = (
+    {**surface_page.FIELDS, "next_cursor": surface_page.CURSOR}, ("document", *surface_page.FIELDS),
+)
 
 _RESULT_FIELDS.update(multibody_reference_contracts.result_fields())
 _RESULT_FIELDS["entity.counts"] = multibody_reference_contracts.count_fields()
@@ -3067,7 +3071,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             }
             for kind, file_format in ((1, "SLDPRT"), (2, "SLDASM"), (3, "SLDDRW"))
         ]
-    if name in ("feature.list", "feature.inspect", "entity.list", "entity.inspect", "entity.counts", "entity.surfaces", "entity.closest-points"):
+    if name in ("feature.list", "feature.inspect", "entity.list", "entity.inspect", "entity.counts", surface_page.OP, "entity.surfaces", "entity.closest-points"):
         schema["then"]["properties"] = {
             "observation": {
                 "required": ["after"],
@@ -5152,6 +5156,11 @@ def validate_operation_result(name: str, result: Any) -> None:
             sample_comparison.validate_result(result)
         except (KeyError, ValueError, TypeError, OverflowError) as exc:
             raise OperationResultInvalid(name + ": " + str(exc)) from exc
+    if name == surface_page.OP:
+        try:
+            surface_page.validate(result)
+        except (KeyError, ValueError, OverflowError) as exc:
+            raise OperationResultInvalid(str(exc)) from exc
     if name == "entity.counts":
         try:
             multibody_reference_contracts.validate_counts(result)

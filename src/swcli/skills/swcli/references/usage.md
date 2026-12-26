@@ -911,6 +911,23 @@ across solids. A true flag only confirms the counts fit. Topology, geometry
 and identity still need verification during the actual read. Pass the same
 update stamp to that read. A false flag does not enable partial listing.
 
+## Surface pages
+
+Use `entity.surface-page` for local geometry when the complete list is too
+large. Check that the daemon advertises it. For example, read cylinders with
+a budget of 32 visited faces per call.
+
+```shell
+swcli entity surface-page --document DOCUMENT_ID --if-update-stamp STAMP --page-size 32 --surface-kind cylinder --json
+swcli entity surface-page --document DOCUMENT_ID --if-update-stamp STAMP --cursor NEXT_CURSOR --json
+```
+
+Keep the same session and document. Follow `next_cursor` while `has_more` is
+true, even if the page is empty. Each cursor advances once and preserves the
+filter and page size. Restart if it expires or the part changes. Never use
+page positions as selection IDs or as correspondence across rebuilds.
+
+
 ### Observe exact faces and edges (since a8)
 
 Only use this when both `entity.list` and `entity.inspect` are advertised. They
