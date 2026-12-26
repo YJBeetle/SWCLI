@@ -261,6 +261,7 @@ class ScanPreflightTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_operation_request(OP, {}, **dict(ctx, **bad))
         response = dict(api_version="swcli/v1", request_id="read", duration_ms=1, success=True, result=self.read())
+        ctx["document_id"] = response["result"]["document"]["document_id"]
         with mock.patch("swcli.sdk.client.call_daemon", return_value=response) as sdk, \
              mock.patch("swcli.mcp.call_daemon", return_value=response) as bridge:
             Client(session_id="mates").assembly.scan_preflight(request_id="read", **ctx).require_result()

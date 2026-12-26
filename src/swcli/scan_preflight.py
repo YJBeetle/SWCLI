@@ -2,6 +2,7 @@
 from .entity_contracts import _object
 
 OP = "assembly.scan-preflight"
+OPERATIONS = (OP,)
 MAX_COMPONENTS = 64
 MAX_FACES = 2048
 _COUNT = {"type": "integer", "minimum": 0}
@@ -75,3 +76,28 @@ def validate(result):
                     raise ValueError("inconsistent body scope")
         if set(row) != expected:
             raise ValueError("unexpected component evidence")
+
+
+def validate_reply(name, response, request):
+    """Bind an assembly inventory to the observed document on every transport."""
+    from jsonschema import Draft202012Validator
+    from .protocol import load_schema
+    from .result_schemas import validate_operation_result
+
+    Draft202012Validator(load_schema("response")).validate(response)
+    if response["request_id"] != request["request_id"]:
+        raise ValueError("preflight request ID mismatch")
+    if "result" not in response:
+        return
+    result = response["result"]
+    validate_operation_result(name, result)
+    if result["ok"] is not response["success"] or result.get("session_id") != request["session_id"]:
+        raise ValueError("preflight status or session mismatch")
+    if not result["ok"]:
+        error = result["error"]
+        if error["type"] != response["error"]["code"] or error["message"] != response["error"]["message"]:
+            raise ValueError("preflight failure differs from envelope")
+        return
+    doc = result["document"]
+    if doc["document_id"] != request["document_id"] or doc["update_stamp"] != request["expected_update_stamp"]:
+        raise ValueError("preflight document or stamp mismatch")
