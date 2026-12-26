@@ -9,7 +9,7 @@ from swcli.daemon.operations import DocumentUpdateConflict, execute_operation
 from swcli.operation_schemas import validate_operation_request
 from swcli.result_schemas import OperationResultInvalid, validate_operation_result
 from swcli.sdk import Client
-from swcli.surface_page import OP, TOTAL_LIMIT
+from swcli.surface_page import OP, TOTAL_LIMIT, validate_reply
 from test_multibody_references import MultibodyFixture
 
 
@@ -222,3 +222,45 @@ class SurfacePageTests(MultibodyFixture):
         for wire in (sdk, bridge):
             self.assertEqual(wire.call_args.args, (OP, params))
             self.assertEqual(wire.call_args.kwargs["expected_update_stamp"], 12)
+
+    def test_bind_page_to_submitted_context_and_mode(self):
+        request = dict(request_id="page", session_id="reader", document_id=self.entry.document_id,
+                       expected_update_stamp=12, parameters=dict(page_size=2, surface_kind="plane"))
+        first = self.read(**request["parameters"])
+        response = dict(api_version="swcli/v1", request_id="page", duration_ms=1, success=True, result=first)
+        validate_reply(OP, response, request)
+        for wrong in (dict(session_id="other"), dict(document_id="d-123456"), dict(expected_update_stamp=10),
+                      dict(parameters={}), dict(parameters={"page_size": 2, "surface_kind": "cylinder"}),
+                      dict(parameters={"cursor": first["next_cursor"]})):
+            with self.assertRaises(ValueError):
+                validate_reply(OP, response, dict(request, **wrong))
+        continuation = dict(request, parameters={"cursor": first["next_cursor"]})
+        response["result"] = self.read(**continuation["parameters"])
+        validate_reply(OP, response, continuation)
+        with self.assertRaises(ValueError):
+            validate_reply(OP, response, request)
+        response["result"]["next_cursor"] = first["next_cursor"]
+        with self.assertRaises(ValueError):
+            validate_reply(OP, response, continuation)
+
+    def test_forget_or_path_change_releases_continuations(self):
+        token = self.read(page_size=1)["next_cursor"]
+        self.doc.GetPathName = lambda: r"C:\models\renamed.SLDPRT"
+        self.registry.refresh_key(self.entry)
+        with self.assertRaisesRegex(ValueError, "expired"):
+            self.read(cursor=token)
+        self.read(page_size=1)
+        self.registry.forget(self.entry.document_id)
+        self.assertFalse(self.entry.surface_cursors)
+
+    def test_duplicate_different_wrapper_resolving_to_earlier_face(self):
+        first, _, alias = self.bodies[0].faces
+        self.objects[alias.reference] = first
+        self.app.IsSame = lambda a, b: int(a is b or (a is first and b is alias) or (a is alias and b is first))
+        self.reject(cursor=self.read(page_size=2)["next_cursor"])
+
+    def test_no_float_array_positions(self):
+        result = self.read(page_size=1)
+        result["faces"][0]["body_index"] = 0.0
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, result)

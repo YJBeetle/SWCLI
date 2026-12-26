@@ -37,6 +37,9 @@ def validate(result):
             raise ValueError("a failed surface page cannot publish rows or cursors")
         return
     counts = result["body_face_counts"]
+    if any(type(x) is not int for x in (*counts, result["offset"], result["total_face_count"],
+                                       result["page_size"], result["visited_count"])):
+        raise ValueError("invalid surface page counts")
     total, offset = sum(counts), result["offset"]
     end = min(offset + result["page_size"], total)
     if (total != result["total_face_count"] or end - offset != result["visited_count"]
@@ -46,6 +49,8 @@ def validate(result):
     previous = offset - 1
     for row in rows:
         b, i = row["body_index"], row["face_index"]
+        if type(b) is not int or type(i) is not int:
+            raise ValueError("invalid face position")
         pos = sum(counts[:b]) + i
         if b >= len(counts) or i >= counts[b] or not previous < pos < end:
             raise ValueError("invalid or repeated traversal position")
@@ -61,3 +66,35 @@ def validate(result):
         "observation": result["observation"], "entities": [row["face"] for row in rows],
         "face_count": len(rows),
     })
+
+
+OPERATIONS = (OP,)
+
+
+def validate_reply(name, response, request):
+    """Bind the page to the requested part and traversal options on all clients."""
+    from jsonschema import Draft202012Validator
+    from .protocol import load_schema
+    from .result_schemas import validate_operation_result
+
+    Draft202012Validator(load_schema("response")).validate(response)
+    if response["request_id"] != request["request_id"]:
+        raise ValueError("surface page request ID mismatch")
+    if "result" not in response:
+        return
+    result = response["result"]
+    validate_operation_result(name, result)
+    if result["ok"] is not response["success"] or result.get("session_id") != request["session_id"]:
+        raise ValueError("surface page status or session mismatch")
+    if not result["ok"]:
+        return
+    params = request["parameters"]
+    doc = result["document"]
+    if (doc["document_id"] != request["document_id"] or doc["update_stamp"] != request["expected_update_stamp"]
+            or ("cursor" in params) != (result["offset"] > 0)
+            or result["offset"] % result["page_size"]
+            or ("cursor" in params and params["cursor"] == result.get("next_cursor"))):
+        raise ValueError("surface page document, stamp or continuation mismatch")
+    for key, default in (("surface_kind", "all"), ("page_size", DEFAULT_SIZE)):
+        if ("cursor" not in params or key in params) and params.get(key, default) != result[key]:
+            raise ValueError(f"surface page {key} mismatch")

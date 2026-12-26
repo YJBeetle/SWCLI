@@ -7,7 +7,8 @@ from typing import Any, Set, Tuple
 from ..surface_page import DEFAULT_SIZE, OP, TOTAL_LIMIT
 from .windows import _com_value, _error
 from .windows_entity_observation import _identical, _integer, _surface, _surface_record
-from .windows_entity_references import capture_verified_reference
+from .windows_entity_references import _reference_bytes, capture_and_resolve
+from .native_trace import native_call
 from .windows_feature_inspection import _state
 from .windows_multibody_references import (
     PersistentReferenceTopologyChanged, PersistentReferenceUnsupportedScope,
@@ -83,10 +84,15 @@ def _read(app, document, before, cursor, page_size, surface_kind):
             _require_same(app, body, _com_value(face, "GetBody"), "face belongs to another solid")
             # Native resolution proves each identity. A repeated byte digest
             # can only reject an ambiguous traversal, never establish identity.
-            key = sha256(capture_verified_reference(app, extension, face)).digest()
-            if key in seen:
+            reference, resolved = capture_and_resolve(app, extension, face)
+            if not _identical(app, resolved, face):
+                raise PersistentReferenceTopologyChanged("asymmetric face resolution")
+            rebound = native_call(OP, "IModelDocExtension.GetPersistReference3",
+                                  lambda: extension.GetPersistReference3(resolved))
+            keys = {sha256(reference).digest(), sha256(_reference_bytes(rebound)).digest()}
+            if not keys.isdisjoint(seen):
                 raise PersistentReferenceTopologyChanged("ambiguous or repeated face in traversal")
-            seen.add(key)
+            seen.update(keys)
             surface, actual = _surface(face)
             if kind in ("all", actual):
                 rows.append(dict(body_index=b, face_index=i, face=_surface_record(face, surface, actual)))

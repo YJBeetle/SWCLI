@@ -95,6 +95,11 @@ def capture_verified_reference(app: Any, extension: Any, entity: Any) -> bytes:
     Never substitute a nearby entity or infer identity from bytes, a face index,
     Python wrapper equality, a localized name or a geometric signature.
     """
+    return capture_and_resolve(app, extension, entity)[0]
+
+
+def capture_and_resolve(app: Any, extension: Any, entity: Any) -> Tuple[bytes, Any]:
+    """Return the captured bytes and the verified live object to the owning STA."""
     if entity is None:
         raise EntityReferenceUnavailable("cannot capture an absent native entity")
     raw = native_call(
@@ -113,4 +118,4 @@ def capture_verified_reference(app: Any, extension: Any, entity: Any) -> bytes:
         raise EntityReferenceUnavailable(
             "persistent-reference round trip changed native identity"
         )
-    return reference
+    return reference, resolved

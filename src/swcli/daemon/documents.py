@@ -402,6 +402,8 @@ class DocumentRegistry:
             self.require_new_path(entry, key[1])
         for old_key, document_id in tuple(self._ids_by_key.items()):
             if document_id == entry.document_id:
+                if old_key != key:
+                    entry.surface_cursors.clear()
                 del self._ids_by_key[old_key]
         self._ids_by_key[key] = entry.document_id
 
@@ -644,6 +646,7 @@ class DocumentRegistry:
             entry.entities.close()
         if entry.assembly_targets is not None:
             entry.assembly_targets.close()
+        entry.surface_cursors.clear()
         entry.features.clear()
         entry.feature_ids_by_native_id.clear()
         entry.circle_positions.clear()
