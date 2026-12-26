@@ -18,7 +18,7 @@ from .windows_assembly_mate_geometry import (
 from .windows_assembly_target_observation import (
     AssemblyTargetCensus, MAX_FACES, OfficialInterfaces, _observe_active_targets, _resolve, document_state, integer, observe_readonly_active_targets,
     observe_writable_active_targets, require as native_require, require_active_assembly, require_clean_readonly,
-    require_writable_assembly, require_snapshot_document, sequence, text, transform,
+    require_writable_assembly, require_snapshot_document, instance_identity, sequence, text, transform,
 )
 from .windows_entity_references import _reference_bytes
 
@@ -255,7 +255,8 @@ class Component:
     facts: dict
 
 
-def _component(component, *, snapshot_pose=False):
+def _component(component, *, snapshot_pose=False, instance_configuration=None):
+    require(instance_configuration is None or snapshot_pose is True, "instance configuration requires a snapshot")
     source = read(component, "GetModelDoc2")
     require(source is not None and read(source, "GetType") == 1, "resolved top-level part required")
     state = require_snapshot_document(source) if snapshot_pose else require_clean_readonly(source)
@@ -267,11 +268,16 @@ def _component(component, *, snapshot_pose=False):
     fixed, virtual = read(component, "IsFixed"), read(component, "IsVirtual")
     require(suppression in (2, 3) and type(fixed) is bool and virtual is False,
             "resolved nonvirtual component required")
-    referenced = text(read(component, "ReferencedConfiguration"), "referenced configuration")
-    require(referenced == state["configuration"],
-            f"component configuration differs (component={name}, referenced={referenced}, active={state['configuration']})")
+    evidence = {}
+    if instance_configuration is None:
+        referenced = text(read(component, "ReferencedConfiguration"), "referenced configuration")
+        require(referenced == state["configuration"],
+                f"component configuration differs (component={name}, referenced={referenced}, active={state['configuration']})")
+    else:
+        evidence.update(instance_configuration=instance_configuration,
+                        instance_configuration_id=instance_identity(source, state, component, instance_configuration))
     return Component(component, source, dict(name=name, state=state, pose=transform(component),
-                                             suppression=suppression, fixed=fixed, path=path))
+                                             suppression=suppression, fixed=fixed, path=path, **evidence))
 
 
 def _catalog(document):

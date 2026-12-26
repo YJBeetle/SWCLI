@@ -404,7 +404,12 @@ are echoed on success. Keep the assembly active and all three documents clean an
 Keep one assembly configuration. A snapshot accepts up to 256 configurations
 per source part when its active name exactly matches the instance reference.
 Check each source with `assembly scan-preflight` before scanning. A
-`configuration_mismatch` blocks the scan without switching configurations.
+`configuration_mismatch` blocks a default snapshot. To measure the currently
+resolved instances, pass both exact reference names in fixed then moving order,
+e.g. `--instance-configurations '["Default","Short6"]'` (`instance_configurations`
+in SDK/MCP). Check the references in `placements`. The volumes in
+`source_volumes_mm3` describe the scanned instance bodies. This does not
+switch configurations or certify the rebuild state of inactive configurations.
 Snapshots allow up to 32 unmarked component or face selections. The scanner
 checks order, type, mark, object and owning instance without clearing or
 restoring selections. Other scan modes still require an empty selection. The scan moves temporary copies without

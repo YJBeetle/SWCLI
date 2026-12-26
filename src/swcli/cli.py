@@ -1603,7 +1603,10 @@ def build_parser() -> argparse.ArgumentParser:
                                    "allowing mates and clean writable documents without activating, "
                                    "rebuilding or solving mates. Preserves up to 32 unmarked component or face selections. "
                                    "Each part may have up to 256 configurations. Its active configuration must "
-                                   "match the instance reference exactly")
+                                   "match the instance reference unless --instance-configurations is set")
+            scan.add_argument("--instance-configurations", type=_scan_json,
+                              help="with --snapshot-pose, pin the fixed and moving configuration names as a JSON "
+                                   "array and scan resolved instance bodies without switching source configurations")
         scan.add_argument("--follower-axis", type=_scan_json, help="unit axis for the fixed copy in assembly coordinates")
         scan.add_argument("--follower-pivot-mm", type=_scan_json, help="point on follower axis in assembly mm")
         scan.add_argument("--follower-ratio", type=float, help="signed multiplier of input angle, e.g. -0.6666666666666666")

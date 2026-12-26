@@ -4,7 +4,7 @@ from pathlib import Path
 
 from ..assembly_motion import scan
 from ..scan_preflight import MAX_FACES as _SOLID_SCAN_MAX_FACES
-from ..assembly_motion_contract import MAX_FACE_OBSERVATIONS, SCHEDULE, TRANSLATIONS, valid_translation, valid_translations, validate_schedule
+from ..assembly_motion_contract import MAX_FACE_OBSERVATIONS, SCHEDULE, TRANSLATIONS, valid_instance_configurations, valid_translation, valid_translations, validate_schedule
 from ..gear_motion import gear_motion
 from ..cylinder_gap import check_gap, follower_transform
 from . import windows_assembly_pose as pose
@@ -16,7 +16,7 @@ from .native_trace import native_call
 from .windows import _com_value
 from .windows_entity_geometry import _numbers
 from .windows_simple_hole_dispatch import bind_closest_point
-from .windows_assembly_target_observation import PAIRWISE_FACE_LIMIT, require, require_clean_readonly, require_snapshot_document
+from .windows_assembly_target_observation import PAIRWISE_FACE_LIMIT, instance_identity, require, require_clean_readonly, require_snapshot_document
 from .windows_multibody_references import BodyCensus, confirm_census, confirm_enumerated_solid_faces, observe_census
 
 
@@ -145,7 +145,7 @@ def scan_solids(app, document, part, angles_deg, **options):
 def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving_part, moving_stamp,
                    fixed_component, moving_component, driver, follower, transition_divisions=1,
                    observe_gap=False, follower_offset_mm=0., adaptive_depth=0, observe_distance=False,
-                   interference_details=False, interference_faces=False, peer_component=None, selected_pair_only=False, snapshot_pose=False):
+                   interference_details=False, interference_faces=False, peer_component=None, selected_pair_only=False, snapshot_pose=False, instance_configurations=None):
     """Internal host entry. Driver is the moving component, follower the fixed one."""
     return _scan(app, document, part, angles_deg, cylinders=False, stamp=stamp, part_stamp=part_stamp,
                  moving_part=moving_part, moving_stamp=moving_stamp, fixed_component=fixed_component,
@@ -153,7 +153,7 @@ def scan_gear_pair(app, document, part, angles_deg, *, stamp, part_stamp, moving
                  gears=(driver, follower), observe_gap=observe_gap, observe_distance=observe_distance, follower_offset_mm=follower_offset_mm,
                  adaptive_depth=adaptive_depth, interference_details=interference_details,
                  interference_faces=interference_faces, peer_component=peer_component,
-                 selected_pair_only=selected_pair_only, snapshot_pose=snapshot_pose)
+                 selected_pair_only=selected_pair_only, snapshot_pose=snapshot_pose, instance_configurations=instance_configurations)
 
 
 def scan_cylinders(app, document, part, angles_deg, **options):
@@ -180,7 +180,7 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
           fixed_component=None, moving_component=None, follower=None, moving_part=None, moving_stamp=None,
           gears=None, observe_gap=False, follower_offset_mm=0., adaptive_depth=0, moving_translation_mm=None,
           observe_distance=False, moving_translation_schedule_mm=None, interference_details=False,
-          interference_faces=False, peer_component=None, selected_pair_only=False, snapshot_pose=False):
+          interference_faces=False, peer_component=None, selected_pair_only=False, snapshot_pose=False, instance_configurations=None):
     """Sample a named pair of copies without driving the mate solver."""
     require(type(interference_faces) is bool and (not interference_faces or interference_details),
             "face observations require interference details")
@@ -224,6 +224,9 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
     if moving_part is not None:
         require(named and not pose.mates.same(app, part, moving_part), "expected distinct named sources")
 
+    require(instance_configurations is None or (snapshot_pose and valid_instance_configurations(instance_configurations)),
+            "two explicit instance configurations require a pose snapshot")
+    pins = tuple(instance_configurations) if instance_configurations is not None else None
     guard = require_snapshot_document if snapshot_pose else require_clean_readonly
 
     def state():
@@ -249,7 +252,8 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
             pair = all_items[:2]
         elif selected_pair_only:
             pair = windows_motion_peer.selected(app, document, part, moving_part,
-                [fixed_component, moving_component], before, snapshot_pose=snapshot_pose)
+                [fixed_component, moving_component], before, snapshot_pose=snapshot_pose,
+                **({"instance_configurations": pins} if pins else {}))
         elif named:
             binding = (moving_part, Path(before[2]["path"]), moving_stamp) if moving_part is not None else None
             pair = pose._named_pair(*args, [fixed_component, moving_component], moving_source=binding)
@@ -260,18 +264,25 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
             if cylinders:
                 pose._cylinder(app, item.native, item.facts["name"])
             else:
-                inputs = pose._component_inputs(app, item.native, item.facts["name"], _SOLID_SCAN_MAX_FACES,
-                                                **({"snapshot_pose": True} if snapshot_pose else {}))
+                options = {"snapshot_pose": True} if snapshot_pose else {}
+                if pins:
+                    options["instance_configuration"] = pins[index]
+                inputs = pose._component_inputs(app, item.native, item.facts["name"], _SOLID_SCAN_MAX_FACES, **options)
+                if pins:
+                    require(inputs["instance_configuration_id"] == item.facts["instance_configuration_id"],
+                            "configuration ID changed during census")
                 source = (part, moving_part)[index]
                 require(inputs["state"] == before[index + 1] and pose.mates.same(app, inputs["source"], source),
                         "component source changed during census")
+                # A different active configuration describes unrelated geometry.
+                # Its document stays guarded, but only the instance body can be sampled.
+                inactive = pins and pins[index] != before[index + 1]["configuration"]
                 if selected_pair_only:
-                    # GetBodies3 normal bodies use part coordinates. Reject any
-                    # observable divergence before projecting source copies.
-                    volume._verify(volume._mass(inputs["body"], False),
-                                   volume._mass(inputs["source_body"], False))
                     require(inputs["transform"] == item.facts["pose"], "component pose changed")
-                original = _solid_faces(app, inputs["source_body"], inputs["source_faces"])
+                    if not inactive:
+                        volume._verify(volume._mass(inputs["body"], False),
+                                       volume._mass(inputs["source_body"], False))
+                original = None if inactive else _solid_faces(app, inputs["source_body"], inputs["source_faces"])
                 if snapshot_pose:
                     originals.append(original)
                     censuses.append(_solid_faces(app, inputs["body"], inputs["body_faces"]))
@@ -309,7 +320,11 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
             nonlocal face_count
             require(state() == before, "motion input drift")
             if snapshot_pose:
-                for item in pair:
+                for role, item in enumerate(pair):
+                    if pins:
+                        require(instance_identity(item.source, before[role + 1], item.native, pins[role])
+                                == item.facts["instance_configuration_id"], "instance configuration ID changed")
+                        continue
                     require(pose.mates.read(item.native, "ReferencedConfiguration") ==
                             item.facts["state"]["configuration"], "instance configuration changed")
             values = _sample(app, modeler, *sources[0][1:], pair, angle, rotation_axis=rotation_axis,
@@ -358,6 +373,8 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
             report["gap_observations"] = [observations[row["angle_deg"]] for row in report["samples"]]
         if snapshot_pose:
             report["snapshot_pose"] = True
+            if pins:
+                report["instance_configurations"] = list(pins)
         if selected_pair_only:
             report["selected_pair_only"] = True
         if named:
@@ -377,7 +394,7 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
         for index, (doc, census, mass) in enumerate(sources):
             after = observe_census(app, doc, faces_only=True) if cylinders else late_censuses[index]
             _confirm_faces(app, census, after)
-            if snapshot_pose:
+            if snapshot_pose and originals[index] is not None:
                 _confirm_faces(app, originals[index], late_originals[index])
             volume._verify(volume._mass(after[0].body, False), mass)
         require(state() == before, "motion input drift")

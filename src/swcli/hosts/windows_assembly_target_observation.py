@@ -304,7 +304,35 @@ def _confirm_face_chain(app, body, faces, scope):
     require(current is None, scope + ' face chain exceeds reported count')
 
 
-def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False):
+def instance_identity(source, state, component, expected):
+    """Resolve an exact instance configuration without activating it."""
+    expected = text(expected, 'expected instance configuration')
+    active = state['configuration']
+    names = state.get('configuration_names', (active,))
+    require(expected in names and active in names
+            and len({text(n, 'configuration name').casefold() for n in names}) == len(names),
+            'instance configuration missing or ambiguous')
+    require(value(component, 'ReferencedConfiguration') == expected,
+            'instance configuration differs from request')
+    resolved = native_call('assembly-targets', 'GetConfigurationByName',
+                           lambda: source.GetConfigurationByName(expected))
+    require(resolved is not None and value(resolved, 'Name') == expected,
+            'instance configuration lookup differs')
+    identifier = integer(value(resolved, 'GetID'), 'instance configuration ID')
+    current = value(value(source, 'ConfigurationManager'), 'ActiveConfiguration')
+    require(current is not None and value(current, 'Name') == active,
+            'active configuration changed during instance lookup')
+    active_id = integer(value(current, 'GetID'), 'active configuration ID')
+    require(active_id == state.get('configuration_id', active_id)
+            and (identifier == active_id) == (expected == active),
+            'instance and active configuration IDs disagree')
+    require(value(component, 'ReferencedConfiguration') == expected,
+            'instance configuration changed during lookup')
+    return identifier
+
+
+def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False, instance_configuration=None):
+    require(instance_configuration is None or snapshot_pose is True, 'instance configuration requires a snapshot')
     require(value(component, 'Name2') == name, 'component name changed')
     require(value(component, 'IsVirtual') is False, 'virtual components unsupported')
     suppression = integer(value(component, 'GetSuppression2'), 'suppression')
@@ -314,14 +342,22 @@ def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False):
     source = value(component, 'GetModelDoc2')
     require(source is not None and integer(value(source, 'GetType'), 'source type') == 1, 'loaded part required')
     state = require_snapshot_document(source) if snapshot_pose else require_clean_readonly(source)
-    require(text(value(component, 'ReferencedConfiguration'), 'referenced configuration') == state['configuration'], 'component configuration differs')
+    evidence = {}
+    if instance_configuration is None:
+        require(text(value(component, 'ReferencedConfiguration'), 'referenced configuration') == state['configuration'], 'component configuration differs')
+    else:
+        evidence['instance_configuration_id'] = instance_identity(source, state, component, instance_configuration)
+    inactive = instance_configuration is not None and instance_configuration != state['configuration']
     path = text(value(component, 'GetPathName'), 'component path')
     require(_saved_part(path) and path.casefold() == state['path'].casefold(), 'saved external component/source path differs')
-    bodies = sequence(source.GetBodies2(0, False), 'source solid bodies', 1)
-    require(len(bodies) == 1 and not sequence(source.GetBodies2(1, False), 'source surface bodies', 1), 'one solid and no surface bodies required')
-    faces = _bounded_faces(bodies[0], 'source', max_faces)
-    require(all(_same(app, value(face, 'GetBody'), bodies[0]) for face in faces), 'source face/body membership differs')
-    _confirm_face_chain(app, bodies[0], faces, 'source')
+    source_body = faces = None
+    if not inactive:
+        bodies = sequence(source.GetBodies2(0, False), 'source solid bodies', 1)
+        require(len(bodies) == 1 and not sequence(source.GetBodies2(1, False), 'source surface bodies', 1), 'one solid and no surface bodies required')
+        source_body = bodies[0]
+        faces = _bounded_faces(source_body, 'source', max_faces)
+        require(all(_same(app, value(face, 'GetBody'), source_body) for face in faces), 'source face/body membership differs')
+        _confirm_face_chain(app, source_body, faces, 'source')
     import pythoncom
     from win32com.client import VARIANT
     info = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
@@ -331,17 +367,27 @@ def _component_inputs(app, component, name, max_faces, *, snapshot_pose=False):
     require(len(component_bodies) == len(body_info) == 1 and type(body_info[0]) is int and body_info[0] == 1,
             'complete normal component solid required')
     body = component_bodies[0]
+    if inactive:
+        sheet_info = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+        sheets = native_call('assembly-targets', 'Component2.GetBodies3', lambda: component.GetBodies3(1, sheet_info))
+        require(not sequence(sheets, 'component surface bodies', 1)
+                and not sequence(sheet_info.value, 'component surface body info', 1),
+                'component must have no surface bodies')
     body_faces = _bounded_faces(body, 'component', max_faces)
-    require(len(faces) == len(body_faces), 'component face census incomplete')
+    require(inactive or len(faces) == len(body_faces), 'component face census incomplete')
     require(all(_same(app, value(face, 'GetBody'), body) for face in body_faces), 'component face/body membership differs')
     _confirm_face_chain(app, body, body_faces, 'component')
     pose = transform(component)
-    if snapshot_pose and 'configuration_id' in state:
+    if instance_configuration is not None:
+        require(instance_identity(source, state, component, instance_configuration) == evidence['instance_configuration_id']
+                and require_snapshot_document(source) == state,
+                'instance configuration changed during face enumeration')
+    elif snapshot_pose and 'configuration_id' in state:
         require(value(component, 'ReferencedConfiguration') == state['configuration']
                 and require_snapshot_document(source) == state,
                 'part configuration changed during face enumeration')
     return dict(native=component, source=source, state=state, name=name, path=path, transform=pose, fixed=fixed, suppression=suppression,
-                source_body=bodies[0], source_faces=faces, body=body, body_faces=body_faces)
+                source_body=source_body, source_faces=faces, body=body, body_faces=body_faces, **evidence)
 
 
 def observe_readonly_active_targets(*, app, document, components, max_faces=MAX_FACES):

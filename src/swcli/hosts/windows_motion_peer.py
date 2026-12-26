@@ -6,7 +6,7 @@ from . import windows_assembly_pose as pose
 from .windows_assembly_target_observation import integer, require, sequence, text
 
 
-def selected(app, document, fixed_source, moving_source, names, states, *, snapshot_pose=False):
+def selected(app, document, fixed_source, moving_source, names, states, *, snapshot_pose=False, instance_configurations=None):
     """Resolve two exact names without opening other components or enumerating their faces."""
     mates = pose.mates
     require(len(names) == 2 and all(type(n) is str and n.strip() for n in names)
@@ -22,12 +22,15 @@ def selected(app, document, fixed_source, moving_source, names, states, *, snaps
         features, _ = mates._mate_features(app, document, lambda: pose.require_active_assembly(app, document))
         require(not features, "assembly has mates")
     ordered = []
-    for name in names:
+    for role, name in enumerate(names):
         index = labels.index(name)
         instance = native[index]
         require(all(not mates.same(app, instance, other) for j, other in enumerate(native) if j != index),
                 "selected component identity is ambiguous")
-        item = mates._component(instance, snapshot_pose=True) if snapshot_pose else mates._component(instance)
+        options = {"snapshot_pose": True} if snapshot_pose else {}
+        if instance_configurations is not None:
+            options["instance_configuration"] = instance_configurations[role]
+        item = mates._component(instance, **options)
         require(item.facts["name"] == name, "selected component changed name")
         ordered.append(item)
     _validate(app, ordered, fixed_source, moving_source, states, snapshot_pose=snapshot_pose)
@@ -76,5 +79,5 @@ def observe(app, document, fixed_source, moving_source, names, states, max_faces
 
 
 def placement(item):
-    return dict(name=item.facts["name"], configuration=item.facts["state"]["configuration"],
+    return dict(name=item.facts["name"], configuration=item.facts.get("instance_configuration", item.facts["state"]["configuration"]),
                 transform=list(item.facts["pose"]), reference_sha256=item.facts["reference_sha256"])
