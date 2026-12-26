@@ -691,17 +691,21 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
         **_DOCUMENT_READ_CONTEXT,
     ),
     **{op: _operation(op, fields, required=tuple(k for k in fields if k not in (
-                          "restore_before_feature", "expected_range", "parameter_range",
+                          "restore_before_feature", "expected_range", "parameter_range", "expected_locked", "locked",
                           "target_reference", "target_body_index")),
                       parameter_conditions=[{"dependentRequired": {
                           "target_reference": ["target_body_index"], "target_body_index": ["target_reference"],
-                      }}] if op == parametric_edits.LOFT_SCOPE else None,
+                      }}] if op == parametric_edits.LOFT_SCOPE else (
+                          [{"dependentRequired": {
+                              "expected_locked": ["locked", "expected_range", "parameter_range"],
+                              "locked": ["expected_locked", "expected_range", "parameter_range"],
+                          }}] if op == parametric_edits.CURVE else None),
                       document_id="required",
                       expected_update_stamp="required", lease_id="required",
                       description={
                           parametric_edits.APPLY: "Consume a 5-minute preview_id with the exact plan in the same session after reopening the unchanged part writable. Rebuild and verify volume. May modify even on failure. No save.",
                           parametric_edits.VARIABLES: "Change literal globals or one leading equation multiplier (expected_coefficient and new value) across configurations and rebuild active part. For a rolled-back part supply restore_before_feature to edit at tree end and restore the original boundary. No save.",
-                          parametric_edits.CURVE: "Edit numeric t coefficients, scale one fixed-end quadratic loft guide, replace the supported 20-instance quadratic X guide with its quartic form or that exact quartic with the supported degree-12 form at tree end (no rollback or range options), or trim a free 3D equation spline within [0,1] (expected_range, parameter_range, unchanged xyz) and force rebuild. For a rolled-back part specify restore_before_feature to edit at tree end and restore the original boundary. No save.",
+                          parametric_edits.CURVE: "Supply expected_locked and locked boolean pairs plus both parameter ranges at tree end to replace XYZ expressions (quoted globals, sin/cos, integer powers, one verifiably monotone coordinate), change the domain or edit parameter locks separately. Otherwise edit numeric t coefficients, scale one fixed-end quadratic loft guide, replace the supported 20-instance quadratic X guide with its quartic form or that exact quartic with the supported degree-12 form at tree end (no rollback or range options), or trim a free 3D equation spline within [0,1] (expected_range, parameter_range, unchanged xyz) and force rebuild. For a rolled-back part specify restore_before_feature to edit at tree end and restore the original boundary. No save.",
                           parametric_edits.LOFT_SCOPE: "Verify a loft cut on one explicit solid with 2–8 parallel circular sections and one or two independent 3D equation guides. For two guides, returns guides in native order with separate intersections for each profile. For multiple solids, supply target_reference from entity.reference-snapshot at the current stamp and zero-based target_body_index in that snapshot. Temporarily accesses selections and changes update stamp. An empty scope is refused even if rollback body order and sources are reported. No repair, rebuild or save.",
                           parametric_edits.ROLLBACK: "Temporarily roll to end, force rebuild, diagnose and restore the rollback bar. No save.",
                       }[op]) for op, fields in parametric_edits.FIELDS.items()},
