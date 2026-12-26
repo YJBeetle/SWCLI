@@ -4,10 +4,10 @@
 
 ## 调用
 
-调用者先取得文档 ID 和更新戳。写入另需本会话的租约。每次都从成功回执更新戳，失败后重新读取状态。以下各命令中的 `$stamp` 指该次调用前的最新值。
+调用者先取得文档 ID 和更新戳。写入另需本会话的租约。如已持有租约，列举时也传入同一租约。每次都从成功回执更新戳，失败后重新读取状态。以下各命令中的 `$stamp` 指该次调用前的最新值。
 
 ```sh
-swcli plane list --document "$doc" --if-update-stamp "$stamp" --json
+swcli plane list --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
 swcli plane create --base-id "$right" --signed-offset-mm -17 \
   --document "$doc" --if-update-stamp "$stamp" --lease "$lease" --json
 swcli plane set-offset "$plane" --base-id "$right" --expected-offset-mm -17 --signed-offset-mm 23 \

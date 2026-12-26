@@ -129,7 +129,8 @@ def validate_result(name, result):
     require(not mutation["creation_returned"] or (name == CREATE and mutation["attempted"]),
             "inconsistent plane creation")
     if name == LIST:
-        require(not any(mutation.values()), "datum list must be passive")
+        require(not mutation["attempted"] and (not result["ok"] or not mutation["may_have_changed"]),
+                "datum list must be passive")
     if not result["ok"]:
         return
     doc = result["document"]

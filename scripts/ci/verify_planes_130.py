@@ -20,7 +20,11 @@ def run(mode, endpoint, base, record):
 
     def call(method, *, refusal=None, **values):
         record(begin=method.__qualname__, inputs=values)
-        response = method(**values)
+        try:
+            response = method(**values)
+        except ValueError as exc:
+            record(raw_failure=getattr(exc, 'raw', None))
+            raise
         record(sdk=response.raw)
         require(not response.replayed, "unexpected replay")
         if refusal:
@@ -60,7 +64,7 @@ def run(mode, endpoint, base, record):
         return result
 
     def listing():
-        result = call(plane.list, **ctx)
+        result = call(plane.list, **ctx, lease_id=lease["lease_id"])
         require(result["read_only"] is (mode == "read") and not any(result["mutation"].values())
                 and result["update_stamp"] == ctx["expected_update_stamp"], "unsafe datum list")
         return result["planes"]

@@ -3517,9 +3517,16 @@ def execute_operation(
                     return _plane_refusal(operation, conflict)
                 raise conflict
         if spec.lease_guarded:
-            documents.require_lease(
-                context.entry, session_id=session_id, lease_id=lease_id
-            )
+            from .documents import DocumentLeaseConflict, DocumentLeaseNotFound
+
+            try:
+                documents.require_lease(
+                    context.entry, session_id=session_id, lease_id=lease_id
+                )
+            except (DocumentLeaseConflict, DocumentLeaseNotFound) as exc:
+                if operation in _PLANE_OPERATIONS:
+                    return _plane_refusal(operation, exc)
+                raise
         # Reject unknown document-local references before temporary activation.
         # A malformed target must not touch even the foreground selection.
         from .documents import FeatureNotFound, SketchNotFound

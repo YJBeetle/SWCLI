@@ -107,6 +107,25 @@ class DatumTests(TestCase):
         return self.invoke(c.EDIT, dict(feature_id=self.register(self.target), base_id=self.register(self.right),
                                         expected_offset_mm=old, signed_offset_mm=23))
 
+    def test_lease_conflict_is_preflight_and_lost_receipt_is_uncertain(self):
+        from swcli.daemon.documents import DocumentLeaseConflict
+        from swcli.daemon.operations import execute_operation
+        from swcli.daemon.reference_plane_operations import preserve_failure
+        documents = Mock()
+        documents.resolve.return_value = NS(subtract_ticket=None)
+        documents.describe.return_value = {"update_stamp": 12}
+        documents.require_lease.side_effect = DocumentLeaseConflict("lease required")
+        out = execute_operation(self.app, c.LIST, {}, documents=documents, **dict(CONTEXT, lease_id=None))
+        self.assertEqual(out["error"]["type"], "DocumentLeaseConflict")
+        self.assertFalse(any(out["mutation"].values()))
+        validate_operation_result(c.LIST, out)
+        uncertain = preserve_failure(c.LIST, None, RuntimeError("no receipt"))
+        self.assertTrue(uncertain["mutation"]["may_have_changed"])
+        validate_operation_result(c.LIST, uncertain)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(c.LIST, {"ok": False, **uncertain,
+                                      "mutation": dict(uncertain["mutation"], attempted=True)})
+
     def test_signed_flip_then_midplane(self):
         self.doc.IsOpenedReadOnly = True
         self.assertEqual([p["primary"] for p in self.invoke(c.LIST, {})["planes"]], list(c.PRIMARY))
