@@ -57,6 +57,62 @@ class ScanPreflightTests(unittest.TestCase):
         self.assertEqual([r["status"] for r in rows], ["unresolved", "configuration_mismatch"])
         self.assertFalse(any("source_face_count" in r for r in rows))
         self.t.part.GetBodies2.assert_not_called()
+        first.GetBodies3.assert_not_called()
+        second.GetBodies3.assert_not_called()
+
+    def test_unloaded_or_non_part_skips_instance_counts(self):
+        first, second = self.t.f.components
+        first.GetModelDoc2 = lambda: None
+        second.GetModelDoc2 = lambda: self.assembly
+        rows = self.read()["components"]
+        self.assertEqual([r["status"] for r in rows], ["unloaded", "not_part"])
+        first.GetBodies3.assert_not_called()
+        second.GetBodies3.assert_not_called()
+
+    def test_same_source_distinct_instance_face_budgets(self):
+        self.body.GetFaceCount = 128
+        for body, count in zip(self.t.f.bodies, (128, 129)):
+            body.GetFaceCount = count
+            body.GetFaces = mock.Mock(side_effect=AssertionError("instance faces enumerated"))
+        rows = self.read()["components"]
+        self.assertEqual([r["status"] for r in rows], ["within_limit"] * 2)
+        self.assertEqual([r["component_status"] for r in rows], ["within_limit", "over_limit"])
+        self.assertEqual([r["component_face_count"] for r in rows], [128, 129])
+        for body in self.t.f.bodies:
+            body.GetFaces.assert_not_called()
+
+    def test_unsupported_component_bodies_keep_source_counts(self):
+        first = self.t.f.components[0]
+        for flags in ((), (0,), (1, 1)):
+            def bodies(kind, info):
+                self.assertEqual(kind, 0)
+                info.value = flags
+                return tuple(object() for _ in flags)
+            first.GetBodies3 = bodies
+            row = self.read()["components"][0]
+            self.assertEqual(row["source_face_count"], 2)
+            self.assertEqual(row["component_solid_count"], len(flags))
+            self.assertEqual(row["component_status"], "unsupported_bodies")
+            self.assertNotIn("component_face_count", row)
+
+    def test_invalid_component_info_or_count_and_drift(self):
+        first = self.t.f.components[0]
+        original = first.GetBodies3
+        for flags in (None, (True,), (1, 1)):
+            def bodies(kind, info):
+                info.value = flags
+                return (self.t.f.bodies[0],)
+            first.GetBodies3 = bodies
+            with self.assertRaisesRegex(AssemblyTargetObservationError, "component body info"):
+                self.read()
+        first.GetBodies3 = original
+        for value in (0, True, -1):
+            self.t.f.bodies[0].GetFaceCount = value
+            with self.assertRaisesRegex(AssemblyTargetObservationError, "component face"):
+                self.read()
+        self.t.f.bodies[0].GetFaceCount = mock.Mock(spec=[], side_effect=[127, 128])
+        with self.assertRaisesRegex(AssemblyTargetObservationError, "component counts"):
+            self.read()
 
     def test_body_scope_and_limit(self):
         self.body.GetFaceCount = 128
@@ -64,7 +120,11 @@ class ScanPreflightTests(unittest.TestCase):
         self.body.GetFaceCount = 129
         self.assertEqual(self.read()["components"][0]["status"], "over_limit")
         self.t.part.GetBodies2.side_effect = lambda kind, _: (self.body, self.body) if not kind else ()
+        for component in self.t.f.components:
+            component.GetBodies3.reset_mock()
         self.assertEqual(self.read()["components"][0]["status"], "unsupported_bodies")
+        for component in self.t.f.components:
+            component.GetBodies3.assert_not_called()
 
     def test_reject_stale_or_background_before_enumerating(self):
         with self.assertRaises(DocumentUpdateConflict):
@@ -92,7 +152,14 @@ class ScanPreflightTests(unittest.TestCase):
 
     def test_validate_component_evidence(self):
         result = self.read()
+        for key in ("component_solid_count", "component_status", "component_face_count"):
+            altered = deepcopy(result)
+            del altered["components"][0][key]
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, altered)
         for change in (dict(status="over_limit"), dict(source_face_count=129),
+                       dict(component_status="over_limit"), dict(component_solid_count=2),
+                       dict(component_face_count=129), dict(component_status="unsupported_bodies"),
                        dict(name=result["components"][1]["name"]), dict(status="unloaded")):
             altered = deepcopy(result)
             altered["components"][0].update(change)

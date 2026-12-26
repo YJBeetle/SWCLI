@@ -1632,7 +1632,7 @@ from . import scan_preflight
 OPERATION_CATALOG[scan_preflight.OP] = _operation(
     scan_preflight.OP, document_id="required", expected_update_stamp="required",
     description="Observe active assembly selection count, rebuild and document flags, and up to 64 "
-                "top-level components. Check loaded source part face counts against the scan-solids "
+                "top-level components. Check loaded source and component face counts against the scan-solids "
                 "limit without loading unresolved parts, clearing selection, solving or scanning. "
                 "Source counts do not establish scan eligibility.",
 )

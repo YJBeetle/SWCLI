@@ -371,10 +371,11 @@ also upgrades a managed DockerSW/MacSW host.
 For an already active assembly, `swcli assembly scan-preflight --document DOC_ID
 --if-update-stamp STAMP --json` reads selection count, rebuild state, document
 flags and up to 64 top-level component instances. A writable assembly or a
-nonempty selection can be inspected without clearing it. A component's
-`within_limit` means only that its loaded source in the matching configuration
-fits the face budget. Missing counts are unknown. This check neither solves
-mates nor verifies assembly-context topology or interference.
+nonempty selection can be inspected without clearing it. Compare
+`source_face_count` and `status` for a loaded, configuration-matched part
+with `component_face_count` and `component_status` for each instance.
+Missing counts are unknown. Even matching counts within the limit do not
+verify topology, mates or interference.
 
 For a virtual motion check, open the saved fixed and moving parts and then
 their assembly resolved, read-only and clean in one session. Keep the assembly

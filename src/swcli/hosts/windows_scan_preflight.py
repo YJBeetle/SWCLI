@@ -17,6 +17,25 @@ def _state(document):
                 update_stamp=integer(value(document, "GetUpdateStamp"), "stamp"), **flags)
 
 
+def _instance_counts(component):
+    """Read the instance separately, even when several instances share one source."""
+    import pythoncom
+    from win32com.client import VARIANT
+
+    info = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+    raw = native_call(OP, "Component2.GetBodies3", lambda: component.GetBodies3(0, info))
+    solids = _sequence(raw, "component solids")
+    flags = _sequence(info.value, "component body info")
+    require(len(solids) == len(flags) and all(type(flag) is int for flag in flags),
+            "incomplete component body info")
+    if flags != (1,):
+        return dict(component_solid_count=len(solids), component_status="unsupported_bodies")
+    count = integer(value(solids[0], "GetFaceCount"), "component face count")
+    require(count > 0, "empty component face census")
+    return dict(component_solid_count=1, component_face_count=count,
+                component_status="over_limit" if count > MAX_FACES else "within_limit")
+
+
 def _component(component, sources):
     suppression = integer(value(component, "GetSuppression2"), "suppression")
     row = dict(name=text(value(component, "Name2"), "component name"), suppression=suppression)
@@ -42,6 +61,7 @@ def _component(component, sources):
         return dict(row, status="unsupported_bodies")
     count = integer(value(solids[0], "GetFaceCount"), "source face count")
     require(count > 0, "empty solid face census")
+    row.update(_instance_counts(component))
     return dict(row, source_face_count=count, status="over_limit" if count > MAX_FACES else "within_limit")
 
 

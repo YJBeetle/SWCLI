@@ -12,7 +12,7 @@ swcli assembly scan-preflight --document "$doc_id" --if-update-stamp "$stamp" --
 
 SDK 对应 `client.assembly.scan_preflight(document_id=doc_id, expected_update_stamp=stamp)`。可在可写装配中查看 `assembly` 下的配置、修改和只读状态，以及独立的 `selection_count`、`needs_rebuild`。预检不切换文档、不清选区、不重建。前后比较选区数量，未验证所选对象的身份。
 
-最多检查 64 个顶层实例。两次读取组件清单并核对源文档身份。对已解析且活动配置与引用配置一致的单实体无曲面体零件，用 `GetFaceCount` 读取 `source_face_count`。轻化或压缩、未加载、非零件、配置不符或实体范围不支持时返回对应状态，不补零。每个实例的 `within_limit` 或 `over_limit` 仅比较源件面数与 128 面的输入限制。装配环境中的加工可能改变实际几何，配合、姿态及扫描所需的其他条件仍由扫描操作检查。
+最多检查 64 个顶层实例。两次读取组件清单并核对源文档身份。对已解析且活动配置与引用配置一致的单实体无曲面体零件，用 `GetFaceCount` 读取 `source_face_count`。轻化或压缩、未加载、非零件、配置不符或实体范围不支持时返回对应状态，不补零。开发版还对符合源件要求的实例分别调用 `GetBodies3` 读取实体数。仅在获得一个正常实体时返回 `component_face_count`。源件的 `status` 和组件的 `component_status` 分别判断是否超过 128 面，缺少读数时不可按零处理。装配环境中的加工可能改变实际几何，配合、姿态及扫描所需的其他条件仍由扫描操作检查。
 
 ### 三组件实测
 

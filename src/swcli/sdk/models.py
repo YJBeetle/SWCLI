@@ -8505,6 +8505,9 @@ class AssemblyScanPreflightResultComponentsItem(_AssemblyScanPreflightResultComp
     source: AssemblyScanPreflightResultAssembly
     solid_count: int
     sheet_count: int
+    component_solid_count: int
+    component_status: Literal['unsupported_bodies', 'within_limit', 'over_limit']
+    component_face_count: int
     source_face_count: int
 
 

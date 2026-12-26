@@ -1,4 +1,4 @@
-"""Read-only scan diagnostics. Counts describe loaded sources, not mapped topology."""
+"""Read-only scan diagnostics. Source and instance counts do not prove mapped topology."""
 from .entity_contracts import _object
 
 OP = "assembly.scan-preflight"
@@ -15,6 +15,9 @@ _COMPONENT = {
                         "unsupported_bodies", "within_limit", "over_limit"], "type": "string"},
     "referenced_configuration": _NAME, "source": _STATE,
     "solid_count": _COUNT, "sheet_count": _COUNT,
+    "component_solid_count": _COUNT,
+    "component_status": {"type": "string", "enum": ["unsupported_bodies", "within_limit", "over_limit"]},
+    "component_face_count": {"type": "integer", "minimum": 1},
     "source_face_count": {"type": "integer", "minimum": 1},
 }
 FIELDS = {
@@ -53,7 +56,12 @@ def validate(result):
                 expected.update(("solid_count", "sheet_count"))
                 supported = row["solid_count"] == 1 and not row["sheet_count"]
                 if supported:
-                    expected.add("source_face_count")
+                    expected.update(("source_face_count", "component_solid_count", "component_status"))
+                    if row["component_status"] != "unsupported_bodies":
+                        expected.add("component_face_count")
+                        limit_status = "over_limit" if row["component_face_count"] > MAX_FACES else "within_limit"
+                        if row["component_solid_count"] != 1 or row["component_status"] != limit_status:
+                            raise ValueError("inconsistent component face evidence")
                     if status != ("over_limit" if row["source_face_count"] > MAX_FACES else "within_limit"):
                         raise ValueError("inconsistent source face limit")
                 elif status != "unsupported_bodies":

@@ -1548,7 +1548,7 @@ def build_parser() -> argparse.ArgumentParser:
     assembly_parser = subcommands.add_parser("assembly", help="insert saved parts into assemblies")
     assembly_commands = assembly_parser.add_subparsers(dest="assembly_command", required=True)
     scan_preflight = assembly_commands.add_parser(
-        "scan-preflight", help="report active assembly state and loaded source face counts without scanning")
+        "scan-preflight", help="report active assembly state and source and component face counts without scanning")
     add_document_selector(scan_preflight, require_id=True, require_stamp=True)
     scan_preflight.add_argument("--json", action="store_true", dest="as_json")
     component_parser = assembly_commands.add_parser(
