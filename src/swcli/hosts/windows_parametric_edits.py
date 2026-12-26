@@ -440,19 +440,19 @@ def _range_preflight(before, data, old):
             require(math.dist(old["endpoints_m"][i], target[i]) > 2e-9, "interval change too small")
 
 
-def _set_curve(doc, data, before, guard, result):
+def _set_curve(doc, data, before, guard, result, *, app):
     old = _curve(before, data)
     require(old["xyz"] == data["expected_xyz"], "curve expression changed")
     if "parameter_range" in data:
         _range_preflight(before, data, old)
-    _write_curve(doc, data, before, old, guard, result)
+    _write_curve(doc, data, before, old, guard, result, app=app)
 
 
-def _write_curve(doc, data, before, old, guard, result, *, app=None, expected_feature=None):
+def _write_curve(doc, data, before, old, guard, result, *, app, expected_feature=None):
     """Single native setter after caller-specific geometry preflight."""
     import pythoncom
     feature = doc.FeatureByName(data["sketch"])
-    if app is not None:
+    if "expected_locked" in data or expected_feature is not None:
         require(xyz_edit.same(app, feature, expected_feature), "curve feature changed")
     sketch = read(feature, "GetSpecificFeature2")
     manager = read(doc, "SketchManager")
@@ -465,8 +465,7 @@ def _write_curve(doc, data, before, old, guard, result, *, app=None, expected_fe
         require(selected, "sketch selection failed")
         guard(before["update_stamp"], idle=False)
         require(read(manager, "ActiveSketch") is None, "sketch opened during selection")
-        if app is not None:
-            xyz_edit.selection(app, doc, feature, 9)
+        xyz_edit.selection(app, doc, feature, 9)
         editing = True
         read(doc, "EditSketch")
         active = read(manager, "ActiveSketch")
@@ -476,8 +475,7 @@ def _write_curve(doc, data, before, old, guard, result, *, app=None, expected_fe
         segment = _dispatch(obj)
         require(read(segment, "GetType") == 3 and spline_parameters(segment) == old, "curve changed in edit")
         _free_endpoints(active, old)
-        if app is not None:
-            xyz_edit.selection(app, doc, feature, 9, empty_ok=True)
+        xyz_edit.selection(app, doc, feature, 9, empty_ok=True)
         doc.ClearSelection2(True)
         require(segment.Select4(False, _null_dispatch()) is True, "curve selection failed")
         spline = segment._oleobj_.QueryInterface(
@@ -487,9 +485,8 @@ def _write_curve(doc, data, before, old, guard, result, *, app=None, expected_fe
         require(read(manager, "ActiveSketch")._oleobj_ == sketch._oleobj_
                 and read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 1,
                 "active sketch or selection changed")
-        if app is not None:
-            xyz_edit.selection(app, doc, segment, 10)
         guard(edit_stamp, idle=False)
+        xyz_edit.selection(app, doc, segment, 10)
         require(native_call("write", "SetEquationParameters2", lambda: spline.InvokeTypes(
             25, 0, 1, (11, 0), signature, *args)) is True, "curve setter failed")
         result["completed"].append("SetEquationParameters2")
@@ -501,8 +498,7 @@ def _write_curve(doc, data, before, old, guard, result, *, app=None, expected_fe
                 manager.Insert3DSketch(True)
             require(read(manager, "ActiveSketch") is None, "sketch remained open")
             if selected:
-                if app is not None:
-                    xyz_edit.selection(app, doc, feature, 9, empty_ok=True)
+                xyz_edit.selection(app, doc, feature, 9, empty_ok=True)
                 doc.ClearSelection2(True)
             require(read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 0,
                     "selection remained after curve edit")
@@ -784,7 +780,7 @@ def edit(context, data, *, before_first_write=None):
                     connections = _guide_proof(context.app, doc, before, data, scale)
                 elif "parameter_range" not in data:
                     bindings(context.app, doc, before, set(), data["sketch"])
-                _set_curve(doc, data, before, guard, result)
+                _set_curve(doc, data, before, guard, result, app=context.app)
             elif not rollback:
                 raise ValueError("unsupported edit")
             guard(state(doc)[1])

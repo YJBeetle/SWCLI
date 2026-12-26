@@ -178,7 +178,7 @@ class ParametricEdits(unittest.TestCase):
                     replies = [dict(ok=True, parametric=f, diagnostics=dict(truncated=False))
                                for f in (start, end, restored)]
 
-                    def fail(*args):
+                    def fail(*args, **kwargs):
                         if failure == "switch":
                             ctx.documents.is_active.return_value = False
                         raise ValueError("blocked at tree end")
@@ -277,6 +277,67 @@ class ParametricEdits(unittest.TestCase):
             with self.assertRaises(ValueError):
                 edits._checked([dict(row, **override)], CHANGE)
 
+    def test_legacy_setter_rechecks_same_count_selection_before_write_and_cleanup(self):
+        for swap in ("feature", "segment", "cleanup", None):
+            with self.subTest(swap=swap):
+                selected = []
+                other = object()
+                old = dict(xyz=PLAN["expected_xyz"])
+                segment = SimpleNamespace(GetType=3, _oleobj_=Mock())
+                spline = segment._oleobj_.QueryInterface.return_value
+                spline.InvokeTypes.return_value = True
+                sketch = SimpleNamespace(_oleobj_=object(), GetSketchSegments=[segment])
+                feature = SimpleNamespace(GetSpecificFeature2=sketch)
+                manager = SimpleNamespace(ActiveSketch=None)
+                selection = SimpleNamespace(GetSelectedObjectCount2=lambda _: len(selected),
+                                            GetSelectedObjectType3=lambda *_: selected[0][0],
+                                            GetSelectedObject6=lambda *_: selected[0][1],
+                                            GetSelectedObjectMark=lambda _: 0)
+
+                def select(kind, obj):
+                    selected[:] = [(kind, obj)]
+                    return True
+
+                def guard(stamp, *, idle=True):
+                    if not idle and (stamp, swap) in ((8, "feature"), (9, "segment")):
+                        select(selected[0][0], other)
+
+                def exit_sketch(_):
+                    manager.ActiveSketch = None
+                    if swap == "cleanup":
+                        select(9, other)
+                    elif swap is None:
+                        selected.clear()
+
+                feature.Select2 = lambda *_: select(9, feature)
+                segment.Select4 = lambda *_: select(10, segment)
+                manager.Insert3DSketch = exit_sketch
+                doc = SimpleNamespace(FeatureByName=lambda _: feature, SketchManager=manager,
+                                      SelectionManager=selection, ClearSelection2=lambda _: selected.clear(),
+                                      EditSketch=lambda: setattr(manager, "ActiveSketch", sketch))
+                result = dict(completed=[], cleanup_errors=[])
+
+                def send():
+                    edits._set_curve(doc, PLAN, dict(update_stamp=8), guard, result,
+                                     app=SimpleNamespace(IsSame=lambda a, b: int(a is b)))
+
+                with patch.dict("sys.modules", pythoncom=Mock()), patch.object(edits, "_curve", return_value=old), \
+                        patch.object(edits, "_free_endpoints"), patch.object(edits, "_null_dispatch"), \
+                        patch.object(edits, "state", return_value=("A", 9, True)), \
+                        patch.object(edits, "spline_parameters", return_value=old):
+                    if swap:
+                        with self.assertRaisesRegex(ValueError, "cleanup|selection"):
+                            send()
+                        self.assertIs(selected[0][1], other)
+                        self.assertIn("selection", result["cleanup_errors"][0])
+                    else:
+                        send()
+                        self.assertEqual(selected, [])
+                        self.assertFalse(result["cleanup_errors"])
+                self.assertIsNone(manager.ActiveSketch)
+                self.assertTrue(result["may_have_changed"])
+                self.assertEqual(spline.InvokeTypes.call_count, int(swap in ("cleanup", None)))
+
     def test_curve_cleanup_respects_sketch_ownership(self):
         for scenario in ("select_failed", "other_opened", "edit_raised", "foreign", "residual"):
             with self.subTest(scenario=scenario):
@@ -286,7 +347,13 @@ class ParametricEdits(unittest.TestCase):
                 feature = SimpleNamespace(GetSpecificFeature2=sketch)
                 doc = SimpleNamespace(FeatureByName=lambda _: feature, SketchManager=manager,
                                       SelectionManager=Mock(), ClearSelection2=Mock())
-                doc.SelectionManager.GetSelectedObjectCount2.return_value = int(scenario == "residual")
+                doc.SelectionManager.GetSelectedObjectCount2.return_value = int(scenario != "select_failed")
+                doc.SelectionManager.GetSelectedObjectType3.return_value = 9
+                doc.SelectionManager.GetSelectedObjectMark.return_value = 0
+                doc.SelectionManager.GetSelectedObject6.return_value = feature
+                if scenario != "residual":
+                    doc.ClearSelection2.side_effect = lambda _: setattr(
+                        doc.SelectionManager.GetSelectedObjectCount2, "return_value", 0)
 
                 def select(*args):
                     if scenario == "other_opened":
@@ -306,7 +373,8 @@ class ParametricEdits(unittest.TestCase):
                 with patch.dict("sys.modules", pythoncom=Mock()), patch.object(
                         edits, "_curve", return_value={"xyz": PLAN["expected_xyz"]}), patch.object(
                         edits, "_free_endpoints"), self.assertRaisesRegex((ValueError, RuntimeError), expected):
-                    edits._set_curve(doc, PLAN, dict(update_stamp=8), Mock(), result)
+                    edits._set_curve(doc, PLAN, dict(update_stamp=8), Mock(), result,
+                                     app=SimpleNamespace(IsSame=lambda a, b: int(a is b)))
                 owned = scenario in ("edit_raised", "residual")
                 self.assertEqual(manager.Insert3DSketch.call_count, int(owned))
                 self.assertEqual(doc.ClearSelection2.call_count, int(owned))
