@@ -4,9 +4,11 @@ import sys
 
 from .. import loft_edit
 from ..parametric_edits import loft_target
+from ..topology_references import _b64
 from .native_trace import native_call
 from .windows import _com_value as read
 from .windows_entity_observation import _sequence
+from .windows_entity_references import capture_and_resolve
 from .windows_feature_selections import _null_dispatch
 from .windows_guided_bodies import _matrix, bind_after_cut
 from .windows_loft_scope import (
@@ -284,6 +286,28 @@ def execute(app, doc, prior, plan, guard, inspect, result):
     proof.update(solid_count=len(originals), target_body_index=target)
     masses = _inventory(app, doc, originals, target, snapshot)
     proof["target_volume_before_mm3"] = masses[target][3]*1e9
+    # A write without a caller-supplied snapshot must have exactly one body.
+    # Bind only the sole solid for this request, before any rollback or write.
+    binding = snapshot
+    single_write = write and snapshot is None
+    if single_write:
+        require(len(originals) == 1 and target == 0, "require sole loft target")
+        bound(stamp)
+        token, resolved = capture_and_resolve(app, read(doc, "Extension"), originals[0])
+        require(_matrix(app, [resolved], originals, "initial resolved") == [0],
+                "unverified original loft target")
+        binding = {"bodies": [{"body": _b64(token)}]}
+        proof["sole_reference_phases"] = ["initial"]
+        bound(stamp)
+
+    def rebind(feature, phase):
+        if single_write:
+            require(not _sequence(doc.GetBodies2(1, False), "sheet bodies"), "unexpected sheet bodies")
+        bodies = bind_after_cut(app, doc, feature, originals, target, binding, phase, proof)
+        if single_write:
+            proof["sole_reference_phases"].append(phase)
+        return bodies
+
     registry = {}
     expected = plan["profiles"], plan["guides"], plan["expected_scope"]
     desired = loft_edit.desired(plan)
@@ -306,9 +330,9 @@ def execute(app, doc, prior, plan, guard, inspect, result):
         sample(doc, proof, "after-rebuild")
         bound(rebuilt[1])
         require(same(app, cut, doc.FeatureByName(plan["feature_name"])), "cut changed after rebuild")
-        # Re-resolve the request snapshot at the tree end. The target may
+        # Re-resolve the bound references at the tree end. The target may
         # legitimately have new faces, while every control reference must survive.
-        rebuilt_bodies = bind_after_cut(app, doc, cut, originals, target, snapshot, "rebuilt", proof)
+        rebuilt_bodies = rebind(cut, "rebuilt")
         bound(rebuilt[1])
         _access(app, doc, cut, plan, desired, rebuilt_bodies, registry, rebuilt[1], bound, result,
                 commit=False, phase="after")
@@ -329,7 +353,7 @@ def execute(app, doc, prior, plan, guard, inspect, result):
     require(item["index"] == entry["index"] and same(app, cut, live), "loft changed at tree end")
     final_bodies = originals
     if write:
-        final_bodies = bind_after_cut(app, doc, live, originals, target, snapshot, "released", proof)
+        final_bodies = rebind(live, "released")
         require(_matrix(app, rebuilt_bodies, final_bodies, "loft edit release") == list(range(len(originals))),
                 "rebuilt body identity changed across selection release")
     actual = proof["intersections_after_mm"] = _bind(app, doc, end, *desired[:2], registry)

@@ -48,7 +48,8 @@ def bind_after_cut(app, doc, feature, originals, index, snapshot, phase, result)
         require(all(a == -1 or a == b for a, b in zip(direct, order)),
                 f"{phase} contradictory solid binding direct={direct}, resolved={order}")
     require(sorted(order) == list(range(len(originals))),
-            f"{phase} incomplete solid binding direct={direct}, resolved={order}")
+            f"{phase} incomplete solid binding direct={direct}, "
+            f"resolved={order if snapshot is not None else 'not-attempted'}")
     bodies = [live[i] for i in order]
     if snapshot is not None:
         for i, body in enumerate(bodies):

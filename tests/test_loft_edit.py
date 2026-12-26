@@ -275,16 +275,172 @@ class LoftEditTests(MultibodyFixture):
     def test_single_auto_stale_identity_after_rebuild_stops(self):
         self.disabled_single()
         def renew(top):
-            self._renew_target()
+            self._renew_target(resolve=False)
             self.bodies.remove(self.other)
             return True
         self.doc.ForceRebuild3.side_effect = renew
         result = self.run_edit()
         self.assertFalse(result["ok"])
-        self.assertIn("incomplete solid binding", str(result["error"]))
+        self.assertIn("incomplete solid binding direct=[-1], resolved=[-1]", str(result["error"]))
+        self.assertEqual(result["loft_edit"]["sole_reference_phases"], ["initial"])
         self.assertTrue(result["loft_edit"]["committed"])
         self.cut.ModifyDefinition.assert_called_once()
         self.data.AccessSelections.assert_called_once()
+
+    def test_single_without_reference_never_reports_resolved_mismatch(self):
+        self.bodies.remove(self.other)
+        with self.assertRaisesRegex(ValueError, "resolved=not-attempted"):
+            native.bind_after_cut(self.app, self.doc, self.cut, [self.other], 0, None, "rebuilt", {})
+
+    def test_single_auto_persistent_rebind_both_phases(self):
+        self.disabled_single()
+        def renew(top):
+            self._renew_target()
+            self.bodies.remove(self.other)
+            return True
+        self.doc.ForceRebuild3.side_effect = renew
+        self.compare_resolution.reset_mock()
+        result = self.run_edit()
+        self.assertTrue(result["ok"], result)
+        proof = result["loft_edit"]
+        self.assertEqual(proof["sole_reference_phases"], ["initial", "rebuilt", "released"])
+        self.assertEqual([row["direct"] for row in proof["target_identity"]], [[-1], [-1]])
+        self.assertEqual([row["order"] for row in proof["target_identity"]], [[0], [0]])
+        self.assertEqual(self.compare_resolution.call_count, 2)
+        for phases in ([], ["initial"], ["initial", "released", "rebuilt"]):
+            bad = deepcopy(result)
+            if phases:
+                bad["loft_edit"]["sole_reference_phases"] = phases
+            else:
+                del bad["loft_edit"]["sole_reference_phases"]
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(OP, bad)
+
+    def test_single_auto_missing_original_reverse_identity_stops_before_write(self):
+        self.disabled_single()
+        alias = Obj()
+        self.resolution.side_effect = lambda ext, token: (alias, 0)
+        self.app.IsSame = lambda a, b: int(a is b or a is self.scope_body and b is alias)
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("initial resolved", str(result["error"]))
+        self.data.AccessSelections.assert_not_called()
+        self.cut.ModifyDefinition.assert_not_called()
+
+    def test_single_auto_direct_match_cannot_override_release_reference_failure(self):
+        self.disabled_single()
+        self.compare_resolution.side_effect = [(self.scope_body, 0), (self.scope_body, 1)]
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("released direct=[0]", str(result["error"]))
+        self.assertEqual(result["loft_edit"]["sole_reference_phases"], ["initial", "rebuilt"])
+        self.assertTrue(result["loft_edit"]["released"])
+        self.cut.ModifyDefinition.assert_called_once()
+
+    def test_single_auto_rejects_added_body_after_rebuild(self):
+        self.disabled_single()
+        def enlarge(top):
+            self.bodies.append(self.other)
+            return True
+        self.doc.ForceRebuild3.side_effect = enlarge
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("rebuilt solids", str(result["error"]))
+        self.data.AccessSelections.assert_called_once()
+
+    def test_single_auto_rejects_foreign_cut_face(self):
+        self.disabled_single()
+        self.cut.GetFaces[0].GetBody = lambda: self.other
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("cut face[0]", str(result["error"]))
+        self.data.AccessSelections.assert_called_once()
+
+    def renewed_single(self, intent):
+        if intent == "repair-explicit":
+            self.disabled_single()
+            self.plan.update(intent=intent)
+        else:
+            self.bodies.remove(self.other)
+            for k in ("target_reference", "target_body_index"):
+                self.plan.pop(k)
+            if intent == "replace-profiles":
+                self.plan.update(intent=intent, replacement=["P3", "P5"])
+        def renew(top):
+            self._renew_target()
+            self.bodies.remove(self.other)
+            if intent == "repair-explicit":
+                self.bodies[0].GetMassProperties = self.scope_body.GetMassProperties
+            return True
+        self.doc.ForceRebuild3.side_effect = renew
+        result = self.run_edit()
+        self.assertTrue(result["ok"], result)
+        proof = result["loft_edit"]
+        self.assertEqual(proof["sole_reference_phases"], ["initial", "rebuilt", "released"])
+        self.assertEqual(proof["after"]["scope"], "explicit")
+        self.assertEqual([row["direct"] for row in proof["target_identity"]], [[-1], [-1]])
+        self.assertEqual([row["order"] for row in proof["target_identity"]], [[0], [0]])
+        self.cut.ModifyDefinition.assert_called_once()
+        old = deepcopy(result)
+        del old["loft_edit"]["sole_reference_phases"]
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, old)
+        for row in old["loft_edit"]["target_identity"]:
+            row["direct"] = [0]
+        validate_operation_result(OP, old)
+        return result
+
+    def test_single_profile_rebind(self):
+        self.renewed_single("replace-profiles")
+
+    def test_single_guide_rebind(self):
+        self.renewed_single("replace-guides")
+
+    def test_single_explicit_rebind_and_independent_experiment(self):
+        from scripts.ci.verify_loftedit_130 import make_plan, verify_single
+        seed = dict(mode="repair-auto", starting_scope="disabled", profiles=["A","B","C"], guides=["G","H"])
+        original = deepcopy(seed)
+        fields = make_plan(seed, False, explicit=True)
+        self.assertEqual(seed, original)
+        self.assertEqual(fields["intent"], "repair-explicit")
+        self.assertEqual(fields["expected_scope"], "disabled")
+        self.assertEqual(make_plan(seed, False)["intent"], "repair-auto")
+        with self.assertRaises(ValueError):
+            make_plan(seed, True, explicit=True)
+        with self.assertRaises(ValueError):
+            make_plan(dict(seed, starting_scope="empty"), False, explicit=True)
+        reply = self.renewed_single("repair-explicit")
+        proof = reply["loft_edit"]
+        proof["cut_face_count"] = 4
+        for phase in ("before", "after"):
+            proof[phase].update(profiles=seed["profiles"], guides=seed["guides"])
+            proof["intersections_"+phase+"_mm"] = [[[x,y,0] for y in range(3)] for x in range(2)]
+        with self.assertRaises(ValueError):
+            verify_single(seed, reply, False)
+        verify_single(seed, reply, False, explicit=True)
+        fields = make_plan(seed, True, explicit=True)
+        self.assertEqual((fields["intent"], fields["expected_scope"]), ("check", "explicit"))
+        with self.assertRaises(ValueError):
+            make_plan(seed, True)
+        proof.pop("sole_reference_phases")
+        proof.update(intent="check", committed=False, setter_attempted=False, before=proof["after"])
+        verify_single(seed, reply, True, explicit=True)
+        proof["after"]["accessed"]["auto_select"] = True
+        with self.assertRaises(ValueError):
+            verify_single(seed, reply, True, explicit=True)
+
+    def test_explicit_binding_is_same_clean_document(self):
+        from scripts.ci.verify_loftedit_130 import verify_binding
+        doc = dict(document_id="d", path="edited.SLDPRT", title="edited", type=1, modified=False,
+                   update_stamp=10, active=True, current=True)
+        opened = dict(document=doc, session_id="s")
+        verify_binding(opened, opened, 10, False)
+        for change in (dict(path="elsewhere"), dict(document_id="B"), dict(modified=True),
+                       dict(update_stamp=11), dict(active=False)):
+            with self.assertRaises(ValueError):
+                verify_binding(dict(opened, document=dict(doc, **change)), opened, 10, False)
+        with self.assertRaises(ValueError):
+            verify_binding(dict(opened, session_id="other"), opened, 10, False)
 
     def test_single_fixture_plan_and_reopen(self):
         from scripts.ci.verify_loftedit_130 import make_plan, verify_single
@@ -308,6 +464,7 @@ class LoftEditTests(MultibodyFixture):
             proof[phase].update(profiles=seed["profiles"], guides=seed["guides"])
             proof["intersections_"+phase+"_mm"] = [[[x,y,0] for y in range(3)] for x in range(2)]
         verify_single(seed, reply, False)
+        proof.pop("sole_reference_phases")
         proof.update(intent="check", committed=False, setter_attempted=False, before=proof["after"])
         verify_single(seed, reply, True)
         changed = deepcopy(reply)

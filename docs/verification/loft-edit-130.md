@@ -1,6 +1,6 @@
 # 现有放样切除原位编辑
 
-开发候选已接入 `document edit-loft --plan`、SDK `client.document.edit_loft` 和 MCP `execute` 的 `document.edit-loft`。离线测试覆盖协议和模拟原生对象。[Windows SDK 三组实测](#三组编辑与独立重开)均通过，CLI 和 MCP 仅做了离线测试。没有从错误码 71 推断失效原因，也没有修改原来的 `document.verify-loft-scope`。
+开发候选已接入 `document edit-loft --plan`、SDK `client.document.edit_loft` 和 MCP `execute` 的 `document.edit-loft`。离线测试覆盖协议和模拟原生对象。[Windows SDK 双实体三组实测](#三组编辑与独立重开)与[单实体显式修复](#单实体显式修复对照)均通过，单实体自动选择仍失败，CLI 和 MCP 仅做了离线测试。没有从错误码 71 推断失效原因，也没有修改原来的 `document.verify-loft-scope`。
 
 ## 计划
 
@@ -43,13 +43,48 @@ CLI 使用 `swcli document edit-loft --document "$doc" --lease "$lease" --if-upd
 
 接口参考 [Profiles](https://help.solidworks.com/2019/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ILoftFeatureData~Profiles.html)、[GuideCurves](https://help.solidworks.com/2019/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ILoftFeatureData~GuideCurves.html) 和 [FeatureScopeBodies](https://help.solidworks.com/2024/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ILoftFeatureData~FeatureScopeBodies.html)。
 
-### 单实体自动选择对照（待原生实测）
+### 单实体自动选择对照
 
 第一阶段另选 `run("repair-auto", app, base, record)`，只制作一根 Ø10 × 30 mm 圆柱，保留三个矩形截面和两条引导线。制样时记录被动值和选择访问值。若自然得到 `empty`，保留并复核。若已有显式单目标或自动范围，只关闭 FeatureScope 一次并强制重建。保存前重新访问定义，核对来源、唯一实体及释放，要求起点为 `disabled` 或自然出现的 `empty`，且模型健康。实际分类写入 `seed.json` 的 `starting_scope`。不删除目标引用或破坏草图来制造故障。
 
-后两阶段沿用上述 `write` 和 `read` 及同名输入。SDK 写入前检查单实体，计划中无多实体快照、目标下标或替代草图。仅设置 FeatureScope 与 AutoSelect，提交后强制重建。重取定义和独立重开均须在选择访问期间得到两个标志为真，计数允许 0 或 1，两轮访问的实际值必须相同。计数为 1 时还须匹配唯一实体。核对释放、诊断健康、六个交点、四个切除面的归属与体积。单实体必须直接匹配重建前后的实体身份。若旧句柄失效或自动选择被原生端改回显式单目标，停止且不保存编辑件。
+后两阶段沿用上述 `write` 和 `read` 及同名输入。SDK 写入前检查单实体，计划中无多实体快照、目标下标或替代草图。仅设置 FeatureScope 与 AutoSelect，提交后强制重建。重取定义和独立重开均须在选择访问期间得到两个标志为真，计数允许 0 或 1，两轮访问的实际值必须相同。计数为 1 时还须匹配唯一实体。核对释放、诊断健康、六个交点、四个切除面的归属与体积。若无法验证唯一实体或自动选择被原生端改回显式单目标，停止且不保存编辑件。
 
 [历史单实体对照](parametric-diagnostics.md#自动选择与几何冲突对照)曾在提交后回读为显式单目标，未得到持续存在的显式空范围。这里验证健康件上的范围切换，无法据此证明修复错误 71。
+
+**首轮原生记录**。制样归档 `directauto1931` 的 SHA-256 为 `79c8ef71346a08ba1cec6afbd9d5c746dc0cc59eff11e87d71fd410f0be09f7b`。初始显式非自动范围访问时计数为 1。关闭范围后得到健康单实体件，SHA-256 为 `4bfed617d625801b00420410358936c2daaa7b83045f32cc3b6f58855b9d78c8`。写入归档 `eloftauto1932` 的 SHA-256 为 `32f6241af49f233101e2bcd35491811abbe3394a7bf34ec726e0976b102a5665`。两份归档均通过 CRC。SDK 写前 FeatureScope 和 AutoSelect 均为假，计数从被动 −1 到访问时 0。提交和强制重建各完成一次，核验旧实体时首错 `rebuilt incomplete solid binding direct=[-1], resolved=[-1]`。旧实现没有捕获单实体持久引用，第二个数组沿用了直接匹配结果。未进入新定义核验，未保存、未独立重开，磁盘副本与来源摘要相同。自有 CAD 强制退出 1，整轮失败。
+
+**自动选择仍未通过**。`eloftauto1942` 使用同一来源的新副本，原始 ZIP SHA-256 为 `623c760e497f0d0f3d1693129b1dead58e31480e8b8744468f85772ce7a592dc`，CRC 通过。写前作用范围仍为关闭，选择访问时更新戳 226 → 227，计数 −1 → 0。设置 FeatureScope、AutoSelect 后各提交和强制重建一次。旧实体直接匹配为 `[-1]`，原持久引用解析后唯一匹配 `[0]`，四个切除面均在该实体上。重新取得定义，更新戳 253 → 254，FeatureScope=true、AutoSelect=false，计数从被动 −1 到访问后 1。该结果与请求的自动范围不符，首错 `unexpected accessed loft scope`。已释放第二次选择访问，文档修改标志为真，更新戳 255。持久引用只完成 `initial`、`rebuilt`，未进入释放后的身份核验，也未核实定义返回的作用实体身份。未保存、未重开，磁盘副本摘要不变。停止请求因文档仍打开被拒，受监督强制清理自有 CAD，CAD 与任务均退出 1。不得重试该次写入或按显式修复改判。
+
+### 单实体显式修复对照
+
+将 `directauto1931` 的原始 `seed.SLDPRT` 与原始 `seed.json`（SHA-256 为 `27450c26cfe6699c80b3f9f5a23e5002e4b208e98ee8823ca84e1f1a97bbf7d0`）复制到独立新目录。保留来源清单中的 `mode=repair-auto` 和 `starting_scope=disabled`，不使用前两轮的编辑副本。明确选用 `verify_loftedit_130.run("write-explicit", endpoint, base, record)`，计划为 `repair-explicit`，设置唯一实体为目标。要求 FeatureScope=true、AutoSelect=false、访问后计数 1，双向身份、六个交点、四个切除面、体积和健康状态均通过才显式保存。保存成功并关闭后，新清单另记 `writer_intent=repair-explicit`、配置和切除索引。
+
+仅成功后将 `edited.SLDPRT` 和 `edited.json` 复制到新的独立宿主目录，调用 `run("read-explicit", endpoint, base, record)`。以 resolved、只读、非 view-only 打开，核对会话、文档 ID、路径、配置、切除索引、更新戳及未修改状态，执行一次 `check` 并复核显式目标和几何。关闭后再次核对文件与清单摘要。普通 `read` 和 `read-explicit` 拒绝混用两种写入意图。两个试验互不回退。
+
+**独立审证**。SOLIDWORKS 33.5.0 上的 `eloftsole1972` 从 `directauto1931` 重新取得种子，模型和来源清单均逐字节相同。1932、1942 和 1972 共享制样来源，各自使用独立目录中的新编辑副本。1972 未打开或继续修改两份失败件。来源清单中的 `mode=repair-auto` 只标识制样模式。调用者在写入前明确指定 `write-explicit`，SDK 原始请求为 `intent=repair-explicit`、`expected_scope=disabled`，新清单记录 `writer_intent=repair-explicit`。自动选择两轮失败的结论不变。
+
+| 阶段 | 更新戳（访问前 → 访问中） | FeatureScope | AutoSelect | 被动计数 | 访问后计数 |
+| --- | --- | --- | --- | ---: | ---: |
+| 1972 提交前 | 226 → 227 | false | false | −1 | 0 |
+| 1972 强制重建后重新取定义 | 253 → 254 | true | false | −1 | 1 |
+| 1973 独立只读重开 | 255 → 256 | true | false | −1 | 1 |
+
+写入阶段的 CAD 进程 PID 3888 以 resolved 可写方式打开干净副本。默认配置中的“切除-放样1”索引为 27。同请求轨迹中三个属性各设置一次，ModifyDefinition 和 ForceRebuild3 各一次。提交残留的唯一选择为类型 22、标记 0，确认与该切除相同后取消，计数归零。唯一实体持久引用捕获一次、解析三次，`initial`、`rebuilt`、`released` 均完成。重建和释放后旧句柄直接匹配均为 `[-1]`，持久引用解析均匹配 `[0]`。新定义中的作用实体身份核验通过。释放后更新戳 255，显式保存成功，错误和警告均为零，保存后修改标志为假。
+
+1973 使用 1972 保存件及清单的同字节副本，独立 CAD 进程 PID 8440 以 resolved、只读、非 view-only 打开模型。新会话重新取得文档 ID 和租约，按相同配置、特征索引及来源执行 `check`。一次选择访问和释放后更新戳 257，未设置、未提交、未保存，修改标志仍为假。写入前后及重开的三个矩形截面、两条引导线顺序、六个交点和体积 2318.3944901967043 mm³ 一致。写后和重开均有四个切除面归属唯一目标，诊断扫描 28 项、零问题、无需重建。两轮均关闭文档并确认空列表，停止成功，CAD、worker 和任务退出码均为 0，无强制清理。两份 ZIP 均通过 CRC，SDK 回执与计划核对通过，同请求的选择访问、提交及引用调用记录均成对完整。
+
+| 原件 | SHA-256 |
+| --- | --- |
+| `eloftsole1972` | `eff11074b8df7a277023d59fa1f98374d64a6bb13fe1b6d4a3f434f8d7a8c472` |
+| `eloftsole1973` | `a1e6d5ab85b6ad4b2ab78b0739f8d5a4d3a01e0d14bed499e0dedbe79fc9d0ab` |
+| `edited.SLDPRT` | `903b5b28dd9d18bdb88ff251f29929af2463c4302be849a2e6a9a8e122940937` |
+| `edited.json` | `684186886fdd6396b876d781e78002af18d53acaf378ed9f6bcd97f615d5c272` |
+
+本次 SDK 实测仅覆盖健康单实体件从关闭范围改为显式指定唯一实体并持久化。未证明自动选择、失效空范围修复、错误 71 恢复、单实体截面或引导线替换、跨进程旧引用复用或 CLI/MCP 原生执行。交点及体积相同也无法证明全部局部曲面未漂移。
+
+### 单实体写入的持久引用
+
+无快照的 `repair-auto`、`repair-explicit`、`replace-profiles` 和 `replace-guides` 在首次选择访问前对唯一实体捕获请求内的持久引用，立即解析并双向核实身份。重建和释放后均重新解析同一引用，原生状态必须为 0，解析对象必须与当前唯一实体双向相同，全部切除面必须属于该实体。旧句柄可明确双向不等，未知和非对称仍拒绝。两次访问回退期间均须直接匹配各自访问前的实体，重建后实体也须与释放后的实体直接匹配。回执 `sole_reference_phases` 依次记录 `initial`、`rebuilt`、`released`，任何阶段失败都不以实体数量或体积代替身份。该引用不作为调用者参数或跨进程凭据。未绑定引用的路径在直接匹配失败时报告 `resolved=not-attempted`。已解析但对象未匹配时报告 `resolved=[-1]`。原生解析失败另记为 `persistent binding failed`。
 
 ## 原位替换后出现选择或活动草图
 
@@ -61,7 +96,7 @@ CLI 使用 `swcli document edit-loft --document "$doc" --lease "$lease" --if-upd
 
 第二份独立副本在真实 SDK 写入中通过选区检查。提交前选择为空，提交后唯一项类型 22、标记 0，双向身份与切除特征一致。DeSelect2 返回 1，选择计数归零，强制重建成功。第二次访问前更新戳 237，访问时为 238，显式范围计数 1。随后旧代码在将编辑前的实体直接映射到本次回退实体时拒绝。选择访问已释放，戳为 239，未保存，进程受监督强制退出 1。该次回执没有逐实体的直接身份矩阵，无法判断具体哪条对应关系失效。
 
-后续候选与[引导放样创建](guided-loft.md)共用树末端实体核验。多实体在重建后、第二次选择访问释放后分别解析初始快照的每条实体持久引用。解析必须成功，并与当前完整实体集合形成双向一一映射。旧句柄若与所有当前对象明确双向不等，可按上述解析结果重新定位。有直接匹配时必须与解析一致。任何非对称、未知、重复、错误归属或未解析的引用都停止。未选实体逐面逐边重新解析，所有切除面均须归属指定目标。单实体无快照时仍须直接匹配。
+后续候选与[引导放样创建](guided-loft.md)共用树末端实体核验。多实体在重建后、第二次选择访问释放后分别解析初始快照的每条实体持久引用。解析必须成功，并与当前完整实体集合形成双向一一映射。旧句柄若与所有当前对象明确双向不等，可按上述解析结果重新定位。有直接匹配时必须与解析一致。任何非对称、未知、重复、错误归属或未解析的引用都停止。未选实体逐面逐边重新解析，所有切除面均须归属指定目标。单实体使用上述请求内引用。以往未记录单实体持久引用阶段的显式修复和原位替换成功回执，只有两次直接匹配均成功才予以接受。
 
 `loft_edit.target_identity` 记录 `rebuilt`、`released` 两次结果。每行的 `direct` 和 `order` 均按初始快照顺序列出当次原生枚举索引，`direct` 中 −1 仅表示旧句柄无直接命中。选择访问期间只与本次访问前刚确认的树末端句柄进行双向直接比较，写入 `before.rollback_order` 或 `after.rollback_order`，不按几何或枚举顺序推断身份。三组编辑均实际走过两阶段重绑。
 

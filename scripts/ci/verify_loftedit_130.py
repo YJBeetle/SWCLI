@@ -19,17 +19,25 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def make_plan(seed, reader):
+def make_plan(seed, reader, *, explicit=False):
     profiles, guides = seed["profiles"][:3], seed["guides"][:2]
     kind = seed["mode"]
     require(kind in ("profiles", "guides", "repair", "repair-auto") and len(profiles) == 3 and len(guides) == 2,
             "unexpected fixture")
     plan = dict(profiles=profiles, guides=guides, intent="check", expected_scope="explicit")
+    if explicit:
+        require(kind == "repair-auto" and seed["starting_scope"] == "disabled",
+                "explicit experiment requires a disabled single-body seed")
     if kind == "repair-auto":
+        intent = "repair-explicit" if explicit else "repair-auto"
+        if reader:
+            require(seed.get("writer_intent", "repair-auto") == intent, "wrong saved experiment")
+        else:
+            require("writer_intent" not in seed, "expected unedited seed")
         require(seed["starting_scope"] in ("disabled", "empty") and profiles == seed["profiles"]
                 and guides == seed["guides"], "invalid single-body seed")
-        plan.update(intent="check" if reader else kind,
-                    expected_scope="automatic" if reader else seed["starting_scope"])
+        scope = "explicit" if explicit else "automatic"
+        plan.update(intent="check" if reader else intent, expected_scope=scope if reader else seed["starting_scope"])
     elif kind == "repair":
         if not reader:
             plan.update(intent="repair-explicit", expected_scope="disabled")
@@ -62,21 +70,24 @@ def target_index(bodies):
     return dict(matches)["target"]
 
 
-def verify_single(seed, reply, reader):
+def verify_single(seed, reply, reader, *, explicit=False):
+    scope = "explicit" if explicit else "automatic"
+    intent = "repair-explicit" if explicit else "repair-auto"
     proof = reply["loft_edit"]
     before, after = proof["before"], proof["after"]
     require(proof["solid_count"] == 1 and proof["target_body_index"] == 0
             and proof["cut_face_count"] == 4 and proof["needs_rebuild_before"] == 0
             and reply["diagnostics_before"]["healthy"] and reply["diagnostics"]["healthy"]
             and reply["needs_rebuild"] == 0 and proof["released"]
-            and proof["intent"] == ("check" if reader else "repair-auto")
+            and proof.get("sole_reference_phases", []) == ([] if reader else ["initial", "rebuilt", "released"])
+            and proof["intent"] == ("check" if reader else intent)
             and proof["committed"] is not reader and proof["setter_attempted"] is not reader,
             "incomplete scope-only repair")
-    for row, wanted in ((before, "automatic" if reader else seed["starting_scope"]), (after, "automatic")):
+    for row, wanted in ((before, scope if reader else seed["starting_scope"]), (after, scope)):
         raw = row["accessed"]
         require(row["profiles"] == seed["profiles"] and row["guides"] == seed["guides"]
                 and row["rollback_order"] == [0] and row["scope"] == wanted
-                and row["target_verified"] is (wanted == "automatic")
+                and row["target_verified"] is (wanted == scope)
                 and classify(raw) == wanted,
                 "unexpected accessed scope or sources")
     hits = proof["intersections_after_mm"]
@@ -88,25 +99,39 @@ def verify_single(seed, reply, reader):
     if reader:
         require(seed["accessed"] == after["accessed"], "reopened active scope differs")
     else:
-        seed.update(accessed=after["accessed"], intersections=hits)
+        seed.update(writer_intent=intent, accessed=after["accessed"], intersections=hits)
+
+
+def verify_binding(result, opened, stamp, modified, closed=False):
+    doc = result["document"]
+    require(result["session_id"] == opened["session_id"]
+            and all(doc[key] == opened["document"][key] for key in ("document_id", "path", "type", "title"))
+            and doc["current"] is not closed and doc["active"] is not closed
+            and doc["modified"] is modified and doc["update_stamp"] == stamp, "document binding changed")
 
 
 def run(mode, endpoint, base, record):
-    reader = mode == "read"
+    reader = mode in ("read", "read-explicit")
+    explicit = mode in ("write-explicit", "read-explicit")
     base = Path(base)
-    require(mode in ("write", "read") and base.is_absolute(), "expected write/read and absolute root")
+    require(mode in ("write", "read", "write-explicit", "read-explicit") and base.is_absolute(),
+            "expected valid stage and absolute root")
     manifest = base/("edited.json" if reader else "seed.json")
+    manifest_sha = digest(manifest)
     seed = json.loads(manifest.read_text(encoding="utf-8"))
     path = base/"edited.SLDPRT"
     source = path if reader else base/"seed.SLDPRT"
     require(not source.is_symlink() and not manifest.is_symlink() and digest(source) == seed["sha256"],
             "fixture SHA mismatch")
-    plan = make_plan(seed, reader)
+    plan = make_plan(seed, reader, explicit=explicit)
+    if explicit:
+        record(experiment=mode, manifest_sha256=manifest_sha, input_sha256=seed["sha256"])
     if not reader:
         with source.open("rb") as src, path.open("xb") as dst:
             shutil.copyfileobj(src, dst)
     require(digest(path) == seed["sha256"], "copy changed")
-    client = Client(endpoint=endpoint, session_id="loft-"+uuid4().hex, timeout_seconds=180)
+    session = "loft-"+uuid4().hex
+    client = Client(endpoint=endpoint, session_id=session, timeout_seconds=180)
     doc, seen = client.document, set()
 
     def receive(reply):
@@ -121,9 +146,17 @@ def run(mode, endpoint, base, record):
     require(actual["actual"] == "resolved" and not actual["view_only"] and actual["actual_read_only"] is reader
             and Path(desc["path"]) == path and desc["active"] and not desc["modified"], "unexpected open")
     ctx = dict(document_id=desc["document_id"], expected_update_stamp=desc["update_stamp"])
-    lease = receive(doc.lease.acquire(document_id=ctx["document_id"], ttl_seconds=300))["lease"]
+    if explicit:
+        require(opened["session_id"] == session and desc["type"] == 1 and desc["current"]
+                and opened["api_errors"] == opened["api_warnings"] == 0, "unexpected explicit open")
+    acquired = receive(doc.lease.acquire(document_id=ctx["document_id"], ttl_seconds=300))
+    if explicit:
+        verify_binding(acquired, opened, desc["update_stamp"], False)
+    lease = acquired["lease"]
     require(lease["document_id"] == ctx["document_id"], "foreign document lease")
     initial = receive(doc.diagnose(parametric=True, **ctx))
+    if explicit:
+        verify_binding(initial, opened, desc["update_stamp"], False)
     frame = initial["parametric"]
     cut, = [f for f in frame["features"] if f["kind"] == "BlendCut"]
     require(cut["name"] == seed["cut"] and frame["scope"] == "tree_end", "unexpected cut")
@@ -132,7 +165,17 @@ def run(mode, endpoint, base, record):
     if single:
         require(initial["diagnostics"]["healthy"] and not initial["diagnostics"]["truncated"]
                 and initial["needs_rebuild"] == 0, "unhealthy input")
-        bodies = receive(doc.inspect(detail="structure", **ctx))["structure"]["bodies"]
+        inspected = receive(doc.inspect(detail="structure", **ctx))
+        if explicit:
+            verify_binding(inspected, opened, desc["update_stamp"], False)
+            require(frame["update_stamp"] == desc["update_stamp"] and inspected["needs_rebuild"] == 0,
+                    "unstable seed")
+            if reader:
+                require(frame["configuration"] == seed["configuration"] and cut["index"] == seed["cut_index"],
+                        "saved configuration or feature changed")
+            else:
+                seed.update(configuration=frame["configuration"], cut_index=cut["index"])
+        bodies = inspected["structure"]["bodies"]
         require(bodies["count"] == len(bodies["items"]) == 1 and bodies["items"][0]["type"]["code"] == 0,
                 "expected only one native solid")
     else:
@@ -144,9 +187,12 @@ def run(mode, endpoint, base, record):
     record(request=dict(**plan, **ctx))
     reply = receive(doc.edit_loft(**ctx, **plan))
     proof = reply["loft_edit"]
+    if explicit:
+        verify_binding(reply, opened, proof["stamp_after"], not reader)
     if single:
-        verify_single(seed, reply, reader)
-    require(proof["committed"] is not reader and proof["after"]["scope"] == ("automatic" if single else "explicit")
+        verify_single(seed, reply, reader, explicit=explicit)
+    expected_scope = "automatic" if single and not explicit else "explicit"
+    require(proof["committed"] is not reader and proof["after"]["scope"] == expected_scope
             and proof["after"]["target_verified"] and proof["controls_verified"] and proof["released"]
             and reply["document"]["modified"] is not reader and digest(path) == seed["sha256"],
             "unexpected native mutation or scope")
@@ -162,11 +208,20 @@ def run(mode, endpoint, base, record):
         saved = receive(doc.save(**ctx))
         require(saved["api_saved"] and saved["save_errors"] == saved["save_warnings"] == 0
                 and not saved["document_after"]["modified"], "unexpected save")
+        if explicit:
+            verify_binding(saved, opened, proof["stamp_after"], True)
+            require(all(saved["document_after"][k] == desc[k] for k in ("path", "title", "type")),
+                    "save changed document")
         ctx["expected_update_stamp"] = saved["document_after"]["update_stamp"]
         expected = digest(path)
         require(expected != seed["sha256"], "no new saved file")
-    require(receive(doc.close(**ctx))["closed"] and receive(doc.list())["count"] == 0, "close failed")
-    require(digest(path) == expected and digest(source) == seed["sha256"], "file changed")
+    closed = receive(doc.close(**ctx))
+    if explicit:
+        verify_binding(closed, opened, ctx["expected_update_stamp"], False, closed=True)
+        require(not closed["discard"], "unexpected discard")
+    require(closed["closed"] and receive(doc.list())["count"] == 0, "close failed")
+    require(digest(path) == expected and digest(source) == seed["sha256"] and digest(manifest) == manifest_sha,
+            "file or manifest changed")
     if not reader:
         with (base/"edited.json").open("x", encoding="utf-8") as out:
             json.dump(dict(seed, volume=volume, sha256=expected), out, ensure_ascii=False)
