@@ -29,7 +29,23 @@ CLI 命令为 `swcli document preview-experiment` 和 `swcli document apply-expe
 | 计划 | 适用范围和核对内容 |
 | --- | --- |
 | `feature` | 仅当前配置。指定一个名称唯一、类型匹配、持久引用可双向核验的已有特征。通过 `SetSuppression2` 按名称指定当前配置，复查所有配置上该目标的压缩状态、当前配置的特征树和方程。可选类型见请求 schema，包含圆角、倒角、切除、阵列等。禁止同值、连带压缩其他树项或无法解析的引用。解除压缩同样要求原生持久引用状态正常。 |
+| `dimension` | 仅当前配置。按特征名称、原生类型、尺寸名称、旧值和目标值选择一个已有驱动长度。要求所有配置上的目标特征都未压缩。活动配置须为单实体，试改必须产生可测量的材料差。 |
 | `changes` | 将 `feature` 替换为 `"changes":[{"name":"depth","expected":"\"depth\"=10","value":12}]` 并设置 `"scope":"all-configurations"`。复用 `document.set-variables` 的字面量或单个首项系数检查。影响所有配置，只有当前配置执行重建和几何验证。 |
+
+## 已有特征的驱动长度
+
+`dimension`、`feature` 和 `changes` 三选一。沿用上面的预览和应用调用方式，例中的尺寸完整名称为 `D1@草图1@零件1`，特征为二维草图。必须使用实际名称和配置清单，不能靠编号猜测对应关系。
+
+```python
+plan = dict(configuration="默认", configurations=["默认", "对照"],
+            source_modified=True, scope="active-configuration",
+            dimension=dict(name="草图1", kind="ProfileFeature", parameter="D1",
+                           expected_mm=16, value_mm=20))
+```
+
+宿主交叉检查目标特征的持久引用、尺寸所有者、长度类型和尺寸对象身份。拒绝参考尺寸、角度、只读、方程或设计表控制，以及无法明确读出的控制状态。旧值和新值均为正数，毫米绝对容差为 0.000001，两个目标区间不能相交。按 `configurations` 顺序读出 `before_mm` 和 `after_mm`，要求非活动配置值逐一不变。只调用一次当前配置的 `SetSystemValue3` 并检查整数 `native_status=0`，随后强制重建、重读尺寸和树。试改与显式应用各执行一次上述过程。
+
+尺寸凭据在同一宿主内保留试改前、后实体的独立临时副本。重放前核对原件，重放后核对试改结果，均比较质心和体积并对临时实体求交。`trial_difference_mm3` 是应用结果和试改结果各自体积与交集体积之差的绝对值中的较大者，须不超过 0.000001 mm³。几何漂移可能在写入后才被发现，仍按已尝试修改处理。这个比较不能证明面 ID 稳定或给出逐点误差上界。
 
 ## 状态和边界
 
@@ -45,3 +61,4 @@ CLI 命令为 `swcli document preview-experiment` 和 `swcli document apply-expe
 
 1. `write` 从未保存新件创建 40 × 30 × 10 mm 凸台和 R2 竖边圆角，预览压缩、检查原件，再显式应用并另存 `experiment.SLDPRT`。预期增加 40(1−π/4) mm³。下一独立宿主 `read` 对另存件只读重开，核对特征、体积和文件摘要。
 2. `seed` 生成带未压缩圆角的 `seed.SLDPRT`。公开 SDK 没有新增配置操作，制样使用 `scripts/ci/direct_experiment_130.py` 的 `run("dual", app, base, record)` 在独立副本中新增第二个非派生配置并保存为 `dual.SLDPRT`。随后 SDK `multi` 只在传入的合成副本上试改和显式应用，另存为 `experiment.SLDPRT`。最后 SDK `readmulti` 只读重开，核对当前配置和两配置清单。非活动配置的目标状态由试改、应用阶段检查。
+3. 独立的 `dimension` 模式只用 SDK 从空白件创建偏心圆和直径驱动尺寸，拉伸 10 mm。预览直径 16 → 20 mm，增加 360π mm³。复核原尺寸及测量未变，显式应用并检查直径、面积、体积和双向体积差，再另存 `dimension.SLDPRT` 及 `dimension.sha256`。下一独立空宿主用 `dimension-read` 只读重开同字节副本，重新发现吸收草图及直径，复核实体测量和文件摘要。此模式仅覆盖单配置草图尺寸，多配置长度和其他特征仍需另做原生验证。

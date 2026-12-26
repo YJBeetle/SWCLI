@@ -2339,8 +2339,10 @@ _TRIAL_FIELDS = {
 _REPLAY_FIELDS = {**_EXPERIMENT_FIELDS, "ticket_consumed": BOOL, "attempted": BOOL,
                   "may_have_changed": BOOL, "volume_mm3": volume_diff.NONNEGATIVE}
 _RESULT_FIELDS[experiments.PREVIEW] = (
-    {**_TRIAL_FIELDS, "preview_id": experiments.TOKEN}, ("document", "session_id", *_TRIAL_FIELDS))
-_RESULT_FIELDS[experiments.APPLY] = (_REPLAY_FIELDS, ("document", "session_id", *_REPLAY_FIELDS))
+    {**_TRIAL_FIELDS, **experiments.DIMENSION_RECEIPT, "preview_id": experiments.TOKEN}, ("document", "session_id", *_TRIAL_FIELDS))
+_RESULT_FIELDS[experiments.APPLY] = (
+    {**_REPLAY_FIELDS, **experiments.DIMENSION_RECEIPT, "trial_difference_mm3": volume_diff.NONNEGATIVE},
+    ("document", "session_id", *_REPLAY_FIELDS))
 _PREVIEW_METRICS = ("added_mm3", "removed_mm3", "net_mm3", "intersection_mm3")
 _PREVIEW_FIELDS = {
     "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

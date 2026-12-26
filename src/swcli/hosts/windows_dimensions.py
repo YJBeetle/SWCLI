@@ -251,6 +251,11 @@ def _descriptor(
     """
     if kind not in ("diameter", "width", "height", "center_x", "center_y"):
         raise ValueError("unsupported length dimension kind")
+    return _length_facts(document, dimension, kind)
+
+
+def _length_facts(document: Any, dimension: Any, kind: str) -> Dict[str, Any]:
+    """Read facts after the caller has established the specific native length role."""
     configuration = _configuration(document)
     driven_state = _integer(dimension, "DrivenState")
     if driven_state not in (0, 1, 2):
@@ -264,8 +269,20 @@ def _descriptor(
         raise _DimensionError(
             "DimensionObservationUnavailable", "native dimension name is unreadable"
         )
-    # Explicitly query only the configuration already observed above. The OLE
-    # contract permits one BSTR name and returns an object/SAFEARRAY of values.
+    value = _configured_length_mm(dimension, configuration, kind)
+    return {
+        "kind": kind,
+        "unit": "millimeter",
+        "value": value,
+        "driven_state": driven_state,
+        "read_only": read_only,
+        "configuration": configuration,
+        "native_name": native_name,
+    }
+
+
+def _configured_length_mm(dimension: Any, configuration: str, kind: str = "length") -> float:
+    """Query one explicit BSTR configuration name without activating it."""
     values = native_call("dimension-observation", "IDimension.GetSystemValue3",
                          lambda: dimension.GetSystemValue3(_SPECIFY_CONFIGURATION, configuration))
     if not isinstance(values, (tuple, list)) or len(values) != 1:
@@ -288,15 +305,7 @@ def _descriptor(
         raise _DimensionError(
             "DimensionObservationUnavailable", f"native {kind} value is invalid"
         )
-    return {
-        "kind": kind,
-        "unit": "millimeter",
-        "value": value,
-        "driven_state": driven_state,
-        "read_only": read_only,
-        "configuration": configuration,
-        "native_name": native_name,
-    }
+    return value
 
 
 def _equation_control(document: Any, native_name: str) -> Dict[str, Any]:

@@ -21,6 +21,8 @@ IDS = dict(document_id="d-abcdef", expected_update_stamp=7, lease_id="l-12345678
 PLAN = dict(configuration="默认", configurations=["默认", "Control"], source_modified=True,
             scope="active-configuration", feature=dict(name="圆角1", kind="Fillet",
             expected_suppressed=False, suppress=True))
+LENGTH = dict({k: v for k, v in PLAN.items() if k != "feature"},
+              dimension=dict(name="圆角1", kind="Fillet", parameter="Radius", expected_mm=2, value_mm=3))
 VARIABLES = dict(configuration="默认", configurations=["默认", "Control"], source_modified=True,
                  scope="all-configurations", changes=[dict(name="depth", expected='"depth"=10', value=12)])
 
@@ -280,10 +282,165 @@ class ExperimentTests(unittest.TestCase):
         self.assertTrue(host.apply(self.apply_ctx, plan)["ok"])
         self.assertEqual(invoke.call_count, 2)
 
+    def dimensions(self):
+        def install(doc):
+            doc.GetEquationMgr = Obj(GetCount=0)
+            dim = doc.dim = Obj(GetType=0, Name="Radius", FullName="Radius@圆角1@part",
+                                GetFeatureOwner=doc.Extension.feature, DrivenState=2, ReadOnly=0,
+                                IsDesignTableDimension=False, _FlagAsMethod=Mock(),
+                                values={"默认": .002, "Control": .004})
+            doc.Extension.feature.GetFirstDisplayDimension = Obj(GetDimension2=lambda index: doc.dim)
+            doc.Extension.feature.GetNextDisplayDimension = lambda display: None
+            dim.GetSystemValue3 = lambda scope, name: [dim.values[name]]
+
+            def setter(value, mode, empty):
+                self.assertEqual(mode, 1)
+                dim.values["默认"] = value
+                doc.GetUpdateStamp += 1
+                doc.GetSaveFlag = True
+                return 0
+
+            dim.SetSystemValue3 = Mock(side_effect=setter)
+            doc.Parameter = lambda key: doc.dim if key == "Radius@圆角1" else None
+
+        install(self.doc)
+        original = self.open.side_effect
+
+        def opened(*args, **kw):
+            receipt, doc = original(*args, **kw)
+            install(doc)
+            return receipt, doc
+
+        self.open.side_effect = opened
+        self.app.GetModeler = Obj(_FlagAsMethod=Mock())
+
+        def solid(app, doc, stamp):
+            mass = dict(volume_mm3=10 if stamp == 7 else 12, centroid_mm=[0, 0, 0])
+            return Obj(mass=mass), mass
+
+        for key, fn in (("_variant", lambda *args: None), ("solid", solid),
+                        ("_mass", lambda body, temporary: body.mass),
+                        ("_intersections", lambda modeler, a, b: [a.mass])):
+            p = patch.object(host.lengths, key, side_effect=fn)
+            self.addCleanup(p.stop)
+            p.start()
+
+    def test_dimension_solid_requires_a_detached_verified_copy(self):
+        mass = dict(volume_mm3=10, centroid_mm=[0, 0, 0])
+        body = Obj(IsTemporaryBody=True, GetMassProperties=lambda density: [0, 0, 0, 1e-8] + [0]*8)
+        census = [Obj(body=Obj(Copy=body))]
+        check = Mock()
+        with patch.object(host.lengths, "_source", return_value=("A", census, [mass], check)):
+            self.assertEqual(host.lengths.solid(self.app, self.doc, 7), (body, mass))
+            check.assert_called_once()
+            body.IsTemporaryBody = False
+            with self.assertRaises(ValueError):
+                host.lengths.solid(self.app, self.doc, 7)
+
+    def test_dimension_no_material_change_no_credential(self):
+        self.dimensions()
+        unchanged = dict(ok=True, added_mm3=0, removed_mm3=0, net_mm3=0, intersection_mm3=10)
+        self.compare.side_effect = [unchanged, unchanged]
+        result = self.preview(LENGTH)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["copy_attempted"])
+        self.assertIsNone(self.docs.experiment)
+        self.doc.dim.SetSystemValue3.assert_not_called()
+
+    def test_dimension_replay(self):
+        self.dimensions()
+        plan = self.prepare(LENGTH)
+        self.doc.dim.SetSystemValue3.assert_not_called()
+        self.copy.dim.SetSystemValue3.assert_called_once_with(.003, 1, None)
+        result = host.apply(self.apply_ctx, plan)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["before_mm"], [2, 4])
+        self.assertEqual(result["after_mm"], [3, 4])
+        self.assertEqual(result["trial_difference_mm3"], 0)
+        self.assertFalse(host.apply(self.apply_ctx, plan)["attempted"])
+        self.doc.dim.SetSystemValue3.assert_called_once_with(.003, 1, None)
+
+    def test_dimension_rejects_wrong_owner_and_unwritable_controls(self):
+        self.dimensions()
+        for attr, value in (("GetFeatureOwner", object()), ("GetType", 1), ("DrivenState", 1),
+                            ("ReadOnly", 1), ("IsDesignTableDimension", True), ("Name", "Other"),
+                            ("FullName", "Radius@Other"), ("values", {"默认": .003})):
+            with self.subTest(attr=attr), patch.object(self.doc.dim, attr, value):
+                self.assertFalse(self.preview(LENGTH)["save_attempted"])
+        self.doc.GetEquationMgr = Obj(GetCount=1, Equation=lambda i: '"Radius@圆角1"=2')
+        self.assertFalse(self.preview(LENGTH)["save_attempted"])
+        self.doc.dim.SetSystemValue3.assert_not_called()
+
+    def test_dimension_ambiguous_or_absent_display(self):
+        self.dimensions()
+        feature = self.doc.Extension.feature
+        first = feature.GetFirstDisplayDimension
+        second = Obj(GetDimension2=lambda index: self.doc.dim)
+        feature.GetNextDisplayDimension = lambda display: second if display is first else None
+        self.assertFalse(self.preview(LENGTH)["save_attempted"])
+        feature.GetFirstDisplayDimension = None
+        self.assertFalse(self.preview(LENGTH)["save_attempted"])
+        self.doc.dim.SetSystemValue3.assert_not_called()
+
+    def test_dimension_rebind_and_inactive_drift(self):
+        self.dimensions()
+        plan = self.prepare(LENGTH)
+        ticket = self.docs.experiment
+        with patch.object(self.doc, "dim", Obj(**vars(self.doc.dim))):
+            self.assertFalse(host.apply(self.apply_ctx, plan)["attempted"])
+        self.docs.experiment = ticket
+        self.doc.dim.values["Control"] = .005
+        self.assertFalse(host.apply(self.apply_ctx, plan)["attempted"])
+        self.doc.dim.SetSystemValue3.assert_not_called()
+
+    def test_dimension_post_write_scope_drift(self):
+        self.dimensions()
+        plan = self.prepare(LENGTH)
+        self.doc.ForceRebuild3.side_effect = lambda _: self.doc.dim.values.update(Control=.005) or True
+        result = host.apply(self.apply_ctx, plan)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["attempted"] and result["may_have_changed"])
+
+    def test_dimension_unknown_status_stops_before_rebuild(self):
+        self.dimensions()
+        plan = self.prepare(LENGTH)
+        self.doc.dim.SetSystemValue3.side_effect = lambda *args: False
+        result = host.apply(self.apply_ctx, plan)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["attempted"])
+        self.doc.ForceRebuild3.assert_not_called()
+
+    def test_dimension_nonzero_status_preserved(self):
+        self.dimensions()
+        plan = self.prepare(LENGTH)
+        self.doc.dim.SetSystemValue3.side_effect = lambda *args: 5
+        result = host.apply(self.apply_ctx, plan)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["native_status"], 5)
+        self.assertTrue(result["attempted"])
+        self.doc.ForceRebuild3.assert_not_called()
+
+    def test_dimension_equal_volume_shape_drift(self):
+        self.dimensions()
+        plan = self.prepare(LENGTH)
+        host.lengths._intersections.side_effect = lambda modeler, a, b: [
+            dict(volume_mm3=min(a.mass["volume_mm3"], 10))]
+        result = host.apply(self.apply_ctx, plan)
+        self.assertFalse(result["ok"])
+        self.assertIn("geometry differs", result["error"]["message"])
+        self.assertTrue(result["may_have_changed"])
+
+    def test_dimension_transports(self):
+        self.dimensions()
+        self.transports(LENGTH)
+
     def test_contracts_and_transports(self):
-        trial = self.preview()
-        params = dict(PLAN, prepare_apply=True)
-        replay = dict(PLAN, preview_id=trial["preview_id"])
+        self.transports(PLAN)
+
+    def transports(self, source):
+        trial = self.preview(source)
+        params = dict(source, prepare_apply=True)
+        replay = dict(source, preview_id=trial["preview_id"])
         for name, plan, result in [(contract.PREVIEW, params, trial),
                                    (contract.APPLY, replay, host.apply(self.apply_ctx, replay))]:
             validate_operation_request(name, plan, **IDS)
@@ -300,6 +457,12 @@ class ExperimentTests(unittest.TestCase):
                 getattr(Client(session_id="test").document,action.replace("-","_"))(**IDS,**plan,request_id="trial")
                 DaemonBridge(session_id="test").call("execute",dict(operation=name,parameters=plan,
                                                                    request_id="trial",**IDS))
+            if "dimension" in plan:
+                request = dict(request_id="trial", session_id="test", parameters=plan, **IDS)
+                for evidence in (dict(before_mm=[2, 5]), dict(after_mm=[2, 4]), dict(native_status=1),
+                                 dict(trial_difference_mm3=1)):
+                    with self.assertRaises((ValueError, OperationResultInvalid)):
+                        contract.validate_reply(name, dict(reply, result=dict(result, **evidence)), request)
             for transport in (sdk,mcp):
                 self.assertEqual(transport.call_args.args,(name,plan))
             with self.assertRaises(ValueError):
@@ -309,7 +472,10 @@ class ExperimentTests(unittest.TestCase):
                 validate_operation_result(name,dict(result,cleanup_errors=["bad"]))
 
     def test_scope_and_selector_conflicts(self):
-        for plan in (dict(PLAN,scope="all-configurations"),dict(PLAN,changes=VARIABLES["changes"]),
+        for plan in (dict(LENGTH, scope="all-configurations"), dict(LENGTH, feature=PLAN["feature"]),
+                     dict(LENGTH, dimension=dict(LENGTH["dimension"], parameter="D@owner")),
+                     dict(LENGTH, dimension=dict(LENGTH["dimension"], value_mm=2)),
+                     dict(PLAN,scope="all-configurations"),dict(PLAN,changes=VARIABLES["changes"]),
                      dict(VARIABLES,scope="active-configuration"),dict(PLAN,configurations=["默认","默认"]),
                      dict(PLAN,feature=dict(PLAN["feature"],suppress=False)),dict(PLAN,preview_id="x")):
             with self.assertRaises(ValueError):
@@ -322,7 +488,9 @@ class ExperimentDriverTests(unittest.TestCase):
         from scripts.ci import direct_experiment_130 as direct, verify_experiment_130 as driver
 
         def stage(mode, root):
-            suppressed = mode.startswith("read")
+            reader = mode.startswith("read") or mode == "dimension-read"
+            length = mode.startswith("dimension")
+            suppressed = reader
             calls = []
             names = ["A", "B"] if mode in ("multi", "readmulti") else ["A"]
             state = dict(document_id="d-abcdef", update_stamp=8, modified=False, active=True, type=1, path="")
@@ -334,6 +502,10 @@ class ExperimentDriverTests(unittest.TestCase):
                 calls.append(op)
                 params = request["parameters"]
                 response = {}
+                sketch = dict(sketch_id="s-123456", name="圆", type="ProfileFeature", absorbed=True)
+                diameter = dict(dimension_id="m-123456", configuration="A", sketch_id="s-123456",
+                                native_name="D1@圆@part", unit="millimeter", kind="diameter", read_only=False,
+                                driven_state=2, value=20 if suppressed else 16)
                 if op == "daemon.runtime-status":
                     response.update(daemon_sw_pid=500, daemon_sw_owned=True, other_sw_running=False)
                 elif op == "document.list":
@@ -345,6 +517,15 @@ class ExperimentDriverTests(unittest.TestCase):
                 elif op == "document.lease.acquire":
                     response["lease"] = dict(lease_id=IDS["lease_id"],document_id=IDS["document_id"],
                                              session_id=request["session_id"])
+                elif op == "sketch.circle":
+                    response["sketch"] = sketch
+                    state["modified"] = True
+                elif op == "sketch.list":
+                    response["sketches"] = [sketch]
+                elif op in ("sketch.dimension-diameter", "dimension.discover-diameter", "dimension.inspect"):
+                    response.update(dimension=diameter, equation_control={"controlled": False},
+                                    design_table_controlled=False, editing=False, geometry_verification=dict(
+                                        passed=True, actual_center_mm={"x": 3, "y": 4, "z": 0}))
                 elif op == "sketch.rectangle":
                     response["sketch"] = dict(sketch_id="s-123456")
                 elif op == "entity.list":
@@ -361,13 +542,24 @@ class ExperimentDriverTests(unittest.TestCase):
                                     suppressed=suppressed)]), diagnostics=dict(healthy=True,truncated=False), needs_rebuild=0)
                 elif op == "document.measure":
                     response.update(metrics=dict(volume_mm3=12000 if suppressed else 12000-delta))
+                    if length:
+                        r = diameter["value"]/2
+                        response["metrics"] = dict(solid_body_count=1, volume_mm3=driver.math.pi*r*r*10,
+                                                   surface_area_mm2=2*driver.math.pi*r*(10+r))
                 elif op == contract.PREVIEW:
                     response.update(source_unchanged=True, discarded=True, added_mm3=delta, removed_mm3=0,
                                     preview_id="xp-"+"0"*32)
+                    if length:
+                        self.assertEqual(params["dimension"], dict(parameter="D1", name="圆", kind="ProfileFeature",
+                                                                   expected_mm=16, value_mm=20))
+                        response.update(added_mm3=360*driver.math.pi, before_mm=[16], after_mm=[20])
                 elif op == contract.APPLY:
                     state.update(modified=True,update_stamp=9)
                     suppressed = True
                     response.update(ticket_consumed=True,attempted=True,volume_mm3=12000)
+                    if length:
+                        response.update(volume_mm3=1000*driver.math.pi, before_mm=[16], after_mm=[20],
+                                        trial_difference_mm3=0)
                 elif op == "document.save-as":
                     state.update(path=params["output"],modified=False)
                     Path(state["path"]).write_bytes(b"saved")
@@ -381,12 +573,14 @@ class ExperimentDriverTests(unittest.TestCase):
 
             with patch.object(Client, "_dispatch", side_effect=send):
                 driver.run(mode, "127.0.0.1:1234", root, Mock())
-            self.assertEqual(calls.count(contract.APPLY), int(mode in ("write", "multi")))
-            self.assertEqual(calls.count("document.save-as"), int(not mode.startswith("read")))
+            self.assertEqual(calls.count(contract.APPLY), int(mode in ("write", "multi", "dimension")))
+            self.assertEqual(calls.count("document.save-as"), int(not reader))
 
         with TemporaryDirectory() as td, TemporaryDirectory() as other:
             stage("write", Path(td))
             stage("read", Path(td))
+            stage("dimension", Path(td))
+            stage("dimension-read", Path(td))
             base = Path(other)
             stage("seed", base)
             doc = part(str(base / "dual.SLDPRT"), dirty=False)

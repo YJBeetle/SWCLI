@@ -807,7 +807,7 @@ def build_parser() -> argparse.ArgumentParser:
         help_text = ("check loft cut scope with a lease, changes stamp without rebuilding or saving"
                      if action == "verify-loft-scope" else "leased part operation with forced rebuild, no save")
         if action == "preview-experiment":
-            help_text = ("snapshot the live writable part to a disposable file, trial feature suppression "
+            help_text = ("snapshot the live writable part to a disposable file, trial a driving length, feature suppression "
                          "or variables and compare active solids. Keep the optional preview_id private.")
         elif action == "apply-experiment":
             help_text = "consume preview_id on the same live part and lease with the exact plan. No save."

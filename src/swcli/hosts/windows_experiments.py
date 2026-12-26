@@ -8,6 +8,7 @@ import tempfile
 
 from ..experiments import METRICS, check_plan, fingerprint
 from ..parametric_edits import VARIABLES
+from . import windows_experiment_dimensions as lengths
 from .native_trace import native_call
 from .windows import _com_value as read
 from .windows_documents import diagnose_active_windows_document, open_windows_document_with_handle
@@ -39,6 +40,9 @@ class Ticket:
     expected: dict
     before_mm3: float
     after_mm3: float
+    dimension: object = None
+    original_solid: object = None
+    trial_solid: object = None
 
 
 def _same_object(app, left, right):
@@ -122,16 +126,19 @@ def _frame(app, doc, plan, path, reference=b"", *, after=False):
     require(frame["scope"] == "tree_end" and frame["equations"] == rows
             and frame["configuration"] == plan["configuration"], "unstable or rolled back part")
     proof = dict(configurations=ids, equations=rows, features=frame["features"])
-    if "feature" in plan:
-        spec = plan["feature"]
+    if "feature" in plan or "dimension" in plan:
+        spec = plan.get("feature") or plan["dimension"]
         feature = _target(app, doc, spec, reference)
         statuses = _suppression(feature, plan)
-        expected = spec["suppress" if after else "expected_suppressed"]
+        expected = False if "dimension" in plan else spec["suppress" if after else "expected_suppressed"]
         observed = [row for row in frame["features"] if row["name"] == spec["name"]]
         require(len(observed) == 1 and observed[0]["kind"] == spec["kind"]
                 and observed[0]["suppressed"] is expected and statuses[plan["configuration"]] is expected,
                 "feature suppression differs")
         proof.update(target_id=_feature_id(feature), suppression=statuses)
+        if "dimension" in plan:
+            require(not any(statuses.values()), "dimension owner suppressed in another configuration")
+            _, proof["values_mm"] = lengths.observe(app, doc, feature, plan, after=after)
     return proof
 
 
@@ -153,6 +160,10 @@ def _source(ctx, plan, reference, *, after=False):
 
 def _transition(before, after, plan):
     require(before["configurations"] == after["configurations"], "configuration identity changed")
+    if "dimension" in plan:
+        lengths.check_scope(plan, before["values_mm"], after["values_mm"])
+        require(dict(before, values_mm=after["values_mm"]) == after,
+                "length change affected tree, suppression, equations or feature identity")
     if "feature" in plan:
         expected = deepcopy(before)
         spec = plan["feature"]
@@ -163,7 +174,7 @@ def _transition(before, after, plan):
         require(expected == after, "suppression changed another feature, equation or configuration")
 
 
-def _change(ctx, plan, reference, guard, result, *, trial):
+def _change(ctx, plan, reference, guard, result, *, trial, bound=None):
     flag = "copy_attempted" if trial else "attempted"
     if "changes" in plan:
         edited = edit(replace(ctx, operation=VARIABLES),
@@ -177,24 +188,42 @@ def _change(ctx, plan, reference, guard, result, *, trial):
             result["error"] = edited["error"]
             raise ValueError("variable experiment failed")
         return
-    doc, spec = ctx.entry.document, plan["feature"]
+    doc = ctx.entry.document
+    spec = plan.get("feature") or plan["dimension"]
     feature = _target(ctx.app, doc, spec, reference)
-    names = _name_array(plan["configuration"])
-    feature._FlagAsMethod("SetSuppression2")
-    guard()
-    result[flag] = True
-    if not trial:
-        result["may_have_changed"] = True
-    value = native_call("experiment", "SetSuppression2",
-                        lambda: feature.SetSuppression2(0 if spec["suppress"] else 1, 3, names))
-    require(value is True, "native suppression rejected")
-    result["completed"].append("SetSuppression2")
+    if "dimension" in plan:
+        parameter, result["before_mm"] = lengths.observe(ctx.app, doc, feature, plan, bound=bound)
+
+        def parameter_guard():
+            guard()
+            if trial:
+                current = _target(ctx.app, doc, spec, reference)
+                _, values = lengths.observe(ctx.app, doc, current, plan, bound=parameter)
+                require(values == result["before_mm"], "trial dimension changed before write")
+                _bound(ctx, plan, 2)
+
+        lengths.change(parameter, spec["value_mm"], parameter_guard, result, trial)
+    else:
+        names = _name_array(plan["configuration"])
+        feature._FlagAsMethod("SetSuppression2")
+        guard()
+        result[flag] = True
+        if not trial:
+            result["may_have_changed"] = True
+        value = native_call("experiment", "SetSuppression2",
+                            lambda: feature.SetSuppression2(0 if spec["suppress"] else 1, 3, names))
+        require(value is True, "native suppression rejected")
+        result["completed"].append("SetSuppression2")
     # Rebuild may be what advances the stamp. Still require ownership and idle state here.
     _bound(ctx, plan, 2 if trial else 1, after=None)
     require(native_call("experiment", "ForceRebuild3", lambda: doc.ForceRebuild3(False)) is True,
             "force rebuild failed")
     result["completed"].append("ForceRebuild3")
-    require(_same_object(ctx.app, feature, _target(ctx.app, doc, spec, b"")), "target identity changed")
+    current = _target(ctx.app, doc, spec, reference if "dimension" in plan else b"")
+    require(_same_object(ctx.app, feature, current), "target identity changed")
+    if "dimension" in plan:
+        _, result["after_mm"] = lengths.observe(ctx.app, doc, current, plan, after=True, bound=parameter)
+        lengths.check_scope(plan, result["before_mm"], result["after_mm"])
 
 
 def _diff(ctx, entry):
@@ -220,6 +249,7 @@ def preview(ctx, data):
     plan = deepcopy(data)
     prepare = plan.pop("prepare_apply", False)
     reference = b""
+    dimension = original_solid = trial_solid = None
     baseline = root = snapshot = entry = copy = title = None
     opening = False
     errors = result["cleanup_errors"]
@@ -227,9 +257,12 @@ def preview(ctx, data):
         check_plan(plan)
         baseline = _source(ctx, plan, reference)
         require(_same_object(app, source, ctx.entry.document), "source identity changed")
-        if "feature" in plan:
-            feature = _target(app, source, plan["feature"], b"")
+        if "feature" in plan or "dimension" in plan:
+            feature = _target(app, source, plan.get("feature") or plan["dimension"], b"")
             reference = capture_verified_reference(app, read(source, "Extension"), feature)
+            if "dimension" in plan:
+                dimension, _ = lengths.observe(app, source, feature, plan)
+                original_solid = lengths.solid(app, source, ctx.expected_update_stamp)
         root = Path(tempfile.mkdtemp(prefix="swcli-live-"))
         path = root / (root.name + ".SLDPRT")
         require(not path.exists() and not path.is_symlink() and not root.is_symlink()
@@ -284,12 +317,16 @@ def preview(ctx, data):
         require(max(initial["added_mm3"], initial["removed_mm3"]) <= 1e-6, "snapshot geometry differs")
         _change(trial, copy_plan, reference, guard, result, trial=True)
         state = _bound(trial, copy_plan, 2, after=True)
-        expected = _frame(app, copy, plan, path, after=True)
+        expected = _frame(app, copy, plan, path, reference if "dimension" in plan else b"", after=True)
         _transition(baseline["frame"], expected, plan)
         metrics = _diff(ctx, entry)
         before = metrics["intersection_mm3"] + metrics["removed_mm3"]
         after = metrics["intersection_mm3"] + metrics["added_mm3"]
         _check_volume(copy, after)
+        if "dimension" in plan:
+            require(max(metrics["added_mm3"], metrics["removed_mm3"]) > 1e-6,
+                    "dimension did not measurably drive the solid")
+            trial_solid = lengths.solid(app, copy, state["update_stamp"])
         require(_bound(trial, copy_plan, 2, after=True) == state, "trial changed during comparison")
     except Exception as exc:
         result.setdefault("error", dict(type=type(exc).__name__, message=str(exc)))
@@ -315,6 +352,12 @@ def preview(ctx, data):
                 require(_source(ctx, plan, reference) == baseline, "source drift after trial")
                 if "error" not in result:
                     _check_volume(source, before)
+                    if "dimension" in plan:
+                        current = _target(app, source, plan["dimension"], reference)
+                        lengths.observe(app, source, current, plan, bound=dimension)
+                        lengths.confirm_temporary(trial_solid)
+                        lengths.compare_solid(app, source, ctx.expected_update_stamp, original_solid)
+                        _bound(ctx, plan, 1)
                 result["source_unchanged"] = True
             except Exception as exc:
                 errors.append(str(exc))
@@ -333,7 +376,7 @@ def preview(ctx, data):
             token = "xp-" + secrets.token_hex(16)
             docs.experiment = Ticket(token, ctx.session_id, ctx.document_id, ctx.entry, source, ctx.lease_id,
                                      ctx.expected_update_stamp, docs._clock() + 300, plan, baseline,
-                                     reference, expected, before, after)
+                                     reference, expected, before, after, dimension, original_solid, trial_solid)
             result["preview_id"] = token
         result.update(ok=True, **metrics)
     return result
@@ -361,15 +404,23 @@ def apply(ctx, data):
             require(_same_object(ctx.app, ticket.native_document, doc)
                     and _source(ctx, plan, ticket.reference) == ticket.baseline, "source differs from preview")
             _check_volume(doc, ticket.before_mm3)
+            if "dimension" in plan:
+                lengths.confirm_temporary(ticket.trial_solid)
+                lengths.compare_solid(ctx.app, doc, ticket.stamp, ticket.original_solid)
+                feature = _target(ctx.app, doc, plan["dimension"], ticket.reference)
+                lengths.observe(ctx.app, doc, feature, plan, bound=ticket.dimension)
             _bound(ctx, plan, 1)
             require(docs._clock() < ticket.expires, "experiment expired before write")
 
         guard()
-        _change(ctx, plan, ticket.reference, guard, result, trial=False)
-        actual = _source(ctx, plan, b"", after=True)
+        _change(ctx, plan, ticket.reference, guard, result, trial=False, bound=ticket.dimension)
+        actual = _source(ctx, plan, ticket.reference if "dimension" in plan else b"", after=True)
         require(all(actual[k] == ticket.baseline[k] for k in ("path", "title", "disk"))
                 and actual["frame"] == ticket.expected, "result differs from trial or source file changed")
         actual_volume = _check_volume(doc, ticket.after_mm3)
+        if "dimension" in plan:
+            result["trial_difference_mm3"] = lengths.compare_solid(
+                ctx.app, doc, actual["state"]["update_stamp"], ticket.trial_solid)
         require(_bound(ctx, plan, 1, after=True) == actual["state"], "source changed after application")
         result.update(ok=True, volume_mm3=actual_volume)
     except Exception as exc:

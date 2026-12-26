@@ -15,27 +15,50 @@ SHA = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 FEATURE = {"name": TEXT, "kind": {"type": "string", "enum": [
     "Fillet", "Chamfer", "Cut", "Boss", "Extrusion", "BlendCut", "CirPattern", "LPattern", "MoveFace",
 ]}, "expected_suppressed": BOOL, "suppress": BOOL}
+LENGTH = {"type": "number", "exclusiveMinimum": 0}
+DIMENSION = {"name": TEXT, "kind": {"type": "string", "enum": [*FEATURE["kind"]["enum"], "ProfileFeature"]},
+             "parameter": TEXT, "expected_mm": LENGTH, "value_mm": LENGTH}
+VALUES = {"type": "array", "items": LENGTH, "minItems": 1, "maxItems": 32}
+DIMENSION_RECEIPT = {"native_status": {"type": "integer"}, "before_mm": VALUES, "after_mm": VALUES}
 BASE = {"configuration": TEXT, "configurations": {"type": "array", "items": TEXT,
         "minItems": 1, "maxItems": 32, "uniqueItems": True}, "source_modified": BOOL,
         "scope": {"type": "string", "enum": ["active-configuration", "all-configurations"]}}
-OPTIONS = {"changes": PREVIEW_FIELDS["changes"], "feature": {"type": "object", "properties": FEATURE,
+OPTIONS = {"dimension": {"type": "object", "properties": DIMENSION,
+                         "required": list(DIMENSION), "additionalProperties": False},
+           "changes": PREVIEW_FIELDS["changes"], "feature": {"type": "object", "properties": FEATURE,
            "required": list(FEATURE), "additionalProperties": False}}
-CONDITIONS = [{"oneOf": [{"required": ["changes"], "properties": {"scope": {"const": "all-configurations"}}},
-                          {"required": ["feature"], "properties": {"scope": {"const": "active-configuration"}}}]},
-              {"not": {"required": ["changes", "feature"]}}]
+CONDITIONS = [{"oneOf": [{"required": [key]} for key in OPTIONS]},
+              {"if": {"required": ["changes"]},
+               "then": {"properties": {"scope": {"const": "all-configurations"}}},
+               "else": {"properties": {"scope": {"const": "active-configuration"}}}}]
 METRICS = ("added_mm3", "removed_mm3", "net_mm3", "intersection_mm3")
+
+
+def _positive_length(value):
+    try:
+        return type(value) in (int, float) and math.isfinite(value) and value / 1000 > 0
+    except OverflowError:
+        return False
 
 
 def check_plan(parameters):
     names = parameters["configurations"]
     if parameters["configuration"] not in names or len({n.casefold() for n in names}) != len(names):
         raise ValueError("provide all distinct configuration names including the active configuration")
-    if ("changes" in parameters) == ("feature" in parameters):
-        raise ValueError("provide exactly one feature or one variable plan")
+    if len(OPTIONS.keys() & parameters.keys()) != 1:
+        raise ValueError("provide exactly one feature, dimension or variable plan")
     if "changes" in parameters:
         if parameters["scope"] != "all-configurations":
             raise ValueError("variable edits require explicit all-configurations scope")
         validate(VARIABLES, parameters)
+    elif "dimension" in parameters:
+        item = parameters["dimension"]
+        if (parameters["scope"] != "active-configuration"
+                or any(name != name.strip() or any(c in name for c in '@"\r\n\0')
+                       for name in (item["name"], item["parameter"]))
+                or any(not _positive_length(item[k]) for k in ("expected_mm", "value_mm"))
+                or abs(item["expected_mm"] - item["value_mm"]) <= 2e-6):
+            raise ValueError("require separate feature and parameter names and changed length in active configuration")
     else:
         feature = parameters["feature"]
         if (parameters["scope"] != "active-configuration"
@@ -65,6 +88,16 @@ def check_result(name, result):
             or len(result["completed"]) < 2 or result["completed"][-1] != "ForceRebuild3"
             or not result["document"]["active"] or result["document"]["type"] != 1):
         raise ValueError("incomplete experiment proof")
+    fields = {*DIMENSION_RECEIPT, "trial_difference_mm3"}
+    if fields.intersection(result):
+        if (not DIMENSION_RECEIPT.keys() <= result.keys()
+                or ("trial_difference_mm3" in result) is preview
+                or type(result["native_status"]) is not int or result["native_status"] != 0
+                or not all(_positive_length(x) for x in result["before_mm"] + result["after_mm"])
+                or (preview and max(result["added_mm3"], result["removed_mm3"]) <= 1e-6)
+                or len(result["before_mm"]) != len(result["after_mm"])
+                or (not preview and not 0 <= result["trial_difference_mm3"] <= 1e-6)):
+            raise ValueError("incomplete dimension proof")
     if preview:
         if (result["api_saved"] is not True or result["save_errors"] or result["save_warnings"]
                 or not all(math.isfinite(result[k]) for k in METRICS)
@@ -93,12 +126,30 @@ def validate_reply(name, response, request):
             or result["request_sha256"] != fingerprint(plan)
             or ("document" in result and result["document"]["document_id"] != request["document_id"])):
         raise ValueError("experiment status, plan, session or document mismatch")
+    dimensional = "dimension" in plan
+    if not dimensional and set(result).intersection((*DIMENSION_RECEIPT, "trial_difference_mm3")):
+        raise ValueError("unexpected dimension evidence")
     if not result["ok"]:
         error = result["error"]
         if error["type"] != response["error"]["code"] or error["message"] != response["error"]["message"]:
             raise ValueError("experiment failure differs from envelope")
         return
-    expected = (["SetSuppression2"] if "feature" in plan else [c["name"] for c in plan["changes"]])
+    if dimensional:
+        if not DIMENSION_RECEIPT.keys() <= result.keys():
+            raise ValueError("missing dimension evidence")
+        expected = ["SetSystemValue3"]
+        before, after = result["before_mm"], result["after_mm"]
+        names, spec = plan["configurations"], plan["dimension"]
+        active = names.index(plan["configuration"])
+        if (type(result["native_status"]) is not int or result["native_status"] != 0
+                or len(before) != len(names) or len(after) != len(names)
+                or abs(before[active] - spec["expected_mm"]) > 1e-6
+                or abs(after[active] - spec["value_mm"]) > 1e-6
+                or any(a != b for i, (a, b) in enumerate(zip(before, after)) if i != active)
+                or (name == APPLY and not 0 <= result["trial_difference_mm3"] <= 1e-6)):
+            raise ValueError("dimension result differs from the requested scope or trial")
+    else:
+        expected = (["SetSuppression2"] if "feature" in plan else [c["name"] for c in plan["changes"]])
     doc = result["document"]
     if (result["completed"] != [*expected, "ForceRebuild3"]
             or ("preview_id" in result) is not plan.get("prepare_apply", False)

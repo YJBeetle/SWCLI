@@ -8923,6 +8923,14 @@ class AssemblyScanSolidsResult(_AssemblyScanSolidsResultRequired, total=False):
     distance_observations: List[AssemblyScanSolidsResultDistanceObservationsItem]
 
 
+class DocumentPreviewExperimentParametersDimension(TypedDict):
+    name: str
+    kind: Literal['Fillet', 'Chamfer', 'Cut', 'Boss', 'Extrusion', 'BlendCut', 'CirPattern', 'LPattern', 'MoveFace', 'ProfileFeature']
+    parameter: str
+    expected_mm: float
+    value_mm: float
+
+
 class DocumentPreviewExperimentParametersFeature(TypedDict):
     name: str
     kind: Literal['Fillet', 'Chamfer', 'Cut', 'Boss', 'Extrusion', 'BlendCut', 'CirPattern', 'LPattern', 'MoveFace']
@@ -8938,6 +8946,7 @@ class _DocumentPreviewExperimentParametersRequired(TypedDict):
 
 
 class DocumentPreviewExperimentParameters(_DocumentPreviewExperimentParametersRequired, total=False):
+    dimension: DocumentPreviewExperimentParametersDimension
     changes: List[DocumentSetVariablesParametersChangesItem]
     feature: DocumentPreviewExperimentParametersFeature
     prepare_apply: bool
@@ -8968,6 +8977,9 @@ class DocumentPreviewExperimentResult(_DocumentPreviewExperimentResultRequired, 
     removed_mm3: float
     net_mm3: float
     intersection_mm3: float
+    native_status: int
+    before_mm: List[float]
+    after_mm: List[float]
     preview_id: str
 
 
@@ -8980,6 +8992,7 @@ class _DocumentApplyExperimentParametersRequired(TypedDict):
 
 
 class DocumentApplyExperimentParameters(_DocumentApplyExperimentParametersRequired, total=False):
+    dimension: DocumentPreviewExperimentParametersDimension
     changes: List[DocumentSetVariablesParametersChangesItem]
     feature: DocumentPreviewExperimentParametersFeature
 
@@ -9001,6 +9014,10 @@ class DocumentApplyExperimentResult(_DocumentApplyExperimentResultRequired, tota
     attempted: bool
     may_have_changed: bool
     volume_mm3: float
+    native_status: int
+    before_mm: List[float]
+    after_mm: List[float]
+    trial_difference_mm3: float
 
 
 class _EntityVolumeDiffParametersRequired(TypedDict):

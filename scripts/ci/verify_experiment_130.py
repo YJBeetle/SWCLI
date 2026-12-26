@@ -18,8 +18,9 @@ def digest(path):
 
 
 def run(mode, endpoint, base, record):
-    require(mode in ("write", "read", "seed", "multi", "readmulti"), "unknown stage")
-    reader = mode in ("read", "readmulti")
+    length_trial = mode in ("dimension", "dimension-read")
+    require(length_trial or mode in ("write", "read", "seed", "multi", "readmulti"), "unknown stage")
+    reader = mode in ("read", "readmulti", "dimension-read")
     dual = mode in ("multi", "readmulti")
     client = Client(endpoint=endpoint, timeout_seconds=180)
     doc = client.document
@@ -38,6 +39,8 @@ def run(mode, endpoint, base, record):
     require(runtime["daemon_sw_owned"] and runtime["other_sw_running"] is False and call(doc.list)["count"] == 0,
             "need a dedicated empty instance")
     output = base / ("seed.SLDPRT" if mode == "seed" else "experiment.SLDPRT")
+    if length_trial:
+        output = base / "dimension.SLDPRT"
     if not reader:
         for path in (output, output.with_suffix(".sha256")):
             require(not path.exists() and not path.is_symlink(), "output already exists")
@@ -71,7 +74,9 @@ def run(mode, endpoint, base, record):
         ctx["expected_update_stamp"] = current["update_stamp"]
         return result
 
-    if source is None:
+    if length_trial:
+        _length_stage(client, ctx, call, write, reader)
+    elif source is None:
         rect = write(client.sketch.rectangle, plane="front", width_mm=40, height_mm=30)
         write(client.feature.extrude, sketch_id=rect["sketch"]["sketch_id"], depth_mm=10)
         edges = call(client.entity.list, kind="edge", **ctx)["entities"]
@@ -105,7 +110,8 @@ def run(mode, endpoint, base, record):
                 "wrong state or volume")
         return configs, feature["name"], inspected["document"], volume
 
-    before = observe(reader)
+    if not length_trial:
+        before = observe(reader)
     if mode in ("write", "multi"):
         configs, name, live, _ = before
         require(live["modified"] is (mode == "write"), "wrong original dirty state")
@@ -136,3 +142,59 @@ def run(mode, endpoint, base, record):
         with output.with_suffix(".sha256").open("x", encoding="ascii") as stream:
             stream.write(final)
     record(proof=True, mode=mode, sha256=final, pid=runtime["daemon_sw_pid"])
+
+
+def _length_stage(client, ctx, call, write, reader):
+    """Measure a driven cylinder again through public dimension and solid APIs."""
+    doc = client.document
+    if reader:
+        sketch, = call(client.sketch.list, **ctx)["sketches"]
+        require(sketch["absorbed"] and sketch["type"] == "ProfileFeature", "unexpected reopened sketch")
+        driver = call(client.dimension.discover_diameter, sketch_id=sketch["sketch_id"], **ctx)["dimension"]
+    else:
+        sketch = write(client.sketch.circle, plane="front", radius_mm=5, center_x_mm=3, center_y_mm=4)["sketch"]
+        driver = write(client.sketch.dimension_diameter, sketch_id=sketch["sketch_id"], diameter_mm=16)["dimension"]
+        write(client.feature.extrude, sketch_id=sketch["sketch_id"], depth_mm=10)
+
+    def verify(diameter):
+        result = call(client.dimension.inspect, dimension_id=driver["dimension_id"], **ctx)
+        facts = result["dimension"]
+        center = result["geometry_verification"]["actual_center_mm"]
+        require(math.dist([center[a] for a in ("x", "y", "z")], [3, 4, 0]) <= 1e-6
+                and facts["kind"] == "diameter" and facts["unit"] == "millimeter"
+                and facts["native_name"] == driver["native_name"] and facts["sketch_id"] == sketch["sketch_id"]
+                and facts["driven_state"] == 2 and abs(facts["value"] - diameter) <= 1e-6
+                and not result["equation_control"]["controlled"] and not result["design_table_controlled"]
+                and result["geometry_verification"]["passed"] and not result["editing"]
+                and result["document"]["update_stamp"] == ctx["expected_update_stamp"],
+                "diameter binding or circle changed")
+        measured = call(doc.measure, **ctx)
+        r = diameter / 2
+        m = measured["metrics"]
+        require(result["document"] == measured["document"] and m["solid_body_count"] == 1
+                and abs(m["volume_mm3"] - math.pi*r*r*10) <= 1e-5
+                and abs(m["surface_area_mm2"] - 2*math.pi*r*(10+r)) <= 1e-5,
+                "wrong cylinder geometry")
+        return measured["document"], m
+
+    if reader:
+        require(not verify(20)[0]["modified"], "reader dirty")
+        return
+    before, metrics = verify(16)
+    require(before["modified"] and not before["path"] and not driver["read_only"], "wrong trial source")
+    parameter, owner, *_ = driver["native_name"].split("@")
+    require(owner == sketch["name"], "unexpected owner")
+    plan = dict(configuration=driver["configuration"], configurations=[driver["configuration"]],
+                source_modified=True, scope="active-configuration",
+                dimension=dict(name=owner, kind=sketch["type"], parameter=parameter,
+                               expected_mm=16, value_mm=20))
+    trial = write(doc.preview_experiment, prepare_apply=True, **plan)
+    require(trial["document"] == before and trial["source_unchanged"] and trial["discarded"]
+            and abs(trial["added_mm3"] - 360*math.pi) <= 1e-5 and trial["removed_mm3"] <= 1e-6
+            and verify(16) == (before, metrics), "source drift or incorrect material delta")
+    applied = write(doc.apply_experiment, preview_id=trial["preview_id"], **plan)
+    current, final = verify(20)
+    require(applied["document"] == current and current["modified"] and not current["path"]
+            and applied["before_mm"] == trial["before_mm"] and applied["after_mm"] == trial["after_mm"]
+            and applied["trial_difference_mm3"] <= 1e-6
+            and abs(applied["volume_mm3"] - final["volume_mm3"]) <= 1e-5, "dimension replay mismatch")

@@ -1733,7 +1733,7 @@ for _experiment in experiments.OPERATIONS:
         parameter_conditions=experiments.CONDITIONS, document_id="required", expected_update_stamp="required",
         lease_id="required", description=(
             "Save a temporary copy of a writable standalone in-memory part, including unsaved changes. "
-            "Try active configuration feature suppression or all-configuration variables, measure active solids "
+            "Try active configuration feature suppression, an existing driving linear dimension or all-configuration variables, measure active solids "
             "and discard. Hidden isolated instance only. prepare_apply issues a private single-use ID."
             if _trial else "Consume preview_id within five minutes on the same live part, session, lease, "
             "stamp and plan. Replay explicitly. May modify even on failure. No save or automatic rollback."),
