@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import ntpath
 from pathlib import Path
 from typing import Any, Dict
@@ -20,6 +21,7 @@ def save_as_native_windows(output: str, *, document: Any) -> Dict[str, Any]:
         "action": "document.save-as",
         "output": str(path),
     }
+    reservation = None
     reserved = False
     verified_file = False
     try:
@@ -74,9 +76,15 @@ def save_as_native_windows(output: str, *, document: Any) -> Dict[str, Any]:
         # be overwritten between the preflight check and the native call. Native
         # save-as changes the live document name, so export's temp+replace path
         # would leave the COM document pointing at the discarded temporary name.
-        with path.open("xb"):
-            pass
-        reserved = True
+        from .windows_variable_preview_files import Snapshot, discard_copy, version
+
+        with path.open("x+b") as placeholder:
+            reserved = True
+            try:
+                reservation = Snapshot(version(placeholder), hashlib.sha256(b"").hexdigest())
+            except (ValueError, RuntimeError, OSError):
+                # Filesystems without a stable file ID cannot support safe cleanup.
+                reservation = None
         document.ClearSelection2(True)
         saved = save_as3(document, str(path), receipt=result, stage="native-save-as")
         error_code = result["save_errors"]
@@ -126,7 +134,10 @@ def save_as_native_windows(output: str, *, document: Any) -> Dict[str, Any]:
             return result
         result["ok"] = True
         return result
-    except FileExistsError:
+    except FileExistsError as exc:
+        if reserved:
+            result["error"] = _error(exc)
+            return result
         result["error"] = {
             "type": "OutputExists",
             "message": "save-as target was created before it could be reserved",
@@ -138,8 +149,19 @@ def save_as_native_windows(output: str, *, document: Any) -> Dict[str, Any]:
     finally:
         if reserved and not verified_file:
             try:
-                path.unlink(missing_ok=True)
-            except OSError as exc:
+                # A failed COM call or a failed readback can still leave the only
+                # saved copy here. Discard only the unchanged empty reservation.
+                if path.lstat().st_size or reservation is None:
+                    result.setdefault("warnings", []).append({
+                        "code": "native-output-unverified",
+                        "message": "Output retained; verify its identity and contents before retrying.",
+                        "path": str(path),
+                    })
+                else:
+                    discard_copy(path, reservation, stage="native save-as reservation")
+            except FileNotFoundError:
+                pass
+            except Exception as exc:
                 result.setdefault("warnings", []).append(
                     {
                         "code": "native-output-cleanup-failed",
