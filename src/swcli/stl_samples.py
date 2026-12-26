@@ -192,11 +192,20 @@ class StlMesh:
                     target_mm=hit.point_mm, target_ties=hit.ties, distance_mm=hit.distance_mm, status=status)
 
 
-def read_stl(path: str | Path, *, unit: str) -> StlMesh:
-    """Read one binary or ASCII STL. Reject invalid geometry instead of dropping facets."""
+def _validate_unit(unit: str) -> None:
     if unit not in _UNITS:
         raise ValueError("STL unit must be explicitly set to mm, cm, m or in")
-    data = Path(path).read_bytes()
+
+
+def read_stl(path: str | Path, *, unit: str) -> StlMesh:
+    """Read one binary or ASCII STL. Reject invalid geometry instead of dropping facets."""
+    _validate_unit(unit)
+    return decode_stl(Path(path).read_bytes(), unit=unit)
+
+
+def decode_stl(data: bytes, *, unit: str) -> StlMesh:
+    """Decode the exact in-memory payload used for a file digest."""
+    _validate_unit(unit)
     binary = len(data) >= 84 and (len(data) - 84) == int.from_bytes(data[80:84], "little") * _FACET.size
     facets = _binary_facets(data) if binary else _ascii_facets(data)
     triangles = []
