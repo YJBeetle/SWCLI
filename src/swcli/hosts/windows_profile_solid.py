@@ -42,6 +42,11 @@ def _in_sketch(value, axes):
     return tuple(math.fsum(v*a for v, a in zip(value, axis)) for axis in axes)
 
 
+def _point_in_sketch(value, axes):
+    local = _in_sketch(value, axes)
+    return tuple(x + (axis[3] if len(axis) == 4 else 0.) for x, axis in zip(local, axes))
+
+
 def _edge(edge, axes):
     row, curve = observe_edge_with_curve(edge)
     data = row["parameter_data"]
@@ -57,7 +62,7 @@ def _edge(edge, axes):
                      "trimmed line endpoints lie off their support")
         length = math.dist(start, end)
         _require(abs(length-(high-low)*1000) <= TOLERANCE_MM, "trimmed line span differs")
-        return _in_sketch(start, axes), _in_sketch(end, axes), length, None, None
+        return _point_in_sketch(start, axes), _point_in_sketch(end, axes), length, None, None
 
     _require(row["curve_kind"] == "circle", "unsupported cap edge curve")
     circle = geom["circle"]
@@ -84,8 +89,8 @@ def _edge(edge, axes):
     center, radius = circle["center_mm"], circle["radius_mm"]
     _require(length > 0 and abs(length-radius*(high-low)) <= TOLERANCE_MM,
              "arc parameter span and length differ")
-    return (_in_sketch(start, axes), _in_sketch(end, axes), length,
-            (_in_sketch(center, axes), radius), _in_sketch(evaluate((low+high)/2), axes))
+    return (_point_in_sketch(start, axes), _point_in_sketch(end, axes), length,
+            (_point_in_sketch(center, axes), radius), _point_in_sketch(evaluate((low+high)/2), axes))
 
 
 def _match_outer(observed, segment, z):
@@ -159,7 +164,7 @@ def _side_index(app, edge, cap, sides):
     return matches[0]
 
 
-def _check_side(row, geometry, key, depth, axes):
+def _check_side(row, geometry, key, depth, axes, *, cut=False):
     outer, index = key
     part = geometry.segments[index] if outer else None
     length = part.length if outer else math.tau*geometry.holes[index][1]
@@ -168,10 +173,10 @@ def _check_side(row, geometry, key, depth, axes):
     if outer and part.center is None:
         _require(row["surface_kind"] == "plane", "line side is not planar")
         plane = surface["plane"]
-        orientation = math.copysign(1, geometry.signed_area_mm2)
+        orientation = (-1 if cut else 1) * math.copysign(1, geometry.signed_area_mm2)
         dx, dy = (b-a for a, b in zip(part.start, part.end))
         normal = (orientation*dy/length, -orientation*dx/length, 0)
-        point = _in_sketch(plane["point_mm"], axes)
+        point = _point_in_sketch(plane["point_mm"], axes)
         _require(_near(_in_sketch(plane["outward_normal"], axes), normal)
                  and abs(math.fsum((v-p)*n for v, p, n in
                                    zip(point, (*part.start, 0), normal))) <= TOLERANCE_MM,
@@ -183,9 +188,9 @@ def _check_side(row, geometry, key, depth, axes):
     cylinder = surface["cylinder"]
     axis = _in_sketch(cylinder["axis_direction"], axes)
     _require((_near(axis, _Z) or _near(axis, (0, 0, -1)))
-             and _near(_in_sketch(cylinder["axis_point_mm"], axes)[:2], center)
+             and _near(_point_in_sketch(cylinder["axis_point_mm"], axes)[:2], center)
              and abs(cylinder["radius_mm"]-radius) <= TOLERANCE_MM
-             and (outer or surface["face_normal_opposes_surface"] is True),
+             and (outer or surface["face_normal_opposes_surface"] is (not cut)),
              "cylindrical side support or hole polarity differs")
 
 
@@ -210,7 +215,7 @@ def _verify(app, document, geometry, depth, reverse, axes):
         if row["surface_kind"] == "plane":
             plane = row["surface_geometry"]["plane"]
             normal = _in_sketch(plane["outward_normal"], axes)
-            w = _in_sketch(plane["point_mm"], axes)[2]
+            w = _point_in_sketch(plane["point_mm"], axes)[2]
             end = next((z for z, sign in ((low, -1), (high, 1))
                         if _near(normal, (0, 0, sign)) and abs(w-z) <= TOLERANCE_MM), None)
             if end is not None:

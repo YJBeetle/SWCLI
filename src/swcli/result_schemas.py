@@ -2427,16 +2427,22 @@ _PROFILE_PROOF = {
     "actual_depth_mm": NUMBER, "actual_reverse": BOOL,
     "outer_segment_count": {"type": "integer", "minimum": 2, "maximum": 64},
     "solid_body_count": {"const": 1}, "hole_count": {"type": "integer", "minimum": 0, "maximum": 16},
-    "face_count": {"type": "integer", "minimum": 4, "maximum": 82},
+    "face_count": {"type": "integer", "minimum": 4, "maximum": 2048},
     "volume_mm3": {"type": "number", "exclusiveMinimum": 0},
     "area_mm2": {"type": "number", "exclusiveMinimum": 0},
+}
+_PROFILE_STOCK = {
+    "before_face_count": {"type": "integer", "minimum": 1, "maximum": 2048},
+    "before_volume_mm3": {"type": "number", "exclusiveMinimum": 0},
+    "before_area_mm2": {"type": "number", "exclusiveMinimum": 0},
 }
 _RESULT_FIELDS["feature.extrude-profile"] = (
     {
         "sketch_id": {"type": "string", "pattern": "^s-[a-z0-9]{6}$", "maxLength": 8},
         "profile_id": _MATERIAL_PROFILE["properties"]["profile_id"],
         "depth_mm": {"type": "number", "exclusiveMinimum": 2*TOLERANCE_MM, "maximum": 1e6},
-        "reverse": BOOL, "profile": _MATERIAL_PROFILE, "plane": {"enum": list(STANDARD_REVOLVE_FRAMES)},
+        "reverse": BOOL, "profile": _MATERIAL_PROFILE, "plane": {"enum": [*STANDARD_REVOLVE_FRAMES, "sketch"]},
+        "material": {"enum": ["add", "cut"]}, "support_distance_mm": {"type": "number", "minimum": 0},
         "before_update_stamp": {"type": "integer", "minimum": 0},
         "final_update_stamp": {"type": "integer", "minimum": 0},
         "stage": {"enum": ["preflight", "selection", "create", "verification", "complete"]},
@@ -2444,9 +2450,10 @@ _RESULT_FIELDS["feature.extrude-profile"] = (
         "selected_contour_count": {"type": "integer", "minimum": 1, "maximum": 17},
         "mutation": _object({key: BOOL for key in _PATTERN_MUTATION}, _PATTERN_MUTATION),
         "feature": _object(_FEATURE_DESCRIPTOR["properties"], ("name", "type", "native_type", "kind")),
-        "definition": _object({**_FEATURE_DEFINITION_FIELDS, "merge": BOOL}, (*_FEATURE_DEFINITION_FIELDS, "merge")),
+        "definition": _object({**_FEATURE_DEFINITION_FIELDS, "merge": BOOL, "feature_scope": BOOL},
+                              _FEATURE_DEFINITION_FIELDS),
         "rebuilt": BOOL, "diagnostics": DIAGNOSTICS,
-        "geometry_verification": _object(_PROFILE_PROOF, _PROFILE_PROOF),
+        "geometry_verification": _object({**_PROFILE_PROOF, **_PROFILE_STOCK}, _PROFILE_PROOF),
         "cleanup_errors": {"type": "array", "items": STRING},
     },
     ("document", "profile", "plane", "selected_contour_count", "feature", "definition", "rebuilt",
@@ -2745,7 +2752,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "stage": {"const": "complete"}, "selection_attempted": {"const": True},
             "selection_verified": {"const": True}, "rebuilt": {"const": True}, "cleanup_errors": {"maxItems": 0},
             "mutation": {"properties": {key: {"const": True} for key in _PATTERN_MUTATION}},
-            "feature": {"required": ["feature_id"], "properties": {"kind": {"const": "boss-extrude"}}},
+            "feature": {"required": ["feature_id"]},
             "geometry_verification": {"properties": {"passed": {"const": True}}},
         }
     if name == "sketch.dimension-pitch":

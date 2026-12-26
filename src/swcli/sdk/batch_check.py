@@ -115,6 +115,7 @@ def check_batch(steps: Sequence[BatchStep], *, include_types: bool = False) -> B
         marker = snapshot.pop()
         if (marker.parameters or marker.expected_update_stamp is not None or len(snapshot) not in (3, 5)
                 or snapshot[0].operation != "sketch.inspect"
+                or "material" in snapshot[-2].parameters
                 or snapshot[-1].operation != "document.save"):
             raise ValueError("batch.verify-reopen requires a saved profile plan and no arguments")
     checked: list[CheckedStep] = []

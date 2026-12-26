@@ -1381,11 +1381,15 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "profile_id": _string(pattern="^sp-[0-9a-f]{32}$", maxLength=35),
             "depth_mm": _number(exclusiveMinimum=2e-6, maximum=1e6),
             "reverse": _boolean(),
+            "material": _string(enum=["add", "cut"]),
+            "support_distance_mm": _number(minimum=0, maximum=1e6),
         },
         required=("sketch_id", "profile_id", "depth_mm"),
         document_id="required", expected_update_stamp="required", lease_id="required",
-        description="Create the first blind boss in an active writable single-configuration part. "
-                    "Use a standard-plane sketch_id and a profile_id from sketch.inspect(material_profiles=true) "
+        description="Create the first blind boss on a standard plane by default. Explicit material add/cut "
+                    "requires one solid and a planar support. For an offset sketch, support_distance_mm "
+                    "is measured along the extrusion from the sketch to that face, included in depth_mm. "
+                    "Use sketch_id and profile_id from sketch.inspect(material_profiles=true) "
                     "in this session at this update stamp. Includes that outer contour and all its round holes. "
                     "No other outline is selected. Does not save. Inspect before any retry after a failure.",
     ),
@@ -1860,6 +1864,12 @@ def validate_operation_request(
     if missing:
         raise ValueError(f"{operation} requires {', '.join(missing)}")
     if operation == "feature.extrude-profile":
+        if "support_distance_mm" in parameters:
+            gap = parameters["support_distance_mm"]
+            depth = parameters["depth_mm"]
+            if ("material" not in parameters or type(gap) not in (int, float)
+                    or type(depth) not in (int, float) or not 0 <= gap < depth - 2e-6):
+                raise ValueError("support distance requires material and remaining blind depth")
         for field in ("sketch_id", "profile_id"):
             if not isinstance(parameters[field], str) or not fullmatch(properties[field]["pattern"], parameters[field]):
                 raise ValueError(f"invalid profile extrusion {field}")

@@ -3273,6 +3273,7 @@ def feature_extrude_profile(context: OperationContext, values: Dict[str, Any]) -
         app=context.app, document=entry.document, sketch_feature=sketch,
         scope=(owner, entry.document_id, sketch_id, stamp), profile_id=values["profile_id"],
         depth_mm=values["depth_mm"], reverse=values.get("reverse", False), check_target=check_target,
+        material=values.get("material"), support_distance_mm=values.get("support_distance_mm", 0.),
     )
     result["session_id"] = owner
 

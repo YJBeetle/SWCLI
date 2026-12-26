@@ -1539,12 +1539,15 @@ def build_parser() -> argparse.ArgumentParser:
     extrude_parser.add_argument("--json", action="store_true", dest="as_json")
 
     profile_boss = feature_commands.add_parser(
-        "extrude-profile", help="make a first blind boss from one inspected outline and its round holes"
+        "extrude-profile", help="extrude an inspected profile as first boss, added material or cut"
     )
     profile_boss.add_argument("sketch_id")
     profile_boss.add_argument("--profile-id", required=True, help="sp-... from sketch inspect --material-profiles")
     profile_boss.add_argument("--depth-mm", type=float, required=True)
     profile_boss.add_argument("--reverse", action="store_true")
+    profile_boss.add_argument("--material", choices=("add", "cut"), help="change a single existing solid")
+    profile_boss.add_argument("--support-distance-mm", type=float,
+                              help="sketch-to-support distance in the extrusion direction, included in depth")
     add_document_selector(profile_boss, require_stamp=True, require_id=True)
     add_lease_token(profile_boss, required=True)
     profile_boss.add_argument("--json", action="store_true", dest="as_json")
@@ -2753,6 +2756,10 @@ def _typed_operation(
 
         parameters = dict(sketch_id=args.sketch_id, profile_id=args.profile_id,
                           depth_mm=args.depth_mm, reverse=args.reverse)
+        if args.material is not None:
+            parameters["material"] = args.material
+        if args.support_distance_mm is not None:
+            parameters["support_distance_mm"] = args.support_distance_mm
         validate_operation_request("feature.extrude-profile", parameters, document_id=args.document_id,
                                    expected_update_stamp=args.expected_update_stamp, lease_id=args.lease_id)
         return ("feature.extrude-profile", parameters, args.as_json, args.document_id,

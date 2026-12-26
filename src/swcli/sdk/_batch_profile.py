@@ -56,6 +56,11 @@ def prepare_profile(steps: Sequence[BatchStep], ids: Sequence[str]) -> tuple[_Pr
         raise ValueError("expected the same sketch inspection at each current stamp")
     point = _point(last.pop("profile_id", None), len(steps) - 1)
     _dimension(last.get("depth_mm"), "depth_mm")
+    if "support_distance_mm" in last:
+        gap = last["support_distance_mm"]
+        if ("material" not in last or type(gap) not in (int, float)
+                or not 0 <= gap < last["depth_mm"]-2*TOLERANCE_MM):
+            raise ValueError("invalid support distance for blind extrusion")
     items = [_Prepared(BatchStep(operations[0], MappingProxyType(first), stamp), ids[0], None, point)]
     if editing:
         edit: dict[str, Any] = dict(steps[1].parameters)

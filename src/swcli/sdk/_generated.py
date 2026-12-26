@@ -1807,7 +1807,7 @@ class FeatureOperations:
         return cast("Response[models.FeatureExtrudeResult]", self._client._execute('feature.extrude', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def extrude_profile(self, *, sketch_id: str, profile_id: str, depth_mm: float, reverse: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureExtrudeProfileResult]:
+    def extrude_profile(self, *, sketch_id: str, profile_id: str, depth_mm: float, reverse: Union[bool, Unset] = UNSET, material: Union[Literal['add', 'cut'], Unset] = UNSET, support_distance_mm: Union[float, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureExtrudeProfileResult]:
         """feature.extrude-profile; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['sketch_id'] = sketch_id
@@ -1815,6 +1815,10 @@ class FeatureOperations:
         parameters['depth_mm'] = depth_mm
         if reverse is not UNSET:
             parameters['reverse'] = reverse
+        if material is not UNSET:
+            parameters['material'] = material
+        if support_distance_mm is not UNSET:
+            parameters['support_distance_mm'] = support_distance_mm
         return cast("Response[models.FeatureExtrudeProfileResult]", self._client._execute('feature.extrude-profile', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

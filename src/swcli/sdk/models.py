@@ -6352,6 +6352,8 @@ class _FeatureExtrudeProfileParametersRequired(TypedDict):
 
 class FeatureExtrudeProfileParameters(_FeatureExtrudeProfileParametersRequired, total=False):
     reverse: bool
+    material: Literal['add', 'cut']
+    support_distance_mm: float
 
 
 class _FeatureExtrudeProfileResultFeatureRequired(TypedDict):
@@ -6365,7 +6367,23 @@ class FeatureExtrudeProfileResultFeature(_FeatureExtrudeProfileResultFeatureRequ
     feature_id: str
 
 
-class FeatureExtrudeProfileResultGeometryVerification(TypedDict):
+class _FeatureExtrudeProfileResultDefinitionRequired(TypedDict):
+    depth_mm: float
+    end_condition: int
+    reverse_direction: bool
+    both_directions: bool
+    thin: bool
+    from_type: int
+    forward_draft: bool
+    reverse_draft: bool
+
+
+class FeatureExtrudeProfileResultDefinition(_FeatureExtrudeProfileResultDefinitionRequired, total=False):
+    merge: bool
+    feature_scope: bool
+
+
+class _FeatureExtrudeProfileResultGeometryVerificationRequired(TypedDict):
     passed: bool
     method: Literal['native-profile-solid']
     actual_depth_mm: float
@@ -6376,6 +6394,12 @@ class FeatureExtrudeProfileResultGeometryVerification(TypedDict):
     face_count: int
     volume_mm3: float
     area_mm2: float
+
+
+class FeatureExtrudeProfileResultGeometryVerification(_FeatureExtrudeProfileResultGeometryVerificationRequired, total=False):
+    before_face_count: int
+    before_volume_mm3: float
+    before_area_mm2: float
 
 
 class _FeatureExtrudeProfileResultRequired(TypedDict):
@@ -6399,11 +6423,13 @@ class FeatureExtrudeProfileResult(_FeatureExtrudeProfileResultRequired, total=Fa
     warnings: List[DocumentCreateResultWarningsItem]
     error: DocumentCreateResultError
     profile: SketchInspectResultMaterialProfilesItem
-    plane: Literal['front', 'top', 'right']
+    plane: Literal['front', 'top', 'right', 'sketch']
+    material: Literal['add', 'cut']
+    support_distance_mm: float
     final_update_stamp: int
     selected_contour_count: int
     feature: FeatureExtrudeProfileResultFeature
-    definition: FeatureInspectResultDefinitionVariant1
+    definition: FeatureExtrudeProfileResultDefinition
     rebuilt: bool
     diagnostics: DocumentCreateResultDiagnostics
     geometry_verification: FeatureExtrudeProfileResultGeometryVerification

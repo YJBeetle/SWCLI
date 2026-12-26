@@ -200,6 +200,8 @@ def _read(item: _Prepared, receipt: BatchReceipt, sent: BatchStep,
                 or result["before_update_stamp"] != profile.document["update_stamp"]
                 or any(result["document"][k] != profile.document[k] for k in ("path", "title"))
                 or any(result[k] != sent.parameters[k] for k in ("profile_id", "sketch_id", "depth_mm"))
+                or result.get("material") != sent.parameters.get("material")
+                or result.get("support_distance_mm", 0) != sent.parameters.get("support_distance_mm", 0)
                 or result["reverse"] is not sent.parameters.get("reverse", False)):
             raise ValueError("extrusion differs from the selected material profile")
         doc, feature = result["document"], result["feature"]
