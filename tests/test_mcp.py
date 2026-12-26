@@ -167,6 +167,29 @@ class MCPBridgeTests(unittest.TestCase):
         self.manager.start.assert_not_called()
 
     def test_rectangle_width_options_are_forwarded_with_write_context(self):
+        from test_linear_dimension_contracts import LinearDimensionContractTests
+
+        def anchored_reply(operation, parameters, **context):
+            # Exercise the native adapter's simulated readback. A bare ok flag
+            # is deliberately insufficient for a dimension mutation.
+            helper = LinearDimensionContractTests()
+            self.addCleanup(helper.doCleanups)
+            kind = "width" if "width_anchor" in parameters else "height"
+            fixture = helper.fixture(kind)
+            fixture.stamp = context["expected_update_stamp"]
+            axis = 0 if kind == "width" else 1
+            anchor = kind + "_anchor"
+            direction = -1 if parameters[anchor] == "right" else 1
+
+            def solve(value, configuration, names):
+                fixture.center[axis] += direction * (value * 1000 - getattr(fixture, kind)) / 2
+                return fixture.set_value(value, configuration, names)
+
+            fixture.setter.side_effect = solve
+            result = helper.wire(fixture.set_call(parameters["value_mm"], **{anchor: parameters[anchor]}))
+            result["dimension"]["dimension_id"] = parameters["dimension_id"]
+            return response(request_id=context["request_id"], result=result)
+
         ctx = dict(document_id="d-ab12cd", expected_update_stamp=7)
         for operation, params in (
             ("dimension.discover-rectangle", dict(sketch_id="s-ab12cd", width_only=True)),
@@ -175,11 +198,23 @@ class MCPBridgeTests(unittest.TestCase):
         ):
             if operation == "dimension.set":
                 ctx["lease_id"] = "l-ab12cd34ef56"
+                self.call.side_effect = anchored_reply
             result = self.bridge.call("execute", dict(operation=operation, parameters=params, **ctx))
-            self.assertTrue(result["success"])
+            self.assertTrue(result["success"], result)
             self.assertEqual(self.call.call_args.args, (operation, params))
             for k, v in ctx.items():
                 self.assertEqual(self.call.call_args.kwargs[k], v)
+
+    def test_rectangle_edit_rejects_acknowledgment_without_readback(self):
+        result = self.bridge.call("execute", dict(
+            operation="dimension.set", document_id="d-ab12cd", expected_update_stamp=7,
+            lease_id="l-ab12cd34ef56", parameters=dict(
+                dimension_id="m-ab12cd", value_mm=12, width_anchor="right"),
+        ))
+        self.assertFalse(result["success"])
+        self.assertEqual(result["error"]["code"], "OperationResultInvalid")
+        self.assertTrue(result["outcome_unknown"])
+        self.call.assert_called_once()
 
     def test_mcp_forwards_explicit_linear_observation_without_changing_operation(self):
         operation = "document.font-scopes"
