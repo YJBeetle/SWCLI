@@ -11,7 +11,7 @@ import json
 import math
 from math import isclose, dist, radians
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, PROFILE_FILE, PROFILE_SHA256, WELDMENT_OPERATION
-from . import segment_edit, sketch_constraints
+from . import segment_edit, sketch_constraints, point_distance
 from . import circle_count, full_circle, circular_pattern, linear_pattern, linear_pattern_edit, shell_edit
 from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION, CIRCULAR_PATTERN_PAIRS
 from .polygon_geometry import TOLERANCE_MM, validate_polygon
@@ -2045,7 +2045,7 @@ _RESULT_FIELDS["sketch.dimension-rectangle"] = (
 _CONSTRAINT_BASE = (*sketch_constraints.REQUIRED, "attempted", "may_have_changed", "cleanup_errors",
                     "before_update_stamp")
 _RESULT_FIELDS[sketch_constraints.OP] = (
-    dict(sketch_constraints.PARAMS, attempted=BOOL, may_have_changed=BOOL, cleanup_errors=STRING_LIST,
+    dict(sketch_constraints.PARAMS, dimension_id=point_distance.ID, attempted=BOOL, may_have_changed=BOOL, cleanup_errors=STRING_LIST,
          before_update_stamp={"type": "integer", "minimum": 0}, geometry_unchanged=BOOL, rebuilt=BOOL,
          native_type={"type": "integer"}, constraint_status={"type": "integer"},
          relations_before={"type": "integer", "minimum": 0, "maximum": 256},
@@ -3501,6 +3501,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             artifact["required"].append("format")
     if name in ("dimension.inspect", "dimension.set"):
         schema = _extend_linear_result_schema(name, schema)
+        if name == point_distance.OP:
+            schema = point_distance.extend_schema(schema)
     if name == "dimension.discover-rectangle":
         schema["properties"]["inspections"] = _object(
             {
@@ -4832,6 +4834,11 @@ def validate_operation_result(name: str, result: Any) -> None:
                     or any(before[key] != after[key] for key in ANNOTATION_FIELDS if key != field)
                     or (changed and result["document"]["modified"] is not True)):
                 raise OperationResultInvalid(name + ": inconsistent annotation edit lifecycle")
+    if name == point_distance.OP and "point_distance" in result:
+        try:
+            point_distance.validate_result(result)
+        except (ValueError, TypeError, OverflowError, KeyError) as exc:
+            raise OperationResultInvalid("inconsistent distance edit") from exc
     if name == sketch_constraints.OP:
         try:
             sketch_constraints.validate_result(result)

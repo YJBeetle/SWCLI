@@ -303,7 +303,7 @@ def _edit(app, doc, profiles, roles, values, check, before, target, config, resu
             result["cleanup_errors"].append("exit sketch: " + str(exc))
 
 
-def constrain(app, doc, feature, scope, values, guard, *, guide=None):
+def constrain(app, doc, feature, scope, values, guard, *, guide=None, bindings=None):
     result = dict(ok=False, action=OP, attempted=False, may_have_changed=False, cleanup_errors=[],
                   before_update_stamp=scope[-1], **values)
     try:
@@ -358,6 +358,10 @@ def constrain(app, doc, feature, scope, values, guard, *, guide=None):
         before, _ = _graph(profiles, doc, config, readonly)
         result.update(native_type=key[0], relations_before=len(before))
         _preflight(before, key, profiles[0].status, values["mode"])
+        if values.get("bind_driver"):
+            from .windows_point_distance import preflight
+            require(bindings is not None, "driver registry unavailable")
+            preflight(profiles[0], roles, before, values["mode"], readonly, key[2]-11)
         initial = [p.fingerprint() for p in profiles]
         if write:
             _edit(app, doc, profiles, roles, values, check, before, key, config, result)
@@ -375,13 +379,16 @@ def constrain(app, doc, feature, scope, values, guard, *, guide=None):
         final = inspect(stamp)
         require(initial == [p.fingerprint() for p in final]
                 and _resolve(final, roles, values)[0] == key, "sketch geometry or point identity changed")
-        after, _ = _graph(final, doc, config, readonly)
+        after, relation_handles = _graph(final, doc, config, readonly)
         _verify_change(before, after, key, values["mode"])
         if key[0] == 1:
             name, actual = after[key]
             require(name == result.get("driver_name", name) and abs(actual-values["distance_mm"]) <= TOL,
                     "wrong driving dimension")
             result.update(driver_name=name, actual_mm=actual)
+            if values.get("bind_driver"):
+                from .windows_point_distance import capture
+                bindings.append(capture(final[0], doc, config, stamp, roles, key, relation_handles, values))
         check()
         empty(selection)
         require(_integer(doc, "GetUpdateStamp") == stamp, "part changed during verification")

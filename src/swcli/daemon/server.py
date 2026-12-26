@@ -722,7 +722,8 @@ def _worker_main(
                     )
                     break
                 with trace_native_request(request_id, str(request["operation"])):
-                    if request["operation"] == "sketch.constrain" and (not owned_by_daemon or visible):
+                    point_edit = request["operation"] == "dimension.set" and "from_distance_mm" in request["parameters"]
+                    if (request["operation"] == "sketch.constrain" or point_edit) and (not owned_by_daemon or visible):
                         raise ValueError("sketch constraints require a daemon-owned hidden worker")
                     creates_dimensions = (request["operation"] == "sketch.dimension-pitch" or (
                         request["operation"] == "sketch.link-diameter" and request["parameters"].get("mode") == "create"))

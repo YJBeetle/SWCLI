@@ -11,13 +11,16 @@ CODES = {"coincident": 9, "tangent": 6, "symmetric": 11, "pierce": 40,
 MODES = ("add", "remove", "verify")
 TOL = 1e-6
 SKETCH = dict(type="string", pattern="^s-[a-z0-9]{6}$", maxLength=8)
-PARAMS = dict(segment_references={"type":"boolean"}, sketch_id=SKETCH, mode=dict(type="string", enum=list(MODES)),
+PARAMS = dict(bind_driver={"type": "boolean"}, segment_references={"type":"boolean"}, sketch_id=SKETCH, mode=dict(type="string", enum=list(MODES)),
               relation=dict(type="string", enum=list(CODES)),
               element_ids=dict(type="array", minItems=2, maxItems=3, uniqueItems=True,
                                items=dict(type="string", pattern="^se-[0-9a-f]{32}$", maxLength=35)),
               guide_sketch_id=SKETCH, distance_mm=dict(type="number", minimum=0.01, maximum=10000))
 REQUIRED = ("sketch_id", "mode", "relation", "element_ids")
 CONDITIONS = [
+    {"if": {"required": ["bind_driver"], "properties": {"bind_driver": {"const": True}}},
+     "then": {"properties": {"relation": {"enum": ["horizontal-distance", "vertical-distance"]},
+                              "segment_references": {"const": False}}}},
     {"if": {"properties": {"relation": {"const": "symmetric"}}},
      "then": {"properties": {"element_ids": {"minItems": 3}}},
      "else": {"properties": {"element_ids": {"maxItems": 2}}}},
@@ -31,6 +34,7 @@ DESCRIPTION = ("Add, remove or verify one constraint without moving geometry. Us
                "references in this order: coincident point/line, tangent line/circle, symmetric points/axis, "
                "pierce point/line of another guide sketch, or driving horizontal/vertical distance "
                "between points at the current distance_mm (add or verify). Hidden owned worker. "
+               "bind_driver requests a dimension.set handle for a sole rectangular plate hole-pair driver. "
                "May temporarily suppress dimension input. Partial writes possible. No save.")
 
 
@@ -47,6 +51,9 @@ def validate_input(p):
     require(("guide_sketch_id" in p) == (kind == "pierce") and p.get("guide_sketch_id") != p["sketch_id"],
             "pierce requires a distinct registered guide sketch")
     require(("distance_mm" in p) == (CODES[kind] == 1), "distance_mm required only for dimensions")
+    require(type(p.get("bind_driver", False)) is bool and
+            (not p.get("bind_driver") or ("distance_mm" in p and not p.get("segment_references"))),
+            "bind_driver requires a distance on a closed profile")
     if "distance_mm" in p:
         v = p["distance_mm"]
         require(mode != "remove" and type(v) in (int, float) and .01 <= v <= 10000,
@@ -60,6 +67,9 @@ def validate_result(r):
             (write or not r["may_have_changed"]), "invalid mutation flags")
     if not r["ok"]:
         return
+    require(("dimension_id" in r) == r.get("bind_driver", False), "driver binding mismatch")
+    if r.get("bind_driver"):
+        require(r["relations_after"] == 1, "expected sole distance relation")
     delta = {"verify": 0, "remove": -1, "add": 1}[r["mode"]]
     doc = r["document"]
     require(r["native_type"] == CODES[r["relation"]] and r["attempted"] == r["may_have_changed"] == write

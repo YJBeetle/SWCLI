@@ -42,7 +42,7 @@ def identify(rows, role, expected):
     return token
 
 
-def geometry(rows, segmented):
+def geometry(rows, segmented, moved=None):
     """Verify all segments in either direction, including unrelated holes and trimmed lines."""
     if segmented:
         edges = [((x, -5), (x, 6)) for x in (-4, 0, 5)]
@@ -53,6 +53,16 @@ def geometry(rows, segmented):
         corners = [(x, lo), (x+22, lo), (x+22, hi), (x, hi)]
         edges = list(zip(corners, corners[1:]+corners[:1]))
         holes = [] if guide else [(3, 0), (10, 3), (17, 6)]
+        if moved is not None:
+            a, b, other = sorted(xy(row["geometry"]["center_mm"]) for row in rows
+                                 if row["geometry"].get("complete_circle"))
+            j = 1-moved
+            need(math.dist(other, holes[2]) < 1e-6 and
+                 abs((b[moved]-a[moved]) - (8 if moved == 0 else 4)) < 1e-6 and
+                 all(abs(v[j]-w[j]) < 1e-6 for v, w in zip((a, b), holes))
+                 and -1.000001 <= a[moved]-holes[0][moved] <= .000001
+                 and -.000001 <= b[moved]-holes[1][moved] <= 1.000001, "wrong center motion")
+            holes = [a, b, other]
     for row in rows:
         g = row["geometry"]
         if g["kind"] == "line":
@@ -71,12 +81,16 @@ def geometry(rows, segmented):
 
 def run(mode, endpoint, base, record):
     stage, _, label = mode.partition("-")
-    label = label or "horizontal-distance"
+    setting = label in ("set-x", "set-y")
+    identifier = label or "horizontal-distance"
+    label = {"set-x": "horizontal-distance", "set-y": "vertical-distance"}.get(identifier, identifier)
     need(stage in ("write", "read") and label in ("horizontal-distance", "vertical-distance",
          "pierce", "coincident", "symmetric", "tangent"), "unknown constraints stage")
     reader = stage == "read"
     segmented = label in ("coincident", "symmetric", "tangent")
-    path = base/("constraint-" + label + ".SLDPRT")
+    path = base/("constraint-" + identifier + ".SLDPRT")
+    axis = int(label == "vertical-distance")
+    moved = setting and reader
     need(base.is_absolute() and not path.is_symlink() and reader == path.exists(), "unexpected target")
     before = digest(path) if reader else None
     c = Client(endpoint=endpoint, timeout_seconds=150)
@@ -99,8 +113,9 @@ def run(mode, endpoint, base, record):
         need(not reply.replayed and reply.raw["request_id"] == kwargs["request_id"], "unexpected replay or ID")
         if reject:
             r = reply.raw["result"]
+            proof = r.get("point_distance", r)
             need(not reply.ok and r["ok"] is False and reject in r["error"]["message"]
-                 and not r["attempted"] and not r["may_have_changed"] and not r["cleanup_errors"],
+                 and not proof["attempted"] and not proof["may_have_changed"] and not r.get("cleanup_errors"),
                  "unsafe or unexpected rejection")
             return r
         return reply.require_result()
@@ -156,7 +171,7 @@ def run(mode, endpoint, base, record):
             data = call(sketch.inspect, sketch_id=sid, **refs, **ctx)
             need(data["geometry_complete"] and not data["editing"] and data["sketch"]["sketch_id"] == sid
                  and data["document"]["update_stamp"] == ctx["expected_update_stamp"], "incomplete inspection")
-            geometry(data["segments"], segmented)
+            geometry(data["segments"], segmented, axis if moved else None)
             groups[data["segment_count"]] = (sid, data["segments"])
         return groups
 
@@ -175,13 +190,16 @@ def run(mode, endpoint, base, record):
             else:
                 ids = [left, right, identify(rows, "segment", 0)]
         else:
-            left, right, other = [identify(rows, "center", p) for p in ((3, 0), (10, 3), (17, 6))]
+            centers = sorted(xy(row["geometry"]["center_mm"]) for row in rows
+                             if row["geometry"].get("complete_circle"))
+            record(measured_centers_mm=centers)
+            left, right, other = [identify(rows, "center", p) for p in centers]
             need(len({left, right, other}) == 3, "ambiguous centers")
             if label == "pierce":
                 params["guide_sketch_id"], guide = groups[4]
                 ids = [left, identify(guide, "segment", 3)]
             else:
-                params["distance_mm"] = 7 if label == "horizontal-distance" else 3
+                params["distance_mm"] = (7 if label == "horizontal-distance" else 3) + int(moved)
                 ids = [left, right]
         return dict(params, element_ids=ids)
 
@@ -194,9 +212,23 @@ def run(mode, endpoint, base, record):
         initial = inputs()
         if "distance_mm" in initial:
             reject(dict(initial, distance_mm=initial["distance_mm"]+.2), "dimension differs")
-        edit(sketch.constrain, mode="add", **initial)
+        created = edit(sketch.constrain, mode="add", **initial, **({"bind_driver": True} if setting else {}))
         reject(initial, "stale or foreign")
         reject(inputs(), "duplicate or over-defining")
+        if setting:
+            bound = created["dimension_id"]
+            old = initial["distance_mm"]
+            live, = call(doc.list)["documents"]
+            for wrong, target, message in ((old+.5, old+1, "expected fresh bound driver"),
+                                            (old, old+20, "clearance")):
+                call(c.dimension.set, dimension_id=bound, from_distance_mm=wrong, value_mm=target,
+                     reject=message, lease_id=token, **ctx)
+                need(call(doc.list)["documents"] == [live] and not path.exists(), "negative check changed state")
+            changed = edit(c.dimension.set, dimension_id=bound, from_distance_mm=old, value_mm=old+1)
+            proof = changed["point_distance"]
+            need(proof["axis"] == "xy"[axis] and proof["verified_others"] == 5
+                 and proof["driver_name"] == created["driver_name"] and not path.exists(), "wrong edited driver")
+            moved = True
         if "distance_mm" not in initial:
             edit(sketch.constrain, mode="remove", **inputs())
             edit(sketch.constrain, mode="add", **inputs())

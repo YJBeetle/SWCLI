@@ -2408,6 +2408,9 @@ def sketch_link_diameter(context: OperationContext, values: Dict[str, Any]) -> D
 def sketch_constrain(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_sketch_constraints import constrain
     guide_id = values.get("guide_sketch_id")
+    if values.get("bind_driver"):
+        from .point_distances import register
+        return register(context, values, _edit_circle_group)
     if not guide_id:
         return _edit_circle_group(context, values, constrain)
     registry, entry = context.documents, context.entry
@@ -3541,6 +3544,9 @@ def execute_operation(
                                            configuration=state["configuration"], update_stamp=state["update_stamp"])
         if "dimension_id" in values:
             binding = documents.resolve_dimension(context.entry, values["dimension_id"])
+            if operation == "dimension.set" and "from_distance_mm" in values:
+                from .point_distances import set_distance
+                return set_distance(context, binding, values, _with_document)
             if (binding.kind, binding.profile_kind) not in (
                 ("diameter", "circle"),
                 ("width", "rectangle"),
