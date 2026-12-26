@@ -4,7 +4,7 @@
 
 ## 先看结论
 
-安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 229 项。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
+安装 [v0.5.0](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md) 的用户可查该版本的 209 项操作。下表记录后续开发的 231 项。近期变更和专项验证见[建模路线](modeling-roadmap.zh-CN.md)与[开发进度](status.md)。切换版本前请向当前 daemon 查询操作及参数。
 
 | 分组 | 通用 | 限定 | 只读 | 写入关闭 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -17,13 +17,13 @@
 | feature | 0 | 42 | 7 | 0 | 49 |
 | part | 0 | 1 | 0 | 0 | 1 |
 | plane | 0 | 3 | 4 | 0 | 7 |
-| sketch | 0 | 18 | 6 | 0 | 24 |
+| sketch | 0 | 20 | 6 | 0 | 26 |
 | workspace | 7 | 0 | 1 | 0 | 8 |
-| 合计 | 25 | 114 | 90 | 0 | 229 |
+| 合计 | 25 | 116 | 90 | 0 | 231 |
 
 - 通用指不绑定特定试件的日常操作，仍受格式、状态、配置和权限限制。限定包括固定参数、拓扑、平台或模板要求，以及会触发临时回滚的显式核验。只读以不提交模型或文件修改为口径，允许在会话内分配句柄和快照。写入关闭表示实质变更被拒绝。
 - 三位上下文依次为文档 ID、预期更新戳、租约 ID。必、可、禁取自请求 schema。具体参数组合或宿主可以更严格。使用 `swcli capabilities --operation 操作名 --json` 查询运行版本，写前重新确认上下文。
-- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 229 项。217 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
+- [生成 SDK](../src/swcli/sdk/_generated.py)覆盖全部 231 项。219 项有点号直接换空格的 CLI 命令路径，其余为 4 项服务操作及 8 项工作区传输协议。服务使用 capabilities 和 daemon 子命令，分块传输由客户端封装。MCP 通用 execute 对关机禁用，须用 daemon_stop。静态路径不表示在 Windows 上实跑过所有参数或客户端。
 - [完整回归 #1077](https://github.com/YJBeetle/SWCLI/actions/runs/49745849200)列只计成功且已完成的事件报告，要求清理无错、结果 ok、操作名匹配。CLI 要求命令含 swcli 且退出 0，协议要求外层 success。用 `python scripts/ci/check_operation_inventory.py 解压后的报告目录` 可逐行比对。共命中 53 项，其中 CLI 46 项、直接协议 22 项、重叠 15 项。协议不能推定 SDK 或 MCP。空栏表示此口径没有证据，不能据此判定失败。
 - 专项列补充[历次实测](status.md)，包括与发布版不同提交上的窄范围验证。P7 三入口为 CLI、SDK 和 MCP DaemonBridge，未覆盖 stdio。重开补证保留原写入轮失败。未列出的入口、反例和跨进程身份均不推定通过。部分文档属性操作与平台细则见[产品路线](roadmap.md)。
 
@@ -67,7 +67,7 @@
 | `dimension.discover-diameter` | 只读 | 可可禁 | 查找指定圆的直径驱动尺寸 | 协议 | — |
 | `dimension.discover-rectangle` | 只读 | 可可禁 | 识别受支持矩形的驱动尺寸 | 协议 | — |
 | `dimension.inspect` | 只读 | 可可禁 | 读取已注册尺寸，句柄限当前文档 | 协议 | — |
-| `dimension.set` | 限定 | 可可可 | 修改受支持驱动尺寸，重建后须重读 | 协议 | — |
+| `dimension.set` | 限定 | 可可可 | 修改受支持驱动尺寸，含已绑定中心距，重建后须重读 | 协议 | [驱动距离](verification/constraints-130.md) |
 | `dimension.set-circle-position` | 限定 | 必必可 | 沿指定轴修改圆心定位，依赖对应草图 | — | — |
 
 ## document
@@ -281,7 +281,7 @@
 | `sketch.dimension-diameter` | 限定 | 可可可 | 为指定圆添加直径驱动尺寸 | 协议 | — |
 | `sketch.dimension-rectangle` | 限定 | 可可可 | 为指定矩形添加驱动尺寸 | 协议 | — |
 | `sketch.fix-center` | 限定 | 可可可 | 固定指定矩形的中心点 | 协议 | — |
-| `sketch.inspect` | 只读 | 可可禁 | 读取草图几何及约束，可选闭环元素只读 ID、整圆关系和分离外环的材料区清单 | CLI、协议 | 四孔件重建后拒绝旧 ID、约束读回。材料区按原生轮廓逐一计算净面积 |
+| `sketch.inspect` | 只读 | 可可禁 | 草图几何与约束，可选开口或构造段引用、闭环元素引用、整圆关系或材料区清单 | CLI、协议 | [单段引用](verification/sketch-segment-edit.md) |
 | `sketch.line-constraints` | 限定 | 必必必 | 生成受支持的水平和垂直约束 | — | — |
 | `sketch.line-constraints-inspect` | 只读 | 必可禁 | 核查直线约束 | — | — |
 | `sketch.line-length` | 限定 | 必必必 | 指定两线草图添加 11 mm 水平驱动尺寸 | — | — |
@@ -297,6 +297,8 @@
 | `sketch.plane-inspect` | 只读 | 必必可 | 检查草图支撑面 | — | P7 三入口 |
 | `sketch.polygon` | 限定 | 可可可 | 标准面上的合法多边形 | CLI | — |
 | `sketch.rectangle` | 限定 | 可可可 | 标准面矩形 | CLI、协议 | — |
+| `sketch.constrain` | 限定 | 必必必 | 对当前草图元素添加或核验重合、相切、对称、穿透和水平或垂直驱动距离 | — | [关系及驱动](verification/constraints-130.md) |
+| `sketch.edit-segment` | 限定 | 必必必 | 逐次增加直线、圆弧或整圆，删除可独立移除的段或切换构造状态 | — | [单段编辑](verification/sketch-segment-edit.md) |
 
 ## workspace
 

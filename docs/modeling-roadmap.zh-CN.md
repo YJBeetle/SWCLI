@@ -6,7 +6,7 @@
 
 **当前重点是第三批，让一份计划串起建模、改参和重开核验。** 前两批已交付限定场景，仍有通用化工作。已安装版本以运行中的 daemon 公布的能力为准。
 
-v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[开发版清单](operations.zh-CN.md)共 229 项操作、217 个直接 CLI 命令。25 项通用、114 项限定、90 项只读。菜单支持度和实机通过数另计。
+v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/operations.zh-CN.md)有 209 项操作和 197 个直接 CLI 命令。[开发版清单](operations.zh-CN.md)共 231 项操作、219 个直接 CLI 命令。25 项通用、116 项限定、90 项只读。菜单支持度和实机通过数另计。
 
 ## 第三批 · 让模型按计划生成并可核验
 
@@ -22,7 +22,7 @@ v0.5.0 的[版本清单](https://github.com/YJBeetle/SWCLI/blob/v0.5.0/docs/oper
 
 ## 第一批 · 基础创建的剩余工作
 
-- 支持在已有草图中增删几何、构造线和驱动尺寸。补齐重合、穿透、相切、对称与过约束拒绝，验证编辑后非目标轮廓不变。
+- [已有草图单段编辑](verification/sketch-segment-edit.md)已验证添加直线、圆弧和整圆、切换构造状态、删除及独立重开。[关系与驱动尺寸](verification/constraints-130.md)已验证新增水平和垂直距离，继续核对改距、穿透、重合、相切、对称与冲突拒绝。
 
 ## 第二批 · 在已有几何上继续编辑
 

@@ -8,6 +8,10 @@
 
 [反向同心](verification/concentric-alignment.md)、[同心导向的距离驱动](verification/mechanism-130.md)和[干涉面追溯](verification/tracefaces.md)均已通过双实例 SDK 专项。距离驱动验证了四个位置与末态重开。干涉追溯在各零件上复核逐面采样点，保留未知及歧义。实测由 SDK 调用，不代表 CLI、MCP 或任意配合机构已在原生环境中运行。
 
+## 已有草图编辑 · 开发中
+
+[单段编辑](verification/sketch-segment-edit.md)的公开 SDK 已完成 6 次修改、旧引用拒绝、保存与独立重开。两次普通重建同戳，在已核实局部变化及隔离条件后各补一次强制重建，未重复原操作。[关系和驱动尺寸](verification/constraints-130.md)的水平与垂直距离均已完成新增及独立只读重开，改距与几何关系另检。
+
 ## 水平关联尺寸 · 开发中
 
 [工程图验证](verification/drawing-dimension-130.md)在两份单前视图工作副本上各通过一次 SDK 关联尺寸创建。前边为 18 mm，背面遮挡边单独拒绝。两次标注原点相差 (+7, −4) mm。另在私有原生试验中移动已标注视图，复核尺寸附着和位移。三轮均已恢复输入提示且未保存标注，图纸关闭后 CAD 进程退出 1。未开放移动既有标注。
