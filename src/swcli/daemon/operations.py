@@ -1979,6 +1979,12 @@ def feature_verify_move_face(context: OperationContext, values: Dict[str, Any]) 
 
 
 @_register_handler
+def feature_guided_loft(context, values):
+    from ..hosts.windows_guided_loft import create
+    return _with_document_or_observation_error(create(context, values), context)
+
+
+@_register_handler
 def feature_set_cut_end(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .cut_end import execute
     return execute(context, values, _with_document)

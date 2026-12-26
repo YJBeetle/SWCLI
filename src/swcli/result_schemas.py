@@ -3,6 +3,7 @@
 from . import move_face
 from . import cylinder_chamfer, flange_chamfer, hub_chamfer
 from . import line_constraints, line_length, perpendicular_lines
+from . import guided_loft
 from . import circle_position, simple_hole, fillet_edges, fillet_radius_contract, cut_end
 from . import sweep_cut, parametric_edits
 from .feature_errors import FEATURE_ERROR_NAMES
@@ -1659,6 +1660,7 @@ _RESULT_FIELDS["feature.set-chamfer-width"] = (
 )
 for _move_action in move_face.OPERATIONS:
     _RESULT_FIELDS[_move_action] = move_face.result_fields(_move_action)
+_RESULT_FIELDS[guided_loft.OP] = guided_loft.result_fields()
 for _cut_end_action in cut_end.OPERATIONS:
     _RESULT_FIELDS[_cut_end_action] = cut_end.result_fields(_cut_end_action)
 _RESULT_FIELDS[fillet_edges.OP] = (fillet_edges.RESULT, fillet_edges.REQUIRED)
@@ -2849,6 +2851,8 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
     if name in move_face.OPERATIONS:
         schema["required"].extend(("inputs", "session_id", "initial_update_stamp", "mutation", "cleanup_errors"))
         schema["else"]["not"] = {"required": ["references"]}
+    if name == guided_loft.OP:
+        schema["required"].extend(guided_loft.BASE)
     if name in cut_end.OPERATIONS:
         schema["required"].extend(("mutation", "cleanup_errors"))
         schema["else"]["not"] = {"required": ["references"]}
@@ -4980,6 +4984,11 @@ def validate_operation_result(name: str, result: Any) -> None:
         try:
             move_face.validate_result(name, result)
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise OperationResultInvalid(f"{name}: {exc}") from exc
+    if name == guided_loft.OP:
+        try:
+            guided_loft.check_result(result)
+        except (KeyError, ValueError, TypeError, OverflowError) as exc:
             raise OperationResultInvalid(f"{name}: {exc}") from exc
     if name in cut_end.OPERATIONS:
         try:
