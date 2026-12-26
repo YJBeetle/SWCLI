@@ -25,6 +25,9 @@ PAIR = dict(REFS, second_edge="AQ==", second_support_x="Ag==", second_support_y=
 class ReopenTests(unittest.TestCase):
     def test_three_routes(self):
         for operation, params, args in [
+            ("feature.fillet", dict(entity_id="e-abc123", second_entity_id="e-def456", radius_mm=2,
+                                    include_references=True),
+             ["fillet", "e-abc123", "--second-entity-id", "e-def456", "--radius-mm", "2", "--include-references"]),
             ("feature.fillet", dict(entity_id="e-abc123", radius_mm=2, include_references=True),
              ["fillet", "e-abc123", "--radius-mm", "2", "--include-references"]),
             (OPERATION, REOPEN, ["set-fillet-radius", PARAMS["feature_id"], "--radius-mm", "3",
@@ -82,6 +85,40 @@ class ReopenTests(unittest.TestCase):
                 validate_operation_request(OPERATION, dict(REOPEN, references=bad), **CONTEXT)
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result("feature.fillet", dict(success(), references=bad))
+
+    def test_paired_creation_requires_distinct_handles_and_complete_proof(self):
+        from swcli.fillet_radius_contract import volume
+        op = "feature.fillet"
+        params = dict(entity_id="e-ab12cd", second_entity_id="e-def456", radius_mm=2, include_references=True)
+        validate_operation_request(op, params, **CONTEXT)
+        for change in (dict(second_entity_id=params["entity_id"]), dict(radius_mm=1.5),
+                       dict(include_references=False), dict(second_entity_id="bad")):
+            with self.assertRaises(ValueError):
+                validate_operation_request(op, dict(params, **change), **CONTEXT)
+        del params["include_references"]
+        with self.assertRaises(ValueError):
+            validate_operation_request(op, params, **CONTEXT)
+        result = dict(success(), **params, references=PAIR, after_volume_mm3=volume(2, paired=True))
+        result["verification"]["edge_count"] = 2
+        validate_operation_result(op, result)
+        from swcli.reply_contracts import CONTRACTS
+        request = dict(parameters=dict(params, include_references=True), session_id="writer", request_id="pair",
+                       document_id="d-ab12cd", expected_update_stamp=12)
+        reply = dict(api_version=PROTOCOL_VERSION, request_id="pair", success=True, duration_ms=1,
+                     result=dict(result, session_id="writer", document=dict(document_id="d-ab12cd",
+                                 title="part", type=1, path="", modified=True, current=True, active=True, update_stamp=16)))
+        check = CONTRACTS[op].validate_reply
+        check(op, reply, request)
+        for key, value in (("entity_id", "e-abc123"), ("second_entity_id", "e-123abc"), ("include_references", False)):
+            with self.assertRaisesRegex(ValueError, "fillet"):
+                check(op, reply, dict(request, parameters=dict(request["parameters"], **{key:value})))
+        for change in (dict(references=REFS), dict(second_entity_id=params["entity_id"]),
+                       dict(after_volume_mm3=volume(2)), dict(verification=success()["verification"])):
+            with self.assertRaises(OperationResultInvalid):
+                validate_operation_result(op, dict(result, **change))
+        del result["references"]
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(op, result)
 
     def test_families_exclusive_and_capture_only_on_supported_source(self):
         for key in ("revolves", "chamfers"):

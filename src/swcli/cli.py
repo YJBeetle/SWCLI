@@ -1306,10 +1306,11 @@ def build_parser() -> argparse.ArgumentParser:
     add_lease_token(angle_parser)
     angle_parser.add_argument("--json", action="store_true", dest="as_json")
     fillet_parser = feature_commands.add_parser(
-        "fillet", help="create a constant-radius circular fillet on one registered edge"
+        "fillet", help="create a constant-radius circular fillet on one edge or an opposite pair"
     )
     fillet_parser.add_argument("entity_id")
     fillet_parser.add_argument("--radius-mm", type=float, required=True)
+    fillet_parser.add_argument("--second-entity-id", help="opposite -X/-Y vertical edge after +X/+Y (2 mm, --include-references)")
     fillet_parser.add_argument("--include-references", action="store_true", help="capture 2 mm fillet references with explicit document, stamp and lease")
     add_document_selector(fillet_parser)
     add_lease_token(fillet_parser)
@@ -2594,6 +2595,7 @@ def _typed_operation(
         return (
             "feature.fillet",
             {"entity_id": args.entity_id, "radius_mm": args.radius_mm,
+             **({"second_entity_id": args.second_entity_id} if args.second_entity_id is not None else {}),
              **({"include_references": True} if args.include_references else {})},
             args.as_json,
             args.document_id,

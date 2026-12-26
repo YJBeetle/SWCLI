@@ -1622,13 +1622,15 @@ class FeatureOperations:
         return cast("Response[models.FeatureRevolveResult]", self._client._execute('feature.revolve', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def fillet(self, *, entity_id: str, radius_mm: float, include_references: Union[bool, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureFilletResult]:
+    def fillet(self, *, entity_id: str, radius_mm: float, include_references: Union[bool, Unset] = UNSET, second_entity_id: Union[str, Unset] = UNSET, document_id: Optional[str] = None, expected_update_stamp: Optional[int] = None, lease_id: Optional[str] = None, request_id: Optional[str] = None) -> Response[models.FeatureFilletResult]:
         """feature.fillet; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['entity_id'] = entity_id
         parameters['radius_mm'] = radius_mm
         if include_references is not UNSET:
             parameters['include_references'] = include_references
+        if second_entity_id is not UNSET:
+            parameters['second_entity_id'] = second_entity_id
         return cast("Response[models.FeatureFilletResult]", self._client._execute('feature.fillet', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

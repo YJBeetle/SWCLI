@@ -1203,8 +1203,13 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
             "entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
             "radius_mm": _number(exclusiveMinimum=0),
             "include_references": _boolean(),
+            "second_entity_id": _string(pattern="^e-[a-z0-9]{6}$"),
         },
-        parameter_conditions=[{"if": {"required": ["include_references"], "properties": {"include_references": {"const": True}}},
+        description="Fillet one edge, or pass the opposite vertical edge of the supported box as second_entity_id with radius 2 mm and include_references=true.",
+        parameter_conditions=[{"if": {"required": ["second_entity_id"]},
+                               "then": {"required": ["include_references"],
+                                        "properties": {"include_references": {"const": True}}}},
+                              {"if": {"required": ["include_references"], "properties": {"include_references": {"const": True}}},
                                "then": {"properties": {"radius_mm": {"const": 2}}}}],
         required=("entity_id", "radius_mm"),
         temporary_activation=True,
@@ -1854,6 +1859,10 @@ def validate_operation_request(
         for field in ("sketch_id", "profile_id"):
             if not isinstance(parameters[field], str) or not fullmatch(properties[field]["pattern"], parameters[field]):
                 raise ValueError(f"invalid profile extrusion {field}")
+    if operation == "feature.fillet" and "second_entity_id" in parameters:
+        if (parameters.get("include_references") is not True
+                or parameters["second_entity_id"] == parameters["entity_id"]):
+            raise ValueError("paired fillet requires two distinct edge IDs and reference capture")
     if operation == "feature.fillet" and parameters.get("include_references") and parameters["radius_mm"] != 2:
         raise ValueError("fillet reference capture requires a 2 mm source")
     if operation in cut_end.OPERATIONS:

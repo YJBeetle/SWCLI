@@ -21,12 +21,18 @@ PREPARE = [*VERIFY, "--prepare-edit-sha256", SHA]
 class ReopenCliTests(unittest.TestCase):
     def invoke(self, args, result):
         output = StringIO()
-        with patch("swcli.cli.call_daemon", return_value=dict(success=result["ok"], result=result)), redirect_stdout(output):
-            self.assertEqual(main(["feature", *args]), 0 if result["ok"] else 1)
+        response = dict(success=result["ok"], result=result)
+        if args[0] == "fillet":
+            response.update(api_version="swcli/v1", request_id="fillet-test", duration_ms=1)
+            if not result["ok"]:
+                response.update(error=dict(code="Invalid", message="failed"))
+        with patch("swcli.cli.call_daemon", return_value=response), redirect_stdout(output):
+            self.assertEqual(main(["--request-id", "fillet-test", "feature", *args]), 0 if result["ok"] else 1)
         return output.getvalue()
 
     def test_fillet_capture_roundtrip_and_default(self):
-        result = dict(ok=True, action="feature.fillet", feature=dict(feature_id="f-ab12cd"))
+        from test_fillet_contract import success
+        result = success()
         self.assertEqual(self.invoke(FILLET, result), "SWCLI feature.fillet: ok\n")
         result.update(references=REFS)
         lines = self.invoke(CAPTURE, result).splitlines()
@@ -36,7 +42,7 @@ class ReopenCliTests(unittest.TestCase):
                                             lines[2].split(" ", 1)[1], "--reopen-sha256", SHA,
                                             "--expected-radius-mm", "2", "--radius-mm", "3", *CONTEXT])
         self.assertEqual(_typed_operation(parsed)[1]["references"], REFS)
-        self.assertEqual(json.loads(self.invoke([*CAPTURE, "--json"], result)), result)
+        self.assertEqual(json.loads(self.invoke([*CAPTURE, "--json"], result)), dict(result, request_id="fillet-test"))
 
     def test_fillet_listing_and_default(self):
         result = dict(ok=True, action="feature.list", scope="part-extrusions", features=[])
@@ -59,6 +65,11 @@ class ReopenCliTests(unittest.TestCase):
             action = "feature." + args[0]
             result = dict(ok=False, action=action, references=REFS, prepared_edit_sha256=SHA,
                           scope="part-fillets", error=dict(type="Invalid", message="failed"))
+            if args == CAPTURE:
+                text = self.invoke(args, result)
+                self.assertIn("ProtocolError", text)
+                self.assertNotIn("References:", text)
+                result = dict(ok=False, action=action, entity_id="e-ab12cd", radius_mm=2, error=result["error"])
             self.assertEqual(self.invoke(args, result), "SWCLI " + action + ": failed\nInvalid: failed\n")
 
     def test_ambiguous_or_null_references_rejected_before_dispatch(self):

@@ -165,6 +165,9 @@ def render():
         }
         contracts[name] = (models.exported(spec.parameters, stem + "Parameters"),
                            models.exported(spec.result, stem + "Result"))
+    # Both fillet operations now share the seven-field reference type.
+    models.exported(OPERATION_CATALOG["feature.fillet"].result["properties"]["references"],
+                    "FeatureFilletResultReferences")
     # Preserve the new public font snapshot alias when an earlier operation
     # already generated the structurally identical shared font TypedDict.
     models.exported(OPERATION_CATALOG["document.annotation-font"].result["properties"]["font"],

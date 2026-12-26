@@ -15,7 +15,38 @@ from ..hosts.windows_fillet_radius_edit import (
 from ..hosts.windows_sketch_inspection import _list_features
 
 
+def _create_pair(context, values, create_entity_feature):
+    from ..hosts.windows_paired_fillet import create_paired_fillet
+
+    entry, registry = context.entry, context.documents
+
+    def create(*, app, document, binding, second_entity_id, radius_mm):
+        stamp = context.expected_update_stamp
+        state = _state(app, document)[0]
+        scope = dict(kind="edge", configuration=state["configuration"], update_stamp=stamp)
+        second = entry.entities.resolve(second_entity_id, **scope).binding
+
+        def check_target():
+            if (values.get("include_references") is not True or context.document_id != entry.document_id
+                    or registry.resolve(context.document_id, session_id=context.session_id) is not entry
+                    or registry.require_lease(entry, session_id=context.session_id, lease_id=context.lease_id) is None
+                    or _state(app, document)[0] != state or state["update_stamp"] != stamp
+                    or entry.entities.resolve(values["entity_id"], **scope).binding is not binding
+                    or entry.entities.resolve(second_entity_id, **scope).binding is not second):
+                raise _FeatureError("FilletEditSourceMismatch", "paired fillet target changed")
+
+        return create_paired_fillet(app=app, document=document, binding=binding, second_binding=second,
+                                    radius_mm=radius_mm, expected_update_stamp=stamp, check_target=check_target)
+
+    result = create_entity_feature(context, values, "feature.fillet", ("radius_mm", "second_entity_id"), create)
+    if not result["ok"]:
+        result.pop("references", None)
+    return result
+
+
 def create_bound_fillet(context, values, create_entity_feature, create_native):
+    if "second_entity_id" in values:
+        return _create_pair(context, values, create_entity_feature)
     source = None
     created = None
     reason = None

@@ -2,7 +2,7 @@
 
 from .fillet_radius_contract import OPERATION
 
-OPERATIONS = (OPERATION,)
+OPERATIONS = (OPERATION, "feature.fillet")
 
 
 def validate_reply(name, response, request):
@@ -21,6 +21,19 @@ def validate_reply(name, response, request):
     validate_operation_result(name, result)
     if result["ok"] is not response["success"]:
         raise ValueError("fillet status mismatch")
+    if name == "feature.fillet":
+        params = request["parameters"]
+        for key in ("entity_id", "second_entity_id", "radius_mm"):
+            if result.get(key) != params.get(key):
+                raise ValueError(f"fillet {key} mismatch")
+        if result["ok"] and ("references" in result) != params.get("include_references", False):
+            raise ValueError("fillet reference capture mismatch")
+        if "second_entity_id" in params and result["ok"]:
+            if (result.get("session_id") != request["session_id"]
+                    or result.get("document", {}).get("document_id") != request["document_id"]
+                    or result["document"]["update_stamp"] == request["expected_update_stamp"]):
+                raise ValueError("paired fillet document, session or stamp mismatch")
+        return
     for key in ("feature_id", "radius_mm", "expected_radius_mm"):
         if result.get(key) != request["parameters"].get(key):
             raise ValueError(f"fillet {key} mismatch")

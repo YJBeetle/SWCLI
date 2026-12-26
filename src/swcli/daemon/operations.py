@@ -3502,6 +3502,9 @@ def execute_operation(
                 values["entity_id"], kind="face" if operation in ("feature.shell", "feature.full-circle-pattern") else "edge",
                 configuration=state["configuration"], update_stamp=state["update_stamp"],
             )
+        if operation == "feature.fillet" and "second_entity_id" in values:
+            context.entry.entities.resolve(values["second_entity_id"], kind="edge",
+                                           configuration=state["configuration"], update_stamp=state["update_stamp"])
         if "dimension_id" in values:
             binding = documents.resolve_dimension(context.entry, values["dimension_id"])
             if (binding.kind, binding.profile_kind) not in (
@@ -3553,6 +3556,8 @@ def execute_operation(
         result.setdefault("warnings", []).extend(activation_warnings)
         if result.get("ok"):
             result["ok"] = False
+            if operation == "feature.fillet":
+                result.pop("references", None)
             if operation in ("drawing.detail-create", "drawing.section-create", "drawing.detail-label-set"):
                 result["verified"] = False
             result["error"] = {
@@ -3567,6 +3572,12 @@ def execute_operation(
         try:
             return _with_document(result, documents, context.entry, session_id=session_id)
         except Exception as exc:
+            if operation == "feature.fillet":
+                result["ok"] = False
+                result.pop("references", None)
+                result.setdefault("error", {"type": "DocumentRegistrationFailed", "message": str(exc)})
+                result["cleanup_errors"].append({"stage": "describe-document", "error": str(exc)})
+                return result
             if operation in instance.WRITE_OPERATIONS:
                 result["ok"] = False
                 result.setdefault("error", {"type": type(exc).__name__, "message": str(exc)})

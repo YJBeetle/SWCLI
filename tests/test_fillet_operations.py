@@ -61,6 +61,34 @@ class FilletOperationTests(unittest.TestCase):
             {"entity_id": token or self.token, "radius_mm": 2}, documents=self.documents,
             document_id=self.entry.document_id, session_id="writer", **context)
 
+    def test_two_edge_lease_and_binding_rechecked_before_native_creation(self):
+        self.entry.entities.retire_scope()
+        edges = [self.binding, EdgeBinding(object(), self.binding.body, b"opposite")]
+        first, second = self.entry.entities.register_edges(edges, configuration="Default", update_stamp=12)
+        self.observe.side_effect = lambda *a: (dict(self.observation, edge_count=2), edges)
+        lease = self.documents.acquire_lease(self.entry, session_id="writer", ttl_seconds=60)
+
+        def create(**kwargs):
+            self.assertIs(kwargs["binding"], edges[0])
+            self.assertIs(kwargs["second_binding"], edges[1])
+            kwargs["check_target"]()
+            self.stamp += 1
+            with self.assertRaisesRegex(Exception, "target changed"):
+                kwargs["check_target"]()
+            return deepcopy(self.native), self.feature
+
+        with mock.patch("swcli.hosts.windows_paired_fillet.create_paired_fillet", side_effect=create):
+            result = execute_operation(self.app, "feature.fillet",
+                dict(entity_id=first, second_entity_id=second, radius_mm=2, include_references=True),
+                documents=self.documents, document_id=self.entry.document_id, session_id="writer",
+                lease_id=lease["lease_id"], expected_update_stamp=12)
+        self.adapter.assert_not_called()
+        self.assertEqual(result["second_entity_id"], second)
+        self.assertFalse(self.entry.fillet_radius_bindings)
+        for token in (first, second):
+            with self.assertRaises(EntityReferenceStale):
+                self.entry.entities.resolve(token, kind="edge", configuration="Default", update_stamp=12)
+
     def test_chamfer_dispatch_enforces_context_and_retains_partial_feature(self):
         self.native.pop("radius_mm")
         self.native.update(ok=False, action="feature.chamfer", distance_mm=2.54,

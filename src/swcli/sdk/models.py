@@ -5481,6 +5481,7 @@ class _FeatureFilletParametersRequired(TypedDict):
 
 class FeatureFilletParameters(_FeatureFilletParametersRequired, total=False):
     include_references: bool
+    second_entity_id: str
 
 
 class FeatureFilletResultVerification(TypedDict, total=False):
@@ -5489,13 +5490,6 @@ class FeatureFilletResultVerification(TypedDict, total=False):
     edge_count: int
     profile: Literal['circular']
     tangent_propagation: bool
-
-
-class FeatureFilletResultReferences(TypedDict):
-    fillet: str
-    edge: str
-    support_x: str
-    support_y: str
 
 
 class _FeatureFilletResultRequired(TypedDict):
@@ -5519,7 +5513,8 @@ class FeatureFilletResult(_FeatureFilletResultRequired, total=False):
     before_volume_mm3: float
     after_volume_mm3: float
     cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
-    references: FeatureFilletResultReferences
+    references: FeatureSetFilletRadiusParametersReferences
+    second_entity_id: str
 
 
 class _FeatureLinearPatternSetPitchParametersRequired(TypedDict):
@@ -9091,6 +9086,9 @@ class FeatureRevolveCutResult(_FeatureRevolveCutResultRequired, total=False):
     evidence: FeatureRevolveCutResultEvidence
     update_stamp: int
     error: DocumentCreateResultError
+
+
+FeatureFilletResultReferences = FeatureSetFilletRadiusParametersReferences
 
 
 DocumentAnnotationFontResultFont = DocumentFontScopesResultFontsDimensions

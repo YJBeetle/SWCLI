@@ -2372,7 +2372,8 @@ def _edge_feature_fields(size_field, shape_fields):
 
 
 _RESULT_FIELDS["feature.fillet"] = _edge_feature_fields("radius_mm", {"profile": {"const": "circular"}})
-_RESULT_FIELDS["feature.fillet"][0]["references"] = fillet_radius_contract.REFERENCES
+_RESULT_FIELDS["feature.fillet"][0].update(
+    references=fillet_radius_contract.EDIT_REFERENCES, second_entity_id={"type": "string", "pattern": "^e-[a-z0-9]{6}$"})
 _RESULT_FIELDS["feature.chamfer"] = _edge_feature_fields("distance_mm", {
     "target": {"enum": [hub_chamfer.TARGET, flange_chamfer.TARGET, cylinder_chamfer.TARGET, cylinder_chamfer.SECOND_TARGET]},
     "outer_radius_mm": {"type": "number", "exclusiveMinimum": 2},
@@ -3064,6 +3065,15 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
             "cleanup_errors": {"maxItems": 0},
         }
         if fillet:
+            schema["then"]["properties"]["verification"]["properties"]["edge_count"] = {"enum": [1, 2]}
+            schema["then"]["if"] = {"required": ["second_entity_id"]}
+            schema["then"]["then"] = {
+                "required": ["references"], "properties": {
+                    "references": {"required": list(fillet_radius_contract.SECOND_ROLES)},
+                    "radius_mm": {"const": 2}, "verification": {"properties": {"edge_count": {"const": 2}}}}}
+            schema["then"]["else"] = {"properties": {
+                "references": fillet_radius_contract.REFERENCES,
+                "verification": {"properties": {"edge_count": {"const": 1}}}}}
             schema["then"]["properties"]["verification"]["properties"]["tangent_propagation"] = {"const": False}
         else:
             schema["then"]["properties"]["distance_mm"] = {"enum": [2, 2.54]}
@@ -5004,6 +5014,14 @@ def validate_operation_result(name: str, result: Any) -> None:
                 raise ValueError("native revolve angle/document evidence is inconsistent")
         except (ValueError, TypeError, KeyError, OverflowError) as exc:
             raise OperationResultInvalid("feature.revolve: " + str(exc)) from exc
+    if name == "feature.fillet" and "second_entity_id" in result:
+        if result["second_entity_id"] == result["entity_id"] or result["radius_mm"] != 2:
+            raise OperationResultInvalid("invalid paired fillet targets or radius")
+        if result["ok"] and not (
+                fillet_radius_contract.close(result["before_volume_mm3"], 12000)
+                and fillet_radius_contract.close(result["after_volume_mm3"],
+                                                  fillet_radius_contract.volume(2, paired=True))):
+            raise OperationResultInvalid("paired fillet volume mismatch")
     if name == "feature.fillet" and "references" in result:
         if not result["ok"] or result["radius_mm"] != 2:
             raise OperationResultInvalid("unexpected fillet references")
