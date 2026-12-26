@@ -512,8 +512,9 @@ $features = swcli feature list --document DOCUMENT_ID --json | ConvertFrom-Json
 swcli feature inspect $features.features[0].feature_id --document DOCUMENT_ID --json
 ```
 
-把 `DOCUMENT_ID` 换成所选零件的 ID。列举仅涵盖受支持的实体拉伸和切除，不是整棵特征树；
-`--max-features` 超出限制时失败，不返回被截断的成功列表。句柄指向准确原生特征，重命名及
+把 `DOCUMENT_ID` 换成所选零件的 ID。默认列举受支持的实体拉伸和拉伸切除。按特征族查询时，
+`--revolves`、`--chamfers`、`--fillets`、`--circular-patterns` 和 `--reference-axes` 只能选一个。
+选定范围超过 `--max-features` 时调用失败，避免返回截断的结果。句柄指向准确原生特征，重命名及
 重复存活观察会复用 ID，关闭重开后失效。只读操作不激活、选择、回滚或重建，可在不携带
 写 token 的情况下读取受租或只读零件，仍支持 `--if-update-stamp`。检查报告原生定义标志
 和以毫米计的正向深度参数，不代表允许编辑、实际材料厚度或非定深终止的行程。

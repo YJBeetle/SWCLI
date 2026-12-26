@@ -67,7 +67,7 @@
 | `dimension.discover-diameter` | 只读 | 可可禁 | 查找指定圆的直径驱动尺寸 | 协议 | — |
 | `dimension.discover-rectangle` | 只读 | 可可禁 | 识别受支持矩形的驱动尺寸 | 协议 | — |
 | `dimension.inspect` | 只读 | 可可禁 | 读取已注册尺寸，句柄限当前文档 | 协议 | — |
-| `dimension.set` | 限定 | 可可可 | 修改受支持驱动尺寸，含已绑定中心距，重建后须重读 | 协议 | [驱动距离](verification/constraints-130.md) |
+| `dimension.set` | 限定 | 可可可 | 修改受支持驱动尺寸。已绑定中心距须传 `from_distance_mm`、文档 ID、更新戳和租约，重建后重读 | 协议 | [驱动距离](verification/constraints-130.md) |
 | `dimension.set-circle-position` | 限定 | 必必可 | 沿指定轴修改圆心定位，依赖对应草图 | — | — |
 
 ## document
@@ -143,7 +143,7 @@
 | `document.units` | 只读 | 可可禁 | 读取单位设置 | CLI | — |
 | `document.units-set` | 限定 | 可可可 | 按允许组合更改单位 | CLI | — |
 | `document.use` | 通用 | 必禁禁 | 选择会话当前文档，要求精确文档 ID | — | — |
-| `document.edit-loft` | 限定 | 必必必 | 核验或原位替换已有放样切除的截面或引导线，单独提交显式目标范围 | — | [放样编辑](verification/loft-edit-130.md) |
+| `document.edit-loft` | 限定 | 必必必 | 核验或替换末端放样切除的截面或引导线，单独设置显式目标。单实体 `repair-auto` 实测提交后读回不一致，未通过 | — | [放样编辑](verification/loft-edit-130.md) |
 | `document.preview-experiment` | 限定 | 必必必 | 在独占隐藏实例中从活动零件内存生成临时副本，试改并比较几何，按需登记一次性应用凭据 | — | [隔离试改](verification/live-experiments.md) |
 | `document.apply-experiment` | 限定 | 必必必 | 核对文档、活动配置、更新戳、租约与原计划，消耗凭据后在原件内存重放，不自动保存 | — | [隔离试改](verification/live-experiments.md) |
 
@@ -248,10 +248,10 @@
 | `feature.verify-radial-pattern` | 限定 | 必必必 | 核验现有末端整周阵列的原生轴、种子和选项，临时选择访问可能推进戳 | — | [保存重开](verification/radial-pattern.md) |
 | `feature.lifecycle` | 限定 | 必必必 | 检查依赖后压缩或解除压缩，显式确认后删除不含吸收子项的特征 | — | [特征变更](verification/feature-lifecycle.md) |
 | `feature.fillet-edges` | 限定 | 必必必 | 按当前边 ID 创建等半径圆角，按持久引用增删边、改径和切换切线传播，inspect 需要租约 | — | [多边圆角](design/fillet-edges.md) |
-| `feature.move-face` | 限定 | 必必必 | 对已选平面执行一次偏移、盲平移或绕直边旋转 | — | [移动面](verification/move-face-130.md) |
+| `feature.move-face` | 限定 | 必必必 | 空选区，按当前 `face_id` 偏移平面。盲平移或绕直边旋转另传 `direction_id` | — | [移动面](verification/move-face-130.md) |
 | `feature.set-move-face` | 限定 | 必必必 | 解析原始引用并核对旧值，只修改末端移动面的驱动量 | — | [原位编辑](verification/move-face-130.md) |
 | `feature.verify-move-face` | 限定 | 必必必 | 访问定义核验原平面、方向、驱动量和几何，使用返回的新戳 | — | [重开核验](verification/move-face-130.md) |
-| `feature.guided-loft` | 限定 | 必必必 | 2–8 个圆或凸多边形平行截面与 1–2 条方程引导线，首个凸台或指定目标切除 | — | [引导放样](verification/guided-loft.md) |
+| `feature.guided-loft` | 限定 | 必必必 | 2–8 个平行于 Top 的圆或凸多边形截面与 1–2 条方程引导线。首个凸台或指定目标切除，单实体切除须传 `target_body_index=0` | — | [引导放样](verification/guided-loft.md) |
 
 ## part
 
@@ -299,7 +299,7 @@
 | `sketch.plane-inspect` | 只读 | 必必可 | 检查草图支撑面 | — | P7 三入口 |
 | `sketch.polygon` | 限定 | 可可可 | 标准面上的合法多边形 | CLI | — |
 | `sketch.rectangle` | 限定 | 可可可 | 标准面矩形 | CLI、协议 | — |
-| `sketch.constrain` | 限定 | 必必必 | 对当前草图元素添加或核验重合、相切、对称、穿透和水平或垂直驱动距离 | — | [关系及驱动](verification/constraints-130.md) |
+| `sketch.constrain` | 限定 | 必必必 | 对当前草图元素增删或核验重合、相切、对称、穿透。水平和垂直驱动距离仅可添加或核验 | — | [关系及驱动](verification/constraints-130.md) |
 | `sketch.edit-segment` | 限定 | 必必必 | 逐次增加直线、圆弧或整圆，删除可独立移除的段或切换构造状态 | — | [单段编辑](verification/sketch-segment-edit.md) |
 
 ## workspace

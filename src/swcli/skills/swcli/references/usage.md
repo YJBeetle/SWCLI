@@ -150,8 +150,9 @@ The flags do not grant permission to stop or modify a user's host/documents.
 For supported hosts, SWCLI provides origin-plane (`front`, `top`, `right`) rectangle and
 full-circle sketches, polygons, the [front-plane capsule](#horizontal-capsule)
 development candidate, boxes, blind boss/cut extrusions and the documented narrow
-dimension/depth edits. It has no general offset-plane, spline/3D-sketch,
-loft/sweep command. The narrow fillet and chamfer scopes are described below.
+dimension/depth edits. Check the host catalog for `plane.create` (offset or midplane),
+`document.set-curve` (edit an existing equation curve) and `feature.guided-loft`
+(ordered sections and guides). Each operation has its own geometry limits. The narrow fillet and chamfer scopes are described below.
 Assembly insertion accepts approximate-center
 coordinates, not a verified exact transform or mates. Entity observation does
 not imply entity-targeted editing. These are CLI limits, not SOLIDWORKS limits;
@@ -909,13 +910,16 @@ remains blind-only.
 
 For a clean saved single-configuration rectangular plate with a final
 through-all circular cut, use `feature set-cut-end CUT --face-id BACK_FACE
---offset-mm 2` for 2 mm of material at the back or pass 0 to terminate on
-the back face. Confirm the current +Z back face and supply the session,
+--offset-mm 2` for 2 mm of material at the back. To terminate directly on
+the back face, specify `--end-condition up-to-face --offset-mm 0`. Passing a
+zero offset alone keeps the default `offset-from-face` condition. Confirm the current +Z back face and supply the session,
 document, expected stamp and lease. Check `geometry.depth_mm` for the actual
 hole depth. Save explicitly only after success. Retain both entries of the
 returned `references` JSON. To verify after reopening, rediscover both IDs
 and use `feature verify-cut-end CUT --face-id BACK_FACE --expected-offset-mm 2
---references "$REFS"` with fresh context. Selection access changes the stamp
+--references "$REFS"` with fresh context. For a direct termination, use
+`--end-condition up-to-face --expected-offset-mm 0` with the original references.
+Selection access changes the stamp
 even in read-only mode. Rediscover entity IDs before continuing. Never replay
 the write on a possibly modified document.
 
@@ -936,8 +940,9 @@ swcli document measure --document DOCUMENT_ID --json
 
 Replace placeholders with returned IDs/token and a freshly observed stamp.
 Creation returns `.feature.feature_id` for a supported boss/cut; listing recovers
-fresh exact live handles after reopen. The list covers part extrusions, not the
-whole feature tree. Read-only inspection does not activate, enter selection
+fresh exact live handles after reopen. `feature list` defaults to part extrusions. To query a different
+family, choose only one of `--revolves`, `--chamfers`, `--fillets`,
+`--circular-patterns` or `--reference-axes`. Read-only inspection does not activate, enter selection
 access or rebuild, and does not promise that the feature is editable. Native
 `depth_mm` is the forward parameter, not actual material thickness or through-all
 travel. A cut's native direction flag is not the creation CLI's normalized flag.

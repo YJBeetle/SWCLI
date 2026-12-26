@@ -991,9 +991,10 @@ $features = swcli feature list --document DOCUMENT_ID --json | ConvertFrom-Json
 swcli feature inspect $features.features[0].feature_id --document DOCUMENT_ID --json
 ```
 
-Replace `DOCUMENT_ID` with the selected part's ID. Listing covers supported
-solid boss/cut extrusions, not the whole feature tree; `--max-features` limits
-the complete list and fails instead of truncating it. IDs refer to exact native
+Replace `DOCUMENT_ID` with the selected part's ID. By default, listing returns
+supported solid boss and cut extrusions. To list another family, choose one of
+`--revolves`, `--chamfers`, `--fillets`, `--circular-patterns` or `--reference-axes`.
+The request fails if that list exceeds `--max-features`. IDs refer to exact native
 features, survive rename/repeated live observations, and expire on close/reopen.
 Reads do not activate, select, roll back or rebuild, and may observe leased or
 read-only parts without a write token. `--if-update-stamp` remains available.
