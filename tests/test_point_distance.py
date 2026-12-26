@@ -22,7 +22,8 @@ def result():
                 point_distance=dict(dimension_id=PARAM["dimension_id"], from_distance_mm=7.,
                                     before_update_stamp=12, attempted=True, may_have_changed=True, axis="x",
                                     before_mm=[[3, 0], [10, 3]], after_mm=[[2.5, 0], [10.5, 3]],
-                                    actual_mm=8., radii_mm=[1., 1.], verified_others=5, driver_name="D1@草图1"))
+                                    actual_mm=8., radii_mm=[1., 1.], after_radii_mm=[1., 1.],
+                                    verified_others=5, driver_name="D1@草图1"))
 
 
 def sheet():
@@ -117,6 +118,86 @@ class DistanceContract(unittest.TestCase):
             with self.assertRaises(ValueError):
                 host.verify_others(before, after, [4, 5])
 
+    def test_fixed_geometry_roundoff_and_rejected_changes(self):
+        before = NS(rows=sheet(), frame=[], membership={})
+        before.rows[5]["geometry"]["radius_mm"] = .9999999999999991
+        before.rows[0]["length_mm"] = 22.
+        after = copy.deepcopy(before)
+        after.rows[5]["geometry"]["radius_mm"] = 1.
+        after.rows[6]["geometry"]["radius_mm"] += 1e-12
+        after.rows[6]["geometry"]["center_mm"]["y"] += 1e-12
+        after.rows[0]["geometry"]["start_mm"]["y"] += 1e-12
+        after.rows[0]["length_mm"] += 1e-12
+        pd.plan(after.rows, [4, 5], 0, 0)
+        host.verify_others(before, after, [4, 5])
+        for key, path in ((4, ("geometry", "radius_mm")), (6, ("geometry", "radius_mm")),
+                          (6, ("geometry", "center_mm", "y")), (0, ("geometry", "end_mm", "x")),
+                          (0, ("length_mm",))):
+            drift = copy.deepcopy(after)
+            target = drift.rows[key]
+            for name in path[:-1]:
+                target = target[name]
+            target[path[-1]] += 2*pd.FIXED_TOL
+            with self.assertRaisesRegex(ValueError, "before_mm=.*after_mm=.*delta_mm=.*tolerance_mm="):
+                host.verify_others(before, drift, [4, 5])
+        after.membership["unexpected"] = 1
+        with self.assertRaisesRegex(ValueError, "topology"):
+            host.verify_others(before, after, [4, 5])
+
+    def test_ambiguous_or_repeated_frame_corner(self):
+        rows = sheet()
+        rows[1] = rows[2]
+        with self.assertRaisesRegex(ValueError, "rectangle"):
+            pd.plan(rows, [4, 5], 0, 0)
+        rows = sheet()
+        for row in list(rows.values())[:4]:
+            for p in ("start_mm", "end_mm"):
+                if row["geometry"][p]["x"] > 0:
+                    row["geometry"][p]["x"] = -1+pd.FIXED_TOL/2
+        with self.assertRaisesRegex(ValueError, r"matches=\[0, 1\]"):
+            pd.plan(rows, [4, 5], 0, 0)
+
+    def test_shape_and_solver_drift_remain_failures(self):
+        for axis in (0, 1):
+            before = [[3., 0.], [10., 3.]]
+            old = (7., 3.)[axis]
+            after = copy.deepcopy(before)
+            after[1][axis] += 1.
+            pd.verify_motion(before, after, axis, old, old+1)
+            after[0][1-axis] += 2*pd.TOL
+            with self.assertRaisesRegex(ValueError, "off-axis.*before_mm=.*after_mm="):
+                pd.verify_motion(before, after, axis, old, old+1)
+        scaled = [[coord*(8/7) for coord in center] for center in before]
+        with self.assertRaises(ValueError):
+            pd.verify_motion(before, scaled, 0, 7, 8)
+        reply = result()
+        reply["point_distance"]["after_radii_mm"] = [1., .9999999999999991]
+        validate_operation_result(pd.OP, reply)
+        reply["point_distance"]["after_radii_mm"] = [8/7, 8/7]
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(pd.OP, reply)
+
+    def test_post_setter_failure_retains_radius_and_centers(self):
+        dim = NS(SetSystemValue3=Mock(return_value=0))
+        previous = NS(rows=sheet(), frame=[], membership={}, fingerprint=lambda: "expected")
+        current = copy.deepcopy(previous)
+        current.rows[4]["geometry"]["center_mm"]["x"] = 2.
+        current.rows[5]["geometry"]["radius_mm"] = 1.012
+        b = NS(axis=0, old=7., stamp=12, snapshot="expected")
+        doc = NS(GetUpdateStamp=12, Extension=NS(NeedsRebuild2=0), EditRebuild3=True)
+        r = dict(point_distance={})
+        with patch.object(host, "_observe", side_effect=[(previous, [4, 5], dim, ("D", 7.)),
+                                                         (current, [4, 5], dim, ("D", 8.))]), \
+             patch.object(host, "_variant", return_value=None), patch.object(host, "_health"), \
+             patch.object(host, "_check"), patch.object(host, "force_verified_edit") as force:
+            with self.assertRaisesRegex(ValueError, "target hole radius changed.*index=1.*after_mm=1.012"):
+                host.edit(None, doc, b, (12,), 8., Mock(), r)
+        self.assertEqual(r["point_distance"]["after_radii_mm"], [1., 1.012])
+        self.assertEqual(r["point_distance"]["after_mm"], [[2., 0.], [10., 3.]])
+        self.assertNotIn("verified_others", r["point_distance"])
+        dim.SetSystemValue3.assert_called_once()
+        force.assert_not_called()
+
     def test_failure_before_setter(self):
         driver = NS(profile_kind="center-pair", distance_binding=NS(consumed=True))
         context = NS(documents=None, entry=None, expected_update_stamp=12)
@@ -197,3 +278,88 @@ class DistanceContract(unittest.TestCase):
             dim.SetSystemValue3.assert_called_once()
             self.assertEqual(dim.SetSystemValue3.call_args.args[0], .008)
             self.assertTrue(r["point_distance"]["may_have_changed"])
+
+
+class RegistryRefresh(unittest.TestCase):
+    """Exercise a real sketch registry refresh between driver capture and the CAS requests."""
+
+    def prepare(self, relation="horizontal-distance", old=7.):
+        from swcli.daemon.documents import DocumentRegistry
+        from test_dimension_registry import Document
+
+        doc = Document("Part1")
+        self.now = 0.
+        app = NS(GetDocuments=lambda: [doc], IsSame=lambda a, b: int(a.identity is b.identity))
+        self.registry = DocumentRegistry(app, clock=lambda: self.now)
+        self.entry = self.registry.register(doc)
+        self.original = NS(identity=object(), GetID=42, GetSpecificFeature2=NS(identity=object()))
+        sid = self.registry.register_sketch(self.entry, self.original)
+        lease = self.registry.acquire_lease(self.entry, session_id="test", ttl_seconds=420)
+        self.context = NS(app=app, documents=self.registry, entry=self.entry, session_id="test",
+                          lease_id=lease["lease_id"], document_id=self.entry.document_id, expected_update_stamp=154)
+        self.binding = NS(stamp=154, consumed=False, relation=relation, dimension=object(),
+                          old=old, feature=self.original, sketch=self.original.GetSpecificFeature2)
+
+        def dispatch(context, values, run):
+            return run(app, doc, self.original, (), values, lambda: None)
+
+        def capture(*args, bindings):
+            bindings.append(self.binding)
+            return dict(ok=True)
+
+        with patch.object(point_distances, "constrain", side_effect=capture), \
+             patch.object(self.registry, "describe", return_value={"update_stamp": 154}):
+            result = point_distances.register(self.context, {"sketch_id": sid}, dispatch)
+        self.assertTrue(result["ok"], result)
+        self.token = result["dimension_id"]
+        self.driver = self.registry.resolve_dimension(self.entry, self.token)
+        self.current = NS(identity=self.original.identity, GetID=42,
+                          GetSpecificFeature2=NS(identity=self.binding.sketch.identity))
+        self.assertEqual(self.registry.register_sketch(self.entry, self.current), sid)
+        self.assertIsNot(self.registry.resolve_sketch(self.entry, sid), self.binding.feature)
+
+    def request(self, old=7., new=27.):
+        def simulate(app, doc, binding, scope, value, guard, output):
+            guard()
+            pd.plan(sheet(), [4, 5], int(binding.relation == "vertical-distance"), value-binding.old)
+            guard()
+            output["point_distance"].update(attempted=True, may_have_changed=True)
+            return 168
+
+        def attach(result, *args, **kwargs):
+            result.update(document=dict(active=True, modified=True, update_stamp=168))
+
+        with patch.object(point_distances, "edit", side_effect=simulate):
+            return point_distances.set_distance(self.context, self.driver,
+                dict(dimension_id=self.token, from_distance_mm=old, value_mm=new), attach)
+
+    def test_wrong_old_then_clearance_then_edit(self):
+        self.prepare()
+        for r, error in ((self.request(7.5, 8.), "expected fresh bound driver"),
+                         (self.request(), "boundary clearance")):
+            self.assertIn(error, r["error"]["message"])
+            self.assertFalse(self.binding.consumed or r["point_distance"]["attempted"])
+        self.assertTrue(self.request(new=8.)["ok"])
+        self.assertTrue(self.binding.consumed)
+        self.assertFalse(self.request(new=8.)["ok"])
+
+    def test_vertical_refresh_and_negative(self):
+        self.prepare("vertical-distance", 3.)
+        self.assertIn("boundary clearance", self.request(3., 23.)["error"]["message"])
+        self.assertFalse(self.binding.consumed)
+        self.assertTrue(self.request(3., 4.)["ok"])
+
+    def test_unverified_refresh(self):
+        self.prepare()
+        for field, new in (("identity", object()), ("GetID", 43), ("GetSpecificFeature2", NS(identity=object()))):
+            with patch.object(self.current, field, new):
+                r = self.request(new=8.)
+                self.assertFalse(r["ok"] or r["point_distance"]["attempted"])
+        for result in (0, 2, True):
+            with patch.object(self.context.app, "IsSame", lambda a, b: result if a is self.original else 1):
+                r = self.request(new=8.)
+                self.assertFalse(r["ok"] or r["point_distance"]["attempted"])
+        self.now = 421.
+        r = self.request(new=8.)
+        self.assertIn("expired", r["error"]["message"])
+        self.assertFalse(self.binding.consumed or r["point_distance"]["attempted"])
