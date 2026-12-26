@@ -1,0 +1,95 @@
+"""Offline controls for the opt-in two-guide loft-cut fixture."""
+from copy import deepcopy
+import importlib.util
+import inspect
+import operator
+from pathlib import Path
+import unittest
+from unittest.mock import Mock
+
+PATH = Path(__file__).resolve().parents[1] / "scripts/ci/make_loft_three_sections.py"
+SPEC = importlib.util.spec_from_file_location("dual_guide_fixture", PATH)
+fixture = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(fixture)
+
+
+def samples(side):
+    # Uneven parameter sampling. Native parameter fractions need not equal t.
+    xs = [2.7, 2.9, 2.7] if side == 1 else [1.3, 1.5, 1.3]
+    rows = [dict(center_mm=section[:3], point_mm=[x, section[1], 0.])
+            for section, x in zip(fixture.SECTIONS, xs)]
+    points = [[(x + .7 * side) / 1000, y / 1000, 0.]
+              for x, y in ((2.128, 6.), (2.2, 15.), (2.128, 24.))]
+    return dict(domain_quartiles_m=points), rows
+
+
+class DualGuideTests(unittest.TestCase):
+    def test_must_opt_in(self):
+        param = inspect.signature(fixture.run).parameters["dual_guides"]
+        self.assertIs(param.default, False)
+        self.assertEqual(param.kind, inspect.Parameter.KEYWORD_ONLY)
+        for flag in (1, "true", None):
+            with self.assertRaisesRegex(ValueError, "boolean"):
+                fixture.run(None, None, None, dual_guides=flag)
+
+    def test_both_sides_and_reversed_native_domain(self):
+        for side in (1, -1):
+            curve, rows = samples(side)
+            points = curve["domain_quartiles_m"]
+            self.assertEqual(fixture.dual_samples(curve, side, rows), points)
+            reverse = dict(domain_quartiles_m=points[::-1])
+            self.assertEqual(fixture.dual_samples(reverse, side, rows[::-1]), points)
+
+    def test_each_intersection_must_be_on_requested_side(self):
+        for side in (1, -1):
+            curve, rows = samples(side)
+            for i in range(3):
+                bad = deepcopy(rows)
+                bad[i] = samples(-side)[1][i]
+                with self.assertRaisesRegex(ValueError, "wrong side"):
+                    fixture.dual_samples(curve, side, bad)
+
+    def test_missing_or_wrong_off_section_samples(self):
+        for side in (1, -1):
+            curve, rows = samples(side)
+            for i in (0, 2):
+                for bad in (curve["domain_quartiles_m"][1], samples(-side)[0]["domain_quartiles_m"][i],
+                            [0., .006, float("nan")]):
+                    wrong = deepcopy(curve)
+                    wrong["domain_quartiles_m"][i] = bad
+                    with self.assertRaises(ValueError):
+                        fixture.dual_samples(wrong, side, rows)
+            with self.assertRaises(ValueError):
+                fixture.dual_samples(dict(domain_quartiles_m=[]), side, rows)
+
+    def test_each_guide_sample_needs_a_cut_face(self):
+        for side in (1, -1):
+            points = samples(side)[0]["domain_quartiles_m"]
+            face = Mock()
+            face.GetClosestPointOn.side_effect = points
+            self.assertEqual(fixture.boundary_distances([face], points), [0., 0., 0.])
+            for i in range(3):
+                bad = deepcopy(points)
+                bad[i][0] += 1e-6
+                face.GetClosestPointOn.side_effect = bad
+                with self.assertRaisesRegex(ValueError, "absent"):
+                    fixture.boundary_distances([face], points)
+
+    def test_native_sources_must_match_one_to_one_in_order(self):
+        a, b = object(), object()
+        fixture.verify_ordered_sources([a, b], [a, b], operator.is_)
+        for actual in ([a], [a, a], [b, a], [a, object()]):
+            with self.assertRaises(ValueError):
+                fixture.verify_ordered_sources(actual, [a, b], operator.is_)
+        with self.assertRaises(ValueError):
+            fixture.verify_ordered_sources([a, b], [a, b], lambda *_: True)
+
+    def test_scope_must_bind_only_target_in_both_phases(self):
+        target, control = object(), object()
+        final = dict(target=(target, {}), control=(control, {}))
+        fixture.verify_target(target, [control, target], final, operator.is_)
+        for scoped, rollback in ((control, [target, control]), (target, [target, target]),
+                                 (target, [control, object()]), (target, [target]),
+                                 (target, [target, control, object()])):
+            with self.assertRaises(ValueError):
+                fixture.verify_target(scoped, rollback, final, operator.is_)
