@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import subprocess
 import tempfile
 from contextlib import contextmanager
 import unittest
@@ -1279,39 +1280,108 @@ class DaemonProtocolTests(unittest.TestCase):
 
         self.assertFalse(result["success"])
         self.assertEqual(result["error"]["code"], "StartupTimeout")
-        terminate.assert_called_once_with(process, owned_host_pid=9876)
+        terminate.assert_called_once_with(process)
+        self.assertIn("exit unconfirmed", result["error"]["cleanup_error"])
+        self.assertIn("9876", result["error"]["cleanup_error"])
 
     @mock.patch("swcli.daemon.main.subprocess.run")
-    def test_spawned_daemon_cleanup_kills_the_complete_process_tree(self, run):
+    def test_spawned_daemon_cleanup_waits_for_inner_exit(self, run):
         process = mock.Mock(pid=4321)
-        process.poll.return_value = None
-        run.return_value.returncode = 0
+        process.wait.return_value = 1
+        self.assertIsNone(_terminate_spawned_daemon(process))
+        process.wait.assert_called_once_with(timeout=daemon_main._STARTUP_EXIT_GRACE)
+        process.terminate.assert_not_called()
+        run.assert_not_called()
 
+    @mock.patch("swcli.daemon.main.subprocess.run")
+    def test_spawned_daemon_cleanup_uses_only_original_process_handle(self, run):
+        process = mock.Mock(pid=4321)
+        process.wait.side_effect = [subprocess.TimeoutExpired("daemon", 8), 1]
         error = _terminate_spawned_daemon(process)
-
-        self.assertIsNone(error)
-        self.assertEqual(
-            run.call_args.args[0],
-            ["taskkill", "/PID", "4321", "/T", "/F"],
-        )
-        process.wait.assert_called_once_with(timeout=5.0)
+        self.assertIn("Worker exit unconfirmed", error)
+        process.terminate.assert_called_once_with()
+        self.assertEqual(process.wait.call_count, 2)
+        run.assert_not_called()
 
     @mock.patch("swcli.daemon.main.subprocess.run")
-    def test_spawned_daemon_cleanup_kills_reported_owned_host_by_pid(self, run):
+    def test_spawned_daemon_exit_cannot_be_confirmed(self, run):
         process = mock.Mock(pid=4321)
-        process.poll.return_value = None
-        run.return_value.returncode = 0
+        process.wait.side_effect = subprocess.TimeoutExpired("daemon", 8)
+        self.assertIn("Daemon exit unconfirmed", _terminate_spawned_daemon(process))
+        process.terminate.assert_called_once_with()
+        self.assertEqual(process.wait.call_count, 2)
+        run.assert_not_called()
 
-        error = _terminate_spawned_daemon(process, owned_host_pid=9876)
+    @mock.patch("swcli.daemon.main.subprocess.run")
+    def test_timed_out_attachment_ignores_owned_pid_from_another_start(self, run):
+        process = mock.Mock(pid=1234)
+        process.wait.side_effect = [subprocess.TimeoutExpired("daemon", 8), 1]
 
-        self.assertIsNone(error)
-        self.assertEqual(
-            [call.args[0] for call in run.call_args_list],
-            [
-                ["taskkill", "/PID", "9876", "/T", "/F"],
-                ["taskkill", "/PID", "4321", "/T", "/F"],
-            ],
-        )
+        def launch(command, **kwargs):
+            self.assertIn("--attach-existing", command)
+            for pid, owned in ((1111, False), (2222, True)):
+                event = dict(action="daemon.startup", phase="host-acquired",
+                             host=dict(process_id=pid, owned_by_daemon=owned))
+                kwargs["stdout"].write((json.dumps(event) + "\n").encode())
+            return process
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.dict(os.environ, {"LOCALAPPDATA": directory}),
+            mock.patch.object(daemon_main.sys, "platform", "win32"),
+            mock.patch.object(daemon_main, "call_daemon", side_effect=ConnectionRefusedError("offline")),
+            mock.patch.object(daemon_main.subprocess, "Popen", side_effect=launch),
+            mock.patch.object(daemon_main.time, "monotonic", side_effect=[0.0, 16.0]),
+        ):
+            result = start_daemon(endpoint="127.0.0.1:19000", startup_timeout_seconds=1, attach_existing=True)
+        self.assertEqual(result["error"]["code"], "StartupTimeout")
+        self.assertIn("Worker exit unconfirmed", result["error"]["cleanup_error"])
+        self.assertNotIn("2222", result["error"]["cleanup_error"])
+        process.terminate.assert_called_once_with()
+        run.assert_not_called()
+
+    def test_concurrent_starts_isolate_logs_and_never_trust_a_pid(self):
+        # Nest the second launch between the first Popen and its first poll.
+        results = []
+        processes = [mock.Mock(pid=4321), mock.Mock(pid=7654)]
+        for process in processes:
+            process.poll.return_value = 1
+
+        def launch(command, **kwargs):
+            attached = "--attach-existing" in command
+            stream = kwargs["stdout"]
+            if not attached:
+                results.append(start_daemon(endpoint="127.0.0.1:19001", attach_existing=True))
+            for entry in (
+                dict(action="daemon.startup", phase="host-acquired",
+                     host=dict(process_id=9876, owned_by_daemon=True)),
+                dict(action="daemon.serve", ok=False,
+                     error=dict(code="startup-attach" if attached else "startup-owned", message="first failure")),
+                None, dict(action="daemon.serve", ok=False, error=1),
+                dict(action="daemon.startup", phase="host-acquired", host="malformed"),
+            ):
+                stream.write((json.dumps(entry) + "\n").encode("utf-8"))
+            return processes[int(attached)]
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.dict(os.environ, {"LOCALAPPDATA": directory}),
+            mock.patch.object(daemon_main.sys, "platform", "win32"),
+            mock.patch.object(daemon_main, "call_daemon", side_effect=ConnectionRefusedError("offline")),
+            mock.patch.object(daemon_main.subprocess, "Popen", side_effect=launch),
+            mock.patch.object(daemon_main.subprocess, "run") as run,
+        ):
+            owned = start_daemon(endpoint="127.0.0.1:19000")["error"]
+            attached = results[0]["error"]
+            self.assertNotEqual(attached["log"], owned["log"])
+            self.assertEqual(attached["code"], "startup-attach")
+            self.assertEqual(owned["code"], "startup-owned")
+            self.assertNotIn("cleanup_error", attached)
+            self.assertIn("exit unconfirmed", owned["cleanup_error"])
+            self.assertEqual(owned["message"], "first failure")
+            run.assert_not_called()
+            for process in processes:
+                process.terminate.assert_not_called()
 
     def test_worker_startup_reports_owned_host_before_readiness(self):
         manager = object.__new__(server.WorkerManager)
