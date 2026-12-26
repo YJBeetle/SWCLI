@@ -26,12 +26,15 @@ def inventory(rid, session="owner"):
 
 class ExperimentRecoveryTests(unittest.TestCase):
     def setUp(self):
-        mock_run = patch.object(server.subprocess, "run")
+        mock_run = patch.object(server, "_end_owned_process")
         self.kill = mock_run.start()
         self.addCleanup(mock_run.stop)
         self.manager = m = object.__new__(server.WorkerManager)
         self.proc = m._process = Mock()
         self.proc.is_alive.return_value = True
+        self.proc.terminate.side_effect = lambda: setattr(self.proc.is_alive, "return_value", False)
+        self.handle = Mock()
+        m._owned_process = (1234, self.handle)
         m.host = dict(process_id=1234, owned_by_daemon=True, shared_interactive=False)
         m.host_platform = "windows"
         m._lock = threading.Lock()
@@ -146,4 +149,5 @@ class ExperimentRecoveryTests(unittest.TestCase):
     def test_ordinary_owned_worker_timeout_policy_is_unchanged(self):
         self.assertEqual(self.manager.call(request("ordinary"))["error"]["code"], "WorkerTimeout")
         self.proc.terminate.assert_called_once()
-        self.kill.assert_called_once()
+        self.kill.assert_called_once_with((1234, self.handle), 1234)
+        self.handle.Close.assert_called_once_with()

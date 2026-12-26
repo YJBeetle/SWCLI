@@ -1899,7 +1899,7 @@ class DaemonProtocolTests(unittest.TestCase):
         self.assertIsNone(manager._process)
         self.assertEqual(manager.host, {})
 
-    @mock.patch("swcli.daemon.server.subprocess.run")
+    @mock.patch("swcli.daemon.server._end_owned_process")
     def test_worker_termination_does_not_kill_attached_user_instance(self, run):
         manager = object.__new__(server.WorkerManager)
         process = mock.Mock()
@@ -1927,7 +1927,8 @@ class DaemonProtocolTests(unittest.TestCase):
             "owned_by_daemon": False,
             "shared_interactive": True,
         }
-        def terminate_worker():
+        def terminate_worker(*, preserve_owned_host):
+            self.assertTrue(preserve_owned_host)
             manager.host = {}
 
         manager._terminate_worker = mock.Mock(side_effect=terminate_worker)

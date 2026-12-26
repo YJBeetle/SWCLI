@@ -8,7 +8,7 @@ import queue
 import re
 import socketserver
 import ssl
-import subprocess
+import subprocess as subprocess  # Kept for callers instrumenting subprocess launches.
 import threading
 import time
 from collections import OrderedDict
@@ -700,6 +700,79 @@ def _preserve_step_receipt(response, request, result, exc):
     return True
 
 
+def _process_created(handle: Any) -> int:
+    """Use the unrounded Windows FILETIME, not a datetime or a PID alone."""
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    times = c.WinDLL("kernel32", use_last_error=True).GetProcessTimes
+    times.argtypes = [w.HANDLE] + [c.POINTER(w.FILETIME)] * 4
+    times.restype = w.BOOL
+    records = [w.FILETIME() for _ in range(4)]
+    if not times(int(handle), *(c.byref(record) for record in records)):
+        raise c.WinError(c.get_last_error())
+    return (records[0].dwHighDateTime << 32) | records[0].dwLowDateTime
+
+
+def _owned_creation_time(app: Any, pid: int) -> Optional[int]:
+    """Confirm the COM server is still bound while sampling its process."""
+    try:
+        if not hasattr(app, "_oleobj_"):
+            return None
+        import win32api
+        import win32con
+
+        handle = win32api.OpenProcess(win32con.PROCESS_QUERY_INFORMATION, False, pid)
+        try:
+            created = _process_created(handle)
+            observed = _com_value(app, "GetProcessID")
+            if type(observed) is int and observed == pid:
+                return created
+        finally:
+            handle.Close()
+    except Exception:
+        # Missing native facilities or permissions disable forced cleanup only.
+        return None
+    return None
+
+
+def _retain_owned_process(pid: int, created: Optional[int]) -> Any:
+    if type(created) is not int or created <= 0 or type(pid) is not int or pid <= 0:
+        return None
+    try:
+        import win32api
+        import win32con
+
+        access = win32con.PROCESS_QUERY_INFORMATION | win32con.PROCESS_TERMINATE | win32con.SYNCHRONIZE
+        handle = win32api.OpenProcess(access, False, pid)
+        try:
+            if _process_created(handle) == created:
+                return pid, handle
+        except Exception:
+            handle.Close()
+            raise
+        handle.Close()
+    except Exception:
+        return None
+    return None
+
+
+def _end_owned_process(binding: Any, pid: int) -> None:
+    if binding is None or type(pid) is not int or binding[0] != pid:
+        raise RuntimeError("no verified process handle")
+    import win32api
+    import win32event
+
+    handle = binding[1]
+    status = win32event.WaitForSingleObject(handle, 0)
+    if status == win32event.WAIT_TIMEOUT:
+        # Terminate only this process, never a new occupant of the PID.
+        win32api.TerminateProcess(handle, 1)
+        status = win32event.WaitForSingleObject(handle, 5000)
+    if status != win32event.WAIT_OBJECT_0:
+        raise RuntimeError("owned process exit was not confirmed")
+
+
 def _host_documents_empty(app: Any) -> bool:
     """A hidden document can remain open without an active window."""
     if _com_value(app, "ActiveDoc") is not None:
@@ -738,6 +811,7 @@ def _worker_main(
             {
                 "ok": True,
                 "phase": "host-acquired",
+                "owned_created": _owned_creation_time(app, acquired_pid) if owned_by_daemon else None,
                 "host": {
                     "process_id": acquired_pid,
                     "owned_by_daemon": owned_by_daemon,
@@ -1032,6 +1106,7 @@ class WorkerManager:
         self._context = multiprocessing.get_context("spawn")
         self._lock = threading.Lock()
         self._process: Optional[Any] = None
+        self._owned_process = None
         self._request_queue: Optional[Any] = None
         self._response_queue: Optional[Any] = None
         self._lifecycle_queue: Optional[Any] = None
@@ -1081,6 +1156,7 @@ class WorkerManager:
 
     def _start_worker(self, *, target_pid=None) -> None:
         self._overdue_experiment = None
+        self._release_owned_process()
         self._request_queue = self._context.Queue()
         self._response_queue = self._context.Queue()
         self._lifecycle_queue = self._context.Queue()
@@ -1117,8 +1193,14 @@ class WorkerManager:
             self.host = dict(ready["host"])
             self.host["platform"] = self.host_platform
             if ready.get("phase") == "host-acquired":
+                if self.host.get("owned_by_daemon") is True and not self.attach_existing:
+                    self._owned_process = _retain_owned_process(self.host["process_id"], ready.get("owned_created"))
                 if self.startup_reporter is not None:
-                    self.startup_reporter(dict(self.host))
+                    try:
+                        self.startup_reporter(dict(self.host))
+                    except Exception:
+                        self._release_owned_process()
+                        raise
                 continue
             if ready.get("phase") == "ready":
                 return
@@ -1129,6 +1211,12 @@ class WorkerManager:
             )
 
     def _refresh_worker_state_locked(self) -> None:
+        if (self._recovery_required or {}).get("code") == "OwnedHostRecoveryRequired":
+            # A late disconnect cannot prove the retained CAD process exited.
+            if self._process is not None and not self._process.is_alive():
+                self._process.join(timeout=0.0)
+                self._process = None
+            return
         latest_disconnect: Optional[Dict[str, str]] = None
         lifecycle_queue = getattr(self, "_lifecycle_queue", None)
         if lifecycle_queue is not None:
@@ -1150,11 +1238,13 @@ class WorkerManager:
         if latest_disconnect is not None:
             self._recovery_required = latest_disconnect
             self.host = {}
+            self._release_owned_process()
 
         if self._process is not None and not self._process.is_alive():
             self._process.join(timeout=0.0)
             self._process = None
             self.host = {}
+            self._release_owned_process()
             if (self._recovery_required or {}).get("code") == "ExperimentRecoveryRequired":
                 self._overdue_experiment = None
                 self._recovery_required = {
@@ -1214,35 +1304,52 @@ class WorkerManager:
         self._overdue_experiment = (None, session)
         return True
 
+    def _release_owned_process(self) -> None:
+        binding = getattr(self, "_owned_process", None)
+        self._owned_process = None
+        if binding is not None:
+            try:
+                binding[1].Close()
+            except Exception as exc:
+                message = f"Could not verify process handle release ({type(exc).__name__})."
+                previous = getattr(self, "_recovery_required", None)
+                if previous:
+                    message = previous["message"] + " " + message
+                self._recovery_required = {"code": "OwnedHostRecoveryRequired", "message": message}
+
     def _terminate_worker(self, *, force_owned_host: bool = False, preserve_owned_host: bool = False) -> None:
         forced = force_owned_host
-        if self._process is not None and self._process.is_alive():
-            self._process.terminate()
-            self._process.join(timeout=5.0)
-            forced = True
-            if self._process.is_alive():
-                self._process.kill()
+        stage = "worker termination"
+        try:
+            if self._process is not None and self._process.is_alive():
+                self._process.terminate()
                 self._process.join(timeout=5.0)
-        if (
-            forced
-            and not preserve_owned_host
-            and getattr(self, "_overdue_experiment", None) is None
-            and self.host.get("owned_by_daemon")
-            and self.host.get("process_id")
-        ):
-            subprocess.run(
-                [
-                    "taskkill",
-                    "/PID",
-                    str(self.host["process_id"]),
-                    "/T",
-                    "/F",
-                ],
-                check=False,
-                capture_output=True,
-            )
-        self._process = None
-        self.host = {}
+                forced = True
+                if self._process.is_alive():
+                    self._process.kill()
+                    self._process.join(timeout=5.0)
+                    if self._process.is_alive():
+                        raise RuntimeError("worker still running")
+            self._process = None
+            owned = self.host.get("owned_by_daemon")
+            if forced and not preserve_owned_host and getattr(self, "_overdue_experiment", None) is None:
+                if owned is True and not self.host.get("shared_interactive"):
+                    stage = "owned SOLIDWORKS process exit"
+                    _end_owned_process(getattr(self, "_owned_process", None), self.host.get("process_id"))
+                elif force_owned_host and owned is not False:
+                    stage = "host ownership"
+                    raise RuntimeError("unknown ownership")
+        except Exception as exc:
+            self._recovery_required = {
+                "code": "OwnedHostRecoveryRequired",
+                "message": (f"Could not verify {stage} ({type(exc).__name__}). "
+                            "Inspect SOLIDWORKS and restart swclid before issuing more commands."),
+            }
+            return
+        finally:
+            self._release_owned_process()
+        if (getattr(self, "_recovery_required", None) or {}).get("code") != "OwnedHostRecoveryRequired":
+            self.host = {}
 
     def call(self, request: Dict[str, Any]) -> Dict[str, Any]:
         generation = getattr(self, "_generation", 0)
@@ -1303,9 +1410,9 @@ class WorkerManager:
                                                duration_ms=float(request["timeout_ms"]))
                     self._remember_response(request, response)
                     return response
-                shared_interactive = bool(self.host.get("shared_interactive"))
-                self._terminate_worker()
+                shared_interactive = bool(self.host.get("shared_interactive")) or self.host.get("owned_by_daemon") is False
                 if shared_interactive:
+                    self._terminate_worker(preserve_owned_host=True)
                     message = (
                         f"operation exceeded {request['timeout_ms']}ms while using an "
                         "attached interactive SOLIDWORKS instance; its state is unknown. "
@@ -1316,10 +1423,12 @@ class WorkerManager:
                         "message": message,
                     }
                 else:
-                    message = (
-                        f"operation exceeded {request['timeout_ms']}ms; worker and owned "
-                        "SOLIDWORKS host were terminated"
-                    )
+                    self._terminate_worker(force_owned_host=True)
+                    if (self._recovery_required or {}).get("code") == "OwnedHostRecoveryRequired":
+                        message = f"operation exceeded {request['timeout_ms']}ms; " + self._recovery_required["message"]
+                    else:
+                        message = (f"operation exceeded {request['timeout_ms']}ms; "
+                                   "worker and owned SOLIDWORKS host exit confirmed")
                 response = _error_response(
                     request["request_id"],
                     "WorkerTimeout",
@@ -1356,6 +1465,7 @@ class WorkerManager:
                 else:
                     self._process = None
                     self.host = {}
+                    self._release_owned_process()
             self._remember_response(request, response)
             return response
 
@@ -1543,6 +1653,7 @@ class WorkerManager:
                 else:
                     self._process = None
                     self.host = {}
+                    self._release_owned_process()
                 self._stopping = True
                 return _success_response(
                     request["request_id"],
