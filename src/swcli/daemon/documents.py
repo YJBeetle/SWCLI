@@ -353,35 +353,66 @@ class DocumentRegistry:
             )
         return active
 
+    def _same_document(self, old: Any, new: Any) -> bool:
+        """A path can be reused after closing. A live object can also be renamed."""
+        if old is new:
+            return True
+        try:
+            compare = self.app.IsSame
+        except AttributeError:
+            return False
+        try:
+            forward, reverse = compare(old, new), compare(new, old)
+        except Exception as exc:
+            if com_hresult(exc) not in DISCONNECTED_COM_HRESULTS:
+                raise
+            # Only a known disconnected proxy is safe to expire here.
+            return False
+        if (type(forward) is not int or type(reverse) is not int
+                or forward not in (0, 1) or reverse != forward):
+            raise DocumentPathConflict("cannot establish native document identity")
+        return forward == 1
+
+    def _refresh_names(self, known_keys: Optional[Dict[int, tuple[Any, ...]]] = None) -> None:
+        # Only needed on a name miss, at most once per ordinary inventory. Read
+        # each *registered* object, avoiding pairwise cross-document IsSame calls.
+        for old_key, doc_id in tuple(self._ids_by_key.items()):
+            entry = self._entries[doc_id]
+            try:
+                live_key = (known_keys or {}).get(id(entry.document)) or _document_key(entry.document)
+            except Exception as exc:
+                if com_hresult(exc) not in DISCONNECTED_COM_HRESULTS:
+                    raise
+                continue
+            if live_key != old_key:
+                self._rekey(entry, live_key)
+
     def register(self, document: Any) -> DocumentEntry:
-        return self._register(document, _document_key(document))
+        key = _document_key(document)
+        if key not in self._ids_by_key:
+            self._refresh_names({id(document): key})
+        return self._register(document, key)
 
     def _register(self, document: Any, key: tuple[Any, ...]) -> DocumentEntry:
         existing_id = self._ids_by_key.get(key)
         if existing_id is not None:
             entry = self._entries[existing_id]
-            if entry.document is document:
-                return entry
-            try:
-                compare = self.app.IsSame
-            except AttributeError:
-                same = False
-            else:
-                # COM wrappers can differ for the same native object. A path is
-                # not identity: external close/reopen can reuse it between calls.
-                try:
-                    same = int(compare(entry.document, document)) == 1
-                except Exception as exc:
-                    if com_hresult(exc) not in DISCONNECTED_COM_HRESULTS:
-                        raise
-                    # GetDocuments returned a fresh live native object, but the
-                    # formerly registered proxy is disconnected. Expire only
-                    # the old document; busy/unknown errors remain fail-closed.
-                    same = False
-            if same:
+            if self._same_document(entry.document, document):
                 entry.document = document
                 return entry
-            self.forget(existing_id)
+            # The original filename may already have been reopened after a UI
+            # Save As. Keep its still-live owner registered under the new key.
+            self._refresh_names()
+            if self._ids_by_key.get(key) == existing_id:
+                self.forget(existing_id)
+            elif key in self._ids_by_key:
+                raise DocumentPathConflict("document changed identity during registration")
+        # If the registry's prior proxy exposed a stale pathname, never
+        # grant a second ID to the live object protected by its lease.
+        self._purge_expired_leases()
+        for doc_id in self._lease_id_by_document:
+            if self._same_document(self._entries[doc_id].document, document):
+                raise DocumentPathConflict("leased document has inconsistent native names")
         entry = DocumentEntry(self._new_id(), document)
         entry.entities = EntityRegistry(
             self.app, entry.document_id, issued_ids=self._issued_entity_ids
@@ -407,9 +438,11 @@ class DocumentRegistry:
             raise DocumentNotFound(
                 f"document '{entry.document_id}' is no longer registered"
             )
-        key = _document_key(entry.document)
-        if key[0] == "path":
-            self.require_new_path(entry, key[1])
+        self._rekey(entry, _document_key(entry.document))
+
+    def _rekey(self, entry: DocumentEntry, key: tuple[Any, ...]) -> None:
+        if self._ids_by_key.get(key) not in (None, entry.document_id):
+            raise DocumentPathConflict("another open document already has this name")
         for old_key, document_id in tuple(self._ids_by_key.items()):
             if document_id == entry.document_id:
                 if old_key != key:
@@ -625,17 +658,28 @@ class DocumentRegistry:
 
     def _sync(self, snapshots=None) -> None:
         open_documents = list(_documents(_com_value(self.app, "GetDocuments")))
+        observed = []
         open_keys = set()
         for document in open_documents:
-            if snapshots is None:
-                key = _document_key(document)
-                self._register(document, key)
-            else:
-                description = _describe_document(document)
-                key = _description_key(description)
-                entry = self._register(document, key)
-                snapshots[entry.document_id] = description
+            description = _describe_document(document) if snapshots is not None else None
+            key = _description_key(description) if description is not None else _document_key(document)
+            if key in open_keys:
+                raise DocumentPathConflict("open documents have an ambiguous path or title")
             open_keys.add(key)
+            observed.append((document, key, description))
+        # A partial inventory must not invalidate an unrelated live lease.
+        if self._lease_id_by_document and self._ids_by_key.keys() - open_keys:
+            counter = getattr(self.app, "GetDocumentCount", None)
+            if counter is not None:
+                count = counter() if callable(counter) else counter
+                if type(count) is not int or count != len(open_documents):
+                    raise DocumentPathConflict("incomplete document inventory")
+        if open_keys - self._ids_by_key.keys():
+            self._refresh_names({id(doc): key for doc, key, _ in observed})
+        for document, key, description in observed:
+            entry = self._register(document, key)
+            if snapshots is not None:
+                snapshots[entry.document_id] = description
 
         closed_ids = {
             document_id
