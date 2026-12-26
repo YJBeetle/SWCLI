@@ -5,7 +5,7 @@ fatal. Tolerances are candidate limits, not a claim of Windows calibration.
 """
 import math
 
-from ..fillet_radius_contract import area, close, expected_edges, vector, volume
+from ..fillet_radius_contract import BOX_CORNERS, area, close, expected_edges, vector, volume
 from .native_trace import native_call
 from .windows import _com_value
 from .windows_edge_geometry import observe_edge_geometry
@@ -92,20 +92,44 @@ def _curve(row, ends, kind, radius, sign=1, sy=None):
         require(vector(relative, [along*v for v in direction]), "untrimmed line is displaced")
 
 
-def observe_fillet_geometry(app, document, radius, *, paired=False, second_corner=(-1, -1)):
+def observe_fillet_geometry(app, document, radius, *, paired=False, first_corner=(1, 1), second_corner=(-1, -1)):
     require(type(paired) is bool, "explicit fillet layout required")
-    require(type(second_corner) is tuple and len(second_corner) == 2
-            and all(type(sign) is int and sign in (-1, 1) for sign in second_corner)
-            and second_corner != (1, 1) and (paired or second_corner == (-1, -1)),
-            "invalid second fillet corner")
-    corners = {"round": (1, 1)}
-    if paired:
-        corners["round-"] = second_corner
-    expected = expected_edges(radius, paired=paired, second_corner=second_corner)
-    face_count = len(PLANES) + len(corners)
-    vertex_count = 2 * face_count - 4
+    try:
+        expected = expected_edges(radius, paired=paired, first_corner=first_corner, second_corner=second_corner)
+    except ValueError as exc:
+        raise _FeatureError("FilletEditGeometryMismatch", str(exc)) from exc
+    proof, _ = _observe(app, document, radius, paired, (first_corner, second_corner, expected))
+    return proof
+
+
+def observe_existing_pair(app, document, radius):
+    """Recover an unordered pair in the same traversal used to verify the boundary."""
+    return _observe(app, document, radius, True)
+
+
+def _observe(app, document, radius, paired, layout=None):
     before, edit, foreground = _state(app, document)
     faces, fb = observe_part_faces_with_handles(app, document)
+    if layout is None:
+        require(faces["ok"] is True and faces["face_count"] == len(faces["faces"]) == len(fb) == 8,
+                "complete paired face observation required")
+        axes = []
+        for row in faces["faces"]:
+            if row["surface_kind"] == "cylinder":
+                require(row["surface_geometry"]["available"] is True, "unsupported cylinder geometry")
+                axes.append(row["surface_geometry"]["cylinder"]["axis_point_mm"][:2])
+        found = [(x, y) for x, y in BOX_CORNERS
+                 if any(vector(point, [x*(20-radius), y*(15-radius)]) for point in axes)]
+        require(len(axes) == len(found) == 2, "expected two distinct rounded corners")
+        first_corner, second_corner = found
+        expected = expected_edges(radius, paired=True, first_corner=first_corner, second_corner=second_corner)
+    else:
+        first_corner, second_corner, expected = layout
+    corners = {"round": first_corner}
+    if paired:
+        corners["round-"] = second_corner
+    face_count = len(PLANES) + len(corners)
+    vertex_count = 2 * face_count - 4
     edges, eb = observe_part_edges_with_handles(app, document)
     require(faces["ok"] is True and edges["ok"] is True
             and faces["face_count"] == len(faces["faces"]) == len(fb) == face_count
@@ -192,6 +216,7 @@ def observe_fillet_geometry(app, document, radius, *, paired=False, second_corne
     after, final_edit, final_foreground = _state(app, document)
     require(before == after and _same(app, edit, final_edit) and _same(app, foreground, final_foreground),
             "geometry observation changed document state")
-    return dict(radius_mm=radius, volume_mm3=mass[3]*1e9, area_mm2=mass[4]*1e6,
+    proof = dict(radius_mm=radius, volume_mm3=mass[3]*1e9, area_mm2=mass[4]*1e6,
                 face_count=face_count, edge_count=len(seen), vertex_count=len(vertices), tangent_sample_count=samples,
                 complete=True, adjacency_verified=True, tangency_verified=True)
+    return proof, frozenset(corners.values())

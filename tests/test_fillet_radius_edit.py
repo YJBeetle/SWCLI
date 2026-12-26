@@ -131,7 +131,9 @@ class FilletRadiusTransactionTests(unittest.TestCase):
         stack.enter_context(patch.object(edit, "_geometry", side_effect=lambda face:
             dict(surface_kind="plane", surface_geometry=face.role)))
         stack.enter_context(patch.object(edit, "_plane_role", side_effect=lambda role: role))
-        self.geometry.side_effect = lambda a, d, r, *, paired, second_corner: dict(radius_mm=r, paired=paired, corner=second_corner)
+        self.existing = stack.enter_context(patch.object(edit, "observe_existing_pair", return_value=(
+            dict(radius_mm=2, paired=True), frozenset(((1, 1), (-1, -1))))))
+        self.geometry.side_effect = lambda a, d, r, **kw: dict(radius_mm=r, **kw)
 
     def test_reopened_pair_matches_by_identity_and_role_in_any_order(self):
         self.bind_pair()
@@ -141,6 +143,22 @@ class FilletRadiusTransactionTests(unittest.TestCase):
             self.assertTrue(self.result[stage]["geometry"]["paired"])
         self.assertEqual(self.data.setter_calls, 1)
         self.feature.ModifyDefinition.assert_called_once()
+
+    def test_pair_bound_to_different_cylinders_blocks_setter(self):
+        self.bind_pair()
+        self.existing.return_value = ({}, frozenset(((1, 1), (-1, 1))))
+        with self.assertRaisesRegex(edit._FeatureError, "reopened source edge differs"):
+            self.run_edit()
+        self.assertEqual(self.data.setter_calls, 0)
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_reversed_pair_binds_preflight_order_for_postflight(self):
+        self.bind_pair()
+        self.binding.edge_reference, self.binding.second_edge_reference = b"edge-", b"edge"
+        self.binding.support_references, self.binding.second_support_references = (b"x-", b"y-"), (b"x", b"y")
+        self.run_edit()
+        self.geometry.assert_called_once_with(self.app, self.document, 3, paired=True,
+                                              first_corner=(-1, -1), second_corner=(1, 1))
 
     def test_pair_missing_reopen_or_incomplete_references_never_access_definition(self):
         self.bind_pair()
@@ -179,6 +197,22 @@ class FilletRadiusTransactionTests(unittest.TestCase):
             self.run_edit()
         self.assertEqual(self.data.setter_calls, 0)
         self.feature.ModifyDefinition.assert_not_called()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_pair_swapping_reference_roles_after_commit_is_partial(self):
+        self.bind_pair()
+
+        def swap(*args):
+            for key in (b"edge", b"x", b"y"):
+                self.refs[key], self.refs[key+b"-"] = self.refs[key+b"-"], self.refs[key]
+            return True
+
+        self.feature.ModifyDefinition.side_effect = swap
+        with self.assertRaisesRegex(edit._FeatureError, "fillet edge order changed"):
+            self.run_edit()
+        self.assertTrue(self.result["mutation"]["committed"])
+        self.assertNotIn("after", self.result)
+        self.feature.ModifyDefinition.assert_called_once()
         self.data.ReleaseSelectionAccess.assert_called_once()
 
     def test_pair_losing_second_edge_after_commit_is_partial(self):

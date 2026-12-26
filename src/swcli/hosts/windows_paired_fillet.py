@@ -2,7 +2,7 @@
 
 import base64
 
-from ..fillet_radius_contract import ROLES, SECOND_ROLES, SOURCE_RADIUS_MM, close, reference_corner
+from ..fillet_radius_contract import ROLES, SECOND_ROLES, SOURCE_RADIUS_MM, close, reference_signs, vertical_corner
 from .native_trace import native_call
 from .windows import _com_value, _error
 from .windows_documents import _diagnose_features
@@ -11,11 +11,11 @@ from .windows_entity_observation import _geometry, _single_body
 from .windows_entity_references import capture_verified_reference
 from .windows_feature_depth import _running_command
 from .windows_feature_inspection import _state
-from .windows_fillet_geometry import _endpoints, _plane_role, adjacent_faces, observe_fillet_geometry
+from .windows_fillet_geometry import _plane_role, adjacent_faces, observe_fillet_geometry
 from .windows_fillet_radius_edit import (
     FilletEditBinding, _matches, access, definition, diagnose, supported_host,
 )
-from .windows_fillets import _chamfer_fixture, _check, _prepare_fillet, _volume
+from .windows_fillets import _CHAMFER_BOX_LINES, _chamfer_line, _check, _prepare_fillet, _volume
 from .windows_sketch_inspection import _list_features
 
 
@@ -47,6 +47,8 @@ def _stock(app, document, bindings):
            "complete box observation required")
     body = _single_body(document)
     ext = _com_value(document, "Extension")
+    _check({_chamfer_line(row) for row in rows["edges"]} == _CHAMFER_BOX_LINES, "expected complete box")
+    corners = []
     refs = {}
     supports = {}
     for binding, keys in zip(bindings, (ROLES[1:], SECOND_ROLES)):
@@ -55,14 +57,9 @@ def _stock(app, document, bindings):
         i = indices[0]
         _check(_matches(app, body, binding.body) and _matches(app, body, live[i].body)
                and live[i].reference == binding.reference, "changed stock edge or body")
-        if keys == ROLES[1:]:
-            _check(_chamfer_fixture(rows["edges"], i), "expected positive corner on complete box")
-            corner = (1, 1)
-        else:
-            corners = [(x, y) for x, y in ((-1, -1), (-1, 1), (1, -1))
-                       if _endpoints(rows["edges"][i], [(20*x, 15*y, z) for z in (0, 10)])]
-            _check(len(corners) == 1, "expected another vertical edge")
-            corner = corners[0]
+        corner = vertical_corner(rows["edges"][i])
+        _check(corner is not None and corner not in corners, "expected distinct vertical edges")
+        corners.append(corner)
         roles = {axis + ("+" if sign == 1 else "-"): key
                  for axis, sign, key in zip("xy", corner, keys[1:])}
         refs[keys[0]] = binding.reference
@@ -77,8 +74,9 @@ def _stock(app, document, bindings):
             if role not in supports:
                 supports[role] = (face, capture_verified_reference(app, ext, face))
             refs[key] = supports[role][1]
-    _check(reference_corner(refs) == corner, "ambiguous original references")
-    return refs
+    signs = tuple(a*b for a, b in zip(*corners))
+    _check(reference_signs(refs) == signs, "ambiguous original references")
+    return refs, tuple(corners)
 
 
 def _selected(app, selection, edges):
@@ -91,7 +89,7 @@ def _selected(app, selection, edges):
                "marked edge selection differs")
 
 
-def _readback(app, document, feature, refs, radius_mm, result):
+def _readback(app, document, feature, refs, corners, radius_mm, result):
     # Temporary proof only. Never publish an edit ticket from a creation reader.
     proof = FilletEditBinding(
         feature, document, "", "", "", refs["edge"], (refs["support_x"], refs["support_y"]),
@@ -99,7 +97,7 @@ def _readback(app, document, feature, refs, radius_mm, result):
         second_support_references=(refs["second_support_x"], refs["second_support_y"]))
     ledger = dict(mutation={}, cleanup_errors=result["cleanup_errors"])
     with access(feature, document, ledger, guard=lambda: _context(app, document)) as data:
-        observed = definition(app, document, data, radius_mm, proof)
+        observed, _ = definition(app, document, data, radius_mm, proof, corners)
     _check(ledger["rollback_restored"] is True, "selection access not restored")
     return dict(passed=True, **{key: observed[key] for key in (
         "edge_count", "radius_mm", "profile", "tangent_propagation")})
@@ -144,7 +142,7 @@ def create_paired_fillet(*, app, document, binding, second_binding, radius_mm, e
         _selected(app, selection, ())
         _check(not any(_com_value(f, "GetTypeName2") == "Fillet" for f in _list_features(app, document)),
                "part already contains a fillet")
-        refs = _stock(app, document, bindings)
+        refs, corners = _stock(app, document, bindings)
         result["before_volume_mm3"] = _volume(document)
         _check(close(result["before_volume_mm3"], 12000), "incorrect stock volume")
         data = _com_value(selection, "CreateSelectData")
@@ -168,7 +166,7 @@ def create_paired_fillet(*, app, document, binding, second_binding, radius_mm, e
         result["feature"] = dict(name=_com_value(feature, "Name"), type=_com_value(feature, "GetTypeName2"))
         _check(result["feature"]["type"] == "Fillet", "created feature is not a fillet")
         clear()
-        verification = _readback(app, document, feature, refs, radius_mm, result)
+        verification = _readback(app, document, feature, refs, corners, radius_mm, result)
         _selected(app, _com_value(document, "SelectionManager"), ())
         _check(_call("EditRebuild3", lambda: _com_value(document, "EditRebuild3")) is True, "rebuild failed")
         result["rebuilt"] = True
@@ -182,8 +180,8 @@ def create_paired_fillet(*, app, document, binding, second_binding, radius_mm, e
         fillets = [f for f in _list_features(app, document) if _com_value(f, "GetTypeName2") == "Fillet"]
         _check(len(fillets) == 1 and _matches(app, fillets[0], feature), "created fillet identity differs")
         refs["fillet"] = capture_verified_reference(app, _com_value(document, "Extension"), feature)
-        corner = reference_corner(refs)
-        geometry = observe_fillet_geometry(app, document, radius_mm, paired=True, second_corner=corner)
+        geometry = observe_fillet_geometry(app, document, radius_mm, paired=True,
+                                            first_corner=corners[0], second_corner=corners[1])
         _check(_context(app, document) == final, "part changed during verification")
         _selected(app, selection, ())
         result.update(bodies=1, verification=verification, after_volume_mm3=geometry["volume_mm3"],

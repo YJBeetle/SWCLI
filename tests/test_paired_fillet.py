@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from swcli.fillet_radius_contract import decode_references, volume
 from swcli.hosts import windows_paired_fillet as pair
 from swcli.hosts import windows_fillet_radius_edit as edit
+from swcli.hosts.windows_fillet_geometry import _endpoints
 from swcli.hosts.windows_fillets import _CHAMFER_BOX_LINES
 
 
@@ -112,14 +113,42 @@ class PairedFilletTests(unittest.TestCase):
         self.assertEqual(self.selected, [])
         self.assertEqual(self.guard.call_count, 2)
         self.release.assert_called_once()
-        self.geometry.assert_called_once_with(self.app, self.doc, 2, paired=True, second_corner=(-1, -1))
+        self.geometry.assert_called_once_with(self.app, self.doc, 2, paired=True, first_corner=(1, 1), second_corner=(-1, -1))
 
     def adjacent(self, x, y):
-        self.second, = [b for b in self.bindings if pair._endpoints(
+        self.second, = [b for b in self.bindings if _endpoints(
             b.edge.row, [(x, y, 0), (x, y, 10)])]
         self.second.edge.faces = [self.refs[b"x+" if x > 0 else b"x-"],
                                   self.refs[b"y+" if y > 0 else b"y-"]]
         self.definition.Edges = [self.first.edge, self.second.edge]
+
+    def test_reverse_order_retains_requested_references(self):
+        result, _ = self.invoke(binding=self.second, second_binding=self.first)
+        self.assertTrue(result["ok"], result)
+        refs = decode_references(result["references"])
+        self.assertEqual((refs["edge"], refs["second_edge"]), (self.second.reference, self.first.reference))
+        self.geometry.assert_called_once_with(self.app, self.doc, 2, paired=True,
+                                              first_corner=(-1, -1), second_corner=(1, 1))
+
+    def test_all_vertical_stock_pairs_bind_distinct_original_roles(self):
+        from itertools import permutations
+        options = {}
+        for x in (-1, 1):
+            for y in (-1, 1):
+                binding, = [b for b in self.bindings if _endpoints(
+                    b.edge.row, [(20*x, 15*y, z) for z in (0, 10)])]
+                binding.edge.faces = [self.refs[b"x+" if x > 0 else b"x-"],
+                                      self.refs[b"y+" if y > 0 else b"y-"]]
+                options[x, y] = binding
+        for first, second in permutations(options, 2):
+            with self.subTest(first=first, second=second):
+                refs, corners = pair._stock(self.app, self.doc, (options[first], options[second]))
+                self.assertEqual(corners, (first, second))
+                self.assertEqual(refs["edge"], options[first].reference)
+                self.assertEqual(refs["second_edge"], options[second].reference)
+                for i, axis in enumerate("xy"):
+                    self.assertEqual(refs["support_"+axis] == refs["second_support_"+axis],
+                                     first[i] == second[i])
 
     def test_adjacent_y(self):
         self.adjacent(-20, 15)
@@ -128,7 +157,7 @@ class PairedFilletTests(unittest.TestCase):
         refs = decode_references(result["references"])
         self.assertEqual(refs["second_support_y"], refs["support_y"])
         self.assertEqual(len(set(refs.values())), 6)
-        self.geometry.assert_called_once_with(self.app, self.doc, 2, paired=True, second_corner=(-1, 1))
+        self.geometry.assert_called_once_with(self.app, self.doc, 2, paired=True, first_corner=(1, 1), second_corner=(-1, 1))
 
     def test_adjacent_x(self):
         self.adjacent(20, -15)
@@ -147,7 +176,7 @@ class PairedFilletTests(unittest.TestCase):
         self.create.assert_not_called()
 
     def test_reject_wrong_stock_and_context_without_selecting(self):
-        for params in [dict(second_binding=self.first), dict(binding=self.second, second_binding=self.first),
+        for params in [dict(second_binding=self.first), dict(binding=self.bindings[1]), dict(second_binding=self.bindings[1]),
                        dict(radius_mm=3), dict(expected_update_stamp=9),
                        dict(second_binding=pair.EdgeBinding(self.second.edge, self.body, b"stale"))]:
             with self.subTest(params=list(params)):

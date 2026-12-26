@@ -9,7 +9,7 @@ SMALL_RADIUS_MIN_MM = 0.1
 SMALL_RADIUS_MAX_MM = 0.3
 GEOMETRY_TOLERANCE_MM = 1e-5
 DESCRIPTION = (
-    "Edit a single-edge circular fillet or a reopened pair of vertical edges starting at +X/+Y in one fillet to 0.1–0.3 mm inclusive, 1.5, 2.5 or 3 mm. "
+    "Edit a single-edge circular fillet or a reopened pair of distinct vertical edges in one fillet to 0.1–0.3 mm inclusive, 1.5, 2.5 or 3 mm. "
     "The radius change must exceed 0.00002 mm. "
     "After successful edit and explicit save, pass expected_radius_mm equal to the last verified target. "
     "Reopening requires references, reopen_sha256 and expected_radius_mm. Requires the current session/lease, exact native identities, a clean active "
@@ -70,23 +70,45 @@ def vector(value, expected, tolerance=1e-5):
         close(a, b, tolerance) for a, b in zip(value, expected))
 
 
-def expected_edges(radius, *, paired=False, second_corner=(-1, -1)):
+BOX_CORNERS = ((-1, -1), (1, -1), (1, 1), (-1, 1))
+
+
+def vertical_corner(row):
+    if row["curve_kind"] == "line":
+        data = row["parameter_data"]
+        points = sorted((data["start_point_mm"], data["end_point_mm"]), key=lambda p: p[2])
+        for x, y in BOX_CORNERS:
+            if all(vector(point, [20*x, 15*y, z]) for point, z in zip(points, (0, 10))):
+                return x, y
+    return None
+
+
+def expected_edges(radius, *, paired=False, first_corner=(1, 1), second_corner=(-1, -1)):
     """Analytic prism boundary, not a topology identity selector."""
-    points = [(-20, -15), (20, -15), (20, 15-radius), (20-radius, 15), (-20, 15)]
-    sides = ["y-", "x+", "round", "y+", "x-"]
+    for corner in (first_corner, second_corner):
+        if not (type(corner) is tuple and len(corner) == 2
+                and all(type(sign) is int and sign in (-1, 1) for sign in corner)):
+            raise ValueError("invalid fillet corner")
+    if first_corner == second_corner or (not paired and (first_corner != (1, 1) or second_corner != (-1, -1))):
+        raise ValueError("invalid fillet corner layout")
+    rounds = {first_corner: "round"}
     if paired:
-        if second_corner == (-1, -1):
-            points[0] = (-20+radius, -15)
-            points.append((-20, -15+radius))
-            sides.append("round-")
-        elif second_corner == (1, -1):
-            points[1:2] = [(20-radius, -15), (20, -15+radius)]
-            sides.insert(1, "round-")
-        elif second_corner == (-1, 1):
-            points[-1:] = [(-20+radius, 15), (-20, 15-radius)]
-            sides.insert(4, "round-")
-        else:
-            raise ValueError("invalid second fillet corner")
+        rounds[second_corner] = "round-"
+
+    # Walk the cap counterclockwise from y-. Each side starts at its own
+    # tangent point and, if rounded at the far end, is followed by an arc.
+    points, sides = [], []
+    corners = BOX_CORNERS
+    for i, side in enumerate(("y-", "x+", "y+", "x-")):
+        start, end = corners[i], corners[(i+1) % 4]
+        dx, dy = (radius, 0) if side.startswith("y") else (0, radius)
+        sx, sy = start
+        points.append((sx*(20-dx), sy*(15-dy)) if start in rounds else (sx*20, sy*15))
+        sides.append(side)
+        if end in rounds:
+            ex, ey = end
+            points.append((ex*(20-dx), ey*(15-dy)))
+            sides.append(rounds[end])
     rows = []
     for z, cap in ((0, "z-"), (10, "z+")):
         for i, side in enumerate(sides):
@@ -114,16 +136,16 @@ EDIT_REFERENCES["dependentRequired"] = {
     key: [k for k in SECOND_ROLES if k != key] for key in SECOND_ROLES}
 
 
-def second_corner(first, second):
-    """Infer a candidate layout only. The host checks both native supports and edges."""
+def support_signs(first, second):
+    """Relative signs only. The host verifies each absolute corner and support."""
     corner = tuple(1 if a == b else -1 for a, b in zip(first, second))
     if corner not in ((-1, -1), (-1, 1), (1, -1)):
         raise ValueError("invalid shared fillet supports")
     return corner
 
 
-def reference_corner(refs):
-    corner = second_corner([refs[k] for k in ROLES[2:]], [refs[k] for k in SECOND_ROLES[1:]])
+def reference_signs(refs):
+    corner = support_signs([refs[k] for k in ROLES[2:]], [refs[k] for k in SECOND_ROLES[1:]])
     if len(set(refs.values())) != len(refs) - corner.count(1):
         raise ValueError("unexpected duplicate fillet references")
     return corner
@@ -141,7 +163,7 @@ def decode_references(values):
             raise ValueError("noncanonical fillet reference")
         decoded[role] = raw
     if "second_edge" in decoded:
-        reference_corner(decoded)
+        reference_signs(decoded)
     return decoded
 
 

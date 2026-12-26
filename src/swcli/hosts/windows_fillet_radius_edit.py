@@ -8,7 +8,9 @@ from dataclasses import dataclass, field
 import sys
 from typing import Optional
 
-from ..fillet_radius_contract import MUTATION_KEYS, SOURCE_RADIUS_MM, close, distinct_radii, second_corner, supported_radius, vector
+from ..fillet_radius_contract import (
+    MUTATION_KEYS, SOURCE_RADIUS_MM, close, distinct_radii, support_signs, supported_radius, vector, vertical_corner,
+)
 from ..windows_tray import is_wine
 from .native_trace import native_call
 from .windows import _com_value
@@ -19,7 +21,7 @@ from .windows_feature_depth import _running_command
 from .windows_feature_inspection import _FeatureError, _same, _state
 from .windows_feature_selections import _null_dispatch
 from .windows_sketch_inspection import _list_features
-from .windows_fillet_geometry import adjacent_faces, observe_fillet_geometry, _plane_role
+from .windows_fillet_geometry import adjacent_faces, observe_existing_pair, observe_fillet_geometry, _plane_role
 
 
 @dataclass
@@ -117,25 +119,26 @@ def _matches(app, first, second):
 
 
 def _edge_groups(binding):
-    groups = [((1, 1), binding.edge_reference, binding.support_references)]
+    groups = [(binding.edge_reference, binding.support_references)]
     if binding.second_edge_reference is not None or binding.second_support_references:
         require(binding.reopened is True and type(binding.second_edge_reference) is bytes
                 and binding.second_edge_reference and len(binding.second_support_references) == 2,
                 "second edge requires a complete reopened binding", "FilletEditSourceMismatch")
         try:
-            corner = second_corner(binding.support_references, binding.second_support_references)
+            support_signs(binding.support_references, binding.second_support_references)
         except ValueError as exc:
             require(False, str(exc), "FilletEditSourceMismatch")
-        groups.append((corner, binding.second_edge_reference, binding.second_support_references))
+        groups.append((binding.second_edge_reference, binding.second_support_references))
     return groups
 
 
-def _verify_edges(app, document, edges, groups, reopened):
+def _verify_edges(app, document, edges, groups, reopened, corners):
     extension = _com_value(document, "Extension")
     body = _single_body(document)
     used_edges = set()
     supports = []
-    for corner, edge_reference, support_references in groups:
+    ordered = []
+    for edge_reference, support_references in groups:
         edge = resolve_verified_reference(extension, edge_reference)
         indices = [i for i, candidate in enumerate(edges) if _matches(app, edge, candidate)]
         require(len(indices) == 1 and indices[0] not in used_edges,
@@ -144,13 +147,13 @@ def _verify_edges(app, document, edges, groups, reopened):
         require(_matches(app, body, _com_value(edge, "GetBody")), "rolled-back body differs")
         faces = adjacent_faces(app, edge, body)
         require(len(support_references) == 2, "two support references required", "FilletEditSourceMismatch")
-        if reopened:
-            row = observe_edge_geometry(edge)
-            require(row["curve_kind"] == "line", "reopened source edge differs", "FilletEditSourceMismatch")
-            params = row["parameter_data"]
-            points = sorted((params["start_point_mm"], params["end_point_mm"]), key=lambda p: p[2])
-            require(all(vector(point, [corner[0] * 20, corner[1] * 15, z]) for point, z in zip(points, (0, 10))),
+        corner = vertical_corner(observe_edge_geometry(edge)) if reopened else (1, 1)
+        require(corner in corners and corner not in ordered,
+                "reopened source edge differs", "FilletEditSourceMismatch")
+        if ordered:
+            require(tuple(a*b for a, b in zip(ordered[0], corner)) == support_signs(groups[0][1], support_references),
                     "reopened source edge differs", "FilletEditSourceMismatch")
+        ordered.append(corner)
         matched = set()
         for axis, sign, reference in zip("xy", corner, support_references):
             resolved = resolve_verified_reference(extension, reference)
@@ -168,8 +171,15 @@ def _verify_edges(app, document, edges, groups, reopened):
                 require(plane["surface_kind"] == "plane" and _plane_role(plane["surface_geometry"]) == role,
                         "reopened support role differs", "FilletEditSourceMismatch")
 
+    # Before selection access only the two cylinders are known. After resolving
+    # the source references, lock their order for staging and postflight.
+    ordered = tuple(ordered)
+    require((frozenset(ordered) if isinstance(corners, frozenset) else ordered) == corners,
+            "fillet edge order changed", "FilletEditSourceMismatch")
+    return ordered
 
-def definition(app, document, data, radius, binding):
+
+def definition(app, document, data, radius, binding, corners):
     groups = _edge_groups(binding)
     # Documented getters only; missing/ill-typed members never default to False.
     for member, expected in (("Type", 0), ("ConicTypeForCrossSectionProfile", 0),
@@ -193,9 +203,9 @@ def definition(app, document, data, radius, binding):
     edges = call("Edges", lambda: _com_value(data, "Edges"))
     require(isinstance(edges, (tuple, list)) and len(edges) == len(groups) and all(e is not None for e in edges),
             "exact edge set required", "FilletEditDefinitionMismatch")
-    _verify_edges(app, document, edges, groups, binding.reopened)
+    ordered = _verify_edges(app, document, edges, groups, binding.reopened, corners)
     return dict(radius_mm=value*1000, type=0, profile="circular", edge_count=len(groups),
-                **{key: False for key in modes.values()})
+                **{key: False for key in modes.values()}), ordered
 
 
 def _warning_variant():
@@ -281,8 +291,11 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
         check_tree(app, document, binding)
         diagnose(app, document)
         groups = _edge_groups(binding)
-        geometry_options = dict(paired=True, second_corner=groups[1][0]) if len(groups) == 2 else {}
-        geometry = observe_fillet_geometry(app, document, source, **geometry_options)
+        if len(groups) == 2:
+            geometry, corners = observe_existing_pair(app, document, source)
+        else:
+            geometry = observe_fillet_geometry(app, document, source)
+            corners = ((1, 1),)
 
         def guard(expected):
             current, current_edit, current_foreground = _state(app, document)
@@ -298,7 +311,7 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
         live = dict(before, update_stamp=expected_update_stamp + 1)
         with access(feature, document, result, committing=True, guard=lambda: guard(before)) as data:
             guard(live)
-            original = definition(app, document, data, source, binding)
+            original, ordered = definition(app, document, data, source, binding, corners)
             result["before"] = dict(definition=original, geometry=geometry)
             get_radius, put_radius = call("DefaultRadius.QI", lambda: _radius_accessors(data))
             _verify_radius(call("DefaultRadius.before-set", get_radius), source, "typed preflight")
@@ -314,7 +327,7 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
             # Neither allowed observation establishes the committed radius.
             require(type(staged) is float and staged in (source / 1000, target_m),
                     "unknown radius immediately after setter", "FilletEditDefinitionMismatch")
-            definition(app, document, data, source if staged == source / 1000 else radius_mm, binding)
+            definition(app, document, data, source if staged == source / 1000 else radius_mm, binding, ordered)
             guard(live)
             result["mutation"]["commit_attempted"] = True
             returned = call("ModifyDefinition", lambda: feature.ModifyDefinition(data, document, _null_dispatch()))
@@ -332,10 +345,11 @@ def edit_fillet_radius(app, document, feature, *, binding, radius_mm, expected_u
         restored = dict(rebuilt, update_stamp=rebuilt["update_stamp"] + 2)
         with access(feature, document, result, guard=lambda: guard(rebuilt)) as data:
             guard(observing)
-            observed = definition(app, document, data, radius_mm, binding)
+            observed, _ = definition(app, document, data, radius_mm, binding, ordered)
             guard(observing)
         guard(restored)
         require(not result["cleanup_errors"], "postflight selection release failed", "FilletEditRestorationFailed")
+        geometry_options = dict(paired=True, first_corner=ordered[0], second_corner=ordered[1]) if len(ordered) == 2 else {}
         geometry = observe_fillet_geometry(app, document, radius_mm, **geometry_options)
         guard(restored)
         result["after"] = dict(definition=observed, geometry=geometry)

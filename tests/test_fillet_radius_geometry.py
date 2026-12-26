@@ -1,7 +1,7 @@
 """Analytic F17 geometry fakes exercise actual boundary/normal/identity checks."""
 from contextlib import ExitStack
 from copy import deepcopy
-from itertools import product
+from itertools import permutations, product
 import math
 from types import SimpleNamespace as NS
 import unittest
@@ -16,7 +16,8 @@ class FilletGeometryTests(unittest.TestCase):
     def setUp(self):
         self.make_geometry(2)
 
-    def make_geometry(self, radius, *, paired=False, second_corner=(-1, -1)):
+    def make_geometry(self, radius, *, paired=False, first_corner=(1, 1), second_corner=(-1, -1)):
+        self.first_corner = first_corner
         self.second_corner = second_corner
         self.paired = paired
         self.radius = radius
@@ -39,7 +40,7 @@ class FilletGeometryTests(unittest.TestCase):
             self.roles[role] = face
             self.face_rows.append(row)
             self.fb.append(NS(face=face, body=self.body))
-        for role, (sx, sy) in (("round", (1, 1)), ("round-", second_corner)):
+        for role, (sx, sy) in (("round", first_corner), ("round-", second_corner)):
             if role == "round-" and not paired:
                 continue
             surface = NS()
@@ -58,7 +59,8 @@ class FilletGeometryTests(unittest.TestCase):
             face.GetClosestPointOn = closest
         self.vertices = {}
         self.edge_rows, self.eb = [], []
-        for role, ends, adjacent, kind in expected_edges(radius, paired=paired, second_corner=second_corner):
+        for role, ends, adjacent, kind in expected_edges(
+                radius, paired=paired, first_corner=first_corner, second_corner=second_corner):
             for end in ends:
                 self.vertices.setdefault(tuple(end), NS(GetPoint=[v/1000 for v in end]))
             curve = dict(available=True)
@@ -67,7 +69,7 @@ class FilletGeometryTests(unittest.TestCase):
                 length = math.hypot(*delta)
                 curve["line"] = dict(root_point_mm=list(ends[0]), direction=[v/length for v in delta])
             else:
-                sx, sy = second_corner if "round-" in adjacent else (1, 1)
+                sx, sy = second_corner if "round-" in adjacent else first_corner
                 curve["circle"] = dict(center_mm=[sx*center[0], sy*center[1], ends[0][2]],
                                        radius_mm=radius, axis_direction=[0, 0, 1])
             row = dict(curve_kind=kind, parameter_data=dict(start_point_mm=list(ends[0]), end_point_mm=list(ends[1])),
@@ -88,7 +90,7 @@ class FilletGeometryTests(unittest.TestCase):
 
     def observe(self):
         return geometry.observe_fillet_geometry(self.app, self.document, self.radius, paired=self.paired,
-                                                second_corner=self.second_corner)
+                                                first_corner=self.first_corner, second_corner=self.second_corner)
 
     def test_paired_corners_at_source_and_target_radii(self):
         for radius, corner in product((2, 0.2, 0.17321, 3), ((-1, -1), (1, -1), (-1, 1))):
@@ -106,6 +108,47 @@ class FilletGeometryTests(unittest.TestCase):
                 self.assertAlmostEqual(observed["area_mm2"], 3800 - 2*loss - 10*(4-math.pi)*radius)
                 with self.assertRaises(_FeatureError):
                     geometry.observe_fillet_geometry(self.app, self.document, radius)
+
+    def test_all_ordered_pairs_have_exact_supports_and_reject_wrong_layouts(self):
+        corners = tuple(product((-1, 1), repeat=2))
+        for first, second in permutations(corners, 2):
+            with self.subTest(first=first, second=second):
+                self.make_geometry(2, paired=True, first_corner=first, second_corner=second)
+                self.assertEqual(self.observe()["tangent_sample_count"], 12)
+                self.fb.reverse()
+                self.face_rows.reverse()
+                proof, detected = geometry.observe_existing_pair(self.app, self.document, 2)
+                self.assertEqual(frozenset((first, second)), detected)
+                self.assertEqual(proof["edge_count"], 18)
+                supports = []
+                for role, (sx, sy) in (("round", first), ("round-", second)):
+                    # Independently check both seams and their support faces.
+                    seams = {}
+                    for binding in self.eb:
+                        adjacent = binding.edge.GetTwoAdjacentFaces2
+                        if not any(face is self.roles[role] for face in adjacent):
+                            continue
+                        for plane in ("x+", "x-", "y+", "y-"):
+                            if any(face is self.roles[plane] for face in adjacent):
+                                seams[plane] = tuple(binding.edge.GetStartVertex.GetPoint)
+                    self.assertEqual(seams, {
+                        "x+" if sx > 0 else "x-": (sx*.020, sy*.013, 0),
+                        "y+" if sy > 0 else "y-": (sx*.018, sy*.015, 0),
+                    })
+                    supports.append(set(seams))
+                self.assertEqual(len(supports[0] & supports[1]), int(first[0] == second[0] or first[1] == second[1]))
+                for wrong in set(corners) - {first, second}:
+                    with self.assertRaisesRegex(_FeatureError, "cylinder"):
+                        geometry.observe_fillet_geometry(self.app, self.document, 2, paired=True,
+                                                         first_corner=wrong, second_corner=second)
+
+    def test_invalid_first_corner_rejects_before_native_reads(self):
+        for first in ((-1, -1), (True, 1), (1, 0), (-1,), [-1, 1], None):
+            with self.subTest(first=first), self.assertRaisesRegex(_FeatureError, "corner"):
+                geometry.observe_fillet_geometry(self.app, self.document, 2, paired=True, first_corner=first)
+        with self.assertRaisesRegex(_FeatureError, "corner"):
+            geometry.observe_fillet_geometry(self.app, self.document, 2, first_corner=(-1, 1))
+        self.state.assert_not_called()
 
     def test_adjacent_rounds_share_exactly_one_support_and_trim_both_ends(self):
         for corner, support, ends in (((-1, 1), "y+", {(-18, 15, 0), (18, 15, 0)}),
