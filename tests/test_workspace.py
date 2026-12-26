@@ -278,17 +278,20 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.execute(query)["state"], "uploading")
 
     def test_cli_explicit_empty_session_stops_before_transfer(self):
-        from contextlib import redirect_stdout
+        from contextlib import redirect_stderr, redirect_stdout
         from io import StringIO
         from swcli.cli import main
 
-        out = StringIO()
-        with patch("swcli.file_transfer.call_daemon") as rpc, redirect_stdout(out):
-            code = main(["--session", "", "--client-workspace", str(self.path),
-                         "transfer", "download", "source", "dest", "--json"])
+        out, err = StringIO(), StringIO()
+        with patch("swcli.file_transfer.call_daemon") as rpc, redirect_stdout(out), redirect_stderr(err):
+            with self.assertRaises(SystemExit) as exit_status:
+                main(["--session", "", "--client-workspace", str(self.path),
+                      "transfer", "download", "source", "dest", "--json"])
         rpc.assert_not_called()
-        self.assertEqual(code, 1)
-        self.assertIn("session", json.loads(out.getvalue())["error"]["message"])
+        self.assertEqual(exit_status.exception.code, 2)
+        self.assertIn("session_id", err.getvalue())
+        self.assertEqual(out.getvalue(), "")
+        self.assertFalse((self.path / "dest").exists())
 
     def test_size_active_count_and_session_boundaries(self):
         with self.assertRaisesRegex(ValueError, "maximum"):
