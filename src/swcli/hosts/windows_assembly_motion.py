@@ -303,6 +303,9 @@ def _scan_checked(app, document, part, angles_deg, *, selection_guard, cylinders
                     censuses.append(_solid_faces(app, inputs["body"], inputs["body_faces"]))
                 else:
                     censuses.append(original)
+        if snapshot_pose:
+            require(not pose.mates.same(app, censuses[0][0].body, censuses[1][0].body),
+                    "selected components returned the same instance body")
         return pair, censuses, all_items if peer_component is not None else pair, originals
 
     pair, censuses, all_items, originals = instances()

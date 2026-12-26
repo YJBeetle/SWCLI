@@ -268,6 +268,13 @@ class MotionHostTests(TestCase):
                 self.assertIsNotNone(error)
                 self.assertEqual(sample.call_count, 2)
 
+    def test_snapshot_rejects_shared_instance_body_before_and_after_sampling(self):
+        for fault, calls in (("alias", 0), ("late_alias", 2)):
+            with self.subTest(fault=fault):
+                error, _, _, sample = self.solid_scan_at_limit(4, fault, snapshot=True, flags=[0, 0])
+                self.assertIn("same instance body", str(error))
+                self.assertEqual(sample.call_count, calls)
+
     def solid_scan_at_limit(self, count, fault=None, *, snapshot=False, flags=None):
         with TemporaryDirectory() as folder:
             assembly = SimpleNamespace(state={"update_stamp": 7})
@@ -361,6 +368,9 @@ class MotionHostTests(TestCase):
                     if kind == 1:
                         return None
                     info.value = (1 if fault == "flag_drift" and mapped.GetFaces.call_count else flag,)
+                    if mapped is bodies[3] and (fault == "alias" or
+                                                (fault == "late_alias" and mapped.GetFaces.call_count)):
+                        return (bodies[1],)
                     return (mapped,)
 
                 item.native.GetBodies3 = get_bodies
