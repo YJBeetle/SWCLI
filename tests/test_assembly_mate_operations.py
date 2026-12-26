@@ -229,6 +229,7 @@ class MateListTests(unittest.TestCase):
 
         feature.SetSuppression2 = mock.Mock(side_effect=write)
         self.patch(gate.changes, "_idle", return_value=None)
+        self.patch(gate.creation, "_running_command", return_value={"ui_active": False})
 
         def call(operation, values, **overrides):
             return execute_operation(self.app, operation, values, documents=self.documents,
@@ -293,6 +294,31 @@ class MateListTests(unittest.TestCase):
         self.assertEqual(rejected["mutation"], dict(attempted=True, may_have_changed=True, native_succeeded=False))
         self.assertNotIn("configurations", rejected)
         self.asm.EditRebuild3.assert_not_called()
+
+    def check_suppression_drift(self, change, error):
+        feature, call, params = self.suppression_fixture()
+        write = feature.SetSuppression2.side_effect
+
+        def changed(*args):
+            applied = write(*args)
+            change()
+            return applied
+
+        feature.SetSuppression2.side_effect = changed
+        result = call(SUPPRESS, params)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], error)
+        self.assertTrue(all(result["mutation"].values()))
+        self.asm.EditRebuild3.assert_not_called()
+        self.app.ActivateDoc3.assert_not_called()
+
+    def test_suppression_focus_lost_stops_before_rebuild(self):
+        self.check_suppression_drift(lambda: setattr(self.app, "ActiveDoc", self.part), "AssemblyNotActive")
+
+    def test_suppression_configuration_switch_stops_before_rebuild(self):
+        def switch():
+            self.asm.ConfigurationManager.ActiveConfiguration = self.asm.GetConfigurationByName("Peer")
+        self.check_suppression_drift(switch, "AssemblyMateStale")
 
     def test_suppression_readback_failure_keeps_native_success_receipt(self):
         feature, call, params = self.suppression_fixture()
