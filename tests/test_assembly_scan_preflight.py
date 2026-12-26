@@ -7,7 +7,7 @@ import test_assembly_mate_operations as fixtures
 from swcli import cli, mcp
 from swcli.daemon.operations import DocumentUpdateConflict, execute_operation
 from swcli.hosts.windows_assembly_target_observation import AssemblyTargetObservationError
-from swcli.operation_schemas import validate_operation_request
+from swcli.operation_schemas import OPERATION_CATALOG, validate_operation_request
 from swcli.result_schemas import OperationResultInvalid, validate_operation_result
 from swcli.scan_preflight import OP
 from swcli.sdk import Client
@@ -35,12 +35,12 @@ class ScanPreflightTests(unittest.TestCase):
         a.SelectionManager.GetSelectedObjectCount2 = lambda mark: 1
         a.IsOpenedReadOnly = False
         a.Extension.NeedsRebuild2 = 1
-        self.body.GetFaceCount = 745
+        self.body.GetFaceCount = 2049
         result = self.read()
         self.assertEqual((result["selection_count"], result["needs_rebuild"]), (1, 1))
         self.assertFalse(result["assembly"]["readonly"])
-        self.assertEqual(result["face_limit"], 128)
-        self.assertEqual([r["source_face_count"] for r in result["components"]], [745, 745])
+        self.assertEqual(result["face_limit"], 2048)
+        self.assertEqual([r["source_face_count"] for r in result["components"]], [2049, 2049])
         self.assertEqual([r["status"] for r in result["components"]], ["over_limit"] * 2)
         self.body.GetFaces.assert_not_called()
         self.t.app.ActivateDoc3.assert_not_called()
@@ -70,14 +70,14 @@ class ScanPreflightTests(unittest.TestCase):
         second.GetBodies3.assert_not_called()
 
     def test_same_source_distinct_instance_face_budgets(self):
-        self.body.GetFaceCount = 128
-        for body, count in zip(self.t.f.bodies, (128, 129)):
+        self.body.GetFaceCount = 2048
+        for body, count in zip(self.t.f.bodies, (2048, 2049)):
             body.GetFaceCount = count
             body.GetFaces = mock.Mock(side_effect=AssertionError("instance faces enumerated"))
         rows = self.read()["components"]
         self.assertEqual([r["status"] for r in rows], ["within_limit"] * 2)
         self.assertEqual([r["component_status"] for r in rows], ["within_limit", "over_limit"])
-        self.assertEqual([r["component_face_count"] for r in rows], [128, 129])
+        self.assertEqual([r["component_face_count"] for r in rows], [2048, 2049])
         for body in self.t.f.bodies:
             body.GetFaces.assert_not_called()
 
@@ -115,9 +115,11 @@ class ScanPreflightTests(unittest.TestCase):
             self.read()
 
     def test_body_scope_and_limit(self):
-        self.body.GetFaceCount = 128
-        self.assertEqual(self.read()["components"][0]["status"], "within_limit")
-        self.body.GetFaceCount = 129
+        for count in (64, 65, 128, 129, 435, 463, 745, 762, 1055, 2048):
+            with self.subTest(count=count):
+                self.body.GetFaceCount = count
+                self.assertEqual(self.read()["components"][0]["status"], "within_limit")
+        self.body.GetFaceCount = 2049
         self.assertEqual(self.read()["components"][0]["status"], "over_limit")
         self.t.part.GetBodies2.side_effect = lambda kind, _: (self.body, self.body) if not kind else ()
         for component in self.t.f.components:
@@ -157,14 +159,27 @@ class ScanPreflightTests(unittest.TestCase):
             del altered["components"][0][key]
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result(OP, altered)
-        for change in (dict(status="over_limit"), dict(source_face_count=129),
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result(OP, dict(result, face_limit=128))
+        for change in (dict(status="over_limit"), dict(source_face_count=2049),
                        dict(component_status="over_limit"), dict(component_solid_count=2),
-                       dict(component_face_count=129), dict(component_status="unsupported_bodies"),
+                       dict(component_face_count=2049), dict(component_status="unsupported_bodies"),
                        dict(name=result["components"][1]["name"]), dict(status="unloaded")):
             altered = deepcopy(result)
             altered["components"][0].update(change)
             with self.assertRaises(OperationResultInvalid):
                 validate_operation_result(OP, altered)
+
+    def test_input_limit_is_independent_of_interference_face_output(self):
+        scan = OPERATION_CATALOG["assembly.scan-solids"]
+        preflight = OPERATION_CATALOG[OP]
+        self.assertEqual(preflight.result["properties"]["face_limit"]["const"], 2048)
+        for spec in (preflight, scan):
+            self.assertIn("2048 faces", spec.parameters["description"])
+        sample = scan.result["properties"]["samples"]["items"]
+        detail = sample["properties"]["interference"]["properties"]
+        for side in ("fixed_faces", "moving_faces"):
+            self.assertEqual(detail[side]["maxItems"], 128)
 
     def test_explicit_read_context_and_clients(self):
         ctx = dict(document_id="d-ab12cd", expected_update_stamp=7)

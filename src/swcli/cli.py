@@ -15,6 +15,7 @@ from .circular_pattern import CIRCULAR_PATTERN_DESCRIPTION
 from .weldment_contract import PATH_LENGTH_MM, PROFILE_CONFIGURATION, WELDMENT_OPERATION
 from . import PROTOCOL_VERSION, __version__, assembly_pose, drawing_dimension, drawing_view, drawing_sheet_edits
 from .reply_contracts import CONTRACTS
+from .scan_preflight import MAX_FACES as SCAN_INPUT_FACE_LIMIT
 from .hosts import (
     RENDER_VIEWS,
     doctor_windows_host,
@@ -1552,7 +1553,9 @@ def build_parser() -> argparse.ArgumentParser:
     assembly_parser = subcommands.add_parser("assembly", help="insert saved parts into assemblies")
     assembly_commands = assembly_parser.add_subparsers(dest="assembly_command", required=True)
     scan_preflight = assembly_commands.add_parser(
-        "scan-preflight", help="report active assembly state and source and component face counts without scanning")
+        "scan-preflight", help="report active assembly state and source and component face counts without scanning",
+        description=f"Check the scan-solids input limit of {SCAN_INPUT_FACE_LIMIT} faces per source and per "
+                    "component instance. Counts alone do not establish scan eligibility.")
     add_document_selector(scan_preflight, require_id=True, require_stamp=True)
     scan_preflight.add_argument("--json", action="store_true", dest="as_json")
     component_parser = assembly_commands.add_parser(
@@ -1574,7 +1577,11 @@ def build_parser() -> argparse.ArgumentParser:
         ("scan-solids", "sample virtual overlap for two distinct read-only single-solid parts"),
     ):
         solids = command == "scan-solids"
-        scan = assembly_commands.add_parser(command, help=help_text)
+        scan = assembly_commands.add_parser(
+            command, help=help_text,
+            description=(f"Up to {SCAN_INPUT_FACE_LIMIT} input faces per source and per component instance. "
+                         "Use assembly scan-preflight to check counts.") if solids else None,
+        )
         add_document_selector(scan, require_id=True, require_stamp=True)
         scan.add_argument("--part-document", dest="part_document_id", required=True)
         scan.add_argument("--part-update-stamp", type=int, required=True)
@@ -1599,7 +1606,8 @@ def build_parser() -> argparse.ArgumentParser:
             scan.add_argument("--follower-schedule-deg", type=_scan_json,
                               help="one absolute follower rotation per input angle, without ratio, follower phase or refinement")
             scan.add_argument("--interference-faces", action="store_true", default=None,
-                              help="with --interference-details include temporary face areas and assembly/part points")
+                              help="with --interference-details include temporary face areas and assembly/part points "
+                                   "(up to 128 faces per side per sample, 4096 total)")
             scan.add_argument("--interference-details", action="store_true", default=None,
                               help="include native face counts and each intersection volume and centroid")
             scan.add_argument("--observe-distance", action="store_true", default=None,

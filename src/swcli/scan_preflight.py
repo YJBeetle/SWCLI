@@ -3,7 +3,7 @@ from .entity_contracts import _object
 
 OP = "assembly.scan-preflight"
 MAX_COMPONENTS = 64
-MAX_FACES = 128
+MAX_FACES = 2048
 _COUNT = {"type": "integer", "minimum": 0}
 _BOOL = {"type": "boolean"}
 _NAME = {"type": "string", "minLength": 1}

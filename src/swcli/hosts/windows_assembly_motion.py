@@ -15,8 +15,8 @@ from .native_trace import native_call
 from .windows import _com_value
 from .windows_entity_geometry import _numbers
 from .windows_simple_hole_dispatch import bind_closest_point
-from .windows_assembly_target_observation import require, require_clean_readonly
-from .windows_multibody_references import confirm_census, confirm_enumerated_solid_faces, observe_census
+from .windows_assembly_target_observation import PAIRWISE_FACE_LIMIT, require, require_clean_readonly
+from .windows_multibody_references import BodyCensus, confirm_census, confirm_enumerated_solid_faces, observe_census
 
 
 def _placed(census, mass, component):
@@ -218,7 +218,12 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
                 source = (part, moving_part)[index]
                 require(inputs["state"] == before[index + 1] and pose.mates.same(app, inputs["source"], source),
                         "component source changed during census")
-                censuses.append(confirm_enumerated_solid_faces(app, inputs["source_body"], inputs["source_faces"]))
+                body, faces = inputs["source_body"], inputs["source_faces"]
+                if len(faces) > PAIRWISE_FACE_LIMIT:
+                    # _component_inputs already verified both native chains.
+                    censuses.append([BodyCensus(body, faces, ())])
+                else:
+                    censuses.append(confirm_enumerated_solid_faces(app, body, faces))
         return pair, censuses, all_items if peer_component is not None else pair
 
     pair, censuses, all_items = instances()
@@ -310,6 +315,15 @@ def _scan(app, document, part, angles_deg, *, cylinders, stamp, part_stamp, tran
                     "component changed during motion scan")
         for index, (doc, census, mass) in enumerate(sources):
             after = observe_census(app, doc, faces_only=True) if cylinders else late_censuses[index]
-            confirm_census(app, census, after)
+            if not cylinders and len(census[0].faces) > PAIRWISE_FACE_LIMIT:
+                old, new = census[0], after[0]
+                same = pose.mates.same
+                require(len(old.faces) == len(new.faces) and same(app, old.body, new.body),
+                        "source body or face count changed")
+                for position, (prior, current) in enumerate(zip(old.faces, new.faces)):
+                    require(same(app, prior, current),
+                            f"source face identity changed at index {position}")
+            else:
+                confirm_census(app, census, after)
             volume._verify(volume._mass(after[0].body, False), mass)
         require(state() == before, "motion input drift")

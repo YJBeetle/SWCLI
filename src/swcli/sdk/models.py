@@ -8524,7 +8524,7 @@ class AssemblyScanPreflightResult(_AssemblyScanPreflightResultRequired, total=Fa
     assembly: AssemblyScanPreflightResultAssembly
     selection_count: int
     needs_rebuild: int
-    face_limit: Literal[128]
+    face_limit: Literal[2048]
     component_count: int
     components: List[AssemblyScanPreflightResultComponentsItem]
 

@@ -238,6 +238,25 @@ def _bounded_faces(body, scope, limit):
     return faces
 
 
+# Only scan-solids admits this many faces. Smaller censuses retain their
+# order-independent pairwise checks.
+PAIRWISE_FACE_LIMIT = 128
+
+
+def _confirm_face_chain(app, body, faces, scope):
+    if len(faces) <= PAIRWISE_FACE_LIMIT:
+        return
+    # A deterministic native successor chain that terminates exactly at
+    # GetFaceCount cannot revisit a face. Cross-check the independent SAFEARRAY
+    # in both directions. Never use Python wrapper identity as native proof.
+    current = value(body, 'GetFirstFace')
+    for index, face in enumerate(faces):
+        require(current is not None and _same(app, current, face) and _same(app, face, current),
+                f'{scope} face chain disagrees with enumeration at index {index}')
+        current = value(current, 'GetNextFace')
+    require(current is None, scope + ' face chain exceeds reported count')
+
+
 def _component_inputs(app, component, name, max_faces):
     require(value(component, 'Name2') == name, 'component name changed')
     require(value(component, 'IsVirtual') is False, 'virtual components unsupported')
@@ -255,6 +274,7 @@ def _component_inputs(app, component, name, max_faces):
     require(len(bodies) == 1 and not sequence(source.GetBodies2(1, False), 'source surface bodies', 1), 'one solid and no surface bodies required')
     faces = _bounded_faces(bodies[0], 'source', max_faces)
     require(all(_same(app, value(face, 'GetBody'), bodies[0]) for face in faces), 'source face/body membership differs')
+    _confirm_face_chain(app, bodies[0], faces, 'source')
     import pythoncom
     from win32com.client import VARIANT
     info = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
@@ -267,6 +287,7 @@ def _component_inputs(app, component, name, max_faces):
     body_faces = _bounded_faces(body, 'component', max_faces)
     require(len(faces) == len(body_faces), 'component face census incomplete')
     require(all(_same(app, value(face, 'GetBody'), body) for face in body_faces), 'component face/body membership differs')
+    _confirm_face_chain(app, body, body_faces, 'component')
     pose = transform(component)
     return dict(native=component, source=source, state=state, name=name, path=path, transform=pose, fixed=fixed, suppression=suppression,
                 source_body=bodies[0], source_faces=faces, body=body, body_faces=body_faces)

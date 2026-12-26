@@ -380,7 +380,9 @@ verify topology, mates or interference.
 For a virtual motion check, open the saved fixed and moving parts and then
 their assembly resolved, read-only and clean in one session. Keep the assembly
 active. `assembly scan-solids` uses two distinct one-solid source documents,
-each with up to 128 faces. Bind all three document IDs and current stamps,
+with at most 2048 input faces per source and per component instance. Check
+both counts against the running daemon's preflight `face_limit` before scanning.
+Bind all three document IDs and current stamps,
 and specify the exact fixed and moving instance names. The default accepts
 only two unmated components. If a third unmated component is another floating
 instance of the moving source and configuration, name it with
@@ -392,7 +394,8 @@ Use an assembly axis and pivot for rotation, or both local gear descriptions
 for a coupled scan. `--observe-distance` requests native point pairs. A positive
 witness records a sampled distance. An unknown distance must remain unknown.
 `--interference-details` adds intersection volumes and centroids.
-`--interference-faces` adds temporary face areas and sample points. No scan
+`--interference-faces` adds temporary face areas and sample points, limited to
+128 faces per side per sample and 4096 across the request. No scan
 proves clearance between samples or solves mates. For real mate changes use
 the lease-bound `assembly mates` operations and verify the resulting pose.
 

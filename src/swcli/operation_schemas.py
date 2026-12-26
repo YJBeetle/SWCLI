@@ -1636,7 +1636,8 @@ OPERATION_CATALOG[scan_preflight.OP] = _operation(
     scan_preflight.OP, document_id="required", expected_update_stamp="required",
     description="Observe active assembly selection count, rebuild and document flags, and up to 64 "
                 "top-level components. Check loaded source and component face counts against the scan-solids "
-                "limit without loading unresolved parts, clearing selection, solving or scanning. "
+                f"input limit of {scan_preflight.MAX_FACES} faces each without loading unresolved parts, "
+                "clearing selection, solving or scanning. "
                 "Source counts do not establish scan eligibility.",
 )
 OPERATION_CATALOG[motion_contract.OP] = _operation(
@@ -1652,8 +1653,9 @@ OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
     motion_contract.SOLIDS, {**motion_contract.PARAMETERS, **motion_contract.SOLID_OPTIONS},
     required=motion_contract.SOLID_REQUIRED, parameter_conditions=motion_contract.SOLID_MODES,
     document_id="required", expected_update_stamp="required",
-    description="Sample overlap volumes of temporary copies of two unmated named solids (1 solid, up to 128 faces "
-                "per part). Open both distinct sources and assembly clean, resolved and read-only. part_document_id "
+    description="Sample overlap volumes of temporary copies of two unmated named solids "
+                f"(one solid, up to {scan_preflight.MAX_FACES} faces per source and per component instance). "
+                "Open both distinct sources and assembly clean, resolved and read-only. part_document_id "
                 "binds fixed. For three components, name the unmeasured second floating instance of the moving "
                 "source in peer_component. Only the selected pair is scanned. "
                 "Rotate moving copy about assembly axis and pivot in mm, optionally couple fixed by "
@@ -1670,7 +1672,8 @@ OPERATION_CATALOG[motion_contract.SOLIDS] = _operation(
                 "in assembly mm per sample. Unknown and overlapping poses have no distance. interference_details "
                 "includes native face counts and each intersection volume (mm3) and assembly centroid (mm) per sample. "
                 "Add interference_faces for temporary face areas (mm2) and a point in assembly and part mm "
-                "per returned face. These are not source IDs or contact points.",
+                "per returned face (up to 128 per side per sample, "
+                f"{motion_contract.MAX_FACE_OBSERVATIONS} total). These are not source IDs or contact points.",
 )
 from . import volume_diff
 OPERATION_CATALOG[volume_diff.OP] = _operation(
