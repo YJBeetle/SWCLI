@@ -285,11 +285,13 @@ class MixedBatchReceiptTests(unittest.TestCase):
             "unmerged": lambda r: r["geometry_verification"].update(actual_merge=False),
             "not blind": lambda r: r["geometry_verification"].update(end_condition=1),
             "depth": lambda r: r["geometry_verification"].update(actual_depth_mm=9),
-            "truncated": lambda r: r["diagnostics"].update(truncated=True),
         }.items():
             with self.subTest(change=label):
                 self.assert_blocked(mixed_plan(), 2, lambda raw: change(raw["result"]))
                 self.assert_unknown(mixed_plan()[:2], 2, lambda raw: change(raw["result"]))
+        for plan in (mixed_plan(), mixed_plan()[:2]):
+            with self.subTest(truncated_at_step=2, steps=len(plan)):
+                self.assert_unknown(plan, 2, lambda raw: raw["result"]["diagnostics"].update(truncated=True))
         for change in (lambda r: r.update(rebuilt=False), lambda r: r["diagnostics"].update(healthy=False),
                        lambda r: r["geometry_verification"].update(passed=False)):
             with self.subTest(change=change):

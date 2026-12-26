@@ -105,10 +105,11 @@ def extrude_sketch_windows_with_handle(
         )
         result["rebuilt"] = bool(_com_value(document, "EditRebuild3"))
         result["diagnostics"] = _diagnose_features(document, 500)
-        if not result["rebuilt"] or not result["diagnostics"]["healthy"]:
+        if (not result["rebuilt"] or not result["diagnostics"]["healthy"]
+                or result["diagnostics"]["truncated"] is not False):
             result["error"] = {
                 "type": "ModelInvalid",
-                "message": "created extrusion did not pass rebuild diagnostics",
+                "message": "created extrusion rebuild diagnostics are incomplete or unhealthy",
             }
             return result, feature
 

@@ -365,6 +365,22 @@ class CutExtrusionTests(unittest.TestCase):
         self.assertEqual(result["error"]["message"], "manager unavailable")
         self.document.SetPickMode.assert_not_called()
 
+    def test_truncated_blind_cut_retains_created_feature_and_diagnostics(self):
+        self.diagnose.return_value.update(scanned_feature_count=500, truncated=True)
+        result, handle = self.with_handle()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["type"], "ModelInvalid")
+        self.assertIs(handle, self.created)
+        self.assertEqual(result["feature"]["name"], self.created.Name)
+        self.assertTrue(result["diagnostics"]["truncated"])
+        self.manager.FeatureCut4.assert_called_once()
+        self.document.SetPickMode.assert_not_called()
+        result["sketch_id"] = "s-ab12cd"
+        result["feature"]["feature_id"] = "f-ab12cd"
+        result["document"] = dict(title="Part1", path="", type=1, modified=True, update_stamp=1)
+        validate_operation_result(result["action"], result)
+        self.bodies.assert_not_called()
+
     def test_created_cut_with_later_verification_error_is_not_cancelled(self):
         self.document.EditRebuild3.return_value = False
         self.assertEqual(self.cut()["error"]["type"], "ModelInvalid")
@@ -433,6 +449,10 @@ class CutExtrusionTests(unittest.TestCase):
             "update_stamp": 0,
         }
         validate_operation_result("feature.cut-extrude", result)
+        truncated = copy.deepcopy(result)
+        truncated["diagnostics"].update(scanned_feature_count=500, truncated=True)
+        with self.assertRaises(OperationResultInvalid):
+            validate_operation_result("feature.cut-extrude", truncated)
         missing_handle = copy.deepcopy(result)
         del missing_handle["feature"]["feature_id"]
         with self.assertRaises(OperationResultInvalid):

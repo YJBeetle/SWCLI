@@ -3263,7 +3263,7 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
         schema["then"]["properties"] = {
             "feature": {"required": ["feature_id"]},
             "rebuilt": {"const": True},
-            "diagnostics": {"properties": {"healthy": {"const": True}}},
+            "diagnostics": {"properties": {"healthy": {"const": True}, "truncated": {"const": False}}},
             "geometry_verification": {"properties": {"passed": {"const": True}}},
         }
         if name == "feature.cut-extrude":
@@ -3284,7 +3284,6 @@ def operation_result_schema(name: str) -> Dict[str, Any]:
                         "through_all_settings": {"const": dict(
                             thin=False, feature_scope=False, from_type=0,
                             forward_draft=False, needs_rebuild=0)},
-                        "diagnostics": {"properties": {"truncated": {"const": False}}},
                         "bodies": {"properties": {"applicable": {"const": True}, "count": {"const": 1}}},
                         "measurement_before": {"properties": {"solid_body_count": {"const": 1}}},
                         "measurement_after": {"properties": {"solid_body_count": {"const": 1}}},
