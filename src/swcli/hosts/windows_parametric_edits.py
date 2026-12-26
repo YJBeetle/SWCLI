@@ -324,7 +324,39 @@ def _check_guide_samples(curve, axis, value, baseline, *, quartic=False):
         return
 
 
-def _verify_direct_links(before, after, changes, derived=None):
+def _verify_linear_endpoint(old, new, axis, prior, target, doc):
+    """Check a zero-offset linear axis over the full equation interval [0, 1]."""
+    start, end = (p[axis] for p in new["endpoints_m"])
+    previous = old["endpoints_m"][1][axis]
+    require(abs(start) <= 1e-9 and abs(end - previous) > 1e-12, "unexpected endpoint movement")
+    if prior:
+        expected = previous * target / prior
+    else:
+        require(all(abs(p[axis]) <= 1e-9 for p in old["endpoints_m"]), "nonzero baseline endpoint")
+        # A zero slope carries no unit information. Recover metres per
+        # equation unit from an independent linear axis before the edit.
+        for i, expr in enumerate(old["xyz"]):
+            if i == axis or not re.fullmatch(r"-?[0-9]+(?:[.][0-9]+)?\*t", expr):
+                continue
+            slope = float(expr[:-2])
+            a, b = (p[i] for p in old["endpoints_m"])
+            if slope and abs(a) <= 1e-9 and abs(b) > 1e-9:
+                scale = b / slope
+                require(math.isfinite(scale) and scale > 0, "invalid curve reference axis")
+                expected = target * scale
+                break
+        else:
+            # Nonlinear companion axes need no expression parsing.
+            require(doc is not None, "missing curve length unit")
+            units = read(_dispatch(doc.GetUserUnit(0)), "GetConversionFactor")
+            require(type(units) in (int, float) and math.isfinite(units) and units > 0,
+                    "invalid curve length unit")
+            expected = target / units
+        require((end > 0 and target > 0) or (end < 0 and target < 0), "wrong endpoint direction")
+    require(math.isfinite(expected) and math.isclose(end, expected, abs_tol=1e-9), "linear endpoint differs")
+
+
+def _verify_direct_links(before, after, changes, derived=None, *, doc=None):
     """Check direct linear motion and fixed-end quadratic guide motion."""
     values = {c["name"]: (_checked(before["equations"], c)["value"], c["value"]) for c in changes
               if "expected_coefficient" not in c}
@@ -375,12 +407,7 @@ def _verify_direct_links(before, after, changes, derived=None):
                 for axis, expr in enumerate(curve["xyz"]):
                     if expr != linear:
                         continue
-                    old = curve["endpoints_m"][1][axis]
-                    new = matches[0]["endpoints_m"][1][axis]
-                    require(abs(new - old) > 1e-12, "dependent endpoint did not move")
-                    if prior:
-                        require(math.isclose(new, old * target / prior, abs_tol=1e-9),
-                                "dependent endpoint differs")
+                    _verify_linear_endpoint(curve, updated, axis, prior, target, doc)
 
 
 def _free_endpoints(sketch, curve):
@@ -605,7 +632,7 @@ def _verify_ring_variable(app, doc, before, after, plan, connections, baseline):
     require(state(doc)[2] is True, "expected modified ring")
 
 
-def _verify_curve(before, after, data):
+def _verify_curve(before, after, data, *, doc=None):
     old, new = _curve(before, data), _curve(after, data, edited=True)
     require(new["xyz"] == data["xyz"] and new["length_m"] > 0, "curve readback mismatch")
     if "parameter_range" in data:
@@ -630,12 +657,7 @@ def _verify_curve(before, after, data):
         return
     for i, (a, b) in enumerate(zip(old["xyz"], new["xyz"])):
         if a != b:
-            start, end = (p[i] for p in new["endpoints_m"])
-            prior = old["endpoints_m"][1][i]
-            require(abs(start) <= 1e-9 and abs(end - prior) > 1e-12, "unexpected endpoint movement")
-            if float(a[:-2]):
-                require(math.isclose(end, prior * float(b[:-2]) / float(a[:-2]), abs_tol=1e-9),
-                        "edited endpoint differs")
+            _verify_linear_endpoint(old, new, i, float(a[:-2]), float(b[:-2]), doc)
         else:
             require(all(math.isclose(x[i], y[i], abs_tol=1e-9) for x, y in
                         zip(old["endpoints_m"], new["endpoints_m"])), "other coordinates changed")
@@ -815,7 +837,7 @@ def edit(context, data, *, before_first_write=None):
                     _verify(frame["equations"], change)
                 _enabled(read(doc, "GetEquationMgr"))
                 changed = _verify_derived(frame["equations"], derived)
-                _verify_direct_links(before, frame, data["changes"], changed)
+                _verify_direct_links(before, frame, data["changes"], changed, doc=doc)
                 if variable_plan:
                     _verify_ring_variable(context.app, doc, before, frame, variable_plan, connections, baseline)
                 else:
@@ -830,7 +852,7 @@ def edit(context, data, *, before_first_write=None):
                 guard(frame["update_stamp"])
                 require(state(doc)[2] is True, "expected modified part after equation edit")
             elif op == contract.CURVE:
-                _verify_curve(before, frame, data)
+                _verify_curve(before, frame, data, doc=doc)
                 if ring_variable:
                     require(_ring_proof(context.app, doc, frame, data, ring_variable, edited=True) == connections,
                             "ring guide binding changed")
@@ -866,12 +888,12 @@ def edit(context, data, *, before_first_write=None):
         if rollback:
             guard(restored["update_stamp"])
             if temporary_edit and op == contract.CURVE and not targets[0]["rolled_back"]:
-                _verify_curve(original, restored, data)
+                _verify_curve(original, restored, data, doc=doc)
             if temporary_edit and op == contract.VARIABLES:
                 for change in data["changes"]:
                     _verify(restored["equations"], change)
                 _verify_derived(restored["equations"], derived)
-                _verify_direct_links(original, restored, data["changes"], changed)
+                _verify_direct_links(original, restored, data["changes"], changed, doc=doc)
         result["ok"] = True
     except Exception as exc:
         result["error"] = {"type": type(exc).__name__, "message": str(exc)}

@@ -423,6 +423,44 @@ class ParametricEdits(unittest.TestCase):
             self.assertEqual(fm.EditRollback.call_count, 2)
             doc.ForceRebuild3.assert_called_once_with(False)
 
+    def test_zero_slope_endpoint_direction_and_scale_for_both_edit_paths(self):
+        def frame(expr, end, start=0.):
+            curve = dict(xyz=[expr, y, "0*t"], segment_id=[1, 2], parameter_range=[0., 1.],
+                         rotation_and_offsets=[0., 0., 0.], locked=[False, False], angle_range=False,
+                         endpoints_m=[[start, 0., 0.], [end, height, 0.]], length_m=abs(height))
+            row = dict(global_variable=True, expression='"宽"=0', value=0., configuration_option=2)
+            return dict(features=[dict(name="草图", equation_curves=[curve])], equations=[row])
+
+        for y, height, scale in (("20*t", .020, .001), ("-20*t", -.200, .01), ("t^2", .0254, .0254)):
+            for target in (5, -5):
+                with self.subTest(y=y, target=target):
+                    doc = SimpleNamespace(GetUserUnit=Mock(return_value=SimpleNamespace(
+                        _oleobj_=object(), GetConversionFactor=1 / scale)))
+                    plan = dict(PLAN, expected_xyz=["0*t", y, "0*t"], xyz=[f"{target}*t", y, "0*t"])
+                    change = dict(CHANGE, expected='"宽"=0', value=target)
+                    validate_operation_request(CURVE, plan, **CTX)
+                    validate_operation_request(VARIABLES, dict(VARS, changes=[change]), **CTX)
+                    for factor, start in ((1, 0.), (-1, 0.), (-1.4, 0.), (1.4, 0.), (1, .001)):
+                        end = factor * target * scale
+                        for verify, old, new, request in (
+                            (edits._verify_curve, "0*t", f"{target}*t", plan),
+                            (edits._verify_direct_links, '"宽"*t', '"宽"*t', [change]),
+                        ):
+                            args = frame(old, 0.), frame(new, end, start), request
+                            if factor == 1 and not start:
+                                verify(*args, doc=doc)
+                            else:
+                                with self.assertRaisesRegex(ValueError, "endpoint"):
+                                    verify(*args, doc=doc)
+                    if y == "t^2":
+                        doc.GetUserUnit.assert_called_with(0)
+                        doc.GetUserUnit.return_value.GetConversionFactor = float("nan")
+                        with self.assertRaisesRegex(ValueError, "length unit"):
+                            edits._verify_curve(frame("0*t", 0.), frame(f"{target}*t", target * scale),
+                                                plan, doc=doc)
+                    else:
+                        doc.GetUserUnit.assert_not_called()
+
     def test_linked_curve_staleness(self):
         def frame(x):
             curve = dict(xyz=['"宽"*t', 't^2', '3*t'], parameter_range=[0., 1.], angle_range=False,
