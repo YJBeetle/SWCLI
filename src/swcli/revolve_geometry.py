@@ -1,6 +1,7 @@
 """Bounded revolve intent and independent cylinder/sector geometry oracles."""
 
 import math
+from typing import Optional, Sequence
 
 TOLERANCE_MM = 1e-6
 PARTIAL_REVOLVE_ANGLES = (45, 90, 180, 270)
@@ -66,7 +67,7 @@ def _matches_frame(transform, frame):
     )
 
 
-def calibrated_revolve_plane(transform):
+def calibrated_revolve_plane(transform: Sequence[float]) -> Optional[str]:
     return next((plane for plane, frame in STANDARD_REVOLVE_FRAMES.items()
                  if _matches_frame(transform, frame)), None)
 

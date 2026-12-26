@@ -3,7 +3,10 @@
 import hashlib
 import json
 import math
-from typing import Any
+from typing import Any, Sequence, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .sketch_material_profiles import MaterialProfile
 
 from .polygon_geometry import TOLERANCE_MM
 
@@ -44,7 +47,8 @@ def _digest(value):
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
-def profile_index(rows, transform, scope):
+def profile_index(rows: Sequence[dict[str, Any]], transform: Sequence[float],
+                  scope: Sequence[object]) -> dict[str, "MaterialProfile"]:
     """Build from a single enumeration. Never infer a contour ID from its location."""
     from .sketch_material_profiles import material_profiles
 

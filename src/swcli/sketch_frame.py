@@ -1,5 +1,6 @@
 """Rigid SOLIDWORKS sketch frames shared by portable validation and host checks."""
 import math
+from typing import Sequence
 
 
 def _require(condition, message):
@@ -7,7 +8,7 @@ def _require(condition, message):
         raise ValueError(message)
 
 
-def axes_for(frame):
+def axes_for(frame: Sequence[float]) -> tuple[tuple[float, ...], ...]:
     """Columns of the rigid model-to-sketch transform, translations in mm."""
     _require(len(frame) == 16 and all(type(x) in (int, float) and math.isfinite(x) for x in frame)
              and abs(frame[12]-1.) < 1e-10, "invalid or scaled sketch frame")
