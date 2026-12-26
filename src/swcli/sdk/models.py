@@ -5699,6 +5699,49 @@ class FeatureLinearPatternResult(_FeatureLinearPatternResultRequired, total=Fals
     references: FeatureLinearPatternSetPitchResultBeforeReferences
 
 
+class FeatureFullCirclePatternParameters(TypedDict):
+    feature_id: str
+    entity_id: str
+    total_instances: int
+
+
+class FeatureFullCirclePatternResultVerification(TypedDict):
+    passed: Literal[True]
+    axis_matches: Literal[True]
+    seed_matches: Literal[True]
+    equal_spacing: Literal[True]
+    total_instances: int
+    axis_xy_mm: List[float]
+    seed_xy_mm: List[float]
+    outer_radius_mm: float
+    hole_radius_mm: float
+    depth_mm: float
+    hole_centers_xy_mm: List[List[float]]
+
+
+class _FeatureFullCirclePatternResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.full-circle-pattern']
+    entity_id: str
+    feature_id: str
+    total_instances: int
+    mutation: FeatureSweepResultMutation
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+
+
+class FeatureFullCirclePatternResult(_FeatureFullCirclePatternResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature: FeatureSweepResultFeature
+    rebuilt: bool
+    diagnostics: DocumentCreateResultDiagnostics
+    before_volume_mm3: float
+    after_volume_mm3: float
+    verification: FeatureFullCirclePatternResultVerification
+
+
 class FeatureCircularPatternParameters(TypedDict):
     feature_id: str
     entity_id: str

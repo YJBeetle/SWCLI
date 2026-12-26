@@ -1354,6 +1354,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_document_selector(pattern_parser)
     add_lease_token(pattern_parser)
     pattern_parser.add_argument("--json", action="store_true", dest="as_json")
+    from .full_circle import DESCRIPTION as full_description
+    ring = feature_commands.add_parser("full-circle-pattern", help=full_description, description=full_description)
+    ring.add_argument("feature_id", help="seed through-all cut")
+    ring.add_argument("entity_id", help="outer cylindrical face")
+    ring.add_argument("--total-instances", type=int, required=True, help="2-60 including the seed")
+    add_document_selector(ring, require_stamp=True, require_id=True)
+    add_lease_token(ring, required=True)
+    ring.add_argument("--json", action="store_true", dest="as_json")
     mirror_depth_parser = feature_commands.add_parser(
         "set-mirror-seed-depth", help="candidate: verify seed-only Right mirror propagation, 4 to 6 or 6 to 4 mm")
     mirror_depth_parser.add_argument("feature_id")
@@ -2622,6 +2630,12 @@ def _typed_operation(
             {"feature_id": args.feature_id, "entity_id": args.entity_id,
              "pitch_mm": args.pitch_mm, "total_instances": args.total_instances,
              **({"include_references": True} if args.include_references else {})},
+            args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
+        )
+    if args.command == "feature" and args.feature_command == "full-circle-pattern":
+        return (
+            "feature.full-circle-pattern",
+            {"feature_id": args.feature_id, "entity_id": args.entity_id, "total_instances": args.total_instances},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "circular-pattern":

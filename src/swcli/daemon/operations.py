@@ -2036,6 +2036,20 @@ def feature_linear_pattern_inspect(context: OperationContext, values: Dict[str, 
 
 
 @_register_handler
+def feature_full_circle_pattern(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from ..hosts.windows_full_circle import create_full_circle
+
+    seed = context.documents.resolve_feature(context.entry, values["feature_id"])
+
+    def create(*, app, document, binding, total_instances, **unused):
+        return create_full_circle(app=app, document=document, binding=binding,
+                                  seed=seed, total_instances=total_instances)
+
+    return _create_entity_feature(context, values, "feature.full-circle-pattern",
+                                  ("feature_id", "total_instances"), create, kind="face")
+
+
+@_register_handler
 def feature_circular_pattern(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from ..hosts.windows_circular_patterns import create_circular_pattern
 
@@ -3473,7 +3487,8 @@ def execute_operation(
             source_lease = documents.active_lease(source)
             if source_lease is not None and source_lease["session_id"] != session_id:
                 raise DocumentLeaseConflict("the source model is leased by another session")
-        if operation in ("feature.fillet", "feature.chamfer", "feature.linear-pattern", "feature.circular-pattern", "feature.shell"):
+        if operation in ("feature.fillet", "feature.chamfer", "feature.linear-pattern", "feature.circular-pattern",
+                         "feature.full-circle-pattern", "feature.shell"):
             from ..hosts.windows_feature_inspection import _state
 
             if context.entry.entities is None:
@@ -3484,7 +3499,7 @@ def execute_operation(
 
                 require_supported_shell_host(app)
             context.entry.entities.resolve(
-                values["entity_id"], kind="face" if operation == "feature.shell" else "edge",
+                values["entity_id"], kind="face" if operation in ("feature.shell", "feature.full-circle-pattern") else "edge",
                 configuration=state["configuration"], update_stamp=state["update_stamp"],
             )
         if "dimension_id" in values:

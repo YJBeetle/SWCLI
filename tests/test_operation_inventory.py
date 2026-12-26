@@ -37,7 +37,7 @@ class InventoryTests(unittest.TestCase):
         text = (ROOT / "docs/operations.zh-CN.md").read_text(encoding="utf-8")
         hits = Counter(line.split("|")[5].strip() for line in text.splitlines()
                        if line.startswith("| `"))
-        self.assertEqual(hits, {"CLI": 31, "协议": 7, "CLI、协议": 15, "—": 161})
+        self.assertEqual(hits, {"CLI": 31, "协议": 7, "CLI、协议": 15, "—": 162})
         menu = (ROOT / "docs/insert-menu.zh-CN.md").read_text(encoding="utf-8")
         totals = re.findall(r"^\| [^|]+ \| (\d+) / (\d+) \|", menu, re.MULTILINE)
         self.assertEqual(len(totals), 14)
