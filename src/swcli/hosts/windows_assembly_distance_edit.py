@@ -153,6 +153,7 @@ def edit(app, document, before, *, mate_id, distance_mm, inspect_again, commit, 
     returned = native_call(STAGE, "IFeature.ModifyDefinition", lambda: target.ModifyDefinition(data, document, no_component))
     native.require(returned is True, "ModifyDefinition did not return true", "MateEditFailed")
     mutation["native_succeeded"] = True
+    common.verify_rebuild_target(app, document, current.assembly, verify_lease)
     native.require(native.read(document, "EditRebuild3") is True, "distance rebuild failed", "MateSolveFailed")
     stamp = native.integer(native.read(document, "GetUpdateStamp"), "distance post-edit stamp")
     after = inspect_again(stamp)

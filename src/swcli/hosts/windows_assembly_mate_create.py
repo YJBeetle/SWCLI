@@ -35,6 +35,27 @@ def _geometry_check(inventory, mate):
                    "mate geometry did not solve", "MateSolveFailed")
 
 
+def verify_rebuild_target(app, document, previous, verify_lease):
+    """Recheck the live assembly after a native write, before issuing another one."""
+    native.require_active_assembly(app, document, stage=native.STAGE)
+    # The mate operation may itself change the stamp, dirty flag and rebuild
+    # requirement. The full pre-write inventory no longer describes this state.
+    current = native.require_writable_assembly(document, allow_modified=True)
+    native.require(all(current[key] == previous[key] for key in ("path", "configuration")),
+                   "assembly path or configuration changed before rebuild", "AssemblyMateStale")
+    component = native.read(document, "GetEditTargetComponent")
+    native.require((component is None or native.read(component, "IsRoot") is True)
+                   and native.same(app, native.read(document, "GetEditTarget"), document),
+                   "assembly edit target changed before rebuild", "AssemblyMateStale")
+    # Empty selection is checked by both inventories. Never change a transient
+    # native selection to make the assembly pass either check.
+    native.require(_running_command(app)["ui_active"] is False,
+                   "native UI command active before rebuild", "CommandInProgress")
+    verify_lease()
+    native.require(native.same(app, native.read(app, "ActiveDoc"), document),
+                   "active assembly changed before rebuild", "AssemblyNotActive")
+
+
 def _root_health(document):
     report = native_call(STAGE, "Assembly.root-diagnostics", lambda: _diagnose_features(document, native.MAX_FEATURES))
     native.require(report["healthy"] is True and report["truncated"] is False
@@ -153,7 +174,7 @@ def _verify_create(app, before, after, created, kind, indices, distance_mm, angl
     return row
 
 
-def create(app, document, before, *, kind, indices, inspect_again, commit, mutation,
+def create(app, document, before, *, kind, indices, inspect_again, commit, mutation, verify_lease,
            distance_mm=None, angle_deg=None, reference_index=None, alignment="aligned"):
     """The draft is detached; mark possible modification immediately before CreateMate."""
     reverse = alignment == "anti-aligned"
@@ -208,6 +229,7 @@ def create(app, document, before, *, kind, indices, inspect_again, commit, mutat
     created = native.read(document, "CreateMate", data)
     native.require(created is not None, "CreateMate returned no feature", "MateCreationFailed")
     mutation["creation_returned"] = True
+    verify_rebuild_target(app, document, current.assembly, verify_lease)
     native.require(native.read(document, "EditRebuild3") is True, "native mate rebuild failed", "MateSolveFailed")
     stamp = native.integer(native.read(document, "GetUpdateStamp"), "post-create stamp")
     after = inspect_again(stamp)
