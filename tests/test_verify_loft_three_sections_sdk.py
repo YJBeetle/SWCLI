@@ -166,6 +166,25 @@ class ThreeSectionVerifierTests(unittest.TestCase):
                 gate.verify_proof(bad, wrong=False, index=1, before=12, frame=frame,
                                   diagnostics=diag, needs_rebuild=0)
 
+    def test_drift_after_wrong_target_stops_before_second_access(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "three.SLDPRT"
+            path.write_bytes(b"fixture")
+            client = FakeClient(path)
+            compare = client.reference_compare
+
+            def drift(**kwargs):
+                reply = compare(**kwargs)
+                reply.result["bodies"] = copy.deepcopy(client.bodies)
+                reply.result["bodies"][1]["edges"][0]["parameter_data"]["start_point_mm"][1] += 1
+                return reply
+
+            client.reference_compare = drift
+            with patch.object(gate, "validate_operation_result"), self.assertRaisesRegex(
+                    ValueError, "edges geometry changed"):
+                gate.run_stage(client, path, gate.digest(path), lambda **event: None)
+            self.assertEqual(client.calls, [(0, 12)])
+
     def test_complete_readonly_flow_and_stale_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "three.SLDPRT"

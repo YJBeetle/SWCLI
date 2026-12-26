@@ -214,13 +214,14 @@ def run_stage(client, path, expected_sha, record, *, section_count=3, dual_guide
                 record(client_rejection=str(exc))
             else:
                 raise ValueError("old snapshot reached transport")
-    comparison = binding(receive(client.entity.reference_compare(reference=original, **ctx)))
-    target, control = roles(structure, comparison["bodies"])
-    correspondence = comparison["correspondence"]
-    require(comparison["observation"]["unchanged"] and comparison["native_status"] == 0
-            and correspondence[original_target]["body"] == target
-            and correspondence[1-original_target]["body"] == control, "target or control identity changed")
-    verify_geometry(original_bodies, comparison["bodies"], correspondence)
+        # Compare at each release so a second access cannot hide transient drift.
+        comparison = binding(receive(client.entity.reference_compare(reference=original, **ctx)))
+        target, control = roles(structure, comparison["bodies"])
+        correspondence = comparison["correspondence"]
+        require(comparison["observation"]["unchanged"] and comparison["native_status"] == 0
+                and correspondence[original_target]["body"] == target
+                and correspondence[1-original_target]["body"] == control, "target or control identity changed")
+        verify_geometry(original_bodies, comparison["bodies"], correspondence)
     require(receive(doc.close(**ctx, lease_id=lease["lease_id"]))["closed"]
             and receive(doc.list())["count"] == 0, "close failed")
     require(digest(path) == expected_sha, "isolated file changed")

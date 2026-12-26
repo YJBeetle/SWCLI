@@ -95,12 +95,19 @@ def _definition(app, doc, data, originals, profiles, guides, proof, references):
     scoped, = objects(read(data, "FeatureScopeBodies"), "scope array", 1)
     live = objects(doc.GetBodies2(0, False), "rollback solids", len(originals))
     target = proof.get("target_body_index", 0)
-    rollback = 0
+    order = [0]
     if len(originals) > 1:
         require(not _sequence(doc.GetBodies2(1, False), "rollback sheets"), "unexpected rollback sheets")
-        rollback = _body_order(app, originals, live)[target]
-    proof["matches_rollback_body"] = _matches(app, scoped, live) == [rollback]
-    proof["matches_tree_end_body"] = _matches(app, scoped, originals) == [target]
+        order = _body_order(app, originals, live)
+    current_hits = _matches(app, scoped, live)
+    original_hits = _matches(app, scoped, originals)
+    proof["matches_rollback_body"] = current_hits == [order[target]]
+    proof["matches_tree_end_body"] = original_hits == [target]
+    if len(originals) > 1:
+        require(len(original_hits) == len(current_hits) == 1,
+                "loft scope body identity missing or ambiguous")
+        require(order[original_hits[0]] == current_hits[0],
+                "loft scope body identity inconsistent across rollback")
     # Diagnostic only. A reference can follow the current rollback phase even
     # when the two live COM objects compare unequal. Keep the direct refusal.
     if len(originals) == 1 and proof["matches_rollback_body"] and not proof["matches_tree_end_body"]:

@@ -355,6 +355,20 @@ class LoftTargetTests(MultibodyFixture):
         self.assertIn("parameter disagree", result["error"]["message"])
         self.data.AccessSelections.assert_not_called()
 
+    def test_unknown_scope_is_not_a_wrong_target_proof(self):
+        self.data.FeatureScopeBodies = [Obj(_oleobj_=object())]
+        result = self.verify(target_body_index=1)
+        self.assertFalse(result["ok"])
+        self.assertIn("identity missing or ambiguous", result["error"]["message"])
+        self.assertTrue(result["loft_scope"]["released"])
+
+    def test_ambiguous_or_drifting_scope_is_not_a_wrong_target_proof(self):
+        from swcli.hosts import windows_loft_scope as host
+        for current, previous, reason in (([0, 1], [0], "ambiguous"), ([1], [0], "inconsistent")):
+            with patch.object(host, "_matches", side_effect=[[0], [1], current, previous]):
+                with self.assertRaisesRegex(ValueError, reason):
+                    host._definition(self.app, self.doc, self.data, self.bodies, [], [], {}, [])
+
     def test_wrong_body_is_not_inferred_from_scope_or_live_order(self):
         result = self.verify(target_body_index=1)
         self.assertFalse(result["ok"])
