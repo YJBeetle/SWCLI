@@ -11,6 +11,7 @@ from .windows_documents import diagnose_active_windows_document
 from .windows_feature_selections import _null_dispatch
 from .windows_parametric import _outputs, equation_curves, equations, spline_parameters, state
 from .native_trace import native_call
+from . import windows_equation_curve as xyz_edit
 from .windows_equation_guides import bindings
 from .windows_quartic_guide import ring_samples
 from .windows_sketch_inspection import _feature_id
@@ -447,10 +448,12 @@ def _set_curve(doc, data, before, guard, result):
     _write_curve(doc, data, before, old, guard, result)
 
 
-def _write_curve(doc, data, before, old, guard, result):
+def _write_curve(doc, data, before, old, guard, result, *, app=None, expected_feature=None):
     """Single native setter after caller-specific geometry preflight."""
     import pythoncom
     feature = doc.FeatureByName(data["sketch"])
+    if app is not None:
+        require(xyz_edit.same(app, feature, expected_feature), "curve feature changed")
     sketch = read(feature, "GetSpecificFeature2")
     manager = read(doc, "SketchManager")
     _free_endpoints(sketch, old)
@@ -462,6 +465,8 @@ def _write_curve(doc, data, before, old, guard, result):
         require(selected, "sketch selection failed")
         guard(before["update_stamp"], idle=False)
         require(read(manager, "ActiveSketch") is None, "sketch opened during selection")
+        if app is not None:
+            xyz_edit.selection(app, doc, feature, 9)
         editing = True
         read(doc, "EditSketch")
         active = read(manager, "ActiveSketch")
@@ -471,15 +476,19 @@ def _write_curve(doc, data, before, old, guard, result):
         segment = _dispatch(obj)
         require(read(segment, "GetType") == 3 and spline_parameters(segment) == old, "curve changed in edit")
         _free_endpoints(active, old)
+        if app is not None:
+            xyz_edit.selection(app, doc, feature, 9, empty_ok=True)
         doc.ClearSelection2(True)
         require(segment.Select4(False, _null_dispatch()) is True, "curve selection failed")
         spline = segment._oleobj_.QueryInterface(
             pythoncom.MakeIID("{83A33DCB-27C5-11CE-BFD4-00400513BB57}"), pythoncom.IID_IDispatch)
-        args = (*data["xyz"], *data.get("parameter_range", [0., 1.]), False, 0., 0., 0., False, False)
+        args = (*data["xyz"], *data.get("parameter_range", [0., 1.]), False, 0., 0., 0., *data.get("locked", [False, False]))
         signature = tuple((t, 1) for t in (8, 8, 8, 5, 5, 11, 5, 5, 5, 11, 11))
         require(read(manager, "ActiveSketch")._oleobj_ == sketch._oleobj_
                 and read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 1,
                 "active sketch or selection changed")
+        if app is not None:
+            xyz_edit.selection(app, doc, segment, 10)
         guard(edit_stamp, idle=False)
         require(native_call("write", "SetEquationParameters2", lambda: spline.InvokeTypes(
             25, 0, 1, (11, 0), signature, *args)) is True, "curve setter failed")
@@ -492,6 +501,8 @@ def _write_curve(doc, data, before, old, guard, result):
                 manager.Insert3DSketch(True)
             require(read(manager, "ActiveSketch") is None, "sketch remained open")
             if selected:
+                if app is not None:
+                    xyz_edit.selection(app, doc, feature, 9, empty_ok=True)
                 doc.ClearSelection2(True)
             require(read(doc, "SelectionManager").GetSelectedObjectCount2(-1) == 0,
                     "selection remained after curve edit")
@@ -744,6 +755,14 @@ def edit(context, data, *, before_first_write=None):
 
                 derived = _set_variables(doc, data["changes"], before, write_guard, result,
                                          approved_curve=approved_curve)
+            elif op == contract.CURVE and "expected_locked" in data:
+                contract.validate(op, data)
+                require(reply_before["diagnostics"]["healthy"] and reply_before["needs_rebuild"] == 0,
+                        "unhealthy part before equation edit")
+                _enabled(read(doc, "GetEquationMgr"))
+                evidence = xyz_edit.inspect_curve(context.app, doc, before, data)
+                _write_curve(doc, data, before, evidence.curve, guard, result,
+                             app=context.app, expected_feature=evidence.feature)
             elif op == contract.CURVE:
                 twelfth = guide_twelfth.matches_plan(data)
                 ring_variable = "bulge" if twelfth else contract.guide_quartic(data)
@@ -798,7 +817,14 @@ def edit(context, data, *, before_first_write=None):
                     require(bindings(context.app, doc, frame, affected) == connections,
                             "loft section or guide binding changed")
                 guard(frame["update_stamp"])
-            if op == contract.CURVE:
+            if op == contract.CURVE and "expected_locked" in data:
+                _enabled(read(doc, "GetEquationMgr"))
+                current = xyz_edit.inspect_curve(context.app, doc, frame, data, edited=True)
+                xyz_edit.verify(context.app, before, frame, evidence, current)
+                _free_endpoints(read(current.feature, "GetSpecificFeature2"), current.curve)
+                guard(frame["update_stamp"])
+                require(state(doc)[2] is True, "expected modified part after equation edit")
+            elif op == contract.CURVE:
                 _verify_curve(before, frame, data)
                 if ring_variable:
                     require(_ring_proof(context.app, doc, frame, data, ring_variable, edited=True) == connections,

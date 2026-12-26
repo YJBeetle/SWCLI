@@ -3,7 +3,7 @@ import hashlib
 import math
 import re
 
-from . import guide_twelfth
+from . import equation_curve, guide_twelfth
 from .multibody_reference_contracts import MAX_BODIES, TOKEN_SCHEMA, decode_snapshot
 
 APPLY = "document.apply-variables"
@@ -16,7 +16,7 @@ LOFT_SCOPE = "document.verify-loft-scope"
 OPERATIONS = (VARIABLES, APPLY, CURVE, ROLLBACK, LOFT_SCOPE)
 TEXT = {"type": "string", "minLength": 1}
 XYZ = {"type": "array", "items": TEXT, "minItems": 3, "maxItems": 3}
-INTERVAL = {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1},
+INTERVAL = {"type": "array", "items": {"type": "number", "minimum": -1000, "maximum": 1000},
             "minItems": 2, "maxItems": 2}
 CHANGE = {"type": "object", "properties": {"name": TEXT, "expected": TEXT, "value": {"type": "number"},
                                     "expected_coefficient": {"type": "number"}},
@@ -28,7 +28,8 @@ FIELDS = {
     CURVE: {"configuration": TEXT, "sketch": TEXT, "restore_before_feature": TEXT,
             "segment_id": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
             "expected_xyz": XYZ, "xyz": XYZ,
-            "expected_range": INTERVAL, "parameter_range": INTERVAL},
+            "expected_range": INTERVAL, "parameter_range": INTERVAL,
+            "expected_locked": equation_curve.LOCKS, "locked": equation_curve.LOCKS},
     LOFT_SCOPE: {"configuration": TEXT, "feature_name": TEXT, "feature_index": {"type": "integer", "minimum": 0},
                  "target_reference": TOKEN_SCHEMA,
                  "target_body_index": {"type": "integer", "minimum": 0, "maximum": MAX_BODIES - 1}},
@@ -184,6 +185,9 @@ def validate(operation, values, *, expected_update_stamp=None):
             if change["value"] == float(match[2]) or not abs(change["value"]) <= 1e9:
                 raise ValueError("expected a changed finite variable within +/-1e9")
     elif operation == CURVE:
+        if "expected_locked" in values or "locked" in values:
+            equation_curve.validate(values)
+            return
         if "expected_range" in values or "parameter_range" in values:
             old, new = values.get("expected_range"), values.get("parameter_range")
             if not (old and new and old != new and all(0 <= a < b <= 1 for a, b in (old, new))):

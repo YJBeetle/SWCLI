@@ -2,7 +2,7 @@
 
 import json
 
-from . import guide_twelfth
+from . import equation_curve, guide_twelfth
 from .parametric_edits import CURVE
 
 CHAMFER = "feature.chamfer"
@@ -32,6 +32,12 @@ def _validate_curve(result, request):
         _require(frame["update_stamp"] == result["document"]["update_stamp"],
                  "curve frame and document update stamps differ")
 
+    if "expected_locked" in params:
+        doc = result["document"]
+        _require(doc["active"] and doc["type"] == 1 and doc["modified"]
+                 and frame["update_stamp"] > request["expected_update_stamp"], "unverified curve edit")
+        equation_curve.observe(frame, params, edited=True)
+        return
     features = [feature for feature in frame["features"] if feature["name"] == params["sketch"]]
     _require(len(features) == 1, "curve sketch binding mismatch")
     feature = features[0]
@@ -65,6 +71,11 @@ def validate_reply(name, response, request):
     validate_operation_result(name, result)
     _require(result["ok"] is response["success"], "inconsistent response status")
     if not result["ok"]:
+        if name == CURVE and "expected_locked" in request["parameters"]:
+            doc = result.get("document")
+            _require((not doc or doc["document_id"] == request["document_id"])
+                     and result.get("session_id", request["session_id"]) == request["session_id"]
+                     and (not result["attempted"] or result["may_have_changed"]), "inconsistent curve refusal")
         return  # Preserve the typed refusal, including any partial mutation evidence.
 
     document = result.get("document")
