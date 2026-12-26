@@ -210,6 +210,45 @@ class DocumentUnitsTests(unittest.TestCase):
                 self.assertEqual(result["mutation"], {"attempted": True, "may_have_changed": True})
                 self.document.SetUnits.assert_called_once_with(3, 1, 8, 3, False)
 
+    def test_unchanged_stamp_and_dirty_flag_do_not_authorize_stale_native_fields(self):
+        self.modified = True
+        for index, value in enumerate((3, 2, 0, 6, 1)):
+            with self.subTest(index=index):
+                current = list(self.units)
+                current[index] = value
+                self.document.GetUnits.side_effect = [self.units, tuple(current)]
+                result = self.operation("document.units-set", dict(length_unit="inch", expected_decimal_places=3))
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["error"]["type"], "DocumentUnitsConflict")
+                self.assertFalse(any(result["mutation"].values()))
+        self.document.SetUnits.assert_not_called()
+        self.document.SetSaveFlag.assert_not_called()
+
+    def test_late_preflight_drift_refuses_before_setter(self):
+        for field in ("IsOpenedReadOnly", "IsOpenedViewOnly", "ActiveSketch", "GetUpdateStamp"):
+            with self.subTest(field=field):
+                target = self.document.SketchManager if field == "ActiveSketch" else self.document
+                with mock.patch.object(target, field, getattr(target, field)):
+                    def read():
+                        if self.document.GetUnits.call_count == 2:
+                            setattr(target, field, {"ActiveSketch": object(), "GetUpdateStamp": 8}.get(field, True))
+                        return self.units
+                    self.document.GetUnits.reset_mock()
+                    self.document.GetUnits.side_effect = read
+                    result = self.operation("document.units-set", {"length_unit": "inch"})
+                    self.assertFalse(result["ok"])
+                    self.assertFalse(any(result["mutation"].values()))
+        self.document.SetUnits.assert_not_called()
+        self.document.SetSaveFlag.assert_not_called()
+
+    def test_readonly_after_setter_preserves_partial_receipt_and_does_not_mark_dirty(self):
+        self.document.IsOpenedReadOnly = lambda: self.document.SetUnits.called
+        result = self.operation("document.units-set", {"length_unit": "inch"})
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["mutation"], dict(attempted=True, may_have_changed=True))
+        self.document.SetUnits.assert_called_once()
+        self.document.SetSaveFlag.assert_not_called()
+
     def test_readback_cannot_clear_an_existing_dirty_flag(self):
         self.modified = True
         reads = 0
@@ -217,7 +256,7 @@ class DocumentUnitsTests(unittest.TestCase):
         def read():
             nonlocal reads
             reads += 1
-            if reads == 2:
+            if reads == 3:
                 self.modified = False
             return self.units
 
@@ -227,7 +266,7 @@ class DocumentUnitsTests(unittest.TestCase):
         self.assertEqual(result["mutation"], {"attempted": True, "may_have_changed": True})
         self.document.SetUnits.assert_called_once_with(3, 1, 8, 3, False)
         self.document.SetSaveFlag.assert_not_called()
-        self.assertEqual(self.document.GetUnits.call_count, 2)
+        self.assertEqual(self.document.GetUnits.call_count, 3)
 
     def test_readback_cannot_change_the_update_stamp(self):
         self.modified = True
@@ -237,7 +276,7 @@ class DocumentUnitsTests(unittest.TestCase):
         def read():
             nonlocal reads, stamp
             reads += 1
-            if reads == 2:
+            if reads == 3:
                 stamp = 99
             return self.units
 
@@ -248,7 +287,7 @@ class DocumentUnitsTests(unittest.TestCase):
         self.assertEqual(result["mutation"], {"attempted": True, "may_have_changed": True})
         self.document.SetUnits.assert_called_once_with(3, 1, 8, 3, False)
         self.document.SetSaveFlag.assert_not_called()
-        self.assertEqual(self.document.GetUnits.call_count, 2)
+        self.assertEqual(self.document.GetUnits.call_count, 3)
 
     def test_setter_can_change_stamp_before_a_stable_readback(self):
         stamp = 7

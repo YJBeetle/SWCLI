@@ -123,10 +123,16 @@ def set_document_units_windows(
                 or native["fraction_base"] != DECIMAL_FRACTION_BASE
                 or native["fraction_value"] not in (0, 8) or native["round_to_fraction"] != 0):
             raise ValueError("the current document length format is outside the supported decimal profile")
+        # SetUnits replaces all five fields, including those omitted by the
+        # caller. Unit edits need not advance the stamp or change a dirty flag.
+        if _read_units(document)["native_units"] != native:
+            raise DocumentUnitsConflict("document length format changed before SetUnits")
         if edit is not None:
             _check_sheet_sketch(app, document, edit)
-            _verify_metadata_state(app, document, state, foreground, changed=False, require_writable=True)
-            _require_writable(document)
+        else:
+            _verify_edit_state(app, document, edit)
+        _verify_metadata_state(app, document, state, foreground, changed=False)
+        _require_writable(document)
         result["mutation"] = {"attempted": True, "may_have_changed": True}
         native_call("document-units", "IModelDoc2.SetUnits",
                     lambda: document.SetUnits(
@@ -142,7 +148,8 @@ def set_document_units_windows(
             raise RuntimeError("native document length units did not round-trip the requested values")
         _verify_edit_state(app, document, edit)
         _verify_metadata_state(app, document, post_setter_state, foreground, changed=False)
-        _verify_metadata_state(app, document, state, foreground, changed=True)
+        _require_writable(document)
+        _verify_metadata_state(app, document, state, foreground, changed=True, require_writable=True)
         _verify_edit_state(app, document, edit)
         result.update(ok=True, units=after, changed=True)
     except Exception as exc:
