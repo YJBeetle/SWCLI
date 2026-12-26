@@ -39,9 +39,17 @@ CLI 使用 `swcli document edit-loft --document "$doc" --lease "$lease" --if-upd
 
 1. `scripts/ci/direct_loftedit_130.py` 的 `run(mode, app, base, record)` 自建双实体、三个矩形截面和双引导线的放样切除。分别以 `profiles`、`guides`、`repair` 制备带备用截面、备用引导线和显式关闭作用范围的三个样件。最后一种只对照已关闭的范围，不声称复现空范围或错误 71。
 2. 将该件 `seed.SLDPRT`、`seed.json` 复制到独立目录。调用 `scripts/ci/verify_loftedit_130.py` 的 `run("write", endpoint, base, record)`。公开 SDK 对新副本单次编辑，检查实际定义与目标、未选实体和体积，显式保存并核对关闭后摘要。
-3. 将对应的 `edited.SLDPRT`、`edited.json` 复制到新目录，另开宿主运行 `run("read", endpoint, base, record)`。SDK 只读重开，取得新快照，重新核对定义、范围、体积与文件摘要。任何阶段首错停止，记录退出和清场情况。
+3. 将对应的 `edited.SLDPRT`、`edited.json` 复制到新目录，另开宿主运行 `run("read", endpoint, base, record)`。SDK 只读重开，多实体时取得新快照，重新核对定义、范围、体积与文件摘要。任何阶段首错停止，记录退出和清场情况。
 
 接口参考 [Profiles](https://help.solidworks.com/2019/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ILoftFeatureData~Profiles.html)、[GuideCurves](https://help.solidworks.com/2019/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ILoftFeatureData~GuideCurves.html) 和 [FeatureScopeBodies](https://help.solidworks.com/2024/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ILoftFeatureData~FeatureScopeBodies.html)。
+
+### 单实体自动选择对照（待原生实测）
+
+第一阶段另选 `run("repair-auto", app, base, record)`，只制作一根 Ø10 × 30 mm 圆柱，保留三个矩形截面和两条引导线。制样时记录被动值和选择访问值。若自然得到 `empty`，保留并复核。若已有显式单目标或自动范围，只关闭 FeatureScope 一次并强制重建。保存前重新访问定义，核对来源、唯一实体及释放，要求起点为 `disabled` 或自然出现的 `empty`，且模型健康。实际分类写入 `seed.json` 的 `starting_scope`。不删除目标引用或破坏草图来制造故障。
+
+后两阶段沿用上述 `write` 和 `read` 及同名输入。SDK 写入前检查单实体，计划中无多实体快照、目标下标或替代草图。仅设置 FeatureScope 与 AutoSelect，提交后强制重建。重取定义和独立重开均须在选择访问期间得到两个标志为真，计数允许 0 或 1，两轮访问的实际值必须相同。计数为 1 时还须匹配唯一实体。核对释放、诊断健康、六个交点、四个切除面的归属与体积。单实体必须直接匹配重建前后的实体身份。若旧句柄失效或自动选择被原生端改回显式单目标，停止且不保存编辑件。
+
+[历史单实体对照](parametric-diagnostics.md#自动选择与几何冲突对照)曾在提交后回读为显式单目标，未得到持续存在的显式空范围。这里验证健康件上的范围切换，无法据此证明修复错误 71。
 
 ## 原位替换后出现选择或活动草图
 

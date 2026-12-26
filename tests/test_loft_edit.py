@@ -240,6 +240,85 @@ class LoftEditTests(MultibodyFixture):
         self.assertTrue(result["ok"], result)
         self.assertTrue(result["loft_edit"]["after"]["accessed"]["auto_select"])
 
+    def disabled_single(self):
+        self.bodies.remove(self.other)
+        for k in ("target_reference", "target_body_index", "replacement"):
+            self.plan.pop(k)
+        self.plan.update(intent="repair-auto", expected_scope="disabled")
+        self.passive.FeatureScope = self.data.FeatureScope = False
+        self.data.GetFeatureScopeBodiesCount = 0
+
+    def test_disabled_single_auto_reread(self):
+        self.disabled_single()
+        result = self.run_edit()
+        self.assertTrue(result["ok"], result)
+        proof = result["loft_edit"]
+        self.assertEqual(proof["before"]["scope"], "disabled")
+        self.assertEqual(proof["after"]["scope"], "automatic")
+        self.assertEqual([item["direct"] for item in proof["target_identity"]], [[0], [0]])
+        self.cut.ModifyDefinition.assert_called_once()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_normalized_auto_to_explicit_fails_after_commit(self):
+        self.disabled_single()
+        def normalize(top):
+            self.data.AutoSelect = False
+            return True
+        self.doc.ForceRebuild3.side_effect = normalize
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["loft_edit"]["after"]["scope"], "explicit")
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.cut.ModifyDefinition.assert_called_once()
+        self.data.ReleaseSelectionAccess.assert_called_once()
+
+    def test_single_auto_stale_identity_after_rebuild_stops(self):
+        self.disabled_single()
+        def renew(top):
+            self._renew_target()
+            self.bodies.remove(self.other)
+            return True
+        self.doc.ForceRebuild3.side_effect = renew
+        result = self.run_edit()
+        self.assertFalse(result["ok"])
+        self.assertIn("incomplete solid binding", str(result["error"]))
+        self.assertTrue(result["loft_edit"]["committed"])
+        self.cut.ModifyDefinition.assert_called_once()
+        self.data.AccessSelections.assert_called_once()
+
+    def test_single_fixture_plan_and_reopen(self):
+        from scripts.ci.verify_loftedit_130 import make_plan, verify_single
+        from scripts.ci.direct_loftedit_130 import single_scope
+        self.disabled_single()
+        seed = dict(mode="repair-auto", starting_scope="disabled", profiles=["A","B","C"], guides=["G","H"])
+        for reader in (False, True):
+            fields = make_plan(seed, reader)
+            self.assertEqual(set(fields), {"intent", "expected_scope", "profiles", "guides"})
+            self.assertEqual(fields["intent"], "check" if reader else "repair-auto")
+            self.assertEqual(fields["expected_scope"], "automatic" if reader else "disabled")
+            validate_operation_request(OP, dict(self.plan, **fields), **self.ctx)
+        raw = dict(explicit=False, auto_select=False, body_count=0)
+        self.assertEqual(single_scope(self.app, self.doc, self.data, self.scope_body, raw), "disabled")
+        with self.assertRaisesRegex(ValueError, "rollback body changed"):
+            single_scope(self.app, self.doc, self.data, self.other, raw)
+        reply = self.run_edit()
+        proof = reply["loft_edit"]
+        proof["cut_face_count"] = 4
+        for phase in ("before", "after"):
+            proof[phase].update(profiles=seed["profiles"], guides=seed["guides"])
+            proof["intersections_"+phase+"_mm"] = [[[x,y,0] for y in range(3)] for x in range(2)]
+        verify_single(seed, reply, False)
+        proof.update(intent="check", committed=False, setter_attempted=False, before=proof["after"])
+        verify_single(seed, reply, True)
+        changed = deepcopy(reply)
+        changed["loft_edit"]["intersections_after_mm"][1][2][0] += .01
+        with self.assertRaisesRegex(ValueError, "geometry"):
+            verify_single(seed, changed, True)
+        changed = deepcopy(reply)
+        changed["loft_edit"]["after"]["accessed"]["body_count"] = 0
+        with self.assertRaisesRegex(ValueError, "reopened active scope"):
+            verify_single(seed, changed, True)
+
     def test_guide_must_cross_polygon_on_bounded_segment(self):
         section = (None, [(1.,0.,0.), (0.,1.,0.), (0.,0.,1.)], [0.,0.,0.],
                    [dict(kind="line", start_mm=dict(x=0,y=0,z=0), end_mm=dict(x=2,y=0,z=0))])

@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 from uuid import uuid4
 
+from swcli.loft_edit import classify
 from swcli.sdk import Client
 
 
@@ -21,10 +22,15 @@ def digest(path):
 def make_plan(seed, reader):
     profiles, guides = seed["profiles"][:3], seed["guides"][:2]
     kind = seed["mode"]
-    require(kind in ("profiles", "guides", "repair") and len(profiles) == 3 and len(guides) == 2,
+    require(kind in ("profiles", "guides", "repair", "repair-auto") and len(profiles) == 3 and len(guides) == 2,
             "unexpected fixture")
     plan = dict(profiles=profiles, guides=guides, intent="check", expected_scope="explicit")
-    if kind == "repair":
+    if kind == "repair-auto":
+        require(seed["starting_scope"] in ("disabled", "empty") and profiles == seed["profiles"]
+                and guides == seed["guides"], "invalid single-body seed")
+        plan.update(intent="check" if reader else kind,
+                    expected_scope="automatic" if reader else seed["starting_scope"])
+    elif kind == "repair":
         if not reader:
             plan.update(intent="repair-explicit", expected_scope="disabled")
     else:
@@ -54,6 +60,35 @@ def target_index(bodies):
     require(len(matches) == 2 and len(dict(matches)) == len(set(dict(matches).values())) == 2,
             "unverified target/control cylinders")
     return dict(matches)["target"]
+
+
+def verify_single(seed, reply, reader):
+    proof = reply["loft_edit"]
+    before, after = proof["before"], proof["after"]
+    require(proof["solid_count"] == 1 and proof["target_body_index"] == 0
+            and proof["cut_face_count"] == 4 and proof["needs_rebuild_before"] == 0
+            and reply["diagnostics_before"]["healthy"] and reply["diagnostics"]["healthy"]
+            and reply["needs_rebuild"] == 0 and proof["released"]
+            and proof["intent"] == ("check" if reader else "repair-auto")
+            and proof["committed"] is not reader and proof["setter_attempted"] is not reader,
+            "incomplete scope-only repair")
+    for row, wanted in ((before, "automatic" if reader else seed["starting_scope"]), (after, "automatic")):
+        raw = row["accessed"]
+        require(row["profiles"] == seed["profiles"] and row["guides"] == seed["guides"]
+                and row["rollback_order"] == [0] and row["scope"] == wanted
+                and row["target_verified"] is (wanted == "automatic")
+                and classify(raw) == wanted,
+                "unexpected accessed scope or sources")
+    hits = proof["intersections_after_mm"]
+    prior = seed["intersections"] if reader else proof["intersections_before_mm"]
+    require(len(prior) == len(hits) == 2 and all(
+        len(a) == len(b) == 3 and all(math.dist(p, q) <= 1e-6 for p, q in zip(a, b))
+        for a, b in zip(prior, hits)) and math.isclose(proof["target_volume_before_mm3"],
+            proof["target_volume_after_mm3"], rel_tol=1e-8), "changed scope-only geometry")
+    if reader:
+        require(seed["accessed"] == after["accessed"], "reopened active scope differs")
+    else:
+        seed.update(accessed=after["accessed"], intersections=hits)
 
 
 def run(mode, endpoint, base, record):
@@ -88,19 +123,30 @@ def run(mode, endpoint, base, record):
     ctx = dict(document_id=desc["document_id"], expected_update_stamp=desc["update_stamp"])
     lease = receive(doc.lease.acquire(document_id=ctx["document_id"], ttl_seconds=300))["lease"]
     require(lease["document_id"] == ctx["document_id"], "foreign document lease")
-    frame = receive(doc.diagnose(parametric=True, **ctx))["parametric"]
+    initial = receive(doc.diagnose(parametric=True, **ctx))
+    frame = initial["parametric"]
     cut, = [f for f in frame["features"] if f["kind"] == "BlendCut"]
     require(cut["name"] == seed["cut"] and frame["scope"] == "tree_end", "unexpected cut")
-    snapshot = receive(client.entity.reference_snapshot(**ctx))
-    require(snapshot["captured_update_stamp"] == ctx["expected_update_stamp"]
-            and snapshot["observation"]["unchanged"], "unstable topology")
-    plan.update(configuration=frame["configuration"], feature_name=cut["name"], feature_index=cut["index"],
-                target_reference=snapshot["reference"], target_body_index=target_index(snapshot["bodies"]))
+    plan.update(configuration=frame["configuration"], feature_name=cut["name"], feature_index=cut["index"])
+    single = seed["mode"] == "repair-auto"
+    if single:
+        require(initial["diagnostics"]["healthy"] and not initial["diagnostics"]["truncated"]
+                and initial["needs_rebuild"] == 0, "unhealthy input")
+        bodies = receive(doc.inspect(detail="structure", **ctx))["structure"]["bodies"]
+        require(bodies["count"] == len(bodies["items"]) == 1 and bodies["items"][0]["type"]["code"] == 0,
+                "expected only one native solid")
+    else:
+        snapshot = receive(client.entity.reference_snapshot(**ctx))
+        require(snapshot["captured_update_stamp"] == ctx["expected_update_stamp"]
+                and snapshot["observation"]["unchanged"], "unstable topology")
+        plan.update(target_reference=snapshot["reference"], target_body_index=target_index(snapshot["bodies"]))
     ctx["lease_id"] = lease["lease_id"]
     record(request=dict(**plan, **ctx))
     reply = receive(doc.edit_loft(**ctx, **plan))
     proof = reply["loft_edit"]
-    require(proof["committed"] is not reader and proof["after"]["scope"] == "explicit"
+    if single:
+        verify_single(seed, reply, reader)
+    require(proof["committed"] is not reader and proof["after"]["scope"] == ("automatic" if single else "explicit")
             and proof["after"]["target_verified"] and proof["controls_verified"] and proof["released"]
             and reply["document"]["modified"] is not reader and digest(path) == seed["sha256"],
             "unexpected native mutation or scope")
@@ -111,7 +157,7 @@ def run(mode, endpoint, base, record):
         require(math.isclose(volume, seed["volume"], rel_tol=1e-8), "reopened volume differs")
         expected = seed["sha256"]
     else:
-        if seed["mode"] != "repair":
+        if not single and seed["mode"] != "repair":
             require(abs(volume - proof["target_volume_before_mm3"]) > 1e-5, "target volume did not change")
         saved = receive(doc.save(**ctx))
         require(saved["api_saved"] and saved["save_errors"] == saved["save_warnings"] == 0

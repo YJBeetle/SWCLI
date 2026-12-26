@@ -1,4 +1,4 @@
-"""Build a disposable dual-guide cut with a spare sketch for one SDK edit."""
+"""Build a disposable dual-guide cut with optional spare sketches for one SDK edit."""
 import hashlib
 import json
 import sys
@@ -10,15 +10,26 @@ from swcli.hosts.windows_documents import diagnose_active_windows_document
 from swcli.hosts.windows_sweeps import _is_source
 from swcli.hosts.windows import _com_value as read
 from swcli.hosts.windows_features import extrude_sketch_windows_with_handle
-from swcli.hosts.windows_loft_scope import same
+from swcli.hosts.windows_loft_scope import same, objects
+from swcli.loft_edit import classify
 from swcli.hosts.windows_native_files import save_as_native_windows
 from swcli.hosts.windows_parts import create_part_windows_with_handle
 from swcli.hosts.windows_reference_planes import inventory
 from swcli.hosts.windows_sketches import create_circle_sketch_windows_with_handle, _standard_plane
 
 
+def single_scope(app, doc, data, original, raw):
+    body, = objects(doc.GetBodies2(0, False), "rollback solids", 1)
+    require(not doc.GetBodies2(1, False) and same(app, original, body), "rollback body changed")
+    scope = classify(raw)
+    if raw["body_count"]:
+        selected, = objects(read(data, "FeatureScopeBodies"), "scope array", 1)
+        require(same(app, selected, body) and same(app, selected, original), "wrong scoped solid")
+    return scope
+
+
 def run(mode, app, base, record):
-    require(mode in ("profiles", "guides", "repair") and not read(app, "GetDocuments")
+    require(mode in ("profiles", "guides", "repair", "repair-auto") and not read(app, "GetDocuments")
             and read(app, "RevisionNumber") == "33.5.0", "expected exclusive empty host")
     path = Path(base)/"seed.SLDPRT"
     require(path.is_absolute() and not path.exists() and not path.is_symlink(), "new path required")
@@ -26,7 +37,9 @@ def run(mode, app, base, record):
     record(created=created)
     require(created["ok"] and doc is not None, "new part failed")
     try:
-        for radius, x, depth in ((5., 0., 30.), (2., 30., 15.)):
+        single = mode == "repair-auto"
+        stocks = [(5., 0., 30.)] if single else [(5., 0., 30.), (2., 30., 15.)]
+        for radius, x, depth in stocks:
             result, feature = create_circle_sketch_windows_with_handle(
                 app=app, document=doc, plane="top", radius_mm=radius, center_x_mm=x)
             record(stock_sketch=result)
@@ -35,7 +48,7 @@ def run(mode, app, base, record):
                 app=app, document=doc, sketch_feature=feature, depth_mm=depth, merge=False)
             record(stock_extrude=result)
             require(result["ok"] and stock is not None, "stock extrusion failed")
-        require(len(doc.GetBodies2(0, False)) == 2, "expected two solids")
+        require(len(doc.GetBodies2(0, False)) == len(stocks), "unexpected stock count")
         top = _standard_plane(doc, "top", primary_only=True)
         manager, sketches = read(doc, "FeatureManager"), read(doc, "SketchManager")
         planes = [top]
@@ -106,32 +119,54 @@ def run(mode, app, base, record):
         require(cut is not None and read(cut, "GetTypeName2") == "BlendCut", "cut failed")
         doc.ClearSelection2(True)
         require(doc.ForceRebuild3(False) is True, "cut rebuild failed")
-        data = read(cut, "GetDefinition")
-        require(data.AccessSelections(doc, _null_dispatch()) is True, "access failed")
-        commit = False
-        try:
-            source_order = _sources(app, data, profiles_used, guides_used)
-            raw = {}
-            _read_scope(data, raw)
-            record(scope=raw, source_order=source_order)
-            require(source_order == ([0, 1, 2], [0, 1])
-                    and raw == dict(explicit=True, auto_select=False, body_count=1), "unexpected scope")
-            if mode == "repair":
-                data.FeatureScope = False
-                commit = True
-                require(cut.ModifyDefinition(data, doc, _null_dispatch()) is True, "disable scope failed")
-        finally:
-            if not commit:
-                primary = sys.exc_info()[1]
-                try:
-                    read(data, "ReleaseSelectionAccess")
-                except Exception as exc:
-                    record(release_error=str(exc))
-                    if primary is None:
-                        raise
+        def observe(stage):
+            if single:
+                original, = objects(doc.GetBodies2(0, False), "tree solids", 1)
+                passive = {}
+                _read_scope(read(cut, "GetDefinition"), passive)
+                record(stage=stage, passive=passive)
+            data = read(cut, "GetDefinition")
+            require(data.AccessSelections(doc, _null_dispatch()) is True, "access failed")
+            commit = False
+            try:
+                source_order = _sources(app, data, profiles_used, guides_used)
+                raw = {}
+                _read_scope(data, raw)
+                record(stage=stage, scope=raw, source_order=source_order)
+                require(source_order == ([0, 1, 2], [0, 1]), "wrong loft sources")
+                scope = single_scope(app, doc, data, original, raw) if single else classify(raw)
+                require(single or scope == "explicit", "unexpected scope")
+                # Preserve a naturally empty scope. Never drop a reference to induce failure.
+                if stage == "initial" and (mode == "repair" or single and scope in ("explicit", "automatic")):
+                    data.FeatureScope = False
+                    commit = True
+                    require(cut.ModifyDefinition(data, doc, _null_dispatch()) is True, "disable scope failed")
+                    record(disabled=True)
+                return commit, scope
+            finally:
+                if not commit:
+                    primary = sys.exc_info()[1]
+                    try:
+                        read(data, "ReleaseSelectionAccess")
+                        record(stage=stage, released=True)
+                    except Exception as exc:
+                        record(release_error=str(exc))
+                        if primary is None:
+                            raise
+
+        commit, initial = observe("initial")
         if commit:
             require(doc.ForceRebuild3(False) is True, "disabled scope rebuild failed")
-        require(len(doc.GetBodies2(0, False)) == 2, "wrong body count")
+        if single:
+            _, start = observe("seed")
+            require(start == ("disabled" if commit else initial) and start in ("disabled", "empty"),
+                    "unverified single-body starting scope")
+            health = diagnose_active_windows_document(app=app, document=doc, parametric=True)
+            record(seed_health=health)
+            require(health["ok"] and health["diagnostics"]["healthy"] and not health["diagnostics"]["truncated"]
+                    and health["needs_rebuild"] == 0 and health["parametric"]["scope"] == "tree_end"
+                    and not doc.GetBodies2(1, False), "unhealthy single-body seed")
+        require(len(doc.GetBodies2(0, False)) == len(stocks), "wrong body count")
         saved = save_as_native_windows(str(path), document=doc)
         record(saved=saved)
         require(saved["ok"] and saved["save_errors"] == saved["save_warnings"] == 0
@@ -139,6 +174,8 @@ def run(mode, app, base, record):
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         manifest = dict(mode=mode, sha256=digest, cut=read(cut, "Name"),
                         profiles=[read(p, "Name") for p in profiles], guides=[read(g, "Name") for g in guides])
+        if single:
+            manifest["starting_scope"] = start
         record(output=str(path), fixture=manifest)
     finally:
         failed = sys.exc_info()[0] is not None
