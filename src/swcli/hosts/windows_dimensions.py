@@ -433,6 +433,7 @@ def set_dimension_windows(
             ),
         )
     result["value_mm"] = value_mm
+    attempted = False
     try:
         manager = _com_value(document, "SketchManager")
         if _com_value(manager, "ActiveSketch") is not None:
@@ -440,6 +441,8 @@ def set_dimension_windows(
                 "SketchEditInProgress",
                 "finish the existing sketch edit before setting a dimension",
             )
+        configuration = _configuration(document)
+        stamp = _integer(document, "GetUpdateStamp")
         before = inspect_dimension_windows(
             app=app,
             document=document,
@@ -479,20 +482,48 @@ def set_dimension_windows(
             "measurement_before": measurement_before,
             "measurement_after": None,
         }
-        status = int(
-            dimension.SetSystemValue3(
-                value_mm / 1000, _CURRENT_CONFIGURATION, _variant("empty", None)
-            )
+        # GetBodies2 and mass properties can yield to the interactive session.
+        # Bind the original scope through the final check before each write.
+        def check_target():
+            active = _com_value(app, "ActiveDoc")
+            if (
+                active is None
+                or not _same(app, active, document)
+                or not _same(app, document, active)
+                or _com_value(manager, "ActiveSketch") is not None
+                or _boolean(document, "IsOpenedReadOnly")
+                or _boolean(document, "IsOpenedViewOnly")
+                or configuration != before["dimension"]["configuration"]
+                or _configuration(document) != configuration
+            ):
+                raise _DimensionError(
+                    "DimensionVerificationFailed", "diameter target or configuration changed"
+                )
+
+        _require_writable(
+            {"driven_state": _integer(dimension, "DrivenState"),
+             "read_only": _boolean(dimension, "ReadOnly", integer_binding=True)},
+            _equation_control(document, before["dimension"]["native_name"]),
+            _boolean(dimension, "IsDesignTableDimension"),
         )
+        empty = _variant("empty", None)
+        check_target()
+        if stamp < 0 or _integer(document, "GetUpdateStamp") != stamp:
+            raise _DimensionError(
+                "DimensionObservationUnavailable", "document changed before diameter write"
+            )
+        attempted = True
+        status = dimension.SetSystemValue3(value_mm / 1000, _CURRENT_CONFIGURATION, empty)
+        if type(status) is not int:
+            raise _DimensionError("DimensionObservationUnavailable", "invalid diameter setter status")
         result["native_status"] = status
         if status != 0:
             raise _DimensionError(
                 "DimensionSetFailed", "SOLIDWORKS rejected the driving diameter value"
             )
-        result["rebuilt"] = bool(_com_value(document, "EditRebuild3"))
-        result["needs_rebuild"] = int(
-            _com_value(_com_value(document, "Extension"), "NeedsRebuild2")
-        )
+        check_target()
+        result["rebuilt"] = _boolean(document, "EditRebuild3")
+        result["needs_rebuild"] = _integer(_com_value(document, "Extension"), "NeedsRebuild2")
         result["diagnostics"] = _diagnose_features(document, 500)
         # Re-resolve ownership after the rebuild; COM success is not evidence of
         # live, correctly driven geometry or unchanged configuration scope.
@@ -514,6 +545,7 @@ def set_dimension_windows(
             descriptor, equation_control, design_table, post_mutation=True
         )
         measurement_after = _measurement(document)
+        check_target()
         result["downstream"].update(
             applicable=measurement_before is not None or measurement_after is not None,
             measurement_after=measurement_after,
@@ -548,7 +580,7 @@ def set_dimension_windows(
         return result
     except Exception as exc:
         _failure(result, exc)
-        if result.get("native_status") == 0:
+        if attempted and result.get("native_status") in (None, 0):
             result["error"]["message"] += "; modification may have happened"
         return result
 

@@ -660,6 +660,10 @@ class DiameterCreationTests(DiameterFixture, unittest.TestCase):
 class DiameterObservationTests(DiameterFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
+        self.app.ActiveDoc = self.document
+        self.document.GetUpdateStamp = 17
+        self.document.IsOpenedReadOnly = False
+        self.document.IsOpenedViewOnly = False
         self.feature.GetFirstDisplayDimension = lambda: SimpleNamespace(
             GetDimension2=lambda index: self.dimension
         )
