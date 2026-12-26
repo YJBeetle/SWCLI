@@ -46,27 +46,27 @@ def _volume(document, stage="feature-fillet"):
     return converted
 
 
-def _fillet_settings(data, radius_mm):
+def _fillet_settings(data, radius_mm, tangent=False):
     radius = _com_value(data, "DefaultRadius")
     _check(type(radius) in (int, float) and math.isfinite(radius) and
            math.isclose(radius, radius_mm / 1000, rel_tol=0, abs_tol=1e-12),
            "native fillet radius differs from requested radius")
     profile = _com_value(data, "ConicTypeForCrossSectionProfile")
     _check(type(profile) is int and profile == _CIRCULAR and
-           _com_value(data, "PropagateToTangentFaces") is False,
+           _com_value(data, "PropagateToTangentFaces") is tangent,
            "native fillet profile or tangent propagation differs")
-    return dict(radius_mm=radius * 1000, profile="circular", tangent_propagation=False)
+    return dict(radius_mm=radius * 1000, profile="circular", tangent_propagation=tangent)
 
 
-def _prepare_fillet(manager, radius_mm, call):
+def _prepare_fillet(manager, radius_mm, call, *, tangent=False):
     definition = call("CreateDefinition", lambda: manager.CreateDefinition(_FILLET))
     _check(definition is not None, "fillet definition is absent")
     _check(call("Initialize", lambda: definition.Initialize(_CONSTANT_RADIUS)) is True,
            "constant-radius initialization failed")
     for name, value in (("ConicTypeForCrossSectionProfile", _CIRCULAR),
-                        ("DefaultRadius", radius_mm / 1000), ("PropagateToTangentFaces", False)):
+                        ("DefaultRadius", radius_mm / 1000), ("PropagateToTangentFaces", tangent)):
         call("set." + name, lambda n=name, v=value: setattr(definition, n, v))
-    _fillet_settings(definition, radius_mm)
+    _fillet_settings(definition, radius_mm, tangent)
     return lambda: call("CreateFeature", lambda: manager.CreateFeature(definition))
 
 

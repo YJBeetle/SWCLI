@@ -27,17 +27,18 @@ def _integer(value, expected):
     return type(value) is int and value == expected
 
 
-def _context(app, document):
+def _context(app, document, *, inspect=False):
     state, edit, active = _state(app, document)
     _check(edit is None and _matches(app, document, active)
            and _running_command(app)["ui_active"] is False, "active part outside edit required")
     names = _com_value(document, "GetConfigurationNames")
+    read_only = _com_value(document, "IsOpenedReadOnly")
     _check(_integer(_com_value(document, "GetType"), 1)
            and _integer(_com_value(document, "GetConfigurationCount"), 1)
            and isinstance(names, (list, tuple)) and list(names) == [state["configuration"]]
-           and _com_value(document, "IsOpenedReadOnly") is False
+           and (read_only is False or inspect and read_only is True)
            and _com_value(document, "IsOpenedViewOnly") is False,
-           "writable single-configuration part required")
+           "single-configuration part with suitable access required")
     return state
 
 

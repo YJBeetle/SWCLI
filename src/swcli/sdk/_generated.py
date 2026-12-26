@@ -1570,6 +1570,25 @@ class FeatureOperations:
         return cast("Response[models.FeatureSetChamferWidthResult]", self._client._execute('feature.set-chamfer-width', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
+    def fillet_edges(self, *, mode: Literal['create', 'inspect', 'edit'], feature_id: Union[str, Unset] = UNSET, expected: Union[models.FeatureFilletEdgesParametersExpected, Unset] = UNSET, add_entity_ids: Union[List[str], Unset] = UNSET, remove_references: Union[List[str], Unset] = UNSET, radius_mm: Union[float, Unset] = UNSET, tangent_propagation: Union[bool, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureFilletEdgesResult]:
+        """feature.fillet-edges; runtime validation enforces bounds, conditions and context."""
+        parameters: Dict[str, object] = {}
+        parameters['mode'] = mode
+        if feature_id is not UNSET:
+            parameters['feature_id'] = feature_id
+        if expected is not UNSET:
+            parameters['expected'] = expected
+        if add_entity_ids is not UNSET:
+            parameters['add_entity_ids'] = add_entity_ids
+        if remove_references is not UNSET:
+            parameters['remove_references'] = remove_references
+        if radius_mm is not UNSET:
+            parameters['radius_mm'] = radius_mm
+        if tangent_propagation is not UNSET:
+            parameters['tangent_propagation'] = tangent_propagation
+        return cast("Response[models.FeatureFilletEdgesResult]", self._client._execute('feature.fillet-edges', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
+
+
     def set_fillet_radius(self, *, feature_id: str, radius_mm: float, expected_radius_mm: Union[float, Unset] = UNSET, references: Union[models.FeatureSetFilletRadiusParametersReferences, Unset] = UNSET, reopen_sha256: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetFilletRadiusResult]:
         """feature.set-fillet-radius; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}

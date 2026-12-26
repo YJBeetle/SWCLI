@@ -3615,6 +3615,73 @@ class FeatureSetChamferWidthResult(_FeatureSetChamferWidthResultRequired, total=
     cleanup_error: str
 
 
+class FeatureFilletEdgesParametersExpected(TypedDict):
+    fillet: str
+    edges: List[str]
+    radius_mm: float
+    tangent_propagation: bool
+
+
+class _FeatureFilletEdgesParametersRequired(TypedDict):
+    mode: Literal['create', 'inspect', 'edit']
+
+
+class FeatureFilletEdgesParameters(_FeatureFilletEdgesParametersRequired, total=False):
+    feature_id: str
+    expected: FeatureFilletEdgesParametersExpected
+    add_entity_ids: List[str]
+    remove_references: List[str]
+    radius_mm: float
+    tangent_propagation: bool
+
+
+class _FeatureFilletEdgesResultRequestedRequired(TypedDict):
+    mode: Literal['create', 'inspect', 'edit']
+
+
+class FeatureFilletEdgesResultRequested(_FeatureFilletEdgesResultRequestedRequired, total=False):
+    feature_id: str
+    expected: FeatureFilletEdgesParametersExpected
+    add_entity_ids: List[str]
+    remove_references: List[str]
+    radius_mm: float
+    tangent_propagation: bool
+
+
+class FeatureFilletEdgesResultMutation(TypedDict):
+    selection_attempted: bool
+    creation_attempted: bool
+    creation_returned: bool
+    selection_access_attempted: bool
+    setter_attempted: bool
+    commit_attempted: bool
+    committed: bool
+    may_have_changed: bool
+
+
+class _FeatureFilletEdgesResultRequired(TypedDict):
+    ok: bool
+    action: Literal['feature.fillet-edges']
+    requested: FeatureFilletEdgesResultRequested
+    mutation: FeatureFilletEdgesResultMutation
+    rollback_restored: Union[bool, None]
+    cleanup_errors: List[DocumentCreateResultCleanupErrorsItem]
+    native_acceptance: Literal[False]
+
+
+class FeatureFilletEdgesResult(_FeatureFilletEdgesResultRequired, total=False):
+    document: DocumentState
+    session_id: str
+    warnings: List[DocumentCreateResultWarningsItem]
+    error: DocumentCreateResultError
+    feature_id: str
+    before: FeatureFilletEdgesParametersExpected
+    after: FeatureFilletEdgesParametersExpected
+    rebuilt: bool
+    before_volume_mm3: float
+    after_volume_mm3: float
+
+
 class _FeatureSetFilletRadiusParametersReferencesRequired(TypedDict):
     fillet: str
     edge: str

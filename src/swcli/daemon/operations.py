@@ -1973,6 +1973,12 @@ def feature_verify_cut_end(context: OperationContext, values: Dict[str, Any]) ->
 
 
 @_register_handler
+def feature_fillet_edges(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
+    from .fillet_edges import execute
+    return execute(context, values, _with_document)
+
+
+@_register_handler
 def feature_set_fillet_radius(context: OperationContext, values: Dict[str, Any]) -> Dict[str, Any]:
     from .fillet_radius_edits import set_fillet_radius
     return set_fillet_radius(context, values, _with_document)
