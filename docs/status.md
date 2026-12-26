@@ -2,6 +2,10 @@
 
 [协作约定](../AGENTS.md) · [三批建模路线](modeling-roadmap.zh-CN.md) · [历史与验收索引](roadmap-history.md#建模里程碑与验收索引) · [插入菜单](insert-menu.zh-CN.md) · [Windows 验收入口](verification/main-acceptance.md)
 
+## 整周等距阵列 · 原生试验
+
+[20 与 30 实例](verification/full-circle.md)均已完成原生创建、保存和独立只读重开。外壁持久引用经重新解析后能核对阵列轴。公开写入仍限原有直边角距组合。
+
 ## 大模型读取与装配预检 · 开发版
 
 `470db4fc` 完成[三组装配面数边界](verification/assembly-motion.md#面数边界实测)、[连续姿态距离见证](verification/assembly-motion.md#连续姿态的距离见证)与[分页读取](verification/entity-counts.md#分页读取开销)实测。
