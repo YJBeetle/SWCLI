@@ -97,10 +97,49 @@ class PiercePair(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from original"):
             self.check(**options)
 
+    def proxy_after_rebuild(self):
+        proxy = copy(self.center)
+        self.circle.GetCenterPoint2 = proxy
+        self.refs[id(proxy)] = b"point"
+        return proxy
+
+    def test_graph_after_rebuild_rebinds_proxy_by_role_for_verify_and_next_edit(self):
+        proxy = self.proxy_after_rebuild()
+        graph, handles = host._graph(self.profiles, self.doc, "Default", True)
+        self.assertEqual(handles, {self.expected: self.relation})
+        host._verify_change({}, graph, self.expected, "add")
+        key = self.expected[1][0]
+        bound = selection.bind_inputs(self.app, self.doc, self.target, {key: proxy})
+        self.assertTrue(bound.points[key[2]].proxy)
+        self.assertIs(bound.points[key[2]].anchor, self.center)
+        self.assertEqual(self.check(pierce_inputs=(proxy, self.line), pierce_refs=bound), self.expected)
+        selection.verify_selected(self.app, self.doc, self.target, key, proxy, proxy, bound)
+        self.native[b"point"] = copy(self.center)
+        with self.assertRaisesRegex(ValueError, "reference proof failed"):
+            selection.verify_selected(self.app, self.doc, self.target, key, proxy, proxy, bound)
+
+    def test_proxy_binding_requires_independent_role_and_each_array(self):
+        proxy = self.proxy_after_rebuild()
+        self.native[b"other"] = copy(self.center)
+        for obj, stage in ((proxy, "graph point binding"), (self.definition, "GetDefinitionEntities2 point"),
+                           (self.actual, "GetEntities point")):
+            self.refs[id(obj)] = b"other"
+            self.refs[id(self.native[b"other"])] = b"point"
+            with self.assertRaisesRegex(ValueError, stage):
+                self.check()
+            self.refs[id(obj)] = b"point"
+
+    def test_internal_point_may_not_alias_proxy_anchor(self):
+        self.proxy_after_rebuild()
+        alias = {id(self.internal), id(self.center)}
+        self.app.IsSame = lambda a, b: int(a is b or {id(a), id(b)} == alias)
+        with self.assertRaisesRegex(ValueError, "internal pierce point aliases"):
+            self.check()
+
     def test_input_binding_is_required_and_must_still_match(self):
         for obj in (None, self.bound):
             if obj:
-                self.bound.points[(0, 1)] = ((1, 1, 2), "start", b"point")
+                self.bound.points[(0, 1)] = self.bound.points[(0, 1)]._replace(segment=(1, 9, 9))
             with self.assertRaises(ValueError):
                 self.check(pierce_inputs=(self.center, self.line), pierce_refs=obj)
 
