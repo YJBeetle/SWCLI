@@ -1251,7 +1251,8 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     full_circle.OP: _operation(
         full_circle.OP,
         {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"),
-         "entity_id": _string(pattern="^e-[a-z0-9]{6}$"), "total_instances": full_circle.COUNT},
+         "entity_id": _string(pattern="^e-[a-z0-9]{6}$"), "total_instances": full_circle.COUNT,
+         "principal_axis": full_circle.AXIS},
         required=("feature_id", "entity_id", "total_instances"), temporary_activation=True,
         document_id="required", expected_update_stamp="required", lease_id="required",
         description=full_circle.DESCRIPTION,
@@ -1259,7 +1260,8 @@ OPERATION_CATALOG: Dict[str, OperationSpec] = {
     circle_count.OP: _operation(
         circle_count.OP,
         {"feature_id": _string(pattern="^f-[a-z0-9]{6}$"), "expected_instances": full_circle.COUNT,
-         "total_instances": full_circle.COUNT, "reopen_sha256": circle_count.DIGEST},
+         "total_instances": full_circle.COUNT, "reopen_sha256": circle_count.DIGEST,
+         "principal_axis": full_circle.AXIS},
         required=("feature_id", "expected_instances", "total_instances"),
         document_id="required", expected_update_stamp="required", lease_id="required",
         description=circle_count.DESCRIPTION,

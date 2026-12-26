@@ -1,4 +1,4 @@
-"""Single through hole on a planar-ended Z cylinder. Dimensions in mm."""
+"""Single through hole on a planar-ended principal-axis cylinder. Dimensions in mm."""
 
 import math
 
@@ -6,21 +6,53 @@ OP = "feature.full-circle-pattern"
 OPERATIONS = (OP,)
 DESCRIPTION = ("Pattern the sole axial through-all Cut on a circular disk around its outer cylindrical "
                "face. Supply the registered seed feature and outer face IDs, 2-60 total instances "
-               "including the seed. Equal spacing over 360 degrees, no intersecting holes.")
+               "including the seed. Omit principal_axis for Z (XY), or choose x (YZ) or y (ZX). "
+               "Equal spacing over 360 degrees, no intersecting holes.")
 COUNT = {"type": "integer", "minimum": 2, "maximum": 60}
-_XY = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+AXIS = {"type": "string", "enum": ["x", "y"]}
+_PAIR = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
 _DIMENSIONS = ("outer_radius_mm", "hole_radius_mm", "depth_mm")
-PROOF = {
+_COMMON = {
     **{k: {"const": True} for k in ("passed", "axis_matches", "seed_matches", "equal_spacing")},
-    "total_instances": COUNT, "axis_xy_mm": _XY, "seed_xy_mm": _XY,
+    "total_instances": COUNT,
     **{k: {"type": "number", "exclusiveMinimum": 0} for k in _DIMENSIONS},
-    "hole_centers_xy_mm": {"type": "array", "items": _XY, "minItems": 2, "maxItems": 60},
+}
+_CENTERS = {"type": "array", "items": _PAIR, "minItems": 2, "maxItems": 60}
+PROOF = {**_COMMON, "axis_xy_mm": _PAIR, "seed_xy_mm": _PAIR, "hole_centers_xy_mm": _CENTERS}
+UV_PROOF = {
+    **_COMMON, "principal_axis": AXIS, "axis_uv_mm": _PAIR, "seed_uv_mm": _PAIR,
+    "hole_centers_uv_mm": _CENTERS,
 }
 
 
 def _check(condition, reason):
     if not condition:
         raise ValueError(reason)
+
+
+def axis_of(mapping):
+    """Only omission denotes the legacy Z axis on the wire."""
+    if "principal_axis" not in mapping:
+        return None
+    axis = mapping["principal_axis"]
+    _check(axis in AXIS["enum"], "invalid principal_axis")
+    return axis
+
+
+def coordinate_keys(principal_axis):
+    if principal_axis is None:
+        return "axis_xy_mm", "seed_xy_mm", "hole_centers_xy_mm"
+    _check(principal_axis in AXIS["enum"], "invalid principal_axis")
+    return "axis_uv_mm", "seed_uv_mm", "hole_centers_uv_mm"
+
+
+def project(point, principal_axis):
+    """Rotate XYZ into right-handed (u, v, axial) coordinates."""
+    x, y, z = point
+    if principal_axis is None:
+        return x, y, z
+    _check(principal_axis in AXIS["enum"], "invalid principal_axis")
+    return (y, z, x) if principal_axis == "x" else (z, x, y)
 
 
 def _close(a, b, tolerance=1e-5):
@@ -30,8 +62,9 @@ def _close(a, b, tolerance=1e-5):
 def _plan(proof, count):
     _check(type(count) is int and 2 <= count <= 60, "expected 2-60 total instances")
     outer, hole, depth = (proof[k] for k in _DIMENSIONS)
-    x, y = proof["axis_xy_mm"]
-    sx, sy = proof["seed_xy_mm"]
+    axis_key, seed_key, _ = coordinate_keys(axis_of(proof))
+    x, y = proof[axis_key]
+    sx, sy = proof[seed_key]
     _check(all(math.isfinite(v) for v in (outer, hole, depth, x, y, sx, sy))
            and min(outer, hole, depth) > 1e-5, "invalid cylinder dimensions")
     dx, dy = sx - x, sy - y
@@ -53,51 +86,65 @@ def _verify(proof, count, centers, volume):
     return area
 
 
-def inspect_disk(rows, volume_mm3, total_instances, before=None):
+def inspect_disk(rows, volume_mm3, total_instances, before=None, *, principal_axis=None):
     """Verify complete face census, not a subset selected by position."""
+    if before is not None:
+        previous = axis_of(before)
+        _check(principal_axis is None or principal_axis == previous, "disk principal_axis mismatch")
+        principal_axis = previous
+    axis_key, seed_key, centers_key = coordinate_keys(principal_axis)
     n = 1 if before is None else total_instances
     planes = [r for r in rows if r["surface_kind"] == "plane"]
     walls = [r for r in rows if r["surface_kind"] == "cylinder"]
     _check(len(rows) == n + 3 and len(planes) == 2 and len(walls) == n + 1,
            "one disk with axial through holes required")
-    ends = sorted((r["surface_geometry"]["plane"] for r in planes), key=lambda p: p["point_mm"][2])
+    ends = sorted((r["surface_geometry"]["plane"] for r in planes),
+                  key=lambda p: project(p["point_mm"], principal_axis)[2])
     for end, sign in zip(ends, (-1, 1)):
-        _check(math.dist(end["outward_normal"], (0, 0, sign)) <= 1e-8, "expected opposite Z end faces")
-    low, high = [end["point_mm"][2] for end in ends]
+        _check(math.dist(project(end["outward_normal"], principal_axis), (0, 0, sign)) <= 1e-8,
+               "expected opposite axial end faces")
+    low, high = [project(end["point_mm"], principal_axis)[2] for end in ends]
     depth = high - low
     walls.sort(key=lambda r: r["surface_geometry"]["cylinder"]["radius_mm"], reverse=True)
     cylinders = [r["surface_geometry"]["cylinder"] for r in walls]
-    centers = [list(c["axis_point_mm"][:2]) for c in cylinders[1:]]
-    axis = list(cylinders[0]["axis_point_mm"][:2])
+    centers = [list(project(c["axis_point_mm"], principal_axis)[:2]) for c in cylinders[1:]]
+    axis = list(project(cylinders[0]["axis_point_mm"], principal_axis)[:2])
     outer, hole = [c["radius_mm"] for c in cylinders[:2]]
     for i, (row, cylinder) in enumerate(zip(walls, cylinders)):
-        dx, dy, dz = cylinder["axis_direction"]
+        du, dv, dw = project(cylinder["axis_direction"], principal_axis)
         r = cylinder["radius_mm"]
-        _check(math.hypot(dx, dy) < 1e-8 and _close(abs(dz), 1, 1e-8)
+        _check(math.hypot(du, dv) < 1e-8 and _close(abs(dw), 1, 1e-8)
                and (i == 0 or _close(r, hole, 1e-6))
                and _close(row["area_mm2"], math.tau * r * depth, 1e-4), "unexpected cylindrical wall")
     proof = dict(outer_radius_mm=outer, hole_radius_mm=hole, depth_mm=depth,
-                 axis_xy_mm=axis, seed_xy_mm=centers[0], low_mm=low)
+                 low_mm=low)
+    proof[axis_key], proof[seed_key] = axis, centers[0]
+    if principal_axis is not None:
+        proof["principal_axis"] = principal_axis
     if before is not None:
         _check(all(_close(proof[k], before[k], 1e-6) for k in (*_DIMENSIONS, "low_mm"))
-               and math.dist(axis, before["axis_xy_mm"]) <= 1e-6, "disk geometry changed")
+               and math.dist(axis, before[axis_key]) <= 1e-6, "disk geometry changed")
         proof = dict(before)
     area = _verify(proof, total_instances, centers, volume_mm3)
     _check(all(_close(r["area_mm2"], area, 1e-4) for r in planes), "incorrect disk end area")
     if before is None:
         return proof
     proof.pop("low_mm")
+    proof[centers_key] = centers
     return dict(proof, total_instances=total_instances, passed=True, seed_matches=True,
-                axis_matches=True, equal_spacing=True, hole_centers_xy_mm=centers)
+                axis_matches=True, equal_spacing=True)
 
 
 def validate_success(result):
     proof, count = result["verification"], result["total_instances"]
-    centers = proof["hole_centers_xy_mm"]
+    principal_axis = axis_of(proof)
+    _check(axis_of(result) == principal_axis, "pattern proof principal_axis mismatch")
+    _, seed_key, centers_key = coordinate_keys(principal_axis)
+    centers = proof[centers_key]
     _check(type(proof["total_instances"]) is int and proof["total_instances"] == count
            and len(centers) == count and result["feature_id"] != result["feature"]["feature_id"],
            "incorrect instance count or feature ID")
-    _verify(proof, count, [proof["seed_xy_mm"]], result["before_volume_mm3"])
+    _verify(proof, count, [proof[seed_key]], result["before_volume_mm3"])
     _verify(proof, count, centers, result["after_volume_mm3"])
 
 
@@ -120,5 +167,6 @@ def validate_reply(name, response, request):
     _check(document["document_id"] == request["document_id"], "pattern document mismatch")
     for key in ("feature_id", "entity_id", "total_instances"):
         _check(result[key] == request["parameters"][key], f"pattern {key} mismatch")
+    _check(axis_of(result) == axis_of(request["parameters"]), "pattern principal_axis mismatch")
     if result["ok"]:
         _check(document["update_stamp"] != request["expected_update_stamp"], "unchanged pattern stamp")

@@ -14,12 +14,13 @@ from ..hosts.windows_full_circle import _check, _match
 def create_bound_pattern(context, values, create_entity_feature, create_native):
     seed = context.documents.resolve_feature(context.entry, values["feature_id"])
     capture = {}
+    axis = {k: values[k] for k in ("principal_axis",) if k in values}
 
     def create(*, app, document, binding, total_instances, **unused):
         return create_native(app=app, document=document, binding=binding, seed=seed,
-                             total_instances=total_instances, capture=capture)
+                             total_instances=total_instances, capture=capture, **axis)
 
-    result = create_entity_feature(context, values, CREATE, ("feature_id", "total_instances"), create, kind="face")
+    result = create_entity_feature(context, values, CREATE, ("feature_id", "total_instances", *axis), create, kind="face")
     if not result["ok"]:
         if result.get("mutation", {}).get("may_have_changed"):
             context.entry.circle_count_consumed = True
@@ -60,12 +61,15 @@ def set_count(context, values, with_document):
             _check(not entry.circle_count_bindings, "reopen requires a fresh document")
             saved = saved_file(entry.document, values["reopen_sha256"])
             pattern = registry.resolve_feature(entry, key)
-            binding = recover(context.app, entry.document, pattern, old, context.expected_update_stamp)
+            binding = recover(context.app, entry.document, pattern, old, context.expected_update_stamp,
+                              **({"principal_axis": values["principal_axis"]} if "principal_axis" in values else {}))
             binding.session, binding.lease = context.session_id, context.lease_id
         else:
             binding = entry.circle_count_bindings.get(key)
         _check(binding is not None and binding.count == old and binding.session == context.session_id
                and binding.lease == context.lease_id, "expected original count, creation session and lease")
+        _check(binding.geometry.get("principal_axis") == values.get("principal_axis"),
+               "principal_axis differs from saved pattern")
         _plan(binding.geometry, new)
 
         def guard(stamp):

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from ..circle_count import OP
 from ..cut_end import THROUGH_ALL
-from ..full_circle import inspect_disk
+from ..full_circle import coordinate_keys, inspect_disk, project
 from .windows import _com_value as get, _dispatch
 from .windows_entity_observation import _geometry, _identical, _integer, _sequence, _single_body
 from .windows_entity_references import capture_and_resolve
@@ -44,7 +44,7 @@ def _source(app, document, pattern, configuration):
     return seed
 
 
-def _baseline(app, document, seed, count):
+def _baseline(app, document, seed, count, principal_axis=None):
     body = _dispatch(_single_body(document))
     owned = _sequence(get(seed, "GetFaces"), "Cut.GetFaces")
     _check(_integer(get(seed, "GetFaceCount"), "seed face count") == len(owned) == 1,
@@ -72,19 +72,23 @@ def _baseline(app, document, seed, count):
                 matches.append(cylinder)
         else:
             _check(not hit and row["surface_kind"] == "plane", "unexpected disk or seed face")
-            ends.append(row["surface_geometry"]["plane"]["point_mm"][2])
+            ends.append(project(row["surface_geometry"]["plane"]["point_mm"], principal_axis)[2])
     _check(len(matches) == 1 and len(ends) == 2 and len(cylinders) == count + 1,
            "expected one native seed wall and two end faces")
     outer, axis = max(cylinders, key=lambda pair: pair[1]["radius_mm"])
     hole = matches[0]
     geometry = dict(low_mm=min(ends), depth_mm=max(ends)-min(ends), outer_radius_mm=axis["radius_mm"],
-                    hole_radius_mm=hole["radius_mm"], axis_xy_mm=list(axis["axis_point_mm"][:2]),
-                    seed_xy_mm=list(hole["axis_point_mm"][:2]))
+                    hole_radius_mm=hole["radius_mm"])
+    axis_key, seed_key, _ = coordinate_keys(principal_axis)
+    geometry[axis_key] = list(project(axis["axis_point_mm"], principal_axis)[:2])
+    geometry[seed_key] = list(project(hole["axis_point_mm"], principal_axis)[:2])
+    if principal_axis is not None:
+        geometry["principal_axis"] = principal_axis
     inspect_disk(rows, _volume(document, OP), count, before=geometry)
     return outer, geometry
 
 
-def recover(app, document, pattern, count, stamp):
+def recover(app, document, pattern, count, stamp, *, principal_axis=None):
     """Bind only a clean, active saved part. Caller owns the file and lease guards."""
     _check(type(count) is int and 2 <= count <= 60 and type(stamp) is int, "invalid count or stamp")
     _check(_supported_chamfer_host(app) and _integer(get(document, "GetType"), "document type") == 1,
@@ -101,7 +105,7 @@ def recover(app, document, pattern, count, stamp):
     guard()
     _healthy(document)
     seed = _source(app, document, pattern, state["configuration"])
-    outer, geometry = _baseline(app, document, seed, count)
+    outer, geometry = _baseline(app, document, seed, count, principal_axis)
     extension = get(document, "Extension")
     refs = []
     for role, item in (("seed", seed), ("pattern", pattern), ("outer wall", outer)):

@@ -92,6 +92,10 @@ class Models:
             return self.union([self.type({"const": v}, name) for v in values])
         for key in ("anyOf", "oneOf"):
             if key in schema:
+                # Retain the public Z-axis verification TypedDict name for existing callers.
+                if name == "FeatureFullCirclePatternResultVerification" and key == "oneOf":
+                    legacy, projected = schema[key]
+                    return self.union([self.type(legacy, name), self.type(projected, name + "UV")])
                 return self.union([self.type(part, name + "Variant" + str(i + 1)) for i, part in enumerate(schema[key])])
         kind = schema.get("type")
         if isinstance(kind, list):

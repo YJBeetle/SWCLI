@@ -1677,16 +1677,18 @@ class FeatureOperations:
         return cast("Response[models.FeatureLinearPatternResult]", self._client._execute('feature.linear-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def full_circle_pattern(self, *, feature_id: str, entity_id: str, total_instances: int, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureFullCirclePatternResult]:
+    def full_circle_pattern(self, *, feature_id: str, entity_id: str, total_instances: int, principal_axis: Union[Literal['x', 'y'], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureFullCirclePatternResult]:
         """feature.full-circle-pattern; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['feature_id'] = feature_id
         parameters['entity_id'] = entity_id
         parameters['total_instances'] = total_instances
+        if principal_axis is not UNSET:
+            parameters['principal_axis'] = principal_axis
         return cast("Response[models.FeatureFullCirclePatternResult]", self._client._execute('feature.full-circle-pattern', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 
-    def set_circle_count(self, *, feature_id: str, expected_instances: int, total_instances: int, reopen_sha256: Union[str, Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetCircleCountResult]:
+    def set_circle_count(self, *, feature_id: str, expected_instances: int, total_instances: int, reopen_sha256: Union[str, Unset] = UNSET, principal_axis: Union[Literal['x', 'y'], Unset] = UNSET, document_id: str, expected_update_stamp: int, lease_id: str, request_id: Optional[str] = None) -> Response[models.FeatureSetCircleCountResult]:
         """feature.set-circle-count; runtime validation enforces bounds, conditions and context."""
         parameters: Dict[str, object] = {}
         parameters['feature_id'] = feature_id
@@ -1694,6 +1696,8 @@ class FeatureOperations:
         parameters['total_instances'] = total_instances
         if reopen_sha256 is not UNSET:
             parameters['reopen_sha256'] = reopen_sha256
+        if principal_axis is not UNSET:
+            parameters['principal_axis'] = principal_axis
         return cast("Response[models.FeatureSetCircleCountResult]", self._client._execute('feature.set-circle-count', parameters, request_id=request_id, document_id=document_id, expected_update_stamp=expected_update_stamp, lease_id=lease_id))
 
 

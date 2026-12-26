@@ -2495,15 +2495,17 @@ _RESULT_FIELDS["feature.circular-pattern"] = (_CIRCULAR_FIELDS, tuple(_CIRCULAR_
 _FULL_FIELDS = {
     **{k: v for k, v in _PATTERN_FIELDS.items() if k not in ("pitch_mm", "verification")},
     "total_instances": full_circle.COUNT,
-    "verification": _object(full_circle.PROOF, tuple(full_circle.PROOF)),
+    "verification": {"oneOf": [_object(fields, tuple(fields))
+                               for fields in (full_circle.PROOF, full_circle.UV_PROOF)]},
 }
-_RESULT_FIELDS[full_circle.OP] = (_FULL_FIELDS, tuple(_FULL_FIELDS))
+_RESULT_FIELDS[full_circle.OP] = (dict(_FULL_FIELDS, principal_axis=full_circle.AXIS), tuple(_FULL_FIELDS))
 _COUNT_FIELDS = {
     **{k: v for k, v in _FULL_FIELDS.items() if k not in ("entity_id", "feature")},
     "expected_instances": full_circle.COUNT,
     "mutation": _object({k: BOOL for k in circle_count.MUTATION}, circle_count.MUTATION),
 }
-_RESULT_FIELDS[circle_count.OP] = (dict(_COUNT_FIELDS, reopen_sha256=circle_count.DIGEST), tuple(_COUNT_FIELDS))
+_RESULT_FIELDS[circle_count.OP] = (dict(_COUNT_FIELDS, reopen_sha256=circle_count.DIGEST,
+                                              principal_axis=full_circle.AXIS), tuple(_COUNT_FIELDS))
 
 _MIRROR_VERIFICATION = {
     **{key: {"const": True} for key in ("passed", "seed_matches", "plane_matches", "neighbors_preserved")},

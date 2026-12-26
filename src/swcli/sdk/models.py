@@ -5714,10 +5714,14 @@ class FeatureLinearPatternResult(_FeatureLinearPatternResultRequired, total=Fals
     references: FeatureLinearPatternSetPitchResultBeforeReferences
 
 
-class FeatureFullCirclePatternParameters(TypedDict):
+class _FeatureFullCirclePatternParametersRequired(TypedDict):
     feature_id: str
     entity_id: str
     total_instances: int
+
+
+class FeatureFullCirclePatternParameters(_FeatureFullCirclePatternParametersRequired, total=False):
+    principal_axis: Literal['x', 'y']
 
 
 class FeatureFullCirclePatternResultVerification(TypedDict):
@@ -5726,12 +5730,27 @@ class FeatureFullCirclePatternResultVerification(TypedDict):
     seed_matches: Literal[True]
     equal_spacing: Literal[True]
     total_instances: int
-    axis_xy_mm: List[float]
-    seed_xy_mm: List[float]
     outer_radius_mm: float
     hole_radius_mm: float
     depth_mm: float
+    axis_xy_mm: List[float]
+    seed_xy_mm: List[float]
     hole_centers_xy_mm: List[List[float]]
+
+
+class FeatureFullCirclePatternResultVerificationUV(TypedDict):
+    passed: Literal[True]
+    axis_matches: Literal[True]
+    seed_matches: Literal[True]
+    equal_spacing: Literal[True]
+    total_instances: int
+    outer_radius_mm: float
+    hole_radius_mm: float
+    depth_mm: float
+    principal_axis: Literal['x', 'y']
+    axis_uv_mm: List[float]
+    seed_uv_mm: List[float]
+    hole_centers_uv_mm: List[List[float]]
 
 
 class _FeatureFullCirclePatternResultRequired(TypedDict):
@@ -5754,7 +5773,8 @@ class FeatureFullCirclePatternResult(_FeatureFullCirclePatternResultRequired, to
     diagnostics: DocumentCreateResultDiagnostics
     before_volume_mm3: float
     after_volume_mm3: float
-    verification: FeatureFullCirclePatternResultVerification
+    verification: Union[FeatureFullCirclePatternResultVerification, FeatureFullCirclePatternResultVerificationUV]
+    principal_axis: Literal['x', 'y']
 
 
 class _FeatureSetCircleCountParametersRequired(TypedDict):
@@ -5765,6 +5785,7 @@ class _FeatureSetCircleCountParametersRequired(TypedDict):
 
 class FeatureSetCircleCountParameters(_FeatureSetCircleCountParametersRequired, total=False):
     reopen_sha256: str
+    principal_axis: Literal['x', 'y']
 
 
 class _FeatureSetCircleCountResultRequired(TypedDict):
@@ -5786,8 +5807,9 @@ class FeatureSetCircleCountResult(_FeatureSetCircleCountResultRequired, total=Fa
     diagnostics: DocumentCreateResultDiagnostics
     before_volume_mm3: float
     after_volume_mm3: float
-    verification: FeatureFullCirclePatternResultVerification
+    verification: Union[FeatureFullCirclePatternResultVerification, FeatureFullCirclePatternResultVerificationUV]
     reopen_sha256: str
+    principal_axis: Literal['x', 'y']
 
 
 class FeatureCircularPatternParameters(TypedDict):

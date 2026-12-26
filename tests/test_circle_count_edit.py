@@ -81,6 +81,14 @@ class CircleCountEditTests(unittest.TestCase):
             stages.append("ReleaseSelectionAccess")
         self.assertEqual([event.args[:2] for event in self.trace.call_args_list], [(OP, name) for name in stages])
 
+    def test_principal_axis_is_bound_before_selection_access(self):
+        self.refused(principal_axis="x")
+        geometry = self.binding.geometry
+        geometry.update(principal_axis="x", axis_uv_mm=geometry.pop("axis_xy_mm"),
+                        seed_uv_mm=geometry.pop("seed_xy_mm"))
+        self.refused()
+        self.refused(principal_axis="y")
+
     def test_reject_wrong_creation_context_or_infeasible_count_without_spending(self):
         for change in (dict(feature_id="f-other1"), dict(expected_instances=19), dict(total_instances=20),
                        dict(total_instances=24.0), dict(total_instances=61), dict(total_instances=60)):

@@ -1370,6 +1370,9 @@ def build_parser() -> argparse.ArgumentParser:
     ring.add_argument("feature_id", help="seed through-all cut")
     ring.add_argument("entity_id", help="outer cylindrical face")
     ring.add_argument("--total-instances", type=int, required=True, help="2-60 including the seed")
+    for command in (ring, change):
+        command.add_argument("--principal-axis", choices=("x", "y"),
+                             help="disk axis (omit for Z). X uses YZ and Y uses ZX coordinates")
     add_document_selector(ring, require_stamp=True, require_id=True)
     add_lease_token(ring, required=True)
     ring.add_argument("--json", action="store_true", dest="as_json")
@@ -2647,12 +2650,14 @@ def _typed_operation(
     if args.command == "feature" and args.feature_command == "set-circle-count":
         return ("feature.set-circle-count", dict(feature_id=args.feature_id,
                 expected_instances=args.expected_instances, total_instances=args.total_instances,
+                **({"principal_axis": args.principal_axis} if args.principal_axis else {}),
                 **({"reopen_sha256": args.reopen_sha256} if args.reopen_sha256 is not None else {})),
                 args.as_json, args.document_id, args.expected_update_stamp, args.lease_id)
     if args.command == "feature" and args.feature_command == "full-circle-pattern":
         return (
             "feature.full-circle-pattern",
-            {"feature_id": args.feature_id, "entity_id": args.entity_id, "total_instances": args.total_instances},
+            {"feature_id": args.feature_id, "entity_id": args.entity_id, "total_instances": args.total_instances,
+             **({"principal_axis": args.principal_axis} if args.principal_axis else {})},
             args.as_json, args.document_id, args.expected_update_stamp, args.lease_id,
         )
     if args.command == "feature" and args.feature_command == "circular-pattern":

@@ -39,7 +39,7 @@ def _cleanup(result, stage, release):
                 raise
 
 
-def _disk(app, document, binding, seed, count, result, before=None):
+def _disk(app, document, binding, seed, count, result, before=None, *, principal_axis=None):
     # The complete census captures and round-trips every face reference.
     observation, handles = observe_part_faces_with_handles(app, document)
     if not observation["ok"]:
@@ -47,7 +47,7 @@ def _disk(app, document, binding, seed, count, result, before=None):
     rows = observation["faces"]
     volume = _volume(document, OP)
     result["before_volume_mm3" if before is None else "after_volume_mm3"] = volume
-    proof = inspect_disk(rows, volume, count, before=before)
+    proof = inspect_disk(rows, volume, count, before=before, principal_axis=principal_axis)
     radius = (before if before is not None else proof)["outer_radius_mm"]
     outer, = [handle for row, handle in zip(rows, handles)
               if row["surface_kind"] == "cylinder"
@@ -147,7 +147,7 @@ def _clear_owned(app, document, initial, selection, face, seed, acquired, featur
     document.ClearSelection2(True)
 
 
-def create_full_circle(*, app, document, binding, seed, total_instances, capture=None):
+def create_full_circle(*, app, document, binding, seed, total_instances, capture=None, principal_axis=None):
     mutation = dict(attempted=False, creation_returned=False, may_have_changed=False)
     result = dict(ok=False, action=OP, cleanup_errors=[], mutation=mutation)
     feature = initial = None
@@ -164,7 +164,7 @@ def create_full_circle(*, app, document, binding, seed, total_instances, capture
         cut = get(seed, "GetDefinition")
         _check(_integer(cut.GetEndCondition(True), "cut end condition") == THROUGH_ALL
                and get(cut, "BothDirections") is False, "single-direction through-all Cut required")
-        before = _disk(app, document, binding, seed, total_instances, result)
+        before = _disk(app, document, binding, seed, total_instances, result, principal_axis=principal_axis)
         if capture is not None:
             capture.update(geometry=dict(before), reference=binding.reference)
         settings = dict(_settings(False, 360, total_instances), EqualSpacing=True)

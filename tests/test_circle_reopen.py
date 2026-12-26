@@ -67,6 +67,22 @@ class ReopenedCircleTests(unittest.TestCase):
         self.pattern.GetDefinition.assert_not_called()
         self.pattern.ModifyDefinition.assert_not_called()
 
+    def test_recovers_principal_axis_and_rejects_wrong_projection(self):
+        for axis in ("x", "y"):
+            for face in self.faces:
+                row = face.row
+                geometry = row["surface_geometry"][row["surface_kind"]]
+                for key, vector in geometry.items():
+                    if isinstance(vector, list):
+                        geometry[key] = vector[-1:] + vector[:-1]
+            with self.assertRaisesRegex(ValueError, "opposite axial end faces"):
+                self.recover()
+            binding = host.recover(self.app, self.doc, self.pattern, self.count, 23, principal_axis=axis)
+            self.assertIs(binding.seed, self.seed)
+            self.assertEqual(binding.geometry, dict(principal_axis=axis, axis_uv_mm=[-4, 3],
+                                                    seed_uv_mm=[5, 3], depth_mm=5, hole_radius_mm=1,
+                                                    outer_radius_mm=15, low_mm=-2))
+
     def test_recovers_exact_seed_and_exterior_even_after_reordering(self):
         for _ in range(2):
             binding = self.recover()
