@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import sysconfig
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import zipfile
 
@@ -51,10 +52,26 @@ def fetch(url, limit):
         return data
 
 
+def download(url, limit, label):
+    # Only use locally constructed labels. Redirects and urllib errors can
+    # contain signed URLs, proxy credentials or local certificate paths.
+    try:
+        return fetch(url, limit)
+    except HTTPError as exc:
+        raise UpdateError(f"Download failed for {label}: HTTP {exc.code}") from None
+    except (OSError, http.client.HTTPException) as exc:
+        cause = exc.reason if isinstance(exc, URLError) else exc
+        if isinstance(cause, (TimeoutError, socket.timeout)):
+            raise UpdateError(f"Download timed out for {label}") from None
+        raise UpdateError(f"Download failed for {label}: {type(cause).__name__}") from None
+
+
 def release(target=None):
     if target is not None:
         version(target)
-    info = json.loads(fetch(API + ("latest" if target is None else "tags/v" + target), 2**20))
+    key = "latest" if target is None else "tags/v" + target
+    label = "latest release metadata" if target is None else "release metadata v" + target
+    info = json.loads(download(API + key, 2**20, label))
     tag = info["tag_name"]
     require(tag.startswith("v") and info["draft"] is False and info["prerelease"] is False,
             "Expected a published stable release")
@@ -75,7 +92,7 @@ def wheel(info, directory):
     def asset(name, limit):
         rows = [a for a in info["assets"] if a["name"] == name]
         require(len(rows) == 1, "Missing or ambiguous release asset: " + name)
-        data = fetch(DOWNLOAD + tag + "/" + name, limit)
+        data = download(DOWNLOAD + tag + "/" + name, limit, f"{tag} {name}")
         require(rows[0]["size"] == len(data) and rows[0]["digest"] == "sha256:" + digest(data),
                 "GitHub digest or size mismatch: " + name)
         return data

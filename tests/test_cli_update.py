@@ -7,6 +7,7 @@ import socket
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
 
 from swcli import updater as u
 from swcli.cli import main
@@ -69,8 +70,37 @@ class UpdateTests(unittest.TestCase):
         for data in (b"bad", b"{}", b"null", b'{"tag_name":123}', b'{"tag_name":"v1.2.10","draft":true}'):
             self.urls[u.API + "latest"] = data
             self.cli("--yes", rc=1)
-        self.fetch.side_effect = TimeoutError("offline")
-        self.assertIn("offline", self.cli("--yes", rc=1)["error"])
+
+    def test_metadata_errors_report_stage_without_echoing_network_details(self):
+        private = "https://example.invalid/?key=private /private/path"
+        for exc, reason in ((socket.timeout(private), "timed out"),
+                            (URLError(TimeoutError(private)), "timed out"),
+                            (HTTPError(private, 503, private, {}, None), "HTTP 503"),
+                            (OSError(private), "OSError")):
+            with self.subTest(reason=reason):
+                self.fetch.side_effect = exc
+                error = self.cli("--check", rc=1)["error"]
+                self.assertIn("latest release metadata", error)
+                self.assertIn(reason, error)
+                self.assertNotIn("private", error)
+                self.assertIn("release metadata v1.2.10",
+                              self.cli("--version", "1.2.10", rc=1)["error"])
+
+    def test_asset_timeout_names_version_and_file_before_package_switch(self):
+        for number in ("1.2.9", "1.2.10"):
+            for name in ("SHA256SUMS", "provenance.json", f"swcli-{number}-py3-none-any.whl"):
+                def response(url, limit):
+                    if url == u.DOWNLOAD + "v" + number + "/" + name:
+                        raise URLError(socket.timeout("https://example.invalid/?key=private"))
+                    return self.urls[url]
+
+                self.fetch.side_effect = response
+                with self.subTest(number=number, name=name), patch.object(u, "idle"), \
+                        patch.object(u, "installation", return_value=self.root), patch.object(u, "stage") as stage:
+                    error = self.cli("--yes", rc=1)["error"]
+                    self.assertEqual(error, f"Download timed out for v{number} {name}")
+                    stage.assert_not_called()
+                    self.assertFalse(list(self.root.iterdir()))
 
     def test_digest_manifest_and_native_proof_required(self):
         for change in (dict(native_verified=False), dict(repository="fork"), dict(version="1.2.8"),
