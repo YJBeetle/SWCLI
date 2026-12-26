@@ -277,7 +277,7 @@ class PageDispatchTests(unittest.TestCase):
         surface = pages._Surface(raw)
         for name, member, kind in (
                 ("IsPlane", 6, 1), ("IsCylinder", 7, 1), ("IsCone", 8, 1),
-                ("PlaneParams", 1, 2), ("CylinderParams", 2, 2), ("ConeParams", 3, 2)):
+                ("PlaneParams", 1, 2), ("CylinderParams", 2, 2), ("ConeParams2", 82, 2)):
             raw.reset_mock()
             raw.GetIDsOfNames.side_effect = [member, float(member), -1]
             raw.Invoke.return_value = 1

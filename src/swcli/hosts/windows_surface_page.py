@@ -63,8 +63,8 @@ class _Surface:
         return self._read("CylinderParams", 2, 2)
 
     @property
-    def ConeParams(self):
-        return self._read("ConeParams", 3, 2)
+    def ConeParams2(self):
+        return self._read("ConeParams2", 82, 2)
 
 
 def _member(face, name):
