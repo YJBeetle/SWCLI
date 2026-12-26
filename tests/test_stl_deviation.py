@@ -1,5 +1,8 @@
 """Public SDK comparison with real daemon page handling and analytic fake faces."""
 
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -115,8 +118,6 @@ class StlDeviationTests(unittest.TestCase):
             self.assertNotIn("rms_mm", row)
 
     def test_json_example_uses_complete_face_plan(self):
-        import json
-
         labels = gate.make_mesh(self.path, 0)
         plan = dict(document_id=self.f.entry.document_id, expected_update_stamp=12, unit="cm",
                     rotation=gate.ALIGN.rotation, translation_mm=gate.ALIGN.translation_mm,
@@ -131,6 +132,32 @@ class StlDeviationTests(unittest.TestCase):
         plan["faces"]["0:6"] = plan["faces"]["0:5"]
         with self.assertRaisesRegex(ValueError, "absent"):
             example.run(self.client, self.path, plan)
+
+    def test_documented_example_and_rejected_probes(self):
+        docs = Path(__file__).resolve().parents[1] / "docs/verification/stl-deviation.md"
+        plan = json.loads(docs.read_text(encoding="utf-8").split("```json", 1)[1].split("```", 1)[0])
+        plan.update(document_id=self.f.entry.document_id, expected_update_stamp=12)
+        for face, index in zip(self.f.bodies[0].faces, (1, 3, 0, 2, 5, 4)):
+            face.Normal, face.GetSurface, face.GetClosestPointOn = plane(index)
+        gate.make_mesh(self.path, 0)
+        config = self.path.with_name("plan.json")
+        argv = ["compare_stl.py", str(self.path), str(config), "--endpoint", "127.0.0.1:32123",
+                "--session", "reader"]
+
+        def invoke(expected_exit):
+            config.write_text(json.dumps(plan), encoding="utf-8")
+            with patch("sys.argv", argv), redirect_stdout(StringIO()) as output:
+                self.assertEqual(example.main(), expected_exit)
+            return json.loads(output.getvalue())["summary"]
+
+        summary = invoke(0)
+        for direction, n in (("mesh_to_brep", 9), ("brep_to_mesh", 1)):
+            self.assertEqual(set(summary[direction]), set(gate.SIDES))
+            self.assertTrue(all(row["matched_count"] == n for row in summary[direction].values()))
+        plan["faces"]["0:4"]["probes_mm"] = [[1, 2, 0]]
+        failed = invoke(1)["brep_to_mesh"]["+z"]
+        self.assertEqual(failed["unmatched_by_status"], {"off-source": 1})
+        self.assertFalse({"max_mm", "rms_mm", "p95_mm", "peak"} & failed.keys())
 
     def test_changed_stl_discards_results(self):
         self.alter = lambda response: self.path.write_bytes(b"changed")
