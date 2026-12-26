@@ -21,8 +21,10 @@ def response(result=None, **fields):
             "duration_ms": 0, "result": result if result is not None else {}, **fields}
 
 
-def ready():
-    return response({"worker_alive": True, "host_connected": True, "host": {"process_id": 10, "visible": False, "owned_by_daemon": True}})
+def ready(*, shared=False):
+    return response({"worker_alive": True, "host_connected": True,
+                     "host": {"process_id": 10, "visible": False, "owned_by_daemon": not shared,
+                              "shared_interactive": shared}})
 
 
 def offline(error_type=ConnectionRefusedError):
@@ -108,6 +110,50 @@ class DaemonManagerTests(unittest.TestCase):
         self.assertFalse(value["result"]["health"]["host"]["visible"])
         run.assert_not_called()
 
+    def test_attach_reuse_requires_affirmative_shared_identity(self):
+        from swcli.daemon.main import start_daemon
+        for health in (ready(), ready(shared=True), response({"worker_alive": True, "host_connected": True})):
+            host = health["result"].get("host", {})
+            with self.subTest(host=host), mock.patch("sys.platform", "win32"), \
+                    mock.patch.object(self.manager, "_call", return_value=health), \
+                    mock.patch("swcli.daemon.main.call_daemon", return_value=health), \
+                    mock.patch("subprocess.Popen") as spawn:
+                for start in (self.manager.start, start_daemon):
+                    self.assertTrue(start()["result"]["already_running"])
+                    result = start(attach_existing=True)
+                    if host.get("shared_interactive"):
+                        self.assertTrue(result["result"]["already_running"])
+                    else:
+                        self.assertFalse(result["success"])
+                        self.assertEqual(result["error"]["code"], "HostModeConflict")
+                        for field in ("process_id", "owned_by_daemon", "shared_interactive"):
+                            self.assertEqual(result["error"][field], host.get(field))
+                spawn.assert_not_called()
+
+    def test_cli_attach_reports_current_host_and_fails_without_switching(self):
+        out = io.StringIO()
+        with mock.patch.object(DaemonManager, "_call", return_value=ready()) as rpc, contextlib.redirect_stdout(out):
+            self.assertEqual(main(["daemon", "start", "--attach-existing", "--json"]), 1)
+        rpc.assert_called_once_with("daemon.health")
+        error = json.loads(out.getvalue())["error"]
+        self.assertEqual(error["code"], "HostModeConflict")
+        self.assertEqual(error["process_id"], 10)
+        self.assertTrue(error["owned_by_daemon"])
+
+    def test_attach_rechecks_external_and_job_launch_results(self):
+        self.manager.host_launcher = "/not/executed"
+        with mock.patch.object(self.manager, "_call", side_effect=[offline(), ready()]), \
+                mock.patch.object(self.manager, "_start_external", return_value={"success": True}):
+            self.assertEqual(self.manager.start(attach_existing=True)["error"]["code"], "HostModeConflict")
+        self.manager.host_launcher = None
+        launched = {"success": True, "result": {"health": ready()["result"]}, "cleanup_errors": ["task.delete"]}
+        with mock.patch.object(self.manager, "_call", side_effect=offline()), mock.patch("sys.platform", "win32"), \
+                mock.patch("swcli.windows_client_startup.in_client_job", return_value=True), \
+                mock.patch("swcli.windows_client_startup.start_resident_daemon", return_value=launched):
+            result = self.manager.start(attach_existing=True)
+        self.assertEqual(result["error"]["code"], "HostModeConflict")
+        self.assertEqual(result["cleanup_errors"], ["task.delete"])
+
     def test_unhealthy_existing_daemon_is_not_automatically_restarted(self):
         with mock.patch.object(self.manager, "_call", return_value=response({"host_connected": False, "worker_alive": True})), mock.patch("swcli.daemon.main.start_daemon") as start:
             value = self.manager.start()
@@ -146,7 +192,7 @@ class DaemonManagerTests(unittest.TestCase):
             def utility(*args, **kwargs):
                 kwargs["stdout"].write(json.dumps(result).encode())
                 return mock.Mock(returncode=0)
-            with mock.patch.object(manager, "_call", side_effect=[offline(), ready()]), mock.patch("swcli.daemon_manager.sys.platform", "darwin"), mock.patch("swcli.daemon_manager.subprocess.run", side_effect=utility) as run, mock.patch("swcli.daemon.main.start_daemon") as native:
+            with mock.patch.object(manager, "_call", side_effect=[offline(), ready(shared=True)]), mock.patch("swcli.daemon_manager.sys.platform", "darwin"), mock.patch("swcli.daemon_manager.subprocess.run", side_effect=utility) as run, mock.patch("swcli.daemon.main.start_daemon") as native:
                 self.assertTrue(manager.start(visible=True, attach_existing=True, startup_timeout_seconds=300)["success"])
             argv = run.call_args.args[0]
             self.assertEqual(argv, [str(launcher), "start", "--endpoint", "127.0.0.1:18495", "--startup-timeout", "300.0", "--json", "--visible", "--attach-existing"])

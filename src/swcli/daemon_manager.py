@@ -73,7 +73,7 @@ class DaemonManager:
             )}
 
     def start(self, *, visible=False, attach_existing=False, startup_timeout_seconds=120, tray="auto"):
-        from .daemon.main import is_local_daemon_unreachable_error, is_local_endpoint, start_daemon
+        from .daemon.main import _attach_conflict, is_local_daemon_unreachable_error, is_local_endpoint, start_daemon
         from .windows_tray import validate_mode
         validate_mode(tray)
         tray_options = {"tray": tray} if tray != "auto" else {}
@@ -89,6 +89,9 @@ class DaemonManager:
                 state = health.get("result") or {}
                 if not state.get("host_connected") or not state.get("worker_alive"):
                     return failure("HostNotReady", "Existing daemon needs explicit recovery; it was not restarted", health=state)
+                conflict = _attach_conflict(state, attach_existing)
+                if conflict:
+                    return conflict
                 return {"success": True, "result": {"started": False, "already_running": True,
                         "endpoint": self.endpoint, "health": state}}
             return health
@@ -102,6 +105,9 @@ class DaemonManager:
                 state = ready.get("result") or {}
                 if not ready.get("success") or not state.get("host_connected") or not state.get("worker_alive"):
                     return failure("HostLauncherNotReady", "Host launcher returned without a ready daemon/SW; inspect status before another start", outcome_unknown=True)
+                conflict = _attach_conflict(state, attach_existing)
+                if conflict:
+                    return conflict
             return result
         if sys.platform != "win32":
             return failure("HostLauncherRequired", "Configure SWCLI_DAEMON_UTILS with the host's absolute daemon utilities script; the client Python is not the daemon runtime")
@@ -110,8 +116,14 @@ class DaemonManager:
                                 visible=visible, attach_existing=attach_existing, **tray_options)
         from .windows_client_startup import in_client_job, start_resident_daemon
         if in_client_job():
-            return start_resident_daemon(endpoint=self.endpoint, startup_timeout_seconds=startup_timeout_seconds,
-                                         visible=visible, attach_existing=attach_existing, **tray_options)
+            result = start_resident_daemon(endpoint=self.endpoint, startup_timeout_seconds=startup_timeout_seconds,
+                                           visible=visible, attach_existing=attach_existing, **tray_options)
+            if result.get("success"):
+                conflict = _attach_conflict(result.get("result", {}).get("health") or {}, attach_existing)
+                if conflict:
+                    result.pop("result", None)
+                    result.update(conflict)
+            return result
         return start_daemon(endpoint=self.endpoint, startup_timeout_seconds=startup_timeout_seconds,
                             visible=visible, attach_existing=attach_existing, **tray_options)
 

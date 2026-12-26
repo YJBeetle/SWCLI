@@ -1087,7 +1087,8 @@ class DaemonProtocolTests(unittest.TestCase):
     def test_background_start_forwards_explicit_attach(self, call_daemon, popen):
         call_daemon.side_effect = [
             ConnectionRefusedError("offline"),
-            {"success": True, "result": {"worker_alive": True, "host_connected": True}},
+            {"success": True, "result": {"worker_alive": True, "host_connected": True,
+                                         "host": {"process_id": 42, "owned_by_daemon": False, "shared_interactive": True}}},
         ]
         process = popen.return_value
         process.poll.return_value = None

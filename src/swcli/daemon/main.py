@@ -313,6 +313,24 @@ def _startup_preflight(
     return None
 
 
+def _attach_conflict(health, attach_existing):
+    if not attach_existing:
+        return None
+    host = health.get("host")
+    if not isinstance(host, dict):
+        host = {}
+    owned, shared = host.get("owned_by_daemon"), host.get("shared_interactive")
+    if owned is False and shared is True:
+        return None
+    pid = host.get("process_id")
+    return _failure(
+        "HostModeConflict",
+        f"--attach-existing requires a shared host. Current PID {pid}, "
+        f"owned_by_daemon={owned}, shared_interactive={shared}. Inspect daemon status before switching.",
+        process_id=pid, owned_by_daemon=owned, shared_interactive=shared,
+    )
+
+
 def start_daemon(
     *,
     endpoint: str = DEFAULT_ENDPOINT,
@@ -340,6 +358,9 @@ def start_daemon(
             health = response.get("result") or {}
             if not health.get("host_connected") or not health.get("worker_alive") or health.get("recovery_required"):
                 return _failure("HostNotReady", "Check the tray or explicitly restart the disconnected daemon", health=health)
+            conflict = _attach_conflict(health, attach_existing)
+            if conflict:
+                return conflict
             return {
                 "success": True,
                 "result": {
@@ -415,6 +436,9 @@ def start_daemon(
                 health = response.get("result") or {}
                 if not health.get("host_connected") or not health.get("worker_alive") or health.get("recovery_required"):
                     return _failure("HostNotReady", "Check the tray or explicitly restart the disconnected daemon", health=health)
+                conflict = _attach_conflict(health, attach_existing)
+                if conflict:
+                    return conflict
                 return {
                     "success": True,
                     "result": {
