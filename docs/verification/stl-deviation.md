@@ -6,7 +6,7 @@
 
 在源码仓库根目录安装对应版本的 SDK，设置 `SWCLI_ENDPOINT` 和 `SWCLI_SESSION_ID` 指向已有宿主及会话。确认样件已打开，用 `document list` 确认文档 ID 和更新戳。用 `entity surface-page` 遍历全部面，按本次返回的 `body_index:face_index` 填写计划。标签从零开始，只在当前观测中有意义。重开、重建或更换实例后重新识别，不能把遍历位置当作持久引用。
 
-示例计划对应中心位于 XY 原点、从 Z=0 到 Z=10 mm 的 40 × 30 mm 块体。六块参考面每块两个三角片，顺序与[验收脚本](../../scripts/ci/verify_stl_130.py)的 `make_mesh` 一致。将下面的 JSON 保存为 UTF-8 的 `plan.json`，替换文档 ID 和更新戳。面序来自本次样件的只读回执，须按当前遍历结果重新核对各面法向并调整键名。示例只额外核对面类型和独立探针命中。复杂零件可直接调用 `compare_stl`，用 `face_plan(row)` 按解析几何、位置和法向判定区域，返回区域名与该面的独立探针数组。
+示例计划对应中心位于 XY 原点、从 Z=0 到 Z=10 mm 的 40 × 30 mm 块体。六块参考面每块两个三角片，顺序与[验收脚本](../../scripts/ci/verify_stl_130.py)的 `make_mesh` 一致。将下面的 JSON 保存为 UTF-8 的 `plan.json`，替换文档 ID 和更新戳。计划、`faces` 和 `samples_per_region` 都须为 JSON 对象。任意层级重复写入同一个键都会在查询前被拒绝。面序来自本次样件的只读回执，须按当前遍历结果重新核对各面法向并调整键名。示例只额外核对面类型和独立探针命中。复杂零件可直接调用 `compare_stl`，用 `face_plan(row)` 按解析几何、位置和法向判定区域，返回区域名与该面的独立探针数组。
 
 ```json
 {
@@ -40,6 +40,8 @@ python examples/compare_stl.py patches.stl plan.json --endpoint "$SWCLI_ENDPOINT
 ## 读报告
 
 `summary.mesh_to_brep` 和 `summary.brep_to_mesh` 分别按来源区统计。距离均无符号。仅同区唯一且不超过匹配限值的点计入 RMS、最近秩 P95 和最大值。超公差但仍能匹配的点保留在统计中。`peak` 给出最差样本序号、两端坐标、三角片编号和面位置。并列、异区、反向未投到来源面和超出匹配范围均计入 `unmatched_by_status`。没有有效匹配时不报告误差数值。顶层同名数组保留逐点证据。
+
+将两个明细数组交回 [分区统计函数](mesh-sample-errors.md)复算时，使用原三角片与面区域映射，并设置 `require_same_region=True`。对于 `cross-region` 和 `target-region-unmapped`，函数重新核对点对、距离、目标 ID 和区域关系，保留漏配原因与样本位置。若声明的原因与映射或并列证据矛盾，则拒绝复算。公差结论 `all_samples_within` 由 SDK 另行计算。
 
 `mesh_coverage` 给出每平方毫米采样数及未采到的三角片数。`model_coverage` 给出每面预算及按近似面积估算的探针密度。统计按有效样本等权，不做面积补权。所有区域两个方向均无漏配且最大值在公差内，示例才退出 0。检查失败时先确认有完整 JSON 输出，再解释偏差。即使退出 0 也不能推断全局最大误差、实体封闭性或整个零件相同。对比不同网格精度和独立种子，并在保护区和薄小面单独加密。
 

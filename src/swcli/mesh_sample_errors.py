@@ -9,6 +9,7 @@ from typing import Any
 
 
 _MATCHED = ("within", "exceeded")
+_REGIONAL_MISMATCH = ("cross-region", "target-region-unmapped")
 _UNMATCHED = ("off-source", "ambiguous", "outside-limit", "no-match")
 
 
@@ -49,7 +50,7 @@ def _count_unmatched(summary, status):
     counts[status] = counts.get(status, 0) + 1
 
 
-def _direction(rows, source_kind, target_kind, regions, source_regions, target_regions):
+def _direction(rows, source_kind, target_kind, regions, source_regions, target_regions, require_same_region):
     source_key = f"source_{source_kind}_id"
     target_key = f"target_{target_kind}_id"
     summaries = {
@@ -68,7 +69,8 @@ def _direction(rows, source_kind, target_kind, regions, source_regions, target_r
         if status in _UNMATCHED:
             _count_unmatched(summary, status)
             continue
-        if status not in _MATCHED:
+        regional = status in _REGIONAL_MISMATCH
+        if not regional and status not in _MATCHED:
             raise ValueError(f"sample {index} has an unsupported correspondence status")
         target_id = row.get(target_key)
         if not _valid_id(target_id, target_kind):
@@ -79,9 +81,13 @@ def _direction(rows, source_kind, target_kind, regions, source_regions, target_r
         if (type(reported) not in (int, float) or reported < 0 or not math.isfinite(distance)
                 or not math.isclose(distance, reported, abs_tol=1e-10, rel_tol=1e-12)):
             raise ValueError(f"sample {index} has inconsistent distance_mm")
-        if target_regions is not None:
+        # SDK rows retain the rejected pair. Verify its original reason even
+        # when ordinary matches are being grouped by source alone.
+        if require_same_region or regional:
             target_region = target_regions.get(target_id)
             rejection = _regional_rejection(row, index, region, target_region)
+            if regional and rejection != status:
+                raise ValueError(f"sample {index} has inconsistent regional status")
             if rejection is not None:
                 _count_unmatched(summary, rejection)
                 if rejection != "ambiguous":
@@ -134,7 +140,7 @@ def summarize_mesh_sample_errors(
         "units": "mm",
         "coordinate_system": coordinate_system,
         "mesh_to_brep": _direction(mesh_to_brep, "triangle", "face", ordered_regions, triangle_regions,
-                                   face_regions if require_same_region else None),
+                                   face_regions, require_same_region),
         "brep_to_mesh": _direction(brep_to_mesh, "face", "triangle", ordered_regions, face_regions,
-                                   triangle_regions if require_same_region else None),
+                                   triangle_regions, require_same_region),
     }
