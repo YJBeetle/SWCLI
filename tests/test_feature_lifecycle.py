@@ -14,7 +14,7 @@ from swcli.feature_lifecycle import OP, validate_reply
 from swcli.hosts import windows_feature_lifecycle as native
 from swcli.mcp import DaemonBridge
 from swcli.result_schemas import validate_operation_result
-from swcli.sdk import Client
+from swcli.sdk import Client, ProtocolError
 from test_full_circle_routes import CONTEXT, stale_reply
 
 
@@ -162,6 +162,55 @@ class LifecycleTests(unittest.TestCase):
                 validate_reply(OP, reply, dict(request, parameters=dict(PARAMS, **{key:value})))
         self.assertFalse(self.run_change()["ok"])
         self.doc.Extension.DeleteSelection2.assert_called_once()
+
+    def test_sdk_rejects_nonpart_stale_or_unknown_success_and_keeps_raw_mutation(self):
+        result = self.run_change()
+        client = Client(session_id=self.ctx.session_id)
+        for field, value in (("type", 2), ("type", True), ("update_stamp", 11), ("update_stamp", 12),
+                             ("update_stamp", None), ("update_stamp", 13.0), ("update_stamp", True)):
+            with self.subTest(field=field, value=value):
+                forged = dict(result, document=dict(result["document"], **{field: value}))
+                reply = dict(api_version="swcli/v1", request_id="req", success=True, result=forged, duration_ms=1)
+                with patch("swcli.sdk.client.call_daemon", return_value=reply) as wire:
+                    with self.assertRaises(ProtocolError) as caught:
+                        client.execute(OP, PARAMS, **CONTEXT, request_id="req").require_result()
+                    wire.assert_called_once()
+                self.assertTrue(caught.exception.outcome_unknown)
+                self.assertTrue(caught.exception.raw["result"]["mutation"]["may_have_changed"])
+
+    def test_backward_stamp_after_rebuild_preserves_write_boundary(self):
+        self.doc.EditRebuild3.side_effect = lambda: setattr(self.doc, "GetUpdateStamp", 11) is None
+        result = self.run_change()
+        self.assertFalse(result["ok"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertEqual(result["document"]["update_stamp"], 11)
+        self.assertIn("did not advance", result["error"]["message"])
+
+    def test_unknown_stamp_after_rebuild_preserves_write_boundary(self):
+        self.doc.EditRebuild3.side_effect = lambda: setattr(self.doc, "GetUpdateStamp", None) is None
+        result = self.run_change()
+        self.assertFalse(result["ok"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertIsNone(result["document"]["update_stamp"])
+
+    def test_post_rebuild_type_change_preserves_write_boundary(self):
+        self.doc.EditRebuild3.side_effect = lambda: setattr(self.doc, "GetType", 2) is None
+        result = self.run_change()
+        self.assertFalse(result["ok"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertIn("part required", result["error"]["message"])
+
+    def test_bad_final_descriptor_preserves_write_boundary(self):
+        describe = self.ctx.documents.describe.side_effect
+
+        def read(*args, **kwargs):
+            return dict(describe(*args, **kwargs), type=2 if self.doc.GetSaveFlag else 1)
+
+        self.ctx.documents.describe.side_effect = read
+        result = self.run_change()
+        self.assertFalse(result["ok"])
+        self.assertTrue(all(result["mutation"].values()))
+        self.assertEqual(result["document"]["type"], 2)
 
     def test_suppress(self):
         result = self.run_change(change="suppress")
