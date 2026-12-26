@@ -96,6 +96,26 @@ class UpdateTests(unittest.TestCase):
             with self.assertRaises(socket.timeout):
                 u.idle(u.DEFAULT_ENDPOINT)
 
+    def test_idle_checks_selected_loopback_address_even_on_default_port(self):
+        default = u.parse_endpoint(u.DEFAULT_ENDPOINT)
+        for selected in (("127.0.0.2", 20123), ("127.0.0.2", default[1]), ("::1", 20123)):
+            with self.subTest(selected=selected), patch.object(u.socket, "create_connection") as connect:
+                endpoint = "%s:%s" % selected
+                connect.side_effect = [ConnectionRefusedError(), contextlib.nullcontext()]
+                with self.assertRaisesRegex(u.UpdateError, "in use"):
+                    u.idle(endpoint)
+                self.assertEqual([c.args[0] for c in connect.call_args_list], [default, selected])
+                connect.side_effect = [ConnectionRefusedError(), socket.timeout()]
+                with self.assertRaises(socket.timeout):
+                    u.idle(endpoint)
+
+    def test_idle_never_probes_remote_or_duplicates_default(self):
+        for endpoint in ("localhost:18495", "0.0.0.0:18495", "remote:20123", "192.0.2.1:20123"):
+            with self.subTest(endpoint=endpoint), patch.object(u.socket, "create_connection",
+                                                          side_effect=ConnectionRefusedError) as connect:
+                u.idle(endpoint)
+                connect.assert_called_once_with(u.parse_endpoint(u.DEFAULT_ENDPOINT), timeout=6)
+
     def test_editable_and_wrong_interpreter_rejected(self):
         dist = Mock(version="1.2.9")
         dist.locate_file.return_value = self.root

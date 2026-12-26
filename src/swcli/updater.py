@@ -6,6 +6,7 @@ import csv
 import hashlib
 import http.client
 import importlib.metadata as metadata
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -113,14 +114,22 @@ def installation():
 
 
 def idle(endpoint):
-    ports = {parse_endpoint(DEFAULT_ENDPOINT)[1]}
+    targets = {parse_endpoint(DEFAULT_ENDPOINT)}
     host, port = parse_endpoint(endpoint)
-    if host.lower() in ("localhost", "127.0.0.1", "0.0.0.0"):
-        ports.add(port)
-    for port in sorted(ports):
+    if host.lower() in ("localhost", "0.0.0.0"):
+        targets.add(("127.0.0.1", port))
+    else:
         try:
-            with socket.create_connection(("127.0.0.1", port), timeout=6):
-                raise UpdateError(f"Local port {port} is in use. Save work and stop the daemon before updating")
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            pass  # Do not resolve or probe remote hostnames.
+        else:
+            if address.is_loopback:
+                targets.add((str(address), port))
+    for host, port in sorted(targets):
+        try:
+            with socket.create_connection((host, port), timeout=6):
+                raise UpdateError(f"Local endpoint {host}:{port} is in use. Save work and stop the daemon before updating")
         except ConnectionRefusedError:
             pass
 
